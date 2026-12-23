@@ -1,6 +1,6 @@
 # 0046. Acesso ao PC antes do primeiro logon
 
-- **Status:** Proposto
+- **Status:** Aceito em 23/12/2026 (opção B, desligada por padrão; implementação pendente)
 - **Data:** 23/12/2026
 
 ## Contexto
@@ -113,7 +113,12 @@ guarda a senha (ADRs 0025 e 0027). O agente então sobe sozinho, mas a escolha e
 
 ## Decisão
 
-Proposta, à espera da escolha do dono: **opção B, desligada por padrão; até ela ficar pronta, vale a A.**
+**Opção B, aceita pelo dono em 23/12/2026.** Até ela ficar pronta, vale a A. A decisão fixa quatro pontos:
+
+- **Desligada por padrão.** Instalar ou atualizar não liga o modo; só uma escolha explícita no PC liga.
+- **Confirmação no celular** a cada conexão, com a passkey.
+- **Só a tela de entrada.** A conexão mostra essa tela e digita nela, e não alcança mais nada.
+- **Acaba no logon.** Quando alguém entra no Windows, a conexão fecha.
 
 A B entrega o que falta depois de uma queda, que é digitar a senha, sem guardá-la e sem tirar do Windows a tarefa de
 proteger a conta. A C só acrescenta TV e arquivos antes do logon, e cobra por isso o poder total sobre o PC.
@@ -146,7 +151,7 @@ Na B:
 Na C, além dos itens 9 a 13: cada função do agente recusa agir antes do logon sem uma permissão própria, e a atualização
 nunca executa como serviço algo que um usuário comum possa alterar.
 
-### Primeira fatia, se a escolha for a B
+### Primeira fatia
 
 O serviço passa a **reconhecer** a tela de entrada sem ninguém logado e registra no log que o modo abriria ou por que
 não. Não lança ajudante, não cria pipe e não abre rede, então nada fica mais exposto, e a regra que decide tudo é
@@ -161,7 +166,8 @@ conferida cedo num PC real. São seis arquivos, em `apps/agent/`:
 | `tests/test_secure_desktop_win32.py` | A leitura das sessões, com falha em uma delas |
 | `README.md` | O roteiro do teste com reinício e corte de energia |
 
-Depois, cada uma num PR: a prova própria, o ajudante na tela de entrada, a peça de rede, a API, o instalador e o app.
+Depois vêm a prova própria, o ajudante na tela de entrada, a peça de rede, a API, o instalador e o app. As partes, a
+ordem e o teste que prova cada uma estão no [plano de implementação](../docs/plans/prelogon-access.md).
 
 ## Consequências
 
