@@ -628,6 +628,38 @@ describe('PwaUpdateService', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
+    // Assigning an address that has a fragment, over the same page, only moves to the fragment.
+    it.each([
+      ['/convite#abc', '/convite#abc', []],
+      ['/treino/#a', '/treino#a', []],
+      ['/convite#abc', '/convite#def', ['/convite#def']],
+      ['/conectar?x=1', '/conectar?x=1#def', ['/conectar?x=1#def']],
+    ])(
+      'really reloads when the route that failed is the open address with a fragment (%s, %s)',
+      async (open, failed, written) => {
+        const { service } = setup({});
+        await flush();
+        const url = new URL(open, 'http://localhost');
+        const assign = vi.fn();
+        const reload = vi.fn();
+        vi.spyOn(window, 'location', 'get').mockReturnValue({
+          assign,
+          reload,
+          pathname: url.pathname,
+          search: url.search,
+          hash: url.hash,
+        } as unknown as Location);
+        const replace = vi.spyOn(window.history, 'replaceState').mockImplementation(() => undefined);
+
+        expect(service.recoverFromStaleShell(failed)).toBe(true);
+        await flush();
+
+        expect(assign).not.toHaveBeenCalled();
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(replace.mock.calls.map((call) => call[2])).toEqual(written);
+      },
+    );
+
     it('goes straight to the route that failed, and only to paths inside the app', async () => {
       const { service } = setup({});
       await flush();

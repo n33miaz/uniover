@@ -222,6 +222,16 @@ function guardActive(win: Window, key: string, windowMs: number): boolean {
  * página com a tela limpa; havendo trabalho, adiam e deixam o aviso à vista até um momento seguro. Eles nunca ativam um worker
  * que espera, e o último recurso (desfazer registro e precache) só roda com uma única aba aberta.
  */
+/** `target` tem fragmento e, fora dele, é o mesmo endereço de `current`. */
+function differsOnlyInFragment(current: string, target: string): boolean {
+  if (!target.includes('#')) return false;
+  const page = (address: string): string => {
+    const url = new URL(address, 'http://page.invalid');
+    return `${url.pathname}${url.search}`;
+  };
+  return page(current) === page(target);
+}
+
 @Injectable({ providedIn: 'root' })
 export class PwaUpdateService {
   private readonly win = inject(DOCUMENT).defaultView;
@@ -1566,7 +1576,11 @@ export class PwaUpdateService {
       const target = resume ?? withScopeSlash(current);
       // Sem destino guardado (ou guardado há tempo demais), recarrega o endereço atual; se ele for a raiz de um módulo sem a
       // barra final, vai para a forma com barra, que fica dentro do escopo do app instalado.
-      if (resume || target !== current) location.assign(target);
+      if (differsOnlyInFragment(current, target)) {
+        // Atribuir um endereço com fragmento sobre a mesma página só rola até ele: nada carrega.
+        if (target !== current) win.history.replaceState(win.history.state, '', target);
+        location.reload();
+      } else if (resume || target !== current) location.assign(target);
       else location.reload();
     } catch {
       // Só mostra erro se o recarregamento em si falhou; senão o toque sempre termina numa página nova.
