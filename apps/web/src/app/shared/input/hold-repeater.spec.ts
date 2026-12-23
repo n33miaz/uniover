@@ -138,5 +138,34 @@ describe('HoldRepeater', () => {
       add.mockRestore();
       remove.mockRestore();
     });
+
+    it('pairs the pagehide listeners across restart, stop and pagehide', () => {
+      const view = document.defaultView!;
+      const add = vi.spyOn(view, 'addEventListener');
+      const remove = vi.spyOn(view, 'removeEventListener');
+      const listeners = (spy: typeof add | typeof remove) =>
+        spy.mock.calls.filter(([type]) => type === 'pagehide').map(([, listener]) => listener);
+      const action = vi.fn();
+      const repeater = new HoldRepeater(action, 400, 250);
+
+      repeater.start();
+      repeater.start();
+      expect(listeners(add)).toHaveLength(2);
+      expect(listeners(remove)).toEqual(listeners(add).slice(0, 1));
+      repeater.stop();
+      repeater.stop();
+      expect(listeners(remove)).toEqual(listeners(add));
+
+      repeater.start();
+      vi.advanceTimersByTime(400);
+      view.dispatchEvent(new Event('pagehide'));
+      expect(listeners(add)).toHaveLength(3);
+      expect(listeners(remove)).toEqual(listeners(add));
+      vi.advanceTimersByTime(5_000);
+      expect(action).toHaveBeenCalledTimes(1);
+
+      add.mockRestore();
+      remove.mockRestore();
+    });
   });
 });
