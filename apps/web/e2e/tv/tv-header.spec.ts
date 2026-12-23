@@ -1537,7 +1537,7 @@ test.describe('aviso passageiro', () => {
     expect(leaving.removed, 'e depois saiu').toBe(true);
   });
 
-  test('fica logo abaixo do cabeçalho e, com a linha do motivo, abaixo dela (sem tapar o "Tentar de Novo")', async ({
+  test('fica logo abaixo do cabeçalho e dá lugar à linha do motivo, com o "Tentar de Novo", quando o agente cai', async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1553,16 +1553,14 @@ test.describe('aviso passageiro', () => {
     const bottom = (await keyButton(page, 'Mudo').boundingBox())!;
     expect(alone.y + alone.height).toBeLessThan(bottom.y);
 
-    // O agente cai com o aviso ainda na tela: a linha do motivo entra e o aviso desce para baixo dela.
+    // O agente cai com o aviso ainda na tela: um aviso por vez, e a linha do motivo, que pede uma ação, fica no lugar dele.
     tv.state = { ...tv.state, agentOnline: false, connection: 'disconnected', volume: null };
     await emitSse(page, 'tv.state', tv.state);
     const row = page.locator('.reason-row');
+    await expect(row.locator('.reason')).toBeVisible();
     await expect(row.getByRole('button', { name: 'Tentar de Novo' })).toBeVisible();
-    await expect(toast).toBeVisible();
-    const reason = (await row.boundingBox())!;
-    const below = (await toast.boundingBox())!;
-    expect(below.y).toBeGreaterThanOrEqual(reason.y + reason.height);
-    expect(below.y - (reason.y + reason.height)).toBeLessThanOrEqual(16);
+    // Prazo curto de propósito: sozinho o aviso só sairia depois de 6 s, e aqui ele sai porque a linha entrou.
+    await expect(toast).toHaveCount(0, { timeout: 1000 });
   });
 
   test('um aviso por vez: o novo troca o texto do anterior, e o mesmo repetido não recomeça', async ({

@@ -324,8 +324,14 @@ test.describe('duas TVs', () => {
     await hidden.click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('heading', { level: 1, name: 'Raphael' })).toBeVisible();
-    // O controle deve mostrar o estado indisponível da TV escolhida
-    await expect(page.locator('app-tv-status-strip').getByText('PC desligado')).toBeVisible();
+    // Um aviso por vez: a oferta da outra TV pede uma ação e vem antes da faixa; o PC desligado continua dito no cabeçalho.
+    const offer = page.locator('.other-tv');
+    await expect(offer.getByText('Outra TV está disponível: Casa.')).toBeVisible();
+    await expect(offer.getByRole('button', { name: 'Usar Esta TV' })).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /^Estado do controle: PC Desligado/ }),
+    ).toBeVisible();
+    await expect(page.locator('app-tv-status-strip')).toHaveCount(0);
   });
 
   test.describe('foco quando a lista renova com atraso', () => {
