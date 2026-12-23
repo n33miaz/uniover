@@ -11,27 +11,21 @@
       <ul class="tvs ui-group ui-rise">
         @for (tv of list; track tv.id) {
           <li>
-            <button
-              #rowButton
-              type="button"
-              class="ui-row"
-              [attr.aria-haspopup]="'dialog'"
-              (click)="openSheet(tv, rowButton)"
-            >
-              <span class="ui-tile"><app-settings-glyph name="tv" /></span>
-              <span class="ui-row-text">
-                <span class="ui-row-title">{{ tv.name }}</span>
-                <span class="ui-row-sub">{{ computerText(tv) }}</span>
-              </span>
-              @if (stateOf(tv); as state) {
-                <span
-                  class="chip ui-chip"
-                  [class.accent]="state.tone === 'accent'"
-                  [class.warn]="state.tone === 'warn'"
-                  >{{ state.label }}</span
-                >
-              }
-            </button>
+            @if (isOwnTv(tv)) {
+              <button
+                #rowButton
+                type="button"
+                class="ui-row"
+                [attr.aria-haspopup]="'dialog'"
+                (click)="openSheet(tv, rowButton)"
+              >
+                <ng-container *ngTemplateOutlet="row; context: { $implicit: tv }" />
+              </button>
+            } @else {
+              <div class="ui-row">
+                <ng-container *ngTemplateOutlet="row; context: { $implicit: tv }" />
+              </div>
+            }
           </li>
         }
       </ul>
@@ -103,3 +97,19 @@
     (closed)="sheetClosed($event)"
   />
 }
+
+<ng-template #row let-tv>
+  <span class="ui-tile"><app-settings-glyph name="tv" /></span>
+  <span class="ui-row-text">
+    <span class="ui-row-title">{{ tv.name }}</span>
+    <span class="ui-row-sub">{{ computerText(tv) }}</span>
+  </span>
+  @if (stateOf(tv); as state) {
+    <span
+      class="chip ui-chip"
+      [class.accent]="state.tone === 'accent'"
+      [class.warn]="state.tone === 'warn'"
+      >{{ state.label }}</span
+    >
+  }
+</ng-template>
