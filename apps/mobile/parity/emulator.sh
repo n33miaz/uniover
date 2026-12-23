@@ -5,6 +5,9 @@ cd "$(dirname "$0")"
 
 adb install -r "${APK:?set APK to the path of the app}"
 
+# A width of 1080 px is a whole number of CSS pixels at this density (360), the only kind the browser can copy.
+adb shell wm density "${DENSITY:-480}"
+
 # The site uses the system font. The browser must draw with the emulator's own, or every text would have another width.
 fonts="$HOME/.local/share/fonts/android"
 mkdir -p "$fonts" "$HOME/.config/fontconfig"

@@ -13,7 +13,7 @@ For each address in `routes.json`:
 | Final path, title, `theme-color`, commit from `/health/version` | equal |
 | Scripts and stylesheets, chunks loaded on demand included | equal |
 | Visible elements: tag, role, classes, text (times of day removed) | equal |
-| Boxes of landmarks (`main`, `header`, `nav`, `h1`, `form`...) | within `--box-tolerance` px |
+| Boxes of landmarks (`main`, `header`, `nav`, `section`, headings, `form`...) | within `--box-tolerance` px |
 | Screenshots | reported and uploaded, never the verdict |
 
 The browser copies the viewport, pixel ratio, system bar insets, language, time zone, color scheme and motion
@@ -35,6 +35,7 @@ The run fails too when the app opens anything other than the site (its offline p
 | `--settle-ms`, `--timeout-ms` | `1500`, `60000` | |
 | `--package`, `--out` | `br.uniover.app`, `results` | |
 
+`emulator.sh` also reads `DENSITY` (default 480, so that the width in CSS pixels is a whole number).
 The workflow also takes `apk_tag` and `api_level` (the app's target; a test keeps them together).
 
 ## Test
