@@ -14,7 +14,7 @@ namespace UniOver.IntegrationTests.Audit;
 [Collection(PostgresGroup.Name)]
 public sealed class AppendOnlyTests(PostgresFixture postgres)
 {
-    private const string Runtime = PostgresFixture.RuntimeRole;
+    private static string Runtime => PostgresFixture.RuntimeRole;
 
     private static readonly string[] Privileges = ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"];
 
@@ -208,12 +208,12 @@ public sealed class AppendOnlyTests(PostgresFixture postgres)
 
     // Prova de que a guarda morde: sem a exceção o mesmo SQL de concessões devolve o DELETE.
 
-    private const string OldGrants = """
+    private static string OldGrants => $"""
         DO $$
         BEGIN
-          GRANT USAGE ON SCHEMA scratch TO uniover_app;
-          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA scratch TO uniover_app;
-          ALTER DEFAULT PRIVILEGES IN SCHEMA scratch GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO uniover_app;
+          GRANT USAGE ON SCHEMA scratch TO {Runtime};
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA scratch TO {Runtime};
+          ALTER DEFAULT PRIVILEGES IN SCHEMA scratch GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {Runtime};
         END
         $$;
         """;
@@ -277,7 +277,7 @@ public sealed class AppendOnlyTests(PostgresFixture postgres)
     public void GrantExecuteSql_NamesTheFunctionAndValidatesIdentifiers()
     {
         RuntimeRoleGrants.GrantExecuteSql("tv", "purge_audit")
-            .Should().Contain("GRANT EXECUTE ON FUNCTION \"tv\".\"purge_audit\"(integer) TO \"uniover_app\"");
+            .Should().Contain($"GRANT EXECUTE ON FUNCTION \"tv\".\"purge_audit\"(integer) TO \"{Runtime}\"");
 
         var bad = () => RuntimeRoleGrants.GrantExecuteSql("tv", "f(); DROP SCHEMA tv");
         bad.Should().Throw<ArgumentException>();
