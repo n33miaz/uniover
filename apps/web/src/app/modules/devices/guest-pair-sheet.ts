@@ -15,7 +15,12 @@ import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import type { SessionState } from '../../core/session/session-state';
-import { leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
+import {
+  closeDialog,
+  leaveDialog,
+  onDialogBackdropClick,
+  restoreDialogFocus,
+} from '../../shared/ui/dialog-motion';
 import { type ApprovedPc, DevicesApi } from './devices-api';
 import { MAX_TV_NICKNAME, formatCodeInput, isValidTvNickname, normalizeCode } from './pairing-code';
 
@@ -57,6 +62,7 @@ export class GuestPairSheet {
   private readonly authApi = inject(AuthApi);
   private readonly connectivity = inject(ConnectivityService);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private opener: Element | null = null;
 
   readonly initialCode = input('');
   /** A conta tem o módulo da TV: o PC pode virar a TV própria dela e a folha pergunta o nome. */
@@ -96,6 +102,7 @@ export class GuestPairSheet {
     afterNextRender(() => {
       // showModal prende o foco na folha, deixa o resto da tela inerte e trata o Esc.
       const dialog = this.dialog().nativeElement;
+      this.opener = document.activeElement;
       dialog.showModal();
       onDialogBackdropClick(dialog, () => this.cancel());
     });
@@ -126,7 +133,7 @@ export class GuestPairSheet {
 
   protected cancel(event?: Event): void {
     event?.preventDefault(); // quem tira a folha do DOM é a página; evita o fechamento duplo do navegador
-    if (!this.busy()) this.leave();
+    if (!this.busy()) this.leave(() => this.closed.emit());
   }
 
   protected async approve(event: Event): Promise<void> {
@@ -180,14 +187,19 @@ export class GuestPairSheet {
   }
 
   private finish(outcome: GuestPairOutcome): void {
-    this.leaving.set(true);
-    leaveDialog(this.dialog().nativeElement, () => this.done.emit(outcome));
+    this.leave(() => this.done.emit(outcome));
   }
 
-  private leave(): void {
+  /** Toca a descida da folha, fecha, devolve o foco e só então avisa a página. */
+  private leave(then: () => void): void {
     if (this.leaving()) return;
     this.leaving.set(true);
-    leaveDialog(this.dialog().nativeElement, () => this.closed.emit());
+    const dialog = this.dialog().nativeElement;
+    leaveDialog(dialog, () => {
+      closeDialog(dialog);
+      restoreDialogFocus(this.opener);
+      then();
+    });
   }
 
   private errorText(problem: ApiProblem | null, fallback: string): string {
