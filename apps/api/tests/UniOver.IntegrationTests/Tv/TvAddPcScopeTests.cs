@@ -201,6 +201,29 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
         (await tv.CommandAudit.CountAsync(a => a.AgentId == mine.Slug, Ct)).Should().Be(0, "nothing was added by this request");
     }
 
+    [Fact]
+    public async Task Move_WhenAnotherRequestTakesThePcFirst_AnswersInUse_AndKeepsTheTvWhereItWas()
+    {
+        var race = new Race();
+        await using var app = await TvApp.StartAsync(postgres, Racing(race));
+        using var authenticator = new VirtualAuthenticator();
+        await app.RegisterOwnerPasskeyAsync(authenticator);
+        await app.ConfirmOwnerActionAsync(authenticator, BindAction);
+        var mine = await app.PairAsync("Notebook");
+        var free = await app.PairAsync("Desktop");
+        await app.ExecuteSqlAsync($"DELETE FROM tv.tvs WHERE agent_slug IN ('{mine.Slug}', '{free.Slug}')");
+        var id = await CreateTvAsync(app, mine.Slug);
+        race.BeforeSaving = () => app.ExecuteSqlAsync(InsertTv(free.Slug));
+
+        // The setting makes this request write its audit line, which is where the other request gets in.
+        using var response = await app.SendAsync(
+            HttpMethod.Patch, $"/api/v1/tv/tvs/{id}", new { agentSlug = free.Slug, allowBackgroundAppClosing = true }, "");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await using var tv = app.Db();
+        (await tv.Tvs.Where(t => t.Id == id).Select(t => t.AgentSlug).SingleAsync(Ct)).Should().Be(mine.Slug);
+    }
+
     private static async Task<Guid> CreateTvAsync(TvApp app, string agentSlug)
     {
         using var created = await app.PostAsync("/api/v1/tv/tvs", new { agentSlug, name = "TV da Sala" });

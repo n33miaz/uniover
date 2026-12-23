@@ -83,26 +83,26 @@ internal sealed class BindAgentHandler(
 {
     /// <summary>
     /// Passa o controle da TV para o computador escolhido. Devolve a configuração nova, ou nulo quando o computador não
-    /// existe entre os pareados ou foi revogado (nada é gravado). A troca e a linha da trilha saem no mesmo
+    /// existe entre os pareados ou foi revogado (nada é gravado). <c>AgentInUse</c> diz que ele já controla outra TV. A troca e a linha da trilha saem no mesmo
     /// <c>SaveChanges</c>: não há troca sem registro de quem a fez, nem registro de uma troca que não houve. Salvar o
     /// mesmo computador que já estava não grava nem registra nada. Se dois
     /// primeiros salvamentos chegam juntos e o índice único barra o segundo, ele relê a linha que ficou e aplica a regra
     /// normal (igual: nada a gravar; diferente: o último vence), sem erro.
     /// </summary>
-    public async Task<TvConfigResponse?> HandleAsync(BindAgentCommand command, CancellationToken cancellationToken)
+    public async Task<(TvConfigResponse? Config, bool AgentInUse)> HandleAsync(BindAgentCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         if (!BindAgentValidator.IsPlausibleSlug(command.AgentSlug))
         {
-            return null;
+            return (null, false);
         }
 
         // Só vale quem está pareado e não foi revogado; a mesma recusa serve para "nunca existiu" e "revogado".
         var listing = await directory.FindAsync(command.AgentSlug, cancellationToken);
         if (listing is null || listing.Revoked)
         {
-            return null;
+            return (null, false);
         }
 
         var now = time.GetUtcNow();
@@ -116,7 +116,13 @@ internal sealed class BindAgentHandler(
             var existing = await db.Tvs.SingleOrDefaultAsync(t => t.IsDefault, cancellationToken);
             if (!await CanBindAsync(command.Origin.UserId, existing, listing.Slug, cancellationToken))
             {
-                return null;
+                return (null, false);
+            }
+
+            // Asked again on the retry: a save that lost the PC to another TV ends up here.
+            if (await db.Tvs.AnyAsync(t => !t.IsDefault && t.AgentSlug == listing.Slug, cancellationToken))
+            {
+                return (null, true);
             }
 
             if (existing is null)
@@ -186,7 +192,7 @@ internal sealed class BindAgentHandler(
             await ReconcileCleanupAsync(previousSlug, tv.AgentSlug, cancellationToken);
         }
 
-        return await view.ReadAsync(binding, command.Origin.UserId, cancellationToken);
+        return (await view.ReadAsync(binding, command.Origin.UserId, cancellationToken), false);
     }
 
     /// <summary>
@@ -272,6 +278,7 @@ internal static class BindAgentEndpoint
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> HandleAsync(
@@ -303,7 +310,12 @@ internal static class BindAgentEndpoint
             return TvProblems.Unauthenticated();
         }
 
-        var updated = await handler.HandleAsync(new BindAgentCommand(origin, request!.AgentSlug!, name), cancellationToken);
+        var (updated, agentInUse) = await handler.HandleAsync(new BindAgentCommand(origin, request!.AgentSlug!, name), cancellationToken);
+        if (agentInUse)
+        {
+            return TvProblems.AgentInUse();
+        }
+
         return updated is null
             ? ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
             {
