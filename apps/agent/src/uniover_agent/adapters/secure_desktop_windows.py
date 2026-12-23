@@ -468,7 +468,10 @@ if sys.platform == "win32":
     _WAIT_OBJECT_0: Final = 0
     _WAIT_TIMEOUT: Final = 0x102
     _GENERIC_ALL: Final = 0x10000000
+    _GENERIC_READ: Final = 0x80000000
     _GENERIC_WRITE: Final = 0x40000000
+    _FILE_SHARE_READ: Final = 0x1
+    _FILE_SHARE_ALL: Final = 0x1 | 0x2 | 0x4  # ler, gravar e remover
     _UOI_NAME: Final = 2
     _ERROR_PIPE_BUSY: Final = 231
     _OPEN_EXISTING: Final = 3
@@ -890,12 +893,17 @@ if sys.platform == "win32":
         def close(self, handle: int) -> None:
             _user32.CloseDesktop(handle)
 
+    # A leitura que quem criou o segredo mantém aberta enquanto ele vale, por nome de sempre.
+    _held_secrets: dict[Path, int] = {}
+
     def write_secret(session: int, user_sid: str, folder: Path | None = None) -> bytes:
         """Um segredo novo por início do ajudante: SYSTEM grava, só o usuário da sessão lê. Um
         anterior que outro programa mantém aberto fica na pasta sem valer (o ajudante só aceita o
         que devolve aqui), e o novo leva um número maior que o de todos os que ficaram."""
         base = secret_path(session, folder)
         base.parent.mkdir(parents=True, exist_ok=True)
+        if held := _held_secrets.pop(base, None):
+            _kernel32.CloseHandle(held)
         for _number, path in secret_files(session, folder):
             try:
                 path.unlink(missing_ok=True)
@@ -907,17 +915,22 @@ if sys.platform == "win32":
         for number in range(first, first + SECRET_NAME_TRIES):
             path = base.with_name(f"session-{int(session)}-{number}.key") if number else base
             try:
-                _create_secret(path, user_sid, value)
+                held = _create_secret(path, user_sid, value)
                 break
             except OSError:
                 if number == first + SECRET_NAME_TRIES - 1:
                     raise
+        if held:
+            _held_secrets[base] = held
         return value
 
-    def _create_secret(path: Path, user_sid: str, value: bytes) -> None:
+    def _create_secret(path: Path, user_sid: str, value: bytes) -> int | None:
+        """Grava o segredo e devolve uma leitura aberta dele: enquanto ela existir, o Windows recusa
+        quem tentar abrir o arquivo só para si. Ela divide tudo, inclusive a remoção, e fecha com o
+        processo. Sem ela (`None`) o segredo vale do mesmo jeito."""
         with _security_attributes(secret_sddl(user_sid)) as attributes:
             handle = _kernel32.CreateFileW(
-                str(path), _GENERIC_WRITE, 0, ctypes.byref(attributes), _CREATE_NEW,
+                str(path), _GENERIC_WRITE, _FILE_SHARE_READ, ctypes.byref(attributes), _CREATE_NEW,
                 _FILE_ATTRIBUTE_NORMAL, None,
             )  # fmt: skip
         if handle == INVALID_HANDLE or not handle:
@@ -929,6 +942,15 @@ if sys.platform == "win32":
                 _kernel32.WriteFile(handle, data, len(data), ctypes.byref(written), None),
                 "WriteFile(segredo)",
             )
+            # Antes de fechar a gravação: não sobra um instante sem ninguém no arquivo.
+            held = _kernel32.CreateFileW(
+                str(path), _GENERIC_READ, _FILE_SHARE_ALL, None, _OPEN_EXISTING,
+                _FILE_ATTRIBUTE_NORMAL, None,
+            )  # fmt: skip
+            if held == INVALID_HANDLE or not held:
+                _log.warning("%s sem leitura mantida (erro %s)", path.name, ctypes.get_last_error())
+                return None
+            return int(held)
         finally:
             _kernel32.CloseHandle(handle)
 
