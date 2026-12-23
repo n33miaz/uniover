@@ -18,7 +18,13 @@ export type Decision =
   /** Servidor aceitou (2xx), inclusive resposta reaproveitada do reenvio. */
   | { readonly action: 'done'; readonly replayed: boolean }
   /** Tentar de novo depois de `delayMs`; não conta como falha definitiva. */
-  | { readonly action: 'retry'; readonly delayMs: number; readonly reason: string }
+  | {
+      readonly action: 'retry';
+      readonly delayMs: number;
+      readonly reason: string;
+      /** O servidor atendeu e falhou neste pedido (500): conta para o limite de respostas assim do item. */
+      readonly serverError?: true;
+    }
   /** 401: manter na fila e esperar sessão; nunca descartar. */
   | { readonly action: 'auth' }
   /** Recusa de negócio: o item fica `failed`, visível, e os demais seguem. */
@@ -53,8 +59,61 @@ export function parseRetryAfterMs(value: string | undefined, nowMs: number): num
 }
 
 /**
+ * O 5xx fala do pedido (o servidor atendeu e falhou), e não da disponibilidade? Ficam de fora 502, 503 e 504 e a faixa
+ * 520 a 530, com que a borda da rede avisa que não alcançou o servidor.
+ */
+function isServerErrorOfItsOwn(status: number): boolean {
+  if (status === 502 || status === 503 || status === 504) return false;
+  return status >= 500 && !(status >= 520 && status <= 530);
+}
+
+/** Quantas respostas de erro do próprio servidor um item junta, e por quanto tempo, antes de virar `failed`. */
+export interface ServerErrorLimits {
+  readonly answers: number;
+  /** Tempo mínimo (ms) desde a primeira delas. */
+  readonly spanMs: number;
+}
+
+/** As duas condições valem juntas: só a contagem chegaria ao limite em poucos minutos de uma queda comum. */
+export const DEFAULT_SERVER_ERROR_LIMITS: ServerErrorLimits = {
+  answers: 8,
+  spanMs: 30 * 60_000,
+};
+
+/** O que o item guarda sobre as respostas de erro do próprio servidor. */
+export interface ServerErrorCount {
+  readonly serverErrors: number;
+  readonly firstServerErrorAt: number;
+}
+
+/**
+ * Soma mais uma resposta de erro do próprio servidor. Sem contagem guardada começa do zero; um primeiro instante no
+ * futuro (o relógio recuou) recomeça o intervalo a partir de agora.
+ */
+export function countServerError(
+  previous: Partial<ServerErrorCount>,
+  nowMs: number,
+): ServerErrorCount {
+  const first = previous.firstServerErrorAt;
+  return {
+    serverErrors: (previous.serverErrors ?? 0) + 1,
+    firstServerErrorAt: first === undefined || first > nowMs ? nowMs : first,
+  };
+}
+
+/** Os dois limites foram atingidos. */
+export function reachedServerErrorLimits(
+  count: ServerErrorCount,
+  limits: ServerErrorLimits,
+  nowMs: number,
+): boolean {
+  return count.serverErrors >= limits.answers && nowMs - count.firstServerErrorAt >= limits.spanMs;
+}
+
+/**
  * Classificação única do resultado de um envio (função pura). Regras:
  * - rede, tempo esgotado, 408 e 5xx (inclusive 502/503 do Render acordando) → tentar de novo com backoff;
+ *   500 e os outros 5xx que não falam de disponibilidade levam a marca `serverError`, que o motor conta por item;
  * - 429 → respeita `Retry-After`; 409 `idempotency-in-progress` → tentar de novo em poucos segundos;
  * - 401 → fica na fila esperando sessão; **nada** é descartado por 401;
  * - qualquer outro 4xx (400, 404, 422, 409 de negócio...) → falha definitiva do item, que não trava os demais.
@@ -89,7 +148,8 @@ export function classifyResult(
     return { action: 'retry', delayMs: backoff(), reason: 'server-waking' };
   }
   if (status === 408 || status >= 500) {
-    return { action: 'retry', delayMs: backoff(), reason: `http-${status}` };
+    const retry = { action: 'retry', delayMs: backoff(), reason: `http-${status}` } as const;
+    return isServerErrorOfItsOwn(status) ? { ...retry, serverError: true } : retry;
   }
   const detail = outcome.problemType ? `${status}:${outcome.problemType}` : String(status);
   return { action: 'failed', reason: `http-${detail}` };

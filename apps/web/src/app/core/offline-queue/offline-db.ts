@@ -4,7 +4,7 @@ import { accountDatabaseName } from '../session/account-id';
 
 /**
  * `pending`: espera envio (inclui o que aguarda a próxima tentativa) · `sending`: em voo agora · `failed`: o
- * servidor recusou de forma definitiva; fica visível para o usuário decidir.
+ * servidor recusou de forma definitiva, ou falhou nele até o limite do motor; fica visível para o usuário decidir.
  */
 export type OutboxStatus = 'pending' | 'sending' | 'failed';
 
@@ -33,6 +33,13 @@ export interface OutboxItem {
    * revisão que mandou ainda for a mesma quando a resposta chega.
    */
   readonly revision: number;
+  /**
+   * Quantas vezes o próprio servidor falhou neste item (500), sem contar rede nem indisponibilidade. Ausente vale zero.
+   * Fora dos índices, como o campo seguinte: não muda a versão do banco.
+   */
+  readonly serverErrors?: number;
+  /** Instante (ms) da primeira dessas respostas. */
+  readonly firstServerErrorAt?: number;
 }
 
 export interface MetaRow {

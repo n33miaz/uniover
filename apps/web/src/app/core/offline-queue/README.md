@@ -69,7 +69,7 @@ O navegador é um só, mas as contas são várias (o dono testando como convidad
    defesa contra duplicata; o handler continua idempotente por ele mesmo com o filtro de idempotência.
 2. **`Idempotency-Key` é a rede de segurança.** A chave é o `id` do item da fila e é a mesma em **todas** as
    tentativas do mesmo item. O servidor guarda a resposta por chave (e por usuário) e a devolve no reenvio.
-   Sem resposta definitiva (rede, tempo esgotado, 5xx) a chave nunca muda. O reenvio manual de um item **recusado**
+   Enquanto o motor tenta (rede, tempo esgotado, 5xx) a chave nunca muda. O reenvio manual de um item `failed`
    (`retry`) ganha id novo, no mesmo lugar da fila: com a chave antiga o servidor devolveria a recusa guardada sem
    avaliar de novo. Por isso o handler precisa ser idempotente pelo id de negócio (item 1).
 3. **Lápide em vez de apagar**, nos registros sincronizáveis: apagar vira uma escrita (`DELETE` ou campo
@@ -88,8 +88,14 @@ O navegador é um só, mas as contas são várias (o dono testando como convidad
   _fallback_ para uma execução por aba).
 - **FIFO**. Erro de infraestrutura interrompe a passagem e agenda a próxima, para não furar a fila nem martelar
   o servidor: rede, 5xx, 408, 502/503 do Render acordando, 429 (respeita `Retry-After`) e 409
-  `idempotency-in-progress` voltam com _backoff_ `min(2 s × 2^n, 5 min)` e jitter de ±20%. **Nunca desiste por
-  tempo.**
+  `idempotency-in-progress` voltam com _backoff_ `min(2 s × 2^n, 5 min)` e jitter de ±20%. **Nunca desiste
+  por indisponibilidade**, dure o que durar.
+- **Erro do próprio servidor no item** (500 e os 5xx que não falam de disponibilidade) também volta com _backoff_, mas é
+  contado por item: com **8 respostas** assim **e 30 minutos** desde a primeira (`SERVER_ERROR_LIMITS`), o item vira
+  `failed` com o motivo `http-<status>` e a fila segue, com a mesma regra de uma recusa. Não contam nem zeram a
+  contagem: rede, 408, 429, 401, `idempotency-in-progress`, 502, 503, 504 e 520 a 530 (a borda não alcançou o servidor).
+  A contagem fica no item (`serverErrors`, `firstServerErrorAt`), sobrevive ao recarregamento e recomeça do zero ao
+  editar ou ao tentar de novo à mão. Se o primeiro instante estiver no futuro (o relógio recuou), o intervalo recomeça.
 - **401** mantém o item (pendente, sem contar como falha) e espera sessão: a renovação é do interceptador.
 - **Recusa de negócio** (400, 404, 422 e outros 4xx) marca o item `failed`: continua visível para o usuário
   (`retry`, com chave nova, ou `discard`) e **não** trava os demais.

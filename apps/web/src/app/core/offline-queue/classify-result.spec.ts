@@ -85,6 +85,22 @@ describe('classifyResult', () => {
     expect(decision.action).toBe('retry');
   });
 
+  it.each([500, 501, 505, 507])('marks %i as a server error of the item', (status) => {
+    expect(classifyResult(response(status), context)).toEqual({
+      action: 'retry',
+      delayMs: 2_000,
+      reason: `http-${status}`,
+      serverError: true,
+    });
+  });
+
+  it.each([408, 429, 502, 503, 504, 520, 522, 530])(
+    'does not mark %i, which is about availability',
+    (status) => {
+      expect(classifyResult(response(status), context)).not.toHaveProperty('serverError');
+    },
+  );
+
   it('recognizes Render waking up (502/503 with the routing header)', () => {
     expect(
       classifyResult(response(503, { 'x-render-routing': 'hibernate-wake' }), context),

@@ -1,6 +1,7 @@
 import { BrowserContext, Page } from '@playwright/test';
 import { OWNER, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
+import { openTraining, startTraining } from '../training/support/training-pages';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -17,6 +18,8 @@ type Mode = 'up' | 'down' | 'waking' | 'lose-one-response';
 
 interface OrdersServer {
   mode: Mode;
+  /** Chaves em que o próprio servidor falha sempre (500), qualquer que seja o modo. */
+  readonly failing: Set<string>;
   /** Quantas vezes o manipulador de cada chave executou de verdade (o que gravaria no banco). */
   readonly executions: Map<string, number>;
   /** Resposta guardada por chave: é o que um servidor idempotente devolve no reenvio. */
@@ -29,6 +32,7 @@ interface OrdersServer {
 async function mockOrdersApi(context: BrowserContext): Promise<OrdersServer> {
   const server: OrdersServer = {
     mode: 'up',
+    failing: new Set(),
     executions: new Map(),
     stored: new Map(),
     hits: [],
@@ -58,6 +62,11 @@ async function mockOrdersApi(context: BrowserContext): Promise<OrdersServer> {
     ) {
       hit('invalid');
       return route.fulfill({ status: 400, body: '' });
+    }
+
+    if (server.failing.has(key)) {
+      hit('server-error');
+      return route.fulfill({ status: 500, body: '' });
     }
 
     const previous = server.stored.get(key);
@@ -96,6 +105,10 @@ async function signIn(page: Page) {
   await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
+  await waitForQueue(page);
+}
+
+async function waitForQueue(page: Page) {
   // O motor hidrata o banco na partida do app: o banco da fila passa a existir.
   await expect
     .poll(() =>
@@ -107,10 +120,17 @@ async function signIn(page: Page) {
     .toBe(true);
 }
 
-/** Grava itens direto no IndexedDB da fila, como se um módulo tivesse enfileirado enquanto estava sem rede. */
-async function insertQueued(page: Page, count: number): Promise<string[]> {
+/**
+ * Grava itens direto no IndexedDB da fila, como se um módulo tivesse enfileirado enquanto estava sem rede. `first` troca
+ * campos do primeiro item.
+ */
+async function insertQueued(
+  page: Page,
+  count: number,
+  first: Record<string, unknown> = {},
+): Promise<string[]> {
   return page.evaluate(
-    async ({ name, count }) => {
+    async ({ name, count, first }) => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(name);
         request.onsuccess = () => resolve(request.result);
@@ -135,6 +155,7 @@ async function insertQueued(page: Page, count: number): Promise<string[]> {
             status: 'pending',
             lastError: null,
             revision: 0,
+            ...(i === 0 ? first : {}),
           });
         }
         tx.oncomplete = () => resolve();
@@ -143,7 +164,7 @@ async function insertQueued(page: Page, count: number): Promise<string[]> {
       db.close();
       return ids;
     },
-    { name: DATABASE, count },
+    { name: DATABASE, count, first },
   );
 }
 
@@ -263,5 +284,44 @@ test.describe('fila de escrita offline', () => {
 
     expect([...server.executions.keys()].sort()).toEqual([...ids].sort());
     expect([...server.executions.values()]).toEqual([1, 1, 1]);
+  });
+
+  test('o item em que o servidor falha sempre aparece nas alterações com erro, e o seguinte chega ao servidor', async ({
+    page,
+    context,
+  }) => {
+    await startTraining(context, page);
+    await waitForQueue(page);
+    // O primeiro item já juntou 6 respostas 500, a primeira há 31 minutos: faltam duas para o limite de 8.
+    const [failing, next] = await insertQueued(page, 2, {
+      attempts: 6,
+      lastError: 'http-500',
+      serverErrors: 6,
+      firstServerErrorAt: Date.now() - 31 * 60_000,
+    });
+    server.failing.add(failing);
+
+    await openTraining(page, '/treino/exercicios');
+    await expect.poll(() => server.hits.length).toBeGreaterThan(0);
+    await networkBack(context);
+
+    await expect.poll(() => server.executions.get(next)).toBe(1);
+    expect(server.hits).toEqual([
+      { key: failing, outcome: 'server-error' },
+      { key: failing, outcome: 'server-error' },
+      { key: next, outcome: 'executed' },
+    ]);
+    await expect.poll(() => queuedIds(page)).toEqual([failing]);
+
+    await page.locator('app-page-top-bar .ring[data-state="failed"]').click();
+    await page
+      .getByRole('dialog', { name: 'Sincronização' })
+      .getByRole('button', { name: 'Ver os Recusados' })
+      .click();
+    const sheet = page.getByRole('dialog', { name: 'Alterações com Erro' });
+    await expect(sheet.getByRole('listitem')).toHaveCount(1);
+    await expect(sheet).toContainText('500');
+    await expect(sheet.getByRole('button', { name: /^Tentar de Novo/ })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: /^Descartar/ })).toBeVisible();
   });
 });
