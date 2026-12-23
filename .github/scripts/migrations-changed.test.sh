@@ -226,6 +226,12 @@ else
   failures=$((failures + 1))
 fi
 
+# Neither does a value with no expression in it.
+for blank in ' ' $'\n\n' $' \t\n  '; do
+  new_case; runs "7:$web1"; migrate_job 7 success
+  expect "a blank MIGRATION_PATHS ($(printf '%q' "$blank")) builds" true "$web1" "$head" MIGRATION_PATHS="$blank"
+done
+
 for bad in SKIP_UNCHANGED=maybe MAX_RUNS=0; do
   total=$((total + 1))
   status=0

@@ -57,7 +57,7 @@ gh() {
     repos/*/actions/runs/20) printf '%s\n' "${FAKE_RUN20:-}" ;;
     # The workflow file blob at HEAD_SHA (FAKE_BLOB_HEAD) and at the head commit of run 20 (FAKE_BLOB_RUN); empty =
     # API error.
-    repos/*/contents/*\?ref=abc123def456)
+    repos/*/contents/*\?ref=abc123def456 | repos/*/contents/*\?ref=4444*)
       [ -n "${FAKE_BLOB_HEAD:-}" ] || return 1
       printf '{"type":"file","sha":"%s"}\n' "$FAKE_BLOB_HEAD"
       ;;
@@ -349,6 +349,34 @@ S_ON=fail cancelled_at_once 'replaced while waiting: fail is red'
 S_ON=fail S_WAIT=off cancelled_at_once 'replaced while waiting: fail is red with WAIT_CI=off'
 S_ON=fail S_TIP='' cancelled_at_once 'cancelled with no job: fail is red whatever the tip is'
 S_TIP='' superseded 'replaced while waiting: stop with an unreadable tip does not go on' 1 no "$never_ran"
+
+# A push run that ended without success and without a ci-ok job is red: a tested tree does not override it. It checks the
+# conclusion in the error line too, because TIMEOUT_MINUTES=0 also exits 1 on a timeout.
+ended_red() {
+  local label="$1" conclusion="$2" jobs="$3"
+  S_ARTIFACTS="$(artifact false 1)" superseded "$label" 1 no "$jobs"
+  total=$((total + 1))
+  if grep -q "^::error::.*'$conclusion'" "$work/stdout" && ! grep -q 'actions/artifacts' "$work/log"; then
+    echo "ok   - $label: reported as $conclusion, no tree looked up"
+  else
+    echo "FAIL - $label: reported as $conclusion, no tree looked up"
+    sed 's/^/       /' "$work/stdout"
+    failures=$((failures + 1))
+  fi
+}
+job_failed='{"jobs":[{"id":1,"name":"web","status":"completed","conclusion":"failure"}]}'
+for conclusion in failure timed_out startup_failure; do
+  for mode in fail stop go; do
+    S_ON="$mode" S_RUN="\"status\":\"completed\",\"conclusion\":\"$conclusion\"" \
+      ended_red "ended $conclusion without ci-ok: $mode is red over a tested tree" "$conclusion" "$never_ran"
+  done
+  S_WAIT=off S_RUN="\"status\":\"completed\",\"conclusion\":\"$conclusion\"" \
+    ended_red "ended $conclusion without ci-ok: WAIT_CI=off is red" "$conclusion" "$never_ran"
+done
+ended_red 'cancelled after a job failed, without ci-ok: red over a tested tree' cancelled "$job_failed"
+S_SHA="$new_tip" ended_red 'cancelled at the branch tip, without ci-ok: red over a tested tree' cancelled "$never_ran"
+S_TIP='' ended_red 'cancelled with an unreadable tip, without ci-ok: red over a tested tree' cancelled "$never_ran"
+S_ARTIFACTS="$(artifact false 1)" superseded 'replaced while waiting: a tested tree still releases the deploy' 0 no "$never_ran"
 
 # WAIT_CI=on, and an empty WAIT_CI, keep waiting: a pending push run is not released and a later green one is.
 wait_on() {

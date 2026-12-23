@@ -29,9 +29,16 @@
 # artifact has not expired, its run is the WORKFLOW of this same repository (a fork's run is ignored), the WORKFLOW file
 # at that run's head commit is the same blob as at HEAD_SHA (a pull request that edits it could upload a forged
 # artifact name) and the latest attempt of that run's ci-ok is green. A push run of HEAD_SHA that completed red always
-# wins: the deploy fails.
+# wins: the deploy fails. The API does not tell which test merge commit a run used, hence the head commit: a pull request
+# with an older WORKFLOW file than HEAD_SHA is no proof and the deploy waits for the push run.
 #
-# WAIT_CI=off: the push run is queried once and only a ci-ok that already completed red stops the deploy. An unfinished
+# Push run that ended without a finished ci-ok (it may have no job at all): its own conclusion decides.
+#   - replaced by a newer commit while it waited (`cancelled`, see "Superseded run"): it proves nothing against the
+#     commit, so a tested tree still releases the deploy (not with ON_SUPERSEDED=fail);
+#   - any other end but `success` (`failure`, `timed_out`, `startup_failure`, or `cancelled` after a job failed, at the
+#     branch tip or with an unreadable answer): red. The deploy fails at once, with WAIT_CI=off too, whatever tree was tested.
+#
+# WAIT_CI=off: the push run is queried once and only one that already completed red stops the deploy. An unfinished
 # or missing push run releases it with a notice, and an API error with a warning: the commit can go live before its own
 # push run ends, and the check that vouches for it is the pull request run.
 #
@@ -162,10 +169,6 @@ while :; do
       state=""
     fi
   fi
-  # A cancelled run without a ci-ok job never gets one: with `fail` there is nothing to wait for.
-  if [ "$on_superseded" = fail ] && [ "$run_state" = "completed cancelled" ] && [ "$state" = pending ]; then
-    state="completed cancelled"
-  fi
   if [ "$on_superseded" != fail ] && [ -n "$run_id" ] && [ "$state" != "completed success" ]; then
     if [ "$run_state" = "completed cancelled" ] && superseded_run "$run_id"; then
       state="superseded"
@@ -175,6 +178,10 @@ while :; do
       sleep "$((poll_seconds < 5 ? poll_seconds : 5))"
       continue
     fi
+  fi
+  # A run that ended without success never gets a green ci-ok: there is nothing to wait for and no tree overrides it.
+  if [[ "$run_state" = completed\ * && "$run_state" != "completed success" && -n "$state" && "$state" != superseded && "$state" != completed\ * ]]; then
+    state="$run_state"
   fi
   if [ "$wait_ci" = off ] && [ "${state%% *}" != completed ]; then
     if [ -n "$state" ]; then
