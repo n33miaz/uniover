@@ -309,4 +309,123 @@ describe('extractVideoUrl', () => {
       );
     });
   });
+
+  describe('unicode punctuation boundaries', () => {
+    it('strips trailing unicode right corner bracket', () => {
+      // Regression: unicode right corner bracket (U+300D) not stripped
+      expect(extractVideoUrl({ text: 'https://youtu.be/abc」' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('strips trailing guillemet right', () => {
+      // Regression: guillemet right (U+00BB) not stripped
+      expect(extractVideoUrl({ text: 'https://youtu.be/abc»' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('strips trailing double angle bracket right', () => {
+      // Regression: double angle bracket right (U+300B) not stripped
+      expect(extractVideoUrl({ text: 'https://youtu.be/abc》' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('extracts URL from within unicode left corner bracket', () => {
+      expect(extractVideoUrl({ text: '「https://youtu.be/abc' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('extracts URL from within guillemets', () => {
+      // Regression: guillemets not stripped from either side
+      expect(extractVideoUrl({ text: '«https://youtu.be/abc»' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('extracts URL from within double angle brackets', () => {
+      // Regression: double angle brackets not stripped from either side
+      expect(extractVideoUrl({ text: '《https://youtu.be/abc》' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+  });
+
+  describe('broken urls across lines', () => {
+    it('returns null for URL split across lines', () => {
+      // Regression: partial URL extracted when split by newline
+      expect(extractVideoUrl({ text: 'https://youtu.be/\nabc' })).toBeNull();
+    });
+
+    it('returns null for URL split across lines with Windows line ending', () => {
+      // Regression: partial URL extracted when split by CRLF
+      expect(extractVideoUrl({ text: 'https://youtu.be/\rabc' })).toBeNull();
+    });
+
+    it('extracts complete URL when not split across lines', () => {
+      expect(extractVideoUrl({ text: 'https://youtu.be/abc\nnext line' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+  });
+
+  describe('multiline text boundaries', () => {
+    it('extracts URL after multiple blank lines', () => {
+      expect(extractVideoUrl({ text: 'First\n\n\nhttps://youtu.be/abc\n\n\nLast' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('extracts URL with Windows line endings', () => {
+      expect(extractVideoUrl({ text: 'Line 1\r\nhttps://youtu.be/abc\r\nLine 3' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('extracts URL with mixed line endings', () => {
+      expect(extractVideoUrl({ text: 'Line 1\nhttps://youtu.be/abc\r\nLine 3' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+  });
+
+  describe('additional adjacent punctuation', () => {
+    it('strips trailing semicolon', () => {
+      expect(extractVideoUrl({ text: 'https://youtu.be/abc;' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('strips trailing colon', () => {
+      expect(extractVideoUrl({ text: 'https://youtu.be/abc:' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('strips trailing comma', () => {
+      expect(extractVideoUrl({ text: 'https://youtu.be/abc,' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('extracts URL after leading colon', () => {
+      expect(extractVideoUrl({ text: 'Link:https://youtu.be/abc' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('extracts URL after leading semicolon', () => {
+      expect(extractVideoUrl({ text: 'See;https://youtu.be/abc' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+
+    it('extracts URL after leading comma', () => {
+      expect(extractVideoUrl({ text: 'Here,https://youtu.be/abc' })).toBe(
+        'https://youtu.be/abc',
+      );
+    });
+  });
 });
