@@ -92,7 +92,7 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       gap: var(--space-2);
       padding: var(--space-2);
       border: 1px solid var(--a-line);
-      border-radius: var(--radius);
+      border-radius: var(--radius-pill);
     }
     .segments [appSkeleton] {
       height: 40px;

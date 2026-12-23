@@ -1,5 +1,6 @@
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { AppearanceService, ThemePreference } from '../../core/session/appearance.service';
+import { SlideSwitch } from '../../shared/ui/slide-switch';
 
 interface ThemeChoice {
   readonly value: ThemePreference;
@@ -12,8 +13,13 @@ interface ThemeChoice {
  */
 @Component({
   selector: 'app-theme-segment',
+  imports: [SlideSwitch],
   template: `
-    <fieldset class="segment">
+    <fieldset
+      [appSlideSwitch]="selected()"
+      [slideCount]="choices.length"
+      (slidePicked)="choose(choices[$event].value)"
+    >
       <legend class="ui-visually-hidden" i18n="@@settings.quick-theme.legend">Tema</legend>
       @for (choice of choices; track choice.value) {
         <label class="option">
@@ -29,20 +35,10 @@ interface ThemeChoice {
       }
     </fieldset>
   `,
+  styleUrl: '../../shared/ui/slide-switch.css',
   styles: `
     :host {
       display: block;
-    }
-    .segment {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 4px;
-      min-width: 0;
-      margin: 0;
-      padding: 4px;
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-      background: var(--a-surface);
     }
     .option {
       position: relative;
@@ -50,13 +46,11 @@ interface ThemeChoice {
       place-items: center;
       min-height: var(--tap);
       padding: 0 var(--space-2);
-      border-radius: var(--radius-sm);
+      border-radius: var(--radius-pill);
       color: var(--a-ink2);
       font-weight: 650;
       cursor: pointer;
-      transition:
-        background-color var(--dur-fast) linear,
-        color var(--dur-fast) linear;
+      transition: color var(--dur-fast) linear;
     }
     .option-label {
       min-width: 0;
@@ -75,9 +69,7 @@ interface ThemeChoice {
       cursor: pointer;
     }
     .option:has(input:checked) {
-      background: var(--a-accent-soft);
-      color: var(--a-accent-ink);
-      box-shadow: inset 0 0 0 1.5px var(--a-accent);
+      color: var(--a-accent-ink, var(--a-ink));
     }
     .option:has(input:focus-visible) {
       outline: 3px solid var(--a-accent);
@@ -85,7 +77,7 @@ interface ThemeChoice {
     }
     @media (hover: hover) {
       .option:not(:has(input:checked)):hover {
-        background: var(--a-surface-2);
+        color: var(--a-ink);
       }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -105,6 +97,10 @@ export class ThemeSegment {
     { value: 'dark', label: $localize`:@@settings.theme.dark:Escuro` },
     { value: 'auto', label: $localize`:@@settings.theme.auto:Automático` },
   ];
+
+  protected readonly selected = computed(() =>
+    this.choices.findIndex((choice) => choice.value === this.preference()),
+  );
 
   protected choose(value: ThemePreference): void {
     this.appearance.set(value);

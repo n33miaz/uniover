@@ -51,17 +51,16 @@
   font-weight: 650;
 }
 
-/* Tema: três cartões com uma amostra do que cada escolha mostra. */
+/* Tema: três amostras do que cada escolha mostra, com a pílula sob a escolhida. */
 .themes {
   min-width: 0;
   margin: 0;
   padding: var(--space-4);
 }
 
-.choices {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
+.choices,
+.choices::before {
+  border-radius: var(--radius);
 }
 
 .theme {
@@ -71,12 +70,11 @@
   gap: var(--space-2);
   min-height: var(--tap);
   padding: var(--space-2);
-  border: 2px solid var(--a-line);
   border-radius: var(--radius);
-  background: var(--a-surface-2);
+  color: var(--a-ink2);
   cursor: pointer;
   transition:
-    border-color var(--dur-fast) linear,
+    color var(--dur-fast) linear,
     transform var(--dur-fast) var(--ease-out);
 }
 
@@ -97,9 +95,7 @@
 }
 
 .theme:has(input:checked) {
-  border-color: var(--a-accent);
-  background: var(--a-accent-soft);
-  box-shadow: var(--a-ring);
+  color: var(--a-accent-ink, var(--a-ink));
 }
 
 .theme:has(input:focus-visible) {

@@ -1,6 +1,7 @@
-import { Component, afterNextRender, inject, signal } from '@angular/core';
+import { Component, afterNextRender, computed, inject, signal } from '@angular/core';
 import { InstallHintRow } from '../../core/pwa/install-hint-row';
 import { AppearanceService, ThemePreference } from '../../core/session/appearance.service';
+import { SlideSwitch } from '../../shared/ui/slide-switch';
 import { SettingsPageSkeleton } from './settings-page-skeleton';
 
 interface ThemeChoice {
@@ -15,9 +16,9 @@ interface ThemeChoice {
  */
 @Component({
   selector: 'app-appearance-page',
-  imports: [InstallHintRow, SettingsPageSkeleton],
+  imports: [InstallHintRow, SettingsPageSkeleton, SlideSwitch],
   templateUrl: './appearance.page.html',
-  styleUrl: './appearance.page.css',
+  styleUrls: ['../../shared/ui/slide-switch.css', './appearance.page.css'],
 })
 export class AppearancePage {
   private readonly appearance = inject(AppearanceService);
@@ -30,6 +31,10 @@ export class AppearancePage {
     { value: 'dark', label: $localize`:@@settings.theme.dark:Escuro` },
     { value: 'auto', label: $localize`:@@settings.theme.auto:Automático` },
   ];
+
+  protected readonly selectedTheme = computed(() =>
+    this.themeChoices.findIndex((choice) => choice.value === this.themePreference()),
+  );
 
   constructor() {
     // A forma local ocupa o primeiro quadro da rota preguiçosa; a preferência já está no aparelho no quadro seguinte.

@@ -69,4 +69,47 @@ describe('ThemeSegment', () => {
     const { el } = await render();
     expect(options(el).map((o) => o.checked)).toEqual([false, true, false]);
   });
+
+  const track = (el: HTMLElement) => el.querySelector<HTMLElement>('.slide-switch')!;
+  const point = (target: Element, type: string, clientX: number) =>
+    target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX }),
+    );
+
+  it('slides one pill under the chosen side', async () => {
+    const { fixture, el } = await render();
+    expect(track(el).style.getPropertyValue('--slide-count')).toBe('3');
+    expect(track(el).style.getPropertyValue('--slide-index')).toBe('2');
+    options(el)[1].click();
+    fixture.detectChanges();
+    expect(track(el).style.getPropertyValue('--slide-index')).toBe('1');
+  });
+
+  it('moves the pill with the finger and chooses the side where it is released', async () => {
+    const { fixture, el } = await render();
+    // Três lados de 100 px, mais a folga de 4 px de cada ponta.
+    track(el).getBoundingClientRect = () => ({ left: 0, width: 308 }) as DOMRect;
+    point(track(el), 'pointerdown', 254);
+    point(track(el), 'pointermove', 179);
+    expect(track(el).style.getPropertyValue('--slide-drag')).toBe('1.25');
+    expect(track(el).classList).toContain('dragging');
+    point(track(el), 'pointermove', -50);
+    expect(track(el).style.getPropertyValue('--slide-drag')).toBe('0');
+    point(track(el), 'pointerup', 60);
+    fixture.detectChanges();
+    expect(options(el).map((o) => o.checked)).toEqual([true, false, false]);
+    expect(track(el).style.getPropertyValue('--slide-drag')).toBe('');
+    expect(track(el).classList).not.toContain('dragging');
+  });
+
+  it('keeps the choice when the drag is cancelled', async () => {
+    const { fixture, el } = await render();
+    track(el).getBoundingClientRect = () => ({ left: 0, width: 308 }) as DOMRect;
+    point(track(el), 'pointerdown', 254);
+    point(track(el), 'pointermove', 60);
+    point(track(el), 'pointercancel', 60);
+    fixture.detectChanges();
+    expect(options(el).map((o) => o.checked)).toEqual([false, false, true]);
+    expect(track(el).style.getPropertyValue('--slide-drag')).toBe('');
+  });
 });

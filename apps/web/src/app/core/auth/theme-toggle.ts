@@ -1,38 +1,53 @@
 import { Component, computed, inject } from '@angular/core';
+import { SlideSwitch } from '../../shared/ui/slide-switch';
 import { AppearanceService } from '../session/appearance.service';
 import { ThemeService } from '../theme/theme.service';
 import { AuthGlyph } from './auth-glyph';
 
 /**
- * Troca de tema das telas de entrada: um toque alterna entre claro e escuro pela mesma preferência de Ajustes
- * (`AppearanceService`, guardada no aparelho). O rótulo diz o que o toque faz; o desenho mostra o tema de destino.
+ * Troca de tema das telas de entrada: um toque alterna entre claro e escuro, e o arrasto leva a pílula a um lado, pela
+ * mesma preferência de Ajustes (`AppearanceService`, guardada no aparelho). O rótulo diz o que o toque faz; a pílula
+ * fica sob o tema atual.
  */
 @Component({
   selector: 'app-theme-toggle',
-  imports: [AuthGlyph],
+  imports: [AuthGlyph, SlideSwitch],
   template: `
     <button type="button" class="ui-tap" [attr.aria-label]="label()" (click)="flip()">
-      <app-auth-glyph [name]="dark() ? 'sun' : 'moon'" />
+      <span [appSlideSwitch]="dark() ? 1 : 0" [slideCount]="2" (slidePicked)="choose($event === 1)">
+        <app-auth-glyph name="sun" [class.current]="!dark()" />
+        <app-auth-glyph name="moon" [class.current]="dark()" />
+      </span>
     </button>
   `,
+  styleUrl: '../../shared/ui/slide-switch.css',
   styles: `
     button {
-      --glyph-size: 22px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: var(--tap);
+      --glyph-size: 20px;
+      display: block;
+      width: calc(2 * var(--tap));
       height: var(--tap);
       padding: 0;
-      border: 1px solid var(--a-line);
-      border-radius: 50%;
-      background: var(--a-surface);
+      border: 0;
+      border-radius: var(--radius-pill);
+      background: none;
       color: var(--a-ink2);
       box-shadow: var(--shadow-1);
       cursor: pointer;
     }
+    .slide-switch {
+      box-sizing: border-box;
+      height: 100%;
+    }
+    app-auth-glyph {
+      position: relative;
+      place-self: center;
+    }
+    app-auth-glyph.current {
+      color: var(--a-accent-ink, var(--a-ink));
+    }
     @media (hover: hover) {
-      button:hover {
+      button:hover .slide-switch {
         border-color: var(--a-accent);
       }
     }
@@ -54,6 +69,10 @@ export class ThemeToggle {
   );
 
   protected flip(): void {
-    this.appearance.set(this.dark() ? 'light' : 'dark');
+    this.choose(!this.dark());
+  }
+
+  protected choose(dark: boolean): void {
+    this.appearance.set(dark ? 'dark' : 'light');
   }
 }
