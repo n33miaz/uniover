@@ -129,7 +129,8 @@ public class GuestInviteTests
     public void InviteAuditDetail_WithTheWholeCatalog_FitsTheAuditColumn_SoNothingIsTruncatedSilently()
     {
         var invite = GuestInvite.Create(
-            Guid.NewGuid(), "Alice", SecretTokens.Generate().Hash, Now, Validity, [.. UniOver.BuildingBlocks.Web.AccessPermissions.Grantable]);
+            Guid.NewGuid(), "Alice", SecretTokens.Generate().Hash, Now, Validity, [.. UniOver.BuildingBlocks.Web.AccessPermissions.Grantable],
+            [.. Enumerable.Range(0, GuestInvite.MaxTvs).Select(_ => Guid.NewGuid())]);
 
         var detail = Features.CreateGuestInvite.CreateGuestInviteHandler.InviteAuditDetail(invite);
         // Pior caso real de uma edição: cada permissão ou entra ou sai (nunca as duas), então juntas somam o catálogo uma vez só.
@@ -137,6 +138,7 @@ public class GuestInviteTests
         var change = Features.SetGuestPermissions.SetGuestPermissionsHandler.ChangeAuditDetail(invite.Id, all.Take(3), all.Skip(3));
 
         detail.Length.Should().BeLessThan(AuditText.DetailMax);
+        detail.Should().EndWith($",tvs={GuestInvite.MaxTvs}");
         change.Length.Should().BeLessThan(AuditText.DetailMax);
         foreach (var permission in UniOver.BuildingBlocks.Web.AccessPermissions.Grantable)
         {

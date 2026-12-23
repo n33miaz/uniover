@@ -125,6 +125,10 @@ public static class TvModule
         // A reinstalação no mesmo PC (ADR 0030) chega pela outbox do Devices: a TV do agente antigo passa ao novo.
         services.AddScoped<IIntegrationEventHandler<UniOver.Modules.Devices.Contracts.Pairing.AgentReplaced>, AgentReplacedHandler>();
 
+        // The TVs chosen in an invite arrive through the Identity outbox once the account exists (ADR 0043, step c).
+        services.AddScoped<ITvOwnership, TvOwnership>();
+        services.AddScoped<IIntegrationEventHandler<GuestInviteTvsShared>, GuestInviteTvsSharedHandler>();
+
         // Auditoria: os comandos da TV são uma fonte da trilha do administrador. A retenção (30 dias) roda no banco; a aplicação só chama a função.
         services.AddScoped<IAuditSource, TvAuditSource>();
         services.AddScoped<IPersonUsageSource, TvUsageSource>();

@@ -16509,6 +16509,7 @@ export interface components {
     CreateGuestInviteRequest: {
       displayName: null | string;
       permissions?: null | string[];
+      tvIds?: null | string[];
     };
     CreateGuestInviteResponse: {
       displayName: string;
@@ -16720,6 +16721,7 @@ export interface components {
       /** Format: date-time */
       revokedAt: null | string;
       status: string;
+      tvIds?: null | string[];
       /** Format: date-time */
       usedAt: null | string;
     };
