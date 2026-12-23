@@ -85,7 +85,7 @@ export class TvPeoplePage {
     }
   }
 
-  /** O administrador vê e controla todas as TVs. */
+  /** A própria conta vê e controla todas as TVs da lista, que só traz as que ela enxerga. */
   private ownerRow(tvs: readonly TvItem[], computers: readonly TvComputer[]): PersonRow {
     return {
       id: 'owner',
