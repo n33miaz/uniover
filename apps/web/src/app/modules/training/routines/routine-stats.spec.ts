@@ -69,6 +69,17 @@ describe('buildRoutineEntries', () => {
     expect(entries.map((entry) => entry.next)).toEqual([false, true]);
   });
 
+  it('ignores a deleted finished workout in the next suggestion and in the duration estimate', () => {
+    const sessions = [
+      session('b', 0, 30),
+      session('a', 500, 50),
+      { ...session('b', 1000, 90), deletedAt: AT + 1100 * MIN },
+    ];
+    const entries = buildRoutineEntries([a, b, c], [a, b, c], sessions);
+    expect(entries.map((entry) => entry.next)).toEqual([false, true, false]);
+    expect(entries[1].minutes).toBe(30);
+  });
+
   it('estimates the duration from the last workouts of the routine, or by the sum when there is none', () => {
     const sessions = [session('a', 0, 40), session('a', 100, 50), session('a', 200, 60)];
     const [withHistory, without] = buildRoutineEntries([a, b], [a, b], sessions);
