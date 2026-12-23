@@ -91,7 +91,7 @@ internal sealed class RestartRig
 {
     public static readonly DateTimeOffset Start = new(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
 
-    public RestartRig(Action<DevicesTransportOptions>? configure = null)
+    public RestartRig(Action<DevicesTransportOptions>? configure = null, INewerConnections? newer = null)
     {
         var settings = new DevicesTransportOptions { PresenceGraceSeconds = 150 };
         configure?.Invoke(settings);
@@ -99,7 +99,8 @@ internal sealed class RestartRig
         Time = new FakeTimeProvider(Start);
         Presence = new InMemoryPresenceStore(Time, Options);
         Events = new SseBroadcaster<PresenceUpdate>(new SseStreamOptions());
-        Connections = new AgentConnections(Presence, Events, null, Time, Options);
+        Connections = new AgentConnections(Presence, Events, null, Time, Options, newer);
+        Health = new AgentHealth(Time, Options, Connections);
         Correlator = new ReplyCorrelator(Time, Options);
         var validator = new AgentEnvelopeValidator();
         Factory = new OutboundEnvelopeFactory(validator, new TimeProviderClock(Time));
@@ -114,8 +115,11 @@ internal sealed class RestartRig
             scopes,
             Options,
             Time,
-            NullLogger<AgentHub>.Instance);
+            NullLogger<AgentHub>.Instance,
+            agentHealth: Health);
     }
+
+    public AgentHealth Health { get; }
 
     public IOptions<DevicesTransportOptions> Options { get; }
 
@@ -587,6 +591,7 @@ public sealed class ImmediateCommandWaitTests
     public async Task ALiveCommandToAnAgentThatWasAlreadyOffline_FailsAtOnce()
     {
         var rig = new RestartRig();
+        rig.Time.Advance(rig.Options.Value.StartWindow);
         var gateway = Gateway(rig);
 
         var result = await gateway.SendAsync("pc-casa", Live(), TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);

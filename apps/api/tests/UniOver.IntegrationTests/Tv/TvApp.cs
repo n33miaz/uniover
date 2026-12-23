@@ -211,6 +211,8 @@ internal sealed class TvApp : IAsyncDisposable
             ["Modules:Devices:Pairing:RequireStepUp"] = "false",
             // Sem graça de presença por padrão: os testes comuns conferem a queda na hora.
             ["Modules:Devices:Transport:PresenceGraceSeconds"] = options.PresenceGraceSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            // O relógio dos testes não anda sozinho: a espera da partida do servidor só entra em quem a pede.
+            ["Modules:Devices:Transport:StartWindowSeconds"] = "0",
             ["RateLimiting:login:Permitted"] = "100000",
             ["RateLimiting:refresh:Permitted"] = "100000",
             ["RateLimiting:pairing:Permitted"] = "100000",

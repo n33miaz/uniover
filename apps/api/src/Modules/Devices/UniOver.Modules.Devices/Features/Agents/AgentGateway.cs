@@ -228,12 +228,13 @@ internal sealed partial class AgentGateway(
         var wait = options.Value.ReconnectGrace;
         if (delivery == AgentDelivery.Immediate)
         {
-            if (!connections.IsInGrace(agentId))
+            // Na partida do servidor o agente pode ainda estar vindo da instância anterior: aí a espera é a da chegada.
+            var inGrace = connections.IsInGrace(agentId);
+            wait = inGrace ? options.Value.ImmediateReconnectWait : connections.StartWaitFor(agentId);
+            if (!inGrace && wait <= TimeSpan.Zero)
             {
                 return false;
             }
-
-            wait = options.Value.ImmediateReconnectWait;
         }
 
         // Deploys e quedas breves do socket levam o agente a reconectar em cerca de dois segundos. Esperar esta

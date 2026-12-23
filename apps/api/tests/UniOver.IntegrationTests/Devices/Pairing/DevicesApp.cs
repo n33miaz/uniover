@@ -157,6 +157,8 @@ internal sealed class DevicesApp : IAsyncDisposable
             ["RateLimiting:agent-token:Permitted"] = (options.AgentTokenPermitted ?? 100000).ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["Logging:LogLevel:Default"] = "Debug",
             ["Modules:Devices:Transport:PresenceGraceSeconds"] = options.PresenceGraceSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            // O relógio dos testes não anda sozinho: a espera da partida do servidor só entra em quem a pede.
+            ["Modules:Devices:Transport:StartWindowSeconds"] = "0",
             ["ForwardedHeaders:Enabled"] = options.ForwardedHeaders ? "true" : "false",
             ["UNIOVER_OWNER_EMAIL"] = ownerEmail,
             ["UNIOVER_OWNER_PASSWORD"] = password,

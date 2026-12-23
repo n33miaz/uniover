@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Persistence;
 
 namespace UniOver.Modules.Devices.Features.RemoteCare;
@@ -50,7 +51,7 @@ internal readonly record struct RemoteCareTarget(Guid Id, string Slug, IResult? 
     public bool IsReady => Failure is null;
 }
 
-internal sealed class RemoteCareResolver(DevicesDbContext db, IAgentPresenceReader presence)
+internal sealed class RemoteCareResolver(DevicesDbContext db, IAgentPresenceReader presence, AgentConnections connections)
 {
     public async Task<RemoteCareTarget> ResolveAsync(Guid agentId, string capability, CancellationToken cancellationToken)
     {
@@ -63,6 +64,7 @@ internal sealed class RemoteCareResolver(DevicesDbContext db, IAgentPresenceRead
             return new RemoteCareTarget(agentId, string.Empty, TypedResults.NotFound());
         }
 
+        await connections.WaitForArrivalAsync([agent.Slug], cancellationToken);
         var info = presence.Get(agent.Slug);
 
         // Sem o `hello` ainda (a conexão acabou de abrir) não se sabe o que o agente faz: tenta de novo daqui a pouco.

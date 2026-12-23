@@ -48,6 +48,7 @@ public static class DevicesTransportModule
         services.AddSingleton<IPresenceStore>(sp => sp.GetRequiredService<InMemoryPresenceStore>());
         services.AddSingleton<IAgentPresenceReader>(sp => sp.GetRequiredService<InMemoryPresenceStore>());
         services.AddSingleton<AgentPresencePersistence>();
+        services.AddSingleton<INewerConnections>(sp => sp.GetRequiredService<AgentPresencePersistence>());
         services.AddSingleton(sp => new SseBroadcaster<PresenceUpdate>(
             sp.GetRequiredService<IOptions<DevicesTransportOptions>>().Value.Sse));
 

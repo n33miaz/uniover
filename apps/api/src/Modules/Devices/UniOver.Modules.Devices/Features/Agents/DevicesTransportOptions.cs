@@ -59,6 +59,16 @@ public sealed class DevicesTransportOptions
     /// </summary>
     public int PresenceGraceSeconds { get; set; } = 150;
 
+    /// <summary>
+    /// Os primeiros segundos deste servidor: na troca de instância o app já fala com ele e o agente ainda está vindo. Neles, um
+    /// comando para um agente que ainda não falou aqui espera até <see cref="StartWaitSeconds"/> antes de responder "fora do ar".
+    /// Conta da partida do processo. Zero desliga a espera.
+    /// </summary>
+    public int StartWindowSeconds { get; set; } = 10;
+
+    /// <summary>Quanto um comando espera, dentro de <see cref="StartWindowSeconds"/>, o agente que ainda não chegou. Zero não espera.</summary>
+    public int StartWaitSeconds { get; set; } = 3;
+
     /// <summary>Recusas toleradas na janela; passou disso (a sexta, no padrão), a conexão é fechada.</summary>
     public int RefusalLimit { get; set; } = 5;
 
@@ -120,6 +130,10 @@ public sealed class DevicesTransportOptions
 
     public TimeSpan PresenceGrace => TimeSpan.FromSeconds(PresenceGraceSeconds);
 
+    public TimeSpan StartWindow => TimeSpan.FromSeconds(StartWindowSeconds);
+
+    public TimeSpan StartWait => TimeSpan.FromSeconds(StartWaitSeconds);
+
     public TimeSpan RefusalWindow => TimeSpan.FromSeconds(RefusalWindowSeconds);
 
     public TimeSpan CloseGrace => TimeSpan.FromSeconds(CloseGraceSeconds);
@@ -147,6 +161,8 @@ public sealed class DevicesTransportOptions
             && o.ReplyHoldSeconds is >= 0 and <= 60
             && o.DrainWaitSeconds is >= 0 and <= 60
             && o.PresenceGraceSeconds is >= 0 and <= 3600
+            && o.StartWindowSeconds is >= 0 and <= 600
+            && o.StartWaitSeconds is >= 0 and <= 60
             && o.RefusalLimit >= 1
             && o.RefusalWindowSeconds >= 1
             && o.CloseGraceSeconds >= 0

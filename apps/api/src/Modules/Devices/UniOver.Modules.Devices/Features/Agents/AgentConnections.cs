@@ -23,11 +23,18 @@ internal sealed class AgentConnections(
     SseBroadcaster<PresenceUpdate> events,
     IEnumerable<IAgentPresenceListener>? listeners = null,
     TimeProvider? time = null,
-    IOptions<DevicesTransportOptions>? options = null) : IAgentSessionCloser, IAgentNetwork, IDisposable
+    IOptions<DevicesTransportOptions>? options = null,
+    INewerConnections? newerConnections = null) : IAgentSessionCloser, IAgentNetwork, IDisposable
 {
     private readonly IAgentPresenceListener[] _listeners = [.. listeners ?? []];
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly TimeSpan _grace = options?.Value.PresenceGrace ?? TimeSpan.Zero;
+
+    // De quanto em quanto um comando confere, na partida do servidor, se o agente que ainda vinha já falou.
+    private static readonly TimeSpan ArrivalPoll = TimeSpan.FromMilliseconds(100);
+    private readonly DateTimeOffset _startedAt = (time ?? TimeProvider.System).GetUtcNow();
+    private readonly TimeSpan _startWindow = options?.Value.StartWindow ?? TimeSpan.Zero;
+    private readonly TimeSpan _startWait = options?.Value.StartWait ?? TimeSpan.Zero;
 
     private readonly object _gate = new();
     private readonly Dictionary<string, IAgentSession> _sessions = new(StringComparer.Ordinal);
@@ -59,6 +66,15 @@ internal sealed class AgentConnections(
         {
             _draining = true;
             return [.. _sessions.Values];
+        }
+    }
+
+    /// <summary>As sessões atuais dos agentes que declararam <paramref name="capability"/> (uma cópia).</summary>
+    public IReadOnlyList<IAgentSession> Declaring(string capability)
+    {
+        lock (_gate)
+        {
+            return [.. _sessions.Values.Where(session => Supports(session, capability))];
         }
     }
 
@@ -137,12 +153,13 @@ internal sealed class AgentConnections(
                 return false;
             }
 
+            var connectedSince = presence.Get(session.AgentId)?.ConnectedSince;
             _sessions.Remove(session.AgentId);
             _keepalives.Remove(session.AgentId);
             // Revogado não volta: sem graça, a queda vale na hora.
             if (_grace > TimeSpan.Zero && !_revokedAgents.Contains(session.AgentId))
             {
-                ScheduleDrop(session.AgentId, now, now + _grace);
+                ScheduleDrop(session.AgentId, now, now + _grace, connectedSince);
             }
             else if (presence.MarkDisconnected(session.AgentId, now) is { } info)
             {
@@ -272,6 +289,37 @@ internal sealed class AgentConnections(
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Quanto um comando ainda pode esperar o agente que não falou com este servidor desde a partida (ver
+    /// <see cref="DevicesTransportOptions.StartWindowSeconds"/>). Zero depois da janela e para quem já falou aqui: a queda dele tem a graça.
+    /// </summary>
+    public TimeSpan StartWaitFor(string agentId)
+    {
+        lock (_gate)
+        {
+            return _time.GetUtcNow() - _startedAt < _startWindow
+                && !_revokedAgents.Contains(agentId)
+                && presence.Get(agentId)?.HelloAt is null
+                    ? _startWait
+                    : TimeSpan.Zero;
+        }
+    }
+
+    /// <summary>
+    /// Na partida do servidor, espera <paramref name="ready"/> valer (ou, sem ela, um dos agentes falar) antes de quem chama dizer
+    /// "fora do ar". Volta na hora quando não há agente por chegar.
+    /// </summary>
+    public async Task WaitForArrivalAsync(
+        IReadOnlyCollection<string> agentIds, CancellationToken cancellationToken, Func<bool>? ready = null)
+    {
+        ArgumentNullException.ThrowIfNull(agentIds);
+        var deadline = _time.GetUtcNow() + agentIds.Select(StartWaitFor).DefaultIfEmpty().Max();
+        while (_time.GetUtcNow() < deadline && ready?.Invoke() != true && agentIds.Any(id => presence.Get(id)?.HelloAt is null))
+        {
+            await Task.Delay(ArrivalPoll, _time, cancellationToken);
         }
     }
 
@@ -509,14 +557,15 @@ internal sealed class AgentConnections(
     }
 
     /// <summary>Quem chama segura o lock. Substitui a espera anterior do agente, se havia.</summary>
-    private void ScheduleDrop(string agentId, DateTimeOffset disconnectedAt, DateTimeOffset expiresAt)
+    private void ScheduleDrop(
+        string agentId, DateTimeOffset disconnectedAt, DateTimeOffset expiresAt, DateTimeOffset? connectedSince = null)
     {
         CancelDrop(agentId);
-        var pending = new PendingDrop(disconnectedAt, expiresAt);
+        var pending = new PendingDrop(disconnectedAt, expiresAt, connectedSince);
         _drops[agentId] = pending;
         var due = expiresAt - _time.GetUtcNow();
         pending.Timer = _time.CreateTimer(
-            _ => ExpireDrop(agentId, pending), null, due > TimeSpan.Zero ? due : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            _ => _ = EndGraceAsync(agentId, pending), null, due > TimeSpan.Zero ? due : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>Quem chama segura o lock.</summary>
@@ -525,6 +574,29 @@ internal sealed class AgentConnections(
         if (_drops.Remove(agentId, out var pending))
         {
             pending.Timer?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// A graça acabou sem o agente voltar a esta instância. Se ele abriu uma conexão mais nova em outra (a troca de instância), a
+    /// mais nova vale: aqui não há queda a gravar nem a anunciar. A consulta fica fora do lock.
+    /// </summary>
+    private async Task EndGraceAsync(string agentId, PendingDrop pending)
+    {
+        if (newerConnections is null
+            || pending.ConnectedSince is not { } since
+            || !await newerConnections.HasNewerThanAsync(agentId, since, CancellationToken.None))
+        {
+            ExpireDrop(agentId, pending);
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_drops.TryGetValue(agentId, out var current) && ReferenceEquals(current, pending))
+            {
+                CancelDrop(agentId);
+            }
         }
     }
 
@@ -552,8 +624,11 @@ internal sealed class AgentConnections(
         }
     }
 
-    private sealed class PendingDrop(DateTimeOffset disconnectedAt, DateTimeOffset expiresAt)
+    private sealed class PendingDrop(DateTimeOffset disconnectedAt, DateTimeOffset expiresAt, DateTimeOffset? connectedSince)
     {
+        /// <summary>Desde quando a sessão que caiu estava aberta; nulo para quem só era esperado de volta.</summary>
+        public DateTimeOffset? ConnectedSince { get; } = connectedSince;
+
         public DateTimeOffset DisconnectedAt { get; } = disconnectedAt;
 
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
