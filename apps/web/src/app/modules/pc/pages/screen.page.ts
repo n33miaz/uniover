@@ -60,6 +60,7 @@ import { ScreenPageChrome } from './screen-page-chrome';
 import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
+import { ScreenPageReconnect } from './screen-page-reconnect';
 import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
 import { ScreenPageSession } from './screen-page-session';
 import { closingPhase } from './screen-page-helpers';
@@ -307,18 +308,6 @@ export class ScreenPage {
   private readonly failure = this.connectionState.failure;
   private readonly autoResume = this.connectionState.autoResume;
   protected readonly reconnecting = this.connectionState.reconnecting;
-  /** Automatic reconnect after a drop: attempts in a row without a frame and the pending wait. */
-  private reconnectAttempt = 0;
-  private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  /** The wait between two attempts is over: the next one opens as soon as the channel is up and the page is visible. */
-  private readonly reconnectDue = signal(false);
-  /** The end of the time "Reconectando" may stay on screen, and the cause it ends with. */
-  private reconnectLimit: ReturnType<typeof setTimeout> | undefined;
-  private lastDrop: ScreenFailureCause = 'channel-closed';
-  /** The reconnect ended in the state with the button, and quiet attempts go on behind it. */
-  protected readonly stillTrying = signal(false);
-  private readonly quietDue = signal(false);
-  private quietTimer: ReturnType<typeof setTimeout> | undefined;
   /** The page is on show (`visibilitychange`). */
   private readonly visible = signal(true);
   /** Closes the paused session when the page stays hidden longer than `hiddenGraceMs`. */
@@ -430,6 +419,23 @@ export class ScreenPage {
     stillLocked: () => !this.link && this.phase() === 'locked',
     reopen: (monitorId) => void this.open(monitorId),
   });
+  /** Opens the screen again after a drop, and quietly once that gave up. */
+  private readonly reconnection = new ScreenPageReconnect({
+    state: this.connectionState,
+    canOpen: this.canOpen,
+    visible: this.visible,
+    leaving: this.leaving,
+    probing: this.probeLease.probing,
+    warm: this.warm,
+    delaysMs: this.reconnectDelaysMs,
+    fallbackAfter: this.reconnectFallbackAfter,
+    limitMs: this.reconnectLimitMs,
+    quietRetryMs: this.quietRetryMs,
+    reopen: (monitorId) => void this.open(monitorId),
+    openBehind: (monitorId) => this.openBehind(monitorId),
+    giveUp: (cause) => this.giveUp(cause),
+  });
+  protected readonly stillTrying = this.reconnection.stillTrying;
   private readonly loadingLight = new ScreenPageLoading({
     phase: this.phase,
     hasFrame: this.hasFrame,
@@ -561,37 +567,7 @@ export class ScreenPage {
       )
         untracked(() => void this.open());
     });
-    // The wait after a drop is over: the next attempt opens once the direct channel is up and the page is on show (a parent
-    // channel that dropped too comes back first, with a new session id).
-    effect(() => {
-      if (
-        this.reconnectDue() &&
-        this.canOpen() &&
-        this.visible() &&
-        !this.probeLease.probing() &&
-        !this.leaving()
-      )
-        untracked(() => {
-          this.reconnectDue.set(false);
-          if (this.link || !this.reconnecting()) return;
-          this.reconnectAttempt += 1;
-          void this.open(this.monitorId());
-        });
-    });
-    // After the reconnect gave up: a quiet attempt from time to time, and at once when the channel is back.
-    effect(() => {
-      if (!this.stillTrying()) return;
-      if (!this.canOpen()) {
-        this.quietDue.set(true);
-        return;
-      }
-      if (this.quietDue() && this.visible() && !this.probeLease.probing() && !this.leaving())
-        untracked(() => {
-          this.quietDue.set(false);
-          if (this.link || this.connectionState.standby) return;
-          this.openBehind(this.monitorId());
-        });
-    });
+    this.reconnection.watch();
     // Back from the background while the direct channel was still reconnecting: reopen as soon as it is ready.
     effect(() => {
       if (this.resumePending() && this.canOpen() && this.doc.visibilityState !== 'hidden')
@@ -812,7 +788,7 @@ export class ScreenPage {
   private followChannel(link: ScreenLink | null): void {
     this.session.dropStandby();
     if (!link) {
-      this.quietDue.set(true);
+      this.reconnection.hurryQuiet();
       return;
     }
     if (!this.visible()) {
@@ -829,7 +805,7 @@ export class ScreenPage {
     this.session.dropStandby();
     const link = this.link;
     if (!link) {
-      if (retryableScreenFailure(cause)) this.planQuietAttempt();
+      if (retryableScreenFailure(cause)) this.reconnection.planQuiet();
       else {
         this.stopTrying();
         this.failure.set(cause);
@@ -840,17 +816,8 @@ export class ScreenPage {
     else link.renew = setTimeout(() => this.renew(link), RENEW_RETRY_MS);
   }
 
-  private planQuietAttempt(): void {
-    this.stillTrying.set(true);
-    this.quietDue.set(false);
-    clearTimeout(this.quietTimer);
-    this.quietTimer = setTimeout(() => this.quietDue.set(true), this.quietRetryMs());
-  }
-
   private stopTrying(): void {
-    clearTimeout(this.quietTimer);
-    this.stillTrying.set(false);
-    this.quietDue.set(false);
+    this.reconnection.stopQuiet();
     if (!this.link) this.session.dropStandby();
   }
 
@@ -907,7 +874,7 @@ export class ScreenPage {
       transport,
     });
     // Warm, a drop is replaced by itself with the last frame kept, until the attempts run out.
-    if (this.scheduleReconnect(cause)) {
+    if (this.reconnection.schedule(cause)) {
       if (link) this.finish('connecting', true);
       else this.phase.set('connecting');
       return;
@@ -922,40 +889,11 @@ export class ScreenPage {
     this.failure.set(cause);
     if (this.link) this.finish('failed');
     else this.clearView('failed');
-    if (again) this.planQuietAttempt();
-  }
-
-  /**
-   * Plans the next automatic attempt after `cause`; `false` when this drop is not retried (not warm, a refusal, the page
-   * going away, a first open with no frame to keep) or the attempts in a row reached `reconnectFallbackAfter`.
-   */
-  private scheduleReconnect(cause: ScreenFailureCause): boolean {
-    if (!this.warm() || this.leaving() || !retryableScreenFailure(cause)) return false;
-    // Only a session that was on show is replaced by itself: a first open that fails says why at once.
-    if (!this.hasFrame() && !this.reconnecting()) return false;
-    if (this.reconnectAttempt >= this.reconnectFallbackAfter()) return false;
-    const delays = this.reconnectDelaysMs();
-    const delay = delays[Math.min(this.reconnectAttempt, delays.length - 1)] ?? 0;
-    clearTimeout(this.reconnectTimer);
-    this.reconnectDue.set(false);
-    this.reconnecting.set(true);
-    this.lastDrop = cause;
-    this.reconnectLimit ??= setTimeout(() => this.giveUp(this.lastDrop), this.reconnectLimitMs());
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = undefined;
-      this.reconnectDue.set(true);
-    }, delay);
-    return true;
+    if (again) this.reconnection.planQuiet();
   }
 
   private cancelReconnect(): void {
-    clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = undefined;
-    clearTimeout(this.reconnectLimit);
-    this.reconnectLimit = undefined;
-    this.reconnectAttempt = 0;
-    this.reconnectDue.set(false);
-    this.reconnecting.set(false);
+    this.reconnection.cancel();
   }
 
   private unavailableCause(): ScreenFailureCause {
@@ -1058,7 +996,7 @@ export class ScreenPage {
     // The first real frame after a reopen means the normal desktop is back.
     this.lockedRetry.cancel();
     // A frame from the new session: the reconnect is over and the next drop starts counting again.
-    if (this.reconnecting() || this.reconnectAttempt > 0) this.cancelReconnect();
+    if (this.reconnection.underway) this.cancelReconnect();
     this.stopTrying();
     this.session.closeRetired();
     link.loop.answered(!this.active());
