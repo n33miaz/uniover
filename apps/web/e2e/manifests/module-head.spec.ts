@@ -18,6 +18,8 @@ interface Scope {
   touchIcon: string;
   /** O `name` do manifest do escopo: é o que o iOS grava ao "Adicionar à Tela de Início". */
   name: string;
+  /** O título da página: o nome do módulo, ou a marca na raiz. */
+  title: string;
 }
 
 /** Lê o nome do manifest em disco: se o nome do código e o do manifest se afastarem, o teste falha. */
@@ -31,6 +33,7 @@ function scopeOf(slug?: string): Scope {
     // Com a versão do conteúdo (scripts/app-icons.mjs), a mesma que o servidor grava no HTML.
     touchIcon: appIdentity[slug ?? 'root'].appleTouchIcon,
     name: manifest.name,
+    title: slug ? manifest.name : 'UniOver',
   };
 }
 
@@ -49,7 +52,7 @@ test.beforeEach(async ({ context, page }) => {
 
 /** Um único manifest, um único ícone e o nome do app, todos do escopo (repete até o app terminar de navegar). */
 async function expectHead(page: Page, scope: Scope) {
-  await expect(page).toHaveTitle(scope.name);
+  await expect(page).toHaveTitle(scope.title);
   const manifest = page.locator('head link[rel="manifest"]');
   await expect(manifest).toHaveCount(1);
   await expect(manifest).toHaveAttribute('href', scope.manifest);

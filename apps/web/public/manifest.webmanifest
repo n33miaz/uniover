@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "UniOver",
-  "short_name": "UniOver",
+  "name": "uniover",
+  "short_name": "uniover",
   "description": "Seu app pessoal único: TV, treino e os avisos de casa em um lugar só.",
   "start_url": "/?uniover_app=root",
   "scope": "/",

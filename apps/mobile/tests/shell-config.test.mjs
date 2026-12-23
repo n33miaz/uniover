@@ -24,6 +24,17 @@ test('the shell opens the site origin over https', () => {
   assert.equal(server.allowNavigation, undefined);
 });
 
+test('the installed app is named uniover and keeps its id', () => {
+  const { appId, appName } = config();
+  assert.equal(appName, 'uniover');
+  assert.equal(appId, 'br.uniover.app');
+  const strings = read(`${main}/res/values/strings.xml`);
+  const valueOf = (name) => strings.match(new RegExp(`<string name="${name}">([^<]*)</string>`))?.[1];
+  assert.equal(valueOf('app_name'), 'uniover');
+  assert.equal(valueOf('title_activity_main'), 'uniover');
+  assert.equal(valueOf('package_name'), 'br.uniover.app');
+});
+
 test('webDir holds only the offline page', () => {
   const { webDir } = config();
   assert.equal(webDir, 'www');

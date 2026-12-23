@@ -2,7 +2,7 @@
   "root": {
     "manifest": "/manifest.webmanifest",
     "appleTouchIcon": "/apple-touch-icon.png?v=3ea881bb24",
-    "identity": "581b7dfb20"
+    "identity": "d7f10b2d60"
   },
   "pc": {
     "manifest": "/pc/manifest.webmanifest",
