@@ -17108,6 +17108,7 @@ export interface components {
       confirm: null | boolean;
       /** Format: uuid */
       countdownId?: null | string;
+      forcedCloseWarned?: null | boolean;
     };
     PcPowerScheduled: {
       /** Format: uuid */

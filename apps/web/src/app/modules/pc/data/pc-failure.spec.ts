@@ -43,6 +43,15 @@ describe('pcFailureOf', () => {
     expect(gone.message).toBe('Essa contagem já terminou. Nada foi cancelado.');
   });
 
+  it('says a shutdown that would force programs closed was not sent, and reads the PC again', () => {
+    const refused = pcFailureOf(
+      http(409, { type: 'https://uniover.dev/problems/pc-power-forced-close', title: 'x' }),
+    );
+    // `unavailable` makes the store read the PC again, so the sheet comes back with the warning.
+    expect(refused.kind).toBe('unavailable');
+    expect(refused.message).toContain('sem pedir para salvar');
+  });
+
   it('only a 409 can be a key the agent is too old for', () => {
     expect(
       pcFailureOf(http(400, { type: 'https://uniover.dev/problems/pc-key-unsupported' })).kind,

@@ -22,6 +22,7 @@ import {
   type PcKey,
   type PcKeyOptions,
   playbackStatusOf,
+  PC_POWER_CANCEL_CAPABILITY,
   type PcMediaAction,
   type PcModifier,
   type PcNowPlaying,
@@ -205,14 +206,20 @@ export class PcApi {
   /**
    * Suspender e desligar só valem com `confirm: true`: a API recusa sem ele. Desligar e reiniciar devolvem o identificador da
    * contagem aceita (`null` numa API anterior, que não o devolve); o cancelamento com `countdownId` só atinge essa contagem.
+   * Sem `pc.power.cancel.v1` a folha de desligar e reiniciar avisa do fechamento forçado; com ela não avisa, e o pedido diz isso
+   * (`forcedCloseWarned: false`) para a API não o entregar a um agente que já não a declara.
    */
   async power(
     action: PcPowerAction,
     confirm = false,
     countdownId?: string,
   ): Promise<string | null> {
+    const unwarned =
+      (action === 'SHUTDOWN' || action === 'RESTART') &&
+      this.availability.capabilities().includes(PC_POWER_CANCEL_CAPABILITY);
     const body: Partial<PowerRequest> = {
       action,
+      ...(unwarned ? { forcedCloseWarned: false } : {}),
       ...(confirm ? { confirm: true } : {}),
       ...(countdownId !== undefined ? { countdownId } : {}),
     };

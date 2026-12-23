@@ -481,6 +481,17 @@ internal static class PcProblems
         title: "Essa contagem já terminou. Nada foi cancelado.",
         type: ProblemDetailsExtensions.TypeBase + CountdownGoneType);
 
+    public const string ForcedCloseType = "pc-power-forced-close";
+
+    /// <summary>
+    /// A folha não avisou do fechamento forçado, mas o agente que receberia o desligamento ou o reinício não declarou que pede sem forçar:
+    /// nada é enviado, para o trabalho aberto não se perder sem aviso. Relido o estado, a folha passa a avisar.
+    /// </summary>
+    public static IResult ForcedCloseUnannounced() => Results.Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Este PC pode fechar os programas sem pedir para salvar. Nada foi enviado.",
+        type: ProblemDetailsExtensions.TypeBase + ForcedCloseType);
+
     /// <summary>
     /// O pedido precisa de uma mensagem v2 (<c>pc.key.v2</c>, <c>pc.text.v2</c> ou <c>pc.click.v2</c>: tecla nova, repetição, segurar, apagar e digitar, clique com modificador) e o agente deste PC é de antes
     /// dela: nada é enviado (o esquema fechado dele recusaria a mensagem e o toque morreria sem explicação). A tela mostra

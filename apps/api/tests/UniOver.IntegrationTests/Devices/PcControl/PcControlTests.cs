@@ -1935,6 +1935,48 @@ public sealed class PcControlTests(PostgresFixture postgres)
         return countdown;
     }
 
+    [Theory]
+    [InlineData("SHUTDOWN")]
+    [InlineData("RESTART")]
+    public async Task Power_AForcedCloseTheSheetDidNotWarnOf_IsRefused_AndNothingIsSentOrAudited(string action)
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        // A folha foi montada com um agente que não força; quem recebe o pedido não declara isso.
+        await using var agent = await ConnectAsync(app, "transport.keepalive.v1", Capability, PowerV2);
+        await ConfirmPcPowerAsync(app, action);
+
+        using var response = await Within(PostAsync(app, "power", new { action, confirm = true, forcedCloseWarned = false }));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await DevicesApp.JsonAsync(response)).GetProperty("type").GetString().Should().EndWith("/pc-power-forced-close");
+        // Nada foi ao agente: o próximo comando é o primeiro que ele recebe.
+        var next = PostAsync(app, "key", new { key = "A" });
+        var command = await AnswerAsync(agent);
+        (await Within(next)).Dispose();
+        command.GetProperty("type").GetString().Should().Be("pc.key.v1");
+        await using var db = app.App.Db();
+        (await db.PairingAudit.CountAsync(a => a.Event.StartsWith("pc_shutdown") || a.Event.StartsWith("pc_restart"), Ct)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(null, false)]
+    [InlineData(false, true)]
+    public async Task Power_AShutdownTheSheetCovers_GoesToTheAgent(bool? warned, bool closesWithoutForce)
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectAsync(
+            app, ["transport.keepalive.v1", Capability, .. closesWithoutForce ? new[] { PowerCancel } : []]);
+        await ConfirmPcPowerAsync(app, "SHUTDOWN");
+
+        var http = PostAsync(app, "power", new { action = "SHUTDOWN", confirm = true, forcedCloseWarned = warned });
+        var command = await AnswerAsync(agent);
+        using var response = await Within(http);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        command.GetProperty("type").GetString().Should().Be("pc.power.v1");
+    }
+
     [Fact]
     public async Task Power_TheCancelCarriesTheCountdownOnScreen_ToAnAgentThatChecksIt()
     {

@@ -5269,6 +5269,12 @@
               "null",
               "string"
             ]
+          },
+          "forcedCloseWarned": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "required": [
