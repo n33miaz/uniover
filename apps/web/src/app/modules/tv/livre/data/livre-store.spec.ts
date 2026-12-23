@@ -943,6 +943,28 @@ describe('TvLivreStore', () => {
     });
 
     for (const change of SWITCHES) {
+      it(`a refresh still waiting for presence is not sent after the ${change.name} changes`, async () => {
+        await openOnOldTv();
+        const signal = deferred<void>();
+        tvApi.presence.mockReturnValue(signal.promise);
+        const result = store.refresh();
+        await settle();
+        expect(api.refresh).not.toHaveBeenCalled();
+
+        api.get.mockResolvedValue(NEW);
+        api.photo.mockResolvedValue(null);
+        change.change();
+        await settle();
+        await settle();
+
+        signal.resolve();
+        expect(await result).toBe(false);
+        expect(api.refresh).not.toHaveBeenCalled();
+        expectNewScreenUntouched();
+      });
+    }
+
+    for (const change of SWITCHES) {
       describe(`when the ${change.name} changes during`, () => {
         for (const action of ACTIONS) {
           it(`${action.name}: a late success does not touch the new screen`, async () => {
