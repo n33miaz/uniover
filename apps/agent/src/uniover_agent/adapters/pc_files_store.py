@@ -1,0 +1,296 @@
+"""The only code that opens files of the user for the phone, always inside one allowed root.
+
+Every folder from the root to the item is opened without following links and stays open, without
+sharing deletion, while the item is used, so no level can be renamed or swapped meanwhile. Each
+handle is then judged by itself: its attributes and the path where it really is.
+"""
+
+import ctypes
+import hashlib
+import os
+import stat
+import sys
+import uuid
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from ctypes import wintypes
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final, NamedTuple
+
+from uniover_agent.core.pc.files.paths import (
+    MAX_PATH_UNITS,
+    FileRefusedError,
+    Places,
+    RefusalReason,
+    check_path,
+    root_refused,
+)
+
+BLOCK_BYTES: Final = 1024 * 1024
+_READ_DATA: Final = 0x1  # listing, for a folder
+_READ_ATTRIBUTES: Final = 0x80
+_SHARE_READ_WRITE: Final = 0x3
+_SHARE_ALL: Final = 0x7
+_OPEN_EXISTING: Final = 3
+# BACKUP_SEMANTICS (folders), OPEN_REPARSE_POINT (never follow) and OPEN_NO_RECALL (never fetch).
+_OPEN_FLAGS: Final = 0x02000000 | 0x00200000 | 0x00100000
+_INVALID_HANDLE: Final = ctypes.c_void_p(-1).value
+_ATTRIBUTE_TAG_INFO: Final = 9
+_FIXED_DRIVE: Final = 3
+_LONG_PATH: Final = 32768
+_LONG_PREFIX: Final = "\\\\?\\"
+_KEEP_PATH: Final = 0x4000  # KF_FLAG_DONT_VERIFY: answers even if the folder does not exist
+_HIDDEN: Final = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
+# OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS: the content is not on this disk.
+_AWAY: Final = 0x1000 | 0x40000 | 0x400000
+_CLOUD_TAG: Final = 0x9000001A
+_CLOUD_TAG_MASK: Final = 0xFFFF0FFF
+_ERRORS: Final[dict[int, RefusalReason]] = {2: "missing", 3: "missing", 32: "busy", 33: "busy"}
+_PROFILES: Final = "{0762D272-C50A-4BB0-A382-697DCD729B80}"
+_PROFILE: Final = "{5E6C858F-0E22-4760-9AFE-EA3317B67173}"
+_FORBIDDEN: Final = (
+    "{F38BF404-1D43-42F2-9305-67DE0B28FC23}",  # Windows
+    "{905E63B6-C1BF-494E-B29C-65B732D3D21A}",  # Program Files
+    "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}",  # Program Files (x86)
+    "{62AB5D82-FDC1-4DC3-A9DD-070D1D495D97}",  # ProgramData
+    "{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}",  # AppData\Roaming
+    "{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}",  # AppData\Local
+    "{A520A1A4-1780-4FF6-BD18-167343C5AF16}",  # AppData\LocalLow
+)
+
+
+class _Mode(NamedTuple):
+    access: int
+    share: int
+    disposition: int = _OPEN_EXISTING
+
+
+# A folder does not share deletion, so it cannot be renamed or removed while it is held.
+_FOLDER: Final = _Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_READ_WRITE)
+_FILE: Final = _Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_ALL)
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    max_bytes: int = 2 * 1024**3
+    max_path: int = MAX_PATH_UNITS
+    page: int = 100
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    name: str
+    folder: bool
+    size: int
+    modified: float
+    on_pc: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    entries: tuple[Entry, ...]
+    next: int | None
+
+
+def _kernel() -> Any:
+    if sys.platform != "win32":
+        raise OSError("the file store only exists on Windows")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.GetFinalPathNameByHandleW.argtypes = (
+        wintypes.HANDLE,
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+    )
+    kernel.GetFileInformationByHandleEx.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    )
+    return kernel
+
+
+def _known_folder(identifier: str) -> str:
+    text = ctypes.c_wchar_p()
+    guid = ctypes.create_string_buffer(uuid.UUID(identifier).bytes_le, 16)
+    failed = ctypes.windll.shell32.SHGetKnownFolderPath(guid, _KEEP_PATH, None, ctypes.byref(text))
+    try:
+        return "" if failed or not text.value else os.path.realpath(text.value)
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(text)
+
+
+def system_places(own: Iterable[Path]) -> Places:
+    """The protected folders of this PC, plus the agent's `own` install and data folders."""
+    forbidden = (*map(_known_folder, _FORBIDDEN), *map(os.path.realpath, own))
+    return Places(_known_folder(_PROFILES), _known_folder(_PROFILE), forbidden)
+
+
+def _drive_kind(drive: str) -> int:
+    return int(ctypes.windll.kernel32.GetDriveTypeW(drive))
+
+
+def _refuse_place(folder: str, places: Places) -> None:
+    if root_refused(folder, places) or _drive_kind(folder[:3]) != _FIXED_DRIVE:
+        raise FileRefusedError("place")
+
+
+def _create(path: str, mode: _Mode) -> int:
+    """A file descriptor over a handle that follows no link."""
+    import msvcrt  # noqa: PLC0415 - only exists on Windows
+
+    kernel = _kernel()
+    access, share, disposition = mode
+    handle = kernel.CreateFileW(path, access, share, None, disposition, _OPEN_FLAGS, None)
+    if handle == _INVALID_HANDLE:
+        raise FileRefusedError(_ERRORS.get(ctypes.get_last_error(), "denied"))
+    return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+
+
+def _is_cloud(attributes: int, tag: int) -> bool:
+    return bool(attributes & _AWAY) or tag & _CLOUD_TAG_MASK == _CLOUD_TAG
+
+
+def _judge(descriptor: int, folder: bool) -> str:
+    """Where an open item really is; refuses anything but a plain visible file or folder."""
+    import msvcrt  # noqa: PLC0415 - only exists on Windows
+
+    kernel, handle = _kernel(), msvcrt.get_osfhandle(descriptor)
+    info = (wintypes.DWORD * 2)()  # FILE_ATTRIBUTE_TAG_INFO: attributes and reparse tag
+    path = ctypes.create_unicode_buffer(_LONG_PATH)
+    if (
+        not kernel.GetFileInformationByHandleEx(
+            handle, _ATTRIBUTE_TAG_INFO, info, ctypes.sizeof(info)
+        )
+        or not 0 < kernel.GetFinalPathNameByHandleW(handle, path, _LONG_PATH, 0) < _LONG_PATH
+    ):
+        raise FileRefusedError("denied")
+    attributes, tag = info
+    if attributes & _HIDDEN:
+        raise FileRefusedError("hidden")
+    if _is_cloud(attributes, tag):
+        raise FileRefusedError("cloud")
+    if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise FileRefusedError("link")
+    if bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY) != folder:
+        raise FileRefusedError("missing")
+    # A second name (hard link) may belong to a file outside the root.
+    if not folder and os.fstat(descriptor).st_nlink != 1:
+        raise FileRefusedError("link")
+    return path.value
+
+
+@contextmanager
+def _open(path: str, mode: _Mode) -> Iterator[tuple[int, str]]:
+    descriptor = _create(path, mode)
+    try:
+        yield descriptor, _judge(descriptor, mode is _FOLDER)
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def _confined(path: str, mode: _Mode) -> Iterator[int]:
+    """Opens `path`, below the real path of the root, only if the handle is exactly there."""
+    with _open(path, mode) as (descriptor, real):
+        if real.casefold() != path.casefold():
+            raise FileRefusedError("link")
+        yield descriptor
+
+
+class OpenedFile:
+    """One file being read through a single handle; refused once its size or date changes."""
+
+    def __init__(self, descriptor: int) -> None:
+        self._descriptor = descriptor
+        self._state = self._current()
+        self.size: Final = self._state[0]
+
+    def _current(self) -> tuple[int, int]:
+        info = os.fstat(self._descriptor)
+        return info.st_size, info.st_mtime_ns
+
+    def block(self, offset: int) -> tuple[bytes, bytes]:
+        """The block that starts at `offset`, empty at the end, and its SHA-256."""
+        os.lseek(self._descriptor, offset, os.SEEK_SET)
+        data = os.read(self._descriptor, BLOCK_BYTES)
+        expected = min(BLOCK_BYTES, max(0, self.size - offset))
+        if len(data) != expected or self._current() != self._state:
+            raise FileRefusedError("changed")
+        return data, hashlib.sha256(data).digest()
+
+
+class PcFilesStore:
+    def __init__(self, root: Path, places: Places, limits: Limits) -> None:
+        # Before opening, so a network path is never touched, and again where it really is.
+        _refuse_place(str(root), places)
+        with _open(str(root), _FOLDER) as (_, real):
+            _refuse_place(real.removeprefix(_LONG_PREFIX), places)
+        self._root: Final = real
+        self._limits: Final = limits
+
+    def _check(self, path: Sequence[str]) -> None:
+        root = self._root.removeprefix(_LONG_PREFIX)
+        check_path(root, path, max_path=self._limits.max_path)
+
+    @contextmanager
+    def _folder(self, path: Sequence[str]) -> Iterator[str]:
+        """Holds the root and every folder of `path` open; gives the path of the last one."""
+        if path:
+            with self._folder(path[:-1]) as parent:
+                folder = f"{parent}\\{path[-1]}"
+                with _confined(folder, _FOLDER):
+                    yield folder
+        else:
+            with _confined(self._root, _FOLDER):
+                yield self._root
+
+    def _entry(self, path: Sequence[str], found: os.DirEntry[str]) -> Entry | None:
+        """What the phone may see of an item; `None` for what it could never address."""
+        info = found.stat(follow_symlinks=False)
+        attributes, tag = info.st_file_attributes, info.st_reparse_tag
+        cloud = _is_cloud(attributes, tag)
+        link = attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and not cloud
+        try:
+            self._check((*path, found.name))
+        except FileRefusedError:
+            return None
+        if attributes & _HIDDEN or link:
+            return None
+        folder = bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
+        return Entry(found.name, folder, info.st_size, info.st_mtime, not cloud)
+
+    def list(self, path: Sequence[str] = (), after: int = 0) -> Page:
+        """One page of a folder, folders first; `after` is the `next` of the page before."""
+        self._check(path)
+        with self._folder(path) as folder, os.scandir(folder) as found:
+            entries = [entry for item in found if (entry := self._entry(path, item))]
+        entries.sort(key=lambda entry: (not entry.folder, entry.name.casefold(), entry.name))
+        end = after + self._limits.page
+        return Page(tuple(entries[after:end]), end if end < len(entries) else None)
+
+    @contextmanager
+    def read(self, path: Sequence[str]) -> Iterator[OpenedFile]:
+        if not path:
+            raise FileRefusedError("name")
+        self._check(path)
+        with (
+            self._folder(path[:-1]) as folder,
+            _confined(f"{folder}\\{path[-1]}", _FILE) as descriptor,
+        ):
+            file = OpenedFile(descriptor)
+            if file.size > self._limits.max_bytes:
+                raise FileRefusedError("too_big")
+            yield file
