@@ -61,6 +61,27 @@ cd apps/tv-launcher
 O wrapper fixa o Gradle 8.13. A versão do app é a do arquivo `VERSION` da raiz do repositório (`versionName`), e o
 `versionCode` é `maior*10000 + menor*100 + correção`: o release da plataforma já a mantém em dia.
 
+### Hashes das dependências
+
+O build só usa arquivos com hash conhecido: `distributionSha256Sum` em `gradle/wrapper/gradle-wrapper.properties` para o
+Gradle, e `gradle/verification-metadata.xml` para plugins e bibliotecas, inclusive o Android que o Robolectric executa
+nos testes. `apps/mobile/android` segue o mesmo desenho. Ao mudar uma versão, atualize os hashes no mesmo commit:
+
+- **Gradle:** troque `distributionUrl` e copie a soma do mesmo arquivo (`-bin` ou `-all`) de
+  <https://gradle.org/release-checksums/>.
+- **Plugin ou biblioteca:** rode as tarefas da esteira com um cache vazio, para o Gradle ver todos os arquivos:
+  ```
+  ./gradlew -g build/gradle-home --write-verification-metadata sha256 testDebugUnitTest assembleRelease
+  ```
+  Em `apps/mobile/android`, depois de `npx cap sync android`, as tarefas são `testReleaseUnitTest assembleRelease`. O
+  comando só acrescenta: apague do XML as versões que saíram de uso e confira no diff que só mudou o que você
+  atualizou.
+- **`aapt2`:** tem um arquivo por sistema e o comando só grava o do sistema em que roda. Mantenha no XML o de Linux
+  (esteira) e o de Windows; o outro vem de
+  `https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/<versão>/aapt2-<versão>-<linux|windows>.jar`.
+- **Robolectric:** cada versão pede uma versão própria de `android-all-instrumented` para cada SDK dos testes. Se ela
+  mudar, o teste para e mostra o nome do arquivo que falta; ponha essa versão em `app/build.gradle.kts`.
+
 ### Assinatura
 
 O launcher é assinado com uma **chave fixa do projeto** (PKCS12, RSA 4096, alias `uniover-tv`, válida até 2056).
