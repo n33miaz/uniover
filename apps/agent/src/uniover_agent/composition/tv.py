@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import re
 import sys
 import time
 import uuid
@@ -75,6 +74,12 @@ from uniover_agent.adapters.tv_samsung import (
 from uniover_agent.adapters.tv_samsung_pairing import pair_samsung_tv
 from uniover_agent.adapters.tv_samsung_pin import SamsungPin
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
+from uniover_agent.adapters.tv_state_files import (
+    claim_shared_light_file,
+    has_shared_light_file,
+    light_state_path,
+    livre_state_path,
+)
 from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.adapters.wol import send_wake_on_lan
 from uniover_agent.composition.samsung_tokens import (
@@ -300,6 +305,13 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
     )
     if setup is not None:
         attach_discovery(setup, settings)
+        if has_shared_light_file(installation_base()):
+
+            async def claim() -> None:
+                claim_shared_light_file(installation_base(), settings.tv_name)
+
+            # Whatever the TV is: one chosen later is not the one configured at the first start.
+            setup.prepare.insert(0, claim)
     return setup
 
 
@@ -949,8 +961,9 @@ def compose_focus_closer(
     )
 
 
-def compose_light_settings(
+def compose_light_settings(  # noqa: PLR0913, PLR0917 - idem `build_adb`
     setup: TvSetup,
+    settings: Settings,
     adb: AdbTv,
     clock: Clock,
     keep: Collection[str],
@@ -964,10 +977,16 @@ def compose_light_settings(
         clock,
         manager.set_keep_hot,
         lambda: manager.snapshot().app,
-        installation_base() / "tv-light-settings.json",
-        manager.wake,
-        closer.on_focus,
-        closer.reset,
+        wake=manager.wake,
+        on_focus=closer.on_focus,
+        on_focus_end=closer.reset,
+        locate_state=lambda: light_state_path(
+            installation_base(),
+            tv_cert_dir(settings.tv_name),
+            settings.tv_name,
+            setup.known.macs,
+        ),
+        tv_mac=lambda: next(iter(setup.known.macs), None),
     )
     return closer, light_settings
 
@@ -1065,7 +1084,7 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
     setup.closers.append(adb.aclose)
 
     focus_closer, light_settings = compose_light_settings(
-        setup, adb, clock, keep, lambda: cleanup.running
+        setup, settings, adb, clock, keep, lambda: cleanup.running
     )
     icons = compose_icons(setup, settings, adb, clock, lambda: light_settings.focus_active)
     if icons is not None:
@@ -1115,7 +1134,7 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
         setup.envelopes,
         lambda: setup.manager.snapshot().app,
         lambda: light_settings.focus_active,
-        CleanupDayFile(installation_base() / "runtime"),
+        CleanupDayFile(tv_cert_dir(settings.tv_name)),
         wake_check=read_wake_settings,
         adb_connected=lambda: adb.connected,
     )
@@ -1209,7 +1228,6 @@ def compose_livre(setup: TvSetup, settings: Settings, adb: AdbTv, host: str, clo
     if not settings.tv_livre:
         return
     base = installation_base()
-    safe_host = re.sub(r"[^A-Za-z0-9.-]", "_", host)
     photos = PhotoStaging(clock)
     livre = TvLivre(
         adb,
@@ -1219,7 +1237,10 @@ def compose_livre(setup: TvSetup, settings: Settings, adb: AdbTv, host: str, clo
             # O hash não autentica o APK: a assinatura v2/v3, conferida localmente, sim.
             verifier=ApkSignerVerifier(),
         ),
-        LivreStateFile(base / f"tv-livre-{safe_host}.json"),
+        LivreStateFile(
+            lambda: livre_state_path(base, tv_cert_dir(settings.tv_name), host, setup.known.macs),
+            tv_mac=lambda: next(iter(setup.known.macs), None),
+        ),
         photos,
         clock,
         remote_guard=setup.manager,

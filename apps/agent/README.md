@@ -1331,7 +1331,7 @@ tela da web, e todos são reversíveis. A sequência é a do README de `apps/tv-
 4. **Voltar ao Original**: reabilita, define o original, verifica e **só então** desinstala.
    Se não der para confirmar a tela inicial original, nada é desinstalado.
 
-O que foi desativado e o launcher de fábrica ficam em `tv-livre-<endereço da TV>.json` na pasta de instalação,
+O que foi desativado e o launcher de fábrica ficam em `tv/<nome da TV>/tv-livre.json` na pasta de instalação,
 gravados antes de cada passo; o mesmo arquivo guarda as últimas 50 ações (auditoria local). Desativar app usa
 `pm disable-user` (reversível) com lista de proteção própria: o launcher de fábrica e o novo, o teclado e os serviços de
 acessibilidade em uso, o serviço do controle remoto, as Configurações e as peças do sistema.

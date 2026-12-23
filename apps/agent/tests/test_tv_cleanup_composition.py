@@ -7,10 +7,9 @@ import pytest
 from websockets.asyncio.server import ServerConnection
 
 from uniover_agent.adapters.fakes import FakeSecretStore, FakeTvAdb, FakeTvRemote
-from uniover_agent.adapters.installation import installation_base
 from uniover_agent.composition.connection import run
 from uniover_agent.composition.system import EXIT_CREDENTIAL_REJECTED
-from uniover_agent.config import ConfigError, Settings, require_cleanup_keep
+from uniover_agent.config import ConfigError, Settings, require_cleanup_keep, tv_cert_dir
 from uniover_agent.core import Command, TvCleanupScheduler
 from uniover_agent.core.domain import TvState
 from uniover_agent.ports import LaunchableApp
@@ -199,7 +198,7 @@ async def test_the_cleanup_day_is_kept_on_disk_so_an_agent_restart_does_not_repe
     # app em segundo plano e poupou o da frente.
     assert "trim-memory:com.cnvs.apptv" in first
     assert "trim-memory:com.spotify.tv.android" not in first
-    day_file = installation_base() / "runtime" / "cleanup-day.json"
+    day_file = tv_cert_dir("tv") / "cleanup-day.json"
     # O arquivo mora na pasta de instalação (aqui, a de teste), nunca na real do usuário.
     assert tmp_path in day_file.parents
     assert day_file.is_file()

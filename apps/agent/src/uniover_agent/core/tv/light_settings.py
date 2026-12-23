@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Final
 
 from uniover_agent.core.tv.cleanup import is_protected
+from uniover_agent.core.tv.state_owner import with_mac
 from uniover_agent.ports import AdbError, Clock, TvAdbCleanup
 
 _log = logging.getLogger(__name__)
@@ -114,10 +115,14 @@ class TvLightSettings:
         wake: Callable[[], Awaitable[None]] | None = None,
         on_focus: Callable[[str | None], Awaitable[None]] | None = None,
         on_focus_end: Callable[[], None] | None = None,
+        locate_state: Callable[[], Path] | None = None,
+        tv_mac: Callable[[], str | None] = lambda: None,
     ) -> None:
         self._adb, self._clock, self._keep_hot = adb, clock, keep_hot
         self._foreground = foreground
         self._state_path = state_path
+        # Resolved at the first configuration: only then is this run the one that owns the files.
+        self._locate_state, self._tv_mac = locate_state, tv_mac
         self._wake_session = wake
         # Ganchos do fechamento de apps de fundo (opcional): chamados só com o foco ativo.
         self._on_focus, self._on_focus_end = on_focus, on_focus_end
@@ -145,6 +150,9 @@ class TvLightSettings:
         restricted_packages: list[str],
         focus_packages: object = None,
     ) -> None:
+        if self._locate_state is not None:
+            self._state_path, self._locate_state = self._locate_state(), None
+            self._animations_original, self._background_original = self._read_state()
         self._focus_enabled = focus_enabled
         self._focus_catalog = focus_catalog_from(focus_packages)
         if not focus_enabled:
@@ -296,8 +304,9 @@ class TvLightSettings:
                 return
             self._state_path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self._state_path.with_name(self._state_path.name + ".tmp")
+            state = {"animations": animations, "background": background}
             temporary.write_text(
-                json.dumps({"animations": animations, "background": background}), encoding="utf-8"
+                json.dumps(with_mac(self._state_path, state, self._tv_mac())), encoding="utf-8"
             )
             os.replace(temporary, self._state_path)
         except OSError as exc:
