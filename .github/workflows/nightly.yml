@@ -4,9 +4,9 @@ name: Nightly
 # suíte inteira do agente com o piso de cobertura, auditoria de PWA, APK do lançador e varredura da imagem). O ci.yml
 # roda só o conjunto enxuto em cada PR e push; aqui roda tudo, uma vez por noite, fora do notebook do dono.
 #
-# Onde roda: o `schedule` só dispara a partir do arquivo que está na branch PADRÃO do repositório. Enquanto a padrão for a
-# `main`, que não recebe a produção, este arquivo precisa existir lá para o horário valer; por isso o `schedule` faz o
-# checkout explícito da `develop` (a produção). Em `workflow_dispatch` e no PR vale o commit da própria execução.
+# Where it runs: `schedule` fires from the default branch, which is `develop`, so the commit of a scheduled run is the head
+# of `develop` at that moment. Every job checks out the commit of the run (no `ref`), the same one for all jobs and reruns.
+# Test: .github/scripts/signing-scope.test.mjs.
 # O PR só dispara esta rodada quando muda este arquivo ou as listas de partes que ela usa (e confere que a rodada funciona).
 #
 # Failure: the notify job opens (or comments on) the "Nightly run failed" issue mentioning the owner, the same channel as
@@ -39,10 +39,6 @@ concurrency:
   # Um push novo no PR cancela a rodada anterior do próprio PR; a noturna e a manual nunca se cancelam.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # No horário (schedule) o commit da execução é o da main; a produção é a develop. Vazio = o commit da própria execução.
-  CHECKOUT_REF: ${{ github.event_name == 'schedule' && 'develop' || '' }}
-
 jobs:
   plan:
     name: plan
@@ -53,16 +49,10 @@ jobs:
       api_matrix: ${{ steps.plan.outputs.api_matrix }}
       e2e_matrix: ${{ steps.plan.outputs.e2e_matrix }}
       max_parallel: ${{ steps.plan.outputs.max_parallel }}
-      # O commit testado, fixado uma vez: todos os jobs usam o mesmo, mesmo que a develop avance durante a rodada.
-      sha: ${{ steps.sha.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
-      - name: Fixar o commit da rodada
-        id: sha
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # As partes do teste da API e do E2E saem de arquivos em .github/scripts: uma fonte só para o job e para a conferência.
       - name: Montar as matrizes de api e e2e
         id: plan
@@ -91,7 +81,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -139,7 +128,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -371,7 +359,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -402,7 +389,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -429,7 +415,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -470,7 +455,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       # O gradle-wrapper.jar é um binário no repositório: confere o hash contra os publicados pelo Gradle.
       - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
@@ -507,7 +491,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
@@ -612,7 +595,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           NEEDS: ${{ toJSON(needs) }}
           MENTION: ${{ vars.ALERT_MENTION || github.repository_owner }}
-          SHA: ${{ needs.plan.outputs.sha }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           title="Nightly run failed"
