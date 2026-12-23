@@ -498,6 +498,11 @@
           >
         }
       </div>
+      @if (nameFailed()) {
+        <p class="bad" role="alert" tabindex="-1" data-focus i18n="@@tv.add.done.name-failed">
+          Não deu para salvar o nome agora. Tente de novo.
+        </p>
+      }
       <button
         type="button"
         class="ui-btn primary go"

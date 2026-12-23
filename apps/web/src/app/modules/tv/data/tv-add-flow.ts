@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { TimeoutError } from 'rxjs';
 import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
 import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
@@ -78,9 +79,12 @@ export const ADD_SWITCH_POLL_MS = 3_000;
 
 /**
  * Quanto cada procura que confere a troca pode levar: uma procura que chega ao conector que está fechando fica presa na
- * API até o prazo dela (30 s); essa é cancelada e o passo procura de novo no conector que voltou.
+ * API até o prazo dela (30 s); essa é cancelada e o passo procura de novo no conector que voltou. A primeira usa o prazo
+ * curto; cada uma depois de um prazo vencido espera o dobro, até o que a API espera pelo PC (30 s + 2 s), porque a
+ * procura de um PC lento passa do prazo curto.
  */
 export const ADD_SWITCH_SCAN_MS = 6_000;
+export const ADD_SWITCH_SCAN_MAX_MS = 32_000;
 
 /** O aval abriu já perdido (a tela foi para o fundo): nada foi pedido à TV. */
 class LeaseLost extends Error {}
@@ -91,6 +95,9 @@ export const ADD_KIND_LABELS: Readonly<Record<AddTvKind, string>> = {
   samsung: 'Samsung',
   roku: 'Roku',
 };
+
+/** O nome que a TV disse; sem ele, o do tipo dela. */
+const ownName = (tv: AddFoundTv): string => tv.name ?? ADD_KIND_LABELS[tv.kind];
 
 /**
  * Como cada tipo aceita o controle novo: a Android TV mostra um código, a Samsung pede "Permitir" na tela e a Roku não
@@ -130,8 +137,9 @@ export class TvAddFlowState implements OnDestroy {
   /** Quanto esperar o PC confirmar a troca de TV, e de quanto em quanto conferir. */
   switchMs = ADD_SWITCH_MS;
   switchPollMs = ADD_SWITCH_POLL_MS;
-  /** Prazo de cada procura que confere a troca (cancelada e repetida quando vence). */
+  /** Prazo da primeira procura que confere a troca (cancelada e repetida quando vence) e o maior das seguintes. */
   switchScanMs = ADD_SWITCH_SCAN_MS;
+  switchScanMaxMs = ADD_SWITCH_SCAN_MAX_MS;
 
   readonly step = signal<AddStep>(ADD_STEPS[0]);
   readonly stepNumber = computed(() => ADD_STEPS.indexOf(this.step()) + 1);
@@ -232,8 +240,30 @@ export class TvAddFlowState implements OnDestroy {
   /** Some PC of the list has a TV (or may get one), so turning a PC on helps. */
   readonly anyWithTv = computed(() => (this.pcs() ?? []).some((pc) => pc.tvId !== null));
 
+  /** O nome de cada TV achada na tela: os iguais levam um número, na ordem do `id` (a mesma em toda procura). */
+  private readonly labels = computed(() => {
+    const list = this.found();
+    const names = new Set(list.map(ownName));
+    const labels = new Map<string, string>();
+    for (const name of names) {
+      const same = list.filter((tv) => ownName(tv) === name).map((tv) => tv.id);
+      if (same.length === 1) {
+        labels.set(same[0], name);
+        continue;
+      }
+      let number = 0;
+      for (const id of same.sort()) {
+        // Um número que já é o nome de outra TV achada fica de fora.
+        do number++;
+        while (names.has(`${name} ${number}`));
+        labels.set(id, `${name} ${number}`);
+      }
+    }
+    return labels;
+  });
+
   tvName(tv: AddFoundTv): string {
-    return tv.name ?? ADD_KIND_LABELS[tv.kind];
+    return this.labels().get(tv.id) ?? ownName(tv);
   }
 
   /** Lê os PCs e já marca o primeiro ligado sem TV; sem nenhum, o primeiro ligado (reconecta a TV dele). */
@@ -308,7 +338,7 @@ export class TvAddFlowState implements OnDestroy {
       }
     } else {
       try {
-        const made = await this.send(run, () => this.createOnce(pc.slug, this.tvName(tv)));
+        const made = await this.send(run, () => this.createOnce(pc.slug, ownName(tv)));
         if (run !== this.run) return;
         this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
@@ -351,20 +381,28 @@ export class TvAddFlowState implements OnDestroy {
         const status = await this.within(this.api.select(pc.slug, tv.id));
         if (status !== 'ok') return status;
         const until = Date.now() + this.switchMs;
+        let limit = this.switchScanMs;
         for (;;) {
           if (run !== this.run) return 'failed';
-          const seen = await this.within(
-            this.api.scan(pc.slug, this.switchScanMs),
-            this.switchScanMs,
-          ).catch(() => null);
+          const left = until - Date.now();
+          if (left <= 0) return 'switch';
+          const ms = Math.min(limit, left);
+          const seen = await this.within(this.api.scan(pc.slug, ms), ms).catch((error: unknown) => {
+            // Só uma procura que passou do prazo pede mais tempo; a recusada na hora se repete com o mesmo.
+            if (error instanceof StepTimeout || error instanceof TimeoutError) {
+              limit = Math.min(limit * 2, this.switchScanMaxMs);
+            }
+            return null;
+          });
           if (
             seen?.status === 'ok' &&
             seen.items.some((item) => item.id === tv.id && item.controlled)
           ) {
             return 'done';
           }
-          if (Date.now() >= until) return 'switch';
-          await new Promise((done) => setTimeout(done, this.switchPollMs));
+          const rest = until - Date.now();
+          if (rest <= 0) return 'switch';
+          await new Promise((done) => setTimeout(done, Math.min(this.switchPollMs, rest)));
         }
       });
     } catch (error) {
@@ -524,18 +562,24 @@ export class TvAddFlowState implements OnDestroy {
     else this.step.set(step === 'pc' && ADD_SHOW_INTRO ? 'intro' : 'pc');
   }
 
-  /** "Concluir": a lista é relida, a TV nova passa a ser a do controle e o apelido (se houver) fica nela. */
-  async finish(): Promise<void> {
+  /**
+   * "Concluir": a lista é relida, a TV nova passa a ser a do controle e o apelido (se houver) fica nela. `false`: há um
+   * apelido digitado e ele não foi guardado, porque a lista não trouxe a TV nova.
+   */
+  async finish(): Promise<boolean> {
     const id = this.created?.id;
-    if (!id) return;
+    if (!id) return true;
     const account = this.session.accountId();
-    await this.within(this.store.refreshTvs());
+    await this.within(this.store.refreshTvs()).catch((error: unknown) => {
+      if (!this.nickname().trim()) throw error;
+    });
     // The account changed meanwhile: neither the choice nor the nickname belongs to the new one.
-    if (account !== this.session.accountId()) return;
+    if (account !== this.session.accountId()) return true;
     this.store.selectTv(id);
-    if (this.store.selectedTv()?.id !== id) return;
     const name = this.nickname().trim();
+    if (this.store.selectedTv()?.id !== id) return !name;
     if (name) this.prefs.set({ name });
+    return true;
   }
 
   readonly permissionText = $localize`:@@tv.add.fail.permission:Sua conta não pode controlar a TV, e esta TV precisa disso para aceitar o UniOver. Peça a quem administra o app para liberar o controle.`;
