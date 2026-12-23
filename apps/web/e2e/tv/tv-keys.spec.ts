@@ -1,7 +1,7 @@
 import { Locator, Page } from '@playwright/test';
 import { mockIdentityApi, OWNER } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
-import { TvMock, emitSse, installFakeEventSource, mockTvApi, sseUrls } from './tv-mock';
+import { TvMock, emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
 
 // Teclas de baixo do controle da TV: o toque em cada uma e o desenho das pílulas.
 test.use({ serviceWorkers: 'block' });
@@ -21,7 +21,7 @@ async function openTv(page: Page) {
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.goto('/tv');
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
 }

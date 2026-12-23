@@ -17,7 +17,7 @@ import {
 } from '../training/support/today-pages';
 import { openTraining } from '../training/support/training-pages';
 import { mockTrainingApi } from '../training/support/training-server';
-import { emitSse, installFakeEventSource, mockTvApi, sseUrls, TvMock } from '../tv/tv-mock';
+import { emitSse, installFakeEventSource, mockTvApi, TvMock, waitForTvStream } from '../tv/tv-mock';
 
 // Design rule (DESIGN.md 6.6, "Feedback de toque e foco"): no control may ever show the browser's default blue
 // highlight, hover, focus ring or accent. The brand accent is green, so any blue-ish colour that shows up in a
@@ -289,7 +289,7 @@ let tv: TvMock;
 async function openTv(page: Page) {
   await page.goto('/tv');
   // Hundreds of reloads in one run: a slower machine needs more than the default 5 s for the stream to open.
-  await expect.poll(() => sseUrls(page), { timeout: 20_000 }).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv, { timeout: 20_000 });
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('button').first()).toBeVisible();

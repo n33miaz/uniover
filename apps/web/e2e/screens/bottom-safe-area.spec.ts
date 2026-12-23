@@ -3,7 +3,7 @@ import { OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, screenshot, test } from '../fixtures';
 import { afterFrames } from './screen-helpers';
 import { mockAuditApi } from '../settings/audit-mock';
-import { emitSse, installFakeEventSource, mockTvApi, sseUrls } from '../tv/tv-mock';
+import { emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from '../tv/tv-mock';
 import { beginWorkout, installClock, openToday, stubDevice } from '../training/support/today-pages';
 import { chooseMuscle, openTraining, startTraining } from '../training/support/training-pages';
 import { SEED_ROUTINE_IDS } from '../training/support/training-seed';
@@ -168,7 +168,7 @@ test.describe('o que fica embaixo respeita a área segura', () => {
     await installFakeEventSource(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await simulateInset(page);
@@ -405,7 +405,7 @@ test.describe('com o teclado aberto o que fica embaixo sobe com ele', () => {
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await cover(page);

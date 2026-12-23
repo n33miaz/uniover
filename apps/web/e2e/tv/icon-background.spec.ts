@@ -5,7 +5,7 @@ import { settle } from '../screens/screen-helpers';
 import { livreView, mockLivreApi } from './livre-mock';
 import { sampleColors, shoot } from './pixels';
 import { encodePng, toDataUri } from './synthetic-icons';
-import { TvMock, emitSse, installFakeEventSource, mockTvApi, openStreams } from './tv-mock';
+import { TvMock, emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -131,7 +131,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
 
     await page.goto('/tv');
-    await expect.poll(() => openStreams(page)).toBe(1);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await settle(page);

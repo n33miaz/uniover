@@ -10,7 +10,7 @@ import {
   emitSse,
   installFakeEventSource,
   mockTvApi,
-  openStreams,
+  waitForTvStream,
 } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -40,7 +40,7 @@ async function signIn(page: Page) {
 
 async function showTv(page: Page) {
   // Só o fluxo da TV segue aberto: a Início também lê o estado (o convidado chega a ela pelo cartão) e o solta ao sair.
-  await expect.poll(() => openStreams(page)).toBe(1);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();

@@ -8,7 +8,8 @@ import {
   emitSse,
   installFakeEventSource,
   mockTvApi,
-  sseUrls,
+  TvMock,
+  waitForTvStream,
 } from '../tv/tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker. E aqui a dica
@@ -35,12 +36,13 @@ const UA = {
 };
 
 let identity: IdentityMock;
+let tv: TvMock;
 
 test.beforeEach(async ({ context, page }) => {
   test.setTimeout(75_000);
   await page.clock.install();
   identity = await mockIdentityApi(context);
-  await mockTvApi(context, identity);
+  tv = await mockTvApi(context, identity);
 });
 
 const sheetOf = (page: Page) => page.getByRole('dialog', { name: 'Atalho na Tela de Início' });
@@ -122,7 +124,7 @@ async function showHome(page: Page) {
 
 /** O controle da TV pronto: o fluxo em tempo real (falso) entrega o estado e os atalhos. */
 async function settleTv(page: Page) {
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', HOT_STATE);
   await emitSse(page, 'tv.shortcuts', SHORTCUTS);
   await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();

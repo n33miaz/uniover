@@ -11,7 +11,7 @@ import {
   emitSse,
   installFakeEventSource,
   mockTvApi,
-  sseUrls,
+  waitForTvStream,
 } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -59,7 +59,7 @@ function signInAsGuest(permissions: readonly string[]) {
 }
 
 async function showTv(page: Page, title = 'TV') {
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
@@ -602,7 +602,7 @@ test.describe('sem TV configurada', () => {
   }, info) => {
     await signIn(page);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     const empty = page.locator('.empty');
@@ -635,7 +635,7 @@ test.describe('sem TV configurada', () => {
   test('quem não administra lê uma frase e não recebe botão nenhum', async ({ page }, info) => {
     signInAsGuest(['module:tv', 'tv:control', 'tv:power']);
     await page.goto('/tv');
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     const empty = page.locator('.empty');

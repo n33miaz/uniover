@@ -3,7 +3,14 @@ import { Page } from '@playwright/test';
 import { GUEST, IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
-import { MockTv, TvMock, emitSse, installFakeEventSource, mockTvApi, sseUrls } from './tv-mock';
+import {
+  MockTv,
+  TvMock,
+  emitSse,
+  installFakeEventSource,
+  mockTvApi,
+  waitForTvStream,
+} from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker. Nenhuma chamada sai
 // para uma TV de verdade: o agente e a TV são o mock.
@@ -46,7 +53,7 @@ async function signIn(page: Page) {
 }
 
 async function showTv(page: Page) {
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();

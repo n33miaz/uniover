@@ -8,7 +8,7 @@ import {
   settle,
   smallTargets,
 } from '../screens/screen-helpers';
-import { TvMock, emitSse, installFakeEventSource, mockTvApi, sseUrls } from './tv-mock';
+import { TvMock, emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -83,7 +83,7 @@ async function openTv(page: Page, prefs?: Record<string, unknown>) {
     );
   }
   await page.goto('/tv');
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();
@@ -105,7 +105,7 @@ async function reloadWith(
     );
   }, prefs);
   await page.reload();
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();
@@ -618,7 +618,7 @@ test.describe('Personalizar', () => {
 
     // E fica depois de recarregar; "Restaurar padrão" a devolve, sem mexer em nenhum apelido.
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await expect(keyButton(page, 'Anterior')).toHaveCount(0);
 
@@ -656,7 +656,7 @@ test.describe('Personalizar', () => {
     expect(await smallTargets(page)).toEqual([]);
 
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await expect(keyButton(page, 'Voltar')).toBeVisible();
     await expect(keyButton(page, 'Anterior')).toHaveCount(0);
@@ -680,7 +680,7 @@ test.describe('Personalizar', () => {
     await turnLeft();
     await expect.poll(current).toBe('numbers');
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     // Escolhida a página fixa, a que a aba lembra não manda.
     await expect.poll(current).toBe('touchpad');
 
@@ -690,7 +690,7 @@ test.describe('Personalizar', () => {
     await turnLeft();
     await expect.poll(current).toBe('numbers');
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await expect.poll(current).toBe('numbers');
   });
 
@@ -1021,7 +1021,7 @@ test.describe('disposição das pílulas de volume e canal', () => {
 
     // Fica depois de recarregar, na mesma chave das outras escolhas.
     await page.reload();
-    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await waitForTvStream(page, tv);
     await expect(page.locator('.bottom')).toHaveAttribute('data-pills', 'row');
     expect(
       await page.evaluate(
@@ -1740,7 +1740,7 @@ async function openTvAsGuest(page: Page) {
   identity.role = 'guest';
   identity.loggedIn = true;
   await page.goto('/tv');
-  await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+  await waitForTvStream(page, tv);
   await emitSse(page, 'tv.state', tv.state);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('button', { name: 'OK', exact: true })).toBeVisible();
