@@ -11,7 +11,7 @@ once, when it comes back.
 from collections.abc import Callable
 from typing import Final, Literal
 
-PermissionReason = Literal["refused", "timeout", "ms.channel.timeOut", "saved"]
+PermissionReason = Literal["refused", "timeout", "ms.channel.timeOut", "certificate", "saved"]
 
 PERMISSION_MARKED: Final = "tv.permission_marked"
 PERMISSION_RECOVERED: Final = "tv.permission_recovered"

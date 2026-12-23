@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -72,14 +73,21 @@ from uniover_agent.adapters.tv_samsung import (
     SamsungTvDriver,
 )
 from uniover_agent.adapters.tv_samsung_pairing import pair_samsung_tv
+from uniover_agent.adapters.tv_samsung_pin import SamsungPin
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.adapters.wol import send_wake_on_lan
 from uniover_agent.composition.samsung_tokens import (
+    SAMSUNG_FIRST_START_KEY,
+    SavedToken,
+    first_use_allowed,
     keep_samsung_token_names,
     kept_samsung_tokens,
     mark_samsung_permission,
     move_samsung_token,
+    record_first_start,
+    remember_samsung_certificate,
+    samsung_certificate,
     samsung_identity,
     samsung_identity_of,
     samsung_permission_slot,
@@ -281,6 +289,12 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
 
     `arrival_progress` é o relógio do laço que recebe as teclas, quando ele não é o da TV (a faixa
     da TV num laço próprio): a parada de qualquer um dos dois não envelhece a tecla."""
+    if secrets is not None:
+        # Whatever the TV is: a Samsung chosen later is not the one configured at the first start.
+        try:
+            record_first_start(secrets, settings.tv_name, settings.tv_host)
+        except Exception as exc:
+            _log.warning("não consegui gravar a TV da primeira partida (%s)", type(exc).__name__)
     setup = build_driver_setup(
         settings, clock, transport, envelopes, secrets, arrival_progress=arrival_progress
     )
@@ -557,6 +571,31 @@ def resolve_samsung_client_name(secrets: SecretStore, tv_name: str, legacy_name:
     return name
 
 
+def samsung_cert_check(settings: Settings) -> bool:
+    return bool(getattr(settings, "tv_samsung_cert_check", True))
+
+
+def samsung_token_usable(settings: Settings, secrets: SecretStore, tv_name: str, host: str) -> bool:
+    """Is it known which TV the saved token may be sent to (or is this its one first use)?"""
+    return (
+        not samsung_cert_check(settings)
+        or samsung_certificate(secrets, tv_name) is not None
+        or first_use_allowed(secrets, tv_name, host)
+    )
+
+
+def samsung_pin(
+    settings: Settings, secrets: SecretStore, host: str, identity: tuple[str, ...]
+) -> SamsungPin | None:
+    """The certificate the configured TV must show before its token is sent; `None` when off."""
+    if not samsung_cert_check(settings):
+        return None
+    name = settings.tv_name
+    record = partial(remember_samsung_certificate, secrets, name, identity)
+    allowed = first_use_allowed(secrets, name, host)
+    return SamsungPin(samsung_certificate(secrets, name), first_use=record if allowed else None)
+
+
 def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
     settings: Settings,
     clock: Clock,
@@ -575,6 +614,10 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
     identity = samsung_identity(settings)
     token, mine = select_samsung_token(secrets, settings.tv_name, identity)
     mine = mine and bool(identity)  # a TV set by address only has not recorded its token yet
+    host = require_tv_host(settings.tv_host)
+    if not samsung_token_usable(settings, secrets, settings.tv_name, host):
+        # Nothing says which TV the token belongs to: it stays in the vault and is not sent.
+        token, mine = None, False
     # Sem token ou com a marca de permissão: a TV precisa do aceite de alguém. A sessão é montada
     # do mesmo jeito (para o app poder pedi-lo), mas nenhuma conexão é tentada antes do pedido.
     mark = secrets.get(samsung_permission_key(settings.tv_name))
@@ -585,14 +628,19 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
             "TV Samsung configurada, mas ainda sem permissão. "
             "Peça pelo app ou rode `uniover-agent tv-pair --kind samsung`."
         )
-    host = require_tv_host(settings.tv_host)
     known = TvKnown(settings.tv_id_hint, settings.tv_mac)
     leases = new_leases(settings, clock)
     guard = PromptGuard(leases)
-    displaced: dict[str, str | None] = {}
+    displaced: dict[str, SavedToken | None] = {}
+    pin = samsung_pin(settings, secrets, host, identity)
 
     async def request_token(current: str | None) -> str:
-        return await pair_samsung_tv(host, client_name, token=current, guard=guard)
+        value = await pair_samsung_tv(host, client_name, token=current, guard=guard, pin=pin)
+        if value == current and pin is not None and (seen := pin.confirm()) is not None:
+            # The same token, allowed again: the TV may have a new certificate.
+            ids = samsung_identity_of(known.hint, known.mac)
+            remember_samsung_certificate(secrets, settings.tv_name, ids, seen)
+        return value
 
     def keep_token(value: str) -> None:
         nonlocal token, mine, displaced
@@ -601,7 +649,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         token, mine = value, bool(ids)
         set_aside_samsung_token(secrets, settings.tv_name, ids)
         displaced = kept_samsung_tokens(secrets, settings.tv_name, ids)
-        save_samsung_token(secrets, settings.tv_name, ids, value)
+        save_samsung_token(secrets, settings.tv_name, ids, value, pin.confirm() if pin else None)
 
     def learn_identity(found: TvIdentity) -> None:
         nonlocal displaced
@@ -632,6 +680,7 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         app_ids=tuple(settings.tv_samsung_apps),
         on_identity=learn_identity,
         guard=guard,
+        pin=pin,
         monotonic=clock.monotonic,
     )
 
@@ -1337,6 +1386,9 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
         identity = samsung_identity(settings) if configured else ()
         if configured:
             _, mine = select_samsung_token(secrets, tv_name, identity)
+            # Without the record the first start is still to come, and it names this very TV.
+            starting = secrets.get(SAMSUNG_FIRST_START_KEY) is None
+            mine = mine and (starting or samsung_token_usable(settings, secrets, tv_name, tv_host))
         else:
             # Another TV: the configured TV's token is never sent to it, and stays with that TV.
             set_aside_samsung_token(secrets, tv_name, samsung_identity(settings))

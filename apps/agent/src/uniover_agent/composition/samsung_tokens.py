@@ -4,13 +4,26 @@ The agent drives one TV at a time through the `samsung:<name>` slot. The slot re
 belongs to (`tv_id_hint`, else the MAC), and pointing the PC at another TV keeps the previous
 token under that TV, so coming back to a TV paired before needs no new accept on the TV. The mark
 that a TV waits for an accept (`samsung-permission:<name>`) moves in and out of its slot likewise.
+
+Beside each token goes the certificate the TV showed when it accepted it (`samsung-cert:<name>`):
+the token is sent only to a TV that shows that one. Both are always written together.
 """
+
+import json
+from typing import NamedTuple
 
 from uniover_agent.config import Settings
 from uniover_agent.core.tv.locator import normalize_id
 from uniover_agent.ports import SecretStore
 
 PERMISSION_MARK_NEEDED = "needed"
+# The TV configured when certificates began to be remembered; written once and never removed.
+SAMSUNG_FIRST_START_KEY = "samsung-cert-first-start"
+
+
+class SavedToken(NamedTuple):
+    token: str
+    certificate: str | None
 
 
 def samsung_token_name(tv_name: str) -> str:
@@ -26,6 +39,45 @@ def samsung_owner_key(tv_name: str) -> str:
 def samsung_kept_key(tv_name: str, identity: str) -> str:
     """The token of a TV this PC paired before and is not driving now."""
     return f"samsung:{tv_name}@{identity}"
+
+
+def _certificate_key(token_key: str) -> str:
+    return f"samsung-cert:{token_key.removeprefix('samsung:')}"
+
+
+def samsung_certificate(secrets: SecretStore, tv_name: str) -> str | None:
+    """The certificate remembered with the token in `samsung_token_name`."""
+    return secrets.get(_certificate_key(samsung_token_name(tv_name)))
+
+
+def _read(secrets: SecretStore, key: str) -> SavedToken | None:
+    token = secrets.get(key)
+    return SavedToken(token, secrets.get(_certificate_key(key))) if token else None
+
+
+def _write(secrets: SecretStore, key: str, saved: SavedToken | None) -> None:
+    """The certificate goes last and an old one goes first: stopping halfway leaves a token
+    without a certificate (which is not sent), never one paired with another TV's."""
+    if _read(secrets, key) == saved:
+        return
+    secrets.delete(_certificate_key(key))
+    if saved is None:
+        secrets.delete(key)
+        return
+    secrets.set(key, saved.token)
+    if saved.certificate is not None:
+        secrets.set(_certificate_key(key), saved.certificate)
+
+
+def record_first_start(secrets: SecretStore, tv_name: str, tv_host: str | None) -> None:
+    """Names the TV configured now, once: a token saved before certificates were remembered may
+    still go to it, one time (`first_use_allowed`), and to no TV configured later."""
+    if secrets.get(SAMSUNG_FIRST_START_KEY) is None:
+        secrets.set(SAMSUNG_FIRST_START_KEY, json.dumps([tv_name, tv_host]))
+
+
+def first_use_allowed(secrets: SecretStore, tv_name: str, tv_host: str) -> bool:
+    return secrets.get(SAMSUNG_FIRST_START_KEY) == json.dumps([tv_name, tv_host])
 
 
 def samsung_permission_slot(tv_name: str) -> str:
@@ -51,12 +103,12 @@ def samsung_identity_of(*names: str | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(value for value in found if value))
 
 
-def _kept_token(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> str | None:
+def _kept_token(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> SavedToken | None:
     """Earlier versions named the entry with the configuration's own spelling: tried last."""
     older = (name for key in identity for name in (f"uuid:{key}", key.replace(":", "-")))
     for name in (*identity, *older):
-        if token := secrets.get(samsung_kept_key(tv_name, name)):
-            return token
+        if saved := _read(secrets, samsung_kept_key(tv_name, name)):
+            return saved
     return None
 
 
@@ -78,21 +130,22 @@ def select_samsung_token(
     owner = next(iter(samsung_identity_of(recorded)), None)
     if active is not None and owner in identity:
         if recorded != identity[0]:
-            save_samsung_token(secrets, tv_name, identity, active)
+            certificate = samsung_certificate(secrets, tv_name)
+            save_samsung_token(secrets, tv_name, identity, active, certificate)
         return active, True
     if active is not None and owner is not None:
-        secrets.set(samsung_kept_key(tv_name, owner), active)
+        _write(secrets, samsung_kept_key(tv_name, owner), _read(secrets, slot))
         marked = secrets.get(samsung_permission_slot(tv_name)) is not None
         _set_mark(secrets, _kept_permission_key(tv_name, owner), marked)
     kept = _kept_token(secrets, tv_name, identity)
     if kept is not None:
-        save_samsung_token(secrets, tv_name, identity, kept)
+        save_samsung_token(secrets, tv_name, identity, *kept)
         _restore_permission(secrets, tv_name, identity)
-        return kept, True
+        return kept.token, True
     if active is not None and owner is None:
         return active, False
     if active is not None:
-        secrets.delete(slot)
+        _write(secrets, slot, None)
         secrets.delete(samsung_owner_key(tv_name))
         _restore_permission(secrets, tv_name, identity)
     return None, False
@@ -121,17 +174,24 @@ def _set_mark(secrets: SecretStore, name: str, needed: bool) -> None:
 
 
 def save_samsung_token(
-    secrets: SecretStore, tv_name: str, identity: tuple[str, ...], token: str
+    secrets: SecretStore,
+    tv_name: str,
+    identity: tuple[str, ...],
+    token: str,
+    certificate: str | None = None,
 ) -> None:
     """Stores the token the TV accepted as the configured TV's (and in that TV's own slot)."""
-    secrets.set(samsung_token_name(tv_name), token)
+    saved = SavedToken(token, certificate)
+    if certificate is not None:
+        secrets.set(SAMSUNG_FIRST_START_KEY, "[]")
+    _write(secrets, samsung_token_name(tv_name), saved)
     if not identity:
         secrets.delete(samsung_owner_key(tv_name))
         return
     secrets.set(samsung_owner_key(tv_name), identity[0])
     # Under every identifier: the config may later keep only one of them.
     for key in identity:
-        secrets.set(samsung_kept_key(tv_name, key), token)
+        _write(secrets, samsung_kept_key(tv_name, key), saved)
 
 
 def keep_samsung_token_names(
@@ -140,39 +200,50 @@ def keep_samsung_token_names(
     """The TV just opened with `token` and named itself (its id, its Wi-Fi MAC): the token stays
     findable under each name, so a config that later holds another MAC (the TV moved from Wi-Fi
     to the cable) or only the id still finds it with no new accept on the TV."""
+    saved = SavedToken(token, samsung_certificate(secrets, tv_name))
     for key in names:
-        kept = samsung_kept_key(tv_name, key)
-        if secrets.get(kept) != token:
-            secrets.set(kept, token)
+        _write(secrets, samsung_kept_key(tv_name, key), saved)
+
+
+def remember_samsung_certificate(
+    secrets: SecretStore, tv_name: str, identity: tuple[str, ...], certificate: str
+) -> None:
+    """The certificate for the token in the slot, there and under each name that holds it too.
+
+    It ends the first use, before the token leaves; the empty record is never written again."""
+    secrets.set(SAMSUNG_FIRST_START_KEY, "[]")
+    slot = samsung_token_name(tv_name)
+    token = secrets.get(slot)
+    for key in (slot, *(samsung_kept_key(tv_name, name) for name in identity)):
+        if token is not None and secrets.get(key) == token:
+            _write(secrets, key, SavedToken(token, certificate))
 
 
 def set_aside_samsung_token(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> None:
     """Before another TV takes the slot, a token saved before owners stays with `identity`'s TV."""
-    active = secrets.get(samsung_token_name(tv_name))
+    active = _read(secrets, samsung_token_name(tv_name))
     if active is not None and secrets.get(samsung_owner_key(tv_name)) is None:
         for key in identity:
-            secrets.set(samsung_kept_key(tv_name, key), active)
+            _write(secrets, samsung_kept_key(tv_name, key), active)
 
 
 def kept_samsung_tokens(
     secrets: SecretStore, tv_name: str, identity: tuple[str, ...]
-) -> dict[str, str | None]:
+) -> dict[str, SavedToken | None]:
     """What each of the TV's names holds now, to undo a token saved under the wrong TV."""
-    return {key: secrets.get(samsung_kept_key(tv_name, key)) for key in identity}
+    return {key: _read(secrets, samsung_kept_key(tv_name, key)) for key in identity}
 
 
 def move_samsung_token(
     secrets: SecretStore,
     tv_name: str,
-    displaced: dict[str, str | None],
+    displaced: dict[str, SavedToken | None],
     identity: tuple[str, ...],
     token: str,
 ) -> None:
     """The TV that gave `token` is `identity`, not the configured one: that one gets back the
     tokens it had (`displaced`) and the new token is recorded for the TV that gave it."""
+    certificate = samsung_certificate(secrets, tv_name)
     for key, previous in displaced.items():
-        if previous is None:
-            secrets.delete(samsung_kept_key(tv_name, key))
-        else:
-            secrets.set(samsung_kept_key(tv_name, key), previous)
-    save_samsung_token(secrets, tv_name, identity, token)
+        _write(secrets, samsung_kept_key(tv_name, key), previous)
+    save_samsung_token(secrets, tv_name, identity, token, certificate)
