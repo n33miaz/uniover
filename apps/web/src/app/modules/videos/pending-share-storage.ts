@@ -1,5 +1,5 @@
 import type { RawSharePayload } from './video-inbox.model';
-import { clampShareParam } from './share-input-limits';
+import { clampShareParam, cutAtLength } from './share-input-limits';
 import { extractVideoUrl } from './video-url-extractor';
 
 export const PENDING_SHARE_STORAGE_KEY = 'uniover.videos.pending_share';
@@ -14,6 +14,13 @@ export interface PendingShare extends RawSharePayload {
 }
 
 export const INTERRUPTED_SHARE_STORAGE_KEY = 'uniover.videos.interrupted_share';
+
+/**
+ * Texto sem link que a pessoa escolheu mandar para o PC. Quem lê e apaga é a área de transferência do PC
+ * (`modules/pc/data/pending-pc-text.ts`): um módulo nunca importa de outro, então a chave, o formato e o limite se repetem.
+ */
+export const PENDING_PC_TEXT_KEY = 'uniover.pc.pending_text';
+export const PC_TEXT_MAX = 5000;
 
 type StorageName = 'sessionStorage' | 'localStorage';
 
@@ -181,4 +188,19 @@ export function clearPendingShare(id?: string): void {
   if (id === undefined || fallback?.id === id) fallback = null;
   removeStoredShare('sessionStorage', id);
   removeStoredShare('localStorage', id);
+}
+
+/**
+ * Guarda o texto só nesta aba, cortado no limite do PC, para a conta que o compartilhou. Devolve `false` se o navegador não
+ * deixou guardar.
+ */
+export function stashPendingPcText(text: string, accountId: string): boolean {
+  const kept = cutAtLength(text, PC_TEXT_MAX);
+  const record = { accountId, text: kept, cut: kept !== text, timestamp: Date.now() };
+  try {
+    sessionStorage.setItem(PENDING_PC_TEXT_KEY, JSON.stringify(record));
+    return true;
+  } catch {
+    return false;
+  }
 }

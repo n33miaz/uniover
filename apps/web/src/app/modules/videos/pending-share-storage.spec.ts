@@ -5,7 +5,10 @@ import {
   interruptedShareId,
   markInterruptedShare,
   peekPendingShare,
+  PC_TEXT_MAX,
+  PENDING_PC_TEXT_KEY,
   PENDING_SHARE_STORAGE_KEY,
+  stashPendingPcText,
   stashPendingShare,
 } from './pending-share-storage';
 import { MAX_SHARE_PARAM_LENGTH } from './share-input-limits';
@@ -23,6 +26,29 @@ describe('pending-share-storage', () => {
     localStorage.clear();
     clearPendingShare();
     vi.restoreAllMocks();
+  });
+
+  describe('text for the PC', () => {
+    const stored = () => JSON.parse(sessionStorage.getItem(PENDING_PC_TEXT_KEY)!);
+
+    it('keeps a text at the limit whole, in this tab only', () => {
+      const text = 'a'.repeat(PC_TEXT_MAX);
+      expect(stashPendingPcText(text, 'account-a')).toBe(true);
+      expect(stored()).toMatchObject({ accountId: 'account-a', text, cut: false });
+      expect(localStorage.length).toBe(0);
+    });
+
+    it('cuts a longer text at the limit without splitting a character', () => {
+      stashPendingPcText('a'.repeat(PC_TEXT_MAX - 1) + '\u{1F600}', 'account-a');
+      expect(stored()).toMatchObject({ text: 'a'.repeat(PC_TEXT_MAX - 1), cut: true });
+    });
+
+    it('tells when the browser does not store it', () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('full', 'QuotaExceededError');
+      });
+      expect(stashPendingPcText('texto', 'account-a')).toBe(false);
+    });
   });
 
   it('stashes and peeks pending share without consuming it', () => {
