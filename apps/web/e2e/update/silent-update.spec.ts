@@ -121,6 +121,22 @@ async function openVersionA(page: Page): Promise<string> {
 const comeBack = (page: Page) =>
   page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
+/**
+ * The waiting worker answers this window. It answers in order, so whatever the app asked it before was answered too, and the
+ * clock may move again without ending that question early.
+ */
+const waitingWorkerAnswers = (page: Page) =>
+  page
+    .evaluate(async () => {
+      const waiting = (await navigator.serviceWorker.getRegistration())?.waiting;
+      if (!waiting) return false;
+      const { port1, port2 } = new MessageChannel();
+      const answer = new Promise<boolean>((done) => (port1.onmessage = () => done(true)));
+      waiting.postMessage({ type: 'SERVES_SHELL', scripts: [] }, [port2]);
+      return answer;
+    })
+    .catch(() => false);
+
 interface BusyCounter {
   __busyAnswers?: number;
 }
@@ -251,6 +267,73 @@ test.describe('an update that fails', () => {
     await expect(homeCards(page).first()).toBeVisible();
     await expect.poll(() => workers(page)).toEqual({ installing: false, waiting: true });
   });
+
+  // Chromium may keep the healthy worker waiting while the two windows stay open: opening the app again always updates.
+  test('two windows held by a worker that never takes over open on the next deploy when the app is reopened', async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    const before = await openVersionA(page);
+    const other = await context.newPage();
+    await other.goto(`${origin}/tv/`);
+    await waitForServiceWorkerControl(other);
+    const windows = [page, other];
+    await deploy({ version: 'b', deaf: '1' });
+    await context.clock.fastForward(NEXT_CHECK_MS);
+    for (const each of windows)
+      await expect
+        .poll(() => stored(each, AUTO_APPLY_KEY), { timeout: SWITCH_TIMEOUT_MS })
+        .not.toBeNull();
+    const firstTries = await Promise.all(windows.map((each) => stored(each, AUTO_APPLY_KEY)));
+    await context.clock.fastForward(ACTIVATE_WAIT_MS);
+    await waitingWorkerAnswers(page);
+
+    const stuck = await page.evaluateHandle(
+      async () => (await navigator.serviceWorker.getRegistration())?.waiting,
+    );
+    await deploy({ deaf: '0' });
+    await context.clock.fastForward(NEXT_CHECK_MS);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async (old) => {
+            const waiting = (await navigator.serviceWorker.getRegistration())?.waiting;
+            return !!waiting && waiting !== old;
+          }, stuck),
+        { message: 'the healthy worker is waiting', timeout: SWITCH_TIMEOUT_MS },
+      )
+      .toBe(true);
+    await context.clock.fastForward(GUARD_MS);
+    for (const [i, each] of windows.entries())
+      await expect
+        .poll(
+          async () => {
+            const at = await stored(each, AUTO_APPLY_KEY);
+            return (at !== null && at !== firstTries[i]) || (await loads(each)) === 2;
+          },
+          { message: 'the window asked the healthy worker, or was updated by it', timeout: 15_000 },
+        )
+        .toBe(true);
+
+    const reopened = await context.newPage();
+    for (const each of windows) await each.close();
+    if (browserName === 'chromium') {
+      // A closed app leaves no worker running. The test driver stays attached to them and would keep the old one alive.
+      const session = await context.newCDPSession(reopened);
+      await session.send('ServiceWorker.enable');
+      await session.send('ServiceWorker.stopAllWorkers');
+      await session.detach();
+    }
+    await reopened.goto(`${origin}/`);
+    const opened = await mainScript(reopened);
+    expect(opened).not.toBe('');
+    expect(opened, 'the first page is already of the new version').not.toBe(before);
+    await expect(homeCards(reopened).first()).toBeVisible();
+    await expectSettled(reopened);
+    expect(await loads(reopened)).toBe(1);
+    expect(await stored(reopened, NOTICE_KEY)).toBeNull();
+  });
 });
 
 test.describe('an update that arrives in use', () => {
@@ -332,6 +415,54 @@ test.describe('at most one reload per opening', () => {
     await expectNewVersion(page, second);
     await expectSettled(page);
     expect(await loads(page)).toBe(3);
+    expect(await stored(page, NOTICE_KEY)).toBeNull();
+  });
+
+  test('coming back after a deploy whose worker never takes over still reloads only once', async ({
+    page,
+    context,
+  }) => {
+    const before = await openVersionA(page);
+    // The app looks for a new worker at most once a minute. With that look spent, the next return only compares the page, so
+    // the reload does not cut an installation in half: WebKit may leave such a worker installing for a long time.
+    await comeBack(page);
+    await page.evaluate(async () => {
+      await (await navigator.serviceWorker.getRegistration())?.update();
+    });
+    await deploy({ version: 'b', deaf: '1' });
+    await comeBack(page);
+    await expectNewVersion(page, before);
+    await expect
+      .poll(
+        async () => ({
+          loads: await loads(page),
+          asked: (await stored(page, AUTO_APPLY_KEY)) !== null,
+        }),
+        {
+          message: 'the reloaded window asked the new worker to take over',
+          timeout: SWITCH_TIMEOUT_MS,
+        },
+      )
+      .toEqual({ loads: 2, asked: true });
+    const firstTry = await stored(page, AUTO_APPLY_KEY);
+    const second = await mainScript(page);
+
+    await context.clock.fastForward(ACTIVATE_WAIT_MS);
+    await waitingWorkerAnswers(page);
+    await context.clock.fastForward(GUARD_MS);
+    // A window tries again only after the first try ended: by then a second reload would have been decided.
+    await expect
+      .poll(
+        async () => ({
+          loads: await loads(page),
+          triedAgain: (await stored(page, AUTO_APPLY_KEY)) !== firstTry,
+        }),
+        { message: 'the first try ended without another reload', timeout: 15_000 },
+      )
+      .toEqual({ loads: 2, triedAgain: true });
+    expect(await mainScript(page)).toBe(second);
+    await expect(homeCards(page).first()).toBeVisible();
+    expect(await workers(page)).toEqual({ installing: false, waiting: true });
     expect(await stored(page, NOTICE_KEY)).toBeNull();
   });
 });
