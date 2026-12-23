@@ -22,6 +22,7 @@ from uniover_agent.adapters.tv_discovery import (
     same_tv,
     scan_targets,
 )
+from uniover_agent.core.pc.devices import clean_name
 from uniover_agent.core.tv.discovery import FoundTv, SelectOutcome, TvFinder, TvSelector
 from uniover_agent.core.tv.locator import TvKnown, normalize_mac
 
@@ -135,8 +136,14 @@ async def _search(
     networks: Callable[[], list[tuple[str, int]]],
     search: SharedSearch,
 ) -> list[FoundTv]:
+    # A TV declares its name as free text: one that cannot be encoded would lose the whole list.
     found = [
-        FoundTv(opaque_id(tv), tv.kind, tv.name, is_controlled(tv, host, known))
+        FoundTv(
+            opaque_id(tv),
+            tv.kind,
+            clean_name(tv.name, fallback="") or None,
+            is_controlled(tv, host, known),
+        )
         for tv in await search()
     ]
     # One line per search the app asks for ("connect a new TV"): PC name, private subnet and
