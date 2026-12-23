@@ -47,3 +47,36 @@ describe('uuidV7', () => {
     expect(isUuid('')).toBe(false);
   });
 });
+
+describe('isUuid', () => {
+  it.each([
+    ['lower case', '0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['upper case', '0199C0DE-1A2B-7C3D-8E4F-5A6B7C8D9E0F'],
+    ['mixed case', '0199c0DE-1A2b-7C3d-Be4F-5a6B7c8D9e0F'],
+  ])('accepts a well-formed UUID in %s', (_, value) => {
+    expect(isUuid(value)).toBe(true);
+  });
+
+  it.each([
+    ['no separators', '0199c0de1a2b7c3d8e4f5a6b7c8d9e0f'],
+    ['underscores as separators', '0199c0de_1a2b_7c3d_8e4f_5a6b7c8d9e0f'],
+    ['spaces as separators', '0199c0de 1a2b 7c3d 8e4f 5a6b7c8d9e0f'],
+    ['one missing separator', '0199c0de1a2b-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['a shifted separator', '0199c0d-e1a2b-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['a doubled separator', '0199c0de--1a2b-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['one digit too few', '0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0'],
+    ['one digit too many', '0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f0'],
+    ['a short first group', '199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['a long middle group', '0199c0de-1a2bb-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['a missing group', '0199c0de-1a2b-7c3d-5a6b7c8d9e0f'],
+    ['a non-hexadecimal letter', '0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0g'],
+    ['surrounding braces', '{0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f}'],
+    ['a URN prefix', 'urn:uuid:0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['a leading space', ' 0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['a trailing space', '0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f '],
+    ['a leading tab', '\t0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f'],
+    ['a trailing line break', '0199c0de-1a2b-7c3d-8e4f-5a6b7c8d9e0f\n'],
+  ])('rejects a value with %s', (_, value) => {
+    expect(isUuid(value)).toBe(false);
+  });
+});
