@@ -139,6 +139,9 @@ public sealed class ConfiguredTv
         };
     }
 
+    /// <summary>Takes over as the installation-wide default when the TV that was it is deleted.</summary>
+    public void BecomeDefault() => IsDefault = true;
+
     /// <summary>
     /// Passa o controle desta TV para outro computador. Devolve <c>false</c> (e não muda nada, nem a data) quando o
     /// computador e o nome já eram esses. Nome nulo mantém o atual.

@@ -163,13 +163,14 @@ internal sealed partial class TvAgentMessageHandler(
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var tv = await TvRowLock.LockByAgentAsync(db, message.AgentId, cancellationToken);
-        if (!await ControlsTvAsync(tv, message, cancellationToken))
+        // Only the row decides here: the default kept in memory may still name the PC of a TV that was just deleted.
+        if (tv is null)
         {
             LogDropped(message.AgentId, message.Type);
             return;
         }
 
-        var tvId = tv?.Id ?? Guid.Empty;
+        var tvId = tv.Id;
         var publishShortcuts = false;
         switch (message.Type)
         {
@@ -200,15 +201,9 @@ internal sealed partial class TvAgentMessageHandler(
 
     /// <summary>
     /// O agente diz se a TV Samsung ainda reconhece o UniOver. Grava só quando muda (ele repete o aviso a cada conexão).
-    /// Sem linha de TV (instalação antiga, só por <c>AgentId</c>) não há onde guardar e o aviso é ignorado.
     /// </summary>
-    private async Task HandlePermissionAsync(ConfiguredTv? tv, InboundMessage message, CancellationToken cancellationToken)
+    private async Task HandlePermissionAsync(ConfiguredTv tv, InboundMessage message, CancellationToken cancellationToken)
     {
-        if (tv is null)
-        {
-            return;
-        }
-
         var needed = string.Equals(message.Body.GetProperty("state").GetString(), "needed", StringComparison.Ordinal);
         if (tv.SetPermissionNeeded(needed, message.Body.GetProperty("at").GetDateTimeOffset()))
         {

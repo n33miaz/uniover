@@ -56,6 +56,7 @@ internal sealed partial class GuestInviteTvsSharedHandler(
         foreach (var (member, agentSlug) in mistaken)
         {
             db.TvMembers.Remove(member);
+            await TvMembershipLedger.ForgetChoicesAsync(db, member.TvId, [userId], cancellationToken);
             await events.PublishAsync(new TvDirectAccessRemoved(IdGenerator.NewId(), now, agentSlug, [userId]), cancellationToken);
         }
 

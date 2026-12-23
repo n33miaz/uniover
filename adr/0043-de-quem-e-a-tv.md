@@ -50,7 +50,7 @@ Nesta ordem. Cada etapa sobe sozinha e ninguém perde uma TV que usa hoje. `GET 
 (`Tv/Features/Access/TvAccess.cs`) já devolve as TVs de cada conta pedida e serve de comparação: guardar a resposta de
 todas as contas antes de cada etapa.
 
-As etapas a, b, c e d e as partes 1 e 2 da etapa e estão no código. O texto do contexto acima descreve a `develop` de antes delas.
+As etapas a, b, c e d, as partes 1 e 2 da etapa e e a parte 1 da etapa f estão no código. O texto do contexto acima descreve a `develop` de antes delas.
 
 **a. Só os próprios PCs (ponto 5).** Vem primeiro porque, sem isso, cada filiação criada na etapa b deixaria a conta
 procurar TVs no PC de outra pessoa e movê-las. Junto entra a parte do ponto 1 sobre mover: o PC novo tem de ser da mesma
@@ -166,6 +166,16 @@ permitir que o dono exclua a própria TV, mesmo sendo a única.
 - Conferir: cada conta abre na TV que abria antes; mudar a padrão de uma conta não muda a das outras; uma conta com uma
   TV só consegue excluí-la.
 - Desfazer: voltar a versão, que volta a ler `is_default`. As escolhas por conta se perdem.
+- **Parte 1, a API: feita** (`Tv/Features/Tvs/ChooseDefaultTv.cs`, tabela `tv.tv_account_defaults`). Falta a tela (parte 2).
+  - `PUT /tvs/{id}/default` guarda a escolha da conta com o módulo da TV, sem confirmação, para uma TV própria ou
+    compartilhada. A TV que a conta não vê responde 404.
+  - **`isDefault` continua sendo a TV padrão da instalação.** A web usa esse campo como chave das preferências e dos layouts
+    salvos, e mudar o sentido dele os trocaria de lugar. A escolha da conta sai em `isAccountDefault`, verdadeiro em uma TV
+    só: a escolhida ou, sem escolha, a que a conta abre.
+  - **Nenhum dado foi copiado.** Sem `tvId`, a conta abre na TV que escolheu, se ainda a vê; senão, na padrão da instalação, se
+    a vê; senão, na primeira por nome. Quem nunca escolheu abre na mesma TV de antes. Retirar a pessoa da TV apaga a escolha.
+  - **A padrão da instalação passa para a TV mais antiga que sobrar** quando é excluída, na mesma transação. Sem nenhuma TV,
+    não há padrão: `GET /config` responde sem TV, e o próximo PC aprovado ou `PUT /config/agent` cria a nova.
 
 ## Consequências
 

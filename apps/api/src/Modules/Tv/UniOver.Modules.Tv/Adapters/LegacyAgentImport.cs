@@ -50,7 +50,8 @@ internal sealed partial class LegacyAgentImport(
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<TvDbContext>();
-        if (await db.Tvs.AnyAsync(cancellationToken))
+        // An installation that already deleted a TV is past this step: with none left, the import would bring the deleted one back.
+        if (await db.Tvs.AnyAsync(cancellationToken) || await db.TvRemovalAudit.AnyAsync(cancellationToken))
         {
             return;
         }

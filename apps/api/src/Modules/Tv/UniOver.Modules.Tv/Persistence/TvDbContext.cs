@@ -32,6 +32,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
 
     public DbSet<TvShareLink> TvShareLinks => Set<TvShareLink>();
 
+    public DbSet<TvAccountDefault> TvAccountDefaults => Set<TvAccountDefault>();
+
     public DbSet<TvImplicitAccessEnd> TvImplicitAccessEnds => Set<TvImplicitAccessEnd>();
 
     public DbSet<TvLayout> TvLayouts => Set<TvLayout>();
@@ -183,6 +185,15 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             // The secret presented is looked up by its hash.
             e.HasIndex(x => x.SecretHash).IsUnique();
             e.HasIndex(x => x.TvId);
+        });
+
+        modelBuilder.Entity<TvAccountDefault>(e =>
+        {
+            e.ToTable("tv_account_defaults");
+            e.HasKey(x => x.UserId);
+            e.Property(x => x.UserId).ValueGeneratedNever();
+            // The choice goes away with the TV, whoever deletes it.
+            e.HasOne<ConfiguredTv>().WithMany().HasForeignKey(x => x.TvId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<TvImplicitAccessEnd>(e =>
