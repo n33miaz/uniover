@@ -805,7 +805,7 @@ def test_a_version_that_keeps_falling_in_proof_goes_back_by_rewriting_the_pointe
         1,
     )
     (pc.bin / "uv.cmd").write_text(lines, encoding="ascii")
-    with pc.running(**pc.environment()):
+    with pc.running(**pc.environment()) as supervisor:
         blocked = pc.runtime / ".blocked-versions"
         assert wait_for(lambda: NEW in read_now(blocked), 300), pc.supervisor_log()
         assert wait_for(lambda: pc.pointer_app() == "app", 20)
@@ -819,14 +819,10 @@ def test_a_version_that_keeps_falling_in_proof_goes_back_by_rewriting_the_pointe
         assert wait_for(
             lambda: any(i["kind"] == "update.rolled_back" for i in pc.diagnostics()), 10
         )
-        # E o agente sobe de novo, agora da versão anterior.
-        assert wait_for(
-            lambda: (
-                pc.launched.exists()
-                and pc.launched.read_text(encoding="ascii").startswith(str(pc.base / "app") + "|")
-            ),
-            60,
-        )
+        # Este supervisor é o da versão recusada: sai com 42 e o lançador abre o da anterior, que
+        # sobe o agente. Ficando, um defeito no script dele deixaria o PC sem agente.
+        assert supervisor.wait(timeout=60) == 42
+        assert pc.starts() == 3
 
 
 def test_the_owner_asking_to_go_back_rewrites_the_pointer_and_restarts(pc: HandoverPc) -> None:

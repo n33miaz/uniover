@@ -1057,7 +1057,7 @@ function Note-Run([double]$Seconds) {
     }
     if ($script:pointerActive) {
         # So grava o ponteiro de novo: a anterior esta inteira, com o ambiente dela.
-        [void](Invoke-PointerRollback 'a versao nova caiu repetidamente; voltei para a anterior' $true)
+        if (Invoke-PointerRollback 'a versao nova caiu repetidamente; voltei para a anterior' $true) { $script:wentBack = $true }
         return
     }
     $bad = Join-Path $runtime ('app.rejected-' + $parts[0].Substring(0, 12))
@@ -1065,6 +1065,7 @@ function Note-Run([double]$Seconds) {
     try {
         Move-Folder $source $bad
         Move-Folder $previous $source
+        $script:wentBack = $true
         if (-not (Select-String -LiteralPath $blocked -SimpleMatch $parts[0] -Quiet -ErrorAction SilentlyContinue)) {
             Add-Content -LiteralPath $blocked -Value $parts[0] -Encoding ASCII
         }
@@ -2574,7 +2575,14 @@ while ($true) {
         elseif (-not $hung) {
             Add-Diagnostic 'process.exited' 'warn' ('o agente terminou sozinho (codigo ' + $code + ') depois de ' + [int]$seconds + ' segundos')
         }
+        $script:wentBack = $false
         Note-Run $seconds
+        if ($script:wentBack) {
+            # Este supervisor e o icone ainda sao os da versao recusada, talvez com o proprio defeito: o lancador abre os da
+            # anterior, como nas outras voltas atras.
+            if ($null -ne $tray -and -not $tray.HasExited) { & taskkill.exe /PID $tray.Id /T /F *> $null }
+            exit 42
+        }
     }
     if ($seconds -gt 600 -or $restartForUpdate) { $wait = 5 }
     Sleep-Beating $wait

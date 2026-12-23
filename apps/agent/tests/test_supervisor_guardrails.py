@@ -740,6 +740,17 @@ def trial_with_previous(pc: Pc) -> None:
     (pc.runtime / "update-trial.txt").write_text(CURRENT + "|0", encoding="ascii")
 
 
+def test_a_version_that_keeps_crashing_in_trial_hands_over_to_the_previous_supervisor(
+    pc: Pc,
+) -> None:
+    trial_with_previous(pc)
+    pc.uv(["exit /b 3"])
+    with pc.running() as supervisor:
+        assert supervisor.wait(timeout=240) == 42, pc.supervisor_log()
+    assert (pc.base / "app" / ".version").read_text(encoding="ascii").strip() == "c" * 40
+    assert CURRENT in (pc.runtime / ".blocked-versions").read_text(encoding="ascii")
+
+
 def test_the_first_lap_syncs_before_it_updates(pc: Pc, tmp_path: Path) -> None:
     order = tmp_path / "order.txt"
     pc.uv(
