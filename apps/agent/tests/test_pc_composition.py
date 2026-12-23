@@ -822,6 +822,15 @@ async def test_the_hello_declares_the_restart_capability_only_when_the_api_lists
     assert "transport.restart.v1" in capabilities
 
 
+async def test_the_hello_declares_the_swap_capability_only_when_the_api_lists_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    older_api = frozenset({"agent.diagnostics.v1", "transport.restart.v1"})
+    assert "transport.swap.v1" not in await hello_capabilities(monkeypatch, older_api)
+    listed = older_api | {"transport.swap.v1"}
+    assert "transport.swap.v1" in await hello_capabilities(monkeypatch, listed)
+
+
 async def test_the_hello_declares_zoom_and_volume_only_when_the_api_lists_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

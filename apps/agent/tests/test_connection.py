@@ -289,8 +289,25 @@ async def test_backoff_resets_after_stable_connection() -> None:
     harness = Harness(transport)
     clock_holder["h"] = harness
     await harness.run_until(lambda: len(harness.clock.sleeps) >= 4)
-    # 1, 2 (duas quedas rápidas); a terceira conexão foi estável: volta a 1; depois 2.
-    assert harness.clock.sleeps[:4] == [1, 2, 1, 2]
+    # 1, 2 (duas quedas rápidas); a terceira conexão foi estável: volta logo; depois, desde o 1.
+    assert harness.clock.sleeps[:4] == pytest.approx([1, 2, 0.35, 1])
+
+
+@pytest.mark.parametrize(("draw", "expected"), [(0.0, 0.2), (1.0, 0.5)])
+async def test_a_stable_link_lost_without_notice_comes_back_at_once_only_the_first_time(
+    draw: float, expected: float
+) -> None:
+    class LongFirstLink(FakeTransport):
+        async def send(self, message: dict[str, Any]) -> None:
+            await super().send(message)
+            if self.connects == 1:
+                harness.clock.advance(60)
+
+    harness = Harness(LongFirstLink([[TransportError("cai")]] * 4))
+    harness.supervisor._random = harness.supervisor._backoff._random = lambda: draw
+    await harness.run_until(lambda: len(harness.clock.sleeps) >= 3)
+    factor = 0.8 + 0.4 * draw
+    assert harness.clock.sleeps[:3] == pytest.approx([expected, factor, 2 * factor])
 
 
 async def test_credential_rejected_stops_without_loop_and_without_sleep() -> None:

@@ -1664,6 +1664,11 @@ nova privada e só remova a antiga depois que todos os PCs tiverem atualizado.
   4411 `server-restart` (a API que vai parar pede "reconecte agora"): volta em 0,2 a 0,5 s, também com jitter. O agente só
   declara a capacidade `transport.restart.v1` (e portanto só recebe o 4411) depois de a API listá-la em `features`; sem ela
   a API usa o 1012 de sempre.
+- Aviso `api.restart.v1` (outra instância da API já está no ar): o agente abre e confirma a conexão nova **antes** de deixar a
+  atual, com uma tentativa a cada 0,3 a 0,6 s por até 60 s. Sem confirmação, segue na atual. Declara `transport.swap.v1`
+  quando a API a lista em `features`.
+- Conexão estável (60 s ou mais) que cai sem aviso: a primeira volta sai em 0,2 a 0,5 s; da segunda em diante vale a espera
+  crescente.
 - `status` não abre o canal (uma segunda conexão derrubaria a do agente em execução): confere só se a API responde.
 
 ## O que é validado

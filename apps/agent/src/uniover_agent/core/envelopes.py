@@ -60,6 +60,7 @@ class EnvelopeFactory:
         update: dict[str, Any] | None = None,
         instance_id: str | None = None,
         handover: bool = False,
+        swap_from: str | None = None,
         pc_mouse: dict[str, Any] | None = None,
         uptime_seconds: int | None = None,
     ) -> dict[str, Any]:
@@ -71,6 +72,8 @@ class EnvelopeFactory:
             body["instanceId"] = instance_id
         if handover:
             body["handover"] = True
+        if swap_from is not None:
+            body["swapFrom"] = swap_from
         if os_description:
             body["os"] = os_description
         if tv is not None:
