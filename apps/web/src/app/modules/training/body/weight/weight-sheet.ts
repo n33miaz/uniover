@@ -10,7 +10,7 @@ import {
 } from '@angular/core';
 import { registerUnsavedWork } from '../../../../core/pwa/unsaved-work';
 import type { LocalBodyEntry } from '../../data/body/body-entry';
-import { type BodyEntryDraft, BodyRepository } from '../../data/body/body-repository';
+import { BodyRepository } from '../../data/body/body-repository';
 import type { BodyEntryIssue } from '../../domain/body/body-limits';
 import { round1 } from '../../domain/body/rounding';
 import { TrainingSheet } from '../../shell/training-sheet';
@@ -128,16 +128,19 @@ export class WeightSheet {
     () => this.dateDraft() ?? this.entry()?.measuredOn ?? this.today(),
   );
 
+  private readonly weightChanged = computed(() => {
+    const typed = this.weightDraft();
+    return typed !== null && typed !== this.savedWeightText();
+  });
+
+  private readonly dateChanged = computed(() => {
+    const typed = this.dateDraft();
+    return typed !== null && typed !== (this.entry()?.measuredOn ?? this.today());
+  });
+
   constructor() {
     // Folha com texto ainda não salvo: a recarga automática de atualização espera.
-    registerUnsavedWork(() => {
-      const typedWeight = this.weightDraft();
-      const typedDate = this.dateDraft();
-      return (
-        (typedWeight !== null && typedWeight !== this.savedWeightText()) ||
-        (typedDate !== null && typedDate !== (this.entry()?.measuredOn ?? this.today()))
-      );
-    });
+    registerUnsavedWork(() => this.weightChanged() || this.dateChanged());
   }
 
   protected async save(): Promise<void> {
@@ -150,23 +153,15 @@ export class WeightSheet {
     const existing = this.entry();
     const measuredOn = this.dateText() || this.today();
     // O que o dono viu é o que vai: uma casa decimal.
-    const draft: BodyEntryDraft = {
-      ...(existing === null
-        ? {}
-        : {
-            bodyFatPct: existing.bodyFatPct,
-            fatMethod: existing.fatMethod,
-            waistCm: existing.waistCm,
-            neckCm: existing.neckCm,
-            hipCm: existing.hipCm,
-            armCm: existing.armCm,
-            thighCm: existing.thighCm,
-            note: existing.note,
-          }),
-      measuredOn,
-      weightKg: round1(value),
-    };
-    const result = await this.body.saveEntry(draft, existing?.id);
+    const weightKg = round1(value);
+    const result =
+      existing === null
+        ? await this.body.saveEntry({ measuredOn, weightKg })
+        : // Na correção vai só o que a pessoa mudou: as outras medidas ficam como estão guardadas.
+          await this.body.updateEntry(existing.id, {
+            ...(this.weightChanged() ? { weightKg } : {}),
+            ...(this.dateChanged() ? { measuredOn } : {}),
+          });
     switch (result.status) {
       case 'saved':
       case 'not-found':
@@ -184,7 +179,7 @@ export class WeightSheet {
   protected async remove(): Promise<void> {
     const existing = this.entry();
     if (existing === null) return;
-    const result = await this.body.softDeleteEntry(existing.id);
+    const result = await this.body.deleteWeighing(existing.id);
     if (result.status === 'storage-full') {
       this.confirming.set(false);
       this.error.set(this.storageText());
