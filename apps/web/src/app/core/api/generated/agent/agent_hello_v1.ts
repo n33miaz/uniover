@@ -55,6 +55,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'pc.control.v1'
   | 'pc.key.v2'
   | 'pc.rtc.v1'
+  | 'pc.device-key.v1'
   | 'tv.rtc.v1'
   | 'pc.rtc.reconcile.v1'
   | 'pc.screen.v1'

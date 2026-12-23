@@ -27,6 +27,10 @@ export interface PcRtcOfferV1Body {
   sessionId: string;
   sdp: string;
   token: string;
+  /**
+   * Chave pública P-256 do aparelho, ponto não comprimido (65 bytes) em base64url sem preenchimento. Só vai a quem declara pc.device-key.v1.
+   */
+  deviceKey?: string;
   tokenTtlSeconds: number;
   maxLifetimeSeconds: number;
   /**

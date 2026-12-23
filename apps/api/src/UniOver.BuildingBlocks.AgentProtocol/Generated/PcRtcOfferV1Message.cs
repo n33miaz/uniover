@@ -58,7 +58,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("deviceName")]
-        [JsonConverter(typeof(PcRtcOfferV1MessageTentacledMinMaxLengthCheckConverter))]
+        [JsonConverter(typeof(PcRtcOfferV1MessageStickyMinMaxLengthCheckConverter))]
         public string? DeviceName { get; set; }
 
         [JsonPropertyName("id")]
@@ -82,6 +82,15 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
 
     public partial class PcRtcOfferV1Body
     {
+        /// <summary>
+        /// Chave pública P-256 do aparelho, ponto não comprimido (65 bytes) em base64url sem
+        /// preenchimento. Só vai a quem declara pc.device-key.v1.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("deviceKey")]
+        [JsonConverter(typeof(PcRtcOfferV1MessagePurpleMinMaxLengthCheckConverter))]
+        public string? DeviceKey { get; set; }
+
         [JsonPropertyName("maxLifetimeSeconds")]
         public long MaxLifetimeSeconds { get; set; }
 
@@ -94,7 +103,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public PcRtcOfferV1BodyScopesItem[]? Scopes { get; set; }
 
         [JsonPropertyName("sdp")]
-        [JsonConverter(typeof(PcRtcOfferV1MessagePurpleMinMaxLengthCheckConverter))]
+        [JsonConverter(typeof(PcRtcOfferV1MessageFluffyMinMaxLengthCheckConverter))]
         public string Sdp { get; set; }
 
         [JsonPropertyName("sessionId")]
@@ -107,7 +116,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("ticket")]
-        [JsonConverter(typeof(PcRtcOfferV1MessageFluffyMinMaxLengthCheckConverter))]
+        [JsonConverter(typeof(PcRtcOfferV1MessageTentacledMinMaxLengthCheckConverter))]
         public string? Ticket { get; set; }
 
         [JsonPropertyName("token")]
@@ -139,6 +148,33 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                 PcRtcOfferV1MessageIsoDateTimeOffsetConverter.Singleton
             },
         };
+    }
+
+    internal class PcRtcOfferV1MessagePurpleMinMaxLengthCheckConverter : JsonConverter<string>
+    {
+        public override bool CanConvert(Type t) => t == typeof(string);
+
+        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString();
+            if (value.Length >= 87 && value.Length <= 87)
+            {
+                return value;
+            }
+            throw new Exception("Cannot unmarshal type string");
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+        {
+            if (value.Length >= 87 && value.Length <= 87)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new Exception("Cannot marshal type string");
+        }
+
+        public static readonly PcRtcOfferV1MessagePurpleMinMaxLengthCheckConverter Singleton = new PcRtcOfferV1MessagePurpleMinMaxLengthCheckConverter();
     }
 
     internal class PcRtcOfferV1MessagePcRtcOfferV1BodyScopesItemConverter : JsonConverter<PcRtcOfferV1BodyScopesItem>
@@ -180,33 +216,6 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public static readonly PcRtcOfferV1MessagePcRtcOfferV1BodyScopesItemConverter Singleton = new PcRtcOfferV1MessagePcRtcOfferV1BodyScopesItemConverter();
     }
 
-    internal class PcRtcOfferV1MessagePurpleMinMaxLengthCheckConverter : JsonConverter<string>
-    {
-        public override bool CanConvert(Type t) => t == typeof(string);
-
-        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            var value = reader.GetString();
-            if (value.Length >= 1 && value.Length <= 16384)
-            {
-                return value;
-            }
-            throw new Exception("Cannot unmarshal type string");
-        }
-
-        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
-        {
-            if (value.Length >= 1 && value.Length <= 16384)
-            {
-                JsonSerializer.Serialize(writer, value, options);
-                return;
-            }
-            throw new Exception("Cannot marshal type string");
-        }
-
-        public static readonly PcRtcOfferV1MessagePurpleMinMaxLengthCheckConverter Singleton = new PcRtcOfferV1MessagePurpleMinMaxLengthCheckConverter();
-    }
-
     internal class PcRtcOfferV1MessageFluffyMinMaxLengthCheckConverter : JsonConverter<string>
     {
         public override bool CanConvert(Type t) => t == typeof(string);
@@ -214,7 +223,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
-            if (value.Length <= 1024)
+            if (value.Length >= 1 && value.Length <= 16384)
             {
                 return value;
             }
@@ -223,7 +232,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
 
         public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
         {
-            if (value.Length <= 1024)
+            if (value.Length >= 1 && value.Length <= 16384)
             {
                 JsonSerializer.Serialize(writer, value, options);
                 return;
@@ -241,6 +250,33 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var value = reader.GetString();
+            if (value.Length <= 1024)
+            {
+                return value;
+            }
+            throw new Exception("Cannot unmarshal type string");
+        }
+
+        public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+        {
+            if (value.Length <= 1024)
+            {
+                JsonSerializer.Serialize(writer, value, options);
+                return;
+            }
+            throw new Exception("Cannot marshal type string");
+        }
+
+        public static readonly PcRtcOfferV1MessageTentacledMinMaxLengthCheckConverter Singleton = new PcRtcOfferV1MessageTentacledMinMaxLengthCheckConverter();
+    }
+
+    internal class PcRtcOfferV1MessageStickyMinMaxLengthCheckConverter : JsonConverter<string>
+    {
+        public override bool CanConvert(Type t) => t == typeof(string);
+
+        public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var value = reader.GetString();
             if (value.Length >= 1 && value.Length <= 60)
             {
                 return value;
@@ -258,7 +294,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
             throw new Exception("Cannot marshal type string");
         }
 
-        public static readonly PcRtcOfferV1MessageTentacledMinMaxLengthCheckConverter Singleton = new PcRtcOfferV1MessageTentacledMinMaxLengthCheckConverter();
+        public static readonly PcRtcOfferV1MessageStickyMinMaxLengthCheckConverter Singleton = new PcRtcOfferV1MessageStickyMinMaxLengthCheckConverter();
     }
 
     internal class PcRtcOfferV1MessageIsoDateTimeOffsetConverter : JsonConverter<DateTimeOffset>
