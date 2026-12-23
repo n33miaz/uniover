@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { ShellUpdateBanner } from './shell-update-banner';
 import { compareVersions, parseShellRelease, ShellUpdate } from './shell-update.service';
 
 const AGENT = 'Mozilla/5.0 (Linux; Android 14; wv) Chrome/126.0.0.0 Mobile Safari/537.36';
@@ -41,44 +42,24 @@ describe('ShellUpdate', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows the notice to an older shell', async () => {
-    const fetchMock = answer(release('1.2.0'));
-    const update = start('1.1.9', fetchMock);
+  it('tells a shell below the minimum where the new one is', async () => {
+    const fetchMock = answer(release('1.2.0', '1.1.0'));
+    const update = start('1.0.9', fetchMock);
     await settle();
 
-    expect(update.notice()).toEqual({ url: URL, required: false });
+    expect(update.notice()).toEqual({ url: URL });
     expect(fetchMock).toHaveBeenCalledWith('/app-shell.json?fresh', { cache: 'no-store' });
   });
 
-  it.each(['1.2.0', '1.2.1', '2.0.0'])('shows nothing to shell %s', async (version) => {
-    const update = start(version, answer(release('1.2.0')));
-    await settle();
+  it.each(['1.1.0', '1.1.9', '1.2.0', '2.0.0'])(
+    'shows nothing to shell %s, which still works',
+    async (version) => {
+      const update = start(version, answer(release('1.2.0', '1.1.0')));
+      await settle();
 
-    expect(update.notice()).toBeNull();
-  });
-
-  it('cannot be dismissed below the minimum', async () => {
-    const update = start('1.0.0', answer(release('1.2.0', '1.1.0')));
-    await settle();
-    update.dismiss();
-
-    expect(update.notice()).toEqual({ url: URL, required: true });
-  });
-
-  it('stays dismissed for the session until a newer release', async () => {
-    const fetchMock = answer(release('1.2.0'));
-    const update = start('1.1.0', fetchMock);
-    await settle();
-    update.dismiss();
-    expect(update.notice()).toBeNull();
-
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify(release('1.3.0'))));
-    await vi.advanceTimersByTimeAsync(HOUR);
-    foreground();
-    await settle();
-
-    expect(update.notice()).toEqual({ url: URL, required: false });
-  });
+      expect(update.notice()).toBeNull();
+    },
+  );
 
   it('asks again on return to the foreground at most once per hour', async () => {
     const fetchMock = answer(release('1.2.0'));
@@ -98,7 +79,7 @@ describe('ShellUpdate', () => {
 
   it.each<[string, ReturnType<typeof vi.fn>]>([
     ['network failure', vi.fn().mockRejectedValue(new TypeError('offline'))],
-    ['error status', answer(release('9.0.0'), 500)],
+    ['error status', answer(release('9.0.0', '9.0.0'), 500)],
     ['not JSON', vi.fn().mockResolvedValue(new Response('<html>'))],
     ['malformed file', answer({ android: { latest: '9' } })],
   ])('shows nothing on %s', async (_name, fetchMock) => {
@@ -109,13 +90,42 @@ describe('ShellUpdate', () => {
   });
 
   it('does nothing outside the app', async () => {
-    const fetchMock = answer(release('9.0.0'));
+    const fetchMock = answer(release('9.0.0', '9.0.0'));
     const update = start(null, fetchMock);
     await settle();
     foreground();
 
     expect(update.notice()).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('ShellUpdateBanner', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function mount(shell: string) {
+    const update = start(shell, answer(release('1.2.0', '1.1.0')));
+    const fixture = TestBed.createComponent(ShellUpdateBanner);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await fixture.whenStable();
+    return { update, fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  it('is not on screen while the shell still works', async () => {
+    const { el } = await mount('1.1.0');
+    expect(el.querySelector('.banner')).toBeNull();
+    expect(el.textContent?.trim()).toBe('');
+  });
+
+  it('offers only the download below the minimum', async () => {
+    const { update, fixture, el } = await mount('1.0.0');
+    await vi.waitFor(() => expect(update.notice()).not.toBeNull());
+    await fixture.whenStable();
+    expect(el.querySelector('a')?.getAttribute('href')).toBe(URL);
+    expect(el.querySelectorAll('button').length).toBe(0);
   });
 });
 

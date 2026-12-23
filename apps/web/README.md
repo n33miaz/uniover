@@ -74,14 +74,18 @@ Paleta p2 (verde-sálvia), claro e escuro, em `src/styles.css`. `ThemeService` s
   assume, a página pergunta se ele guarda os scripts dela (`core/pwa/sw-shell.ts`) e, se sim, não recarrega. O registro usa
   `updateViaCache: 'none'` e busca versão nova já na entrada.
 - **API fora do cache.** `/api/**` usa `NetworkOnly`; escrita offline é da fila do app, não do worker.
-- **Versão nova.** Por padrão a troca é automática e sem aviso nem toque (`SHOW_UPDATE_NOTICE` desligado): o worker novo
+- **Versão nova.** Por padrão a troca é automática e nunca mostra aviso nem pede toque, nem quando espera a pessoa ou
+  quando falha (`SHOW_UPDATE_NOTICE` desligado): o worker novo
   troca (`SKIP_WAITING`) assim que chega, se a tela está limpa (`UnsavedWork`: editor sujo, escrita em voo, treino aberto,
   fila offline enviando, campo editado na tela; caixas de busca não contam) e nenhuma outra janela do app diz que está
   ocupada (`tab-busy.ts`; a janela congelada que não responde conta como livre). Senão a troca espera a próxima navegação
   concluída, a aba indo para segundo plano ou a abertura a frio. Uma navegação que a casca velha não pôde fazer abre
   sozinha quando o trabalho acaba. Com o aviso ligado (`uniover.update.tap-notice` no `localStorage`), vale a regra antiga:
   faixa "Nova versão disponível", troca automática só com uma janela aberta. Uma troca automática que
-  não pega não vira laço (guarda de 2 min no `sessionStorage`). O worker só toma as páginas abertas (`clients.claim`) na
+  não pega se repete calada e não vira laço (guarda de 2 min no `sessionStorage`). Cada abertura recarrega no máximo uma
+  vez: outra recarga por versão nova espera a guarda da última (`LAST_RELOAD_KEY`), e a janela que já está na versão do
+  worker que assumiu não recarrega. No app do celular, o aviso de app novo só aparece abaixo do `minimum` do
+  `app-shell.json`. O worker só toma as páginas abertas (`clients.claim`) na
   primeira instalação ou depois desse pedido (`core/pwa/sw-claim.ts`), nunca por conta própria no meio de uma operação. A aba
   à vista busca versão nova a cada 15 min. O registro (`core/pwa/register-sw.ts`) só acontece em produção.
 - **Arquivos com hash de versões anteriores.** Uma página aberta de antes do deploy ainda pede os pedaços da versão que

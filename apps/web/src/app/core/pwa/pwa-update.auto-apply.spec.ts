@@ -8,13 +8,12 @@ import {
   AUTO_APPLY_IDLE_MS,
   AUTO_APPLY_RETRY_MS,
   HELD_NAVIGATION_RESUME_MS,
-  OLD_PAGE_KEY,
+  LAST_RELOAD_KEY,
   AUTO_APPLY_KEY,
   AUTO_APPLY_ON_ARRIVAL,
   AUTO_APPLY_SINGLE_WINDOW_ONLY,
   AUTO_APPLY_UPDATES,
   AUTO_RECOVERY_GUARD_MS,
-  CONTROLLER_CHANGE_KEY,
   PWA_ENABLED,
   PwaUpdateService,
   SHOW_UPDATE_NOTICE,
@@ -617,43 +616,6 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(service.noticeVisible()).toBe(false);
     });
 
-    it('keeps the held notice down when a tap starts the swap while an automatic check still waits for another window', async () => {
-      vi.useFakeTimers({
-        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
-      });
-      stubReload();
-      // Another window with work in progress: it answers "busy" to the strict check, at once or only when the test says so.
-      let answering = true;
-      const pending: string[] = [];
-      const tabB = new BroadcastChannel('uniover.tab-busy');
-      const answerBusy = (id: string) => tabB.postMessage({ type: 'busy', id, from: 'tab-b' });
-      tabB.onmessage = (event: MessageEvent) => {
-        const message = event.data as { type?: string; id?: string; strict?: boolean } | null;
-        if (message?.type !== 'ask' || !message.strict || typeof message.id !== 'string') return;
-        if (answering) answerBusy(message.id);
-        else pending.push(message.id);
-      };
-      stops.push(() => tabB.close());
-      const made = setup({ legacy: false });
-      made.waiting.windows = 2;
-      // Only this tab holds the lock, so the tap swaps without asking the other window first.
-      stubLocks(1);
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + 100);
-      expect(made.service.noticeVisible()).toBe(true);
-
-      // The next timed check starts and waits for the other window; meanwhile the person taps the notice.
-      answering = false;
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS);
-      expect(pending).toHaveLength(1);
-      await made.service.applyUpdate();
-      expect(made.service.noticeVisible()).toBe(false);
-
-      // The late "busy" answer belongs to a check the tap already superseded: it must not raise the notice again.
-      for (const id of pending.splice(0)) answerBusy(id);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(made.service.noticeVisible()).toBe(false);
-    });
-
     it('holds the swap while this screen is dirty and swaps once it is clean, without any notice', async () => {
       stubReload();
       let dirty = true;
@@ -1036,7 +998,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     /** A janela acabou de recarregar por um deploy anterior (a marca da guarda vive no `sessionStorage`, que atravessa a recarga). */
     async function afterFirstReload() {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      sessionStorage.setItem(CONTROLLER_CHANGE_KEY, String(Date.now()));
+      sessionStorage.setItem(LAST_RELOAD_KEY, String(Date.now()));
       const made = setup({ legacy: false, waiting: false });
       await vi.advanceTimersByTimeAsync(0);
       const reload = stubReload();
@@ -1247,9 +1209,194 @@ describe('PwaUpdateService: troca automática do worker', () => {
     });
 
     it('does not reload twice inside the guard window', async () => {
-      sessionStorage.setItem(OLD_PAGE_KEY, String(Date.now()));
+      sessionStorage.setItem(LAST_RELOAD_KEY, String(Date.now()));
       const { reload } = await comeBack('main-NEW12345.js');
       expect(reload).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * One opening of the app is one window life or several in a row, when it reloads: the marks in `sessionStorage` cross the
+   * reload. `open` starts a life with the entry script the page was served with.
+   */
+  describe('at most one reload per opening', () => {
+    let restoreChannel: () => void;
+    let script: HTMLScriptElement | undefined;
+    let reload: ReturnType<typeof stubReload>;
+
+    beforeEach(() => {
+      restoreChannel = installFakeBroadcastChannel();
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      });
+      reload = stubReload();
+    });
+
+    afterEach(() => {
+      script?.remove();
+      restoreChannel();
+    });
+
+    /** `served`: the entry script the server delivers now; `null`: there is no network. */
+    async function open(page: string, served: string | null, waiting: boolean) {
+      TestBed.resetTestingModule();
+      script?.remove();
+      script = document.createElement('script');
+      script.type = 'module';
+      script.src = `/${page}`;
+      document.head.append(script);
+      Object.defineProperty(window, 'fetch', {
+        value: vi.fn().mockImplementation(async () => {
+          if (served === null) throw new TypeError('offline');
+          return new Response(`<script src="${served}" type="module"></script>`, { status: 200 });
+        }),
+        configurable: true,
+      });
+      const made = setup({ legacy: false, waiting });
+      made.waiting.servesShell = page === served;
+      // The page the reload brings starts covered: its first content ends the opening.
+      made.service.markContentReady();
+      await vi.advanceTimersByTimeAsync(0);
+      return made;
+    }
+
+    /** The browser hands the open window over to `worker`. */
+    async function handOver(made: Awaited<ReturnType<typeof open>>, worker: FakeWorker) {
+      made.registration.waiting = null;
+      made.container.controller = worker;
+      made.container.dispatchEvent(new Event('controllerchange'));
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it('does not reload again for the new worker when a slow network brought the old page back', async () => {
+      await open('main-OLD12345.js', 'main-NEW12345.js', false);
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      // The reload got the stored page again, and the new worker is ready by now.
+      const made = await open('main-OLD12345.js', 'main-NEW12345.js', true);
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS / 2);
+      expect(made.waiting.skips).not.toHaveBeenCalled();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(made.service.noticeVisible()).toBe(false);
+
+      // Later, with the app in use, the version comes in by itself at a safe moment.
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS / 2 + AUTO_APPLY_RETRY_MS * 2);
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      await handOver(made, made.waiting);
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets the new worker in at once, without a reload, when the page it reloaded to is already its version', async () => {
+      await open('main-OLD12345.js', 'main-NEW12345.js', false);
+      const made = await open('main-NEW12345.js', 'main-NEW12345.js', true);
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      await handOver(made, made.waiting);
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS * 2);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reload on return to the app right after the swap already reloaded it', async () => {
+      const first = await open('main-OLD12345.js', null, true);
+      first.waiting.servesShell = false;
+      await handOver(first, first.waiting);
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      // Another version went out meanwhile: it waits, instead of a second reload in a row.
+      await open('main-NEW12345.js', 'main-NEXT1234.js', false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS);
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it('waits when another window swaps the worker right after this one reloaded on entry', async () => {
+      await open('main-OLD12345.js', 'main-NEW12345.js', false);
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      const made = await open('main-OLD12345.js', 'main-NEW12345.js', false);
+      await handOver(made, made.waiting);
+      expect(reload).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['idle', () => undefined],
+      ['in use', () => window.dispatchEvent(new Event('pointerdown'))],
+    ])(
+      'keeps a window %s on the version another window activated, with no reload',
+      async (_label, use) => {
+        const made = await open('main-NEW12345.js', 'main-NEW12345.js', false);
+        use();
+        await handOver(made, made.waiting);
+        expect(made.waiting.shellAsked).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS);
+        expect(reload).not.toHaveBeenCalled();
+        expect(made.service.updateReady()).toBe(false);
+      },
+    );
+
+    it('reloads the window once when another window activated a different version', async () => {
+      const made = await open('main-OLD12345.js', null, false);
+      made.waiting.servesShell = false;
+      await handOver(made, made.waiting);
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays as it is with no network, and updates once when the network is back', async () => {
+      const made = await open('main-OLD12345.js', null, false);
+      made.registration.update.mockRejectedValue(new TypeError('offline'));
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS);
+      expect(reload).not.toHaveBeenCalled();
+      expect(made.service.noticeVisible()).toBe(false);
+
+      made.registration.update.mockImplementation(async () => {
+        made.registration.waiting = made.waiting;
+        made.registration.installing = made.waiting;
+        made.registration.dispatchEvent(new Event('updatefound'));
+      });
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      made.waiting.servesShell = false;
+      await handOver(made, made.waiting);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('repeats an update that keeps failing quietly: at most once per guard window, with no reload and no notice', async () => {
+      const made = await open('main-OLD12345.js', null, true);
+      made.waiting.windows = 2;
+      stubLocks(2);
+      const cycles = 4;
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS * cycles);
+      expect(made.waiting.skips.mock.calls.length).toBeGreaterThan(1);
+      expect(made.waiting.skips.mock.calls.length).toBeLessThanOrEqual(cycles);
+      expect(reload).not.toHaveBeenCalled();
+      expect(made.service.noticeVisible()).toBe(false);
+      expect(made.service.showSkeleton()).toBe(false);
+    });
+
+    it('comes back to the same address after an update that arrived in use', async () => {
+      const assign = vi.fn();
+      vi.spyOn(window, 'location', 'get').mockReturnValue({
+        ...window.location,
+        pathname: '/treino/hoje',
+        search: '?dia=2',
+        hash: '',
+        href: 'http://localhost/treino/hoje?dia=2',
+        reload,
+        assign,
+      } as Location);
+      const made = await open('main-OLD12345.js', null, true);
+      made.waiting.servesShell = false;
+      await handOver(made, made.waiting);
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(assign).not.toHaveBeenCalled();
     });
   });
 
@@ -1333,7 +1480,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     });
 
     it.each(['secret', 'live'] as const)(
-      'holds the reload and shows the update notice when %s work is on screen (automatic default)',
+      'holds the reload, with no notice, while %s work is on screen (automatic default)',
       async (reason) => {
         const { service, unsaved } = setup({ waiting: false, legacy: false });
         await flush();
@@ -1343,22 +1490,22 @@ describe('PwaUpdateService: troca automática do worker', () => {
         await settle();
         expect(service.navigationHeld()).toBe(true);
         expect(service.navigationBlocked()).toBe(false);
-        expect(service.noticeVisible()).toBe(true);
+        expect(service.noticeVisible()).toBe(false);
         expect(reload).not.toHaveBeenCalled();
       },
     );
 
-    it('shows the update notice for a navigation held by a dirty editor too (automatic default)', async () => {
+    it('shows no notice for a navigation held by a dirty editor either (automatic default)', async () => {
       const { service, unsaved } = setup({ waiting: false, legacy: false });
       await flush();
       unsaved.register(() => true);
       expect(service.recoverFromStaleShell('/ajustes')).toBe(true);
       await settle();
       expect(service.navigationBlocked()).toBe(true);
-      expect(service.noticeVisible()).toBe(true);
+      expect(service.noticeVisible()).toBe(false);
     });
 
-    it('shows the notice once a waiting worker is held by work in progress, and hides it after the swap', async () => {
+    it('shows no notice while work in progress holds a waiting worker, and swaps once it ends', async () => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
@@ -1372,7 +1519,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
       await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + 100);
       expect(made.waiting.skips).not.toHaveBeenCalled();
-      expect(made.service.noticeVisible()).toBe(true);
+      expect(made.service.noticeVisible()).toBe(false);
 
       working = false;
       await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
@@ -1390,47 +1537,6 @@ describe('PwaUpdateService: troca automática do worker', () => {
       await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 3);
       expect(made.waiting.skips).not.toHaveBeenCalled();
       expect(made.service.updateReady()).toBe(true);
-      expect(made.service.noticeVisible()).toBe(false);
-    });
-
-    it('drops the held notice at once when another tab activates the waiting worker', async () => {
-      vi.useFakeTimers({
-        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
-      });
-      stubReload();
-      const made = setup({ legacy: false });
-      made.unsaved.register(() => true, 'live');
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + 100);
-      expect(made.service.noticeVisible()).toBe(true);
-
-      made.registration.waiting = null;
-      made.container.controller = made.waiting;
-      made.container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(made.service.noticeVisible()).toBe(false);
-    });
-
-    it('drops the held notice as soon as the swap tried on a newer worker arrival finds nobody holding it', async () => {
-      vi.useFakeTimers({
-        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
-      });
-      stubReload();
-      let working = true;
-      const made = setup({ legacy: false, singleWindowOnly: true });
-      made.unsaved.register(() => working, 'live');
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + 100);
-      expect(made.service.noticeVisible()).toBe(true);
-
-      // The work ends and a newer worker arrives that never answers the window count: no swap, and nobody holds it.
-      working = false;
-      const newer = new FakeWorker();
-      newer.windows = null;
-      made.registration.waiting = newer;
-      made.registration.installing = newer;
-      made.registration.dispatchEvent(new Event('updatefound'));
-      await vi.advanceTimersByTimeAsync(LIST_CLIENTS_TIMEOUT_MS + 100);
-      expect(newer.asked).toHaveBeenCalled();
-      expect(newer.skips).not.toHaveBeenCalled();
       expect(made.service.noticeVisible()).toBe(false);
     });
 

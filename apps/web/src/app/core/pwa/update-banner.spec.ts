@@ -315,14 +315,18 @@ describe('UpdateBanner com o padrão (atualização automática, sem aviso)', ()
     }
   });
 
-  it('shows the notice, once and without a second prompt, when a navigation did not happen (held by work in progress)', async () => {
+  it('shows no notice either when a navigation did not happen or the new version waits for the person', async () => {
     const { service, fixture, el } = mount();
     service.updateReady.set(true);
     service.mandatoryReload.set(true);
     service.navigationBlocked.set(true);
+    await fixture.whenStable();
+    expect(el.querySelector('.banner')).toBeNull();
+
+    service.navigationBlocked.set(false);
     service.navigationHeld.set(true);
     await fixture.whenStable();
-    expect(el.querySelectorAll('.banner').length).toBe(1);
-    expect(el.querySelectorAll('button').length).toBe(1);
+    expect(el.querySelector('.banner')).toBeNull();
+    expect(el.querySelectorAll('button').length).toBe(0);
   });
 });

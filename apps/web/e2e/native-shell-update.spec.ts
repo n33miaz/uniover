@@ -9,6 +9,7 @@ const APK = 'https://example.com/uniover-app.apk';
 test.use({ serviceWorkers: 'block' });
 
 let asked: number;
+let minimum: string;
 
 test.beforeEach(async ({ context }) => {
   test.skip(test.info().project.name !== 's23-fe', 'the app shell is an Android WebView');
@@ -16,9 +17,10 @@ test.beforeEach(async ({ context }) => {
   identity.role = 'owner';
   identity.loggedIn = true;
   asked = 0;
+  minimum = '0.0.0';
   await context.route('**/app-shell.json*', (route) => {
     asked++;
-    return route.fulfill({ json: { android: { latest: '2.0.0', minimum: '0.0.0', url: APK } } });
+    return route.fulfill({ json: { android: { latest: '2.0.0', minimum, url: APK } } });
   });
 });
 
@@ -32,20 +34,22 @@ async function openHome(page: Page) {
 test.describe('inside the app shell', () => {
   test.use({ userAgent: `${BROWSER_UA} UniOverApp/1.0.0` });
 
-  test('offers the newer app and stays dismissed for the session', async ({ page }) => {
+  test('shows nothing to an older app that still works', async ({ page }) => {
+    await openHome(page);
+    await expect.poll(() => asked).toBe(1);
+    await expect(page.locator('app-shell-update-banner')).toHaveCount(1);
+    await expect(notice(page)).toHaveCount(0);
+  });
+
+  test('offers the download to an app too old to work', async ({ page }) => {
+    minimum = '1.5.0';
     await openHome(page);
     await expect(notice(page)).toBeVisible();
     const link = page.getByRole('link', { name: 'Baixar' });
     await expect(link).toHaveAttribute('href', APK);
     await expect(link).toHaveAttribute('target', '_blank');
+    await expect(page.locator('app-shell-update-banner').getByRole('button')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath('notice.png') });
-
-    await page.getByRole('button', { name: 'Agora Não' }).click();
-    await expect(notice(page)).toHaveCount(0);
-
-    await page.reload();
-    await expect.poll(() => asked).toBe(2);
-    await expect(notice(page)).toHaveCount(0);
   });
 });
 
