@@ -15,6 +15,7 @@ import {
 } from '../../domain/session/session-model';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
+import { type UnsentRequest, commitAndQueue } from '../sync/unsent-writes';
 import { withTabLock } from '../tab-lock';
 import { TRAINING_DB } from '../training-db';
 import {
@@ -641,12 +642,10 @@ export class SessionRepository {
     const metaKeys = [...Object.keys(meta.put ?? {}), ...(meta.remove ?? [])];
     const metaBefore = await this.db.meta.bulkGet(metaKeys);
 
-    const refusal = await this.db.transaction(
-      'rw',
-      this.db.sessions,
-      this.db.sets,
-      this.db.meta,
-      async () => {
+    return commitAndQueue<R>(this.db, this.queue, {
+      tables: [this.db.sessions, this.db.sets],
+      requests: writes.filter((write) => write.enqueue).map(toRequest),
+      apply: async () => {
         const reason = precondition ? await precondition() : undefined;
         if (reason !== undefined) return reason;
         const sessions = writes
@@ -660,33 +659,9 @@ export class SessionRepository {
         if (meta.remove?.length) await this.db.meta.bulkDelete([...meta.remove]);
         return undefined;
       },
-    );
-    if (refusal !== undefined) return refusal;
-    this.touch();
-
-    const queued: string[] = [];
-    try {
-      for (const write of writes) {
-        if (!write.enqueue) continue;
-        const request =
-          write.table === 'sessions'
-            ? {
-                url: sessionPath(write.written.id),
-                body: toSessionBody(write.written as LocalSession),
-              }
-            : {
-                url: setPath((write.written as LocalSet).sessionId, write.written.id),
-                body: toSetBody(write.written as LocalSet),
-              };
-        queued.push(await this.queue.enqueue({ method: 'PUT', module: QUEUE_MODULE, ...request }));
-      }
-      return true;
-    } catch (error) {
-      for (const key of queued) await this.queue.discard(key);
-      await this.undo(writes, metaKeys, metaBefore);
-      if (error instanceof QueueStorageFullError) return false;
-      throw error;
-    }
+      revert: () => this.undo(writes, metaKeys, metaBefore),
+      changed: () => this.touch(),
+    });
   }
 
   /** Desfaz as gravações locais que a fila recusou; só mexe na linha se ela ainda é a que foi gravada. */
@@ -695,32 +670,36 @@ export class SessionRepository {
     metaKeys: readonly string[],
     metaBefore: readonly ({ key: string; value: unknown } | undefined)[],
   ): Promise<void> {
-    await this.db.transaction('rw', this.db.sessions, this.db.sets, this.db.meta, async () => {
-      for (const { table, written, previous } of writes) {
-        if (table === 'sessions') {
-          const current = await this.db.sessions.get(written.id);
-          if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt)
-            continue;
-          if (previous) await this.db.sessions.put(previous as LocalSession);
-          else await this.db.sessions.delete(written.id);
-        } else {
-          const current = await this.db.sets.get(written.id);
-          if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt)
-            continue;
-          if (previous) await this.db.sets.put(previous as LocalSet);
-          else await this.db.sets.delete(written.id);
-        }
+    for (const { table, written, previous } of writes) {
+      if (table === 'sessions') {
+        const current = await this.db.sessions.get(written.id);
+        if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) continue;
+        if (previous) await this.db.sessions.put(previous as LocalSession);
+        else await this.db.sessions.delete(written.id);
+      } else {
+        const current = await this.db.sets.get(written.id);
+        if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) continue;
+        if (previous) await this.db.sets.put(previous as LocalSet);
+        else await this.db.sets.delete(written.id);
       }
-      for (const [index, key] of metaKeys.entries()) {
-        const before = metaBefore[index];
-        if (before) await this.db.meta.put(before);
-        else await this.db.meta.delete(key);
-      }
-    });
-    this.touch();
+    }
+    for (const [index, key] of metaKeys.entries()) {
+      const before = metaBefore[index];
+      if (before) await this.db.meta.put(before);
+      else await this.db.meta.delete(key);
+    }
   }
 
   private touch(): void {
     this._revision.update((value) => value + 1);
   }
+}
+
+/** O `PUT` que leva a linha ao servidor. */
+function toRequest({ table, written }: PendingWrite): UnsentRequest {
+  if (table === 'sessions') {
+    return { url: sessionPath(written.id), body: toSessionBody(written as LocalSession) };
+  }
+  const set = written as LocalSet;
+  return { url: setPath(set.sessionId, set.id), body: toSetBody(set) };
 }

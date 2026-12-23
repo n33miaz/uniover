@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fake-indexeddb';
+import type { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
 import { TEST_ACCOUNT, setupQueue } from '../../../../core/offline-queue/queue-test-kit';
 import { ExerciseDto, LocalExercise, toLocalExercise } from '../catalog/exercise';
 import {
@@ -145,4 +146,18 @@ export function setupTraining(db: TrainingDb = createTrainingTestDb()) {
     trainingLegacyDb: () => new TrainingDb(TRAINING_DB_NAME, queue.dbOptions),
     pull,
   };
+}
+
+/**
+ * O app morre depois da gravação local e antes de a escrita chegar à fila: a fila nunca responde. Resolve quando a escrita
+ * chegou a pedir o lugar dela na fila, isto é, com a linha já gravada.
+ */
+export function closeBeforeQueue(queue: OfflineQueue, write: () => Promise<unknown>) {
+  return new Promise<void>((resolve, reject) => {
+    queue.enqueue = () => {
+      resolve();
+      return new Promise<string>(() => undefined);
+    };
+    write().catch(reject);
+  });
 }

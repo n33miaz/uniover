@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import {
@@ -17,6 +16,7 @@ import {
 import { validateRoutine } from '../../domain/routines/validate-routine';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
+import { commitAndQueue } from '../sync/unsent-writes';
 import { withTabLock } from '../tab-lock';
 import { TRAINING_DB } from '../training-db';
 import {
@@ -112,7 +112,6 @@ interface ProgramWrite {
   readonly previous: LocalProgram | undefined;
 }
 
-const QUEUE_MODULE = 'training';
 /** Chave, na tabela `meta`, da cópia dos modelos prontos (os modelos não mudam, e assim valem sem rede). */
 const TEMPLATES_KEY = 'routineTemplates';
 /** Bloqueio entre abas da escolha do programa (o nome leva o do banco da conta: cada conta tem o seu). */
@@ -587,64 +586,41 @@ export class RoutineRepository {
     program?: ProgramWrite,
     precondition?: () => Promise<boolean>,
   ): Promise<boolean | 'refused'> {
-    const allowed = await this.db.transaction('rw', this.db.routines, this.db.program, async () => {
-      if (precondition && !(await precondition())) return false;
-      await this.db.routines.bulkPut(writes.map((write) => write.written));
-      if (program) await this.db.program.put(program.written);
-      return true;
-    });
-    if (!allowed) return 'refused';
-    this.touch();
+    const requests = writes.map((write) => ({
+      url: routinePath(write.written.id),
+      body: toUpsertBody(write.written, write.deleted) as unknown,
+    }));
+    if (program) requests.push({ url: PROGRAM_PATH, body: toProgramBody(program.written) });
 
-    const queued: string[] = [];
-    try {
-      for (const write of writes) {
-        queued.push(
-          await this.queue.enqueue({
-            method: 'PUT',
-            url: routinePath(write.written.id),
-            body: toUpsertBody(write.written, write.deleted),
-            module: QUEUE_MODULE,
-          }),
-        );
-      }
-      if (program) {
-        queued.push(
-          await this.queue.enqueue({
-            method: 'PUT',
-            url: PROGRAM_PATH,
-            body: toProgramBody(program.written),
-            module: QUEUE_MODULE,
-          }),
-        );
-      }
-      return true;
-    } catch (error) {
-      for (const key of queued) await this.queue.discard(key);
-      await this.undoLocal(writes, program);
-      if (error instanceof QueueStorageFullError) return false;
-      throw error;
-    }
+    return commitAndQueue<'refused'>(this.db, this.queue, {
+      tables: [this.db.routines, this.db.program],
+      requests,
+      apply: async () => {
+        if (precondition && !(await precondition())) return 'refused';
+        await this.db.routines.bulkPut(writes.map((write) => write.written));
+        if (program) await this.db.program.put(program.written);
+        return undefined;
+      },
+      revert: () => this.undoLocal(writes, program),
+      changed: () => this.touch(),
+    });
   }
 
   /** Desfaz as gravações locais que a fila recusou; só mexe na linha se ela ainda é a que foi gravada. */
   private async undoLocal(writes: readonly PendingWrite[], program?: ProgramWrite): Promise<void> {
-    await this.db.transaction('rw', this.db.routines, this.db.program, async () => {
-      for (const { written, previous } of writes) {
-        const current = await this.db.routines.get(written.id);
-        if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) continue;
-        if (previous) await this.db.routines.put(previous);
-        else await this.db.routines.delete(written.id);
+    for (const { written, previous } of writes) {
+      const current = await this.db.routines.get(written.id);
+      if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) continue;
+      if (previous) await this.db.routines.put(previous);
+      else await this.db.routines.delete(written.id);
+    }
+    if (program) {
+      const current = await this.db.program.get(ACTIVE_PROGRAM_ID);
+      if (current?.clientUpdatedAt === program.written.clientUpdatedAt) {
+        if (program.previous) await this.db.program.put(program.previous);
+        else await this.db.program.delete(ACTIVE_PROGRAM_ID);
       }
-      if (program) {
-        const current = await this.db.program.get(ACTIVE_PROGRAM_ID);
-        if (current?.clientUpdatedAt === program.written.clientUpdatedAt) {
-          if (program.previous) await this.db.program.put(program.previous);
-          else await this.db.program.delete(ACTIVE_PROGRAM_ID);
-        }
-      }
-    });
-    this.touch();
+    }
   }
 
   private touch(): void {
