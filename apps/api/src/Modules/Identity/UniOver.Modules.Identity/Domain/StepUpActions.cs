@@ -20,6 +20,12 @@ public static class StepUpActions
     /// <summary>Confirmar, no celular, a entrada de um computador pelo QR: dá uma sessão inteira a quem estiver na tela, então pede a passkey.</summary>
     public const string QrLoginApprove = "identity.qr-login-approve";
 
+    /// <summary>Create an invite to the household: whoever has the link may join it.</summary>
+    public const string HouseholdInvite = "identity.household-invite";
+
+    /// <summary>Rename or delete the household, remove a person from it or hand it over.</summary>
+    public const string HouseholdManage = "identity.household-manage";
+
     /// <summary>Reservada para a confirmação forte da troca quando houver segundo fator cadastrado.</summary>
     public const string PasswordChange = "identity.password-change";
     public const string FactorManage = "identity.factor-manage";

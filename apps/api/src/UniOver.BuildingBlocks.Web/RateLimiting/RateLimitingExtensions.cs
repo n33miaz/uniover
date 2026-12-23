@@ -33,6 +33,9 @@ public static class RateLimitPolicies
     /// <summary>Aceite de convite de convidado: balde próprio, para não dividir o do login (5 por minuto).</summary>
     public const string GuestInvite = "guest-invite";
 
+    /// <summary>Looking at and accepting a household invite: its own bucket per address, against guessing the token.</summary>
+    public const string HouseholdInvite = "household-invite";
+
     /// <summary>Mudanças do próprio perfil (o nome): por conta, para não dividir o balde do login nem o dos comandos.</summary>
     public const string Profile = "profile";
 
@@ -95,7 +98,7 @@ public static class RateLimitPolicies
     /// </summary>
     public const string ClientEvents = "client-events";
 
-    internal static readonly string[] All = [Login, Refresh, Pairing, Connect, AgentToken, Commands, GuestInvite, Profile, QrStart, QrPoll, QrDecide, Maintenance, HealthReady, Capacity, Siri, PcPointer, PcInput, PcKeyRelease, PcPower, PcRtc, Beacon, ClientEvents];
+    internal static readonly string[] All = [Login, Refresh, Pairing, Connect, AgentToken, Commands, GuestInvite, HouseholdInvite, Profile, QrStart, QrPoll, QrDecide, Maintenance, HealthReady, Capacity, Siri, PcPointer, PcInput, PcKeyRelease, PcPower, PcRtc, Beacon, ClientEvents];
 }
 
 /// <summary>Uma política configurável em <c>RateLimiting:&lt;política&gt;</c>.</summary>
@@ -122,6 +125,7 @@ public static class RateLimitingExtensions
         [RateLimitPolicies.AgentToken] = new() { Permitted = 60, WindowSeconds = 60, Partition = "ip" },
         [RateLimitPolicies.Commands] = new() { Permitted = 300, WindowSeconds = 60, Partition = "user" },
         [RateLimitPolicies.GuestInvite] = new() { Permitted = 10, WindowSeconds = 60, Partition = "ip" },
+        [RateLimitPolicies.HouseholdInvite] = new() { Permitted = 10, WindowSeconds = 60, Partition = "ip" },
         [RateLimitPolicies.Profile] = new() { Permitted = 10, WindowSeconds = 60, Partition = "user" },
         [RateLimitPolicies.QrStart] = new() { Permitted = 10, WindowSeconds = 60, Partition = "ip" },
         [RateLimitPolicies.QrPoll] = new() { Permitted = 90, WindowSeconds = 60, Partition = "ip" },

@@ -97,6 +97,8 @@ public sealed class StepUpRulesTests
     [InlineData("identity.passkey-remove", true)]
     [InlineData("identity.qr-login-approve", true)]
     [InlineData("identity.guest-invite", false)]
+    [InlineData("identity.household-invite", false)]
+    [InlineData("identity.household-manage", false)]
     [InlineData("identity.permissions-change", false)]
     [InlineData("identity.system-settings-change", false)]
     [InlineData("identity.password-change", false)]

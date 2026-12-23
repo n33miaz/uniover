@@ -30,7 +30,7 @@ internal static class IdentityAuditNormalizer
     /// aí o ator é nulo, e as linhas ANTIGAS, gravadas com a conta como autora, não têm o id no detalhe e seguem como estão).
     /// </summary>
     public static IReadOnlyList<string> TargetAccountEvents { get; } =
-        [AuditEvents.GuestRevoked, AuditEvents.GuestPaused, AuditEvents.GuestResumed, AuditEvents.SessionRevoked, AuditEvents.PermissionsChanged, AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected];
+        [AuditEvents.GuestRevoked, AuditEvents.GuestPaused, AuditEvents.GuestResumed, AuditEvents.SessionRevoked, AuditEvents.PermissionsChanged, AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.HouseholdMemberRemoved, AuditEvents.HouseholdOwnerTransferred];
 
     public static AuditOutcome OutcomeOf(string eventName) =>
         FailureEvents.Contains(eventName) ? AuditOutcome.Failure
@@ -48,7 +48,10 @@ internal static class IdentityAuditNormalizer
         switch (entry.Event)
         {
             case AuditEvents.GuestInviteCreated:
-                // id|perm1,perm2: o id do convite é o alvo; a lista de permissões, o detalhe.
+            case AuditEvents.HouseholdInviteCreated:
+            case AuditEvents.HouseholdInviteRevoked:
+            case AuditEvents.HouseholdInviteAccepted:
+                // id|perm1,perm2: o id do convite é o alvo; a lista de permissões (ou o id da família), o detalhe.
                 (target, detail) = SplitFirst(entry.Detail);
                 break;
 
@@ -60,6 +63,10 @@ internal static class IdentityAuditNormalizer
             case AuditEvents.QrLoginApproved:
             case AuditEvents.QrLoginDenied:
             case AuditEvents.QrLoginSucceeded:
+            case AuditEvents.HouseholdCreated:
+            case AuditEvents.HouseholdRenamed:
+            case AuditEvents.HouseholdDeleted:
+            case AuditEvents.HouseholdMemberLeft:
                 // O id do convite, da passkey ou do pedido de entrada pelo QR (o mesmo nos três eventos do QR) é o alvo.
                 if (IsId(entry.Detail))
                 {
@@ -91,6 +98,8 @@ internal static class IdentityAuditNormalizer
                 break;
 
             case AuditEvents.SessionRevoked:
+            case AuditEvents.HouseholdMemberRemoved:
+            case AuditEvents.HouseholdOwnerTransferred:
                 var (sessionAccount, sessionId) = SplitFirst(entry.Detail);
                 if (TryAccount(sessionAccount, out var sessionUser))
                 {

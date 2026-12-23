@@ -151,6 +151,24 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     /// <summary>Recusar um código: quem o tem já poderia aprová-lo, então recusar não dá poder novo nem pede senha.</summary>
     private const string DenyPairingRoute = "/api/v1/devices/pairing/deny";
 
+    /// <summary>
+    /// The household calls open to a guest: no named permission, only an active account, and each one checks membership in the
+    /// database. The actions that need a confirmation of the owner stay out, method by method.
+    /// </summary>
+    private static readonly (string Method, string Pattern)[] GuestHouseholdRoutes =
+    [
+        ("GET", "/api/v1/identity/household/"),
+        ("POST", "/api/v1/identity/household/"),
+        ("GET", "/api/v1/identity/household/invites"),
+        ("POST", "/api/v1/identity/household/invites/{id:guid}/revoke"),
+        ("POST", "/api/v1/identity/household/invites/preview"),
+        ("POST", "/api/v1/identity/household/invites/accept"),
+        ("POST", "/api/v1/identity/household/leave"),
+    ];
+
+    private static bool IsGuestHouseholdRoute(string method, string pattern) =>
+        GuestHouseholdRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern));
+
     private static bool IsGuestRoute(string method, string pattern) =>
         (pattern.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !TvPermissionMap.AdminRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern)))
         || (pattern.StartsWith("/api/v1/training/", StringComparison.Ordinal) && !TrainingPermissionMap.AdminRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern)))
@@ -158,6 +176,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         || OwnAgentRoutes.Contains(pattern)
         || (pattern.StartsWith(ShoppingPrefix, StringComparison.Ordinal) && !ShoppingOwnerRoutes.Contains(pattern))
         || GuestSessionRoutes.Contains(pattern)
+        || IsGuestHouseholdRoute(method, pattern)
         || IsRoute("POST", ClientEventsRoute, method, pattern)
         || pattern == TvPermissionMap.OwnPairingRoute
         || pattern == DenyPairingRoute
@@ -268,6 +287,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             var ownPairing = pattern is TvPermissionMap.OwnPairingRoute or DenyPairingRoute || TvPermissionMap.ConnectRoutes.Contains(pattern);
             if (asGuest && !GuestSessionRoutes.Contains(pattern) && !telemetry && !ownPairing && !OwnAgentRoutes.Contains(pattern)
                 && pattern != PcRtcUsageRoute
+                && !MethodsOf(endpoint).All(method => IsGuestHouseholdRoute(method, pattern))
                 && !policy.Requirements.OfType<PermissionRequirement>().Any())
             {
                 failures.Add($"{label}: o convidado alcança por papel sem exigir uma permissão nomeada");
@@ -316,7 +336,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         allowed.Where(p => !p.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !p.StartsWith("/api/v1/training/", StringComparison.Ordinal)
                 && !p.StartsWith("/api/v1/pc/", StringComparison.Ordinal) && !p.StartsWith(ShoppingPrefix, StringComparison.Ordinal)
                 && !p.Contains("/devices/", StringComparison.Ordinal))
-            .Distinct().Should().BeEquivalentTo(GuestSessionRoutes);
+            .Distinct().Should().BeEquivalentTo(GuestSessionRoutes.Concat(GuestHouseholdRoutes.Select(r => r.Pattern).Distinct()));
 
         // Em Compras o convidado entra por papel em todas as rotas, menos as do Economize (só do administrador), e cada uma
         // só abre com a permissão module:shopping.

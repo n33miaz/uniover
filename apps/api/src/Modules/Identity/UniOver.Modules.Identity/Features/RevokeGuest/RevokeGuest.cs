@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Modules.Identity.Features.Households;
 using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
 
@@ -12,6 +13,7 @@ namespace UniOver.Modules.Identity.Features.RevokeGuest;
 
 internal sealed class RevokeGuestHandler(
     IdentityDbContext db, LoginAuditWriter audit, GuestAccountStatus status, AccessGrantsService grants, TimeProvider time,
+    HouseholdService households,
     UserAccessNotifier? access = null)
 {
     /// <summary>
@@ -37,6 +39,7 @@ internal sealed class RevokeGuestHandler(
         // Repetir a revogação também limpa o que sobrou (uma sessão aberta no meio do caminho): é idempotente.
         await AccountSessions.EndAllAsync(db, guestId, RevokeReasons.GuestRevoked, now, cancellationToken);
 
+        await households.RemoveAccountAsync(ownerId, guestId, client, cancellationToken);
         audit.Add(ownerId, AuditEvents.GuestRevoked, client, guestId.ToString("N"));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

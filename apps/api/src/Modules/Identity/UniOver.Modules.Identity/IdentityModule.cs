@@ -24,6 +24,7 @@ using UniOver.Modules.Identity.Features.GetModuleInfo;
 using UniOver.Modules.Identity.Features.ListAudit;
 using UniOver.Modules.Identity.Features.ListGuestInvites;
 using UniOver.Modules.Identity.Features.ListGuests;
+using UniOver.Modules.Identity.Features.Households;
 using UniOver.Modules.Identity.Features.PeopleUsage;
 using UniOver.Modules.Identity.Features.PasswordRecovery;
 using UniOver.Modules.Identity.Features.InstallHint;
@@ -93,6 +94,10 @@ public static class IdentityModule
             UniOver.Modules.Identity.Contracts.GuestModulesGranted.EventType);
         services.AddIntegrationEvent<UniOver.Modules.Identity.Contracts.GuestInviteTvsShared>(
             UniOver.Modules.Identity.Contracts.GuestInviteTvsShared.EventType);
+        services.AddIntegrationEvent<UniOver.Modules.Identity.Contracts.HouseholdMemberRemoved>(
+            UniOver.Modules.Identity.Contracts.HouseholdMemberRemoved.EventType);
+        services.AddIntegrationEvent<UniOver.Modules.Identity.Contracts.HouseholdDeleted>(
+            UniOver.Modules.Identity.Contracts.HouseholdDeleted.EventType);
 
         // Cada escrita reenviável usa uma chave no schema identity; a ponte mantém o filtro HTTP sem referência ao EF.
         services.AddIdempotencyStore<IdentityDbContext>();
@@ -152,6 +157,8 @@ public static class IdentityModule
         services.AddScoped<AcceptGuestInviteHandler>();
         services.AddScoped<ListGuestsHandler>();
         services.AddScoped<PeopleUsageHandler>();
+        services.AddScoped<HouseholdService>();
+        services.AddScoped<UniOver.Modules.Identity.Contracts.IHouseholdDirectory, HouseholdDirectory>();
         services.AddScoped<RevokeGuestHandler>();
         services.AddScoped<PauseGuestHandler>();
         services.AddScoped<SetGuestPermissionsHandler>();
@@ -214,6 +221,7 @@ public static class IdentityModule
         group.MapListGuestInvites();
         group.MapRevokeGuestInvite();
         group.MapAcceptGuestInvite();
+        group.MapHouseholds();
         group.MapListGuests();
         group.MapPeopleUsage();
         group.MapRevokeGuest();
