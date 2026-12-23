@@ -129,7 +129,7 @@ export class ProgressRepository {
   async weekVolume(weekStart: number, options: ProgressOptions = {}): Promise<WeekVolume> {
     const zone = this.zone(options);
     const week = weekRange(weekStart, zone);
-    const sets = await this.setsBetween(week.start, week.end);
+    const sets = await this.weekSets(week);
     const exercises = await this.exerciseMap(sets.map((set) => set.exerciseId));
     return { week, volume: weeklySetsByGroup(sets, exercises, week.start, zone) };
   }
@@ -161,7 +161,7 @@ export class ProgressRepository {
     const zone = this.zone(options);
     const formula = this.formula(options);
     const week = weekRange(this.now(options), zone);
-    const sets = await this.setsBetween(week.start, week.end);
+    const sets = await this.weekSets(week);
     const working = sets.filter((set) => set.setType !== 'warmup');
 
     const exerciseIds = [...new Set(working.map((set) => set.exerciseId))];
@@ -186,7 +186,7 @@ export class ProgressRepository {
     const records: WeekRecord[] = [];
     for (const exerciseId of exerciseIds) {
       const kinds = recordsInWindow(
-        await this.exerciseSets(exerciseId),
+        await this.atWorkoutStart(await this.exerciseSets(exerciseId)),
         week.start,
         week.end,
         formula,
@@ -240,10 +240,37 @@ export class ProgressRepository {
     return this.liveSets(rows);
   }
 
-  /** As séries vivas concluídas entre `from` (inclusive) e `to` (exclusive), de treinos vivos. */
-  private async setsBetween(from: number, to: number): Promise<LocalSet[]> {
-    const rows = await this.db.sets.where('completedAt').between(from, to, true, false).toArray();
-    return this.liveRows(rows);
+  /**
+   * As séries vivas dos treinos que começaram na semana. O treino inteiro é da semana em que começou, como no calendário
+   * do Hoje, mesmo que atravesse a meia-noite de sábado.
+   */
+  private async weekSets(week: WeekRange): Promise<LocalSet[]> {
+    const started = await this.db.sessions
+      .where('startedAt')
+      .between(week.start, week.end, true, false)
+      .primaryKeys();
+    const rows = [
+      ...(await this.db.sets.where('sessionId').anyOf(started).toArray()),
+      // Série cujo treino ainda não chegou a este aparelho: vale a hora em que foi concluída.
+      ...(await this.db.sets
+        .where('completedAt')
+        .between(week.start, week.end, true, false)
+        .toArray()),
+    ];
+    const unique = [...new Map(rows.map((row) => [row.id, row])).values()];
+    const dated = await this.atWorkoutStart(await this.liveRows(unique));
+    return dated.filter((row) => row.completedAt >= week.start && row.completedAt < week.end);
+  }
+
+  /** Data cada série pelo começo do treino, para a semana ser escolhida pelo treino e não pela hora da série. */
+  private async atWorkoutStart<T extends LocalSet | ProgressSet>(rows: readonly T[]): Promise<T[]> {
+    const sessionIds = [...new Set(rows.map((row) => row.sessionId))];
+    const found = await this.db.sessions.bulkGet(sessionIds);
+    const starts = new Map(sessionIds.map((id, index) => [id, found[index]?.startedAt]));
+    return rows.map((row) => ({
+      ...row,
+      completedAt: starts.get(row.sessionId) ?? row.completedAt,
+    }));
   }
 
   private async liveRows(rows: readonly LocalSet[]): Promise<LocalSet[]> {
