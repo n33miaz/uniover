@@ -14,6 +14,7 @@ import android.widget.Toast;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewFeature;
+import com.getcapacitor.Bridge;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -47,7 +48,7 @@ public class FilesPlugin extends Plugin {
         String name = call.getString("name");
         String type = FileRules.allowedType(call.getString("mimeType"), ALLOWED_TYPES);
         String base64 = call.getString("base64");
-        if (!bridgeIsOriginBound() || !FileRules.isSafeName(name) || type == null || base64 == null) {
+        if (!isOriginBound(getBridge()) || !FileRules.isSafeName(name) || type == null || base64 == null) {
             fail(call, null);
             return;
         }
@@ -66,10 +67,10 @@ public class FilesPlugin extends Plugin {
     }
 
     // An old WebView makes Capacitor fall back to a JavaScript interface that any frame of any origin can call.
-    private boolean bridgeIsOriginBound() {
+    static boolean isOriginBound(Bridge bridge) {
         return (
             WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-            !getBridge().getConfig().isUsingLegacyBridge()
+            !bridge.getConfig().isUsingLegacyBridge()
         );
     }
 

@@ -21,6 +21,7 @@ import { SlowCommandWatch } from '../../core/connectivity/slow-command';
 import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
 import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
+import { TV_CONFIG } from './data/tv-config';
 import { TvAccess } from './data/tv-access';
 import { TvHelpGuides } from './data/tv-help-guides';
 import { TvNoticeBoard } from './data/tv-notice-board';
@@ -50,6 +51,11 @@ import { PcOffPress } from './input/pc-off-press';
 import { StatusStrip } from './ui/status-strip';
 import { TvRetry } from './data/tv-retry';
 import { deriveIndicator, indicatorPhase, stripText } from './data/tv-status';
+import {
+  HardwareVolume,
+  HardwareVolumeChoice,
+  VolumeDirection,
+} from '../../shared/input/hardware-volume';
 import { ScreenWakeLock } from '../../shared/input/screen-wake-lock';
 import { PressFx } from '../../shared/ui/press-fx';
 import { StatusIndicator } from './ui/status-indicator';
@@ -362,10 +368,10 @@ export class TvPage {
   });
   protected readonly noPcEver = this.pairedPcMissing.value;
   /** The phone stays on while the controls are in front of the person: not on empty states, guides or the add flow. */
-  private readonly wakeLock = new ScreenWakeLock(inject(DOCUMENT));
-  private readonly keepsAwake = computed(
+  private readonly doc = inject(DOCUMENT);
+  private readonly wakeLock = new ScreenWakeLock(this.doc);
+  private readonly remoteShows = computed(
     () =>
-      this.prefs.keepAwake() &&
       this.access.view() &&
       this.access.control() &&
       !this.noPcEver() &&
@@ -375,6 +381,24 @@ export class TvPage {
       !this.helpOpen() &&
       !this.addOpen(),
   );
+  private readonly keepsAwake = computed(() => this.prefs.keepAwake() && this.remoteShows());
+  private readonly config = inject(TV_CONFIG);
+  /** Inside the Android app the phone's volume buttons act on the TV while the remote is shown and the TV is connected. */
+  protected readonly volumeKeys = new HardwareVolume(
+    this.doc,
+    (key, repeat) => this.onVolumeKey(key, repeat),
+    this.config.repeatIntervalMs,
+  );
+  protected readonly volumeKeysChoice = inject(HardwareVolumeChoice);
+  private readonly takesVolumeKeys = computed(
+    () =>
+      this.volumeKeysChoice.enabled() &&
+      this.remoteShows() &&
+      this.store.canSend() &&
+      this.store.status() === 'hot',
+  );
+  /** The TV refused a key of the press in course: the button may still be held, but it stops repeating. */
+  private volumePressFailed = false;
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
@@ -384,10 +408,15 @@ export class TvPage {
     inject(DestroyRef).onDestroy(() => {
       this.store.stop();
       this.wakeLock.stop();
+      this.volumeKeys.stop();
     });
     effect(() => {
       if (this.keepsAwake()) this.wakeLock.start();
       else this.wakeLock.stop();
+    });
+    effect(() => {
+      if (this.takesVolumeKeys()) this.volumeKeys.start();
+      else this.volumeKeys.stop();
     });
 
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -455,6 +484,17 @@ export class TvPage {
           ? null
           : open,
       );
+    });
+  }
+
+  /** The same rules as the volume keys on the screen: a repeat waits its turn, and a failure ends the repetition. */
+  private onVolumeKey(key: VolumeDirection, repeat: boolean): void {
+    if (!repeat) this.volumePressFailed = false;
+    else if (this.volumePressFailed || this.store.inFlightKeys() >= this.config.maxKeysInFlight) {
+      return;
+    }
+    void this.store.sendKey(key === 'up' ? 'VOLUME_UP' : 'VOLUME_DOWN').then((ok) => {
+      if (!ok) this.volumePressFailed = true;
     });
   }
 

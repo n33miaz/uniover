@@ -25,6 +25,15 @@ exposes it to the site's origin and the packaged offline page only; on a WebView
 plugin refuses to save. From Android 10 the file goes to Downloads; on 8 and 9 it goes to the app's own folder and
 the share sheet opens. No permission is requested.
 
+## Volume buttons
+
+A page cannot receive the phone's volume buttons, so `VolumeKeysPlugin` (`UniOverVolume.setEnabled`) hands them to the site
+as `volumeKey` events while the page asks for them; the TV remote does, while it is visible and the TV is connected. It is
+off by default and turns itself off when the page reloads or navigates away and when the app leaves the screen: the buttons
+then change the phone's own volume. The bridge has the same limits as in `FilesPlugin`. A held button repeats at a bounded
+rate, and a press belongs to whoever got its start until it is released. The person can turn this off in the TV page's menu;
+the choice stays on the device. An app or a site without its half of the bridge works as before.
+
 ## Sharing into the app
 
 The app is in the Android share sheet for plain text. `MainActivity` opens the site's own share page, the one the web
@@ -61,6 +70,8 @@ debug key.
 | Largest file saved from the site | 20 MB | `NATIVE_SAVE_MAX_BYTES` (web) |
 | Share page | `/videos/compartilhar` | `ShareRules.SHARE_PATH`, same as `share_target` in the web manifest |
 | Longest shared field | 4096 characters | `ShareRules.MAX_FIELD_LENGTH`, same as `MAX_SHARE_PARAM_LENGTH` (web) |
+| Shortest time between two events of a held volume button | 250 ms (100 to 2,000) | `VolumeKeys.DEFAULT_REPEAT_MS`; the page may send `repeatMs`, and the TV remote sends its `repeatIntervalMs` |
+| Volume buttons control the TV | on | switch in the TV page's menu (`HARDWARE_VOLUME_KEY` on the device) |
 | Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
 
 Changing the origin also means updating the three addresses in `android/app/src/main/res/xml/shortcuts.xml`
