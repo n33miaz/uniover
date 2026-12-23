@@ -216,3 +216,113 @@ def test_the_agent_uses_the_saved_token_of_the_configured_tv(
     store.set(f"samsung:tv@{TV_B}", "token-b")
     seen = build_with(store, monkeypatch)
     assert (seen["token"], seen["permission_needed"]) == ("token-b", False)
+
+
+MAC_A = "02:00:00:00:00:0a"
+
+
+@pytest.mark.parametrize("configured", ["02-00-00-00-00-0A", " 02:00:00:00:00:0A "])
+def test_a_token_saved_under_a_mac_is_found_in_any_mac_format(
+    monkeypatch: pytest.MonkeyPatch, isolated_env: Path, configured: str
+) -> None:
+    store = FakeSecretStore()
+    save_samsung_token(store, "tv", (MAC_A,), "token-a")
+    settings = Settings(tv_kind="samsung", tv_host="192.168.0.12", tv_mac=configured)
+    seen = build_with(store, monkeypatch, settings)
+    assert (seen["token"], seen["permission_needed"]) == ("token-a", False)
+
+
+@pytest.mark.parametrize("configured", [f"uuid:{TV_A}", f"UUID:{TV_A.upper()}"])
+def test_a_token_saved_under_an_id_is_found_with_the_uuid_prefix(
+    monkeypatch: pytest.MonkeyPatch, configured: str
+) -> None:
+    store = FakeSecretStore()
+    save_samsung_token(store, "tv", (TV_A,), "token-a")
+    seen = build_with(store, monkeypatch, settings_for(configured))
+    assert (seen["token"], seen["permission_needed"]) == ("token-a", False)
+
+
+@pytest.mark.parametrize(
+    ("saved", "configured"), [(f"uuid:{TV_A}", TV_A), ("02-00-00-00-00-0a", MAC_A)]
+)
+@pytest.mark.parametrize("driven_now", [True, False])
+def test_a_pairing_saved_under_an_older_spelling_is_still_found(
+    monkeypatch: pytest.MonkeyPatch, saved: str, configured: str, driven_now: bool
+) -> None:
+    # What earlier versions left in the vault: the identifier exactly as the configuration had it.
+    store = FakeSecretStore()
+    store.set(f"samsung:tv@{saved}", "token-a")
+    store.set("samsung:tv", "token-a" if driven_now else "token-b")
+    store.set("samsung-owner:tv", saved if driven_now else TV_B)
+    seen = build_with(store, monkeypatch, settings_for(configured))
+    assert (seen["token"], seen["permission_needed"]) == ("token-a", False)
+    assert store.get("samsung-owner:tv") == configured
+
+
+def test_a_token_renewed_before_the_tv_names_itself_is_recorded_as_that_tvs(
+    monkeypatch: pytest.MonkeyPatch, isolated_env: Path
+) -> None:
+    # Set by address only; the TV hands out a token first and says who it is right after.
+    store = FakeSecretStore()
+    address_only = Settings(tv_kind="samsung", tv_host="192.168.0.12")
+    seen = build_with(store, monkeypatch, address_only)
+    seen["save_token"]("token-a")
+    seen["on_identity"](TvIdentity(ids=(TV_A,), mac=MAC_A.upper()))
+    assert store.get("samsung-owner:tv") == TV_A
+    # The PC moves to TV B: TV A's token is not offered to it, and waits for TV A.
+    tv_b = Settings(
+        tv_kind="samsung", tv_host="192.168.0.13", tv_id_hint=TV_B, tv_mac="02:00:00:00:00:0b"
+    )
+    other = build_with(store, monkeypatch, tv_b)
+    assert (other["token"], other["permission_needed"]) == (None, True)
+    back = build_with(store, monkeypatch, settings_for(TV_A))
+    assert (back["token"], back["permission_needed"]) == ("token-a", False)
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_pairing_another_tv_under_the_old_identity_keeps_both_tokens(
+    monkeypatch: pytest.MonkeyPatch, isolated_env: Path, recorded: bool
+) -> None:
+    # Only the address was changed to TV B: the configuration still names TV A until a restart.
+    store = FakeSecretStore()
+    store.set("samsung:tv", "token-a")
+    if recorded:
+        save_samsung_token(store, "tv", (TV_A,), "token-a")
+    seen = build_with(store, monkeypatch, settings_for(TV_A))
+    seen["save_token"]("token-b")
+    seen["on_identity"](TvIdentity(ids=(TV_B,)))
+    paired = build_with(store, monkeypatch, settings_for(TV_B))
+    assert (paired["token"], paired["permission_needed"]) == ("token-b", False)
+    back = build_with(store, monkeypatch, settings_for(TV_A))
+    assert (back["token"], back["permission_needed"]) == ("token-a", False)
+
+
+@pytest.mark.parametrize("kept_b", [True, False])
+def test_each_tv_keeps_its_own_permission_state(
+    monkeypatch: pytest.MonkeyPatch, kept_b: bool
+) -> None:
+    store = FakeSecretStore()
+    if kept_b:
+        store.set(f"samsung:tv@{TV_B}", "token-b")
+    save_samsung_token(store, "tv", (TV_A,), "token-a")
+    # TV A forgot the PC; TV B did not (or was never paired).
+    store.set("samsung-permission:tv", "needed")
+    other = build_with(store, monkeypatch, settings_for(TV_B))
+    assert other["permission_needed"] is not kept_b
+    # Back at TV A: it still waits for the phone, so nothing opens it unasked.
+    back = build_with(store, monkeypatch, settings_for(TV_A))
+    assert (back["token"], back["permission_needed"]) == ("token-a", True)
+
+
+async def test_waiting_for_another_tvs_accept_does_not_block_a_paired_tv(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = FakeSecretStore()
+    save_samsung_token(store, "tv", (TV_A,), "token-a")
+    # TV B was selected and never accepted; then the PC goes back to TV A.
+    assert await tv_pair(settings_for(TV_B), None, None, secrets=store, if_needed=True) == 0
+    assert store.get("samsung-permission:tv") == "needed"
+    capsys.readouterr()
+    assert await tv_pair(settings_for(TV_A), None, None, secrets=store, if_needed=True) == 0
+    assert "já está pareada" in capsys.readouterr().out
+    assert store.get("samsung-permission:tv") is None

@@ -76,8 +76,12 @@ from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.adapters.wol import send_wake_on_lan
 from uniover_agent.composition.samsung_tokens import (
     keep_samsung_token_names,
+    kept_samsung_tokens,
+    mark_samsung_permission,
+    move_samsung_token,
     samsung_identity,
     samsung_identity_of,
+    samsung_permission_slot,
     samsung_token_name,
     save_samsung_token,
     select_samsung_token,
@@ -530,11 +534,7 @@ def samsung_client_name_key(tv_name: str) -> str:
 def samsung_permission_key(tv_name: str) -> str:
     """Marca no cofre: a TV pediu a permissão de novo e o agente só confere o token guardado de
     tempos em tempos (sobrevive a reiniciar e a atualizar o agente; sai quando o token abre)."""
-    return f"samsung-permission:{tv_name}"
-
-
-# Valor da marca acima: a TV precisa do aceite de alguém, que só vem do celular na tela de espera.
-PERMISSION_MARK_NEEDED = "needed"
+    return samsung_permission_slot(tv_name)
 
 
 def resolve_samsung_client_name(secrets: SecretStore, tv_name: str, legacy_name: str) -> str:
@@ -586,18 +586,28 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
     known = TvKnown(settings.tv_id_hint, settings.tv_mac)
     leases = new_leases(settings, clock)
     guard = PromptGuard(leases)
-    permission_key = samsung_permission_key(settings.tv_name)
+    displaced: dict[str, str | None] = {}
 
     async def request_token(current: str | None) -> str:
         return await pair_samsung_tv(host, client_name, token=current, guard=guard)
 
     def keep_token(value: str) -> None:
-        nonlocal token, mine
-        token, mine = value, True
-        ids = samsung_identity_of(known.hint, known.mac) or identity
+        nonlocal token, mine, displaced
+        ids = samsung_identity_of(known.hint, known.mac)
+        # Without a name yet, the token still has to be recorded once the TV says who it is.
+        token, mine = value, bool(ids)
+        set_aside_samsung_token(secrets, settings.tv_name, ids)
+        displaced = kept_samsung_tokens(secrets, settings.tv_name, ids)
         save_samsung_token(secrets, settings.tv_name, ids, value)
 
     def learn_identity(found: TvIdentity) -> None:
+        nonlocal displaced
+        if token is not None and displaced and known.conflicts(found):
+            # The address is of another TV: its token was just saved under the configured TV.
+            names = samsung_identity_of(*found.ids, found.mac)
+            move_samsung_token(secrets, settings.tv_name, displaced, names, token)
+            displaced = {}
+            return
         remember_tv_identity(known, found)
         if token is None or not known.matches(found):
             return
@@ -623,10 +633,8 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
     )
 
     def remember_permission(needed: bool) -> None:
-        if needed:
-            secrets.set(permission_key, PERMISSION_MARK_NEEDED)
-        else:
-            secrets.delete(permission_key)
+        ids = samsung_identity_of(known.hint, known.mac)
+        mark_samsung_permission(secrets, settings.tv_name, ids, needed)
 
     remote.on_permission(remember_permission)
 
@@ -1338,7 +1346,7 @@ async def tv_pair(  # noqa: PLR0911, PLR0913, PLR0917 - espelha a linha de coman
         # na tela de espera do app, que é quem manda aceitar na TV. Daqui só sai a leitura passiva
         # de quem ela é (REST), que não mostra nada.
         if configured:
-            secrets.set(samsung_permission_key(tv_name), PERMISSION_MARK_NEEDED)
+            mark_samsung_permission(secrets, tv_name, identity, needed=True)
             await _remember_paired_identity(settings, tv_kind, tv_host, configured, identify)
         print(
             "A TV Samsung será pareada pelo celular: abra a TV no UniOver, toque em Pedir Agora "
