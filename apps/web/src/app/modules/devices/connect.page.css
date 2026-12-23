@@ -262,8 +262,9 @@ a.ui-btn {
   }
 }
 
+/* O mesmo seletor da entrada: um mais fraco (`.moved > *`) perderia para ele. */
 @media (prefers-reduced-motion: reduce) {
-  .moved > * {
+  .moved > :is(h1, .download, .file, .have-file, .others, .more) {
     animation: none;
   }
 }

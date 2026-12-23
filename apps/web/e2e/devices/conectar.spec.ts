@@ -236,6 +236,23 @@ test.describe('página pública /conectar', () => {
         ),
       ).toBe('none0s');
     });
+
+    test('voltar ao primeiro passo não anima o título nem o download', async ({ page }) => {
+      identity.loggedIn = true;
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.goto('/conectar');
+      await page.getByRole('button', { name: 'Já Tenho o Arquivo' }).click();
+      await page.getByRole('button', { name: 'Voltar' }).click();
+      await page.getByRole('button', { name: 'Voltar' }).click();
+      await expect(page.getByRole('link', { name: 'Baixar para Windows' })).toBeVisible();
+      expect(
+        await page.evaluate(() =>
+          ['h1', '.download', '.others'].map(
+            (selector) => getComputedStyle(document.querySelector(selector)!).animationName,
+          ),
+        ),
+      ).toEqual(['none', 'none', 'none']);
+    });
   });
 
   test.describe('no Windows com o Edge', () => {

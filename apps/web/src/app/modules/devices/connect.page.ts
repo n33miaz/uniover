@@ -90,9 +90,23 @@ export class ConnectPage {
   protected readonly system = signal<DesktopSystem>(
     this.phase() === 'start' ? (desktopSystem(navigator) ?? 'windows') : 'windows',
   );
+  /**
+   * O computador guardado é de uma conta: enquanto não se sabe quem está aqui, nem ele nem o passo dele aparecem.
+   */
+  private readonly unidentified = computed(
+    () =>
+      this.pc() !== null &&
+      this.phase() !== 'start' &&
+      this.session.user() === null &&
+      this.session.status() !== 'anonymous',
+  );
+  /** A fase que a tela desenha. */
+  protected readonly shownPhase = computed(() => (this.unidentified() ? 'start' : this.phase()));
   /** Um dos passos depois do primeiro está na tela. */
   protected readonly underway = computed(
-    () => this.phase() === 'connected' || (this.system() === 'windows' && this.phase() !== 'start'),
+    () =>
+      this.shownPhase() === 'connected' ||
+      (this.system() === 'windows' && this.shownPhase() !== 'start'),
   );
   protected readonly otherSystems = computed(() => SYSTEMS.filter((s) => s.id !== this.system()));
   private readonly downloaded = signal<InstallerOffer | null>(null);
@@ -132,7 +146,9 @@ export class ConnectPage {
       : $localize`:@@devices.connect-page.signed-in:Você entrou na sua conta.`;
   });
   /** Ainda conferindo se há conta: nem o pedido para entrar nem o download aparecem antes da resposta. */
-  protected readonly checking = computed(() => this.session.status() === 'unknown');
+  protected readonly checking = computed(
+    () => this.session.status() === 'unknown' || this.unidentified(),
+  );
   /** O aviso do que acabou de acontecer; sai sozinho ou quando o passo muda. */
   protected readonly notice = signal<{ readonly text: string } | null>(null);
 
@@ -201,9 +217,11 @@ export class ConnectPage {
         else if (underway && !stopped) void this.follow(user);
       });
     });
+    // Só o fim importa à vigia: mudar de passo não pode cancelar a consulta pendente e abrir outra.
+    const finished = computed(() => this.phase() === 'connected');
     effect((onCleanup) => {
       const id = this.installation();
-      if (!id || this.stopped() || this.phase() === 'connected') return;
+      if (!id || this.stopped() || finished()) return;
       onCleanup(
         this.link.watch(id, {
           connected: (pc) => this.move(() => this.visit.connected(pc)),
@@ -353,11 +371,11 @@ export class ConnectPage {
     this.attempt++;
     this.linking.set(false);
     this.linkFailed.set(false);
+    this.approving.set(false);
+    this.notice.set(null);
     if (!this.visit.belongsTo(user)) return;
     this.system.set(desktopSystem(navigator) ?? 'windows');
     this.downloaded.set(null);
-    this.approving.set(false);
-    this.notice.set(null);
     this.moved.set(null);
   }
 

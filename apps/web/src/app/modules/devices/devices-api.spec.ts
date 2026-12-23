@@ -17,6 +17,15 @@ describe('DevicesApi', () => {
 
   afterEach(() => http.verify());
 
+  it('cancels the request of a connection nobody waits for anymore', async () => {
+    const cancel = new AbortController();
+    const status = api.connectStatus('install-1', 20, cancel.signal);
+    const request = http.expectOne('/api/v1/devices/connect/sessions/install-1?wait=20');
+    cancel.abort();
+    expect(request.cancelled).toBe(true);
+    await expect(status).rejects.toThrow();
+  });
+
   it('lists the agents', async () => {
     const list = api.list();
     const request = http.expectOne('/api/v1/devices/agents');
