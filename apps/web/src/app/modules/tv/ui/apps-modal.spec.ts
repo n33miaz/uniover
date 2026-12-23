@@ -300,6 +300,70 @@ describe('AppsModal', () => {
     expect(root.querySelector('[data-row="s3"]')?.classList.contains('dragging')).toBe(true);
   });
 
+  it('drops on the row under the pointer when released before the row is redrawn', async () => {
+    store.shortcuts.set([
+      makeShortcut(1, { tvLabel: 'Spotify' }),
+      makeShortcut(3, { tvLabel: 'Netflix' }),
+      makeShortcut(5, { tvLabel: 'Plex' }),
+    ]);
+    await render();
+    for (const [id, top] of [
+      ['s1', 0],
+      ['s3', 64],
+      ['s5', 128],
+    ] as const) {
+      root.querySelector<HTMLElement>(`[data-row="${id}"]`)!.getBoundingClientRect = () =>
+        ({ top, bottom: top + 60, height: 60, left: 0, right: 100, width: 100 }) as DOMRect;
+    }
+    const grip = root.querySelector<HTMLElement>('[data-grip="s3"]')!;
+    for (const [type, clientY] of [
+      ['pointerdown', 94],
+      ['pointermove', 164],
+      ['pointerup', 164],
+    ] as const) {
+      grip.dispatchEvent(
+        new PointerEvent(type, { clientY, pointerId: 1, button: 0, bubbles: true }),
+      );
+    }
+    await render();
+    expect(store.reorder).toHaveBeenCalledWith(['s1', 's5', 's3']);
+  });
+
+  it('puts the row down when the handle loses the pointer capture', async () => {
+    const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
+    const fire = (type: string, clientY: number) =>
+      grip.dispatchEvent(
+        new PointerEvent(type, { clientY, pointerId: 1, button: 0, bubbles: true }),
+      );
+    fire('pointerdown', 30);
+    fire('pointermove', 90);
+    await render();
+    const row = root.querySelector<HTMLElement>('[data-row="s1"]')!;
+    expect(row.style.transform).toBe('translateY(60px)');
+    fire('lostpointercapture', 90);
+    await render();
+    expect(row.classList.contains('dragging')).toBe(false);
+    expect(row.style.transform).toBe('');
+  });
+
+  it('keeps dragging when another pointer is cancelled', async () => {
+    const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
+    const fire = (type: string, pointerId: number) =>
+      grip.dispatchEvent(
+        new PointerEvent(type, { clientY: 30, pointerId, button: 0, bubbles: true }),
+      );
+    fire('pointerdown', 1);
+    await render();
+    const row = root.querySelector<HTMLElement>('[data-row="s1"]')!;
+    fire('pointercancel', 2);
+    fire('lostpointercapture', 2);
+    await render();
+    expect(row.classList.contains('dragging')).toBe(true);
+    fire('pointercancel', 1);
+    await render();
+    expect(row.classList.contains('dragging')).toBe(false);
+  });
+
   it('draws no border around the app picture and keeps no default focus outline on its controls', () => {
     const icon = root.querySelector<HTMLElement>('app-tv-app-icon')!;
     const edge = getComputedStyle(icon).outlineColor;

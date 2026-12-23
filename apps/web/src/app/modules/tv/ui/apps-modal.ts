@@ -212,25 +212,25 @@ export class AppsModal {
     const id = this.dragId();
     if (id === null || event.pointerId !== this.dragPointer) return;
     const rows = this.shown();
-    const rects = rows.map((row) =>
-      this.host.nativeElement
-        .querySelector<HTMLElement>(`[data-row="${row.id}"]`)
-        ?.getBoundingClientRect(),
+    const elements = rows.map((row) =>
+      this.host.nativeElement.querySelector<HTMLElement>(`[data-row="${row.id}"]`),
     );
+    const rects = elements.map((element) => element?.getBoundingClientRect());
     const selfIndex = rows.findIndex((row) => row.id === id);
     const self = rects[selfIndex];
-    const offset = this.dragOffset();
+    // A tela pode ainda não ter o último movimento: do retângulo sai só o deslocamento que já está no DOM.
+    const applied = /translateY\((.+)px\)/.exec(elements[selfIndex]?.style.transform ?? '');
+    const delta = event.clientY - this.dragStartY;
     this.dragCancel();
     if (!self) return;
-    // A medida da linha arrastada já inclui o quanto ela andou (a transformação conta no retângulo).
-    const center = self.top + self.height / 2;
+    // O lugar de origem da linha arrastada é o dela sem o deslocamento; as outras ficam onde estão.
+    const origin = self.top + self.height / 2 - Number(applied?.[1] ?? 0);
+    const center = origin + delta;
     let target = selfIndex;
     let best = Infinity;
     rects.forEach((rect, index) => {
       if (!rect) return;
-      // O lugar de origem da linha arrastada é o dela sem o deslocamento; as outras ficam onde estão.
-      const own =
-        index === selfIndex ? rect.top + rect.height / 2 - offset : rect.top + rect.height / 2;
+      const own = index === selfIndex ? origin : rect.top + rect.height / 2;
       const distance = Math.abs(own - center);
       if (distance < best) {
         best = distance;
@@ -257,7 +257,9 @@ export class AppsModal {
     this.focusAfterRender(`[data-grip="${id}"]`);
   }
 
-  protected dragCancel(): void {
+  /** Com evento, só o ponteiro que arrasta encerra o arrasto (cancelamento ou captura perdida). */
+  protected dragCancel(event?: PointerEvent): void {
+    if (event && event.pointerId !== this.dragPointer) return;
     this.dragId.set(null);
     this.dragOffset.set(0);
     this.dragPointer = -1;
