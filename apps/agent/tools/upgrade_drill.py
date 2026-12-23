@@ -714,7 +714,11 @@ $base = Join-Path $env:LOCALAPPDATA 'UniOver'
 $source = Join-Path $base 'app'
 $config = Join-Path $base 'config\agent.toml'
 $launcher = Join-Path $base 'launcher.ps1'
+$launcherVbs = Join-Path $base 'launcher.vbs'
 $fallback = Join-Path $base 'run-agent.fallback.ps1'
+# Os passos de rede do instalador tentam de novo (os parametros dele nao existem aqui).
+$NetworkAttempts = 4
+$NetworkWaitSeconds = 5
 $tokens = $null
 $errors = $null
 $parser = [System.Management.Automation.Language.Parser]
@@ -722,14 +726,27 @@ $ast = $parser::ParseFile($Installer, [ref]$tokens, [ref]$errors)
 $names = @('Write-Config', 'Set-ConfigValues', 'Move-Folder')
 $names += @('Get-MoveFailureReason', 'Get-ZipComment')
 $names += @('Get-AgentSource', 'Write-AgentLauncher')
-foreach ($name in $names) {
-    $wanted = $name
-    $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
-    $found = $ast.Find({ param($node) ($node -is $kind) -and ($node.Name -eq $wanted) }, $true)
+$kind = [System.Management.Automation.Language.FunctionDefinitionAst]
+$call = [System.Management.Automation.Language.CommandAst]
+$available = @{}
+$defined = $ast.FindAll({ param($n) $n -is $kind }, $true)
+foreach ($node in $defined) { $available[$node.Name] = $node }
+# As funcoes pedidas e, em cadeia, as do instalador que elas chamam (menos parar e registrar).
+$pending = New-Object System.Collections.Queue (, $names)
+$seen = @{ 'Stop-Agent' = $true; 'Register-AgentTask' = $true }
+while ($pending.Count -gt 0) {
+    $wanted = $pending.Dequeue()
+    if ($seen[$wanted]) { continue }
+    $seen[$wanted] = $true
+    $found = $available[$wanted]
     # Instaladores anteriores a este diagnostico nao tem essa funcao; as demais sao indispensaveis.
     if (-not $found -and $wanted -in @('Get-MoveFailureReason', 'Get-ZipComment')) { continue }
     if (-not $found) { throw "funcao $wanted nao encontrada no instalador da base" }
     Invoke-Expression $found.Extent.Text
+    foreach ($node in $found.FindAll({ param($n) $n -is $call }, $true)) {
+        $called = $node.GetCommandName()
+        if ($called -and $available.ContainsKey($called)) { $pending.Enqueue($called) }
+    }
 }
 foreach ($folder in @('runtime', 'config', 'logs', 'web')) {
     New-Item -ItemType Directory -Path (Join-Path $base $folder) -Force | Out-Null

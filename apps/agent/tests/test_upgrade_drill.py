@@ -860,6 +860,48 @@ def test_the_installer_functions_the_drill_borrows_still_exist() -> None:
     assert "'Move-Folder'" in drill.INSTALL_BASE
 
 
+def test_the_drill_borrows_every_installer_function_the_borrowed_ones_call(
+    tmp_path: Path,
+) -> None:
+    # Uma funcao nova chamada por `Get-AgentSource` nao pode derrubar o ensaio por falta dela.
+    head, _, _ = drill.INSTALL_BASE.partition("foreach ($folder in @('runtime'")
+    script = tmp_path / "borrow.ps1"
+    script.write_text(
+        head
+        + """
+if (-not $launcherVbs) { throw 'sem destino para o launcher.vbs' }
+foreach ($name in @('Get-AgentSource', 'Write-AgentLauncher', 'Invoke-NetworkStep')) {
+    $body = (Get-Item "function:$name").ScriptBlock.Ast
+    $type = [System.Management.Automation.Language.CommandAst]
+    foreach ($call in $body.FindAll({ param($n) $n -is $type }, $true)) {
+        $called = $call.GetCommandName()
+        if ($called) { Get-Command $called | Out-Null }
+    }
+}
+foreach ($name in @('Stop-Agent', 'Register-AgentTask')) {
+    if (Test-Path "function:$name") { throw "$name nao pode vir para o ensaio" }
+}
+""",
+        encoding="ascii",
+    )
+    done = subprocess.run(  # noqa: S603 - PowerShell do sistema, so carrega funcoes
+        [
+            POWERSHELL,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script),
+            "-Installer",
+            str(TOOLS / "install-windows.ps1"),
+        ],
+        env={**os.environ, "LOCALAPPDATA": str(tmp_path)},
+        capture_output=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")
+
+
 def test_only_long_lived_real_processes_count_for_the_untouched_check() -> None:
     now = 1_800_000_000.0
     filetime = int((now + 11_644_473_600) * 10_000_000)
