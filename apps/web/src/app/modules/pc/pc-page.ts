@@ -39,6 +39,8 @@ import { StatusDot } from '../../shared/ui/status-dot';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import type { TvPhase } from '../../shared/ui/status-phase';
 import { PressFx } from '../../shared/ui/press-fx';
+import { TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
+import { TourService } from '../../shared/ui/tour/tour.service';
 import { PcListSheet } from './ui/pc-list-sheet';
 import { PcOptions, hasOtherPc } from './ui/pc-options';
 import { PcLoading } from './ui/pc-loading';
@@ -50,10 +52,11 @@ import { MediaPage } from './pages/media.page';
 import { PowerPage } from './pages/power.page';
 import { ScreenPage } from './pages/screen.page';
 import { landscapeWatch } from './pc-landscape';
+import { PC_TOUR } from './tour/pc-tour';
 import type { PcIconName } from './ui/pc-icon';
 
 /** The three-dots menu: what the bottom keys leave out, plus the rarely used pages. */
-type PcMenuItem = PcBottomKey | 'apps' | 'fullscreen' | 'reconnect' | 'options';
+type PcMenuItem = PcBottomKey | 'tour' | 'apps' | 'fullscreen' | 'reconnect' | 'options';
 /** How many letters of the name fit whole and at the middle size: the TV header's limits. */
 const TITLE_SHORT_MAX = 6;
 const TITLE_MEDIUM_MAX = 12;
@@ -170,6 +173,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               [attr.aria-haspopup]="'dialog'"
               aria-label="Energia do PC"
               i18n-aria-label="@@pc.header.power"
+              [attr.data-restart]="store.supportsPowerV2() ? '' : null"
               [disabled]="store.phase() !== 'ready'"
               (click)="powerOpen.set(true)"
             >
@@ -181,6 +185,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           <nav
             class="seg"
             [class.right]="onScreen()"
+            [attr.data-touch]="access.touch() ? '' : null"
             aria-label="Mouse ou tela"
             i18n-aria-label="@@pc.switch.label"
           >
@@ -296,7 +301,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
                 <button
                   type="button"
                   [appPressFx]="'pop'"
-                  [class.fresh]="item === 'gestures' && gesturesFresh()"
+                  [class.fresh]="isFresh(item)"
                   (click)="menu.closeNow(); runMenu(item)"
                 >
                   <app-pc-icon [name]="menuLook[item].icon" />
@@ -402,7 +407,7 @@ export class PcPage {
   protected readonly tabsHeight = signal<number | null>(null);
 
   private readonly router = inject(Router);
-  private readonly access = inject(PcScreenAccess);
+  protected readonly access = inject(PcScreenAccess);
   private readonly url = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
@@ -481,6 +486,8 @@ export class PcPage {
   private readonly tipsSeen = inject(PcScreenTipsSeen);
   protected readonly gesturesFresh = this.tipsSeen.fresh;
   protected readonly padTips = screenTips('pad', true, false);
+  private readonly tours = inject(TourService);
+  private readonly toursOn = inject(TOUR_CONFIG).enabled;
   private activePage: object | null = null;
 
   protected readonly menuHeading = $localize`:@@pc.menu.title:Mais opções`;
@@ -493,6 +500,7 @@ export class PcPage {
     media: { icon: 'media', label: PC_KEY_LOOK.media.label },
     clipboard: { icon: 'clipboard', label: this.clipboardHeading },
     gestures: { icon: 'gestures', label: PC_KEY_LOOK.gestures.label },
+    tour: { icon: 'tour', label: $localize`:@@pc.menu.tour:Ver o Tour` },
     apps: { icon: 'apps', label: $localize`:@@pc.menu.apps:Controles de apps` },
     fullscreen: { icon: 'fullscreen', label: $localize`:@@pc.menu.fullscreen:Tela cheia` },
     reconnect: { icon: 'reconnect', label: $localize`:@@pc.menu.reconnect:Reconectar a tela` },
@@ -503,6 +511,7 @@ export class PcPage {
     const items: PcMenuItem[] = PC_ALL_KEYS.filter(
       (item) => !this.bottomKeys().includes(item) && this.offers(item),
     );
+    if (this.toursOn && this.store.phase() === 'ready') items.push('tour');
     items.push('apps');
     if (this.onScreen()) items.push('fullscreen');
     if (this.onScreen() && this.screenLayer()?.canReconnect()) items.push('reconnect');
@@ -668,8 +677,19 @@ export class PcPage {
     }
   }
 
+  /** The menu line has something this account has not seen yet. */
+  protected isFresh(item: PcMenuItem): boolean {
+    if (item === 'tour') return this.tours.unfinished(PC_TOUR);
+    return item === 'gestures' && this.gesturesFresh();
+  }
+
   protected runMenu(item: PcMenuItem): void {
     switch (item) {
+      case 'tour':
+        // The tour waits for the mouse, which is what it explains.
+        this.tours.request(PC_TOUR);
+        if (this.onScreen()) void this.router.navigateByUrl('/pc');
+        return;
       case 'apps':
         void this.router.navigateByUrl('/pc/controles');
         return;

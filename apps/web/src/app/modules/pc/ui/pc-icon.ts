@@ -10,6 +10,7 @@ export type PcIconName =
   | 'media'
   | 'clipboard'
   | 'gestures'
+  | 'tour'
   | 'apps'
   | 'fullscreen'
   | 'reconnect'
@@ -22,7 +23,7 @@ export type PcIconName =
 const dot = (cx: number, cy: number) =>
   `M${cx - 1.25} ${cy}a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0`;
 
-/** Same 24 px grid and 2 px stroke as the TV icons; `back`, `power`, `keyboard`, `media`, `up` and `down` are the TV drawings. */
+/** Same 24 px grid and 2 px stroke as the TV icons; `back`, `power`, `keyboard`, `media`, `tour`, `up` and `down` are the TV drawings. */
 export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
   back: 'M19 12H5 M11 6l-6 6 6 6',
   more: `${dot(12, 5.5)} ${dot(12, 12)} ${dot(12, 18.5)}`,
@@ -35,6 +36,7 @@ export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
     'M9.5 3h5a1.5 1.5 0 0 1 1.5 1.5v1.5a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 8 6V4.5A1.5 1.5 0 0 1 9.5 3z M6.5 5v1.5a3 3 0 0 0 3 3h5a3 3 0 0 0 3-3V5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
   gestures:
     'M9 15V5.5a1.5 1.5 0 0 1 3 0V11 M12 10V9a1.5 1.5 0 0 1 3 0v2 M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7l-2.4-3.8a1.5 1.5 0 0 1 2.5-1.6L9 15',
+  tour: 'M7 4l12 8-12 8z',
   apps: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',
   fullscreen: 'M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5',
   reconnect: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3 M19.5 4v4h-4',
