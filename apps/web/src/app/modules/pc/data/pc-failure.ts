@@ -35,6 +35,8 @@ export const KEY_UNSUPPORTED_PROBLEM = 'pc-key-unsupported';
 
 /** `type` (sufixo) do 409 do cancelamento de uma contagem que já acabou: nada foi cancelado, e a que estiver correndo segue. */
 export const COUNTDOWN_GONE_PROBLEM = 'pc-power-countdown-gone';
+/** `type` (sufixo) do 409 do desligamento que fecharia os programas à força sem a folha ter avisado: nada foi enviado. */
+export const FORCED_CLOSE_PROBLEM = 'pc-power-forced-close';
 
 /**
  * O que um pedido devolve quando desistiu por conta própria (a conta mudou antes da vez dele): não é falha do PC, não tem
@@ -166,6 +168,13 @@ export function pcFailureOf(error: unknown): PcFailure {
     return {
       kind: 'countdown-gone',
       message: $localize`:@@pc.error.countdown-gone:Essa contagem já terminou. Nada foi cancelado.`,
+    };
+  }
+  if (problem.status === 409 && problem.kind === FORCED_CLOSE_PROBLEM) {
+    // `unavailable` makes the store read the PC again, and the sheet then carries the warning.
+    return {
+      kind: 'unavailable',
+      message: $localize`:@@pc.error.forced-close:Nada foi enviado: este PC pode fechar os apps sem pedir para salvar. Leia o aviso e confirme de novo.`,
     };
   }
   if (problem.status === 409) {

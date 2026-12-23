@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
 
@@ -343,6 +344,28 @@ describe('PcApi cloud sequence', () => {
     cancel.flush(null, { status: 204, statusText: 'No Content' });
     expect(await cancelling).toBeNull();
   });
+
+  it.each([
+    ['SHUTDOWN', ['pc.power.cancel.v1'], { forcedCloseWarned: false }],
+    ['RESTART', ['pc.power.cancel.v1'], { forcedCloseWarned: false }],
+    ['SHUTDOWN', [], {}],
+    ['SLEEP', ['pc.power.cancel.v1'], {}],
+  ] as const)(
+    '%s says when the sheet did not warn of a forced close (%j)',
+    async (action, caps, extra) => {
+      const reading = TestBed.inject(PcAvailability).refresh();
+      http
+        .expectOne((req) => req.url.endsWith('/v1/pc/status'))
+        .flush({ available: true, online: true, apps: [], capabilities: caps });
+      await reading;
+
+      const sending = api.power(action, true);
+      const request = http.expectOne((req) => req.url.endsWith('/v1/pc/power'));
+      expect(request.request.body).toEqual({ action, confirm: true, ...extra });
+      request.flush(null, { status: 204, statusText: 'No Content' });
+      await sending;
+    },
+  );
 });
 
 describe('PcApi pointer', () => {

@@ -139,8 +139,10 @@ internal sealed record PcVolumeRequest(
 /// <summary>
 /// <c>CountdownId</c> (só com <c>CANCEL_SHUTDOWN</c>): a contagem que a tela mostra, devolvida quando ela foi agendada. Com ele só essa contagem
 /// é cancelada; sem ele, a que estiver em andamento.
+/// <c>ForcedCloseWarned</c> (só lido em <c>SHUTDOWN</c> e <c>RESTART</c>): se a folha avisou que os programas podem fechar à força. Com
+/// <c>false</c>, um agente que pode forçar não recebe o pedido; sem o campo (um cliente anterior), o pedido segue como antes.
 /// </summary>
-internal sealed record PcPowerRequest(string? Action, bool? Confirm, Guid? CountdownId = null);
+internal sealed record PcPowerRequest(string? Action, bool? Confirm, Guid? CountdownId = null, bool? ForcedCloseWarned = null);
 
 /// <summary>Desligar ou reiniciar aceito pelo agente: <c>CountdownId</c> identifica a contagem (para cancelá-la e reconhecer o desfecho dela).</summary>
 internal sealed record PcPowerScheduled(Guid CountdownId);
@@ -706,7 +708,8 @@ internal sealed partial class PcControlHandler(
     /// Energia do PC. Desligar e reiniciar devolvem o identificador da contagem aceita (<see cref="PcPowerScheduled"/>); o cancelamento com
     /// <paramref name="countdownId"/> só atinge essa contagem: o agente que declarou <see cref="PcMessages.PowerCancelCapability"/> recebe o
     /// identificador e confere; a um anterior ele só vai (sem o campo) se for a contagem que a API sabe estar correndo lá, e outra volta como
-    /// <see cref="PcProblems.CountdownGone"/> sem enviar nada. Sem identificador, o cancelamento de antes.
+    /// <see cref="PcProblems.CountdownGone"/> sem enviar nada. Sem identificador, o cancelamento de antes. Desligar e reiniciar com <paramref name="forcedCloseWarned"/> falso não vão a um agente
+    /// sem a mesma capacidade (ele pode fechar os programas à força): voltam como <see cref="PcProblems.ForcedCloseUnannounced"/>.
     /// </summary>
     public Task<IResult> PowerAsync(
         Guid userId,
@@ -715,13 +718,19 @@ internal sealed partial class PcControlHandler(
         Guid? countdownId,
         ClientInfo client,
         CancellationToken cancellationToken,
-        string? requiredCapability = null)
+        string? requiredCapability = null,
+        bool? forcedCloseWarned = null)
     {
         if (auditEvent == PairingEvents.PcShutdown || auditEvent == PairingEvents.PcRestart)
         {
             return RunAsync(
                 userId, message, PowerTimeout, auditEvent, client, cancellationToken, requiredCapability,
-                onSuccess: (_, commandId) => TypedResults.Ok(new PcPowerScheduled(commandId)));
+                onSuccess: (_, commandId) => TypedResults.Ok(new PcPowerScheduled(commandId)),
+                refuse: forcedCloseWarned == false
+                    ? (_, capabilities) => capabilities.Contains(PcMessages.PowerCancelCapability, StringComparer.Ordinal)
+                        ? null
+                        : PcProblems.ForcedCloseUnannounced()
+                    : null);
         }
 
         if (auditEvent != PairingEvents.PcShutdownCancelled)
@@ -1273,7 +1282,8 @@ internal static class PcControlEndpoints
         var v2Action = PcMessages.PowerV2Actions[name];
         return PcMessages.PowerActions.TryGetValue(name, out var legacy)
             ? await handler.PowerAsync(
-                userId, PcMessages.Power(legacy), auditEvent, request.CountdownId, ClientInfo.From(http), cancellationToken)
+                userId, PcMessages.Power(legacy), auditEvent, request.CountdownId, ClientInfo.From(http), cancellationToken,
+                forcedCloseWarned: request.ForcedCloseWarned)
             : await handler.PowerAsync(
                 userId,
                 PcMessages.PowerV2(v2Action),
@@ -1281,7 +1291,8 @@ internal static class PcControlEndpoints
                 request.CountdownId,
                 ClientInfo.From(http),
                 cancellationToken,
-                PcMessages.PowerV2CapabilityFor(v2Action));
+                PcMessages.PowerV2CapabilityFor(v2Action),
+                request.ForcedCloseWarned);
     }
 
     private static string PowerAuditEvent(PcPowerV2BodyAction action) => action switch
