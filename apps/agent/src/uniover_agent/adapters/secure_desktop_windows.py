@@ -915,7 +915,7 @@ if sys.platform == "win32":
         for number in range(first, first + SECRET_NAME_TRIES):
             path = base.with_name(f"session-{int(session)}-{number}.key") if number else base
             try:
-                held = _create_secret(path, user_sid, value)
+                held = _create_secret(session, path, user_sid, value)
                 break
             except OSError:
                 if number == first + SECRET_NAME_TRIES - 1:
@@ -924,7 +924,7 @@ if sys.platform == "win32":
             _held_secrets[base] = held
         return value
 
-    def _create_secret(path: Path, user_sid: str, value: bytes) -> int | None:
+    def _create_secret(session: int, path: Path, user_sid: str, value: bytes) -> int | None:
         """Grava o segredo e devolve uma leitura aberta dele: enquanto ela existir, o Windows recusa
         quem tentar abrir o arquivo só para si. Ela divide tudo, inclusive a remoção, e fecha com o
         processo. Sem ela (`None`) o segredo vale do mesmo jeito."""
@@ -948,7 +948,8 @@ if sys.platform == "win32":
                 _FILE_ATTRIBUTE_NORMAL, None,
             )  # fmt: skip
             if held == INVALID_HANDLE or not held:
-                _log.warning("%s sem leitura mantida (erro %s)", path.name, ctypes.get_last_error())
+                error = ctypes.get_last_error()
+                _log.warning("sessão %d: chave sem leitura mantida (erro %s)", session, error)
                 return None
             return int(held)
         finally:
