@@ -27,6 +27,32 @@ describe('share-input-limits', () => {
       expect(result).toHaveLength(MAX_SHARE_PARAM_LENGTH);
       expect(result).toBe(atLimit);
     });
+
+    it.each([
+      ['below', MAX_SHARE_PARAM_LENGTH - 1, MAX_SHARE_PARAM_LENGTH - 1],
+      ['at', MAX_SHARE_PARAM_LENGTH, MAX_SHARE_PARAM_LENGTH],
+      ['above', MAX_SHARE_PARAM_LENGTH + 10, MAX_SHARE_PARAM_LENGTH],
+    ])('cuts plain text %s the limit', (_label, length, expected) => {
+      expect(clampShareParam('a'.repeat(length))).toBe('a'.repeat(expected));
+    });
+
+    it('drops a whole emoji that crosses the limit', () => {
+      const before = 'a'.repeat(MAX_SHARE_PARAM_LENGTH - 1);
+
+      const result = clampShareParam(`${before}😀`);
+
+      expect(result).toBe(before);
+      expect(() => encodeURIComponent(result as string)).not.toThrow();
+    });
+
+    it('keeps an emoji that ends exactly at the limit', () => {
+      const kept = `${'a'.repeat(MAX_SHARE_PARAM_LENGTH - 2)}😀`;
+
+      const result = clampShareParam(`${kept}z`);
+
+      expect(result).toBe(kept);
+      expect(() => encodeURIComponent(result as string)).not.toThrow();
+    });
   });
 
   describe('clampSharePayload', () => {

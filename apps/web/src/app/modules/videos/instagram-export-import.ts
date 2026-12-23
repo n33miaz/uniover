@@ -1,4 +1,4 @@
-import { clampShareParam } from './share-input-limits';
+import { clampShareParam, cutAtLength } from './share-input-limits';
 
 /** Esquema do arquivo de links gerado a partir da exportação oficial do Instagram. */
 export const INSTAGRAM_LINKS_SCHEMA = 'uniover.instagram-links/v1';
@@ -43,7 +43,7 @@ function cleanText(value: unknown, max?: number): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
-  return max !== undefined ? trimmed.slice(0, max) : clampShareParam(trimmed);
+  return max !== undefined ? cutAtLength(trimmed, max) : clampShareParam(trimmed);
 }
 
 function isoDate(value: unknown): string | null {
