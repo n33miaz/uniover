@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { skip } from 'rxjs';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { ApiProblem } from './api-problem';
@@ -64,6 +64,8 @@ const RESET_SECRET = /^[A-Za-z0-9_-]{20,64}$/;
 export class ResetPasswordPage {
   private readonly api = inject(AuthApi);
   private readonly doc = inject(DOCUMENT);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   #token: string | null = null;
   protected readonly validLink = signal(false);
   protected readonly password = signal('');
@@ -91,8 +93,8 @@ export class ResetPasswordPage {
     this.readFragment(this.doc.defaultView?.location.hash.replace(/^#/, '') ?? '');
     // Outro link aberto com esta tela à vista (o app instalado o recebe na mesma janela) só muda o fragmento: a tela
     // recomeça com ele. A emissão vazia, de um endereço sem segredo, é ignorada.
-    inject(ActivatedRoute)
-      .fragment.pipe(skip(1), takeUntilDestroyed())
+    this.route.fragment
+      .pipe(skip(1), takeUntilDestroyed())
       .subscribe((next) => next && this.readFragment(next));
   }
 
@@ -108,8 +110,15 @@ export class ResetPasswordPage {
     this.submitted.set(false);
     this.done.set(false);
     this.error.set(null);
+    if (!fragment) return;
     const win = this.doc.defaultView;
-    if (fragment) win?.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
+    win?.history.replaceState(win.history.state, '', win.location.pathname + win.location.search);
+    // A barra já está limpa, mas o roteador ainda guarda o endereço com o segredo e o levaria a outra tela.
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParamsHandling: 'preserve',
+      replaceUrl: true,
+    });
   }
 
   protected async submit(event: Event): Promise<void> {

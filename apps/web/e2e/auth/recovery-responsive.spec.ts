@@ -16,7 +16,10 @@ for (const width of [280, 320]) {
     await expectNoHorizontalScroll(page);
   });
 
-  test(`redefinição tira o segredo do endereço e cabe em ${width} px`, async ({ page, context }) => {
+  test(`redefinição tira o segredo do endereço e cabe em ${width} px`, async ({
+    page,
+    context,
+  }) => {
     await mockIdentityApi(context);
     await page.setViewportSize({ width, height: 568 });
     await page.goto(`/redefinir-senha#token=${'a'.repeat(43)}`);
@@ -40,4 +43,29 @@ test('sem e-mail de recuperação, a mensagem e o botão de voltar continuam leg
   await expect(page.getByText('ainda não está disponível')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Voltar para Entrar' })).toBeVisible();
   await expectNoHorizontalScroll(page);
+});
+
+test('uma renovação recusada mais tarde não tira a pessoa da troca de senha', async ({
+  page,
+  context,
+}) => {
+  await mockIdentityApi(context);
+  // A primeira confirmação da sessão fica sem resposta útil; a seguinte é recusada, porque não há sessão.
+  await context.route(
+    '**/api/v1/identity/auth/refresh',
+    (route) => route.fulfill({ status: 503, json: {} }),
+    { times: 1 },
+  );
+  const unconfirmed = page.waitForResponse((answer) => answer.url().endsWith('/auth/refresh'));
+  await page.goto(`/redefinir-senha#token=${'a'.repeat(43)}`);
+  expect((await unconfirmed).status()).toBe(503);
+  await page.getByLabel('Nova senha', { exact: true }).fill('nova-senha-segura');
+
+  const refused = page.waitForResponse((answer) => answer.url().endsWith('/auth/refresh'));
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  expect((await refused).status()).toBe(401);
+  await page.waitForTimeout(500);
+  await expect(page.getByLabel('Nova senha', { exact: true })).toHaveValue('nova-senha-segura');
+  const address = new URL(page.url());
+  expect(address.pathname + address.search + address.hash).toBe('/redefinir-senha');
 });

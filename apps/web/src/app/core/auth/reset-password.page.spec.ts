@@ -74,8 +74,8 @@ describe('ResetPasswordPage', () => {
   describe('a new link that reaches the screen already open', () => {
     const fresh = 'b'.repeat(43);
 
-    async function openAt(address: string) {
-      history.replaceState(null, '', '/');
+    async function openAt(address: string, bar = '/') {
+      history.replaceState(null, '', bar);
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
         providers: [
@@ -93,6 +93,19 @@ describe('ResetPasswordPage', () => {
       await harness.fixture.whenStable();
       harness.detectChanges();
     }
+
+    it('leaves no secret in the address the router keeps, on opening and on the next link', async () => {
+      const link = `/redefinir-senha#token=${token}`;
+      const { harness, el } = await openAt(link, link);
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+      const router = TestBed.inject(Router);
+      expect(router.url).toBe('/redefinir-senha');
+      expect(el.querySelector('form')).not.toBeNull();
+      await deliver(harness, fresh);
+      expect(router.url).toBe('/redefinir-senha');
+      expect(el.querySelector('form')).not.toBeNull();
+    });
 
     it('replaces the invalid link notice with the form and uses the new secret', async () => {
       api.resetPassword.mockResolvedValue(undefined);

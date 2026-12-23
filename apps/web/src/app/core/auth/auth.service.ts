@@ -14,6 +14,7 @@ import { AuthApi, MeResponse, TokenResponse } from './auth-api';
 import { DEVICE_KEYS, recoveryMessage } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
 import { safeNextUrl } from './next-url';
+import { isPublicScreen } from './public-screens';
 import { underSessionLock } from './session-lock';
 import { SignOutMark } from './sign-out-mark';
 import type { StepUpService } from './step-up/step-up.service';
@@ -705,9 +706,14 @@ export class AuthService {
     this.stopPendingRetry();
   }
 
+  /** A sessão acabou: só sai da tela quem está numa que exige sessão, ou a caminho de uma. */
   private redirectToLogin(): void {
-    const url = this.router.url;
-    if (url.startsWith('/entrar')) return;
-    void this.router.navigateByUrl(this.loginUrlTree(url), { replaceUrl: true });
+    const going = this.router.getCurrentNavigation();
+    const url = going
+      ? this.router.serializeUrl(going.finalUrl ?? going.extractedUrl)
+      : this.router.url;
+    if (isPublicScreen(url)) return;
+    // Sem o fragmento: no `next` ele viraria consulta, que vai ao servidor, e é no fragmento que os links levam segredos.
+    void this.router.navigateByUrl(this.loginUrlTree(url.split('#')[0]), { replaceUrl: true });
   }
 }
