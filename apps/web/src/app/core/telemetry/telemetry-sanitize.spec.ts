@@ -52,6 +52,18 @@ describe('normalizeRoute', () => {
     expect(normalizeRoute('/')).toBe('/');
     expect(normalizeRoute('/' + 'a'.repeat(500)).length).toBeLessThanOrEqual(ROUTE_MAX);
   });
+
+  it('gives / for undefined input', () => {
+    expect(normalizeRoute(undefined)).toBe('/');
+  });
+
+  it('collapses repeated slashes', () => {
+    expect(normalizeRoute('///tv///')).toBe('/tv');
+  });
+
+  it('strips the origin when the scheme is uppercase', () => {
+    expect(normalizeRoute('HTTPS://uniover.onrender.com/tv')).toBe('/tv');
+  });
 });
 
 describe('normalizeApiPath', () => {
@@ -94,6 +106,36 @@ describe('safe values', () => {
     expect(safeVersion('0.54.0')).toBe('0.54.0');
     expect(safeVersion('1.0.0-rc.1')).toBe('1.0.0-rc.1');
     expect(safeVersion('não é versão')).toBeNull();
+  });
+
+  it('accepts a code of 48 characters and refuses 49', () => {
+    expect(safeCode('a'.repeat(48))).toBe('a'.repeat(48));
+    expect(safeCode('a'.repeat(49))).toBeNull();
+  });
+
+  it('refuses a code that starts with punctuation', () => {
+    expect(safeCode('-err')).toBeNull();
+    expect(safeCode('_err')).toBeNull();
+    expect(safeCode('.err')).toBeNull();
+  });
+
+  it('accepts a trace id of 8 to 64 characters only', () => {
+    expect(safeTrace('a'.repeat(7))).toBeNull();
+    expect(safeTrace('a'.repeat(8))).toBe('a'.repeat(8));
+    expect(safeTrace('a'.repeat(64))).toBe('a'.repeat(64));
+    expect(safeTrace('a'.repeat(65))).toBeNull();
+  });
+
+  it('accepts a version of 40 characters and refuses 41', () => {
+    expect(safeVersion('1'.repeat(40))).toBe('1'.repeat(40));
+    expect(safeVersion('1'.repeat(41))).toBeNull();
+  });
+
+  it('refuses a version that starts with punctuation or is not a string', () => {
+    expect(safeVersion('.1.0')).toBeNull();
+    expect(safeVersion('-1.0')).toBeNull();
+    expect(safeVersion(null)).toBeNull();
+    expect(safeVersion(123)).toBeNull();
   });
 
   it('takes only the class name of an error, never the message', () => {
