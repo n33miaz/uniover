@@ -129,7 +129,7 @@ export class BodyProfileSheet {
   protected readonly sexDraft = signal<'male' | 'female' | null>(null);
   protected readonly factorDraft = signal<number | null>(null);
   protected readonly error = signal('');
-  protected readonly factors = [1.2, 1.375, 1.55, 1.725, 1.9].map((value, index) => ({
+  protected readonly factors = [1.2, 1.38, 1.55, 1.73, 1.9].map((value, index) => ({
     value,
     label: formatFactor(value),
     id: `body-factor-${nextProfileId}-${index}`,
