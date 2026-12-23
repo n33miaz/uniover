@@ -14,12 +14,14 @@ from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
 
+from uniover_agent.adapters.current_pointer import create_exclusive
+
 # `None` apaga a chave; o resto é gravado como texto, número, booleano ou lista de textos.
 ConfigValue = str | bool | int | float | list[str] | None
 
 # Uma gravação por vez no processo: a faixa da TV (thread própria) e o laço principal (o relocador)
-# gravam o mesmo arquivo, pelo mesmo temporário. Sem a trava, as duas leriam a versão antiga, uma
-# apagaria a mudança da outra e a segunda troca falharia com o temporário já movido.
+# gravam o mesmo arquivo. Sem a trava, as duas leriam a versão antiga e uma apagaria a mudança da
+# outra.
 _WRITE_LOCK = threading.Lock()
 _REPLACE_ATTEMPTS = 6
 _REPLACE_DELAY = 0.05
@@ -86,9 +88,8 @@ def _update_locked(path: Path, values: dict[str, ConfigValue]) -> None:
             data[key] = value
     text = _toml_text(data)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
+    temporary = create_exclusive(path, text)
     try:
-        temporary.write_text(text, encoding="utf-8")
         _replace_config(temporary, path)
     except OSError:
         with suppress(OSError):

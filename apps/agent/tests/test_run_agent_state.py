@@ -380,10 +380,36 @@ def test_a_failed_supervisor_write_logs_the_file_and_error(
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == expected
     assert path.read_text(encoding="ascii") == '{"old":true}'
-    assert not path.with_suffix(".json.tmp").exists()
+    assert list(pc.runtime.glob("*.tmp")) == []
     lines = (pc.base / "logs" / "supervisor.log").read_text(encoding="utf-8").splitlines()
     prefix = f"WARNING supervisor: nao consegui gravar {file}: "
     assert any(prefix in line and line.split(prefix, 1)[1].strip() for line in lines)
+
+
+@pytest.mark.parametrize("linked", [False, True], ids=["file", "link"])
+def test_the_pointer_leaves_an_existing_temporary_name_alone(pc: Pc, linked: bool) -> None:
+    outside = pc.base.parent / "outside.txt"
+    outside.write_text("keep", encoding="ascii")
+    existing = pc.runtime / "current.json.tmp"
+    if linked:
+        os.link(outside, existing)
+    else:
+        existing.write_text("keep", encoding="ascii")
+
+    done = pc.run(
+        f"Write-Pointer @{{ sha = '{OLD}'; app = $source; venv = (Join-Path $runtime 'venv') }} $null"
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "True"
+    assert outside.read_text(encoding="ascii") == "keep"
+    assert existing.read_text(encoding="ascii") == "keep"
+    assert {item.name for item in pc.runtime.iterdir()} == {"current.json", existing.name}
+    raw = (pc.runtime / "current.json").read_bytes()
+    assert json.loads(raw) == {
+        "v": 1,
+        "current": {"sha": OLD, "app": "app", "venv": "runtime\\venv"},
+    }
 
 
 def test_rolling_back_swaps_the_folders_blocks_the_bad_version_and_says_so(pc: Pc) -> None:

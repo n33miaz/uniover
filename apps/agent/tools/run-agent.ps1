@@ -1702,8 +1702,16 @@ function Write-Pointer($Current, $Previous) {
         Add-Type -AssemblyName System.Web.Extensions
         $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
         $path = Join-Path $runtime 'current.json'
-        $temp = $path + '.tmp'
-        [System.IO.File]::WriteAllText($temp, $serializer.Serialize($body), (New-Object System.Text.UTF8Encoding($false)))
+        $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($serializer.Serialize($body))
+        # Nome novo a cada vez e `CreateNew`: um arquivo ou link que ja exista na pasta nunca e aberto nem alterado.
+        $temp = $path + '.' + [System.Guid]::NewGuid().ToString('N') + '.tmp'
+        $stream = New-Object System.IO.FileStream($temp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write)
+        try {
+            try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        } catch {
+            Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+            throw
+        }
         Move-FileOver $temp $path
         return $true
     } catch {

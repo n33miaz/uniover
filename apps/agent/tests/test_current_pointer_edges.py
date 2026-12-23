@@ -9,6 +9,7 @@ import pytest
 
 from uniover_agent.adapters import current_pointer as pointer
 from uniover_agent.adapters.current_pointer import Pointer, Slot
+from uniover_agent.adapters.self_update import apply_prepared, trial_marker
 
 from .test_current_pointer import link_folder
 
@@ -344,6 +345,61 @@ def test_writing_leaves_an_existing_temporary_name_alone(tmp_path: Path, name: s
     assert outside.read_text(encoding="utf-8") == "keep"
     names = {item.name for item in (base / "runtime").iterdir()}
     assert names == {name, f"{name}.tmp"}
+
+
+@pytest.mark.parametrize("name", [pointer.POINTER_FILE, pointer.PREPARED_FILE])
+def test_writing_into_a_linked_runtime_folder_is_refused(tmp_path: Path, name: str) -> None:
+    base, outside = tmp_path / "base", tmp_path / "outside"
+    base.mkdir()
+    outside.mkdir()
+    (outside / name).write_text("keep", encoding="utf-8")
+    link_folder(base / "runtime", outside)
+
+    with pytest.raises(OSError, match="link"):
+        if name == pointer.POINTER_FILE:
+            pointer.switch_to(base, staged(base, NEW))
+        else:
+            pointer.write_prepared(base, NEW)
+
+    assert [item.name for item in outside.iterdir()] == [name]
+    assert (outside / name).read_text(encoding="utf-8") == "keep"
+
+
+def test_a_refused_switch_keeps_the_version_in_use_and_is_logged(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    base, outside = tmp_path / "base", tmp_path / "outside"
+    source = base / "app"
+    source.mkdir(parents=True)
+    outside.mkdir()
+    link_folder(base / "runtime", outside)
+    slot = make_dirs(base, NEW)
+    for item in ("pyproject.toml", "tools/run-agent.ps1", ".version"):
+        (slot.app / item).parent.mkdir(exist_ok=True)
+        (slot.app / item).touch()
+    (slot.venv / "Scripts").mkdir()
+    (slot.venv / "Scripts" / "python.exe").touch()
+    put(base, pointer.PREPARED_FILE, json.dumps(slot_body(NEW)))
+
+    result = apply_prepared(source, ignore_deferral=True)
+
+    assert result.outcome == "failed"
+    assert pointer.current_app(base) == source
+    assert not (outside / pointer.POINTER_FILE).exists()
+    assert not trial_marker(source).exists()
+    assert any("link" in r.message for r in caplog.records if r.levelname == "WARNING")
+
+
+def test_writing_works_when_the_installation_folder_itself_is_linked(tmp_path: Path) -> None:
+    real, base = tmp_path / "real", tmp_path / "base"
+    real.mkdir()
+    link_folder(base, real)
+
+    written = pointer.switch_to(base, staged(base, NEW))
+    pointer.write_prepared(base, NEW)
+
+    assert pointer.read(base) == written
+    assert (real / "runtime" / pointer.PREPARED_FILE).is_file()
 
 
 def test_a_failed_replace_leaves_no_temporary_file(

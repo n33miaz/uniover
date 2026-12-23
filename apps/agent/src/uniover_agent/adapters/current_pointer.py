@@ -204,9 +204,19 @@ def previous_app(base: Path) -> Path:
     return pointer.previous.app if pointer.previous is not None else base / "app.previous"
 
 
+def _refuse_linked_runtime(path: Path) -> None:
+    """`OSError` when the `runtime` folder of `path` is a link; the installation folder may be one,
+    as when it was moved to another disk."""
+    linked = linked_level(path.parent, path.parent)
+    if linked is not None:
+        _log.warning("não gravei %s: a pasta %s é um link", path.name, linked)
+        raise OSError(f"folder is a link: {linked}")
+
+
 def write(base: Path, pointer: Pointer) -> None:
     """Grava o ponteiro de uma vez (arquivo temporário e `os.replace`: nunca meio arquivo)."""
     path = pointer_path(base)
+    _refuse_linked_runtime(path)
     body: dict[str, Any] = {"v": 1, "current": _slot_json(base, pointer.current)}
     if pointer.previous is not None:
         body["previous"] = _slot_json(base, pointer.previous)
@@ -289,6 +299,7 @@ def prepared_path(base: Path) -> Path:
 def write_prepared(base: Path, sha: str) -> None:
     """Marca `sha` como preparada: o supervisor troca para ela assim que puder."""
     path = prepared_path(base)
+    _refuse_linked_runtime(path)
     slot = Slot(sha, staged_app(base, sha), staged_venv(base, sha))
     replace_text(path, json.dumps(_slot_json(base, slot), sort_keys=True))
 
