@@ -5,6 +5,7 @@ import {
   categoryLabel,
   categoryOf,
   categoryOrder,
+  type CategoryKey,
   COMMON_NAMES,
   FALLBACK_CATEGORY,
   isCategory,
@@ -152,6 +153,19 @@ describe('category keys', () => {
     expect(CATEGORY_KEYS.map(categoryOrder)).toEqual(CATEGORY_KEYS.map((_, index) => index));
     expect(categoryOrder(FALLBACK_CATEGORY)).toBe(CATEGORY_KEYS.length - 1);
   });
+
+  it.each([undefined, null, '', 'Frios', 'Bebidas'])(
+    'sorts the missing or unknown key %j before the known ones, which keep their order',
+    (value) => {
+      const unknown = value as unknown as CategoryKey;
+      expect(categoryOrder(unknown)).toBe(-1);
+
+      // Em linhas, não nas chaves soltas: o sort manda `undefined` para o fim sem chamar a comparação.
+      const rows = [{ key: 'bebidas' as const }, { key: unknown }, { key: 'padaria' as const }];
+      rows.sort((a, b) => categoryOrder(a.key) - categoryOrder(b.key));
+      expect(rows.map((row) => row.key)).toEqual([unknown, 'padaria', 'bebidas']);
+    },
+  );
 
   it('keeps a chosen "Outros" and does not accept a section in another case', () => {
     expect(categoryOf({ name: 'Leite', section: 'outros' })).toBe('outros');
