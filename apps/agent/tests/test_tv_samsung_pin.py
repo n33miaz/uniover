@@ -403,6 +403,21 @@ def test_a_websocket_starts_on_a_connection_already_encrypted(network: Network) 
     assert network.tv.connections == 1
 
 
+def test_the_connection_requires_tls_1_2_whatever_the_default(
+    network: Network, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def permissive(context: ssl.SSLContext, *_args: Any) -> None:
+        context.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+
+    # Every new context starts without a floor, as on an interpreter with a weaker default.
+    monkeypatch.setattr(ssl.SSLContext, "__init__", permissive)
+    default = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    assert default.minimum_version == ssl.TLSVersion.MINIMUM_SUPPORTED
+    secure, _ = network.open(ADDRESS, 8002, 5)
+    with secure:
+        assert secure.context.minimum_version == ssl.TLSVersion.TLSv1_2
+
+
 def test_an_unknown_certificate_is_never_allowed() -> None:
     assert not SamsungPin().allows("aa")
     assert same_certificate("AA", "aa")
