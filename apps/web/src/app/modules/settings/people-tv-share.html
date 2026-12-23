@@ -1,0 +1,51 @@
+@if (failed()) {
+  <div class="failed" role="status">
+    <p class="sub" i18n="@@settings.people.share-tv.failed">
+      Não foi possível carregar as suas TVs. Assim, o convite não compartilha nenhuma.
+    </p>
+    <button
+      type="button"
+      class="secondary ui-btn"
+      (click)="retried.emit()"
+      i18n="@@settings.people.share-tv.retry"
+    >
+      Tentar de Novo
+    </button>
+  </div>
+} @else if (tvs().length === 1) {
+  <div class="ui-group">
+    <label class="row">
+      <span class="text">
+        <span class="title" i18n="@@settings.people.share-tv.title">Compartilhar a minha TV</span>
+        <span class="sub">{{ tvs()[0].name }}</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        class="ui-switch"
+        [checked]="shared().includes(tvs()[0].id)"
+        (change)="toggle(tvs()[0].id, $event)"
+      />
+    </label>
+  </div>
+} @else if (tvs().length > 1) {
+  <fieldset>
+    <legend class="title" i18n="@@settings.people.share-tv.title">Compartilhar a minha TV</legend>
+    <ul class="ui-group">
+      @for (tv of tvs(); track tv.id) {
+        <li>
+          <label class="row">
+            <span class="title">{{ tv.name }}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              class="ui-switch"
+              [checked]="shared().includes(tv.id)"
+              (change)="toggle(tv.id, $event)"
+            />
+          </label>
+        </li>
+      }
+    </ul>
+  </fieldset>
+}

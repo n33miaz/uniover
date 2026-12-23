@@ -52,8 +52,16 @@ export const TV_CONTROL_ONLY: readonly string[] = [
 /** Modelo "só o Treino": o módulo e nada da TV. */
 export const TRAINING_ONLY: readonly string[] = [TRAINING_MODULE];
 
+/**
+ * Modelo "acesso completo": todos os módulos e ações que a tela oferece. É o padrão do convite, para a conta nova usar o
+ * próprio PC, a TV, o Treino e as Compras sem depender de ninguém. O PC é sempre o que a própria pessoa conectou.
+ */
+export const COMPLETE_ACCESS: readonly string[] = CATALOG.filter(
+  (permission) => permission !== LEGACY_HISTORY,
+);
+
 /** Os modelos prontos do seletor; `custom` é "o que não bate com nenhum modelo". */
-export type PermissionModel = 'tv-control' | 'training' | 'custom';
+export type PermissionModel = 'complete' | 'tv-control' | 'training' | 'custom';
 
 function isKnown(permission: string): boolean {
   return CATALOG.includes(permission);
@@ -131,10 +139,17 @@ export function inviteModuleHint(permissions: readonly string[]): string | null 
 /** Qual modelo pronto a lista é (só conta o que a tela conhece); `custom` se não for nenhum. */
 export function modelOf(permissions: readonly string[]): PermissionModel {
   const list = visible(known(permissions));
+  if (samePermissions(list, COMPLETE_ACCESS)) return 'complete';
   if (samePermissions(list, visible(TV_CONTROL_ONLY))) return 'tv-control';
   if (samePermissions(list, TRAINING_ONLY)) return 'training';
   return 'custom';
 }
+
+const MODEL_PERMISSIONS: Readonly<Record<Exclude<PermissionModel, 'custom'>, readonly string[]>> = {
+  complete: COMPLETE_ACCESS,
+  'tv-control': TV_CONTROL_ONLY,
+  training: TRAINING_ONLY,
+};
 
 /** Troca o que a tela conhece pelo modelo, mantendo o que ela não sabe nomear (ver `normalizePermissions`). */
 export function applyModel(
@@ -142,10 +157,7 @@ export function applyModel(
   model: Exclude<PermissionModel, 'custom'>,
 ): readonly string[] {
   const kept = current.filter((permission) => !isKnown(permission));
-  return normalizePermissions([
-    ...(model === 'tv-control' ? TV_CONTROL_ONLY : TRAINING_ONLY),
-    ...kept,
-  ]);
+  return normalizePermissions([...MODEL_PERMISSIONS[model], ...kept]);
 }
 
 /**
@@ -191,6 +203,8 @@ export function permissionOptionLabel(permission: string): string {
 /** O nome de cada modelo pronto nos botões do seletor. */
 export function modelLabel(model: PermissionModel): string {
   switch (model) {
+    case 'complete':
+      return $localize`:@@settings.people.model.complete:Acesso completo`;
     case 'tv-control':
       return $localize`:@@settings.people.model.tv-control:Só controlar a TV`;
     case 'training':

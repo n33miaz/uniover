@@ -2,6 +2,7 @@ import {
   CATALOG,
   TRAINING_ONLY,
   TV_ACTIONS,
+  COMPLETE_ACCESS,
   TV_CONTROL_ONLY,
   TV_PICKER_ACTIONS,
   applyModel,
@@ -156,6 +157,13 @@ describe('people permissions', () => {
   });
 
   describe('applying a model', () => {
+    it('the complete model opens every module and action a screen offers, without the legacy history', () => {
+      expect(applyModel(['module:training'], 'complete')).toEqual(COMPLETE_ACCESS);
+      expect(COMPLETE_ACCESS).toEqual(CATALOG.filter((item) => item !== 'tv:history'));
+      expect(modelOf(COMPLETE_ACCESS)).toBe('complete');
+      expect(modelOf(CATALOG)).toBe('complete');
+    });
+
     it('replaces what the screen knows with the model', () => {
       expect(applyModel(['module:training'], 'tv-control')).toEqual(TV_CONTROL_ONLY);
       expect(applyModel(TV_CONTROL_ONLY, 'training')).toEqual(TRAINING_ONLY);
@@ -250,7 +258,8 @@ describe('people permissions', () => {
       expect(permissionOptionLabel('tv:edit-shortcuts')).toBe('Editar e reordenar atalhos');
     });
 
-    it('names the three models', () => {
+    it('names the models', () => {
+      expect(modelLabel('complete')).toBe('Acesso completo');
       expect(modelLabel('tv-control')).toBe('Só controlar a TV');
       expect(modelLabel('training')).toBe('Só o Treino');
       expect(modelLabel('custom')).toBe('Personalizado');

@@ -41,7 +41,12 @@ export class PeoplePermissionPicker {
   readonly showSummary = input(true);
 
   protected readonly modelGroup = `people-picker-${nextPicker++}-model`;
-  protected readonly models: readonly PermissionModel[] = ['tv-control', 'training', 'custom'];
+  protected readonly models: readonly PermissionModel[] = [
+    'complete',
+    'tv-control',
+    'training',
+    'custom',
+  ];
   protected readonly tvModule = TV_MODULE;
   protected readonly trainingModule = TRAINING_MODULE;
   protected readonly shoppingModule = SHOPPING_MODULE;

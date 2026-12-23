@@ -50,7 +50,7 @@ describe('PeoplePermissionPicker', () => {
     const { el, options } = await render();
     expect(
       Array.from(el.querySelectorAll('label.model')).map((label) => label.textContent?.trim()),
-    ).toEqual(['Só controlar a TV', 'Só o Treino', 'Personalizado']);
+    ).toEqual(['Acesso completo', 'Só controlar a TV', 'Só o Treino', 'Personalizado']);
     expect(Array.from(el.querySelectorAll('legend')).map((l) => l.textContent?.trim())).toEqual([
       'Modelos Prontos',
       'TV',
@@ -80,7 +80,7 @@ describe('PeoplePermissionPicker', () => {
       expect(input.type).toBe('checkbox');
       expect(input.closest('label')?.textContent?.trim().length).toBeGreaterThan(0);
     }
-    expect(el.querySelectorAll('input[type="radio"]')).toHaveLength(3);
+    expect(el.querySelectorAll('input[type="radio"]')).toHaveLength(4);
   });
 
   it('shows the switches the list has turned on, and the model it matches', async () => {

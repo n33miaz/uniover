@@ -283,6 +283,7 @@ test.describe('Pessoas: cada estado', () => {
       await settle(page);
       await check(page, info, 'people-invite-open', scheme, here);
 
+      await page.locator('label.model', { hasText: 'Só controlar a TV' }).click();
       await page.getByRole('switch', { name: 'Ver a TV' }).uncheck();
       await expect(page.getByRole('button', { name: 'Gerar Convite' })).toBeDisabled();
       await check(page, info, 'people-invite-none', scheme, here);

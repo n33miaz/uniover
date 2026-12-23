@@ -16,17 +16,22 @@ import { AuthApi, GuestInviteSummary, GuestSummary } from '../../core/auth/auth-
 import { AuthService } from '../../core/auth/auth.service';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
-import { GuestPermissions, PeopleApi, PersonUsage } from './people-api';
+import { AccountTv, GuestPermissions, PeopleApi, PersonUsage } from './people-api';
 import { homeModuleTitles } from './people-home';
 import { ModuleRegistry } from '../../core/modules/module-registry';
 import { PeoplePermissionPicker } from './people-permission-picker';
 import { PeoplePermissionsSheet } from './people-permissions-sheet';
 import {
-  TV_CONTROL_ONLY,
+  COMPLETE_ACCESS,
+  TV_MODULE,
+  applyModel,
   hasModule,
   inviteModuleHint,
+  modelLabel,
+  modelOf,
   permissionSummary,
 } from './people-permissions';
+import { PeopleTvShare } from './people-tv-share';
 import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { SessionsSection } from './sessions-section';
@@ -65,6 +70,7 @@ type PeopleTab = 'people' | 'invites';
     NgTemplateOutlet,
     PeoplePermissionPicker,
     PeoplePermissionsSheet,
+    PeopleTvShare,
     SettingsGlyph,
     LoadingSkeleton,
     SessionsSection,
@@ -103,8 +109,16 @@ export class GuestsSection {
   /** Pessoas e convites dividem a mesma tela para manter a ação perto de quem a receberá. */
   protected readonly activeTab = signal<PeopleTab>('people');
   protected readonly newName = signal('');
-  /** O que o convite novo concede: começa no modelo "só controlar a TV" (o mínimo que o dono já entregava). */
-  protected readonly permissions = signal<readonly string[]>([...TV_CONTROL_ONLY]);
+  /** O que o convite novo concede: começa completo, para a conta nova usar as próprias coisas sem pedir a ninguém. */
+  protected readonly permissions = signal<readonly string[]>([...COMPLETE_ACCESS]);
+  /** Os dois modelos à mão com o seletor recolhido; os outros ficam dentro dele. */
+  protected readonly quickModels = ['complete', 'tv-control'] as const;
+  protected readonly model = computed(() => modelOf(this.permissions()));
+  /** As TVs que a conta vê: as dela são oferecidas no convite; as outras só dão nome aos convites pendentes. */
+  private readonly tvs = signal<readonly AccountTv[] | null>(null);
+  private readonly tvsFailed = signal(false);
+  /** O que a pessoa marcou; `null` enquanto ela não mexeu e vale o padrão do modelo. */
+  private readonly chosenTvs = signal<readonly string[] | null>(null);
   protected readonly permissionsOpen = signal(false);
   protected readonly created = signal<CreatedLink | null>(null);
   protected readonly editing = signal<GuestSummary | null>(null);
@@ -123,8 +137,29 @@ export class GuestsSection {
   );
   protected readonly permissionsValid = computed(() => hasModule(this.permissions()));
   protected readonly permissionsText = computed(() => permissionSummary(this.permissions()));
+  protected readonly grantsTv = computed(() => this.permissions().includes(TV_MODULE));
+  protected readonly ownTvs = computed(() => (this.tvs() ?? []).filter((tv) => tv.own));
+  protected readonly tvsUnavailable = computed(() => this.tvs() === null && this.tvsFailed());
+  /**
+   * As TVs que o convite compartilha. Nenhuma sem a pessoa marcar, menos em "só controlar a TV", que sem uma TV não
+   * daria acesso a nada: ali vem marcada uma só, a padrão (ou a primeira).
+   */
+  protected readonly sharedTvs = computed<readonly string[]>(() => {
+    if (!this.grantsTv()) return [];
+    const own = this.ownTvs();
+    const chosen = this.chosenTvs();
+    if (chosen) return own.filter((tv) => chosen.includes(tv.id)).map((tv) => tv.id);
+    if (this.model() !== 'tv-control') return [];
+    const preset = own.find((tv) => tv.isDefault) ?? own[0];
+    return preset ? [preset.id] : [];
+  });
+  /** Espera a lista de TVs: criar antes dela deixaria de fora, sem aviso, a TV que o modelo marca. */
   protected readonly canCreate = computed(
-    () => !this.busy() && this.newName().trim().length > 0 && this.permissionsValid(),
+    () =>
+      !this.busy() &&
+      this.newName().trim().length > 0 &&
+      this.permissionsValid() &&
+      (!this.grantsTv() || this.tvs() !== null || this.tvsFailed()),
   );
   protected readonly canShare = computed(
     () => typeof this.doc.defaultView?.navigator?.share === 'function',
@@ -152,6 +187,36 @@ export class GuestsSection {
 
   protected summary(permissions: readonly string[]): string {
     return permissionSummary(permissions);
+  }
+
+  protected modelText(model: 'complete' | 'tv-control'): string {
+    return modelLabel(model);
+  }
+
+  protected pickModel(model: 'complete' | 'tv-control'): void {
+    this.setPermissions(applyModel(this.permissions(), model));
+  }
+
+  /** Entrar em "só controlar a TV" sem nenhuma TV marcada devolve a marca que o modelo traz. */
+  protected setPermissions(next: readonly string[]): void {
+    const entering = modelOf(next) === 'tv-control' && this.model() !== 'tv-control';
+    this.permissions.set(next);
+    if (entering && !this.chosenTvs()?.length) this.chosenTvs.set(null);
+  }
+
+  protected shareTvs(ids: readonly string[]): void {
+    this.chosenTvs.set(ids);
+  }
+
+  /** As TVs que o convite pendente compartilha, pelo nome; a que não existe mais fica de fora. */
+  protected sharedText(invite: GuestInviteSummary): string | null {
+    const names = (this.tvs() ?? [])
+      .filter((tv) => invite.tvIds?.includes(tv.id))
+      .map((tv) => tv.name);
+    if (names.length === 0) return null;
+    return names.length === 1
+      ? $localize`:@@settings.guests.shares-tv:TV compartilhada: ${names[0]}:name:`
+      : $localize`:@@settings.guests.shares-tvs:TVs compartilhadas: ${names.join(', ')}:names:`;
   }
 
   protected expires(invite: GuestInviteSummary): string {
@@ -203,7 +268,7 @@ export class GuestsSection {
     this.formNote.set(null);
     try {
       // Sem a confirmação recente com a passkey a API recusa (403) e o interceptador abre o diálogo e repete.
-      const invite = await this.people.createInvite(name, this.permissions());
+      const invite = await this.people.createInvite(name, this.permissions(), this.sharedTvs());
       // Convite de um módulo só: o link leva a dica (`?m=`) para a tela de quem recebe explicar e levar direto a ele.
       const hint = inviteModuleHint(invite.permissions);
       this.created.set({
@@ -218,6 +283,11 @@ export class GuestsSection {
       await this.load();
     } catch (error) {
       this.formNote.set({ text: this.createError(error), isError: true });
+      if (problemOf(error)?.kind === 'invite-tv-unavailable') {
+        // A lista daqui está velha. Guarda a escolha antes de reler, para o modelo não marcar outra TV no lugar.
+        this.chosenTvs.set(this.sharedTvs());
+        await this.loadTvs();
+      }
     } finally {
       this.busy.set(false);
     }
@@ -368,7 +438,8 @@ export class GuestsSection {
     this.inviteOpen.set(false);
     this.permissionsOpen.set(false);
     this.newName.set('');
-    this.permissions.set([...TV_CONTROL_ONLY]);
+    this.permissions.set([...COMPLETE_ACCESS]);
+    this.chosenTvs.set(null);
     this.formNote.set(null);
   }
 
@@ -380,7 +451,18 @@ export class GuestsSection {
     return this.doc.defaultView?.location.origin ?? '';
   }
 
+  /** As TVs do convite. Falhar em lê-las não atrapalha o resto da tela, e uma lista já lida continua valendo. */
+  protected async loadTvs(): Promise<void> {
+    this.tvsFailed.set(false);
+    try {
+      this.tvs.set(await this.people.tvs());
+    } catch {
+      this.tvsFailed.set(true);
+    }
+  }
+
   protected async load(): Promise<void> {
+    void this.loadTvs();
     try {
       const [invites, guests] = await Promise.all([
         this.auth.authorized((token) => this.api.guestInvites(token)),
@@ -446,6 +528,12 @@ export class GuestsSection {
     const problem = problemOf(error);
     if (problem?.kind === 'too-many-invites') {
       return $localize`:@@settings.guests.too-many:Há convites pendentes demais. Remova um antes de criar outro.`;
+    }
+    if (problem?.kind === 'invite-tv-unavailable') {
+      return $localize`:@@settings.guests.tv-unavailable:O convite não foi criado: uma das TVs escolhidas não pode ser compartilhada. Confira a lista e tente de novo.`;
+    }
+    if (problem?.kind === 'invite-tvs-need-module') {
+      return $localize`:@@settings.guests.tvs-need-module:O convite não foi criado: para compartilhar uma TV, ligue "Ver a TV" no que a pessoa poderá fazer.`;
     }
     if (problem?.status === 403) {
       return $localize`:@@settings.guests.unconfirmed:O convite não foi criado: falta a confirmação com a passkey. Cadastre uma passkey em Segurança e tente de novo.`;

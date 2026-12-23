@@ -1,0 +1,62 @@
+:host {
+  display: block;
+}
+
+/* Sem TV para oferecer, o formulário não ganha um vão. */
+:host:empty {
+  display: none;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+}
+
+/* A linha inteira é o alvo do toque, como no seletor de permissões. */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+}
+
+.row:has(input:focus-visible) {
+  background: var(--a-surface-2);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  min-width: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
