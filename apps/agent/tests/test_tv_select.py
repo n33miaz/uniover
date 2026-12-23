@@ -338,3 +338,123 @@ async def test_a_second_selection_waits_for_the_first(
     await asyncio.gather(select(opaque_id(OTHER)), select(opaque_id(CURRENT)))
 
     assert most == 1
+
+
+TWIN = DiscoveredTv("192.168.0.90", "android", OTHER.ids, "Cozinha")
+
+
+async def _choose(
+    config: Path,
+    restarts: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    listed: list[DiscoveredTv],
+    found: list[DiscoveredTv],
+) -> SelectOutcome:
+    """The app lists `listed`, then chooses `OTHER` when the network answers `found`."""
+    answers = [listed, found]
+
+    async def scan() -> list[DiscoveredTv]:
+        return answers.pop(0)
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
+    known = TvKnown("duid-sala", None)
+    search = SharedSearch()
+    find = build_finder(CURRENT.host, known, networks=list, search=search)
+    select = build_selector(
+        CURRENT.host,
+        known,
+        config,
+        lambda: restarts.append("restart"),
+        networks=lambda: NETWORKS,
+        search=search,
+    )
+    await find()
+    return await select(opaque_id(OTHER))
+
+
+@pytest.mark.parametrize(
+    ("listed", "found"),
+    [
+        ([CURRENT, OTHER, TWIN], [CURRENT, OTHER, TWIN]),
+        ([CURRENT, OTHER], [CURRENT, TWIN, OTHER]),
+        # Only one of the two shown answers now: which one was chosen is still unknown.
+        ([CURRENT, OTHER, TWIN], [CURRENT, TWIN]),
+    ],
+)
+async def test_two_hosts_with_one_identifier_are_refused(
+    config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    listed: list[DiscoveredTv],
+    found: list[DiscoveredTv],
+) -> None:
+    before = _text(config)
+    restarts: list[str] = []
+
+    assert await _choose(config, restarts, monkeypatch, listed, found) == "not_found"
+
+    assert _text(config) == before
+    assert restarts == []
+
+
+async def test_a_tv_that_moved_address_is_still_chosen(
+    config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    restarts: list[str] = []
+
+    outcome = await _choose(config, restarts, monkeypatch, [CURRENT, OTHER], [CURRENT, TWIN])
+
+    assert outcome == "switched"
+    assert tomllib.loads(_text(config))["tv_host"] == TWIN.host
+    assert restarts == ["restart"]
+
+
+@pytest.mark.usefixtures("network")
+async def test_a_failed_restart_request_can_be_repeated_and_the_search_still_answers(
+    config: Path,
+) -> None:
+    before = tomllib.loads(_text(config))
+    failures = [OSError("denied")]
+    restarts: list[str] = []
+
+    def restart() -> None:
+        if failures:
+            raise failures.pop()
+        restarts.append("restart")
+
+    pending = PendingSwitch()
+    known = TvKnown("duid-sala", None)
+    find = build_finder(CURRENT.host, known, pending=pending, networks=list)
+    select = build_selector(
+        CURRENT.host, known, config, restart, pending=pending, networks=lambda: NETWORKS
+    )
+
+    with pytest.raises(OSError, match="denied"):
+        await select(opaque_id(OTHER))
+
+    # The TV in use did not change, so neither may the file the next start reads.
+    assert tomllib.loads(_text(config)) == before
+    assert len(await find()) == 2
+    assert await select(opaque_id(OTHER)) == "switched"
+    assert restarts == ["restart"]
+
+
+@pytest.mark.usefixtures("network")
+async def test_a_second_switch_whose_request_fails_keeps_the_first_one(config: Path) -> None:
+    calls: list[str] = []
+
+    def restart() -> None:
+        calls.append("restart")
+        if len(calls) == 2:
+            raise OSError("denied")
+
+    select = build_selector(
+        CURRENT.host, TvKnown("duid-sala", None), config, restart, networks=lambda: NETWORKS
+    )
+    assert await select(opaque_id(OTHER)) == "switched"
+
+    with pytest.raises(OSError, match="denied"):
+        await select(opaque_id(CURRENT))
+
+    # The first request still stands: the restart comes, and it uses the TV chosen first.
+    assert tomllib.loads(_text(config))["tv_host"] == OTHER.host
+    assert await select(opaque_id(OTHER)) == "current"

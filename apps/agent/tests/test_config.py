@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from uniover_agent.composition.tv import samsung_cert_check
 from uniover_agent.config import ConfigError, Settings, require_pc_direct_extra_ranges
 from uniover_agent.main import InvalidSettingsError, _load_settings
 
@@ -127,3 +128,25 @@ def test_the_env_wins_over_the_file(monkeypatch: pytest.MonkeyPatch, isolated_en
     isolated_env.write_text('pc_direct_extra_ranges = ["192.168.50.0/24"]\n', encoding="utf-8")
     monkeypatch.setenv(ENV, "100.64.0.0/10")
     assert require_pc_direct_extra_ranges(Settings()) == (ipaddress.ip_network("100.64.0.0/10"),)
+
+
+CERT_CHECK_ENV = "UNIOVER_TV_SAMSUNG_CERT_CHECK"
+
+
+def test_the_samsung_certificate_check_is_on_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(CERT_CHECK_ENV, raising=False)
+    assert Settings().tv_samsung_cert_check is True
+    assert samsung_cert_check(Settings())
+
+
+def test_the_env_turns_the_samsung_certificate_check_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(CERT_CHECK_ENV, "0")
+    assert not samsung_cert_check(Settings())
+
+
+def test_the_file_turns_the_samsung_certificate_check_off(
+    monkeypatch: pytest.MonkeyPatch, isolated_env: Path
+) -> None:
+    monkeypatch.delenv(CERT_CHECK_ENV, raising=False)
+    isolated_env.write_text("tv_samsung_cert_check = false\n", encoding="utf-8")
+    assert not samsung_cert_check(Settings())

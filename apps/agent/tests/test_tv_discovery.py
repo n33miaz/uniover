@@ -606,6 +606,57 @@ def test_another_address_of_this_pc_on_the_same_network_is_not_a_tv(
     assert tv_discovery.on_searched_network("192.168.0.7", targets)
 
 
+@pytest.mark.parametrize("local", [None, "10.1.2.5"])
+async def test_many_announcements_cause_one_adapter_listing(
+    monkeypatch: pytest.MonkeyPatch, local: str | None
+) -> None:
+    listings: list[str] = []
+
+    def cards() -> list[LocalInterface]:
+        listings.append("read")
+        return [LocalInterface("10.1.2.5", 24), LocalInterface("10.1.2.6", 24)]
+
+    monkeypatch.setattr(local_networks, "local_interfaces", cards)
+    network = FakeNetwork({})
+
+    async def mdns(listen_seconds: float) -> list[DiscoveredTv]:
+        return [DiscoveredTv(f"10.1.2.{last}", "android") for last in range(1, 201)]
+
+    found = await find_tvs(
+        "android",
+        local=local,
+        connect=network.connect,
+        fetch_json=network.fetch_json,
+        lookup_mac=network.lookup_mac,
+        discover_mdns=mdns,
+    )
+    assert len(found) == 198  # all but the two addresses of this PC
+    assert listings == ["read"]
+
+
+async def test_announcements_waiting_for_inspection_are_capped(
+    monkeypatch: pytest.MonkeyPatch, fake_zeroconf: None
+) -> None:
+    names = [f"Tv{index}.{MDNS_SERVICE_TYPE}" for index in range(200)]
+    asked: list[str] = []
+
+    class Info(FakeInfo):
+        async def async_request(self, zeroconf: Any, timeout: int) -> bool:  # noqa: ASYNC109
+            asked.append(self.name)
+            return True
+
+        def parsed_addresses(self, version: Any) -> list[str]:
+            return [f"10.1.2.{names.index(self.name) + 1}"]
+
+    monkeypatch.setattr(tv_discovery, "AsyncServiceInfo", Info)
+    monkeypatch.setitem(globals(), "ANNOUNCED", {name: ["10.1.2.1"] for name in names})
+
+    found = await discover_android_tvs(0.05)
+
+    assert asked == names[: tv_discovery.MDNS_MAX_WAITING]
+    assert len(found) == tv_discovery.MDNS_MAX_WAITING
+
+
 async def test_find_tvs_keeps_the_scan_result_when_mdns_fails() -> None:
     async def mdns(listen_seconds: float) -> list[DiscoveredTv]:
         raise RuntimeError("sem multicast")
