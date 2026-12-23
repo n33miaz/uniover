@@ -11,6 +11,7 @@ import { AccountScope } from '../../../core/session/account-scope';
 import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { safeCode } from '../../../core/telemetry/telemetry-sanitize';
+import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import {
   LOCKED_RETRY_DELAYS_MS,
@@ -139,6 +140,7 @@ function setup({
   const accountCanView = signal(authorized);
   const accountId = signal<string | null>('conta-1');
   const touchOn = signal(false);
+  const keepAwake = signal(true);
   const parent = signal<string | null>(connected ? 'sessao-pc' : null);
   const direct = {
     pcSessionId: parent,
@@ -167,6 +169,7 @@ function setup({
   TestBed.configureTestingModule({
     providers: [
       { provide: ClientTelemetry, useValue: telemetry },
+      { provide: PcPrefs, useValue: { keepAwake } },
       { provide: DirectChannel, useValue: direct },
       { provide: PcStore, useValue: store },
       { provide: DirectSignaling, useValue: signaling },
@@ -220,6 +223,7 @@ function setup({
     direct,
     store,
     touchOn,
+    keepAwake,
     telemetry,
   };
 }
@@ -240,6 +244,103 @@ describe('Tela do PC (página)', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, 'wakeLock');
+  });
+
+  describe('keeps the phone awake', () => {
+    function fakeWakeLock() {
+      const release = vi.fn(() => Promise.resolve());
+      const request = vi.fn(async () => ({ release, addEventListener: vi.fn() }));
+      Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+      return { request, release };
+    }
+    async function live(harness: ReturnType<typeof setup>) {
+      await harness.open();
+      harness.peer.channel.receive(jpegFrame(1));
+      await flush();
+      harness.fixture.detectChanges();
+    }
+
+    it('keeps the phone awake while the screen is live and releases on leave', async () => {
+      const { request, release } = fakeWakeLock();
+      const harness = setup();
+      expect(request).not.toHaveBeenCalled();
+      await live(harness);
+      expect(request).toHaveBeenCalledTimes(1);
+
+      // Another tab of the module: the layer stays mounted, only hidden.
+      harness.fixture.componentRef.setInput('active', false);
+      harness.fixture.detectChanges();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases when the page is destroyed', async () => {
+      const { release } = fakeWakeLock();
+      const harness = setup();
+      await live(harness);
+      harness.fixture.destroy();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds through an automatic reconnect and releases once the page gives up', async () => {
+      const { request, release } = fakeWakeLock();
+      const harness = setup();
+      harness.fixture.componentRef.setInput('warm', true);
+      harness.fixture.componentRef.setInput('reconnectDelaysMs', [60_000]);
+      harness.fixture.detectChanges();
+      await flush();
+      harness.peer.channel.receive(JSON.stringify(MONITOR));
+      harness.peer.channel.receive(jpegFrame(1));
+      await flush();
+      harness.fixture.detectChanges();
+      expect(request).toHaveBeenCalledTimes(1);
+
+      harness.peer.connectionState = 'failed';
+      harness.peer.dispatchEvent(new Event('connectionstatechange'));
+      await flush();
+      harness.fixture.detectChanges();
+      expect(harness.root.querySelector('.reconnecting')).not.toBeNull();
+      expect(release).not.toHaveBeenCalled();
+
+      harness.allowed.set(false);
+      harness.fixture.componentRef.setInput('warm', false);
+      harness.fixture.componentRef.setInput('active', false);
+      harness.fixture.detectChanges();
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not let go during the 75 s session renewal', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { request, release } = fakeWakeLock();
+      const harness = setup();
+      harness.createPeer
+        .mockReturnValueOnce(harness.peer)
+        .mockReturnValueOnce(new FakeConnection());
+      harness.fixture.componentRef.setInput('warm', true);
+      harness.fixture.detectChanges();
+      await flush();
+      harness.peer.channel.receive(JSON.stringify(MONITOR));
+      for (let second = 1; second < 77; second++) {
+        vi.advanceTimersByTime(1_000);
+        harness.peer.channel.receive(jpegFrame(second));
+        await flush();
+        harness.fixture.detectChanges();
+      }
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.signaling.offer).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(release).not.toHaveBeenCalled();
+    });
+
+    it('asks for nothing with the preference off', async () => {
+      const { request } = fakeWakeLock();
+      const harness = setup();
+      harness.keepAwake.set(false);
+      await live(harness);
+      expect(request).not.toHaveBeenCalled();
+    });
   });
 
   it('warm, steps aside while the latency probe holds the screen and opens again after it', async () => {

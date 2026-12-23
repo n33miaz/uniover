@@ -1,5 +1,8 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject } from '@angular/core';
+import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import { PcInput } from '../data/pc-input';
+import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { PcShortcutCells } from './shortcut-cells';
 import { PcSlideGoto } from './slide-goto';
@@ -59,6 +62,17 @@ export const SWIPE_CLICK_MS = 500;
 export class PcSlidesPanel {
   protected readonly store = inject(PcStore);
   protected readonly input = inject(PcInput);
+
+  constructor() {
+    // The phone stays on while the panel and its timer are open: a talk has long stretches without a touch.
+    const prefs = inject(PcPrefs);
+    const wakeLock = new ScreenWakeLock(inject(DOCUMENT));
+    effect(() => {
+      if (prefs.keepAwake()) wakeLock.start();
+      else wakeLock.stop();
+    });
+    inject(DestroyRef).onDestroy(() => wakeLock.stop());
+  }
 
   private swipeFrom: { readonly id: number; readonly x: number; readonly y: number } | null = null;
   /** Quando o último deslizar agiu (nunca, de início): o clique de dedo que vem colado nele não age de novo. */
