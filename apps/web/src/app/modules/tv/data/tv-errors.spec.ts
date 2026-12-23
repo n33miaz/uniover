@@ -120,13 +120,13 @@ describe('describeFailure', () => {
     expect(failure.message).not.toContain('unsupported');
   });
 
-  it('any other unsupported refusal is plain text, never the code', () => {
-    const failure = describeFailure(
-      http(502, 'command-failed', { agentError: 'screen_unsupported' }),
-    );
-    expect(failure.message).toContain('não oferece');
-    expect(failure.message).not.toContain('unsupported');
-  });
+  it.each(['screen_unsupported', 'handover_unsupported'])(
+    'the PC code %s is not blamed on the TV',
+    (agentError) => {
+      const failure = describeFailure(http(502, 'command-failed', { agentError }));
+      expect(failure.message).toBe('A TV não fez isso. Tente de novo.');
+    },
+  );
 
   it('an APK signing refusal is not blamed on the TV', () => {
     const failure = describeFailure(
