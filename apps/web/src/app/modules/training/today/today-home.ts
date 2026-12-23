@@ -86,8 +86,11 @@ export class TodayHome {
 
   /** O conjunto de exercícios cujas figuras já estão todas guardadas no aparelho. */
   private warmedKey = '';
-  /** O conjunto que está sendo aquecido agora: evita duas buscas iguais ao mesmo tempo. */
-  private warmingKey = '';
+  /**
+   * Os conjuntos sendo aquecidos agora (evita duas buscas iguais ao mesmo tempo), cada um com a marca de que foi pedido
+   * de novo enquanto a busca corria.
+   */
+  private readonly warming = new Map<string, boolean>();
 
   protected readonly pickerOpen = signal(false);
   protected readonly programChoiceOpen = signal(false);
@@ -356,16 +359,24 @@ export class TodayHome {
     }
     // A mesma lista não é buscada de novo a cada gravação: o aquecimento é uma vez por conjunto de exercícios, e só
     // vale como feito quando todos os arquivos estão guardados. Rede que cai no meio, ou um arquivo recusado, deixa o
-    // conjunto por fazer: a próxima gravação, a volta da rede ou a próxima abertura da tela tenta de novo.
+    // conjunto por fazer: a próxima gravação, a volta da rede ou a próxima abertura da tela tenta de novo. Um pedido que
+    // chega com a busca ainda correndo vale uma nova tentativa quando ela acabar.
     const files = illustrationFiles(slugs);
     const key = [...files].sort().join('|');
-    if (!this.online() || key === this.warmedKey || key === this.warmingKey) return;
-    this.warmingKey = key;
+    if (!this.online() || key === this.warmedKey) return;
+    if (this.warming.has(key)) {
+      this.warming.set(key, true);
+      return;
+    }
+    this.warming.set(key, false);
     try {
       const stored = await this.prefetcher.warm(slugs);
       if (stored >= files.length) this.warmedKey = key;
     } finally {
-      this.warmingKey = '';
+      const askedAgain = this.warming.get(key);
+      this.warming.delete(key);
+      // A nova tentativa passa pelas mesmas condições: só busca com rede e com o conjunto ainda incompleto.
+      if (askedAgain) void this.warmIllustrations(entries);
     }
   }
 }
