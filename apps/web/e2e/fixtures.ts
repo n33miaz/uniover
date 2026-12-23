@@ -42,6 +42,8 @@ export const test = base.extend<{
   cspViolations: string[];
   installHintSilenced: boolean;
   _silenceInstallHint: void;
+  toursSilenced: boolean;
+  _silenceTours: void;
 }>({
   /**
    * A folha "Atalho na Tela de Início" abre sozinha ~3 s depois da tela pronta num celular (e o projeto `iphone-12`
@@ -60,6 +62,27 @@ export const test = base.extend<{
             // Sem armazenamento: a dica também não se lembra de nada, mas aí nada a silenciar.
           }
         }, INSTALL_HINT_KEYS);
+      }
+      await use(undefined);
+    },
+    { auto: true },
+  ],
+  /**
+   * O tour de uma tela abre sozinho na primeira visita e cobre os controles. Por padrão toda conta já o viu: quem lê a marca
+   * de um tour que ainda não existe recebe uma de tour terminado. Quem testa o tour usa `test.use({ toursSilenced: false })`.
+   */
+  toursSilenced: [true, { option: true }],
+  _silenceTours: [
+    async ({ context, toursSilenced }, use) => {
+      if (toursSilenced) {
+        await context.addInitScript(() => {
+          const read = Storage.prototype.getItem;
+          Storage.prototype.getItem = function (key: string) {
+            const value = read.call(this, key);
+            if (value !== null || !String(key).startsWith('uniover.tour.')) return value;
+            return JSON.stringify({ startedAt: '2026-01-01', doneAt: '2026-01-01' });
+          };
+        });
       }
       await use(undefined);
     },

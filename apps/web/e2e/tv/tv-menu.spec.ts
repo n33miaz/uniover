@@ -580,13 +580,19 @@ test.describe('menu dos três pontos', () => {
     await menuButton(page).click();
     const menu = menuDialog(page);
     await expect(menu.getByRole('button', { name: 'Apps da TV', exact: true })).toBeVisible();
-    // O único link que a convidada tem é o da Ajuda, que leva direto ao passo a passo de quando a internet cai: nada de
-    // gerenciar TVs e nem o título do grupo que afeta todos.
-    await expect(menu.getByRole('link')).toHaveCount(1);
-    await expect(menu.getByRole('link', { name: 'Ajuda' })).toHaveAttribute('href', '/tv/internet');
-    await expect(menu.getByRole('link', { name: /Gerenciar TVs/ })).toHaveCount(0);
+    // Nada de gerenciar TVs e nem o título do grupo que afeta todos.
+    await expect(menu.getByRole('link')).toHaveCount(0);
     await expect(menu.getByRole('heading', { name: 'Para todos' })).toHaveCount(0);
     await expect(menu.getByText('Afeta todos')).toHaveCount(0);
+    // Com um guia só, a Ajuda abre a folha mesmo assim: é nela que o tour se abre de novo.
+    await menu.getByRole('button', { name: 'Ajuda', exact: true }).click();
+    const help = page.getByRole('dialog', { name: 'Ajuda' });
+    await expect(help.getByRole('link')).toHaveCount(1);
+    await expect(help.getByRole('link', { name: 'Se a internet cair' })).toHaveAttribute(
+      'href',
+      '/tv/internet',
+    );
+    await expect(help.getByRole('button', { name: 'Ver o Tour' })).toBeVisible();
     expect(tv.denied).toEqual([]);
   });
 });

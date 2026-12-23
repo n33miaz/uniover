@@ -7,6 +7,7 @@ import { TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
+import { TourService } from '../../../shared/ui/tour/tour.service';
 import { TvIcon, TvIconName } from '../../../shared/ui/tv-icon';
 import { TvMenu, TvMenuChoice } from './tv-menu';
 
@@ -65,6 +66,7 @@ describe('TvMenu', () => {
   };
 
   afterEach(() => {
+    vi.restoreAllMocks();
     TestBed.inject(TvPrefs).reset();
     localStorage.clear();
   });
@@ -317,6 +319,17 @@ describe('TvMenu', () => {
       expect(control('Ajuda')).toBeUndefined();
       const link = root.querySelector<HTMLAnchorElement>('a[href="/tv/internet"]')!;
       expect(link.querySelector('.ui-row-title')?.textContent?.trim()).toBe('Ajuda');
+    });
+
+    it('counts the tour as one more line: whoever has one guide, or none, gets the sheet too', () => {
+      vi.spyOn(TourService.prototype, 'available').mockReturnValue(true);
+      for (const account of [null, GUEST_TV, ['module:tv', 'tv:launch']]) {
+        mount(account);
+        expect(root.querySelector('a[href="/tv/internet"]')).toBeNull();
+        control('Ajuda')!.click();
+        expect(chosen).toEqual(['help']);
+        TestBed.resetTestingModule();
+      }
     });
 
     it('is not there for an account that controls nothing and administers nothing', () => {

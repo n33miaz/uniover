@@ -41,6 +41,7 @@ export class TvMenu {
   protected readonly roundKeys = inject(TvRoundKeys);
   protected readonly store = inject(TvStore);
   protected readonly guides = inject(TvHelpGuides);
+  protected readonly hasTour = this.guides.hasTour();
   private readonly selection = inject(TvSelection);
   private readonly session = inject(SessionState);
   private readonly ownPcs = inject(TvOwnPcs);
