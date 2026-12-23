@@ -34,6 +34,9 @@ internal enum RefreshChallengeStatus
 
     /// <summary>Token desconhecido, vencido, revogado ou reutilizado sem direito à recuperação (a família foi revogada).</summary>
     Unauthenticated,
+
+    /// <summary>O dono pausou a conta: mesma resposta que o refresh dá.</summary>
+    Paused,
 }
 
 internal sealed record RefreshChallengeResult(
@@ -76,6 +79,11 @@ internal sealed class RefreshChallengeHandler(
         if (db.Entry(token).State == EntityState.Detached)
         {
             return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated);
+        }
+
+        if (await recovery.EndedByPauseAsync(token, cancellationToken) is { } paused)
+        {
+            return new RefreshChallengeResult(paused ? RefreshChallengeStatus.Paused : RefreshChallengeStatus.Unauthenticated);
         }
 
         var now = time.GetUtcNow();
@@ -140,6 +148,9 @@ internal static class RefreshChallengeEndpoint
                 return TypedResults.Ok(new RefreshChallengeResponse(null, null, 0));
             case RefreshChallengeStatus.Conflict:
                 return IdentityProblems.Conflict();
+            case RefreshChallengeStatus.Paused:
+                cookies.DeleteRefresh(http.Response);
+                return IdentityProblems.GuestPausedUnauthenticated();
             default:
                 cookies.DeleteRejectedRefresh(http);
                 return IdentityProblems.Unauthenticated();

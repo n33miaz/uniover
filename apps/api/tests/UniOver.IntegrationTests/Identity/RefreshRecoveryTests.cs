@@ -622,4 +622,54 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         var successor = IdentityApp.Cookies(recovered).Single(c => c.Name == "uo_rt").Value;
         (await app.RefreshRawAsync(successor)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Challenge_ForAPausedGuest_SaysPaused_AndRecordsNoReuse(bool resumed)
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        using var device = new TestDevice();
+        var (_, invite) = await Guests.GuestSeed.InsertInviteAsync(app.Database, app.Time.GetUtcNow());
+        using var accepted = await Guests.GuestSeed.AcceptAsync(
+            app.Client, invite, Guests.GuestSeed.NewEmail(), Guests.GuestSeed.NewPassword(), device: device);
+        var login = await Guests.GuestSeed.ReadLoginAsync(accepted);
+        (await app.RefreshRawAsync(login.RefreshSecret)).Dispose(); // the response never reaches the device
+        app.Time.Advance(TimeSpan.FromSeconds(30));
+
+        Guid guestId;
+        await using (var db = app.Db())
+        {
+            guestId = (await TokenOfAsync(db, login.RefreshSecret)).UserId;
+        }
+
+        var owner = await app.LoginAsync();
+        var route = $"/api/v1/identity/guests/{guestId}/";
+        using var pause = await app.SendAsync(HttpMethod.Post, route + "pause", bearer: owner.AccessToken);
+        pause.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        if (resumed)
+        {
+            using var resume = await app.SendAsync(HttpMethod.Post, route + "resume", bearer: owner.AccessToken);
+            resume.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        using var challenge = await app.ChallengeRawAsync(login.RefreshSecret);
+
+        challenge.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var type = (await IdentityApp.JsonAsync(challenge)).GetProperty("type").GetString();
+        if (resumed)
+        {
+            type.Should().NotEndWith("/guest-paused");
+        }
+        else
+        {
+            type.Should().EndWith("/guest-paused");
+        }
+
+        IdentityApp.Cookies(challenge).Should().Contain(c => c.Name == "uo_rt" && c.Value.Length == 0);
+        await using var check = app.Db();
+        (await check.LoginAudit.CountAsync(a => a.Event == AuditEvents.RefreshReuseDetected, Ct)).Should().Be(0);
+        (await check.RefreshTokens.AsNoTracking().Where(t => t.UserId == guestId).ToListAsync(Ct))
+            .Should().OnlyContain(t => t.RevokedReason == RevokeReasons.GuestPaused);
+    }
 }

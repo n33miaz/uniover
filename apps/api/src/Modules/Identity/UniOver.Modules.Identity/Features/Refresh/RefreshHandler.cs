@@ -80,11 +80,8 @@ internal sealed class RefreshHandler(
 
         var now = time.GetUtcNow();
 
-        // Sessão derrubada pela pausa: não é reuso de token (nada vazou), então não revoga a família nem grava alerta de
-        // segurança. Com a pausa em vigor o app mostra o aviso; depois de retomada, só pede um login novo.
-        if (token.RevokedReason == RevokeReasons.GuestPaused)
+        if (await recovery.EndedByPauseAsync(token, cancellationToken) is { } paused)
         {
-            var paused = await db.Users.AnyAsync(u => u.Id == token.UserId && u.PausedAt != null, cancellationToken);
             return new RefreshResult(paused ? RefreshStatus.Paused : RefreshStatus.Unauthenticated);
         }
 

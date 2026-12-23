@@ -48,6 +48,22 @@ internal sealed record RecoveryCandidate(RefreshToken? Successor, RefreshDeviceK
 internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWriter audit, UserAccessNotifier? access = null)
 {
     /// <summary>
+    /// Sessão derrubada pela pausa não é reuso de token (nada vazou): não revoga a família nem grava alerta de segurança.
+    /// Devolve nulo quando não foi a pausa que encerrou o token; senão, se ela ainda vale (o app mostra o aviso) ou se a
+    /// conta já foi retomada (só pede um login novo).
+    /// </summary>
+    public async Task<bool?> EndedByPauseAsync(RefreshToken token, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        if (token.RevokedReason != RevokeReasons.GuestPaused)
+        {
+            return null;
+        }
+
+        return await db.Users.AnyAsync(u => u.Id == token.UserId && u.PausedAt != null, cancellationToken);
+    }
+
+    /// <summary>
     /// Um token que já girou pode ser recuperado se, nesta ordem: foi girado há pouco, não é um sucessor que uma recuperação
     /// consumiu, a família tem chave do aparelho e o sucessor continua sem uso (ninguém andou com a sessão). Se o aparelho já o
     /// apresentou numa recuperação cuja resposta se perdeu, o sucessor é o fim da cadeia de recuperações (no máximo
