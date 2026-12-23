@@ -196,7 +196,7 @@ public sealed class TvOwnerVisibilityTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task RenamingTheDefaultTv_WithThePcItAlreadyHas_NeedsAnAccountThatSeesIt()
+    public async Task RenamingTheDefaultTv_WithThePcItAlreadyHas_NeedsTheAccountThatOwnsIt()
     {
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { WithoutTv = true });
         var person = await app.NewGuestAsync("Sogro", TvOnly, 135);
@@ -215,8 +215,8 @@ public sealed class TvOwnerVisibilityTests(PostgresFixture postgres)
 
         await ShareAsync(app, tv, administrator);
         using var renamed = await app.SendAsync(HttpMethod.Put, BindUrl, new { agentSlug = pc.Slug, name = "Outro nome" });
-        renamed.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await db.Tvs.AsNoTracking().Where(t => t.Id == tv).Select(t => t.Name).SingleAsync(Ct)).Should().Be("Outro nome");
+        renamed.StatusCode.Should().Be(HttpStatusCode.BadRequest, "being given the TV lets them use it, not rename it");
+        (await db.Tvs.AsNoTracking().Where(t => t.Id == tv).Select(t => t.Name).SingleAsync(Ct)).Should().Be("TV do Sogro");
     }
 
     [Theory]

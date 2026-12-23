@@ -18,8 +18,8 @@ public static class TvAuth
     public const string StreamPolicy = "TvStream";
 
     /// <summary>
-    /// Ação de confirmação de trocar o computador que controla a TV. Redireciona o controle para outra máquina, então só
-    /// o administrador, e só com a passkey (a política <c>stepup:</c> já inclui o papel de administrador). Mora aqui,
+    /// Ação com que o administrador confirma, com a passkey, adicionar, mover ou excluir a própria TV e mudar quem a usa. As
+    /// outras contas confirmam o mesmo com a senha (<see cref="GuestStepUpActions.PairSelf"/>). Mora aqui,
     /// como a do pareamento mora no Devices: o Identity não precisa conhecer as ações dos outros módulos.
     /// </summary>
     public const string BindAgentAction = TvPairingActions.BindAgent;

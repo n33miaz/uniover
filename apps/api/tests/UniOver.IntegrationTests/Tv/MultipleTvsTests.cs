@@ -808,7 +808,7 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task FocusCatalog_IsOnlyForTheAdministrator()
+    public async Task FocusCatalog_IsOnlyForTheAccountThatOwnsTheTv()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var defaultTv = (await app.Db().Tvs.AsNoTracking().SingleAsync(t => t.IsDefault, Ct)).Id;
@@ -818,8 +818,8 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
         using var write = await app.SendAsync(
             HttpMethod.Patch, $"/api/v1/tv/tvs/{defaultTv}", new { focusPackages = CinemaOnly }, bearer: guest.Login.AccessToken);
 
-        read.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        write.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        read.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        write.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await app.Db().Tvs.AsNoTracking().SingleAsync(t => t.Id == defaultTv, Ct)).FocusPackages.Should().BeNull();
     }
 
@@ -1101,21 +1101,21 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task BackgroundAppClosing_RequiresAnAdministratorWithARecentStrongConfirmation()
+    public async Task BackgroundAppClosing_IsChangedOnlyByTheAccountThatOwnsTheTv()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await app.NewGuestAsync("Convidado", ["module:tv"], 85);
 
         using (var withoutConfirmation = await app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/tvs/{Guid.NewGuid()}", new { allowBackgroundAppClosing = true }))
         {
-            withoutConfirmation.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            withoutConfirmation.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
         using var authenticator = await ConfirmedOwnerAsync(app);
         var defaultTvId = await BindDefaultAsync(app);
         using (var asGuest = await app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/tvs/{defaultTvId}", new { allowBackgroundAppClosing = true }, guest.Login.AccessToken))
         {
-            asGuest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            asGuest.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
         await using var db = app.Db();
@@ -1188,12 +1188,13 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Members_RequireAnAdministratorWithARecentStrongConfirmation_AndTheDefaultCannotBeDeleted()
+    public async Task Members_RequireTheOwnerOfTheTvWithARecentConfirmation_AndTheDefaultCannotBeDeleted()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await app.NewGuestAsync("Convidado", ["module:tv"], 84);
 
-        using (var withoutConfirmation = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/tvs/{Guid.NewGuid()}/members", new { userIds = new[] { guest.UserId } }))
+        var house = await TvRouteOwnership.HouseTvAsync(app);
+        using (var withoutConfirmation = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/tvs/{house}/members", new { userIds = new[] { guest.UserId } }))
         {
             withoutConfirmation.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
@@ -1202,7 +1203,7 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
         var defaultTvId = await BindDefaultAsync(app);
         using (var asGuest = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/tvs/{defaultTvId}/members", new { userIds = new[] { guest.UserId } }, guest.Login.AccessToken))
         {
-            asGuest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            asGuest.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
         using var deleteDefault = await app.SendAsync(HttpMethod.Delete, $"/api/v1/tv/tvs/{defaultTvId}");

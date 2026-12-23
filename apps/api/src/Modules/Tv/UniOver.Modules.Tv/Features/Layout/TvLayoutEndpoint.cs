@@ -89,11 +89,11 @@ internal static class TvLayoutEndpoint
         group.MapGet("/layout", GetAsync).RequireAuthorization(TvAuth.Module)
             .Produces<TvLayoutDocument>().Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
-        group.MapPost("/layout", SeedAsync).RequireAuthorization(UniOverAuth.OwnerPolicy)
+        group.MapPost("/layout", SeedAsync).RequireTvOwner()
             .Accepts<TvLayoutDocument>("application/json")
             .Produces<TvLayoutDocument>().ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapPut("/layout", PutAsync).RequireAuthorization(UniOverAuth.OwnerPolicy)
+        group.MapPut("/layout", PutAsync).RequireTvOwner()
             .Accepts<TvLayoutDocument>("application/json")
             .Produces<TvLayoutDocument>().ProducesProblem(StatusCodes.Status400BadRequest);
     }
@@ -106,11 +106,10 @@ internal static class TvLayoutEndpoint
     }
 
     private static async Task<IResult> SeedAsync(
-        JsonElement body, ICurrentUser current, ITvOwnership ownership, ITvCurrentSelection selection, TvDbContext db, TimeProvider time, CancellationToken ct)
+        JsonElement body, ITvCurrentSelection selection, TvDbContext db, TimeProvider time, CancellationToken ct)
     {
         if (!TvLayoutValidator.TryParse(body, out var document)) return Invalid();
         if (!selection.Current.IsPersisted) return TypedResults.Conflict();
-        if (!await OwnsAsync(current, ownership, selection.Current.Id, ct)) return TypedResults.NotFound();
         var json = JsonSerializer.Serialize(document, Json);
         // A restrição de chave primária arbitra duas primeiras cargas ao mesmo tempo sem substituir a primeira base. O INSERT
         // roda sob o bloqueio da TV: uma remoção em andamento termina antes, e então a TV não existe mais (404), em vez de a
@@ -123,21 +122,16 @@ internal static class TvLayoutEndpoint
     }
 
     private static async Task<IResult> PutAsync(
-        JsonElement body, ICurrentUser current, ITvOwnership ownership, ITvCurrentSelection selection, TvDbContext db, TimeProvider time, CancellationToken ct)
+        JsonElement body, ITvCurrentSelection selection, TvDbContext db, TimeProvider time, CancellationToken ct)
     {
         if (!TvLayoutValidator.TryParse(body, out var document)) return Invalid();
         if (!selection.Current.IsPersisted) return TypedResults.NotFound();
-        if (!await OwnsAsync(current, ownership, selection.Current.Id, ct)) return TypedResults.NotFound();
         var json = JsonSerializer.Serialize(document, Json);
         // Sob o bloqueio da TV pelo mesmo motivo do POST: o upsert não recria a linha de uma TV removida.
         var present = await TvRowLock.WriteIfPresentAsync(db, selection.Current.Id, () => db.Database.ExecuteSqlInterpolatedAsync(
             $"INSERT INTO tv.tv_layouts (tv_id, document, updated_at) VALUES ({selection.Current.Id}, CAST({json} AS jsonb), {time.GetUtcNow()}) ON CONFLICT (tv_id) DO UPDATE SET document = EXCLUDED.document, updated_at = EXCLUDED.updated_at", ct), ct);
         return present ? TypedResults.Ok(document) : TypedResults.NotFound();
     }
-
-    /// <summary>Whoever sees the TV reads its layout; only the account that owns the TV writes it.</summary>
-    private static async Task<bool> OwnsAsync(ICurrentUser current, ITvOwnership ownership, Guid tvId, CancellationToken ct) =>
-        current.UserId is { } userId && (await ownership.OwnedAmongAsync(userId, [tvId], ct)).Contains(tvId);
 
     private static ProblemHttpResult Invalid() => ProblemDetailsExtensions.ValidationProblem(
         new Dictionary<string, string[]> { ["body"] = ["A configuração da TV tem campos inválidos."] });

@@ -214,10 +214,12 @@ public sealed class TvOwnPcsOnlyTests(PostgresFixture postgres)
         await using var theirs = await ConnectAsync(app, shared.Pc);
         await using var mine = await ConnectAsync(app, app.Agent);
         var before = await app.TvFingerprintAsync();
+        // By id the TV of somebody else does not exist; the old route has no 404 and refuses the PC.
+        var refusal = byConfig ? "400 " : "404 ";
 
         (await AnswerAsync(MoveAsync(app, byConfig, shared.Tv, TvApp.AgentSlug)))
             .Should().Be(await AnswerAsync(MoveAsync(app, byConfig, shared.Tv, UnknownPc)))
-            .And.StartWith("400 ");
+            .And.StartWith(refusal);
 
         (await PcOfAsync(app, shared.Tv)).Should().Be(shared.Pc.Slug);
         (await app.TvFingerprintAsync()).Should().Be(before);
@@ -226,7 +228,7 @@ public sealed class TvOwnPcsOnlyTests(PostgresFixture postgres)
 
         // Removing the PC does not hand its TV over: it is still the TV of the account that paired it.
         await RevokeAsync(app, shared.Pc);
-        (await AnswerAsync(MoveAsync(app, byConfig, shared.Tv, TvApp.AgentSlug))).Should().StartWith("400 ");
+        (await AnswerAsync(MoveAsync(app, byConfig, shared.Tv, TvApp.AgentSlug))).Should().StartWith(refusal);
         (await PcOfAsync(app, shared.Tv)).Should().Be(shared.Pc.Slug);
     }
 
@@ -253,7 +255,7 @@ public sealed class TvOwnPcsOnlyTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task TheTvOfAnotherAccount_IsStillRenamedAndAdjusted_WhileItKeepsItsPc()
+    public async Task TheTvOfAnotherAccount_IsNotRenamedNorAdjusted_EvenKeepingItsPc()
     {
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { WithoutTv = true });
         var shared = await ShareWithTheAdministratorAsync(app, 116, isDefault: true);
@@ -265,11 +267,12 @@ public sealed class TvOwnPcsOnlyTests(PostgresFixture postgres)
         using var samePc = await app.SendAsync(HttpMethod.Patch, tvUrl, new { agentSlug = shared.Pc.Slug, name = "Quarto" });
         using var byConfig = await app.SendAsync(HttpMethod.Put, BindUrl, new { agentSlug = shared.Pc.Slug, name = "Cozinha" });
 
-        new[] { renamed, adjusted, samePc, byConfig }.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        new[] { renamed, adjusted, samePc }.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.NotFound);
+        byConfig.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         await using var db = app.Db();
         var tv = await db.Tvs.AsNoTracking().SingleAsync(t => t.Id == shared.Tv, Ct);
-        tv.Name.Should().Be("Cozinha");
-        tv.AllowBackgroundAppClosing.Should().BeTrue();
+        tv.Name.Should().Be("TV do Sogro");
+        tv.AllowBackgroundAppClosing.Should().BeFalse();
         tv.AgentSlug.Should().Be(shared.Pc.Slug);
     }
 
@@ -298,10 +301,10 @@ public sealed class TvOwnPcsOnlyTests(PostgresFixture postgres)
         };
         await AccessIsAsync(app, expected);
 
-        // A refused move of the shared TV, a rename of it and a real move of the administrator's own TV.
-        (await AnswerAsync(MoveAsync(app, byConfig: false, shared.Tv, TvApp.AgentSlug))).Should().StartWith("400 ");
+        // A refused move of the shared TV, a refused rename of it and a real move of the administrator's own TV.
+        (await AnswerAsync(MoveAsync(app, byConfig: false, shared.Tv, TvApp.AgentSlug))).Should().StartWith("404 ");
         using var renamed = await app.SendAsync(HttpMethod.Patch, $"{TvsUrl}/{shared.Tv}", new { name = "Sala" });
-        renamed.StatusCode.Should().Be(HttpStatusCode.OK);
+        renamed.StatusCode.Should().Be(HttpStatusCode.NotFound);
         var next = await app.PairAsync("PC Novo");
         using var moved = await MoveAsync(app, byConfig: true, ownTv, next.Slug);
         moved.StatusCode.Should().Be(HttpStatusCode.OK);

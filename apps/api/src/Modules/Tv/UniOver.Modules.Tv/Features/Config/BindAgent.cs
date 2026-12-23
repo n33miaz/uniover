@@ -74,7 +74,7 @@ internal sealed class BindAgentHandler(
     ITvStreamPublisher stream,
     TvConfigView view,
     TvLinkedAgents linked,
-    TvSelectionService selection,
+    ITvOwnership ownership,
     TimeProvider time,
     TvLinkWatcher watcher,
     ITvCleanupSettingsPublisher? cleanupPublisher = null,
@@ -190,8 +190,8 @@ internal sealed class BindAgentHandler(
     }
 
     /// <summary>
-    /// Keeping the PC the TV already has is not a change of PC, but it may rename the TV: the account has to see it, and the
-    /// administrator role alone does not count, as in the other cases. A first TV goes on a PC this account paired, and an
+    /// Keeping the PC the TV already has is not a change of PC, but it may rename the TV: the account has to own it, as in the
+    /// other cases. A first TV goes on a PC this account paired, and an
     /// existing one only moves between PCs of the same account.
     /// </summary>
     private async Task<bool> CanBindAsync(Guid userId, ConfiguredTv? current, string newSlug, CancellationToken cancellationToken)
@@ -202,7 +202,7 @@ internal sealed class BindAgentHandler(
         }
 
         return string.Equals(current.AgentSlug, newSlug, StringComparison.Ordinal)
-            ? await selection.ResolveAsync(userId, current.Id, cancellationToken) is not null
+            ? await ownership.OwnsAsync(userId, current.Id, cancellationToken)
             : await linked.CanMoveAsync(userId, current.AgentSlug, newSlug, cancellationToken);
     }
 

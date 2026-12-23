@@ -44,7 +44,7 @@ internal sealed record TvCleanupReportItem(
 internal sealed record TvCleanupReportsResponse(IReadOnlyList<TvCleanupReportItem> Items);
 /// <summary>
 /// O catálogo do Modo Foco de uma TV: os apps que o ligam sozinhos (<c>Packages</c>), a lista de fábrica (<c>Defaults</c>, para
-/// "voltar ao padrão") e se o administrador já mudou a lista (<c>IsCustom</c>). Só o administrador a lê.
+/// "voltar ao padrão") e se o administrador já mudou a lista (<c>IsCustom</c>). Só a conta dona da TV a lê.
 /// </summary>
 internal sealed record TvFocusCatalogResponse(IReadOnlyList<string> Packages, IReadOnlyList<string> Defaults, bool IsCustom);
 internal sealed record TvAppOption(string Package, string Label);
@@ -60,12 +60,12 @@ internal sealed class ManageTvsHandler(
     ITvCleanupSettingsPublisher cleanupPublisher, TvLinkWatcher watcher, ITvAgentResolver resolver,
     TvLinkedAgents linked, IEventBus? events = null)
 {
-    /// <summary>The TVs the account sees. The role only decides whether the name of the PC is shown.</summary>
-    public async Task<TvListResponse> ListAsync(IReadOnlyList<TvTarget> visible, bool isOwner, CancellationToken cancellationToken)
+    /// <summary>The TVs the account sees. The PC is named only on the ones it owns.</summary>
+    public async Task<TvListResponse> ListAsync(IReadOnlyList<TvTarget> visible, IReadOnlyCollection<Guid> owned, CancellationToken cancellationToken)
     {
         var ids = visible.Select(t => t.Id).ToHashSet();
         var tvs = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id)).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(cancellationToken);
-        return new TvListResponse([.. tvs.Select(ToSummary).Select(tv => isOwner ? tv : tv with { AgentSlug = null })]);
+        return new TvListResponse([.. tvs.Select(ToSummary).Select(tv => owned.Contains(tv.Id) ? tv : tv with { AgentSlug = null })]);
     }
 
     public async Task<(TvSummary? Tv, string? Error)> CreateAsync(CreateTvRequest request, TvCommandOrigin origin, CancellationToken cancellationToken)
@@ -113,7 +113,12 @@ internal sealed class ManageTvsHandler(
     private static bool IsAgentTaken(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ix_tvs_agent_slug" };
 
-    public async Task<(TvSummary? Tv, string? Error)> UpdateAsync(Guid id, UpdateTvRequest request, TvCommandOrigin origin, CancellationToken cancellationToken)
+    /// <summary>
+    /// A change of PC always needs the confirmation. It is decided here, on the locked row, so that a change made meanwhile by
+    /// another request cannot turn an unconfirmed rename into a move.
+    /// </summary>
+    public async Task<(TvSummary? Tv, string? Error)> UpdateAsync(
+        Guid id, UpdateTvRequest request, TvCommandOrigin origin, bool moveConfirmed, CancellationToken cancellationToken)
     {
         var userId = origin.UserId;
         var errors = Validate(request.AgentSlug, request.Name, requireAgent: false, out var name);
@@ -162,6 +167,11 @@ internal sealed class ManageTvsHandler(
             if (listing.Slug != tv.AgentSlug && await db.Tvs.AnyAsync(t => t.AgentSlug == listing.Slug, cancellationToken))
             {
                 return (null, "agent-in-use");
+            }
+
+            if (listing.Slug != tv.AgentSlug && !moveConfirmed)
+            {
+                return (null, ConfirmationMissing);
             }
 
             agentSlug = listing.Slug;
@@ -344,6 +354,8 @@ internal sealed class ManageTvsHandler(
         return new TvAppsResponse([.. apps.Where(a => ConfiguredTv.CanRestrictInBackground(a.Package))]);
     }
 
+    internal const string ConfirmationMissing = "confirmation";
+
     private const int _cleanupReportsShown = 10;
 
     private static string[] PackagesOf(string json)
@@ -369,11 +381,19 @@ internal sealed class ManageTvsHandler(
         return new TvMembersResponse(users);
     }
 
-    public async Task<TvMembersResponse?> ReplaceMembersAsync(Guid id, IReadOnlyList<Guid>? userIds, CancellationToken cancellationToken)
+    public async Task<TvMembersResponse?> ReplaceMembersAsync(Guid id, IReadOnlyList<Guid>? userIds, CancellationToken cancellationToken) =>
+        (await ReplaceMembersAsync(id, userIds, mayAdd: true, cancellationToken)).Members;
+
+    /// <summary>
+    /// Without <paramref name="mayAdd"/> the list may only shrink: an id that is not a member yet refuses the whole request, and
+    /// no account is looked up, so the answer says nothing about which accounts exist.
+    /// </summary>
+    public async Task<(TvMembersResponse? Members, bool AdditionRefused)> ReplaceMembersAsync(
+        Guid id, IReadOnlyList<Guid>? userIds, bool mayAdd, CancellationToken cancellationToken)
     {
         if (userIds is null || userIds.Count != userIds.Distinct().Count())
         {
-            return null;
+            return (null, false);
         }
 
         // O que sai e o que entra é calculado sobre as filiações lidas já sob o bloqueio, para a marca de "retirada" sair
@@ -384,7 +404,7 @@ internal sealed class ManageTvsHandler(
         var memberTv = await db.Tvs.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
         if (memberTv is null)
         {
-            return null;
+            return (null, false);
         }
 
         var current = await db.TvMembers.Where(m => m.TvId == id).ToListAsync(cancellationToken);
@@ -392,6 +412,10 @@ internal sealed class ManageTvsHandler(
         var present = current.Select(m => m.UserId).ToHashSet();
         var removed = current.Where(m => !wanted.Contains(m.UserId)).ToList();
         var added = userIds.Where(userId => !present.Contains(userId)).ToList();
+        if (added.Count > 0 && !mayAdd)
+        {
+            return (null, true);
+        }
 
         var now = time.GetUtcNow();
         db.TvMembers.RemoveRange(removed);
@@ -408,7 +432,7 @@ internal sealed class ManageTvsHandler(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return new TvMembersResponse([.. userIds.Order()]);
+        return (new TvMembersResponse([.. userIds.Order()]), false);
     }
 
     /// <summary>Publica na outbox (sem salvar: o commit é o da mudança) que pessoas perderam a TV deste computador no canal direto.</summary>
@@ -499,37 +523,21 @@ internal static class ManageTvsEndpoint
     public static void MapTvs(this IEndpointRouteBuilder group)
     {
         group.MapGet("/tvs", ListAsync).RequireAuthorization(TvAuth.Module).Produces<TvListResponse>();
-        group.MapPost("/tvs", CreateAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapPatch("/tvs/{id:guid}", UpdateAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict).AddEndpointFilter(RequireVisibleAsync);
-        group.MapDelete("/tvs/{id:guid}", DeleteAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).AddEndpointFilter(RequireVisibleAsync);
-        group.MapGet("/tvs/{id:guid}/members", MembersAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvMembersResponse>().AddEndpointFilter(RequireVisibleAsync);
-        group.MapGet("/tvs/{id:guid}/cleanup-reports", CleanupReportsAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvCleanupReportsResponse>().AddEndpointFilter(RequireVisibleAsync);
-        group.MapGet("/tvs/{id:guid}/apps", AppsAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvAppsResponse>().AddEndpointFilter(RequireVisibleAsync);
-        group.MapGet("/tvs/{id:guid}/focus-catalog", FocusCatalogAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvFocusCatalogResponse>().AddEndpointFilter(RequireVisibleAsync);
-        group.MapPut("/tvs/{id:guid}/members", ReplaceMembersAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces<TvMembersResponse>().AddEndpointFilter(RequireVisibleAsync);
+        group.MapPost("/tvs", CreateAsync).RequireAuthorization(TvAuth.Module).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapPatch("/tvs/{id:guid}", UpdateAsync).RequireTvOwner().Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapDelete("/tvs/{id:guid}", DeleteAsync).RequireTvOwner().Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict);
+        group.MapGet("/tvs/{id:guid}/members", MembersAsync).RequireTvOwner().Produces<TvMembersResponse>();
+        group.MapGet("/tvs/{id:guid}/cleanup-reports", CleanupReportsAsync).RequireTvOwner().Produces<TvCleanupReportsResponse>();
+        group.MapGet("/tvs/{id:guid}/apps", AppsAsync).RequireTvOwner().Produces<TvAppsResponse>();
+        group.MapGet("/tvs/{id:guid}/focus-catalog", FocusCatalogAsync).RequireTvOwner().Produces<TvFocusCatalogResponse>();
+        group.MapPut("/tvs/{id:guid}/members", ReplaceMembersAsync).RequireTvOwner().Produces<TvMembersResponse>();
     }
 
-    /// <summary>On every route of one TV: the administrator of the installation manages only the TVs it sees, and the others do not exist for it.</summary>
-    private static async ValueTask<object?> RequireVisibleAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-    {
-        var http = context.HttpContext;
-        if (http.RequestServices.GetRequiredService<ICurrentUser>().UserId is not { } userId)
-        {
-            return TvProblems.Unauthenticated();
-        }
-
-        return Guid.TryParse(http.GetRouteValue("id") as string, out var id)
-            && await http.RequestServices.GetRequiredService<TvSelectionService>().ResolveAsync(userId, id, http.RequestAborted) is not null
-                ? await next(context)
-                : Results.NotFound();
-    }
-
-    private static async Task<IResult> ListAsync(ICurrentUser current, System.Security.Claims.ClaimsPrincipal principal, TvSelectionService selection, ManageTvsHandler handler, CancellationToken ct)
+    private static async Task<IResult> ListAsync(ICurrentUser current, ITvOwnership ownership, TvSelectionService selection, ManageTvsHandler handler, CancellationToken ct)
     {
         if (current.UserId is not { } userId) return TvProblems.Unauthenticated();
-        var isOwner = string.Equals(AccountRoles.Of(principal), AccountRoles.Owner, StringComparison.Ordinal);
         var visible = await selection.ListVisibleAsync(userId, ct);
-        return TypedResults.Ok(await handler.ListAsync(visible, isOwner, ct));
+        return TypedResults.Ok(await handler.ListAsync(visible, await ownership.OwnedAmongAsync(userId, [.. visible.Select(t => t.Id)], ct), ct));
     }
 
     private static async Task<IResult> CreateAsync(
@@ -538,6 +546,7 @@ internal static class ManageTvsEndpoint
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
         // A new TV only goes on a PC this account paired; another person's PC gets the same answer as an unknown one.
         if (request.AgentSlug is { } slug && !await linked.IsLinkedAsync(origin.UserId, slug, ct)) return Result(null, "invalid");
+        if (await TvOwnerAccess.MissingConfirmationAsync(http) is { } missing) return missing;
         var (tv, error) = await handler.CreateAsync(request, origin, ct);
         return Result(tv, error);
     }
@@ -545,13 +554,17 @@ internal static class ManageTvsEndpoint
     private static async Task<IResult> UpdateAsync(Guid id, UpdateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, CancellationToken ct)
     {
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
-        var (tv, error) = await handler.UpdateAsync(id, request, origin, ct);
-        return Result(tv, error);
+        var missing = await TvOwnerAccess.MissingConfirmationAsync(http);
+        // The administrator confirms every change of the TV; the other owners, only a change of PC.
+        if (missing is not null && TvLinkedAgents.IsAdministrator(http.User)) return missing;
+        var (tv, error) = await handler.UpdateAsync(id, request, origin, moveConfirmed: missing is null, ct);
+        return missing is not null && error == ManageTvsHandler.ConfirmationMissing ? missing : Result(tv, error);
     }
 
     private static async Task<IResult> DeleteAsync(Guid id, ICurrentUser current, HttpContext http, ManageTvsHandler handler, CancellationToken ct)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
+        if (await TvOwnerAccess.MissingConfirmationAsync(http) is { } missing) return missing;
         var deleted = await handler.DeleteAsync(id, origin, ct);
         return deleted switch
         {
@@ -573,8 +586,22 @@ internal static class ManageTvsEndpoint
     private static async Task<IResult> AppsAsync(Guid id, ManageTvsHandler handler, CancellationToken ct) =>
         await handler.AppsAsync(id, ct) is { } result ? TypedResults.Ok(result) : TypedResults.NotFound();
 
-    private static async Task<IResult> ReplaceMembersAsync(Guid id, UpdateTvMembersRequest? request, ManageTvsHandler handler, CancellationToken ct) =>
-        await handler.ReplaceMembersAsync(id, request?.UserIds, ct) is { } result ? TypedResults.Ok(result) : TypedResults.NotFound();
+    private static async Task<IResult> ReplaceMembersAsync(Guid id, UpdateTvMembersRequest? request, HttpContext http, ManageTvsHandler handler, CancellationToken ct)
+    {
+        if (await TvOwnerAccess.MissingConfirmationAsync(http) is { } missing) return missing;
+        // Only the administrator picks accounts by id; the other owners remove people here.
+        var (members, additionRefused) = await handler.ReplaceMembersAsync(
+            id, request?.UserIds, mayAdd: TvLinkedAgents.IsAdministrator(http.User), ct);
+        if (additionRefused)
+        {
+            return ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["userIds"] = ["Aqui você só pode retirar pessoas desta TV."],
+            });
+        }
+
+        return members is null ? TypedResults.NotFound() : TypedResults.Ok(members);
+    }
 
     private static IResult Result(TvSummary? tv, string? error) => error switch
     {

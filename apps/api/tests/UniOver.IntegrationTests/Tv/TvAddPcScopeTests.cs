@@ -151,7 +151,7 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Update_ToThisAccountsOwnPc_AndResendingAnUnchangedPc_StillWork()
+    public async Task Update_ToThisAccountsOwnPc_AndResendingAnUnchangedPc_StillWork_UntilThePcIsOfAnotherAccount()
     {
         await using var app = await TvApp.StartAsync(postgres);
         using var authenticator = new VirtualAuthenticator();
@@ -164,7 +164,11 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
         using var moved = await app.SendAsync(HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = next.Slug });
         moved.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // The PC now belongs to another person: renaming the TV with the PC it already has is not a change of PC.
+        using var resent = await app.SendAsync(
+            HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = next.Slug, name = "TV da Sala" });
+        resent.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // The PC now belongs to another person, and the TV with it: being given the TV is not enough to rename it.
         await using (var devices = DevicesApp.CreateContext(app.Database.OwnerConnection))
         {
             await devices.Agents.Where(a => a.Slug == next.Slug)
@@ -175,7 +179,7 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
 
         using var renamed = await app.SendAsync(
             HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = next.Slug, name = "TV do Quarto" });
-        renamed.StatusCode.Should().Be(HttpStatusCode.OK);
+        renamed.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
