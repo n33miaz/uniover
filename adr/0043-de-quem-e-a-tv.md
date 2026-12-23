@@ -97,13 +97,16 @@ administrador pode não criar filiação nenhuma para ele.
     opção não tem efeito.
   - Linha ilegível (banco fora) também depois das três tentativas: a API sobe, as rotas da TV e a Siri respondem 503, o
     desligamento agendado espera, e a leitura é tentada de novo até dar certo. Ninguém recebe "você não tem TV" por engano.
-- **Convite pendente.** O convite sem lista de TVs, aceito depois da última conversão, não compartilha nada. Se ele tem
-  lista e a entrega chega depois da conversão, a filiação que a conversão criou fora dessa lista é desfeita.
-- **Limite conhecido.** Num convite aceito antes da conversão, cujas TVs já tinham todas saído de quem convidou, o módulo
-  da TV não guarda sinal da escolha. Essa conta é convertida como quem segue a TV padrão. Distinguir os dois casos pede
-  uma mudança no Identity. Enquanto a versão antiga ainda atende depois da conversão, a conta que ela cria, ou à qual ela
-  dá o módulo da TV, não vê TV nenhuma até alguém compartilhar uma, e o convite com lista que ela entrega mantém a TV
-  padrão; por isso a publicação é feita num horário de pouco uso.
+- **Convite com lista de TVs.** A conversão nunca dá a TV padrão à conta que nasceu de um convite com lista: o Identity
+  guarda a lista e quem aceitou na mesma transação da conta, então a resposta não depende de a entrega já ter chegado, de
+  qual versão entrega, nem de as TVs ainda serem de quem convidou. O convite sem lista, aceito depois da última conversão,
+  não compartilha nada. Num banco já convertido sem essa regra, a entrega feita pela versão nova ainda desfaz a filiação
+  que a conversão criou fora da lista.
+- **Troca de versão.** Enquanto a versão antiga ainda atende depois da conversão, o convite com lista que ela entrega
+  compartilha só as TVs da lista. A conta que ela cria sem lista, ou à qual ela dá o módulo da TV, não vê TV nenhuma na
+  versão nova até alguém compartilhar uma; antes da conversão, o módulo dado vira filiação na TV padrão. A versão antiga
+  não pode ganhar instância nova depois da conversão sem `Modules__Tv__ConvertImplicitAccess=false`, porque a partida dela
+  converte de novo; por isso a publicação continua num horário de pouco uso.
 - Desfazer: voltar a versão, com `Modules__Tv__ConvertImplicitAccess=false` nela. Sem isso, a versão anterior converte a
   cada partida: o administrador vira membro das TVs novas de outras contas, as contas novas viram membros da TV padrão, e
   essas filiações continuam valendo quando a versão nova voltar. A linha gravada fica; na volta, a versão nova não

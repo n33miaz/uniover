@@ -14,8 +14,8 @@ namespace UniOver.Modules.Tv.Features.Tvs;
 /// skipped and the others are shared. Delivery is "at least once", and the state itself makes a repeat harmless: under the lock
 /// of every change of membership, a TV the account already has is skipped, and so is one a person took it out of meanwhile. The
 /// inbox alone would not cover the second case when the first delivery is the late one.
-/// When the last conversion of implicit access ran before this delivery, it took the account for one that uses the default TV:
-/// the invite says which TVs are shared, so that membership goes away here.
+/// The last conversion of implicit access leaves out an account invited with a list of TVs. A database converted before that rule
+/// may hold a membership in the default TV for it: the invite says which TVs are shared, so that membership goes away here.
 /// </summary>
 internal sealed partial class GuestInviteTvsSharedHandler(
     TvDbContext db, ITvOwnership ownership, IEventBus events, TimeProvider time,
