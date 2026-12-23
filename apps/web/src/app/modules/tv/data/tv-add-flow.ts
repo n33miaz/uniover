@@ -388,22 +388,24 @@ export class TvAddFlowState implements OnDestroy {
    * A TV que este PC já controla guarda a chave (Android), o token (Samsung) ou não precisa de nada (Roku): reconectar
    * nunca pede código nem "Permitir". Só uma Samsung que esqueceu o PC (a API mostra o pedido) pede o aviso de novo, e só
    * uma Android TV que o PC diz não estar pareada (o código nunca foi concluído) pede o código.
-   * Sem a leitura da API a falha fica na tela (com "Tentar de novo"): uma TV que esqueceu o PC não aparece conectada.
+   * Sem a leitura da API, ou sem a TV na lista dela (`null`), a falha fica na tela (com "Tentar de novo"): uma TV que
+   * esqueceu o PC não aparece conectada.
    */
   private async reconnect(run: number, id: string, kind: AddTvKind): Promise<void> {
-    let forgot: boolean;
+    let forgot: boolean | null = false;
     try {
-      forgot =
-        kind !== 'roku' &&
-        (await this.send(run, () =>
+      if (kind !== 'roku') {
+        forgot = await this.send(run, () =>
           this.within(kind === 'samsung' ? this.api.permissionNeeded(id) : this.api.notPaired(id)),
-        )) === true;
+        );
+      }
     } catch (error) {
       if (run === this.run) this.fail(error instanceof StepTimeout ? 'timeout' : 'failed');
       return;
     }
     if (run !== this.run) return;
-    if (forgot) await this.askTv(kind);
+    if (forgot === null) this.fail('failed');
+    else if (forgot) await this.askTv(kind);
     else this.step.set('done');
   }
 
