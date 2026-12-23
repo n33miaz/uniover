@@ -240,7 +240,8 @@ public static class PwaExtensions
 
     private static IResult ServeIndex(HttpContext context, PwaIndexRenderer renderer, ICspNonce nonce)
     {
-        if (!renderer.IsAvailable)
+        // /.well-known é lido por máquinas (Android, navegadores): o que não existe ali é 404, nunca a página do app.
+        if (!renderer.IsAvailable || context.Request.Path.StartsWithSegments("/.well-known"))
         {
             return Results.NotFound();
         }
