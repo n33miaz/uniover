@@ -8,6 +8,7 @@ import { PrefersReducedMotion } from '../prefers-reduced-motion';
 import { tourKey } from './tour-marks';
 import { TourHost } from './tour-host';
 import { DEFAULT_TOUR_CONFIG, TOUR_CONFIG, Tour } from './tour-step';
+import { TourService } from './tour.service';
 
 @Component({ template: '' })
 class Blank {}
@@ -58,6 +59,7 @@ describe('TourHost', () => {
           { path: 'tv', component: Blank },
           { path: 'tv/internet', component: Blank },
           { path: 'other', component: Blank },
+          { path: 'elsewhere', component: Blank },
         ]),
         { provide: AccountScope, useValue: { id: signal('a') } },
         { provide: TOUR_CONFIG, useValue: { ...DEFAULT_TOUR_CONFIG, delayMs: 0 } },
@@ -176,5 +178,41 @@ describe('TourHost', () => {
     await settle();
     expect(dialog()).toBeNull();
     expect(mark().doneAt).toBeUndefined();
+  });
+
+  describe('asked for from outside its area', () => {
+    const tours = () => TestBed.inject(TourService);
+
+    beforeEach(async () => {
+      button('Pular')!.click();
+      await settle();
+      await harness.navigateByUrl('/other');
+      await settle();
+    });
+
+    it('opens on arrival, even already seen, and only that time', async () => {
+      tours().requestIn('tv');
+      await harness.navigateByUrl('/tv');
+      await opened();
+      expect(title()).toBe('Passo 1 de 3 First');
+      button('Pular')!.click();
+      await settle();
+      await harness.navigateByUrl('/other');
+      await settle();
+      await harness.navigateByUrl('/tv');
+      await settle();
+      await settle();
+      expect(dialog()).toBeNull();
+    });
+
+    it('is dropped when the person goes somewhere else first', async () => {
+      tours().requestIn('tv');
+      await harness.navigateByUrl('/elsewhere');
+      await settle();
+      await harness.navigateByUrl('/tv');
+      await settle();
+      await settle();
+      expect(dialog()).toBeNull();
+    });
   });
 });

@@ -120,6 +120,7 @@ describe('SettingsPage (a list of screens)', () => {
           href: '/ajustes/sistema',
         },
         { title: 'Atividades', href: '/ajustes/auditoria' },
+        { title: 'Tours', href: '/ajustes/tours' },
         { title: 'Sobre', href: '/ajustes/sobre' },
       ]);
     });
@@ -206,6 +207,7 @@ describe('SettingsPage (a list of screens)', () => {
           title: 'Dispositivos',
           href: '/ajustes/dispositivos',
         },
+        { title: 'Tours', href: '/ajustes/tours' },
         { title: 'Sobre', href: '/ajustes/sobre' },
       ]);
     });
@@ -217,6 +219,7 @@ describe('SettingsPage (a list of screens)', () => {
         'Perfil',
         'Segurança',
         'Dispositivos',
+        'Tours',
         'Sobre',
       ]);
       expect(headings(el)).toEqual(['Você', 'Aplicativo']);
@@ -232,6 +235,12 @@ describe('SettingsPage (a list of screens)', () => {
         'Dispositivos',
         'Sobre',
       ]);
+    });
+
+    it('leaves the tours out for an account that can open none of their areas', async () => {
+      api.me.mockResolvedValue({ ...GUEST, permissions: ['module:shopping'] });
+      const { el } = await render();
+      expect(el.querySelector('a[href="/ajustes/tours"]')).toBeNull();
     });
 
     it('does not even mention the administrator screens', async () => {

@@ -57,6 +57,7 @@
     { "path": "/ajustes/dispositivos", "variant": "settings-devices" },
     { "path": "/ajustes/aparelhos", "variant": "settings-devices" },
     { "path": "/ajustes/sobre", "variant": "settings-about" },
+    { "path": "/ajustes/tours", "variant": "settings-about" },
     { "path": "/ajustes/sobre/creditos", "variant": "settings-credits" },
     { "path": "/ajustes/creditos", "variant": "settings-credits" },
     { "path": "/entrar", "variant": "auth-login" },

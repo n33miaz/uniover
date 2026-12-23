@@ -383,9 +383,10 @@ test.describe('ajustes', () => {
       'Dispositivos',
       'Sistema',
       'Atividades',
+      'Tours',
       'Sobre',
     ]);
-    await expect(rows).toHaveCount(8);
+    await expect(rows).toHaveCount(9);
     for (const [name, href] of [
       ['Perfil', '/ajustes/perfil'],
       ['Segurança', '/ajustes/seguranca'],
@@ -394,6 +395,7 @@ test.describe('ajustes', () => {
       ['Dispositivos', '/ajustes/dispositivos'],
       ['Atividades', '/ajustes/auditoria'],
       ['Sistema', '/ajustes/sistema'],
+      ['Tours', '/ajustes/tours'],
       ['Sobre', '/ajustes/sobre'],
     ]) {
       await expect(page.getByRole('link', { name: new RegExp('^' + name) })).toHaveAttribute(

@@ -48,7 +48,7 @@ internal static partial class BootVariants
         (p => p == "/ajustes/sistema", "settings-system"),
         (p => p is "/ajustes/dispositivos" or "/ajustes/aparelhos", "settings-devices"),
         (p => p is "/ajustes/sobre/creditos" or "/ajustes/creditos", "settings-credits"),
-        (p => p == "/ajustes/sobre", "settings-about"),
+        (p => p is "/ajustes/sobre" or "/ajustes/tours", "settings-about"),
         (p => p == "/entrar/qr", "auth-qr"),
         (p => p == "/entrar", "auth-login"),
         (p => p == "/recuperar-senha", "auth-recovery"),

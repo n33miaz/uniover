@@ -77,6 +77,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/ajustes/sistema',
   '/ajustes/dispositivos',
   '/ajustes/aparelhos',
+  '/ajustes/tours',
   '/ajustes/sobre',
   '/ajustes/sobre/creditos',
   '/ajustes/creditos',

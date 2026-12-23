@@ -97,6 +97,11 @@ export const SETTINGS_ROUTES: Routes = [
     redirectTo: 'dispositivos',
   },
   {
+    path: 'tours',
+    data: { title: SETTINGS_TITLES.tours, back: SETTINGS_BACK },
+    loadComponent: () => import('./modules/settings/tours.page').then((m) => m.ToursPage),
+  },
+  {
     // Créditos abre como folha por cima de Sobre: é filha desta rota, e a tela de Sobre fica atrás.
     path: 'sobre',
     data: { title: SETTINGS_TITLES.about, back: SETTINGS_BACK },

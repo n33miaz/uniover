@@ -403,6 +403,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       'Perfil',
       'Segurança',
       'Dispositivos',
+      'Tours',
       'Sobre',
     ]);
     // "Dispositivos" é só o download do conector do PC (a convidada tem a TV); o resto do administrador não aparece.
@@ -436,6 +437,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       '/ajustes/perfil',
       '/ajustes/aparencia',
       '/ajustes/seguranca',
+      '/ajustes/tours',
       '/ajustes/sobre',
     ]) {
       await page.goto(path);

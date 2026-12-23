@@ -77,6 +77,7 @@ describe('app routes', () => {
     ['/ajustes/aparencia', 'app-appearance-page'],
     ['/ajustes/seguranca', 'app-security-page'],
     ['/ajustes/pessoas', 'app-people-page'],
+    ['/ajustes/tours', 'app-tours-page'],
     ['/ajustes/sobre', 'app-about-page'],
   ])('%s renders %s inside the shell', async (url, selector) => {
     const harness = await RouterTestingHarness.create();
@@ -457,6 +458,7 @@ describe('app routes for a guest', () => {
     ['/ajustes', 'app-settings-page'],
     ['/ajustes/perfil', 'app-profile-page'],
     ['/ajustes/aparencia', 'app-appearance-page'],
+    ['/ajustes/tours', 'app-tours-page'],
     ['/ajustes/sobre', 'app-about-page'],
   ])('lets the guest into %s (%s)', async (url, selector) => {
     const { url: landed, root } = await go(url);

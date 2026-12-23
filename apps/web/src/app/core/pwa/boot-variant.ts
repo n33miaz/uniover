@@ -107,7 +107,7 @@ export function bootVariantFor(path: string): BootVariant {
     return 'settings-devices';
   if (pathname === '/ajustes/sobre/creditos' || pathname === '/ajustes/creditos')
     return 'settings-credits';
-  if (pathname === '/ajustes/sobre') return 'settings-about';
+  if (pathname === '/ajustes/sobre' || pathname === '/ajustes/tours') return 'settings-about';
   if (pathname === '/entrar/qr') return 'auth-qr';
   if (pathname === '/entrar') return 'auth-login';
   if (pathname === '/recuperar-senha') return 'auth-recovery';

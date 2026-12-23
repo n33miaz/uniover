@@ -15,6 +15,7 @@ const SECTIONS = [
   { row: /^Dispositivos/, path: '/ajustes/dispositivos', title: 'Dispositivos' },
   { row: /^Sistema/, path: '/ajustes/sistema', title: 'Sistema' },
   { row: /^Atividades/, path: '/ajustes/auditoria', title: 'Atividades' },
+  { row: /^Tours/, path: '/ajustes/tours', title: 'Tours' },
   { row: /^Sobre/, path: '/ajustes/sobre', title: 'Sobre' },
 ] as const;
 
@@ -60,6 +61,8 @@ test.describe('navegação padrão de Configurações', () => {
   test('Início → Configurações → cada seção → voltar leva à lista; da lista, à Início', async ({
     page,
   }) => {
+    // Passa por todas as seções: no WebKit leva mais de 20 dos 30 s do prazo padrão.
+    test.slow();
     await page.goto('/');
     await page.getByRole('link', { name: 'Configurações' }).first().click();
     await expect(page).toHaveURL(/\/ajustes$/);
@@ -84,6 +87,8 @@ test.describe('navegação padrão de Configurações', () => {
   test('por link direto e depois de recarregar, o voltar continua levando à lista', async ({
     page,
   }) => {
+    // Passa por todas as seções: no WebKit leva mais de 20 dos 30 s do prazo padrão.
+    test.slow();
     for (const section of SECTIONS) {
       await page.goto(section.path);
       await expectStandardHeader(page, section.title);
