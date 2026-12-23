@@ -15,6 +15,7 @@ import type { EnergyState } from './body-store';
 import { formatKcalNumber, parseDecimal } from './body-text';
 import { MealRepository } from '../data/meals/meal-repository';
 import { RouterLink } from '@angular/router';
+import { CurrentDay } from '../shell/current-day';
 import { BodyMealsSkeleton } from './body-skeleton';
 
 @Component({
@@ -216,6 +217,7 @@ import { BodyMealsSkeleton } from './body-skeleton';
 export class BodyEnergyPanel {
   private readonly goals = inject(GoalRepository);
   private readonly meals = inject(MealRepository);
+  private readonly today = inject(CurrentDay).today;
   protected readonly mealsLoaded = signal(false);
   protected readonly mealsError = signal('');
   protected readonly consumed = signal({ kcal: 0, protein: 0, carbs: 0, fat: 0 });
@@ -249,7 +251,7 @@ export class BodyEnergyPanel {
     });
     effect(() => {
       this.meals.revision();
-      const day = this.meals.today();
+      const day = this.today();
       const request = ++this.mealLoad;
       this.mealsLoaded.set(false);
       this.mealsError.set('');

@@ -9,13 +9,13 @@ describe('BodyPage painel de sinais', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   async function open() {
-    await setupScreen();
+    const kit = await setupScreen();
     const fixture = TestBed.createComponent(BodyPage);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     // Até a leitura do banco local terminar a aba é o esqueleto: o que o teste confere é a tela de verdade.
     await eventually(fixture, () => expect(el.querySelector('app-body-skeleton')).toBeNull());
-    return { fixture, el };
+    return { fixture, el, kit };
   }
 
   it('keeps the body skeleton after the empty local read until the first pull settles', async () => {
@@ -83,6 +83,31 @@ describe('BodyPage painel de sinais', () => {
     fixture.detectChanges();
     expect(tabs[2].getAttribute('aria-pressed')).toBe('true');
     expect(content.textContent).toContain('Fotos de Progresso');
+  });
+
+  it('dates a new weighing on the new day when the app is resumed after midnight', async () => {
+    const { fixture, el, kit } = await open();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      kit.runtime.advance(86_400_000);
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      fixture.detectChanges();
+
+      Array.from(el.querySelectorAll<HTMLButtonElement>('button.ui-btn.block'))
+        .find((button) => button.textContent?.trim() === 'Registrar Peso')!
+        .click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const day = el.querySelector<HTMLInputElement>('app-weight-sheet input[type="date"]')!;
+      expect(day.value).toBe('2025-10-10');
+      expect(day.max).toBe('2025-10-10');
+    } finally {
+      visibility.mockRestore();
+    }
   });
 
   it('troca de visão sem animação quando o movimento reduzido é solicitado', async () => {

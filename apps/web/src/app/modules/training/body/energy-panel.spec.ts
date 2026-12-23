@@ -1,7 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
+import { localMeal } from '../data/meals/meal-data-test-kit';
 import { setupTraining } from '../data/sync/training-test-kit';
+import { CurrentDay } from '../shell/current-day';
 import type { EnergyState } from './body-store';
 import { BodyEnergyPanel } from './energy-panel';
 
@@ -26,14 +28,19 @@ describe('BodyEnergyPanel', () => {
 
   async function open() {
     const training = setupTraining();
-    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    TestBed.configureTestingModule({ providers: [provideRouter([]), CurrentDay] });
     training.pause();
+    await training.trainingDb.meals.bulkPut([
+      localMeal('meal-old', { eatenOn: '2025-10-09', kcal: 700 }),
+      localMeal('meal-new', { eatenOn: '2025-10-10', kcal: 300 }),
+    ]);
     fixture = TestBed.createComponent(BodyEnergyPanel);
     fixture.componentRef.setInput('state', ready);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
     el = fixture.nativeElement as HTMLElement;
+    return training;
   }
 
   const typeGoal = (value: string) => {
@@ -59,5 +66,22 @@ describe('BodyEnergyPanel', () => {
     button('Cancelar').click();
     fixture.detectChanges();
     expect(unsaved.hasUnsaved()).toBe(false);
+  });
+
+  it('adds up the meals of the new day after midnight', async () => {
+    const training = await open();
+    const expectConsumed = (kcal: string) =>
+      vi.waitFor(
+        () => {
+          fixture.detectChanges();
+          expect(el.querySelector('strong')?.textContent?.trim()).toBe(kcal);
+        },
+        { timeout: 4000 },
+      );
+    await expectConsumed('700');
+
+    training.runtime.advance(86_400_000);
+
+    await expectConsumed('300');
   });
 });

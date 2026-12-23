@@ -6,6 +6,7 @@ import { ProfileRepository } from '../data/body/profile-repository';
 import { GoalRepository } from '../data/goals/goal-repository';
 import { ADULT_AGE_YEARS } from '../domain/body/body-limits';
 import { ageYears, calorieTarget, mifflinStJeor, tdee } from '../domain/body/energy';
+import { CurrentDay } from '../shell/current-day';
 import { summarizeWeight, weightRows } from './weight/weight-model';
 
 /** O que a conta da meta de calorias já tem; cada pedaço só existe quando o anterior existe. */
@@ -47,7 +48,6 @@ export class BodyStore {
   private readonly _latest = signal<LatestMeasurements>({});
   private readonly _profile = signal<LocalBodyProfile | null>(null);
   private readonly _goal = signal<number | null>(null);
-  private readonly _today = signal('');
   private ticket = 0;
 
   /** As primeiras leituras terminaram (o estado vazio só vale depois disto). */
@@ -56,16 +56,16 @@ export class BodyStore {
   readonly latest = this._latest.asReadonly();
   readonly profile = this._profile.asReadonly();
   /** O dia de hoje do aparelho, `AAAA-MM-DD`. */
-  readonly today = this._today.asReadonly();
+  readonly today = inject(CurrentDay).today;
 
   /** Uma pesagem por dia, da mais antiga à mais nova, com a tendência. */
   readonly rows = computed(() => weightRows(this._entries()));
-  readonly weight = computed(() => summarizeWeight(this._entries(), this.rows(), this._today()));
+  readonly weight = computed(() => summarizeWeight(this._entries(), this.rows(), this.today()));
 
   /** Idade em anos completos, ou `null` sem perfil. */
   readonly age = computed(() => {
     const profile = this._profile();
-    return profile === null ? null : ageYears(profile.birthDate, this._today());
+    return profile === null ? null : ageYears(profile.birthDate, this.today());
   });
 
   readonly energy = computed<EnergyState>(() => {
@@ -134,7 +134,6 @@ export class BodyStore {
       this._latest.set(latest);
       this._profile.set(profile ?? null);
       this._goal.set(goal);
-      this._today.set(this.body.today());
     } catch {
       // Banco que não abre = estado vazio, nunca uma rejeição solta.
       if (ticket !== this.ticket) return;
@@ -142,7 +141,6 @@ export class BodyStore {
       this._latest.set({});
       this._profile.set(null);
       this._goal.set(null);
-      this._today.set(this.body.today());
     }
     this._ready.set(true);
   }

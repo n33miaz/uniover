@@ -66,6 +66,22 @@ describe('BodyMeasurementsSheet', () => {
     expect(unsaved.hasUnsaved()).toBe(false);
   });
 
+  it('follows the new day until a measure is typed, then keeps the day it was typed on', async () => {
+    await open();
+    const turnTo = (today: string) => {
+      fixture.componentRef.setInput('today', today);
+      fixture.detectChanges();
+    };
+
+    turnTo('2025-10-10');
+    expect(field('Dia').value).toBe('2025-10-10');
+
+    type('Tórax', '98,5');
+    turnTo('2025-10-11');
+    expect(field('Dia').value).toBe('2025-10-10');
+    expect(field('Dia').max).toBe('2025-10-11');
+  });
+
   it('asks for the hip only when the profile needs it', async () => {
     await open({
       heightCm: 165,

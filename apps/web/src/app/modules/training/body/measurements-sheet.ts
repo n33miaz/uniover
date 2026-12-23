@@ -303,6 +303,8 @@ export class BodyMeasurementsSheet {
     return this.drafts()[field];
   }
   protected set(field: DraftKey, value: string): void {
+    // O que se digita fica no dia que a folha mostrava, mesmo que a meia-noite passe antes de salvar.
+    this.dateDraft.update((day) => day ?? this.today());
     this.drafts.update((current) => ({ ...current, [field]: value }));
     this.navyResult.set(null);
   }
