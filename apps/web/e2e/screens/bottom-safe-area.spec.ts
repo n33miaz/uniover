@@ -1,6 +1,7 @@
 import { Locator, Page } from '@playwright/test';
 import { OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, screenshot, test } from '../fixtures';
+import { afterFrames } from './screen-helpers';
 import { mockAuditApi } from '../settings/audit-mock';
 import { emitSse, installFakeEventSource, mockTvApi, sseUrls } from '../tv/tv-mock';
 import { beginWorkout, installClock, openToday, stubDevice } from '../training/support/today-pages';
@@ -138,6 +139,61 @@ test.describe('o que fica embaixo respeita a área segura', () => {
       return padding;
     });
     expect(value).toBe('8px');
+  });
+
+  test('no app instalado, girar para paisagem mantém as teclas da TV alcançáveis', async ({
+    context,
+    page,
+  }) => {
+    // App instalado: `navigator.standalone` (iOS) e `display-mode: standalone` (os outros).
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'standalone', {
+        get: () => true,
+        configurable: true,
+      });
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) =>
+        query === '(display-mode: standalone)'
+          ? ({
+              matches: true,
+              media: query,
+              addEventListener: () => undefined,
+              removeEventListener: () => undefined,
+            } as unknown as MediaQueryList)
+          : original(query);
+    });
+    const identity = await mockIdentityApi(context);
+    identity.loggedIn = true;
+    const tv = await mockTvApi(context, identity);
+    await installFakeEventSource(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/tv');
+    await expect.poll(() => sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await emitSse(page, 'tv.state', tv.state);
+    await emitSse(page, 'tv.shortcuts', tv.shortcuts);
+    await simulateInset(page);
+
+    const controls = [
+      'Aumentar o volume',
+      'Diminuir o volume',
+      'Próximo canal',
+      'Canal anterior',
+      'Voltar',
+      'Início da TV',
+      'Configurações da TV',
+      'Mudo',
+      'Pausar',
+      'Teclado',
+    ].map((label) => page.locator(`app-tv-bottom-keys button[aria-label="${label}"]`));
+    for (const control of controls) await expectClearOfBottom(page, control);
+
+    // A marca só existe neste documento: um recarregamento a apagaria.
+    await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+    await page.setViewportSize({ width: 844, height: 390 });
+    await afterFrames(page);
+
+    for (const control of controls) await expectClearOfBottom(page, control);
+    expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
   });
 });
 
