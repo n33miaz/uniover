@@ -1594,7 +1594,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
             refusals.Add($"{method} {path} => {(int)response.StatusCode}");
         }
 
-        refusals.Should().OnlyContain(line => line.EndsWith("=> 403", StringComparison.Ordinal));
+        refusals.Should().OnlyContain(line => line.EndsWith("=> 404", StringComparison.Ordinal));
         await using var db = app.Db();
         (await db.CommandAudit.CountAsync(Ct)).Should().Be(0);
         (await db.TvLivre.CountAsync(Ct)).Should().Be(0);
@@ -1637,7 +1637,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
 
         using var response = await PutPhotoAsync(app, Jpeg(1000), bearer: guest.Login.AccessToken);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         await using var db = app.Db();
         (await db.TvLivre.CountAsync(Ct)).Should().Be(0);
     }

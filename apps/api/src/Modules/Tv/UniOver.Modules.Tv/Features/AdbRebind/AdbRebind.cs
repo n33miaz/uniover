@@ -6,6 +6,7 @@ using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.Modules.Tv.Features.AdbRebind;
@@ -49,7 +50,7 @@ internal static class AdbRebindEndpoint
     public const string UnsupportedType = "adb-rebind-unsupported";
 
     public static void MapAdbRebind(this IEndpointRouteBuilder group) =>
-        group.MapPost("/adb/rebind", HandleAsync).RequireAuthorization(UniOverAuth.OwnerPolicy)
+        group.MapPost("/adb/rebind", HandleAsync).RequireTvOwner()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<TvCommandOk>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)

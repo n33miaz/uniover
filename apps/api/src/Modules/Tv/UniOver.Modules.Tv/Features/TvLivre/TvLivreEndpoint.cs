@@ -1,16 +1,17 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Net.Http.Headers;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Selection;
 
 namespace UniOver.Modules.Tv.Features.TvLivre;
 
 /// <summary>
-/// As rotas do TV Livre da TV escolhida. São só do dono (política nomeada de administrador), com uma exceção: o Modo
+/// As rotas do TV Livre da TV escolhida. São só da conta dona da TV, qualquer que seja o papel dela, com uma exceção: o Modo
 /// Dormir (<c>/livre/sleep</c>), que é de quem tem a permissão de controlar a TV. Quando falta o launcher na TV, porém,
 /// dormir exige instalá-lo, e essa parte continua só do dono: o pedido de outra pessoa volta com o motivo e não instala.
 /// Todas as que escrevem ou falam com a TV levam o limite de comandos.
@@ -51,7 +52,7 @@ internal static class TvLivreEndpoint
     }
 
     private static RouteHandlerBuilder Owner(this RouteHandlerBuilder builder) =>
-        builder.RequireAuthorization(UniOverAuth.OwnerPolicy)
+        builder.RequireTvOwner()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
@@ -189,7 +190,8 @@ internal static class TvLivreEndpoint
         SleepRequest? request,
         ICurrentUser current,
         HttpContext http,
-        IAuthorizationService authorization,
+        ITvOwnership ownership,
+        ITvCurrentSelection selection,
         TvLivreHandler handler,
         CancellationToken cancellationToken)
     {
@@ -207,7 +209,7 @@ internal static class TvLivreEndpoint
         }
 
         // Instalar o launcher que falta é da mesma política da rota de instalar (a do dono), avaliada aqui no módulo.
-        var mayInstall = (await authorization.AuthorizeAsync(http.User, UniOverAuth.OwnerPolicy)).Succeeded;
+        var mayInstall = await ownership.OwnsAsync(origin.UserId, selection.Current.Id, cancellationToken);
         return ToProblem(await handler.SleepAsync(origin, request?.Minutes, mayInstall, cancellationToken))
             ?? TypedResults.NoContent();
     }

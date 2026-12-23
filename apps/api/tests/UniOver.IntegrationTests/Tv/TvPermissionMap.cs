@@ -95,9 +95,33 @@ internal static class TvPermissionMap
         new("PATCH", "/api/v1/tv/shortcuts/{id:guid}", "tv:edit-shortcuts", RenameBody),
         new("PUT", "/api/v1/tv/shortcuts/order", "tv:edit-shortcuts", OrderBody),
         new("GET", "/api/v1/tv/cleanup/latest", "tv:control"),
-        // O Modo Dormir do TV Livre é de quem controla a TV; o resto do TV Livre segue só do dono (lista abaixo).
+        // O Modo Dormir do TV Livre é de quem controla a TV; o resto do TV Livre é da conta dona dela (abaixo).
         new("GET", "/api/v1/tv/livre/sleep", "tv:control"),
         new("POST", "/api/v1/tv/livre/sleep", "tv:control"),
+        // Cuidar de uma TV: a permissão abre a rota, e o tratamento só alcança a TV que é da própria conta (TvRouteOwnershipTests).
+        // A PC that nobody paired: the route answers 400 instead of asking for the confirmation, whatever the role.
+        new("POST", "/api/v1/tv/tvs", "module:tv", new { agentSlug = "pc-que-nao-existe", name = "TV adicional" }),
+        new("PATCH", "/api/v1/tv/tvs/{id:guid}", "module:tv", new { name = "TV adicional" }),
+        new("DELETE", "/api/v1/tv/tvs/{id:guid}", "module:tv"),
+        new("POST", "/api/v1/tv/adb/rebind", "module:tv", new { }),
+        new("GET", "/api/v1/tv/tvs/{id:guid}/members", "module:tv"),
+        new("GET", "/api/v1/tv/tvs/{id:guid}/cleanup-reports", "module:tv"),
+        new("GET", "/api/v1/tv/tvs/{id:guid}/apps", "module:tv"),
+        new("GET", "/api/v1/tv/tvs/{id:guid}/focus-catalog", "module:tv"),
+        new("PUT", "/api/v1/tv/tvs/{id:guid}/members", "module:tv", new { userIds = new[] { Guid.NewGuid() } }),
+        new("POST", "/api/v1/tv/layout", "module:tv", LayoutBody),
+        new("PUT", "/api/v1/tv/layout", "module:tv", LayoutBody),
+        new("GET", "/api/v1/tv/livre", "module:tv"),
+        new("POST", "/api/v1/tv/livre/refresh", "module:tv"),
+        new("PUT", "/api/v1/tv/livre/config", "module:tv", new { }),
+        new("PUT", "/api/v1/tv/livre/photo", "module:tv"),
+        new("GET", "/api/v1/tv/livre/photo", "module:tv"),
+        new("DELETE", "/api/v1/tv/livre/photo", "module:tv"),
+        new("POST", "/api/v1/tv/livre/apply", "module:tv"),
+        new("POST", "/api/v1/tv/livre/install", "module:tv"),
+        new("POST", "/api/v1/tv/livre/set-home", "module:tv", new { disableFactory = false }),
+        new("POST", "/api/v1/tv/livre/restore", "module:tv", new { uninstall = true }),
+        new("POST", "/api/v1/tv/livre/apps/visibility", "module:tv", new { disable = new[] { "com.exemplo.app" } }),
     ];
 
     /// <summary>
@@ -108,35 +132,11 @@ internal static class TvPermissionMap
     [
         new("GET", "/api/v1/tv/config"),
         new("PUT", "/api/v1/tv/config/agent", "tv.bind-agent", new { agentSlug = TvApp.AgentSlug }),
-        new("POST", "/api/v1/tv/tvs", "tv.bind-agent", new { agentSlug = TvApp.AgentSlug, name = "TV adicional" }),
-        new("PATCH", "/api/v1/tv/tvs/{id:guid}", "tv.bind-agent", new { name = "TV adicional" }),
-        new("DELETE", "/api/v1/tv/tvs/{id:guid}", "tv.bind-agent"),
-        new("POST", "/api/v1/tv/adb/rebind", Body: new { }),
         new("GET", "/api/v1/tv/tvs/access"),
         new("GET", "/api/v1/tv/commands/recent"),
-        new("GET", "/api/v1/tv/tvs/{id:guid}/members"),
-        new("GET", "/api/v1/tv/tvs/{id:guid}/cleanup-reports"),
-        new("GET", "/api/v1/tv/tvs/{id:guid}/apps"),
-        new("GET", "/api/v1/tv/tvs/{id:guid}/focus-catalog"),
-        new("PUT", "/api/v1/tv/tvs/{id:guid}/members", "tv.bind-agent", new { userIds = new[] { Guid.NewGuid() } }),
         new("GET", "/api/v1/tv/siri/tokens"),
         new("POST", "/api/v1/tv/siri/tokens", "tv.siri-token", new { name = "iPhone", tvId = Guid.NewGuid(), actions = new[] { "volume_up" } }),
         new("DELETE", "/api/v1/tv/siri/tokens/{id:guid}"),
-        new("POST", "/api/v1/tv/layout", Body: LayoutBody),
-        new("PUT", "/api/v1/tv/layout", Body: LayoutBody),
-
-        // TV Livre: o launcher próprio da TV é só do dono (nem o convidado com todas as permissões da TV o alcança).
-        new("GET", "/api/v1/tv/livre"),
-        new("POST", "/api/v1/tv/livre/refresh"),
-        new("PUT", "/api/v1/tv/livre/config", Body: new { }),
-        new("PUT", "/api/v1/tv/livre/photo"),
-        new("GET", "/api/v1/tv/livre/photo"),
-        new("DELETE", "/api/v1/tv/livre/photo"),
-        new("POST", "/api/v1/tv/livre/apply"),
-        new("POST", "/api/v1/tv/livre/install"),
-        new("POST", "/api/v1/tv/livre/set-home", Body: new { disableFactory = false }),
-        new("POST", "/api/v1/tv/livre/restore", Body: new { uninstall = true }),
-        new("POST", "/api/v1/tv/livre/apps/visibility", Body: new { disable = new[] { "com.exemplo.app" } }),
     ];
 
     /// <summary>A chamada chegou à rota: a autorização deixou passar (o que veio depois é assunto do tratamento dela).</summary>

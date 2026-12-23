@@ -80,6 +80,31 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
             OnOwnTv: HttpStatusCode.BadRequest),
         OnTv("GET", "livre/sleep"),
         OnTv("POST", "livre/sleep", new { minutes = 0 }),
+        // Managing a TV: the caller has the confirmation, so only the ownership refuses.
+        new("POST /api/v1/tv/tvs", HttpStatusCode.BadRequest, t => new("/api/v1/tv/tvs", new { agentSlug = t.Pc, name = "TV adicional" })),
+        new("PATCH /api/v1/tv/tvs/{id:guid}", HttpStatusCode.NotFound,
+            t => new($"/api/v1/tv/tvs/{t.Tv}", new { agentSlug = t.Pc, name = "TV adicional" }),
+            OnOwnTv: HttpStatusCode.BadRequest),
+        OnTvId("DELETE", ""),
+        OnTvId("GET", "/members"),
+        OnTvId("PUT", "/members", new { userIds = Array.Empty<Guid>() }),
+        OnTvId("GET", "/cleanup-reports"),
+        OnTvId("GET", "/apps"),
+        OnTvId("GET", "/focus-catalog"),
+        OnTv("POST", "adb/rebind", new { }),
+        OnTv("POST", "layout", new { buttonSize = "large" }),
+        OnTv("PUT", "layout", new { buttonSize = "large" }),
+        OnTv("GET", "livre"),
+        OnTv("POST", "livre/refresh"),
+        OnTv("PUT", "livre/config", new { }),
+        OnTv("PUT", "livre/photo"),
+        OnTv("GET", "livre/photo"),
+        OnTv("DELETE", "livre/photo"),
+        OnTv("POST", "livre/apply"),
+        OnTv("POST", "livre/install"),
+        OnTv("POST", "livre/set-home", new { disableFactory = false }),
+        OnTv("POST", "livre/restore", new { uninstall = true }),
+        OnTv("POST", "livre/apps/visibility", new { disable = new[] { "com.exemplo.app" } }),
     ];
 
     /// <summary>Routes of the map left without a case, each with the written reason.</summary>
@@ -87,6 +112,9 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
 
     private static Case OnTv(string method, string path, object? body = null) =>
         new($"{method} /api/v1/tv/{path}", HttpStatusCode.NotFound, t => new($"/api/v1/tv/{path}?tvId={t.Tv}", body));
+
+    private static Case OnTvId(string method, string path, object? body = null) =>
+        new($"{method} /api/v1/tv/tvs/{{id:guid}}{path}", HttpStatusCode.NotFound, t => new($"/api/v1/tv/tvs/{t.Tv}{path}", body));
 
     [Fact]
     public void EveryRouteOfTheMap_HasACase_OrAWrittenReason()
@@ -126,6 +154,7 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
 
         var theirs = new Target(bruno.Tv, bruno.Shortcuts, version, bruno.Pc.Slug, app.Time.GetUtcNow());
         var nowhere = new Target(Guid.NewGuid(), [Guid.NewGuid(), Guid.NewGuid()], 987654, UnknownPc, theirs.Now);
+        await TvRouteOwnership.ConfirmWithPasswordAsync(app, ana.Session);
         var ticket = await app.StreamTicketAsync(ana.Session.Login.AccessToken);
         string[] secrets = [bruno.Tv.ToString(), bruno.Name, bruno.Pc.Slug, .. bruno.Shortcuts.Select(id => id.ToString())];
         var failures = new List<string>();

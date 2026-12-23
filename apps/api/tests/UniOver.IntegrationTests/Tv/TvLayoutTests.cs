@@ -52,7 +52,7 @@ public sealed class TvLayoutTests(PostgresFixture postgres)
         (await TvApp.JsonAsync(aliceRead)).GetProperty("buttonSize").GetString().Should().Be("large");
 
         using var forbiddenWrite = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/layout?tvId={casa}", Layout, alice.Login.AccessToken);
-        forbiddenWrite.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        forbiddenWrite.StatusCode.Should().Be(HttpStatusCode.NotFound, "who was given the TV reads the layout and does not write it");
         using var wrongTv = await app.GetAsync($"/api/v1/tv/layout?tvId={casa}", guest.Login.AccessToken);
         wrongTv.StatusCode.Should().Be(HttpStatusCode.NotFound);
         using var otherBase = await app.GetAsync($"/api/v1/tv/layout?tvId={raphael}");

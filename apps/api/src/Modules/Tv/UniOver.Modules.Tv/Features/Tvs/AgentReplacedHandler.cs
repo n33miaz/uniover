@@ -27,7 +27,7 @@ internal sealed partial class AgentReplacedHandler(TvDbContext db, ManageTvsHand
         var origin = new TvCommandOrigin(integrationEvent.ReplacedBy, new ClientInfo(null, null));
         foreach (var id in ids)
         {
-            var (_, error) = await tvs.UpdateAsync(id, new UpdateTvRequest(integrationEvent.NewSlug, null), origin, cancellationToken);
+            var (_, error) = await tvs.UpdateAsync(id, new UpdateTvRequest(integrationEvent.NewSlug, null), origin, moveConfirmed: true, cancellationToken);
             if (error is not null)
             {
                 // Recusa definitiva (o agente novo já foi revogado ou já tem outra TV): repetir a entrega não mudaria nada.

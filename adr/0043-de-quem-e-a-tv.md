@@ -50,7 +50,7 @@ Nesta ordem. Cada etapa sobe sozinha e ninguém perde uma TV que usa hoje. `GET 
 (`Tv/Features/Access/TvAccess.cs`) já devolve as TVs de cada conta pedida e serve de comparação: guardar a resposta de
 todas as contas antes de cada etapa.
 
-As etapas a, b, c e d estão no código. O texto do contexto acima descreve a `develop` de antes delas.
+As etapas a, b, c e d e a parte 1 da etapa e estão no código. O texto do contexto acima descreve a `develop` de antes delas.
 
 **a. Só os próprios PCs (ponto 5).** Vem primeiro porque, sem isso, cada filiação criada na etapa b deixaria a conta
 procurar TVs no PC de outra pessoa e movê-las. Junto entra a parte do ponto 1 sobre mover: o PC novo tem de ser da mesma
@@ -118,6 +118,33 @@ TV que não é da conta responde como hoje responde a TV que a conta não vê.
 - Conferir, com um convidado e um administrador: cada um faz tudo na própria TV; nenhum renomeia, move, exclui, pareia,
   ajusta ou compartilha a TV do outro; o membro usa e não administra.
 - Desfazer: voltar a versão. As rotas voltam a ser só do administrador e as TVs continuam como estão.
+- **Parte 1, a API: feita.** Uma conferência só (`Tv/Features/Selection/TvOwnerAccess.cs`), sobre a mesma pergunta de posse
+  da etapa d, vale para toda rota que cuida de uma TV. O papel só escolhe a confirmação: passkey (`tv.bind-agent`) para o
+  administrador, senha (`devices.pair-self`) para as outras contas. Falta compartilhar por link (parte 2) e a tela (parte 3).
+- O administrador continua confirmando com a passkey toda mudança que já a pedia, inclusive renomear e ajustar a própria TV.
+  A posse é conferida antes da confirmação.
+- Até existir o link aceito da parte 2, o dono que não é administrador só retira pessoas da própria TV. Um id que ainda não
+  é membro recusa o pedido inteiro (400), nada é gravado, e a resposta é a mesma para uma conta que existe e para um id que
+  não existe.
+- A TV que não é da conta, compartilhada ou não, responde nas rotas de dono o mesmo 404 de um id que não existe. As duas
+  rotas `/config` tratam da TV padrão da instalação e ficam para a etapa f.
+
+| Rotas em `/api/v1/tv` | Antes | Agora |
+| --- | --- | --- |
+| `PATCH /tvs/{id}` sem trocar o PC (nome e ajustes) | administrador que vê a TV, passkey | conta dona; passkey para o administrador, sem confirmação para as outras contas |
+| `PATCH /tvs/{id}` trocando o PC | administrador que vê a TV, passkey | conta dona, com confirmação |
+| `POST /tvs` | administrador, em PC próprio, passkey | conta com o módulo, em PC próprio, com confirmação |
+| `DELETE /tvs/{id}` | administrador que vê a TV, passkey | conta dona, com confirmação |
+| `PUT /tvs/{id}/members` | administrador que vê a TV, passkey | conta dona, com confirmação; só o administrador acrescenta pessoas, as outras contas só retiram |
+| `GET /tvs/{id}/members`, `cleanup-reports`, `apps`, `focus-catalog` | administrador que vê a TV | conta dona |
+| `POST /adb/rebind` e `/livre*`, menos `/livre/sleep` | administrador que vê a TV | conta dona |
+| `POST` e `PUT /layout` | administrador dono da TV | conta dona |
+| `POST /livre/sleep` | `tv:control`; só o administrador instala o launcher | `tv:control`; só a conta dona instala o launcher |
+| `GET /tvs` | TVs que a conta vê; o PC só para o administrador | TVs que a conta vê; o PC só nas próprias |
+| `PUT /config/agent` (TV padrão) | administrador que vê a TV, passkey | administrador dono da TV, passkey |
+| Uso da TV: estado, teclas, texto, atalhos, energia, limpeza, permissão, parear | permissão e TV visível | igual |
+| `GET /tvs/nearby`, `POST /tvs/nearby/select`, `GET /config/agent` | PCs da própria conta | igual |
+| `GET /config`, `/tvs/access`, `/commands/recent`; `/siri/tokens` | administrador | igual: são da instalação ou da conta |
 
 **f. TV padrão por conta (ponto 4).** A escolha passa a ser guardada por conta, começando pela padrão global para quem a
 vê. A coluna `is_default` fica até a etapa ser confirmada. A recusa de excluir a TV padrão (`ManageTvs.cs`) passa a
@@ -139,12 +166,11 @@ permitir que o dono exclua a própria TV, mesmo sendo a única.
   seguem a TV padrão; `IAccountRoleDirectory` só responde conta a conta.
 - **Rotas que hoje confiam no papel.** Além das citadas, membros, relatórios de limpeza, apps, catálogo do Modo Foco
   (`ManageTvs.cs`) e `POST /pair` precisam conferir a posse nas etapas d e e.
-- **Ainda não decidido: com quem compartilhar.** Só o administrador lista contas (`GET /guests`). O dono que não é
-  administrador pode compartilhar pela decisão, mas não tem como escolher a pessoa. A etapa e precisa definir isso sem
-  expor a lista de contas.
-- **Ainda não decidido: confirmação do convidado fora de mover e excluir.** Hoje renomear, ajustar opções, adicionar e
-  mudar membros pedem `tv.bind-agent`, fechada ao convidado. O ponto 6 só trata de mover e excluir. A etapa e precisa
-  dizer o que cada uma das outras pede; compartilhar dá acesso a outra pessoa e não deve ficar sem resposta.
+- **Com quem compartilhar (decidido; parte 2 da etapa e).** Só o administrador lista contas (`GET /guests`). O dono que não é
+  administrador pode compartilhar pela decisão, mas não tem como escolher a pessoa. Ele
+  compartilha por um link ou código de uso único que a outra pessoa aceita, e a lista de contas nunca aparece.
+- **Confirmação do convidado (decidido).** Renomear e ajustar a própria TV não pedem confirmação, como renomear o próprio
+  PC. Adicionar, mover, excluir e mudar membros pedem a senha. O administrador segue com a passkey em todas elas.
 - **TV de conta desativada.** Se o dono é retirado, o administrador não herda a TV: os membros continuam usando e
   ninguém a renomeia, move ou exclui. Um PC novo pareado por outra conta não recebe essa TV.
 - **Remover o PC de outra conta continua possível.** `/devices/agents/{id}/revoke` é do administrador

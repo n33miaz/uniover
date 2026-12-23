@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using UniOver.IntegrationTests.Devices.Pairing;
+using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Contracts.Agents;
@@ -40,7 +41,7 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>The administrator has the default TV on their own PC; another person has a TV on theirs.</summary>
-    private sealed record Home(Guid Administrator, Guid DefaultTv, Guid Neighbour, Guid NeighbourTv);
+    private sealed record Home(Guid Administrator, Guid DefaultTv, Guid Neighbour, Guid NeighbourTv, GuestSession Owner);
 
     private static async Task<Home> HomeAsync(TvApp app)
     {
@@ -54,7 +55,7 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
         var tv = await AddTvAsync(app, neighbour.UserId, "PC da Vizinha");
         await using var db = app.Db();
         var defaultTv = await db.Tvs.Where(t => t.IsDefault).Select(t => t.Id).SingleAsync(Ct);
-        return new Home(administrator, defaultTv, neighbour.UserId, tv);
+        return new Home(administrator, defaultTv, neighbour.UserId, tv, neighbour);
     }
 
     private static async Task<Guid> AddTvAsync(TvApp app, Guid personId, string pcName)
@@ -102,6 +103,15 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
     {
         await app.ConfirmOwnerActionAsync(passkey, "tv.bind-agent");
         using var response = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/tvs/{tv}/members", new { userIds = members });
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>The neighbour changes who has a TV of theirs; nobody else can, the administrator included.</summary>
+    private static async Task ReplaceMembersByNeighbourAsync(TvApp app, Home home, Guid tv, params Guid[] members)
+    {
+        await TvRouteOwnership.ConfirmWithPasswordAsync(app, home.Owner);
+        using var response = await app.SendAsync(
+            HttpMethod.Put, $"/api/v1/tv/tvs/{tv}/members", new { userIds = members }, home.Owner.Login.AccessToken);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
@@ -176,7 +186,7 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
         using var passkey = await PasskeyAsync(app);
         await app.ConvertImplicitAccessAsync();
         await ReplaceMembersAsync(app, passkey, home.DefaultTv);
-        await ReplaceMembersAsync(app, passkey, home.NeighbourTv, home.Neighbour);
+        await ReplaceMembersByNeighbourAsync(app, home, home.NeighbourTv, home.Neighbour);
         await using var db = app.Db();
         (await db.TvMemberOptOuts.Select(o => o.UserId).ToListAsync(Ct)).Should().BeEquivalentTo([guest.UserId, home.Administrator]);
 
@@ -191,7 +201,6 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         var home = await HomeAsync(app);
         var other = await AddTvAsync(app, home.Neighbour, "PC do Quarto");
-        using var passkey = await PasskeyAsync(app);
         // Added by hand before any run: no record of a conversion tells this removal from "never had one".
         await using (var add = app.Db())
         {
@@ -199,7 +208,7 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
             await add.SaveChangesAsync(Ct);
         }
 
-        await ReplaceMembersAsync(app, passkey, other, home.Neighbour);
+        await ReplaceMembersByNeighbourAsync(app, home, other, home.Neighbour);
         await using var db = app.Db();
         (await db.TvMemberOptOuts.AnyAsync(Ct)).Should().BeFalse("the account still has another TV, so there is no mark");
 
@@ -223,7 +232,7 @@ public sealed class TvImplicitAccessConversionTests(PostgresFixture postgres)
         }
 
         // Each leaves the only TV they had a membership in, so each gets the mark.
-        await ReplaceMembersAsync(app, passkey, home.NeighbourTv, home.Neighbour);
+        await ReplaceMembersByNeighbourAsync(app, home, home.NeighbourTv, home.Neighbour);
         await ReplaceMembersAsync(app, passkey, home.DefaultTv);
         await using var db = app.Db();
         (await db.TvMemberOptOuts.Select(o => o.UserId).ToListAsync(Ct)).Should().BeEquivalentTo([guest.UserId, home.Administrator]);
