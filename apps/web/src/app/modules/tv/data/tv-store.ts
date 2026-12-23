@@ -1119,8 +1119,8 @@ export class TvStore {
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
       asked = this.ticket();
       await this.api.openSettings(screen);
-      this.adbPermission.confirmed();
       if (this.live(epoch)) {
+        this.adbPermission.confirmed();
         this.showNotice(
           'info',
           screen === 'WIFI'
@@ -1167,8 +1167,8 @@ export class TvStore {
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
       asked = this.ticket();
       const result = await this.api.cleanup();
-      this.adbPermission.confirmed();
       if (this.live(epoch)) {
+        this.adbPermission.confirmed();
         this._lastCleanup.set({
           at: new Date(),
           freedMb: typeof result.freedMb === 'number' ? result.freedMb : null,
@@ -1226,8 +1226,8 @@ export class TvStore {
       await this.api.refreshShortcuts();
       // A lista nova chega pelo fluxo; buscar de novo cobre o caso de o fluxo estar reconectando.
       const list = await this.api.shortcuts();
-      this.adbPermission.confirmed();
       if (!this.live(epoch)) return true;
+      this.adbPermission.confirmed();
       this.receiveShortcuts(list);
       // `quiet`: a leitura feita ao abrir o modal de apps é de rotina, sem aviso de "atualizada".
       if (!options.quiet) {

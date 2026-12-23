@@ -16,8 +16,9 @@ import {
 } from './tv-adb-permission';
 import { SessionState } from '../../../core/session/session-state';
 import { TvApi } from './tv-api';
+import { TvSelection } from './tv-selection';
 import type { TvState } from './tv-types';
-import { HOT } from '../tv-test-kit';
+import { HOT, makeTv } from '../tv-test-kit';
 
 const PROBLEM = 'https://uniover.app/problems/';
 
@@ -769,6 +770,117 @@ describe('TvAdbPermission', () => {
       permission.denied();
       await permission.confirmSameTv();
       expect(order.slice(0, 2)).toEqual(['lease:asking', 'request']);
+    });
+  });
+
+  describe('when the TV or the account changes during the wait', () => {
+    const account = (id: string) =>
+      TestBed.inject(SessionState).setUser({
+        id,
+        email: `${id}@exemplo.com`,
+        displayName: id,
+        role: 'owner',
+      });
+    let selection: TvSelection;
+
+    beforeEach(async () => {
+      account('dona');
+      selection = TestBed.inject(TvSelection);
+      selection.setTvs([makeTv('a', { isDefault: true }), makeTv('b')]);
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      agentSays('pending');
+      permission.denied();
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(permission.waiting()).toBe(true);
+      api.refreshShortcuts.mockClear();
+    });
+
+    const expectSilence = async () => {
+      await vi.advanceTimersByTimeAsync(ADB_WAIT_MS);
+      expect(permission.waiting()).toBe(false);
+      expect(permission.done()).toBe(false);
+      expect(permission.sheetOpen()).toBe(false);
+      expect(permission.needs()).toBe(false);
+    };
+
+    it('switching TV drops the wait and never takes the other TV\'s permission as the answer', async () => {
+      selection.select('b');
+      permission.observe('granted');
+      expect(permission.done()).toBe(false);
+      expect(api.refreshShortcuts).not.toHaveBeenCalled();
+      agentSays('granted');
+      await expectSilence();
+    });
+
+    it('ends the wait by itself, even for a TV that tells no state', async () => {
+      agentSays(null);
+      selection.select('b');
+      TestBed.tick();
+      expect(permission.waiting()).toBe(false);
+      await expectSilence();
+    });
+
+    it('drops the wait when the account changes', async () => {
+      account('outra');
+      permission.observe('granted');
+      expect(api.refreshShortcuts).not.toHaveBeenCalled();
+      agentSays('granted');
+      await expectSilence();
+    });
+
+    it('ignores a state read of the previous TV that answers after the switch', async () => {
+      let answer: (state: TvState) => void = () => undefined;
+      api.state.mockReturnValueOnce(new Promise<TvState>((resolve) => (answer = resolve)));
+      await vi.advanceTimersByTimeAsync(ADB_WAIT_POLL_MS);
+      selection.select('b');
+      TestBed.tick();
+      answer({ ...HOT, adbPermission: 'pending' });
+      await expectSilence();
+    });
+  });
+
+  describe('when the TV changes while the request is on its way', () => {
+    beforeEach(() => {
+      TestBed.inject(TvSelection).setTvs([makeTv('a', { isDefault: true }), makeTv('b')]);
+    });
+
+    for (const [outcome, settle] of [
+      ['accepted', (ok: () => void) => ok()],
+      ['refused', (_: () => void, fail: (error: unknown) => void) => fail(unauthorized())],
+    ] as const) {
+      it(`says nothing when the request of the previous TV is ${outcome}`, async () => {
+        let ok: () => void = () => undefined;
+        let fail: (error: unknown) => void = () => undefined;
+        api.refreshShortcuts.mockReturnValueOnce(
+          new Promise<void>((resolve, reject) => ((ok = resolve), (fail = reject))),
+        );
+        permission.denied();
+        const asked = permission.ask();
+        await vi.advanceTimersByTimeAsync(0);
+        TestBed.inject(TvSelection).select('b');
+        TestBed.tick();
+        settle(ok, fail);
+        await asked;
+        await vi.advanceTimersByTimeAsync(CONFIRM_TOTAL_MS);
+        expect(permission.done()).toBe(false);
+        expect(permission.waiting()).toBe(false);
+        expect(permission.sheetOpen()).toBe(false);
+        expect(permission.needs()).toBe(false);
+      });
+    }
+
+    it('does not ask the new TV after "É a mesma TV" of the previous one', async () => {
+      let finish: () => void = () => undefined;
+      api.rebindAdb.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+      permission.deviceChanged();
+      permission.askSameTv();
+      const confirmed = permission.confirmSameTv();
+      TestBed.inject(TvSelection).select('b');
+      TestBed.tick();
+      finish();
+      await confirmed;
+      expect(api.refreshShortcuts).not.toHaveBeenCalled();
     });
   });
 });

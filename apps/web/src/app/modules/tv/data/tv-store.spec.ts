@@ -3018,6 +3018,30 @@ describe('TvStore', () => {
       });
     }
 
+    it.each([
+      ['opening the settings', () => api.openSettings, () => store.openSettings('WIFI')],
+      ['the cleaning', () => api.cleanup, () => store.cleanup()],
+      ['refreshing the app list', () => api.refreshShortcuts, () => store.refreshShortcuts()],
+    ])(
+      'a late success of %s on the previous TV does not confirm the permission of this one',
+      async (_name, call, run) => {
+        const capabilities = [...(CASA.capabilities ?? []), 'tv.settings.open.v1'];
+        api.tvs.mockResolvedValue([{ ...CASA, capabilities }, AMIGO]);
+        await started();
+        const held = deferred<never>();
+        call().mockReturnValueOnce(held.promise);
+        const pending = run();
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(call()).toHaveBeenCalledTimes(1);
+        store.selectTv('amigo');
+        const permission = TestBed.inject(TvAdbPermission);
+        permission.denied();
+        held.resolve(undefined as never);
+        await pending;
+        expect(permission.needs()).toBe(true);
+      },
+    );
+
     it('names the only TV in the stream once it is known, and a second opening does not reopen it', async () => {
       api.tvs.mockResolvedValue([CASA]);
       await started();
