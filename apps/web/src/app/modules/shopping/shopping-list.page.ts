@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ShoppingActions } from './shopping-actions';
 import { categoryLabel, variantsOf, type CategoryKey } from './shopping-categories';
@@ -45,13 +52,27 @@ export class ShoppingListPage {
       .find((candidate) => candidate.product.id === id);
     return row && variantsOf(row.product.name).length > 0 ? row : null;
   });
-  protected readonly sheetItem = computed<SheetItem | null>(() => {
-    const row = this.open();
-    if (!row) return null;
-    // A folha acompanha o produto (a categoria muda na hora).
-    const product = this.actions.snapshot().products.get(row.product.id) ?? row.product;
-    return { product, quantity: row.item.quantity };
+  /** A linha do item aberto como está agora; nula quando ele saiu da lista. */
+  private readonly openRow = computed(() => {
+    const id = this.open()?.product.id;
+    if (!id) return null;
+    return (
+      this.sections()
+        .flatMap((section) => section.rows)
+        .find((candidate) => candidate.product.id === id) ?? null
+    );
   });
+  protected readonly sheetItem = computed<SheetItem | null>(() => {
+    const row = this.openRow();
+    return row ? { product: row.product, quantity: row.item.quantity } : null;
+  });
+
+  constructor() {
+    // Item que saiu da lista fecha a folha de vez: ela não reabre quando ele voltar.
+    effect(() => {
+      if (this.open() && !this.openRow()) this.open.set(null);
+    });
+  }
 
   protected label(key: CategoryKey): string {
     return categoryLabel(key);
@@ -91,17 +112,17 @@ export class ShoppingListPage {
   }
 
   protected async sheetVariant(variant: string): Promise<void> {
-    const row = this.open();
+    const row = this.openRow();
     if (row) await this.variant(row, variant);
   }
 
   protected async saved(result: SheetResult): Promise<void> {
-    const row = this.open();
+    const row = this.openRow();
     if (row) await this.actions.setListQuantity(row, result.quantity);
   }
 
   protected async removed(): Promise<void> {
-    const row = this.open();
+    const row = this.openRow();
     if (row) await this.drop(row);
   }
 }

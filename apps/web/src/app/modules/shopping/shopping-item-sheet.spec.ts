@@ -1,0 +1,223 @@
+import { signal, type Type } from '@angular/core';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { SessionState } from '../../core/session/session-state';
+import { ShoppingActions } from './shopping-actions';
+import { ShoppingEconomizeApi } from './shopping-economize-api';
+import { ShoppingListPage } from './shopping-list.page';
+import { ShoppingMarketPage } from './shopping-market.page';
+import { marketRows, openPurchase, type MarketRow } from './shopping-model';
+import { ShoppingSession } from './shopping-session';
+import type { ShoppingStore } from './shopping-store';
+import { storeBench, type StoreBench } from './shopping-test-kit';
+
+describe('Compras: the item sheet', () => {
+  let bench: StoreBench;
+  let store: ShoppingStore;
+  let el: HTMLElement;
+  let fixture: ComponentFixture<unknown>;
+
+  beforeEach(async () => {
+    bench = storeBench();
+    store = await bench.open();
+    await store.enqueue('product', 'milk', { name: 'Leite' });
+    await store.enqueue('listItem', 'li-milk', { productId: 'milk', quantity: 2, needed: true });
+    await store.settled();
+  });
+
+  afterEach(() => bench.close());
+
+  async function mount<T>(component: Type<T>): Promise<void> {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        ShoppingActions,
+        { provide: ShoppingSession, useValue: { store: signal(store) } },
+        { provide: SessionState, useValue: { role: signal('guest') } },
+        {
+          provide: ShoppingEconomizeApi,
+          useValue: { advice: async () => ({ available: false, reason: 'disabled' }) },
+        },
+      ],
+    });
+    const created = TestBed.createComponent(component);
+    fixture = created as ComponentFixture<unknown>;
+    el = created.nativeElement as HTMLElement;
+    await settle();
+  }
+
+  async function settle(): Promise<void> {
+    for (let round = 0; round < 8; round++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await store.settled();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+  }
+
+  const dialog = (): HTMLDialogElement => el.querySelector('dialog')!;
+
+  const field = (selector: string): HTMLInputElement =>
+    el.querySelector<HTMLInputElement>(selector)!;
+
+  async function click(selector: string, label = ''): Promise<void> {
+    const found = Array.from(el.querySelectorAll<HTMLButtonElement>(selector)).find((candidate) =>
+      candidate.textContent?.replace(/\s+/g, ' ').trim().startsWith(label),
+    );
+    if (!found) throw new Error(`no button "${selector} ${label}"`);
+    found.click();
+    await settle();
+  }
+
+  function type(selector: string, value: string): void {
+    const input = field(selector);
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+  }
+
+  async function save(): Promise<void> {
+    dialog().querySelector('form')!.dispatchEvent(new Event('submit'));
+    await settle();
+  }
+
+  const row = (): MarketRow =>
+    marketRows(store.snapshot(), openPurchase(store.snapshot())!).find(
+      (candidate) => candidate.product.id === 'milk',
+    )!;
+
+  /** A change that arrives while the sheet is open. */
+  async function news(type: string, id: string, payload: Record<string, unknown>): Promise<void> {
+    await store.enqueue(type as 'purchaseItem', id, payload, openPurchase(store.snapshot())?.id);
+    await settle();
+  }
+
+  async function openMarketSheet(): Promise<void> {
+    await mount(ShoppingMarketPage);
+    await click('button.choice', 'Usar a Lista');
+    await click('button.price');
+  }
+
+  describe('typed values', () => {
+    it('keeps the typed price when the category changes or the feed brings news', async () => {
+      await openMarketSheet();
+      type('#shopping-sheet-price', '7,30');
+      type('#shopping-sheet-quantity', '5');
+
+      await click('dialog button.chip', 'Padaria');
+      expect(field('#shopping-sheet-price').value).toBe('7,30');
+      expect(field('#shopping-sheet-quantity').value).toBe('5');
+
+      await news('product', 'milk', { name: 'Leite fresco' });
+      expect(dialog().textContent).toContain('Leite fresco');
+      expect(field('#shopping-sheet-price').value).toBe('7,30');
+      expect(field('#shopping-sheet-quantity').value).toBe('5');
+
+      await save();
+      expect(row()).toMatchObject({ quantity: 5, unitPrice: 7.3 });
+    });
+
+    it('keeps the typed quantity in the list when the category changes', async () => {
+      await mount(ShoppingListPage);
+      await click('button.open');
+      type('#shopping-sheet-quantity', '5');
+
+      await click('dialog button.chip', 'Padaria');
+
+      expect(field('#shopping-sheet-quantity').value).toBe('5');
+    });
+
+    it('fills the fields again when the sheet opens again', async () => {
+      await openMarketSheet();
+      type('#shopping-sheet-price', '7,30');
+      await click('dialog button[type="submit"]');
+      expect(dialog().hasAttribute('open')).toBe(false);
+      await news('purchaseItem', row().lineId!, {
+        productId: 'milk',
+        quantity: 4,
+        unitPrice: 8,
+        picked: false,
+      });
+
+      await click('button.price');
+
+      expect(field('#shopping-sheet-price').value).toBe('8,00');
+      expect(field('#shopping-sheet-quantity').value).toBe('4');
+    });
+  });
+
+  describe('a promotion without a regular price', () => {
+    it('keeps the promotion of a line when only the quantity changes', async () => {
+      await mount(ShoppingMarketPage);
+      await click('button.choice', 'Usar a Lista');
+      type('input[name="entry"]', 'leite 5,49 promo');
+      el.querySelector('form.ui-action-bar')!.dispatchEvent(new Event('submit'));
+      await settle();
+      const note = row().promoNote;
+      expect(note).toBeTruthy();
+
+      await click('button.price');
+      type('#shopping-sheet-quantity', '3');
+      await save();
+
+      expect(row()).toMatchObject({ quantity: 3, unitPrice: 5.49, promoNote: note });
+    });
+  });
+
+  describe('when the item goes away', () => {
+    it('closes the sheet when its item leaves the purchase', async () => {
+      await openMarketSheet();
+      await click('dialog button[type="submit"]');
+      await news('purchaseItem', 'line-milk', { productId: 'milk', quantity: 2, picked: false });
+      await click('button.price');
+      expect(dialog().hasAttribute('open')).toBe(true);
+
+      await news('purchaseItem', row().lineId!, {
+        productId: 'milk',
+        quantity: 2,
+        picked: false,
+        deleted: true,
+      });
+      await news('listItem', 'li-milk', { productId: 'milk', quantity: 2, needed: false });
+      expect(dialog().hasAttribute('open')).toBe(false);
+
+      await news('listItem', 'li-milk', { productId: 'milk', quantity: 2, needed: true });
+      expect(dialog().hasAttribute('open')).toBe(false);
+    });
+
+    it('does not open the sheet by itself in a later purchase', async () => {
+      await openMarketSheet();
+
+      await TestBed.inject(ShoppingActions).finish(0, null);
+      await settle();
+      await click('button.choice', 'Começar do Zero');
+      await news('purchaseItem', 'line-later', { productId: 'milk', quantity: 1, picked: false });
+
+      expect(dialog().hasAttribute('open')).toBe(false);
+    });
+
+    it('closes the sheet when the feed swaps the purchase in one page', async () => {
+      await openMarketSheet();
+      const [current] = bench.server.rowsOf('purchase');
+
+      bench.server.put('purchase', current.id, { ...current.payload, status: 'closed' });
+      bench.server.put('purchase', 'next-purchase', { ...current.payload, status: 'open' });
+      await store.sync();
+      await settle();
+
+      expect(openPurchase(store.snapshot())?.id).toBe('next-purchase');
+      expect(dialog().hasAttribute('open')).toBe(false);
+    });
+
+    it('closes the list sheet when its item leaves the list', async () => {
+      await mount(ShoppingListPage);
+      await click('button.open');
+
+      await news('listItem', 'li-milk', { productId: 'milk', quantity: 2, needed: false });
+      expect(dialog()?.hasAttribute('open') ?? false).toBe(false);
+
+      await news('listItem', 'li-milk', { productId: 'milk', quantity: 2, needed: true });
+      expect(dialog().hasAttribute('open')).toBe(false);
+    });
+  });
+});

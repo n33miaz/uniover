@@ -1,5 +1,12 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ShoppingActions } from './shopping-actions';
 import { ShoppingAdviceCard } from './shopping-advice-card';
@@ -51,9 +58,11 @@ export class ShoppingMarketPage {
   protected readonly editingBudget = signal(false);
   protected readonly closing = signal(false);
   protected readonly lastAdded = signal<string | null>(null);
-  protected readonly open = signal<{ readonly productId: string; readonly price: boolean } | null>(
-    null,
-  );
+  protected readonly open = signal<{
+    readonly purchaseId: string;
+    readonly productId: string;
+    readonly price: boolean;
+  } | null>(null);
 
   protected readonly purchase = this.actions.purchase;
   protected readonly listCount = computed(() => neededCount(this.actions.snapshot()));
@@ -107,12 +116,26 @@ export class ShoppingMarketPage {
   });
   protected readonly sheetItem = computed<MarketRow | null>(() => {
     const open = this.open();
-    const row = open
-      ? this.rows().find((candidate) => candidate.product.id === open.productId)
-      : null;
+    const row =
+      open && open.purchaseId === this.purchase()?.id
+        ? this.rows().find((candidate) => candidate.product.id === open.productId)
+        : null;
     return row ?? null;
   });
   protected readonly sheetPrice = computed(() => this.open()?.price ?? false);
+
+  constructor() {
+    // Item ou compra que sumiu fecha a folha de vez: ela não reabre quando o produto voltar.
+    effect(() => {
+      if (this.open() && !this.sheetItem()) this.open.set(null);
+    });
+  }
+
+  protected openSheet(row: MarketRow): void {
+    const purchase = this.purchase();
+    if (purchase)
+      this.open.set({ purchaseId: purchase.id, productId: row.product.id, price: true });
+  }
 
   protected money(value: number | null | undefined): string {
     return formatMoney(value ?? 0);

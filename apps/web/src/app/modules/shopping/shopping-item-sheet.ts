@@ -13,7 +13,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
+import { closeDialog, leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
 import type { PriceChange } from './shopping-actions';
 import {
   CATEGORY_KEYS,
@@ -107,12 +107,20 @@ export class ShoppingItemSheet {
     return each === null ? null : formatMoney(each);
   });
 
+  private readonly productId = computed(() => this.item()?.product.id ?? null);
+  /** O texto que a promoção já tinha: salvar sem mexer nela não o troca. */
+  private keptNote: string | null = null;
+
   constructor() {
-    // Cada item que abre recomeça os campos com o que a linha tem.
+    // Os campos só recomeçam quando a folha abre ou o produto muda: notícia do feed não apaga o que foi digitado.
     effect(() => {
-      const item = this.item();
+      this.productId();
       untracked(() => {
-        if (!item) return;
+        const item = this.item();
+        if (!item) {
+          this.dismiss();
+          return;
+        }
         this.reset(item);
         this.open();
       });
@@ -206,19 +214,27 @@ export class ShoppingItemSheet {
     );
   }
 
+  /** O item sumiu: não sobra um modal vazio. Uma saída já em andamento termina sozinha. */
+  private dismiss(): void {
+    const dialog = this.dialog()?.nativeElement;
+    if (dialog && !dialog.classList.contains('closing')) closeDialog(dialog);
+  }
+
   private reset(item: SheetItem): void {
     this.error.set(null);
     this.quantity.set(String(item.quantity).replace('.', ','));
-    const note = item.promoNote ?? null;
+    const note = item.promoNote || null;
+    const hasRegular = item.regularPrice !== null && item.regularPrice !== undefined;
     const kind: PromoKind =
-      note === TAKE_PAY['3x2'].note
+      hasRegular && note === TAKE_PAY['3x2'].note
         ? '3x2'
-        : note === TAKE_PAY['2x1'].note
+        : hasRegular && note === TAKE_PAY['2x1'].note
           ? '2x1'
-          : item.regularPrice !== null && item.regularPrice !== undefined
+          : hasRegular || note
             ? 'lower'
             : 'off';
     this.promo.set(kind);
+    this.keptNote = kind === 'lower' ? note : null;
     // Na "leve N pague M" o campo mostra o preço da etiqueta (o normal); a conta do que sai por unidade é refeita.
     this.price.set(
       moneyField(kind === '3x2' || kind === '2x1' ? item.regularPrice : item.unitPrice),
@@ -259,7 +275,7 @@ export class ShoppingItemSheet {
       return {
         unitPrice: typed,
         regularPrice: regular ?? null,
-        promoNote: $localize`:@@shopping.promo.lower:preço de promoção`,
+        promoNote: this.keptNote ?? $localize`:@@shopping.promo.lower:preço de promoção`,
       };
     }
     return { unitPrice: typed };
