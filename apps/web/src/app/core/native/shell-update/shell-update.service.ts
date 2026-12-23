@@ -4,7 +4,6 @@ import { NativeShell } from '../native-shell';
 // The query keeps the service worker's precached copy from answering: the file has to come from the site.
 const RELEASE_FILE = '/app-shell.json?fresh';
 const CHECK_INTERVAL_MS = 60 * 60 * 1000;
-const DISMISSED_KEY = 'uniover.app-shell.dismissed';
 const VERSION = /^\d+\.\d+\.\d+$/;
 
 export interface ShellRelease {
@@ -32,27 +31,21 @@ export function parseShellRelease(body: unknown): ShellRelease | null {
 }
 
 /**
- * Tells whether the installed Android app is older than the published one. The site updates itself inside the app; the
- * APK does not, and a person who installed it outside a store has no other way to hear about a new one.
+ * Tells whether the installed Android app is too old to work with the site. The site updates itself inside the app, so an
+ * older app that still works says nothing; below the published minimum only a new download helps.
  */
 @Injectable({ providedIn: 'root' })
 export class ShellUpdate {
   private readonly version = inject(NativeShell).shellVersion;
   private readonly doc = inject(DOCUMENT);
   private readonly release = signal<ShellRelease | null>(null);
-  private readonly dismissed = signal(this.readDismissed());
   private checkedAt = -Infinity;
 
-  /** What to tell the person, or `null`. A required update cannot be dismissed. */
+  /** Where to download the new app when this one is below the minimum, or `null`. */
   readonly notice = computed(() => {
     const release = this.release();
     if (!release || this.version === null) return null;
-    const required = compareVersions(this.version, release.minimum) < 0;
-    if (!required) {
-      if (compareVersions(this.version, release.latest) >= 0) return null;
-      if (this.dismissed() === release.latest) return null;
-    }
-    return { url: release.url, required };
+    return compareVersions(this.version, release.minimum) < 0 ? { url: release.url } : null;
   });
 
   constructor() {
@@ -67,16 +60,6 @@ export class ShellUpdate {
     void this.check();
   }
 
-  dismiss(): void {
-    const latest = this.release()?.latest ?? null;
-    this.dismissed.set(latest);
-    try {
-      if (latest) this.doc.defaultView?.sessionStorage.setItem(DISMISSED_KEY, latest);
-    } catch {
-      // Without storage the choice lasts until the page reloads.
-    }
-  }
-
   private async check(): Promise<void> {
     if (Date.now() - this.checkedAt < CHECK_INTERVAL_MS) return;
     this.checkedAt = Date.now();
@@ -85,14 +68,6 @@ export class ShellUpdate {
       if (response.ok) this.release.set(parseShellRelease(await response.json()));
     } catch {
       // Offline or not JSON: what was already known stays.
-    }
-  }
-
-  private readDismissed(): string | null {
-    try {
-      return this.doc.defaultView?.sessionStorage.getItem(DISMISSED_KEY) ?? null;
-    } catch {
-      return null;
     }
   }
 }

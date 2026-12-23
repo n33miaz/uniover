@@ -12,9 +12,9 @@ import {
 import { PwaUpdateService } from './pwa-update.service';
 
 /**
- * Aviso de versão nova. Por padrão a atualização é automática com a tela parada e a faixa só aparece enquanto a versão nova
- * espera a pessoa terminar o que está fazendo; com `SHOW_UPDATE_NOTICE` ligado aparece sempre que há versão nova. A faixa
- * abre e fecha empurrando a tela (ver `ui-collapse` em styles.css), sem salto.
+ * Aviso de versão nova. Por padrão nunca aparece: a atualização entra sozinha num momento seguro. Só com `SHOW_UPDATE_NOTICE`
+ * ligado (diagnóstico e testes do toque) a faixa abre, sempre que há versão nova; ela abre e fecha empurrando a tela (ver
+ * `ui-collapse` em styles.css), sem salto.
  */
 @Component({
   selector: 'app-update-banner',
