@@ -174,6 +174,44 @@ public sealed class PreferencesTests(PostgresFixture postgres)
         body.GetProperty("home").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    [Fact]
+    public async Task OmittedFields_TakeTheirDefaults_InsteadOfKeepingTheSavedValues()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var owner = await app.LoginAsync();
+
+        // Sem `enabled`, o módulo fica escondido.
+        using var save = await PutAsync(app, owner.AccessToken, new { baseVersion = 0, home = new[] { new { id = "tv" } } });
+        save.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var read = await app.GetAsync(Route, owner.AccessToken);
+        var entry = (await IdentityApp.JsonAsync(read)).GetProperty("home").EnumerateArray().Should().ContainSingle().Subject;
+        entry.GetProperty("id").GetString().Should().Be("tv");
+        entry.GetProperty("enabled").GetBoolean().Should().BeFalse();
+
+        // O PUT substitui tudo: sem `home` não é "não mexer", é voltar ao padrão.
+        using var bare = await PutAsync(app, owner.AccessToken, new { baseVersion = 1 });
+        bare.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var reread = await app.GetAsync(Route, owner.AccessToken);
+        var body = await IdentityApp.JsonAsync(reread);
+        body.GetProperty("version").GetInt32().Should().Be(2);
+        body.GetProperty("home").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task LargestAcceptedList_AndLongestId_RoundTrip()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var ids = Enumerable.Range(0, 31).Select(i => $"m{i}").Prepend(new string('a', 40)).ToArray();
+
+        using var save = await PutAsync(app, owner.AccessToken, new { baseVersion = 0, home = Home([.. ids.Select(id => (id, true))]) });
+        save.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var read = await app.GetAsync(Route, owner.AccessToken);
+        (await IdentityApp.JsonAsync(read)).GetProperty("home").EnumerateArray().Select(e => e.GetProperty("id").GetString())
+            .Should().Equal(ids);
+    }
+
     public static TheoryData<string, object?> InvalidBodies => new()
     {
         { "sem a versão", new { home = new[] { new { id = "tv", enabled = true } } } },
