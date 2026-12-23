@@ -225,9 +225,13 @@ function Remove-FirewallRules {
         $others = @($present | Where-Object { $_ -ne $shared -and $_ -ne $own })
         $leaving = @($present | Where-Object { $_ -eq $own -or ($_ -eq $shared -and $others.Count -eq 0) })
         if ($leaving.Count -eq 0) { return }
-        $command = "try { Remove-NetFirewallRule -Name '" + ($leaving -join "','") + "' -ErrorAction Stop; exit 0 } catch { exit 4 }"
+        # O bloco elevado comeca pelas pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
+        $command = @'
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+try { Remove-NetFirewallRule -Name '__RULES__' -ErrorAction Stop; exit 0 } catch { exit 4 }
+'@.Replace('__RULES__', ($leaving -join "','"))
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
-        $systemShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
         $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
         if ($process.ExitCode -eq 0) { return 'Regras do UniOver removidas do Firewall do Windows.' }
         return ('Regras do Firewall mantidas (codigo ' + $process.ExitCode + ').')

@@ -363,3 +363,201 @@ def test_one_more_use_inside_an_allowed_function_is_refused(tmp_path: Path) -> N
     assert refused(tmp_path) == []
     _write(tmp_path, "src/uniover_agent/main.py", head + "    presence.install()\n" * (limit + 1))
     assert len(refused(tmp_path)) == limit + 1
+
+
+# --- What runs elevated starts by choosing where modules come from ---
+
+# Only the module folders of Windows PowerShell itself, with no command: the first command that is
+# not built in loads a module from the path in force at that moment.
+MODULE_PATH: Final = (
+    r"$env:PSModulePath = $PSHOME + '\Modules;' + "
+    r"[Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'"
+)
+INSTALLER: Final = AGENT.parent / "windows-installer"
+
+_SCRIPT_NAME = re.compile(r"[\w.-]+\.ps1", re.IGNORECASE)
+_SCRIPT_IN_SCRIPT = re.compile(r"['\"\\/]([\w.-]+\.ps1)['\"]", re.IGNORECASE)
+_PARAM = re.compile(r"\s*(?:\[[^\]]*\]\s*)*param\s*\(", re.IGNORECASE)
+_STRING = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"`]|`.|\"\")*\"", re.DOTALL)
+_NOT_LITERAL = re.compile(r"=(?!\s*(?:['\d]|\$true\b|\$false\b))|\{", re.IGNORECASE)
+_REQUIRES = re.compile(r"^\s*#requires\b.*-(?:modules?|pssnapin)\b", re.IGNORECASE | re.MULTILINE)
+_ENCODED = re.compile(r"-EncodedCommand['\"]?\s*,?\s*\$(\w+)", re.IGNORECASE)
+_ELEVATING_PROGRAM = re.compile(
+    r"\brunas\b|\brequireAdministrator\b|\bhighestAvailable\b", re.IGNORECASE
+)
+
+
+def _code(text: str) -> str:
+    """The PowerShell text without its comments, with the same number of lines."""
+    return _POWERSHELL.sub(lambda m: m["keep"] or "\n" * m[0].count("\n"), text)
+
+
+def _early_code(text: str) -> str | None:
+    """What an elevated text runs before it sets the module path, or None when nothing does."""
+    if _REQUIRES.search(text):
+        return "#Requires loads a module"
+    code = _code(text)
+    if opening := _PARAM.match(code):
+        # Same length, so the positions still hold; no parenthesis of a string is counted.
+        plain = _STRING.sub(lambda m: "'" * len(m[0]), code)
+        depth, end = 1, opening.end()
+        while depth and end < len(plain):
+            depth += {"(": 1, ")": -1}.get(plain[end], 0)
+            end += 1
+        if _NOT_LITERAL.search(plain[opening.end() : end]) or '"' in code[opening.end() : end]:
+            return "a parameter that is not a plain value"
+        code = code[end:]
+    first = code.strip().partition("\n")[0].strip()
+    return None if first == MODULE_PATH else first or "nothing sets it"
+
+
+def _elevated_scripts(root: Path) -> set[Path]:
+    """The scripts named by the modules that elevate, and the scripts those name in turn."""
+    names: set[str] = set()
+    for file in {use.file for use in uses(root) if use.rule in {VERB, ELEVATOR}}:
+        if file.endswith(".py"):
+            tree = ast.parse((root / file).read_text(encoding="utf-8-sig"))
+            names |= {
+                node.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and _SCRIPT_NAME.fullmatch(node.value)
+            }
+    found: set[Path] = set()
+    while names:
+        path = root / "tools" / names.pop()
+        if path not in found and path.is_file():
+            found.add(path)
+            names |= set(_SCRIPT_IN_SCRIPT.findall(_code(path.read_text(encoding="utf-8-sig"))))
+    return found
+
+
+def _inline_block(code: str, verb: int) -> str | None:
+    """The text given to the elevated PowerShell opened at `verb`, or None when it is not a literal
+    here-string: then nobody can tell from the source what runs."""
+    statement = re.match(r"(?:`\r?\n|[^\n])*", code[verb:])
+    encoded = _ENCODED.search(statement[0]) if statement else None
+    if not encoded:
+        return None
+    before = code[:verb]
+    source = rf"\${encoded[1]}\s*=[^\n]*GetBytes\(\$(\w+)\)"
+    made = list(re.finditer(source, before, re.IGNORECASE))
+    if not made:
+        return None
+    before = before[: made[-1].start()]
+    # The last here-string of that name; a later assignment may only fill in its own values.
+    name = re.escape(made[-1][1])
+    values = list(re.finditer(rf"\${name}\s*=(?!=)\s*([^\n]*)", before, re.IGNORECASE))
+    while values and re.match(rf"\${name}\.Replace\(", values[-1][1], re.IGNORECASE):
+        values.pop()
+    if not values:
+        return None
+    block = re.match(r"@'[ \t]*\r?\n(.*?)\n'@", before[values[-1].start(1) :], re.DOTALL)
+    return block[1] if block else None
+
+
+def _elevated_texts(root: Path) -> dict[str, str | None]:
+    """Everything of the agent that runs as administrator: place -> text."""
+    texts: dict[str, str | None] = {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8-sig")
+        for path in _elevated_scripts(root)
+    }
+    for path in _shipped(root):
+        if path.suffix.lower() in {".ps1", ".psm1"}:
+            code = _code(path.read_text(encoding="utf-8-sig"))
+            for verb in _VERB.finditer(code):
+                line = code.count("\n", 0, verb.start()) + 1
+                place = f"{path.relative_to(root).as_posix()}:{line}"
+                texts[place] = _inline_block(code, verb.start())
+    return texts
+
+
+def early(root: Path) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for place, text in _elevated_texts(root).items():
+        reason = "the elevated text cannot be read" if text is None else _early_code(text)
+        if reason:
+            found[place] = reason
+    return found
+
+
+def test_everything_elevated_sets_the_module_path_before_any_command() -> None:
+    found = early(AGENT)
+    assert not found, "Set $env:PSModulePath first (see MODULE_PATH):\n" + "\n".join(
+        f"{place}: {reason}" for place, reason in sorted(found.items())
+    )
+
+
+def test_the_elevated_texts_are_found() -> None:
+    # A blind reader would approve everything.
+    places = [place.partition(":")[0] for place in _elevated_texts(AGENT)]
+    assert {
+        "tools/install-presence.ps1",
+        "tools/install-desktop.ps1",
+        "tools/unlock-trust.ps1",
+        "tools/uninstall-windows.ps1",
+    } <= set(places)
+    assert places.count("tools/install-windows.ps1") >= 2
+
+
+def test_the_windows_installer_starts_nothing_elevated() -> None:
+    files = [
+        path
+        for path in INSTALLER.rglob("*")
+        if path.suffix.lower() in {".cs", ".ps1", ".manifest"} and path.is_file()
+    ]
+    assert files
+    assert not [
+        path.name
+        for path in files
+        if _ELEVATING_PROGRAM.search(path.read_text(encoding="utf-8-sig"))
+    ]
+
+
+_LAUNCH = (
+    "$e = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c))\n"
+    "Start-Process $s -Verb RunAs -ArgumentList @('-EncodedCommand', $e)\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        (f"# why\n[CmdletBinding()]\nparam([string]$A = ')')\n\n# why\n{MODULE_PATH}\nX\n", True),
+        (f"{MODULE_PATH}\nX\n", True),
+        (f"Set-StrictMode -Version Latest\n{MODULE_PATH}\n", False),
+        (f"param([string]$A = (Get-Location))\n{MODULE_PATH}\n", False),
+        (f'param([string]$A = "$(Get-Location)")\n{MODULE_PATH}\n', False),
+        (f"param([ValidateScript({{ Test-Path $_ }})]$A)\n{MODULE_PATH}\n", False),
+        (f"#Requires -Modules NetSecurity\n{MODULE_PATH}\n", False),
+        (f"# {MODULE_PATH}\nX\n", False),
+        (f"{MODULE_PATH} + ';' + (Get-Location)\n", False),
+        ("", False),
+    ],
+)
+def test_only_the_module_path_may_come_first(text: str, ok: bool) -> None:
+    assert (_early_code(text) is None) is ok
+
+
+@pytest.mark.parametrize(
+    ("script", "ok"),
+    [
+        (f"$c = @'\n{MODULE_PATH}\nX\n'@\n{_LAUNCH}", True),
+        (f"$c = @'\n{MODULE_PATH}\nX __A__\n'@\n$c = $c.Replace('__A__', $a)\n{_LAUNCH}", True),
+        (f"$c = @'\nX\n{MODULE_PATH}\n'@\n{_LAUNCH}", False),
+        (f"$c = @'\n{MODULE_PATH}\n'@\n$c = 'X; ' + $c\n{_LAUNCH}", False),
+        (f"$c = 'X'\n{_LAUNCH}", False),
+        ("Start-Process $s -Verb RunAs -ArgumentList @('-File', $f)\n", False),
+    ],
+)
+def test_an_inline_block_is_read_from_its_launch(tmp_path: Path, script: str, ok: bool) -> None:
+    _write(tmp_path, "tools/sample.ps1", script)
+    assert (early(tmp_path) == {}) is ok
+
+
+def test_a_new_elevated_script_is_found_by_itself(tmp_path: Path) -> None:
+    _write(tmp_path, ADAPTER, "NAME = 'new.ps1'\nShellElevator().run(NAME, [])\n")
+    _write(tmp_path, "tools/new.ps1", f"{MODULE_PATH}\n. (Join-Path $PSScriptRoot 'other.ps1')\n")
+    _write(tmp_path, "tools/other.ps1", "Get-Item .\n")
+    assert early(tmp_path) == {"tools/other.ps1": "Get-Item ."}

@@ -1185,9 +1185,13 @@ function Remove-FirewallRules {
         $others = @($present | Where-Object { $_ -ne $shared -and $_ -ne $own })
         $leaving = @($present | Where-Object { $_ -eq $own -or ($_ -eq $shared -and $others.Count -eq 0) })
         if ($leaving.Count -eq 0) { return }
-        $command = "try { Remove-NetFirewallRule -Name '" + ($leaving -join "','") + "' -ErrorAction Stop; exit 0 } catch { exit 4 }"
+        # O bloco elevado comeca pelas pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
+        $command = @'
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+try { Remove-NetFirewallRule -Name '__RULES__' -ErrorAction Stop; exit 0 } catch { exit 4 }
+'@.Replace('__RULES__', ($leaving -join "','"))
         $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
-        $systemShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
         $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
         if ($process.ExitCode -eq 0) { return 'Regras do UniOver removidas do Firewall do Windows.' }
         return ('Regras do Firewall mantidas (codigo ' + $process.ExitCode + ').')
@@ -1276,7 +1280,9 @@ function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-a
     # Devolve uma linha sobre os ajustes; a do servico fica em $script:desktopLine.
     $nothing = 'Nenhum ajuste do Windows foi pedido.'
     if (-not $Grants -and -not $Desktop) { return $nothing }
+    # A primeira instrucao deixa so as pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
     $elevated = @'
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
 $ErrorActionPreference = 'Continue'
 $failed = 0
 $known = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall')
@@ -1284,8 +1290,8 @@ $asked = @('__GRANTS__' -split ',' | Where-Object { $_ })
 $grants = @($asked | Where-Object { $known -ccontains $_ })
 if ($grants.Count -ne $asked.Count) { $failed = $failed -bor 16 }
 # Caminho absoluto: elevado, nada pode ser achado pelo PATH (uma pasta de usuario antes de System32 poria um
-# powercfg.exe qualquer rodando como administrador). SystemRoot e definido pelo Windows e aponta para a instalacao dele.
-$powercfg = Join-Path $env:SystemRoot 'System32\powercfg.exe'
+# powercfg.exe qualquer rodando como administrador). A pasta vem do Windows, nao de uma variavel de ambiente.
+$powercfg = [Environment]::SystemDirectory + '\powercfg.exe'
 # Na tomada o PC nao suspende nem hiberna (o agente precisa dele acordado); a tela pode apagar.
 if ($grants -ccontains 'power-ac') {
     & $powercfg /change standby-timeout-ac 0
@@ -1359,7 +1365,7 @@ exit $failed
     $elevated = $elevated.Replace('__GRANTS__', $names).Replace('__DESKTOP__', $Desktop).Replace('__DIRECT_RULE__', $directRule).Replace('__AGENT_PYTHON__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($AgentPython))
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($elevated))
     # Tambem o PowerShell que sobe elevado vem de um caminho absoluto, nunca do PATH.
-    $systemShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
     try {
         $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait:(-not $Desktop) -PassThru -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
     }
