@@ -130,7 +130,9 @@ internal sealed class TvShareLinksHandler(
 
         if (!await db.TvMembers.AnyAsync(m => m.TvId == tv.Id && m.UserId == userId, cancellationToken))
         {
-            db.TvMembers.Add(TvMember.Create(tv.Id, userId, now));
+            var member = TvMember.Create(tv.Id, userId, now, TvMemberSources.Link, link.CreatedBy);
+            db.TvMembers.Add(member);
+            TvMembershipLedger.Record(db, TvCommandNames.MemberAdd, [member], userId, origin.Client, now);
             await TvMembershipLedger.ReconcileAsync(db, tv.Id, [], [userId], now, cancellationToken);
             await TvMembershipLedger.TrackRemovalsAsync(db, tv.Id, [], [userId], now, cancellationToken);
         }

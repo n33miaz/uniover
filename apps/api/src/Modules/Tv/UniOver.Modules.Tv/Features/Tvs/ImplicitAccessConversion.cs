@@ -231,7 +231,7 @@ internal sealed partial class ImplicitAccessConversion(
                 .ToListAsync(cancellationToken))
             .Select(s => (s.TvId, s.UserId)).ToHashSet();
 
-        var created = 0;
+        var created = new List<TvMember>();
         foreach (var account in accounts)
         {
             // The rule that ends here: an account with the TV module and no membership used the default TV, unless it had the mark.
@@ -254,16 +254,17 @@ internal sealed partial class ImplicitAccessConversion(
                     continue;
                 }
 
-                var member = TvMember.Create(tv.Id, account.UserId, now);
+                var member = TvMember.Create(tv.Id, account.UserId, now, TvMemberSources.Conversion);
                 db.TvMembers.Add(member);
                 db.TvMemberConversions.Add(TvMemberConversion.Of(member));
-                created++;
+                created.Add(member);
             }
         }
 
+        TvMembershipLedger.Record(db, TvCommandNames.MemberAdd, created, actor: null, client: null, now);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return created;
+        return created.Count;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Última conversão do acesso implícito às TVs concluída: {Created} filiação(ões) criada(s).")]

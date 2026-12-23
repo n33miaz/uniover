@@ -43,9 +43,12 @@ internal sealed class PairedTvRegistrar(TimeProvider time) : IPairedTvRegistrar
             : null;
         var tv = ConfiguredTv.Create(name, registration.AgentSlug, registration.CanBeDefault && !hasDefault, registration.OwnerId, now);
         db.Tvs.Add(tv);
-        var members = registration.MemberIds.Distinct().ToList();
-        db.TvMembers.AddRange(members.Select(userId => TvMember.Create(tv.Id, userId, now)));
-        await TvMembershipLedger.ReconcileAsync(db, tv.Id, [], members, now, cancellationToken);
+        var members = registration.MemberIds.Distinct()
+            .Select(userId => TvMember.Create(tv.Id, userId, now, TvMemberSources.Pairing, registration.OwnerId)).ToList();
+        db.TvMembers.AddRange(members);
+        // The owner of the PC is who approved it. The address and the device are in the entry of the approval.
+        TvMembershipLedger.Record(db, TvCommandNames.MemberAdd, members, registration.OwnerId, client: null, now);
+        await TvMembershipLedger.ReconcileAsync(db, tv.Id, [], [.. members.Select(m => m.UserId)], now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         // Nothing to announce after the commit: a first membership takes no other TV away.

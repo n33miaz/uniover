@@ -65,7 +65,11 @@ internal sealed partial class GuestInviteTvsSharedHandler(
             db.TvMemberOptOuts.Add(TvMemberOptOut.Create(userId, now));
         }
 
-        db.TvMembers.AddRange(shared.Select(tvId => TvMember.Create(tvId, userId, now)));
+        var added = shared.Select(tvId => TvMember.Create(tvId, userId, now, TvMemberSources.Invite, integrationEvent.InvitedBy)).ToList();
+        db.TvMembers.AddRange(added);
+        // As with a share link, who acted is the account that accepted.
+        TvMembershipLedger.Record(db, TvCommandNames.MemberRemove, mistaken.Select(m => m.Member), userId, client: null, now);
+        TvMembershipLedger.Record(db, TvCommandNames.MemberAdd, added, userId, client: null, now);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

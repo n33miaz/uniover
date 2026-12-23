@@ -68,6 +68,31 @@ public class TvAuditNormalizerTests
         record.UserAgent.Should().Be(Client.UserAgent);
     }
 
+    [Theory]
+    [InlineData(TvCommandNames.MemberAdd)]
+    [InlineData(TvCommandNames.MemberRemove)]
+    public void AMembershipChange_NamesTheAccountItIsAbout(string command)
+    {
+        var person = Guid.NewGuid();
+        var entry = CommandAuditEntry.Create(User, null, command, $"person={person} source=manual granted-by={User}", true, null, null, Client, At);
+
+        var record = TvAuditNormalizer.Normalize(entry);
+
+        record.ActorId.Should().Be(User);
+        record.TargetUserId.Should().Be(person);
+    }
+
+    [Fact]
+    public void AnEntryWithNoAccount_HasNoActor_AndAnotherCommandHasNoTargetAccount()
+    {
+        var entry = CommandAuditEntry.Create(Guid.Empty, null, TvCommandNames.Text, $"person={User} ", true, null, null, Client, At);
+
+        var record = TvAuditNormalizer.Normalize(entry);
+
+        record.ActorId.Should().BeNull();
+        record.TargetUserId.Should().BeNull();
+    }
+
     [Fact]
     public void EveryCommandName_IsListedOnce()
     {

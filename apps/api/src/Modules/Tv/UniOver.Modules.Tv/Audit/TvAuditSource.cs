@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.SharedKernel.Audit;
 
@@ -46,6 +47,8 @@ internal static class TvAuditNormalizer
         TvCommandNames.ShareCreate,
         TvCommandNames.ShareRevoke,
         TvCommandNames.ShareAccept,
+        TvCommandNames.MemberAdd,
+        TvCommandNames.MemberRemove,
         TvCommandNames.AuditLimit,
     ];
 
@@ -62,9 +65,9 @@ internal static class TvAuditNormalizer
             entry.OccurredAt,
             Module,
             entry.Command,
-            entry.UserId,
+            entry.UserId == Guid.Empty ? null : entry.UserId,
             entry.Detail,
-            null,
+            TvMembershipLedger.PersonOf(entry),
             entry.Ok ? AuditOutcome.Success : AuditOutcome.Failure,
             entry.ErrorCode,
             entry.Ip,
@@ -141,7 +144,11 @@ internal sealed class TvAuditSource(TvDbContext db) : IAuditSource
 
         if (query.PersonId is { } person)
         {
-            commandRows = commandRows.Where(r => r.UserId == person);
+            // What the account did, or a membership that was given to it or taken from it.
+            var about = TvMembershipLedger.PersonPrefix(person);
+            commandRows = commandRows.Where(r => r.UserId == person
+                || ((r.Command == TvCommandNames.MemberAdd || r.Command == TvCommandNames.MemberRemove)
+                    && r.Detail != null && r.Detail.StartsWith(about)));
             removalRows = removalRows.Where(r => r.UserId == person);
         }
 
