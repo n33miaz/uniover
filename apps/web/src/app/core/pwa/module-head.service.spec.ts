@@ -64,18 +64,19 @@ function tabIcons() {
 }
 
 // O ícone da tela de início leva a versão do conteúdo (scripts/app-icons.mjs): é a URL que o iOS grava ao adicionar.
-function expected(prefix: string, name: string) {
+function expected(prefix: string, title: string, installedName = title) {
   const key = (prefix.slice(1) || 'root') as keyof typeof identity;
   expect(identity[key].appleTouchIcon).toMatch(/^\/(\w+\/)?apple-touch-icon\.png\?v=[0-9a-f]{10}$/);
   return {
     manifest: [`${prefix}/manifest.webmanifest`],
     touchIcon: [identity[key].appleTouchIcon],
-    title: name,
-    appTitle: [name],
+    title,
+    appTitle: [installedName],
   };
 }
 
-const ROOT = expected('', 'UniOver');
+// O app instalado da raiz tem nome próprio; o título da página segue a marca.
+const ROOT = expected('', 'UniOver', 'uniover');
 const TV = expected('/tv', 'UniOver TV');
 const TRAINING = expected('/treino', 'UniOver Treino');
 const PC = expected('/pc', 'UniOver PC');
@@ -174,6 +175,17 @@ describe('ModuleHeadService', () => {
       )
       .forEach((element) => element.remove());
     document.title = '';
+  });
+
+  it('the root installs as uniover while the page title keeps the brand', async () => {
+    seedServerHead('');
+    const { router } = setup('/');
+    expect(head().appTitle).toEqual(['uniover']);
+    expect(head().title).toBe('UniOver');
+    await router.navigateByUrl('/tv');
+    await router.navigateByUrl('/entrar');
+    expect(head().appTitle).toEqual(['uniover']);
+    expect(head().title).toBe('UniOver');
   });
 
   it('the tab icon follows the module, each link keeping its own format', async () => {

@@ -9,7 +9,9 @@ import { APP_IDENTITIES } from './app-identity';
 
 // Nomes de produto, não texto de tela: não passam pelo i18n. Têm de ser os `name` dos manifests em
 // `public/<módulo>/manifest.webmanifest` (o e2e confere), porque é o que o iOS grava ao "Adicionar à Tela de Início".
-const ROOT_PRODUCT_NAME = 'UniOver';
+const ROOT_INSTALLED_NAME = 'uniover';
+// O título da página da raiz segue a marca do site, não o nome do app instalado.
+const ROOT_PAGE_TITLE = 'UniOver';
 const MODULE_PRODUCT_NAMES: Record<ScopedModuleSlug, string> = {
   tv: 'UniOver TV',
   treino: 'UniOver Treino',
@@ -91,7 +93,8 @@ export class ModuleHeadService {
     try {
       const slug = moduleScopeOf(path);
       const prefix = slug ? `/${slug}` : '';
-      const name = slug ? MODULE_PRODUCT_NAMES[slug] : ROOT_PRODUCT_NAME;
+      const installedName = slug ? MODULE_PRODUCT_NAMES[slug] : ROOT_INSTALLED_NAME;
+      const title = slug ? MODULE_PRODUCT_NAMES[slug] : ROOT_PAGE_TITLE;
       this.setLink('manifest', `${prefix}/manifest.webmanifest`);
       // Com a versão do conteúdo, como o servidor escreve: um ícone novo é uma URL nova.
       this.setLink('apple-touch-icon', APP_IDENTITIES[slug ?? 'root'].appleTouchIcon);
@@ -100,9 +103,9 @@ export class ModuleHeadService {
       const tab = own ? `/${own}` : prefix;
       this.setLink('icon', `${tab}/favicon.svg`, '[type="image/svg+xml"]');
       this.setLink('icon', `${tab}/favicon-32.png`, '[type="image/png"]');
-      if (this.doc.title !== name) this.title.setTitle(name);
-      if (this.meta.getTag(`name="${APPLE_TITLE_META}"`)?.content !== name) {
-        this.meta.updateTag({ name: APPLE_TITLE_META, content: name });
+      if (this.doc.title !== title) this.title.setTitle(title);
+      if (this.meta.getTag(`name="${APPLE_TITLE_META}"`)?.content !== installedName) {
+        this.meta.updateTag({ name: APPLE_TITLE_META, content: installedName });
       }
     } catch {
       // Sem documento utilizável (teste, ambiente sem DOM): não há head para acertar.
