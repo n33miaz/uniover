@@ -18,6 +18,13 @@ site serves runs inside the app, so no Capacitor plugin should be added without 
 - `android/`: the native project. `MainActivity` opens App Links and shortcuts (TV, PC, Treino) inside the app and
   serves the offline page's files, which Capacitor does not serve when `server.url` is set.
 
+## Saving files
+
+A WebView ignores blob downloads, so `FilesPlugin` (`UniOverFiles.save`) writes the files the site builds. Capacitor
+exposes it to the site's origin and the packaged offline page only; on a WebView too old to restrict that, the
+plugin refuses to save. From Android 10 the file goes to Downloads; on 8 and 9 it goes to the app's own folder and
+the share sheet opens. No permission is requested.
+
 ## Test and build
 
 ```sh
@@ -42,6 +49,7 @@ debug key.
 | App id | `br.uniover.app` | `capacitor.config.js`, `android/app/build.gradle` |
 | User agent token | ` UniOverApp/<VERSION>` | `capacitor.config.js` (`android.appendUserAgent`) |
 | Passkeys in the WebView | `true` | `android/app/src/main/res/values/bools.xml` (`passkeys_in_webview`) |
+| Largest file saved from the site | 20 MB | `NATIVE_SAVE_MAX_BYTES` (web) |
 | Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
 
 Changing the origin also means updating the three addresses in `android/app/src/main/res/xml/shortcuts.xml`
