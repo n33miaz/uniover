@@ -40,7 +40,7 @@ let nextWeightSheetId = 0;
           [attr.aria-invalid]="error() ? 'true' : null"
           [attr.aria-describedby]="error() ? errorId : null"
           [value]="weightText()"
-          (input)="weightDraft.set($any($event.target).value)"
+          (input)="typeWeight($any($event.target).value)"
           (keydown.enter)="save()"
         />
       </div>
@@ -141,6 +141,12 @@ export class WeightSheet {
   constructor() {
     // Folha com texto ainda não salvo: a recarga automática de atualização espera.
     registerUnsavedWork(() => this.weightChanged() || this.dateChanged());
+  }
+
+  /** O peso novo fica no dia que a folha mostrava, mesmo que a meia-noite passe antes de salvar. */
+  protected typeWeight(value: string): void {
+    if (this.entry() === null) this.dateDraft.set(this.dateText());
+    this.weightDraft.set(value);
   }
 
   protected async save(): Promise<void> {

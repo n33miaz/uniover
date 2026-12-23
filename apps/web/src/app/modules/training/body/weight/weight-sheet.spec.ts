@@ -48,6 +48,23 @@ describe('WeightSheet', () => {
     expect(unsaved.hasUnsaved()).toBe(false);
   });
 
+  it('follows the new day until a weight is typed, then keeps the day it was typed on', async () => {
+    await open();
+    const day = el.querySelector<HTMLInputElement>('input[type="date"]')!;
+    const turnTo = (today: string) => {
+      fixture.componentRef.setInput('today', today);
+      fixture.detectChanges();
+    };
+
+    turnTo('2025-10-10');
+    expect(day.value).toBe('2025-10-10');
+
+    typeWeight('82,4');
+    turnTo('2025-10-11');
+    expect(day.value).toBe('2025-10-10');
+    expect(day.max).toBe('2025-10-11');
+  });
+
   describe('with an existing entry', () => {
     /** Um valor em cada campo que a medição guarda. */
     const FULL = {

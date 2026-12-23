@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { RouterLink } from '@angular/router';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { ProgressLineChart } from '../progress/charts/line-chart';
+import { CurrentDay } from '../shell/current-day';
 import { BodyMeasurementsSheet } from './measurements-sheet';
 import { BodyProfileSheet } from './profile-sheet';
 import { BodySection } from './body-section';
@@ -343,7 +344,7 @@ type BodyView = 'summary' | 'records' | 'photos';
     </div>
   `,
   styleUrl: './body.page.css',
-  providers: [BodyStore, BodyNoticeStore, WEIGHT_CHART_PROVIDER],
+  providers: [CurrentDay, BodyStore, BodyNoticeStore, WEIGHT_CHART_PROVIDER],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyPage {

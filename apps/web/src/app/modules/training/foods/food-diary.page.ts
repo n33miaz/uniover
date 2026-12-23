@@ -1,9 +1,17 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { FoodRepository, type OwnFoodDraft } from '../data/foods/food-repository';
 import type { LocalFood } from '../data/foods/food';
 import { MealRepository, type MealDraft } from '../data/meals/meal-repository';
 import { type LocalMealEntry, type MealType } from '../data/meals/meal';
+import { CurrentDay } from '../shell/current-day';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
 
 type EntryMode = 'food' | 'free';
@@ -42,7 +50,7 @@ type SearchState =
           type="button"
           class="day-step"
           (click)="moveDay(1)"
-          [disabled]="day() >= today"
+          [disabled]="day() >= today()"
           [attr.aria-label]="nextDayLabel"
           i18n
         >
@@ -443,13 +451,16 @@ type SearchState =
     </section>
   `,
   styleUrl: './food-diary.page.css',
+  providers: [CurrentDay],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FoodDiaryPage {
   private readonly meals = inject(MealRepository);
   private readonly foodRepository = inject(FoodRepository);
-  protected readonly today = this.meals.today();
-  protected readonly day = signal(this.today);
+  protected readonly today = inject(CurrentDay).today;
+  protected readonly day = signal(this.today());
+  /** O "hoje" que o diário acompanha: só muda de dia sozinho quem estava nele. */
+  private followedToday = this.day();
   protected readonly loaded = signal(false);
   protected readonly loadError = signal('');
   protected readonly entries = signal<LocalMealEntry[]>([]);
@@ -524,6 +535,18 @@ export class FoodDiaryPage {
       this.meals.revision();
       void this.loadDay();
     });
+    // O dia virou com o diário em "hoje": ele acompanha, assim que não houver nada sendo digitado. Um dia que a pessoa
+    // escolheu fica.
+    effect(() => {
+      const today = this.today();
+      const inUse = this.formInUse();
+      untracked(() => {
+        const following = this.day() === this.followedToday;
+        if (following && inUse) return;
+        this.followedToday = today;
+        if (following) this.day.set(today);
+      });
+    });
     effect(() => {
       this.foodRepository.revision();
       const query = this.query().trim();
@@ -587,9 +610,16 @@ export class FoodDiaryPage {
     ]);
   }
 
+  /** Há um lançamento sendo digitado, uma busca escrita ou uma refeição aberta para edição. */
+  private formInUse(): boolean {
+    return (
+      this.editingId() !== null || this.query().trim() !== '' || this.snapshot() !== this.baseline
+    );
+  }
+
   protected async changeDay(event: Event): Promise<void> {
     const requested = (event.target as HTMLInputElement).value;
-    this.day.set(requested && requested <= this.today ? requested : this.today);
+    this.day.set(requested && requested <= this.today() ? requested : this.today());
     this.resetForm();
     await this.loadDay();
   }
@@ -598,7 +628,7 @@ export class FoodDiaryPage {
     const date = new Date(`${this.day()}T12:00:00`);
     date.setDate(date.getDate() + offset);
     const next = localDate(date);
-    if (next > this.today) return;
+    if (next > this.today()) return;
     this.day.set(next);
     this.resetForm();
     await this.loadDay();
