@@ -23,8 +23,23 @@ internal sealed class TvStreamPublisher(IOptions<TvModuleOptions> options) : ITv
 
     public SseStreamOptions Options { get; } = options.Value.Sse;
 
-    public SseSubscription<object> Subscribe(Guid tvId, string userId, Func<IEnumerable<SseMessage<object>>> snapshot) =>
-        Stream(tvId).Subscribe(userId, snapshot);
+    // Weak: the broadcaster keeps the open ones alive, and a screen that left must not be held here.
+    private readonly List<WeakReference<SseSubscription<object>>> _unidentified = [];
+
+    public SseSubscription<object> Subscribe(Guid tvId, string userId, Func<IEnumerable<SseMessage<object>>> snapshot)
+    {
+        var subscription = Stream(tvId).Subscribe(userId, snapshot);
+        if (tvId == Guid.Empty)
+        {
+            lock (_unidentified)
+            {
+                _unidentified.RemoveAll(reference => !reference.TryGetTarget(out _));
+                _unidentified.Add(new WeakReference<SseSubscription<object>>(subscription));
+            }
+        }
+
+        return subscription;
+    }
 
     public void PublishState(TvState state) => PublishState(Guid.Empty, state);
 
@@ -40,12 +55,21 @@ internal sealed class TvStreamPublisher(IOptions<TvModuleOptions> options) : ITv
     public void PublishWatchdog(Guid tvId, TvWatchdogEntry entry) =>
         Stream(tvId).Publish(new SseMessage<object>(TvStreamEvents.Watchdog, entry));
 
-    public void AdoptUnidentifiedStream(Guid tvId)
+    public void CloseUnidentifiedStreams()
     {
-        if (tvId != Guid.Empty && _streams.TryGetValue(Guid.Empty, out var unidentified))
+        WeakReference<SseSubscription<object>>[] open;
+        lock (_unidentified)
         {
-            // O mesmo fluxo passa a responder pelos dois identificadores: quem já estava inscrito continua recebendo.
-            _streams.TryAdd(tvId, unidentified);
+            open = [.. _unidentified];
+            _unidentified.Clear();
+        }
+
+        foreach (var reference in open)
+        {
+            if (reference.TryGetTarget(out var subscription))
+            {
+                subscription.Close();
+            }
         }
     }
 

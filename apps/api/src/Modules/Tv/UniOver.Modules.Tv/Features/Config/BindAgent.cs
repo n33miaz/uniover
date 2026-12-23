@@ -11,6 +11,7 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
 using UniOver.SharedKernel;
@@ -73,6 +74,7 @@ internal sealed class BindAgentHandler(
     ITvStreamPublisher stream,
     TvConfigView view,
     TvLinkedAgents linked,
+    TvSelectionService selection,
     TimeProvider time,
     TvLinkWatcher watcher,
     ITvCleanupSettingsPublisher? cleanupPublisher = null,
@@ -112,7 +114,7 @@ internal sealed class BindAgentHandler(
         {
             attempt++;
             var existing = await db.Tvs.SingleOrDefaultAsync(t => t.IsDefault, cancellationToken);
-            if (!await CanBindAsync(command.Origin.UserId, existing?.AgentSlug, listing.Slug, cancellationToken))
+            if (!await CanBindAsync(command.Origin.UserId, existing, listing.Slug, cancellationToken))
             {
                 return null;
             }
@@ -188,14 +190,21 @@ internal sealed class BindAgentHandler(
     }
 
     /// <summary>
-    /// Keeping the PC the TV already has is not a change of PC. A first TV goes on a PC this account paired, and an existing
-    /// one only moves between PCs of the same account.
+    /// Keeping the PC the TV already has is not a change of PC, but it may rename the TV: the account has to see it, and the
+    /// administrator role alone does not count, as in the other cases. A first TV goes on a PC this account paired, and an
+    /// existing one only moves between PCs of the same account.
     /// </summary>
-    private async Task<bool> CanBindAsync(Guid userId, string? currentSlug, string newSlug, CancellationToken cancellationToken) =>
-        string.Equals(currentSlug, newSlug, StringComparison.Ordinal)
-        || (currentSlug is null
-            ? await linked.IsLinkedAsync(userId, newSlug, cancellationToken)
-            : await linked.CanMoveAsync(userId, currentSlug, newSlug, cancellationToken));
+    private async Task<bool> CanBindAsync(Guid userId, ConfiguredTv? current, string newSlug, CancellationToken cancellationToken)
+    {
+        if (current is null)
+        {
+            return await linked.IsLinkedAsync(userId, newSlug, cancellationToken);
+        }
+
+        return string.Equals(current.AgentSlug, newSlug, StringComparison.Ordinal)
+            ? await selection.ResolveAsync(userId, isOwner: false, current.Id, cancellationToken) is not null
+            : await linked.CanMoveAsync(userId, current.AgentSlug, newSlug, cancellationToken);
+    }
 
     /// <summary>
     /// O computador antigo para a manutenção que tinha agendada nesta TV e o novo recebe as preferências dela. Cada um é
@@ -241,7 +250,7 @@ internal sealed class BindAgentHandler(
     internal void AnnounceNewAgent(Guid tvId, string agentSlug)
     {
         watcher.Rebind(tvId, agentSlug);
-        stream.AdoptUnidentifiedStream(tvId);
+        stream.CloseUnidentifiedStreams();
         var online = presence.IsOnline(agentSlug);
         state.NoteOnline(agentSlug, online);
         var linkStale = options?.Value.LinkStale ?? new TvModuleOptions().LinkStale;

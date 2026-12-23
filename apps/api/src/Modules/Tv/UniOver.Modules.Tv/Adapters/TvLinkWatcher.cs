@@ -318,7 +318,7 @@ internal sealed partial class TvLinkWatcher(
                     var slug = current.AgentSlug;
                     if (current.IsDefault)
                     {
-                        stream.AdoptUnidentifiedStream(tvId);
+                        stream.CloseUnidentifiedStreams();
                     }
 
                     var view = ReadState(slug);

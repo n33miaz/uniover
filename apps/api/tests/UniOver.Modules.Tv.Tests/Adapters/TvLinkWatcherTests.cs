@@ -481,7 +481,7 @@ public class TvLinkWatcherTests
         var store = new InMemoryTvStateStore();
         var watcher = new TvLinkWatcher(store, presence, stream, Options.Create(new TvModuleOptions()), NullLogger<TvLinkWatcher>.Instance);
         var handler = new UniOver.Modules.Tv.Features.Config.BindAgentHandler(
-            null!, null!, null!, null!, store, presence, stream, null!, null!, TimeProvider.System, watcher: watcher);
+            null!, null!, null!, null!, store, presence, stream, null!, null!, null!, TimeProvider.System, watcher: watcher);
 
         handler.AnnounceNewAgent(_tvId, _agent);
         stream.Published.Should().ContainSingle();
@@ -502,7 +502,7 @@ public class TvLinkWatcherTests
         store.Apply(_agent, new TvStateSnapshot(TvStateText.PowerOn, 10, null, TvStateText.ConnectionHot, DateTimeOffset.UtcNow));
         var watcher = new TvLinkWatcher(store, presence, stream, Options.Create(new TvModuleOptions()), NullLogger<TvLinkWatcher>.Instance);
         var handler = new UniOver.Modules.Tv.Features.Config.BindAgentHandler(
-            null!, null!, null!, null!, store, presence, stream, null!, null!, TimeProvider.System, watcher: watcher,
+            null!, null!, null!, null!, store, presence, stream, null!, null!, null!, TimeProvider.System, watcher: watcher,
             options: Options.Create(new TvModuleOptions()));
 
         handler.AnnounceNewAgent(_tvId, _agent);
@@ -561,7 +561,7 @@ public class TvLinkWatcherTests
         var target = new UniOver.Modules.Tv.Features.Selection.TvTarget(_tvId, _agent, "TV", true);
         var provider = new TvStateProvider(new Selection(target), store, presence, options, watcher);
         var handler = new UniOver.Modules.Tv.Features.Config.BindAgentHandler(
-            null!, null!, null!, null!, store, presence, stream, null!, null!, TimeProvider.System, watcher: watcher, options: options);
+            null!, null!, null!, null!, store, presence, stream, null!, null!, null!, TimeProvider.System, watcher: watcher, options: options);
         watcher.Track(_tvId, _agent, TvState.From(null, agentOnline: true));
         if (oldPresenceAlreadyKnown)
         {

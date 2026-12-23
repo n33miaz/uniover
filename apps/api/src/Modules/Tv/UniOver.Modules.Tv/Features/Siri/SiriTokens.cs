@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Config;
+using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
@@ -34,9 +36,10 @@ internal enum CreateSiriTokenFailure
     TooMany,
 }
 
-internal sealed class SiriTokensHandler(TvDbContext db, ITvCommandAudit audit, TimeProvider time)
+internal sealed class SiriTokensHandler(TvDbContext db, ITvCommandAudit audit, TimeProvider time, TvSelectionService selection)
 {
-    public async Task<SiriTokenListResponse> ListAsync(Guid userId, CancellationToken cancellationToken)
+    /// <summary>The active keys of the account, only for the TVs it sees.</summary>
+    public async Task<SiriTokenListResponse> ListAsync(Guid userId, bool isOwner, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         var rows = await db.SiriTokens.AsNoTracking()
@@ -44,10 +47,9 @@ internal sealed class SiriTokensHandler(TvDbContext db, ITvCommandAudit audit, T
             .OrderByDescending(t => t.CreatedAt)
             .ToListAsync(cancellationToken);
 
-        var tvIds = rows.Select(t => t.TvId).Distinct().ToList();
-        var names = await db.Tvs.AsNoTracking().Where(t => tvIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);
-        return new SiriTokenListResponse([.. rows.Select(t => new SiriTokenSummary(
-            t.Id, t.Name, t.TvId, names.GetValueOrDefault(t.TvId, string.Empty), t.Actions, t.CreatedAt, t.ExpiresAt, t.LastUsedAt))]);
+        var names = (await selection.ListVisibleAsync(userId, isOwner, cancellationToken)).ToDictionary(t => t.Id, t => t.Name);
+        return new SiriTokenListResponse([.. rows.Where(t => names.ContainsKey(t.TvId)).Select(t => new SiriTokenSummary(
+            t.Id, t.Name, t.TvId, names[t.TvId], t.Actions, t.CreatedAt, t.ExpiresAt, t.LastUsedAt))]);
     }
 
     /// <summary>
@@ -55,7 +57,7 @@ internal sealed class SiriTokensHandler(TvDbContext db, ITvCommandAudit audit, T
     /// INSTALADOS da própria TV. Devolve o texto claro uma única vez; no banco vai só o hash.
     /// </summary>
     public async Task<(CreatedSiriToken? Created, CreateSiriTokenFailure? Failure)> CreateAsync(
-        CreateSiriTokenRequest request, TvCommandOrigin origin, CancellationToken cancellationToken)
+        CreateSiriTokenRequest request, TvCommandOrigin origin, bool isOwner, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(origin);
@@ -81,7 +83,7 @@ internal sealed class SiriTokensHandler(TvDbContext db, ITvCommandAudit audit, T
         // que já não existe (ela sobraria órfã, e válida, depois da limpeza da remoção).
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await TvRowLock.LockAsync(db, tvId, cancellationToken);
-        var tv = await db.Tvs.AsNoTracking().SingleOrDefaultAsync(t => t.Id == tvId, cancellationToken);
+        var tv = await selection.ResolveAsync(origin.UserId, isOwner, tvId, cancellationToken);
         if (tv is null)
         {
             return (null, CreateSiriTokenFailure.TvNotFound);
@@ -204,9 +206,10 @@ internal static class SiriTokensEndpoint
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static async Task<IResult> ListAsync(ICurrentUser current, SiriTokensHandler handler, CancellationToken cancellationToken) =>
+    private static async Task<IResult> ListAsync(
+        ICurrentUser current, HttpContext http, SiriTokensHandler handler, CancellationToken cancellationToken) =>
         current.UserId is { } userId
-            ? TypedResults.Ok(await handler.ListAsync(userId, cancellationToken))
+            ? TypedResults.Ok(await handler.ListAsync(userId, TvLinkedAgents.IsAdministrator(http.User), cancellationToken))
             : TvProblems.Unauthenticated();
 
     private static async Task<IResult> CreateAsync(
@@ -226,7 +229,7 @@ internal static class SiriTokensEndpoint
             return invalid;
         }
 
-        var (created, failure) = await handler.CreateAsync(request, origin, cancellationToken);
+        var (created, failure) = await handler.CreateAsync(request, origin, TvLinkedAgents.IsAdministrator(http.User), cancellationToken);
         return failure switch
         {
             null => TypedResults.Created($"/api/v1/tv/siri/tokens/{created!.Id}", created),

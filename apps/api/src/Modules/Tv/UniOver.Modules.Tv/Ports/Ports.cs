@@ -122,10 +122,10 @@ public interface ITvStreamPublisher
     void PublishWatchdog(Guid tvId, TvWatchdogEntry entry) => PublishWatchdog(entry);
 
     /// <summary>
-    /// Sem linha de TV a tela abre o fluxo "sem identificador". Quando a linha é criada, essas telas já abertas passam a
-    /// ouvir o fluxo da TV nova, senão ficariam surdas até recarregar. Sem efeito nas implementações de teste.
+    /// With no TV saved a screen opens a stream that names none. Once a TV exists those streams are closed: the screen opens
+    /// again and only then is checked against that TV, which its account may not see. No effect in the test implementations.
     /// </summary>
-    void AdoptUnidentifiedStream(Guid tvId)
+    void CloseUnidentifiedStreams()
     {
     }
 }

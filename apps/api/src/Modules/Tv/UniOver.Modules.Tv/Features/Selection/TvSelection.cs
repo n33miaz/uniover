@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
@@ -56,8 +57,10 @@ internal enum MemberScope
 /// antes dos convites por módulo (marca do Identity, gravada uma única vez pela migration) ou se ganhou o módulo da TV depois
 /// disso (a concessão vigente de <c>module:tv</c>, lida no Identity a cada pedido: nenhuma cópia dela é lida aqui, então
 /// retirar o módulo tira a TV na hora). Sem nenhuma das duas, nada. O administrador vê todas.
+/// Besides all that, an account always sees the TVs it owns: the ones whose PC it paired, removed PCs included.
 /// </summary>
-internal sealed class TvSelectionService(TvDbContext db, ITvAgentResolver defaultAgent, IAccountRoleDirectory accounts)
+internal sealed class TvSelectionService(
+    TvDbContext db, ITvAgentResolver defaultAgent, IAccountRoleDirectory accounts, IAgentDirectory agents)
 {
     /// <summary>
     /// A regra pura. Filiação primeiro (vence a marca de retirada, que pode sobrar de antes de a conta voltar a uma TV),
@@ -79,13 +82,8 @@ internal sealed class TvSelectionService(TvDbContext db, ITvAgentResolver defaul
         }
         else
         {
-            var scope = await ScopeOfMemberAsync(userId, cancellationToken);
-            if (scope == MemberScope.Nothing)
-            {
-                return [];
-            }
-
-            visible = VisibleFor(scope, userId);
+            visible = VisibleFor(
+                await ScopeOfMemberAsync(userId, cancellationToken), userId, await agents.ListSlugsPairedByAsync(userId, cancellationToken));
         }
 
         return await visible.OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).Select(ToTarget).ToListAsync(cancellationToken);
@@ -94,6 +92,7 @@ internal sealed class TvSelectionService(TvDbContext db, ITvAgentResolver defaul
     public async Task<TvTarget?> ResolveAsync(Guid userId, bool isOwner, Guid? requestedId, CancellationToken cancellationToken)
     {
         IQueryable<ConfiguredTv> visible;
+        var seesNothingByRule = false;
         if (isOwner)
         {
             visible = db.Tvs.AsNoTracking();
@@ -101,13 +100,8 @@ internal sealed class TvSelectionService(TvDbContext db, ITvAgentResolver defaul
         else
         {
             var scope = await ScopeOfMemberAsync(userId, cancellationToken);
-            if (scope == MemberScope.Nothing)
-            {
-                // Retirada da última TV: nem o "ainda sem TV" abaixo vale, a resposta dele também é sobre a TV do dono.
-                return null;
-            }
-
-            visible = VisibleFor(scope, userId);
+            seesNothingByRule = scope == MemberScope.Nothing;
+            visible = VisibleFor(scope, userId, await agents.ListSlugsPairedByAsync(userId, cancellationToken));
         }
 
         if (await visible.AnyAsync(cancellationToken))
@@ -123,7 +117,8 @@ internal sealed class TvSelectionService(TvDbContext db, ITvAgentResolver defaul
 
         // Sem linha salva ainda não há TV. Nunca aceita tvId nesse modo: não
         // há uma TV cuja visibilidade possa ser comprovada.
-        if (requestedId is not null)
+        // Retirada da última TV: nem o "ainda sem TV" abaixo vale, a resposta dele também é sobre a TV do dono.
+        if (requestedId is not null || seesNothingByRule)
         {
             return null;
         }
@@ -157,9 +152,14 @@ internal sealed class TvSelectionService(TvDbContext db, ITvAgentResolver defaul
         return Decide(hasMembership, hasOptOut, followsDefault);
     }
 
-    private IQueryable<ConfiguredTv> VisibleFor(MemberScope scope, Guid userId) => scope == MemberScope.Memberships
-        ? db.Tvs.AsNoTracking().Where(t => db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId))
-        : db.Tvs.AsNoTracking().Where(t => t.IsDefault);
+    /// <summary>What the scope gives plus the TVs of the PCs the account paired.</summary>
+    private IQueryable<ConfiguredTv> VisibleFor(MemberScope scope, Guid userId, IReadOnlyList<string> ownSlugs) => scope switch
+    {
+        MemberScope.Memberships => db.Tvs.AsNoTracking()
+            .Where(t => ownSlugs.Contains(t.AgentSlug) || db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId)),
+        MemberScope.DefaultTv => db.Tvs.AsNoTracking().Where(t => t.IsDefault || ownSlugs.Contains(t.AgentSlug)),
+        _ => db.Tvs.AsNoTracking().Where(t => ownSlugs.Contains(t.AgentSlug)),
+    };
 
     private static readonly System.Linq.Expressions.Expression<Func<ConfiguredTv, TvTarget>> ToTarget =
         tv => new TvTarget(tv.Id, tv.AgentSlug, tv.Name, tv.IsDefault);
