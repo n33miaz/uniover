@@ -540,10 +540,10 @@ public sealed class TvConfigTests(PostgresFixture postgres)
         }
     }
 
-    private static TvAppOptions Racing(RaceHook hook) => new()
+    private static TvAppOptions Racing(RaceHook hook, bool withoutTv = true) => new()
     {
-        // A corrida é entre dois primeiros salvamentos: sem nenhuma TV salva antes.
-        WithoutTv = true,
+        // A corrida entre dois primeiros salvamentos começa sem nenhuma TV salva.
+        WithoutTv = withoutTv,
         ConfigureServices = services =>
         {
             services.RemoveAll<ITvCommandAudit>();
@@ -593,6 +593,48 @@ public sealed class TvConfigTests(PostgresFixture postgres)
         var audit = await db.CommandAudit.AsNoTracking().SingleAsync(a => a.Command == "tv.config.bind", Ct);
         audit.Detail.Should().Be(second.Slug, "a troca que valeu tem o seu registro, uma vez só");
         (await GetConfigAsync(app)).GetProperty("agentSlug").GetString().Should().Be(second.Slug);
+    }
+
+    [Fact]
+    public async Task Put_AComputerThatAlreadyControlsAnotherTv_IsRefusedWithoutAServerError()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        using var authenticator = await ConfirmedOwnerAsync(app);
+        var second = await app.PairAsync("PC Novo");
+        using (var created = await app.PostAsync("/api/v1/tv/tvs", new { agentSlug = second.Slug, name = "TV do Quarto" }))
+        {
+            created.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var before = await app.TvFingerprintAsync();
+
+        using var response = await BindAsync(app, new { agentSlug = second.Slug });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await app.TvFingerprintAsync()).Should().Be(before);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Put_WhenAnotherTvTakesTheComputerFirst_IsRefusedWithoutAServerError(bool withoutTv)
+    {
+        var hook = new RaceHook();
+        await using var app = await TvApp.StartAsync(postgres, Racing(hook, withoutTv));
+        using var authenticator = await ConfirmedOwnerAsync(app);
+        var second = await app.PairAsync("PC Novo");
+        // Pairing may already have given the new computer a TV of its own: this test starts with it free.
+        await app.ExecuteSqlAsync($"DELETE FROM tv.tvs WHERE agent_slug = '{second.Slug}'");
+        hook.BeforeTheFirstSave = () => app.ExecuteSqlAsync(
+            "INSERT INTO tv.tvs (id, name, agent_slug, is_default, created_at, updated_at, updated_by) " +
+            $"VALUES (gen_random_uuid(), 'TV', '{second.Slug}', false, now(), now(), gen_random_uuid())");
+
+        using var response = await BindAsync(app, new { agentSlug = second.Slug });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await using var db = app.Db();
+        (await db.Tvs.CountAsync(t => t.AgentSlug == second.Slug, Ct)).Should().Be(1);
+        (await db.CommandAudit.CountAsync(a => a.Command == "tv.config.bind", Ct)).Should().Be(0);
     }
 
     // ----- o efeito na TV -----

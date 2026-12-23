@@ -40,6 +40,10 @@ internal static class TvProblems
         _ => (StatusCodes.Status500InternalServerError, InternalType, "Não foi possível montar o comando."),
     };
 
+    /// <summary>One PC drives one TV: the answer to putting a second TV on it.</summary>
+    public static IResult AgentInUse() =>
+        Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "O agente já controla outra TV.");
+
     public static IResult Fail(TvSendOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(outcome);

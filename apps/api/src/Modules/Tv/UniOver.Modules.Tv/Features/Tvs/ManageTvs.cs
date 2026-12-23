@@ -113,7 +113,7 @@ internal sealed class ManageTvsHandler(
     }
 
     /// <summary>The unique index on the PC refused the row: one PC drives one TV.</summary>
-    private static bool IsAgentTaken(DbUpdateException exception) =>
+    internal static bool IsAgentTaken(DbUpdateException exception) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ix_tvs_agent_slug" };
 
     /// <summary>
@@ -215,27 +215,36 @@ internal sealed class ManageTvsHandler(
             request.RestrictedBackgroundPackages?.OfType<string>().ToArray(), userId, now, request.FocusClosesBackground);
         var catalogChanged = request.FocusPackages is { } focusPackages && tv.SetFocusCatalog([.. focusPackages.OfType<string>()], userId, now);
         lightChanged |= catalogChanged;
-        if (closingChanged || lightChanged || maintenanceChanged)
+        try
         {
-            // O EfCommandAudit usa este mesmo TvDbContext: um SaveChanges grava a TV e a trilha juntas.
-            await audit.RecordAsync(
-                CommandAuditEntry.Create(
-                    userId, tv.AgentSlug, TvCommandNames.CleanupSetting,
-                    // A trilha guarda só o que mudou, nunca a lista de pacotes: o texto é curto e estável.
-                    (closingChanged, lightChanged, maintenanceChanged) switch
-                    {
-                        (false, false, true) => tv.AutoMaintenanceEnabled ? "auto-maintenance=on" : "auto-maintenance=off",
-                        (true, false, false) => tv.AllowBackgroundAppClosing ? "background-app-closing=on" : "background-app-closing=off",
-                        (true, true, false) => "background-app-closing+light-settings",
-                        (false, true, false) => "light-settings",
-                        _ => "cleanup-settings",
-                    },
-                    ok: true, errorCode: null, latencyMs: null, origin.Client, now, tv.Id),
-                cancellationToken);
+            if (closingChanged || lightChanged || maintenanceChanged)
+            {
+                // O EfCommandAudit usa este mesmo TvDbContext: um SaveChanges grava a TV e a trilha juntas.
+                await audit.RecordAsync(
+                    CommandAuditEntry.Create(
+                        userId, tv.AgentSlug, TvCommandNames.CleanupSetting,
+                        // A trilha guarda só o que mudou, nunca a lista de pacotes: o texto é curto e estável.
+                        (closingChanged, lightChanged, maintenanceChanged) switch
+                        {
+                            (false, false, true) => tv.AutoMaintenanceEnabled ? "auto-maintenance=on" : "auto-maintenance=off",
+                            (true, false, false) => tv.AllowBackgroundAppClosing ? "background-app-closing=on" : "background-app-closing=off",
+                            (true, true, false) => "background-app-closing+light-settings",
+                            (false, true, false) => "light-settings",
+                            _ => "cleanup-settings",
+                        },
+                        ok: true, errorCode: null, latencyMs: null, origin.Client, now, tv.Id),
+                    cancellationToken);
+            }
+            else
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
         }
-        else
+        catch (DbUpdateException ex) when (IsAgentTaken(ex))
         {
-            await db.SaveChangesAsync(cancellationToken);
+            // Another request put a TV on this PC after the check above; the transaction is rolled back.
+            db.ChangeTracker.Clear();
+            return (null, "agent-in-use");
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -616,7 +625,7 @@ internal static class ManageTvsEndpoint
     private static IResult Result(TvSummary? tv, string? error) => error switch
     {
         null => TypedResults.Ok(tv!),
-        "agent-in-use" => Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "O agente já controla outra TV."),
+        "agent-in-use" => TvProblems.AgentInUse(),
         "missing" => TypedResults.NotFound(),
         // Tipo próprio: a tela não pode confundir esta recusa com o 409 de "computador já em uso".
         "unsupported" => Results.Problem(
