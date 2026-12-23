@@ -75,4 +75,22 @@ describe('training rhythm', () => {
     expect(programWeeklyGoal(routines, null)).toBeNull();
     expect(programWeeklyGoal(routines, 'missing')).toBeNull();
   });
+
+  it('remainingWorkouts: whole planned week absent with a program', () => {
+    // Programa de 3 dias (ex.: seg, qua, sex), semana toda ausente.
+    expect(remainingWorkouts(3, 0, 3, 3)).toBe(0);
+    expect(remainingWorkouts(3, 1, 3, 3)).toBe(0);
+    expect(remainingWorkouts(5, 2, 5, 5)).toBe(0);
+  });
+
+  it('weeklyStreak: whole planned week absent with a program is neutral', () => {
+    // Semana de programa (3 dias de treino) totalmente ausente: não soma nem quebra.
+    expect(
+      weeklyStreak([
+        { completed: 3, goal: 3, absentDays: 0, availableDays: 3 },
+        { completed: 0, goal: 3, absentDays: 3, availableDays: 3 },
+        { completed: 3, goal: 3, absentDays: 0, availableDays: 3 },
+      ]),
+    ).toBe(2);
+  });
 });
