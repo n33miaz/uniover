@@ -1,130 +1,132 @@
 <div align="center">
-  <img width="100%" alt="UniOver" src="https://github-stats-api-rfi2.onrender.com/api/banner?title=UniOver&subtitle=One%20app%20for%20home%20and%20training&title_color=98C4A3&text_color=c9d1d9&v=1" />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
+  <img width="100%" alt="UniOver: um app só para a casa e o treino" src=".github/assets/banner-light.svg">
+</picture>
+
+[![CI](https://github.com/n33miaz/uniover/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/n33miaz/uniover/actions/workflows/ci.yml?query=branch%3Adevelop)
+[![Versão](https://img.shields.io/github/v/release/n33miaz/uniover?label=vers%C3%A3o&color=2f7d4f)](https://github.com/n33miaz/uniover/releases/latest)
+[![Licença: direitos reservados](https://img.shields.io/badge/licen%C3%A7a-direitos%20reservados-2f7d4f)](LICENSE)
+
+[Abrir o app](https://uniover.onrender.com/) · [Arquitetura](#arquitetura) · [Como rodar](#como-rodar) · [Decisões](adr/README.md)
+
 </div>
 
-<div align="center">
+**O UniOver é um app pessoal (PWA) que junta em um lugar o controle da TV e do PC, o treino e as compras, para quem quer
+cuidar da casa e do treino pelo celular.** O celular fala com uma API na nuvem, e um agente nos aparelhos de casa
+executa os comandos.
 
-![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-98C4A3?style=flat-square)
-![.NET](https://img.shields.io/badge/.NET-10-98C4A3?style=flat-square)
-![Angular](https://img.shields.io/badge/Angular-22-98C4A3?style=flat-square)
-![Python](https://img.shields.io/badge/Python-3.14-98C4A3?style=flat-square)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-98C4A3?style=flat-square)
+**Estado:** em uso e em desenvolvimento ativo. O código é público só para leitura e avaliação técnica
+([licença](#licença)).
 
-</div>
+## Telas
 
-<br/>
+<table>
+  <tr>
+    <td align="center" width="25%"><img src=".github/assets/tela-home.webp" width="200" alt="Início com os módulos do app"><br><b>Início</b></td>
+    <td align="center" width="25%"><img src=".github/assets/tela-tv.webp" width="200" alt="Controle remoto da TV"><br><b>TV</b></td>
+    <td align="center" width="25%"><img src=".github/assets/tela-treino.webp" width="200" alt="Série em andamento, com carga e repetições"><br><b>Treino</b></td>
+    <td align="center" width="25%"><img src=".github/assets/tela-progresso.webp" width="200" alt="Gráfico de progresso de um exercício"><br><b>Progresso</b></td>
+  </tr>
+</table>
 
-<div align="center">
-  <h1>UniOver</h1>
-  <p><em>Um app só para a casa e o treino: TV, treino, saúde, monitor, rede, backup e avisos.</em></p>
-</div>
+<sub>Capturas do catálogo de telas (`npm run catalog`) de 15/12/2026, com dados de teste.</sub>
 
-UniOver é um app pessoal (PWA) que reúne em um lugar o que antes eram vários apps soltos. O celular fala com
-uma API na nuvem, e um agente Python nos aparelhos de casa executa os comandos (por exemplo, controlar a TV).
-Cada assunto é um **módulo** com fronteiras rígidas, de modo que qualquer um possa virar um deploy separado
-no futuro.
+## O que ele faz
 
-O código é **público para leitura e avaliação técnica**, com todos os direitos reservados. Veja
-[Licença](#licença).
+| Módulo | O que faz |
+|---|---|
+| **TV** | Controle remoto, atalhos e estado da TV |
+| **Controle do PC** | Mouse, teclado, atalhos, mídia e energia de um PC pareado |
+| **Treino** | Catálogo de exercícios, rotinas, sessões com séries e descanso, progresso e medidas |
+| **Compras** | Lista compartilhada, categorias, sugestões, histórico e compras em grupo |
+| **Vídeos** | Guarda no aparelho os links compartilhados pelo celular |
+| **Conta e aparelhos** | Usuários, sessões, passkey de confirmação, agentes pareados e presença |
 
-## Módulos
+**Planejados** (aparecem no app como "Em Breve"): Saúde e Eventos, Monitor dos Serviços, Rede da Casa, Backup de Fotos e
+Avisos.
 
-| Módulo | O que faz | Quando |
-|---|---|---|
-| Conta (`Identity`) | usuário, sessões, passkey de confirmação | primeira versão |
-| Aparelhos (`Devices`) | agentes pareados, tokens, presença, [controle e tela do PC](adr/0021-controle-e-tela-do-pc-em-devices.md) | primeira versão |
-| TV (`Tv`) | comandos e estado da TV, atalhos | primeira versão |
-| Treino (`Training`) | catálogo, fichas, sessões, séries e progresso | em seguida |
-| Compras (`Shopping`) | lista compartilhada, categorias, sugestões, histórico e compras em grupo | primeira versão |
-| Saúde (`Health`) | saúde dos agentes e da API, linha do tempo | depois |
-| Monitor (`Monitor`) | monitor dos serviços na internet | depois |
-| Rede (`Network`) | rede da casa | depois |
-| Backup (`Backup`) | backup de fotos (Android primeiro) | depois |
-| Avisos (`Notifications`) | Web Push e central de avisos | depois |
-
-A página pública `/instalar` mostra como instalar o app no Android, no iPhone, no Windows e no Mac.
+A página [`/instalar`](https://uniover.onrender.com/instalar) mostra como instalar o app no Android, no iPhone, no
+Windows e no Mac.
 
 ## Arquitetura
 
-- **Monólito modular:** um processo (.NET 10) compõe os módulos e serve o PWA na mesma origem.
-- **Fatias verticais e portas e adaptadores** dentro de cada módulo; módulos só se falam pela API pública
-  (`*.Contracts`) ou por eventos.
-- **Postgres (Neon)** com um schema e um `DbContext` por módulo, sem chave estrangeira entre módulos.
-- **Eventos** por uma porta própria, com outbox no Postgres; um broker entra depois, só trocando o adaptador.
-- **Agente local** em Python que disca para fora por WebSocket (nunca abre porta); MQTT é um adaptador futuro.
-- **Contratos** em `contracts/` (OpenAPI e JSON Schema/AsyncAPI) são a fonte de verdade entre as linguagens.
-- **PWA em Angular 22** com Workbox e fila offline, servido pela própria API.
-- **Segurança:** senha, JWT curto, refresh rotativo em cookie, passkey para ação perigosa, token por dispositivo.
-
-As decisões e os motivos estão em [`adr/`](adr/README.md).
-
-## Estrutura do monorepo
-
+```mermaid
+flowchart LR
+    pwa["PWA<br/>Angular 22"] <-->|HTTPS| api["API<br/>.NET 10, monólito modular"]
+    api --> db[("PostgreSQL<br/>um schema por módulo")]
+    agent["Agente local<br/>Python 3.14"] -->|"WebSocket, só de saída"| api
+    agent --> tv["TV"]
+    agent --> pc["PC"]
 ```
-uniover/
-├─ apps/
-│  ├─ api/      API .NET 10: solução, módulos e testes
-│  ├─ web/      PWA Angular 22
-│  ├─ agent/    agente local Python 3.14
-│  ├─ mobile/   app Android (Capacitor) que abre o site
-│  ├─ tv-launcher/   tela inicial da TV (Android, Kotlin)
-│  └─ windows-installer/   instalador do agente para Windows
-├─ contracts/   contratos entre linguagens (HTTP e agente)
-├─ adr/         decisões de arquitetura
-├─ assets-third-party/   material de terceiros com licença própria
-├─ Dockerfile   imagem única (web + API)
-├─ LICENSE  README.md  SECURITY.md
-```
+
+- **Módulos com fronteira rígida:** um módulo só fala com outro pelos `*.Contracts` ou por eventos, e pode virar um
+  deploy separado.
+- **O agente disca para fora:** ele não precisa de porta aberta para a internet.
+- **Contratos como fonte de verdade:** [`contracts/`](contracts/README.md) guarda o OpenAPI e os schemas usados entre as
+  linguagens.
+- **Funciona com rede ruim:** Workbox e fila offline no PWA, servido pela própria API.
+
+Os motivos de cada escolha estão nas [decisões de arquitetura](adr/README.md).
+
+| Pasta | Conteúdo |
+|---|---|
+| [`apps/api`](apps/api/README.md) | API .NET 10: solução, módulos e testes |
+| [`apps/web`](apps/web/README.md) | PWA Angular 22 |
+| [`apps/agent`](apps/agent/README.md) | Agente local em Python 3.14 |
+| [`apps/mobile`](apps/mobile/README.md) | App Android (Capacitor) que abre o site |
+| [`apps/tv-launcher`](apps/tv-launcher/README.md) | Tela inicial da TV (Android, Kotlin) |
+| `apps/windows-installer` | Instalador do agente para Windows |
+| [`contracts`](contracts/README.md) | Contratos entre linguagens (HTTP e agente) |
 
 ## Como rodar
 
-Cada app roda e testa sozinho a partir da raiz do repositório.
+Você precisa do .NET 10 SDK, do Node.js 24.15 ou mais novo e do [uv](https://docs.astral.sh/uv/). A partir da raiz:
 
 ```bash
-# API (.NET 10)
-cd apps/api && dotnet test --solution UniOver.slnx
+# PWA em modo de desenvolvimento; espera a API em http://localhost:5080
+npm --prefix apps/web ci
+npm --prefix apps/web start
 
-# PWA (Angular 22)
-npm --prefix apps/web ci && npm --prefix apps/web start
-
-# Agente (Python 3.14, uv)
-uv --directory apps/agent run pytest
-
-# Tela inicial da TV (JDK 21 e Android SDK)
-cd apps/tv-launcher && ./gradlew testDebugUnitTest assembleRelease
-
-# Uma suíte só no GitHub Actions (api-part, web-unit, e2e ou agent; api-part exige -f filter=<parte>)
-gh workflow run suite.yml --ref <branch> -f suite=web-unit
+# API, em outro terminal
+cd apps/api
+PORT=5080 dotnet run --project src/UniOver.Host
 ```
 
-## Canal de produção
+A API precisa de um PostgreSQL e dos segredos abaixo. No PowerShell, defina a porta com `$env:PORT = "5080"`.
 
-A `develop` é a branch de produção e recebe as entregas por rebase. A `main` fica parada para entregas.
-O [ADR 0019](adr/0019-production-flow.md) descreve a preparação de versão, a Nightly, o Deploy e o Release.
+## Configuração
 
-O valor `production_ref` em [apps/agent/tools/update-channel.json](apps/agent/tools/update-channel.json),
-publicado na `main`, escolhe entre `develop`, `main` e `homolog`. O deploy, o instalador do Windows e a
-auto-atualização dos agentes leem essa escolha. O destino de deploy no GitHub continua sendo o ambiente
-`production`; prepare e valide a branch de destino antes de mudar o valor. Veja os detalhes em
-[apps/agent/README.md](apps/agent/README.md).
+O ASP.NET Core lê estes valores do ambiente. Nenhum segredo fica no repositório.
 
-A variável de repositório `DEPLOY_MODE` (Settings → Secrets and variables → Actions → Variables) escolhe o
-modo do [Deploy](.github/workflows/deploy.yml): `release` (padrão) publica só no merge de versão, como no
-ADR 0019; `continuous` publica a web e a API em todo push verde na branch de produção, como pré-versão
-`X.Y.Z-dev.<execução>`, com as migrations antes do código novo. Nos dois modos o Release, o manifesto
-assinado e a atualização dos agentes continuam exclusivos das versões. O CI verde é conferido de novo
-logo antes de migrar e do deploy hook, e a imagem guarda os arquivos com hash do build que está no ar
-que batem com a revisão do sw.js dele (`RETAIN_LIVE_URL`, `RETAIN_LIVE_SECONDS`). Duas variáveis encurtam o deploy contínuo. `DEPLOY_WAIT_CI` (`on`
-por padrão): com `off`, o deploy consulta a execução de push uma vez, só para se ela já terminou vermelha, e um
-commit pode entrar no ar antes de a própria execução de push terminar; a conferência é a execução do pull
-request. `DEPLOY_DAST` (`always` por padrão): com `release`, a varredura de segurança roda só nas versões.
-Veja o [ADR 0035](adr/0035-deploy-continuo-opcional.md).
+| Variável | Para que serve |
+|---|---|
+| `ConnectionStrings__Default` | Conexão com o PostgreSQL |
+| `Modules__Identity__Jwt__SigningKey` | Assinatura dos tokens de acesso |
+| `Modules__Identity__TotpKey` | Chave de 32 bytes em base64 do autenticador; sem ela, esse cadastro fica indisponível |
+| `Modules__Identity__RecoveryEmail__Enabled` | Liga a recuperação de conta por e-mail |
+| `PORT` | Porta HTTP da API (a imagem Docker usa `10000`) |
+
+Mais detalhes: [API](apps/api/README.md), [agente](apps/agent/README.md) e [canal de produção e deploy](docs/deploy.md).
+
+## Testes
+
+| Parte | Comando, a partir da raiz | Precisa de |
+|---|---|---|
+| API | `cd apps/api && dotnet test --solution UniOver.slnx` | Docker, para os testes de integração |
+| PWA | `npm --prefix apps/web test` | `npm ci` feito |
+| PWA, ponta a ponta | `npm --prefix apps/web run e2e` | Navegadores do Playwright |
+| Agente | `uv --directory apps/agent run pytest` | uv |
+| Tela inicial da TV | `cd apps/tv-launcher && ./gradlew testDebugUnitTest` | JDK 21 e Android SDK |
+
+Para rodar uma suíte só no GitHub Actions: `gh workflow run suite.yml --ref <branch> -f suite=web-unit`.
 
 ## Segurança
 
-Para reportar uma vulnerabilidade, leia a [política de segurança](SECURITY.md). Não abra issue pública.
+Para relatar uma vulnerabilidade, siga a [política de segurança](SECURITY.md). Não abra issue pública.
 
 ## Licença
 
-Proprietária, com código à vista e todos os direitos reservados. Veja [LICENSE](LICENSE). O material em
-`assets-third-party/` segue as licenças próprias de cada fonte.
+Proprietária, com código à vista e todos os direitos reservados: veja [LICENSE](LICENSE). O material em
+[`assets-third-party/`](assets-third-party/README.md) segue as licenças de cada fonte.
