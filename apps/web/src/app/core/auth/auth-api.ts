@@ -31,6 +31,10 @@ type Schemas = components['schemas'];
 /** Única rota pública além do login e do refresh que também exige o cabeçalho do cliente. */
 const ACCEPT_INVITE_PATH = '/guest-invites/accept';
 
+/** Renovação e desafio: um 401 daqui encerra a sessão no aparelho, então precisa ter sido escrito pela API. */
+const REFRESH_PATH = '/auth/refresh';
+const PROBLEM_TYPE = 'application/problem+json';
+
 const IDENTITY_BASE = `${APP_CONFIG.apiBase}/v1/identity`;
 
 /** Resposta de login e de renovação: token de acesso e validade em segundos. */
@@ -428,6 +432,15 @@ export class AuthApi {
     }
     this.connectivity.reportRequestSuccess();
 
+    // Um 401 escrito no caminho (proxy, portal de rede) não diz nada sobre a sessão: vale como falta de resposta.
+    if (
+      response.status === 401 &&
+      path.startsWith(REFRESH_PATH) &&
+      !response.headers.get('Content-Type')?.includes(PROBLEM_TYPE)
+    ) {
+      ticket.settle(0);
+      throw networkProblem();
+    }
     if (!response.ok) {
       const problem = problemFrom(
         response.status,

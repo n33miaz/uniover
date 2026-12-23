@@ -22,6 +22,7 @@ internal static class RefreshEndpoint
         HttpContext http,
         RefreshHandler handler,
         AuthCookieWriter cookies,
+        SessionEndLog ends,
         CancellationToken cancellationToken)
     {
         if (!IdentityProblems.HasClientHeader(http.Request))
@@ -30,7 +31,12 @@ internal static class RefreshEndpoint
         }
 
         http.Request.Cookies.TryGetValue(AuthCookieWriter.RefreshCookieName, out var secret);
-        var result = await handler.HandleAsync(new RefreshCommand(secret, ClientInfo.From(http)), cancellationToken);
+        var client = ClientInfo.From(http);
+        var result = await handler.HandleAsync(new RefreshCommand(secret, client), cancellationToken);
+        if (result.Status is RefreshStatus.Unauthenticated or RefreshStatus.Paused)
+        {
+            ends.Write(result.EndReason, client);
+        }
 
         switch (result.Status)
         {
