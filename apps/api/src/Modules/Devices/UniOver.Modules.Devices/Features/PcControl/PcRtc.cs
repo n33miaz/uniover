@@ -206,36 +206,8 @@ internal sealed partial class PcRtcHandler(
                     lifetime, request, client, granted, isScreen, asksScreen, target.Slug, previous, cancellationToken);
             }
 
-            // O agente aceitou a oferta: agora sim as anteriores do mesmo tipo saem do registro, com o aviso e a trilha.
-            await ReplacePreviousAsync(previous, target.Slug, client, cancellationToken);
-
-            // A permissão pode ter caído entre a primeira conferência e a aceitação do agente (o ouvinte de revogação não achava a sessão: ela
-            // ainda não estava aceita). Reconfere com a MESMA regra da oferta (e do reconcile); se algum escopo caiu, nada do canal chega ao app.
-            // As anteriores já saíram acima: o agente as trocou ao aceitar, e elas não podem ficar no registro segurando o PC.
-            if (await PcRtcRights.StillValidAsync(resolver, grants, tv, userId, granted, tvId, target.Slug, cancellationToken) != granted)
-            {
-                sessions.TakeOwned(session.Id, userId);
-                Note("rights_revoked");
-                await CloseWithoutRequestAsync(target.Slug, session.Id);
-                return PcProblems.DirectRevoked();
-            }
-
-            var negotiationResult = await WaitForAnswerAndCompleteNegotiationAsync(
-                pending, session, userId, isScreen, target.Slug, issuedAt, maxLifetime, target, tvId, client, request.ParentSessionId, cancellationToken);
-            if (negotiationResult is null)
-            {
-                return RemoteCareProblems.Timeout();
-            }
-
-            var result = negotiationResult.Value;
-            if (result.IsRevoked)
-            {
-                return PcProblems.DirectRevoked();
-            }
-
-            return TypedResults.Ok(new PcRtcOfferResponse(
-                session.Id, result.Answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted),
-                (granted & (PcRtcScopes.Pc | PcRtcScopes.Screen)) != PcRtcScopes.None ? target.AgentId : null));
+            return await CompleteAcceptedOfferAsync(
+                pending, session, previous, target, token, issuedAt, maxLifetime, client, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -419,6 +391,58 @@ internal sealed partial class PcRtcHandler(
         return errorCode == RtcClosedCode
             ? PcProblems.DirectRevoked()
             : RemoteCareProblems.CommandFailed(errorCode);
+    }
+
+    /// <summary>
+    /// O que falta depois de o agente aceitar a oferta, nesta ordem: as anteriores saem, a permissão é reconferida, a resposta é
+    /// esperada e o canal é entregue ao app. O cancelamento sobe para quem abriu a sessão, que a limpa.
+    /// </summary>
+    private async Task<IResult> CompleteAcceptedOfferAsync(
+        PcRtcAnswers.Pending pending,
+        PcRtcSession session,
+        IReadOnlyList<PcRtcSession> previous,
+        PcTarget target,
+        string token,
+        DateTimeOffset issuedAt,
+        int maxLifetime,
+        ClientInfo client,
+        CancellationToken cancellationToken)
+    {
+        var granted = session.Scopes;
+        var isScreen = granted == PcRtcScopes.Screen;
+
+        // O agente aceitou a oferta: agora sim as anteriores do mesmo tipo saem do registro, com o aviso e a trilha.
+        await ReplacePreviousAsync(previous, target.Slug, client, cancellationToken);
+
+        // A permissão pode ter caído entre a primeira conferência e a aceitação do agente (o ouvinte de revogação não achava a sessão: ela
+        // ainda não estava aceita). Reconfere com a MESMA regra da oferta (e do reconcile); se algum escopo caiu, nada do canal chega ao app.
+        // As anteriores já saíram acima: o agente as trocou ao aceitar, e elas não podem ficar no registro segurando o PC.
+        if (await PcRtcRights.StillValidAsync(
+            resolver, grants, tv, session.UserId, granted, session.TvId, target.Slug, cancellationToken) != granted)
+        {
+            sessions.TakeOwned(session.Id, session.UserId);
+            LogScreenRefusal(isScreen, "rights_revoked", session.Id, session.ParentSessionId);
+            await CloseWithoutRequestAsync(target.Slug, session.Id);
+            return PcProblems.DirectRevoked();
+        }
+
+        var negotiationResult = await WaitForAnswerAndCompleteNegotiationAsync(
+            pending, session, session.UserId, isScreen, target.Slug, issuedAt, maxLifetime, target, session.TvId, client,
+            session.ParentSessionId, cancellationToken);
+        if (negotiationResult is null)
+        {
+            return RemoteCareProblems.Timeout();
+        }
+
+        var result = negotiationResult.Value;
+        if (result.IsRevoked)
+        {
+            return PcProblems.DirectRevoked();
+        }
+
+        return TypedResults.Ok(new PcRtcOfferResponse(
+            session.Id, result.Answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted),
+            (granted & (PcRtcScopes.Pc | PcRtcScopes.Screen)) != PcRtcScopes.None ? target.AgentId : null));
     }
 
     private async Task RecordOfferOpenedAsync(
