@@ -1,4 +1,4 @@
-import { DIALOG_EXIT_TIMEOUT_MS, leaveDialog } from './dialog-motion';
+import { DIALOG_EXIT_TIMEOUT_MS, leaveDialog, restoreDialogFocus } from './dialog-motion';
 
 /** Animação de mentira: o que `leaveDialog` lê é só o fim (`finished`) e a contagem de repetições. */
 function fakeAnimation(finished: Promise<unknown>, iterations = 1) {
@@ -65,5 +65,44 @@ describe('leaveDialog', () => {
     const done = vi.fn();
     leaveDialog(dialog, done);
     expect(done).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('restoreDialogFocus', () => {
+  let opener: HTMLButtonElement;
+
+  beforeEach(() => {
+    opener = document.createElement('button');
+    document.body.append(opener);
+  });
+
+  afterEach(() => {
+    opener.remove();
+    vi.restoreAllMocks();
+  });
+
+  it('focuses a connected, enabled opener', () => {
+    const focus = vi.spyOn(opener, 'focus');
+    restoreDialogFocus(opener);
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['disabled', ''],
+    ['hidden', ''],
+    ['inert', ''],
+    ['aria-hidden', 'true'],
+  ])('does not focus a connected opener marked %s', (attribute, value) => {
+    opener.setAttribute(attribute, value);
+    const focus = vi.spyOn(opener, 'focus');
+    restoreDialogFocus(opener);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('does not focus a detached opener', () => {
+    opener.remove();
+    const focus = vi.spyOn(opener, 'focus');
+    restoreDialogFocus(opener);
+    expect(focus).not.toHaveBeenCalled();
   });
 });
