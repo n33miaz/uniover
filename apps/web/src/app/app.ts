@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { AppearanceService } from './core/session/appearance.service';
+import { NativeShell } from './core/native/native-shell';
 import { SessionNotice } from './core/session/session-notice';
 import { AppIdentityNotice } from './core/pwa/app-identity-notice';
 import { UpdateSkeleton } from './core/pwa/update-skeleton';
@@ -19,6 +20,7 @@ import { FailureHelpHost } from './shared/ui/help-sheet/failure-help-host';
   selector: 'app-root',
   template: `
     <ng-container #updateBanner></ng-container>
+    <ng-container #shellUpdateBanner></ng-container>
     <app-session-notice />
     <router-outlet />
     <app-update-skeleton />
@@ -33,6 +35,8 @@ export class App {
   // Depois do ThemeService: a escolha fixa de tema do aparelho vale desde o primeiro quadro.
   private readonly appearance = inject(AppearanceService);
   private readonly updateBanner = viewChild('updateBanner', { read: ViewContainerRef });
+  private readonly shellUpdateBanner = viewChild('shellUpdateBanner', { read: ViewContainerRef });
+  private readonly nativeShell = inject(NativeShell);
   private readonly identityCard = viewChild('identityCard', { read: ViewContainerRef });
   private readonly identityNotice = inject(AppIdentityNotice);
   private readonly destroyRef = inject(DestroyRef);
@@ -50,6 +54,14 @@ export class App {
         })
         // Sem o pedaço (sem rede ou cache antigo) o app segue sem o aviso, em vez de um erro de carregamento.
         .catch(() => undefined);
+      // Só dentro do app Android há um APK que pode ficar para trás.
+      if (this.nativeShell.isNativeShell) {
+        void import('./core/native/shell-update/shell-update-banner')
+          .then(({ ShellUpdateBanner }) => {
+            if (!destroyed) this.shellUpdateBanner()?.createComponent(ShellUpdateBanner);
+          })
+          .catch(() => undefined);
+      }
       // O cartão de nome e ícone novos só é baixado quando há o que mostrar (decidido na inicialização).
       if (!this.identityNotice.pending()) return;
       void import('./core/pwa/app-identity-card')
