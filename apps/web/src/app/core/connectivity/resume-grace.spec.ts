@@ -129,4 +129,31 @@ describe('ResumeGrace', () => {
     await vi.advanceTimersByTimeAsync(4_100);
     expect(action).not.toHaveBeenCalled();
   });
+
+  it('stops watching for returns once destroyed', () => {
+    const grace = TestBed.inject(ResumeGrace);
+    TestBed.resetTestingModule();
+
+    setVisibility('hidden');
+    setVisibility('visible');
+    const restored = new Event('pageshow');
+    Object.defineProperty(restored, 'persisted', { value: true });
+    window.dispatchEvent(restored);
+
+    expect(grace.active()).toBe(false);
+  });
+
+  it('drops the pending timer when destroyed while open, and never announces the end', async () => {
+    const grace = TestBed.inject(ResumeGrace);
+    const events: string[] = [];
+    grace.subscribe((event) => events.push(event));
+    grace.begin();
+    expect(vi.getTimerCount()).toBe(1);
+
+    TestBed.resetTestingModule();
+
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(4_100);
+    expect(events).toEqual(['begin']);
+  });
 });
