@@ -24,7 +24,8 @@
         (pointerdown)="dragStart($event, item)"
         (pointermove)="dragMove($event)"
         (pointerup)="dragEnd($event)"
-        (pointercancel)="dragCancel()"
+        (pointercancel)="dragCancel($event)"
+        (lostpointercapture)="dragCancel($event)"
         (keydown.arrowup)="gripKey($event, item, -1)"
         (keydown.arrowdown)="gripKey($event, item, 1)"
       >
