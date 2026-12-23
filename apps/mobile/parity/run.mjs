@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { compareRecords, digest, formatReport } from './lib/compare.mjs';
-import { recordPage } from './lib/page-record.mjs';
+import { readEnvironment, recordPage } from './lib/page-record.mjs';
 import { openApp, openBrowser, screenshotDifference } from './lib/sides.mjs';
 
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -42,20 +42,28 @@ const screenshotThreshold = numberOption('screenshot-threshold');
 const timing = { settleMs: numberOption('settle-ms'), timeoutMs: numberOption('timeout-ms') };
 const routes = readJson('routes.json');
 
-/** The free host sleeps: wake it up first, so that the app does not start on its offline page. */
-async function wakeHost(origin) {
-  const deadline = Date.now() + 180_000;
+/**
+ * The free host sleeps, and a deploy serves two versions for a while: waits until five answers in a row, three seconds
+ * apart, come from the same commit.
+ */
+async function waitForStableSite(origin) {
+  const deadline = Date.now() + 300_000;
+  let previous;
+  let equal = 0;
   for (;;) {
     try {
       const response = await fetch(new URL('/health/version', origin), {
         signal: AbortSignal.timeout(60_000),
       });
-      if (response.ok) return;
+      const commit = response.ok ? (await response.json()).commit : undefined;
+      equal = commit && commit === previous ? equal + 1 : 1;
+      previous = commit;
+      if (commit && equal === 5) return;
     } catch {
-      // Still asleep.
+      previous = undefined;
     }
-    if (Date.now() > deadline) throw new Error(`${origin} did not answer in 3 minutes`);
-    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    if (Date.now() > deadline) throw new Error(`${origin} was not stable for 5 minutes`);
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
   }
 }
 
@@ -80,12 +88,12 @@ async function recordSide(side, page, sideRoutes, out) {
 
 async function attempt(out) {
   mkdirSync(out, { recursive: true });
-  const { timeoutMs } = timing;
-  const app = await openApp({ packageName: values.package, siteOrigin, timeoutMs });
+  await Promise.all([...new Set([siteOrigin, base.origin])].map(waitForStableSite));
+  const app = await openApp({ packageName: values.package, siteOrigin, ...timing });
   let browser;
   try {
     const { environment, webViewVersion, androidVersion } = app;
-    browser = await openBrowser(environment, { profile: values.profile, timeoutMs });
+    browser = await openBrowser(environment, { profile: values.profile, siteOrigin, ...timing });
     const versions = { androidVersion, webViewVersion, browserVersion: browser.browser.version() };
     const details = JSON.stringify({ ...versions, ...environment }, null, 2);
     writeFileSync(join(out, 'environment.json'), details);
@@ -97,6 +105,9 @@ async function attempt(out) {
       recordSide('web', browser.page, webRoutes, out),
       recordSide('app', app.page, routes, out),
     ]);
+    if (JSON.stringify(await readEnvironment(app.page)) !== JSON.stringify(environment)) {
+      throw new Error('the window of the app changed during the comparison');
+    }
     const results = [];
     for (const [index, route] of routes.entries()) {
       const differences = compareRecords(web[index].record, inApp[index].record, { boxTolerance });
@@ -125,9 +136,6 @@ async function attempt(out) {
     await app.close();
   }
 }
-
-await wakeHost(siteOrigin);
-if (base.origin !== siteOrigin) await wakeHost(base.origin);
 
 let passed = false;
 for (let number = 1; number <= retries + 1 && !passed; number++) {

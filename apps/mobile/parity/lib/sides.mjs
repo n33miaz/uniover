@@ -1,5 +1,5 @@
 import { _android, chromium, devices } from 'playwright';
-import { readEnvironment } from './page-record.mjs';
+import { readSettledPage, readStableEnvironment } from './page-record.mjs';
 
 const CLOSE_TIMEOUT_MS = 10_000;
 
@@ -13,7 +13,7 @@ const closeWithin = (closing) =>
 export const SHELL_TOKEN = / UniOverApp\/\d+\.\d+\.\d+$/;
 
 /** The installed app, started from a clean state. `page` is the page that the app itself opened. */
-export async function openApp({ packageName, siteOrigin, timeoutMs }) {
+export async function openApp({ packageName, siteOrigin, settleMs, timeoutMs }) {
   const [device] = await _android.devices();
   if (!device) throw new Error('no Android device is connected');
   device.setDefaultTimeout(timeoutMs);
@@ -28,7 +28,9 @@ export async function openApp({ packageName, siteOrigin, timeoutMs }) {
   page.setDefaultTimeout(timeoutMs);
   // The offline page or any other address here means that the app did not open the site.
   await page.waitForURL((url) => url.origin === siteOrigin, { waitUntil: 'load' });
-  const environment = await readEnvironment(page);
+  // The first launch is slow enough for the site to give up waiting for the session: let it finish, record later.
+  await readSettledPage(page, { settleMs, timeoutMs });
+  const environment = await readStableEnvironment(page, timeoutMs);
   if (!SHELL_TOKEN.test(environment.userAgent)) {
     throw new Error(`the app does not declare its version: ${environment.userAgent}`);
   }
@@ -43,7 +45,7 @@ export async function openApp({ packageName, siteOrigin, timeoutMs }) {
 }
 
 /** A mobile Chromium with the same viewport, insets, language and preferences as the app. */
-export async function openBrowser(environment, { profile, timeoutMs }) {
+export async function openBrowser(environment, { profile, siteOrigin, settleMs, timeoutMs }) {
   const browser = await chromium.launch();
   const { userAgent, insets, ...screenOptions } = environment;
   const context = await browser.newContext({
@@ -56,6 +58,9 @@ export async function openBrowser(environment, { profile, timeoutMs }) {
   // The app draws behind the system bars and the site pads by these insets: without them every box would be shifted.
   const session = await context.newCDPSession(page);
   await session.send('Emulation.setSafeAreaInsetsOverride', { insets });
+  // The app has already opened the site once: same starting point.
+  await page.goto(siteOrigin);
+  await readSettledPage(page, { settleMs, timeoutMs });
   return { browser, page, close: () => closeWithin(browser.close()) };
 }
 
