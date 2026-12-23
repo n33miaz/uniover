@@ -156,6 +156,8 @@ export function parseEntry(
 
   const name = parts.join(' ').trim();
   if (!/\p{L}/u.test(name)) return null;
+  // O servidor guarda três casas: o que arredonda para zero vale como o zero digitado.
+  if (quantity !== null) quantity = Math.round(quantity * 1000) / 1000;
   const safeQuantity = quantity !== null && quantity > 0 && quantity <= MAX_QUANTITY ? quantity : 1;
   return {
     name: capitalize(name),

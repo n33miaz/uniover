@@ -264,6 +264,29 @@ public sealed class ShoppingEndpointsTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task OperationsBatch_AQuantityThatRoundsToZero_IsRefusedAlone_AndTheRestLands()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+        var owner = new ShoppingClient(app, login.AccessToken);
+        var rice = Guid.NewGuid();
+        var beans = Guid.NewGuid();
+        var purchase = Guid.NewGuid();
+
+        var results = await BatchAsync(
+            app,
+            login.AccessToken,
+            Operation("product", rice, new { name = "Arroz" }),
+            Operation("listItem", Guid.NewGuid(), new { productId = rice, quantity = 0.0004m, needed = true }),
+            Operation("openPurchase", purchase, new { }),
+            Operation("purchaseItem", Guid.NewGuid(), new { productId = rice, quantity = 0.0004m, picked = true }, purchaseId: purchase),
+            Operation("product", beans, new { name = "Feijão" }));
+
+        results.Select(x => x.GetProperty("status").GetInt32()).Should().Equal(200, 400, 200, 400, 200);
+        (await owner.ChangesAsync()).Select(x => x.GetProperty("entityId").GetGuid()).Should().Equal(rice, purchase, beans);
+    }
+
+    [Fact]
     public async Task OperationsBatch_AcceptsFromOneToFiftyOperations()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

@@ -28,6 +28,10 @@ public sealed class ShoppingRulesTests
     [InlineData("0", false)]
     [InlineData("-1", false)]
     [InlineData("1000000", false)]
+    [InlineData("0.0005", true)]
+    [InlineData("0.0004", false)]
+    [InlineData("999999.9994", true)]
+    [InlineData("999999.9995", false)]
     public void IsQuantity_IsPositiveAndFitsTheColumn(string value, bool expected) =>
         ShoppingRules.IsQuantity(decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture)).Should().Be(expected);
 
