@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { ApiProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
@@ -80,6 +80,17 @@ import { SessionState } from '../../core/session/session-state';
             Ativar
           </button>
         </form>
+        @if (stale()) {
+          <button
+            type="button"
+            class="ui-btn secondary restart"
+            [disabled]="busy()"
+            (click)="restart()"
+            i18n="@@settings.totp.restart"
+          >
+            Começar de Novo
+          </button>
+        }
       } @else {
         <form (submit)="start($event)">
           <label for="totp-password" i18n="@@settings.totp.password">Senha atual</label>
@@ -153,6 +164,10 @@ import { SessionState } from '../../core/session/session-state';
     button {
       min-height: 44px;
     }
+    .restart {
+      width: 100%;
+      margin-top: var(--space-3);
+    }
   `,
 })
 export class TotpSection {
@@ -169,8 +184,13 @@ export class TotpSection {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
+  /** O cadastro na tela venceu ou teve um código recusado: dá para começar outro. */
+  protected readonly stale = signal(false);
+  private expiry: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.expiry));
+
     // Os códigos de recuperação e o QR aparecem uma vez só e vivem só nesta tela: nada os recarrega nem os tira dela.
     registerUnsavedWork(
       () => this.recoveryCodes().length > 0 || this.provisioningUri() !== null,
@@ -211,6 +231,10 @@ export class TotpSection {
       );
       this.provisioningUri.set(enrollment.provisioningUri);
       this.password.set('');
+      this.expiry = setTimeout(
+        () => this.stale.set(true),
+        Date.parse(enrollment.expiresAt) - Date.now(),
+      );
     } catch (caught) {
       const problem = caught instanceof ApiProblem ? caught : null;
       if (problem?.status === 409) this.active.set(true);
@@ -239,13 +263,23 @@ export class TotpSection {
       this.code.set('');
       this.active.set(true);
       this.remaining.set(result.recoveryCodes.length);
-    } catch {
+      clearTimeout(this.expiry);
+    } catch (caught) {
+      if (caught instanceof ApiProblem && caught.status === 400) this.stale.set(true);
       this.message.set(
         $localize`:@@settings.totp.invalid-code:Código inválido ou cadastro vencido. Tente novamente.`,
       );
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected restart(): void {
+    clearTimeout(this.expiry);
+    this.stale.set(false);
+    this.provisioningUri.set(null);
+    this.code.set('');
+    this.message.set(null);
   }
 
   protected closeCodes(): void {

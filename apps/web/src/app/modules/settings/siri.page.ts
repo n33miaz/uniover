@@ -172,6 +172,7 @@ export class SiriPage {
     this.tvId.set(id);
     // As ações de app são da TV; as outras continuam valendo em qualquer uma.
     this.chosen.update((set) => new Set([...set].filter((code) => !code.startsWith('app:'))));
+    this.appActions.set([]);
     await this.loadApps();
   }
 
@@ -328,6 +329,7 @@ export class SiriPage {
     const tvId = this.tvId();
     if (tvId === null) return;
     const names = await this.loadNames(tvId);
+    if (this.tvId() !== tvId) return;
     this.appActions.set(
       [...names]
         .map(([id, label]) => appAction(id, label))

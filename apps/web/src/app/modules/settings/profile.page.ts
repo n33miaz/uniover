@@ -54,8 +54,10 @@ export class ProfilePage {
 
   protected readonly inputLimit = DISPLAY_NAME_INPUT_LIMIT;
 
+  private readonly savedName = computed(() => this.user()?.displayName ?? '');
+
   /** O texto do campo: recomeça no nome da conta sempre que ele muda (ao carregar e depois de salvar). */
-  protected readonly name = linkedSignal(() => this.user()?.displayName ?? '');
+  protected readonly name = linkedSignal(() => this.savedName());
   protected readonly saving = signal(false);
   protected readonly saved = signal(false);
   protected readonly failure = signal<DisplayNameFailure | null>(null);
@@ -66,9 +68,7 @@ export class ProfilePage {
 
   protected readonly counter = computed(() => displayNameCounterText(this.name()));
   protected readonly overLimit = computed(() => displayNameLength(this.name()) > MAX_DISPLAY_NAME);
-  protected readonly dirty = computed(
-    () => normalizeDisplayName(this.name()) !== (this.user()?.displayName ?? ''),
-  );
+  protected readonly dirty = computed(() => normalizeDisplayName(this.name()) !== this.savedName());
 
   constructor() {
     // Nome mudado e ainda não salvo: a recarga automática de atualização espera, e o toque no aviso pergunta.

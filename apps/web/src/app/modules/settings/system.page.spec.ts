@@ -125,7 +125,10 @@ describe('system route', () => {
   describe('the "em breve" modules on the Início', () => {
     const SOON: SystemSettingValue = { key: 'home.soon-modules', value: [], source: 'server' };
 
-    async function openSoon(save: (key: string, value: unknown) => Promise<SystemSettingValue>) {
+    async function openSoon(
+      save: (key: string, value: unknown) => Promise<SystemSettingValue>,
+      read: () => Promise<SystemSettingValue[]> = () => Promise.resolve([SOON]),
+    ) {
       TestBed.configureTestingModule({
         providers: [
           provideRouter(routes),
@@ -133,7 +136,7 @@ describe('system route', () => {
             provide: SystemApi,
             useValue: {
               tvConfig: () => new Promise(() => undefined),
-              systemSettings: () => Promise.resolve([SOON]),
+              systemSettings: read,
               saveSystemSetting: save,
               agents: () => Promise.resolve([]),
               tvs: () => Promise.resolve([]),
@@ -177,10 +180,15 @@ describe('system route', () => {
 
     it('saves the whole list when one is switched on, and again when it is switched off', async () => {
       const saved: unknown[] = [];
-      const { harness, el } = await openSoon((key, value) => {
-        saved.push([key, value]);
-        return Promise.resolve({ ...SOON, value: value as string[], source: 'app' });
-      });
+      let stored = SOON;
+      const { harness, el } = await openSoon(
+        (key, value) => {
+          saved.push([key, value]);
+          stored = { ...SOON, value: value as string[], source: 'app' };
+          return Promise.resolve(stored);
+        },
+        () => Promise.resolve([stored]),
+      );
       toggle(el, 'health').click();
       await vi.waitFor(() => expect(saved).toHaveLength(1));
       toggle(el, 'backup').click();
@@ -193,6 +201,44 @@ describe('system route', () => {
         ['home.soon-modules', ['health', 'backup']],
         ['home.soon-modules', ['backup']],
       ]);
+    });
+
+    it('keeps a module switched on elsewhere when another one is switched', async () => {
+      let stored: string[] = [];
+      const saved: unknown[] = [];
+      const { harness, el } = await openSoon(
+        (_, value) => {
+          saved.push(value);
+          return Promise.resolve({ ...SOON, value: value as string[] });
+        },
+        () => Promise.resolve([{ ...SOON, value: stored }]),
+      );
+      stored = ['monitor'];
+
+      toggle(el, 'health').click();
+      await vi.waitFor(() => expect(saved).toHaveLength(1));
+      harness.detectChanges();
+
+      expect(saved).toEqual([['monitor', 'health']]);
+      expect(toggle(el, 'monitor').checked).toBe(true);
+      expect(toggle(el, 'health').checked).toBe(true);
+    });
+
+    it('saves nothing and puts the switch back when the list cannot be read again', async () => {
+      let offline = false;
+      const save = vi.fn();
+      const { harness, el } = await openSoon(save, () =>
+        offline ? Promise.reject(new Error('offline')) : Promise.resolve([SOON]),
+      );
+      offline = true;
+
+      toggle(el, 'network').click();
+      await vi.waitFor(() => expect(el.querySelector('[role="alert"]')).not.toBeNull());
+      harness.detectChanges();
+
+      expect(save).not.toHaveBeenCalled();
+      expect(toggle(el, 'network').checked).toBe(false);
+      expect(toggle(el, 'network').disabled).toBe(false);
     });
 
     it('puts the switch back when the server refuses', async () => {
