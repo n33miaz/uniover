@@ -49,10 +49,10 @@ internal sealed class SearchOffFoodsHandler(IOffClient off, OffRateLimiter limit
         row.Name = data.Name.Trim()[..Math.Min(data.Name.Trim().Length, FoodRules.NameMax)];
         row.Brand = string.IsNullOrWhiteSpace(data.Brand) ? null : data.Brand.Trim()[..Math.Min(data.Brand.Trim().Length, FoodRules.BrandMax)];
         row.Barcode = data.Barcode;
-        row.KcalPer100g = decimal.Round(data.Kcal, 2);
-        row.ProteinPer100g = decimal.Round(data.Protein, 2);
-        row.CarbsPer100g = decimal.Round(data.Carbs, 2);
-        row.FatPer100g = decimal.Round(data.Fat, 2);
+        row.KcalPer100g = data.Kcal;
+        row.ProteinPer100g = data.Protein;
+        row.CarbsPer100g = data.Carbs;
+        row.FatPer100g = data.Fat;
         row.Attribution = "Open Food Facts, ODbL";
         row.UpdatedAt = now;
         row.ClientUpdatedAt = now;

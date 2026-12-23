@@ -62,14 +62,16 @@ internal sealed class HttpOffClient(HttpClient http, IOptions<TrainingModuleOpti
         var name = GetString(product, "product_name");
         if (string.IsNullOrWhiteSpace(barcode) || string.IsNullOrWhiteSpace(name) || !product.TryGetProperty("nutriments", out var nutrients)) return null;
         var kcal = GetDecimal(nutrients, "energy-kcal_100g");
-        if (kcal is null && GetDecimal(nutrients, "energy_100g") is { } kj) kcal = decimal.Round(kj / 4.184m, 2);
+        if (kcal is null && GetDecimal(nutrients, "energy_100g") is { } kj) kcal = kj / 4.184m;
         var protein = GetDecimal(nutrients, "proteins_100g");
         var carbs = GetDecimal(nutrients, "carbohydrates_100g");
         var fat = GetDecimal(nutrients, "fat_100g");
         if (kcal is null || protein is null || carbs is null || fat is null) return null;
-        return new OffFoodData(barcode, name.Trim(), GetString(product, "brands"), kcal.Value,
-            protein.Value, carbs.Value, fat.Value);
+        return new OffFoodData(barcode, name.Trim(), GetString(product, "brands"), Round(kcal.Value),
+            Round(protein.Value), Round(carbs.Value), Round(fat.Value));
     }
+
+    private static decimal Round(decimal value) => decimal.Round(value, 2);
 
     private static string? GetString(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
