@@ -46,6 +46,7 @@ export const MODULE_HOME_EXEMPT_ROUTES: readonly string[] = [
   '/redefinir-senha',
   '/convite',
   '/compras/convite',
+  '/tv/convite',
   '/ajustes/seguranca',
 ];
 

@@ -30,7 +30,8 @@ describe('TvMenu', () => {
     [...root.querySelectorAll('.ui-row .ui-row-title, .tile span')].map((node) =>
       node.textContent?.trim(),
     );
-  const tiles = () => [...root.querySelectorAll('.tile')].map((tile) => tile.textContent?.trim());
+  const tiles = () =>
+    [...root.querySelectorAll('.on-tv .tile')].map((tile) => tile.textContent?.trim());
   const headings = () => [...root.querySelectorAll('h3')].map((heading) => heading.textContent);
   const control = (label: string) =>
     [...root.querySelectorAll<HTMLButtonElement>('button.ui-row, button.tile')].find(
