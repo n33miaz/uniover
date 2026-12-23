@@ -103,6 +103,7 @@ export class ScreenPageSession {
         parentSessionId,
         sessionId: null,
         painting: false,
+        preferredMonitorId,
       };
       const mine = () => state.link === active || state.standby === active;
       link = active;
@@ -192,6 +193,7 @@ export class ScreenPageSession {
       clearTimeout(old.renew);
       state.retiring = old;
     }
+    if (state.monitorId() === null) state.monitorId.set(link.preferredMonitorId);
     state.phase.set('connecting');
     state.viewState.set('ok');
     state.failure.set(null);

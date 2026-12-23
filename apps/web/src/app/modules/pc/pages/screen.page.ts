@@ -25,8 +25,10 @@ import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/cli
 import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import {
   HIDDEN_GRACE_MS,
+  QUIET_RETRY_MS,
   RECONNECT_DELAYS_MS,
   RECONNECT_FALLBACK_AFTER,
+  RECONNECT_LIMIT_MS,
   RENEW_RETRY_MS,
   RENEW_SWAP_LIMIT_MS,
   RENEW_TOUCH_WAITS,
@@ -281,8 +283,8 @@ function axisPercent(position: number, origin: number, extent: number): number |
           <button
             type="button"
             class="action"
-            [disabled]="!canOpen()"
-            (click)="open()"
+            [disabled]="!canOpen() && !stillTrying()"
+            (click)="openByHand()"
             i18n="@@pc.screen.open"
           >
             Ver a tela
@@ -335,6 +337,13 @@ export class ScreenPage {
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   /** The wait between two attempts is over: the next one opens as soon as the channel is up and the page is visible. */
   private readonly reconnectDue = signal(false);
+  /** The end of the time "Reconectando" may stay on screen, and the cause it ends with. */
+  private reconnectLimit: ReturnType<typeof setTimeout> | undefined;
+  private lastDrop: ScreenFailureCause = 'channel-closed';
+  /** The reconnect ended in the state with the button, and quiet attempts go on behind it. */
+  protected readonly stillTrying = signal(false);
+  private readonly quietDue = signal(false);
+  private quietTimer: ReturnType<typeof setTimeout> | undefined;
   /** The page is on show (`visibilitychange`). */
   private readonly visible = signal(true);
   /** Closes the paused session when the page stays hidden longer than `hiddenGraceMs`. */
@@ -392,6 +401,10 @@ export class ScreenPage {
   readonly reconnectDelaysMs = input<readonly number[]>(RECONNECT_DELAYS_MS);
   /** Attempts in a row without a frame after which the page stops and offers the manual reconnect. */
   readonly reconnectFallbackAfter = input(RECONNECT_FALLBACK_AFTER);
+  /** How long (ms) "Reconectando" may stay on screen before the state with the button. */
+  readonly reconnectLimitMs = input(RECONNECT_LIMIT_MS);
+  /** Wait (ms) between the quiet attempts that go on behind that state. */
+  readonly quietRetryMs = input(QUIET_RETRY_MS);
   /** How long (ms) a hidden page keeps the session with the frames paused; 0 closes it at once. */
   readonly hiddenGraceMs = input(HIDDEN_GRACE_MS);
   private readonly pinchZoom = new ScreenPageZoomBadge({
@@ -549,14 +562,14 @@ export class ScreenPage {
       const parent = this.direct.pcSessionId();
       const renewing = this.direct.renewing();
       const { link, standby } = this.connectionState;
-      if (!link) return;
       const newest = standby ?? link;
+      if (!newest) return;
       untracked(() => {
-        if (!open) this.fail(link, this.unavailableCause());
+        if (!open) this.fail(link ?? standby, this.unavailableCause());
         // The channel was renewed (a drop leaves it without a session first): the screen follows it, keeping the image.
         else if (parent !== newest.parentSessionId) this.followChannel(link);
         // The renewal of the channel that explained the end of this session did not come to be.
-        else if (link.ended && !standby && !renewing) this.fail(link, 'channel-closed');
+        else if (link?.ended && !standby && !renewing) this.fail(link, 'channel-closed');
       });
     });
     // The PC keeps one screen session per phone: while the owner's latency probe holds it, this one closes on its own terms
@@ -590,6 +603,20 @@ export class ScreenPage {
           if (this.link || !this.reconnecting()) return;
           this.reconnectAttempt += 1;
           void this.open(this.monitorId());
+        });
+    });
+    // After the reconnect gave up: a quiet attempt from time to time, and at once when the channel is back.
+    effect(() => {
+      if (!this.stillTrying()) return;
+      if (!this.canOpen()) {
+        this.quietDue.set(true);
+        return;
+      }
+      if (this.quietDue() && this.visible() && !this.probeLease.probing() && !this.leaving())
+        untracked(() => {
+          this.quietDue.set(false);
+          if (this.link || this.connectionState.standby) return;
+          this.openBehind(this.monitorId());
         });
     });
     // Back from the background while the direct channel was still reconnecting: reopen as soon as it is ready.
@@ -773,7 +800,20 @@ export class ScreenPage {
     if (this.probeLease.probing()) return;
     // A manual open starts over; an automatic one keeps its count (see `ScreenPageLockedRetry`).
     if (this.lockedRetry.scheduled) this.lockedRetry.cancel();
+    this.stopTrying();
     await this.session.open(this.factory, parentSessionId, preferredMonitorId);
+  }
+
+  /** The button: with the channel away it asks for the channel now, and the screen opens when it is up. */
+  protected openByHand(): void {
+    if (this.canOpen() || !this.stillTrying()) {
+      void this.open();
+      return;
+    }
+    this.stopTrying();
+    this.failure.set(null);
+    this.phase.set('idle');
+    this.direct.retryNow();
   }
 
   /** Opens a session behind what is on show (see `ScreenPageSession.open`). */
@@ -796,8 +836,12 @@ export class ScreenPage {
   }
 
   /** The channel under the screen was renewed, which ends the screen session on the PC: another one opens on the new channel. */
-  private followChannel(link: ScreenLink): void {
+  private followChannel(link: ScreenLink | null): void {
     this.session.dropStandby();
+    if (!link) {
+      this.quietDue.set(true);
+      return;
+    }
     if (!this.visible()) {
       clearTimeout(this.hiddenTimer);
       this.pauseHidden();
@@ -811,9 +855,30 @@ export class ScreenPage {
   private standbyFailed(cause: ScreenFailureCause): void {
     this.session.dropStandby();
     const link = this.link;
-    if (!link) return;
+    if (!link) {
+      if (retryableScreenFailure(cause)) this.planQuietAttempt();
+      else {
+        this.stopTrying();
+        this.failure.set(cause);
+      }
+      return;
+    }
     if (link.ended || !retryableScreenFailure(cause)) this.fail(link, cause);
     else link.renew = setTimeout(() => this.renew(link), RENEW_RETRY_MS);
+  }
+
+  private planQuietAttempt(): void {
+    this.stillTrying.set(true);
+    this.quietDue.set(false);
+    clearTimeout(this.quietTimer);
+    this.quietTimer = setTimeout(() => this.quietDue.set(true), this.quietRetryMs());
+  }
+
+  private stopTrying(): void {
+    clearTimeout(this.quietTimer);
+    this.stillTrying.set(false);
+    this.quietDue.set(false);
+    if (!this.link) this.session.dropStandby();
   }
 
   /** Whether another session took the place of `before`, waiting a moment for a renewal in progress. */
@@ -874,10 +939,17 @@ export class ScreenPage {
       else this.phase.set('connecting');
       return;
     }
+    this.giveUp(cause);
+  }
+
+  /** Ends in the state with the button; what was being reconnected goes on being tried behind it. */
+  private giveUp(cause: ScreenFailureCause): void {
+    const again = (this.reconnecting() || this.stillTrying()) && retryableScreenFailure(cause);
     this.cancelReconnect();
     this.failure.set(cause);
-    if (link) this.finish('failed');
+    if (this.link) this.finish('failed');
     else this.clearView('failed');
+    if (again) this.planQuietAttempt();
   }
 
   /**
@@ -894,6 +966,8 @@ export class ScreenPage {
     clearTimeout(this.reconnectTimer);
     this.reconnectDue.set(false);
     this.reconnecting.set(true);
+    this.lastDrop = cause;
+    this.reconnectLimit ??= setTimeout(() => this.giveUp(this.lastDrop), this.reconnectLimitMs());
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
       this.reconnectDue.set(true);
@@ -904,6 +978,8 @@ export class ScreenPage {
   private cancelReconnect(): void {
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
+    clearTimeout(this.reconnectLimit);
+    this.reconnectLimit = undefined;
     this.reconnectAttempt = 0;
     this.reconnectDue.set(false);
     this.reconnecting.set(false);
@@ -1014,6 +1090,7 @@ export class ScreenPage {
     this.lockedRetry.cancel();
     // A frame from the new session: the reconnect is over and the next drop starts counting again.
     if (this.reconnecting() || this.reconnectAttempt > 0) this.cancelReconnect();
+    this.stopTrying();
     this.session.closeRetired();
     link.loop.answered(!this.active());
   }
@@ -1026,6 +1103,7 @@ export class ScreenPage {
     const preferredMonitorId = this.monitorId();
     if (next !== 'locked' && next !== 'connecting') this.lockedRetry.cancel();
     if (next !== 'connecting' && next !== 'paused') this.cancelReconnect();
+    this.stopTrying();
     const link = this.link;
     if (!link) {
       if (next === 'idle' && this.phase() !== 'failed') this.clearView('idle');
