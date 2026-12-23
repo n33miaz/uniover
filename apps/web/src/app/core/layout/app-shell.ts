@@ -18,12 +18,19 @@ import { TvPermissionHost } from '../tv-permission/tv-permission-host';
 import { SessionState } from '../session/session-state';
 import { PageTopBar } from '../../shared/ui/page-top-bar';
 import { TabBar } from '../../shared/ui/tab-bar/tab-bar';
+import { TourHost } from '../../shared/ui/tour/tour-host';
+import { TourLoaders } from '../../shared/ui/tour/tour-step';
 import { ShellBack, collectShellData } from './route-data';
 
 /** Para onde a seta leva por padrão: toda conta volta ao Início. */
 const HOME_BACK: ShellBack = {
   link: '/',
   label: $localize`:@@shell.back-home-label:Voltar ao Início`,
+};
+
+/** O tour de cada área, pelo primeiro trecho do endereço; o arquivo só é buscado quando a pessoa chega nela. */
+const TOURS: TourLoaders = {
+  tv: () => import('../../modules/tv/tour/tv-tour').then((m) => m.TV_TOUR),
 };
 
 /**
@@ -36,7 +43,7 @@ const HOME_BACK: ShellBack = {
  */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, TabBar, InstallHint, TvPermissionHost, PageTopBar],
+  imports: [RouterOutlet, TabBar, InstallHint, TvPermissionHost, PageTopBar, TourHost],
   template: `
     @if (data().shellStyle !== 'training' && data().title; as title) {
       <app-page-top-bar [title]="title" [backLabel]="lead().label" (back)="goBack()" />
@@ -54,6 +61,8 @@ const HOME_BACK: ShellBack = {
     <app-install-hint />
     <!-- Antes de qualquer tela: a TV que esqueceu o UniOver pede o aceite numa folha modal (só se houver pendência). -->
     <app-tv-permission />
+    <!-- O tour da área: só depois das folhas acima, e nunca por cima delas. -->
+    <app-tour-host [loaders]="tours" />
   `,
   styles: `
     :host {
@@ -83,6 +92,7 @@ const HOME_BACK: ShellBack = {
   `,
 })
 export class AppShell {
+  protected readonly tours = TOURS;
   private readonly router = inject(Router);
   private readonly auth = inject(AuthService);
   private readonly session = inject(SessionState);

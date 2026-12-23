@@ -3,6 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { SessionState } from '../session/session-state';
+import { TV_TOUR } from '../../modules/tv/tour/tv-tour';
+import { TourService } from '../../shared/ui/tour/tour.service';
 import { AppShell } from './app-shell';
 
 @Component({ template: '<p class="content" i18n>conteúdo</p>' })
@@ -25,6 +27,7 @@ const routes = [
           },
         ],
       },
+      { path: 'tv', component: Content },
       { path: 'sem-abas', data: { title: 'Sem abas' }, component: Content },
       {
         path: 'ajustes',
@@ -228,6 +231,19 @@ describe('AppShell', () => {
     expect(el.querySelector('main')?.contains(hint)).toBe(false);
     // Fechada, não desenha nada: a tela não ganha elemento algum.
     expect(hint?.children).toHaveLength(0);
+  });
+
+  it('hosts the tours outside the content, and brings the one of the TV only on arriving there', async () => {
+    const harness = await RouterTestingHarness.create('/mod');
+    const visit = vi.spyOn(TestBed.inject(TourService), 'visit');
+    const host = root(harness).querySelector('app-tour-host');
+    expect(host).not.toBeNull();
+    expect(root(harness).querySelector('main')?.contains(host)).toBe(false);
+    expect(host?.children).toHaveLength(0);
+    await harness.navigateByUrl('/tv');
+    await vi.waitFor(() => expect(visit).toHaveBeenLastCalledWith(TV_TOUR));
+    await harness.navigateByUrl('/mod');
+    await vi.waitFor(() => expect(visit).toHaveBeenLastCalledWith(null));
   });
 
   it('builds the tab bar from the route data of the module', async () => {

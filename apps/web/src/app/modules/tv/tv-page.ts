@@ -545,7 +545,7 @@ export class TvPage {
       case 'cleanup':
         return this.access.cleanup();
       case 'help':
-        return this.hasMenu() && this.helpGuides.list().length > 0;
+        return this.hasMenu() && (this.helpGuides.list().length > 0 || this.helpGuides.hasTour());
       case 'network':
       case 'settings':
         return this.access.settings();

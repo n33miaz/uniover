@@ -1,5 +1,7 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
+import { TourService } from '../../../shared/ui/tour/tour.service';
+import { TV_TOUR } from '../tour/tv-tour';
 import { TvAccess } from './tv-access';
 import { TvStore } from './tv-store';
 
@@ -16,14 +18,15 @@ export interface TvHelpGuide {
 
 /**
  * Os guias que esta conta pode abrir pela linha "Ajuda" do menu: o de quando a internet cai (de quem controla a TV ou a
- * administra) e o de configurar a TV (só do administrador, e não na própria tela de configurar). O menu e a folha de ajuda
- * leem daqui, para concordarem sobre o que existe.
+ * administra) e o de configurar a TV (só do administrador, e não na própria tela de configurar). O tour do controle é mais
+ * uma linha da ajuda. O menu e a folha de ajuda leem daqui, para concordarem sobre o que existe.
  */
 @Injectable({ providedIn: 'root' })
 export class TvHelpGuides {
   private readonly access = inject(TvAccess);
   private readonly store = inject(TvStore);
   private readonly isGuest = inject(SessionState).isGuest;
+  private readonly tours = inject(TourService);
 
   readonly list = computed<readonly TvHelpGuide[]>(() => {
     const owner = !this.isGuest();
@@ -42,4 +45,9 @@ export class TvHelpGuides {
     }
     return guides;
   });
+
+  /** O tour tem o que mostrar agora. Lê a tela (não é um signal): quem usa pergunta uma vez, ao abrir. */
+  hasTour(): boolean {
+    return this.tours.available(TV_TOUR);
+  }
 }

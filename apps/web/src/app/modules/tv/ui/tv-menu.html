@@ -156,11 +156,12 @@
 }
 
 <!--
-  Os guias moram atrás de uma linha só. Com dois ou mais, ela abre a folha que os lista; com um só, leva direto a ele.
+  A ajuda mora atrás de uma linha só. Com um guia e nada mais, ela leva direto a ele; com outro guia ou o tour, abre a folha
+  que os lista.
 -->
-@if (guides.list().length > 0) {
+@if (guides.list().length > 0 || hasTour) {
   <div class="ui-group">
-    @if (guides.list().length === 1) {
+    @if (guides.list().length === 1 && !hasTour) {
       <a class="ui-row" [routerLink]="guides.list()[0].route">
         <span class="ui-tile"><app-tv-icon name="info" /></span>
         <span class="ui-row-text">

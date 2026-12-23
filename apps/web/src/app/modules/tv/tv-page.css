@@ -30,6 +30,18 @@
 }
 
 /*
+ * A seta ao lado do nome faz parte do botão que troca de TV: a caixa dele cresce só para a direita, até cobrir a seta, e a
+ * margem devolve o que cresceu, para o texto continuar no centro da tela.
+ */
+.title.switcher {
+  --arrow: 0.95rem;
+  width: calc(100% + var(--arrow));
+  min-width: calc(var(--tap) + var(--arrow));
+  margin-right: calc(-1 * var(--arrow));
+  padding-right: calc(var(--arrow) + 2px);
+}
+
+/*
  * A linha do motivo entra no fluxo: o palco do controle encolhe o que ela ocupa. É um aviso de estado (cartão com a
  * faixa de atenção à esquerda) e, com o agente fora do ar, leva a única ação possível ao lado do texto.
  */
