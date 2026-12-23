@@ -55,6 +55,8 @@ export class TvAddFlow {
   protected readonly kindAccept = ADD_KIND_ACCEPT;
   /** "Concluir" já foi tocado: o botão fica desligado até o painel sair (a saída anima, e um segundo toque não repete). */
   protected readonly finishing = signal(false);
+  /** "Concluir" não guardou o apelido digitado: o passo segue aberto, com o texto e o mesmo botão. */
+  protected readonly nameFailed = signal(false);
 
   constructor() {
     void this.flow.loadPcs();
@@ -68,6 +70,7 @@ export class TvAddFlow {
       this.flow.scanStatus();
       this.flow.pcsFailed();
       this.flow.canConfirm();
+      this.nameFailed();
       const first = shown === null;
       const newStep = step !== shown;
       shown = step;
@@ -146,13 +149,19 @@ export class TvAddFlow {
 
   /**
    * "Concluir": a TV nova vira a do controle (e leva o apelido) e o painel fecha. Um segundo toque não repete, nem
-   * durante a saída do painel; a TV já existe, então uma releitura que falhou também fecha (a lista se acerta na próxima).
+   * durante a saída do painel; a TV já existe, então uma releitura que falhou também fecha (a lista se acerta na próxima),
+   * a não ser que haja um apelido digitado: aí o passo fica aberto para tentar de novo.
    */
   protected async finish(): Promise<void> {
     if (this.finishing()) return;
     this.finishing.set(true);
-    await this.flow.finish().catch(() => undefined);
-    this.finished.emit();
+    this.nameFailed.set(false);
+    if (await this.flow.finish().catch(() => true)) {
+      this.finished.emit();
+      return;
+    }
+    this.nameFailed.set(true);
+    this.finishing.set(false);
   }
 
   private focusTitle(): void {

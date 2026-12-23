@@ -280,6 +280,24 @@ describe('TvAddFlow', () => {
     expect(button('Conectar esta TV')?.disabled).toBe(false);
   });
 
+  it('tells apart two found TVs with the same name', async () => {
+    const plain = (id: string): AddFoundTv => ({
+      id,
+      kind: 'android',
+      name: null,
+      controlled: false,
+    });
+    await mount([plain('b'), plain('a'), OTHER]);
+    button('Procurar TVs')?.click();
+    await settle();
+    const titles = [...root.querySelectorAll('[role="radio"] .ui-row-title')];
+    expect(titles.map((item) => item.textContent?.trim())).toEqual([
+      'Android TV 2',
+      'Android TV 1',
+      'TCL S65',
+    ]);
+  });
+
   it('explains a scan that did not work and offers to scan again', async () => {
     await mount();
     api.scan.mockResolvedValue({ status: 'offline', items: [] });
@@ -405,7 +423,7 @@ describe('TvAddFlow', () => {
     await vi.waitFor(() => expect(api.create).toHaveBeenCalledWith('pc-casa', 'TCL S65'), {
       timeout: 2_000,
     });
-    expect(api.scan).toHaveBeenLastCalledWith('pc-casa', 10);
+    expect(api.scan).toHaveBeenNthCalledWith(2, 'pc-casa', 10);
     expect(text()).not.toContain('O PC não respondeu a tempo');
   });
 
@@ -644,6 +662,52 @@ describe('TvAddFlow', () => {
     button('Concluir')?.click();
     await settle();
     expect(finished).toBe(1);
+  });
+
+  describe('when the typed nickname cannot be saved', () => {
+    const NOT_SAVED = 'Não deu para salvar o nome agora. Tente de novo.';
+    const nick = () => root.querySelector<HTMLInputElement>('#tv-add-nick')!;
+    const type = (value: string) => {
+      nick().value = value;
+      nick().dispatchEvent(new Event('input'));
+    };
+
+    it('keeps the typed nickname and says so when the new TV is not in the list', async () => {
+      await mount();
+      await toDone();
+      type('Quarto');
+      button('Concluir')?.click();
+      await settle();
+      expect(finished).toBe(0);
+      expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(NOT_SAVED);
+      expect(nick().value).toBe('Quarto');
+      expect(prefs.set).not.toHaveBeenCalled();
+
+      listNewTv();
+      expect(button('Concluir')?.disabled).toBe(false);
+      button('Concluir')?.click();
+      await settle();
+      expect(prefs.set).toHaveBeenCalledWith({ name: 'Quarto' });
+      expect(finished).toBe(1);
+      expect(text()).not.toContain(NOT_SAVED);
+    });
+
+    it('keeps the step open when the list read fails, and closes once the nickname is erased', async () => {
+      await mount();
+      store.refreshTvs.mockRejectedValue(new Error('offline'));
+      await toDone();
+      type('Quarto');
+      button('Concluir')?.click();
+      await settle();
+      expect(finished).toBe(0);
+      expect(text()).toContain(NOT_SAVED);
+
+      type('');
+      button('Concluir')?.click();
+      await settle();
+      expect(prefs.set).not.toHaveBeenCalled();
+      expect(finished).toBe(1);
+    });
   });
 
   it('does not finish again when "Concluir" is tapped while the panel leaves', async () => {

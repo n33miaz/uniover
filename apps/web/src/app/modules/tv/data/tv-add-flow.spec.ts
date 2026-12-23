@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
+import { TimeoutError } from 'rxjs';
 import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
@@ -480,6 +481,60 @@ describe('TvAddFlowState', () => {
     expect(flow.phase()).toBe('show-code');
   });
 
+  describe('confirming the switch with a slow PC', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** Every confirming search takes `takes` ms on the PC and is cancelled at the limit the step gave it. */
+    const slowPc = (takes: number) =>
+      api.scan.mockImplementation(
+        (_slug: string, ms: number) =>
+          new Promise((resolve, reject) => {
+            if (takes < ms) {
+              const items = [{ ...OTHER, controlled: true }];
+              setTimeout(() => resolve({ status: 'ok', items }), takes);
+            } else setTimeout(() => reject(new TimeoutError()), ms);
+          }),
+      );
+    const limits = () => api.scan.mock.calls.slice(1).map((call) => call[1] as number);
+
+    it('confirms the switch when every search of the PC takes eight seconds', async () => {
+      await mount([OTHER]);
+      await flow.scan();
+      slowPc(8_000);
+      const accepted = flow.accept();
+      await vi.advanceTimersByTimeAsync(130_000);
+      await accepted;
+      expect(flow.phase()).toBe('show-code');
+      expect(limits()).toEqual([6_000, 12_000]);
+    });
+
+    it('raises the limit up to what the API waits and never past the total of the switch', async () => {
+      await mount([OTHER]);
+      flow.switchMs = 100_000;
+      await flow.scan();
+      slowPc(Infinity);
+      const accepted = flow.accept();
+      await vi.advanceTimersByTimeAsync(100_000);
+      await accepted;
+      expect(flow.failure()).toBe('switch');
+      // 6 + 3 + 12 + 3 + 24 + 3 + 32 + 3 = 86 s: the last search gets the 14 s that are left.
+      expect(limits()).toEqual([6_000, 12_000, 24_000, 32_000, 14_000]);
+    });
+
+    it('keeps the short limit when the search failed at once instead of running late', async () => {
+      await mount([OTHER]);
+      await flow.scan();
+      api.scan
+        .mockRejectedValueOnce(new HttpErrorResponse({ status: 503 }))
+        .mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
+      const accepted = flow.accept();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await accepted;
+      expect(limits()).toEqual([6_000, 6_000]);
+    });
+  });
+
   it('polls the admin list for the new TV, not the owner-only pending list', async () => {
     await mount();
     permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
@@ -751,8 +806,32 @@ describe('TvAddFlowState', () => {
     await mount();
     await toAccept();
     flow.nickname.set('Quarto');
-    await flow.finish();
+    expect(await flow.finish()).toBe(false);
     expect(prefs.set).not.toHaveBeenCalled();
+  });
+
+  it('numbers equal labels by id, skips a name in use and creates the TV without the number', async () => {
+    const plain = (id: string, name: string | null = null): AddFoundTv => ({
+      id,
+      kind: 'android',
+      name,
+      controlled: id === 'b',
+    });
+    const [b, a, taken, only] = [
+      plain('b'),
+      plain('a'),
+      plain('c', 'Android TV 1'),
+      plain('d', 'TCL S65'),
+    ];
+    await mount([b, a, taken, only]);
+    await flow.scan();
+    const names = () => [b, a, taken, only].map((tv) => flow.tvName(tv));
+    expect(names()).toEqual(['Android TV 3', 'Android TV 2', 'Android TV 1', 'TCL S65']);
+    api.scan.mockResolvedValue({ status: 'ok', items: [only, taken, a, b] });
+    await flow.scan();
+    expect(names()).toEqual(['Android TV 3', 'Android TV 2', 'Android TV 1', 'TCL S65']);
+    await flow.accept();
+    expect(api.create).toHaveBeenCalledWith('pc-casa', 'Android TV');
   });
 
   it('sends one create for a double tap and keeps the TV on screen', async () => {
