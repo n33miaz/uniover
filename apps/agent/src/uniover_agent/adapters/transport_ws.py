@@ -1,6 +1,7 @@
 """Transporte WebSocket (biblioteca `websockets`): o agente disca para a API, nunca abre porta."""
 
 import asyncio
+import copy
 import json
 import logging
 import socket
@@ -34,6 +35,7 @@ from uniover_agent.ports import (
     PolicyViolation,
     ServerRestarting,
     ServerRestartNow,
+    Transport,
     TransportError,
 )
 
@@ -184,6 +186,29 @@ class WebSocketTransport:
         # O código com que o servidor fechou a última conexão (`None`: ainda aberta, ou caiu sem
         # quadro de fechamento). Quem monta o agente o lê ao saber da queda.
         self.last_close_code: int | None = None
+        # Na troca de conexão: a anterior, ainda aberta, e os ids que chegaram pela atual desde
+        # então (a resposta de um comando volta pela conexão que o trouxe).
+        self._leaving: WebSocketTransport | None = None
+        self._seen: set[str] | None = None
+
+    def candidate(self) -> WebSocketTransport:
+        """Uma conexão a mais para o mesmo agente, na rota da candidata; não toca na atual."""
+        other = copy.copy(self)
+        other._ws = other._leaving = None
+        other._handover_candidate = lambda: True
+        # Uma tentativa que falha não é queda: a bandeja não pode lê-la como tal.
+        other._reach = ApiReach()
+        other._seen = set()
+        return other
+
+    def adopt(self, candidate: Transport) -> WebSocketTransport:
+        """Troca de conexão com `candidate`, que passa a guardar a anterior, ainda aberta."""
+        if not isinstance(candidate, WebSocketTransport):
+            raise TypeError("a candidata precisa vir de `candidate()`")
+        self._ws, candidate._ws = candidate._ws, self._ws
+        self._seen, candidate._seen = candidate._seen, None
+        self._leaving = candidate
+        return candidate
 
     @property
     def connected(self) -> bool:
@@ -253,8 +278,16 @@ class WebSocketTransport:
 
     async def send(self, message: dict[str, Any]) -> None:
         ws = self._require()
+        text = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
+        leaving = self._leaving_link(message)
+        if leaving is not None:
+            try:
+                await leaving.send(text)
+                return
+            except ConnectionClosed:
+                pass  # ela saiu antes da resposta: vai pela atual
         try:
-            await ws.send(json.dumps(message, ensure_ascii=False, separators=(",", ":")))
+            await ws.send(text)
         except ConnectionClosed as exc:
             # O servidor pode ter fechado com `replaced`/revogação antes de o envio sair.
             self.last_close_code = exc.rcvd.code if exc.rcvd is not None else None
@@ -263,13 +296,37 @@ class WebSocketTransport:
                 raise outcome from None
             raise TransportError("o canal fechou durante o envio") from None
 
+    def _leaving_link(self, message: dict[str, Any]) -> ClientConnection | None:
+        """A conexão anterior, se ainda aberta e se `message` responde a algo que veio por ela."""
+        ws = self._leaving._ws if self._leaving is not None else None
+        answers = message.get("correlationId")
+        if ws is None or answers is None or (self._seen is not None and answers in self._seen):
+            return None
+        return ws
+
+    def _note_received(self, raw: str | bytes) -> None:
+        if self._seen is None:
+            return
+        if self._leaving is not None and self._leaving._ws is None:
+            self._leaving = self._seen = None  # a anterior já fechou: a troca acabou
+            return
+        try:
+            message = json.loads(raw)
+        except ValueError:
+            return
+        if isinstance(message, dict) and isinstance(message.get("id"), str):
+            self._seen.add(message["id"])
+
     async def incoming(self) -> AsyncIterator[str | bytes]:
         ws = self._require()
         try:
             async for message in ws:
+                if ws is self._ws:
+                    self._note_received(message)
                 yield message
         except ConnectionClosed as exc:
-            self.last_close_code = exc.rcvd.code if exc.rcvd is not None else None
+            if ws is self._ws:
+                self.last_close_code = exc.rcvd.code if exc.rcvd is not None else None
             outcome = _close_outcome(exc.rcvd)
             if outcome is not None:
                 raise outcome from None
@@ -284,7 +341,8 @@ class WebSocketTransport:
             ) from None
         # Fechamento limpo: ainda assim o motivo pode ser `replaced` ou revogação.
         received = ws.protocol.close_rcvd
-        self.last_close_code = received.code if received is not None else None
+        if ws is self._ws:
+            self.last_close_code = received.code if received is not None else None
         outcome = _close_outcome(received)
         if outcome is not None:
             raise outcome
