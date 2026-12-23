@@ -13,6 +13,7 @@ using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.IntegrationTests.Messaging;
 using UniOver.Modules.Devices.Features.UnlockApproval;
 
 namespace UniOver.IntegrationTests.Devices.UnlockApproval;
@@ -530,7 +531,13 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
     public async Task AnAgentReplacedBetweenTheCodesAndTheProofs_DoesNotGetTheProofs()
     {
         var seed = NewSeed();
-        await using var app = await StartAsync(seed);
+        var step = new ClockStepAfterApprovalLine();
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
+        {
+            CommandInterceptor = step,
+            ExtraSettings = new Dictionary<string, string?> { [Section + "Enabled"] = "true", [Section + "SigningKey"] = seed },
+        });
+        step.Time = app.App.Time;
         await using var agent = await ConnectAsync(app);
         await ConfirmAsync(app, await PasskeyAsync(app));
 
@@ -551,6 +558,10 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
         (await agent.ReceiveAsync()).Should().BeNull("a conexão trocada fecha sem receber as provas");
         await NothingWasSentAsync(app, replacement);
         (await AuditAsync(app)).Should().Equal("pc_unlock_approved", "pc_unlock_failed");
+        // Com o mesmo instante nas duas linhas, a ordem dependeria do id, que não é sequencial no mesmo milissegundo.
+        await using var db = app.App.Db();
+        var at = await db.PairingAudit.Where(a => a.Event.StartsWith("pc_unlock")).ToDictionaryAsync(a => a.Event, a => a.OccurredAt, Ct);
+        at["pc_unlock_failed"].Should().BeAfter(at["pc_unlock_approved"]);
     }
 
     [Fact]
@@ -786,6 +797,38 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
         app.App.Time.Advance(TimeSpan.FromMinutes(1));
     }
 
+    private static bool IsApprovalLine(DbCommand command) =>
+        command.CommandText.Contains("INSERT INTO devices.pairing_audit", StringComparison.OrdinalIgnoreCase)
+        && command.Parameters.Cast<DbParameter>().Any(p => p.Value is "pc_unlock_approved");
+
+    /// <summary>O relógio anda depois da linha da aprovação, para a linha seguinte não ter o mesmo instante.</summary>
+    private sealed class ClockStepAfterApprovalLine : DbCommandInterceptor
+    {
+        public FakeTimeProvider? Time { get; set; }
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            Step(command);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<int> NonQueryExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            Step(command);
+            return ValueTask.FromResult(result);
+        }
+
+        private void Step(DbCommand command)
+        {
+            if (IsApprovalLine(command))
+            {
+                Time?.Advance(TimeSpan.FromMilliseconds(1));
+            }
+        }
+    }
+
     /// <summary>O banco falha só na gravação da linha da aprovação.</summary>
     private sealed class ApprovalLineFailure : DbCommandInterceptor
     {
@@ -809,8 +852,7 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
 
         private void FailOnApproval(DbCommand command)
         {
-            if (command.CommandText.Contains("INSERT INTO devices.pairing_audit", StringComparison.OrdinalIgnoreCase)
-                && command.Parameters.Cast<DbParameter>().Any(p => p.Value is "pc_unlock_approved"))
+            if (IsApprovalLine(command))
             {
                 Interlocked.Increment(ref _hits);
                 throw new InvalidOperationException("falha simulada do banco");
