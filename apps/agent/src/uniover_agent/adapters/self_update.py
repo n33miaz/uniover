@@ -15,7 +15,6 @@ isso, deixa o ambiente virtual **fora** dela (`UV_PROJECT_ENVIRONMENT`) e roda o
 """
 
 import base64
-import binascii
 import functools
 import hashlib
 import json
@@ -26,9 +25,10 @@ import shutil
 import subprocess
 import tempfile
 import time
+import tomllib
 import zipfile
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
@@ -48,6 +48,7 @@ from uniover_agent.adapters.update_basics import (
     VERSION_FILE,
     SameFiles,
     UpdateResult,
+    current_version,
     read_same_files,
     read_version,
 )
@@ -258,92 +259,126 @@ class SignedManifest:
     # manifesto de outro commit com número menor ou igual, o que barra o rebaixamento para um
     # Release antigo, ainda criptograficamente válido.
     sequence: int = 0
+    # Segundos Unix até quando se espera um Release mais novo. Passar da data só gera aviso.
+    expires: int = 0
 
 
-_SHA256 = re.compile(r"[0-9a-f]{64}")
-
-
-def _manifest_message(fields: dict[str, str | int]) -> bytes:
-    """Representação canônica pequena e igual no publicador e no agente."""
-    return json.dumps(fields, ensure_ascii=True, separators=(",", ":"), sort_keys=True).encode(
-        "ascii"
-    )
-
-
-def read_manifest(data: bytes, expected_sha: str) -> SignedManifest:
-    """Lê e autentica o manifesto antes de baixar ou preparar uma candidata.
-
-    A chave vem somente do programa instalado. O manifesto não pode acrescentar uma chave própria,
-    pois isso trocaria a raiz de confiança junto com o conteúdo que ela deveria proteger.
-    """
-    try:
-        document = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise UpdateRejected("o manifesto assinado não é um JSON válido") from exc
-    if not isinstance(document, dict):
-        raise UpdateRejected("o manifesto assinado não é um objeto")
-    required = {
+_MANIFEST_FIELDS = frozenset(
+    {
         "format",
         "version",
         "commit",
         "archiveSha256",
         "archiveUrl",
         "sequence",
+        "expires",
         "signature",
     }
-    if set(document) != required:
-        raise UpdateRejected("o manifesto assinado tem campos inesperados")
-    format_version = document["format"]
-    version = document["version"]
-    commit = document["commit"]
-    archive_hash = document["archiveSha256"]
-    archive = document["archiveUrl"]
-    sequence = document["sequence"]
-    signature_text = document["signature"]
-    if (
-        format_version != 1
-        or not isinstance(sequence, int)
-        or isinstance(sequence, bool)
-        or sequence < 1
-        or not isinstance(version, str)
-        or not isinstance(commit, str)
-        or not isinstance(archive_hash, str)
-        or not isinstance(archive, str)
-        or not isinstance(signature_text, str)
-    ):
-        raise UpdateRejected("o manifesto assinado tem formato inválido")
-    payload: dict[str, str | int] = {
-        "format": format_version,
-        "version": version,
-        "commit": commit,
-        "archiveSha256": archive_hash,
-        "archiveUrl": archive,
-        "sequence": sequence,
-    }
-    if commit != expected_sha or not _SHA.fullmatch(commit):
-        raise UpdateRejected("o manifesto assinado não é do commit esperado")
-    if not _SHA256.fullmatch(archive_hash):
-        raise UpdateRejected("o manifesto assinado não tem hash válido")
-    if archive != archive_url(commit):
-        raise UpdateRejected("o manifesto assinado aponta para um pacote inesperado")
-    try:
-        signature = base64.b64decode(signature_text, validate=True)
-    except binascii.Error as exc:
-        raise UpdateRejected("a assinatura do manifesto não é válida") from exc
-    message = _manifest_message(payload)
+)
+_RELEASE_VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def _manifest_message(fields: dict[str, Any]) -> bytes:
+    """Representação canônica pequena e igual no publicador e no agente."""
+    return json.dumps(fields, ensure_ascii=True, separators=(",", ":"), sort_keys=True).encode(
+        "ascii"
+    )
+
+
+def version_key(version: str) -> tuple[int, ...] | None:
+    """A versão `X.Y.Z` em números, para comparar; `None` se não for desse formato."""
+    match = _RELEASE_VERSION.fullmatch(version)
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def _positive_integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _signed_by_known_key(signature: object, message: bytes) -> bool:
+    """Alguma das chaves embutidas assinou exatamente esta mensagem?"""
+    if not isinstance(signature, str):
+        return False
     for encoded_key in MANIFEST_PUBLIC_KEYS:
         try:
             public_key = Ed25519PublicKey.from_public_bytes(
                 base64.b64decode(encoded_key, validate=True)
             )
-            public_key.verify(signature, message)
-        except ValueError, binascii.Error, InvalidSignature:
+            public_key.verify(base64.b64decode(signature, validate=True), message)
+        except ValueError, InvalidSignature:
             continue
-        return SignedManifest(version, commit, archive_hash, archive, sequence)
-    raise UpdateRejected("a assinatura do manifesto não confere")
+        return True
+    return False
+
+
+def read_manifest(data: bytes, expected_sha: str | None = None) -> SignedManifest:
+    """Lê e autentica o manifesto antes de baixar ou preparar uma candidata.
+
+    A chave vem somente do programa instalado. O manifesto não pode acrescentar uma chave própria,
+    pois isso trocaria a raiz de confiança junto com o conteúdo que ela deveria proteger. A
+    assinatura é conferida antes de qualquer campo ser usado. Com `expected_sha`, o manifesto
+    precisa ser daquele commit; sem ele, o commit é o que o manifesto indica.
+    """
+    try:
+        document = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise UpdateRejected("o manifesto assinado não é um JSON válido") from exc
+    if not isinstance(document, dict):
+        raise UpdateRejected("o manifesto assinado não é um objeto")
+    if set(document) != _MANIFEST_FIELDS:
+        raise UpdateRejected("o manifesto assinado tem campos inesperados")
+    signature = document.pop("signature")
+    if not _signed_by_known_key(signature, _manifest_message(document)):
+        raise UpdateRejected("a assinatura do manifesto não confere")
+    version = document["version"]
+    commit = document["commit"]
+    archive_hash = document["archiveSha256"]
+    archive = document["archiveUrl"]
+    sequence = document["sequence"]
+    expires = document["expires"]
+    if (
+        document["format"] != 1
+        or not _positive_integer(sequence)
+        or not _positive_integer(expires)
+        or not isinstance(version, str)
+        or version_key(version) is None
+        or not isinstance(commit, str)
+        or not isinstance(archive_hash, str)
+        or not isinstance(archive, str)
+    ):
+        raise UpdateRejected("o manifesto assinado tem formato inválido")
+    if not _SHA.fullmatch(commit) or (expected_sha is not None and commit != expected_sha):
+        raise UpdateRejected("o manifesto assinado não é do commit esperado")
+    if not _SHA256.fullmatch(archive_hash):
+        raise UpdateRejected("o manifesto assinado não tem hash válido")
+    if archive != archive_url(commit):
+        raise UpdateRejected("o manifesto assinado aponta para um pacote inesperado")
+    return SignedManifest(version, commit, archive_hash, archive, sequence, expires)
+
+
+def installed_version(source: Path) -> tuple[int, ...] | None:
+    """A versão do `pyproject.toml` instalado, que a publicação mantém igual ao `VERSION`."""
+    try:
+        with (source / "pyproject.toml").open("rb") as handle:
+            version = tomllib.load(handle)["project"]["version"]
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    return version_key(version) if isinstance(version, str) else None
+
+
+def is_newer_release(source: Path, manifest: SignedManifest) -> bool:
+    """O Release assinado tem versão maior que a instalada?
+
+    O PC pode estar num commit posterior ao último Release, e nesse caso espera o próximo. Sem uma
+    versão instalada legível não há o que preservar: vale o Release assinado."""
+    installed = installed_version(source)
+    offered = version_key(manifest.version)
+    return installed is None or (offered is not None and offered > installed)
 
 
 MANIFEST_SEQUENCE_FILE = "manifest-sequence.txt"
+EXPIRED_NOTICE = "o manifesto do último Release passou da validade"
 
 
 def _sequence_path(source: Path) -> Path:
@@ -1396,7 +1431,7 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
     run_sync: Callable[[Path], None] = run_uv_sync,
     run_check: Callable[[Path], None] = run_uv_check,
     fetch_signed_manifest: Callable[[], bytes] = fetch_manifest,
-    parse_manifest: Callable[[bytes, str], SignedManifest] = read_manifest,
+    parse_manifest: Callable[..., SignedManifest] = read_manifest,
     verify: Callable[[Path, str], None] = verify_archive,
     verify_files: Callable[[Path, str], bool] = verify_tree,
     verify_signed_archive: Callable[[SignedManifest, Path], None] = verify_manifest_archive,
@@ -1411,8 +1446,11 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
     tv_max_defer_seconds: float = TV_MAX_DEFER_SECONDS,
     staged: bool = False,
 ) -> UpdateResult:
-    """Atualiza `source` (a `app` instalada) se o ramo do canal andou. Nunca levanta por falha de
-    rede nem de disco: devolve o motivo em `message`.
+    """Atualiza `source` (a `app` instalada) se há um alvo novo. Nunca levanta por falha de rede nem
+    de disco: devolve o motivo em `message`.
+
+    Com chave pública embutida, o alvo é o commit do manifesto assinado do último Release, seja qual
+    for o canal, e só uma versão maior que a instalada entra. Sem chave, o alvo é o ramo do canal.
 
     Antes de trocar a pasta, a candidata passa pelo manifesto Ed25519 do Release, pelo hash do
     pacote autenticado nele, pela conferência do zip e dos arquivos contra a árvore do commit no
@@ -1437,7 +1475,12 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
         )
     base = base_of(source)
     sha: str | None = None
+    manifest: SignedManifest | None = None
+    notice = ""
     started = monotonic()
+
+    def noted(result: UpdateResult) -> UpdateResult:
+        return replace(result, message=result.message + notice) if notice else result
 
     def tv_must_wait(candidate: str) -> bool:
         return (
@@ -1456,8 +1499,10 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
         _clear_tv_wait(source)
         if staged:
             current_pointer.clear_prepared(base)
-        return UpdateResult(
-            False, "o agente já está na versão mais recente", "up_to_date", latest=current
+        return noted(
+            UpdateResult(
+                False, "o agente já está na versão mais recente", "up_to_date", latest=current
+            )
         )
 
     def within_budget() -> None:
@@ -1471,7 +1516,17 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
                 in_use=control_in_use(source, wall(), tv_idle_seconds),
                 max_defer_seconds=tv_max_defer_seconds,
             )
-        sha = (fetch_latest or (lambda: latest_commit(channel)))()
+        if signature_required():
+            # Com chave embutida o manifesto é obrigatório: sem ele, ou inválido, nada é baixado.
+            manifest = parse_manifest(fetch_signed_manifest(), None)
+            check_manifest_sequence(source, manifest)
+            sha = manifest.commit
+            if wall() > manifest.expires:
+                notice = f" ({EXPIRED_NOTICE})"
+                _log.warning("%s; sigo com ele", EXPIRED_NOTICE)
+        else:
+            _note_signature_inactive()
+            sha = (fetch_latest or (lambda: latest_commit(channel)))()
         within_budget()
         if read_version(source) == sha:
             # The branch is back at the installed commit: a later equal one is no longer current.
@@ -1480,19 +1535,23 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
         known = read_same_files(source)
         if known is not None and known.current == sha:
             return up_to_date(sha)
+        if manifest is not None and not is_newer_release(source, manifest):
+            return up_to_date(current_version(source) or sha)
         if sha in blocked_versions(source):
-            return _blocked_result(base, sha)
+            return noted(_blocked_result(base, sha))
         free = free_bytes(base)
         disk_ok = free is None or free >= resume_free_bytes
         if not ignore_deferral and sha in deferred_versions(source, wall(), disk_ok=disk_ok):
             _drop_prepared(base, sha)
             # "deferred" é interno (não existe no contrato): quem grava o estado devolve o que
             # havia.
-            return UpdateResult(
-                False,
-                "esta versão voltou por demora ou disco do PC; tento de novo mais tarde",
-                "deferred",
-                latest=sha,
+            return noted(
+                UpdateResult(
+                    False,
+                    "esta versão voltou por demora ou disco do PC; tento de novo mais tarde",
+                    "deferred",
+                    latest=sha,
+                )
             )
         already = current_pointer.read_prepared(base) if staged else None
         prepared = already is not None and already.sha == sha
@@ -1501,29 +1560,23 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
             return up_to_date(sha)
         # A version prepared before an equal one was blocked is refused here too.
         if carries_blocked_files(source, sha, files_of):
-            return _blocked_result(base, sha)
+            return noted(_blocked_result(base, sha))
         if prepared:
-            return _prepared_result(sha)
+            return noted(_prepared_result(sha))
         within_budget()
         low = _low_disk_result(free, min_free_bytes, sha)
         if low is not None:
-            return low
+            return noted(low)
         if tv_must_wait(sha):
             _log.info("atualização adiada: a TV foi usada há pouco; espero ela ficar parada")
-            return UpdateResult(
-                False,
-                "a TV está em uso; a atualização espera ela ficar parada",
-                "deferred_busy",
-                latest=sha,
+            return noted(
+                UpdateResult(
+                    False,
+                    "a TV está em uso; a atualização espera ela ficar parada",
+                    "deferred_busy",
+                    latest=sha,
+                )
             )
-        manifest: SignedManifest | None = None
-        if signature_required():
-            # Com chave embutida o manifesto é obrigatório: sem ele, ou inválido, nada é baixado.
-            manifest = parse_manifest(fetch_signed_manifest(), sha)
-            check_manifest_sequence(source, manifest)
-            within_budget()
-        else:
-            _note_signature_inactive()
         workspace = Path(tempfile.mkdtemp(prefix="uniover-update-", dir=base))
         try:
             archive = workspace / "main.zip"
@@ -1585,25 +1638,29 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
     except _TvBusyAgain:
         mark_tv_busy_again(source, sha or "")
         _log.info("atualização adiada: a TV voltou a ser usada enquanto eu preparava a versão nova")
-        return UpdateResult(
-            False,
-            "a TV está em uso; a atualização espera ela ficar parada",
-            "deferred_busy",
-            latest=sha,
+        return noted(
+            UpdateResult(
+                False,
+                "a TV está em uso; a atualização espera ela ficar parada",
+                "deferred_busy",
+                latest=sha,
+            )
         )
     except UpdateRejected as exc:
         _log.error("atualização recusada: %s", exc, extra={"recorded": True})
-        return UpdateResult(False, f"pacote recusado: {exc}", "failed", latest=sha, rejected=True)
+        return noted(
+            UpdateResult(False, f"pacote recusado: {exc}", "failed", latest=sha, rejected=True)
+        )
     except (SelfUpdateError, OSError) as exc:
         _log.warning("auto-atualização adiada: %s", exc)
-        return UpdateResult(False, f"não atualizei agora: {exc}", "failed", latest=sha)
+        return noted(UpdateResult(False, f"não atualizei agora: {exc}", "failed", latest=sha))
     if staged:
         # A versão que sobrou de uma preparação anterior (e que o ponteiro não usa) sai agora.
         current_pointer.prune(base, keep_extra=frozenset({sha}))
         _log.info("versão preparada: %s", sha[:12])
-        return _prepared_result(sha)
+        return noted(_prepared_result(sha))
     _log.info("agente atualizado")
-    return UpdateResult(True, "agente atualizado", "updated", latest=sha)
+    return noted(UpdateResult(True, "agente atualizado", "updated", latest=sha))
 
 
 def apply_prepared(  # noqa: PLR0911, PLR0913 - dependências injetadas deixam a troca testável

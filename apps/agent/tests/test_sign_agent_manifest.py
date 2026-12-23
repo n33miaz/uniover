@@ -64,7 +64,7 @@ def test_the_activation_command_exits_with_failure_when_a_keyed_release_has_no_s
     assert "::warning::" in captured.err
 
 
-def signed_manifest(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, str]:
+def signed_manifest(folder: Path, monkeypatch: pytest.MonkeyPatch, *extra: str) -> tuple[Path, str]:
     """Assina um manifesto com uma chave nova e devolve o arquivo e a pública correspondente."""
     private_key = Ed25519PrivateKey.generate()
     private = private_key.private_bytes(
@@ -85,6 +85,7 @@ def signed_manifest(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path
             f"--archive-url={self_update.archive_url(COMMIT)}",
             "--sequence=1",
             f"--output={path}",
+            *extra,
         ]
     )
     monkeypatch.setenv("AGENT_SIGNING_KEY", base64.b64encode(private).decode("ascii"))
@@ -107,6 +108,27 @@ def test_a_public_manifest_signed_by_an_embedded_key_is_accepted_and_left_untouc
     before = path.read_bytes()
     assert verify(path) == 0
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("extra", "days"), [((), 90), (("--expires-days=7",), 7)], ids=["default", "chosen"]
+)
+def test_the_agent_reads_what_the_publisher_signs(
+    extra: tuple[str, ...], days: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, public = signed_manifest(tmp_path, monkeypatch, *extra)
+    monkeypatch.setattr(self_update, "MANIFEST_PUBLIC_KEYS", (public,))
+    manifest = self_update.read_manifest(path.read_bytes())
+    assert (manifest.version, manifest.commit, manifest.sequence) == ("1.2.3", COMMIT, 1)
+    assert manifest.expires == 1 + days * 86_400
+
+
+@pytest.mark.parametrize("days", ["0", "-1", "x"])
+def test_the_validity_must_be_a_positive_number_of_days(
+    days: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(SystemExit):
+        signed_manifest(tmp_path, monkeypatch, f"--expires-days={days}")
 
 
 @pytest.mark.parametrize("problem", ["commit", "key", "content", "json"])

@@ -39,6 +39,7 @@ def signed_manifest(key: Ed25519PrivateKey, sha: str = NEW, **changes: str | int
         "archiveSha256": "2" * 64,
         "archiveUrl": module.archive_url(sha),
         "sequence": 100,
+        "expires": 4_000_000_000,
     }
     fields.update(changes)
     return json.dumps(
@@ -55,7 +56,11 @@ def signed_manifest(key: Ed25519PrivateKey, sha: str = NEW, **changes: str | int
 
 def test_a_valid_signed_manifest_is_accepted(signing_key: Ed25519PrivateKey) -> None:
     manifest = read_manifest(signed_manifest(signing_key), NEW)
-    assert manifest == SignedManifest("0.60.0", NEW, "2" * 64, module.archive_url(NEW), 100)
+    assert manifest == SignedManifest(
+        "0.60.0", NEW, "2" * 64, module.archive_url(NEW), 100, 4_000_000_000
+    )
+    # Sem commit esperado, o do próprio manifesto vale; quem publica passa o seu e ele é conferido.
+    assert read_manifest(signed_manifest(signing_key)) == manifest
 
 
 def test_a_manifest_with_a_changed_field_is_rejected(signing_key: Ed25519PrivateKey) -> None:
@@ -70,6 +75,12 @@ def test_a_manifest_for_another_commit_or_url_is_rejected(signing_key: Ed25519Pr
         read_manifest(signed_manifest(signing_key, "a" * 40), NEW)
     with pytest.raises(UpdateRejected, match="pacote inesperado"):
         read_manifest(signed_manifest(signing_key, archiveUrl="https://example.test/a.zip"), NEW)
+
+
+def test_the_signature_is_checked_before_the_fields(signing_key: Ed25519PrivateKey) -> None:
+    other = Ed25519PrivateKey.from_private_bytes(b"\x02" * 32)
+    with pytest.raises(UpdateRejected, match="assinatura do manifesto não confere"):
+        read_manifest(signed_manifest(other, "a" * 40, sequence=0, archiveUrl="outro"), NEW)
 
 
 def test_the_download_must_match_the_signed_hash(tmp_path: Path) -> None:

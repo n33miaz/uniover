@@ -13,15 +13,22 @@ confiança dependente de uma resposta online que pode falhar justamente durante 
 ## Decisão
 
 Com o segredo de assinatura cadastrado, todo Release publicado inclui `uniover-agent-manifest.json`. O manifesto contém formato, versão,
-commit, URL canônica do zip do commit, SHA-256 desse zip e um número crescente (`sequence`, os
-segundos Unix da assinatura). Esses campos, em JSON canônico, são
+commit, URL canônica do zip do commit, SHA-256 desse zip, um número crescente (`sequence`, os
+segundos Unix da assinatura) e uma validade (`expires`, também em segundos Unix). Esses campos, em JSON canônico, são
 assinados com Ed25519. A privada existe apenas no segredo `AGENT_SIGNING_KEY` do ambiente protegido
 de publicação; a lista de públicas confiáveis fica embutida no agente para permitir rotação.
 
 A exigência depende da **chave embutida**, não da presença do manifesto: se bastasse o Release não
 trazer o manifesto para o agente seguir, quem controlasse o Release o omitiria. Com a lista de
-públicas embutida não vazia, o agente não prepara nada antes de obter um manifesto válido para o
-mesmo commit; depois do download, confere o SHA-256 autenticado.
+públicas embutida não vazia, o agente não prepara nada antes de obter um manifesto válido; depois do
+download, confere o SHA-256 autenticado.
+
+**Alvo.** Com a lista não vazia, o commit a instalar é o do manifesto do último Release, e o ramo do
+canal não é consultado. O agente confere a assinatura antes de usar qualquer campo, depois o formato
+e o `sequence`, e só então o commit vale para as demais etapas (em dia, bloqueado, adiado, preparado,
+mesmos arquivos, download e árvore). Os commits que entram no ramo depois de um Release esperam o
+próximo: todos os PCs seguem versões publicadas, qualquer que seja o canal. Com a lista vazia, o alvo
+é o ramo do canal.
 
 **Anti-rebaixamento.** O agente guarda em `runtime/manifest-sequence.txt` o maior `sequence`
 aceito (com o commit) e recusa manifesto de outro commit com número menor ou igual. Sem isso,
@@ -29,6 +36,22 @@ quem controlasse o repositório e os Releases repontaria o canal para um commit 
 ainda válido, e o agente instalaria uma versão vulnerável. O mesmo commit com o mesmo número passa,
 por ser a nova tentativa de uma atualização que falhou. Um rollback legítimo exige publicar de novo,
 com número novo.
+
+**Só para a frente.** Além do `sequence`, a versão assinada precisa ser maior que a instalada; igual ou
+menor significa "em dia". A regra vale com ou sem `sequence` guardado, porque um PC pode estar num
+commit posterior ao último Release, por ter seguido o ramo ou por uma reinstalação. A versão instalada
+vem do `pyproject.toml` que acompanha o pacote. Ela é comparável com a do manifesto, lida do `VERSION`
+da raiz: `scripts/release-version.mjs` grava as duas juntas, no formato `X.Y.Z`, e a publicação confere
+que são iguais. Por isso o manifesto não precisa de outro campo. Entre dois Releases o ramo mantém o
+número do último, e o PC fica onde está até o próximo. Voltar ao conteúdo de uma versão anterior
+exige publicá-lo com número de versão novo. Se a versão instalada não puder ser lida, vale o Release
+assinado.
+
+**Validade.** `expires` é, por padrão, 90 dias depois do `sequence` (`--expires-days`). O agente exige
+o campo, mas a data nunca impede a atualização: um PC desligado por meses precisa receber o Release
+mais novo, e o relógio dele pode estar errado. Passada a data, o agente segue, registra um aviso por
+execução e o repete na mensagem do resultado, o que mostra que os Releases pararam de avançar. A troca
+é consciente: a validade informa, e quem ordena as versões são o `sequence` e o número da versão.
 
 **Árvore do GitHub.** Sem assinatura ativa, a árvore é obrigatória: indisponível ou divergente, o
 pacote é recusado, e não existe caminho "só com o zip". Com manifesto válido, ela vira conferência
@@ -44,6 +67,10 @@ chave "provisória" embutida que bloqueie o Release. A decisão fica em
 `sign_agent_manifest.py activation`, coberta por testes.
 
 ## Ativação em dois passos
+
+A ordem importa: a versão que lê o alvo no manifesto e exige `expires` é publicada antes, ou junto, da
+que embute a primeira chave, e o segredo é cadastrado antes de publicar a versão com a chave. Assim o
+primeiro Release com chave já sai com o manifesto que os agentes dele vão ler.
 
 1. **Lista vazia (esta versão).** O agente não consulta o manifesto: segue com zip e árvore
    conferida, e registra uma vez por execução que a assinatura ainda não está ativa. Assim o PC
@@ -73,6 +100,7 @@ canal em que isso seja aceitável, e só depois dela a atualização passa a ser
 
 ## Consequências
 
+- Com a assinatura ativa, uma correção chega aos PCs quando vira Release, e não quando entra no ramo.
 - A disponibilidade do Release e da API de árvore passa a ser requisito para atualizar, não para
   continuar controlando o PC.
 - A privada não entra no repositório, em argumentos nem em arquivo da esteira.

@@ -14,6 +14,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+SECONDS_PER_DAY = 86_400
+DEFAULT_EXPIRES_DAYS = 90
+
 
 def manifest_message(fields: dict[str, str | int]) -> bytes:
     """Mantém a serialização exatamente igual à verificada pelo agente."""
@@ -31,6 +34,14 @@ def encoded_private_key(value: str) -> Ed25519PrivateKey:
         raise ValueError(
             "AGENT_SIGNING_KEY deve ser uma chave Ed25519 de 32 bytes em Base64"
         ) from exc
+
+
+def positive_days(value: str) -> int:
+    """A validade em dias inteiros, a partir de um."""
+    days = int(value)
+    if days < 1:
+        raise ValueError(value)
+    return days
 
 
 def generate_key() -> int:
@@ -90,6 +101,7 @@ def sign(args: argparse.Namespace) -> int:
         "archiveSha256": args.archive_sha256,
         "archiveUrl": args.archive_url,
         "sequence": args.sequence,
+        "expires": args.sequence + args.expires_days * SECONDS_PER_DAY,
     }
     signature = private_key.sign(manifest_message(fields))
     manifest = fields | {"signature": base64.b64encode(signature).decode("ascii")}
@@ -218,6 +230,12 @@ def parser() -> argparse.ArgumentParser:
     sign_parser.add_argument("--archive-sha256", required=True)
     sign_parser.add_argument("--archive-url", required=True)
     sign_parser.add_argument("--sequence", required=True, type=int)
+    sign_parser.add_argument(
+        "--expires-days",
+        type=positive_days,
+        default=DEFAULT_EXPIRES_DAYS,
+        help="dias, a partir de --sequence, até o agente avisar que espera um Release mais novo",
+    )
     sign_parser.add_argument("--output", required=True)
     return result
 
