@@ -1910,6 +1910,36 @@ public sealed class PcControlTests(PostgresFixture postgres)
         (await db.PairingAudit.CountAsync(a => a.Event == "pc_shutdown_failed", Ct)).Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(true, "pc_shutdown")]
+    [InlineData(false, "pc_shutdown_failed")]
+    public async Task Power_WhenTheAppDisconnectsAfterTheCommandLeft_IsStillAudited(bool accepted, string expectedEvent)
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectPcAsync(app);
+
+        await ConfirmPcPowerAsync(app, "SHUTDOWN");
+        using var page = new CancellationTokenSource();
+        var http = app.App.SendAsync(
+            HttpMethod.Post, "/api/v1/pc/power", new { action = "SHUTDOWN", confirm = true }, app.Login.AccessToken, abandon: page.Token);
+        var command = (await agent.ReceiveAsync())!.Value;
+        await page.CancelAsync();
+        // Dá ao servidor tempo de ver o pedido abandonado antes de o agente responder.
+        await Task.Delay(250, Ct);
+        await agent.SendTextAsync(agent.Envelope(
+            "command.result.v1", accepted ? new JsonObject { ["ok"] = true } : Failed("failed"), command.GetProperty("id").GetGuid()));
+
+        await TransportApp.WaitUntilAsync(
+            async () =>
+            {
+                await using var db = app.App.Db();
+                return await db.PairingAudit.AnyAsync(a => a.Event == expectedEvent && a.UserId != null, Ct);
+            },
+            "linha de auditoria do desligamento");
+        // Só termina depois que o servidor conclui o pedido abandonado, por isso vem no fim.
+        await FluentActions.Awaiting(() => http).Should().ThrowAsync<OperationCanceledException>();
+    }
+
     private static Task SendPowerOutcomeAsync(
         FakeAgent agent, Guid countdownId, string action, string outcome, string at = "2026-11-21T14:00:00Z") =>
         agent.SendTextAsync(agent.Envelope("pc.power.outcome.v1", new JsonObject

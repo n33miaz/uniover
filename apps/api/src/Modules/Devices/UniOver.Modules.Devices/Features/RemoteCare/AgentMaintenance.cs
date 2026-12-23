@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Hosting;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
@@ -25,7 +26,8 @@ internal sealed class AgentMaintenanceHandler(
     IAgentGateway gateway,
     IAgentPresenceReader presence,
     PairingAuditWriter audit,
-    DevicesDbContext db)
+    DevicesDbContext db,
+    IHostApplicationLifetime lifetime)
 {
     /// <summary>O agente só entrega o pedido ao supervisor do PC e responde.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
@@ -53,11 +55,12 @@ internal sealed class AgentMaintenanceHandler(
             return RemoteCareProblems.NoPreviousVersion();
         }
 
+        // Daqui em diante o app que desconecta não interrompe: o PC age assim mesmo, e a trilha precisa dizer quem pediu.
         var reply = await gateway.RequestAsync(
             target.Slug,
             new OutboundMessage(AgentMessageTypes.AgentMaintenanceV1, RemoteCareDefaults.MaintenanceBody(command.Action)),
             RequestTimeout,
-            cancellationToken);
+            lifetime.ApplicationStopping);
         if (reply.IsFailure)
         {
             return RemoteCareProblems.FromGateway(reply.Error);
@@ -77,7 +80,7 @@ internal sealed class AgentMaintenanceHandler(
             _ => PairingEvents.AgentRestartRequested,
         };
         audit.Add(eventName, command.Client, agentId: target.Id, userId: command.UserId);
-        await db.SaveChangesAsync(cancellationToken);
+        await db.SaveChangesAsync(CancellationToken.None);
         return TypedResults.Ok(new AgentMaintenanceResponse(WireName(command.Action), true));
     }
 }

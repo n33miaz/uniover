@@ -231,7 +231,7 @@ internal sealed class DevicesApp : IAsyncDisposable
 
     public async Task<HttpResponseMessage> SendAsync(
         HttpMethod method, string url, object? body = null, string? bearer = null, string? forwardedFor = null, string? userAgent = null,
-        Guid? idempotencyKey = null, string? operationId = null)
+        Guid? idempotencyKey = null, string? operationId = null, CancellationToken? abandon = null)
     {
         using var request = new HttpRequestMessage(method, url);
         if (body is not null)
@@ -264,7 +264,7 @@ internal sealed class DevicesApp : IAsyncDisposable
             request.Headers.Add("Idempotency-Key", (idempotencyKey ?? Guid.NewGuid()).ToString());
         }
 
-        return await Client.SendAsync(request, TestContext.Current.CancellationToken);
+        return await Client.SendAsync(request, abandon ?? TestContext.Current.CancellationToken);
     }
 
     /// <summary>Renova a sessão com o segredo do refresh (o cookie), como o app faz.</summary>
