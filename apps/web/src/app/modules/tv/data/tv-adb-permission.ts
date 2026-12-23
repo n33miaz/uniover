@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { SessionState } from '../../../core/session/session-state';
@@ -101,6 +101,17 @@ export class TvAdbPermission {
   private lease: PromptLeaseHandle | null = null;
   /** O recado do registro apagado já foi dado para este motivo (o estado repete o motivo a cada mensagem). */
   private clearedTold = false;
+  /** A conta e a TV a que pertence tudo o que está aqui: nada disto vale para outra. */
+  private owner: string | null = null;
+  /** Muda a cada `reset`: a resposta de um pedido que saiu antes não vale mais. */
+  private generation = 0;
+
+  constructor() {
+    effect(() => {
+      this.target();
+      untracked(() => this.follow());
+    });
+  }
 
   /**
    * Uma ação que precisa do ADB falhou por falta de permissão. Devolve `true` se a tela já cuida disso (a folha abriu, ou
@@ -108,6 +119,7 @@ export class TvAdbPermission {
    * bloqueando a tela e a folha ficaria atrás dele).
    */
   denied(): boolean {
+    this.follow();
     this.needs.set(true);
     if (this.hosts === 0) return false;
     if (this.waiting() || this.sheetOpen()) return true;
@@ -130,6 +142,7 @@ export class TvAdbPermission {
    * Devolve `false` se nenhuma tela mostraria nada (quem chama mostra o erro).
    */
   prompted(onUnconfirmed?: () => void): boolean {
+    this.follow();
     this.needs.set(true);
     if (this.hosts === 0) return false;
     this.proofsLeft = 1;
@@ -144,6 +157,7 @@ export class TvAdbPermission {
    * (`disarm`) quando o pedido termina sem precisar de prova; dar certo (`confirmed`) também desarma.
    */
   arm(): void {
+    this.follow();
     this.proofsLeft = 1;
   }
 
@@ -182,6 +196,7 @@ export class TvAdbPermission {
    * `granted` fecha tudo e `missing` só abre a folha sozinho quando a TV esqueceu uma permissão que tinha dado.
    */
   observe(value: AdbPermission | null | undefined, reason?: string | null): void {
+    this.follow();
     this.tellIfCleared(value, reason);
     switch (value) {
       case 'granted':
@@ -210,6 +225,7 @@ export class TvAdbPermission {
    * mesma TV". Como `denied`, devolve `false` se quem chamou deve mostrar o erro curto.
    */
   deviceChanged(): boolean {
+    this.follow();
     this.needs.set(true);
     if (this.hosts === 0) return false;
     if (this.sheetOpen()) return true;
@@ -241,9 +257,12 @@ export class TvAdbPermission {
   async confirmSameTv(): Promise<void> {
     if (this.asking() || !this.canRebind()) return;
     this.phase.set('asking');
+    const generation = this.generation;
     try {
       await this.api.rebindAdb();
+      if (generation !== this.generation) return;
     } catch (error) {
+      if (generation !== this.generation) return;
       this.phase.set(this.failurePhase(describeFailure(error).kind));
       return;
     }
@@ -265,12 +284,18 @@ export class TvAdbPermission {
 
   private async request(): Promise<void> {
     this.arm();
+    const generation = this.generation;
     // O texto do que vai aparecer na TV já está à vista (fase `asking`) quando o aval abre e o pedido sai.
     await this.paint();
+    if (generation !== this.generation) return;
     this.releaseLease();
     const lease = await this.leases.hold(this.selection.tvId() ?? undefined, () =>
       this.lostLease(),
     );
+    if (generation !== this.generation) {
+      lease.release();
+      return;
+    }
     this.lease = lease;
     if (lease.lost() || this.phase() !== 'asking') {
       if (!lease.lost()) this.releaseLease(); // a folha mudou enquanto o aval abria ("Agora não", sair da tela)
@@ -278,11 +303,11 @@ export class TvAdbPermission {
     }
     try {
       await this.api.refreshShortcuts();
-      if (lease.lost()) return;
+      if (lease.lost() || generation !== this.generation) return;
       // A TV já guardava a permissão: não houve aviso, e o pedido já a provou.
       this.granted(false);
     } catch (error) {
-      if (lease.lost()) return;
+      if (lease.lost() || generation !== this.generation) return;
       const failure = describeFailure(error);
       if (failure.kind === 'adb-permission') {
         // A folha segue "pedindo" até o agente contar o aviso (`pending`) ou o intervalo acabar.
@@ -324,6 +349,7 @@ export class TvAdbPermission {
 
   /** O que sobrou ao sair da tela: tempos e recado. */
   reset(): void {
+    this.generation += 1;
     this.deferred = false;
     this.releaseLease();
     this.proofsLeft = 0;
@@ -337,6 +363,22 @@ export class TvAdbPermission {
     this.waiting.set(false);
     this.done.set(false);
     this.phase.set('intro');
+  }
+
+  /** A TV escolhida e a conta: `scope` é o mesmo antes e depois de a lista de TVs chegar, ao contrário de `tvId`. */
+  private target(): string {
+    return `${this.session.accountId()}|${this.selection.scope()}`;
+  }
+
+  /** Trocou a TV ou a conta: a espera, a folha e a falta eram da anterior e acabam em silêncio. */
+  private follow(): void {
+    const target = this.target();
+    if (target === this.owner) return;
+    const changed = this.owner !== null;
+    this.owner = target;
+    if (!changed) return;
+    this.reset();
+    this.needs.set(false);
   }
 
   private open(phase: AdbSheetPhase): void {
@@ -403,8 +445,10 @@ export class TvAdbPermission {
 
   /** Com o fluxo de eventos parado (TV Livre, aba em segundo plano) o estado se confere por conta própria. */
   private async poll(): Promise<void> {
+    const generation = this.generation;
     try {
       const state = await this.api.state();
+      if (generation !== this.generation) return;
       this.observe(state.adbPermission, state.adbPermissionReason);
     } catch {
       // sem rede agora: a próxima conferência (ou o fim do prazo) resolve
@@ -437,14 +481,17 @@ export class TvAdbPermission {
   private confirmPrompt(onUnconfirmed?: () => void): void {
     this.stopConfirming();
     this.confirming = true;
+    const generation = this.generation;
     const attempt = async (left: number): Promise<void> => {
       let value: AdbPermission | null | undefined;
       let read = true;
       try {
         const state = await this.api.state();
+        if (generation !== this.generation) return;
         value = state.adbPermission;
         this.observe(value, state.adbPermissionReason);
       } catch {
+        if (generation !== this.generation) return;
         read = false; // sem leitura agora: tenta de novo até acabarem as vezes
       }
       if (!this.confirming) return; // `pending`, `granted` ou outra saída já resolveu
