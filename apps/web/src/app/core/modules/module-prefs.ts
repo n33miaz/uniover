@@ -82,7 +82,9 @@ export function moveWidgetTo(list: readonly WidgetPref[], id: string, to: number
  *   não tem e este aparelho já tinha uma, essa sobe UMA vez (a migração do que existia antes da sincronização);
  * - ao salvar o Personalizar, a cópia local muda na hora e a escolha é enviada sobre a versão lida. Sem rede, fica marcada
  *   como pendente e sobe na próxima entrada, ao voltar a conexão;
- * - se outro aparelho gravou antes (versão diferente), a da conta vale: ninguém apaga uma mudança mais nova sem tê-la visto.
+ * - se outro aparelho gravou antes (versão diferente), a da conta vale: ninguém apaga uma mudança mais nova sem tê-la visto;
+ * - o que se escolhe enquanto um envio está no ar não se perde, aceito ou recusado esse envio: fica pendente sobre a versão
+ *   que a conta respondeu e sobe em seguida (a última escolha é a que fica).
  *
  * A escolha é relida quando a conta da sessão muda (sair e entrar noutra conta sem recarregar a página), e uma conta sem
  * escolha usa o padrão. Sem conta conhecida vale o padrão e nada é gravado nem enviado. A chave de antes, sem conta, não
@@ -275,18 +277,25 @@ export class ModulePrefs {
   private async push(accountId: string): Promise<void> {
     const meta = this.readMeta(accountId);
     if (!meta?.dirty || !this.isCurrent(accountId)) return;
-    const home: HomeEntry[] = this.stored()
-      .filter((pref) => SYNCABLE_ID.test(pref.id))
-      .map(({ id, enabled }) => ({ id, enabled }));
+    const home = this.homeEntries();
     try {
       const outcome = await this.api.save(meta.version, home);
       if (!this.isCurrent(accountId)) return;
-      if (outcome.saved)
-        this.writeMeta(accountId, { version: outcome.current.version, dirty: false });
+      // Escolha feita depois de o pedido sair ainda não subiu: o envio que ela enfileirou é que a leva.
+      const changed = JSON.stringify(this.homeEntries()) !== JSON.stringify(home);
+      if (outcome.saved || changed)
+        this.writeMeta(accountId, { version: outcome.current.version, dirty: changed });
       else this.adopt(accountId, outcome.current);
     } catch {
       // Sem rede ou recusa que não é de versão: continua pendente e sobe na próxima sincronização.
     }
+  }
+
+  /** A escolha local na forma em que sobe para a conta. */
+  private homeEntries(): HomeEntry[] {
+    return this.stored()
+      .filter((pref) => SYNCABLE_ID.test(pref.id))
+      .map(({ id, enabled }) => ({ id, enabled }));
   }
 
   /** A escolha da conta passa a valer neste aparelho (e vira a cópia local). */
