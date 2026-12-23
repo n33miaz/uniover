@@ -22,15 +22,37 @@ internal sealed class CspNonce : ICspNonce
     public string Value => _value.Value;
 }
 
+/// <summary>Como os Trusted Types são declarados ao navegador (ADR 0014).</summary>
+public enum TrustedTypesMode
+{
+    /// <summary>Nenhum cabeçalho.</summary>
+    Off,
+
+    /// <summary>Num cabeçalho à parte: o navegador só relata, sem barrar.</summary>
+    ReportOnly,
+
+    /// <summary>Na política principal: o navegador barra.</summary>
+    Enforce,
+}
+
 public sealed class SecurityHeadersOptions
 {
     public const string NoncePlaceholder = "{nonce}";
+
+    /// <summary>
+    /// <c>angular</c> é a política que o próprio framework cria, sob demanda; <c>uniover#sw</c> é a do registro do service worker
+    /// (<c>register-sw.ts</c>). O servidor do e2e (<c>app-server.mjs</c>) repete este texto.
+    /// </summary>
+    internal const string TrustedTypesDirectives =
+        "require-trusted-types-for 'script'; trusted-types angular uniover#sw";
 
     /// <summary>Sem <c>unsafe-inline</c> em nenhuma diretiva; estilos só por nonce.</summary>
     public string ContentSecurityPolicy { get; set; } =
         "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-{nonce}'; img-src 'self' data:; "
         + "font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; "
         + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+    public TrustedTypesMode TrustedTypes { get; set; } = TrustedTypesMode.ReportOnly;
 
     public string PermissionsPolicy { get; set; } =
         "camera=(), microphone=(), geolocation=(), payment=(), usb=(), bluetooth=()";
@@ -57,8 +79,16 @@ internal sealed class SecurityHeadersMiddleware(
             var headers = context.Response.Headers;
             var nonce = context.RequestServices.GetRequiredService<ICspNonce>().Value;
 
-            headers.ContentSecurityPolicy = settings.ContentSecurityPolicy.Replace(
+            var policy = settings.ContentSecurityPolicy.Replace(
                 SecurityHeadersOptions.NoncePlaceholder, nonce, StringComparison.Ordinal);
+            headers.ContentSecurityPolicy = settings.TrustedTypes == TrustedTypesMode.Enforce
+                ? $"{policy}; {SecurityHeadersOptions.TrustedTypesDirectives}"
+                : policy;
+            if (settings.TrustedTypes == TrustedTypesMode.ReportOnly)
+            {
+                headers.ContentSecurityPolicyReportOnly = SecurityHeadersOptions.TrustedTypesDirectives;
+            }
+
             headers.XContentTypeOptions = "nosniff";
             headers["Referrer-Policy"] = "no-referrer";
             headers["Permissions-Policy"] = settings.PermissionsPolicy;
@@ -87,7 +117,11 @@ public static class SecurityHeadersExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddOptions<SecurityHeadersOptions>().Bind(configuration.GetSection("SecurityHeaders"));
+        services.AddOptions<SecurityHeadersOptions>()
+            .Bind(configuration.GetSection("SecurityHeaders"))
+            // O Bind já recusa um nome desconhecido, mas aceita qualquer número.
+            .Validate(settings => Enum.IsDefined(settings.TrustedTypes), "SecurityHeaders:TrustedTypes aceita Off, ReportOnly ou Enforce.")
+            .ValidateOnStart();
         services.AddScoped<ICspNonce, CspNonce>();
         return services;
     }

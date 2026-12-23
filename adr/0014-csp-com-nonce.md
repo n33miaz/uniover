@@ -22,6 +22,21 @@ no `index.html`. Com uma política estrita, nada disso funcionaria sem uma forma
 - O CSS crítico embutido (`inlineCritical`) fica **desligado no build de produção**: ele criava um `<style>` e
   um `<script>` sem nonce, e a página ficaria sem estilo.
 - Os cabeçalhos são escritos no início da resposta, para sobreviver à limpeza que o tratador de exceções faz.
+- **Trusted Types:** a API declara `require-trusted-types-for 'script'` e a lista de políticas permitidas, e o
+  navegador que conhece o recurso confere que só valores aprovados por uma política chegam aos pontos que viram
+  script ou HTML. O modo vem de `SecurityHeaders:TrustedTypes`; um valor desconhecido impede a API de subir.
+
+  | Modo | O que a API envia |
+  | --- | --- |
+  | `Off` | Nada além da CSP principal. |
+  | `ReportOnly` (padrão) | As duas diretivas em `Content-Security-Policy-Report-Only`; a CSP principal não muda. |
+  | `Enforce` | As duas diretivas no fim da CSP principal. |
+
+- **Políticas permitidas:** `angular`, que o framework traz no build de produção e cria sob demanda, e
+  `uniover#sw`, criada em `register-sw.ts`, que aprova só o endereço `/sw.js`. As políticas `angular#unsafe-*`
+  ficam fora da lista: o app não usa `bypassSecurityTrust*` (conferido no lint).
+- O padrão só passa a `Enforce`, numa mudança própria, quando os testes de ponta a ponta no modo que barra
+  estiverem verdes e aparelhos reais não tiverem nenhum relato no modo `ReportOnly`.
 
 ## Consequências
 
@@ -33,6 +48,10 @@ no `index.html`. Com uma política estrita, nada disso funcionaria sem uma forma
   resposta**, então o par continua coerente offline e a página não quebra (verificado nos testes de ponta a
   ponta, sem violação de CSP). O custo é que o nonce fica "congelado" naquela cópia até a próxima versão do
   worker, que renova o cache. Por isso nunca se deve servir HTML antigo com a CSP de outra época.
+- Uma biblioteca nova que crie a própria política de Trusted Types precisa entrar na lista, no `SecurityHeaders.cs`
+  e no servidor de testes. O navegador sem suporte ignora as diretivas, e o registro do worker usa o texto puro.
+- `ReportOnly` não envia os relatos a um servidor: eles aparecem no console do navegador e no evento
+  `securitypolicyviolation`, que os testes de ponta a ponta escutam.
 - Qualquer mudança no formato do marcador exige alterar API, `index.html` e servidor de testes juntos.
 
 ## Alternativas consideradas
