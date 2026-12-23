@@ -298,7 +298,8 @@ export class TvLivreStore {
   refresh(): Promise<boolean> {
     return this.run('refresh', async (epoch) => {
       // Ler o estado passa pelo agente e só reconecta o ADB logo depois de um sinal de presença: espera o do toque.
-      await this.presence.signal();
+      // A TV ou a conta podem mudar durante a espera: aí o pedido não sai.
+      await this.live(epoch, this.presence.signal());
       this.adopt(await this.live(epoch, this.api.refresh()), epoch);
       return $localize`:@@tv-livre.notice.refreshed:Estado atualizado.`;
     });
