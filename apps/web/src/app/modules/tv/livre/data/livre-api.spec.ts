@@ -153,7 +153,7 @@ describe('TvLivreApi', () => {
     await removed;
   });
 
-  it('adds the chosen TV only when there is more than one', async () => {
+  it('names the TV in use, also when it is the only one', async () => {
     TestBed.inject(SessionState).setUser({
       id: 'conta',
       email: 'dono@exemplo.com',
@@ -171,8 +171,8 @@ describe('TvLivreApi', () => {
 
     selection.setTvs([makeTv('b')]);
     const alone = api.get();
-    const second = http.expectOne('/api/v1/tv/livre');
-    expect(second.request.params.has('tvId')).toBe(false);
+    const second = http.expectOne((req) => req.url === '/api/v1/tv/livre');
+    expect(second.request.params.get('tvId')).toBe('b');
     second.flush(VIEW);
     await alone;
   });

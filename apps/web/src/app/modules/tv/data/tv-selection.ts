@@ -3,7 +3,7 @@ import { Injectable, computed, inject, linkedSignal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
 import { TvSummary } from './tv-types';
 
-/** Onde fica, por conta, a TV que a pessoa escolheu neste aparelho. */
+/** Onde fica, por conta, a TV em uso neste aparelho. */
 export const TV_SELECTED_KEY = 'uniover.tv.selected';
 
 export function tvSelectedStorageKey(accountId: string): string {
@@ -11,7 +11,7 @@ export function tvSelectedStorageKey(accountId: string): string {
 }
 
 /**
- * A escolha guardada. `isDefault` vai junto para as preferências e o último estado acharem a chave certa antes de a lista
+ * A TV guardada. `isDefault` vai junto para as preferências e o último estado acharem a chave certa antes de a lista
  * de TVs chegar (sem rede, por exemplo): a TV padrão sempre usou as chaves de antes de haver várias.
  */
 interface StoredSelection {
@@ -28,13 +28,14 @@ function parseStored(raw: unknown): StoredSelection | null {
 }
 
 /**
- * Qual TV a tela controla. Guarda a lista das TVs que a conta vê (o `TvStore` a atualiza) e a escolha da pessoa, que fica
- * neste aparelho, em chave própria por conta. Não depende do `TvStore` nem das permissões, para o cliente HTTP, as
+ * Qual TV a tela controla. Guarda a lista das TVs que a conta vê (o `TvStore` a atualiza) e a TV em uso, que fica neste
+ * aparelho, em chave própria por conta. Não depende do `TvStore` nem das permissões, para o cliente HTTP, as
  * preferências e o controle de acesso poderem consultá-la sem ciclo.
  *
- * A regra central: **só se manda `tvId` à API com duas ou mais TVs visíveis.** Com uma só (ou sem lista, quando a rota
- * falhou) a API escolhe a única visível, e o app se comporta exatamente como antes de haver várias TVs. A TV escolhida que
- * deixou de existir não é um erro: vale a padrão (ou a primeira da lista, que a API já ordena com a padrão na frente).
+ * A regra central: **conhecida a lista, toda chamada leva o `tvId` da TV em uso, mesmo que ela seja a única.** A lista do
+ * aparelho pode estar atrasada, e só o id garante que o comando vai à TV que está na tela. Sem lista e sem nada guardado
+ * não vai id, e a API escolhe. A TV em uso só muda quando a pessoa escolhe outra ou quando ela sai da lista; aí vale a
+ * padrão (ou a primeira da lista, que a API já ordena com a padrão na frente).
  */
 @Injectable({ providedIn: 'root' })
 export class TvSelection {
@@ -57,10 +58,10 @@ export class TvSelection {
   /** As TVs que a conta vê; `null` enquanto a lista não chegou (ou se a rota falhou). */
   readonly tvs = this._tvs.asReadonly();
 
-  /** Há mais de uma TV: só então o título vira seletor e as chamadas levam `tvId`. */
+  /** Há mais de uma TV: só então o título vira seletor. */
   readonly multiple = computed(() => (this._tvs()?.length ?? 0) > 1);
 
-  /** A TV em uso: a escolhida, se ainda existe; senão a padrão, ou a primeira. `null` sem lista. */
+  /** A TV em uso: a guardada, se ainda existe; senão a padrão, ou a primeira. `null` sem lista. */
   readonly selected = computed<TvSummary | null>(() => {
     const list = this._tvs();
     if (!list || list.length === 0) return null;
@@ -71,12 +72,12 @@ export class TvSelection {
   });
 
   /**
-   * O `tvId` que vai nas chamadas e no fluxo de eventos. Antes da lista chegar vale a escolha guardada (o fluxo abre já
-   * na TV certa, sem reabrir); com a lista, só quando há mais de uma TV. `null`: a API escolhe a única visível.
+   * O `tvId` que vai nas chamadas e no fluxo de eventos. Antes da lista chegar vale a TV guardada (o fluxo abre já
+   * na TV certa, sem reabrir); com a lista, a TV em uso. `null`: ainda não se sabe qual é, ou a conta não vê nenhuma.
    */
   readonly tvId = computed<string | null>(() => {
     if (this._tvs() === null) return this.stored()?.id ?? null;
-    return this.multiple() ? (this.selected()?.id ?? null) : null;
+    return this.selected()?.id ?? null;
   });
 
   /**
@@ -90,15 +91,25 @@ export class TvSelection {
     return stored && !stored.isDefault ? stored.id : null;
   });
 
-  /** Põe a lista das TVs visíveis (vazia = nenhuma; a escolha guardada não se apaga, a TV pode voltar). */
+  /**
+   * Põe a lista das TVs visíveis e guarda a TV em uso, para uma TV que apareça depois não tomar o lugar dela. Vazia =
+   * nenhuma: a guardada não se apaga, a TV pode voltar.
+   */
   setTvs(list: readonly TvSummary[] | null): void {
     this._tvs.set(list);
+    const inUse = this.selected();
+    if (inUse) this.remember(inUse);
   }
 
   /** A pessoa escolheu uma TV da lista; ignora um id que não está nela. */
   select(id: string): void {
     const tv = this._tvs()?.find((item) => item.id === id);
-    if (!tv) return;
+    if (tv) this.remember(tv);
+  }
+
+  private remember(tv: TvSummary): void {
+    const current = this.stored();
+    if (current?.id === tv.id && current.isDefault === tv.isDefault) return;
     const next: StoredSelection = { id: tv.id, isDefault: tv.isDefault };
     this.stored.set(next);
     this.write(this.session.accountId(), next);

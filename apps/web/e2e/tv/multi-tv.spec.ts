@@ -14,6 +14,7 @@ import {
   TvMock,
   installFakeEventSource,
   mockTvApi,
+  openStreams,
   sseUrls,
 } from './tv-mock';
 
@@ -167,14 +168,20 @@ async function pickTv(page: Page, name: string) {
 }
 
 test.describe('uma TV só', () => {
-  test('com uma TV só, comandos e fluxo continuam sem tvId', async ({ page }) => {
+  test('com uma TV só, comandos e fluxo levam o id dela', async ({ page }) => {
     serve([CASA]);
     await openTv(page, 'TV');
     await expect(page.getByRole('button', { name: 'TV, personalizar' })).toBeVisible();
     await expect(header(page).locator('.chevron')).toHaveCount(0);
-    expect(await sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await expect
+      .poll(async () => (await sseUrls(page)).at(-1))
+      .toBe(`/api/v1/tv/events?tvId=${CASA.id}`);
+    expect(await openStreams(page)).toBe(1);
     await expect(chip(page, 'Spotify')).toBeVisible();
-    expect(tv.requests.filter((r) => r.path !== '/layout' && r.tvId !== null)).toEqual([]);
+    await page.getByRole('button', { name: 'OK', exact: true }).click();
+    await expect
+      .poll(() => tv.requests.filter((r) => r.path === '/keys').map((r) => r.tvId))
+      .toEqual([CASA.id]);
     await expect(page.getByRole('button', { name: 'Teclado', exact: true })).toBeVisible();
   });
 
@@ -825,9 +832,7 @@ test.describe('capacidades da TV', () => {
 });
 
 test.describe('conta que só vê a TV dela', () => {
-  test('com uma TV só visível não há seletor, nem tvId, e vê o estado da dela', async ({
-    page,
-  }) => {
+  test('com uma TV só visível não há seletor, e só a TV dela vai nos pedidos', async ({ page }) => {
     identity.guests.push({
       id: '00000000-0000-4000-8000-000000000071',
       displayName: GUEST.displayName,
@@ -844,13 +849,16 @@ test.describe('conta que só vê a TV dela', () => {
     await openTv(page, 'TV');
     await expect(header(page).locator('.chevron')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'TV, personalizar' })).toBeVisible();
-    expect(await sseUrls(page)).toEqual(['/api/v1/tv/events']);
+    await expect
+      .poll(async () => (await sseUrls(page)).at(-1))
+      .toBe(`/api/v1/tv/events?tvId=${RAPHAEL.id}`);
+    expect(await openStreams(page)).toBe(1);
     // É a TV do Raphael (volume 7, Netflix, sem teclado), não a padrão.
     await expect(page.locator('[aria-label="Volume 7"]').first()).toBeVisible();
     await expect(chip(page, 'Netflix')).toBeVisible();
     await expect(chip(page, 'Spotify')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Teclado', exact: true })).toHaveCount(0);
-    expect(tv.requests.filter((r) => r.path !== '/layout' && r.tvId !== null)).toEqual([]);
+    expect(tv.requests.filter((r) => r.tvId !== null && r.tvId !== RAPHAEL.id)).toEqual([]);
     expect(tv.denied).toEqual([]);
     await expectSound(page);
   });
@@ -926,12 +934,14 @@ test.describe('conta que só vê a TV dela', () => {
     expect(
       await page.evaluate(() => (window as unknown as { __samePage?: boolean }).__samePage),
     ).toBe(true);
-    // Comandos e fluxo não levam o id de uma TV que ela não vê; a base usa o id da TV visível.
+    // Comandos e fluxo só levam o id da TV que ela vê.
     expect(
-      tv.requests.slice(requestsBefore).filter((r) => r.path !== '/layout' && r.tvId !== null),
+      tv.requests.slice(requestsBefore).filter((r) => r.tvId !== null && r.tvId !== RAPHAEL.id),
     ).toEqual([]);
     expect(
-      (await sseUrls(page)).slice(streamsBefore).filter((url) => url.includes('tvId')),
+      (await sseUrls(page))
+        .slice(streamsBefore)
+        .filter((url) => url.includes('tvId') && !url.endsWith(`tvId=${RAPHAEL.id}`)),
     ).toEqual([]);
     expect(tv.denied).toEqual([]);
   });

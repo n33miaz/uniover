@@ -9,7 +9,7 @@ const BASE = `${APP_CONFIG.apiBase}/v1/tv/livre`;
 
 /**
  * Cliente das rotas do TV Livre (`/v1/tv/livre`). Segue o `TvApi`: o `HttpClient` é buscado só na hora da chamada, a
- * TV escolhida vai em `?tvId=` quando há mais de uma (lida no instante da chamada) e nada passa pela fila offline, porque
+ * TV em uso vai em `?tvId=` quando já é conhecida (lida no instante da chamada) e nada passa pela fila offline, porque
  * instalar, aplicar e voltar ao original são ações sobre uma TV real, em tempo real: um pedido velho executado depois
  * seria pior do que nenhum. Quase tudo devolve o estado inteiro (`TvLivreView`), que a tela adota como está.
  */

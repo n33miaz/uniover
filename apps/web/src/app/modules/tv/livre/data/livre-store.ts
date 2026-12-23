@@ -216,12 +216,20 @@ export class TvLivreStore {
   constructor() {
     // Outra conta ou outra TV: nada do que se sabia vale, e quem está com a tela aberta recebe o estado da nova. A primeira
     // passada só anota onde se está (a tela que acabou de abrir já mandou ler), senão a primeira leitura seria descartada.
-    let current: string | null = null;
+    // Saber pela lista o id da TV que a API já tinha escolhido não é trocar de TV.
+    let current: { account: string | null; tvId: string | null; listed: boolean } | null = null;
     effect(() => {
-      const key = `${this.session.accountId()}|${this.selection.tvId()}`;
+      const next = {
+        account: this.session.accountId(),
+        tvId: this.selection.tvId(),
+        listed: this.selection.tvs() !== null,
+      };
       untracked(() => {
-        const changed = current !== null && key !== current;
-        current = key;
+        const last = current;
+        current = next;
+        const learned = last !== null && last.tvId === null && !last.listed;
+        const changed =
+          last !== null && (next.account !== last.account || (next.tvId !== last.tvId && !learned));
         if (!changed) return;
         this.reset();
         if (this.started) void this.load();
