@@ -45,6 +45,7 @@ from uniover_agent.adapters.tv_livre_signer import ApkSignerVerifier
 from uniover_agent.adapters.tv_locate import build_liveness
 from uniover_agent.adapters.tv_nearby import (
     PendingSwitch,
+    SharedSearch,
     build_finder,
     build_selector,
     point_at,
@@ -291,7 +292,8 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
 def attach_discovery(setup: TvSetup, settings: Settings) -> None:
     """Acrescenta `tv.discover.v1`: ao adicionar uma TV, o app mostra as que estão na rede."""
     pending = PendingSwitch()
-    finder = build_finder(settings.tv_host, setup.known, pending=pending)
+    search = SharedSearch()
+    finder = build_finder(settings.tv_host, setup.known, pending=pending, search=search)
     setup.handlers["tv.discover.v1"] = tv_discover_handler(finder, setup.transport, setup.envelopes)
     setup.background_commands.add("tv.discover.v1")
     setup.capabilities.append(DISCOVERY_CAPABILITY)
@@ -302,6 +304,7 @@ def attach_discovery(setup: TvSetup, settings: Settings) -> None:
         config_path(),
         RuntimeFlagSignals().request_restart,
         pending=pending,
+        search=search,
     )
     setup.handlers["tv.select.v1"] = tv_select_handler(selector)
     setup.background_commands.add("tv.select.v1")

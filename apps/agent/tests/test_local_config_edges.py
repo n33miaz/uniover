@@ -277,8 +277,8 @@ def test_a_bool_is_not_written_as_a_number(tmp_path: Path) -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="float nan/inf sai como NaN/Infinity (json.dumps), que o TOML não aceita: o arquivo "
-    "fica ilegível e toda gravação seguinte falha",
+    reason="float nan/inf sai como NaN/Infinity (json.dumps), que o TOML não aceita: a gravação é "
+    "recusada e o arquivo anterior fica",
 )
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_non_finite_floats_leave_a_readable_file(tmp_path: Path, value: float) -> None:
@@ -289,11 +289,6 @@ def test_non_finite_floats_leave_a_readable_file(tmp_path: Path, value: float) -
     assert "k" in _load(path)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="caractere fora do plano básico (emoji) sai como par substituto \\ud83d\\ude00, que o "
-    "TOML recusa: o arquivo fica ilegível",
-)
 def test_a_character_outside_the_basic_plane_leaves_a_readable_file(tmp_path: Path) -> None:
     path = tmp_path / "agent.toml"
 
@@ -302,24 +297,43 @@ def test_a_character_outside_the_basic_plane_leaves_a_readable_file(tmp_path: Pa
     assert _load(path) == {"k": "tv 😀"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="texto com substituto Unicode solto sai como \\ud800, escape que o TOML recusa: o "
-    "arquivo fica ilegível",
-)
-def test_a_lone_surrogate_leaves_a_readable_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("value", ["\ud800", float("nan")], ids=["surrogate", "nan"])
+def test_a_value_toml_cannot_hold_fails_and_keeps_the_old_file(
+    tmp_path: Path, value: ConfigValue
+) -> None:
     path = tmp_path / "agent.toml"
+    path.write_bytes(b'api_url = "https://a.test"\n')
 
-    update_config(path, {"k": "\ud800"})
+    with pytest.raises(ValueError):
+        update_config(path, {"k": value})
 
-    assert _load(path) == {"k": "\ud800"}
+    assert path.read_bytes() == b'api_url = "https://a.test"\n'
+    assert not _temporary(path).exists()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="chaves são gravadas sem aspas: 'a b', '' ou com acento geram TOML inválido e o "
-    "arquivo fica ilegível",
-)
+def test_text_that_reads_back_different_never_replaces_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "agent.toml"
+    path.write_bytes(b'api_url = "https://a.test"\n')
+    monkeypatch.setattr(local_config, "_toml_value", lambda value: '"other"')
+
+    with pytest.raises(ValueError):
+        update_config(path, {"k": "v"})
+
+    assert path.read_bytes() == b'api_url = "https://a.test"\n'
+    assert not _temporary(path).exists()
+
+
+def test_every_character_toml_can_hold_round_trips(tmp_path: Path) -> None:
+    path = tmp_path / "agent.toml"
+    value = "".join(map(chr, range(0x3000))) + "\ue000\uffff\U00010000\U0010ffff"
+
+    update_config(path, {"k": value, "tv_cleanup_keep": [value]})
+
+    assert _load(path) == {"k": value, "tv_cleanup_keep": [value]}
+
+
 @pytest.mark.parametrize("key", ["a b", "", "chave-ação"])
 def test_keys_that_need_quoting_leave_a_readable_file(tmp_path: Path, key: str) -> None:
     path = tmp_path / "agent.toml"
@@ -329,10 +343,6 @@ def test_keys_that_need_quoting_leave_a_readable_file(tmp_path: Path, key: str) 
     assert _load(path) == {key: "x"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="chave com ponto é gravada sem aspas e volta como tabela aninhada, não como a chave",
-)
 def test_a_dotted_key_comes_back_as_the_same_key(tmp_path: Path) -> None:
     path = tmp_path / "agent.toml"
 

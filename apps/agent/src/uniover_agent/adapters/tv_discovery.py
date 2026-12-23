@@ -53,6 +53,9 @@ MDNS_TIMEOUT_SECONDS = 1.5
 # Prazo para as leituras de anúncio em andamento acabarem de ser canceladas ao encerrar o mDNS.
 MDNS_CANCEL_GRACE_SECONDS = 1.0
 
+# The longest identifier accepted from a TV: real ones are a UUID, a serial number or a MAC.
+MAX_ID_LENGTH = 128
+
 _MAC = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])")
 
 TvKindName = Literal["android", "samsung", "roku"]
@@ -236,6 +239,31 @@ def scan_targets() -> list[tuple[str, int]]:
     return found
 
 
+def on_searched_network(host: str, targets: Iterable[tuple[str, int]]) -> bool:
+    """Can `host` be a TV on one of the networks of `targets` (`scan_targets`)?
+
+    Each network counts with its real size, so an announced TV beyond the swept /24 of a larger
+    home network still counts. This PC and the network and broadcast addresses never do.
+    """
+    listed = list(targets)
+    own = {address for address, _ in listed}
+    # A second card on the same network is not a target of its own.
+    own.update(item.address for item in local_networks.local_interfaces() or [])
+    if host in own:
+        return False
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError:
+        return False
+    if address.is_loopback or address.is_multicast or address.is_unspecified:
+        return False
+    for local, prefix in listed:
+        network = ipaddress.IPv4Network(f"{local}/{prefix}", strict=False)
+        if address in network:
+            return address not in (network.network_address, network.broadcast_address)
+    return False
+
+
 class PortState(StrEnum):
     OPEN = "open"
     # A máquina respondeu e fechou a porta (RST): a TV está na rede e o serviço não está de pé.
@@ -317,12 +345,18 @@ async def http_json(url: str) -> dict[str, Any] | None:
     return await get_json_bounded(url)
 
 
+def usable_id(raw: object) -> bool:
+    """An identifier a TV declares is free text: only a short, printable one is kept."""
+    return isinstance(raw, str) and 0 < len(raw) <= MAX_ID_LENGTH and raw.isprintable()
+
+
 def _samsung_ids(device: dict[str, Any]) -> tuple[str, ...]:
     """Identificadores da Samsung: `duid` primeiro (estável), depois o MAC Wi-Fi."""
     found: list[str] = []
-    duid = device.get("duid")
-    if isinstance(duid, str) and duid:
-        found.append(duid.removeprefix("uuid:"))
+    raw = device.get("duid")
+    duid = raw.removeprefix("uuid:") if isinstance(raw, str) else ""
+    if usable_id(duid):
+        found.append(duid)
     mac = device.get("wifiMac")
     if isinstance(mac, str) and _MAC.fullmatch(mac.strip()):
         found.append(normalize_mac(mac))
@@ -392,7 +426,8 @@ def roku_found(host: str, info: dict[str, str] | None) -> DiscoveredTv | None:
         return None
     identity = roku_identity(info)
     name = info.get("user-device-name") or info.get("friendly-model-name")
-    return DiscoveredTv(host, "roku", identity.ids if identity else (), name or None)
+    ids = tuple(known for known in identity.ids if usable_id(known)) if identity else ()
+    return DiscoveredTv(host, "roku", ids, name or None)
 
 
 async def scan_hosts(  # noqa: PLR0913 - injeções dos testes, todas só por nome
@@ -460,7 +495,8 @@ async def find_tvs(  # noqa: PLR0913 - cada injeção é um ponto de teste indep
     """Varre a rede local atrás de TVs (todas, ou só do `kind`). Sem rede, lista vazia.
 
     Sem `local`, varre a rede de cada placa real e ligada desta máquina (`scan_targets`): não só a
-    da rota padrão, porque com várias placas a TV pode estar na outra.
+    da rota padrão, porque com várias placas a TV pode estar na outra. Uma TV só anunciada por mDNS
+    também precisa estar numa dessas redes (`on_searched_network`).
     """
     targets = [(local, 24)] if local else scan_targets()
     if not targets:
@@ -485,13 +521,16 @@ async def find_tvs(  # noqa: PLR0913 - cada injeção é um ponto de teste indep
             lookup_mac=lookup_mac,
             deadline=SCAN_DEADLINE_SECONDS * len(targets),
         )
-        mdns_tvs = await _mdns_or_nothing(mdns_task)
+        announced = await _mdns_or_nothing(mdns_task)
     except BaseException:
         # Erro ou cancelamento de fora: a escuta não fica solta, com os soquetes abertos.
         if mdns_task is not None:
             await _cancel_and_wait(mdns_task)
         raise
-    merged: dict[tuple[str, TvKindName], DiscoveredTv] = {(tv.host, tv.kind): tv for tv in mdns_tvs}
+    # An announcement may carry any address; the swept ones come from the networks themselves.
+    merged: dict[tuple[str, TvKindName], DiscoveredTv] = {
+        (tv.host, tv.kind): tv for tv in announced if on_searched_network(tv.host, targets)
+    }
     for tv in tvs:
         key = (tv.host, tv.kind)
         previous = merged.get(key)
