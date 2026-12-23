@@ -71,6 +71,10 @@
   height: 22px;
 }
 
+.ui-dot {
+  color: var(--a-accent);
+}
+
 .text {
   display: flex;
   flex-direction: column;

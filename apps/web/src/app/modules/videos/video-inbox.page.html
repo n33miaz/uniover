@@ -43,6 +43,14 @@
         (change)="importExport($event)"
       />
     </label>
+    @if (toursOn) {
+      <button type="button" class="btn-action tour-btn" (click)="openTour()">
+        <span i18n="@@videos.inbox.tour">Ver o Tour</span>
+        @if (tourUnfinished()) {
+          <span class="ui-dot" aria-hidden="true"></span>
+        }
+      </button>
+    }
   </section>
 
   <section class="list-section" aria-labelledby="list-heading">

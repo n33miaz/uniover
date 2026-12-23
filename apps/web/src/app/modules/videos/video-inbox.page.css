@@ -282,9 +282,25 @@
   font-weight: 700;
 }
 
+/* Scrolled into view by the tour, a control keeps room for the ring around it. */
+.item-actions,
+.item-card > .triage-controls > select {
+  scroll-margin-block: var(--space-6);
+}
+
+.tour-btn {
+  gap: var(--space-2);
+  min-height: var(--tap);
+  margin-top: var(--space-3);
+}
+
+.tour-btn .ui-dot {
+  color: var(--a-accent);
+}
+
 .import-btn {
   position: relative;
-  margin-top: var(--space-3);
+  margin: var(--space-3) var(--space-2) 0 0;
   min-height: var(--tap);
 }
 

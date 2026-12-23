@@ -67,6 +67,7 @@ describe('ShareTargetPage', () => {
             role: () => accountRole,
             knownPermissions: () => accountPermissions,
             accountId: () => currentAccountId,
+            needsWelcome: () => false,
           },
         },
         {

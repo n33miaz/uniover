@@ -14,6 +14,8 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
+import { TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
+import { TourService } from '../../shared/ui/tour/tour.service';
 import { SHARE_WITHOUT_LINK, clearPendingShare, interruptedShareId } from './pending-share-storage';
 import { type ImportSummary, VideoInboxService } from './video-inbox.service';
 import { IMPORT_ACCEPT, InstagramImportError, MAX_IMPORT_LINKS } from './instagram-export-import';
@@ -40,6 +42,7 @@ import {
   formatTriageText,
   parseClips,
 } from './video-triage';
+import { VIDEOS_TOUR } from './tour/videos-tour';
 
 const DECISION_KEYS: Readonly<Record<string, TriageDecision | undefined>> = {
   t: 'transcribe',
@@ -141,6 +144,13 @@ export class VideoInboxPage implements OnInit {
   protected readonly copiedId = signal<string | null>(null);
   protected readonly importing = signal(false);
   protected readonly importAccept = IMPORT_ACCEPT;
+  private readonly tours = inject(TourService);
+  protected readonly toursOn = inject(TOUR_CONFIG).enabled;
+  /** Looked up again whenever a tour opens or closes: that is when the mark changes. */
+  protected readonly tourUnfinished = computed(() => {
+    this.tours.open();
+    return this.tours.unfinished(VIDEOS_TOUR);
+  });
 
   constructor() {
     let previousAccount = this.activeAccountId();
@@ -465,6 +475,10 @@ export class VideoInboxPage implements OnInit {
     }
   }
 
+  protected openTour(): void {
+    this.tours.request(VIDEOS_TOUR);
+  }
+
   protected handleShortcut(event: KeyboardEvent): void {
     const target = event.target instanceof Element ? event.target : null;
     if (
@@ -475,7 +489,7 @@ export class VideoInboxPage implements OnInit {
       event.metaKey ||
       event.shiftKey ||
       target?.closest(
-        'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]',
+        'dialog, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]',
       )
     )
       return;

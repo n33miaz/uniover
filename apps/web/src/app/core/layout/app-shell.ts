@@ -33,6 +33,8 @@ const TOURS: TourLoaders = {
   pc: () => import('../../modules/pc/tour/pc-tour').then((m) => m.PC_TOUR),
   tv: () => import('../../modules/tv/tour/tv-tour').then((m) => m.TV_TOUR),
   treino: () => import('../../modules/training/tour/training-tour').then((m) => m.TRAINING_TOUR),
+  compras: () => import('../../modules/shopping/tour/shopping-tour').then((m) => m.SHOPPING_TOUR),
+  videos: () => import('../../modules/videos/tour/videos-tour').then((m) => m.VIDEOS_TOUR),
 };
 
 /**
