@@ -170,6 +170,21 @@ describe('SyncEngine', () => {
     expect(await listOf(kit.db)).toEqual([]);
   });
 
+  it('retries a server-waking response and delivers the item once on recovery', async () => {
+    const kit = setupQueue();
+    kit.transport.script = [
+      ok(503, { 'x-render-routing': 'hibernate-wake' }),
+      ok(201),
+    ];
+    const id = await kit.queue().enqueue(NEW_ITEM);
+    await settle(kit);
+    kit.runtime.advance(5 * 60_000);
+    await kit.engine().whenIdle();
+
+    expect(kit.transport.keys).toEqual([id, id]);
+    expect(await listOf(kit.db)).toEqual([]);
+  });
+
   it('keeps the item on 401 without failing it, and does not skip ahead of it', async () => {
     const kit = setupQueue();
     kit.transport.fallback = ok(401);
