@@ -1179,10 +1179,11 @@ export class PwaUpdateService {
     }
     // A página abriu pela rede já na versão do worker que acabou de assumir (ver sw-navigation.ts): recarregar só a
     // repetiria. Fica como está, sem esqueleto e sem segunda recarga; nada a adiar, então nenhum trabalho em curso corre risco.
-    if (
-      tookOver &&
-      (await this.workerServesThisPage(this.win?.navigator.serviceWorker?.controller))
-    ) {
+    // The same holds when the wait expired and the page is already of the version still waiting: it takes over when it can.
+    const newWorker = tookOver
+      ? this.win?.navigator.serviceWorker?.controller
+      : this.registration?.waiting;
+    if (await this.workerServesThisPage(newWorker)) {
       this.finishWithoutReload();
       return;
     }

@@ -88,6 +88,10 @@ const LEGACY_RULES = [
   { provide: AUTO_APPLY_ON_ARRIVAL, useValue: false },
 ];
 
+/** The wait for the new worker has expired and the steps after it had time to run. */
+const ACTIVATE_WAIT_OVER_MS =
+  UPDATE_ACTIVATE_TIMEOUT_MS + SHELL_QUERY_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS;
+
 const flush = () => new Promise((resolve) => setTimeout(resolve));
 /** A troca decide em passos assíncronos (abas, escritas): deixa todos correrem. */
 async function settle(): Promise<void> {
@@ -1141,16 +1145,22 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
-    it('does not ask the worker that did not take over (the swap failed): the existing fallback decides', async () => {
+    it('reloads through the fallback when the worker that did not take over does not say it serves this page', async () => {
       vi.useFakeTimers();
       const made = setup();
       await vi.advanceTimersByTimeAsync(0);
       navigate();
       await vi.advanceTimersByTimeAsync(0);
-      stubReload();
+      const reload = stubReload();
+      Object.defineProperty(window, 'fetch', {
+        value: vi.fn().mockResolvedValue({ ok: true }),
+        configurable: true,
+      });
       navigate();
-      await vi.advanceTimersByTimeAsync(UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
-      expect(made.waiting.shellAsked).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(ACTIVATE_WAIT_OVER_MS);
+      expect(made.waiting.shellAsked).toHaveBeenCalledTimes(1);
+      expect(made.registration.unregister).toHaveBeenCalledTimes(1);
+      expect(reload).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1294,6 +1304,45 @@ describe('PwaUpdateService: troca automática do worker', () => {
       await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS * 2);
       expect(reload).toHaveBeenCalledTimes(1);
     });
+
+    it('keeps the page it reloaded to when the new worker of its version does not take over in time', async () => {
+      await open('main-OLD12345.js', 'main-NEW12345.js', false);
+      expect(reload).toHaveBeenCalledTimes(1);
+
+      const made = await open('main-NEW12345.js', 'main-NEW12345.js', true);
+      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(ACTIVATE_WAIT_OVER_MS);
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(made.registration.unregister).not.toHaveBeenCalled();
+      expect(made.service.updateReady()).toBe(false);
+      expect(made.service.updateError()).toBe(false);
+      expect(made.service.showSkeleton()).toBe(false);
+
+      // The worker takes over when it can, still with no reload.
+      await handOver(made, made.waiting);
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS * 2);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['reloads an old page', 'main-OLD12345.js', 1],
+      ['keeps a page that is already of the new version', 'main-NEW12345.js', 0],
+    ])(
+      '%s when the person taps and the new worker does not take over in time',
+      async (_label, page, reloads) => {
+        // Inside the guard window nothing swaps by itself: the request comes from the tap.
+        sessionStorage.setItem(AUTO_APPLY_KEY, String(Date.now()));
+        const made = await open(page, page, true);
+        made.waiting.servesShell = page === 'main-NEW12345.js';
+        expect(made.waiting.skips).not.toHaveBeenCalled();
+        void made.service.applyUpdate();
+        await vi.advanceTimersByTimeAsync(ACTIVATE_WAIT_OVER_MS);
+        expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+        expect(reload).toHaveBeenCalledTimes(reloads);
+        expect(made.registration.unregister).toHaveBeenCalledTimes(reloads);
+        expect(made.service.updateError()).toBe(false);
+      },
+    );
 
     it('does not reload on return to the app right after the swap already reloaded it', async () => {
       const first = await open('main-OLD12345.js', null, true);
