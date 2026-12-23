@@ -640,7 +640,7 @@ test.describe('Tela do mouse', () => {
     await openPc(page);
     const log = () => page.evaluate(() => (window as unknown as { wakeLog: string[] }).wakeLog);
     await expect.poll(log).toEqual(['request:screen']);
-    await bottomKey(page, 'media').click();
+    await openMoreOptions(page);
     await expect.poll(log).toEqual(['request:screen', 'release']);
   });
 

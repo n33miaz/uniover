@@ -68,7 +68,7 @@ function manifestText(id: string, prefix: string, name: string): string {
   return (
     `{\n  "id": "${id}",\n  "name": "${name}",\n  "short_name": "${name}",\n  "description": "Descrição",\n` +
     `  "start_url": "${id}",\n  "scope": "/",\n  "display": "standalone",\n  "display_override": ["standalone"],\n` +
-    `  "lang": "pt-BR",\n  "dir": "ltr",\n  "background_color": "#F2F5F1",\n  "icons": [\n${icons}\n  ]\n}\n`
+    `  "orientation": "any",\n  "lang": "pt-BR",\n  "dir": "ltr",\n  "background_color": "#F2F5F1",\n  "icons": [\n${icons}\n  ]\n}\n`
   );
 }
 
