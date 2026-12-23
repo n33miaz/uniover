@@ -75,6 +75,66 @@ describe('DirectUsage', () => {
     http.verify();
   });
 
+  it('starts a new total for a closed session, even within the same second', () => {
+    const { usage, http } = setup();
+    usage.note('s1', 1_000);
+    usage.note('s1', 2_000);
+    usage.flush({ ended: 's1' });
+    http.expectOne(url('s1')).flush(null, { status: 204, statusText: 'No Content' });
+
+    usage.note('s1', 2_000);
+    usage.flush();
+    const request = http.expectOne(url('s1'));
+    expect(request.request.body).toEqual({ totalSeconds: 1 });
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    http.verify();
+  });
+
+  it('encodes a session id with URL characters', () => {
+    const { usage, http } = setup();
+    usage.note('s/1?a=b', 1_000);
+    usage.flush();
+
+    http.expectOne(url('s%2F1%3Fa%3Db')).flush(null, { status: 204, statusText: 'No Content' });
+    http.verify();
+  });
+
+  it('keeps the total of one session when another one closes', () => {
+    const { usage, http } = setup();
+    usage.note('s1', 1_000);
+    usage.note('s2', 1_000);
+    usage.note('s2', 2_000);
+
+    usage.flush({ ended: 's1' });
+    const first = http.expectOne(url('s1'));
+    expect(first.request.body).toEqual({ totalSeconds: 1 });
+    first.flush(null, { status: 204, statusText: 'No Content' });
+    const second = http.expectOne(url('s2'));
+    expect(second.request.body).toEqual({ totalSeconds: 2 });
+    second.flush(null, { status: 204, statusText: 'No Content' });
+
+    usage.note('s2', 3_000);
+    usage.flush();
+    const next = http.expectOne(url('s2'));
+    expect(next.request.body).toEqual({ totalSeconds: 3 });
+    next.flush(null, { status: 204, statusText: 'No Content' });
+    http.verify();
+  });
+
+  it('keeps only the latest resume-to-ready measure', () => {
+    const { usage } = setup();
+    const name = 'direct.resume-to-ready';
+    const latestStart = performance.now();
+
+    usage.noteResume(0);
+    usage.noteResume(latestStart);
+
+    const measures = performance.getEntriesByName(name, 'measure');
+    expect(measures).toHaveLength(1);
+    expect(measures[0].startTime).toBeCloseTo(latestStart);
+    performance.clearMeasures(name);
+  });
+
   it('stays silent when there is no HTTP client at all', () => {
     TestBed.configureTestingModule({});
     const usage = TestBed.inject(DirectUsage);
