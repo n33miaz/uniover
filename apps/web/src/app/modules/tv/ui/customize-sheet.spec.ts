@@ -91,6 +91,7 @@ describe('CustomizeSheet', () => {
       expect(toggle('tv-custom-media').checked).toBe(true);
       expect(toggle('tv-custom-channel').checked).toBe(true);
       expect(toggle('tv-custom-vibration').checked).toBe(true);
+      expect(toggle('tv-custom-keep-awake').checked).toBe(true);
       expect(toggle('tv-custom-numbers').checked).toBe(false);
       expect(toggle('tv-custom-touchpad').checked).toBe(false);
       // Só as direções: não há página inicial a escolher nem touchpad a ajustar.
@@ -138,6 +139,7 @@ describe('CustomizeSheet', () => {
         'tv-custom-media',
         'tv-custom-channel',
         'tv-custom-vibration',
+        'tv-custom-keep-awake',
         'tv-custom-numbers',
         'tv-custom-touchpad',
       ]) {
@@ -322,11 +324,12 @@ describe('CustomizeSheet', () => {
       expect(prefs().buttonSize()).toBe('large');
     });
 
-    it('turns the media keys, the channel and the vibration off and on', () => {
+    it('turns the media keys, the channel, the vibration and keep awake off and on', () => {
       for (const [id, read] of [
         ['tv-custom-media', () => prefs().showMedia()],
         ['tv-custom-channel', () => prefs().showChannel()],
         ['tv-custom-vibration', () => prefs().vibration()],
+        ['tv-custom-keep-awake', () => prefs().keepAwake()],
       ] as const) {
         const input = toggle(id);
         input.checked = false;

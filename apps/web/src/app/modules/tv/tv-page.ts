@@ -10,6 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ControlPage } from './pages/control.page';
@@ -47,6 +48,7 @@ import { PcOffPress } from './input/pc-off-press';
 import { StatusStrip } from './ui/status-strip';
 import { TvRetry } from './data/tv-retry';
 import { deriveIndicator, indicatorPhase, stripText } from './data/tv-status';
+import { ScreenWakeLock } from '../../shared/input/screen-wake-lock';
 import { PressFx } from '../../shared/ui/press-fx';
 import { StatusIndicator } from './ui/status-indicator';
 import { TvIcon } from '../../shared/ui/tv-icon';
@@ -310,13 +312,34 @@ export class TvPage {
     defaultValue: false,
   });
   protected readonly noPcEver = this.pairedPcMissing.value;
+  /** The phone stays on while the controls are in front of the person: not on empty states, guides or the add flow. */
+  private readonly wakeLock = new ScreenWakeLock(inject(DOCUMENT));
+  private readonly keepsAwake = computed(
+    () =>
+      this.prefs.keepAwake() &&
+      this.access.view() &&
+      this.access.control() &&
+      !this.noPcEver() &&
+      !this.unconfigured() &&
+      this.store.selectedTv() !== null &&
+      this.store.status() !== 'loading' &&
+      !this.helpOpen() &&
+      !this.addOpen(),
+  );
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
   constructor() {
     // O store só abre o fluxo e começa a "aquecer" quando a tela nasce e para quando ela é destruída.
     this.store.start();
-    inject(DestroyRef).onDestroy(() => this.store.stop());
+    inject(DestroyRef).onDestroy(() => {
+      this.store.stop();
+      this.wakeLock.stop();
+    });
+    effect(() => {
+      if (this.keepsAwake()) this.wakeLock.start();
+      else this.wakeLock.stop();
+    });
 
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const requested = panelFromParam(params.get(TV_PANEL_PARAM));

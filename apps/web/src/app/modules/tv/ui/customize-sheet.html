@@ -82,6 +82,21 @@
         (change)="change({ vibration: $any($event.target).checked })"
       />
     </label>
+    <label class="ui-row">
+      <span class="ui-row-text">
+        <span id="tv-custom-keep-awake" class="ui-row-title" i18n="@@tv.custom.keep-awake"
+          >Manter a tela do celular acesa</span
+        >
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        class="ui-switch"
+        aria-labelledby="tv-custom-keep-awake"
+        [checked]="prefs.keepAwake()"
+        (change)="change({ keepAwake: $any($event.target).checked })"
+      />
+    </label>
   </div>
 
   <div class="block">
