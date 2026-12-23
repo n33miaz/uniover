@@ -22,6 +22,7 @@ import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
+import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import {
   HIDDEN_GRACE_MS,
   RECONNECT_DELAYS_MS,
@@ -31,6 +32,7 @@ import {
   type ScreenLink,
   type ScreenPhase,
 } from '../data/screen-connection-state';
+import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
 import {
@@ -304,6 +306,8 @@ export class ScreenPage {
   private readonly signaling = inject(DirectSignaling);
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly doc = inject(DOCUMENT);
+  private readonly prefs = inject(PcPrefs);
+  private readonly wakeLock = new ScreenWakeLock(this.doc);
   protected readonly store = inject(PcStore);
   private readonly connectionState = new ScreenConnectionState();
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
@@ -583,6 +587,15 @@ export class ScreenPage {
       // Left the screen: the layer is only hidden, so whatever would still block or cover the page goes away now.
       else untracked(() => this.resetHiddenLayer());
     });
+    // The phone stays on while the PC screen is on show, including the renewal and the reconnect that keep the picture.
+    effect(() => {
+      const showing =
+        this.phase() === 'live' ||
+        this.reconnecting() ||
+        (this.phase() === 'connecting' && this.hasFrame());
+      if (showing && this.active() && this.prefs.keepAwake()) this.wakeLock.start();
+      else this.wakeLock.stop();
+    });
     this.loadingLight.watchPatience();
     const visibility = () => {
       const hidden = this.doc.visibilityState === 'hidden';
@@ -633,6 +646,7 @@ export class ScreenPage {
     this.doc.defaultView?.addEventListener('pageshow', pageShow);
     this.pinchZoom.watchPinch();
     inject(DestroyRef).onDestroy(() => {
+      this.wakeLock.stop();
       this.loadingLight.destroy();
       this.pinchZoom.destroy();
       this.doc.removeEventListener('visibilitychange', visibility);

@@ -1,4 +1,6 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PcSlidesPanel, SWIPE_CLICK_MS, SWIPE_MIN_PX } from './slides-panel';
@@ -7,6 +9,9 @@ describe('PcSlidesPanel', () => {
   let store: FakePcStore;
   let fixture: ReturnType<typeof TestBed.createComponent<PcSlidesPanel>>;
   let root: HTMLElement;
+  const keepAwake = signal(true);
+  let release: ReturnType<typeof vi.fn>;
+  let request: ReturnType<typeof vi.fn>;
 
   const flush = async () => {
     for (let round = 0; round < 40; round++) await Promise.resolve();
@@ -33,13 +38,49 @@ describe('PcSlidesPanel', () => {
   beforeEach(() => {
     store = createFakePcStore();
     store.capabilities.set(['pc.key.v2']);
-    TestBed.configureTestingModule({ providers: [{ provide: PcStore, useValue: store }] });
+    keepAwake.set(true);
+    release = vi.fn(() => Promise.resolve());
+    request = vi.fn(async () => ({ release, addEventListener: vi.fn() }));
+    Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PcStore, useValue: store },
+        { provide: PcPrefs, useValue: { keepAwake } },
+      ],
+    });
     fixture = TestBed.createComponent(PcSlidesPanel);
     fixture.detectChanges();
     root = fixture.nativeElement;
   });
 
-  afterEach(() => fixture.destroy());
+  afterEach(() => {
+    fixture.destroy();
+    Reflect.deleteProperty(navigator, 'wakeLock');
+  });
+
+  it('keeps the phone awake while the panel is open and releases on close', async () => {
+    await flush();
+    expect(request).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the preference while open', async () => {
+    await flush();
+    keepAwake.set(false);
+    fixture.detectChanges();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for nothing with the preference off', async () => {
+    fixture.destroy();
+    request.mockClear();
+    keepAwake.set(false);
+    fixture = TestBed.createComponent(PcSlidesPanel);
+    fixture.detectChanges();
+    await flush();
+    expect(request).not.toHaveBeenCalled();
+  });
 
   it('previous and next are the two halves of the screen and send the arrows', async () => {
     half('next').click();

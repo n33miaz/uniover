@@ -33,7 +33,7 @@ import { PcKeyPanel } from '../ui/key-panel';
 import { PcPadSettingsSheet } from '../ui/pad-settings-sheet';
 import { PcScreenProbe } from '../ui/screen-probe';
 import { PcShortcutSheet } from '../ui/shortcut-sheet';
-import { ScreenWakeLock } from '../ui/wake-lock';
+import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 
 /** Quanto tempo a falha de uma tecla fica na tela. */
 const ERROR_MS = 4_000;

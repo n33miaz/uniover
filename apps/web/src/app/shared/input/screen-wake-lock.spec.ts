@@ -1,4 +1,4 @@
-import { ScreenWakeLock } from './wake-lock';
+import { ScreenWakeLock } from './screen-wake-lock';
 
 function fakeSentinel() {
   const listeners: (() => void)[] = [];
