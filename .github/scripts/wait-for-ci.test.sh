@@ -329,6 +329,27 @@ S_RUN='"status":"in_progress"' superseded 'superseded: a red ci-ok of a run that
   "$replaced" "$replaced" "$replaced" "$replaced" "$replaced" "$replaced" "$replaced"
 S_ON=maybe superseded 'superseded: an invalid ON_SUPERSEDED fails' 1 no "$success"
 
+# A run replaced while it waited ends `cancelled` with no job at all, so ci-ok never appears.
+never_ran='{"total_count":0,"jobs":[]}'
+superseded 'replaced while waiting: stop ends green and says so' 0 yes "$never_ran"
+S_ON=go superseded 'replaced while waiting: go goes on' 0 no "$never_ran"
+# TIMEOUT_MINUTES=0 also exits 1 on a timeout, so these check that the run itself was reported as cancelled.
+cancelled_at_once() {
+  superseded "$1" 1 no "$never_ran"
+  total=$((total + 1))
+  if grep -q "^::error::.*'cancelled'" "$work/stdout"; then
+    echo "ok   - $1, without waiting for the timeout"
+  else
+    echo "FAIL - $1, without waiting for the timeout"
+    sed 's/^/       /' "$work/stdout"
+    failures=$((failures + 1))
+  fi
+}
+S_ON=fail cancelled_at_once 'replaced while waiting: fail is red'
+S_ON=fail S_WAIT=off cancelled_at_once 'replaced while waiting: fail is red with WAIT_CI=off'
+S_ON=fail S_TIP='' cancelled_at_once 'cancelled with no job: fail is red whatever the tip is'
+S_TIP='' superseded 'replaced while waiting: stop with an unreadable tip does not go on' 1 no "$never_ran"
+
 # WAIT_CI=on, and an empty WAIT_CI, keep waiting: a pending push run is not released and a later green one is.
 wait_on() {
   local label="$1" value="$2"

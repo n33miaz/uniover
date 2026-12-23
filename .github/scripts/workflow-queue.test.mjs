@@ -60,12 +60,27 @@ const replaces = (queue, newer, older) => queue.of(newer).cancels && queue.of(ne
 const shares = (queue, one, other) => queue.of(one).group === queue.of(other).group;
 
 describe('concurrency groups', () => {
-  for (const file of ['codeql.yml', 'scorecard.yml', 'contracts-sync.yml']) {
-    test(`${file}: a newer develop or main push never cancels nor replaces the older one`, () => {
-      for (const branch of ['develop', 'main']) {
-        assert.ok(!concurrency(file).of(push(branch)).cancels);
-        assert.ok(!shares(concurrency(file), push(branch), push(branch)));
-      }
+  test('contracts-sync.yml: a newer develop or main push never cancels nor replaces the older one', () => {
+    for (const branch of ['develop', 'main']) {
+      assert.ok(!concurrency('contracts-sync.yml').of(push(branch)).cancels);
+      assert.ok(!shares(concurrency('contracts-sync.yml'), push(branch), push(branch)));
+    }
+  });
+
+  // One run in progress and at most one waiting: the shared group drops the older waiting run.
+  for (const file of ['ci.yml', 'codeql.yml', 'scorecard.yml']) {
+    test(`${file}: a newer develop push replaces the waiting run and never cancels the one in progress`, () => {
+      const queue = concurrency(file);
+      assert.ok(shares(queue, push('develop'), push('develop')));
+      assert.ok(!queue.of(push('develop')).cancels);
+    });
+
+    test(`${file}: a release push shares its group with nothing`, () => {
+      const queue = concurrency(file);
+      const release = () => push('develop', 'chore: release 1.2.3');
+      assert.ok(!queue.of(release()).cancels);
+      assert.ok(!shares(queue, push('develop'), release()));
+      assert.ok(!shares(queue, release(), release()));
     });
   }
 
@@ -74,13 +89,6 @@ describe('concurrency groups', () => {
       if (!/\nconcurrency:\n/.test(read(`workflows/${file}`))) continue;
       for (const branch of ['develop', 'main', 'homolog']) assert.ok(!concurrency(file).of(push(branch)).cancels, `${file} cancels a ${branch} push`);
     }
-  });
-
-  test('ci.yml: a newer develop push neither cancels nor replaces the older run', () => {
-    const queue = concurrency('ci.yml');
-    assert.ok(!replaces(queue, push('develop'), push('develop')));
-    assert.ok(!queue.of(push('develop')).cancels);
-    assert.ok(!shares(queue, push('develop'), push('develop')));
   });
 
   for (const file of ['codeql.yml', 'ci.yml', 'nightly.yml', 'contracts-sync.yml']) {
@@ -117,13 +125,6 @@ describe('concurrency groups', () => {
       assert.ok(!concurrency('ci.yml').of(push(branch)).cancels);
       assert.ok(!shares(concurrency('ci.yml'), push(branch), push(branch)));
     }
-  });
-
-  test('ci.yml: the run of a release push is never cancelled, its deploy needs the result', () => {
-    const queue = concurrency('ci.yml');
-    const release = () => push('develop', 'chore: release 1.2.3');
-    assert.ok(!shares(queue, push('develop'), release()));
-    assert.ok(!shares(queue, release(), release()));
   });
 
   test('deploy.yml: the production queue keeps every pending run and cancels none', () => {

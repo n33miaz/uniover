@@ -58,6 +58,7 @@ expect() {
 }
 
 expect 'the previous push ran to the end: compares with it' "$c" "$c" "$(runs "3:success:$c" "2:success:$b")"
+# A run replaced while it waited ends `cancelled` too, with no job.
 expect 'a cancelled run is skipped, its commit is covered by this run' "$b" "$c" "$(runs "3:cancelled:$c" "2:success:$b")"
 expect 'several cancelled runs in a row are covered' "$a" "$c" "$(runs "3:cancelled:$c" "2:cancelled:$b" "1:success:$a")"
 expect 'a red run tested its commit' "$c" "$c" "$(runs "3:failure:$c" "2:success:$b")"
