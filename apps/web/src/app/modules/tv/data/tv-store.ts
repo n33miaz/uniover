@@ -1195,7 +1195,7 @@ export class TvStore {
       if (this.adbPermission.needs() || (last !== undefined && now - last < interval)) return false;
     }
     this.shortcutsAskedAt.set(tvKey, now);
-    const done = this.slow.begin('tv');
+    const done = quiet ? undefined : this.slow.begin('tv');
     // O aceite na TV pode chegar pelo fluxo antes da resposta recusada: a prova já sai armada daqui.
     if (!quiet) this.adbPermission.arm();
     const asked = this.ticket();
@@ -1235,7 +1235,7 @@ export class TvStore {
       }
       return false;
     } finally {
-      done();
+      done?.();
     }
   }
 

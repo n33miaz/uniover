@@ -1124,6 +1124,32 @@ describe('TvStore', () => {
       expect(watch.isSlow('tv')).toBe(true);
     });
 
+    it('a quiet app list refresh is never flagged as slow, while the one the person asks for is', async () => {
+      await started();
+      const watch = TestBed.inject(SlowCommandWatch);
+      let release!: () => void;
+      const hold = () =>
+        api.refreshShortcuts.mockReturnValueOnce(
+          new Promise<void>((resolve) => (release = resolve)),
+        );
+
+      hold();
+      const background = store.refreshShortcuts({ quiet: true });
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
+      expect(watch.isSlow('tv')).toBe(false);
+      release();
+      await expect(background).resolves.toBe(true);
+
+      hold();
+      const asked = store.refreshShortcuts();
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(watch.isSlow('tv')).toBe(true);
+      release();
+      await asked;
+      expect(watch.isSlow('tv')).toBe(false);
+    });
+
     describe('every action the person starts is watched from the tap', () => {
       const hang = () => new Promise<never>(() => undefined);
       const watch = () => TestBed.inject(SlowCommandWatch);
