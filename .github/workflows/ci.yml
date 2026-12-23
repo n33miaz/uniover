@@ -188,6 +188,7 @@ jobs:
         run: bash .github/scripts/deploy-version.test.sh
       - name: Testar a retenção do build no ar, a reconferência do CI e as filas dos workflows
         run: node --test .github/scripts/retain-live-assets.test.mjs .github/scripts/deploy-workflow.test.mjs .github/scripts/workflow-queue.test.mjs
+      - run: node --test .github/scripts/signing-scope.test.mjs
       - name: Testar a publicação do Release
         run: bash .github/scripts/release-publish.test.sh
       - name: Testar a seleção de partes da API
