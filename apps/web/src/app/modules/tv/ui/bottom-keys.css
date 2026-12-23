@@ -169,6 +169,14 @@ button:is(:disabled, .off) {
   opacity: 1;
   transform: none;
 }
+@media (prefers-reduced-motion: no-preference) {
+  /* Without a press (panel opened by address) the light still enters as a touch, not with the fade-out. */
+  .aux.keyboard.open::after {
+    transition:
+      opacity var(--press-show-ms, 140ms) ease-out,
+      transform var(--press-grow-ms, 280ms) var(--ease-out);
+  }
+}
 /* Mudo ativo: o alto-falante cortado sobre o acento cheio. */
 .aux.active {
   background: var(--a-accent);
