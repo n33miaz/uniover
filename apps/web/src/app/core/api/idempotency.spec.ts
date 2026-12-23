@@ -20,6 +20,9 @@ describe('requiresIdempotencyKey', () => {
     ['POST', '/api/v1/devices/agents/abc/revoke-own'],
     ['POST', '/api/v1/devices/agents/abc/rename-own'],
     ['POST', '/api/v1/training/catalog/imports/wger'],
+    ['PUT', '/api/v1/shopping/group/members/abc'],
+    ['POST', '/api/v1/shopping/group/leave'],
+    ['POST', '/api/v1/shopping/group/invites/abc/revoke'],
   ])('%s %s asks for a key', (method, url) => {
     expect(requiresIdempotencyKey(method, url)).toBe(true);
   });
@@ -43,6 +46,30 @@ describe('requiresIdempotencyKey', () => {
   ])('%s %s does not', (method, url) => {
     expect(requiresIdempotencyKey(method, url)).toBe(false);
   });
+
+  it.each([
+    ['patch', '/api/v1/identity/me'],
+    ['PATCH', '/api/v1/identity/me?full=true'],
+    ['PATCH', '/api/v1/identity/me#section'],
+    ['PATCH', 'https://example.test/api/v1/identity/me'],
+  ])('%s %s still asks for a key (method case and URL extras are ignored)', (method, url) => {
+    expect(requiresIdempotencyKey(method, url)).toBe(true);
+  });
+
+  it.each([
+    ['', '/api/v1/identity/me'],
+    [' PATCH', '/api/v1/identity/me'],
+    ['PATCH', ''],
+    ['PATCH', '   '],
+    ['PATCH', 'http://['],
+    ['PATCH', '/api/v1/'],
+    ['PATCH', '/api/v1/identity/me/'],
+    ['PATCH', '/api/v1/identity/passkeys/'],
+    ['POST', '/api/v1/identity/sessions//revoke'],
+    ['POST', '/api/v1/identity/sessions/a/b/revoke'],
+  ])('"%s" "%s" is an empty or malformed input and asks for none', (method, url) => {
+    expect(requiresIdempotencyKey(method, url)).toBe(false);
+  });
 });
 
 describe('keepsKeyAfter', () => {
@@ -56,6 +83,20 @@ describe('keepsKeyAfter', () => {
     [409, 'idempotency-in-progress'],
   ])('status %i %s keeps the key (the API may not have stored the result)', (status, kind) => {
     expect(keepsKeyAfter(status, kind)).toBe(true);
+  });
+
+  it.each([
+    [499, false],
+    [599, true],
+  ])('status %i at the edge of the server error range: keeps=%s', (status, expected) => {
+    expect(keepsKeyAfter(status, '')).toBe(expected);
+  });
+
+  it.each([
+    [400, 'idempotency-in-progress'],
+    [409, ''],
+  ])('status %i "%s" is not an in-progress answer', (status, kind) => {
+    expect(keepsKeyAfter(status, kind)).toBe(false);
   });
 
   it.each([
@@ -86,6 +127,32 @@ describe('IdempotencyKeys', () => {
     const second = keys().begin('PATCH', URL, '{"a":1}');
     expect(first.key).not.toBeNull();
     expect(second.key).toBe(first.key);
+  });
+
+  it('treats the method case-insensitively when sharing a key', () => {
+    const first = keys().begin('patch', URL, '{}');
+    expect(keys().begin('PATCH', URL, '{}').key).toBe(first.key);
+  });
+
+  it('shares a key for an empty body but not for a whitespace-only one', () => {
+    const empty = keys().begin('PATCH', URL, '');
+    expect(keys().begin('PATCH', URL, '').key).toBe(empty.key);
+    expect(keys().begin('PATCH', URL, ' ').key).not.toBe(empty.key);
+  });
+
+  it('drops the key when settled with a definitive status and no kind', () => {
+    const first = keys().begin('PATCH', URL, '{}');
+    first.settle(404);
+    expect(keys().begin('PATCH', URL, '{}').key).not.toBe(first.key);
+  });
+
+  it('keeps a key while exactly 200 actions are open and evicts it on the next one', () => {
+    const first = keys().begin('PATCH', URL, 'first');
+    for (let i = 0; i < 199; i++) keys().begin('PATCH', URL, `body-${i}`);
+    expect(keys().begin('PATCH', URL, 'first').key).toBe(first.key);
+
+    keys().begin('PATCH', URL, 'one-too-many');
+    expect(keys().begin('PATCH', URL, 'first').key).not.toBe(first.key);
   });
 
   it('keeps the key after a network failure and drops it after success', () => {
