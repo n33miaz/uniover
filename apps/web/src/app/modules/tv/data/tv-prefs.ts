@@ -440,19 +440,26 @@ export class TvPrefs {
   }
 
   /**
-   * Grava a disposição confirmada com as mudanças por cima. Sem a confirmada não manda nada: a leitura (`load`) aplica
-   * as mudanças quando voltar. Uma fila só: várias mudanças rápidas viram uma gravação com a última.
+   * Lê de novo a disposição e grava as mudanças por cima dela: o que outro aparelho guardou fica. Sem a confirmada não
+   * manda nada: a leitura (`load`) aplica as mudanças quando voltar. Se a leitura daqui falha, a mudança segue pendente.
+   * Uma fila só: várias mudanças rápidas viram uma gravação com a última.
    */
   private async send(serverId: string): Promise<void> {
     const confirmed = this.confirmed.get(serverId);
+    if (!confirmed || !this.readEdits(serverId)) return;
+    const latest = await this.api.layout(serverId);
     const edit = this.readEdits(serverId);
-    if (!confirmed || !edit) return;
+    if (!edit) return;
     // Grava mesmo quando os valores já batem: o documento guardado pode faltar campos (de antes de existirem).
-    const body = layoutOf(parsePrefs({ ...confirmed, ...edit }));
+    const body = layoutOf(parsePrefs({ ...(latest ?? confirmed), ...edit }));
     await this.api.saveLayout(serverId, body);
     this.revisions.set(serverId, (this.revisions.get(serverId) ?? 0) + 1);
     this.confirmed.set(serverId, body);
     this.clearEdits(serverId, edit);
+    // A tela e a cópia local passam a mostrar o que veio do outro aparelho, sem perder o que mudou durante o envio.
+    const shown = layoutOf(parsePrefs({ ...body, ...this.readEdits(serverId) }));
+    if (this.owner().serverId === serverId && this.owner().role === 'owner') this.base.set(shown);
+    this.writeBase(serverId, shown);
   }
 
   private openStorage(): Storage | null {
