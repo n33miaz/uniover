@@ -1450,173 +1450,88 @@ test.describe('folha de desligar', () => {
 });
 
 test.describe('aviso passageiro', () => {
-  /**
-   * O aviso de sucesso: abrir um app deixa "App aberto na TV." na tela. (O erro de um comando abre a folha de ajuda, não
-   * o aviso passageiro.)
-   */
-  const launchApp = (page: Page, n = 1) =>
-    page.getByRole('button', { name: `Atalho ${n}`, exact: true }).click();
+  const line = (page: Page) => page.locator('.tv-notice');
+  const label = (page: Page) => page.locator('.tv-notice.shown .label');
 
-  /** Observa a saída do aviso sem depender do quadro em que o executor olha: se recebeu a classe, se animou e se saiu. */
-  async function watchToastLeave(page: Page) {
-    return page.evaluate(async () => {
-      const target = document.querySelector<HTMLElement>('.toast');
-      let sawLeaveClass = false;
-      let sawAnimation = false;
-      const sample = (el: Element | null) => {
-        if (!el) return;
-        if (el.classList.contains('toast-leave')) {
-          sawLeaveClass = true;
-          if (el.getAnimations().length > 0) sawAnimation = true;
-        }
-      };
-      const onAnimStart = () => {
-        sawAnimation = true;
-      };
-      target?.addEventListener('animationstart', onAnimStart);
-      const observer = new MutationObserver(() =>
-        sample(document.querySelector('.toast') ?? target),
-      );
-      if (target) {
-        observer.observe(target, { attributes: true, attributeFilter: ['class'] });
-      }
-      document.querySelector<HTMLElement>('header button[aria-label="Mais opções"]')!.click();
-      try {
-        const start = performance.now();
-        while (performance.now() - start < 3000) {
-          const toast = document.querySelector('.toast');
-          if (!toast) {
-            sample(target);
-            return { sawLeaveClass, sawAnimation, removed: true };
-          }
-          sample(toast);
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-        }
-        return { sawLeaveClass, sawAnimation, removed: false };
-      } finally {
-        observer.disconnect();
-        target?.removeEventListener('animationstart', onAnimStart);
-      }
-    });
-  }
-
-  test('entra por transição e sai marcado como saindo antes de sumir', async ({ page }) => {
-    await openTv(page);
-    const startingStyle = await page.evaluate(
-      () =>
-        typeof (window as unknown as { CSSStartingStyleRule?: unknown }).CSSStartingStyleRule !==
-        'undefined',
-    );
-    test.skip(!startingStyle, 'este navegador não tem @starting-style: o aviso só aparece');
-
-    // Observador armado antes de o app abrir (ver a folha de desligar): não depende do quadro em que o teste olha.
-    await page.evaluate(() => {
-      const w = window as unknown as { __runs: string[] };
-      w.__runs = [];
-      document.addEventListener(
-        'transitionrun',
-        (event) => {
-          if ((event.target as HTMLElement).classList?.contains('toast'))
-            w.__runs.push(event.propertyName);
-        },
-        true,
-      );
-    });
-    await launchApp(page);
-    await expect(page.locator('.toast')).toBeVisible();
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { __runs: string[] }).__runs))
-      .toContain('opacity');
-
-    // Abrir um painel tira o aviso da tela: ele passa pela classe de saída (a animação do Angular) antes de sumir.
-    await expect
-      .poll(() => page.locator('.toast').evaluate((el) => getComputedStyle(el).opacity))
-      .toBe('1');
-    const leaving = await watchToastLeave(page);
-    expect(leaving.sawLeaveClass, 'o aviso foi marcado como saindo').toBe(true);
-    expect(leaving.removed, 'e depois saiu').toBe(true);
-  });
-
-  test('fica logo abaixo do cabeçalho e dá lugar à linha do motivo, com o "Tentar de Novo", quando o agente cai', async ({
-    page,
-  }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await openTv(page);
-    await launchApp(page);
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible();
-    const state = (await page.locator('.head').boundingBox())!;
-    const alone = (await toast.boundingBox())!;
-    expect(alone.y).toBeGreaterThanOrEqual(state.y + state.height);
-    expect(alone.y - (state.y + state.height)).toBeLessThanOrEqual(16);
-    // Em cima, não embaixo: o aviso não chega às teclas de baixo.
-    const bottom = (await keyButton(page, 'Mudo').boundingBox())!;
-    expect(alone.y + alone.height).toBeLessThan(bottom.y);
-
-    // O agente cai com o aviso ainda na tela: um aviso por vez, e a linha do motivo, que pede uma ação, fica no lugar dele.
-    tv.state = { ...tv.state, agentOnline: false, connection: 'disconnected', volume: null };
-    await emitSse(page, 'tv.state', tv.state);
-    const row = page.locator('.reason-row');
-    await expect(row.locator('.reason')).toBeVisible();
-    await expect(row.getByRole('button', { name: 'Tentar de Novo' })).toBeVisible();
-    // Prazo curto de propósito: sozinho o aviso só sairia depois de 6 s, e aqui ele sai porque a linha entrou.
-    await expect(toast).toHaveCount(0, { timeout: 1000 });
-  });
-
-  test('um aviso por vez: o novo troca o texto do anterior, e o mesmo repetido não recomeça', async ({
-    page,
-  }) => {
-    await openTv(page);
-    await launchApp(page);
-    const toast = page.locator('.toast');
-    await expect(toast).toHaveCount(1);
-    const first = (await toast.textContent())!.trim();
-    expect(first).toBe('App aberto na TV.');
-    // Marca o elemento: se o aviso seguinte criasse outro, a marca sumiria (e o anterior ficaria saindo por baixo).
-    await toast.evaluate((el) => (el.dataset['mark'] = 'first'));
-
-    // Três teclas que o PC descartou por atraso viram outro aviso (o único de erro que sobrou no aviso passageiro).
+  /** Três teclas que o PC descartou por atraso: a falha que vira só um aviso (as outras abrem a folha de ajuda). */
+  async function loseKeys(page: Page) {
     tv.commandFailure = {
       status: 502,
       kind: 'command-failed',
       extra: { agentError: 'expired' },
     };
     for (let i = 0; i < 3; i++) await keyButton(page, 'Mudo').click();
-    await expect(toast).not.toHaveText(first);
-    await expect(toast).toHaveCount(1);
-    await expect(toast).toHaveAttribute('data-mark', 'first');
+    await expect(label(page)).toHaveText('Toque de Novo');
+  }
 
-    const second = (await toast.textContent())!.trim();
-    expect(second).toBe('Algumas teclas foram ignoradas.');
-    // O mesmo aviso repetido não recomeça nem empilha: o texto e o elemento continuam.
-    await keyButton(page, 'Mudo').click();
-    await expect.poll(() => tv.count('/keys')).toBe(4);
-    await expect(toast).toHaveText(second);
-    await expect(toast).toHaveCount(1);
-    await expect(toast).toHaveAttribute('data-mark', 'first');
+  test('o que deu certo só é falado', async ({ page }) => {
+    await openTv(page);
+    await page.getByRole('button', { name: 'Atalho 1', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'App aberto na TV.' })).toHaveCount(1);
+    await expect(label(page)).toHaveCount(0);
   });
 
-  test('com "reduzir movimento" o aviso aparece inteiro e some sem passar pela saída', async ({
+  test('fica logo abaixo do cabeçalho e dá lugar, no mesmo elemento, ao aviso que pede uma ação', async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openTv(page);
-    await launchApp(page);
-    const toast = page.locator('.toast');
-    await expect(toast).toBeVisible();
+    const ring = (await page.locator('.ring').boundingBox())!;
+    await loseKeys(page);
+    // Marca o elemento: se o aviso seguinte criasse outro, a marca sumiria.
+    await line(page).evaluate((el) => (el.dataset['mark'] = 'first'));
+    const head = (await page.locator('.head').boundingBox())!;
+    const alone = (await line(page).boundingBox())!;
+    expect(alone.y - (head.y + head.height)).toBeCloseTo(8, 0);
+
+    tv.state = { ...tv.state, agentOnline: false, connection: 'disconnected', volume: null };
+    await emitSse(page, 'tv.state', tv.state);
+    await expect(label(page)).toHaveText('Falha ao Conectar');
+    await expect(line(page).getByRole('button', { name: 'Tentar', exact: true })).toBeVisible();
+    await expect(line(page)).toHaveCount(1);
+    await expect(line(page)).toHaveAttribute('data-mark', 'first');
+    expect(await line(page).boundingBox()).toEqual(alone);
+    expect(await page.locator('.ring').boundingBox()).toEqual(ring);
+  });
+
+  test('entra e sai por transição', async ({ page }) => {
+    await openTv(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { __runs: string[] };
+      w.__runs = [];
+      document.querySelector('.tv-notice')!.addEventListener('transitionrun', (event) => {
+        w.__runs.push((event as TransitionEvent).propertyName);
+      });
+    });
+    const runs = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __runs: string[] }).__runs.filter((name) => name === 'opacity')
+            .length,
+      );
+    await loseKeys(page);
+    await expect(line(page)).toHaveCSS('opacity', '1');
+    expect(await runs()).toBe(1);
+    // Depois do prazo dele o aviso sai pelo mesmo caminho, e o elemento fica vazio.
+    await expect(label(page)).toHaveCount(0, { timeout: 10_000 });
+    await expect.poll(runs).toBe(2);
+    await expect(line(page)).toBeHidden();
+    await expect(line(page).locator('.label')).toHaveCount(0);
+  });
+
+  test('com "reduzir movimento" o aviso aparece inteiro, sem nada em andamento', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openTv(page);
+    await loseKeys(page);
     expect(
-      await toast.evaluate((el) => ({
+      await line(page).evaluate((el) => ({
         opacity: getComputedStyle(el).opacity,
         transition: getComputedStyle(el).transitionDuration,
-        running: el.getAnimations().length,
+        running: el.getAnimations({ subtree: true }).length,
       })),
     ).toEqual({ opacity: '1', transition: '0s', running: 0 });
-
-    // O Angular põe a classe de saída em qualquer caso (e a tira no quadro seguinte, se nada anima); com movimento reduzido
-    // o CSS não a liga a nenhuma animação, então o que vale é o estado: nunca houve animação em andamento e o aviso saiu.
-    const leaving = await watchToastLeave(page);
-    expect(leaving.sawAnimation, 'sem animação em andamento').toBe(false);
-    expect(leaving.removed).toBe(true);
   });
 });
 

@@ -409,12 +409,15 @@ test.describe('com o teclado aberto o que fica embaixo sobe com ele', () => {
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await cover(page);
-    await page.getByRole('button', { name: 'Desligar a TV' }).click();
-    await page
-      .getByRole('dialog', { name: 'Desligar a TV', exact: true })
-      .getByRole('button', { name: 'Desligar', exact: true })
-      .click();
-    const toast = page.locator('.toast');
+    // Três teclas que o PC descartou por atraso: a falha que vira um aviso passageiro.
+    tv.commandFailure = {
+      status: 502,
+      kind: 'command-failed',
+      extra: { agentError: 'expired' },
+    };
+    const mute = page.getByRole('button', { name: 'Mudo', exact: true });
+    for (let i = 0; i < 3; i++) await mute.click();
+    const toast = page.locator('.tv-notice.shown');
     await expect(toast).toBeVisible();
     await expectClearOfBottom(page, toast, KEYBOARD, false);
     // O aviso mora em cima (logo abaixo do cabeçalho): o teclado, que sobe de baixo, nem chega perto dele.

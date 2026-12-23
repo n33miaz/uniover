@@ -1,5 +1,6 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { TvNoticeBoard } from '../data/tv-notice-board';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore } from '../tv-test-kit';
 import { TvPanel } from './tv-panel';
@@ -78,21 +79,26 @@ describe('TvPanel', () => {
     expect(dialog().querySelector('#inside')).not.toBeNull();
   });
 
-  it('clears an old notice when it opens and shows new ones inside itself', async () => {
+  it('clears an old notice when it opens and only speaks the new ones, which the line of the page draws', async () => {
     await open();
     expect(store.clearNotice).toHaveBeenCalledTimes(1);
 
     store.notice.set({ kind: 'error', text: 'A TV não respondeu a tempo.' });
     await render();
-    expect(root.querySelector('.notice[role="alert"]')?.textContent).toBe(
-      'A TV não respondeu a tempo.',
-    );
+    const spoken = (role: string) =>
+      root.querySelector(`.card > .ui-visually-hidden[role="${role}"]`);
+    expect(spoken('alert')?.textContent?.trim()).toBe('A TV não respondeu a tempo.');
+    expect(TestBed.inject(TvNoticeBoard).current()).toEqual({
+      level: 'error',
+      label: 'Toque de Novo',
+      detail: 'A TV não respondeu a tempo.',
+    });
+    expect(TestBed.inject(TvNoticeBoard).overPanel()).toBe(true);
     store.notice.set({ kind: 'info', text: 'Lista de apps atualizada.' });
     await render();
-    expect(root.querySelector('.notice[role="alert"]')).toBeNull();
-    expect(root.querySelector('.notice[role="status"]')?.textContent).toBe(
-      'Lista de apps atualizada.',
-    );
+    expect(spoken('alert')).toBeNull();
+    expect(spoken('status')?.textContent?.trim()).toBe('Lista de apps atualizada.');
+    expect(TestBed.inject(TvNoticeBoard).current()).toBeNull();
   });
 
   describe('closing', () => {

@@ -162,7 +162,8 @@ for (const screen of SCREENS) {
       await expect(page.locator('app-page-dots')).toHaveCount(0);
       const ring = await box(page.locator('div.ring'));
       const bottom = await box(page.locator('.bottom'));
-      expect(ring.width).toBeGreaterThanOrEqual(300);
+      // O lugar da linha de aviso fica sempre guardado: na tela mais baixa o anel cede essa altura.
+      expect(ring.width).toBeGreaterThanOrEqual(screen.height < 700 ? 260 : 300);
       // O anel não passa para cima dos botões de baixo.
       expect(ring.y + ring.height, 'o anel termina antes dos botões').toBeLessThanOrEqual(
         bottom.y + 0.5,
@@ -196,10 +197,11 @@ for (const screen of SCREENS) {
         connection: 'disconnected',
         volume: null,
       });
-      const row = page.locator('.reason-row');
+      const row = page.locator('.tv-notice.shown');
       await expect(row).toBeVisible();
-      await expect(row.getByText('O computador que controla a TV está desligado')).toBeVisible();
-      const retry = row.getByRole('button', { name: 'Tentar de Novo' });
+      await expect(row.locator('.label')).toHaveText('Falha ao Conectar');
+      await expect(row).toContainText('O computador que controla a TV está desligado');
+      const retry = row.getByRole('button', { name: 'Tentar', exact: true });
       await expect(retry).toBeVisible();
       expect((await box(retry)).height).toBeGreaterThanOrEqual(44);
 
@@ -235,7 +237,7 @@ for (const screen of SCREENS) {
         connection: 'disconnected',
         volume: null,
       });
-      await expect(page.locator('.reason-row')).toBeVisible();
+      await expect(page.locator('.tv-notice.shown')).toBeVisible();
       await expectNoHorizontalScroll(page);
       // Neste arranjo a tela pode rolar na vertical (o controle prefere rolar a espremer os botões), mas nunca na horizontal.
       expect((await box(page.locator('div.ring'))).height).toBeGreaterThanOrEqual(150);
@@ -684,8 +686,8 @@ test.describe('sem rede', () => {
   }, info) => {
     await openTv(page);
     await context.setOffline(true);
-    const row = page.locator('app-tv-status-strip');
-    await expect(row.getByText(/^Sem rede\. Visto às \d{2}:\d{2}$/)).toBeVisible();
+    const row = page.locator('.tv-notice.shown');
+    await expect(row.locator('.label')).toHaveText('Sem Conexão');
     await expect(row.getByRole('button')).toHaveCount(0);
     for (const name of ['OK', 'Mudo', 'Desligar a TV']) {
       await expect(button(page, name)).toBeDisabled();

@@ -1457,6 +1457,13 @@ html[data-pc-switch='off'] .bs-pc-switch {
   justify-content: center;
   gap: 8px;
   min-height: var(--tv-top);
+  /* O lugar da linha de aviso do controle (`.notice-room` em tv-page.css), para nada pular ao carregar. */
+  margin-top: calc(var(--tap) + var(--space-1) + 2 * var(--space-2) - 6px);
+}
+@media (min-aspect-ratio: 6/5) and (max-height: 500px) {
+  .bs-tv-shortcuts {
+    margin-top: 0;
+  }
 }
 .bs-tile {
   flex: 0 0 auto;

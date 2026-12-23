@@ -57,26 +57,27 @@ const button = (root: Page | Locator, name: string) =>
   root.getByRole('button', { name, exact: true });
 const sheet = (page: Page) => page.locator('app-tv-adb-permission .sheet');
 const helpSheet = (page: Page) => page.getByRole('dialog', { name: 'Não Deu Certo' });
-const notice = (page: Page) => page.locator('app-tv-adb-permission .notice:not(.notice-leave)');
+const notice = (page: Page) => page.locator('.tv-notice.shown');
+const label = (page: Page) => notice(page).locator('.label');
 const shortcut = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 test.describe('a TV ainda não liberou o ADB', () => {
-  test('o atalho recusado abre a folha, o controle segue usável e "Agora não" não insiste', async ({
+  test('o atalho recusado mostra o aviso, o controle segue usável e "Agora não" não insiste', async ({
     page,
   }, info) => {
     await openTv(page);
     tv.commandFailure = UNAUTHORIZED;
     await shortcut(page, 'Atalho 1').click();
 
-    await expect(sheet(page)).toBeVisible();
-    await expect(sheet(page).getByRole('heading', { level: 2 })).toHaveText('Liberar na TV');
-    // Em vez de só mostrar o erro: nenhuma mensagem de erro em cima da folha.
+    await expect(notice(page)).toBeVisible();
+    await expect(label(page)).toHaveText('Aceite na TV');
+    // Em vez de só mostrar o erro: nenhuma mensagem de erro em cima do aviso.
     await expect(page.getByRole('alert')).toHaveCount(0);
     // Não é modal: o resto da tela não fica inerte e as teclas seguem saindo.
     tv.commandFailure = null;
     await button(page, 'OK').click();
     await expect.poll(() => tv.keysSent()).toContain('OK');
-    // A folha não cobre a seta de cima: o toque na seta cai no botão dela, não na folha.
+    // O aviso não cobre a seta de cima: o toque na seta cai no botão dela.
     const arrow = (await button(page, 'Para cima').locator('svg').boundingBox())!;
     const hit = await page.evaluate(
       ({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label'),
@@ -92,8 +93,8 @@ test.describe('a TV ainda não liberou o ADB', () => {
       await screenshot(page, join(SHOTS, 'tv-adb-permission-sheet-iphone-12-light.png'));
     }
 
-    await button(sheet(page), 'Agora não').click();
-    await expect(sheet(page)).toBeHidden();
+    await button(notice(page), 'Agora não').click();
+    await expect(notice(page)).toBeHidden();
     // Os atalhos mostram o sinal discreto, e uma nova recusa vira só o aviso curto (a folha não volta).
     await expect(shortcut(page, 'Atalho 1, precisa de permissão')).toBeVisible();
     tv.commandFailure = UNAUTHORIZED;
@@ -103,7 +104,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await expect(help.getByRole('alert')).toHaveText(
       'A TV ainda não liberou o app. Toque em Tentar de Novo e aceite na TV.',
     );
-    await expect(sheet(page)).toBeHidden();
+    await expect(notice(page)).toBeHidden();
     await help.getByRole('button', { name: 'Fechar' }).click();
   });
 
@@ -145,13 +146,13 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await openTv(page);
     tv.commandFailure = UNAUTHORIZED;
     await shortcut(page, 'Atalho 1').click();
-    await expect(sheet(page)).toBeVisible();
+    await expect(notice(page)).toBeVisible();
 
     // O agente deixa o aviso na TV: o pedido volta recusado e o estado conta que está pendente.
     await saysAgent(page, 'pending', null, false);
-    await button(sheet(page), 'Pedir na TV').click();
+    await button(notice(page), 'Pedir').click();
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
-    await expect(sheet(page)).toBeHidden();
+    await expect(label(page)).toHaveText('Marque Sempre permitir');
     await expect(notice(page)).toContainText('Aceite na TV e marque Sempre permitir');
     // O recado não pega o toque: o controle por baixo continua usável enquanto se aceita na TV.
     tv.commandFailure = null;
@@ -163,9 +164,12 @@ test.describe('a TV ainda não liberou o ADB', () => {
       await screenshot(page, join(SHOTS, 'tv-adb-permission-notice-iphone-12-light.png'));
     }
 
-    // A TV aceitou: o agente conta `granted`, e o app faz mais um pedido de lista (a prova) e mostra "Pronto".
+    // A TV aceitou: o agente conta `granted`, e o app faz mais um pedido de lista (a prova). O "Pronto" só é falado.
     await saysAgent(page, 'granted');
-    await expect(notice(page)).toContainText('Pronto');
+    await expect(notice(page)).toBeHidden();
+    await expect(page.getByRole('status').filter({ hasText: 'Pronto: a TV liberou' })).toHaveCount(
+      1,
+    );
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(2);
     await expect(page.locator('.shortcut.needs-permission')).toHaveCount(0);
   });
@@ -178,10 +182,10 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await shortcut(page, 'Atalho 1').click();
     // O pedido volta recusado, mas o agente conta que nada foi pedido à TV (por exemplo, outro aparelho no endereço).
     await saysAgent(page, 'missing', 'tv_refused', false);
-    await button(sheet(page), 'Pedir na TV').click();
-    await expect(sheet(page)).toContainText('A TV não mostrou o pedido', { timeout: 10_000 });
-    await expect(notice(page)).toBeHidden();
-    await expect(button(sheet(page), 'Pedir na TV')).toBeVisible();
+    await button(notice(page), 'Pedir').click();
+    await expect(notice(page)).toContainText('A TV não mostrou o pedido', { timeout: 10_000 });
+    await expect(label(page)).toHaveText('Aceite na TV');
+    await expect(button(notice(page), 'Pedir')).toBeVisible();
   });
 
   test('se ninguém aceita na TV, a folha volta dizendo isso', async ({ page }) => {
@@ -189,12 +193,12 @@ test.describe('a TV ainda não liberou o ADB', () => {
     tv.commandFailure = UNAUTHORIZED;
     await shortcut(page, 'Atalho 1').click();
     await saysAgent(page, 'pending', null, false);
-    await button(sheet(page), 'Pedir na TV').click();
-    await expect(notice(page)).toBeVisible();
+    await button(notice(page), 'Pedir').click();
+    await expect(label(page)).toHaveText('Marque Sempre permitir');
     await saysAgent(page, 'missing', 'prompt_expired');
-    await expect(notice(page)).toBeHidden();
-    await expect(sheet(page)).toContainText('Ninguém aceitou na TV');
-    await expect(button(sheet(page), 'Pedir na TV')).toBeVisible();
+    await expect(label(page)).toHaveText('Aceite na TV');
+    await expect(notice(page)).toContainText('Ninguém aceitou na TV');
+    await expect(button(notice(page), 'Pedir')).toBeVisible();
   });
 
   test('só a TV que esqueceu a permissão abre a folha sozinha; uma nunca liberada não', async ({
@@ -202,12 +206,12 @@ test.describe('a TV ainda não liberou o ADB', () => {
   }) => {
     await openTv(page);
     await saysAgent(page, 'granted');
-    await expect(sheet(page)).toBeHidden();
+    await expect(notice(page)).toBeHidden();
     await saysAgent(page, 'missing', 'never');
-    await expect(sheet(page)).toBeHidden();
+    await expect(notice(page)).toBeHidden();
     await expect(shortcut(page, 'Atalho 1, precisa de permissão')).toBeVisible();
     await saysAgent(page, 'missing', 'tv_forgot');
-    await expect(sheet(page)).toBeVisible();
+    await expect(notice(page)).toBeVisible();
     // Só abrir a folha nunca pede nada à TV: o pedido é o toque em "Pedir na TV".
     expect(tv.count('/shortcuts/refresh')).toBe(0);
   });
@@ -215,14 +219,14 @@ test.describe('a TV ainda não liberou o ADB', () => {
   test('"Agora não" vale por TV neste aparelho, mesmo recarregando o app', async ({ page }) => {
     await openTv(page);
     await saysAgent(page, 'missing', 'tv_forgot');
-    await button(sheet(page), 'Agora não').click();
+    await button(notice(page), 'Agora não').click();
     await page.reload();
     await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     await saysAgent(page, 'missing', 'tv_forgot');
     await expect(shortcut(page, 'Atalho 1, precisa de permissão')).toBeVisible();
-    await expect(sheet(page)).toBeHidden();
+    await expect(notice(page)).toBeHidden();
   });
 
   test('depois de "Agora não", "Tentar de Novo" pede a permissão à TV outra vez', async ({
@@ -232,11 +236,11 @@ test.describe('a TV ainda não liberou o ADB', () => {
     tv.commandFailure = UNAUTHORIZED;
     // Primeiro toque no atalho: abre a folha de permissão
     await shortcut(page, 'Atalho 1').click();
-    await expect(sheet(page)).toBeVisible();
-    await expect(sheet(page)).toContainText('Liberar na TV');
+    await expect(notice(page)).toBeVisible();
+    await expect(label(page)).toHaveText('Aceite na TV');
     // "Agora não" fecha a folha e cala por 24h
-    await button(sheet(page), 'Agora não').click();
-    await expect(sheet(page)).toBeHidden();
+    await button(notice(page), 'Agora não').click();
+    await expect(notice(page)).toBeHidden();
     // Segundo toque no atalho: abre a folha de ajuda com "Tentar de Novo"
     await shortcut(page, 'Atalho 1, precisa de permissão').click();
     await expect(helpSheet(page)).toBeVisible();
@@ -251,7 +255,6 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await saysAgent(page, 'pending');
     await expect(notice(page)).toContainText('Aceite na TV e marque Sempre permitir');
     await expect(helpSheet(page)).toBeHidden();
-    await expect(sheet(page)).toBeHidden();
     // Aceito na TV: o mesmo toque ganha a prova (mais um pedido de lista), e os atalhos deixam de pedir permissão.
     tv.commandFailure = null;
     await saysAgent(page, 'granted');
@@ -270,9 +273,9 @@ test.describe('a TV ainda não liberou o ADB', () => {
     };
     await shortcut(page, 'Atalho 1').click();
     await expect(sheet(page)).toContainText('Outro aparelho respondeu no endereço da TV');
-    await expect(page.locator('app-tv-toast .toast')).toHaveCount(0); // sem o erro em cima da folha
+    await expect(notice(page)).toHaveCount(0); // a pergunta é uma folha própria, e nada mais aparece
     // Sem o pedido de permissão aqui (o agente se recusa a falar com esse aparelho): só a saída explícita.
-    await expect(button(sheet(page), 'Pedir na TV')).toHaveCount(0);
+    await expect(button(page, 'Pedir')).toHaveCount(0);
 
     await button(sheet(page), 'É a mesma TV').click();
     await expect(sheet(page)).toContainText('Esta é a mesma TV? (ex.: trocou de Wi-Fi para cabo)');
@@ -312,9 +315,9 @@ test.describe('a TV ainda não liberou o ADB', () => {
       extra: { agentError: 'adb_device_changed' },
     };
     await shortcut(page, 'Atalho 1').click();
-    await expect(sheet(page)).toContainText('Peça ao dono da TV');
-    await expect(button(sheet(page), 'É a mesma TV')).toHaveCount(0);
-    await expect(button(sheet(page), 'Pedir na TV')).toHaveCount(0);
+    await expect(notice(page)).toContainText('Peça ao dono da TV');
+    await expect(button(notice(page), 'É a mesma TV')).toHaveCount(0);
+    await expect(button(notice(page), 'Pedir')).toHaveCount(0);
     expect(tv.count('/adb/rebind')).toBe(0);
   });
 
@@ -323,6 +326,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
   }) => {
     await openTv(page);
     await saysAgent(page, 'missing', 'registration_cleared');
+    await expect(label(page)).toHaveText('Aceite na TV');
     await expect(notice(page)).toContainText('Permissão apagada: a TV mudou');
     await expect(sheet(page)).toBeHidden();
   });

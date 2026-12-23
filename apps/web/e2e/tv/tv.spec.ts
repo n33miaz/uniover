@@ -1209,7 +1209,8 @@ test.describe('ponto de estado clicável', () => {
     await openTv(page);
     await context.setOffline(true);
     await expect(statusDot(page, 'Sem rede')).toBeVisible();
-    await expect(page.getByText(/^Sem rede\. Visto às \d{2}:\d{2}$/)).toBeVisible();
+    await expect(page.locator('.tv-notice.shown .label')).toHaveText('Sem Conexão');
+    await expect(page.locator('.tv-notice.shown')).toContainText(/visto às \d{2}:\d{2}/);
     await expect(button(page, 'OK')).toBeDisabled();
     await expect(button(page, 'Desligar a TV')).toBeDisabled();
     await statusDot(page).click();
@@ -1356,11 +1357,11 @@ test.describe('erros de comando', () => {
     expect(tv.keysSent()).toEqual(['BACK', 'BACK']);
   });
 
-  test('o aviso de sucesso não segura o toque nos botões de baixo', async ({ page }) => {
+  test('o sucesso só é falado, sem cobrir nada', async ({ page }) => {
     await openTv(page);
     await button(page, 'Atalho 1').click();
-    await expect(page.locator('app-tv-toast .toast')).toBeVisible();
-    // O aviso flutua sobre a tela, mas deixa o toque passar.
+    await expect(page.getByRole('status').filter({ hasText: 'App aberto na TV.' })).toHaveCount(1);
+    await expect(page.locator('.tv-notice.shown')).toHaveCount(0);
     await button(page, 'Voltar').click();
     await expect.poll(() => tv.keysSent()).toEqual(['BACK']);
   });
@@ -1507,8 +1508,9 @@ test.describe('desligar com leitura', () => {
 test.describe('limpar a TV', () => {
   const cleanTile = (page: Page) => menuDialog(page).getByRole('button', { name: /^Limpa/ });
   const cleanSheet = (page: Page) => page.getByRole('dialog', { name: 'Limpar a TV?' });
-  /** O aviso da tela (o menu já saiu): o resultado ou o erro do pedido. */
-  const notice = (page: Page) => page.locator('app-tv-toast .toast');
+  /** O resultado do pedido, que só o leitor de tela ouve (o menu já saiu). */
+  const notice = (page: Page) =>
+    page.locator('app-tv-page > .tv > p[role="status"].ui-visually-hidden').last();
 
   /** O caminho de quem usa a tela: abre o menu e toca em Limpar; o menu sai e a folha de confirmação abre. */
   async function openCleanSheet(page: Page) {
@@ -2742,10 +2744,10 @@ test.describe('controle: aproveita a altura', () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test('com a linha do motivo o controle continua sem rolar', async ({ page }) => {
+  test('com o aviso à vista o controle continua sem rolar', async ({ page }) => {
     await openTv(page);
     await sendState(page, { agentOnline: false, connection: 'disconnected', volume: null });
-    await expect(page.locator('.reason')).toBeVisible();
+    await expect(page.locator('.tv-notice.shown')).toBeVisible();
     await expectNoVerticalScroll(page);
     await expectNoHorizontalScroll(page);
     await expectTargetSize(page.locator('.bottom .round').last());
@@ -3904,7 +3906,9 @@ test.describe('verde primeiro e por último', () => {
     await expect(statusDot(page, 'Sem Resposta')).toBeVisible({ timeout: 15_000 });
     await expect(page.locator('.ui-skeleton')).toHaveCount(0);
     // Sem leitura a linha de aviso oferece tentar de novo, e os botões do controle seguem ativos.
-    const retry = page.locator('.reason-row').getByRole('button', { name: 'Tentar de Novo' });
+    const retry = page
+      .locator('.tv-notice.shown')
+      .getByRole('button', { name: 'Tentar', exact: true });
     await expect(retry).toBeVisible();
     await expect(button(page, 'OK')).toBeEnabled();
     await expectNoSeriousViolations(page);
@@ -3914,7 +3918,7 @@ test.describe('verde primeiro e por último', () => {
     tv.shortcutsGate = null;
     await retry.click();
     await expect(statusDot(page, 'Conectada')).toBeVisible();
-    await expect(page.locator('.reason-row')).toHaveCount(0);
+    await expect(page.locator('.tv-notice.shown')).toHaveCount(0);
     reads.release();
   });
 

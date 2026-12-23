@@ -1,40 +1,92 @@
-import { Component, DestroyRef, effect, inject, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, untracked } from '@angular/core';
 import { TvAdbPermission } from '../data/tv-adb-permission';
-import { TvNoticeBoard } from '../data/tv-notice-board';
+import { NoticeClaim, TvNoticeBoard } from '../data/tv-notice-board';
+import {
+  NoticeLabelId,
+  adbClearedDetail,
+  adbDetail,
+  adbDoneDetail,
+  adbWaitingDetail,
+  noticeButton,
+  noticeLabel,
+} from '../data/tv-notice-texts';
 import { TvStore } from '../data/tv-store';
+import { TvNoticeLine } from '../tv-page.notice';
 
 /**
- * Folha "Liberar na TV" e o recado "Aceite na TV". Fica por cima do controle **sem bloqueá-lo**: não é diálogo modal, não
- * prende o foco nem torna o resto inerte, então as direções, o volume e os atalhos seguem usáveis enquanto ela está lá.
- * Abre quando algo que precisa do ADB falha por falta de permissão ou quando o agente conta que ela falta; "Pedir na TV"
- * faz o pedido que mostra o aviso na tela da TV, e "Agora não" cala a folha até o próximo abrir do app.
+ * Os avisos da permissão do ADB na TV, na linha única da tela (`TvNoticeBoard`): "Aceite na TV" com "Pedir", que faz o
+ * pedido que mostra a pergunta na TV, e "Marque Sempre permitir" enquanto ela está lá, também quando foi um caminho
+ * automático que a abriu. O "x" ("Agora não") cala o aviso por um dia. Nada disso bloqueia o controle nem rouba o foco.
  *
- * Enquanto o aviso está na TV um recado fixo diz o que fazer lá (aceitar e marcar Sempre permitir). Toda vez que o aviso
- * aparece na TV, o recado aparece aqui, também quando foi um caminho automático que o abriu. A lógica toda é de
- * `TvAdbPermission`; o que o agente conta no estado entra aqui, porque só este controle recebe o fluxo da TV.
+ * Só a dúvida "é a mesma TV?" precisa de uma escolha, e continua uma folha própria (também sem bloquear). A lógica toda é de
+ * `TvAdbPermission`; o que o agente conta no estado entra aqui, porque só este controle recebe o fluxo da TV. Numa tela que
+ * não desenha a linha de aviso (TV Livre), este componente a desenha.
  */
 @Component({
   selector: 'app-tv-adb-permission',
+  imports: [TvNoticeLine],
   templateUrl: './adb-permission.html',
   styleUrl: './adb-permission.css',
 })
 export class AdbPermissionNotice {
   protected readonly permission = inject(TvAdbPermission);
   private readonly store = inject(TvStore);
-  private readonly board = inject(TvNoticeBoard);
-  protected readonly sheetShows = this.board.claim('permission-sheet', () =>
-    this.permission.sheetOpen() ? 'action' : null,
-  );
-  protected readonly waitShows = this.board.claim('permission-wait', () =>
-    this.permission.waiting() ? 'action' : null,
-  );
-  protected readonly noteShows = this.board.claim('permission-note', () =>
-    !this.permission.waiting() && (this.permission.done() || this.permission.cleared())
-      ? 'info'
-      : null,
-  );
+  protected readonly board = inject(TvNoticeBoard);
+  protected readonly doneText = adbDoneDetail();
+  /** A pergunta sobre a mesma TV está aberta e é a vez dela. */
+  protected readonly dialogShows = this.board.claim('permission-sheet', () => this.sheetClaim());
+  protected readonly dialogOpen = computed(() => this.sheetClaim() === 'dialog');
+
+  private sheetClaim(): NoticeClaim {
+    if (!this.permission.sheetOpen()) return null;
+    const phase = this.permission.phase();
+    if (phase === 'confirmsame' || (phase === 'notfound' && this.permission.canRebind())) {
+      return 'dialog';
+    }
+    const detail = adbDetail(phase);
+    if (phase === 'asking') {
+      return { level: 'action', label: noticeLabel('always'), detail, busy: true };
+    }
+    const dismiss = () => this.permission.dismiss();
+    if (phase === 'notfound') {
+      return { level: 'action', label: noticeLabel('owner'), detail, dismiss };
+    }
+    const broken = phase === 'unreachable' || phase === 'failed';
+    const label: NoticeLabelId = broken ? 'failed' : 'accept';
+    return {
+      level: 'action',
+      label: noticeLabel(label),
+      detail,
+      button: {
+        text: noticeButton(broken ? 'retry' : 'ask'),
+        run: () => void this.permission.ask(),
+      },
+      dismiss,
+    };
+  }
 
   constructor() {
+    this.board.claim('permission-wait', () =>
+      this.permission.waiting()
+        ? {
+            level: 'action',
+            label: noticeLabel('always'),
+            detail: adbWaitingDetail(),
+            busy: true,
+          }
+        : null,
+    );
+    // O registro foi apagado porque a TV mudou: um aviso calmo, nunca em silêncio.
+    this.board.claim('permission-note', () =>
+      this.permission.cleared() && !this.permission.waiting()
+        ? {
+            level: 'info',
+            label: noticeLabel('accept'),
+            detail: adbClearedDetail(),
+            button: { text: noticeButton('ask'), run: () => this.askAfterCleared() },
+          }
+        : null,
+    );
     // O estado do agente só vale com a conexão em dia: um estado guardado (sem rede) não diz o que a TV pensa agora.
     effect(() => {
       const state = this.store.state();
@@ -52,5 +104,10 @@ export class AdbPermissionNotice {
       document.removeEventListener('close', onClose, true);
       this.permission.detach();
     });
+  }
+  /** O pedido abre com o resultado à vista: sem isso uma falha dele passaria em silêncio. */
+  private askAfterCleared(): void {
+    this.permission.sheetOpen.set(true);
+    void this.permission.ask();
   }
 }
