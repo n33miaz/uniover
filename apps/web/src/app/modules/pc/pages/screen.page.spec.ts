@@ -3041,6 +3041,28 @@ describe('Tela do PC (página)', () => {
       expect(harness.fixture.componentInstance['touchNotice']()).toContain('não chegou');
     });
 
+    it('reconnecting ends in one state with a button when the channel stays away, and opens by itself when it is back', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const next = new FakeConnection();
+      const harness = await warmLive();
+      harness.createPeer.mockReturnValueOnce(next);
+      harness.parent.set(null);
+      harness.fixture.detectChanges();
+      expect(harness.badge()).not.toBeNull();
+      vi.advanceTimersByTime(60_000);
+      await flush(60);
+      harness.fixture.detectChanges();
+      expect(harness.badge()).toBeNull();
+      expect(harness.root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+      expect(harness.action().disabled).toBe(false);
+
+      harness.parent.set('sessao-pc-2');
+      harness.fixture.detectChanges();
+      vi.advanceTimersByTime(20_000);
+      await flush(60);
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+    });
+
     it('warm, a dropped session reconnects by itself, keeps the frame with a small reconnecting status and no failure notice', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const next = new FakeConnection();
@@ -3108,13 +3130,23 @@ describe('Tela do PC (página)', () => {
         vi.advanceTimersByTime(20_000);
         await flush(60);
       }
-      vi.advanceTimersByTime(60_000);
+      const gaveUp = () => {
+        harness.fixture.detectChanges();
+        expect(harness.badge()).toBeNull();
+        expect(harness.root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+        expect(harness.fixture.componentInstance.canReconnect()).toBe(true);
+      };
+      vi.advanceTimersByTime(1_000);
       await flush(60);
-      harness.fixture.detectChanges();
       expect(harness.createPeer).toHaveBeenCalledTimes(3);
-      expect(harness.badge()).toBeNull();
-      expect(harness.root.querySelector('.notice')?.textContent).toContain('Não foi possível');
-      expect(harness.fixture.componentInstance.canReconnect()).toBe(true);
+      gaveUp();
+
+      // The attempts go on behind that state, which does not change until one of them works.
+      vi.advanceTimersByTime(20_000);
+      harness.fixture.detectChanges();
+      await flush(60);
+      expect(harness.createPeer).toHaveBeenCalledTimes(4);
+      gaveUp();
     });
 
     it('warm, does not retry a refusal by itself', async () => {

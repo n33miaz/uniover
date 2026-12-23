@@ -34,6 +34,10 @@ export const LOCKED_RETRY_LIMIT_MS = 10 * 60_000;
 export const RECONNECT_DELAYS_MS: readonly number[] = [500, 1_000, 2_000, 4_000, 8_000, 15_000];
 /** Attempts in a row without a frame after which the page stops and offers the manual reconnect. */
 export const RECONNECT_FALLBACK_AFTER = 8;
+/** Total time "Reconectando" may stay on screen: then one state with a button, and the attempts go on quietly. */
+export const RECONNECT_LIMIT_MS = 45_000;
+/** Wait between the quiet attempts after that. */
+export const QUIET_RETRY_MS = 20_000;
 /** How long a tap refused by a session being replaced waits for the new one before it is given up. */
 export const TAP_RESEND_LIMIT_MS = 3_000;
 /** How long a hidden page keeps the screen session (frames paused) before closing it; back sooner, nothing reopens. */
@@ -56,6 +60,8 @@ export interface ScreenLink {
   readonly parentSessionId: string;
   sessionId: string | null;
   painting: boolean;
+  /** The monitor to ask for when nothing is selected any more. */
+  readonly preferredMonitorId: number | null;
   /** The PC ended it while its replacement opens: the last image stays. */
   ended?: boolean;
   /** Renewals postponed by a touch in progress. */
@@ -80,7 +86,7 @@ export class ScreenConnectionState {
   /** The page reopens the screen by itself until the Windows secure desktop goes away. */
   readonly autoResume = signal(false);
   link: ScreenLink | null = null;
-  /** The session that will replace `link`: it takes over on its first message. */
+  /** The session that will replace `link` (or a quiet attempt): it takes over on its first message. */
   standby: ScreenLink | null = null;
   /** The session already replaced, closed once the new one painted. */
   retiring: ScreenLink | null = null;
