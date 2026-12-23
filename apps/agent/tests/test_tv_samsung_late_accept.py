@@ -101,11 +101,80 @@ async def test_an_accept_after_the_short_wait_brings_the_remote_back(
     assert not tv.sockets[0].closed  # o aviso segue na tela: a conexão dele também
     tv.accept()
     await until(lambda: saved == ["novo"])
-    await until(lambda: changes == [True, False])
-    assert len(tv.sockets) == 1
+    await until(lambda: changes == [False])
+    assert not driver.permission_needed
     await driver.connect()
     assert driver.connected
+    assert len(tv.sockets) == 1  # the accepted connection is the session: no second opening
+    assert not tv.sockets[0].closed
+    assert tv.sockets[0].timeout == tv_samsung.SAMSUNG_TIMEOUT_SECONDS
     await driver.disconnect()
+    assert tv.sockets[0].closed
+
+
+async def test_a_pending_answer_is_not_a_refusal_and_opens_nothing_else(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger=tv_samsung.__name__)
+    tv = Tv(monkeypatch)
+    driver = driver_for([])
+    for _ in range(3):
+        with pytest.raises(TvPermissionNeeded):
+            await driver.connect()
+    assert not driver.permission_needed
+    assert not driver.permission_granted
+    assert len(tv.sockets) == 1
+    assert "motivo pending" in caplog.text
+    await driver.aclose()
+    # The wait ended with no accept: only a phone on the waiting screen asks again.
+    assert driver.permission_needed
+    with pytest.raises(TvPermissionNeeded):
+        await driver.connect()
+    assert "motivo marked:timeout" in caplog.text
+    assert HOST not in caplog.text
+    assert "velho" not in caplog.text
+    assert len(tv.sockets) == 1
+
+
+async def test_an_accepted_connection_nobody_used_is_not_kept_for_later(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    tv = Tv(monkeypatch)
+    saved: list[str] = []
+    driver = SamsungTvDriver(
+        HOST,
+        "velho",
+        SAMSUNG_CLIENT_NAME,
+        fetch_power=power_on,
+        save_token=saved.append,
+        monotonic=lambda: now,
+    )
+    with pytest.raises(TvPermissionNeeded):
+        await driver.connect()
+    tv.accept()
+    await until(lambda: saved == ["novo"])
+    now = tv_samsung.SAMSUNG_ACCEPTED_KEEP_SECONDS + 1
+    await driver.connect()
+    assert driver.connected
+    assert tv.sockets[0].closed
+    assert len(tv.sockets) == 2
+    await driver.disconnect()
+
+
+async def test_closing_the_driver_closes_an_accepted_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tv = Tv(monkeypatch)
+    saved: list[str] = []
+    driver = driver_for(saved)
+    with pytest.raises(TvPermissionNeeded):
+        await driver.connect()
+    tv.accept()
+    await until(lambda: saved == ["novo"])
+    await driver.aclose()
+    assert tv.sockets[0].closed
+    assert not driver.permission_needed
 
 
 async def test_nobody_accepting_shows_the_prompt_only_once(monkeypatch: pytest.MonkeyPatch) -> None:
