@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { categoryOf, itemEmoji, type CategoryKey } from './shopping-categories';
+import { categoryOf, itemEmoji, type CategoryKey, FALLBACK_CATEGORY } from './shopping-categories';
 
 // Um desenho por categoria, em grade de 24, só traço: leve, do próprio app e sem sinal nenhum.
 const DRAWINGS: Record<CategoryKey, string> = {
@@ -32,7 +32,7 @@ const DRAWINGS: Record<CategoryKey, string> = {
 
 /** O desenho de uma categoria (para os chips de escolher categoria). */
 export function categoryDrawing(key: CategoryKey): string {
-  return DRAWINGS[key];
+  return DRAWINGS[key] ?? DRAWINGS[FALLBACK_CATEGORY];
 }
 
 /**

@@ -30,7 +30,7 @@ const LABELS: Record<CategoryKey, string> = {
 };
 
 export function categoryLabel(key: CategoryKey): string {
-  return LABELS[key];
+  return LABELS[key] ?? LABELS[FALLBACK_CATEGORY];
 }
 
 export function isCategory(value: string | null | undefined): value is CategoryKey {
