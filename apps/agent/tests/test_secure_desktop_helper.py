@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+import re
 import sys
 import threading
 import time
@@ -557,3 +559,40 @@ def test_a_closed_pipe_connection_loses_its_authorization_before_its_slot_is_fre
     secure_desktop._serve(channel, broker, threading.Lock(), cast(Any, slots))
     assert open_at_release == [False]
     assert gate.open(kept)
+
+
+def _ready_text() -> str:
+    """What `install-desktop.ps1` looks for in the helper log."""
+    script = Path(__file__).resolve().parents[1] / "tools" / "install-desktop.ps1"
+    found = re.search(r"(?m)^\$HelperReady = '([^']+)'", script.read_text("ascii"))
+    assert found
+    return found[1]
+
+
+def test_the_ready_line_is_written_once_the_first_pipe_exists(
+    fake_win: _FakeWin, caplog: pytest.LogCaptureFixture
+) -> None:
+    ready = _ready_text()
+    create = fake_win.create_pipe
+    seen: list[bool] = []
+
+    def watched(session: int, user_sid: str, *, first: bool) -> int:
+        seen.append(ready in caplog.text)
+        return create(session, user_sid, first=first)
+
+    fake_win.create_pipe = watched  # type: ignore[method-assign]
+    with caplog.at_level(logging.INFO), pytest.raises(_HaltError):
+        secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001")
+    assert seen[:2] == [False, True]
+
+
+def test_a_refused_first_pipe_never_writes_the_ready_line(
+    fake_win: _FakeWin, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refuse(*_: object, **__: object) -> int:
+        raise OSError(5, "access denied")
+
+    fake_win.create_pipe = refuse  # type: ignore[method-assign]
+    with caplog.at_level(logging.INFO):
+        assert secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001") == EXIT_FAILURE
+    assert _ready_text() not in caplog.text

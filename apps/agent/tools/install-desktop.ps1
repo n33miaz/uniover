@@ -247,7 +247,10 @@ function Restore-UnlockPrevious {
 function Install-Desktop {
     Restore-UnlockPrevious
     $first = $null -eq (Get-ServiceBinary)
+    $offset = 0
+    if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
     Install-Presence
+    Confirm-Helper $offset
     if ($first -and $UnlockDevice -and $UnlockKeys) { Invoke-FirstUnlock }
 }
 
@@ -278,14 +281,28 @@ function Read-LogFrom([string]$Path, [long]$Offset) {
     } finally { $stream.Dispose() }
 }
 
-function Wait-HelperLoaded([long]$Offset) {
+function Confirm-Helper([long]$Offset) {
+    # O ajudante so sobe para quem esta logado no console. Sem ninguem (servidor, runner) ou sem resposta, so o log.
+    $user = $null
+    try { $user = (Get-CimInstance -ClassName Win32_ComputerSystem).UserName } catch {
+        Write-Log ('usuario do console ilegivel: ' + $_.Exception.Message)
+    }
+    if (-not $user) {
+        Write-Log 'ajudante da tela de bloqueio nao visto: nenhum usuario no console'
+        return
+    }
+    Wait-HelperLoaded $Offset -AnyFile
+    Write-Log 'ajudante da tela de bloqueio no ar'
+}
+
+function Wait-HelperLoaded([long]$Offset, [switch]$AnyFile) {
     # "Servico no ar" nao basta: quem le o arquivo e o ajudante, que o servico lanca depois.
     $deadline = [DateTime]::UtcNow.AddSeconds($ServiceWaitSeconds)
     do {
         $text = Read-LogFrom $HelperLog $Offset
         if ($null -eq $text) { $text = [string](Read-LogFrom ($HelperLog + '.1') $Offset) + (Read-LogFrom $HelperLog 0) }
         foreach ($line in ($text -split "`n")) {
-            if ($line.Contains($UnlockName)) { throw 'o ajudante recusou o arquivo (veja logs\desktop-helper.log)' }
+            if (-not $AnyFile -and $line.Contains($UnlockName)) { throw 'o ajudante recusou o arquivo (veja logs\desktop-helper.log)' }
             if ($line.Contains($HelperReady)) { return }
         }
         Start-Sleep -Milliseconds 250

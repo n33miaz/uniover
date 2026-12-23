@@ -86,6 +86,8 @@ SCRIPT_NAME: Final = "install-desktop.ps1"
 # Os que sobem com elevação, como `$ProtectedScripts` no `install-desktop.ps1`: cada um carrega o
 # seguinte, e a instalação copia os três para a pasta protegida.
 ELEVATED_SCRIPTS: Final = ("unlock-trust.ps1", SCRIPT_NAME, "install-presence.ps1")
+# A remoção só carrega o da presença: não depende do script da trava.
+UNINSTALL_SCRIPTS: Final = (SCRIPT_NAME, "install-presence.ps1")
 # A linha que `plan` deixa para o `install-windows.ps1`.
 PLAN_PREFIX: Final = "UNIOVER-DESKTOP="
 SERVICE_NAME: Final = "UniOverDesktop"
@@ -251,7 +253,6 @@ def run_helper(
     states = RateLimiter(chosen.states_per_second, chosen.states_burst, time.monotonic)
     threading.Thread(target=_audit_loop, args=(audit, shared), daemon=True).start()
     slots = threading.BoundedSemaphore(win.PIPE_INSTANCES)
-    _log.info("ajudante no ar na sessão %s", session)
     try:
         listening = win.create_pipe(session, user_sid, first=True)
     except OSError as exc:
@@ -261,6 +262,8 @@ def run_helper(
         reason = "outro programa já usa o nome do pipe" if taken else "pipe recusado"
         _log.error("%s (%s); saindo, e o serviço tenta de novo", reason, exc)
         return EXIT_FAILURE
+    # O `install-desktop.ps1` espera esta linha: só com o pipe criado há quem atenda.
+    _log.info("ajudante no ar na sessão %s", session)
     while True:
         try:
             win.accept(listening)
@@ -528,10 +531,10 @@ def _script() -> Path:
     return agent_source_dir() / "tools" / SCRIPT_NAME
 
 
-def _default_elevator() -> Elevator:
+def _default_elevator(loaded: tuple[str, ...] = ELEVATED_SCRIPTS) -> Elevator:
     from uniover_agent.adapters.presence_elevation import ShellElevator  # noqa: PLC0415
 
-    return ShellElevator(ELEVATED_SCRIPTS)
+    return ShellElevator(loaded)
 
 
 def _requester_sid() -> str:
@@ -655,7 +658,7 @@ async def uninstall(*, elevator: Elevator | None = None) -> int:
         return EXIT_FAILURE
     print("O Windows vai pedir permissão de administrador para tirar o serviço.")
     step = ElevatedStep(_script(), ("-Action", "uninstall"))
-    outcome = (await _elevated(step, elevator or _default_elevator())).outcome
+    outcome = (await _elevated(step, elevator or _default_elevator(UNINSTALL_SCRIPTS))).outcome
     if outcome == "ok":
         print("Serviço do desktop seguro removido.")
         return EXIT_OK
