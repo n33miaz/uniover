@@ -33,6 +33,18 @@ describe('display name rules', () => {
     expect(displayNameIssue('\u{1F600}'.repeat(MAX_DISPLAY_NAME))).toBeNull();
   });
 
+  it('refuses one emoji past the maximum', () => {
+    expect(displayNameIssue('\u{1F600}'.repeat(MAX_DISPLAY_NAME + 1))).toBe('too-long');
+  });
+
+  it('applies the maximum after composing combining accents', () => {
+    // "e" seguido do acento agudo combinante: 2 pontos de código que viram 1 em NFC.
+    const decomposed = 'e\u0301';
+
+    expect(displayNameIssue(decomposed.repeat(MAX_DISPLAY_NAME))).toBeNull();
+    expect(displayNameIssue(decomposed.repeat(MAX_DISPLAY_NAME + 1))).toBe('too-long');
+  });
+
   it('leaves room to type more than the limit (the field never cuts a name the API accepts)', () => {
     expect(DISPLAY_NAME_INPUT_LIMIT).toBeGreaterThanOrEqual(2 * MAX_DISPLAY_NAME);
   });
