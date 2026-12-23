@@ -54,6 +54,8 @@ export class TourService {
   );
   /** This visit already had another first-run screen. */
   private yielded = false;
+  /** The area whose tour was asked for from outside it. */
+  private awaited: string | null = null;
   /** A finger is on the screen: a live gesture is never cut. */
   private pressing = false;
 
@@ -108,6 +110,18 @@ export class TourService {
   request(tour: Tour): void {
     this.visit(tour);
     this.requested.set(true);
+  }
+
+  /** Opens the tour of `area` as soon as the person gets there; going anywhere else first drops the request. */
+  requestIn(area: string): void {
+    this.awaited = area;
+  }
+
+  /** The person got to `area`: whether its tour was asked for on the way. */
+  arrive(area: string): boolean {
+    const asked = this.awaited === area;
+    this.awaited = null;
+    return asked;
   }
 
   /** There is something to show now. */

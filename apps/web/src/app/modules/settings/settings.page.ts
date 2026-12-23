@@ -3,6 +3,7 @@ import { Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
 import { InstallHintRow } from '../../core/pwa/install-hint-row';
+import { offeredTours } from './offered-tours';
 import { SettingsGlyph, SettingsGlyphName } from './settings-glyph';
 import { SETTINGS_TITLES } from './settings-titles';
 import { ThemeSegment } from './theme-segment';
@@ -119,7 +120,23 @@ export class SettingsPage {
       : [],
   );
 
-  protected readonly about: SettingsEntry = {
+  private readonly tours = offeredTours();
+
+  /** Os Tours só entram com um tour que a conta possa ver; com o papel desconhecido, esperam como a Segurança. */
+  protected readonly application = computed<readonly SettingsEntry[]>(() =>
+    this.session.role() !== null && this.tours().length > 0
+      ? [this.toursEntry, this.about]
+      : [this.about],
+  );
+
+  private readonly toursEntry: SettingsEntry = {
+    id: 'tours',
+    link: '/ajustes/tours',
+    glyph: 'compass',
+    title: SETTINGS_TITLES.tours,
+  };
+
+  private readonly about: SettingsEntry = {
     id: 'about',
     link: '/ajustes/sobre',
     glyph: 'info',

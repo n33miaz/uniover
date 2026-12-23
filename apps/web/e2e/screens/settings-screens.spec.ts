@@ -132,6 +132,7 @@ const OWNER_SCREENS = [
   { name: 'appearance', path: '/ajustes/aparencia', title: 'Aparência' },
   { name: 'security', path: '/ajustes/seguranca', title: 'Segurança' },
   { name: 'people', path: '/ajustes/pessoas', title: 'Pessoas' },
+  { name: 'tours', path: '/ajustes/tours', title: 'Tours' },
   { name: 'about', path: '/ajustes/sobre', title: 'Sobre' },
 ] as const;
 
@@ -140,6 +141,7 @@ const GUEST_SCREENS = [
   { name: 'guest-profile', path: '/ajustes/perfil', title: 'Perfil' },
   { name: 'guest-appearance', path: '/ajustes/aparencia', title: 'Aparência' },
   { name: 'guest-security', path: '/ajustes/seguranca', title: 'Segurança' },
+  { name: 'guest-tours', path: '/ajustes/tours', title: 'Tours' },
   { name: 'guest-about', path: '/ajustes/sobre', title: 'Sobre' },
 ] as const;
 

@@ -31,6 +31,7 @@ test.describe('Ajustes', () => {
       { route: '/ajustes/auditoria' },
       { route: '/ajustes/sistema' },
       { route: '/ajustes/dispositivos' },
+      { route: '/ajustes/tours' },
       { route: '/ajustes/sobre' },
       { route: '/ajustes/sobre/creditos' },
     ];
@@ -86,6 +87,7 @@ test.describe('Ajustes', () => {
       '/ajustes/perfil',
       '/ajustes/seguranca',
       '/ajustes/dispositivos',
+      '/ajustes/tours',
       '/ajustes/sobre',
     ]) {
       await snap(

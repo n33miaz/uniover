@@ -32,8 +32,9 @@ export class TourHost {
 
   constructor() {
     effect(() => {
-      const loader = this.loaders()[this.url().split(/[/?#]/)[1] ?? ''] ?? null;
-      untracked(() => this.arrive(loader));
+      const area = this.url().split(/[/?#]/)[1] ?? '';
+      const loader = this.loaders()[area] ?? null;
+      untracked(() => this.arrive(loader, this.tours.arrive(area)));
     });
     inject(DestroyRef).onDestroy(() => {
       this.current = null;
@@ -41,7 +42,7 @@ export class TourHost {
     });
   }
 
-  private arrive(loader: (() => Promise<Tour>) | null): void {
+  private arrive(loader: (() => Promise<Tour>) | null, asked: boolean): void {
     // Another screen of the same area: the controls the tour points at are gone.
     this.tours.close();
     if (loader === this.current) return;
@@ -49,7 +50,9 @@ export class TourHost {
     this.tours.visit(null);
     loader?.().then(
       (tour) => {
-        if (this.current === loader) this.tours.visit(tour);
+        if (this.current !== loader) return;
+        if (asked) this.tours.request(tour);
+        else this.tours.visit(tour);
       },
       // The file did not come (no network): no tour in this visit, and nothing is marked.
       () => undefined,

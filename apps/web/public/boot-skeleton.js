@@ -75,7 +75,7 @@
   else if (p === '/ajustes/sistema') v = 'settings-system';
   else if (p === '/ajustes/dispositivos' || p === '/ajustes/aparelhos') v = 'settings-devices';
   else if (p === '/ajustes/sobre/creditos' || p === '/ajustes/creditos') v = 'settings-credits';
-  else if (p === '/ajustes/sobre') v = 'settings-about';
+  else if (p === '/ajustes/sobre' || p === '/ajustes/tours') v = 'settings-about';
   else if (p === '/entrar/qr') v = 'auth-qr';
   else if (p === '/entrar') v = 'auth-login';
   else if (p === '/recuperar-senha') v = 'auth-recovery';

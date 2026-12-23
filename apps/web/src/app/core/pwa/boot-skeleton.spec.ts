@@ -423,6 +423,7 @@ describe('boot skeleton', () => {
       sistema: 'settings-system',
       dispositivos: 'settings-devices',
       aparelhos: 'settings-devices',
+      tours: 'settings-about',
       sobre: 'settings-about',
       creditos: 'settings-credits',
     };
