@@ -175,7 +175,7 @@ export class ClipboardPage {
       this.error.set(failure.message);
       return;
     }
-    this.draft.set('');
+    if (this.draft() === text) this.draft.set('');
     this.notice.set($localize`:@@pc.clipboard.sent:Enviado. É só colar no PC.`);
   }
 

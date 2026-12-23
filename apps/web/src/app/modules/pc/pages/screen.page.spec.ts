@@ -20,6 +20,7 @@ import {
 } from '../data/screen-connection-state';
 import { PcScreenAccess } from '../data/screen-access';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
+import { LONG_PRESS_MS } from '../input/pad-gesture';
 import { createFakePcStore } from '../pc-test-kit';
 import { SENTINEL } from '../ui/live-keyboard';
 import { ScreenPage } from './screen.page';
@@ -2412,6 +2413,19 @@ describe('Tela do PC (página)', () => {
       expect(direct.command).not.toHaveBeenCalled();
       expect(direct.sendAbsolute).not.toHaveBeenCalled();
     });
+
+    for (const end of ['pointerup', 'pointercancel']) {
+      it(`a drag in touchpad mode releases with retries on ${end}`, async () => {
+        const { fire, store, fixture, root } = await touching();
+        mouseKey(root).click();
+        fixture.detectChanges();
+        fire('pointerdown', 100, 100);
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        expect(store.startDrag).toHaveBeenCalledOnce();
+        fire(end, 100, 100);
+        expect(store.release).toHaveBeenCalledExactlyOnceWith({ persistent: true });
+      });
+    }
 
     /** A frame of 400 x 600 around the image of 400 x 225: the rest is the empty part. */
     function tallFrame(root: HTMLElement): HTMLElement {

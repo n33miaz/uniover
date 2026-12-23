@@ -114,6 +114,17 @@ describe('ClipboardPage', () => {
     expect(root.querySelector('[role="status"]')?.textContent).toContain('colar no PC');
   });
 
+  it('text typed while the send is on its way stays in the field', async () => {
+    let answer!: (failure: null) => void;
+    store.writeClipboard.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    type('first');
+    button('write').click();
+    type('first and more');
+    answer(null);
+    await settle();
+    expect(draft().value).toBe('first and more');
+  });
+
   it('keeps the text and shows the failure when the PC refused it', async () => {
     store.writeClipboard.mockResolvedValueOnce(FAILURE);
     type('texto');

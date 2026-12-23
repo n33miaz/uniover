@@ -76,7 +76,7 @@ export class ScreenInput {
     scroll: (dx, dy, elapsedMs) => this.options.store.scrollPointer(dx, dy, elapsedMs),
     tap: (button) => void this.options.store.click(button),
     dragStart: () => void this.options.store.startDrag(),
-    dragEnd: () => void this.options.store.release(),
+    dragEnd: () => void this.options.store.release({ persistent: true }),
   });
 
   constructor(private readonly options: ScreenInputOptions) {}
@@ -141,10 +141,8 @@ export class ScreenInput {
   }
 
   settleTouch(): void {
-    const padDragging = this.pad.dragging;
     this.touch.cancel();
     this.pad.cancel();
-    if (padDragging) void this.options.store.release();
   }
 
   syncStage(): boolean {
