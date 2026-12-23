@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-import os
 import random
 import shutil
 import sys
@@ -36,7 +35,6 @@ from uniover_agent.adapters.power_id_file import PowerIdFile
 from uniover_agent.adapters.run_state import RunState
 from uniover_agent.adapters.self_care_checks import ConnectionWatch
 from uniover_agent.adapters.single_instance import (
-    ALREADY_RUNNING_MESSAGE,
     EXIT_ALREADY_RUNNING,
     acquire,
     acquire_slug,
@@ -68,6 +66,23 @@ from uniover_agent.care_setup import (
     build_checks,
     build_diagnostics,
     roll_back_if_in_trial,
+)
+from uniover_agent.composition.connection_handover import (
+    HANDOVER_CAPABILITY,
+    HANDOVER_CONFIRM_SECONDS,
+    HANDOVER_DEADLINE_ENV,
+    HANDOVER_DRAIN_SECONDS,
+    HANDOVER_EXIT_POLL_SECONDS,
+    HANDOVER_POLL_SECONDS,
+    HANDOVER_PROBE_SECONDS,
+    HANDOVER_TAKEOVER_SECONDS_ENV,
+    HANDOVER_TV_PREPARE_SECONDS,
+    HANDOVER_WAIT_LOG_SECONDS,
+    HandoverTimeout,
+    admit,
+    handover_budget,
+    handover_features,
+    handover_takeover_budget,
 )
 from uniover_agent.composition.connection_hello import HelloAnnouncer
 from uniover_agent.composition.connection_shared_state import SharedStateOpener
@@ -138,7 +153,6 @@ from uniover_agent.core import (
 from uniover_agent.core.api_features import (
     ADB_PERMISSION_FEATURE,
     FEATURES_TIMEOUT_SECONDS,
-    HANDOVER_FEATURE,
     KEEPALIVE_LOOP_LAG_FEATURE,
     NOT_PAIRED_FEATURE,
     TV_STATE_HARDWARE_FEATURE,
@@ -196,6 +210,14 @@ from uniover_agent.core.tv.relocator import (
 )
 from uniover_agent.ports import Clock, SecretStore, Transport, TvNotPaired, TvUnreachable
 
+# O que continua disponível por este módulo, além do que ele define.
+__all__ = [
+    "HANDOVER_CONFIRM_SECONDS",
+    "HANDOVER_DEADLINE_ENV",
+    "HANDOVER_PROBE_SECONDS",
+    "HANDOVER_TAKEOVER_SECONDS_ENV",
+]
+
 _log = logging.getLogger("uniover_agent")
 # De quanto em quanto tempo o vigia olha o ARP atrás do MAC da TV, enquanto não o aprendeu.
 ARP_LEARN_SECONDS = 600.0
@@ -204,24 +226,6 @@ TIDY_TIMEOUT_SECONDS = 60.0
 # Quem entende o fechamento 4411 "reconecte já" (`ServerRestartNow`): a API só o usa com quem
 # declarou isto.
 RESTART_CAPABILITY = "transport.restart.v1"
-# Quem entende o fechamento 4410 (a passagem de versão): a API só o usa com a sessão que declarou
-# isto (senão a antiga sai como substituída).
-HANDOVER_CAPABILITY = HANDOVER_FEATURE
-# Passagem sem queda (`run --handover`): quanto esta execução espera a API confirmar que a promoveu
-# (`agent.handover.accepted.v1`) e quanto tenta saber se a API sabe fazer a passagem. O supervisor
-# desiste dela em 60 s contados do início do processo, e passa a ela, por esta variável, o instante
-# absoluto (epoch, em segundos) a que o prazo vale (com margem): os prazos daqui são contados do
-# começo desta execução e nunca passam dele. Depois da confirmação a antiga já foi mandada sair e
-# não reconecta, mas a candidata ainda precisa tomar a trava num prazo finito: se ficar presa, sai
-# com o mesmo código de adiamento para o supervisor reiniciar pela versão em uso. Enquanto espera a
-# trava, ela avisa no registro a cada `HANDOVER_WAIT_LOG_SECONDS`.
-HANDOVER_DEADLINE_ENV = "UNIOVER_HANDOVER_DEADLINE"
-HANDOVER_TAKEOVER_SECONDS_ENV = "UNIOVER_HANDOVER_TAKEOVER_SECONDS"
-HANDOVER_CONFIRM_SECONDS = 40.0
-HANDOVER_TAKEOVER_SECONDS = 30.0
-HANDOVER_WAIT_LOG_SECONDS = 30.0
-HANDOVER_PROBE_SECONDS = 15.0
-HANDOVER_POLL_SECONDS = 0.25
 # Comando que chega antes de esta execução ser a dona (a TV e o PC ainda são da antiga): é recusado
 # com este código, para quem o mandou saber já.
 AGENT_STARTING = "agent_starting"
@@ -230,14 +234,6 @@ _KEEPALIVE_TYPE = "api.keepalive.v1"
 # Prazo de cada passo do encerramento: uma TV ou um canal que não fecha não prende a saída (a
 # trava da instalação só é solta com o processo morto, e o `uv` e o supervisor esperam por ela).
 SHUTDOWN_STEP_SECONDS = 10.0
-# O que a execução antiga ainda tem em curso termina em até isto antes de ela fechar tudo.
-HANDOVER_DRAIN_SECONDS = 2.0
-# De quanto em quanto a execução em uso olha se o supervisor pediu a saída ordenada.
-HANDOVER_EXIT_POLL_SECONDS = 0.5
-# Prazo próprio do preparo da TV (ADB) de quem acabou de virar a dona: passado ele, a TV e os
-# comandos `tv.*` seguem sem esperar, e o preparo termina em segundo plano (as capacidades que ele
-# declara vão ao `hello` assim que acabar).
-HANDOVER_TV_PREPARE_SECONDS = 20.0
 # Capacidades que uma API anterior recusaria no `hello` (ela não as conhece): só vão depois de a API
 # listá-las em `features`.
 API_LISTED_CAPABILITIES = frozenset(
@@ -546,10 +542,6 @@ def build_relocator(  # noqa: PLR0913, PLR0917
     )
 
 
-class HandoverTimeout(Exception):  # noqa: N818 - nome do domínio
-    """A execução anterior não largou a trava da instalação a tempo."""
-
-
 async def supervise(  # noqa: PLR0913 - o vigia, o relógio e os ganchos da passagem, todos nomeados
     supervisor: ConnectionSupervisor,
     relocator: TvRelocator | None,
@@ -626,50 +618,18 @@ def _stop_reason_text(moved: bool, reason: str | None) -> str:
     }.get(reason or "", "credencial_recusada")
 
 
+# Os prazos e a consulta à API são lidos aqui, a cada chamada, e entregues a `connection_handover`.
 def _handover_budget() -> float:
-    """Quantos segundos esta execução tem para a API confirmar a passagem, contados de agora (o
-    começo dela): o prazo próprio, limitado pelo instante absoluto que o supervisor passou."""
-    budget = HANDOVER_CONFIRM_SECONDS
-    raw = os.environ.get(HANDOVER_DEADLINE_ENV, "")
-    try:
-        left = float(raw) - time.time()
-    except ValueError:
-        return budget
-    return min(budget, max(1.0, left))
+    return handover_budget(HANDOVER_CONFIRM_SECONDS)
 
 
-def _handover_takeover_budget() -> float:
-    """Prazo, após o ACK, para a candidata obter a trava da instalação.
-
-    O supervisor o deriva do pedido de saída, da espera ordenada e da margem. Assim a candidata
-    só desiste depois de a antiga poder ter sido derrubada e ainda haver tempo para assumir. Uma
-    execução manual conserva o padrão seguro.
-    """
-    raw = os.environ.get(HANDOVER_TAKEOVER_SECONDS_ENV, "")
-    try:
-        configured = float(raw)
-    except ValueError:
-        return HANDOVER_TAKEOVER_SECONDS
-    return configured if configured > 0 else HANDOVER_TAKEOVER_SECONDS
+_handover_takeover_budget = handover_takeover_budget
 
 
 async def _handover_features(
     api_url: str, clock: Clock, limit: float = HANDOVER_PROBE_SECONDS
 ) -> frozenset[str] | None:
-    """O que a API aceita, se ela diz saber passar a conexão para uma versão nova; senão `None`.
-
-    Pergunta por até alguns segundos, medidos no relógio (cada consulta pode gastar até
-    `FEATURES_TIMEOUT_SECONDS`, então contar só as esperas passaria do prazo). Sem resposta (API
-    dormindo, rede) também é "não": a passagem sem queda só vale com a API confirmando, e o
-    supervisor tem o caminho de reserva (troca com o agente parado)."""
-    started = clock.monotonic()
-    while True:
-        features = await fetch_api_features(api_url, wait_seconds=FEATURES_TIMEOUT_SECONDS)
-        if features is not None:
-            return features if HANDOVER_FEATURE in features else None
-        if clock.monotonic() - started >= limit:
-            return None
-        await clock.sleep(2.0)
+    return await handover_features(api_url, clock, limit, fetch=fetch_api_features)
 
 
 def _command_to_refuse(raw: str | bytes) -> tuple[str, str] | None:
@@ -738,43 +698,6 @@ async def run(
     finally:
         for hop in lanes:
             await hop.stop()
-
-
-async def _admit(  # noqa: PLR0913 - a identidade, a API, o relógio, o prazo e o modo da passagem
-    agent_id: str,
-    api_url: str,
-    clock: SystemClock,
-    confirm_deadline: float,
-    *,
-    handover: bool,
-    settings: Settings,
-) -> frozenset[str] | int:
-    """A admissão de `_serve`: o que a API aceita na partida, ou o código de saída que a recusa.
-
-    O que a API disse aceitar no momento da partida: a passagem sem queda já o perguntou, e o
-    primeiro `hello` não pode sair mais pobre que o da execução que ela substitui."""
-    if handover and not settings.update_handover:
-        # A passagem está desligada nesta instalação (`update_handover`): nada é aberto, o
-        # supervisor usa o caminho de reserva.
-        _log.warning("a passagem sem queda está desligada (update_handover); uso a reserva")
-        return EXIT_HANDOVER_UNSUPPORTED
-    if handover:
-        probed = await _handover_features(
-            api_url, clock, min(HANDOVER_PROBE_SECONDS, confirm_deadline - clock.monotonic())
-        )
-        if probed is None:
-            # Antes de tudo: nada foi aberto nem gravado, o supervisor só troca de caminho.
-            _log.warning(
-                "a API não sabe passar a conexão para uma versão nova; uso o caminho de reserva"
-            )
-            return EXIT_HANDOVER_UNSUPPORTED
-        return probed
-    if not acquire_slug(agent_id):
-        # Outra pasta de instalação (ou uma execução manual) já serve esta identidade.
-        print(f"Erro: {ALREADY_RUNNING_MESSAGE}", file=sys.stderr)
-        _log.error("%s (mesma identidade)", ALREADY_RUNNING_MESSAGE)
-        return EXIT_ALREADY_RUNNING
-    return frozenset()
 
 
 async def _shutdown(  # noqa: PLR0913 - tudo o que o encerramento fecha, nomeado
@@ -891,8 +814,14 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
     confirm_deadline = clock.monotonic() + _handover_budget()
     # Quando a candidatura volta (4409 antes da posse) o prazo recomeça: ver `handover_restarted`.
     confirm_until = [confirm_deadline]
-    admitted = await _admit(
-        agent_id, api_url, clock, confirm_deadline, handover=handover, settings=settings
+    admitted = await admit(
+        agent_id,
+        handover=handover,
+        enabled=settings.update_handover,
+        probe=lambda: _handover_features(
+            api_url, clock, min(HANDOVER_PROBE_SECONDS, confirm_deadline - clock.monotonic())
+        ),
+        take_identity=acquire_slug,
     )
     if isinstance(admitted, int):
         return admitted
