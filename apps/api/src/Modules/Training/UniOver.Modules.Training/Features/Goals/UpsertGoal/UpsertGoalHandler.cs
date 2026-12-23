@@ -9,20 +9,20 @@ namespace UniOver.Modules.Training.Features.Goals.UpsertGoal;
 
 /// <summary>
 /// Grava, troca ou remove (por lápide) a meta do usuário, achando-a pela chave natural (tipo + exercício). É idempotente
-/// com ou sem o filtro de <c>Idempotency-Key</c>: o reenvio não muda nada, e pedidos simultâneos da mesma meta terminam
-/// numa linha só (o índice único decide; quem perde relê pela chave natural e aplica o último a escrever).
+/// com ou sem o filtro de <c>Idempotency-Key</c>: o reenvio não muda nada, e pedidos simultâneos da mesma meta entram em
+/// fila (uma trava por meta, solta no fim da transação): cada um lê o que o anterior gravou e aplica o último a escrever.
 /// </summary>
 internal sealed class UpsertGoalHandler(TrainingDbContext db, CatalogSeeder seeder, TimeProvider time)
 {
-    // Cada rodada perdida significa que outra escrita ganhou; com conteúdo igual a segunda rodada já encerra sem gravar.
+    // Com a trava, dois pedidos daqui nunca disputam a linha. As tentativas só cobrem quem grava sem ela, como a versão
+    // anterior da API ainda no ar durante uma publicação.
     private const int MaxAttempts = 8;
 
     public async Task<UpsertGoalResult> HandleAsync(UpsertGoalCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
-        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, now))
+        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new UpsertGoalResult(UpsertGoalOutcome.ClockAhead);
         }
@@ -34,6 +34,12 @@ internal sealed class UpsertGoalHandler(TrainingDbContext db, CatalogSeeder seed
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await WaitTurnAsync(command, cancellationToken);
+
+            // O instante é lido depois da espera: a leitura incremental anda por ele, e um valor de antes da fila ficaria
+            // atrás do que o aparelho já leu.
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var row = await FindAsync(command, cancellationToken);
             if (row is null)
             {
@@ -61,6 +67,7 @@ internal sealed class UpsertGoalHandler(TrainingDbContext db, CatalogSeeder seed
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return new UpsertGoalResult(UpsertGoalOutcome.Ok, GoalResponse.From(row));
             }
             catch (DbUpdateConcurrencyException)
@@ -75,6 +82,13 @@ internal sealed class UpsertGoalHandler(TrainingDbContext db, CatalogSeeder seed
         }
 
         throw new InvalidOperationException("Não foi possível gravar a meta: muitas escritas concorrentes na mesma meta.");
+    }
+
+    /// <summary>Espera a vez desta meta (usuário + tipo + exercício); outras metas não esperam. O fim da transação solta a trava.</summary>
+    private async Task WaitTurnAsync(UpsertGoalCommand command, CancellationToken cancellationToken)
+    {
+        var lockKey = $"uniover:goal:{command.UserId:N}:{command.Kind}:{command.ExerciseId:N}";
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
     }
 
     /// <summary>
