@@ -6,7 +6,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { SignOutMark } from '../../core/auth/sign-out-mark';
 import { LiveScreenWork } from '../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../core/pwa/unsaved-work';
-import { SessionState } from '../../core/session/session-state';
+import { SessionState, type SessionUser } from '../../core/session/session-state';
 import { ProfilePage } from './profile.page';
 
 const OWNER = {
@@ -92,6 +92,21 @@ describe('ProfilePage', () => {
     await fixture.whenStable();
     fixture.detectChanges();
   };
+
+  describe('a name being typed', () => {
+    it('keeps the typed name when only the permissions changed', async () => {
+      api.me.mockResolvedValue(GUEST);
+      const { fixture, el } = await render();
+      type(el, 'Alice Maria');
+      fixture.detectChanges();
+
+      TestBed.inject(SessionState).setUser({ ...GUEST, permissions: ['module:tv'] } as SessionUser);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(input(el).value).toBe('Alice Maria');
+    });
+  });
 
   describe('identity', () => {
     it('shows the name, the e-mail (read only) and the initial of the name in the avatar', async () => {

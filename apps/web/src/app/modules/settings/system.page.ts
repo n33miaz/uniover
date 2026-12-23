@@ -183,12 +183,34 @@ export class SystemPage {
 
   /** Interruptor de um módulo "em breve": liga ou desliga na Início de todas as contas, salvando ao alternar. */
   protected async toggleSoon(id: string, input: HTMLInputElement): Promise<void> {
-    const previous = this.soonShown();
-    const next = input.checked ? [...previous, id] : previous.filter((shown) => shown !== id);
+    const on = input.checked;
+    if (this.busy()) {
+      input.checked = !on;
+      return;
+    }
+    this.busy.set('home.soon-modules');
+    this.error.set(null);
+    this.saved.set(false);
+    // A gravação leva a lista inteira: ela é relida antes, para não desfazer o que mudou em outro aparelho.
+    let current: readonly string[];
+    try {
+      const value = (await this.api.systemSettings()).find(
+        (item) => item.key === 'home.soon-modules',
+      )?.value;
+      current = Array.isArray(value) ? value : [];
+    } catch {
+      this.error.set(this.saveError());
+      input.checked = !on;
+      return;
+    } finally {
+      this.busy.set(null);
+    }
+    const others = current.filter((shown) => shown !== id);
+    const next = on ? [...others, id] : others;
     this.soonShown.set(next);
     if (!(await this.saveGroup([['home.soon-modules', next]]))) {
-      this.soonShown.set(previous);
-      input.checked = !input.checked;
+      this.soonShown.set(current);
+      input.checked = current.includes(id);
     }
   }
 
@@ -222,12 +244,16 @@ export class SystemPage {
             ? $localize`:@@settings.system.config.unconfirmed:A mudança não foi confirmada com a passkey.`
             : problem?.status === 400
               ? $localize`:@@settings.system.config.invalid:Confira o valor e tente de novo.`
-              : $localize`:@@settings.system.config.save-error:Não foi possível salvar agora.`,
+              : this.saveError(),
       );
     } finally {
       this.busy.set(null);
     }
     return false;
+  }
+
+  private saveError(): string {
+    return $localize`:@@settings.system.config.save-error:Não foi possível salvar agora.`;
   }
 
   protected async resetCleanupDefaults(): Promise<void> {

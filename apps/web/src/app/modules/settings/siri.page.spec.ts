@@ -212,6 +212,43 @@ describe('SiriPage', () => {
     expect(api.create).toHaveBeenCalledWith('Meu iPhone', 'tv-quarto', ['mute'], null);
   });
 
+  it('ignores the app list of a TV that is no longer selected', async () => {
+    const answers = new Map<string, (apps: SiriApp[]) => void>();
+    api.apps.mockImplementation(
+      (tvId: string) => new Promise<SiriApp[]>((resolve) => answers.set(tvId, resolve)),
+    );
+    tvApi.tvs.mockResolvedValue([TV_SALA, TV_QUARTO]);
+    const { el, click, fixture } = await render();
+    await click('Criar Chave');
+    el.querySelectorAll<HTMLInputElement>('input[name="siri-tv"]')[1].dispatchEvent(
+      new Event('change'),
+    );
+
+    answers.get('tv-quarto')!([{ id: 'app-2', name: 'Música' }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answers.get('tv-sala')!([APP]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Música');
+    expect(el.textContent).not.toContain('Vídeo');
+  });
+
+  it('drops the apps of the previous TV while the next list is loading', async () => {
+    tvApi.tvs.mockResolvedValue([TV_SALA, TV_QUARTO]);
+    const { el, click, fixture } = await render();
+    await click('Criar Chave');
+    expect(el.textContent).toContain('Vídeo');
+
+    api.apps.mockReturnValue(new Promise(() => undefined));
+    el.querySelectorAll<HTMLInputElement>('input[name="siri-tv"]')[1].dispatchEvent(
+      new Event('change'),
+    );
+    fixture.detectChanges();
+
+    expect(el.textContent).not.toContain('Vídeo');
+  });
+
   it('holds automatic reloads while the new key is on screen, and lets go once the person finishes', async () => {
     api.create.mockResolvedValue({
       id: 'k2',
