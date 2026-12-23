@@ -280,7 +280,7 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task AnOwnPcWhoseTvTheAccountCannotSee_SaysNone()
+    public async Task AnOwnPc_SaysItsTv_EvenWithoutAMembership()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await app.NewGuestAsync("Raphael", TvOnly, 109);
@@ -290,7 +290,7 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
             await db.TvMembers.Where(m => m.TvId == tv && m.UserId == guest.UserId).ExecuteDeleteAsync(Ct);
         }
 
-        (await OwnPcsAsync(app, guest.Login.AccessToken)).Should().Equal((pc.Slug, null));
+        (await OwnPcsAsync(app, guest.Login.AccessToken)).Should().Equal((pc.Slug, tv));
     }
 
     [Fact]
