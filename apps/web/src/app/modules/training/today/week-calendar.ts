@@ -550,7 +550,7 @@ export class WeekCalendar {
           this.sessions.setsOfSession(session.id),
           session.routineId === null
             ? Promise.resolve(undefined)
-            : this.routines.get(session.routineId),
+            : this.routines.readRaw(session.routineId),
         ]);
         const working = sets.filter((set) => set.setType !== 'warmup');
         if (working.length === 0) return null;

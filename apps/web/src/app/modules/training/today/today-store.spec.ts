@@ -99,6 +99,22 @@ describe('TodayStore', () => {
     });
   });
 
+  describe('the card of the open workout', () => {
+    it('keeps the name and planned sets of a deleted routine without offering it again', async () => {
+      await setup();
+      const routine = await saveRoutine('Treino A', [item('a1', 'supino-reto', 0)]);
+      const store = TestBed.inject(TodayStore);
+      expect(await store.start(routine.id)).toBe('started');
+
+      await TestBed.inject(RoutineRepository).softDelete(routine.id);
+      await store.loadCore();
+
+      expect(store.activeRoutine()?.name).toBe('Treino A');
+      expect(store.activeProgress()?.planned).toBeGreaterThan(0);
+      expect(store.entries()).toEqual([]);
+    });
+  });
+
   describe('the routine of the day', () => {
     it('shows the next routine of the sequence, and the one the person chose instead', async () => {
       await setup();

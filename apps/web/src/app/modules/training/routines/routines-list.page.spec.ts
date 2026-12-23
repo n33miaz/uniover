@@ -216,6 +216,24 @@ describe('RoutinesListPage', () => {
       expect(startButton(el).disabled).toBe(false);
     });
 
+    it('names a deleted routine whose workout is still open', async () => {
+      const { fixture, el } = await open();
+      const a = await saveRoutine('Treino A', [item('a1', 'supino-reto', 0)]);
+      const b = await saveRoutine('Treino B', [item('b1', 'agachamento', 0)]);
+      await TestBed.inject(SessionRepository).start(b.id);
+      await TestBed.inject(RoutineRepository).softDelete(b.id);
+      await eventually(fixture, () => {
+        expect(el.querySelectorAll('.next-card a.next-main')).toHaveLength(1);
+        expect(el.querySelector('.next-card a.next-main')?.getAttribute('href')).toContain(a.id);
+      });
+
+      startButton(el).click();
+
+      await eventually(fixture, () =>
+        expect(notice(el)).toContain('Há um treino aberto: Treino B'),
+      );
+    });
+
     it('names the free workout when it is the one left open', async () => {
       const { fixture, el } = await open();
       await saveRoutine('Treino A', [item('a1', 'supino-reto', 0)]);

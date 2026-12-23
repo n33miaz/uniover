@@ -134,7 +134,10 @@ export class RoutinesListPage {
       if (result.status === 'started' || result.status === 'already-active') {
         this.activeSession.set(result.session);
         if (result.session.routineId !== routineId) {
-          this.notice.set({ tone: 'warn', text: this.otherOpenText(result.session.routineId) });
+          this.notice.set({
+            tone: 'warn',
+            text: await this.otherOpenText(result.session.routineId),
+          });
           return;
         }
         // Um treino novo nunca herda as trocas do anterior.
@@ -161,9 +164,10 @@ export class RoutinesListPage {
   }
 
   /** "Há um treino aberto (Treino A)": nomeia a rotina que está em andamento, ou o treino livre. */
-  private otherOpenText(openRoutineId: string | null): string {
-    const open = this.entries().find((entry) => entry.routine.id === openRoutineId);
-    const name = open?.routine.name ?? $localize`:@@training.routines.free-workout:Treino Livre`;
+  private async otherOpenText(openRoutineId: string | null): Promise<string> {
+    // Lida com as apagadas: o treino aberto continua sendo da rotina dele.
+    const open = openRoutineId === null ? undefined : await this.routines.readRaw(openRoutineId);
+    const name = open?.name ?? $localize`:@@training.routines.free-workout:Treino Livre`;
     return $localize`:@@training.routines.start-other:Há um treino aberto: ${name}:name:. Continue ou encerre em Hoje antes de iniciar outro.`;
   }
 
