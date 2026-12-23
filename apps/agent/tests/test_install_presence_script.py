@@ -9,10 +9,13 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+
+from uniover_agent.adapters.elevated_inputs import EXIT_CHANGED, inputs_digest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell só no Windows")
 
@@ -40,8 +43,7 @@ $paths = @($ProgramParent, $ProgramRoot, $DataParent, $DataRoot, $DataLogs, $Sou
 foreach ($path in $paths) {
     if (-not $path.StartsWith($root + '\')) { throw "fora da pasta do teste: $path" }
 }
-New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Uv) | Out-Null
-[IO.File]::WriteAllText($Uv, 'uv')
+$InputsDigest = $env:UNIOVER_TEST_DIGEST
 Assert-ProgramPaths
 $TrustedOwners += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $FailAt = $env:UNIOVER_TEST_FAIL_AT
@@ -115,6 +117,7 @@ try {
     $result = 'failed: ' + $_.Exception.Message
 }
 foreach ($call in $Calls) { Write-Output "CALL $call" }
+Write-Output "CALL code:$ExitCode"
 Write-Output "RESULT $result"
 """
 
@@ -244,6 +247,7 @@ class Layout:
 class Run:
     result: str
     calls: list[str]
+    code: int = 0
 
 
 def powershell() -> str:
@@ -261,9 +265,18 @@ def run_harness(  # noqa: PLR0913 - o roteiro e o que muda em cada teste, todos 
     binary: str = OLD_BINARY,
     script: Path = SCRIPT,
     extra: dict[str, str] | None = None,
+    change: Callable[[], object] | None = None,
 ) -> Run:
     path = layout.root / "harness.ps1"
     path.write_text(harness, encoding="utf-8-sig")
+    digest = ""
+    if action == "install" and "UNIOVER_TEST_DIGEST" in harness:
+        # O resumo vem do processo do usuário; `change` mexe nos arquivos depois dele.
+        uv = layout.root / "uv" / "uv.exe"
+        write(uv, "uv")
+        digest = inputs_digest(layout.root / "source", uv)
+    if change is not None:
+        change()
     # Sem o `PSModulePath` de quem chamou (um PowerShell 7 põe os módulos dele ali, e o Windows
     # PowerShell não os carrega): o passo elevado de verdade nasce com o ambiente limpo.
     env = {
@@ -274,6 +287,7 @@ def run_harness(  # noqa: PLR0913 - o roteiro e o que muda em cada teste, todos 
         "UNIOVER_TEST_FAIL_AT": fail_at,
         "UNIOVER_TEST_BINARY": binary,
         "UNIOVER_TEST_LOG": str(layout.log),
+        "UNIOVER_TEST_DIGEST": digest,
         **(extra or {}),
     }
     completed = subprocess.run(  # noqa: S603 - o PowerShell do sistema, com um script do teste
@@ -297,7 +311,9 @@ def run_harness(  # noqa: PLR0913 - o roteiro e o que muda em cada teste, todos 
     results = [line[len("RESULT ") :] for line in lines if line.startswith("RESULT ")]
     assert results, f"o roteiro não terminou: {completed.stdout}\n{completed.stderr}"
     calls = [line[len("CALL ") :] for line in lines if line.startswith("CALL ")]
-    return Run(results[-1], calls)
+    codes = [int(call[len("code:") :]) for call in calls if call.startswith("code:")]
+    calls = [call for call in calls if not call.startswith("code:")]
+    return Run(results[-1], calls, *codes)
 
 
 def junction(link: Path, target: Path) -> None:
@@ -438,6 +454,58 @@ def test_a_first_install_that_fails_leaves_nothing_half_done(tmp_path: Path) -> 
     assert run.result.startswith("failed: uv pip install falhou")
     assert not lay.program.exists()
     assert "set-binary" not in " ".join(run.calls)
+
+
+CODE = "source/src/uniover_agent"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        f"{CODE}/main.py",
+        f"{CODE}/extra.py",
+        "source/uv.lock",
+        "source/pyproject.toml",
+        "uv/uv.exe",
+    ],
+)
+def test_a_file_that_changed_during_the_request_is_never_used(layout: Layout, name: str) -> None:
+    run = run_harness(layout, HARNESS, change=lambda: write(layout.root / name, "outro"))
+    assert run.result == "failed: os arquivos do agente mudaram durante o pedido"
+    assert run.code == EXIT_CHANGED
+    assert not [call for call in run.calls if call.startswith("run:")]
+    assert_previous_is_back(layout)
+    assert run.calls[-2:] == [f"set-binary:{OLD_BINARY}", "start-previous"]
+
+
+def test_a_change_that_cannot_be_undone_is_not_told_as_nothing_changed(layout: Layout) -> None:
+    harness = HARNESS.replace("$Calls.Add('start-previous')", "throw 'nao subiu'")
+    assert harness != HARNESS
+    run = run_harness(
+        layout, harness, change=lambda: write(layout.root / "source/uv.lock", "outro")
+    )
+    assert run.result.startswith("failed: ")
+    assert run.code == 0  # o script termina com 1, a falha comum
+
+
+def test_bytecode_of_the_source_is_not_installed(layout: Layout) -> None:
+    write(layout.root / CODE / "core" / "a.py", "a")
+    cache = layout.root / CODE / "core" / "__pycache__" / "a.cpython-314.pyc"
+    run = run_harness(layout, HARNESS, change=lambda: write(cache, "bytecode"))
+    assert run.result == "ok"
+    code = layout.program / "app" / "uniover_agent"
+    files = {path.relative_to(code).as_posix() for path in code.rglob("*") if path.is_file()}
+    assert files == {"main.py", "core/a.py"}
+
+
+@pytest.mark.parametrize("digest", ["", "abc", "A" * 64])
+def test_an_install_without_a_well_formed_digest_changes_nothing(
+    layout: Layout, digest: str
+) -> None:
+    run = run_harness(layout, HARNESS, extra={"UNIOVER_TEST_DIGEST": digest})
+    assert run.result == "failed: InputsDigest ausente ou fora do formato"
+    assert run.calls == []
+    assert_previous_is_back(layout)
 
 
 def test_the_elevated_step_runs_a_copy_of_uv_from_an_admin_only_folder(layout: Layout) -> None:

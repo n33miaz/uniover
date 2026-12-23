@@ -19,6 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
+from uniover_agent.adapters import elevated_inputs
 from uniover_agent.adapters.api_reach import ApiReach
 from uniover_agent.adapters.presence_files import (
     LOG_DIR,
@@ -45,7 +46,13 @@ from uniover_agent.core.presence_service import (
     uninstall_presence,
 )
 from uniover_agent.ports import SecretStore
-from uniover_agent.ports.presence import Elevator, HandoffSealer, HandoffStore, PresenceTokenApi
+from uniover_agent.ports.presence import (
+    ElevationResult,
+    Elevator,
+    HandoffSealer,
+    HandoffStore,
+    PresenceTokenApi,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -201,6 +208,24 @@ def _default_elevator() -> Elevator:
     return ShellElevator()
 
 
+class _Seen:
+    """Guarda como o passo elevado terminou: o caso de uso só devolve o desfecho."""
+
+    def __init__(self, elevator: Elevator) -> None:
+        self._elevator = elevator
+        self.exit_code: int | None = None
+
+    def run(self, script: Path, arguments: list[str]) -> ElevationResult:
+        result = self._elevator.run(script, arguments)
+        self.exit_code = result.exit_code
+        return result
+
+    def failure(self, what: str) -> str:
+        if self.exit_code == elevated_inputs.EXIT_CHANGED:
+            return elevated_inputs.CHANGED_TEXT
+        return f"{what} não terminou. Veja {_install_log()}."
+
+
 async def install(  # noqa: PLR0913 - as portas, todas por nome e com padrão
     settings: Settings,
     store: SecretStore,
@@ -231,21 +256,28 @@ async def install(  # noqa: PLR0913 - as portas, todas por nome e com padrão
         "-AgentId", agent_id,
         "-Uv", _final_path(uv),
     ]  # fmt: skip
+    try:
+        digest = elevated_inputs.inputs_digest(_final_path(agent_source_dir()), _final_path(uv))
+    except (OSError, elevated_inputs.InputsError) as exc:
+        print(f"Não pedi a permissão de administrador: {exc}.", file=sys.stderr)
+        return EXIT_FAILURE
+    arguments += ["-InputsDigest", digest]
     if api_url.startswith("http:"):
         arguments.append("-AllowInsecure")
     print("O Windows vai pedir permissão de administrador para instalar o serviço de presença.")
+    seen = _Seen(elevator or _default_elevator())
     outcome = await install_presence(
         device_token=device_token,
         step=ElevatedStep(_script(), tuple(arguments)),
         api=api or _default_api(api_url, agent_id),
         sealer=sealer or DpapiSealer(),
         handoff=handoff or TempHandoffStore(),
-        elevator=elevator or _default_elevator(),
+        elevator=seen,
     )
-    return _report_install(outcome)
+    return _report_install(outcome, seen)
 
 
-def _report_install(outcome: str) -> int:
+def _report_install(outcome: str, seen: _Seen) -> int:
     if outcome == "installed":
         print("Serviço de presença instalado: o app passa a ver este PC ligado mesmo sem sessão.")
         return EXIT_OK
@@ -255,7 +287,7 @@ def _report_install(outcome: str) -> int:
     if outcome == "api_failed":
         print("A API não entregou o token de presença. Tente de novo mais tarde.", file=sys.stderr)
         return EXIT_FAILURE
-    print(f"A instalação não terminou. Veja {_install_log()}.", file=sys.stderr)
+    print(seen.failure("A instalação"), file=sys.stderr)
     return EXIT_FAILURE
 
 
@@ -295,11 +327,12 @@ async def uninstall(
         except ConfigError as exc:
             _log.warning("endereço da API recusado (%s); o token de presença fica para depois", exc)
     print("O Windows vai pedir permissão de administrador para tirar o serviço de presença.")
+    seen = _Seen(elevator or _default_elevator())
     outcome = await uninstall_presence(
         device_token=device_token if resolved_api is not None else None,
         step=ElevatedStep(_script(), tuple(arguments)),
         api=resolved_api or _NoApi(),
-        elevator=elevator or _default_elevator(),
+        elevator=seen,
     )
     if outcome == "removed":
         print("Serviço de presença removido.")
@@ -313,7 +346,7 @@ async def uninstall(
     if outcome == "cancelled":
         print(_DECLINED)
         return EXIT_DECLINED
-    print(f"A remoção não terminou. Veja {_install_log()}.", file=sys.stderr)
+    print(seen.failure("A remoção"), file=sys.stderr)
     return EXIT_FAILURE
 
 

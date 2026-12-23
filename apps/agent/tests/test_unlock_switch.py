@@ -19,6 +19,7 @@ from uniover_agent.adapters.unlock_candidates import (
 from uniover_agent.composition import presence, secure_desktop
 from uniover_agent.composition.secure_desktop import EXIT_DECLINED
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
+from uniover_agent.config import agent_source_dir
 from uniover_agent.main import main
 from uniover_agent.ports.presence import ElevationResult
 
@@ -208,7 +209,11 @@ class Service:
         self.state = state
         monkeypatch.setattr(secure_desktop, "_service_state", lambda: self.state)
         monkeypatch.setattr(secure_desktop, "_requester_sid", lambda: "S-1-5-21-1")
-        monkeypatch.setattr(presence, "find_uv", lambda: Path("uv.exe"))
+        app = agent_source_dir()
+        for name in ("uv.exe", "pyproject.toml", "uv.lock", "src/uniover_agent/main.py"):
+            (app / name).parent.mkdir(parents=True, exist_ok=True)
+            (app / name).write_text(name, encoding="ascii")
+        monkeypatch.setattr(presence, "find_uv", lambda: str(app / "uv.exe"))
         monkeypatch.setattr(presence, "_final_path", str)
 
     async def install(self, result: ElevationResult, after: str, load: Load) -> tuple[int, str]:
@@ -222,7 +227,7 @@ class Service:
 async def test_the_first_installation_offers_the_window(monkeypatch: pytest.MonkeyPatch) -> None:
     code, line = await Service(monkeypatch).install(OK, "running", offers(FOUND))
     assert code == EXIT_OK
-    assert line.endswith(f"-UnlockDevice pc-casa -UnlockKeys {','.join(KEYS)}")
+    assert f"-UnlockDevice pc-casa -UnlockKeys {','.join(KEYS)} -InputsDigest " in line
 
 
 @pytest.mark.parametrize("answer", [None, UnlockCandidatesError("a API não respondeu")])

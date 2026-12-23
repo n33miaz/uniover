@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from uniover_agent.adapters import presence_elevation
+from uniover_agent.adapters.elevated_inputs import EXIT_HELPER_LATE
 from uniover_agent.adapters.file_guard_windows import AdminFileGuard
 from uniover_agent.adapters.presence_elevation import PathSecurity, powershell_path
 
@@ -96,6 +97,7 @@ $root = $env:UNIOVER_TEST_ROOT
 $given = @{
     Action = $env:UNIOVER_TEST_ACTION; ServiceWaitSeconds = 30; Source = $env:UNIOVER_TEST_SOURCE
     UnlockDevice = $env:UNIOVER_TEST_DEVICE; UnlockKeys = $env:UNIOVER_TEST_KEYS
+    InputsDigest = 'a' * 64
 }
 . $env:UNIOVER_TEST_SCRIPT @given
 $ProgramFilesRoot = Join-Path $root 'pf'
@@ -265,6 +267,7 @@ try {
     $result = 'failed: ' + $_.Exception.Message
 }
 foreach ($call in $Calls) { Write-Output "CALL $call" }
+Write-Output "CODE $ExitCode"
 Write-Output "RESULT $result"
 """
 
@@ -275,6 +278,7 @@ class Pc:
 
     root: Path
     result: str = ""
+    code: int = 0
     calls: list[str] = field(default_factory=list)
     extra: dict[str, str] = field(default_factory=dict)
 
@@ -327,6 +331,7 @@ class Pc:
         results = [line.removeprefix("RESULT ") for line in lines if line.startswith("RESULT ")]
         assert results, f"the harness did not finish: {done.stdout}\n{done.stderr}"
         self.calls = [line.removeprefix("CALL ") for line in lines if line.startswith("CALL ")]
+        (self.code,) = [int(line[5:]) for line in lines if line.startswith("CODE ")]
         self.result = results[-1]
         return self.result
 
@@ -827,9 +832,20 @@ def test_an_install_with_a_console_user_waits_for_the_helper(pc: Pc) -> None:
     assert "ajudante da tela de bloqueio no ar" in _install_log(pc)
 
 
-def test_an_install_whose_helper_never_becomes_ready_fails(pc: Pc) -> None:
-    result = pc.run("install", fail="no-pipe")
-    assert result.startswith("failed: o ajudante nao confirmou a leitura")
+def test_an_install_whose_helper_never_becomes_ready_ends_with_its_own_code(pc: Pc) -> None:
+    assert _install_with_candidates(pc, code=TRUST["code"], fail="no-pipe") == "ok"
+    assert pc.code == EXIT_HELPER_LATE
+    assert "o ajudante nao confirmou a leitura" in _install_log(pc)
+    # The service stays as installed, and the first unlock step waits for a helper that answers.
+    assert "delete" not in pc.calls
+    assert pc.services[-1] == "start"
+    assert _on_screen(pc) == []
+    assert not pc.file.exists()
+
+
+def test_an_install_that_fails_keeps_the_ordinary_failure(pc: Pc) -> None:
+    assert pc.run("install", fail="runtime") == "failed: the runtime failed"
+    assert pc.code == 0  # the script then ends with 1
 
 
 @pytest.mark.parametrize("console", ["none", "unknown"])

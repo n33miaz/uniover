@@ -1272,8 +1272,8 @@ function Confirm-AgentPython([string]$Expected) {
 
 function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall'), [string]$Desktop = '') {
     # UMA elevacao (UAC), so para o que exige administrador e evita manutencao depois. A parte elevada roda num
-    # PowerShell separado e oculto com -EncodedCommand (os ajustes nao dependem de arquivo em pasta de usuario que alguem
-    # possa trocar antes de ele rodar elevado) e NAO mexe em nada do usuario: sem LOCALAPPDATA, sem tarefa, sem Cofre de
+    # PowerShell separado e oculto com -EncodedCommand (nada roda de uma pasta de usuario: Invoke-PinnedStep, o mesmo
+    # texto de elevated_inputs.py, so roda copias conferidas numa pasta de administradores) e NAO mexe em nada do usuario: sem LOCALAPPDATA, sem tarefa, sem Cofre de
     # Credenciais, sem donos de pasta. O resto deste instalador segue sem elevacao, como o usuario original.
     # De $Grants so entram nomes, e a parte elevada os confere na lista fechada dela: nada do manifesto vira comando.
     # $Desktop (Get-DesktopPlan) acrescenta o servico da tela de bloqueio, por ultimo: cada parte segue se a outra falhar.
@@ -1281,26 +1281,80 @@ function Set-SystemSettings([string]$AgentPython, [string[]]$Grants = @('power-a
     $nothing = 'Nenhum ajuste do Windows foi pedido.'
     if (-not $Grants -and -not $Desktop) { return $nothing }
     # A primeira instrucao deixa so as pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
+    # O texto elevado vai sem comentarios (a linha de comando tem limite). Na ordem dele:
+    # Caminho absoluto: elevado, nada pode ser achado pelo PATH (uma pasta de usuario antes de System32 poria um
+    # powercfg.exe qualquer rodando como administrador). A pasta vem do Windows, nao de uma variavel de ambiente.
+    # Na tomada o PC nao suspende nem hiberna (o agente precisa dele acordado); a tela pode apagar.
+    # O Windows desliga o adaptador de rede "para economizar energia" e derruba o Wi-Fi. Vale a partir do proximo
+    # reinicio do adaptador (nao o reiniciamos aqui para nao derrubar a internet no meio da instalacao).
+    # Regra de entrada da descoberta da TV (SSDP, UDP 1900), so em redes privadas ou de dominio e so da propria sub-rede.
+    # Canal direto com o celular (WebRTC): UDP de entrada so para o Python do agente. A porta muda a cada conexao, por isso o
+    # programa e obrigatorio. Uma regra por conta do Windows, recriada a cada instalacao com o caminho atual.
+    # Tela de bloqueio: 32 instalado, 64 arquivos mudaram, 128 instalado sem o ajudante confirmar; nenhum: falhou.
     $elevated = @'
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
 $ErrorActionPreference = 'Continue'
+function Invoke-PinnedStep([string]$Data) {
+    $ErrorActionPreference = 'Stop'
+    $code = 1; $copies = @()
+    $root = [Environment]::GetFolderPath('ProgramFiles')
+    $parent = $root + '\UniOver'; $base = $parent + '\elevated'
+    $stage = $base + '\' + [Guid]::NewGuid()
+    try {
+        $step = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Data)) | ConvertFrom-Json
+        $acl = New-Object Security.AccessControl.DirectorySecurity
+        $acl.SetAccessRuleProtection($true, $false)
+        foreach ($id in 'S-1-5-18', 'S-1-5-32-544') {
+            $sid = New-Object Security.Principal.SecurityIdentifier $id
+            $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+        }
+        $acl.SetOwner($sid)
+        foreach ($folder in $root, $parent, $base, $stage) {
+            if ($folder -eq $parent) { [void][IO.Directory]::CreateDirectory($folder) }
+            elseif ($folder -ne $root) { [void][IO.Directory]::CreateDirectory($folder, $acl) }
+            if ([IO.File]::GetAttributes($folder) -band [IO.FileAttributes]::ReparsePoint) { throw 'link' }
+        }
+        $entry = [IO.Path]::GetFileName($step.Script)
+        $names = @($step.Hashes.PSObject.Properties | ForEach-Object { $_.Name })
+        if ($names -cnotcontains $entry -or $names -cnotmatch '^[a-z-]+\.ps1$') { throw 'script' }
+        $same = $true
+        foreach ($name in $names) {
+            $from = [IO.Path]::GetDirectoryName($step.Script) + '\' + $name
+            $copy = $stage + '\' + $name
+            $copies += $copy
+            if ([IO.File]::Exists($from)) { [IO.File]::Copy($from, $copy) } else { $same = $false; break }
+            $hash = [Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($copy))
+            if ([BitConverter]::ToString($hash).Replace('-', '') -ne $step.Hashes.$name) { $same = $false; break }
+        }
+        if ($same) {
+            $values = @{}
+            foreach ($item in $step.PSObject.Properties) {
+                if ('Script', 'Hashes' -cnotcontains $item.Name) { $values[$item.Name] = $item.Value }
+            }
+            $global:LASTEXITCODE = 1
+            & ($stage + '\' + $entry) @values | Out-Null
+            $code = $LASTEXITCODE
+        } else { $code = 3 }
+    }
+    catch { $code = 1 }
+    foreach ($copy in $copies) {
+        try { [IO.File]::SetAttributes($copy, 'Normal'); [IO.File]::Delete($copy) } catch { }
+    }
+    foreach ($folder in $stage, $base, $parent) { try { [IO.Directory]::Delete($folder) } catch { } }
+    return $code
+}
 $failed = 0
 $known = @('power-ac', 'network-card-power', 'tv-discovery-firewall', 'direct-channel-firewall')
 $asked = @('__GRANTS__' -split ',' | Where-Object { $_ })
 $grants = @($asked | Where-Object { $known -ccontains $_ })
 if ($grants.Count -ne $asked.Count) { $failed = $failed -bor 16 }
-# Caminho absoluto: elevado, nada pode ser achado pelo PATH (uma pasta de usuario antes de System32 poria um
-# powercfg.exe qualquer rodando como administrador). A pasta vem do Windows, nao de uma variavel de ambiente.
 $powercfg = [Environment]::SystemDirectory + '\powercfg.exe'
-# Na tomada o PC nao suspende nem hiberna (o agente precisa dele acordado); a tela pode apagar.
 if ($grants -ccontains 'power-ac') {
     & $powercfg /change standby-timeout-ac 0
     if ($LASTEXITCODE -ne 0) { $failed = $failed -bor 1 }
     & $powercfg /change hibernate-timeout-ac 0
     if ($LASTEXITCODE -ne 0) { $failed = $failed -bor 1 }
 }
-# O Windows desliga o adaptador de rede "para economizar energia" e derruba o Wi-Fi. Vale a partir do proximo
-# reinicio do adaptador (nao o reiniciamos aqui para nao derrubar a internet no meio da instalacao).
 if ($grants -ccontains 'network-card-power') {
     try {
         $class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
@@ -1315,7 +1369,6 @@ if ($grants -ccontains 'network-card-power') {
     }
     catch { $failed = $failed -bor 2 }
 }
-# Regra de entrada da descoberta da TV (SSDP, UDP 1900), so em redes privadas ou de dominio e so da propria sub-rede.
 if ($grants -ccontains 'tv-discovery-firewall') {
     try {
         Get-NetFirewallRule -Name 'UniOver-SSDP-In' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
@@ -1323,8 +1376,6 @@ if ($grants -ccontains 'tv-discovery-firewall') {
     }
     catch { $failed = $failed -bor 4 }
 }
-# Canal direto com o celular (WebRTC): UDP de entrada so para o Python do agente. A porta muda a cada conexao, por isso o
-# programa e obrigatorio. Uma regra por conta do Windows, recriada a cada instalacao com o caminho atual.
 $program = '__AGENT_PYTHON__'
 $directRule = '__DIRECT_RULE__'
 if ($program -and $grants -ccontains 'direct-channel-firewall') {
@@ -1341,21 +1392,9 @@ if ($program -and $grants -ccontains 'direct-channel-firewall') {
     }
     catch { $failed = $failed -bor 8 }
 }
-# Servico da tela de bloqueio: o script que o agente conferiu antes do pedido, com os valores como dados (JSON em base64),
-# nunca como codigo. 32 so entra se ele terminou bem: um passo cortado no meio nunca conta como instalado.
 $desktop = '__DESKTOP__'
 if ($desktop) {
-    try {
-        $data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($desktop)) | ConvertFrom-Json
-        $values = @{ Action = 'install' }
-        foreach ($name in @('Source', 'Uv', 'RequesterSid', 'UnlockDevice', 'UnlockKeys')) {
-            if ($data.PSObject.Properties[$name]) { $values[$name] = [string]$data.$name }
-        }
-        $global:LASTEXITCODE = 1
-        & ([string]$data.Script) @values | Out-Null
-        if ($LASTEXITCODE -eq 0) { $failed = $failed -bor 32 }
-    }
-    catch { }
+    switch (Invoke-PinnedStep $desktop) { 0 { $failed += 32 } 3 { $failed += 64 } 4 { $failed += 128 } }
 }
 exit $failed
 '@
@@ -1385,11 +1424,17 @@ exit $failed
     }
     # Um codigo fora da soma das partes (processo encerrado a forca) nao prova nada: conta como falha das duas.
     $code = if ($null -eq $process.ExitCode) { -1 } else { [int]$process.ExitCode }
-    $desktopDone = $code -ge 32 -and $code -lt 64
-    if ($desktopDone) { $code -= 32 }
+    $part = $code -band 224
+    if ($code -lt 0 -or $code -gt 255 -or @(32, 64, 128) -notcontains $part) { $part = 0 }
+    $code -= $part
     if ($Desktop) {
-        $script:desktopLine = if ($desktopDone) { 'O controle funciona tambem na tela de bloqueio.' } else { 'O controle na tela de bloqueio nao foi instalado agora e ficou como estava (veja instalacao.log).' }
-        Write-InstallLog $(if ($desktopDone) { 'Servico da tela de bloqueio instalado.' } else { 'Servico da tela de bloqueio com falha; o motivo fica em ' + (Join-Path $env:ProgramData 'UniOver\desktop-install.log') + '.' })
+        $script:desktopLine = switch ($part) {
+            32 { 'O controle funciona tambem na tela de bloqueio.' }
+            64 { 'Os arquivos do controle na tela de bloqueio mudaram durante o pedido e nada dele foi instalado; rode o instalador de novo.' }
+            128 { 'O controle na tela de bloqueio foi instalado, mas ainda nao confirmou que esta pronto; se ele nao funcionar, reinicie o PC.' }
+            default { 'O controle na tela de bloqueio nao foi instalado agora e ficou como estava (veja instalacao.log).' }
+        }
+        Write-InstallLog $(if ($part -eq 32) { 'Servico da tela de bloqueio instalado.' } elseif ($part) { $script:desktopLine } else { 'Servico da tela de bloqueio com falha; o motivo fica em ' + (Join-Path $env:ProgramData 'UniOver\desktop-install.log') + '.' })
     }
     if (-not $Grants) { return $nothing }
     if ($code -ne 0) { Write-InstallLog ('Ajustes do sistema com falha (codigo ' + $code + ': 1 energia, 2 placa de rede, 4 regra da TV, 8 regra do canal direto, 16 permissao desconhecida recusada).') }

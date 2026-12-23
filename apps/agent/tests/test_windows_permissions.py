@@ -19,6 +19,8 @@ from typing import Any
 
 import pytest
 
+from uniover_agent.adapters.elevated_inputs import step_data
+
 AGENT = Path(__file__).resolve().parents[1]
 INSTALLER = AGENT / "tools" / "install-windows.ps1"
 MANIFEST = AGENT / "tools" / "windows-permissions.json"
@@ -127,6 +129,13 @@ function Start-Process {
     $safe = $text -replace '(?m)^\$powercfg = .*$', '$$powercfg = "Test-PowerCfg"'
     $safe = $safe -replace 'exit \$failed', '$failed'
     if ($safe -eq $text -or $safe -match "powercfg\.exe'") { throw 'stand-ins not applied' }
+    # The copies go to a test folder that this account owns, never to the real %ProgramFiles%.
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    foreach ($swap in @(@("`$root = [Environment]::GetFolderPath('ProgramFiles')",
+                "`$root = `$env:UNIOVER_TEST_PROGRAMS"), @("'S-1-5-32-544'", "'$me'"))) {
+        if (-not $safe.Contains($swap[0])) { throw 'stand-ins not applied' }
+        $safe = $safe.Replace($swap[0], $swap[1])
+    }
     $code = [int](& ([scriptblock]::Create($safe)) | Select-Object -Last 1)
     if ($null -ne $case.exit) { $code = $case.exit }
     $process = [pscustomobject]@{ ExitCode = $code }
@@ -164,7 +173,7 @@ $results | ConvertTo-Json -Depth 4 -Compress
 # Stands in for `install-desktop.ps1`: records what it received and ends as the case says.
 DESKTOP_STAND_IN = r"""
 param([string]$Action, [string]$Source, [string]$Uv, [string]$RequesterSid, [string]$UnlockDevice,
-    [string]$UnlockKeys)
+    [string]$UnlockKeys, [string]$InputsDigest)
 $text = ConvertTo-Json -InputObject $PSBoundParameters -Compress
 [IO.File]::WriteAllText($env:UNIOVER_TEST_RECORD, $text)
 if ($env:UNIOVER_TEST_ENDS -eq 'throws') { throw 'broken' }
@@ -182,6 +191,7 @@ DESKTOP_VALUES = {
     "RequesterSid": "S-1-5-21-1-2-3-1001",
     "UnlockDevice": "pc'; throw 'ran'; '",
     "UnlockKeys": "AAA=,BBB=",
+    "InputsDigest": "f" * 64,
 }
 
 
@@ -235,6 +245,8 @@ DESKTOP_CASES: dict[str, dict[str, Any]] = {
     "desktop-only-declined": {"grants": "off", "declined": True},
     "desktop-fails": {"ends": "1"},
     "desktop-throws": {"ends": "throws"},
+    "desktop-changed": {"changed": True},
+    "desktop-late": {"ends": "4"},
     "system-fails": {"system": "fails"},
     "both-fail": {"system": "fails", "ends": "1"},
     "check-refused": {"plan": ""},
@@ -272,8 +284,14 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     tools = folder / "Jo\u00e3o d'\u00c1vila [x] $(y)"
     tools.mkdir()
     (tools / "install-desktop.ps1").write_text(DESKTOP_STAND_IN, encoding="ascii")
-    values = {**DESKTOP_VALUES, "Script": str(tools / "install-desktop.ps1"), "Extra": "ignored"}
-    plan = base64.b64encode(json.dumps(values).encode()).decode()
+    arguments = [part for name, value in DESKTOP_VALUES.items() for part in (f"-{name}", value)]
+    plan = step_data(tools / "install-desktop.ps1", (), ["-Action", "install", *arguments])
+    # The same step with a script that is no longer the one that was checked.
+    step = json.loads(base64.b64decode(plan))
+    step["Hashes"]["install-desktop.ps1"] = "0" * 64
+    changed = base64.b64encode(json.dumps(step).encode()).decode()
+    programs = folder / "programs"
+    programs.mkdir()
     for name, changes in DESKTOP_CASES.items():
         manifest = MANIFESTS["all-off"] if changes.get("grants") == "off" else SHIPPED
         case = {
@@ -285,6 +303,8 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             "ends": "0",
             "record": str(folder / f"{name}.json"),
         }
+        if changes.get("changed"):
+            case["plan"] = changed
         cases.append({**case, **changes})
     spec = folder / "cases.json"
     spec.write_text(json.dumps(cases), encoding="utf-8")
@@ -296,6 +316,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             **os.environ,
             "UNIOVER_TEST_CASE": str(spec),
             "UNIOVER_TEST_INSTALLER": str(INSTALLER),
+            "UNIOVER_TEST_PROGRAMS": str(programs),
         },
         capture_output=True,
         encoding="utf-8",
@@ -305,6 +326,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         check=False,
     )
     assert done.returncode == 0, done.stderr
+    assert list(programs.iterdir()) == []
     found: dict[str, Any] = json.loads(done.stdout)
     for name in DESKTOP_CASES:
         record = folder / f"{name}.json"
@@ -523,6 +545,27 @@ def test_a_desktop_failure_keeps_the_system_settings(results: dict[str, Any], na
 
 
 @needs_windows
+@pytest.mark.parametrize(
+    ("name", "ran", "words"),
+    [
+        ("desktop-changed", False, ("mudaram durante o pedido", "nada dele foi instalado")),
+        ("desktop-late", True, ("foi instalado, mas ainda nao confirmou", "reinicie o PC")),
+    ],
+)
+def test_changed_files_and_a_late_helper_have_their_own_sentence(
+    results: dict[str, Any], name: str, ran: bool, words: tuple[str, ...]
+) -> None:
+    result = results[name]
+    _asked_once(result, desktop=True)
+    _check(result, IDS)
+    assert result["said"] == [SYSTEM_OK]
+    assert (result["desktop"] is not None) is ran
+    (line,) = {line for line in result["summary"] if words[0] in line}
+    assert all(part in line for part in words)
+    assert DESKTOP_OK not in line
+
+
+@needs_windows
 def test_a_system_failure_keeps_the_desktop_service(results: dict[str, Any]) -> None:
     result = results["system-fails"]
     _asked_once(result, desktop=True)
@@ -561,11 +604,7 @@ def test_an_unknown_end_is_never_told_as_done(results: dict[str, Any], name: str
 
 
 def test_the_desktop_script_takes_every_value_the_request_hands_over() -> None:
-    script = INSTALLER.read_text(encoding="ascii")
-    names = re.search(r"foreach \(\$name in @\((.*?)\)\) \{\n +if \(\$data", script)
-    assert names
     head = (AGENT / "tools" / "install-desktop.ps1").read_text(encoding="ascii").split("\n)\n")[0]
-    assert re.findall(r"'([^']+)'", names[1]) == list(DESKTOP_VALUES)
     assert all(f"[string]${name} = ''" in head for name in DESKTOP_VALUES)
 
 

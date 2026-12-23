@@ -144,3 +144,40 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
           overwrite: true
+
+  # O passo de administrador de verdade: pede a elevação, instala o serviço em `%ProgramFiles%` e o remove. Só aqui, numa
+  # máquina descartável; sem a variável `UNIOVER_ELEVATED_CI` o arquivo inteiro é pulado.
+  agent-windows-elevated:
+    name: agent-windows-elevated
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/agent
+        shell: pwsh
+    steps:
+      - name: Conta e política de elevação do runner
+        working-directory: .
+        run: |
+          whoami /groups
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' |
+            Format-List EnableLUA, ConsentPromptBehaviorAdmin
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: apps/agent/uv.lock
+      - run: uv sync --locked
+      - name: Passo de administrador de verdade
+        env:
+          UNIOVER_ELEVATED_CI: "1"
+          UNIOVER_TEST_TIMEOUT: "400"
+        run: |
+          uv run pytest tests/test_elevated_step_real.py -rs --no-cov -p no:cacheprovider --durations=0 --junitxml=elevated-tests.xml
+          if ($LASTEXITCODE -ne 0) { throw "o passo de administrador falhou (código $LASTEXITCODE)" }
+          [xml]$report = Get-Content -LiteralPath elevated-tests.xml -Raw
+          if ($report.SelectNodes('//testcase').Count -eq 0) { throw 'nenhum teste rodou' }
+          if ($report.SelectNodes('//testcase[skipped]').Count -gt 0) { throw 'testes do passo de administrador foram pulados' }

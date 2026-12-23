@@ -89,7 +89,10 @@ def reader(changes: dict[Path, Security]) -> Callable[[Path], Security]:
 
 
 def script_in(tmp_path: Path) -> Path:
-    return tmp_path / "UniOver" / "app" / "tools" / "install-presence.ps1"
+    script = tmp_path / "UniOver" / "app" / "tools" / "install-presence.ps1"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text("exit 0\n", encoding="ascii")
+    return script
 
 
 def test_a_script_only_this_account_and_the_system_can_change_is_elevated(
@@ -114,9 +117,11 @@ def test_elevated_powershell_does_not_start_in_the_script_folder(
 ) -> None:
     script = script_in(tmp_path)
     seen: list[str] = []
+    lines: list[str] = []
 
     def capture(request: Any) -> int:
         seen.append(request._obj.lpDirectory)
+        lines.append(request._obj.lpParameters)
         return 0
 
     calls: list[str] = []
@@ -130,6 +135,13 @@ def test_elevated_powershell_does_not_start_in_the_script_folder(
     ShellElevator().run(script, ["-Action", "install"])
     assert seen == [str(presence_elevation.powershell_path().parent)]
     assert seen != [str(script.parent)]
+    # Só cópias conferidas rodam elevadas: a pasta do usuário nunca é o script do PowerShell.
+    assert "-File" not in lines[0]
+    assert str(script) not in lines[0]
+    # A trava é a exceção: o script dela já está numa pasta em que só administradores escrevem.
+    ShellElevator(in_place=True).run(script, ["-Lock", "off"])
+    assert "-File" in lines[1]
+    assert str(script) in lines[1]
 
 
 @pytest.mark.parametrize(
