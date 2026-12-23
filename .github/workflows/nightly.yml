@@ -485,35 +485,15 @@ jobs:
       # O SDK do Android já vem na imagem do runner.
       - name: Testes de unidade e de tela
         run: ./gradlew --no-daemon testDebugUnitTest
-      # Com os segredos do repositório o release sai assinado com a chave fixa do projeto (a mesma do build local,
-      # para a TV aceitar a atualização). Sem eles (PR de fora ou de robô, que não recebem segredos) cai na chave de
-      # depuração do runner. O keystore é decodificado num arquivo temporário e apagado ao sair do passo.
-      - name: Montar o APK de release
-        env:
-          TV_KEYSTORE_BASE64: ${{ secrets.UNIOVER_TV_KEYSTORE_BASE64 }}
-          TV_KEYSTORE_PASSWORD: ${{ secrets.UNIOVER_TV_KEYSTORE_PASSWORD }}
-          TV_KEY_ALIAS: ${{ secrets.UNIOVER_TV_KEY_ALIAS }}
-          TV_KEY_PASSWORD: ${{ secrets.UNIOVER_TV_KEY_PASSWORD }}
+      # This job checks that the release build works, so it reads no signing secret and Gradle signs with the debug key of
+      # the runner. The published APK is built, signed with the project key and compared with signing-cert.sha256 by the
+      # launcher job of deploy.yml. Test: .github/scripts/signing-scope.test.mjs.
+      - name: Build the release APK
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Verify the APK signature
         run: |
-          signed=false
-          if [ -n "$TV_KEYSTORE_BASE64" ]; then
-            keystore="$RUNNER_TEMP/uniover-tv.p12"
-            trap 'rm -f "$keystore"' EXIT
-            printf '%s' "$TV_KEYSTORE_BASE64" | base64 -d > "$keystore"
-            export UNIOVER_TV_STORE_FILE="$keystore" UNIOVER_TV_STORE_PASSWORD="$TV_KEYSTORE_PASSWORD"
-            export UNIOVER_TV_KEY_ALIAS="$TV_KEY_ALIAS" UNIOVER_TV_KEY_PASSWORD="$TV_KEY_PASSWORD"
-            signed=true
-          else
-            echo "::notice::Sem segredos de assinatura neste evento: release assinado com a chave de depuração."
-          fi
-          ./gradlew --no-daemon assembleRelease
-          if [ "$signed" = true ]; then
-            apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
-            got="$("$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | sed -n 's/.*certificate SHA-256 digest: *//p' | head -1)"
-            want="$(tr -d "[:space:]" < signing-cert.sha256)"
-            echo "Certificado do APK: $got"
-            test "$got" = "$want" || { echo "::error::o certificado do APK não é o da chave do projeto (signing-cert.sha256)."; exit 1; }
-          fi
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
 
   image:
     name: image
