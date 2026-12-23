@@ -1,3 +1,5 @@
+import { readNativeShell } from '../native/native-shell';
+
 /**
  * Detecção do aparelho e do navegador para a dica de "adicionar à tela de início". Funções puras: recebem o que o
  * navegador informa (`userAgent`, `maxTouchPoints`, `navigator.standalone`, `matchMedia`) e devolvem uma resposta;
@@ -60,7 +62,7 @@ export function isMobileDevice(env: InstallEnvInput): boolean {
 
 /** O app já abriu a partir da tela de início (ou como app instalado): não há o que oferecer. */
 export function isStandalone(env: InstallEnvInput): boolean {
-  if (env.standalone === true) return true;
+  if (env.standalone === true || readNativeShell(env.userAgent) !== null) return true;
   try {
     if (env.matchMedia?.('(display-mode: standalone)').matches === true) return true;
     // O WebKit reporta `fullscreen` em alguns PWAs adicionados à tela inicial (bug 264218). A exceção fica limitada ao

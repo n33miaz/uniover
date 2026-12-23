@@ -87,6 +87,10 @@ describe('install-env', () => {
   });
 
   describe('isStandalone', () => {
+    it('counts the app shell as installed, without any display-mode', () => {
+      expect(isStandalone(env(`${UA.safari17} UniOverApp/1.0.0`))).toBe(true);
+    });
+
     it('navigator.standalone verdadeiro vale', () => {
       expect(isStandalone(env(UA.safari17, { standalone: true }))).toBe(true);
     });

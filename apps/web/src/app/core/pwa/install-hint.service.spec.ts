@@ -85,6 +85,15 @@ describe('InstallHintService', () => {
       expect(create(env).mode()).toBe(expected);
     });
 
+    it('offers nothing inside the app shell', () => {
+      const service = create({ userAgent: `${UA.android} UniOverApp/1.0.0` });
+      window.dispatchEvent(installPromptEvent());
+      expect(service.mode()).toBe('none');
+      expect(service.autoOpenAllowed()).toBe(false);
+      service.open();
+      expect(service.sheet()).toBeNull();
+    });
+
     it('vira native quando o navegador entrega o pedido de instalação, e o guarda sem mostrar o do navegador', () => {
       const service = create({ userAgent: UA.android });
       expect(service.mode()).toBe('android-manual');
