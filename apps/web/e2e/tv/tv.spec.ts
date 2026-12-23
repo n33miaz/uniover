@@ -340,6 +340,28 @@ test.describe('controle: tela única, sem abas', () => {
     await expect(keyboardDialog(page)).toHaveCount(0);
   });
 
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    test(`Teclado opened by address does not light up with the fade-out (${reducedMotion})`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion });
+      await openTv(page, '/tv/teclado');
+      await expect(keyboardDialog(page)).toBeVisible();
+      const keyboard = button(page, 'Teclado');
+      await expect(keyboard).toHaveAttribute('aria-expanded', 'true');
+
+      const transition = await keyboard.evaluate((key) => {
+        const style = getComputedStyle(key, '::after');
+        return { duration: style.transitionDuration, delay: style.transitionDelay };
+      });
+      expect(transition).toEqual(
+        reducedMotion === 'reduce'
+          ? { duration: '0s', delay: '0s' }
+          : { duration: '0.14s, 0.28s', delay: '0s, 0s' },
+      );
+    });
+  }
+
   test('anel, pílulas, botões redondos e demais alvos têm 44 px ou mais', async ({ page }) => {
     await openTv(page);
     const targets = [
