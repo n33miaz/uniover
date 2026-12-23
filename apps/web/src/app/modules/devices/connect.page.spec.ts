@@ -435,6 +435,36 @@ describe('ConnectPage', () => {
     expect(notice.textContent).toContain('Você entrou como Raphael.');
   });
 
+  it('names the account in the expired generic notice once the pending session is confirmed', async () => {
+    vi.useFakeTimers();
+    try {
+      const session = TestBed.inject(SessionState);
+      session.clear('unknown');
+      session.setPending();
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
+      const fixture = TestBed.createComponent(ConnectPage);
+      const el = fixture.nativeElement as HTMLElement;
+
+      // Small steps stop the clock as soon as the notice is drawn, well before it expires.
+      for (let ms = 0; ms < 500 && !el.querySelector('.who p'); ms += 10)
+        await vi.advanceTimersByTimeAsync(10);
+      const notice = el.querySelector('.notices[role="status"] .who p')!;
+      expect(notice.textContent?.trim()).toBe('Você entrou na sua conta.');
+      expect(notice.classList).not.toContain('ui-visually-hidden');
+      await vi.advanceTimersByTimeAsync(240);
+      expect(notice.classList).toContain('ui-visually-hidden');
+
+      signIn();
+      await vi.advanceTimersByTimeAsync(20);
+
+      expect(texts(el, '.notices .who p')).toEqual(['Você entrou como Raphael.']);
+      expect(el.querySelector('.notices .who p')).toBe(notice);
+      expect(notice.classList).toContain('ui-visually-hidden');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('puts every notice into a live region that was already on the page', async () => {
     signIn();
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS);
