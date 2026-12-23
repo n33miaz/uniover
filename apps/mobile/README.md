@@ -25,6 +25,14 @@ exposes it to the site's origin and the packaged offline page only; on a WebView
 plugin refuses to save. From Android 10 the file goes to Downloads; on 8 and 9 it goes to the app's own folder and
 the share sheet opens. No permission is requested.
 
+## Sharing into the app
+
+The app is in the Android share sheet for plain text. `MainActivity` opens the site's own share page, the one the web
+manifest declares as `share_target`, with the shared title and text; a text that is only a link goes as `url`.
+`ShareRules` treats the share as untrusted: other types, files and extras are ignored, each field is cut at the web
+limit and encoded, and the address is always on the site origin. The JVM tests compare the path, the parameter names
+and the limit with the web sources.
+
 ## Test and build
 
 ```sh
@@ -51,6 +59,8 @@ debug key.
 | User agent token | ` UniOverApp/<VERSION>` | `capacitor.config.js` (`android.appendUserAgent`) |
 | Passkeys in the WebView | `true` | `android/app/src/main/res/values/bools.xml` (`passkeys_in_webview`) |
 | Largest file saved from the site | 20 MB | `NATIVE_SAVE_MAX_BYTES` (web) |
+| Share page | `/videos/compartilhar` | `ShareRules.SHARE_PATH`, same as `share_target` in the web manifest |
+| Longest shared field | 4096 characters | `ShareRules.MAX_FIELD_LENGTH`, same as `MAX_SHARE_PARAM_LENGTH` (web) |
 | Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
 
 Changing the origin also means updating the three addresses in `android/app/src/main/res/xml/shortcuts.xml`
