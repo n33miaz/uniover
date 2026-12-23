@@ -42,6 +42,11 @@ export const routes: Routes = [
     loadComponent: () => import('./modules/landing/landing.page').then((m) => m.LandingPage),
   },
   {
+    // How to install the app on each system: public, outside the shell and with no guard.
+    path: 'instalar',
+    loadComponent: () => import('./modules/install/install.page').then((m) => m.InstallPage),
+  },
+  {
     // O convite chega por link, sem sessão: fica fora da casca e do guarda de login.
     path: 'convite',
     loadComponent: () => import('./core/auth/accept-invite.page').then((m) => m.AcceptInvitePage),

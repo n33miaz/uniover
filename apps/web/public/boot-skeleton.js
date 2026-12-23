@@ -82,7 +82,7 @@
   else if (p === '/redefinir-senha') v = 'auth-reset';
   else if (p === '/convite') v = 'auth-invite';
   else if (p === '/boas-vindas') v = 'auth-welcome';
-  else if (p === '/conectar' || p === '/conhecer') v = 'devices-connect';
+  else if (p === '/conectar' || p === '/conhecer' || p === '/instalar') v = 'devices-connect';
   // A raiz num aparelho sem conta é a apresentação: o desenho da Início não aparece antes dela (ver `boot-variant.ts`).
   try {
     if (p === '/' && !localStorage.getItem('uniover.account-id')) v = 'devices-connect';
