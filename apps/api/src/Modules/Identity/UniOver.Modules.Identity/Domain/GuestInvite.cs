@@ -32,6 +32,9 @@ public sealed class GuestInvite
     /// </summary>
     public const int LabelMaxLength = DisplayNameRules.MaxLength;
 
+    /// <summary>How many different TVs one invite can share.</summary>
+    public const int MaxTvs = 20;
+
     // Para o EF Core materializar a linha.
     private GuestInvite()
     {
@@ -68,7 +71,11 @@ public sealed class GuestInvite
     /// </summary>
     public string[] Permissions { get; private set; } = [];
 
+    /// <summary>The TVs to share with the new account. Only ids: whose they are is the TV module's answer (ADR 0043).</summary>
+    public Guid[] TvIds { get; private set; } = [];
+
     /// <param name="permissions">Nulo = o modelo "só controle da TV" (<see cref="PermissionRules.TvControlOnly"/>).</param>
+    /// <param name="tvIds">TVs to share, already checked with the TV module. Null or empty = none; repeated ids count once.</param>
     /// <exception cref="ArgumentException">Nome ou lista de permissões fora das regras.</exception>
     public static GuestInvite Create(
         Guid createdBy,
@@ -76,7 +83,8 @@ public sealed class GuestInvite
         byte[] tokenHash,
         DateTimeOffset now,
         TimeSpan validFor,
-        IReadOnlyCollection<string>? permissions = null)
+        IReadOnlyCollection<string>? permissions = null,
+        IReadOnlyCollection<Guid>? tvIds = null)
     {
         ArgumentNullException.ThrowIfNull(tokenHash);
         if (validFor <= TimeSpan.Zero)
@@ -91,6 +99,12 @@ public sealed class GuestInvite
             throw new ArgumentException("Permissões fora das regras.", nameof(permissions));
         }
 
+        Guid[] tvs = [.. (tvIds ?? []).Distinct()];
+        if (tvs.Length > MaxTvs || (tvs.Length > 0 && !GrantsTvModule(checkedPermissions.Permissions)))
+        {
+            throw new ArgumentException("TVs fora das regras do convite.", nameof(tvIds));
+        }
+
         return new GuestInvite
         {
             Id = IdGenerator.NewId(),
@@ -101,7 +115,15 @@ public sealed class GuestInvite
             CreatedAt = now,
             ExpiresAt = now + validFor,
             Permissions = [.. checkedPermissions.Permissions],
+            TvIds = tvs,
         };
+    }
+
+    /// <summary>Sharing a TV only makes sense with an account that can open the TV module.</summary>
+    public static bool GrantsTvModule(IReadOnlyCollection<string> permissions)
+    {
+        ArgumentNullException.ThrowIfNull(permissions);
+        return permissions.Contains(AccessPermissions.TvModule, StringComparer.Ordinal);
     }
 
     /// <summary>O nome já normalizado pelas regras do nome de exibição; nulo se vazio, grande demais ou com caractere proibido.</summary>

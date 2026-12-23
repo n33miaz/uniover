@@ -2888,6 +2888,16 @@
               "null",
               "array"
             ]
+          },
+          "tvIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -3788,6 +3798,16 @@
           },
           "status": {
             "type": "string"
+          },
+          "tvIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "usedAt": {
             "format": "date-time",

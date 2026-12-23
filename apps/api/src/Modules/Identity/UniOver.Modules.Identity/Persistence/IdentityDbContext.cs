@@ -234,6 +234,9 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             // O padrão da coluna (o modelo "só controle da TV") só existe no banco, na migration: serve aos convites que já
             // existiam e ao código antigo durante a publicação. O código novo sempre grava a lista de forma explícita.
             e.Property(x => x.Permissions).HasColumnType("text[]").IsRequired();
+
+            // As with the permissions, the default (no TV) exists only in the database.
+            e.Property(x => x.TvIds).HasColumnType("uuid[]").IsRequired();
             e.HasIndex(x => x.CreatedBy);
 
             // Sem FK de propósito: quem criou e quem aceitou são contas, e a trilha do convite sobrevive à exclusão manual delas.

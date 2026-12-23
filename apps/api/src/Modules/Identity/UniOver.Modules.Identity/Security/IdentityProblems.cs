@@ -136,6 +136,29 @@ internal static class IdentityProblems
             title: "Há convites pendentes demais. Revogue algum antes de criar outro.",
             type: ProblemDetailsExtensions.TypeBase + TooManyInvitesType);
 
+    public const string InviteTvsNeedModuleType = "invite-tvs-need-module";
+    public const string InviteTvUnavailableType = "invite-tv-unavailable";
+
+    /// <summary>TVs to share in an invite that does not grant the TV module.</summary>
+    public static IResult InviteTvsNeedModule() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "Para compartilhar uma TV, o convite precisa dar acesso ao módulo da TV.",
+            type: ProblemDetailsExtensions.TypeBase + InviteTvsNeedModuleType);
+
+    /// <summary>A TV of another account, a removed one or one that never existed: the same answer, so none can be told apart.</summary>
+    public static IResult InviteTvUnavailable() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "Uma das TVs escolhidas não pode ser compartilhada. Atualize a lista e escolha de novo.",
+            type: ProblemDetailsExtensions.TypeBase + InviteTvUnavailableType);
+
+    public static IResult TooManyInviteTvs() =>
+        ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
+        {
+            ["tvIds"] = [$"Escolha até {GuestInvite.MaxTvs} TVs por convite."],
+        });
+
     public static IResult InviteNotPending() =>
         Results.Problem(
             statusCode: StatusCodes.Status409Conflict,

@@ -123,6 +123,14 @@ internal sealed class AcceptGuestInviteHandler(
             await events.PublishAsync(new GuestModulesGranted(IdGenerator.NewId(), now, user.Id, modules), cancellationToken);
         }
 
+        // The TVs of the invite leave the same way: the account never exists without the notice, and the TV module, which checks
+        // again whose they are, gets it repeated until it works.
+        if (invite.TvIds.Length > 0 && GuestInvite.GrantsTvModule(permissions.Permissions))
+        {
+            await events.PublishAsync(
+                new GuestInviteTvsShared(IdGenerator.NewId(), now, user.Id, invite.CreatedBy, invite.TvIds), cancellationToken);
+        }
+
         try
         {
             await db.SaveChangesAsync(cancellationToken);

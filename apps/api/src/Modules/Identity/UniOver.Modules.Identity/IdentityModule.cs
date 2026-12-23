@@ -91,6 +91,8 @@ public static class IdentityModule
         services.AddModuleOutbox<IdentityDbContext>(Name, IdentityDbContext.SchemaName);
         services.AddIntegrationEvent<UniOver.Modules.Identity.Contracts.GuestModulesGranted>(
             UniOver.Modules.Identity.Contracts.GuestModulesGranted.EventType);
+        services.AddIntegrationEvent<UniOver.Modules.Identity.Contracts.GuestInviteTvsShared>(
+            UniOver.Modules.Identity.Contracts.GuestInviteTvsShared.EventType);
 
         // Cada escrita reenviável usa uma chave no schema identity; a ponte mantém o filtro HTTP sem referência ao EF.
         services.AddIdempotencyStore<IdentityDbContext>();

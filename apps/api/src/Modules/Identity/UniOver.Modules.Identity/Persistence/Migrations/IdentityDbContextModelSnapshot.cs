@@ -365,6 +365,11 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("token_hash");
 
+                    b.PrimitiveCollection<Guid[]>("TvIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("tv_ids");
+
                     b.Property<DateTimeOffset?>("UsedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("used_at");
