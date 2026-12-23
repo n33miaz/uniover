@@ -174,8 +174,11 @@ def with_defect(files: dict[str, bytes], name: str) -> dict[str, bytes]:
 
 
 def next_variant(files: dict[str, bytes]) -> dict[str, bytes]:
-    """A candidata seguinte: a mesma árvore mais um arquivo, só para ter outro conteúdo."""
-    return {**files, f"{AGENT_REL}/DRILL-NEXT.txt": b"candidata seguinte do ensaio\n"}
+    """A candidata seguinte: a mesma árvore com mais uma linha num arquivo do ensaio.
+
+    Cada passo muda o conteúdo: o agente não instala um commit com os arquivos que já usa."""
+    name = f"{AGENT_REL}/DRILL-NEXT.txt"
+    return {**files, name: files.get(name, b"") + b"candidata seguinte do ensaio\n"}
 
 
 def offline_variant(files: dict[str, bytes]) -> dict[str, bytes]:
@@ -532,6 +535,9 @@ def visible_windows() -> list[tuple[int, int, str, str]]:
 # de 1 µs. A tolerância de 1 ms cobre isso e fica muito abaixo do tempo em que um PID reaproveitado
 # nasce depois do dono anterior (no mínimo milissegundos, na prática segundos).
 SAME_CREATION_TICKS = 10_000
+# Amostras seguidas sem referência que reprovam: um processo que sai entre a lista e a leitura da
+# criação fica ilegível numa só, e a amostra seguinte já não o traz.
+LOST_REFERENCE_SAMPLES = 3
 
 
 def same_process(created_a: int, created_b: int) -> bool:
@@ -594,6 +600,7 @@ class WindowWatch:
         self.seeds: set[tuple[int, int]] = set()  # todos os já vistos (inclusive os que saíram)
         self.live: set[tuple[int, int]] = set()  # os vivos na última leitura do rastreador
         self.lost_reference: list[str] = []
+        self._lost_in_a_row = 0
         self.offenders: dict[tuple[int, str, str], str] = {}
         self.suspects: dict[tuple[int, str, str], str] = {}
         self._baseline = {w[0] for w in visible_windows()}
@@ -621,17 +628,20 @@ class WindowWatch:
     def check_reference(self, table: dict[int, tuple[int, str, int]]) -> None:
         """O vigia só fica sem referência quando o PID de um processo rastreado existe e a criação
         dele não bate nem com um processo mais novo: ilegível (0) ou mais antiga que a rastreada.
-        Aí ele não enxerga mais a árvore, e isso reprova o ensaio em vez de passar em silêncio.
+        Aí ele não enxerga mais a árvore, e isso reprova o ensaio em vez de passar em silêncio,
+        desde que se repita em `LOST_REFERENCE_SAMPLES` amostras seguidas.
         PID reaproveitado por um processo mais novo é o rastreado que saiu (não é perda)."""
         present = {key for key in self.live if key[0] in table}
         if not present or live_seeds(table, present):
+            self._lost_in_a_row = 0
             return
         broken = [
             f"pid {pid} {table[pid][1]} criacao lida {table[pid][2]} rastreada {created}"
             for pid, created in sorted(present)
             if table[pid][2] <= 0 or table[pid][2] < created - SAME_CREATION_TICKS
         ]
-        if broken:
+        self._lost_in_a_row = self._lost_in_a_row + 1 if broken else 0
+        if self._lost_in_a_row >= LOST_REFERENCE_SAMPLES:
             self.lost_reference.append("; ".join(broken))
 
     def sample(self) -> None:
