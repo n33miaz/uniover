@@ -29,13 +29,14 @@ import stat
 import sys
 import threading
 import time
-from base64 import b64decode, b64encode
+from base64 import b64decode
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, Final, Literal
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from uniover_agent.adapters import elevated_inputs
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
     LOCK_OFF,
@@ -115,6 +116,10 @@ SERVICE_PRIVILEGES: Final = (
     "SeIncreaseQuotaPrivilege",
 )
 _WINDOWS_ONLY: Final = "O serviço do desktop seguro só existe no Windows."
+_HELPER_LATE: Final = (
+    "O controle na tela de bloqueio foi instalado, mas ainda não confirmou que está pronto. "
+    "Se ele não funcionar, reinicie o PC."
+)
 _DECLINED: Final = "Permissão recusada. Nada mudou neste PC."
 
 
@@ -531,10 +536,12 @@ def _script() -> Path:
     return agent_source_dir() / "tools" / SCRIPT_NAME
 
 
-def _default_elevator(loaded: tuple[str, ...] = ELEVATED_SCRIPTS) -> Elevator:
+def _default_elevator(
+    loaded: tuple[str, ...] = ELEVATED_SCRIPTS, *, in_place: bool = False
+) -> Elevator:
     from uniover_agent.adapters.presence_elevation import ShellElevator  # noqa: PLC0415
 
-    return ShellElevator(loaded)
+    return ShellElevator(loaded, in_place=in_place)
 
 
 def _requester_sid() -> str:
@@ -601,6 +608,18 @@ async def _install_step(load: LoadCandidates) -> tuple[ElevatedStep, bool] | Non
     return ElevatedStep(_script(), arguments), first
 
 
+def _with_digest(step: ElevatedStep) -> ElevatedStep | None:
+    """O passo com o resumo do que ele vai instalar; sem conseguir calculá-lo, avisa e não há
+    passo."""
+    values = dict(zip(step.arguments[::2], step.arguments[1::2], strict=True))
+    try:
+        digest = elevated_inputs.inputs_digest(values["-Source"], values["-Uv"])
+    except (OSError, elevated_inputs.InputsError) as exc:
+        print(f"Não pedi a permissão de administrador: {exc}.", file=sys.stderr)
+        return None
+    return ElevatedStep(step.script, (*step.arguments, "-InputsDigest", digest))
+
+
 async def plan(*, load: LoadCandidates = load_candidates) -> int:
     """O passo de `install` para o instalador automático, sem pedir elevação: uma linha com os
     valores em JSON e base64. As conferências de antes do UAC são feitas aqui; recusado, não há
@@ -618,13 +637,19 @@ async def plan(*, load: LoadCandidates = load_candidates) -> int:
     if refusal is not None:
         print(f"Passo de administrador recusado: {refusal}.", file=sys.stderr)
         return EXIT_FAILURE
-    names = (name.removeprefix("-") for name in step.arguments[::2])
-    values = {**dict(zip(names, step.arguments[1::2], strict=True)), "Script": str(step.script)}
-    print(PLAN_PREFIX + b64encode(json.dumps(values).encode()).decode())
+    pinned = _with_digest(step)
+    if pinned is None:
+        return EXIT_FAILURE
+    try:
+        data = elevated_inputs.step_data(pinned.script, ELEVATED_SCRIPTS, pinned.arguments)
+    except (OSError, elevated_inputs.InputsError) as exc:
+        print(f"Passo de administrador recusado: {exc}.", file=sys.stderr)
+        return EXIT_FAILURE
+    print(PLAN_PREFIX + data)
     return EXIT_OK
 
 
-async def install(
+async def install(  # noqa: PLR0911 - um retorno por desfecho
     *, elevator: Elevator | None = None, load: LoadCandidates = load_candidates
 ) -> int:
     """Instala (ou reinstala) o serviço do desktop seguro. Um pedido de UAC; recusado, nada muda."""
@@ -634,7 +659,10 @@ async def install(
     prepared = await _install_step(load)
     if prepared is None:
         return EXIT_FAILURE
-    step, first = prepared
+    first = prepared[1]
+    step = _with_digest(prepared[0])
+    if step is None:
+        return EXIT_FAILURE
     print("O Windows vai pedir permissão de administrador para o controle na tela de bloqueio.")
     result = await _elevated(step, elevator or _default_elevator())
     outcome = result.outcome
@@ -648,6 +676,12 @@ async def install(
     if outcome == "cancelled":
         print(_DECLINED)
         return EXIT_DECLINED
+    if result.exit_code == elevated_inputs.EXIT_HELPER_LATE:
+        print(_HELPER_LATE)
+        return EXIT_OK
+    if result.exit_code == elevated_inputs.EXIT_CHANGED:
+        print(elevated_inputs.CHANGED_TEXT, file=sys.stderr)
+        return EXIT_FAILURE
     print(f"A instalação não terminou. Veja {_install_log()}.", file=sys.stderr)
     return EXIT_FAILURE
 
@@ -658,13 +692,17 @@ async def uninstall(*, elevator: Elevator | None = None) -> int:
         return EXIT_FAILURE
     print("O Windows vai pedir permissão de administrador para tirar o serviço.")
     step = ElevatedStep(_script(), ("-Action", "uninstall"))
-    outcome = (await _elevated(step, elevator or _default_elevator(UNINSTALL_SCRIPTS))).outcome
+    result = await _elevated(step, elevator or _default_elevator(UNINSTALL_SCRIPTS))
+    outcome = result.outcome
     if outcome == "ok":
         print("Serviço do desktop seguro removido.")
         return EXIT_OK
     if outcome == "cancelled":
         print(_DECLINED)
         return EXIT_DECLINED
+    if result.exit_code == elevated_inputs.EXIT_CHANGED:
+        print(elevated_inputs.CHANGED_TEXT, file=sys.stderr)
+        return EXIT_FAILURE
     print(f"A remoção não terminou. Veja {_install_log()}.", file=sys.stderr)
     return EXIT_FAILURE
 
@@ -723,7 +761,8 @@ async def lock(  # noqa: PLR0911 - um retorno por desfecho
             return EXIT_FAILURE
         arguments += ("-Device", candidates.device, "-Keys", ",".join(candidates.keys))
     print("O Windows vai pedir permissão de administrador para a trava da tela de bloqueio.")
-    result = await _elevated(ElevatedStep(script, arguments), elevator or _default_elevator())
+    shell = elevator or _default_elevator(in_place=True)
+    result = await _elevated(ElevatedStep(script, arguments), shell)
     if result.outcome == "ok":
         _tell_tray(state)
         print(f"Trava da tela de bloqueio {'ligada' if state == 'on' else 'desligada'}.")

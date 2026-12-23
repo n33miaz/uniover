@@ -22,6 +22,8 @@ param(
     [string]$ApiUrl = '',
     [string]$AgentId = '',
     [string]$Uv = '',
+    # O resumo que o processo do usuario calculou (elevated_inputs.py); sem ele nada e instalado.
+    [string]$InputsDigest = '',
     [string]$PythonVersion = '3.14',
     [int]$ServiceWaitSeconds = 30,
     [switch]$AllowInsecure
@@ -36,8 +38,8 @@ $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('Progra
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# O processo elevado herda o ambiente do usuario: nenhuma variavel UV_* dele muda o que o uv faz aqui.
-foreach ($variable in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*' })) {
+# O processo elevado herda o ambiente do usuario: nenhuma variavel UV_* dele, nem um ambiente virtual ativo, muda o que o uv faz.
+foreach ($variable in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*' -or $_.Name -eq 'VIRTUAL_ENV' })) {
     [Environment]::SetEnvironmentVariable($variable.Name, $null, 'Process')
 }
 
@@ -88,6 +90,10 @@ $PreviousSuffix = '.previous'
 # Marca uma troca em andamento: se a execucao morrer no meio, a proxima sabe que o *.previous e a copia que funcionava.
 $PendingMarker = 'install.pending'
 $script:RecoveryIncomplete = $false
+# Saidas alem de 0 e 1 (as mesmas de elevated_inputs.py): os arquivos mudaram; instalado sem o ajudante confirmar.
+$InputsChangedExit = 3
+$HelperLateExit = 4
+$ExitCode = 0
 $ProgramParts = @('app', 'python')
 # Scripts de tools que um passo elevado posterior roda da copia protegida, ...\app\tools (so o desktop seguro tem algum).
 # Dentro de app: entram na mesma troca, volta e remocao do codigo.
@@ -511,16 +517,50 @@ function Copy-UvToProgram {
     return $copy
 }
 
+function Get-CodeFiles([string]$Root, [string]$Relative) {
+    # Caminhos com /, a partir de $Root. O __pycache__ fica de fora: o agente grava nele a qualquer momento.
+    foreach ($entry in @(Get-ChildItem -LiteralPath (Join-Path $Root $Relative) -Force)) {
+        $name = $Relative + '/' + $entry.Name
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "'$($entry.FullName)' e um link" }
+        if (-not $entry.PSIsContainer) { $name } elseif ($entry.Name -cne '__pycache__') { Get-CodeFiles $Root $name }
+    }
+}
+
+function Copy-AgentCode([string]$App) {
+    foreach ($name in @('pyproject.toml', 'uv.lock')) { [IO.File]::Copy((Join-Path $Source $name), (Join-Path $App $name), $false) }
+    $from = Join-Path $Source 'src'
+    foreach ($name in @(Get-CodeFiles $from 'uniover_agent')) {
+        $copy = Join-Path $App $name
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $copy)) | Out-Null
+        [IO.File]::Copy((Join-Path $from $name), $copy, $false)
+    }
+}
+
+function Get-InputsDigest([string]$App, [string]$UvFile) {
+    # O mesmo de inputs_digest (elevated_inputs.py), calculado sobre as copias.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $files = @{ 'uv.exe' = $UvFile; 'pyproject.toml' = (Join-Path $App 'pyproject.toml'); 'uv.lock' = (Join-Path $App 'uv.lock') }
+    foreach ($name in @(Get-CodeFiles $App 'uniover_agent')) { $files['src/' + $name] = Join-Path $App $name }
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $files.Keys) {
+        $hash = $sha.ComputeHash([IO.File]::ReadAllBytes($files[$name]))
+        $lines.Add([BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant() + '  ' + $name + "`n")
+    }
+    $lines.Sort([StringComparer]::Ordinal)
+    $all = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($lines -join ''))
+    return [BitConverter]::ToString($all).Replace('-', '').ToLowerInvariant()
+}
+
 function Copy-ProtectedScripts([string]$App) {
     # Usuarios so leem. A ACL entra antes dos arquivos, que a herdam, e o resultado e conferido: um script que outra conta
-    # possa mudar nao fica instalado.
+    # possa mudar nao fica instalado. Eles vem da pasta deste script, ja conferida, e nunca de $Source.
     if ($ProtectedScripts.Count -eq 0) { return }
     $folder = Join-Path $App $ScriptsFolder
     New-Item -ItemType Directory -Path $folder | Out-Null
     Set-ProtectedAcl $folder @((New-Rule $AdminsSid 'FullControl'), (New-Rule $SystemSid 'FullControl'), (New-Rule $UsersSid 'ReadAndExecute'))
     $copies = @(foreach ($name in $ProtectedScripts) {
         $copy = Join-Path $folder $name
-        [IO.File]::Copy((Join-Path (Join-Path $Source $ScriptsFolder) $name), $copy, $false)
+        [IO.File]::Copy((Join-Path $PSScriptRoot $name), $copy, $false)
         $copy
     })
     foreach ($path in (@($folder) + $copies)) {
@@ -537,9 +577,7 @@ function Install-Runtime {
     $python = Join-Path $ProgramRoot 'python'
     Remove-ProgramFolder $app
     New-Item -ItemType Directory -Path $app -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $Source 'src\uniover_agent') -Destination $app -Recurse -Force
-    Copy-Item -LiteralPath (Join-Path $Source 'pyproject.toml') -Destination $app -Force
-    Copy-Item -LiteralPath (Join-Path $Source 'uv.lock') -Destination $app -Force
+    Copy-AgentCode $app
     Copy-ProtectedScripts $app
 
     $env:UV_PYTHON_INSTALL_DIR = $python
@@ -548,12 +586,18 @@ function Install-Runtime {
     Push-Location -LiteralPath $ProgramRoot
     try {
         $uvCopy = Copy-UvToProgram
+        # Antes de o uv rodar pela primeira vez: so seguem os bytes conferidos antes do pedido.
+        if ((Get-InputsDigest $app $uvCopy) -cne $InputsDigest) {
+            $script:ExitCode = $InputsChangedExit
+            throw 'os arquivos do agente mudaram durante o pedido'
+        }
         Invoke-Checked 'uv python install' $uvCopy @('python', 'install', $PythonVersion, '--no-bin', '--no-registry', '--no-config') | Out-Null
         $found = (Invoke-Checked 'uv python find' $uvCopy @('python', 'find', '--managed-python', '--no-project', '--no-config', $PythonVersion)).Trim()
         $py = [IO.Path]::GetFullPath($found)
         if (-not $py.StartsWith($python + '\') -or -not (Test-Path -LiteralPath $py)) { throw "Python fora da pasta do servico: '$py'" }
         $requirements = Join-Path $ProgramRoot 'requirements.txt'
-        Invoke-Checked 'uv export' $uvCopy @('export', '--project', $app, '--frozen', '--no-dev', '--no-emit-project', '--no-header', '--no-config', '--format', 'requirements-txt', '--output-file', $requirements) | Out-Null
+        # O grapheme so existe em codigo-fonte, que nunca e compilado como administrador; so o menu da bandeja o usa.
+        Invoke-Checked 'uv export' $uvCopy @('export', '--project', $app, '--frozen', '--no-dev', '--no-emit-project', '--no-emit-package', 'grapheme', '--no-header', '--no-config', '--format', 'requirements-txt', '--output-file', $requirements) | Out-Null
         # A lista exportada ja e completa e fixa (o uv.lock deixa o `av` de fora); `--no-deps` impede resolver de novo.
         Invoke-Checked 'uv pip install' $uvCopy @('pip', 'install', '--python', $py, '--system', '--break-system-packages', '--require-hashes', '--only-binary', ':all:', '--no-deps', '--no-config', '-r', $requirements) | Out-Null
     } finally {
@@ -671,6 +715,7 @@ function Undo-Install($PreviousBinary, [string[]]$Saved) {
     $restored = [bool](Restore-Installation $Saved) -and -not $script:RecoveryIncomplete
     if (-not $restored) {
         # Com a copia anterior incompleta, subir o servico anterior o poria no ar sobre arquivos parciais.
+        $script:ExitCode = 0
         Write-Log 'instalacao anterior nao voltou por inteiro; servico anterior nao iniciado'
         return
     }
@@ -680,11 +725,13 @@ function Undo-Install($PreviousBinary, [string[]]$Saved) {
         Start-PreviousService
         Write-Log 'servico anterior de volta'
     } catch {
+        $script:ExitCode = 0
         Write-Log ('servico anterior nao voltou: ' + $_.Exception.Message)
     }
 }
 
 function Install-Presence {
+    if ($InputsDigest -cnotmatch '^[0-9a-f]{64}$') { throw 'InputsDigest ausente ou fora do formato' }
     Assert-InstallArguments
     $previousBinary = Get-ServiceBinary
     $saved = New-Object System.Collections.Generic.List[string]
@@ -749,5 +796,6 @@ try {
     exit 0
 } catch {
     Write-Log ("falhou: " + $_.Exception.Message)
+    if ($ExitCode) { exit $ExitCode }
     exit 1
 }

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
+from uniover_agent.adapters import elevated_inputs
 from uniover_agent.ports.presence import ElevationResult
 
 _SEE_MASK_NOCLOSEPROCESS: Final = 0x00000040
@@ -328,10 +329,19 @@ def _allowed(advapi: Any, dacl: int) -> tuple[tuple[str, int], ...]:
 
 
 class ShellElevator:
-    """Implementa `Elevator` no Windows. `loaded`: os scripts da mesma pasta que o iniciado usa."""
+    """Implementa `Elevator` no Windows. `loaded`: os scripts da mesma pasta que o iniciado usa.
+    Só cópias conferidas rodam elevadas; com `in_place`, o próprio script, que já tem de estar numa
+    pasta em que só administradores escrevem."""
 
-    def __init__(self, loaded: Sequence[str] = ()) -> None:
+    def __init__(self, loaded: Sequence[str] = (), *, in_place: bool = False) -> None:
         self._loaded = tuple(loaded)
+        self._in_place = in_place
+
+    def _parameters(self, script: Path, arguments: list[str]) -> str:
+        if self._in_place:
+            return build_parameters(script, arguments)
+        data = elevated_inputs.step_data(script, self._loaded, arguments)
+        return elevated_inputs.pinned_parameters(data)
 
     def run(self, script: Path, arguments: list[str]) -> ElevationResult:
         if sys.platform != "win32":
@@ -348,7 +358,8 @@ class ShellElevator:
             return ElevationResult("failed")
         try:
             powershell = powershell_path()
-        except OSError as failure:
+            parameters = self._parameters(script, arguments)
+        except (OSError, elevated_inputs.InputsError) as failure:
             _log.error("passo elevado recusado: %s", failure)
             print(f"Não pedi a permissão de administrador: {failure}.", file=sys.stderr)
             return ElevationResult("failed")
@@ -367,7 +378,7 @@ class ShellElevator:
         info.fMask = _SEE_MASK_NOCLOSEPROCESS | _SEE_MASK_NOASYNC
         info.lpVerb = "runas"
         info.lpFile = str(powershell)
-        info.lpParameters = build_parameters(script, arguments)
+        info.lpParameters = parameters
         info.lpDirectory = str(powershell.parent)
         info.nShow = _SW_HIDE
         if not shell.ShellExecuteExW(ctypes.byref(info)):

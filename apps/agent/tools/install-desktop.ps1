@@ -22,6 +22,7 @@ param(
     [string]$Source = '',
     [string]$Uv = '',
     [string]$RequesterSid = '',
+    [string]$InputsDigest = '',
     # So candidatos, sem confianca: vao para a janela de unlock-trust.ps1, que os confere com o codigo digitado.
     [string]$UnlockDevice = '',
     [string]$UnlockKeys = '',
@@ -35,7 +36,7 @@ $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('Progra
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-. (Join-Path $PSScriptRoot 'install-presence.ps1') -Action $Action -Source $Source -Uv $Uv -PythonVersion $PythonVersion -ServiceWaitSeconds $ServiceWaitSeconds
+. (Join-Path $PSScriptRoot 'install-presence.ps1') -Action $Action -Source $Source -Uv $Uv -InputsDigest $InputsDigest -PythonVersion $PythonVersion -ServiceWaitSeconds $ServiceWaitSeconds
 
 $ServiceName = 'UniOverDesktop'
 $DisplayName = 'UniOver - tela de bloqueio'
@@ -250,7 +251,12 @@ function Install-Desktop {
     $offset = 0
     if (Test-Path -LiteralPath $HelperLog) { $offset = (Get-Item -LiteralPath $HelperLog).Length }
     Install-Presence
-    Confirm-Helper $offset
+    # O servico ja esta no ar: um ajudante calado nao desfaz nada, so sai com codigo proprio e sem abrir a janela da trava.
+    try { Confirm-Helper $offset } catch {
+        Write-Log ('servico instalado, ajudante sem confirmar: ' + $_.Exception.Message)
+        $script:ExitCode = $HelperLateExit
+        return
+    }
     if ($first -and $UnlockDevice -and $UnlockKeys) { Invoke-FirstUnlock }
 }
 
@@ -422,8 +428,9 @@ try {
     Write-Log "inicio: $Action (desktop seguro)"
     if ($Action -eq 'install') { Install-Desktop } else { Uninstall-Presence }
     Write-Log "fim: $Action (desktop seguro)"
-    exit 0
+    exit $ExitCode
 } catch {
     Write-Log ("falhou: " + $_.Exception.Message)
+    if ($ExitCode) { exit $ExitCode }
     exit 1
 }

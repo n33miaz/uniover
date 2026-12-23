@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from uniover_agent import main as main_module
+from uniover_agent.adapters import elevated_inputs
 from uniover_agent.adapters.fakes import FakeSecretStore
 from uniover_agent.composition import presence as presence_module
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_NOT_PAIRED, EXIT_OK
@@ -59,10 +60,21 @@ class FakeHandoff:
         self.discarded += 1
 
 
+def agent_folder(root: Path) -> Path:
+    """A folder with the files whose digest goes with the installation."""
+    for name in ("uv.exe", "pyproject.toml", "uv.lock", "src/uniover_agent/main.py"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(name, encoding="ascii")
+    return root
+
+
 @pytest.fixture
-def on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+def on_windows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    folder = agent_folder(tmp_path / "agent folder")
     monkeypatch.setattr(presence_module, "is_windows", lambda: True)
-    monkeypatch.setattr(presence_module, "find_uv", lambda: r"C:\uv\uv.exe")
+    monkeypatch.setattr(presence_module, "agent_source_dir", lambda: folder)
+    monkeypatch.setattr(presence_module, "find_uv", lambda: str(folder / "uv.exe"))
+    return folder
 
 
 def paired() -> tuple[Settings, FakeSecretStore]:
@@ -71,9 +83,8 @@ def paired() -> tuple[Settings, FakeSecretStore]:
     return Settings(api_url="https://api.exemplo.com", agent_id=AGENT_ID), store
 
 
-@pytest.mark.usefixtures("on_windows")
 async def test_install_passes_paths_and_ids_but_never_a_token(
-    capsys: pytest.CaptureFixture[str],
+    on_windows: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     settings, store = paired()
     elevator, api, handoff = FakeElevator("ok"), FakeApi(), FakeHandoff()
@@ -85,7 +96,10 @@ async def test_install_passes_paths_and_ids_but_never_a_token(
     assert arguments[:2] == ["-Action", "install"]
     assert arguments[arguments.index("-AgentId") + 1] == AGENT_ID
     assert arguments[arguments.index("-ApiUrl") + 1] == "https://api.exemplo.com"
-    assert arguments[arguments.index("-Uv") + 1] == r"C:\uv\uv.exe"
+    uv = on_windows / "uv.exe"
+    assert arguments[arguments.index("-Uv") + 1] == str(uv.resolve())
+    digest = elevated_inputs.inputs_digest(on_windows, uv)
+    assert arguments[arguments.index("-InputsDigest") + 1] == digest
     assert "-AllowInsecure" not in arguments
     assert arguments[-2:] == ["-Handoff", "handoff.bin"]
     assert not any(DEVICE in a or TOKEN in a for a in arguments)
@@ -196,7 +210,7 @@ async def test_install_passes_the_real_paths_behind_links_and_no_log_path(
     real = tmp_path / "real"
     (real / "uv").mkdir(parents=True)
     (real / "uv" / "uv.exe").write_bytes(b"")
-    (real / "agent").mkdir()
+    agent_folder(real / "agent")
     link_folder(tmp_path / "link", real)
     linked_uv = str(tmp_path / "link" / "uv" / "uv.exe")
     monkeypatch.setattr(presence_module, "find_uv", lambda: linked_uv)

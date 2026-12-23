@@ -2,16 +2,18 @@
 
 import base64
 import ctypes
+import hashlib
 import json
 import re
 import runpy
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import presence_elevation
+from uniover_agent.adapters import elevated_inputs, presence_elevation
 from uniover_agent.adapters.unlock_candidates import UnlockCandidates, UnlockCandidatesError
 from uniover_agent.composition import presence, secure_desktop
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
@@ -22,7 +24,6 @@ MODULE = "uniover_agent.composition.secure_desktop"
 SCRIPTS = ("install-desktop.ps1", "install-presence.ps1", "unlock-trust.ps1")
 DEFAULT_ELEVATOR = secure_desktop._default_elevator
 KEYS = tuple(base64.b64encode(bytes([value]) * 32).decode() for value in (7, 200))
-FOLDER = "C:\\Users\\Jo\u00e3o d'\u00c1vila\\app"
 Load = Callable[[], Awaitable[UnlockCandidates | None]]
 
 
@@ -45,7 +46,18 @@ class Recorder:
 
 
 @pytest.fixture
-def checked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def folder(tmp_path: Path) -> Path:
+    """An agent folder with every file the step pins."""
+    root = tmp_path / "Jo\u00e3o d'\u00c1vila" / "app"
+    names = ("uv.exe", "pyproject.toml", "uv.lock", "src/uniover_agent/main.py")
+    for name in (*names, *(f"tools/{script}" for script in SCRIPTS)):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(name, encoding="ascii")
+    return root
+
+
+@pytest.fixture
+def checked(monkeypatch: pytest.MonkeyPatch, folder: Path) -> list[str]:
     """A PC without the service where every script passes; returns the scripts that were checked."""
     names: list[str] = []
 
@@ -58,30 +70,30 @@ def checked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(secure_desktop, "_service_state", lambda: "not_installed")
     monkeypatch.setattr(secure_desktop, "_requester_sid", lambda: "S-1-5-21-1")
     monkeypatch.setattr(secure_desktop, "_default_elevator", lambda: pytest.fail("elevated"))
-    monkeypatch.setattr(secure_desktop, "agent_source_dir", lambda: Path(FOLDER))
-    monkeypatch.setattr(presence, "find_uv", lambda: "uv.exe")
+    monkeypatch.setattr(secure_desktop, "agent_source_dir", lambda: folder)
+    monkeypatch.setattr(presence, "find_uv", lambda: str(folder / "uv.exe"))
     monkeypatch.setattr(presence, "_final_path", str)
     return names
 
 
-def _values(output: str) -> dict[str, str]:
+def _values(output: str) -> dict[str, Any]:
     """Reads the line the way the installer does: its own pattern."""
     pattern = re.search(r"-match '\(\?m\)(\^UNIOVER-DESKTOP=.*?\$)'", INSTALLER.read_text("ascii"))
     assert pattern
     line = re.search(pattern[1], output, re.MULTILINE)
     assert line
-    values: dict[str, str] = json.loads(base64.b64decode(line[1]))
+    values: dict[str, Any] = json.loads(base64.b64decode(line[1]))
     return values
 
 
 async def test_the_plan_is_the_step_of_the_command_without_the_request(
-    checked: list[str], capsys: pytest.CaptureFixture[str]
+    checked: list[str], folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     load = offers(UnlockCandidates("pc-casa", KEYS))
     assert await secure_desktop.plan(load=load) == EXIT_OK
     values = _values(capsys.readouterr().out)
     assert sorted(checked) == sorted(SCRIPTS)
-    assert values["Source"] == FOLDER
+    assert values["Source"] == str(folder)
     assert values["UnlockDevice"] == "pc-casa"
     assert values["UnlockKeys"] == ",".join(KEYS)
 
@@ -89,6 +101,11 @@ async def test_the_plan_is_the_step_of_the_command_without_the_request(
     assert await secure_desktop.install(elevator=recorder, load=load) == EXIT_OK
     ((script, arguments),) = recorder.runs
     assert values.pop("Script") == str(script)
+    assert values.pop("Hashes") == {
+        name: hashlib.sha256((folder / "tools" / name).read_bytes()).hexdigest() for name in SCRIPTS
+    }
+    uv = folder / "uv.exe"
+    assert values["InputsDigest"] == elevated_inputs.inputs_digest(folder, uv)
     assert [part for name, value in values.items() for part in (f"-{name}", value)] == arguments
 
 
@@ -208,3 +225,36 @@ def test_the_module_the_installer_runs_is_the_plan(
         runpy.run_module(MODULE, run_name="__main__")
     assert ended.value.code == EXIT_FAILURE
     assert "Windows" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("checked")
+@pytest.mark.parametrize(
+    ("code", "ended", "words"),
+    [
+        (elevated_inputs.EXIT_CHANGED, EXIT_FAILURE, "mudaram durante o pedido"),
+        (elevated_inputs.EXIT_HELPER_LATE, EXIT_OK, "reinicie o PC"),
+        (1, EXIT_FAILURE, "A instala\u00e7\u00e3o n\u00e3o terminou"),
+    ],
+)
+async def test_each_end_of_the_installation_has_its_own_sentence(
+    code: int, ended: int, words: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Ends:
+        def run(self, script: Path, arguments: list[str]) -> ElevationResult:
+            return ElevationResult("failed", code)
+
+    assert await secure_desktop.install(elevator=Ends(), load=offers(None)) == ended
+    said = capsys.readouterr()
+    assert words in said.out + said.err
+
+
+@pytest.mark.usefixtures("checked")
+async def test_without_a_digest_nothing_is_requested(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (folder / "uv.lock").unlink()
+    recorder = Recorder()
+    assert await secure_desktop.install(elevator=recorder, load=offers(None)) == EXIT_FAILURE
+    assert await secure_desktop.plan(load=offers(None)) == EXIT_FAILURE
+    assert recorder.runs == []
+    assert "UNIOVER-DESKTOP" not in capsys.readouterr().out

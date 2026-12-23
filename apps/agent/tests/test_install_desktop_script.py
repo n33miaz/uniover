@@ -185,10 +185,11 @@ def _install(layout: Layout, **options: Any) -> Run:
 
 
 def test_the_scripts_land_in_a_folder_ordinary_users_cannot_write(desktop: Layout) -> None:
+    # They come from beside the running script, never from the source folder.
     assert _install(desktop).result == "ok"
     tools = _tools(desktop.root)
     assert {path.name: read(path) for path in tools.iterdir()} == {
-        name: f"new {name}" for name in SCRIPTS
+        name: read(SCRIPT.with_name(name)) for name in SCRIPTS
     }
     me = presence_elevation._current_user_sid()
     for path in (tools, *tools.iterdir()):
