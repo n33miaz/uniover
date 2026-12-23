@@ -12,7 +12,10 @@ export async function installClock(page: Page): Promise<void> {
   await page.clock.install({ time: new Date() });
 }
 
-/** Abre Hoje e espera o calendário. Quando há histórico simulado, espera a primeira série chegar ao banco local. */
+/**
+ * Abre Hoje e espera o calendário. Quando há histórico simulado, espera as séries e o catálogo chegarem ao banco local: a
+ * passada puxa um recurso de cada vez, com o catálogo por último, e sem ele o treino não começa sem rede.
+ */
 export async function openToday(
   page: Page,
   options: { path?: string; history?: boolean } = {},
@@ -21,6 +24,7 @@ export async function openToday(
   await expect(page.getByRole('heading', { name: 'Esta Semana', exact: true })).toBeVisible();
   if (options.history !== false) {
     await expect.poll(() => countRows(page, 'sets'), { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect.poll(() => countRows(page, 'exercises'), { timeout: 20_000 }).toBeGreaterThan(0);
   }
 }
 
