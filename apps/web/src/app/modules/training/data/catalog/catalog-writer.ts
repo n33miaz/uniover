@@ -1,10 +1,10 @@
 import { Injectable, inject } from '@angular/core';
 import type { components } from '../../../../core/api/generated/schema';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import { normalizeText } from '../../domain/text-search';
+import type { UnsentRequest } from '../sync/unsent-writes';
 import { exercisePath, exerciseStepPath } from './catalog-api';
 import { CatalogRepository } from './catalog-repository';
 import type { LocalExercise } from './exercise';
@@ -37,7 +37,6 @@ export type WriteResult =
 type UpsertBody = components['schemas']['UpsertCustomExerciseRequest'];
 type StepBody = components['schemas']['SetExerciseStepRequest'];
 
-const QUEUE_MODULE = 'training';
 const MAX_NAME = 120;
 const MAX_PRIMARY_MUSCLES = 3;
 const MAX_INSTRUCTIONS = 20;
@@ -99,14 +98,10 @@ export class CatalogWriter {
       clientUpdatedAt: stamp,
       deletedAt: null,
     };
-    return this.commit(written, previous, () =>
-      this.queue.enqueue({
-        method: 'PUT',
-        url: exercisePath(id),
-        body: upsertBody(written, false),
-        module: QUEUE_MODULE,
-      }),
-    );
+    return this.commit(written, previous, {
+      url: exercisePath(id),
+      body: upsertBody(written, false),
+    });
   }
 
   /** Apaga um exercício próprio por lápide. */
@@ -122,14 +117,10 @@ export class CatalogWriter {
       clientUpdatedAt: stamp,
       deletedAt: stamp,
     };
-    return this.commit(written, previous, () =>
-      this.queue.enqueue({
-        method: 'PUT',
-        url: exercisePath(id),
-        body: upsertBody(written, true),
-        module: QUEUE_MODULE,
-      }),
-    );
+    return this.commit(written, previous, {
+      url: exercisePath(id),
+      body: upsertBody(written, true),
+    });
   }
 
   /**
@@ -146,14 +137,7 @@ export class CatalogWriter {
     const stamp = this.nextStamp(previous.stepClientUpdatedAt ?? undefined);
     const written: LocalExercise = { ...previous, stepKg, stepClientUpdatedAt: stamp };
     const body: StepBody = { stepKg, clientUpdatedAt: new Date(stamp).toISOString() };
-    return this.commit(written, previous, () =>
-      this.queue.enqueue({
-        method: 'PUT',
-        url: exerciseStepPath(id),
-        body,
-        module: QUEUE_MODULE,
-      }),
-    );
+    return this.commit(written, previous, { url: exerciseStepPath(id), body });
   }
 
   /** Instante da escrita: o relógio do aparelho, nunca menor ou igual ao da escrita anterior do mesmo registro. */
@@ -164,19 +148,10 @@ export class CatalogWriter {
   private async commit(
     written: LocalExercise,
     previous: LocalExercise | undefined,
-    send: () => Promise<unknown>,
+    request: UnsentRequest,
   ): Promise<WriteResult> {
-    await this.repository.writeLocal(written);
-    try {
-      await send();
-      return { status: 'saved', exercise: written };
-    } catch (error) {
-      // O pedido não ficou na fila: a gravação local não pode ficar sozinha, senão o aparelho mostraria um
-      // exercício que nunca vai subir.
-      await this.repository.undoLocal(written, previous);
-      if (error instanceof QueueStorageFullError) return { status: 'storage-full' };
-      throw error;
-    }
+    const saved = await this.repository.commitLocal(this.queue, written, previous, request);
+    return saved ? { status: 'saved', exercise: written } : { status: 'storage-full' };
   }
 }
 

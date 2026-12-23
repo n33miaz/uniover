@@ -1,8 +1,10 @@
 import { Injectable, inject, signal } from '@angular/core';
+import type { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
 import { musclesOfGroup } from '../../domain/taxonomy';
 import { matchesTokens, searchTokens } from '../../domain/text-search';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
+import { type UnsentRequest, commitAndQueue } from '../sync/unsent-writes';
 import { TRAINING_DB } from '../training-db';
 import { LocalExercise, resolveExercise } from './exercise';
 
@@ -79,24 +81,37 @@ export class CatalogRepository {
     this.touch();
   }
 
-  /** Grava uma escrita feita neste aparelho (exercício próprio ou salto de carga). */
-  async writeLocal(row: LocalExercise): Promise<void> {
-    await this.db.exercises.put(row);
-    this.touch();
+  /**
+   * Grava uma escrita feita neste aparelho (exercício próprio ou salto de carga) e enfileira o pedido dela. `false`: a
+   * fila recusou por falta de espaço e a gravação local foi desfeita.
+   */
+  commitLocal(
+    queue: OfflineQueue,
+    written: LocalExercise,
+    previous: LocalExercise | undefined,
+    request: UnsentRequest,
+  ): Promise<boolean> {
+    return commitAndQueue<never>(this.db, queue, {
+      tables: [this.db.exercises],
+      requests: [request],
+      apply: async () => void (await this.db.exercises.put(written)),
+      revert: () => this.undoLocal(written, previous),
+      changed: () => this.touch(),
+    });
   }
 
   /**
    * Desfaz uma gravação local que a fila recusou. Só mexe se a linha ainda é a que foi gravada (nada mais a
    * alterou nesse meio tempo): volta ao estado anterior, ou remove a linha se ela nem existia.
    */
-  async undoLocal(written: LocalExercise, previous: LocalExercise | undefined): Promise<void> {
-    await this.db.transaction('rw', this.db.exercises, async () => {
-      const current = await this.db.exercises.get(written.id);
-      if (!sameWrite(current, written)) return;
-      if (previous) await this.db.exercises.put(previous);
-      else await this.db.exercises.delete(written.id);
-    });
-    this.touch();
+  private async undoLocal(
+    written: LocalExercise,
+    previous: LocalExercise | undefined,
+  ): Promise<void> {
+    const current = await this.db.exercises.get(written.id);
+    if (!sameWrite(current, written)) return;
+    if (previous) await this.db.exercises.put(previous);
+    else await this.db.exercises.delete(written.id);
   }
 
   /** Lê a linha como está, lápide inclusa (quem escreve precisa do estado anterior exato). */

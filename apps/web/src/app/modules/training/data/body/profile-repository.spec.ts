@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../../core/session/session-state';
 import type { BodyProfileValues } from '../../domain/body/body-limits';
+import { TrainingSync } from '../sync/training-sync';
+import { closeBeforeQueue } from '../sync/training-test-kit';
 import { bodyProfileDto, setupBody } from './body-data-test-kit';
 import { toLocalBodyProfile } from './body-profile';
 import type { ProfileWriteResult } from './profile-repository';
@@ -213,6 +215,26 @@ describe('toLocalBodyProfile', () => {
       toLocalBodyProfile(bodyProfileDto({ activityFactor: null as unknown as number })),
     ).toMatchObject({
       activityFactor: 1.55,
+    });
+  });
+});
+
+describe('body profile saved just before the app was closed', () => {
+  it('is queued again on the next start', async () => {
+    const t = setupBody();
+    await closeBeforeQueue(t.queue(), () => t.profiles.save(VALUES));
+
+    TestBed.resetTestingModule();
+    const reopened = setupBody(t.trainingDb);
+    await TestBed.inject(TrainingSync).start();
+
+    const queued = await reopened.outbox();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      method: 'PUT',
+      module: 'training',
+      url: '/api/v1/training/body/profile',
+      body: { heightCm: 180 },
     });
   });
 });

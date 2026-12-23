@@ -2,21 +2,14 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import { matchesTokens, searchTokens, normalizeText } from '../../domain/text-search';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
+import { commitAndQueue } from '../sync/unsent-writes';
 import { TRAINING_DB } from '../training-db';
-import {
-  type FoodDto,
-  type FoodUpsertBody,
-  type LocalFood,
-  resolveFood,
-  toFoodBody,
-  toLocalFood,
-} from './food';
+import { type FoodDto, type LocalFood, resolveFood, toFoodBody, toLocalFood } from './food';
 import { FOOD_SEARCH_PATH, foodPath } from './food-api';
 
 export interface OwnFoodDraft {
@@ -47,8 +40,6 @@ export type FoodSearchResult =
     }
   | { readonly status: 'not-configured'; readonly foods: readonly LocalFood[] }
   | { readonly status: 'unavailable'; readonly foods: readonly LocalFood[] };
-
-const QUEUE_MODULE = 'training';
 
 /** Acesso local aos alimentos e única saída para a busca de catálogo pelo servidor. */
 @Injectable()
@@ -169,32 +160,21 @@ export class FoodRepository {
     written: LocalFood,
     previous: LocalFood | undefined,
   ): Promise<FoodWriteResult> {
-    await this.db.foods.put(written);
-    this.touch();
-    try {
-      const body: FoodUpsertBody = toFoodBody(written);
-      await this.queue.enqueue({
-        method: 'PUT',
-        module: QUEUE_MODULE,
-        url: foodPath(written.id),
-        body,
-      });
-      return { status: 'saved', food: written };
-    } catch (error) {
-      await this.undo(written, previous);
-      if (error instanceof QueueStorageFullError) return { status: 'storage-full' };
-      throw error;
-    }
+    const saved = await commitAndQueue(this.db, this.queue, {
+      tables: [this.db.foods],
+      requests: [{ url: foodPath(written.id), body: toFoodBody(written) }],
+      apply: async () => void (await this.db.foods.put(written)),
+      revert: () => this.undo(written, previous),
+      changed: () => this.touch(),
+    });
+    return saved ? { status: 'saved', food: written } : { status: 'storage-full' };
   }
 
   private async undo(written: LocalFood, previous: LocalFood | undefined): Promise<void> {
-    await this.db.transaction('rw', this.db.foods, async () => {
-      const current = await this.db.foods.get(written.id);
-      if (current?.clientUpdatedAt !== written.clientUpdatedAt) return;
-      if (previous) await this.db.foods.put(previous);
-      else await this.db.foods.delete(written.id);
-    });
-    this.touch();
+    const current = await this.db.foods.get(written.id);
+    if (current?.clientUpdatedAt !== written.clientUpdatedAt) return;
+    if (previous) await this.db.foods.put(previous);
+    else await this.db.foods.delete(written.id);
   }
 
   private isOnline(): boolean {

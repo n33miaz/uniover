@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { localFood } from '../foods/food-data-test-kit';
 import { TRAINING_EXPORT_SECTIONS } from '../export/export-sections';
+import { TrainingSync } from '../sync/training-sync';
+import { closeBeforeQueue } from '../sync/training-test-kit';
 import { localMeal, setupMeals } from './meal-data-test-kit';
 import { MealsExportSection } from './meals-export-section';
 
@@ -220,5 +222,33 @@ describe('MealRepository', () => {
     );
     expect(section?.key).toBe('meals');
     expect(await section?.build()).toMatchObject([{ id: 'meal-a', name: 'Refeição viva' }]);
+  });
+});
+
+describe('meal saved just before the app was closed', () => {
+  it('is queued again on the next start', async () => {
+    const t = setupMeals();
+    await closeBeforeQueue(t.queue(), () =>
+      t.repository.addEntry({
+        name: 'Prato feito',
+        nutrition: { kcal: 650, proteinG: 35, carbG: 80, fatG: 18 },
+        eatenOn: '2026-10-01',
+        mealType: 'lunch',
+      }),
+    );
+
+    TestBed.resetTestingModule();
+    const reopened = setupMeals(t.trainingDb);
+    await TestBed.inject(TrainingSync).start();
+
+    const [entry] = await reopened.repository.entriesOf('2026-10-01');
+    const queued = await reopened.outbox();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      method: 'PUT',
+      module: 'training',
+      url: `/api/v1/training/meals/${entry.id}`,
+      body: { name: 'Prato feito' },
+    });
   });
 });
