@@ -1,0 +1,66 @@
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+
+// The version comes from the repository VERSION file, the same source as the web, the API and the TV launcher.
+def repoVersion = rootProject.file('../../../VERSION').text.trim()
+def versionParts = repoVersion.tokenize('.').collect { it.toInteger() }
+if (versionParts.size() != 3) {
+    throw new GradleException("VERSION must be plain SemVer (x.y.z), got '${repoVersion}'")
+}
+def repoVersionCode = versionParts[0] * 10_000 + versionParts[1] * 100 + versionParts[2]
+
+// The site origin has a single source, shared with capacitor.config.js.
+def appConfig = new groovy.json.JsonSlurper().parse(rootProject.file('../app.config.json'))
+
+// Optional project key. Without these four properties (or environment variables) the release is signed with the
+// Android debug key on purpose, so the pipeline builds the APK without any secret.
+def signingValue = { String name -> project.findProperty(name) ?: System.getenv(name) }
+def customStore = signingValue('UNIOVER_APP_STORE_FILE')
+
+android {
+    namespace = "br.uniover.app"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "br.uniover.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode repoVersionCode
+        versionName repoVersion
+        manifestPlaceholders = [siteHost: new URI(appConfig.siteOrigin).host]
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        if (customStore) {
+            project {
+                storeFile file(customStore)
+                storePassword signingValue('UNIOVER_APP_STORE_PASSWORD')
+                keyAlias signingValue('UNIOVER_APP_KEY_ALIAS')
+                keyPassword signingValue('UNIOVER_APP_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig customStore ? signingConfigs.getByName('project') : signingConfigs.debug
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'

@@ -1,0 +1,19 @@
+{
+  "name": "@uniover/mobile",
+  "private": true,
+  "description": "Android shell that opens the live UniOver site",
+  "engines": {
+    "node": "^24.15.0 || ^26"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2",
+    "@capacitor/core": "^9.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2"
+  }
+}
