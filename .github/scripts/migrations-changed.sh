@@ -5,7 +5,8 @@
 # attempt) succeeded: the database already holds every migration of that commit. A rebase merge pushes several commits
 # at once, so comparing with HEAD^ is not enough; the diff goes from that baseline to HEAD_SHA. Any doubt builds:
 # skipping disabled, a manual run (ALWAYS_BUILD_EVENTS), no baseline, an API error, a baseline that is not an ancestor
-# of HEAD_SHA, or a changed path that can alter what the bundles apply (MIGRATION_PATHS).
+# of HEAD_SHA, a changed path that can alter what the bundles apply (MIGRATION_PATHS), or a
+# MIGRATION_PATHS with no expression in it.
 #
 # Input (environment):
 #   GH_TOKEN          token for the GitHub API (actions: read).
@@ -119,9 +120,14 @@ if ! changed=$(git -c core.quotepath=false diff --no-renames --name-only "$basel
   echo "::warning::não foi possível comparar ${baseline:0:12} com ${sha:0:12}: os bundles são gerados e aplicados."
   decide true "$baseline"
 fi
+patterns=$(printf '%s\n' "$paths" | sed '/^[[:space:]]*$/d')
+if [ -z "$patterns" ]; then
+  echo "::warning::MIGRATION_PATHS has no expression: the bundles are built and applied."
+  decide true "$baseline"
+fi
 # grep exits 1 when nothing matches (skip) and 2 on an error such as a malformed expression (build).
 status=0
-matches=$(printf '%s\n' "$changed" | grep -E -f <(printf '%s\n' "$paths" | sed '/^$/d')) || status=$?
+matches=$(printf '%s\n' "$changed" | grep -E -f <(printf '%s\n' "$patterns")) || status=$?
 if [ "$status" -gt 1 ]; then
   echo "::warning::MIGRATION_PATHS inválido (grep saiu com ${status}): os bundles são gerados e aplicados."
   decide true "$baseline"
