@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, formatDate } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -18,6 +18,9 @@ import {
   DirectSignaling,
   PC_RTC_FACTORY,
 } from '../../../core/direct/direct-channel';
+import { BrowserFileDownload } from '../../../core/download/browser-file-download';
+import { readUniOverFiles } from '../../../core/native/native-plugins';
+import { NativeShell } from '../../../core/native/native-shell';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { AccountScope } from '../../../core/session/account-scope';
@@ -108,12 +111,15 @@ function axisPercent(position: number, origin: number, extent: number): number |
           <app-pc-screen-controls
             [hasFrame]="hasFrame()"
             [canSend]="store.canSend()"
+            [offerSave]="offerSave"
+            [canSave]="phase() === 'live' && hasFrame()"
             [typing]="typing()"
             [fullscreen]="fullscreen()"
             (holdKeyboard)="holdKeyboard()"
             (keepKeyboard)="keepKeyboard()"
             (toggleKeyboard)="toggleKeyboard()"
             (toggleFullscreen)="toggleFullscreen()"
+            (saveImage)="saveImage()"
           />
         }
         <!-- The window the image moves in: black around it, and a touch there moves the image instead of going to the PC. -->
@@ -313,6 +319,10 @@ export class ScreenPage {
   /** Closes the paused session when the page stays hidden longer than `hiddenGraceMs`. */
   private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly telemetry = inject(ClientTelemetry);
+  private readonly download = inject(BrowserFileDownload);
+  /** An older Android app has no file plugin, so a tap would save nothing there: no button. */
+  protected readonly offerSave =
+    !inject(NativeShell).isNativeShell || readUniOverFiles(this.doc.defaultView!) !== null;
   protected readonly cursor = this.connectionState.cursor;
   protected readonly state = this.connectionState.viewState;
   protected readonly hasFrame = this.connectionState.hasFrame;
@@ -964,6 +974,30 @@ export class ScreenPage {
       return;
     }
     this.openBehind(this.monitorId());
+  }
+
+  /** Saves the PC picture as painted on the canvas, at its own size: nothing is asked of the PC or the API. */
+  protected saveImage(): void {
+    const canvas = this.surface()?.nativeElement;
+    if (!canvas || this.phase() !== 'live' || !this.hasFrame()) return;
+    this.touchNotice.set(null);
+    const failed = () =>
+      this.touchNotice.set(
+        $localize`:@@pc.screen.save-image.failed:Não foi possível salvar a imagem.`,
+      );
+    const name = `uniover-tela-${formatDate(Date.now(), 'yyyy-MM-dd-HHmmss', 'en-US')}.png`;
+    try {
+      canvas.toBlob((blob) => {
+        if (!blob) return failed();
+        try {
+          this.download.save(blob, name);
+        } catch {
+          failed();
+        }
+      }, 'image/png');
+    } catch {
+      failed();
+    }
   }
 
   private async paint(

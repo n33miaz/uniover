@@ -25,6 +25,16 @@ export type FullscreenMode = 'off' | 'api' | 'css';
           <span i18n="@@pc.screen.keyboard">Teclado</span>
         </button>
       }
+      @if (offerSave()) {
+        <button
+          type="button"
+          class="save"
+          [disabled]="!canSave()"
+          (click)="saveImage.emit(); keepKeyboard.emit()"
+        >
+          <span i18n="@@pc.screen.save-image">Salvar imagem</span>
+        </button>
+      }
       <button
         type="button"
         class="fullscreen"
@@ -74,6 +84,8 @@ export type FullscreenMode = 'off' | 'api' | 'css';
 export class PcScreenControls {
   readonly hasFrame = input(false);
   readonly canSend = input(false);
+  readonly offerSave = input(false);
+  readonly canSave = input(false);
   readonly typing = input(false);
   readonly fullscreen = input<FullscreenMode>('off');
 
@@ -81,4 +93,5 @@ export class PcScreenControls {
   readonly keepKeyboard = output<void>();
   readonly toggleKeyboard = output<void>();
   readonly toggleFullscreen = output<void>();
+  readonly saveImage = output<void>();
 }
