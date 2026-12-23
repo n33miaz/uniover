@@ -236,7 +236,7 @@ test.describe('Pessoas e Sessões mostram o que cada um deixou', () => {
     const homeLine = (name: string) =>
       page.locator('li.person').filter({ hasText: name }).locator('.home-line');
 
-    await expect(homeLine('Raphael')).toHaveText('TV, Treino');
+    await expect(homeLine('Raphael')).toHaveText('TV, Treino, Vídeos');
     await expect(homeLine('Bia')).toHaveText('Padrão');
     await expect(homeLine('Caio')).toHaveText('Sem dados ainda');
     // O dono também aparece, como "Você".
