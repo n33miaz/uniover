@@ -68,13 +68,16 @@ describe('SyncIssuesSheet', () => {
     expect(labels).toContain('Descartar: Exercício “Remada”');
   });
 
-  it('sends the item again only when asked, and it goes back to pending with the same key', async () => {
+  it('sends the item again only when asked, and it goes back to pending with a new key', async () => {
     const { fixture, el, store, ids } = await render([ROUTINE]);
     await eventually(fixture, () => expect(issues(el)).toHaveLength(1));
     expect((await store().get(ids[0]))?.status).toBe('failed');
     button(el, 'Tentar de Novo').click();
-    await vi.waitFor(async () => expect((await store().get(ids[0]))?.status).not.toBe('failed'));
-    expect((await store().get(ids[0]))?.id).toBe(ids[0]);
+    await vi.waitFor(async () => expect(await store().get(ids[0])).toBeUndefined());
+    const rows = await store().list();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ url: ROUTINE.url, body: ROUTINE.body });
+    expect(rows[0].status).not.toBe('failed');
   });
 
   it('does not discard on its own: the item stays after the sheet has been opened and read', async () => {

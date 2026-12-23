@@ -223,12 +223,83 @@ describe('SyncEngine', () => {
     expect(kit.queue().failedCount()).toBe(1);
     expect(kit.queue().pendingCount()).toBe(0);
 
-    // O usuário decide: reenviar leva o mesmo item de volta com a mesma chave.
+    // O usuário decide: reenviar leva o mesmo conteúdo de volta à fila.
     expect(await kit.queue().retry(bad)).toBe(true);
     await vi.waitFor(() => expect(kit.transport.requests).toHaveLength(3));
     await kit.engine().whenIdle();
-    expect(kit.transport.keys.at(-1)).toBe(bad);
+    expect(kit.transport.requests[2].body).toEqual({ n: 1 });
     expect(await listOf(kit.db)).toEqual([]);
+  });
+
+  it('a manual retry of a refused item is sent under a new key', async () => {
+    const kit = setupQueue();
+    // Como o servidor: a recusa fica guardada na chave, e só uma chave nova chega a ser avaliada de novo.
+    const refused = new Set<string>();
+    let reasonGone = false;
+    const answer = async () => {
+      const key = kit.transport.keys.at(-1)!;
+      if (!reasonGone) refused.add(key);
+      return refused.has(key) ? problem(422, 'client-clock-ahead') : ok(200);
+    };
+    kit.transport.script = [answer, answer];
+    const bad = await kit.queue().enqueue(NEW_ITEM);
+    await settle(kit);
+    expect(kit.queue().failedCount()).toBe(1);
+
+    reasonGone = true;
+    expect(await kit.queue().retry(bad)).toBe(true);
+    await vi.waitFor(() => expect(kit.transport.requests).toHaveLength(2));
+    await kit.engine().whenIdle();
+
+    expect(kit.transport.keys[1]).not.toBe(bad);
+    expect(kit.transport.requests[1]).toMatchObject({
+      method: NEW_ITEM.method,
+      url: NEW_ITEM.url,
+      body: NEW_ITEM.body,
+    });
+    expect(await listOf(kit.db)).toEqual([]);
+    expect(kit.queue().failedCount()).toBe(0);
+  });
+
+  it('keeps the new key of a manual retry while there is no definitive answer', async () => {
+    const kit = setupQueue();
+    kit.transport.script = [problem(422, 'client-clock-ahead'), networkError(), ok(503), ok(200)];
+    const bad = await kit.queue().enqueue(NEW_ITEM);
+    await settle(kit);
+    await kit.queue().retry(bad);
+    await vi.waitFor(() => expect(kit.transport.requests).toHaveLength(2));
+    await kit.engine().whenIdle();
+    // Sem resposta definitiva não há o que reenviar à mão: a chave é a mesma até o servidor responder.
+    expect(await kit.queue().retry(kit.transport.keys[1])).toBe(false);
+    for (let i = 0; i < 2; i++) {
+      kit.runtime.advance(5 * 60_000);
+      await kit.engine().whenIdle();
+    }
+
+    const [first, ...retried] = kit.transport.keys;
+    expect(first).toBe(bad);
+    expect(retried).toHaveLength(3);
+    expect(new Set(retried).size).toBe(1);
+    expect(retried[0]).not.toBe(bad);
+    expect(await listOf(kit.db)).toEqual([]);
+  });
+
+  it('a manual retry keeps the place of the item in the sending order', async () => {
+    const kit = setupQueue();
+    kit.transport.script = [problem(404, 'session-not-found')];
+    kit.pause();
+    const bad = await kit.queue().enqueue({ ...NEW_ITEM, body: { n: 1 } });
+    kit.resume();
+    await settle(kit);
+
+    kit.pause();
+    await kit.queue().enqueue({ ...NEW_ITEM, body: { n: 2 } });
+    await kit.queue().retry(bad);
+    expect((await listOf(kit.db)).map((row) => row.body)).toEqual([{ n: 1 }, { n: 2 }]);
+    kit.resume();
+    await kit.engine().drain({ force: true });
+
+    expect(kit.transport.requests.map((r) => r.body)).toEqual([{ n: 1 }, { n: 1 }, { n: 2 }]);
   });
 
   describe('what must never delete the queue', () => {

@@ -86,7 +86,7 @@ describe('TrainingSyncIndicator', () => {
     expect(retry).toHaveBeenCalledWith(id);
     expect(pull).toHaveBeenCalledOnce();
     expect(indicator.retrying()).toBe(false);
-    expect((await store().get(id))?.status).not.toBe('failed');
+    expect((await store().list()).map((row) => row.status)).toEqual(['pending']);
   });
 
   it('watches "Tentar de Novo" for the "servidor não está respondendo" flag, and stops watching when it ends, even if it fails', async () => {

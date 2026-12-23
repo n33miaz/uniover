@@ -69,6 +69,9 @@ O navegador é um só, mas as contas são várias (o dono testando como convidad
    defesa contra duplicata; o handler continua idempotente por ele mesmo com o filtro de idempotência.
 2. **`Idempotency-Key` é a rede de segurança.** A chave é o `id` do item da fila e é a mesma em **todas** as
    tentativas do mesmo item. O servidor guarda a resposta por chave (e por usuário) e a devolve no reenvio.
+   Sem resposta definitiva (rede, tempo esgotado, 5xx) a chave nunca muda. O reenvio manual de um item **recusado**
+   (`retry`) ganha id novo, no mesmo lugar da fila: com a chave antiga o servidor devolveria a recusa guardada sem
+   avaliar de novo. Por isso o handler precisa ser idempotente pelo id de negócio (item 1).
 3. **Lápide em vez de apagar**, nos registros sincronizáveis: apagar vira uma escrita (`DELETE` ou campo
    `deleted`) que também passa pela fila, para outro aparelho não ressuscitar o registro. O motor só transporta.
 4. **O relógio do cliente só desempata.** A ordem de envio é a de gravação (`createdAt` só cresce, mesmo que o
@@ -89,7 +92,7 @@ O navegador é um só, mas as contas são várias (o dono testando como convidad
   tempo.**
 - **401** mantém o item (pendente, sem contar como falha) e espera sessão: a renovação é do interceptador.
 - **Recusa de negócio** (400, 404, 422 e outros 4xx) marca o item `failed`: continua visível para o usuário
-  (`retry` ou `discard`) e **não** trava os demais.
+  (`retry`, com chave nova, ou `discard`) e **não** trava os demais.
 - **A fila nunca é limpa por logout, 401 ou erro de rede.** Só um 2xx remove um item, e só se ele não mudou
   durante o voo (revisão igual). Descartar é decisão do usuário (`discard`).
 - Sem sessão (`anonymous`) o motor não envia nada e não mexe em nada: a fila espera a conta dela voltar a entrar.
