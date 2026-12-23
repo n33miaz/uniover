@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
   computed,
@@ -70,6 +71,11 @@ export class TvPermissionSheet {
   );
 
   constructor() {
+    // Folha tirada da tela por fora: a vez acaba como em uma saída, com o aval.
+    inject(DestroyRef).onDestroy(() => {
+      this.run++;
+      this.lease?.release();
+    });
     afterNextRender(() => {
       const dialog = this.dialog().nativeElement;
       // showModal prende o foco na folha e deixa o resto da tela inerte: nada é usado antes desta resposta.
@@ -107,7 +113,9 @@ export class TvPermissionSheet {
         return;
       }
       const check = this.stillNeeded() ?? (() => this.permission.stillPending(this.tvId()));
-      const granted = await this.permission.waitForGrant(check, { stop: () => lease.lost() });
+      const granted = await this.permission.waitForGrant(check, {
+        stop: () => lease.lost() || this.leaving() || run !== this.run,
+      });
       if (run !== this.run || this.leaving()) return;
       this.phase.set(granted ? 'granted' : 'timeout');
     } finally {

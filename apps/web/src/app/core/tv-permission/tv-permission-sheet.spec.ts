@@ -237,6 +237,65 @@ describe('TvPermissionSheet', () => {
     expect(later).toEqual([1]);
   });
 
+  /** Cada espera aberta deixa aqui a sua condição de parada. */
+  function pendingWaits(): (() => boolean)[] {
+    const stops: (() => boolean)[] = [];
+    service.waitForGrant.mockImplementation((_check: unknown, options: { stop: () => boolean }) => {
+      stops.push(options.stop);
+      return new Promise<boolean>(() => undefined);
+    });
+    return stops;
+  }
+
+  it('leaving while waiting stops the check of the accept', async () => {
+    const stops = pendingWaits();
+    const { button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    expect(stops[0]()).toBe(false);
+    button('Depois').click();
+    await settle();
+    expect(stops[0]()).toBe(true);
+  });
+
+  it('a new wait stops the one before it', async () => {
+    const stops = pendingWaits();
+    const { button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    onLost?.();
+    await settle();
+    button('Tentar de Novo').click();
+    await settle();
+    expect(stops[0]()).toBe(true);
+    expect(stops[1]()).toBe(false);
+  });
+
+  it('destroying the sheet stops the wait and releases the lease', async () => {
+    const stops = pendingWaits();
+    const { fixture, button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    fixture.destroy();
+    expect(stops[0]()).toBe(true);
+    expect(release).toHaveBeenCalled();
+  });
+
+  it('asks nothing when the sheet is destroyed while the lease opens', async () => {
+    let open!: () => void;
+    leases.hold.mockReturnValue(
+      new Promise((resolve) => (open = () => resolve({ lost: lost.asReadonly(), release }))),
+    );
+    const { fixture, button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    fixture.destroy();
+    open();
+    await new Promise((done) => setTimeout(done));
+    expect(service.ask).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalled();
+  });
+
   it('a lost lease (tab in the background) stops the wait and offers Tentar de Novo', async () => {
     let stop!: () => boolean;
     service.waitForGrant.mockImplementation((_check: unknown, options: { stop: () => boolean }) => {
