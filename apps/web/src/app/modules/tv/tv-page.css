@@ -97,6 +97,7 @@ app-tv-status-strip + .toast-slot {
 .tv:is(.pc-off, .waiting) {
   --tile-fallback-bg: var(--a-surface);
   --tile-fallback-ink: var(--a-ink-max);
+  --tv-cap-ink: var(--a-ink-max);
 }
 .tv.pc-off :is(app-tv-control, app-tv-view-only) {
   opacity: var(--tv-pc-off-dim, 0.62);
