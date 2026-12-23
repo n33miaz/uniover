@@ -22,6 +22,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Before super.onCreate, which builds the bridge.
+        registerPlugin(FilesPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         Bridge bridge = getBridge();
