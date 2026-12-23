@@ -29,6 +29,14 @@ describe('formatDay', () => {
   it('includes the year of a date in another year', () => {
     expect(formatDay('2025-11-12T12:00:00', now)).toBe('12 de nov. de 2025');
   });
+
+  // Strings without an offset are read as local time, on both sides of midnight.
+  it.each([
+    ['2025-12-31T23:59:59', '31 de dez. de 2025'],
+    ['2026-01-01T00:00:00', '1 de jan.'],
+  ])('formats %s as %s on the first day of the year', (iso, expected) => {
+    expect(formatDay(iso, new Date(2026, 0, 1, 12))).toBe(expected);
+  });
 });
 
 describe('formatQuantity', () => {
