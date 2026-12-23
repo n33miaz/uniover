@@ -88,6 +88,11 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
         OnTvId("DELETE", ""),
         OnTvId("GET", "/members"),
         OnTvId("PUT", "/members", new { userIds = Array.Empty<Guid>() }),
+        OnTvId("POST", "/share-links"),
+        OnTvId("GET", "/share-links"),
+        // A real link of the other account, revoked through the wrong TV: TvShareLinkTests.
+        new("DELETE /api/v1/tv/tvs/{id:guid}/share-links/{linkId:guid}", HttpStatusCode.NotFound,
+            t => new($"/api/v1/tv/tvs/{t.Tv}/share-links/{Guid.NewGuid()}")),
         OnTvId("GET", "/cleanup-reports"),
         OnTvId("GET", "/apps"),
         OnTvId("GET", "/focus-catalog"),
@@ -108,7 +113,11 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
     ];
 
     /// <summary>Routes of the map left without a case, each with the written reason.</summary>
-    private static readonly Dictionary<string, string> WithoutCase = [];
+    private static readonly Dictionary<string, string> WithoutCase = new()
+    {
+        ["POST /api/v1/tv/share-links/accept"] =
+            "It names no TV: only the secret of a link the owner created opens one, and TvShareLinkTests covers every refusal.",
+    };
 
     private static Case OnTv(string method, string path, object? body = null) =>
         new($"{method} /api/v1/tv/{path}", HttpStatusCode.NotFound, t => new($"/api/v1/tv/{path}?tvId={t.Tv}", body));
