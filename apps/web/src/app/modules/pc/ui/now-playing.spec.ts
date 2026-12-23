@@ -63,6 +63,30 @@ describe('PcNowPlayingPanel', () => {
     expect(root.querySelector('.app')?.textContent).toBe('Spotify');
   });
 
+  it('says whether something plays, and nothing when it is not known', async () => {
+    create();
+    expect(fixture.componentInstance.isPlaying()).toBeNull();
+    await flush();
+    expect(fixture.componentInstance.isPlaying()).toBe(true);
+    expect(root.querySelector('.art')?.getAttribute('aria-hidden')).toBe('true');
+
+    store.nowPlaying.mockResolvedValue({ ...TRACK, status: 'paused' });
+    vi.advanceTimersByTime(NOW_PLAYING_POLL_MS);
+    await flush();
+    expect(fixture.componentInstance.isPlaying()).toBe(false);
+
+    store.phase.set('offline');
+    expect(fixture.componentInstance.isPlaying()).toBeNull();
+  });
+
+  it('nothing playing is not the same as paused', async () => {
+    store.nowPlaying.mockResolvedValue({ status: 'none', title: '', artist: '', app: '' });
+    create();
+    await flush();
+    expect(fixture.componentInstance.isPlaying()).toBeNull();
+    expect(root.querySelector('h2')?.textContent?.trim()).toBe('Nada Tocando no PC');
+  });
+
   it('asks again on every cycle while the PC is connected, and stops when it drops', async () => {
     create();
     await flush();

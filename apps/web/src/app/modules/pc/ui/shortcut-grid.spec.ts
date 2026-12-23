@@ -5,6 +5,7 @@ import { PcStore } from '../data/pc-store';
 import { MAX_PINNED, SHORTCUTS } from '../data/pc-shortcuts';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PcShortcutGrid } from './shortcut-grid';
+import { shortcutIcon } from './shortcut-icons';
 
 describe('PcShortcutGrid', () => {
   let store: FakePcStore;
@@ -91,7 +92,8 @@ describe('PcShortcutGrid', () => {
       expect(root.querySelectorAll('[data-shortcut="zoom-in"]')).toHaveLength(0);
       store.capabilities.set(['pc.key.v2']);
       fixture.detectChanges();
-      expect(root.querySelectorAll('[data-shortcut="zoom-in"]')).toHaveLength(2);
+      expect(root.querySelectorAll('[data-shortcut="zoom-in"]')).toHaveLength(1);
+      expect(root.querySelector('.cells.pinned [data-shortcut="zoom-in"]')).not.toBeNull();
     });
 
     it('tapping sends the new keys with their modifiers', async () => {
@@ -248,8 +250,51 @@ describe('PcShortcutGrid', () => {
     expect(store.sendKey).not.toHaveBeenCalled();
   });
 
-  it('the same shortcut also appears in its group when it is pinned', () => {
-    expect(root.querySelectorAll('[data-shortcut="copy"]')).toHaveLength(2);
+  describe('the pinned ones', () => {
+    const large = () => [...root.querySelectorAll<HTMLElement>('.cells.pinned .cell')];
+
+    it('come first as large tiles, each with a drawing, what it does and its keys', () => {
+      expect(large().map((item) => item.dataset['shortcut'])).toEqual([
+        'copy',
+        'paste',
+        'screenshot',
+        'lock',
+      ]);
+      for (const item of large()) {
+        const drawing = item.querySelector('svg.icon')!;
+        expect(drawing.getAttribute('aria-hidden')).toBe('true');
+        expect(drawing.querySelector('path')?.getAttribute('d')).toBeTruthy();
+      }
+      expect(root.querySelectorAll('.cells:not(.pinned) svg')).toHaveLength(0);
+    });
+
+    it('leave their group, so each shortcut shows once', () => {
+      const ids = [...root.querySelectorAll<HTMLElement>('.cell')].map(
+        (item) => item.dataset['shortcut'],
+      );
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).toHaveLength(SHORTCUTS.filter((shortcut) => !shortcut.needs).length);
+    });
+
+    it('stay in their group too while editing, so nothing moves under the finger', () => {
+      fixture.componentRef.setInput('editing', true);
+      fixture.detectChanges();
+      expect(root.querySelectorAll('[data-shortcut="copy"]')).toHaveLength(2);
+    });
+
+    it('a group with everything pinned is not shown empty', () => {
+      const pinned = TestBed.inject(PcPinned);
+      for (const id of [...pinned.ids()]) pinned.toggle(id);
+      for (const shortcut of SHORTCUTS) {
+        if (shortcut.group === 'edit') pinned.toggle(shortcut.id);
+      }
+      fixture.detectChanges();
+      expect(titles().slice(0, 2)).toEqual(['Fixados', 'Janela']);
+    });
+
+    it('every shortcut of the catalog has a drawing to be pinned with', () => {
+      for (const shortcut of SHORTCUTS) expect(shortcutIcon(shortcut), shortcut.id).toMatch(/^M/);
+    });
   });
 
   describe('editing', () => {

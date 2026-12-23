@@ -3,7 +3,7 @@ import { SessionState } from '../../../core/session/session-state';
 import { CANCELLED } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
 import { FAILURE, FakePcStore, createFakePcStore } from '../pc-test-kit';
-import { ClipboardPage } from './clipboard.page';
+import { ClipboardPage, PC_TRANSFER_FILES } from './clipboard.page';
 
 describe('ClipboardPage', () => {
   let store: FakePcStore;
@@ -50,7 +50,7 @@ describe('ClipboardPage', () => {
   it('reads the PC clipboard with one clearly labeled tap', async () => {
     expect(store.readClipboard).not.toHaveBeenCalled();
     store.readClipboard.mockResolvedValueOnce({ ok: true, value: 'texto do PC' });
-    expect(button('read').textContent?.trim()).toBe('Ler área de transferência do PC');
+    expect(button('read').textContent?.trim()).toBe('Ler do PC');
     button('read').click();
     await settle();
     expect(store.readClipboard).toHaveBeenCalledOnce();
@@ -68,6 +68,39 @@ describe('ClipboardPage', () => {
     );
     expect(button('write').disabled).toBe(false);
     expect(store.readClipboard).not.toHaveBeenCalled();
+  });
+
+  it('has one text card, with sending and reading side by side under the box', () => {
+    expect([...root.querySelectorAll('h2')].map((title) => title.textContent?.trim())).toEqual([
+      'Texto',
+    ]);
+    expect(draft().getAttribute('aria-label')).toBe('Texto para a área de transferência do PC');
+    expect(button('write').parentElement).toBe(button('read').parentElement);
+    expect(
+      draft().compareDocumentPosition(button('write')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('says nothing about files while they are off, and has their place when they are on', () => {
+    expect(TestBed.inject(PC_TRANSFER_FILES)).toBe(false);
+    expect(root.querySelector('[data-section="files"]')).toBeNull();
+    expect(root.textContent).not.toMatch(/arquivo/i);
+
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PcStore, useValue: store },
+        { provide: SessionState, useValue: { accountId: () => 'account-a' } },
+        { provide: PC_TRANSFER_FILES, useValue: true },
+      ],
+    });
+    fixture = TestBed.createComponent(ClipboardPage);
+    fixture.detectChanges();
+    root = fixture.nativeElement;
+    const files = root.querySelector('[data-section="files"]')!;
+    expect(files.querySelector('h2')?.textContent?.trim()).toBe('Arquivos');
+    expect(files.getAttribute('aria-labelledby')).toBe(files.querySelector('h2')?.id);
   });
 
   it('says when the PC has no text copied', async () => {

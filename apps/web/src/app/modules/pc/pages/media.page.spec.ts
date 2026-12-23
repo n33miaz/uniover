@@ -90,14 +90,43 @@ describe('MediaPage', () => {
   });
 
   describe('Now playing', () => {
-    it('appears in Music only for a PC that declared it', () => {
+    it('appears in Music and Video, not in Slides, only for a PC that declared it', () => {
       expect(root.querySelector('app-pc-now-playing .now')).toBeNull();
       store.capabilities.set(['pc.media.state.v1']);
       fixture.detectChanges();
       expect(root.querySelector('app-pc-now-playing .now')).not.toBeNull();
       tab('video').click();
       fixture.detectChanges();
+      expect(root.querySelector('app-pc-now-playing .now')).not.toBeNull();
+      tab('slides').click();
+      fixture.detectChanges();
       expect(root.querySelector('app-pc-now-playing')).toBeNull();
+    });
+
+    it('the big button follows what the PC says: Pause while it plays, Play while paused', async () => {
+      const track = { title: 'Faixa', artist: 'Artista', app: 'Player.exe' };
+      store.nowPlaying.mockResolvedValue({ ...track, status: 'playing' });
+      const toggle = () => root.querySelector<HTMLButtonElement>('[data-action="toggle"]')!;
+      expect(toggle().getAttribute('aria-label')).toBe('Tocar ou pausar');
+      const drawing = () => toggle().querySelector('path')?.getAttribute('d');
+      const play = drawing();
+
+      store.capabilities.set(['pc.media.state.v1']);
+      fixture.detectChanges();
+      await flush();
+      fixture.detectChanges();
+      expect(toggle().getAttribute('aria-label')).toBe('Pausar');
+      expect(drawing()).not.toBe(play);
+
+      store.nowPlaying.mockResolvedValue({ ...track, status: 'paused' });
+      toggle().click();
+      await flush();
+      vi.advanceTimersByTime(1000);
+      await flush();
+      fixture.detectChanges();
+      expect(store.sendMedia).toHaveBeenCalledExactlyOnceWith('PLAY_PAUSE');
+      expect(toggle().getAttribute('aria-label')).toBe('Tocar');
+      expect(drawing()).toBe(play);
     });
 
     it('asks again shortly after the PC confirmed a track key, but not after the volume', async () => {

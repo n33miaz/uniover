@@ -25,6 +25,7 @@ import {
 import { PcStore } from '../data/pc-store';
 import { PcSwitcher } from '../data/pc-switcher';
 import { tick } from '../input/haptics';
+import { shortcutIcon } from './shortcut-icons';
 import { GROUP_LABEL, shortcutLabel } from './shortcut-labels';
 
 interface Section {
@@ -36,8 +37,9 @@ interface Section {
 let nextGrid = 0;
 
 /**
- * A grade de atalhos: "Fixados" no topo e depois os grupos (edição, janela, sistema, navegador, vídeo, apresentação). O
- * rótulo diz o que o atalho faz e a tecla aparece pequena embaixo. Tocar manda o atalho (as teclas armadas valem para ele)
+ * A grade de atalhos: "Fixados" no topo, grandes e com desenho, e depois o resto em grupos (edição, janela, sistema,
+ * navegador, vídeo, apresentação). O rótulo diz o que o atalho faz e a tecla aparece pequena embaixo. Um fixado sai do seu
+ * grupo (cada atalho aparece uma vez), menos na edição, em que os grupos ficam inteiros para nada mudar de lugar ao tocar. Tocar manda o atalho (as teclas armadas valem para ele)
  * e a grade continua como está: um segundo toque encadeia. No modo de edição, tocar fixa ou solta o atalho, e nada é
  * enviado. Bloquear é a ação de energia do PC (não a tecla Win+L, que a injeção de entrada não faz de forma confiável).
  */
@@ -48,7 +50,7 @@ let nextGrid = 0;
     @for (section of sections(); track section.id) {
       <section class="group" [attr.aria-labelledby]="prefix + section.id">
         <h3 class="title" [id]="prefix + section.id">{{ section.title }}</h3>
-        <div class="cells">
+        <div class="cells" [class.pinned]="section.id === 'pinned'">
           @for (item of section.items; track item.id) {
             <button
               type="button"
@@ -60,6 +62,11 @@ let nextGrid = 0;
               [disabled]="!editing() && !store.canSend()"
               (click)="activate(item)"
             >
+              @if (section.id === 'pinned') {
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path [attr.d]="icon(item)" />
+                </svg>
+              }
               <span class="name">{{ label(item) }}</span>
               @if (keys(item); as text) {
                 <span class="keys">{{ text }}</span>
@@ -135,18 +142,22 @@ export class PcShortcutGrid {
     if (fixed.length > 0 || this.editing()) {
       sections.push({ id: 'pinned', title: GROUP_LABEL.pinned(), items: fixed });
     }
+    const listed = SHORTCUTS.filter(
+      (shortcut) => supported(shortcut) && (this.editing() || !fixed.includes(shortcut)),
+    );
     for (const group of SHORTCUT_GROUPS) {
-      sections.push({
-        id: group,
-        title: GROUP_LABEL[group](),
-        items: SHORTCUTS.filter((shortcut) => shortcut.group === group && supported(shortcut)),
-      });
+      const items = listed.filter((shortcut) => shortcut.group === group);
+      if (items.length > 0) sections.push({ id: group, title: GROUP_LABEL[group](), items });
     }
     return sections;
   });
 
   protected label(item: PcShortcut): string {
     return shortcutLabel(item.id);
+  }
+
+  protected icon(item: PcShortcut): string {
+    return shortcutIcon(item);
   }
 
   protected keys(item: PcShortcut): string {

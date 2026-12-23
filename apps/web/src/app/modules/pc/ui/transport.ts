@@ -40,7 +40,10 @@ export type TransportKind = 'track' | 'seek';
       (click)="playPause.emit()"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path [attr.d]="'M7 5.5v13L17.5 12z'" class="solid" />
+        <path
+          [attr.d]="playing() ? 'M7 5.5h3v13H7zM14 5.5h3v13h-3z' : 'M7 5.5v13L17.5 12z'"
+          class="solid"
+        />
       </svg>
     </button>
     <button
@@ -70,6 +73,8 @@ export class PcTransport {
   readonly kind = input<TransportKind>('track');
   /** Desliga os três botões além do PC ausente (o Alt do "Trocar janela" segurado). */
   readonly disabled = input(false);
+  /** O PC disse que está tocando: o botão do meio vira pausa. Sem essa leitura, fica o desenho de tocar. */
+  readonly playing = input(false);
   readonly previousLabel = input.required<string>();
   readonly toggleLabel = input.required<string>();
   readonly nextLabel = input.required<string>();

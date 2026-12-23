@@ -165,7 +165,9 @@ describe('shortcut catalog', () => {
 
   it('inside a group no two shortcuts are the same keys', () => {
     for (const group of SHORTCUT_GROUPS) {
-      const combos = SHORTCUTS.filter((shortcut) => shortcut.group === group).map((shortcut) => keysText(shortcut));
+      const combos = SHORTCUTS.filter((shortcut) => shortcut.group === group).map((shortcut) =>
+        keysText(shortcut),
+      );
       expect(new Set(combos.filter(Boolean)).size, group).toBe(combos.filter(Boolean).length);
     }
   });
@@ -215,7 +217,9 @@ describe('shortcut catalog', () => {
   });
 
   it('never puts Win alone behind a shortcut that works on any agent', () => {
-    const v1Texts = SHORTCUTS.filter((shortcut) => !shortcut.needs).map((shortcut) => keysText(shortcut));
+    const v1Texts = SHORTCUTS.filter((shortcut) => !shortcut.needs).map((shortcut) =>
+      keysText(shortcut),
+    );
     expect(v1Texts).not.toContain('Win');
     for (const text of v1Texts) expect(text).not.toMatch(/[+-]$|\+0$|\+\d$/);
   });
@@ -231,7 +235,11 @@ describe('shortcut catalog', () => {
   it('starts with pinned shortcuts that exist, in a number that fits', () => {
     expect(DEFAULT_PINNED.length).toBeLessThanOrEqual(MAX_PINNED);
     expect(MAX_PINNED).toBe(12);
-    for (const id of DEFAULT_PINNED) expect(shortcutById(id), id).toBeDefined();
+    expect(DEFAULT_PINNED).toEqual(['copy', 'paste', 'screenshot', 'lock']);
+    for (const id of DEFAULT_PINNED) {
+      expect(shortcutById(id), id).toBeDefined();
+      expect(shortcutById(id)?.needs, `${id} works on every PC`).toBeUndefined();
+    }
     expect(new Set(DEFAULT_PINNED).size).toBe(DEFAULT_PINNED.length);
   });
 
