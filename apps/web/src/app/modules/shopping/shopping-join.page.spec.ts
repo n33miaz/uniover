@@ -20,6 +20,9 @@ describe('ShoppingJoinPage', () => {
   let status: 'anonymous' | 'authenticated' | 'pending';
   let welcome: boolean;
   let replaced: string[];
+  let harness: RouterTestingHarness;
+  /** O que acontece enquanto o pedido está no ar (a sessão que termina, outro link que chega). */
+  let during: ((token: string) => void | Promise<void>) | null;
 
   async function open(url: string): Promise<HTMLElement> {
     TestBed.configureTestingModule({
@@ -36,6 +39,7 @@ describe('ShoppingJoinPage', () => {
           useValue: {
             acceptInvite: async (token: string) => {
               tokens.push(token);
+              await during?.(token);
               if (outcome) throw outcome;
               return { id: 'g1', isOwner: false };
             },
@@ -59,8 +63,12 @@ describe('ShoppingJoinPage', () => {
         { provide: SessionState, useValue: { needsWelcome: () => welcome } },
       ],
     });
-    const harness = await RouterTestingHarness.create();
+    harness = await RouterTestingHarness.create();
     await harness.navigateByUrl(url);
+    return settle();
+  }
+
+  async function settle(): Promise<HTMLElement> {
     // A tela navega mais de uma vez (limpa o endereço, depois entra ou segue): espera tudo assentar.
     for (let round = 0; round < 3; round++) {
       await new Promise((resolve) => setTimeout(resolve));
@@ -76,6 +84,7 @@ describe('ShoppingJoinPage', () => {
   beforeEach(() => {
     tokens = [];
     outcome = null;
+    during = null;
     status = 'authenticated';
     welcome = false;
     replaced = [];
@@ -110,6 +119,60 @@ describe('ShoppingJoinPage', () => {
     expect(stored()).toBe(SECRET);
   });
 
+  it('a session that turns out to be signed out goes to the login and keeps the secret', async () => {
+    status = 'pending';
+    during = () => {
+      status = 'anonymous';
+    };
+    outcome = new ApiProblem(401, 'unauthorized', 'x');
+    await open(`/compras/convite#${SECRET}`);
+    expect(tokens).toEqual([SECRET]);
+    expect(url()).toBe('/entrar?next=%2Fcompras%2Fconvite');
+    expect(stored()).toBe(SECRET);
+  });
+
+  it('a session still unconfirmed stays on the screen and keeps the secret for a later login', async () => {
+    status = 'pending';
+    outcome = new ApiProblem(401, 'unauthorized', 'x');
+    const el = await open(`/compras/convite#${SECRET}`);
+    expect(url()).toBe(JOIN_PATH);
+    expect(el.textContent).toContain('Não deu certo');
+    expect(stored()).toBe(SECRET);
+  });
+
+  it('a new link pasted over a refused one joins with the new secret', async () => {
+    outcome = new ApiProblem(410, 'shopping-invite-invalid', 'x');
+    const el = await open(`/compras/convite#${SECRET}`);
+    expect(el.textContent).toContain('não vale mais');
+    outcome = null;
+    replaced = [];
+    await TestBed.inject(Router).navigateByUrl(`/compras/convite#${OTHER}`);
+    await settle();
+    expect(tokens).toEqual([SECRET, OTHER]);
+    expect(replaced).toContain(JOIN_PATH);
+    expect(url()).toBe('/compras');
+    expect(stored()).toBeNull();
+  });
+
+  it('a late refusal of the previous link does not touch the new one', async () => {
+    let refuse = (): void => undefined;
+    during = (token) => {
+      if (token === OTHER) throw networkProblem();
+      return new Promise<void>((_, reject) => {
+        refuse = () => reject(new ApiProblem(410, 'shopping-invite-invalid', 'x'));
+      });
+    };
+    await open(`/compras/convite#${SECRET}`);
+    await TestBed.inject(Router).navigateByUrl(`/compras/convite#${OTHER}`);
+    await settle();
+    refuse();
+    const el = await settle();
+    expect(tokens).toEqual([SECRET, OTHER]);
+    expect(el.textContent).toContain('Sem sinal');
+    expect(url()).toBe(JOIN_PATH);
+    expect(stored()).toBe(OTHER);
+  });
+
   it('a new account answers the name first, without the secret in the address', async () => {
     welcome = true;
     await open(`/compras/convite#${SECRET}`);
@@ -140,18 +203,27 @@ describe('ShoppingJoinPage', () => {
   });
 
   it.each([
-    [new ApiProblem(410, 'shopping-invite-invalid', 'x'), 'não vale mais'],
-    [new ApiProblem(409, 'shopping-member-in-another-group', 'x'), 'Tire todos os itens da lista'],
-    [new ApiProblem(409, 'shopping-group-changed', 'x'), 'A situação mudou. Tente de novo.'],
-    [new ApiProblem(403, 'forbidden', 'x'), 'ainda não usa as Compras'],
-    [networkProblem(), 'Sem sinal'],
-  ])('explains a refusal plainly (%s)', async (problem, message) => {
+    [new ApiProblem(410, 'shopping-invite-invalid', 'x'), 'não vale mais', null],
+    [
+      new ApiProblem(409, 'shopping-member-in-another-group', 'x'),
+      'Tire todos os itens da lista',
+      null,
+    ],
+    [
+      new ApiProblem(409, 'shopping-group-changed', 'x'),
+      'A situação mudou. Tente de novo.',
+      SECRET,
+    ],
+    [new ApiProblem(403, 'forbidden', 'x'), 'ainda não usa as Compras', null],
+    [networkProblem(), 'Sem sinal', SECRET],
+  ])('explains a refusal plainly (%s)', async (problem, message, kept) => {
     outcome = problem;
     const el = await open(`/compras/convite#${SECRET}`);
     expect(el.textContent).toContain(message);
     // O roteador também esqueceu o fragmento: uma navegação que falhe não o devolve à barra.
     expect(url()).toBe(JOIN_PATH);
-    expect(stored()).toBeNull();
+    // Só uma resposta definitiva apaga o segredo: com "Tentar de Novo" à vista ele ainda pode ter de passar pelo login.
+    expect(stored()).toBe(kept);
   });
 
   it('retries with the same secret after a network failure', async () => {
