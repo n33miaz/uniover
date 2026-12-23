@@ -43,6 +43,15 @@ public class IdentityAuditNormalizerTests
     [InlineData(AuditEvents.QrLoginDenied, AuditOutcome.Success)]
     [InlineData(AuditEvents.QrLoginSucceeded, AuditOutcome.Success)]
     [InlineData(AuditEvents.AuditExported, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdCreated, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdRenamed, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdDeleted, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdInviteCreated, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdInviteRevoked, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdInviteAccepted, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdMemberRemoved, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdMemberLeft, AuditOutcome.Success)]
+    [InlineData(AuditEvents.HouseholdOwnerTransferred, AuditOutcome.Success)]
     public void Outcome_IsDerivedFromTheEventName(string eventName, AuditOutcome expected)
     {
         Normalize(eventName).Outcome.Should().Be(expected);
@@ -90,6 +99,19 @@ public class IdentityAuditNormalizerTests
         record.ActorId.Should().Be(Admin);
         record.TargetUserId.Should().Be(Guest);
         record.Target.Should().Be(family.ToString("N"));
+        record.Detail.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(AuditEvents.HouseholdMemberRemoved)]
+    [InlineData(AuditEvents.HouseholdOwnerTransferred)]
+    public void HouseholdChangeOverAPerson_IdentifiesTheAccountAndTheHousehold(string eventName)
+    {
+        var household = Guid.Parse("44444444-4444-7444-8444-444444444444");
+        var record = Normalize(eventName, Admin, $"{Guest:N}|{household:N}");
+
+        record.TargetUserId.Should().Be(Guest);
+        record.Target.Should().Be(household.ToString("N"));
         record.Detail.Should().BeNull();
     }
 

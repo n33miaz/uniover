@@ -31,6 +31,12 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<GuestInvite> GuestInvites => Set<GuestInvite>();
 
+    public DbSet<Household> Households => Set<Household>();
+
+    public DbSet<HouseholdMember> HouseholdMembers => Set<HouseholdMember>();
+
+    public DbSet<HouseholdInvite> HouseholdInvites => Set<HouseholdInvite>();
+
     public DbSet<UserGrant> UserGrants => Set<UserGrant>();
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
 
@@ -240,6 +246,34 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             e.HasIndex(x => x.CreatedBy);
 
             // Sem FK de propósito: quem criou e quem aceitou são contas, e a trilha do convite sobrevive à exclusão manual delas.
+        });
+
+        modelBuilder.Entity<Household>(e =>
+        {
+            e.ToTable("households");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Name).HasMaxLength(Household.NameMaxLength).IsRequired();
+        });
+
+        modelBuilder.Entity<HouseholdMember>(e =>
+        {
+            e.ToTable("household_members");
+            e.HasKey(x => new { x.HouseholdId, x.UserId });
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+
+            // One household per account, whatever the code does.
+            e.HasIndex(x => x.UserId).IsUnique().HasFilter("removed_at IS NULL");
+        });
+
+        modelBuilder.Entity<HouseholdInvite>(e =>
+        {
+            e.ToTable("household_invites");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.TokenHash).HasColumnType("bytea").IsRequired();
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<QrLoginRequest>(e =>

@@ -39,6 +39,17 @@ public static class AuditEvents
     public const string PermissionsChanged = "permissions_changed";
     public const string SystemSettingChanged = "system_setting_changed";
 
+    /// <summary>The household events. The detail has only ids: of the household and, before it, of the invite or of the other account.</summary>
+    public const string HouseholdCreated = "household_created";
+    public const string HouseholdRenamed = "household_renamed";
+    public const string HouseholdDeleted = "household_deleted";
+    public const string HouseholdInviteCreated = "household_invite_created";
+    public const string HouseholdInviteRevoked = "household_invite_revoked";
+    public const string HouseholdInviteAccepted = "household_invite_accepted";
+    public const string HouseholdMemberRemoved = "household_member_removed";
+    public const string HouseholdMemberLeft = "household_member_left";
+    public const string HouseholdOwnerTransferred = "household_owner_transferred";
+
     /// <summary>A pessoa mudou o próprio perfil (o nome). O detalhe diz só QUAL campo mudou, nunca o valor.</summary>
     public const string ProfileUpdated = "profile_updated";
 
@@ -97,6 +108,15 @@ public static class AuditEvents
         QrLoginDenied,
         QrLoginSucceeded,
         AuditExported,
+        HouseholdCreated,
+        HouseholdRenamed,
+        HouseholdDeleted,
+        HouseholdInviteCreated,
+        HouseholdInviteRevoked,
+        HouseholdInviteAccepted,
+        HouseholdMemberRemoved,
+        HouseholdMemberLeft,
+        HouseholdOwnerTransferred,
     ];
 }
 
