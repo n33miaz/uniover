@@ -408,6 +408,30 @@ describe('TvAddFlowState', () => {
     expect(flow.step()).toBe('done');
   });
 
+  it('shows a retryable failure, not done, when a known Samsung permission status is unavailable', async () => {
+    await mount();
+    // The TV is not in the account's list: the API cannot tell whether it still waits for "Allow".
+    api.permissionNeeded.mockResolvedValueOnce(null);
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await acceptAll();
+    expect(flow.step()).toBe('accept');
+    expect(flow.phase()).toBe('failed');
+    expect(flow.failure()).toBe('failed');
+    expect(permission.ask).not.toHaveBeenCalled();
+    api.permissionNeeded.mockResolvedValue(false);
+    await flow.accept();
+    expect(flow.step()).toBe('done');
+  });
+
+  it('reconnects a known Roku without reading any status', async () => {
+    await mount([{ id: 'r1', kind: 'roku', name: null, controlled: true }]);
+    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    await acceptAll();
+    expect(api.permissionNeeded).not.toHaveBeenCalled();
+    expect(api.notPaired).not.toHaveBeenCalled();
+    expect(flow.step()).toBe('done');
+  });
+
   it('reconnects a known Android TV without a new code', async () => {
     await mount([ANDROID]);
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
