@@ -5,6 +5,8 @@
 `self_update` reexporta tudo, com os mesmos objetos.
 """
 
+import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,6 +19,10 @@ DEFAULT_CHANNEL = "develop"
 # nada disso é lido, e em produção ela nunca existe.
 DRILL_ENV = "UNIOVER_UPDATE_DRILL"
 VERSION_FILE = ".version"
+# Beside `.version`: the newest commit known to carry the very files of the installed one. The
+# supervisor restarts the agent when `.version` changes, so that file only names the package.
+SAME_FILES_FILE = ".same-files.json"
+_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 def read_version(source: Path) -> str | None:
@@ -25,6 +31,34 @@ def read_version(source: Path) -> str | None:
     except OSError:
         return None
     return text or None
+
+
+@dataclass(frozen=True, slots=True)
+class SameFiles:
+    """`current` has the same installed files as `installed`; `files` is their digest."""
+
+    installed: str
+    current: str
+    files: str
+
+
+def read_same_files(source: Path) -> SameFiles | None:
+    """The record beside the installed version, or `None` if it is missing or not about it."""
+    try:
+        data = json.loads((source / SAME_FILES_FILE).read_text(encoding="utf-8"))
+        record = SameFiles(data["installed"], data["current"], data["files"])
+    except OSError, ValueError, KeyError, TypeError:
+        return None
+    values = (record.installed, record.current, record.files)
+    if not all(isinstance(value, str) for value in values) or not _SHA.fullmatch(record.current):
+        return None
+    return record if record.installed == read_version(source) else None
+
+
+def current_version(source: Path) -> str | None:
+    """The commit the installation is up to date with: the installed one or a later equal one."""
+    record = read_same_files(source)
+    return record.current if record is not None else read_version(source)
 
 
 @dataclass(frozen=True, slots=True)

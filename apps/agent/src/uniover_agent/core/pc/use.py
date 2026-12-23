@@ -19,12 +19,20 @@ class PcUseTracker:
     def __init__(self, monotonic: Callable[[], float] = time.monotonic) -> None:
         self._monotonic = monotonic
         self._last: float | None = None
+        self._session_open: Callable[[], bool] | None = None
 
     def note(self) -> None:
         self._last = self._monotonic()
 
+    def watch_session(self, is_open: Callable[[], bool]) -> None:
+        """An open direct session is use for as long as it lasts, even with no command."""
+        self._session_open = is_open
+
     def seconds_since_use(self) -> float | None:
         """Há quantos segundos o PC foi controlado por aqui; `None` se não foi desde que subiu."""
+        if self._session_open is not None and self._session_open():
+            self.note()
+            return 0.0
         return None if self._last is None else max(0.0, self._monotonic() - self._last)
 
     def noting(self, handler: Handler) -> Handler:

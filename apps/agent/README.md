@@ -248,7 +248,7 @@ pasta de um agente vivo).
 3. **Reserva** (o padrão: a passagem desligada, ou a API sem a capacidade, ou a passagem que não deu): a versão já está
    preparada em segundo plano e `self-update --apply` a aplica **logo**, sem esperar ociosidade, gravando
    o ponteiro; o agente reinicia e sobe da versão nova (o ambiente já está pronto: nada de `uv sync` com o agente
-   parado). Como o reinício derruba o agente por uns 5 a 15 s, com a TV ou o controle do PC em uso naquele instante a
+   parado). Como o reinício derruba o agente por uns 5 a 15 s, com a TV ou o controle do PC em uso, ou com uma sessão direta aberta, a
    troca espera: só até haver **60 s sem uso** (`update_tv_idle_seconds`, padrão 60) e **no máximo 10 min** desde que
    começou a esperar (`update_max_defer_seconds`, padrão 600), quando troca mesmo assim. Enquanto há versão preparada
    esperando, o supervisor volta a tentar a cada ~1 min (e não a cada 10), para trocar assim que houver a folga.
@@ -848,7 +848,7 @@ TV (mesmo `duid`/MAC) em outro endereço, grava o `tv_host` novo no `agent.toml`
 endereço nem identificador.
 
 **Auto-atualização com retorno.** A cada início e depois a cada 6 h (com até 45 min de variação), o wrapper
-consulta `tools/update-channel.json` na `main` para saber qual branch publica em produção (hoje `develop`), depois consulta o commit dela. O mesmo valor seleciona a branch autorizada no `deploy.yml`. Se a consulta ao arquivo falhar, o agente usa a cópia instalada. A candidata é baixada para `app.new`, passa por `uv sync` e por um import rápido
+consulta `tools/update-channel.json` na `main` para saber qual branch publica em produção (hoje `develop`), depois consulta o commit dela. Um commit que não muda nenhum arquivo que a instalação usa (`apps/agent` e o ícone do app) é só registrado como o atual em `.same-files.json`, sem download nem reinício; na dúvida, segue como versão nova. O mesmo valor seleciona a branch autorizada no `deploy.yml`. Se a consulta ao arquivo falhar, o agente usa a cópia instalada. A candidata é baixada para `app.new`, passa por `uv sync` e por um import rápido
 do agente e do contrato `agent.hello.v1`; só então entra no lugar. A pasta anterior fica em `app.previous`.
 Se a versão recém-instalada cair três vezes antes de completar 10 min, o wrapper restaura a anterior e anota o SHA
 em `.blocked-versions`, para não tentar o mesmo commit ruim de novo. Falha de rede, limite do GitHub, teste ou pasta
