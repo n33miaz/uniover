@@ -1,0 +1,159 @@
+:host {
+  display: contents;
+}
+
+/*
+ * One line under the header, with the same clear space above and below: the page reserves the room (`--notice-room` in
+ * tv-page.css), so nothing moves when it comes or goes. It does not take the touch, except on its buttons. The resets undo
+ * the browser's own look for a popover.
+ */
+.tv-notice {
+  position: fixed;
+  inset: calc(var(--module-top) + var(--tap) + var(--space-2)) var(--gutter) auto;
+  z-index: 6;
+  box-sizing: border-box;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: auto;
+  max-width: 36rem;
+  height: calc(var(--tap) + var(--space-1));
+  margin: 0 auto;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--a-line);
+  border-left: 4px solid var(--level, var(--a-accent));
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  box-shadow: var(--shadow-1);
+  color: var(--a-ink);
+  font-size: 0.95rem;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(calc(-1 * var(--space-2)));
+  pointer-events: none;
+}
+.tv-notice.shown {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+.tv-notice[data-level='action'],
+.tv-notice[data-level='progress'] {
+  --level: var(--a-warn);
+}
+.tv-notice[data-level='error'] {
+  --level: var(--a-bad);
+}
+.lead {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--level, var(--a-accent));
+}
+.text {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+/* The texts fit at 320 px; only a much larger letter of the person's own reaches the ellipsis. */
+.label {
+  display: block;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.act,
+.later {
+  flex: none;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  border: 0;
+  background: none;
+  color: var(--a-accent-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.act {
+  padding: 0 var(--space-2);
+}
+.later {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--a-ink2);
+}
+.act:last-child,
+.later:last-child {
+  margin-right: calc(-1 * var(--space-2));
+}
+.act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.shown :is(.act, .later) {
+  pointer-events: auto;
+}
+.act:focus-visible,
+.later:focus-visible {
+  outline-offset: -3px;
+}
+.later app-tv-icon {
+  width: 18px;
+  height: 18px;
+}
+.run {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--level, var(--a-accent));
+}
+@media (max-width: 359px) {
+  .optional {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tv-notice {
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      transform var(--dur-base) var(--ease-out),
+      visibility var(--dur-base);
+  }
+  .label {
+    animation: notice-swap var(--dur-base) var(--ease-out);
+  }
+  .run {
+    right: auto;
+    width: 35%;
+    animation: notice-run 1600ms ease-in-out infinite;
+  }
+}
+@keyframes notice-swap {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+}
+@keyframes notice-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* A phone on its side has no height to give away: the line sits over the TV name, between the header's buttons. */
+@media (min-aspect-ratio: 6/5) and (max-height: 500px) {
+  .tv-notice {
+    top: var(--module-top);
+    max-width: 22rem;
+    height: var(--tap);
+  }
+}

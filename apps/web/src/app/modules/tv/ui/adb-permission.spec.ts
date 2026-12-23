@@ -6,6 +6,7 @@ import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvAdbPermission } from '../data/tv-adb-permission';
 import { TvApi } from '../data/tv-api';
+import { TvNoticeBoard } from '../data/tv-notice-board';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, HOT, createFakeTvStore } from '../tv-test-kit';
 import { AdbPermissionNotice } from './adb-permission';
@@ -33,7 +34,10 @@ describe('AdbPermissionNotice', () => {
   };
 
   const sheet = () => root.querySelector<HTMLElement>('.sheet');
-  const notice = () => root.querySelector<HTMLElement>('.notice');
+  /** This component is alone here, as in the TV Livre screen: it draws the notice line itself. */
+  const line = () => root.querySelector<HTMLElement>('.tv-notice.shown');
+  const label = () => line()?.querySelector('.label')?.textContent?.trim() ?? null;
+  const later = () => line()?.querySelector<HTMLButtonElement>('button[aria-label="Agora não"]');
   const button = (label: string) =>
     [...root.querySelectorAll<HTMLButtonElement>('button')].find((item) =>
       item.textContent?.includes(label),
@@ -72,7 +76,8 @@ describe('AdbPermissionNotice', () => {
     api.refreshShortcuts.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
     const asking = permission.ask();
     fixture.detectChanges();
-    expect(root.querySelector('#adb-permission-text')?.textContent?.trim()).toBe(
+    expect(label()).toBe('Marque Sempre permitir');
+    expect(line()?.querySelector('.ui-visually-hidden')?.textContent).toBe(
       'A TV vai mostrar um pedido do UniOver. Aceite na TV e marque Sempre permitir.',
     );
     finish();
@@ -81,81 +86,85 @@ describe('AdbPermissionNotice', () => {
 
   it('draws nothing while the TV trusts the computer', () => {
     expect(sheet()).toBeNull();
-    expect(notice()).toBeNull();
+    expect(line()).toBeNull();
   });
 
-  it('opens a short sheet with "Pedir na TV" and "Agora não" when an ADB action is refused', () => {
+  it('shows "Aceite na TV" with "Pedir" and "Agora não" when an ADB action is refused', () => {
     permission.denied();
     fixture.detectChanges();
-    expect(sheet()).not.toBeNull();
-    expect(sheet()!.querySelector('h2')?.textContent?.trim()).toBe('Liberar na TV');
-    expect(button('Pedir na TV')).toBeDefined();
-    expect(button('Agora não')).toBeDefined();
+    expect(sheet()).toBeNull();
+    expect(label()).toBe('Aceite na TV');
+    expect(button('Pedir')).toBeDefined();
+    expect(later()).not.toBeNull();
   });
 
   it('does not block the remote: it is not a modal dialog and nothing is made inert', () => {
     permission.denied();
     fixture.detectChanges();
     expect(root.querySelector('dialog')).toBeNull();
-    expect(sheet()!.getAttribute('aria-modal')).toBeNull();
-    expect(sheet()!.closest('[inert]')).toBeNull();
+    expect(line()!.closest('[inert]')).toBeNull();
     expect(document.body.hasAttribute('inert')).toBe(false);
-    // O foco não é roubado: nada dentro da folha o recebe sozinho.
+    // O foco não é roubado: nada dentro do aviso o recebe sozinho.
     expect(root.contains(document.activeElement)).toBe(false);
   });
 
   it('"Agora não" closes it and a later failure does not reopen it', () => {
     permission.denied();
     fixture.detectChanges();
-    button('Agora não')!.click();
+    later()!.click();
     fixture.detectChanges();
-    expect(sheet()).toBeNull();
+    expect(line()).toBeNull();
     expect(permission.denied()).toBe(false);
     fixture.detectChanges();
-    expect(sheet()).toBeNull();
+    expect(line()).toBeNull();
   });
 
-  it('"Pedir na TV" shows the persistent notice for the accept, and the sheet leaves', async () => {
+  it('"Pedir" leaves the notice for the accept until the TV answers', async () => {
     permission.denied();
     fixture.detectChanges();
     api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
-    button('Pedir na TV')!.click();
+    button('Pedir')!.click();
     await fixture.whenStable();
     // A folha segue "pedindo" até o agente contar o aviso; um agente que não conta o estado deixa o recado valer.
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(sheet()).toBeNull();
+      expect(permission.waiting()).toBe(true);
     });
     expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
-    expect(notice()?.textContent).toContain('Aceite na TV e marque Sempre permitir');
+    expect(label()).toBe('Marque Sempre permitir');
+    expect(line()?.textContent).toContain('Aceite na TV e marque Sempre permitir');
   });
 
   it('shows the notice whenever the agent says the prompt is on the TV', () => {
     store.state.set({ ...HOT, adbPermission: 'pending' });
     fixture.detectChanges();
-    expect(notice()?.textContent).toContain('Aceite na TV e marque Sempre permitir');
+    expect(line()?.textContent).toContain('Aceite na TV e marque Sempre permitir');
     store.state.set({ ...HOT, adbPermission: 'granted' });
     fixture.detectChanges();
-    expect(notice()?.textContent).toContain('Pronto');
+    // O aceite não é desenhado: os atalhos já acenderam. O leitor de tela ouve.
+    expect(line()).toBeNull();
+    expect(root.querySelector('.ui-visually-hidden[role="status"]')?.textContent).toContain(
+      'Pronto',
+    );
   });
 
   it('opens by itself when the TV forgot the permission, and only with a live connection', () => {
     store.link.set('offline');
     store.state.set({ ...HOT, adbPermission: 'missing', adbPermissionReason: 'tv_forgot' });
     fixture.detectChanges();
-    expect(sheet()).toBeNull(); // estado guardado, sem rede: não diz o que a TV pensa agora
+    expect(line()).toBeNull(); // estado guardado, sem rede: não diz o que a TV pensa agora
     store.link.set('ok');
     fixture.detectChanges();
-    expect(sheet()).not.toBeNull();
+    expect(line()).not.toBeNull();
   });
 
   it('never opens by itself for a TV that was never released', () => {
     store.state.set({ ...HOT, adbPermission: 'missing', adbPermissionReason: 'never' });
     fixture.detectChanges();
-    expect(sheet()).toBeNull();
+    expect(line()).toBeNull();
     store.state.set({ ...HOT, adbPermission: 'missing' });
     fixture.detectChanges();
-    expect(sheet()).toBeNull();
+    expect(line()).toBeNull();
   });
 
   it('says the TV showed nothing when the refused request brings no prompt', async () => {
@@ -172,8 +181,8 @@ describe('AdbPermissionNotice', () => {
       void permission.ask();
       await vi.advanceTimersByTimeAsync(3000);
       fixture.detectChanges();
-      expect(notice()).toBeNull();
-      expect(sheet()?.textContent).toContain('A TV não mostrou o pedido');
+      expect(label()).toBe('Aceite na TV');
+      expect(line()?.textContent).toContain('A TV não mostrou o pedido');
     } finally {
       vi.useRealTimers();
     }
@@ -182,7 +191,7 @@ describe('AdbPermissionNotice', () => {
   it('ignores the state of an agent that is off', () => {
     store.state.set({ ...HOT, agentOnline: false, adbPermission: 'missing' });
     fixture.detectChanges();
-    expect(sheet()).toBeNull();
+    expect(line()).toBeNull();
   });
 
   it('tells an expired wait and offers to ask again', () => {
@@ -190,15 +199,15 @@ describe('AdbPermissionNotice', () => {
     fixture.detectChanges();
     store.state.set({ ...HOT, adbPermission: 'missing', adbPermissionReason: 'prompt_expired' });
     fixture.detectChanges();
-    expect(sheet()?.textContent).toContain('Ninguém aceitou na TV');
-    expect(button('Pedir na TV')).toBeDefined();
+    expect(line()?.textContent).toContain('Ninguém aceitou na TV');
+    expect(button('Pedir')).toBeDefined();
   });
 
   it('offers "É a mesma TV" for another device at the address, asks to confirm, and only then rebinds', async () => {
     permission.deviceChanged();
     fixture.detectChanges();
     expect(sheet()?.textContent).toContain('Outro aparelho respondeu no endereço da TV');
-    expect(button('Pedir na TV')).toBeUndefined(); // não há como "pedir" a um aparelho que não é a TV
+    expect(line()).toBeNull(); // não há como "pedir" a um aparelho que não é a TV
     button('É a mesma TV')!.click();
     fixture.detectChanges();
     expect(sheet()?.textContent).toContain('Esta é a mesma TV? (ex.: trocou de Wi-Fi para cabo)');
@@ -223,10 +232,11 @@ describe('AdbPermissionNotice', () => {
     });
     permission.deviceChanged();
     fixture.detectChanges();
-    expect(sheet()?.textContent).toContain('Peça ao dono da TV');
-    expect(button('É a mesma TV')).toBeUndefined();
-    expect(button('Pedir na TV')).toBeUndefined();
-    expect(button('Agora não')).toBeDefined();
+    expect(sheet()).toBeNull();
+    expect(label()).toBe('Fale com o Dono');
+    expect(line()?.textContent).toContain('Peça ao dono da TV');
+    expect(line()?.querySelector('.act')).toBeNull();
+    expect(later()).not.toBeNull();
   });
 
   it('shows a calm notice when the agent deleted the registration, and the confirmation explains the prompt', () => {
@@ -236,7 +246,8 @@ describe('AdbPermissionNotice', () => {
       adbPermissionReason: 'registration_cleared',
     });
     fixture.detectChanges();
-    expect(notice()?.textContent).toContain('Permissão apagada: a TV mudou');
+    expect(label()).toBe('Aceite na TV');
+    expect(line()?.textContent).toContain('Permissão apagada: a TV mudou');
     expect(sheet()).toBeNull();
     permission.deviceChanged();
     fixture.detectChanges();
@@ -245,5 +256,40 @@ describe('AdbPermissionNotice', () => {
     expect(sheet()?.textContent).toContain(
       'A TV vai pedir permissão; aceite marcando Sempre permitir.',
     );
+  });
+
+  it.each(['unreachable', 'failed'] as const)(
+    'says "Falha ao Conectar" with "Tentar" when the request ends as %s',
+    async (phase) => {
+      permission.denied();
+      permission.phase.set(phase);
+      fixture.detectChanges();
+      expect(label()).toBe('Falha ao Conectar');
+      button('Tentar')!.click();
+      await fixture.whenStable();
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('a request made from the deleted registration notice shows its own failure', async () => {
+    store.state.set({
+      ...HOT,
+      adbPermission: 'missing',
+      adbPermissionReason: 'registration_cleared',
+    });
+    fixture.detectChanges();
+    api.refreshShortcuts.mockRejectedValueOnce(new HttpErrorResponse({ status: 500 }));
+    button('Pedir')!.click();
+    await fixture.whenStable();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(label()).toBe('Falha ao Conectar');
+    });
+  });
+
+  it('leaves the line to the page that draws it', () => {
+    TestBed.runInInjectionContext(() => TestBed.inject(TvNoticeBoard).host());
+    fixture.detectChanges();
+    expect(root.querySelector('.tv-notice')).toBeNull();
   });
 });

@@ -31,8 +31,12 @@ describe('TvPage', () => {
     await fixture.whenStable();
     fixture.detectChanges();
   };
-  const byLabel = (label: string) =>
-    root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+  const byLabel = (name: string) =>
+    root.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+  /** The one notice line, only while it has something to say. */
+  const line = () => root.querySelector<HTMLElement>('.tv-notice.shown');
+  const label = () => line()?.querySelector('.label')?.textContent?.trim() ?? null;
+  const lineButton = () => line()?.querySelector<HTMLButtonElement>('.act') ?? null;
   const dialogs = () => [...root.querySelectorAll<HTMLDialogElement>('app-tv-panel dialog')];
   /** Os três pontos do cabeçalho abrem o menu; o Apps da TV é uma linha dele. */
   const menuButton = () =>
@@ -405,9 +409,7 @@ describe('TvPage', () => {
         'O computador que controla a TV está desligado, então os botões não funcionam agora.',
       );
       await render();
-      expect(root.querySelector('.reason')?.textContent).toContain(
-        'computador que controla a TV está desligado',
-      );
+      expect(line()?.textContent).toContain('computador que controla a TV está desligado');
       expect(root.querySelector<HTMLButtonElement>('.power')!.disabled).toBe(true);
     });
   });
@@ -450,33 +452,44 @@ describe('TvPage', () => {
   });
 
   describe('notices', () => {
-    it('shows an error as an alert and an info as a status', async () => {
-      store.notice.set({ kind: 'error', text: 'A TV não respondeu a tempo.' });
+    it('draws a failure as an alert, and only speaks what went well', async () => {
+      store.notice.set({ kind: 'error', text: 'Algumas teclas foram ignoradas.' });
       await render();
-      expect(root.querySelector('.toast[role="alert"]')?.textContent?.trim()).toBe(
-        'A TV não respondeu a tempo.',
+      expect(label()).toBe('Toque de Novo');
+      expect(line()!.querySelector('[role="alert"]')?.textContent).toContain(
+        'Algumas teclas foram ignoradas.',
       );
 
       store.notice.set({ kind: 'info', text: 'Texto enviado para a TV.' });
       await render();
-      expect(root.querySelector('.toast[role="alert"]')).toBeNull();
-      expect(root.querySelector('.toast[role="status"]')?.textContent?.trim()).toBe(
-        'Texto enviado para a TV.',
-      );
+      expect(line()).toBeNull();
+      const spoken = [...root.querySelectorAll('.ui-visually-hidden[role="status"]')];
+      expect(spoken.map((item) => item.textContent?.trim())).toContain('Texto enviado para a TV.');
 
       store.notice.set(null);
       await render();
-      expect(root.querySelector('.toast')).toBeNull();
+      expect(line()).toBeNull();
     });
 
-    it('hides its own toast while a panel is open, because the panel shows the notice inside', async () => {
+    it('with a panel open the same line shows the failure, and the panel is what speaks it', async () => {
       await openApps();
-      store.notice.set({ kind: 'error', text: 'A TV não respondeu a tempo.' });
+      store.notice.set({ kind: 'error', text: 'Algumas teclas foram ignoradas.' });
       await render();
-      expect(root.querySelector('.toast')).toBeNull();
-      expect(root.querySelector('app-tv-panel .notice[role="alert"]')?.textContent).toBe(
-        'A TV não respondeu a tempo.',
+      expect(label()).toBe('Toque de Novo');
+      expect(root.querySelector('app-tv-panel [role="alert"]')?.textContent?.trim()).toBe(
+        'Algumas teclas foram ignoradas.',
       );
+    });
+
+    it('keeps the room of the line with or without a notice, and only where the control is', async () => {
+      expect(root.querySelector('.notice-room')).not.toBeNull();
+      store.notice.set({ kind: 'error', text: 'Falhou.' });
+      await render();
+      expect(root.querySelectorAll('.notice-room')).toHaveLength(1);
+      store.notice.set(null);
+      store.status.set('unconfigured');
+      await render();
+      expect(root.querySelector('.notice-room')).toBeNull();
     });
   });
 
@@ -491,7 +504,7 @@ describe('TvPage', () => {
     it('without a TV configured, the owner gets an empty state with one action, "Configurar TV", in place of the control', async () => {
       await unconfigure();
       expect(root.querySelector('app-tv-control, app-tv-view-only')).toBeNull();
-      expect(root.querySelector('.reason-row')).toBeNull();
+      expect(line()).toBeNull();
       const empty = root.querySelector('.empty')!;
       expect(empty.querySelector('h2')?.textContent?.trim()).toBe('Nenhuma TV configurada');
       const actions = empty.querySelectorAll('a, button');
@@ -550,7 +563,7 @@ describe('TvPage', () => {
       expect(actions?.[0].getAttribute('href')).toBe('/conectar');
       expect(
         root.querySelector(
-          'app-tv-control, app-tv-view-only, app-status-indicator, .power, .reason-row, .link-state, .seal',
+          'app-tv-control, app-tv-view-only, app-status-indicator, .power, .tv-notice.shown, .notice-room, .link-state, .seal',
         ),
       ).toBeNull();
       expect(root.querySelector('.head button')).toBeNull();
@@ -628,7 +641,7 @@ describe('TvPage', () => {
 
       expect(root.querySelector('.empty')).toBeNull();
       expect(root.querySelector('app-tv-control')).not.toBeNull();
-      expect(root.querySelector('.reason-row')).not.toBeNull();
+      expect(line()).not.toBeNull();
       expect(pairApi.hasPcPairingHistory).not.toHaveBeenCalled();
     });
 
@@ -638,16 +651,14 @@ describe('TvPage', () => {
       store.disabledReason.set('A TV não está pareada.');
       await render();
 
-      const pairing = root.querySelector('.pairing')!;
-      expect(pairing.querySelector('h2')?.textContent?.trim()).toBe('TV não pareada');
-      expect(pairing.textContent).toContain('Sem pareamento válido com a TV.');
+      expect(label()).toBe('Pareie a TV');
+      expect(line()!.textContent).toContain('Sem pareamento válido com a TV.');
       // Um botão (nada de ir para o guia geral) e a folha só existe depois do toque, sem falar com a API.
-      expect(pairing.querySelector('a')).toBeNull();
-      const action = pairing.querySelector<HTMLButtonElement>('button')!;
-      expect(action.textContent?.trim()).toBe('Parear de novo');
+      expect(line()!.querySelector('a')).toBeNull();
+      const action = lineButton()!;
+      expect(action.textContent?.trim()).toBe('Parear');
       expect(root.querySelector('app-tv-pair-sheet')).toBeNull();
       expect(pairApi.pair).not.toHaveBeenCalled();
-      expect(root.querySelector('.reason-row')).toBeNull();
 
       action.click();
       await render();
@@ -661,13 +672,13 @@ describe('TvPage', () => {
     it('keeps the pairing sheet open when the TV comes back, so the person sees it finish', async () => {
       store.status.set('not-paired');
       await render();
-      root.querySelector<HTMLButtonElement>('.pairing button')!.click();
+      lineButton()!.click();
       await render();
 
       store.status.set('hot');
       await render();
 
-      expect(root.querySelector('.pairing')).toBeNull();
+      expect(line()).toBeNull();
       expect(root.querySelector('app-tv-pair-sheet dialog')).not.toBeNull();
     });
 
@@ -687,11 +698,10 @@ describe('TvPage', () => {
         await render();
         await render();
       };
-      const pairButton = () => root.querySelector<HTMLButtonElement>('.pairing button');
 
       it('offers re-pairing when an own PC drives the TV, and closes it with the account', async () => {
         await signIn('casa', ['module:tv', 'tv:control']);
-        pairButton()!.click();
+        lineButton()!.click();
         await render();
         expect(root.querySelector('app-tv-pair-sheet')).not.toBeNull();
 
@@ -712,8 +722,8 @@ describe('TvPage', () => {
         ['it may not ask the TV for a code', 'casa', ['module:tv']],
       ] as const)('does not offer it when %s', async (_name, tvId, permissions) => {
         await signIn(tvId, [...permissions]);
-        expect(root.querySelector('.pairing')).not.toBeNull();
-        expect(pairButton()).toBeNull();
+        expect(label()).toBe('Fale com o Dono');
+        expect(lineButton()).toBeNull();
       });
     });
 
@@ -729,9 +739,9 @@ describe('TvPage', () => {
       store.canSend.set(false);
       await render();
 
-      const pairing = root.querySelector('.pairing')!;
-      expect(pairing.querySelector('a, button')).toBeNull();
-      expect(pairing.textContent).toContain('Peça a quem administra o app para parear a TV.');
+      expect(label()).toBe('Fale com o Dono');
+      expect(line()!.querySelector('a, button')).toBeNull();
+      expect(line()!.textContent).toContain('Peça a quem administra o app para parear a TV.');
     });
 
     it('with the agent off the control stays, dimmed, and the one action is to try again', async () => {
@@ -742,14 +752,11 @@ describe('TvPage', () => {
       );
       await render();
       expect(root.querySelector('app-tv-control')).not.toBeNull();
-      const row = root.querySelector('.reason-row')!;
-      expect(row.querySelector('.reason')?.textContent).toContain(
-        'computador que controla a TV está desligado',
-      );
-      const retry = row.querySelector<HTMLButtonElement>('button.retry')!;
-      expect(retry.textContent?.trim()).toBe('Tentar de Novo');
+      expect(label()).toBe('Falha ao Conectar');
+      expect(line()!.textContent).toContain('computador que controla a TV está desligado');
+      expect(lineButton()!.textContent?.trim()).toBe('Tentar');
 
-      retry.click();
+      lineButton()!.click();
       await render();
       expect(store.refresh).toHaveBeenCalledTimes(1);
       expect(store.wake).toHaveBeenCalled();
@@ -761,9 +768,9 @@ describe('TvPage', () => {
       store.disabledReason.set('O PC não alcança a TV. Veja se ela está ligada.');
       await render();
       expect(byLabel('Mudo').disabled).toBe(false);
-      const row = root.querySelector('.reason-row')!;
-      expect(row.querySelector('.reason')?.textContent).toContain('O PC não alcança a TV');
-      row.querySelector<HTMLButtonElement>('button.retry')!.click();
+      expect(label()).toBe('TV sem Resposta');
+      expect(line()!.textContent).toContain('O PC não alcança a TV');
+      lineButton()!.click();
       await render();
       expect(store.refresh).toHaveBeenCalledTimes(1);
       expect(store.wake).toHaveBeenCalled();
@@ -774,10 +781,10 @@ describe('TvPage', () => {
       store.canSend.set(true);
       store.disabledReason.set('Falta escolher Permitir na tela da TV.');
       await render();
-      const row = root.querySelector('.reason-row')!;
-      expect(row.querySelector('.reason')?.textContent).toContain('Permitir');
-      const buttons = row.querySelectorAll<HTMLButtonElement>('button');
-      expect(Array.from(buttons, (button) => button.textContent?.trim())).toEqual(['Pedir Agora']);
+      expect(label()).toBe('Aceite na TV');
+      expect(line()!.textContent).toContain('Permitir');
+      const buttons = line()!.querySelectorAll<HTMLButtonElement>('button');
+      expect(Array.from(buttons, (button) => button.textContent?.trim())).toEqual(['Pedir']);
       buttons[0].click();
       await render();
       expect(store.askPermission).toHaveBeenCalledTimes(1);
@@ -790,33 +797,31 @@ describe('TvPage', () => {
       store.status.set('pc-off');
       store.pcOff.set(true);
       await render();
-      expect(root.querySelector('.other-tv')).toBeNull();
+      expect(label()).toBe('Falha ao Conectar');
 
       store.otherTv.set(other);
       await render();
-      const row = root.querySelector('.other-tv')!;
-      expect(row.querySelector('.reason')?.textContent?.trim()).toBe(
-        'Outra TV está disponível: Quarto.',
-      );
+      expect(label()).toBe('Outra TV Ligada');
+      expect(line()!.textContent).toContain('Outra TV está disponível: Quarto.');
+      expect(lineButton()!.getAttribute('aria-label')).toBe('Usar Quarto');
       expect(store.selectTv).not.toHaveBeenCalled();
-      row.querySelector('button')!.click();
+      lineButton()!.click();
       expect(store.selectTv).toHaveBeenCalledExactlyOnceWith('tv2');
     });
 
     it('offers no retry when the network is the problem or the TV is starting, which fix themselves', async () => {
       for (const [status, text] of [
-        ['offline', 'Sem rede. Visto às 14:02'],
-        ['tv-waking', 'TV ligando'],
+        ['offline', 'Sem Conexão'],
+        ['tv-waking', 'Ligando'],
       ] as const) {
         store.status.set(status);
         store.canSend.set(status === 'tv-waking');
         store.disabledReason.set('Um motivo longo.');
         await render();
-        const strip = root.querySelector('app-tv-status-strip')!;
-        expect(strip.querySelector('.text')?.textContent, status).toBe(text);
-        expect(strip.querySelector('button'), status).toBeNull();
-        expect(strip.querySelector('.line'), status).not.toBeNull();
-        expect(root.querySelector('.reason-row'), status).toBeNull();
+        expect(label(), status).toBe(text);
+        expect(line()!.textContent, status).toContain('Um motivo longo.');
+        expect(line()!.querySelector('button'), status).toBeNull();
+        expect(line()!.querySelector('.run') !== null, status).toBe(status === 'tv-waking');
         expect(root.querySelector('.tv')!.classList.contains('waiting'), status).toBe(true);
         expect(root.querySelector('.tv')!.classList.contains('pc-off'), status).toBe(false);
       }
@@ -861,42 +866,40 @@ describe('TvPage', () => {
       expect(key.getAttribute('aria-expanded')).toBe('false');
     });
 
-    const retryButton = () => root.querySelector<HTMLButtonElement>('app-tv-status-strip button')!;
     const endSpin = () => {
       const end = new Event('animationend', { bubbles: true });
       Object.assign(end, { animationName: '_ngcontent-x_retry-spin' });
       root.querySelector('.ring')!.dispatchEvent(end);
     };
 
-    it('shows the strip with the text and "Tentar de Novo", and no line until something is retried', async () => {
+    it('shows the notice with "Tentar", and nothing running until something is retried', async () => {
       await pcOff();
-      const strip = root.querySelector('app-tv-status-strip')!;
-      expect(strip.querySelector('.text')?.textContent).toBe('PC desligado');
-      expect(retryButton().textContent?.trim()).toBe('Tentar de Novo');
-      expect(strip.querySelector('.line')).toBeNull();
+      expect(label()).toBe('Falha ao Conectar');
+      expect(line()!.textContent).toContain('PC Desligado desde 28/10 19:24');
+      expect(lineButton()!.textContent?.trim()).toBe('Tentar');
+      expect(line()!.querySelector('.run')).toBeNull();
       expect(root.querySelector('.empty')).toBeNull();
       expect(pairApi.hasPcPairingHistory).not.toHaveBeenCalled();
 
       let release!: () => void;
       store.refresh.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
-      retryButton().click();
+      lineButton()!.click();
       await render();
-      expect(strip.querySelector('.line')).not.toBeNull();
+      expect(line()!.querySelector('.run')).not.toBeNull();
       release();
       await render();
       await render();
-      expect(strip.querySelector('.line')).toBeNull();
+      expect(line()!.querySelector('.run')).toBeNull();
       expect(store.wake).toHaveBeenCalled();
     });
 
-    it('keeps the keys alive and does not repeat the message in the reason row', async () => {
+    it('keeps the keys alive', async () => {
       await pcOff();
       expect(root.querySelector('.tv')!.classList.contains('pc-off')).toBe(true);
       expect(root.querySelector('app-tv-control')!.hasAttribute('inert')).toBe(false);
       expect(byLabel('Mudo').disabled).toBe(false);
       expect(byLabel('Teclado').classList.contains('off')).toBe(false);
       expect(root.querySelector<HTMLButtonElement>('.power')!.disabled).toBe(true);
-      expect(root.querySelector('.reason-row')).toBeNull();
     });
 
     it('any key retries once while the ring turns, sends nothing, and the next press waits for the turn to end', async () => {
@@ -905,7 +908,7 @@ describe('TvPage', () => {
       byLabel('Mudo').click();
       byLabel('Para cima').click();
       root.querySelector<HTMLButtonElement>('.ok')!.click();
-      retryButton().click();
+      lineButton()!.click();
       await render();
       expect(store.refresh).toHaveBeenCalledTimes(1);
       expect(ring.classList.contains('spin')).toBe(true);
@@ -925,7 +928,7 @@ describe('TvPage', () => {
       expect(store.sendKey).not.toHaveBeenCalled();
     });
 
-    it('is the same for who only watches: the strip, and the shortcuts retry', async () => {
+    it('is the same for who only watches: the notice, and the shortcuts retry', async () => {
       TestBed.resetTestingModule();
       store = createFakeTvStore();
       TestBed.configureTestingModule({
@@ -942,13 +945,13 @@ describe('TvPage', () => {
       root = fixture.nativeElement as HTMLElement;
       await pcOff();
       expect(root.querySelector('app-tv-view-only')!.hasAttribute('inert')).toBe(false);
-      retryButton().click();
+      lineButton()!.click();
       expect(store.refresh).toHaveBeenCalledTimes(1);
     });
 
     it('shows nothing of this in any other case: not for the agent off without a date, not when all is fine', async () => {
       await render();
-      expect(root.querySelector('app-tv-status-strip')).toBeNull();
+      expect(line()).toBeNull();
       expect(root.querySelector('.tv')!.classList.contains('pc-off')).toBe(false);
       expect(root.querySelector('app-tv-control')!.hasAttribute('inert')).toBe(false);
 
@@ -958,8 +961,8 @@ describe('TvPage', () => {
         'O computador que controla a TV está desligado, então os botões não funcionam agora.',
       );
       await render();
-      expect(root.querySelector('app-tv-status-strip')).toBeNull();
-      expect(root.querySelector('.reason-row')).not.toBeNull();
+      expect(root.querySelector('.tv')!.classList.contains('pc-off')).toBe(false);
+      expect(line()).not.toBeNull();
     });
 
     it('the state dot of the header is the plain red disc, and stays on top of the dimmed controls', async () => {
@@ -973,7 +976,7 @@ describe('TvPage', () => {
     });
   });
 
-  describe('full-width reason row switch', () => {
+  describe('reason notice switch', () => {
     const agentOff = async () => {
       store.status.set('agent-off');
       store.canSend.set(false);
@@ -981,12 +984,12 @@ describe('TvPage', () => {
       await render();
     };
 
-    it('shows the reason row by default', async () => {
+    it('shows the reason by default', async () => {
       await agentOff();
-      expect(root.querySelector('.reason-row')).not.toBeNull();
+      expect(line()).not.toBeNull();
     });
 
-    it('hides the reason row when the switch is off', async () => {
+    it('hides the reason when the switch is off', async () => {
       TestBed.resetTestingModule();
       store = createFakeTvStore();
       TestBed.configureTestingModule({
@@ -1008,7 +1011,7 @@ describe('TvPage', () => {
       fixture = TestBed.createComponent(TvPage);
       root = fixture.nativeElement as HTMLElement;
       await agentOff();
-      expect(root.querySelector('.reason-row')).toBeNull();
+      expect(line()).toBeNull();
     });
   });
 
@@ -1018,21 +1021,20 @@ describe('TvPage', () => {
       store.canSend.set(true);
       store.disabledReason.set(null);
       await render();
-      expect(root.querySelector('.reason-row')).toBeNull();
-      expect(root.querySelector('app-tv-status-strip')).toBeNull();
+      expect(line()).toBeNull();
       expect(root.querySelector('.head app-status-dot svg')!.getAttribute('data-phase')).toBe(
         'connecting',
       );
       expect(byLabel('Mudo').disabled).toBe(false);
     });
 
-    it('a read with no answer offers "Tentar de Novo" in the reason row while the buttons stay on', async () => {
+    it('a read with no answer offers "Tentar" while the buttons stay on', async () => {
       store.status.set('unresponsive');
       store.canSend.set(true);
       store.disabledReason.set('O controle não recebeu resposta. Tente de novo.');
       await render();
-      const row = root.querySelector('.reason-row')!;
-      expect(row.querySelector('button.retry')?.textContent?.trim()).toBe('Tentar de Novo');
+      expect(label()).toBe('TV sem Resposta');
+      expect(lineButton()?.textContent?.trim()).toBe('Tentar');
       expect(byLabel('Mudo').disabled).toBe(false);
     });
 
@@ -1186,11 +1188,11 @@ describe('TvPage', () => {
       expect(root.querySelector('app-tv-apps-modal')).not.toBeNull();
     });
 
-    it('hides the toast while the suggestion is open, as for any panel', async () => {
+    it('shows a failure above the suggestion, as for any panel', async () => {
       await tapSuggestion('Sugestão: Max');
       store.notice.set({ kind: 'error', text: 'Falhou.' });
       await render();
-      expect(root.querySelector('.toast')).toBeNull();
+      expect(label()).toBe('Toque de Novo');
     });
   });
 
@@ -1760,12 +1762,12 @@ describe('TvPage', () => {
       expect(root.querySelector('h1')?.textContent?.trim()).toBe('Sala');
     });
 
-    it('hides the toast while the sheet is open', async () => {
+    it('keeps failures of the remote off the line while the sheet is open', async () => {
       titleButton().click();
       await render();
-      store.notice.set({ kind: 'info', text: 'Texto enviado para a TV.' });
+      store.notice.set({ kind: 'error', text: 'Falhou.' });
       await render();
-      expect(root.querySelector('.toast')).toBeNull();
+      expect(line()).toBeNull();
     });
 
     it('the controls behind the sheet follow the choices at once', async () => {
@@ -1942,12 +1944,12 @@ describe('TvPage', () => {
         expect(root.querySelector('app-tv-panel h2')?.textContent?.trim()).toBe('Conectar nova TV');
       });
 
-      it('hides its own toast while the add flow is open', async () => {
+      it('lets the add flow speak the failure while it is open', async () => {
         await openAddFlow();
         store.notice.set({ kind: 'error', text: 'A TV não respondeu a tempo.' });
         await render();
-        expect(root.querySelector('.toast')).toBeNull();
-        expect(root.querySelector('app-tv-panel .notice[role="alert"]')?.textContent).toBe(
+        expect(label()).toBe('Toque de Novo');
+        expect(root.querySelector('app-tv-panel [role="alert"]')?.textContent?.trim()).toBe(
           'A TV não respondeu a tempo.',
         );
       });
@@ -2289,7 +2291,7 @@ describe('TvPage by permission', () => {
     expect(root.querySelector('app-tv-control')).toBeNull();
     expect(root.querySelectorAll('.shortcut.still')).toHaveLength(3);
     expect(buttonLabels()).toEqual(['Mais opções', 'Estado do controle: Conectada']);
-    expect(root.querySelector('.reason')).toBeNull();
+    expect(root.querySelector('.tv-notice.shown')).toBeNull();
   });
 
   it('everything, as the owner: the same page as always', async () => {
@@ -2400,32 +2402,32 @@ describe('TvPage by permission', () => {
     expect(root.querySelector('app-tv-keyboard')).toBeNull();
   });
 
-  it('the "reason" line goes to whoever still has a button that goes dim, and not to a viewer, who has none', async () => {
+  it('the reason goes to whoever still has a button that goes dim, and not to a viewer, who has none', async () => {
     await open('guest', 'module:tv', 'tv:control');
     store.canSend.set(false);
     store.disabledReason.set(
       'O computador que controla a TV está desligado, então os botões não funcionam agora.',
     );
     await render();
-    expect(root.querySelector('.reason')).not.toBeNull();
+    expect(root.querySelector('.tv-notice.shown')).not.toBeNull();
 
     // O desligar apaga sem o controle: o motivo continua à vista.
     grant('guest', 'module:tv', 'tv:power');
     await render();
-    expect(root.querySelector('.reason')).not.toBeNull();
+    expect(root.querySelector('.tv-notice.shown')).not.toBeNull();
 
     // Os atalhos que abrem apps apagam sem o controle: idem.
     grant('guest', 'module:tv', 'tv:launch');
     await render();
-    expect(root.querySelector('.reason')).not.toBeNull();
+    expect(root.querySelector('.tv-notice.shown')).not.toBeNull();
 
     // Só ver: nenhum botão para explicar.
     grant('guest', 'module:tv');
     await render();
-    expect(root.querySelector('.reason')).toBeNull();
+    expect(root.querySelector('.tv-notice.shown')).toBeNull();
     grant('guest', 'module:tv', 'tv:edit-shortcuts');
     await render();
-    expect(root.querySelector('.reason')).toBeNull();
+    expect(root.querySelector('.tv-notice.shown')).toBeNull();
   });
 });
 

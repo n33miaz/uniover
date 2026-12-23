@@ -18,13 +18,22 @@ import { ViewOnlyPage } from './pages/view-only.page';
 import { TV_PANEL_PARAM, TvPanelName, panelFromParam } from './data/tv-panels';
 import { FULL_WIDTH_NOTICES } from '../../core/connectivity/full-width-notices';
 import { SlowCommandWatch } from '../../core/connectivity/slow-command';
-import { SlowCommandNotice } from '../../core/connectivity/slow-command-notice';
 import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
 import { TV_CONFIG } from './data/tv-config';
 import { TvAccess } from './data/tv-access';
 import { TvHelpGuides } from './data/tv-help-guides';
-import { TvNoticeBoard } from './data/tv-notice-board';
+import { NoticeContent, TvNoticeBoard } from './data/tv-notice-board';
+import {
+  noticeButton,
+  noticeLabel,
+  otherTvButtonName,
+  otherTvDetail,
+  pairingDetail,
+  permissionOwnerDetail,
+  slowDetail,
+  toastLabel,
+} from './data/tv-notice-texts';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
@@ -46,11 +55,9 @@ import { PairSheet } from './ui/pair-sheet';
 import { TvPickRequest, TvSuggestionRequest } from './ui/shortcut-row';
 import { AppsModal } from './ui/apps-modal';
 import { TvShortcut, shortcutLabel } from './data/tv-types';
-import { PairingNotice } from './ui/pairing-notice';
 import { PcOffPress } from './input/pc-off-press';
-import { StatusStrip } from './ui/status-strip';
 import { TvRetry } from './data/tv-retry';
-import { deriveIndicator, indicatorPhase, stripText } from './data/tv-status';
+import { stripText } from './data/tv-status';
 import {
   HardwareVolume,
   HardwareVolumeChoice,
@@ -61,7 +68,7 @@ import { PressFx } from '../../shared/ui/press-fx';
 import { StatusIndicator } from './ui/status-indicator';
 import { TvIcon } from '../../shared/ui/tv-icon';
 import { TvPanel } from './ui/tv-panel';
-import { TvToast } from './ui/tv-toast';
+import { TvNoticeLine } from './tv-page.notice';
 
 /**
  * Até quantas letras o nome cabe numa linha no tamanho inteiro (curto) e no médio. A coluna do meio do cabeçalho é a
@@ -92,10 +99,7 @@ const TITLE_MEDIUM_MAX = 12;
     RouterLink,
     AppsModal,
     PcOffPress,
-    StatusStrip,
-    PairingNotice,
-    TvToast,
-    SlowCommandNotice,
+    TvNoticeLine,
     AdbPermissionNotice,
     WakeNotice,
     ControlPage,
@@ -125,7 +129,7 @@ export class TvPage {
   /** O que a conta pode fazer na TV: o que ela não pode, a tela não mostra. */
   protected readonly access = inject(TvAccess);
   protected readonly roundKeys = inject(TvRoundKeys);
-  /** A linha do motivo abaixo do título é um aviso de largura total: a chave dela decide se aparece. */
+  /** A chave do aviso com o motivo dos botões apagados (TV sem resposta, falta a permissão…). */
   protected readonly notices = inject(FULL_WIDTH_NOTICES);
   private readonly helpGuides = inject(TvHelpGuides);
   /** Quem administra pode escolher o computador da TV; o convidado só sabe que falta configurar. */
@@ -159,14 +163,11 @@ export class TvPage {
   private suggestionWantsPicker = false;
   /** O seletor de apps aberto (o atalho a trocar, ou nenhum, e o botão tocado), ou nada. */
   protected readonly picker = signal<TvPickRequest | null>(null);
-  /** O "Tentar de Novo" (da linha do motivo, da faixa e das teclas com o PC desligado). */
+  /** O "Tentar de Novo" (do aviso e das teclas com o PC desligado). */
   protected readonly tries = inject(TvRetry);
-  /** A frase da faixa fina; `null` nos estados sem ela. */
+  /** O estado que apaga o controle (PC desligado, sem rede, TV ligando) em uma frase; `null` nos outros. */
   protected readonly strip = computed(() =>
     stripText(this.store.status(), this.store.seenAtText()),
-  );
-  protected readonly stripPhase = computed(() =>
-    indicatorPhase(deriveIndicator(this.store.status(), null)),
   );
   /** O título que abriu Personalizar, para devolver o foco a ele (o Safari não foca botão ao toque). */
   private customizeOpener: HTMLElement | null = null;
@@ -230,7 +231,7 @@ export class TvPage {
   );
 
   /** O nome da TV que responde enquanto a em uso está fora, como aparece na folha de trocar de TV. */
-  protected readonly otherTvName = computed(() => {
+  private readonly otherTvName = computed(() => {
     const tv = this.store.otherTv();
     return tv && (this.prefs.nameOf(tv) || tvShortName(tv, this.store.tvs() ?? []));
   });
@@ -286,8 +287,8 @@ export class TvPage {
     return this.access.control() && !this.noPcEver() ? 'customize' : null;
   });
 
-  /** O aviso flutuante some enquanto há um painel aberto: o painel mostra o aviso dentro dele. */
-  protected readonly showToast = computed(
+  /** Com um painel aberto o resultado das ações é dele: é o painel que o fala e que o pede à linha de aviso. */
+  private readonly showToast = computed(
     () =>
       this.panel() === null &&
       !this.powerOpen() &&
@@ -303,10 +304,10 @@ export class TvPage {
 
   private readonly board = inject(TvNoticeBoard);
   private readonly slowWatch = inject(SlowCommandWatch);
-  /** The line under the header about the TV as it is now: the thin strip, the reason row or nothing. */
-  protected readonly stateNotice = computed<'strip' | 'reason' | null>(() => {
+  /** What there is to say about the TV as it is now: a state that dims the remote, the reason of the dimmed buttons or nothing. */
+  private readonly stateNotice = computed<'strip' | 'reason' | null>(() => {
     if (!this.access.view() || this.noPcEver() || this.unconfigured()) {
-      // The strip and the reason row need a TV to talk about.
+      // Both need a TV to talk about.
       return null;
     }
     if (this.strip()) return 'strip';
@@ -316,37 +317,107 @@ export class TvPage {
       : null;
   });
   /** Another TV answers while the one in use is out of reach. */
-  protected readonly offeredTv = computed(() =>
+  private readonly offeredTv = computed(() =>
     this.access.view() && !this.noPcEver() && !this.unconfigured() ? this.store.otherTv() : null,
   );
-  protected readonly stateShows = this.board.claim('tv-state', () => {
-    switch (this.stateNotice()) {
-      case 'strip':
-        if (this.store.pcOff()) return 'action';
-        return this.store.status() === 'offline' ? 'error' : 'progress';
-      case 'reason':
-        return this.canRetry() || this.canAskPermission() ? 'action' : 'error';
-      default:
-        return null;
+  private stateContent(): NoticeContent | null {
+    const kind = this.stateNotice();
+    if (kind === null) return null;
+    const detail = this.store.disabledReason() ?? this.strip() ?? '';
+    if (kind === 'reason') return this.reasonContent(detail);
+    if (this.store.pcOff()) {
+      return {
+        level: 'action',
+        label: noticeLabel('failed'),
+        detail,
+        busy: this.tries.retrying(),
+        button: { text: noticeButton('retry'), run: () => this.tries.press() },
+      };
     }
-  });
-  protected readonly offerShows = this.board.claim('other-tv', () =>
-    this.offeredTv() ? 'action' : null,
-  );
-  protected readonly pairingShows = this.board.claim('pairing', () =>
-    this.access.view() && !this.noPcEver() && !this.unconfigured() && this.notPaired()
-      ? 'action'
-      : null,
-  );
-  protected readonly toastShows = this.board.claim('toast', () => {
+    return this.store.status() === 'offline'
+      ? { level: 'error', label: noticeLabel('offline'), detail }
+      : { level: 'progress', label: noticeLabel('starting'), detail, busy: true };
+  }
+
+  private reasonContent(detail: string): NoticeContent {
+    const status = this.store.status();
+    if (status === 'permission-needed') {
+      return this.canAskPermission()
+        ? {
+            level: 'action',
+            label: noticeLabel('accept'),
+            detail,
+            button: { text: noticeButton('ask'), run: () => this.store.askPermission() },
+          }
+        : { level: 'error', label: noticeLabel('owner'), detail: permissionOwnerDetail() };
+    }
+    const silent = status === 'unresponsive' || status === 'tv-unreachable';
+    const label = noticeLabel(silent ? 'silent' : 'failed');
+    if (!this.canRetry()) return { level: 'error', label, detail };
+    const retrying = this.tries.retrying();
+    return {
+      level: 'action',
+      label,
+      detail,
+      busy: retrying,
+      button: {
+        text: noticeButton('retry'),
+        disabled: retrying,
+        run: () => void this.tries.run(),
+      },
+    };
+  }
+
+  private claimNotices(): void {
+    this.board.host();
+    this.board.claim('tv-state', () => this.stateContent());
+    this.board.claim('other-tv', () => {
+      const other = this.offeredTv();
+      const name = this.otherTvName();
+      if (!other || !name) return null;
+      return {
+        level: 'action',
+        label: noticeLabel('other-tv'),
+        detail: otherTvDetail(name),
+        button: {
+          text: noticeButton('use'),
+          name: otherTvButtonName(name),
+          run: () => this.store.selectTv(other.id),
+        },
+      };
+    });
+    this.board.claim('pairing', () => {
+      if (!this.access.view() || this.noPcEver() || this.unconfigured() || !this.notPaired()) {
+        return null;
+      }
+      const canPair = this.canPair();
+      return {
+        level: 'action',
+        label: noticeLabel(canPair ? 'pair' : 'owner'),
+        detail: pairingDetail(canPair),
+        button: canPair
+          ? { text: noticeButton('pair'), run: () => this.pairOpen.set(true) }
+          : undefined,
+      };
+    });
+    this.board.claim('toast', () => {
+      const notice = this.showToast() ? this.store.notice() : null;
+      // What worked is already in front of the person: it is only spoken (`spoken`).
+      if (notice?.kind !== 'error') return null;
+      return { level: 'error', label: noticeLabel(toastLabel(notice.text)), detail: notice.text };
+    });
+    this.board.claim('slow', () =>
+      this.slowWatch.isSlow('tv')
+        ? { level: 'error', label: noticeLabel('silent'), detail: slowDetail() }
+        : null,
+    );
+  }
+
+  /** What went well, for screen readers only. */
+  protected readonly spoken = computed(() => {
     const notice = this.showToast() ? this.store.notice() : null;
-    return notice && (notice.kind === 'error' ? 'error' : 'info');
+    return notice?.kind === 'info' ? notice.text : null;
   });
-  private readonly slowWins = this.board.claim('slow', () =>
-    this.slowWatch.isSlow('tv') ? 'error' : null,
-  );
-  /** The slow command notice stays mounted while quiet, so that it can leave with its animation. */
-  protected readonly slowShows = computed(() => !this.slowWatch.isSlow('tv') || this.slowWins());
 
   private readonly injector = inject(Injector);
   // A lista de TVs não confirma se há um PC pareado, e o identificador do agente é oculto para convidados.
@@ -403,6 +474,7 @@ export class TvPage {
   private readonly route = inject(ActivatedRoute);
 
   constructor() {
+    this.claimNotices();
     // O store só abre o fluxo e começa a "aquecer" quando a tela nasce e para quando ela é destruída.
     this.store.start();
     inject(DestroyRef).onDestroy(() => {

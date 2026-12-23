@@ -1,0 +1,46 @@
+<div
+  #line
+  class="tv-notice"
+  [attr.popover]="'manual'"
+  [class.shown]="board.current() !== null"
+  [attr.data-level]="drawn()?.level"
+>
+  @if (drawn(); as notice) {
+    @if (notice.busy) {
+      <span class="ui-spinner" aria-hidden="true"></span>
+    } @else {
+      <app-tv-icon class="lead" [class.optional]="notice.dismiss" name="info" />
+    }
+    <p class="text" [attr.role]="notice.level === 'error' ? 'alert' : 'status'">
+      @for (label of [notice.label]; track label) {
+        <span class="label">{{ label }}</span>
+      }
+      {{ ' ' }}<span class="ui-visually-hidden">{{ notice.detail }}</span>
+    </p>
+    @if (notice.button; as button) {
+      <button
+        type="button"
+        class="act"
+        [attr.aria-label]="button.name"
+        [disabled]="button.disabled"
+        (click)="button.run()"
+      >
+        {{ button.text }}
+      </button>
+    }
+    @if (notice.dismiss; as dismiss) {
+      <button
+        type="button"
+        class="later"
+        aria-label="Agora não"
+        i18n-aria-label="@@tv.adb.later"
+        (click)="dismiss()"
+      >
+        <app-tv-icon name="close" />
+      </button>
+    }
+    @if (notice.busy) {
+      <i class="run" aria-hidden="true"></i>
+    }
+  }
+</div>

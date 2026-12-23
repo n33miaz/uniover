@@ -148,7 +148,7 @@ test('an account the TV was only shared with cannot pair it, and is led to conne
   await expectSound(page);
   await page.keyboard.press('Escape');
 
-  const notice = page.locator('.pairing');
+  const notice = page.locator('.tv-notice.shown');
   await expect(notice).toContainText('Peça a quem administra o app para parear a TV.');
   await expect(notice.getByRole('button')).toHaveCount(0);
   await expectNoHorizontalScroll(page);

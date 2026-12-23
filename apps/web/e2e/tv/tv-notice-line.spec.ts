@@ -1,0 +1,196 @@
+import AxeBuilder from '@axe-core/playwright';
+import { Page } from '@playwright/test';
+import { mockIdentityApi } from '../auth/identity-mock';
+import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
+import { expectNoA11yViolations, settle } from '../screens/screen-helpers';
+import {
+  HOT_STATE,
+  MockTvState,
+  TvMock,
+  emitSse,
+  installFakeEventSource,
+  mockTvApi,
+  waitForTvStream,
+} from './tv-mock';
+
+// A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
+test.use({ serviceWorkers: 'block' });
+
+let tv: TvMock;
+
+test.beforeEach(async ({ context, page }) => {
+  const identity = await mockIdentityApi(context);
+  identity.loggedIn = true;
+  tv = await mockTvApi(context, identity);
+  await installFakeEventSource(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+});
+
+async function openTv(page: Page) {
+  await page.goto('/tv');
+  await waitForTvStream(page, tv);
+  await emitSse(page, 'tv.state', HOT_STATE);
+  await emitSse(page, 'tv.shortcuts', tv.shortcuts);
+  await expect(page.locator('.shortcuts .shortcut').first()).toBeVisible();
+}
+
+const send = async (page: Page, state: Partial<MockTvState> & { wakeHints?: string[] }) => {
+  tv.state = { ...HOT_STATE, ...state };
+  await emitSse(page, 'tv.state', tv.state);
+};
+const line = (page: Page) => page.locator('.tv-notice.shown');
+
+/** O aviso, o que o botão dele diz e como ele aparece. */
+const CASES: readonly {
+  readonly label: string;
+  readonly button: string | null;
+  readonly raise: (page: Page) => Promise<void>;
+}[] = [
+  {
+    label: 'Falha ao Conectar',
+    button: 'Tentar',
+    raise: (page) => send(page, { agentOnline: false, connection: 'disconnected', volume: null }),
+  },
+  { label: 'Ligando', button: null, raise: (page) => send(page, { connection: 'waking' }) },
+  {
+    label: 'Pareie a TV',
+    button: 'Parear',
+    raise: (page) => send(page, { connection: 'not_paired' }),
+  },
+  {
+    label: 'Use o Controle da TV',
+    button: 'Ver',
+    raise: (page) => send(page, { wakeHints: ['replug'] }),
+  },
+  {
+    label: 'Ajuste a TV',
+    button: 'Ver',
+    raise: (page) => send(page, { wakeHints: ['screenless_off'] }),
+  },
+  {
+    label: 'Marque Sempre permitir',
+    button: null,
+    raise: (page) => send(page, { adbPermission: 'pending' }),
+  },
+  {
+    label: 'Aceite na TV',
+    button: 'Pedir',
+    raise: (page) => send(page, { adbPermission: 'missing', adbPermissionReason: 'tv_forgot' }),
+  },
+];
+
+for (const width of [320, 390]) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`cada aviso cabe em uma linha, com respiro, sem mexer no controle (${width} px, ${scheme})`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 664 });
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await openTv(page);
+      const control = page.locator('app-tv-control');
+      const quiet = (await control.boundingBox())!;
+      const head = (await page.locator('.head').boundingBox())!;
+
+      for (const { label, button, raise } of CASES) {
+        await raise(page);
+        await expect(line(page).locator('.label'), label).toHaveText(label);
+        const text = await line(page)
+          .locator('.label')
+          .evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return { lines: range.getClientRects().length, cut: el.scrollWidth - el.clientWidth };
+          });
+        expect(text, label).toEqual({ lines: 1, cut: 0 });
+
+        const box = (await line(page).boundingBox())!;
+        expect(box.y - (head.y + head.height), label).toBeCloseTo(8, 0);
+        expect(quiet.y - (box.y + box.height), label).toBeCloseTo(8, 0);
+        expect(box.x, label).toBeGreaterThanOrEqual(16);
+        expect(box.x + box.width, label).toBeLessThanOrEqual(width - 16);
+        expect(await control.boundingBox(), label).toEqual(quiet);
+
+        const buttons = line(page).getByRole('button');
+        if (button) {
+          await expect(buttons.first(), label).toHaveAccessibleName(button);
+          const target = (await buttons.first().boundingBox())!;
+          expect(Math.min(target.width, target.height), label).toBeGreaterThanOrEqual(44);
+        } else {
+          await expect(buttons, label).toHaveCount(0);
+        }
+        await expect(line(page).getByRole('status'), label).toContainText(label);
+        await expectNoHorizontalScroll(page);
+        await settle(page);
+        // Só o aviso: atrás dele o controle sem pareamento fica apagado e inerte de propósito.
+        const { violations } = await new AxeBuilder({ page }).include('.tv-notice').analyze();
+        expect(
+          violations.map((v) => v.id),
+          label,
+        ).toEqual([]);
+        await screenshot(
+          page,
+          `test-results/tv-notice-line/${width}-${scheme}-${CASES.findIndex((c) => c.label === label)}-${info.project.name}.png`,
+        );
+        // De volta ao começo: o aviso sai e o lugar dele fica.
+        await send(page, { adbPermission: 'granted' });
+        await expect(line(page), label).toHaveCount(0);
+        expect(await control.boundingBox(), label).toEqual(quiet);
+      }
+    });
+  }
+}
+
+test('"Falha ao Conectar" com dois botões também cabe em 320 px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 664 });
+  await openTv(page);
+  tv.commandFailure = {
+    status: 502,
+    kind: 'command-failed',
+    extra: { agentError: 'adb_unauthorized' },
+  };
+  await page.getByRole('button', { name: 'Atalho 1', exact: true }).click();
+  await expect(line(page).locator('.label')).toHaveText('Aceite na TV');
+  // O pedido falha por outro motivo: o aviso mais comprido com a ação e o "Agora não" ao lado.
+  tv.commandFailure = { status: 500, kind: 'unexpected' };
+  await line(page).getByRole('button', { name: 'Pedir', exact: true }).click();
+  await expect(line(page).locator('.label')).toHaveText('Falha ao Conectar');
+  await expect(line(page).getByRole('button')).toHaveCount(2);
+  const cut = await line(page)
+    .locator('.label')
+    .evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(cut).toBe(0);
+});
+
+test('"Ver" abre a instrução inteira, e "Ok" cala o aviso', async ({ page }) => {
+  await openTv(page);
+  await send(page, { wakeHints: ['screenless_off'] });
+  await line(page).getByRole('button', { name: 'Ver', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ajuste a TV' });
+  await expect(dialog).toContainText('Screenless service');
+  await expectNoA11yViolations(page);
+  await dialog.getByRole('button', { name: 'Ok', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(line(page)).toHaveCount(0);
+});
+
+test('com um painel aberto a falha aparece por cima dele, na mesma linha', async ({ page }) => {
+  await openTv(page);
+  await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Mais opções' });
+  await expect(dialog).toBeVisible();
+  // Três teclas que o PC descartou por atraso; o clique é do teste, porque o painel cobre as teclas.
+  tv.commandFailure = {
+    status: 502,
+    kind: 'command-failed',
+    extra: { agentError: 'expired' },
+  };
+  await page.evaluate(() => {
+    const mute = document.querySelector<HTMLElement>('app-tv-control [aria-label="Mudo"]')!;
+    for (let i = 0; i < 3; i++) mute.click();
+  });
+  await expect(line(page).locator('.label')).toHaveText('Toque de Novo');
+  expect(await line(page).evaluate((el) => el.matches(':popover-open'))).toBe(true);
+  await expect(dialog.getByRole('alert')).toHaveText('Algumas teclas foram ignoradas.');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});

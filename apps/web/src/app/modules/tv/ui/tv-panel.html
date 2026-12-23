@@ -40,12 +40,11 @@
     <div class="body">
       <ng-content />
     </div>
+    <!-- Só para o leitor de tela: a linha de aviso da página, por cima do painel, mostra as falhas. -->
     @if (store.notice(); as notice) {
-      @if (notice.kind === 'error') {
-        <p class="notice error" role="alert">{{ notice.text }}</p>
-      } @else {
-        <p class="notice" role="status">{{ notice.text }}</p>
-      }
+      <p class="ui-visually-hidden" [attr.role]="notice.kind === 'error' ? 'alert' : 'status'">
+        {{ notice.text }}
+      </p>
     }
   </div>
 </dialog>

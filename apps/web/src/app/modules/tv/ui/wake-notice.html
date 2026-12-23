@@ -1,18 +1,13 @@
-@if (shows() && hint(); as current) {
-  <p class="notice" role="status" [animate.leave]="'notice-leave'">
-    @if (current === 'replug') {
-      <span class="text" i18n="@@tv.wake.replug">
-        A TV não ligou pela rede. Ligue pelo controle; se não acender, tire da tomada e ligue de
-        novo.
-      </span>
-    } @else {
-      <span class="text" i18n="@@tv.wake.screenless-off">
-        Para ligar a TV pelo celular, ative nela: Configurações &gt; Sistema &gt; Energia &gt;
-        Screenless service.
-      </span>
-    }
-    <button type="button" class="ui-btn secondary" (click)="dismiss(current)" i18n="@@tv.wake.ok">
+@if (reading(); as hint) {
+  <app-tv-panel #panel [heading]="label(hint)" (closed)="reading.set(null)">
+    <p class="text">{{ detail(hint) }}</p>
+    <button
+      type="button"
+      class="ui-btn primary block"
+      (click)="dismiss(hint); panel.close()"
+      i18n="@@tv.wake.ok"
+    >
       Ok
     </button>
-  </p>
+  </app-tv-panel>
 }

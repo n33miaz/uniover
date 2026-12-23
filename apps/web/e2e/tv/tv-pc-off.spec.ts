@@ -45,7 +45,7 @@ async function openTv(page: Page, state: MockTvState) {
   if (state !== HOT_STATE) await emitSse(page, 'tv.state', state);
 }
 
-const strip = (page: Page) => page.locator('app-tv-status-strip');
+const notice = (page: Page) => page.locator('.tv-notice.shown');
 const control = (page: Page) => page.locator('app-tv-control');
 const key = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const reads = () => tv.requests.filter((r) => r.method === 'GET' && r.path === '/state').length;
@@ -67,20 +67,23 @@ async function expectNoSeriousViolations(page: Page) {
   ).toEqual([]);
 }
 
-test('PC desligado: a faixa fica colada ao cabeçalho e ao controle, sem empurrar mais que a altura dela', async ({
+test('PC desligado: o aviso tem respiro em cima e embaixo, e o controle não sai do lugar', async ({
   page,
 }, info) => {
   await openTv(page, HOT_STATE);
   const before = (await control(page).boundingBox())!;
   tv.state = PC_OFF;
   await emitSse(page, 'tv.state', PC_OFF);
-  await expect(strip(page).getByText('PC desligado')).toBeVisible();
+  await expect(notice(page).locator('.label')).toHaveText('Falha ao Conectar');
+  await expect(notice(page)).toHaveCSS('transform', 'none'); // já entrou
   const head = (await page.locator('.head').boundingBox())!;
-  const band = (await strip(page).boundingBox())!;
+  const band = (await notice(page).boundingBox())!;
   const after = (await control(page).boundingBox())!;
-  expect(Math.abs(band.y - (head.y + head.height))).toBeLessThanOrEqual(0.5);
-  expect(Math.abs(after.y - (band.y + band.height))).toBeLessThanOrEqual(0.5);
-  expect(after.y - before.y).toBeLessThanOrEqual(band.height + 0.5);
+  const above = band.y - (head.y + head.height);
+  const below = after.y - (band.y + band.height);
+  expect(above).toBeCloseTo(8, 0);
+  expect(below).toBeCloseTo(above, 0);
+  expect(after).toEqual(before);
 
   await expect(control(page)).toHaveCSS('opacity', '0.62');
   await expect(control(page)).toHaveCSS('filter', 'grayscale(1)');
@@ -101,7 +104,7 @@ test('PC desligado: cinco toques seguidos dão uma volta na borda e um pedido, e
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await openTv(page, PC_OFF);
-  await expect(strip(page)).toBeVisible();
+  await expect(notice(page)).toBeVisible();
   const before = reads();
   await page.evaluate(() => {
     for (const name of ['Mudo', 'Para cima', 'Aumentar o volume', 'Voltar', 'Teclado'])
@@ -117,7 +120,7 @@ test('PC desligado: cinco toques seguidos dão uma volta na borda e um pedido, e
   // Com o PC de volta, o toque seguinte lê o estado e o controle volta ao normal.
   tv.state = { ...HOT_STATE };
   await key(page, 'OK').click();
-  await expect(strip(page)).toHaveCount(0);
+  await expect(notice(page)).toHaveCount(0);
   await expect(control(page)).toHaveCSS('opacity', '1');
   await expect(key(page, 'Mudo')).toHaveCSS('outline-style', 'none');
 });
@@ -130,15 +133,15 @@ test('com menos movimento não há volta, e o toque seguinte ainda vale', async 
   await expect.poll(reads).toBe(before + 1);
   expect(await spins(page)).toBe(0);
   await expect(page.locator('.ring')).not.toHaveClass(/\bspin\b/);
-  await strip(page).getByRole('button', { name: 'Tentar de Novo' }).click();
+  await notice(page).getByRole('button', { name: 'Tentar', exact: true }).click();
   await expect.poll(reads).toBe(before + 2);
 });
 
-test('TV ligando: a faixa avisa sem ação, e as teclas cinza seguem mandando', async ({ page }) => {
+test('TV ligando: o aviso conta sem ação, e as teclas cinza seguem mandando', async ({ page }) => {
   await openTv(page, { ...HOT_STATE, connection: 'waking' });
-  await expect(strip(page).getByText('TV ligando')).toBeVisible();
-  await expect(strip(page).getByRole('button')).toHaveCount(0);
-  await expect(strip(page).locator('.line')).toHaveCount(1);
+  await expect(notice(page).locator('.label')).toHaveText('Ligando');
+  await expect(notice(page).getByRole('button')).toHaveCount(0);
+  await expect(notice(page).locator('.run')).toHaveCount(1);
   await expect(control(page)).toHaveCSS('opacity', '0.55');
   await expect(key(page, 'Mudo')).toHaveCSS('outline-style', 'none');
   await expect(key(page, 'Mudo')).toBeEnabled();
@@ -151,7 +154,7 @@ test('sem rede: as teclas desativadas não somam o próprio esmaecido ao do cont
 }) => {
   await openTv(page, HOT_STATE);
   await context.setOffline(true);
-  await expect(strip(page).getByText(/^Sem rede\. Visto às \d{2}:\d{2}$/)).toBeVisible();
+  await expect(notice(page).locator('.label')).toHaveText('Sem Conexão');
   await expect(control(page)).toHaveCSS('opacity', '0.55');
   for (const name of ['Mudo', 'Para cima', 'Aumentar o volume']) {
     await expect(key(page, name)).toBeDisabled();

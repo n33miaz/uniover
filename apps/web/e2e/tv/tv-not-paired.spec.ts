@@ -44,7 +44,7 @@ async function openUnpairedTv(page: Page, account: { email: string; password: st
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
 }
 
-const section = (page: Page) => page.locator('.pairing');
+const section = (page: Page) => page.locator('.tv-notice.shown');
 const sheet = (page: Page) => page.locator('app-tv-pair-sheet dialog');
 
 test.describe('TV não pareada', () => {
@@ -53,13 +53,13 @@ test.describe('TV não pareada', () => {
   }) => {
     await openUnpairedTv(page);
 
-    await expect(section(page).getByRole('heading', { name: 'TV não pareada' })).toBeVisible();
+    await expect(section(page).locator('.label')).toHaveText('Pareie a TV');
     // Nada abre sozinho nem pede o código: o dono é quem decide.
     await expect(sheet(page)).toHaveCount(0);
     expect(tv.count('/pair')).toBe(0);
     await expectNoHorizontalScroll(page);
 
-    await section(page).getByRole('button', { name: 'Parear de novo' }).click();
+    await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
     await expect(sheet(page)).toBeVisible();
     await expect(sheet(page).getByRole('heading', { name: 'Parear a TV' })).toBeVisible();
     // A folha só explica: o código só sai da TV quando o dono toca em "Mostrar Código".
@@ -71,7 +71,7 @@ test.describe('TV não pareada', () => {
     page,
   }) => {
     await openUnpairedTv(page);
-    await section(page).getByRole('button', { name: 'Parear de novo' }).click();
+    await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
 
     await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
     const field = sheet(page).getByLabel('Digite o código que aparece na TV.');
@@ -105,7 +105,7 @@ test.describe('TV não pareada', () => {
     page,
   }) => {
     await openUnpairedTv(page);
-    await section(page).getByRole('button', { name: 'Parear de novo' }).click();
+    await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
     await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
     await expect(sheet(page).getByLabel('Digite o código que aparece na TV.')).toBeVisible();
 
@@ -118,7 +118,7 @@ test.describe('TV não pareada', () => {
 
   test('fechar a folha sem pedir o código não manda nada ao computador', async ({ page }) => {
     await openUnpairedTv(page);
-    await section(page).getByRole('button', { name: 'Parear de novo' }).click();
+    await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
     await sheet(page).getByRole('button', { name: 'Cancelar' }).click();
     await expect(sheet(page)).toHaveCount(0);
     expect(tv.count('/pair')).toBe(0);
@@ -127,7 +127,7 @@ test.describe('TV não pareada', () => {
   test('um código recusado pede outro e só recomeça por um novo toque', async ({ page }) => {
     tv.pairAnswer = 'refused';
     await openUnpairedTv(page);
-    await section(page).getByRole('button', { name: 'Parear de novo' }).click();
+    await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
     await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
     await sheet(page).getByLabel('Digite o código que aparece na TV.').fill(CODE);
     await sheet(page).getByRole('button', { name: 'Parear', exact: true }).click();
@@ -147,7 +147,7 @@ test.describe('TV não pareada', () => {
   test('com a TV fora do ar explica e deixa tentar de novo', async ({ page }) => {
     tv.pairAnswer = 'unreachable';
     await openUnpairedTv(page);
-    await section(page).getByRole('button', { name: 'Parear de novo' }).click();
+    await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
     await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
 
     await expect(

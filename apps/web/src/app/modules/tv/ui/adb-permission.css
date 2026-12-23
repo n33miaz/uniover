@@ -3,13 +3,12 @@
 }
 
 /*
- * A folha e o recado flutuam logo abaixo do cabeçalho (sobre a fileira de atalhos, que é o que falhou) e não chegam ao
- * volume nem às teclas de baixo; das direções cobrem só a borda de cima: o controle segue usável. Nada aqui é modal.
+ * A pergunta "é a mesma TV?" flutua no lugar da linha de aviso (que espera por ela) e cresce por cima da fileira de atalhos:
+ * das direções cobre só a borda de cima. Nada aqui é modal.
  */
-.sheet,
-.notice {
+.sheet {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + var(--gutter) + var(--tap) + 10px);
+  top: calc(var(--module-top) + var(--tap) + var(--space-2));
   right: var(--gutter);
   left: var(--gutter);
   z-index: 6;
@@ -50,30 +49,13 @@
   max-width: 11rem;
 }
 
-/* O recado não pega o toque: quem aceita na TV continua usando o controle por baixo dele. */
-.notice {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  justify-content: center;
-  padding: 10px 14px;
-  font-size: 0.92rem;
-  pointer-events: none;
-  text-align: center;
-}
-.notice.done {
-  border-left-color: var(--a-accent);
-}
-
-.sheet,
-.notice {
+.sheet {
   transition:
     opacity var(--dur-base) var(--ease-out),
     transform var(--dur-base) var(--ease-out);
 }
 @starting-style {
-  .sheet,
-  .notice {
+  .sheet {
     opacity: 0;
     transform: translateY(-8px);
   }
@@ -88,8 +70,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sheet,
-  .notice {
+  .sheet {
     transition: none;
   }
   .notice-leave {

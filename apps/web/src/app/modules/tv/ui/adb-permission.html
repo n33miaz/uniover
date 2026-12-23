@@ -1,20 +1,15 @@
-@if (permission.waiting() && waitShows()) {
-  <p class="notice" role="status" [animate.leave]="'notice-leave'">
-    <span class="ui-spinner" aria-hidden="true"></span>
-    <span i18n="@@tv.adb.waiting">Aceite na TV e marque Sempre permitir</span>
-  </p>
-} @else if (!permission.waiting() && permission.done() && noteShows()) {
-  <p class="notice done" role="status" [animate.leave]="'notice-leave'">
-    <span i18n="@@tv.adb.done">Pronto: a TV liberou o UniOver</span>
-  </p>
-} @else if (!permission.waiting() && permission.cleared() && noteShows()) {
-  <!-- O registro foi apagado porque a TV mudou: um recado calmo, nunca em silêncio. -->
-  <p class="notice" role="status" [animate.leave]="'notice-leave'">
-    <span i18n="@@tv.adb.cleared">Permissão apagada: a TV mudou. Será pedida de novo.</span>
-  </p>
+@if (!board.hosted()) {
+  <app-tv-notice-line />
 }
 
-@if (permission.sheetOpen() && sheetShows()) {
+<!-- O aceite a pessoa já vê (os atalhos acendem): só o leitor de tela ouve. -->
+<p class="ui-visually-hidden" role="status">
+  @if (permission.done() && !permission.waiting()) {
+    {{ doneText }}
+  }
+</p>
+
+@if (dialogOpen() && dialogShows()) {
   <section
     class="sheet"
     role="region"
@@ -25,57 +20,12 @@
     <h2 id="adb-permission-title" class="ui-visually-hidden" i18n="@@tv.adb.title">
       Liberar na TV
     </h2>
-    @switch (permission.phase()) {
-      @case ('expired') {
-        <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.expired">
-          Ninguém aceitou na TV. Pedir de novo?
-        </p>
-      }
-      @case ('unreachable') {
-        <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.unreachable">
-          A TV não respondeu. Ligue-a e tente de novo.
-        </p>
-      }
-      @case ('noprompt') {
-        <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.noprompt">
-          A TV não mostrou o pedido. Tente de novo.
-        </p>
-      }
-      @case ('notfound') {
-        @if (permission.canRebind()) {
-          <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.notfound">
-            Outro aparelho respondeu no endereço da TV.
-          </p>
-        } @else {
-          <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.notfound-guest">
-            Outro aparelho respondeu no endereço da TV. Peça ao dono da TV.
-          </p>
-        }
-      }
-      @case ('confirmsame') {
-        <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.confirmsame">
-          Esta é a mesma TV? (ex.: trocou de Wi-Fi para cabo) A TV vai pedir permissão; aceite
-          marcando Sempre permitir.
-        </p>
-      }
-      @case ('asking') {
-        <p id="adb-permission-text" class="text" role="status" i18n="@@tv.adb.asking">
-          A TV vai mostrar um pedido do UniOver. Aceite na TV e marque Sempre permitir.
-        </p>
-      }
-      @case ('failed') {
-        <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.failed">
-          Não deu certo agora. Tente de novo.
-        </p>
-      }
-      @default {
-        <p id="adb-permission-text" class="text" i18n="@@tv.adb.text">
-          A TV precisa liberar o UniOver.
-        </p>
-      }
-    }
-    <div class="actions">
-      @if (permission.phase() === 'confirmsame') {
+    @if (permission.phase() === 'confirmsame') {
+      <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.confirmsame">
+        Esta é a mesma TV? (ex.: trocou de Wi-Fi para cabo) A TV vai pedir permissão; aceite
+        marcando Sempre permitir.
+      </p>
+      <div class="actions">
         <button
           type="button"
           class="ui-btn secondary"
@@ -92,41 +42,29 @@
         >
           Sim, é a mesma
         </button>
-      } @else {
+      </div>
+    } @else {
+      <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.notfound">
+        Outro aparelho respondeu no endereço da TV.
+      </p>
+      <div class="actions">
         <button
           type="button"
           class="ui-btn secondary"
-          [disabled]="permission.asking()"
           (click)="permission.dismiss()"
           i18n="@@tv.adb.later"
         >
           Agora não
         </button>
-        @if (permission.phase() === 'notfound') {
-          @if (permission.canRebind()) {
-            <button
-              type="button"
-              class="ui-btn primary"
-              (click)="permission.askSameTv()"
-              i18n="@@tv.adb.same"
-            >
-              É a mesma TV
-            </button>
-          }
-        } @else {
-          <button
-            type="button"
-            class="ui-btn primary"
-            [disabled]="permission.asking()"
-            (click)="permission.ask()"
-          >
-            @if (permission.asking()) {
-              <span class="ui-spinner" aria-hidden="true"></span>
-            }
-            <span i18n="@@tv.adb.ask">Pedir na TV</span>
-          </button>
-        }
-      }
-    </div>
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="permission.askSameTv()"
+          i18n="@@tv.adb.same"
+        >
+          É a mesma TV
+        </button>
+      </div>
+    }
   </section>
 }

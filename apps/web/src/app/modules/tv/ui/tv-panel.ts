@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { TvNoticeBoard } from '../data/tv-notice-board';
+import { noticeLabel, toastLabel } from '../data/tv-notice-texts';
 import { TvStore } from '../data/tv-store';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
@@ -35,8 +36,8 @@ let nextPanelId = 0;
  * arrastando o puxador (para baixo; para cima quando ancorado no topo) e, se `closable`, pelo botão do cabeçalho.
  * Entra com a folha subindo e o fundo esmaecendo; ao fechar faz o caminho inverso e só então avisa (`closed`), para a
  * página não tirar o painel no meio da saída. Sem animação (movimento reduzido, ou sem como medir) avisa na hora.
- * Ao fechar devolve o foco ao que o abriu. O aviso do `TvStore` aparece aqui dentro porque, com o painel aberto, o
- * aviso flutuante da tela fica atrás do fundo escurecido.
+ * Ao fechar devolve o foco ao que o abriu. O aviso do `TvStore` só é falado aqui dentro (o resto da tela está inerte e
+ * calado); quem o desenha é a linha de aviso da tela, que passa por cima do painel.
  */
 @Component({
   selector: 'app-tv-panel',
@@ -90,7 +91,8 @@ export class TvPanel {
     // The panel covers the screen: while it has a notice, the ones behind it wait.
     inject(TvNoticeBoard).claim('panel', () => {
       const notice = this.store.notice();
-      return notice && (notice.kind === 'error' ? 'error' : 'info');
+      if (notice?.kind !== 'error') return null;
+      return { level: 'error', label: noticeLabel(toastLabel(notice.text)), detail: notice.text };
     });
     this.store.clearNotice();
     afterNextRender(() => this.dialog().nativeElement.showModal());

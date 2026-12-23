@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { Page } from '@playwright/test';
 import { mockIdentityApi } from './auth/identity-mock';
 import { expect, test } from './fixtures';
+import { emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv/tv-mock';
 
 const html = readFileSync(resolve(process.cwd(), 'src/index.html'), 'utf8').replace(
   '<script src="boot-skeleton.js" defer></script>',
@@ -193,6 +194,38 @@ test('cada endereço mostra um desenho próprio e formas visíveis desde o prime
 test.describe('abertura da página de verdade', () => {
   // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
   test.use({ serviceWorkers: 'block' });
+
+  for (const size of [
+    { width: 390, height: 664 },
+    { width: 320, height: 568 },
+  ]) {
+    test(`o desenho da TV guarda o lugar da linha de aviso em ${size.width}x${size.height}: os atalhos não pulam`, async ({
+      context,
+      page,
+    }) => {
+      const identity = await mockIdentityApi(context);
+      identity.loggedIn = true;
+      const tv = await mockTvApi(context, identity);
+      await installFakeEventSource(page);
+      await page.setViewportSize(size);
+      await withAccount(page);
+      await page.goto('/tv');
+      await waitForTvStream(page, tv);
+      await emitSse(page, 'tv.state', tv.state);
+      await emitSse(page, 'tv.shortcuts', tv.shortcuts);
+      const tile = page.locator('.shortcuts .shortcut').first();
+      await expect(tile).toBeVisible();
+      const loaded = (await tile.boundingBox())!;
+
+      await page.goto('about:blank');
+      await page.setContent(html);
+      await page.addStyleTag({ content: styles });
+      await page.addStyleTag({ content: skeletonStyles });
+      await page.evaluate(() => document.documentElement.setAttribute('data-boot', 'tv'));
+      const drawn = (await page.locator('#boot-skeleton .bs-tv .bs-tile').first().boundingBox())!;
+      expect(Math.abs(drawn.y - loaded.y)).toBeLessThanOrEqual(2);
+    });
+  }
 
   const MAIN_STYLES = /\/styles-[\w-]+\.css$/;
 

@@ -9,25 +9,10 @@ import { TvStore } from './data/tv-store';
 import { TvPage } from './tv-page';
 import { FakeTvStore, HOT, createFakeTvStore, makeTv } from './tv-test-kit';
 
-/** Every place of the TV screen that draws a notice, by the name the tests give it. */
-const DRAWN: Readonly<Record<string, string>> = {
-  sheet: 'app-tv-adb-permission .sheet:not(.notice-leave)',
-  wait: 'app-tv-adb-permission .notice:not(.done, .notice-leave)',
-  done: 'app-tv-adb-permission .notice.done:not(.notice-leave)',
-  wake: 'app-tv-wake-notice .notice:not(.notice-leave)',
-  pairing: 'app-tv-pairing-notice',
-  otherTv: '.other-tv',
-  strip: 'app-tv-status-strip',
-  reason: '.reason-row:not(.other-tv)',
-  toast: 'app-tv-toast .toast:not(.toast-leave)',
-  slow: 'app-slow-command-notice .slow:not(.slow-leave)',
-  panel: 'app-tv-panel .notice',
-};
-
 interface Source {
   readonly name: string;
-  /** What draws it. */
-  readonly drawn: keyof typeof DRAWN;
+  /** The one line it writes. */
+  readonly label: string;
   /** Sources of the same group never happen together (they are states of one thing). */
   readonly groups: readonly string[];
   readonly raise: () => void;
@@ -44,10 +29,15 @@ describe('TV screen: one notice at a time', () => {
     await fixture.whenStable();
     fixture.detectChanges();
   };
+  /** The one container of the screen, there with or without something to say. */
+  const line = () => root.querySelector<HTMLElement>('.tv-notice')!;
   const shown = () =>
-    Object.entries(DRAWN)
-      .filter(([, selector]) => root.querySelector(selector))
-      .map(([name]) => name);
+    line().classList.contains('shown')
+      ? (line().querySelector('.label')?.textContent?.trim() ?? '')
+      : null;
+  const heard = () => line().querySelector('[role]')?.textContent?.replace(/\s+/g, ' ').trim();
+  const lineButton = () => line().querySelector<HTMLButtonElement>('.act');
+  const dialogSheet = () => root.querySelector('app-tv-adb-permission .sheet:not(.notice-leave)');
 
   const status = (value: 'pc-off' | 'offline' | 'tv-waking' | 'unresponsive' | 'not-paired') => {
     store.status.set(value);
@@ -58,26 +48,26 @@ describe('TV screen: one notice at a time', () => {
   /** Highest priority first: what asks for an action, then an error, then progress, then information. */
   const SOURCES: readonly Source[] = [
     {
-      name: 'the permission sheet',
-      drawn: 'sheet',
+      name: 'the permission request',
+      label: 'Aceite na TV',
       groups: ['adb-ask'],
       raise: () => permission.sheetOpen.set(true),
     },
     {
       name: 'the accept-on-the-TV notice',
-      drawn: 'wait',
+      label: 'Marque Sempre permitir',
       groups: ['adb-ask', 'adb-note'],
       raise: () => permission.waiting.set(true),
     },
     {
       name: 'the pairing notice',
-      drawn: 'pairing',
+      label: 'Pareie a TV',
       groups: ['status', 'other'],
       raise: () => status('not-paired'),
     },
     {
       name: 'the other TV offer',
-      drawn: 'otherTv',
+      label: 'Outra TV Ligada',
       groups: ['other'],
       raise: () => {
         const other = makeTv('tv2');
@@ -86,14 +76,14 @@ describe('TV screen: one notice at a time', () => {
       },
     },
     {
-      name: 'the PC off strip',
-      drawn: 'strip',
+      name: 'the PC off notice',
+      label: 'Falha ao Conectar',
       groups: ['status', 'wake-hidden'],
       raise: () => status('pc-off'),
     },
     {
-      name: 'the reason row with a retry',
-      drawn: 'reason',
+      name: 'the no answer notice',
+      label: 'TV sem Resposta',
       groups: ['status'],
       raise: () => {
         status('unresponsive');
@@ -102,45 +92,33 @@ describe('TV screen: one notice at a time', () => {
     },
     {
       name: 'the wake notice',
-      drawn: 'wake',
+      label: 'Use o Controle da TV',
       groups: ['wake-hidden'],
       raise: () => store.state.set({ ...HOT, wakeHints: ['replug'] }),
     },
     {
-      name: 'an error toast',
-      drawn: 'toast',
+      name: 'a failed key',
+      label: 'Toque de Novo',
       groups: ['toast'],
       raise: () => store.notice.set({ kind: 'error', text: 'Failed.' }),
     },
     {
-      name: 'the offline strip',
-      drawn: 'strip',
+      name: 'the offline notice',
+      label: 'Sem Conexão',
       groups: ['status', 'other'],
       raise: () => status('offline'),
     },
     {
       name: 'the slow command notice',
-      drawn: 'slow',
+      label: 'TV sem Resposta',
       groups: [],
       raise: () => void TestBed.inject(SlowCommandWatch).begin('tv'),
     },
     {
-      name: 'the TV starting strip',
-      drawn: 'strip',
+      name: 'the TV starting notice',
+      label: 'Ligando',
       groups: ['status', 'other'],
       raise: () => status('tv-waking'),
-    },
-    {
-      name: 'a success toast',
-      drawn: 'toast',
-      groups: ['toast'],
-      raise: () => store.notice.set({ kind: 'info', text: 'Sent.' }),
-    },
-    {
-      name: 'the permission done notice',
-      drawn: 'done',
-      groups: ['adb-note'],
-      raise: () => permission.done.set(true),
     },
   ];
 
@@ -194,29 +172,65 @@ describe('TV screen: one notice at a time', () => {
     async (_name, source) => {
       source.raise();
       await settle();
-      expect(shown()).toEqual([source.drawn]);
+      expect(shown()).toBe(source.label);
     },
   );
 
   it.each(PAIRS)('with %s and %s, shows only the first', async (_a, _b, first, second) => {
+    const before = line();
     second.raise();
     await settle();
+    expect(shown()).toBe(second.label);
     first.raise();
     await settle();
-    expect(shown()).toEqual([first.drawn]);
+    expect(shown()).toBe(first.label);
+    // Always the same element, and the only one: the new notice replaced what was inside.
+    expect([...root.querySelectorAll('.tv-notice')]).toEqual([before]);
+    expect(before.querySelectorAll('.label')).toHaveLength(1);
   });
 
   it('brings back what was waiting once the one in front is over', async () => {
     status('tv-waking');
     store.notice.set({ kind: 'error', text: 'Failed.' });
     await settle();
-    expect(shown()).toEqual(['toast']);
+    expect(shown()).toBe('Toque de Novo');
     store.notice.set(null);
     await settle();
-    expect(shown()).toEqual(['strip']);
+    expect(shown()).toBe('Ligando');
   });
 
-  it('shows only the notice of an open panel, which covers the rest of the screen', async () => {
+  it('keeps the container in its place with nothing to say', async () => {
+    expect(line()).not.toBeNull();
+    expect(shown()).toBeNull();
+    expect(line().querySelector('button')).toBeNull();
+  });
+
+  it('draws no success: only screen readers hear it', async () => {
+    store.notice.set({ kind: 'info', text: 'App aberto na TV.' });
+    permission.done.set(true);
+    await settle();
+    expect(shown()).toBeNull();
+    const spoken = [...root.querySelectorAll('.ui-visually-hidden[role="status"]')].map((item) =>
+      item.textContent?.trim(),
+    );
+    expect(spoken).toContain('App aberto na TV.');
+    expect(spoken).toContain('Pronto: a TV liberou o UniOver.');
+  });
+
+  it('reads the whole sentence after the label, as an alert only for errors', async () => {
+    store.notice.set({ kind: 'error', text: 'Esta TV não tem essa tecla.' });
+    await settle();
+    expect(shown()).toBe('Use o Controle da TV');
+    expect(heard()).toBe('Use o Controle da TV Esta TV não tem essa tecla.');
+    expect(line().querySelector('[role]')?.getAttribute('role')).toBe('alert');
+    store.notice.set(null);
+    status('tv-waking');
+    await settle();
+    expect(line().querySelector('[role]')?.getAttribute('role')).toBe('status');
+  });
+
+  it('shows the notice of an open panel in the same container, before the ones behind it', async () => {
+    const before = line();
     status('unresponsive');
     store.disabledReason.set('No answer.');
     await settle();
@@ -224,6 +238,51 @@ describe('TV screen: one notice at a time', () => {
     await settle();
     store.notice.set({ kind: 'error', text: 'Failed.' });
     await settle();
-    expect(shown()).toEqual(['panel']);
+    expect(shown()).toBe('Toque de Novo');
+    expect(line()).toBe(before);
+    // Behind an open modal the line is silent: the panel itself speaks, and draws nothing.
+    const spoken = root.querySelector('app-tv-panel [role="alert"]')!;
+    expect(spoken.textContent?.trim()).toBe('Failed.');
+    expect(spoken.classList.contains('ui-visually-hidden')).toBe(true);
+  });
+
+  describe('its button', () => {
+    it.each([
+      ['the PC off notice', 'Tentar'],
+      ['the no answer notice', 'Tentar'],
+      ['the permission request', 'Pedir'],
+      ['the pairing notice', 'Parear'],
+      ['the other TV offer', 'Usar'],
+      ['the wake notice', 'Ver'],
+    ])('on %s says "%s"', async (name, text) => {
+      SOURCES.find((source) => source.name === name)!.raise();
+      await settle();
+      expect(lineButton()?.textContent?.trim()).toBe(text);
+    });
+
+    it.each(['the accept-on-the-TV notice', 'the offline notice', 'the TV starting notice'])(
+      'is absent on %s',
+      async (name) => {
+        SOURCES.find((source) => source.name === name)!.raise();
+        await settle();
+        expect(lineButton()).toBeNull();
+      },
+    );
+
+    it('names the other TV for screen readers and switches to it', async () => {
+      SOURCES.find((source) => source.name === 'the other TV offer')!.raise();
+      await settle();
+      expect(lineButton()?.getAttribute('aria-label')).toMatch(/^Usar .+/);
+      lineButton()!.click();
+      expect(store.selectTv).toHaveBeenCalledWith('tv2');
+    });
+  });
+
+  it('leaves the line empty while the permission needs a choice, which is a dialog of its own', async () => {
+    status('pc-off');
+    permission.deviceChanged();
+    await settle();
+    expect(shown()).toBeNull();
+    expect(dialogSheet()?.textContent).toContain('Outro aparelho respondeu no endereço da TV');
   });
 });
