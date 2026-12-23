@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web icon is drawn for a wider safe zone than an adaptive layer has: inset it. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_maskable"
+    android:inset="12.5%" />

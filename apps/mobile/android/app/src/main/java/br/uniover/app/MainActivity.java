@@ -1,0 +1,92 @@
+package br.uniover.app;
+
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import androidx.activity.EdgeToEdge;
+import com.getcapacitor.Bridge;
+import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.BridgeWebViewClient;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import org.json.JSONObject;
+
+public class MainActivity extends BridgeActivity {
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
+        Bridge bridge = getBridge();
+        if (bridge != null) {
+            bridge.setWebViewClient(new OfflinePageClient(bridge));
+        }
+    }
+
+    // Also runs on a cold start: BridgeActivity calls it once the bridge is loading the site.
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        Bridge bridge = getBridge();
+        if (bridge == null || intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) {
+            return;
+        }
+        // App Links and launcher shortcuts: only addresses of the site are opened inside the app.
+        Uri link = intent.getData();
+        Uri site = Uri.parse(bridge.getServerUrl());
+        if (link != null && "https".equals(link.getScheme()) && site.getHost().equalsIgnoreCase(link.getHost())) {
+            bridge.getWebView().loadUrl(link.toString());
+        }
+    }
+
+    /**
+     * With server.url set, Capacitor serves the error page itself from the APK but not the files it links to.
+     * This serves them, plus the site origin the page retries.
+     */
+    private class OfflinePageClient extends BridgeWebViewClient {
+
+        private final Bridge bridge;
+
+        OfflinePageClient(Bridge bridge) {
+            super(bridge);
+            this.bridge = bridge;
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            Uri offlinePage = Uri.parse(bridge.getErrorUrl());
+            if (offlinePage.getHost().equals(url.getHost())) {
+                String path = String.valueOf(url.getPath());
+                switch (path) {
+                    case "/offline-config.js":
+                        String script = "window.SITE_ORIGIN = " + JSONObject.quote(bridge.getServerUrl()) + ";";
+                        return new WebResourceResponse(
+                            "application/javascript",
+                            "UTF-8",
+                            new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8))
+                        );
+                    case "/offline.css":
+                        return asset("text/css", path);
+                    case "/offline.js":
+                        return asset("application/javascript", path);
+                    default:
+                        break;
+                }
+            }
+            return super.shouldInterceptRequest(view, request);
+        }
+
+        private WebResourceResponse asset(String mimeType, String path) {
+            try {
+                return new WebResourceResponse(mimeType, "UTF-8", getAssets().open("public" + path));
+            } catch (IOException e) {
+                return null;
+            }
+        }
+    }
+}

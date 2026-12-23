@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const require = createRequire(import.meta.url);
+const read = (path) => readFileSync(join(root, path), 'utf8');
+const main = 'android/app/src/main';
+
+const origin = () => new URL(JSON.parse(read('app.config.json')).siteOrigin);
+const config = () => require(join(root, 'capacitor.config.js'));
+
+test('the shell opens the site origin over https', () => {
+  const { server } = config();
+  assert.equal(server.url, JSON.parse(read('app.config.json')).siteOrigin);
+  assert.equal(origin().protocol, 'https:');
+  assert.equal(server.url, origin().origin);
+  assert.equal(server.androidScheme, 'https');
+  assert.equal(server.errorPath, 'offline.html');
+  assert.equal(server.resolveServiceWorkerRequests, false);
+  assert.equal(server.allowNavigation, undefined);
+});
+
+test('webDir holds only the offline page', () => {
+  const { webDir } = config();
+  assert.equal(webDir, 'www');
+  assert.deepEqual(readdirSync(join(root, webDir), { recursive: true }).sort(), [
+    'offline.css',
+    'offline.html',
+    'offline.js',
+  ]);
+});
+
+test('the offline page has no inline script or style', () => {
+  const html = read('www/offline.html');
+  assert.doesNotMatch(html, /<style|\sstyle=|\son\w+=/);
+  assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/);
+  assert.match(html, /Tentar de novo/);
+});
+
+test('the user agent carries the shell version', () => {
+  const version = read('../../VERSION').trim();
+  const { appendUserAgent } = config().android;
+  assert.match(appendUserAgent, / UniOverApp\/\d+\.\d+\.\d+/);
+  assert.equal(appendUserAgent, ` UniOverApp/${version}`);
+});
+
+test('the manifest asks for INTERNET only and refuses cleartext', () => {
+  const manifest = read(`${main}/AndroidManifest.xml`);
+  const permissions = [...manifest.matchAll(/<uses-permission[^>]*android:name="([^"]+)"/g)];
+  assert.deepEqual(
+    permissions.map((match) => match[1]),
+    ['android.permission.INTERNET'],
+  );
+  assert.match(manifest, /android:usesCleartextTraffic="false"/);
+});
+
+test('the App Links filter targets the site host', () => {
+  const manifest = read(`${main}/AndroidManifest.xml`);
+  const filter = manifest.match(/<intent-filter android:autoVerify="true">[\s\S]*?<\/intent-filter>/);
+  assert.ok(filter, 'no autoVerify intent filter');
+  assert.match(filter[0], /android:scheme="https"/);
+  assert.match(filter[0], /android:host="\$\{siteHost\}"/);
+  // The placeholder is filled by Gradle from the same app.config.json.
+  const gradle = read('android/app/build.gradle');
+  assert.match(gradle, /app\.config\.json/);
+  assert.match(gradle, /siteHost:\s*new URI\(appConfig\.siteOrigin\)\.host/);
+});
+
+test('versionCode follows the launcher rule', () => {
+  const gradle = read('android/app/build.gradle');
+  assert.match(gradle, /\.\.\/\.\.\/\.\.\/VERSION/);
+  const rule = gradle.match(/def repoVersionCode = (.+)/);
+  assert.ok(rule, 'no versionCode rule');
+  assert.match(rule[1], /^[\sversionPart\[\]\d_*+]+$/);
+  const code = new Function('versionParts', `return ${rule[1]}`);
+  assert.equal(code([0, 89, 3]), 8903);
+  assert.match(gradle, /versionCode repoVersionCode/);
+  assert.match(gradle, /versionName repoVersion/);
+});
+
+test('release signing falls back to the debug key', () => {
+  const gradle = read('android/app/build.gradle');
+  for (const name of ['STORE_FILE', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD']) {
+    assert.match(gradle, new RegExp(`signingValue\\('UNIOVER_APP_${name}'\\)`));
+  }
+  assert.match(gradle, /signingConfigs\.debug/);
+});
+
+test('the three shortcuts point at the module paths', () => {
+  const shortcuts = read(`${main}/res/xml/shortcuts.xml`);
+  const targets = [...shortcuts.matchAll(/android:data="([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(targets, ['/tv/', '/pc/', '/treino/'].map((path) => origin().origin + path));
+  assert.match(read(`${main}/AndroidManifest.xml`), /android:resource="@xml\/shortcuts"/);
+});
+
+test('shortcut and link targets reach the WebView', () => {
+  const activity = `${main}/java/br/uniover/app/MainActivity.java`;
+  assert.ok(existsSync(join(root, activity)));
+  assert.match(read(activity), /onNewIntent/);
+});
+
+test('the app serves every file the offline page links to', () => {
+  const activity = read(`${main}/java/br/uniover/app/MainActivity.java`);
+  const links = [...read('www/offline.html').matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(links.length, 3);
+  for (const link of links) {
+    assert.ok(activity.includes(`case "/${link}":`), `${link} is not served`);
+  }
+});

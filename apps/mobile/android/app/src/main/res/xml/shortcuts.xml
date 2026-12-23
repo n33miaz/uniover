@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shortcut intents accept literals only; the shell test keeps these addresses equal to app.config.json. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="tv"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_tv">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="br.uniover.app"
+            android:targetClass="br.uniover.app.MainActivity"
+            android:data="https://uniover.onrender.com/tv/" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="pc"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_pc">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="br.uniover.app"
+            android:targetClass="br.uniover.app.MainActivity"
+            android:data="https://uniover.onrender.com/pc/" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="treino"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_treino">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="br.uniover.app"
+            android:targetClass="br.uniover.app.MainActivity"
+            android:data="https://uniover.onrender.com/treino/" />
+    </shortcut>
+</shortcuts>
