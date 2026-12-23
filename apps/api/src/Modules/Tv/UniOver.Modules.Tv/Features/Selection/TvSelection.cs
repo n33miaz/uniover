@@ -50,7 +50,10 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
         await (await VisibleToAsync(userId, cancellationToken))
             .OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).Select(ToTarget).ToListAsync(cancellationToken);
 
-    /// <summary>The asked TV, or the first one the account sees. Null (404) when it sees none, or not that one.</summary>
+    /// <summary>
+    /// The asked TV or, with none asked, the one the account opens on: its own choice, else the installation-wide default, else the
+    /// first by name, always among the TVs it sees. Null (404) when it sees none, or not that one.
+    /// </summary>
     public async Task<TvTarget?> ResolveAsync(Guid userId, Guid? requestedId, CancellationToken cancellationToken)
     {
         var visible = await VisibleToAsync(userId, cancellationToken);
@@ -59,7 +62,10 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
             return await visible.Where(t => t.Id == id).Select(ToTarget).SingleOrDefaultAsync(cancellationToken);
         }
 
-        var first = await visible.OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).Select(ToTarget).FirstOrDefaultAsync(cancellationToken);
+        var first = await visible
+            .OrderByDescending(t => db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id))
+            .ThenByDescending(t => t.IsDefault).ThenBy(t => t.Name).ThenBy(t => t.Id)
+            .Select(ToTarget).FirstOrDefaultAsync(cancellationToken);
         if (first is not null || await db.Tvs.AnyAsync(cancellationToken))
         {
             return first;

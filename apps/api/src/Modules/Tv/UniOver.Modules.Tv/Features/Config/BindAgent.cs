@@ -114,6 +114,7 @@ internal sealed class BindAgentHandler(
         {
             attempt++;
             var existing = await db.Tvs.SingleOrDefaultAsync(t => t.IsDefault, cancellationToken);
+            previousSlug = existing?.AgentSlug;
             if (!await CanBindAsync(command.Origin.UserId, existing, listing.Slug, cancellationToken))
             {
                 return (null, false);
@@ -134,7 +135,6 @@ internal sealed class BindAgentHandler(
             else
             {
                 tv = existing;
-                previousSlug = existing.AgentSlug;
                 changed = tv.Rebind(listing.Slug, command.Name, command.Origin.UserId, now);
             }
 
@@ -157,6 +157,11 @@ internal sealed class BindAgentHandler(
                 // O EfCommandAudit usa este mesmo TvDbContext: um SaveChanges grava a TV e a trilha juntas.
                 await audit.RecordAsync(entry, cancellationToken);
                 break;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt == 1)
+            {
+                // The default TV was deleted between the read and the save: decide again from the default there is now, if any.
+                db.ChangeTracker.Clear();
             }
             catch (DbUpdateException ex) when (attempt == 1 && IsDefaultTvTaken(ex))
             {

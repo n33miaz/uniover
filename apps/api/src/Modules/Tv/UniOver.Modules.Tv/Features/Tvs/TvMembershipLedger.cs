@@ -90,6 +90,18 @@ internal static class TvMembershipLedger
     }
 
     /// <summary>
+    /// Forgets that these accounts chose the TV as their default, because they no longer see it. A deleted TV needs none of this: its
+    /// rows go with it. Only valid under the lock of <see cref="LockAsync"/>.
+    /// </summary>
+    public static Task ForgetChoicesAsync(TvDbContext db, Guid tvId, IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(userIds);
+
+        return db.TvAccountDefaults.Where(d => d.TvId == tvId && userIds.Contains(d.UserId)).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// Writes one audit entry per membership added or removed, in the same <c>SaveChanges</c> as the change. It goes straight to
     /// the table because the daily limit of the trail must never hide a change of access.
     /// </summary>

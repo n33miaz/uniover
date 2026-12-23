@@ -86,6 +86,7 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
             t => new($"/api/v1/tv/tvs/{t.Tv}", new { agentSlug = t.Pc, name = "TV adicional" }),
             OnOwnTv: HttpStatusCode.BadRequest),
         OnTvId("DELETE", ""),
+        OnTvId("PUT", "/default"),
         OnTvId("GET", "/members"),
         OnTvId("PUT", "/members", new { userIds = Array.Empty<Guid>() }),
         OnTvId("POST", "/share-links"),

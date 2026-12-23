@@ -1188,7 +1188,7 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Members_RequireTheOwnerOfTheTvWithARecentConfirmation_AndTheDefaultCannotBeDeleted()
+    public async Task Members_RequireTheOwnerOfTheTvWithARecentConfirmation()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await app.NewGuestAsync("Convidado", ["module:tv"], 84);
@@ -1205,15 +1205,10 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
         {
             asGuest.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
-
-        using var deleteDefault = await app.SendAsync(HttpMethod.Delete, $"/api/v1/tv/tvs/{defaultTvId}");
-        deleteDefault.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        await using var db = app.Db();
-        (await db.CommandAudit.CountAsync(a => a.Command == TvCommandNames.Remove, Ct)).Should().Be(0);
     }
 
     [Fact]
-    public async Task WithoutTvId_EachAccountLandsOnItsOwnTv_AndOnlyANonDefaultTvCanBeDeleted()
+    public async Task WithoutTvId_EachAccountLandsOnItsOwnTv_AndADeletedTvIsGone()
     {
         await using var app = await TvApp.StartAsync(postgres);
         using var authenticator = await ConfirmedOwnerAsync(app);

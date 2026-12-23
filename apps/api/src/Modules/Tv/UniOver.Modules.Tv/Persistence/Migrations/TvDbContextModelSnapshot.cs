@@ -623,6 +623,25 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                     b.ToTable("siri_tokens", "tv");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvAccountDefault", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("TvId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tv_id");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_tv_account_defaults");
+
+                    b.HasIndex("TvId")
+                        .HasDatabaseName("ix_tv_account_defaults_tv_id");
+
+                    b.ToTable("tv_account_defaults", "tv");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvImplicitAccessEnd", b =>
                 {
                     b.Property<short>("Id")
@@ -991,6 +1010,16 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasDatabaseName("ix_watchdog_events_occurred_at");
 
                     b.ToTable("watchdog_events", "tv");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvAccountDefault", b =>
+                {
+                    b.HasOne("UniOver.Modules.Tv.Domain.ConfiguredTv", null)
+                        .WithMany()
+                        .HasForeignKey("TvId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_tv_account_defaults_tvs_tv_id");
                 });
 #pragma warning restore 612, 618
         }

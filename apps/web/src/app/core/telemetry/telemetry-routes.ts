@@ -283,6 +283,7 @@ export const API_ROUTES: readonly string[] = [
   'tv/tvs/:id',
   'tv/tvs/:id/apps',
   'tv/tvs/:id/cleanup-reports',
+  'tv/tvs/:id/default',
   'tv/tvs/:id/focus-catalog',
   'tv/tvs/:id/members',
   'tv/tvs/access',

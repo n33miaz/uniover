@@ -141,6 +141,7 @@ public static class TvModule
             checkAppendOnly: false);
         services.AddTvInboxRetention();
         services.AddTvShareLinks();
+        services.AddScoped<ChooseDefaultTvHandler>();
         services.AddScoped<ITvShortcutReader, EfShortcutReader>();
         // A trilha dos comandos entra numa fila e é gravada depois (o comando não espera o banco). A troca do computador e a
         // edição de atalhos seguem no ITvCommandAudit síncrono acima: gravam os próprios dados no mesmo SaveChanges.
@@ -226,6 +227,7 @@ public static class TvModule
         group.MapGetConfig();
         group.MapBindAgent();
         group.MapTvs();
+        group.MapChooseDefaultTv();
         group.MapTvShareLinks();
         group.MapPermission();
         group.MapPair();

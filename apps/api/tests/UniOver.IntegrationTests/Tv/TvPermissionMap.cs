@@ -106,6 +106,7 @@ internal static class TvPermissionMap
         new("PATCH", "/api/v1/tv/tvs/{id:guid}", "module:tv", new { name = "TV adicional" }),
         new("DELETE", "/api/v1/tv/tvs/{id:guid}", "module:tv"),
         new("POST", "/api/v1/tv/adb/rebind", "module:tv", new { }),
+        new("PUT", "/api/v1/tv/tvs/{id:guid}/default", "module:tv"),
         new("GET", "/api/v1/tv/tvs/{id:guid}/members", "module:tv"),
         new("GET", "/api/v1/tv/tvs/{id:guid}/cleanup-reports", "module:tv"),
         new("GET", "/api/v1/tv/tvs/{id:guid}/apps", "module:tv"),
