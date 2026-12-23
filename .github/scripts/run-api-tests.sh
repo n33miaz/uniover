@@ -24,7 +24,8 @@ cd "$here/../../apps/api"
 jqr() { jq -r "$@" | tr -d '\r'; }
 
 # Pasta fixa: o upload da cobertura procura apps/api/TestResults/*.cobertura.xml, rode a parte em solução ou em projeto.
-common=(--coverage --coverage-output-format cobertura --results-directory "$PWD/TestResults")
+# --output Detailed lista cada teste com a duração: o log do job dá o tempo por classe para equilibrar as partes.
+common=(--coverage --coverage-output-format cobertura --results-directory "$PWD/TestResults" --output Detailed)
 
 if [ "$part" = "rest" ]; then
   mapfile -t claimed < <(jqr '.parts[].namespaces[]' "$cfg")

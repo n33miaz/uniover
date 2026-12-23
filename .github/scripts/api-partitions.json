@@ -65,6 +65,19 @@
     {
       "name": "identity",
       "namespaces": ["UniOver.IntegrationTests.Identity*"],
+      "excludeClasses": ["UniOver.IntegrationTests.Identity.RefreshRecoveryTests", "UniOver.IntegrationTests.Identity.QrLogin.QrLoginTests", "UniOver.IntegrationTests.Identity.Passkeys.StepUpTests", "UniOver.IntegrationTests.Identity.Permissions.ProfileTests", "UniOver.IntegrationTests.Identity.Permissions.GuestPermissionsTests", "UniOver.IntegrationTests.Identity.CapacityTests", "UniOver.IntegrationTests.Identity.LoginTests", "UniOver.IntegrationTests.Identity.Permissions.PermissionPolicyTests", "UniOver.IntegrationTests.Identity.Guests.GuestAccessTests", "UniOver.IntegrationTests.Identity.ClientEnvTests"],
+      "paths": [
+        "apps/api/src/Modules/Identity/**",
+        "apps/api/tests/UniOver.Modules.Identity.Tests/**",
+        "apps/api/tests/UniOver.IntegrationTests/Identity/**",
+        "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs",
+        "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
+      ]
+    },
+    {
+      "name": "identity-b",
+      "namespaces": ["UniOver.IntegrationTests.Identity*"],
+      "classes": ["UniOver.IntegrationTests.Identity.RefreshRecoveryTests", "UniOver.IntegrationTests.Identity.QrLogin.QrLoginTests", "UniOver.IntegrationTests.Identity.Passkeys.StepUpTests", "UniOver.IntegrationTests.Identity.Permissions.ProfileTests", "UniOver.IntegrationTests.Identity.Permissions.GuestPermissionsTests", "UniOver.IntegrationTests.Identity.CapacityTests", "UniOver.IntegrationTests.Identity.LoginTests", "UniOver.IntegrationTests.Identity.Permissions.PermissionPolicyTests", "UniOver.IntegrationTests.Identity.Guests.GuestAccessTests", "UniOver.IntegrationTests.Identity.ClientEnvTests"],
       "paths": [
         "apps/api/src/Modules/Identity/**",
         "apps/api/tests/UniOver.Modules.Identity.Tests/**",
