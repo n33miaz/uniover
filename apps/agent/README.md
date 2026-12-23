@@ -80,6 +80,7 @@ Variáveis de ambiente (vencem o arquivo):
 | `UNIOVER_TV_CLIENT_NAME` | nome do agente que aparece na TV no pareamento (padrão `UniOver`) |
 | `UNIOVER_TV_NAME` | nome da pasta do certificado desta TV (padrão `tv`) |
 | `UNIOVER_TV_SAMSUNG_APPS` | IDs Tizen extras a procurar, separados por vírgula (no máximo 32); a TV só publica os instalados |
+| `UNIOVER_TV_SAMSUNG_CERT_CHECK` | só envia o token salvo à Samsung que apresenta o certificado gravado (padrão `true`; `0` desliga a conferência) |
 | `UNIOVER_TV_SAMSUNG_MAINTENANCE_IDLE_SECONDS` | ociosidade antes da manutenção automática da Samsung (padrão 900, de 60 a 3600) |
 | `UNIOVER_TV_HIBERNATE_SECONDS` | segundos sem comando até a sessão com a TV hibernar (padrão `300`) |
 | `UNIOVER_TV_ROKU_REFUSE_VOLUME_WITHOUT_CEC` | Roku que informa não controlar o volume da TV por CEC recusa as teclas de volume (padrão `true`; `0` as deixa passar) |

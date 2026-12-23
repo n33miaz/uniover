@@ -115,6 +115,8 @@ class Settings(BaseSettings):
     tv_name: str = "tv"
     # Apps Tizen extras a consultar no endpoint REST da Samsung; a TV só publica os instalados.
     tv_samsung_apps: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # The saved Samsung token is only sent to a TV that shows the recorded certificate.
+    tv_samsung_cert_check: bool = True
     # Depois do uso pelo UniOver, quanto a Samsung deve ficar ociosa antes da manutenção automática.
     # Cada agente controla uma TV, então este ajuste é naturalmente por TV.
     tv_samsung_maintenance_idle_seconds: int = Field(default=15 * 60, ge=60, le=60 * 60)

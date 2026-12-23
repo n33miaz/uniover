@@ -30,7 +30,7 @@ from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZerocon
 
 from uniover_agent.adapters import local_networks
 from uniover_agent.adapters.arp import arp_mac
-from uniover_agent.adapters.local_networks import MAX_SWEEP_NETWORKS, local_ipv4
+from uniover_agent.adapters.local_networks import MAX_SWEEP_NETWORKS, LocalInterface, local_ipv4
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
 from uniover_agent.adapters.tv_roku import ROKU_PORT, fetch_roku_info, roku_identity
 from uniover_agent.core.tv.locator import TvIdentity, normalize_mac
@@ -52,6 +52,9 @@ MDNS_SERVICE_TYPE = "_androidtvremote2._tcp.local."
 MDNS_TIMEOUT_SECONDS = 1.5
 # Prazo para as leituras de anúncio em andamento acabarem de ser canceladas ao encerrar o mDNS.
 MDNS_CANCEL_GRACE_SECONDS = 1.0
+# Announcements read at the same time; one beyond that is dropped (the sweep covers each /24).
+# Far above the TVs of a home, low enough for a flood of announcements to cost little.
+MDNS_MAX_WAITING = 64
 
 # The longest identifier accepted from a TV: real ones are a UUID, a serial number or a MAC.
 MAX_ID_LENGTH = 128
@@ -94,7 +97,9 @@ MdnsDiscovery = Callable[[float], Coroutine[Any, Any, list[DiscoveredTv]]]
 FetchRoku = Callable[[str], Awaitable[dict[str, str] | None]]
 
 
-async def discover_android_tvs(listen_seconds: float = MDNS_TIMEOUT_SECONDS) -> list[DiscoveredTv]:
+async def discover_android_tvs(
+    listen_seconds: float = MDNS_TIMEOUT_SECONDS, *, max_waiting: int = MDNS_MAX_WAITING
+) -> list[DiscoveredTv]:
     """Escuta por pouco tempo o anúncio mDNS do controle Android TV Remote v2.
 
     O anúncio traz o nome e o endereço da TV, o que dispensa varrer a /24 (e alcança TV em outra
@@ -131,6 +136,8 @@ async def discover_android_tvs(listen_seconds: float = MDNS_TIMEOUT_SECONDS) -> 
             # Depois de a janela fechar, anúncio novo não abre leitura nova: a coleção já foi
             # congelada para o cancelamento.
             if closing or state_change is not ServiceStateChange.Added:
+                return
+            if len(requests) >= max_waiting:
                 return
             task = asyncio.create_task(inspect(name))
             requests.add(task)
@@ -217,9 +224,13 @@ def scan_targets() -> list[tuple[str, int]]:
     todas (um PC cuja única saída é um comutador virtual do Hyper-V), vale a lista antiga, pelo
     nome da máquina, com /24. Nunca mais de `MAX_SWEEP_NETWORKS` redes.
     """
+    return _targets_of(local_networks.local_interfaces())
+
+
+def _targets_of(read: list[LocalInterface] | None) -> list[tuple[str, int]]:
+    """`scan_targets` for cards already read (`None`: the reading failed)."""
     found: list[tuple[str, int]] = []
     seen: set[ipaddress.IPv4Network] = set()
-    read = local_networks.local_interfaces()
     listed = (
         [(item.address, item.prefix) for item in read]
         if read
@@ -239,16 +250,23 @@ def scan_targets() -> list[tuple[str, int]]:
     return found
 
 
-def on_searched_network(host: str, targets: Iterable[tuple[str, int]]) -> bool:
+def on_searched_network(
+    host: str,
+    targets: Iterable[tuple[str, int]],
+    cards: Iterable[LocalInterface] | None = None,
+) -> bool:
     """Can `host` be a TV on one of the networks of `targets` (`scan_targets`)?
 
     Each network counts with its real size, so an announced TV beyond the swept /24 of a larger
     home network still counts. This PC and the network and broadcast addresses never do.
+    Reading the cards is slow: who checks many hosts reads them once and passes `cards`.
     """
     listed = list(targets)
     own = {address for address, _ in listed}
     # A second card on the same network is not a target of its own.
-    own.update(item.address for item in local_networks.local_interfaces() or [])
+    if cards is None:
+        cards = local_networks.local_interfaces() or []
+    own.update(item.address for item in cards)
     if host in own:
         return False
     try:
@@ -498,7 +516,8 @@ async def find_tvs(  # noqa: PLR0913 - cada injeção é um ponto de teste indep
     da rota padrão, porque com várias placas a TV pode estar na outra. Uma TV só anunciada por mDNS
     também precisa estar numa dessas redes (`on_searched_network`).
     """
-    targets = [(local, 24)] if local else scan_targets()
+    cards = local_networks.local_interfaces()
+    targets = [(local, 24)] if local else _targets_of(cards)
     if not targets:
         _log.warning("sem rede local: nada a varrer")
         return []
@@ -529,7 +548,9 @@ async def find_tvs(  # noqa: PLR0913 - cada injeção é um ponto de teste indep
         raise
     # An announcement may carry any address; the swept ones come from the networks themselves.
     merged: dict[tuple[str, TvKindName], DiscoveredTv] = {
-        (tv.host, tv.kind): tv for tv in announced if on_searched_network(tv.host, targets)
+        (tv.host, tv.kind): tv
+        for tv in announced
+        if on_searched_network(tv.host, targets, cards or [])
     }
     for tv in tvs:
         key = (tv.host, tv.kind)

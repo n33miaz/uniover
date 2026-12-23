@@ -10,10 +10,12 @@ import hashlib
 import ipaddress
 import logging
 import socket
-from collections.abc import Callable
+import tomllib
+from collections import Counter
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from uniover_agent.adapters.known_tvs import current_tv, remember_tvs
+from uniover_agent.adapters.known_tvs import TV_FIELDS, current_tv, remember_tvs
 from uniover_agent.adapters.local_config import ConfigValue, update_config
 from uniover_agent.adapters.tv_discovery import (
     DiscoveredTv,
@@ -53,6 +55,8 @@ class SharedSearch:
     def __init__(self) -> None:
         self._sweep: asyncio.Task[list[DiscoveredTv]] | None = None
         self._waiting = 0
+        # Ids that named more than one TV in the last list the app got: choosing one is a guess.
+        self.ambiguous: frozenset[str] = frozenset()
 
     async def __call__(self) -> list[DiscoveredTv]:
         sweep = self._sweep
@@ -81,6 +85,12 @@ class SharedSearch:
 def opaque_id(tv: DiscoveredTv) -> str:
     basis = f"{tv.kind}:{tv.id_hint or tv.host}"
     return hashlib.sha256(f"uniover-nearby:{basis}".encode()).hexdigest()[:_ID_LENGTH]
+
+
+def ambiguous_ids(tvs: Iterable[DiscoveredTv]) -> frozenset[str]:
+    """The opaque ids that more than one address answers with."""
+    counts = Counter(tv_id for tv_id, _ in {(opaque_id(tv), tv.host) for tv in tvs})
+    return frozenset(tv_id for tv_id, count in counts.items() if count > 1)
 
 
 def is_controlled(tv: DiscoveredTv, host: str | None, known: TvKnown) -> bool:
@@ -136,6 +146,8 @@ async def _search(
     networks: Callable[[], list[tuple[str, int]]],
     search: SharedSearch,
 ) -> list[FoundTv]:
+    tvs = await search()
+    search.ambiguous = ambiguous_ids(tvs)
     # A TV declares its name as free text: one that cannot be encoded would lose the whole list.
     found = [
         FoundTv(
@@ -144,7 +156,7 @@ async def _search(
             clean_name(tv.name, fallback="") or None,
             is_controlled(tv, host, known),
         )
-        for tv in await search()
+        for tv in tvs
     ]
     # One line per search the app asks for ("connect a new TV"): PC name, private subnet and
     # counts; never a TV name, a TV address, a MAC or a public address.
@@ -181,6 +193,12 @@ def point_at(config: Path, chosen: DiscoveredTv, **extra: ConfigValue) -> None:
     update_config(config, slot)
 
 
+def _saved_slot(config: Path) -> dict[str, ConfigValue]:
+    """What `point_at` replaces, as it is in the file now (`None`: the key is absent)."""
+    values = tomllib.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
+    return {key: values.get(key) for key in (*TV_FIELDS, "tv_name")}
+
+
 def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the shared pieces
     host: str | None,
     known: TvKnown,
@@ -214,7 +232,11 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
             return await switch_to(tv_id)
 
     async def switch_to(tv_id: str) -> SelectOutcome:
-        chosen = next((tv for tv in await sweep() if opaque_id(tv) == tv_id), None)
+        tvs = await sweep()
+        if tv_id in sweep.ambiguous | ambiguous_ids(tvs):
+            _log.warning("troca de TV pedida pelo app: mais de uma TV com o mesmo identificador")
+            return "not_found"
+        chosen = next((tv for tv in tvs if opaque_id(tv) == tv_id), None)
         if chosen is None:
             _log.info("troca de TV pedida pelo app: a TV não está na rede")
             return "not_found"
@@ -224,10 +246,16 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
         if not on_searched_network(chosen.host, networks()):
             _log.info("troca de TV pedida pelo app: a TV não está numa rede deste PC")
             return "not_found"
+        previous = _saved_slot(config)
         point_at(config, chosen, tv_name=f"tv-{tv_id}")
-        _log.info("troca de TV pedida pelo app: tipo=%s; reiniciando para usá-la", chosen.kind)
+        try:
+            restart()
+        except Exception:
+            # No restart is coming: the file names the TV in use again and the app may retry.
+            update_config(config, previous)
+            raise
         switch.active = True
-        restart()
+        _log.info("troca de TV pedida pelo app: tipo=%s; reiniciando para usá-la", chosen.kind)
         return "switched"
 
     return select
