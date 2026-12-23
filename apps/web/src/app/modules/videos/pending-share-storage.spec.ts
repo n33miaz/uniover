@@ -114,6 +114,21 @@ describe('pending-share-storage', () => {
     expect(localStorage.getItem(PENDING_SHARE_STORAGE_KEY)).toBeNull();
   });
 
+  it('drops a stored record with a valid url and a non-string title', () => {
+    const raw = JSON.stringify({
+      id: 'typed',
+      timestamp: Date.now(),
+      url: 'https://youtu.be/abc',
+      title: 42,
+    });
+    sessionStorage.setItem(PENDING_SHARE_STORAGE_KEY, raw);
+    localStorage.setItem(PENDING_SHARE_STORAGE_KEY, raw);
+
+    expect(peekPendingShare()).toBeNull();
+    expect(sessionStorage.getItem(PENDING_SHARE_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(PENDING_SHARE_STORAGE_KEY)).toBeNull();
+  });
+
   it('clamps oversized fields of a legacy stored record', () => {
     const huge = 'https://youtu.be/abc ' + 'x'.repeat(MAX_SHARE_PARAM_LENGTH * 2);
     sessionStorage.setItem(
