@@ -300,6 +300,127 @@ describe('Compras: the screens', () => {
     });
   });
 
+  describe('adding what is already there, and taking an item out of the purchase', () => {
+    const listItem = (productId: string) =>
+      [...store.snapshot().listItems.values()].find((i) => i.productId === productId)!;
+
+    const names = (): string[] =>
+      marketRows(store.snapshot(), openPurchase(store.snapshot())!).map((r) => r.product.name);
+
+    const row = (name: string) =>
+      marketRows(store.snapshot(), openPurchase(store.snapshot())!).find(
+        (r) => r.product.name === name,
+      )!;
+
+    async function startFromList(): Promise<ShoppingActions> {
+      await mount(ShoppingMarketPage);
+      button('Usar a Lista').click();
+      await settle();
+      return TestBed.inject(ShoppingActions);
+    }
+
+    it('adding an item already on the list keeps its quantity', async () => {
+      await mount(ShoppingListPage);
+      await type('input[name="product"]', 'leite');
+      await submit('form.ui-action-bar');
+      expect(listItem('milk')).toMatchObject({ quantity: 2, needed: true });
+
+      await type('input[name="product"]', '3 leite');
+      await submit('form.ui-action-bar');
+      expect(listItem('milk').quantity).toBe(3);
+
+      await type('input[name="product"]', '1 leite');
+      await submit('form.ui-action-bar');
+      expect(listItem('milk').quantity).toBe(1);
+    });
+
+    it('a typed 1 also sets the quantity of an item returning to the list', async () => {
+      await store.enqueue('listItem', 'li-milk', {
+        productId: 'milk',
+        quantity: 2,
+        needed: false,
+      });
+      await mount(ShoppingListPage);
+      await type('input[name="product"]', '1 leite');
+      await submit('form.ui-action-bar');
+      expect(listItem('milk')).toMatchObject({ quantity: 1, needed: true });
+    });
+
+    it('choosing a kind already on the list keeps the quantity of that kind', async () => {
+      await store.enqueue('product', 'whole', { name: 'Leite integral' });
+      await store.enqueue('listItem', 'li-whole', {
+        productId: 'whole',
+        quantity: 3,
+        needed: true,
+      });
+      await store.enqueue('listItem', 'li-milk', { productId: 'milk', quantity: 1, needed: true });
+      await mount(ShoppingListPage);
+      const actions = TestBed.inject(ShoppingActions);
+      await actions.listVariant(
+        { item: listItem('milk'), product: store.snapshot().products.get('milk')! },
+        'integral',
+      );
+      await settle();
+      expect(listItem('whole')).toMatchObject({ quantity: 3, needed: true });
+    });
+
+    it('a typed 1 in the market sets the quantity of a line', async () => {
+      await startFromList();
+      await type('input[name="entry"]', '1 leite');
+      await submit('form.ui-action-bar');
+      expect(row('Leite')).toMatchObject({ quantity: 1, picked: true });
+    });
+
+    it('removing a line that came from the list takes it out of the market', async () => {
+      const actions = await startFromList();
+      await actions.removeLine(row('Leite'));
+      await settle();
+      expect(names()).toEqual(['Pão']);
+      expect(listItem('milk')).toMatchObject({ quantity: 2, needed: true });
+    });
+
+    it('removing an item listed after the purchase began leaves it on the list', async () => {
+      const actions = await startFromList();
+      await store.enqueue('product', 'eggs', { name: 'Ovos' });
+      await store.enqueue('listItem', 'li-eggs', { productId: 'eggs', quantity: 12, needed: true });
+      await settle();
+      expect(row('Ovos').lineId).toBeNull();
+
+      await actions.removeLine(row('Ovos'));
+      await settle();
+      expect(names()).not.toContain('Ovos');
+      expect(listItem('eggs')).toMatchObject({ quantity: 12, needed: true });
+    });
+
+    it('removing without signal still holds after the line is sent', async () => {
+      const actions = await startFromList();
+      await store.enqueue('product', 'eggs', { name: 'Ovos' });
+      await store.enqueue('listItem', 'li-eggs', { productId: 'eggs', quantity: 12, needed: true });
+      await settle();
+
+      bench.online = false;
+      await actions.toggle(row('Ovos'));
+      await actions.removeLine(row('Ovos'));
+      await settle();
+      expect(names()).not.toContain('Ovos');
+
+      bench.online = true;
+      await store.sync();
+      await settle();
+      expect(names()).not.toContain('Ovos');
+      expect(listItem('eggs').needed).toBe(true);
+    });
+
+    it('choosing a kind replaces the generic item in the purchase', async () => {
+      const actions = await startFromList();
+      await actions.marketVariant(row('Leite'), 'integral');
+      await settle();
+      expect(names().filter((name) => name.startsWith('Leite'))).toEqual(['Leite integral']);
+      expect(row('Leite integral').quantity).toBe(2);
+      expect(listItem('milk').needed).toBe(true);
+    });
+  });
+
   describe('the history', () => {
     it('lists the closed purchases compactly and opens one on a tap', async () => {
       await store.enqueue('openPurchase', 'p1', {});

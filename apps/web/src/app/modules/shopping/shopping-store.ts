@@ -182,9 +182,12 @@ export class ShoppingStore {
     entityId: string,
     body: Readonly<Record<string, unknown>>,
     purchaseId?: string,
+    options: { readonly keepUnsent?: boolean } = {},
   ): Promise<void> {
     this.activity.update((count) => count + 1);
-    if (body['deleted'] === true && (await this.dropUnsent(kind, entityId))) {
+    // `keepUnsent`: o servidor precisa saber do registro apagado, então a criação não sai da fila junto com o "apagar".
+    const droppable = body['deleted'] === true && !options.keepUnsent;
+    if (droppable && (await this.dropUnsent(kind, entityId))) {
       this.notice.set(null);
       this.publish();
       void this.sync();

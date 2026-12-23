@@ -9,7 +9,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { ShoppingActions } from './shopping-actions';
 import { categoryLabel, variantsOf, type CategoryKey } from './shopping-categories';
-import { parseEntry } from './shopping-entry';
+import { parseEntry, typedQuantity } from './shopping-entry';
 import { formatQuantity } from './shopping-format';
 import { ShoppingItemIcon } from './shopping-item-icon';
 import { ShoppingOpening } from './shopping-opening';
@@ -92,7 +92,7 @@ export class ShoppingListPage {
     const entry = parseEntry(text, this.actions.entryCategory);
     this.draft.set('');
     if (!entry) return;
-    const product = await this.actions.addToList(entry.name, entry.quantity);
+    const product = await this.actions.addToList(entry.name, typedQuantity(entry));
     this.lastAdded.set(product?.id ?? null);
   }
 

@@ -1,5 +1,5 @@
 import { categorize } from './shopping-categories';
-import { parseEntry, takePayPrice } from './shopping-entry';
+import { parseEntry, takePayPrice, typedQuantity } from './shopping-entry';
 import { lineTotal } from './shopping-model';
 
 describe('parseEntry', () => {
@@ -64,7 +64,18 @@ describe('parseEntry', () => {
     ['açúcar 2 x 4,39 promo', 'Açúcar', 2, null, 4.39, true],
     ['banana 1kg 5,99 oferta', 'Banana', 1, 'kg', 5.99, true],
   ])('"%s" → %s, %s %s, %s, promo %s', (text, name, quantity, unit, price, promo) => {
-    expect(parseEntry(text)).toEqual({ name, quantity, unit, unitPrice: price, promo });
+    // A marca do 1 digitado tem o teste dela, abaixo.
+    const entry = { ...parseEntry(text)!, typedOne: undefined };
+    expect(entry).toEqual({ name, quantity, unit, unitPrice: price, promo });
+  });
+
+  it('tells a typed quantity of 1 from no quantity', () => {
+    for (const text of ['1 leite', 'leite 1x', 'banana 1kg 5,99']) {
+      expect(typedQuantity(parseEntry(text)!), text).toBe(1);
+    }
+    for (const text of ['leite', 'leite 5,49', 'arroz 5kg 24,90', 'tomate 6,99/kg']) {
+      expect(typedQuantity(parseEntry(text)!), text).toBeUndefined();
+    }
   });
 
   it.each([[''], ['   '], ['5,49'], ['2x 5,49'], ['R$ 10'], ['10'], ['1,2kg 6,99/kg']])(

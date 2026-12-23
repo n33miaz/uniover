@@ -23,6 +23,8 @@ export interface ParsedEntry {
   /** Preço por unidade (ou por quilo, a granel), em reais. */
   readonly unitPrice: number | null;
   readonly promo: boolean;
+  /** A quantidade 1 foi digitada ("1 leite"). Sem isto, `quantity: 1` quer dizer que nenhuma foi digitada. */
+  readonly typedOne?: true;
 }
 
 const MAX_QUANTITY = 999_999.999;
@@ -161,7 +163,13 @@ export function parseEntry(
     unit: unit !== null && (quantity === null || safeQuantity === quantity) ? unit : null,
     unitPrice: unitPrice !== null && unitPrice <= MAX_MONEY ? unitPrice : null,
     promo,
+    ...(quantity === 1 ? { typedOne: true as const } : {}),
   };
+}
+
+/** A quantidade que a pessoa digitou; `undefined` quando não digitou nenhuma. */
+export function typedQuantity(entry: ParsedEntry): number | undefined {
+  return entry.quantity !== 1 || entry.typedOne ? entry.quantity : undefined;
 }
 
 /**

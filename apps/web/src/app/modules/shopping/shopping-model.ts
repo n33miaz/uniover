@@ -353,15 +353,17 @@ export interface MarketRow {
 
 /**
  * As linhas da compra aberta e, depois delas, o que entrou na lista da casa sem linha na compra (posto depois de a
- * compra começar, ou ainda esperando o servidor montar as linhas). O que falta pegar vem antes do que já foi pego.
+ * compra começar, ou ainda esperando o servidor montar as linhas). O que foi tirado da compra fica só na lista. O que falta pegar vem antes do que já foi pego.
  */
 export function marketRows(snapshot: Snapshot, purchase: Purchase): readonly MarketRow[] {
   const rows: MarketRow[] = [];
   const inPurchase = new Set<string>();
   for (const line of snapshot.purchaseItems.values()) {
     const product = snapshot.products.get(line.productId);
-    if (line.purchaseId !== purchase.id || line.deleted || !product) continue;
+    if (line.purchaseId !== purchase.id || !product) continue;
+    // A linha apagada também conta: o que foi tirado desta compra não volta pela lista.
     inPurchase.add(line.productId);
+    if (line.deleted) continue;
     rows.push({
       lineId: line.id,
       product,

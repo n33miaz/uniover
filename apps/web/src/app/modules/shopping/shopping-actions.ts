@@ -1,7 +1,7 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
 import { categorize, categoryOf, withVariant, type CategoryKey } from './shopping-categories';
-import type { ParsedEntry } from './shopping-entry';
+import { typedQuantity, type ParsedEntry } from './shopping-entry';
 import {
   emptySnapshot,
   findProduct,
@@ -70,20 +70,23 @@ export class ShoppingActions {
 
   // ---- Lista ----
 
-  /** Põe na lista: reaproveita o produto e o item que já existem, para não duplicar nenhum dos dois. */
-  async addToList(name: string, quantity = 1): Promise<Product | null> {
+  /**
+   * Põe na lista: reaproveita o produto e o item que já existem, para não duplicar nenhum dos dois. Sem `quantity` (nada
+   * digitado), o item que já está na lista não muda.
+   */
+  async addToList(name: string, quantity?: number): Promise<Product | null> {
     const store = this.store();
     const product = await this.ensureProduct(name);
     if (!store || !product) return null;
     const item = [...this.snapshot().listItems.values()].find(
       (candidate) => candidate.productId === product.id && !candidate.deleted,
     );
-    if (item?.needed && quantity === item.quantity) return product;
-    // Voltar à lista com quantidade 1 só liga o "precisa": a quantidade de antes fica (como sempre foi).
-    const onlyNeeded = quantity === 1 && !item?.needed;
+    if (item?.needed && (quantity === undefined || quantity === item.quantity)) return product;
+    // Voltar à lista sem digitar quantidade só liga o "precisa": a de antes fica.
+    const onlyNeeded = quantity === undefined;
     await store.enqueue('listItem', item?.id ?? uuidV7(), {
       productId: product.id,
-      quantity,
+      quantity: quantity ?? item?.quantity ?? 1,
       note: item?.note ?? null,
       needed: true,
       ...(onlyNeeded ? { only: 'needed' } : {}),
@@ -116,7 +119,11 @@ export class ShoppingActions {
   async listVariant(row: ListRow, variant: string): Promise<void> {
     const quantity = row.item.quantity;
     await this.dropFromList(row);
-    await this.addToList(withVariant(row.product.name, variant), quantity);
+    // A quantidade 1 não apaga a que o tipo escolhido já tinha.
+    await this.addToList(
+      withVariant(row.product.name, variant),
+      quantity === 1 ? undefined : quantity,
+    );
   }
 
   // ---- Mercado ----
@@ -135,7 +142,7 @@ export class ShoppingActions {
     // Num item que já estava na compra (veio da lista), o que não foi digitado fica como estava.
     await this.putLine(product.id, (now) => ({
       picked: true,
-      quantity: entry.quantity !== 1 ? entry.quantity : now.quantity,
+      quantity: typedQuantity(entry) ?? now.quantity,
       unitPrice: entry.unitPrice ?? now.unitPrice,
       regularPrice: entry.unitPrice === null ? now.regularPrice : null,
       promoNote:
@@ -177,25 +184,29 @@ export class ShoppingActions {
     );
   }
 
-  /** Tira o item da compra. */
+  /**
+   * Tira o item desta compra; na lista da casa ele fica. Quem guarda a retirada é a linha apagada (ver `marketRows`):
+   * o item que ainda não tem linha ganha uma, apagada em seguida.
+   */
   async removeLine(row: MarketRow): Promise<void> {
     await this.lineWrites;
+    const store = this.store();
     const purchase = this.purchase();
-    if (!purchase) return;
-    if (!row.lineId) {
-      // Ainda sem linha: o item só está aqui por estar na lista. Tirar é tirá-lo da lista.
-      const item = [...this.snapshot().listItems.values()].find(
-        (candidate) => candidate.productId === row.product.id && !candidate.deleted,
+    if (!store || !purchase) return;
+    const current = this.rows().find((candidate) => candidate.product.id === row.product.id);
+    if (!current) return;
+    const id = current.lineId ?? uuidV7();
+    const line = { productId: current.product.id, quantity: current.quantity, picked: false };
+    if (!current.lineId) await store.enqueue('purchaseItem', id, line, purchase.id);
+    // Com o item na lista, a linha apagada tem de chegar ao servidor, mesmo a que ainda não saiu do aparelho.
+    const listed =
+      purchase.fromList !== false &&
+      [...this.snapshot().listItems.values()].some(
+        (item) => item.productId === current.product.id && item.needed && !item.deleted,
       );
-      if (item) await this.dropFromList({ item, product: row.product });
-      return;
-    }
-    await this.store()?.enqueue(
-      'purchaseItem',
-      row.lineId,
-      { productId: row.product.id, quantity: row.quantity, picked: false, deleted: true },
-      purchase.id,
-    );
+    await store.enqueue('purchaseItem', id, { ...line, deleted: true }, purchase.id, {
+      keepUnsent: listed,
+    });
   }
 
   /** O tipo escolhido no mercado: a linha passa para o produto detalhado, com quantidade, preço e "peguei". */
