@@ -27,6 +27,7 @@ def same_certificate(remembered: str | None, seen: str) -> bool:
 def open_samsung_tls(host: str, port: int, timeout: float | None) -> tuple[ssl.SSLSocket, str]:
     """The encrypted connection, with nothing sent on it, and the SHA-256 of the certificate."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     raw = socket.create_connection((host, port), timeout)
