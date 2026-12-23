@@ -255,6 +255,65 @@ describe('GuestPairSheet', () => {
     expect(submit().disabled).toBe(true);
   });
 
+  describe('giving the focus back to whatever opened it', () => {
+    let opener: HTMLButtonElement;
+
+    beforeEach(() => {
+      opener = document.createElement('button');
+      document.body.append(opener);
+      opener.focus();
+    });
+
+    afterEach(() => opener.remove());
+
+    async function renderOpen() {
+      const view = await render();
+      const dialog = view.el.querySelector<HTMLDialogElement>('dialog')!;
+      view.field('guest-pair-password').focus();
+      expect(dialog.open).toBe(true);
+      expect(document.activeElement).not.toBe(opener);
+      return { ...view, dialog };
+    }
+
+    const button = (el: HTMLElement, text: string) =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(
+        (b) => b.textContent?.trim() === text,
+      )!;
+
+    it('closes and restores the focus on Cancelar', async () => {
+      const { el, dialog, closed } = await renderOpen();
+      button(el, 'Cancelar').click();
+      await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+      expect(dialog.open).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it('closes and restores the focus on Esc', async () => {
+      const { dialog, closed } = await renderOpen();
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+      await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+      expect(dialog.open).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it('closes and restores the focus after approving', async () => {
+      const { dialog, type, submit, done } = await renderOpen();
+      type('guest-pair-password', 'minha-senha-123');
+      submit().click();
+      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+      expect(dialog.open).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it('closes and restores the focus after refusing', async () => {
+      const { el, dialog, done } = await renderOpen();
+      button(el, 'Não fui eu').click();
+      await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+      expect(dialog.open).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    });
+  });
+
   it('cancels without calling the API', async () => {
     const { fixture, el, closed } = await render();
     Array.from(el.querySelectorAll<HTMLButtonElement>('button'))
