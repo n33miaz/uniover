@@ -17,9 +17,10 @@ def ago(days):
     return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def package(name, version, *uploads, source=f'{{ registry = "{PYPI}" }}'):
+def package(name, version, *uploads, source=f'{{ registry = "{PYPI}" }}', hashes=()):
     wheels = ", ".join(
-        f'{{ url = "https://example.invalid/{i}.whl"' + (f', upload-time = "{up}"' if up else "") + " }"
+        f'{{ url = "https://example.invalid/{i}.whl"' + (f', upload-time = "{up}"' if up else "")
+        + (f', hash = "sha256:{hashes[i]}"' if i < len(hashes) else "") + " }"
         for i, up in enumerate(uploads))
     return f'[[package]]\nname = "{name}"\nversion = "{version}"\nsource = {source}\nwheels = [{wheels}]\n'
 
@@ -46,6 +47,13 @@ class Cooldown(unittest.TestCase):
     def lock(self, *entries):
         local = package("app", "0.1", source='{ editable = "." }')
         (self.repo / "uv.lock").write_text("version = 1\n" + local + "".join(entries), encoding="utf-8")
+
+    def serve(self, *files, name="fresh", version="2.0"):
+        """Each file is (upload time, sha256 or None)."""
+        urls = [{"upload_time_iso_8601": up, **({"digests": {"sha256": sha}} if sha else {})} for up, sha in files]
+        answer = self.index / name / version / "json"
+        answer.parent.mkdir(parents=True)
+        answer.write_text(json.dumps({"urls": urls}), encoding="utf-8")
 
     def run_check(self, *args, base="HEAD"):
         result = subprocess.run(
@@ -94,9 +102,7 @@ class Cooldown(unittest.TestCase):
         self.assertEqual(2, self.run_check()[0])
 
     def test_index_dates_a_version_without_upload_time(self):
-        answer = self.index / "fresh" / "2.0" / "json"
-        answer.parent.mkdir(parents=True)
-        answer.write_text(json.dumps({"urls": [{"upload_time_iso_8601": ago(1)}]}), encoding="utf-8")
+        self.serve((ago(1), None))
         self.lock(self.old, package("fresh", "2.0", None))
         code, out = self.run_check()
         self.assertEqual(1, code, out)
@@ -107,6 +113,59 @@ class Cooldown(unittest.TestCase):
         self.assertEqual(0, code, out)
         self.assertIn("::warning file=uv.lock::age of fresh 2.0 not checked", out)
         self.assertIn("1 not checked", out)
+
+    def test_index_date_wins_over_the_lock(self):
+        self.serve((ago(1), None))
+        self.lock(self.old, package("fresh", "2.0", ago(30)))
+        code, out = self.run_check()
+        self.assertEqual(1, code, out)
+        self.assertIn("fresh 2.0 was published", out)
+        self.assertIn("::warning file=uv.lock::upload time of fresh 2.0 in the lock is older than", out)
+
+    def test_close_dates_do_not_warn(self):
+        self.serve((ago(29.5), None))
+        self.lock(self.old, package("fresh", "2.0", ago(30)))
+        code, out = self.run_check()
+        self.assertEqual(0, code, out)
+        self.assertNotIn("::warning", out)
+
+    def test_unreachable_index_falls_back_to_the_lock(self):
+        self.lock(self.old, package("fresh", "2.0", ago(30)))
+        code, out = self.run_check()
+        self.assertEqual(0, code, out)
+        self.assertIn("::warning file=uv.lock::index not reached for fresh 2.0", out)
+        self.assertIn("0 not checked", out)
+
+    def test_strict_refuses_an_unreachable_index(self):
+        for upload in (ago(30), None):
+            self.lock(self.old, package("fresh", "2.0", upload))
+            code, out = self.run_check("--strict")
+            self.assertEqual(1, code, out)
+            self.assertIn("::error file=uv.lock::index not reached for fresh 2.0", out)
+            self.assertIn("1 not checked", out)
+
+    def test_newest_file_with_a_hash_in_the_lock_decides(self):
+        self.serve((ago(30), "aa"), (ago(1), "bb"))
+        self.lock(self.old, package("fresh", "2.0", ago(30), hashes=("aa",)))
+        code, out = self.run_check()
+        self.assertEqual(0, code, out)
+        self.lock(self.old, package("fresh", "2.0", ago(30), ago(30), hashes=("aa", "bb")))
+        self.assertEqual(1, self.run_check()[0])
+
+    def test_no_matching_hash_is_not_checked(self):
+        self.serve((ago(30), "aa"))
+        self.lock(self.old, package("fresh", "2.0", ago(30), hashes=("cc",)))
+        code, out = self.run_check()
+        self.assertEqual(0, code, out)
+        self.assertIn("::warning file=uv.lock::age of fresh 2.0 not checked", out)
+        self.assertIn("1 not checked", out)
+
+    def test_other_registry_uses_the_lock_time(self):
+        self.serve((ago(1), None))
+        self.lock(self.old, package("fresh", "2.0", ago(30), source='{ registry = "https://example.invalid/simple" }'))
+        code, out = self.run_check("--strict")
+        self.assertEqual(0, code, out)
+        self.assertNotIn("::warning", out)
 
     def test_git_source_is_a_warning(self):
         self.lock(self.old, package("fresh", "2.0", source='{ git = "https://example.invalid/r.git" }'))
