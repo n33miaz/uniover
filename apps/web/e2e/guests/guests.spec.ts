@@ -231,10 +231,19 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('article.card h3')).toHaveText([
       'TV',
+      'Vídeos',
       'Rede da Casa',
       'Backup de Fotos',
       'PC',
     ]);
+    // Cinco cartões em duas colunas: o último fica sozinho na linha, centralizado e com a largura dos outros.
+    const cards = page.locator('article.card');
+    await expect(cards.last().locator('xpath=..')).toHaveClass(/\bcentered-last\b/);
+    const grid = (await page.locator('.guest-grid').boundingBox())!;
+    const first = (await cards.first().boundingBox())!;
+    const last = (await cards.last().boundingBox())!;
+    expect(last.width).toBeCloseTo(first.width, 1);
+    expect(Math.abs(last.x + last.width / 2 - (grid.x + grid.width / 2))).toBeLessThan(1);
     await expect(page.locator('.shortcuts')).toHaveCount(0);
     await expect(page.locator('.hero-settings')).toHaveAttribute('aria-label', 'Configurações');
     // O convidado com a TV vê o estado do agente DELE (a bolinha), nunca o aviso de queda do computador do dono.
@@ -335,6 +344,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       await expect(page).toHaveURL(/\/$/);
       await expect(page.locator('article.card h3')).toHaveText([
         'TV',
+        'Vídeos',
         'Rede da Casa',
         'Backup de Fotos',
         'PC',
@@ -564,7 +574,7 @@ test.describe('convidado pausado', () => {
 });
 
 test.describe('convidado sem módulo liberado', () => {
-  test('vê só os três planejados, com o último centralizado', async ({ page }) => {
+  test('vê só Vídeos e os três planejados, alinhados em duas colunas', async ({ page }) => {
     identity.guests.push({
       id: '00000000-0000-4000-8000-000000000071',
       displayName: GUEST.displayName,
@@ -579,17 +589,25 @@ test.describe('convidado sem módulo liberado', () => {
     await page.goto('/');
     await expect(page).toHaveURL(/\/$/);
     const cards = page.locator('article.card');
-    await expect(cards.locator('h3')).toHaveText(['Rede da Casa', 'Backup de Fotos', 'PC']);
+    await expect(cards.locator('h3')).toHaveText([
+      'Vídeos',
+      'Rede da Casa',
+      'Backup de Fotos',
+      'PC',
+    ]);
+    // Sem módulo liberado, só a área aberta a toda conta leva a uma tela.
+    await expect(page.locator('article.card a')).toHaveCount(1);
+    await expect(page.locator('article[data-module="videos"] a.card-link')).toHaveCount(1);
     await expect(page.locator('.agent-status')).toHaveCount(0);
     await expect(page.locator('.shortcuts')).toHaveCount(0);
-    await expect(cards.last().locator('xpath=..')).toHaveClass(/\bcentered-last\b/);
+    await expect(page.locator('.centered-last')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
 
-    // A última linha tem só um cartão: ele conserva a mesma largura e fica no eixo da própria grade.
-    const grid = (await page.locator('.guest-grid').boundingBox())!;
+    // Quatro cartões fecham duas linhas: mesma largura, e o último fica na segunda coluna.
     const first = (await cards.nth(0).boundingBox())!;
-    const last = (await cards.nth(2).boundingBox())!;
+    const second = (await cards.nth(1).boundingBox())!;
+    const last = (await cards.nth(3).boundingBox())!;
     expect(last.width).toBeCloseTo(first.width, 1);
-    expect(Math.abs(last.x + last.width / 2 - (grid.x + grid.width / 2))).toBeLessThan(1);
+    expect(last.x).toBeCloseTo(second.x, 1);
   });
 });

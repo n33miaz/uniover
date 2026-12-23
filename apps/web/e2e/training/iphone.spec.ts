@@ -135,6 +135,7 @@ test.describe('convidado que só tem o Treino', () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('article.card h3')).toHaveText([
       'Treino',
+      'Vídeos',
       'Rede da Casa',
       'Backup de Fotos',
       'PC',
@@ -309,7 +310,7 @@ test.describe('convidado que tem a TV e o Treino', () => {
 });
 
 test.describe('convidado sem nenhum módulo liberado', () => {
-  test('cai na Início só com os planejados e a Configurações, e nunca num módulo', async ({
+  test('cai na Início só com Vídeos, os planejados e a Configurações, sem módulo restrito', async ({
     page,
   }, info) => {
     signInAsGuest([]);
@@ -317,12 +318,14 @@ test.describe('convidado sem nenhum módulo liberado', () => {
       await page.goto(path);
       await expect(page).toHaveURL(/\/$/);
       await expect(page.locator('article.card h3')).toHaveText([
+        'Vídeos',
         'Rede da Casa',
         'Backup de Fotos',
         'PC',
       ]);
     }
-    await expect(page.locator('article.card a')).toHaveCount(0);
+    await expect(page.locator('article.card a')).toHaveCount(1);
+    await expect(page.locator('article[data-module="videos"] a.card-link')).toHaveCount(1);
     await expectSound(page, info, 'inicio-sem-modulo');
     await page.getByRole('link', { name: 'Configurações' }).click();
     await expect(page).toHaveURL(/\/ajustes$/);
