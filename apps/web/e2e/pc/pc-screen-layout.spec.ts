@@ -67,6 +67,12 @@ async function expectWholeImage(page: Page): Promise<void> {
   expect(stage.right).toBeLessThanOrEqual(frame.right + 0.5);
   expect(frame.bottom).toBeLessThanOrEqual(height + 0.5);
   expect(dots.bottom).toBeLessThanOrEqual(frame.bottom + 0.5);
+  // The very corner of the screen area, on one line with the mouse key.
+  const mouse = await rectOf(page, 'app-pc-screen-page .mouse');
+  expect(frame.bottom - dots.bottom).toBeLessThan(12);
+  expect(frame.right - dots.right).toBeLessThan(12);
+  expect(mouse.top).toBeCloseTo(dots.top, 0);
+  expect(mouse.bottom - mouse.top).toBeCloseTo(dots.bottom - dots.top, 0);
 }
 
 test.describe('desktop window (1366x768)', () => {

@@ -711,21 +711,21 @@ describe('Tela do PC (página)', () => {
     expect(requests()[0]['monitor']).toBe(7);
   });
 
-  it('keeps the monitor dots reachable while loading and moves them onto the image with the first frame', async () => {
+  it('keeps the monitor dots in one place of the screen area, while loading and with the image', async () => {
     const { fixture, peer, root, action } = setup();
     action().click();
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
     fixture.detectChanges();
-    expect(root.querySelector('.loading .monitors')).not.toBeNull();
-    expect(root.querySelector('.stage .monitors')).toBeNull();
+    const dots = root.querySelector('.frame > .corner > .monitors');
+    expect(dots).not.toBeNull();
 
     peer.channel.receive(jpegFrame(1));
     await flush();
     fixture.detectChanges();
     expect(root.querySelector('.loading')).toBeNull();
     expect(root.querySelectorAll('.monitors')).toHaveLength(1);
-    expect(root.querySelector('.stage .monitors')).not.toBeNull();
+    expect(root.querySelector('.frame > .corner > .monitors')).toBe(dots);
   });
 
   it('switching monitor resets the frame, uses that monitor width and keeps a single request in flight', async () => {
@@ -2151,19 +2151,29 @@ describe('Tela do PC (página)', () => {
       expect(direct.command).not.toHaveBeenCalled();
     });
 
-    it('keeps the touch tools in place, disabled, while the first image is on its way', async () => {
-      const kit = setup();
-      kit.touchOn.set(true);
-      await kit.open();
-      const buttons = () => [...kit.root.querySelectorAll<HTMLButtonElement>('.tools button')];
-      // The row is there before the image, so the screen area does not jump down when it arrives.
-      expect(kit.root.querySelector('.loading')).not.toBeNull();
-      expect(buttons().length).toBeGreaterThan(0);
-      expect(buttons().every((button) => button.disabled)).toBe(true);
-      kit.peer.channel.receive(jpegFrame(1));
-      await flush();
-      kit.fixture.detectChanges();
-      expect(buttons().every((button) => !button.disabled)).toBe(true);
+    it('has only the mouse key over the image, with one monitor too, and nothing above it', async () => {
+      const { root } = await touching();
+      expect(root.querySelector('.tools')).toBeNull();
+      expect(root.textContent).not.toMatch(/Toque direto|Rolar|Zoom 1x/);
+      const keys = [...root.querySelectorAll<HTMLButtonElement>('.frame button')];
+      expect(keys.map((key) => key.getAttribute('aria-label'))).toEqual(['Touchpad']);
+      expect(root.querySelector('.monitors')).toBeNull();
+    });
+
+    it('the mouse key turns the touchpad on, tints the image and turns it off again', async () => {
+      const { fixture, root } = await touching();
+      const key = mouseKey(root);
+      const view = root.querySelector('.view')!;
+      expect(key.getAttribute('aria-pressed')).toBe('false');
+      expect(view.classList).not.toContain('pad');
+      key.click();
+      fixture.detectChanges();
+      expect(key.getAttribute('aria-pressed')).toBe('true');
+      expect(view.classList).toContain('pad');
+      key.click();
+      fixture.detectChanges();
+      expect(key.getAttribute('aria-pressed')).toBe('false');
+      expect(view.classList).not.toContain('pad');
     });
 
     it('does nothing when the PC does not declare the touch (the screen is only for viewing)', async () => {
@@ -2177,7 +2187,7 @@ describe('Tela do PC (página)', () => {
       fire('pointerup', 20, 20);
       vi.advanceTimersByTime(400);
       expect(kit.direct.command).not.toHaveBeenCalled();
-      expect(kit.root.querySelector('.tools')).toBeNull();
+      expect(kit.root.querySelector('.mouse')).toBeNull();
     });
 
     it('does not send the tap to an agent whose channel did not list it', async () => {
@@ -2391,7 +2401,7 @@ describe('Tela do PC (página)', () => {
 
     it('in touchpad mode the finger moves the pointer by steps and never sends a tap on the image', async () => {
       const { fire, direct, store, fixture, root } = await touching();
-      root.querySelector<HTMLButtonElement>('.tools button')!.click();
+      mouseKey(root).click();
       fixture.detectChanges();
       fire('pointerdown', 100, 100);
       fire('pointermove', 140, 100);
@@ -2410,19 +2420,18 @@ describe('Tela do PC (página)', () => {
       Object.defineProperty(frame, 'clientHeight', { value: 600, configurable: true });
       return frame;
     }
-    const resetButton = (root: HTMLElement) =>
-      [...root.querySelectorAll<HTMLButtonElement>('.tools button')].find((b) =>
-        b.textContent?.includes('Zoom 1x'),
-      );
+    const mouseKey = (root: HTMLElement) =>
+      root.querySelector<HTMLButtonElement>('.corner .mouse')!;
 
     for (const mode of ['direct', 'pad'] as const) {
       it(`a finger on the empty part moves the image and sends nothing to the PC (${mode})`, async () => {
         const { fire, direct, store, fixture, root } = await touching();
         const frame = tallFrame(root);
         expect(frame.classList).toContain('live');
-        if (mode === 'pad') root.querySelector<HTMLButtonElement>('.tools button')!.click();
+        if (mode === 'pad') mouseKey(root).click();
         fire('pointerdown', 200, 300);
         fire('pointerup', 200, 300);
+        vi.advanceTimersByTime(1000);
         fire('pointerdown', 200, 300);
         fire('pointermove', 240, 450);
         fire('pointerup', 240, 450);
@@ -2436,10 +2445,16 @@ describe('Tela do PC (página)', () => {
         expect(store.beginGesture).not.toHaveBeenCalled();
         expect(store.click).not.toHaveBeenCalled();
 
-        resetButton(root)!.click();
+        // Two taps on the part that is empty now bring the image back, and the PC gets nothing of it either.
+        for (let tap = 0; tap < 2; tap++) {
+          fire('pointerdown', 200, 500);
+          fire('pointerup', 200, 500);
+        }
+        vi.advanceTimersByTime(1000);
         fixture.detectChanges();
         expect(view.style.transform).toBe('');
-        expect(resetButton(root)).toBeUndefined();
+        expect(direct.command).not.toHaveBeenCalled();
+        expect(store.click).not.toHaveBeenCalled();
       });
     }
 
@@ -2460,21 +2475,73 @@ describe('Tela do PC (página)', () => {
       });
     });
 
-    it('the mode button says which mode is on, in Portuguese', async () => {
-      const { fixture, root } = await touching();
-      const button = root.querySelector<HTMLButtonElement>('.tools button')!;
-      expect(button.textContent).toContain('Toque direto');
-      button.click();
+    /** Opens two fingers on the image from 100 to 200 px apart: 2x. */
+    function zoomIn(fire: ReturnType<typeof stageOf>['fire']): void {
+      fire('pointerdown', 100, 100, 1);
+      fire('pointerdown', 200, 100, 2);
+      fire('pointermove', 250, 100, 2);
+      fire('pointermove', 300, 100, 2);
+      fire('pointerup', 100, 100, 1);
+      fire('pointerup', 300, 100, 2);
+    }
+
+    it('a double tap on the zoomed image brings it back, and at rest it is a double click on the PC', async () => {
+      const { fire, direct, fixture, root } = await touching();
+      const view = () => root.querySelector<HTMLElement>('.view')!.style.transform;
+      const doubleTap = () => {
+        for (let tap = 0; tap < 2; tap++) {
+          fire('pointerdown', 200, 100);
+          fire('pointerup', 200, 100);
+        }
+        vi.advanceTimersByTime(1000);
+        fixture.detectChanges();
+      };
+      zoomIn(fire);
       fixture.detectChanges();
-      expect(root.querySelector('.tools button')!.textContent).toContain('Touchpad');
+      expect(view()).toContain('scale(2)');
+      doubleTap();
+      expect(view()).toBe('');
+      expect(direct.command).not.toHaveBeenCalled();
+      doubleTap();
+      expect(direct.command).toHaveBeenCalledExactlyOnceWith(
+        'pc.tap.v1',
+        expect.objectContaining({ button: 'LEFT', action: 'DOUBLE' }),
+      );
     });
 
-    it('Rolar starts on, so two fingers moving together scroll the PC without zooming the image', async () => {
-      const { fire, direct, store, root } = await touching();
-      const scroll = [...root.querySelectorAll<HTMLButtonElement>('.tools button')].find((b) =>
-        b.textContent?.includes('Rolar'),
-      )!;
-      expect(scroll.getAttribute('aria-pressed')).toBe('true');
+    it('pinching back to the normal size puts the image where it rests', async () => {
+      const { fire, direct, fixture, root } = await touching();
+      const view = () => root.querySelector<HTMLElement>('.view')!.style.transform;
+      zoomIn(fire);
+      fixture.detectChanges();
+      expect(view()).toContain('scale(2)');
+      fire('pointerdown', 50, 100, 1);
+      fire('pointerdown', 350, 100, 2);
+      fire('pointermove', 200, 160, 1);
+      fire('pointermove', 260, 160, 2);
+      fire('pointerup', 200, 160, 1);
+      fire('pointerup', 260, 160, 2);
+      vi.advanceTimersByTime(1000);
+      fixture.detectChanges();
+      expect(view()).toBe('');
+      expect(direct.command).not.toHaveBeenCalled();
+    });
+
+    it('a two-finger tap sends one right click at the point between the fingers', async () => {
+      const { fire, direct } = await touching();
+      fire('pointerdown', 150, 112.5, 1);
+      fire('pointerdown', 250, 112.5, 2);
+      fire('pointerup', 150, 112.5, 1);
+      fire('pointerup', 250, 112.5, 2);
+      vi.advanceTimersByTime(1000);
+      expect(direct.command).toHaveBeenCalledExactlyOnceWith(
+        'pc.tap.v1',
+        expect.objectContaining({ u: 32768, v: 32768, button: 'RIGHT', action: 'CLICK' }),
+      );
+    });
+
+    it('two fingers moving together scroll the PC without zooming the image', async () => {
+      const { fire, direct, store, fixture, root } = await touching();
       fire('pointerdown', 100, 100, 1);
       fire('pointerdown', 200, 100, 2);
       fire('pointermove', 100, 140, 1);
@@ -2482,8 +2549,9 @@ describe('Tela do PC (página)', () => {
       fire('pointerup', 100, 140, 1);
       fire('pointerup', 200, 140, 2);
       vi.advanceTimersByTime(1000);
+      fixture.detectChanges();
       expect(store.scrollPointer).toHaveBeenCalled();
-      expect(root.querySelector('.tools')!.textContent).not.toContain('Zoom 1x');
+      expect(root.querySelector<HTMLElement>('.view')!.style.transform).toBe('');
       expect(direct.command).not.toHaveBeenCalled();
     });
 
@@ -2645,7 +2713,7 @@ describe('Tela do PC (página)', () => {
 
     it('offers the keyboard without the touch capability, since typing is the usual PC input', async () => {
       const { keyboardButton, root } = await live({ touch: false });
-      expect(root.querySelector('.tools')).toBeNull();
+      expect(root.querySelector('.mouse')).toBeNull();
       expect(keyboardButton()).not.toBeNull();
     });
 

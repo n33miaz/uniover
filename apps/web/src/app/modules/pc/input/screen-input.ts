@@ -7,6 +7,7 @@ import { PcScreenAccess } from '../data/screen-access';
 import {
   DEFAULT_SCREEN_TOUCH,
   ImageView,
+  MIN_ZOOM,
   ScreenTouch,
   tapTarget,
   type TouchPoint,
@@ -41,14 +42,12 @@ function notDelivered(error: unknown): boolean {
 
 export class ScreenInput {
   readonly mode = signal<TouchMode>('direct');
-  /** "Rolar": ligado por padrão (dois dedos juntos rolam o PC; abrir ou fechar continua sendo zoom). */
-  readonly scrolling = signal(true);
   readonly notice = signal<string | null>(null);
   private readonly view = new ImageView(1, 1);
+  /** The image was above its normal size since it last rested: a pinch that ends at that size puts it back in place. */
+  private enlarged = false;
   private readonly zoom = signal({ scale: 1, panX: 0, panY: 0, changed: false });
 
-  /** The image is zoomed or moved: "Zoom 1x" brings it back. */
-  readonly changed = computed(() => this.zoom().changed);
   /** The local zoom factor of the image (1 to 4). */
   readonly scale = computed(() => this.zoom().scale);
   /** Counts the pinch moves: the page shows the zoom value while it keeps changing. */
@@ -63,6 +62,10 @@ export class ScreenInput {
       tap: (button, action, at) => this.tapAt(button, action, at),
       drag: (at) => this.dragTo(at),
       pinch: (factor, center, dx, dy) => this.pinchView(factor, center, dx, dy),
+      pinchEnd: () => {
+        if (this.enlarged && this.view.scale === MIN_ZOOM) this.resetZoom();
+      },
+      emptyDouble: () => this.resetZoom(),
       pan: (dx, dy) => this.panView(dx, dy),
       scroll: (dx, dy) => this.options.store.scrollPointer(dx, dy),
     },
@@ -88,16 +91,11 @@ export class ScreenInput {
     this.mode.update((mode) => (mode === 'direct' ? 'pad' : 'direct'));
   }
 
-  toggleScroll(): void {
-    this.settleTouch();
-    this.scrolling.update((on) => !on);
-    this.touch.scrolling = this.scrolling();
-  }
-
   resetZoom(): void {
     // A tap that still waited would be sent to another point of the image.
     if (this.view.changed) this.touch.discardPending();
     this.view.reset();
+    this.enlarged = false;
     this.syncZoom();
   }
 
@@ -199,6 +197,11 @@ export class ScreenInput {
     action: 'CLICK' | 'DOUBLE' | 'DOWN' | 'UP',
     at: TouchPoint,
   ): void {
+    // On the enlarged image the double tap is the way back to the normal size, and not a double click on the PC.
+    if (action === 'DOUBLE' && this.view.scale !== MIN_ZOOM) {
+      this.resetZoom();
+      return;
+    }
     const target = this.targetAt(at, action === 'UP');
     if (!target) return;
     if (!this.options.direct.accepts('pc.tap.v1')) {
@@ -231,6 +234,7 @@ export class ScreenInput {
 
   private pinchView(factor: number, center: TouchPoint, dx: number, dy: number): void {
     this.view.pinch(factor, center, dx, dy);
+    if (this.view.scale > MIN_ZOOM) this.enlarged = true;
     this.syncZoom();
     this.pinchTick.update((tick) => tick + 1);
   }

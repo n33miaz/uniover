@@ -1,4 +1,4 @@
-import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -76,7 +76,7 @@ function axisPercent(position: number, origin: number, extent: number): number |
  */
 @Component({
   selector: 'app-pc-screen-page',
-  imports: [NgTemplateOutlet, PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
+  imports: [PcLiveKeyboard, PcScreenControls, ScreenTipsSheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Esc fecha a cobertura em CSS (o recuo do iPhone) e a que ficou só em CSS porque o navegador não entrou na tela cheia
   // dele, como ele mesmo faz quando entrou (o Safari não dá foco ao botão tocado).
@@ -101,44 +101,6 @@ function axisPercent(position: number, origin: number, extent: number): number |
         [class.pseudo]="fullscreen() === 'css'"
         [class.grow]="grow()"
       >
-        <!-- Also while the first image is on its way (disabled): the screen area keeps its place when it arrives. -->
-        @if (access.touch() && (hasFrame() || loading())) {
-          <div
-            class="tools"
-            role="group"
-            aria-label="Toque na tela"
-            i18n-aria-label="@@pc.screen.touch"
-            (pointerdown)="holdKeyboard()"
-          >
-            <button
-              type="button"
-              [attr.aria-pressed]="mode() === 'pad'"
-              [disabled]="!hasFrame()"
-              (click)="toggleMode(); keepKeyboard()"
-            >
-              @if (mode() === 'direct') {
-                <span i18n="@@pc.screen.mode.direct">Toque direto</span>
-              } @else {
-                <span i18n="@@pc.screen.mode.pad">Touchpad</span>
-              }
-            </button>
-            @if (mode() === 'direct') {
-              <button
-                type="button"
-                [attr.aria-pressed]="scrolling()"
-                [disabled]="!hasFrame()"
-                (click)="toggleScroll(); keepKeyboard()"
-              >
-                <span i18n="@@pc.screen.scroll">Rolar</span>
-              </button>
-            }
-            @if (viewChanged()) {
-              <button type="button" (click)="resetZoom(); keepKeyboard()">
-                <span i18n="@@pc.screen.zoom.reset">Zoom 1x</span>
-              </button>
-            }
-          </div>
-        }
         @if ((hasFrame() && !warm()) || fullscreen() !== 'off') {
           <app-pc-screen-controls
             [hasFrame]="hasFrame()"
@@ -174,13 +136,14 @@ function axisPercent(position: number, origin: number, extent: number): number |
                 ></span
               ></span>
               <span class="loading-text" i18n="@@pc.screen.loading">Abrindo a tela do PC</span>
-              @if (monitors().length > 1 && !hasFrame()) {
-                <ng-container [ngTemplateOutlet]="monitorDots" />
-              }
             </div>
           }
           <div #stage class="stage" [hidden]="!hasFrame()">
-            <div class="view" [style.transform]="viewTransform()">
+            <div
+              class="view"
+              [class.pad]="access.touch() && mode() === 'pad'"
+              [style.transform]="viewTransform()"
+            >
               <canvas
                 #surface
                 width="1"
@@ -210,32 +173,44 @@ function axisPercent(position: number, origin: number, extent: number): number |
                 >Reconectando</span
               >
             }
-            @if (monitors().length > 1 && hasFrame()) {
-              <ng-container [ngTemplateOutlet]="monitorDots" />
+          </div>
+          <!-- The only keys over the screen: the mouse (touchpad on or off) and the numbered dots of the other monitors. -->
+          <div class="corner" (pointerdown)="holdKeyboard(); $event.stopPropagation()">
+            @if (access.touch() && hasFrame()) {
+              <button
+                type="button"
+                class="mouse"
+                aria-label="Touchpad"
+                i18n-aria-label="@@pc.screen.mode.pad"
+                [attr.aria-pressed]="mode() === 'pad'"
+                (click)="toggleMode(); keepKeyboard()"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path [attr.d]="'M12 3a6 6 0 0 1 6 6v6a6 6 0 0 1-12 0V9a6 6 0 0 1 6-6zM12 7v4'" />
+                </svg>
+              </button>
+            }
+            @if (monitors().length > 1 && (hasFrame() || loading())) {
+              <div
+                class="monitors"
+                role="group"
+                aria-label="Monitores"
+                i18n-aria-label="@@pc.screen.monitors"
+              >
+                @for (item of monitors(); track item.id; let index = $index) {
+                  <button
+                    type="button"
+                    [attr.aria-pressed]="item.id === monitorId()"
+                    [attr.aria-label]="monitorLabel(index + 1)"
+                    (click)="selectMonitor(item.id); keepKeyboard()"
+                  >
+                    {{ index + 1 }}
+                  </button>
+                }
+              </div>
             }
           </div>
         </div>
-        <!-- The other monitors: numbered dots in the bottom right corner of the image, or of the loading box before it. -->
-        <ng-template #monitorDots>
-          <div
-            class="monitors"
-            role="group"
-            aria-label="Monitores"
-            i18n-aria-label="@@pc.screen.monitors"
-            (pointerdown)="holdKeyboard(); $event.stopPropagation()"
-          >
-            @for (item of monitors(); track item.id; let index = $index) {
-              <button
-                type="button"
-                [attr.aria-pressed]="item.id === monitorId()"
-                [attr.aria-label]="monitorLabel(index + 1)"
-                (click)="selectMonitor(item.id); keepKeyboard()"
-              >
-                {{ index + 1 }}
-              </button>
-            }
-          </div>
-        </ng-template>
         @if (notice(); as text) {
           <p class="note notice" role="status">{{ text }}</p>
         }
@@ -370,9 +345,7 @@ export class ScreenPage {
     },
   });
   protected readonly mode = this.screenInput.mode;
-  protected readonly scrolling = this.screenInput.scrolling;
   protected readonly touchNotice = this.screenInput.notice;
-  protected readonly viewChanged = this.screenInput.changed;
   protected readonly viewTransform = this.screenInput.viewTransform;
   /** The screen is the area on show. Hidden (warm), it keeps the session and asks for frames at the slow pace. */
   readonly active = input(true);
@@ -923,11 +896,7 @@ export class ScreenPage {
     this.tipsOpen.set(true);
   }
 
-  protected toggleScroll(): void {
-    this.screenInput.toggleScroll();
-  }
-
-  protected resetZoom(): void {
+  private resetZoom(): void {
     this.screenInput.resetZoom();
   }
 

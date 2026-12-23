@@ -287,7 +287,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await tips();
     const sheet = page.getByRole('dialog', { name: 'Gestos' });
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByText('Dois toques')).toBeVisible();
+    await expect(sheet.getByText('Dois toques', { exact: true })).toBeVisible();
     await expect(sheet.getByText('Zoom na imagem')).toBeVisible();
     // Each line of the sheet fades in after the one before: the contrast is the one of the sheet at rest.
     await settle(page);
@@ -297,7 +297,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(sheet).toBeHidden();
 
     // No touchpad a folha troca para os gestos de touchpad.
-    await page.getByRole('button', { name: 'Toque direto' }).click();
+    await page.getByRole('button', { name: 'Touchpad' }).click();
     await tips();
     await expect(sheet.getByText('Arrastar um dedo')).toBeVisible();
     await expect(sheet.getByText('Dois toques')).toHaveCount(0);
@@ -310,14 +310,13 @@ test.describe('tela do PC (/pc/tela)', () => {
 
     const monitor1 = page.getByRole('button', { name: 'Monitor 1' });
     const monitor2 = page.getByRole('button', { name: 'Monitor 2' });
-    const directTouch = page.getByRole('button', { name: 'Toque direto' });
-    const scroll = page.getByRole('button', { name: 'Rolar' });
+    const mouse = page.getByRole('button', { name: 'Touchpad' });
 
     // Monitor primário vem selecionado por padrão.
     await expect(monitor1).toHaveAttribute('aria-pressed', 'true');
     await expect(monitor2).toHaveAttribute('aria-pressed', 'false');
-    await expect(directTouch).toBeVisible();
-    await expect(scroll).toBeVisible();
+    await expect(mouse).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('app-pc-screen-page .tools')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Parar' })).toHaveCount(0);
 
     // Seleciona o segundo monitor.
@@ -392,18 +391,13 @@ test.describe('tela do PC (/pc/tela)', () => {
 
       const monitor1 = page.getByRole('button', { name: 'Monitor 1' });
       const monitor2 = page.getByRole('button', { name: 'Monitor 2' });
-      const directTouch = page.getByRole('button', { name: 'Toque direto' });
-      const scroll = page.getByRole('button', { name: 'Rolar' });
+      const mouse = page.getByRole('button', { name: 'Touchpad' });
 
-      // Inicia navegação por teclado na ferramenta de toque (acima da imagem).
-      await directTouch.focus();
-      await expect(directTouch).toBeFocused();
+      // Inicia navegação por teclado na tecla do mouse, no canto da imagem.
+      await mouse.focus();
+      await expect(mouse).toBeFocused();
 
-      // Tab avança para o botão de rolar.
-      await page.keyboard.press('Tab');
-      await expect(scroll).toBeFocused();
-
-      // Tab avança para os pontos dos monitores, no canto da imagem.
+      // Tab avança para os pontos dos monitores, ao lado dela.
       await page.keyboard.press('Tab');
       await expect(monitor1).toBeFocused();
       await page.keyboard.press('Tab');
