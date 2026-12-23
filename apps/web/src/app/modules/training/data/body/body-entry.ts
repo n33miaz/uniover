@@ -49,11 +49,10 @@ export interface LocalBodyEntry {
   readonly deletedAt: number | null;
 }
 
-/** Os campos que guardam valor de saúde (esvaziados na lápide). */
-const EMPTY_VALUES = {
-  weightKg: null,
-  bodyFatPct: null,
-  fatMethod: null,
+type MeasureField = Extract<keyof LocalBodyEntry, `${string}Cm` | `${string}Mm`>;
+
+/** Todas as medidas de fita e dobra, vazias. O tipo recusa a lista se faltar uma medida da linha. */
+const EMPTY_MEASURES = {
   waistCm: null,
   neckCm: null,
   hipCm: null,
@@ -74,6 +73,16 @@ const EMPTY_VALUES = {
   chestSkinfoldMm: null,
   abdomenSkinfoldMm: null,
   thighSkinfoldMm: null,
+} as const satisfies Record<MeasureField, null>;
+
+export const BODY_MEASURE_FIELDS = Object.keys(EMPTY_MEASURES) as readonly MeasureField[];
+
+/** Os campos que guardam valor de saúde (esvaziados na lápide). */
+const EMPTY_VALUES = {
+  weightKg: null,
+  bodyFatPct: null,
+  fatMethod: null,
+  ...EMPTY_MEASURES,
   note: '',
 } as const;
 

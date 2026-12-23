@@ -62,6 +62,8 @@ export class RoutinesSection implements ExportSection {
         name: row.name,
         position: row.position,
         active: row.active,
+        programId: row.programId ?? null,
+        weekdays: row.weekdays ?? [],
         note: row.note === '' ? null : row.note,
         items: row.items.map((item) => ({
           id: item.id,

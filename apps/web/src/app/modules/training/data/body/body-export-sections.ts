@@ -1,6 +1,7 @@
 import { Injectable, type Provider, inject } from '@angular/core';
 import { TRAINING_EXPORT_SECTIONS, type ExportSection, iso } from '../export/export-sections';
 import { TRAINING_DB } from '../training-db';
+import { BODY_MEASURE_FIELDS } from './body-entry';
 
 /**
  * As medições do corpo vivas, da mais antiga à mais nova. **Fotos NUNCA entram**: ficam só no aparelho e o JSON não as
@@ -27,11 +28,7 @@ export class BodyEntriesSection implements ExportSection {
         weightKg: row.weightKg,
         bodyFatPct: row.bodyFatPct,
         fatMethod: row.fatMethod,
-        waistCm: row.waistCm,
-        neckCm: row.neckCm,
-        hipCm: row.hipCm,
-        armCm: row.armCm,
-        thighCm: row.thighCm,
+        ...Object.fromEntries(BODY_MEASURE_FIELDS.map((field) => [field, row[field] ?? null])),
         note: row.note === '' ? null : row.note,
         updatedAt: iso(row.clientUpdatedAt),
       }));
