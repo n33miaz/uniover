@@ -6,7 +6,9 @@ import {
   DirectSignaling,
   PC_RTC_FACTORY,
 } from '../../../core/direct/direct-channel';
+import { BrowserFileDownload } from '../../../core/download/browser-file-download';
 import { PcAvailability } from '../../../core/modules/pc-availability';
+import { NativeShell } from '../../../core/native/native-shell';
 import { AccountScope } from '../../../core/session/account-scope';
 import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
@@ -131,17 +133,20 @@ function setup({
   screenAvailable = true,
   guest,
   connected = true,
+  native = false,
 }: {
   authorized?: boolean;
   screenAvailable?: boolean;
   guest?: GuestAccess;
   connected?: boolean;
+  native?: boolean;
 } = {}) {
   const allowed = signal(authorized && screenAvailable);
   const accountCanView = signal(authorized);
   const accountId = signal<string | null>('conta-1');
   const touchOn = signal(false);
   const keepAwake = signal(true);
+  const download = { save: vi.fn<(blob: Blob, filename: string) => void>() };
   const parent = signal<string | null>(connected ? 'sessao-pc' : null);
   const direct = {
     pcSessionId: parent,
@@ -173,6 +178,8 @@ function setup({
     providers: [
       { provide: ClientTelemetry, useValue: telemetry },
       { provide: PcPrefs, useValue: { keepAwake } },
+      { provide: BrowserFileDownload, useValue: download },
+      { provide: NativeShell, useValue: { isNativeShell: native } },
       { provide: DirectChannel, useValue: direct },
       { provide: PcStore, useValue: store },
       { provide: DirectSignaling, useValue: signaling },
@@ -228,6 +235,7 @@ function setup({
     touchOn,
     keepAwake,
     telemetry,
+    download,
   };
 }
 
@@ -248,6 +256,101 @@ describe('Tela do PC (página)', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     Reflect.deleteProperty(navigator, 'wakeLock');
+  });
+
+  describe('saves the picture of the PC screen', () => {
+    const button = (root: HTMLElement) => root.querySelector<HTMLButtonElement>('button.save');
+    async function live(options?: Parameters<typeof setup>[0]) {
+      const harness = setup(options);
+      await harness.open();
+      harness.peer.channel.receive(jpegFrame(1));
+      await flush();
+      harness.fixture.detectChanges();
+      return harness;
+    }
+    function fakeToBlob(blob: Blob | null) {
+      const sizes: number[][] = [];
+      const toBlob = vi.fn(function (this: HTMLCanvasElement, ...[done]: [BlobCallback, string?]) {
+        sizes.push([this.width, this.height]);
+        done(blob);
+      });
+      Object.defineProperty(HTMLCanvasElement.prototype, 'toBlob', {
+        value: toBlob,
+        configurable: true,
+        writable: true,
+      });
+      return { toBlob, sizes };
+    }
+
+    it('saves the current frame as an image', async () => {
+      const png = new Blob(['png'], { type: 'image/png' });
+      const { toBlob, sizes } = fakeToBlob(png);
+      const { root, download, requests, fixture } = await live();
+      const before = requests().length;
+
+      button(root)!.click();
+      fixture.detectChanges();
+
+      expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/png');
+      expect(sizes).toEqual([[640, 360]]);
+      expect(download.save).toHaveBeenCalledExactlyOnceWith(
+        png,
+        expect.stringMatching(/^uniover-tela-\d{4}-\d{2}-\d{2}-\d{6}\.png$/),
+      );
+      expect(requests()).toHaveLength(before);
+    });
+
+    it('cannot save before the first frame', async () => {
+      const harness = setup();
+      await harness.open();
+      expect(button(harness.root)?.disabled ?? true).toBe(true);
+    });
+
+    it('shows a notice and saves nothing when the picture cannot be produced', async () => {
+      fakeToBlob(null);
+      const { root, download, fixture } = await live();
+
+      button(root)!.click();
+      fixture.detectChanges();
+
+      expect(download.save).not.toHaveBeenCalled();
+      expect(root.textContent).toContain('Não foi possível salvar a imagem.');
+      expect(button(root)!.disabled).toBe(false);
+    });
+
+    it('shows a notice when the download fails', async () => {
+      fakeToBlob(new Blob(['png'], { type: 'image/png' }));
+      const { root, download, fixture } = await live();
+      download.save.mockImplementation(() => {
+        throw new Error('falhou');
+      });
+
+      button(root)!.click();
+      fixture.detectChanges();
+
+      expect(root.textContent).toContain('Não foi possível salvar a imagem.');
+    });
+
+    describe('inside the Android app', () => {
+      type ShellWindow = Window & { Capacitor?: unknown };
+      afterEach(() => delete (window as ShellWindow).Capacitor);
+
+      it('saves through the download helper when the app can save files', async () => {
+        (window as ShellWindow).Capacitor = { Plugins: { UniOverFiles: { save: vi.fn() } } };
+        const png = new Blob(['png'], { type: 'image/png' });
+        fakeToBlob(png);
+        const { root, download } = await live({ native: true });
+
+        button(root)!.click();
+
+        expect(download.save).toHaveBeenCalledExactlyOnceWith(png, expect.stringMatching(/\.png$/));
+      });
+
+      it('offers no save in an app version that cannot save files', async () => {
+        const { root } = await live({ native: true });
+        expect(button(root)).toBeNull();
+      });
+    });
   });
 
   describe('keeps the phone awake', () => {
