@@ -8,10 +8,18 @@ import type { RawSharePayload } from './video-inbox.model';
  */
 export const MAX_SHARE_PARAM_LENGTH = 4096;
 
+/** Corta em até `max` unidades UTF-16, sem partir um par substituto (ex.: emoji) ao meio. */
+export function cutAtLength(value: string, max: number): string {
+  if (value.length <= max) return value;
+  // Um código acima de 0xFFFF na última posição mantida é um par que atravessa o limite.
+  const splitsPair = (value.codePointAt(max - 1) ?? 0) > 0xffff;
+  return value.slice(0, splitsPair ? max - 1 : max);
+}
+
 /** Trunca o valor ao limite de compartilhamento, quando presente. */
 export function clampShareParam(value: string | null | undefined): string | null {
   if (value == null) return null;
-  return value.length > MAX_SHARE_PARAM_LENGTH ? value.slice(0, MAX_SHARE_PARAM_LENGTH) : value;
+  return cutAtLength(value, MAX_SHARE_PARAM_LENGTH);
 }
 
 export function clampSharePayload({

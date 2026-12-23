@@ -43,6 +43,15 @@ describe('parseInstagramLinks', () => {
     expect(links[0].author).toHaveLength(MAX_AUTHOR_LENGTH);
   });
 
+  it('drops a whole emoji that crosses the author cap', () => {
+    const before = 'a'.repeat(MAX_AUTHOR_LENGTH - 1);
+    const { links } = parseInstagramLinks(
+      instagramLinksFixture([{ ...REEL_A, autor_original: `${before}😀` }]),
+    );
+    expect(links[0].author).toBe(before);
+    expect(() => encodeURIComponent(links[0].author as string)).not.toThrow();
+  });
+
   it.each([
     ['not json', 'not_json'],
     ['{"schema":"outro/v1","itens":[]}', 'unknown_schema'],
