@@ -1,7 +1,7 @@
 <div class="devices">
-  @if (scanned(); as code) {
+  @if (scanned(); as reading) {
     <app-scan-connect
-      [code]="code"
+      [reading]="reading"
       (changed)="onScanChanged()"
       (confirm)="confirmScanned($event)"
     />

@@ -1329,6 +1329,27 @@ describe('DevicesPage deep link and connector', () => {
     await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/ajustes/dispositivos?x=1'));
   });
 
+  it('reading the same code again after a failure tries again', async () => {
+    api.connectByCode
+      .mockReset()
+      .mockRejectedValueOnce(new ApiProblem(409, 'guest-agent-limit', 'x'))
+      .mockResolvedValue({ id: 'pc-1', name: 'PC da Sala' });
+    const { harness, el } = await open('/ajustes/dispositivos?codigo=bcdf2345');
+    const says = (text: string) =>
+      vi.waitFor(() => {
+        harness.detectChanges();
+        expect(el.querySelector('app-scan-connect')?.textContent).toContain(text);
+      });
+    await says('máximo de computadores');
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/ajustes/dispositivos'));
+    harness.detectChanges();
+    expect(api.connectByCode).toHaveBeenCalledTimes(1);
+
+    await harness.navigateByUrl('/ajustes/dispositivos?codigo=bcdf2345');
+    await says('PC da Sala conectado');
+    expect(api.connectByCode).toHaveBeenCalledTimes(2);
+  });
+
   it('opens nothing when the link has no code', async () => {
     const { el } = await open('/ajustes/dispositivos');
     expect(el.querySelector('app-pair-sheet')).toBeNull();

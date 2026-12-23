@@ -24,6 +24,11 @@ export const SCAN_CONNECT_CONFIG = new InjectionToken<ScanConnectConfig>('SCAN_C
   factory: () => ({ retryMs: 3_000, maxMs: 10 * 60_000 }),
 });
 
+/** Uma leitura do QR. Ler o mesmo código de novo é outra leitura, e vale outra tentativa. */
+export interface ScanReading {
+  readonly code: string;
+}
+
 type View = 'connecting' | 'waiting' | 'connected' | 'undone' | 'failed';
 
 /**
@@ -95,7 +100,7 @@ export class ScanConnect {
   private readonly api = inject(DevicesApi);
   private readonly config = inject(SCAN_CONNECT_CONFIG);
 
-  readonly code = input.required<string>();
+  readonly reading = input.required<ScanReading>();
   /** O computador entrou ou saiu da conta: a lista de quem contém este aviso mudou. */
   readonly changed = output<void>();
   /** A API pede a confirmação de sempre para este código. */
@@ -109,9 +114,9 @@ export class ScanConnect {
   private run = 0;
 
   constructor() {
-    // Um QR novo com a tela já aberta muda só o código: a tentativa anterior é abandonada.
+    // Uma leitura nova com a tela já aberta abandona a tentativa anterior.
     effect(() => {
-      const code = this.code();
+      const { code } = this.reading();
       untracked(() => void this.connect(code));
     });
     inject(DestroyRef).onDestroy(() => this.run++);

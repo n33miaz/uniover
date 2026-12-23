@@ -7,13 +7,13 @@ import { SCAN_CONNECT_CONFIG, ScanConnect } from './scan-connect';
 @Component({
   imports: [ScanConnect],
   template: `<app-scan-connect
-    [code]="code()"
+    [reading]="reading()"
     (changed)="changes = changes + 1"
     (confirm)="confirm = $event"
   />`,
 })
 class Host {
-  readonly code = signal('BCDF-2345');
+  readonly reading = signal({ code: 'BCDF-2345' });
   changes = 0;
   confirm: string | null = null;
 }
@@ -87,7 +87,7 @@ describe('ScanConnect', () => {
       .mockResolvedValue(SALA);
     const { fixture, says } = await render();
     await says('Leia o QR que está agora na tela do computador.');
-    fixture.componentInstance.code.set('GHJK-6789');
+    fixture.componentInstance.reading.set({ code: 'GHJK-6789' });
     await says('PC da Sala conectado');
     expect(api.connectByCode).toHaveBeenLastCalledWith('GHJK-6789');
   });
