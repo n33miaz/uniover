@@ -18,6 +18,15 @@ describe('absenceDays', () => {
     expect(absenceDays('2026-01-01', '2028-01-01')).toEqual([]);
   });
 
+  it('refuses an endpoint that is not on the calendar', () => {
+    expect(absenceDays('2026-02-30', '2026-03-02')).toEqual([]);
+    expect(absenceDays('2026-02-27', '2026-02-29')).toEqual([]);
+  });
+
+  it('keeps a real leap day', () => {
+    expect(absenceDays('2024-02-29', '2024-02-29')).toEqual(['2024-02-29']);
+  });
+
   it('accepts the inclusive maximum of 366 civil days (leap year)', () => {
     const days = absenceDays('2024-01-01', '2024-12-31');
     expect(days.length).toBe(366);
