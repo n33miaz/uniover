@@ -363,6 +363,11 @@ class _Session:
     # Quando os dois canais de dados abriram e quando o app se autenticou (monotônico).
     opened_at: float | None = None
     ready_at: float | None = None
+    # A oferta que abriu a sessão e a resposta dada a ela: a mesma oferta entregue de novo recebe a
+    # mesma resposta, sem mexer no canal. `answered`: a resposta já saiu para a API.
+    offer: str = field(default="", repr=False)
+    answer: str | None = field(default=None, repr=False)
+    answered: bool = False
 
 
 class PcDirectService:
@@ -481,13 +486,21 @@ class PcDirectService:
         scopes: Iterable[str] | None = None,
         ticket: str | None = None,
         parent_session_id: str | None = None,
+        sent_at: str | None = None,
     ) -> str:
         """Atende a oferta: troca o par anterior, aplica a oferta e devolve a resposta SDP.
+
+        A API sorteia um `session_id` por oferta: um repetido é a mesma oferta entregue de novo e
+        nunca fecha o canal em uso (ver `_repeated_answer`). A que passou do próprio prazo
+        (`ttl_seconds` desde `sent_at`) é recusada; sem como saber a idade, vale como veio.
 
         `scopes` é o que a API concedeu ao canal (sem eles, só o PC). De um aparelho que o dono não
         aprovou no PC (ou recusou) a oferta de escopo `pc` é recusada, e o app segue pela nuvem, que
         também o recusa; um canal só da TV não depende dessa aprovação (a TV pela nuvem também
         não)."""
+        age = self._api_clock.age(sent_at)
+        if age is not None and age > ttl_seconds:
+            raise DirectRefused(REFUSED_CLOSED, "offer_expired")
         granted = frozenset(scopes) if scopes is not None else frozenset({SCOPE_PC})
         if granted == {SCOPE_SCREEN}:
             return await self._open_screen(
@@ -505,6 +518,8 @@ class PcDirectService:
             if self._was_closed(session_id):
                 raise DirectRefused(REFUSED_CLOSED)
             if self._current is not None:
+                if self._current.id == session_id:
+                    return self._repeated_answer(self._current, sdp, token)
                 await self._finish(
                     self._current,
                     REASON_REPLACED,
@@ -534,8 +549,35 @@ class PcDirectService:
             if session.closed:
                 # Mandaram fechar enquanto a oferta era atendida: a resposta não serve a ninguém.
                 raise DirectRefused(REFUSED_CLOSED)
+            session.offer = sdp
+            session.answer = answer
             session.watchdog = asyncio.create_task(self._watch(session))
             return answer
+
+    def _repeated_answer(self, session: _Session, sdp: str, token: str) -> str:
+        """A oferta da sessão em uso chegou de novo: a mesma resposta enquanto o token ainda serve,
+        senão a recusa. O canal e o prazo do token ficam como estão nos dois casos."""
+        if (
+            session.answer is None
+            or session.authenticated
+            or sdp != session.offer
+            or not self._token_ok(session, token, self._monotonic())
+        ):
+            raise DirectRefused(REFUSED_CLOSED, "duplicate_session")
+        return session.answer
+
+    def answer_sent(self, session_id: str) -> None:
+        """A resposta da oferta saiu para a API."""
+        session = self._current
+        if session is not None and session.id == session_id:
+            session.answered = True
+
+    async def answer_not_sent(self, session_id: str) -> None:
+        """A resposta não saiu: fecha a sessão, salvo se a API já a tinha (oferta repetida)."""
+        session = self._current
+        if session is not None and session.id == session_id and session.answered:
+            return
+        await self.close(session_id, REASON_FAILED)
 
     def _check_offer_scopes(
         self, granted: frozenset[str], device_id: str | None, device_name: str | None
@@ -1700,6 +1742,10 @@ class PcDirectService:
         if session.closed:
             return False
         session.closed = True
+        if session.answer is not None:
+            # A oferta já respondida, se chegar de novo, não abre outro canal nem troca o que veio
+            # depois.
+            self._remember_closed(session.id)
         if self._current is session:
             self._stop_screen()
             self._current = None
@@ -1864,6 +1910,7 @@ async def _open_offer(
             scopes=_scopes_of(body.get("scopes")),
             ticket=_text_of(body.get("ticket")),
             parent_session_id=_text_of(body.get("parentSessionId")),
+            sent_at=command.sent_at,
         )
     except DirectRefused as refused:
         if screen:
@@ -1901,7 +1948,7 @@ async def _send_answer(  # noqa: PLR0913 - o serviço, a via, a fábrica, o coma
     except TransportError:
         if screen:
             _log_screen_refusal(session_id, REFUSED_FAILED, "answer_not_sent")
-        await service.close(session_id, REASON_FAILED)
+        await service.answer_not_sent(session_id)
         return CommandResult(
             command.id, ResultStatus.FAILED, "resposta não enviada", REFUSED_FAILED
         )
@@ -1910,6 +1957,7 @@ async def _send_answer(  # noqa: PLR0913 - o serviço, a via, a fábrica, o coma
             _log_screen_interrupted(session_id)
             await service.close(session_id, REASON_FAILED)
         raise
+    service.answer_sent(session_id)
     if screen:
         _log.info("oferta de tela aceita (sessão %s)", session_id[:8])
     return CommandResult(command.id, ResultStatus.OK)
