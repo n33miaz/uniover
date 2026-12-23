@@ -22,6 +22,7 @@ internal static class DevicesAuditActions
         (PairingEvents.Expired, "pairing_expired"),
         (PairingEvents.TokenIssued, "pairing_token_issued"),
         (PairingEvents.AgentRevoked, "agent_revoked"),
+        (PairingEvents.AgentRenamed, "agent_renamed"),
         (PairingEvents.PresenceTokenIssued, "presence_token_issued"),
         (PairingEvents.PresenceTokenRevoked, "presence_token_revoked"),
         (PairingEvents.AgentLogsViewed, "agent_logs_viewed"),
