@@ -246,6 +246,8 @@ class Feed:
         self.hits: list[str] = []
         # Quanto a consulta ao commit demora a responder (a rede "presa" da fase G).
         self.stall_seconds = 0.0
+        # Commits cujo zip chega pela metade: a conexao fecha antes do tamanho anunciado.
+        self.cut: set[str] = set()
 
     def offer(
         self, sha: str, archive: bytes | None, tree_files: dict[str, bytes] | None = None
@@ -282,6 +284,9 @@ def start_feed(feed: Feed) -> tuple[http.server.ThreadingHTTPServer, int]:
                     body, kind = feed.trees[tree.group(1)], "application/json"
                 else:
                     body, kind = b"", ""
+                size = len(body)
+                if match and match.group(1) in feed.cut:
+                    body = body[: size // 2]
             if not kind:
                 self.send_error(404)
                 return
@@ -291,7 +296,7 @@ def start_feed(feed: Feed) -> tuple[http.server.ThreadingHTTPServer, int]:
             with contextlib.suppress(OSError):
                 self.send_response(200)
                 self.send_header("Content-Type", kind)
-                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Length", str(size))
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -1203,6 +1208,26 @@ class Drill:
             # Sem bloqueio: o "GitHub" volta a dizer que a versao em uso e a atual.
             self.feed.offer(before, None)
 
+    def refused_when_the_download_is_cut(self, files: dict[str, bytes], sha: str) -> bool:
+        """O zip chega pela metade: a versao em uso segue e o commit NAO fica bloqueado.
+
+        A troca C oferece em seguida este mesmo `sha`, com a rede de volta, e tem de instala-lo.
+        """
+        before = self.version()
+        self.feed.cut.add(sha)
+        try:
+            return self.offer(
+                "E3. download cortado no meio (a versao em uso segue)",
+                files,
+                sha,
+                expect_swap=False,
+                source="codigo da candidata",
+                refusal="não consegui baixar o pacote",
+            )
+        finally:
+            self.feed.offer(before, None)
+            self.feed.cut.discard(sha)
+
     def offer(  # noqa: PLR0913 - cada argumento descreve uma fase do roteiro
         self,
         label: str,
@@ -1544,6 +1569,63 @@ class Drill:
             self.verdict.check("depois do prazo o agente e o icone sobem", up),
             self.verdict.check("com a rede de volta o estado deixa de ser falha", recovered),
         ]
+        return all(results)
+
+    def rollback_after_crash(self, files: dict[str, bytes], bad: str) -> bool:
+        """A versao passa na verificacao rapida, entra no lugar e o agente dela cai ao iniciar.
+
+        Tres quedas devolvem a anterior e bloqueiam o commit, que nao e baixado de novo. O bloqueio
+        so nasce da versao em uso: ele prova que a troca aconteceu, sem depender de flagra-la.
+        """
+        say("\n== H. a versao nova cai depois da troca ==")
+        self.gateway.handover_supported = False
+        before = self.version()
+        self.feed.offer(bad, zip_bytes(files, bad))
+        update_now = self.base / "runtime" / "update-now"
+        update_now.touch()
+        rolled_back = wait_until(
+            lambda: (
+                bad[:12] in self.blocked()
+                and self.version() == before
+                and self.update_state().get("rolledBack") is True
+            ),
+            self.args.timeout,
+        )
+        state = self.update_state()
+        results = [
+            self.verdict.check(
+                "tres quedas depois da troca voltam para a anterior e bloqueiam a nova",
+                rolled_back,
+                f"em uso {self.version()[:12]}; bloqueadas {self.blocked()}; estado {state}",
+            ),
+            self.verdict.check(
+                "a volta por queda fica registrada com a versao bloqueada",
+                state.get("blockedSha") == bad,
+                str(state),
+            ),
+        ]
+        # O "GitHub" continua oferecendo o commit ruim: a checagem seguinte tem de recusa-lo.
+        update_now.touch()
+        refused = wait_until(
+            lambda: (
+                self.update_state().get("outcome") == "blocked"
+                and not self.roles(self.tree(), "update")
+            ),
+            self.args.timeout,
+        )
+        results.append(
+            self.verdict.check(
+                "o commit bloqueado nao e baixado outra vez",
+                refused and self.feed.downloads(bad) == 1,
+                f"{self.feed.downloads(bad)} downloads; estado {self.update_state()}",
+            )
+        )
+        wait_until(lambda: all(self.roles(self.tree(), name) for name in ("agent", "tray")), 300)
+        stable, why = self.stable_pair(STABLE_SECONDS)
+        results.append(
+            self.verdict.check(f"a versao anterior fica {STABLE_SECONDS} s de pe", stable, why)
+        )
+        self.feed.offer(self.version(), None)
         return all(results)
 
     def leftovers(self) -> list[str]:
@@ -2046,6 +2128,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 - rote
     started = time.monotonic()
     base_sha = resolve_base(args.base_sha)
     files = ref_files(args.candidate_ref) if args.candidate_ref else working_tree_files()
+    crash_files = with_defect(next_variant(files), "crash")
+    crash_sha = fake_sha(crash_files, "crash")
     if args.inject_defect:
         files = with_defect(files, args.inject_defect)
     candidate_sha = fake_sha(files, "candidate")
@@ -2131,7 +2215,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 - rote
             # Ja com o codigo da candidata (a conferencia da arvore e dela): um pacote adulterado e
             # recusado.
             if proceed and index == PHASE_BASE_TO_CANDIDATE:
-                proceed = drill.refused_when_the_tree_differs(next_files, next_sha)
+                proceed = drill.refused_when_the_tree_differs(
+                    next_files, next_sha
+                ) and drill.refused_when_the_download_is_cut(next_files, next_sha)
             # A passagem sem queda: o agente que roda a candidata+1 recebe a candidata+2 de uma API
             # que sabe passar a conexao.
             if proceed and index == PHASE_RESERVE_PATH:
@@ -2148,6 +2234,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0912, PLR0915 - rote
             proceed = drill.rollback_after_sync_failure(handover_sha)
         if proceed:
             proceed = drill.stuck_update_is_interrupted()
+        # Por ultimo: deixa um commit bloqueado, e as recusas acima conferem que nao ha nenhum.
+        if proceed:
+            proceed = drill.rollback_after_crash(crash_files, crash_sha)
         say("")
         drill.windows_check()
     except KeyboardInterrupt:

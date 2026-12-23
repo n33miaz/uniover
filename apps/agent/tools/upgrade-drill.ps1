@@ -8,8 +8,8 @@
   troca classica da base; a segunda pelo ponteiro, com uma API falsa que nao sabe a passagem sem
   queda, caminho de reserva; a terceira com a API falsa que a sabe: o agente novo assume a conexao
   enquanto o antigo serve, sem reiniciar o supervisor e sem a API ficar um instante sem agente),
-  mais o caminho de falha, a recuperacao apos uma troca interrompida e a volta atras por falha de
-  sync. Imprime APROVADO ou REPROVADO com o motivo; o codigo de saida e 0 so se aprovado.
+  mais o caminho de falha (candidata quebrada, pacote adulterado, download cortado), a recuperacao
+  apos uma troca interrompida e a volta atras por falha de sync e por quedas depois da troca. Imprime APROVADO ou REPROVADO com o motivo; o codigo de saida e 0 so se aprovado.
   Nunca toca em %LOCALAPPDATA%\UniOver real, na tarefa agendada nem no Cofre de Credenciais.
 
 .EXAMPLE

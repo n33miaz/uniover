@@ -145,6 +145,72 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  # The full drill takes many minutes: a pull request pays for it only when it changes a file of the update path.
+  update-files:
+    name: update-files
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Look for changes in the update path
+        id: diff
+        env:
+          UPDATE_FILES: '^(apps/agent/tools/|apps/agent/src/uniover_agent/adapters/(self_update|update_[a-z]+|current_pointer)\.py$|\.github/workflows/agent-windows\.yml$)'
+        run: |
+          set -euo pipefail
+          changed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+            grep -Eq "$UPDATE_FILES" <<< "$files" || changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  # Real supervisor, launcher, agent and tray in a temporary folder of the runner, against a local copy of what GitHub serves:
+  # good updates, refused and cut downloads, a swap cut half way, and the way back from a version that crashes.
+  agent-update-drill:
+    name: agent-update-drill
+    needs: update-files
+    if: needs.update-files.outputs.changed == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: apps/agent/uv.lock
+      - run: uv sync --locked
+        working-directory: apps/agent
+      - name: Rehearse every update path from the last release
+        shell: pwsh
+        env:
+          # The drill installs and keeps its evidence under the temporary folder: a short path of the runner's own.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: |
+          $base = git describe --tags --abbrev=0 --match 'v[0-9]*'
+          if ($LASTEXITCODE -ne 0) { throw 'no release tag to start from' }
+          apps/agent/tools/upgrade-drill.ps1 -BaseSha $base
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: agent-update-drill
+          path: ${{ runner.temp }}/upgrade-drill-*
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
   # O passo de administrador de verdade: pede a elevação, instala o serviço em `%ProgramFiles%` e o remove. Só aqui, numa
   # máquina descartável; sem a variável `UNIOVER_ELEVATED_CI` o arquivo inteiro é pulado.
   agent-windows-elevated:

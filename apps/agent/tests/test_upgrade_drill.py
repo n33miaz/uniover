@@ -440,6 +440,10 @@ def test_the_broken_candidate_is_checked_before_the_offline_index_scenario(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     events: list[str] = []
+    cut: list[str] = []
+    offered: dict[str, str] = {}
+    run_agent = "apps/agent/tools/run-agent.ps1"
+    files = {**FILES, run_agent: b"$command = 'uv run uniover-agent run'\n"}
 
     class FakeDrill:
         def __init__(self, _args: object) -> None:
@@ -462,7 +466,8 @@ def test_the_broken_candidate_is_checked_before_the_offline_index_scenario(
         def wait_ready(self) -> bool:
             return True
 
-        def offer(self, label: str, *_args: object, **_kwargs: object) -> bool:
+        def offer(self, label: str, _files: object, sha: str, **_kwargs: object) -> bool:
+            offered[label.split(" ", maxsplit=1)[0]] = sha
             # As trocas comuns (e a recusa) rodam com uma API que NÃO sabe a passagem.
             assert not self.gateway.handover_supported, label
             events.append(label)
@@ -480,6 +485,11 @@ def test_the_broken_candidate_is_checked_before_the_offline_index_scenario(
             events.append("arvore adulterada")
             return True
 
+        def refused_when_the_download_is_cut(self, _files: object, sha: str) -> bool:
+            events.append("download cortado")
+            cut.append(sha)
+            return True
+
         def offer_handover(self, label: str, *_args: object) -> bool:
             # A passagem sem queda liga a API que a sabe (e as fases comuns a desligam de novo).
             self.gateway.handover_supported = True
@@ -493,6 +503,11 @@ def test_the_broken_candidate_is_checked_before_the_offline_index_scenario(
             events.append("atualizacao presa")
             return True
 
+        def rollback_after_crash(self, files: dict[str, bytes], _sha: str) -> bool:
+            assert b"uniover-agent inexistente'" in files[run_agent]
+            events.append("quedas depois da troca")
+            return True
+
         def windows_check(self) -> None:
             return None
 
@@ -504,7 +519,7 @@ def test_the_broken_candidate_is_checked_before_the_offline_index_scenario(
 
     monkeypatch.setattr(drill, "Drill", FakeDrill)
     monkeypatch.setattr(drill, "resolve_base", lambda _requested: "b" * 40)
-    monkeypatch.setattr(drill, "working_tree_files", lambda: dict(FILES))
+    monkeypatch.setattr(drill, "working_tree_files", lambda: dict(files))
     monkeypatch.setattr(drill, "ref_files", lambda _ref: {})
     monkeypatch.setattr(drill, "say", lambda _text="": None)
     monkeypatch.setattr(drill, "wait_until", lambda *_args, **_kwargs: True)
@@ -522,9 +537,14 @@ def test_the_broken_candidate_is_checked_before_the_offline_index_scenario(
     names = [
         name
         for name in events
-        if name.startswith(("B.", "C.", "C2.")) or "queda" in name or "arvore" in name
+        if name.startswith(("B.", "C.", "C2.")) or name.split(" ")[0] in {"queda", "arvore"}
     ]
     assert [name.split(" ")[0] for name in names] == ["B.", "queda", "arvore", "C.", "C2."]
+    # O download cortado e o do mesmo commit que a troca C instala: a falha nao o bloqueia.
+    assert events.index("download cortado") == events.index("arvore adulterada") + 1
+    assert cut == [offered["C."]]
+    # A versao que cai fica por ultimo: ela deixa um commit bloqueado na instalacao do ensaio.
+    assert events[-2:] == ["atualizacao presa", "quedas depois da troca"]
 
 
 @pytest.mark.parametrize(
@@ -591,6 +611,91 @@ def test_the_local_feed_answers_the_commit_and_the_known_zips_only() -> None:
         assert feed.downloads(sha) == 1
     finally:
         server.shutdown()
+
+
+def test_a_cut_download_fails_in_the_real_updater_and_works_when_the_network_returns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feed = drill.Feed()
+    server, port = drill.start_feed(feed)
+    monkeypatch.setenv("UNIOVER_UPDATE_DRILL", "1")
+    monkeypatch.setenv("UNIOVER_UPDATE_SOURCE_URL", f"http://127.0.0.1:{port}")
+    sha = "a" * 40
+    package = drill.zip_bytes(FILES, sha)
+    target = tmp_path / "main.zip"
+    try:
+        feed.offer(sha, package)
+        feed.cut.add(sha)
+        with pytest.raises(self_update.SelfUpdateError, match="não consegui baixar o pacote"):
+            self_update.download_archive(sha, target)
+        assert feed.downloads(sha) == 1
+        feed.cut.clear()
+        self_update.download_archive(sha, target)
+        assert target.read_bytes() == package
+    finally:
+        server.shutdown()
+
+
+def test_the_cut_download_phase_expects_a_refusal_and_restores_the_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instance = object.__new__(drill.Drill)
+    instance.feed = drill.Feed()
+    sha, seen = "b" * 40, []
+    monkeypatch.setattr(instance, "version", lambda: "a" * 40)
+
+    def offer(_label: str, _files: object, offered: str, **kwargs: object) -> bool:
+        seen.append((offered, set(instance.feed.cut), kwargs["expect_swap"], kwargs["refusal"]))
+        return True
+
+    monkeypatch.setattr(instance, "offer", offer)
+    assert instance.refused_when_the_download_is_cut(FILES, sha)
+    assert seen == [(sha, {sha}, False, "não consegui baixar o pacote")]
+    assert not instance.feed.cut
+    assert instance.feed.sha == "a" * 40
+
+
+@pytest.mark.parametrize("fault", [None, "stays", "not_blocked", "again", "down"])
+def test_the_crash_phase_requires_the_rollback_the_block_and_a_running_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str | None
+) -> None:
+    old, bad = "a" * 40, "c" * 40
+    instance = object.__new__(drill.Drill)
+    instance.args = argparse.Namespace(timeout=1)
+    instance.base = tmp_path
+    (tmp_path / "runtime").mkdir()
+    instance.feed = drill.Feed()
+    instance.verdict = drill.Verdict()
+    instance.gateway = SimpleNamespace(handover_supported=True)
+    # Depois da oferta a instalacao falsa ja "caiu tres vezes" (ou falhou do jeito de `fault`).
+    downloads = ["/archive/" + bad + ".zip"] * (2 if fault == "again" else 1)
+
+    def done() -> bool:
+        return bool(instance.feed.sha == bad)
+
+    def version() -> str:
+        if done() and not instance.feed.hits:
+            instance.feed.hits.extend(downloads)
+        return bad if done() and fault == "stays" else old
+
+    monkeypatch.setattr(drill, "say", lambda _text="": None)
+    monkeypatch.setattr(drill, "wait_until", lambda check, *_args: check())
+    monkeypatch.setattr(instance, "version", version)
+    monkeypatch.setattr(
+        instance, "blocked", lambda: [bad[:12]] if done() and fault != "not_blocked" else []
+    )
+    monkeypatch.setattr(
+        instance,
+        "update_state",
+        lambda: {"rolledBack": True, "blockedSha": bad, "outcome": "blocked"},
+    )
+    monkeypatch.setattr(instance, "tree", list)
+    monkeypatch.setattr(instance, "roles", lambda _procs, *names: [] if "update" in names else [1])
+    monkeypatch.setattr(instance, "stable_pair", lambda _seconds: (fault != "down", ""))
+
+    assert instance.rollback_after_crash(FILES, bad) is (fault is None)
+    assert not instance.gateway.handover_supported
+    assert instance.feed.sha == version()
 
 
 def test_the_local_feed_serves_the_commit_tree_the_update_checks_the_package_against(
