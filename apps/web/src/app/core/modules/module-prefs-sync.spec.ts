@@ -279,6 +279,59 @@ describe('ModulePrefs sync with the account', () => {
     expect(prefs.widgets()[0].id).toBe('network');
   });
 
+  /** Segura a primeira gravação no ar: a escolha seguinte acontece depois de o pedido ter saído. */
+  function holdFirstSave(): () => void {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const save = api.save.bind(api);
+    vi.spyOn(api, 'save').mockImplementationOnce(async (base, home) => {
+      await held;
+      return save(base, home);
+    });
+    return release;
+  }
+  const enabledIn = (home: AccountPreferences['home'], id: string) =>
+    home?.find((e) => e.id === id)?.enabled;
+
+  it('sends a choice saved while the previous one was still on its way', async () => {
+    api.remote = { version: 1, updatedAt: null, home: [{ id: 'tv', enabled: true }] };
+    const prefs = TestBed.inject(ModulePrefs);
+    signIn(A);
+    await settled();
+    const release = holdFirstSave();
+
+    prefs.setEnabled('tv', false);
+    await flush();
+    prefs.setEnabled('training', false);
+    release();
+    await flush();
+
+    expect(api.saves.map((s) => s.base)).toEqual([1, 2]);
+    expect(enabledIn(api.remote.home, 'training')).toBe(false);
+    expect(meta(A)).toEqual({ version: 3, dirty: false });
+  });
+
+  it('keeps a choice made after a refused save left, and sends it over the newer version', async () => {
+    api.remote = { version: 1, updatedAt: null, home: [{ id: 'tv', enabled: true }] };
+    const prefs = TestBed.inject(ModulePrefs);
+    signIn(A);
+    await settled();
+    const release = holdFirstSave();
+    api.remote = { version: 2, updatedAt: null, home: [{ id: 'monitor', enabled: false }] };
+
+    prefs.setEnabled('tv', false);
+    await flush();
+    prefs.setEnabled('training', false);
+    release();
+    await flush();
+
+    expect(api.saves.map((s) => s.base)).toEqual([1, 2]);
+    expect(enabledIn(api.remote.home, 'training')).toBe(false);
+    expect(prefs.visible().map((w) => w.definition.id)).not.toContain('training');
+    expect(local(A)?.find((p) => p.id === 'training')?.enabled).toBe(false);
+    expect(meta(A)).toEqual({ version: 3, dirty: false });
+  });
+
   it('never sends a module id the API would refuse', async () => {
     api.remote = { version: 1, updatedAt: null, home: [{ id: 'tv', enabled: true }] };
     const prefs = TestBed.inject(ModulePrefs);
