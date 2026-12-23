@@ -14,6 +14,7 @@ from uniover_agent.adapters.tv_samsung import (
     _SamsungTvWs,
     is_permission_failure,
 )
+from uniover_agent.adapters.tv_samsung_pin import SamsungPin
 from uniover_agent.core.tv.prompt_lease import PermissionScreenRequired, PromptGuard
 
 SAMSUNG_PAIR_TIMEOUT_SECONDS = SAMSUNG_PERMISSION_TIMEOUT_SECONDS
@@ -38,13 +39,14 @@ def _pairing_factory(host: str, token: str | None, name: str) -> SamsungClient:
     )
 
 
-async def pair_samsung_tv(
+async def pair_samsung_tv(  # noqa: PLR0913 - what the driver injects plus the test client
     host: str,
     name: str,
     *,
     guard: PromptGuard,
     token: str | None = None,
     factory: SamsungFactory = _pairing_factory,
+    pin: SamsungPin | None = None,
 ) -> str:
     """Espera o aceite na TV e devolve apenas o token para quem o guarda no cofre.
 
@@ -54,8 +56,12 @@ async def pair_samsung_tv(
 
     Só abre com uma concessão viva (o celular na tela de espera) e o fim dela fecha a conexão
     pendente: `PermissionScreenRequired` sobe sem ter deixado o aviso na TV.
+
+    Com `pin`, uma TV que mostra outro certificado não recebe o `token`: é pareada como nova.
     """
     client: SamsungClient = factory(host, token, name)
+    if isinstance(client, _SamsungTvWs):
+        client.pin, client.pair_without_token = pin, True
     try:
 
         async def wait_for_accept() -> None:

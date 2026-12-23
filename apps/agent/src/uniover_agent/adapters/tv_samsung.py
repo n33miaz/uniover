@@ -39,6 +39,11 @@ from uniover_agent.adapters.tv_discovery import (
     samsung_identity,
     samsung_power_state,
 )
+from uniover_agent.adapters.tv_samsung_pin import (
+    SamsungCertificateMismatch,
+    SamsungPin,
+    open_samsung_tls,
+)
 from uniover_agent.adapters.tv_samsung_reopen import (
     PERMISSION_MARKED,
     PERMISSION_RECOVERED,
@@ -260,6 +265,8 @@ def permission_reason(exc: BaseException) -> PermissionReason | None:
         return None
     if isinstance(exc, SamsungAwaitingPermission):
         return "timeout"
+    if isinstance(exc, SamsungCertificateMismatch):
+        return "certificate"
     if isinstance(exc, samsung_exceptions.UnauthorizedError):
         return "refused"
     return "ms.channel.timeOut"
@@ -270,6 +277,11 @@ class _SamsungTvWs(SamsungTVWS):
 
     # Só o driver da sessão guarda a conexão do aviso; o pareamento já espera o tempo inteiro.
     keep_pending = False
+    # The certificate the TV must show before the token is sent; `None` turns the check off.
+    pin: SamsungPin | None = None
+    # Pairing goes on without the token on a TV that shows another certificate: it asks "Allow".
+    pair_without_token = False
+    _certificate: str | None = None
     _opening: websocket.WebSocket | None = None
     _pending: websocket.WebSocket | None = None
     _abandoned = False
@@ -285,10 +297,14 @@ class _SamsungTvWs(SamsungTVWS):
         WebSocket vira `SamsungAwaitingPermission`: a TV está viva e espera o aceite."""
         if self.connection:
             return self.connection
+        # No redirects on a checked connection: they would open another one, which nobody checked.
+        checked: dict[str, Any] = (
+            {"socket": self._checked_socket(self.pin), "redirect_limit": 0} if self.pin else {}
+        )
         url = self._format_websocket_url(self.endpoint)
         sslopt = {"cert_reqs": ssl.CERT_NONE} if self._is_ssl_connection() else {}
         connection = websocket.create_connection(
-            url, self.timeout, sslopt=sslopt, connection="Connection: Upgrade"
+            url, self.timeout, sslopt=sslopt, connection="Connection: Upgrade", **checked
         )
         if self._abandoned:
             # Quem abria desistiu antes do aperto de mão: a conexão não pode ficar com a TV.
@@ -313,6 +329,19 @@ class _SamsungTvWs(SamsungTVWS):
             self._opening = None
         self.connection = connection
         return connection
+
+    def _checked_socket(self, pin: SamsungPin) -> ssl.SSLSocket:
+        """The connection the WebSocket starts on, once the token may go to who answered it."""
+        secure, self._certificate = open_samsung_tls(self.host, self.port, self.timeout)
+        try:
+            if self.token and not pin.allows(self._certificate):
+                if not self.pair_without_token:
+                    raise SamsungCertificateMismatch
+                self.token = None
+        except BaseException:
+            secure.close()
+            raise
+        return secure
 
     def resume(self, seconds: float) -> None:
         """Segue esperando o aceite na conexão do aviso; volta com ela aberta ou levanta."""
@@ -369,6 +398,8 @@ class _SamsungTvWs(SamsungTVWS):
             raise samsung_exceptions.UnauthorizedError(response)
         if event != MS_CHANNEL_CONNECT_EVENT:
             raise samsung_exceptions.ConnectionFailure(response)
+        if self.pin is not None:
+            self.pin.accepted = self._certificate
         self._check_for_token(response)
 
     def app_icon(self, icon_path: str) -> str | None:
@@ -540,6 +571,7 @@ class SamsungTvDriver:
         name: str,
         *,
         factory: SamsungFactory = _default_factory,
+        pin: SamsungPin | None = None,
         fetch_power: PowerFetcher | None = None,
         volume: SamsungVolume | None = None,
         on_identity: IdentitySink | None = None,
@@ -575,6 +607,7 @@ class SamsungTvDriver:
         self._token = token
         self._name = name
         self._factory = factory
+        self._pin = pin
         self._fetch_power = fetch_power
         self._upnp = volume or SamsungVolume(host, transport=rest_transport)
         self._on_identity = on_identity
@@ -764,6 +797,8 @@ class SamsungTvDriver:
         # A espera anterior do aceite seguia na conexão antiga: a TV não deve ver duas.
         await self._drop_prompt()
         client = self._factory(self._host, self._token, self._name)
+        if isinstance(client, _SamsungTvWs):
+            client.pin = self._pin
         try:
             # Além do tempo do soquete para conectar e para o aceite: o aviso pendente precisa
             # chegar como tal (e não como um tempo esgotado daqui).
@@ -835,7 +870,7 @@ class SamsungTvDriver:
         aceite): uma TV lenta que conclui nela se recupera sem nova abertura.
         """
         power = await self.read_power()
-        if reason != "refused" and power is False:
+        if reason not in {"refused", "certificate"} and power is False:
             self._reopen.cut_by_standby()
             await self._close_quietly(client)
             raise TvUnreachable("a TV Samsung está em standby") from None
