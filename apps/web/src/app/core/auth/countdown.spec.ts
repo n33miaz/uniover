@@ -9,6 +9,7 @@ describe('formatCountdown', () => {
     [60, '1:00'],
     [125, '2:05'],
     [3599, '59:59'],
+    [3600, '1:00:00'],
     [3723, '1:02:03'],
     [41.2, '0:42'], // arredonda para cima: nunca mostra 0:00 com tempo sobrando
     [-5, '0:00'],
@@ -25,6 +26,7 @@ describe('describeWait', () => {
     [3600, '1 hora'],
     [7300, '3 horas'],
     [0, '1 segundo'],
+    [-5, '1 segundo'],
   ])('%d s is said as %s', (seconds, words) => expect(describeWait(seconds)).toBe(words));
 });
 
@@ -32,7 +34,10 @@ describe('createCountdown', () => {
   const make = () => TestBed.runInInjectionContext(() => createCountdown());
 
   beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it('counts down from a deadline and stops at zero', () => {
     const countdown = make();
@@ -68,5 +73,36 @@ describe('createCountdown', () => {
     countdown.start(0);
     expect(countdown.remaining()).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not recompute when the visibility change leaves the page hidden', () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const countdown = make();
+    countdown.start(60);
+    vi.setSystemTime(Date.now() + 45_000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(countdown.remaining()).toBe(60);
+  });
+
+  it('ignores a return to the page after being stopped', () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const countdown = make();
+    countdown.start(60);
+    countdown.stop();
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(countdown.remaining()).toBe(0);
+  });
+
+  it('clears the interval and removes the visibility listener when its owner is destroyed', () => {
+    const added = vi.spyOn(document, 'addEventListener');
+    const removed = vi.spyOn(document, 'removeEventListener');
+    const countdown = make();
+    countdown.start(60);
+    const listener = added.mock.calls.find(([type]) => type === 'visibilitychange')?.[1];
+    expect(listener).toBeDefined();
+    expect(vi.getTimerCount()).toBe(1);
+    TestBed.resetTestingModule();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(removed).toHaveBeenCalledWith('visibilitychange', listener);
   });
 });
