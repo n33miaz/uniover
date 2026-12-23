@@ -223,7 +223,10 @@ export class PcStore {
   /** A permissão que o computador espera o dono liberar: o "Tentar de Novo" refaz um pedido dessa mesma permissão. */
   private approvalScope: 'control' | 'power' = 'control';
 
-  /** A última falha de um movimento (os cliques e teclas devolvem a própria falha). Some ao próximo sucesso. */
+  /**
+   * A última falha de um comando ou movimento. Some ao próximo sucesso; o de um comando não apaga o toque abandonado nem o
+   * aviso de que o computador espera liberar este aparelho.
+   */
   readonly notice = signal<PcFailure | null>(null);
   /** O botão esquerdo está apertado (arrastar). */
   readonly dragging = signal(false);
@@ -279,12 +282,20 @@ export class PcStore {
   readonly supportsVolume = computed(() => this.capabilities().includes(PC_VOLUME_CAPABILITY));
   /** O nível que a tela pediu e o PC ainda não confirmou na leitura do estado (o que o dedo deixou na faixa). */
   private readonly volumeAsked = signal<PcVolumeLevel | null>(null);
+  /** How many status reads had left when the PC accepted `volumeAsked`; `null` while it has not. */
+  private readonly volumeAcceptedAt = signal<number | null>(null);
+  /** `volumeAsked` until a read that left after the PC accepted it arrives, whoever asked for that read. */
+  private readonly volumeExpected = computed<PcVolumeLevel | null>(() => {
+    const accepted = this.volumeAcceptedAt();
+    const confirmed = accepted !== null && this.availability.lastRead() > accepted;
+    return confirmed ? null : this.volumeAsked();
+  });
   /**
    * O volume de agora do PC: o que ele avisou (relido com o estado), ou o que a tela acabou de pedir até a leitura confirmar.
    * `null` com um agente que não conhece o volume absoluto, ou sem leitura ainda: a tela não inventa um número.
    */
   readonly volume = computed<PcVolumeLevel | null>(() =>
-    this.supportsVolume() ? (this.volumeAsked() ?? this.availability.volume()) : null,
+    this.supportsVolume() ? (this.volumeExpected() ?? this.availability.volume()) : null,
   );
 
   /** Zoom da pinça esperando para sair (passos com sinal); um pedido por vez, o resto se soma aqui. */
@@ -850,19 +861,19 @@ export class PcStore {
     this.zoomRunning = true;
     try {
       while (this.zoomPending !== 0 && this.canSend()) {
+        const asked = this.choice.scope();
         const failure = await this.queueInput(() => {
           // Os passos são tomados na hora de sair (e não ao entrar na fila): o que se juntou na espera vai junto.
           const steps = clampZoomSteps(this.zoomPending);
           this.zoomPending -= steps;
           return steps === 0 ? Promise.resolve() : this.api.zoom(steps);
         });
-        if (failure !== null) {
-          // Falhou (ou foi cancelado): o resto não vai; zoom tardio seria zoom às cegas.
-          this.zoomPending = 0;
-          return;
-        }
+        this.syncAccount(); // what waited for the previous PC is dropped; what is left was asked on the current one
+        // Falhou (ou foi cancelado): o resto não vai; zoom tardio seria zoom às cegas.
+        if (failure !== null && this.choice.scope() === asked) return;
       }
     } finally {
+      this.zoomPending = 0;
       this.zoomRunning = false;
     }
   }
@@ -882,7 +893,8 @@ export class PcStore {
       level: level ?? this.volumePending?.level,
       muted: change.muted ?? this.volumePending?.muted,
     };
-    const shown = this.volumeAsked() ?? this.availability.volume();
+    const shown = this.volume();
+    this.volumeAcceptedAt.set(null);
     this.volumeAsked.set({
       level: level ?? shown?.level ?? 0,
       muted: change.muted ?? shown?.muted ?? false,
@@ -895,27 +907,32 @@ export class PcStore {
     let failure: PcFailure | null = null;
     try {
       while (this.volumePending !== null && this.canSend()) {
+        const asked = this.choice.scope();
         failure = await this.queueInput(() => {
           const change = this.volumePending;
           this.volumePending = null;
           return change === null ? Promise.resolve() : this.api.volume(change);
         });
-        if (failure !== null) {
-          this.volumePending = null;
+        this.syncAccount(); // what waited for the previous PC is dropped; what is left was asked on the current one
+        if (failure !== null && this.choice.scope() === asked) {
           this.volumeAsked.set(null); // o que a tela pediu não chegou: volta ao que o PC disse
           return failure;
         }
       }
+      if (this.volumePending !== null) this.volumeAsked.set(null); // the PC went away before the last level left
     } finally {
+      this.volumePending = null;
       this.volumeRunning = false;
     }
+    if (failure !== null) return failure;
+    this.volumeAcceptedAt.set(this.availability.readsStarted());
     this.scheduleVolumeRefresh(true);
-    return failure;
+    return null;
   }
 
   /**
    * Relê o estado do PC daqui a pouco (o agente avisa o nível novo ao mudar o volume, por qualquer caminho). Com `keepAsked` o que a
-   * tela pediu fica até a leitura chegar (se ela falhar, o pedido que o PC aceitou segue valendo na tela); sem ele (as teclas de
+   * tela pediu fica até esta leitura, ou outra feita depois de o PC aceitar o pedido, chegar (`volumeExpected`); sem ele (as teclas de
    * volume, em que o nível novo não é o que a tela tinha pedido) o pedido antigo é esquecido já.
    */
   private scheduleVolumeRefresh(keepAsked = false): void {
@@ -924,13 +941,7 @@ export class PcStore {
     if (this.volumeRefreshTimer !== null) window.clearTimeout(this.volumeRefreshTimer);
     this.volumeRefreshTimer = window.setTimeout(() => {
       this.volumeRefreshTimer = null;
-      const asked = this.account;
-      void this.availability.refresh().then((read) => {
-        if (!read || this.account !== asked || this.volumeRunning || this.volumePending !== null) {
-          return;
-        }
-        this.volumeAsked.set(null);
-      });
+      void this.availability.refresh();
     }, VOLUME_REFRESH_MS);
   }
 
@@ -1108,8 +1119,10 @@ export class PcStore {
   private async run(call: () => Promise<void>): Promise<PcFailure | null> {
     const done = this.slow.begin('pc');
     const asked = this.choice.scope();
+    const shown = this.notice();
     try {
       await call();
+      if (this.choice.scope() === asked) this.clearNotice(shown);
       return null;
     } catch (error) {
       // A conta ou o PC mudou: nada de aviso nem de releitura do estado para quem está agora.
@@ -1120,6 +1133,12 @@ export class PcStore {
     } finally {
       done();
     }
+  }
+
+  /** A command worked: the failure shown when it left is over. A newer one, a sticky one or a pending approval stays. */
+  private clearNotice(shown: PcFailure | null): void {
+    if (shown === null || this.notice() !== shown) return;
+    if (this.stickyNotice === null && !waitsForApproval(shown)) this.notice.set(null);
   }
 
   private blocked(): PcFailure {

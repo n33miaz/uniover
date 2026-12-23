@@ -223,7 +223,10 @@ describe('PcStore commands', () => {
   it('starts a countdown handing back its id, and cancels only the countdown given', async () => {
     const { store, api } = setup();
     api.power.mockResolvedValueOnce('contagem-1');
-    expect(await store.startCountdown('RESTART')).toEqual({ failure: null, countdownId: 'contagem-1' });
+    expect(await store.startCountdown('RESTART')).toEqual({
+      failure: null,
+      countdownId: 'contagem-1',
+    });
     expect(api.power).toHaveBeenLastCalledWith('RESTART', true);
     expect(await store.power('CANCEL_SHUTDOWN', false, 'contagem-1')).toBeNull();
     expect(api.power).toHaveBeenLastCalledWith('CANCEL_SHUTDOWN', false, 'contagem-1');
@@ -2277,6 +2280,57 @@ describe('PcStore pointer', () => {
     store.movePointer(5, 5, 16);
     await flush();
     expect(store.notice()).toBeNull();
+  });
+});
+
+describe('PcStore failure notice after a command', () => {
+  const failed = (type: string) =>
+    new HttpErrorResponse({
+      status: 403,
+      error: { type: `https://uniover.dev/problems/${type}`, title: 'x' },
+    });
+
+  it('a media command that works clears the failure of the previous one', async () => {
+    const { store, api } = setup();
+    api.media.mockRejectedValueOnce(new HttpErrorResponse({ status: 504 }));
+    await store.sendMedia('NEXT');
+    expect(store.notice()?.kind).toBe('timeout');
+    expect(await store.sendMedia('NEXT')).toBeNull();
+    expect(store.notice()).toBeNull();
+  });
+
+  it('a key that works clears the failure of another command', async () => {
+    const { store, api } = setup();
+    api.click.mockRejectedValueOnce(new HttpErrorResponse({ status: 504 }));
+    await store.click('LEFT');
+    expect(store.notice()?.kind).toBe('timeout');
+    await store.sendKey('ENTER');
+    expect(store.notice()).toBeNull();
+  });
+
+  it('a command that works keeps the notice of a device waiting for approval', async () => {
+    for (const type of ['pc-device-pending', 'pc-device-unknown']) {
+      TestBed.resetTestingModule();
+      const { store, api } = setup();
+      api.click.mockRejectedValueOnce(failed(type));
+      await store.click('LEFT');
+      const notice = store.notice();
+      expect(notice).not.toBeNull();
+      await store.sendMedia('NEXT');
+      expect(store.notice()).toBe(notice);
+    }
+  });
+
+  it('a command that left before the failure does not clear it', async () => {
+    const { store, api } = setup();
+    let finish!: () => void;
+    api.media.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    const older = store.sendMedia('NEXT');
+    api.click.mockRejectedValueOnce(new HttpErrorResponse({ status: 504 }));
+    await store.click('LEFT');
+    finish();
+    await older;
+    expect(store.notice()?.kind).toBe('timeout');
   });
 });
 
