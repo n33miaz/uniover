@@ -216,7 +216,7 @@ public sealed class PairTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await ConnectedAsync(app);
-        var guest = await app.NewGuestAsync("Convidado", ["module:tv", "tv:control", "tv:power", "tv:launch"], 95);
+        var guest = await app.NewHouseGuestAsync("Convidado", ["module:tv", "tv:control", "tv:power", "tv:launch"], 95);
 
         using var anonymous = await app.PostAsync("/api/v1/tv/pair", new { }, bearer: null);
         using var refused = await app.PostAsync("/api/v1/tv/pair", new { }, bearer: guest.Login.AccessToken);

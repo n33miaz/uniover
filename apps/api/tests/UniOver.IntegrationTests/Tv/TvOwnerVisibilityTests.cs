@@ -9,8 +9,10 @@ using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.PowerSchedule;
 using UniOver.Modules.Tv.Features.Siri;
 using UniOver.Modules.Tv.Ports;
+using Schedule = UniOver.Modules.Tv.Domain.PowerSchedule;
 
 namespace UniOver.IntegrationTests.Tv;
 
@@ -250,28 +252,127 @@ public sealed class TvOwnerVisibilityTests(PostgresFixture postgres)
             await db.SaveChangesAsync(Ct);
         }
 
-        // The routes are the administrator's, who sees every TV for now: the rule itself is asked here.
-        async Task<(CreatedSiriToken? Created, CreateSiriTokenFailure? Failure)> CreateAsync(Guid userId, bool isOwner)
+        // The routes are the administrator's: the rule itself is asked here, for any account.
+        async Task<(CreatedSiriToken? Created, CreateSiriTokenFailure? Failure)> CreateAsync(Guid userId)
         {
             await using var scope = app.Services.CreateAsyncScope();
             return await scope.ServiceProvider.GetRequiredService<SiriTokensHandler>().CreateAsync(
-                new CreateSiriTokenRequest("iPhone", tv, VolumeOnly, null), new TvCommandOrigin(userId, new ClientInfo(null, null)), isOwner, Ct);
+                new CreateSiriTokenRequest("iPhone", tv, VolumeOnly, null), new TvCommandOrigin(userId, new ClientInfo(null, null)), Ct);
         }
 
-        async Task<IReadOnlyList<SiriTokenSummary>> ListAsync(Guid userId, bool isOwner)
+        async Task<IReadOnlyList<SiriTokenSummary>> ListAsync(Guid userId)
         {
             await using var scope = app.Services.CreateAsyncScope();
-            return (await scope.ServiceProvider.GetRequiredService<SiriTokensHandler>().ListAsync(userId, isOwner, Ct)).Items;
+            return (await scope.ServiceProvider.GetRequiredService<SiriTokensHandler>().ListAsync(userId, Ct)).Items;
         }
 
-        (await CreateAsync(bystander.UserId, isOwner: false)).Failure.Should().Be(CreateSiriTokenFailure.TvNotFound);
-        (await ListAsync(bystander.UserId, isOwner: false)).Should().BeEmpty();
+        (await CreateAsync(bystander.UserId)).Failure.Should().Be(CreateSiriTokenFailure.TvNotFound);
+        (await ListAsync(bystander.UserId)).Should().BeEmpty();
 
-        (await CreateAsync(person.UserId, isOwner: false)).Created.Should().NotBeNull();
-        (await ListAsync(person.UserId, isOwner: false)).Should().ContainSingle().Which.TvName.Should().Be("TV do Sogro");
+        (await CreateAsync(person.UserId)).Created.Should().NotBeNull();
+        (await ListAsync(person.UserId)).Should().ContainSingle().Which.TvName.Should().Be("TV do Sogro");
 
         var administrator = await AdministratorIdAsync(app);
-        (await CreateAsync(administrator, isOwner: true)).Created.Should().NotBeNull();
-        (await ListAsync(administrator, isOwner: true)).Should().ContainSingle();
+        (await CreateAsync(administrator)).Failure.Should().Be(CreateSiriTokenFailure.TvNotFound);
+        await ShareAsync(app, tv, administrator);
+        (await CreateAsync(administrator)).Created.Should().NotBeNull();
+        (await ListAsync(administrator)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task TheAdministrator_GetsNotFound_OnEveryRouteOfATvThatIsNotTheirsNorShared()
+    {
+        await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { ManualPowerOff = true });
+        var person = await app.NewGuestAsync("Sogro", TvOnly, 140);
+        var (pc, tv) = await TvOfAsync(app, person.UserId);
+        var administrator = await AdministratorIdAsync(app);
+        var (secret, hash) = SiriSecrets.New();
+        var now = app.Time.GetUtcNow();
+        await using var db = app.Db();
+        db.SiriTokens.Add(SiriToken.Create(administrator, tv, "antiga", hash, VolumeOnly, now, null));
+        var schedule = Schedule.Create(tv, pc.Slug, administrator, true, now.AddMinutes(1), "UTC", now);
+        db.PowerSchedules.Add(schedule);
+        await db.SaveChangesAsync(Ct);
+        using var authenticator = await ConfirmedAsync(app);
+
+        (string Method, string Url, object? Body)[] routes =
+        [
+            ("GET", $"state?tvId={tv}", null),
+            ("POST", $"keys?tvId={tv}", new { key = "HOME" }),
+            ("GET", $"layout?tvId={tv}", null),
+            ("PUT", $"layout?tvId={tv}", Layout),
+            ("POST", $"permission/request?tvId={tv}", null),
+            ("GET", $"power/schedule?tvId={tv}", null),
+            ("GET", $"tvs/{tv}/members", null),
+            ("GET", $"tvs/{tv}/cleanup-reports", null),
+            ("GET", $"tvs/{tv}/apps", null),
+            ("GET", $"tvs/{tv}/focus-catalog", null),
+            ("PATCH", $"tvs/{tv}", new { name = "Outro nome" }),
+        ];
+        foreach (var (method, url, body) in routes)
+        {
+            using var response = await app.SendAsync(new HttpMethod(method), "/api/v1/tv/" + url, body);
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound, $"{method} {url}");
+        }
+
+        using var stream = await app.OpenEventsAsync(await app.StreamTicketAsync(), $"?tvId={tv}");
+        stream.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await AccessAsync(app, administrator)).Should().Equal(await OwnTvAsync(app));
+
+        using var command = new HttpRequestMessage(HttpMethod.Post, SiriCommandEndpoint.Path);
+        command.Headers.Add(SiriHeaders.Token, secret);
+        command.Content = System.Net.Http.Json.JsonContent.Create(new { action = "volume_up" });
+        using var key = await app.Client.SendAsync(command, Ct);
+        key.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        app.Time.Advance(TimeSpan.FromMinutes(2));
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IPowerOffQueue>().RunOnceAsync(Ct);
+        }
+
+        await db.Entry(schedule).ReloadAsync(Ct);
+        schedule.Status.Should().Be(Schedule.Cancelled, "a schedule saved by the administrator role gives nothing extra");
+        schedule.Reason.Should().Be("permission_removed");
+    }
+
+    [Fact]
+    public async Task AnOpenStreamOfTheAdministrator_Ends_WhenTheyAreRemovedFromThatTv()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var person = await app.NewGuestAsync("Sogro", TvOnly, 141);
+        var (_, tv) = await TvOfAsync(app, person.UserId);
+        await ShareAsync(app, tv, await AdministratorIdAsync(app));
+        using var response = await app.OpenEventsAsync(await app.StreamTicketAsync(), $"?tvId={tv}");
+        using var reader = await ReadSnapshotAsync(response);
+
+        await app.ExecuteSqlAsync($"DELETE FROM tv.tv_members WHERE tv_id = '{tv}'");
+        for (var elapsed = 0; elapsed < KeepAliveSeconds; elapsed += 5)
+        {
+            app.Time.Advance(TimeSpan.FromSeconds(5));
+            await Task.Delay(25, Ct);
+        }
+
+        (await reader.NextAsync()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheOldConfiguration_DoesNotDescribeADefaultTv_ThatTheAdministratorDoesNotSee()
+    {
+        await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { WithoutTv = true });
+        var person = await app.NewGuestAsync("Sogro", TvOnly, 142);
+        var (pc, tv) = await TvOfAsync(app, person.UserId, isDefault: true);
+
+        (await ReadAsync()).Should().NotContain(pc.Slug).And.NotContain("TV do Sogro").And.Contain(TvApp.AgentSlug, "their own PC is still listed");
+
+        await ShareAsync(app, tv, await AdministratorIdAsync(app));
+        (await ReadAsync()).Should().Contain(pc.Slug).And.Contain("TV do Sogro");
+
+        async Task<string> ReadAsync()
+        {
+            using var response = await app.GetAsync("/api/v1/tv/config");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            return await response.Content.ReadAsStringAsync(Ct);
+        }
     }
 }

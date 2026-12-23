@@ -122,8 +122,8 @@ public sealed class SamsungPermissionTests(PostgresFixture postgres)
             items.Should().ContainSingle().Which.GetProperty("permissionNeeded").GetBoolean().Should().BeFalse();
         }
 
-        // O administrador vê todas as TVs na lista, mas o aviso é de quem as usa: não é membro dela, nem é a padrão.
-        (await PendingAsync(app)).Should().BeEmpty();
+        // O administrador pareou o computador dela: a TV é dele, e o aviso também.
+        (await PendingAsync(app)).Should().Equal(s.RaphaelTv);
         using (var ownerList = await app.GetAsync("/api/v1/tv/tvs"))
         {
             var raphaelItem = (await TvApp.JsonAsync(ownerList)).GetProperty("items").EnumerateArray()
@@ -245,7 +245,7 @@ public sealed class SamsungPermissionTests(PostgresFixture postgres)
         await using var app = s.App;
         await using var agent = s.Agent;
         // Sem filiação a conta usa a TV padrão; só o módulo, sem controle, não pede nada à TV.
-        var viewer = await app.NewGuestAsync("So Olha", ["module:tv"], 93);
+        var viewer = await app.NewHouseGuestAsync("So Olha", ["module:tv"], 93);
 
         using var anonymous = await app.PostAsync("/api/v1/tv/permission/request", bearer: null);
         anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -254,7 +254,7 @@ public sealed class SamsungPermissionTests(PostgresFixture postgres)
         using var listAnonymous = await app.GetAsync("/api/v1/tv/permission", bearer: null);
         listAnonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         // O módulo sem nenhuma permissão da TV também não lê a lista.
-        var outsider = await app.NewGuestAsync("Sem TV", ["module:training"], 94);
+        var outsider = await app.NewHouseGuestAsync("Sem TV", ["module:training"], 94);
         using var noModule = await app.GetAsync("/api/v1/tv/permission", bearer: outsider.Login.AccessToken);
         noModule.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }

@@ -1,6 +1,5 @@
 using System.Net;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
 using UniOver.IntegrationTests.Infrastructure;
 
 namespace UniOver.IntegrationTests.Tv;
@@ -21,7 +20,6 @@ public sealed class TvAccessTests(PostgresFixture postgres)
         await app.ExecuteSqlAsync(
             "INSERT INTO tv.tvs (id, name, agent_slug, is_default, created_at, updated_at, updated_by) " +
             $"VALUES ('{secondTv}', 'Quarto', '{second.Slug}', false, now(), now(), gen_random_uuid())");
-        var defaultTv = await DefaultTvAsync(app);
 
         var unmarked = await app.NewGuestAsync("Sem marca", ControlOnly, 31);
         var inBedroom = await app.NewGuestAsync("No quarto", ControlOnly, 32);
@@ -38,7 +36,7 @@ public sealed class TvAccessTests(PostgresFixture postgres)
                 p => p.GetProperty("userId").GetGuid(),
                 p => p.GetProperty("tvIds").EnumerateArray().Select(id => id.GetGuid()).ToList());
         people.Should().HaveCount(3, "o pedido repetido de uma conta conta uma vez só");
-        people[unmarked.UserId].Should().BeEquivalentTo(new[] { defaultTv }, "quem nunca teve filiação segue na TV padrão");
+        people[unmarked.UserId].Should().BeEmpty("nobody follows the default TV any more");
         people[inBedroom.UserId].Should().BeEquivalentTo(new[] { secondTv });
         people[removed.UserId].Should().BeEmpty("quem foi retirado não volta à TV padrão");
     }
@@ -68,11 +66,5 @@ public sealed class TvAccessTests(PostgresFixture postgres)
         asGuest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         asAnonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await asGuest.Content.ReadAsStringAsync(Ct)).Should().NotContain(guest.UserId.ToString());
-    }
-
-    private static async Task<Guid> DefaultTvAsync(TvApp app)
-    {
-        await using var db = app.Db();
-        return await db.Tvs.Where(t => t.IsDefault).Select(t => t.Id).SingleAsync(Ct);
     }
 }

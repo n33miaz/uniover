@@ -21,16 +21,13 @@ internal interface IPcRtcReconcileAuthority
 }
 
 internal sealed class PcRtcReconcileAuthority(
-    PcAgentResolver resolver, IAccessGrants grants, IAccountRoleDirectory? roles = null, ITvDirectChannels? tv = null) : IPcRtcReconcileAuthority
+    PcAgentResolver resolver, IAccessGrants grants, ITvDirectChannels? tv = null) : IPcRtcReconcileAuthority
 {
     public Task<PcTarget?> AgentAsync(string slug, CancellationToken cancellationToken) => resolver.ResolveBySlugAsync(slug, cancellationToken);
 
-    public async Task<PcRtcScopes> ValidScopesAsync(
-        Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken)
-    {
-        var owner = roles is not null && (await roles.OwnersAmongAsync([userId], cancellationToken)).Contains(userId);
-        return await PcRtcRights.StillValidAsync(resolver, grants, tv, userId, owner, scopes, tvId, agentSlug, cancellationToken);
-    }
+    public Task<PcRtcScopes> ValidScopesAsync(
+        Guid userId, PcRtcScopes scopes, Guid? tvId, string agentSlug, CancellationToken cancellationToken) =>
+        PcRtcRights.StillValidAsync(resolver, grants, tv, userId, scopes, tvId, agentSlug, cancellationToken);
 }
 
 /// <summary>

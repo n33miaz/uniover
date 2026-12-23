@@ -133,8 +133,8 @@ public sealed class TvInviteSharingTests(PostgresFixture postgres)
         (await identity.LoginAudit.SingleAsync(a => a.Event == AuditEvents.GuestInviteCreated, Ct)).Detail
             .Should().Be($"{inviteId:N}|module:tv,tv:control,tvs=1", "repeated ids count once");
         await using var db = app.Db();
-        var closed = await db.Set<OutboxMessage>().SingleAsync(m => m.Type == TvDirectAccessRemoved.EventType, Ct);
-        closed.Payload.Should().Contain(TvApp.AgentSlug).And.Contain(guest.ToString(), "the account stopped following the default TV");
+        (await db.Set<OutboxMessage>().AnyAsync(m => m.Type == TvDirectAccessRemoved.EventType, Ct))
+            .Should().BeFalse("a first membership takes no other TV away");
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public sealed class TvInviteSharingTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Create_WithoutTheField_KeepsTodaysBehaviour()
+    public async Task Create_WithoutTheField_SharesNoTv()
     {
         var (app, passkey, administrator) = await StartAsync(postgres);
         await using var appScope = app;
@@ -200,7 +200,7 @@ public sealed class TvInviteSharingTests(PostgresFixture postgres)
 
         var guest = await AcceptAsync(app, invite.GetProperty("token").GetString()!);
 
-        (await AccessAsync(app, guest)).Should().Equal(await DefaultTvAsync(app));
+        (await AccessAsync(app, guest)).Should().BeEmpty();
         (await MembershipsAsync(app, guest)).Should().BeEmpty();
         (await ListedAsync(app, invite.GetProperty("id").GetGuid())).GetProperty("tvIds").GetArrayLength().Should().Be(0);
     }
@@ -291,6 +291,32 @@ public sealed class TvInviteSharingTests(PostgresFixture postgres)
         }
 
         (await MembershipsAsync(app, guest.UserId)).Should().Equal(tv);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Delivery_AfterTheLastConversion_TakesBackTheDefaultTv_ThatTheInviteDoesNotShare(bool stillOwned)
+    {
+        var (app, passkey, administrator) = await StartAsync(postgres);
+        await using var appScope = app;
+        using var passkeyScope = passkey;
+        var neighbour = await app.NewGuestAsync("Vizinha", TvOnly, 41);
+        var chosen = await AddTvAsync(app, stillOwned ? administrator : neighbour.UserId, "PC do Quarto");
+        // The account exists and its event is still on the way: the conversion takes it for one that follows the default TV.
+        var guest = await app.NewGuestAsync("Alice", TvOnly, 42);
+        await app.ConvertImplicitAccessAsync();
+        (await MembershipsAsync(app, guest.UserId)).Should().Equal(await DefaultTvAsync(app));
+        var notice = new GuestInviteTvsShared(Guid.NewGuid(), app.Time.GetUtcNow(), guest.UserId, administrator, [chosen]);
+
+        await DeliverAsync(app, notice);
+        await DeliverAsync(app, notice);
+
+        (await MembershipsAsync(app, guest.UserId)).Should().Equal(stillOwned ? [chosen] : []);
+        await using var db = app.Db();
+        (await db.TvMemberOptOuts.AnyAsync(o => o.UserId == guest.UserId, Ct)).Should().Be(!stillOwned);
+        var closed = await db.Set<OutboxMessage>().SingleAsync(m => m.Type == TvDirectAccessRemoved.EventType, Ct);
+        closed.Payload.Should().Contain(TvApp.AgentSlug).And.Contain(guest.UserId.ToString());
     }
 
     [Fact]

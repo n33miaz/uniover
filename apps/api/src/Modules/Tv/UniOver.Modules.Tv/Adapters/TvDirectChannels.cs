@@ -9,17 +9,18 @@ namespace UniOver.Modules.Tv.Adapters;
 /// quem poderia mandá-los pela nuvem: a mesma permissão (<c>tv:control</c>, lida do banco com cache curto, nunca do JWT) e a mesma
 /// regra de visibilidade de TV por conta (<see cref="TvSelectionService"/>). Falha fechada: sem poder consultar, nada é concedido.
 /// </summary>
-internal sealed class TvDirectChannels(IAccessGrants grants, TvSelectionService selection) : ITvDirectChannels
+internal sealed class TvDirectChannels(IAccessGrants grants, TvSelectionService selection, ImplicitAccessGate gate) : ITvDirectChannels
 {
-    public async Task<TvDirectTarget?> ResolveAsync(Guid userId, bool isOwner, Guid? tvId, CancellationToken cancellationToken = default)
+    public async Task<TvDirectTarget?> ResolveAsync(Guid userId, Guid? tvId, CancellationToken cancellationToken = default)
     {
-        if (!await grants.HasAsync(userId, AccessPermissions.TvModule, cancellationToken)
+        if (!gate.IsOpen
+            || !await grants.HasAsync(userId, AccessPermissions.TvModule, cancellationToken)
             || !await grants.HasAsync(userId, AccessPermissions.TvControl, cancellationToken))
         {
             return null;
         }
 
-        var target = await selection.ResolveAsync(userId, isOwner, tvId, cancellationToken);
+        var target = await selection.ResolveAsync(userId, tvId, cancellationToken);
 
         // A TV padrão ainda sem linha salva (o contrato antigo) não tem id para a trilha nem filiação a conferir: segue pela nuvem.
         return target is { IsPersisted: true } && !string.IsNullOrWhiteSpace(target.AgentSlug)

@@ -138,6 +138,7 @@ public sealed class TvConfigTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { WithoutTv = true });
         await app.ExecuteSqlAsync("INSERT INTO tv.tvs (id, name, agent_slug, is_default, created_at, updated_at, updated_by) " +
             "VALUES (gen_random_uuid(), 'TV', 'fantasma', true, now(), now(), gen_random_uuid())");
+        await app.ShareWithOwnerAsync("fantasma");
 
         var config = await GetConfigAsync(app);
 
@@ -218,7 +219,7 @@ public sealed class TvConfigTests(PostgresFixture postgres)
         var ip = 40;
         foreach (var permissions in GuestPermissionSets)
         {
-            var guest = await app.NewGuestAsync("Convidado", permissions, ip++);
+            var guest = await app.NewHouseGuestAsync("Convidado", permissions, ip++);
             var before = await app.TvFingerprintAsync();
 
             using var read = await app.SendAsync(HttpMethod.Get, ConfigUrl, bearer: guest.Login.AccessToken);
@@ -730,7 +731,7 @@ public sealed class TvConfigTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task TheSavedValue_IsReadAgainAfterTheCacheExpires_AndAnOutsideChangeIsPickedUp()
+    public async Task TheSavedValue_SurvivesTheCache_AndAnOutsideChangeIsShownAtOnce()
     {
         await using var app = await TvApp.StartAsync(postgres);
         using var authenticator = await ConfirmedOwnerAsync(app);
@@ -743,10 +744,8 @@ public sealed class TvConfigTests(PostgresFixture postgres)
         app.Time.Advance(TimeSpan.FromSeconds(31));
         (await GetConfigAsync(app)).GetProperty("agentSlug").GetString().Should().Be(second.Slug);
 
-        // Uma mudança feita por fora (SQL) só vale depois do prazo curto.
+        // Uma mudança feita por fora (outra instância): a tela mostra a linha que a conta vê, não o valor do cache.
         await app.ExecuteSqlAsync($"UPDATE tv.tvs SET agent_slug = '{TvApp.AgentSlug}'");
-        (await GetConfigAsync(app)).GetProperty("agentSlug").GetString().Should().Be(second.Slug, "ainda dentro do prazo do cache");
-        app.Time.Advance(TimeSpan.FromSeconds(31));
         (await GetConfigAsync(app)).GetProperty("agentSlug").GetString().Should().Be(TvApp.AgentSlug);
     }
 

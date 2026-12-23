@@ -60,7 +60,7 @@ public sealed class DeadLettersTests(PostgresFixture postgres)
     public async Task OnlyTheOwnerReadsThem_AnonymousIs401_AndAGuestIs403()
     {
         await using var app = await TvApp.StartAsync(postgres);
-        var guest = await app.NewGuestAsync("leitor", ["module:tv"], 31);
+        var guest = await app.NewHouseGuestAsync("leitor", ["module:tv"], 31);
 
         using var anonymous = await app.SendAsync(HttpMethod.Get, "/api/v1/system/dead-letters", bearer: null);
         using var asGuest = await app.SendAsync(HttpMethod.Get, "/api/v1/system/dead-letters", bearer: guest.Login.AccessToken);

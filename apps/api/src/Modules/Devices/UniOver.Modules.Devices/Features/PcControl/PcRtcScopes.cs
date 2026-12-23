@@ -104,7 +104,6 @@ internal static class PcRtcRights
         IAccessGrants grants,
         ITvDirectChannels? tv,
         Guid userId,
-        bool isOwner,
         PcRtcScopes scopes,
         Guid? tvId,
         string agentSlug,
@@ -129,7 +128,7 @@ internal static class PcRtcRights
         if (scopes.HasFlag(PcRtcScopes.Tv)
             && tv is not null
             && tvId is not null
-            && await tv.ResolveAsync(userId, isOwner, tvId, cancellationToken) is { } target
+            && await tv.ResolveAsync(userId, tvId, cancellationToken) is { } target
             && target.TvId == tvId
             && string.Equals(target.AgentSlug, agentSlug, StringComparison.Ordinal))
         {

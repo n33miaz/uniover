@@ -29,6 +29,7 @@ using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Identity.Bootstrap;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Tv.Contracts;
+using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.IntegrationTests.Tv;
@@ -55,12 +56,6 @@ internal sealed record TvAppOptions
     /// verdade acorda no instante combinado (e o relógio falso o alcança num <c>Advance</c>), então ele chegaria antes do teste.
     /// </summary>
     public bool ManualPowerOff { get; init; }
-
-    /// <summary>
-    /// Leaves the conversion of implicit access on at the start of the host. Off by default: most tests are about the
-    /// implicit rules, which stay in the code, and a conversion running along would change their data.
-    /// </summary>
-    public bool ConvertAtStart { get; init; }
 
     /// <summary>Slug do agente que controla a TV. O pareamento de "PC Casa" produz exatamente <c>pc-casa</c>.</summary>
     public string AgentId { get; init; } = TvApp.AgentSlug;
@@ -162,8 +157,8 @@ internal sealed class TvApp : IAsyncDisposable
     public string SigningKey { get; private init; } = string.Empty;
 
     /// <summary>Token de acesso de outro usuário (a conta é única, então ele é assinado com a chave do teste).</summary>
-    public string OtherUserToken() => IdentityApp.CraftToken(
-        SigningKey, Time.GetUtcNow().AddMinutes(-1), Time.GetUtcNow().AddHours(1), subject: Guid.NewGuid());
+    public string OtherUserToken(Guid? userId = null) => IdentityApp.CraftToken(
+        SigningKey, Time.GetUtcNow().AddMinutes(-1), Time.GetUtcNow().AddHours(1), subject: userId ?? Guid.NewGuid());
 
     public LoggedIn Login { get; private set; } = null!;
 
@@ -221,7 +216,6 @@ internal sealed class TvApp : IAsyncDisposable
             ["RateLimiting:pairing:Permitted"] = "100000",
             ["RateLimiting:siri:Permitted"] = options.SiriPermitted.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["RateLimiting:commands:Permitted"] = options.CommandsPermitted.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["Modules:Tv:ConvertImplicitAccess"] = options.ConvertAtStart ? "true" : "false",
             ["Logging:LogLevel:Default"] = "Debug",
 
             // O IP real do cliente só aparece na auditoria com os cabeçalhos de proxy ligados.
@@ -437,6 +431,35 @@ internal sealed class TvApp : IAsyncDisposable
         var user = await db.Users.SingleAsync(u => u.Email == email, TestContext.Current.CancellationToken);
         return new GuestSession(user.Id, email, password, login);
     }
+
+    /// <summary>A guest who uses the TV of the house: the default TV is shared with them, as nobody sees it otherwise.</summary>
+    public async Task<GuestSession> NewHouseGuestAsync(string label, IReadOnlyCollection<string>? permissions, int ipSuffix)
+    {
+        var guest = await NewGuestAsync(label, permissions, ipSuffix);
+        await ShareDefaultTvAsync(guest.UserId);
+        return guest;
+    }
+
+    /// <summary>Makes the administrator a member of the TV of a PC that is not theirs.</summary>
+    public Task ShareWithOwnerAsync(string agentSlug) =>
+        ExecuteSqlAsync("INSERT INTO tv.tv_members (tv_id, user_id, added_at) SELECT t.id, a.paired_by, now() "
+            + $"FROM tv.tvs t, devices.agents a WHERE t.agent_slug = '{agentSlug}' AND a.slug = '{AgentSlug}'");
+
+    public Task ShareDefaultTvAsync(Guid userId) =>
+        ExecuteSqlAsync($"INSERT INTO tv.tv_members (tv_id, user_id, added_at) SELECT id, '{userId}', now() FROM tv.tvs WHERE is_default");
+
+    /// <summary>
+    /// Runs the last conversion of implicit access as if it had never run. The start of the host already ran it on an empty
+    /// database, so a test about it first forgets the record.
+    /// </summary>
+    public async Task ConvertImplicitAccessAsync()
+    {
+        await ExecuteSqlAsync("DELETE FROM tv.tv_implicit_access_end");
+        (await ConversionOf(Services).AttemptAsync(TestContext.Current.CancellationToken)).Should().Be(ImplicitAccessConversion.Outcome.Finished);
+    }
+
+    public static ImplicitAccessConversion ConversionOf(IServiceProvider services) =>
+        services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<ImplicitAccessConversion>().Single();
 
     /// <summary>Cadastra a passkey do dono num autenticador virtual (pré-requisito de toda ação que pede confirmação).</summary>
     public async Task RegisterOwnerPasskeyAsync(VirtualAuthenticator authenticator)

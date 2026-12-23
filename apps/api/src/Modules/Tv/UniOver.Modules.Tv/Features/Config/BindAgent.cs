@@ -202,7 +202,7 @@ internal sealed class BindAgentHandler(
         }
 
         return string.Equals(current.AgentSlug, newSlug, StringComparison.Ordinal)
-            ? await selection.ResolveAsync(userId, isOwner: false, current.Id, cancellationToken) is not null
+            ? await selection.ResolveAsync(userId, current.Id, cancellationToken) is not null
             : await linked.CanMoveAsync(userId, current.AgentSlug, newSlug, cancellationToken);
     }
 

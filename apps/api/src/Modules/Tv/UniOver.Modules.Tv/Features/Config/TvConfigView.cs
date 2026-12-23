@@ -64,7 +64,7 @@ internal sealed record OwnTvAgentsResponse(IReadOnlyList<OwnTvAgentChoice> Agent
 /// <summary>Monta a <see cref="TvConfigResponse"/> a partir do valor resolvido, do diretório de agentes e da presença.</summary>
 internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence presence, TvSelectionService selection)
 {
-    public async Task<OwnTvAgentsResponse> ReadOwnAsync(Guid userId, bool isAdministrator, CancellationToken cancellationToken)
+    public async Task<OwnTvAgentsResponse> ReadOwnAsync(Guid userId, CancellationToken cancellationToken)
     {
         var own = await directory.ListActivePairedByAsync(userId, cancellationToken);
         if (own.Count == 0)
@@ -73,7 +73,7 @@ internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence p
         }
 
         // The PC of a TV is unique, so each PC has at most one TV here.
-        var tvs = (await selection.ListVisibleAsync(userId, isAdministrator, cancellationToken))
+        var tvs = (await selection.ListVisibleAsync(userId, cancellationToken))
             .ToDictionary(tv => tv.AgentSlug, tv => tv.Id, StringComparer.Ordinal);
         return new OwnTvAgentsResponse([.. own.Select(a => new OwnTvAgentChoice(
             a.Slug, a.Name, a.Platform, presence.IsOnline(a.Slug), tvs.TryGetValue(a.Slug, out var tvId) ? tvId : null))]);

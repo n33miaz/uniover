@@ -483,7 +483,7 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task List_SeparatesMembersFromLegacyAccounts_AndIncludesTheConnectedAgentsKind()
+    public async Task List_ShowsEachMemberOnlyTheirTvs_AndIncludesTheConnectedAgentsKind()
     {
         await using var app = await TvApp.StartAsync(postgres);
         using var authenticator = await ConfirmedOwnerAsync(app);
@@ -491,7 +491,7 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
         var raphaelAgent = await app.PairAsync("PC Raphael");
         var raphaelTvId = await CreateTvAsync(app, raphaelAgent.Slug, "TV Raphael");
         var member = await app.NewGuestAsync("Raphael", ["module:tv", "tv:control"], 81);
-        var legacy = await app.NewGuestAsync("Legado", ["module:tv"], 82);
+        var stranger = await app.NewGuestAsync("Sem filiação", ["module:tv"], 82);
         await SetMembersAsync(app, raphaelTvId, member.UserId);
 
         await using var raphaelConnection = await app.ConnectAsync(raphaelAgent);
@@ -526,11 +526,10 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
             item.GetProperty("agentSlug").ValueKind.Should().Be(JsonValueKind.Null, "só o administrador recebe o identificador do agente");
         }
 
-        using (var legacyList = await app.GetAsync("/api/v1/tv/tvs", legacy.Login.AccessToken))
+        using (var strangerList = await app.GetAsync("/api/v1/tv/tvs", stranger.Login.AccessToken))
         {
-            legacyList.StatusCode.Should().Be(HttpStatusCode.OK);
-            var item = (await TvApp.JsonAsync(legacyList)).GetProperty("items").EnumerateArray().Should().ContainSingle().Subject;
-            item.GetProperty("id").GetGuid().Should().Be(defaultTvId, "quem nunca teve filiação continua na TV padrão (conta de antes das várias TVs)");
+            strangerList.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await TvApp.JsonAsync(strangerList)).GetProperty("items").EnumerateArray().Should().BeEmpty("ninguém compartilhou uma TV com a conta");
         }
 
         using var repeated = await app.PostAsync("/api/v1/tv/tvs", new { agentSlug = raphaelAgent.Slug, name = "Duplicada" });
@@ -1371,26 +1370,19 @@ public sealed class MultipleTvsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task AccountThatNeverHadAMembership_KeepsTheDefaultTv_EvenAfterOthersAreRemoved()
+    public async Task AccountThatNeverHadAMembership_SeesNoTv_AndGetsNoOptOut()
     {
         await using var app = await TvApp.StartAsync(postgres);
         using var authenticator = await ConfirmedOwnerAsync(app);
         var defaultTvId = await BindDefaultAsync(app);
         var raphaelTvId = await CreateTvAsync(app, (await app.PairAsync("PC Raphael")).Slug, "TV Raphael");
         var removed = await app.NewGuestAsync("Retirado", ["module:tv", "tv:control"], 89);
-        var legacy = await app.NewGuestAsync("Nunca membro", ["module:tv", "tv:control"], 90);
+        var stranger = await app.NewGuestAsync("Nunca membro", ["module:tv", "tv:control"], 90);
         await SetMembersAsync(app, raphaelTvId, removed.UserId);
         await SetMembersAsync(app, raphaelTvId);
 
-        (await VisibleTvIdsAsync(app, legacy.Login.AccessToken)).Should().Equal(defaultTvId);
-        using (var shortcuts = await app.GetAsync("/api/v1/tv/shortcuts", legacy.Login.AccessToken))
-        {
-            shortcuts.StatusCode.Should().Be(HttpStatusCode.OK, "sem tvId, quem nunca foi membro cai na TV padrão");
-        }
-
-        using var explicitDefault = await app.GetAsync($"/api/v1/tv/shortcuts?tvId={defaultTvId}", legacy.Login.AccessToken);
-        explicitDefault.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await HasOptOutAsync(app, legacy.UserId)).Should().BeFalse();
+        await AssertReachesNoTvAsync(app, stranger, defaultTvId);
+        (await HasOptOutAsync(app, stranger.UserId)).Should().BeFalse();
         (await HasOptOutAsync(app, removed.UserId)).Should().BeTrue();
     }
 

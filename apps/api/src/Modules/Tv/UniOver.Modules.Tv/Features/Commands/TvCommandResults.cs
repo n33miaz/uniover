@@ -25,6 +25,7 @@ internal static class TvProblems
     public const string AgentNotConfiguredType = "agent-not-configured";
     public const string ShortcutDisabledType = "shortcut-disabled";
     public const string InternalType = "internal-error";
+    public const string AccessNotReadyType = "tv-access-not-ready";
 
     public const string PermissionScreenRequiredDetail =
         "Abra de novo o UniOver no celular e tente outra vez: a TV só mostra o pedido com a tela de espera aberta.";
@@ -70,6 +71,12 @@ internal static class TvProblems
         return Results.Problem(
             statusCode: status, title: title, detail: detail, type: ProblemDetailsExtensions.TypeBase + type, extensions: extensions);
     }
+
+    /// <summary>Which TVs the account sees is not known yet (<see cref="Selection.ImplicitAccessGate"/>): neither "none" nor "not found".</summary>
+    public static IResult AccessNotReady() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status503ServiceUnavailable, title: "As TVs ainda não estão disponíveis. Tente de novo em instantes.",
+            type: ProblemDetailsExtensions.TypeBase + AccessNotReadyType);
 
     public static IResult Unauthenticated() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sessão inválida ou expirada.");

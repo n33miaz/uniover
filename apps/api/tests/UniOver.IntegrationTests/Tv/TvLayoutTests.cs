@@ -38,7 +38,7 @@ public sealed class TvLayoutTests(PostgresFixture postgres)
         using var created = await app.PostAsync("/api/v1/tv/tvs", new { agentSlug = agent.Slug, name = "Raphael" });
         created.StatusCode.Should().Be(HttpStatusCode.OK);
         var raphael = (await TvApp.JsonAsync(created)).GetProperty("id").GetGuid();
-        var alice = await app.NewGuestAsync("Alice", ["module:tv"], 112);
+        var alice = await app.NewHouseGuestAsync("Alice", ["module:tv"], 112);
         var guest = await app.NewGuestAsync("Raphael", ["module:tv"], 113);
         using var members = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/tvs/{raphael}/members", new { userIds = new[] { guest.UserId } });
         members.StatusCode.Should().Be(HttpStatusCode.OK);

@@ -371,6 +371,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         var token = guest.Login.AccessToken;
 
         var forbidden = new (HttpMethod Method, string Url, object? Body)[]
@@ -541,7 +542,9 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
 
         using var devices = await app.GetAsync("/api/v1/devices/agents", bearer: app.OtherUserToken());
-        using var tv = await app.GetAsync("/api/v1/tv/state", bearer: app.OtherUserToken());
+        var otherId = Guid.NewGuid();
+        await app.ShareDefaultTvAsync(otherId);
+        using var tv = await app.GetAsync("/api/v1/tv/state", bearer: app.OtherUserToken(otherId));
 
         devices.StatusCode.Should().Be(HttpStatusCode.OK);
         tv.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -570,6 +573,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         await using var agent = await app.ConnectAndWaitAsync();
         await app.DeclareLegacyAgentAsync(agent);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         var token = guest.Login.AccessToken;
 
         var key = app.SendAsync(HttpMethod.Post, "/api/v1/tv/keys", new { key = "VOLUME_UP" }, bearer: token);
@@ -605,6 +609,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
 
         async Task SendAsOwnerOrGuestAsync(string? bearer, string key)
         {
@@ -637,6 +642,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         var guestTicket = await TicketAsync(app, guest.Login.AccessToken);
         var ownerTicket = await TicketAsync(app, app.Login.AccessToken);
 
@@ -670,6 +676,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
 
         using var revoke = await app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{guest.UserId}/revoke");
         using var ticket = await app.SendAsync(HttpMethod.Post, "/api/v1/identity/auth/stream-ticket", bearer: guest.Login.AccessToken);

@@ -56,20 +56,13 @@ internal sealed class PermissionHandler(
     private const string LeaseCommandName = "tv.permission.lease";
 
     /// <summary>
-    /// As TVs da conta que precisam do aceite. O administrador vê todas as TVs, mas o aviso é de quem as usa: para ele só
-    /// entram a TV padrão e as que ele mesmo usa (filiado); as das outras contas ele resolve em Sistema, na TV.
+    /// As TVs que a conta vê e que precisam do aceite.
     /// </summary>
-    public async Task<PermissionPendingResponse> PendingAsync(Guid userId, bool isOwner, CancellationToken cancellationToken)
+    public async Task<PermissionPendingResponse> PendingAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var visible = await selection.ListVisibleAsync(userId, isOwner, cancellationToken);
+        var visible = await selection.ListVisibleAsync(userId, cancellationToken);
         var ids = visible.Select(tv => tv.Id).ToArray();
-        var query = db.Tvs.AsNoTracking().Where(tv => ids.Contains(tv.Id) && tv.PermissionNeeded);
-        if (isOwner)
-        {
-            query = query.Where(tv => tv.IsDefault || db.TvMembers.Any(member => member.TvId == tv.Id && member.UserId == userId));
-        }
-
-        var items = await query.OrderBy(tv => tv.Name).Select(tv => new PermissionPending(tv.Id, tv.Name)).ToListAsync(cancellationToken);
+        var items = await db.Tvs.AsNoTracking().Where(tv => ids.Contains(tv.Id) && tv.PermissionNeeded).OrderBy(tv => tv.Name).Select(tv => new PermissionPending(tv.Id, tv.Name)).ToListAsync(cancellationToken);
         return new PermissionPendingResponse(items);
     }
 
@@ -151,15 +144,14 @@ internal static class PermissionEndpoint
     }
 
     private static async Task<IResult> PendingAsync(
-        ICurrentUser current, ClaimsPrincipal principal, PermissionHandler handler, CancellationToken cancellationToken)
+        ICurrentUser current, PermissionHandler handler, CancellationToken cancellationToken)
     {
         if (current.UserId is not { } userId)
         {
             return TvProblems.Unauthenticated();
         }
 
-        var isOwner = string.Equals(AccountRoles.Of(principal), AccountRoles.Owner, StringComparison.Ordinal);
-        return TypedResults.Ok(await handler.PendingAsync(userId, isOwner, cancellationToken));
+        return TypedResults.Ok(await handler.PendingAsync(userId, cancellationToken));
     }
 
     private static async Task<IResult> LeaseAsync(

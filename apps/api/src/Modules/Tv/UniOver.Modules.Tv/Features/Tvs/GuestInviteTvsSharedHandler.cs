@@ -14,9 +14,11 @@ namespace UniOver.Modules.Tv.Features.Tvs;
 /// skipped and the others are shared. Delivery is "at least once", and the state itself makes a repeat harmless: under the lock
 /// of every change of membership, a TV the account already has is skipped, and so is one a person took it out of meanwhile. The
 /// inbox alone would not cover the second case when the first delivery is the late one.
+/// When the last conversion of implicit access ran before this delivery, it took the account for one that uses the default TV:
+/// the invite says which TVs are shared, so that membership goes away here.
 /// </summary>
 internal sealed partial class GuestInviteTvsSharedHandler(
-    TvDbContext db, ITvOwnership ownership, IAccountRoleDirectory roles, IEventBus events, TimeProvider time,
+    TvDbContext db, ITvOwnership ownership, IEventBus events, TimeProvider time,
     ILogger<GuestInviteTvsSharedHandler> logger)
     : IIntegrationEventHandler<GuestInviteTvsShared>
 {
@@ -44,37 +46,44 @@ internal sealed partial class GuestInviteTvsSharedHandler(
             .Union(db.TvMemberRemovals.AsNoTracking().Where(r => r.UserId == userId).Select(r => r.TvId))
             .ToListAsync(cancellationToken);
         var shared = owned.Except(settled).ToList();
-        if (shared.Count == 0)
+        var mistaken = await ConvertedOutsideInviteAsync(userId, owned, cancellationToken);
+        if (shared.Count == 0 && mistaken.Count == 0)
         {
             return;
         }
 
         var now = time.GetUtcNow();
-        await CloseDefaultTvIfLostAsync(userId, shared, now, cancellationToken);
+        foreach (var (member, agentSlug) in mistaken)
+        {
+            db.TvMembers.Remove(member);
+            await events.PublishAsync(new TvDirectAccessRemoved(IdGenerator.NewId(), now, agentSlug, [userId]), cancellationToken);
+        }
+
+        if (shared.Count == 0 && !await HasOtherAsync(userId, [.. mistaken.Select(m => m.Member.TvId)], cancellationToken))
+        {
+            // Without the mark, the version before this rule would give the default TV back.
+            db.TvMemberOptOuts.Add(TvMemberOptOut.Create(userId, now));
+        }
+
         db.TvMembers.AddRange(shared.Select(tvId => TvMember.Create(tvId, userId, now)));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
-    /// <summary>
-    /// Until this delivery the account followed the default TV. With a first membership elsewhere it no longer does, so a direct
-    /// channel it opened to the PC of the default TV has to close, as in any other change of members.
-    /// </summary>
-    private async Task CloseDefaultTvIfLostAsync(Guid userId, List<Guid> shared, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>The memberships of the account that only the conversion created (same instant) on a TV the invite does not share.</summary>
+    private async Task<List<(TvMember Member, string AgentSlug)>> ConvertedOutsideInviteAsync(
+        Guid userId, IReadOnlyCollection<Guid> owned, CancellationToken cancellationToken)
     {
-        var defaultTv = await db.Tvs.AsNoTracking().Where(t => t.IsDefault)
-            .Select(t => new { t.Id, t.AgentSlug }).FirstOrDefaultAsync(cancellationToken);
-        if (defaultTv is null || shared.Contains(defaultTv.Id))
-        {
-            return;
-        }
-
-        var lost = await TvMembershipLedger.FirstMembershipsAsync(db, shared[0], [userId], roles, cancellationToken);
-        if (lost.Count > 0)
-        {
-            await events.PublishAsync(new TvDirectAccessRemoved(IdGenerator.NewId(), now, defaultTv.AgentSlug, lost), cancellationToken);
-        }
+        var rows = await db.TvMembers
+            .Where(m => m.UserId == userId && !owned.Contains(m.TvId)
+                && db.TvMemberConversions.Any(c => c.TvId == m.TvId && c.UserId == m.UserId && c.CreatedAt == m.AddedAt))
+            .Join(db.Tvs, m => m.TvId, t => t.Id, (m, t) => new { Member = m, t.AgentSlug })
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(r => (r.Member, r.AgentSlug))];
     }
+
+    private Task<bool> HasOtherAsync(Guid userId, IReadOnlyCollection<Guid> leaving, CancellationToken cancellationToken) =>
+        db.TvMembers.AsNoTracking().AnyAsync(m => m.UserId == userId && !leaving.Contains(m.TvId), cancellationToken);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Convite aceito: {Skipped} TV(s) não são mais de quem convidou e não foram compartilhadas.")]
     private static partial void LogSkipped(ILogger logger, int skipped);
