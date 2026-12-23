@@ -335,7 +335,9 @@ button:is(:disabled, .off) {
   font-size: 0.9rem;
   line-height: 1.1;
 }
+/* Com o controle apagado, a legenda pede a tinta mais forte (`--tv-cap-ink`) para continuar legível. */
 .cap {
+  color: var(--tv-cap-ink, inherit);
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.08em;
