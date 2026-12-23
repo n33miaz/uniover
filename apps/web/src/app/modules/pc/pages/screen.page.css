@@ -70,8 +70,7 @@
  * Loading: the box fills the frame, whatever its height, and the TV ring's light (the shared border sweep, `ui-sweep` in
  * styles.css) laps its border, again and again with a short rest, until the first image. `.edge` is the border band the
  * light shows through. The `::before` keeps the image's shape (or 16:9 before the first one) at the top: it gives the frame
- * its own height and holds the label and the monitor dots where the image will have them. Reduced motion: the light stands
- * still on the border.
+ * its own height and holds the label where the image will be. Reduced motion: the light stands still on the border.
  */
 .loading {
   position: relative;
@@ -88,9 +87,6 @@
   grid-area: 1 / 1;
   width: 100%;
   aspect-ratio: var(--ratio, 16 / 9);
-}
-.loading .monitors {
-  grid-area: 1 / 1;
 }
 .loading:has(~ .stage:not([hidden])) {
   position: absolute;
@@ -185,7 +181,7 @@
   overflow: hidden;
   background: #000;
 }
-/* Where the image rests. The image may leave it (the frame cuts it), but the dots and the zoom value stay here. */
+/* Where the image rests. The image may leave it (the frame cuts it), but the zoom value stays here. */
 .stage {
   position: relative;
   flex: none;
@@ -201,27 +197,13 @@
   position: relative;
   transform-origin: 0 0;
 }
-.tools {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-}
-.tools button {
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  color: var(--a-ink);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.tools button[aria-pressed='true'] {
-  background: var(--a-accent-soft);
-  border-color: var(--a-accent);
+/* The touchpad is on: a light green over the image, which moves and zooms with it. */
+.view.pad::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--a-ok) 18%, transparent);
+  pointer-events: none;
 }
 canvas {
   display: block;
@@ -237,18 +219,22 @@ canvas {
   stroke-width: 1.5;
   pointer-events: none;
 }
-/* The other monitor: small numbered dots in the bottom right corner of the image (only with two or more). */
-.monitors {
+/* The mouse key and the monitor dots: one line in the bottom right corner of the screen area, over whatever is there. */
+.corner {
   position: absolute;
   right: var(--space-2);
   bottom: var(--space-2);
   z-index: 2;
+}
+.corner,
+.monitors {
   display: flex;
   gap: var(--space-2);
 }
-.monitors button {
+.corner button {
   position: relative;
   display: grid;
+  flex: none;
   place-items: center;
   width: 24px;
   height: 24px;
@@ -265,15 +251,28 @@ canvas {
   touch-action: manipulation;
 }
 /* A 40 px touch target around the small dot. */
-.monitors button::before {
+.corner button::before {
   content: '';
   position: absolute;
   inset: -8px;
 }
-.monitors button[aria-pressed='true'] {
+.corner button[aria-pressed='true'] {
   border-color: var(--a-accent);
   background: var(--a-accent);
   color: var(--a-on-accent, #fff);
+}
+.corner .mouse[aria-pressed='true'] {
+  border-color: var(--a-ok);
+  background: var(--a-ok);
+  color: var(--a-surface);
+}
+.mouse svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 /* The zoom value: top centre of the image, only while the fingers pinch. */
 .zoom-badge {

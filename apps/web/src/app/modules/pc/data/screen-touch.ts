@@ -212,11 +212,15 @@ export interface ScreenTouchHandlers {
   tap(button: TouchButton, action: TouchAction, at: TouchPoint): void;
   /** O dedo que arrasta andou: a posição absoluta nova. */
   drag(at: TouchPoint): void;
-  /** Dois dedos que se abrem ou fecham (ou qualquer gesto de dois dedos com "Rolar" desligado): zoom e deslocamento da imagem. */
+  /** Dois dedos que se abrem ou fecham: zoom e deslocamento da imagem. */
   pinch(factor: number, center: TouchPoint, dx: number, dy: number): void;
+  /** The gesture that called `pinch` is over (a finger left or it was cancelled). */
+  pinchEnd(): void;
+  /** Two quick taps on the empty part of the frame. */
+  emptyDouble(): void;
   /** One finger that landed on the empty part of the frame moves the image. */
   pan(dx: number, dy: number): void;
-  /** Dois dedos andando juntos com "Rolar" ligado: o deslocamento do centro, em pixels do quadro. */
+  /** Dois dedos andando juntos: o deslocamento do centro, em pixels do quadro. */
   scroll(dx: number, dy: number): void;
 }
 
@@ -233,7 +237,7 @@ export interface ScreenTouchConfig {
   readonly doubleTapRadiusPx: number;
   /** No segundo toque, o dedo parado por tanto tempo (ms) já aperta o botão (arrasto). */
   readonly dragHoldMs: number;
-  /** Como decidir, com "Rolar" ligado, se dois dedos rolam (andam juntos) ou dão zoom (se abrem ou fecham). */
+  /** Como decidir se dois dedos rolam (andam juntos) ou dão zoom (se abrem ou fecham). */
   readonly twoFingers: PinchConfig;
 }
 
@@ -271,10 +275,10 @@ type Phase =
  *  - toque longo parado: clique direito;
  *  - dois toques seguidos: clique duplo;
  *  - segundo toque que fica ou anda: arrasto (`DOWN`, posições, `UP`);
- *  - dois dedos: com "Rolar" ligado (o padrão), andar juntos rola o PC e abrir ou fechar dá zoom (o resto desse gesto também
- *    leva a imagem com os dedos); com "Rolar" desligado, sempre zoom e deslocamento da imagem;
- *  - on the empty part of the frame: one finger moves the image, and two fingers with at least one of them there move and
- *    zoom it, with "Rolar" on or off. Nothing of it reaches the PC.
+ *  - dois dedos: um toque curto e parado é o clique direito entre eles, andar juntos rola o PC e abrir ou fechar dá zoom (o
+ *    resto desse gesto também leva a imagem com os dedos);
+ *  - on the empty part of the frame: one finger moves the image, two fingers with at least one of them there move and zoom
+ *    it, and two quick taps call `emptyDouble`. Nothing of it reaches the PC.
  * O botão nunca fica preso: o gesto que acaba (dedo que sai, cancelado, outro dedo que pousa) solta o que apertou.
  */
 export class ScreenTouch {
@@ -295,8 +299,10 @@ export class ScreenTouch {
   private zooming = false;
   /** A finger already reported a move in this two-finger gesture. */
   private heard = false;
-  /** "Rolar" ligado: dois dedos andando juntos rolam o PC (a pinça continua sendo zoom). */
-  scrolling = true;
+  /** Where a two-finger tap clicks, while the gesture can still be one, and where each of its fingers landed. */
+  private twoTap: { at: TouchPoint; landed: ReadonlyMap<number, TouchPoint> } | null = null;
+  /** When the last tap on the empty part ended (ms); the next one in time and place makes the pair. */
+  private emptyTap: { at: TouchPoint; time: number } | null = null;
 
   constructor(
     private readonly handlers: ScreenTouchHandlers,
@@ -324,10 +330,14 @@ export class ScreenTouch {
       if (!onImage) {
         // The tap that waited leaves now, before the image moves under it.
         this.flush();
+        const tap = this.emptyTap;
+        if (tap && !(this.near(tap.at, at) && timeMs - tap.time <= this.config.doubleTapMs))
+          this.emptyTap = null;
         this.phase = 'pan';
         this.fingers.set(id, at);
         return;
       }
+      this.emptyTap = null;
       const first = this.pending;
       if (first && this.near(first.at, at) && timeMs - first.time <= this.config.doubleTapMs) {
         this.timers.clear(first.timer);
@@ -345,6 +355,7 @@ export class ScreenTouch {
     this.fingers.set(id, at);
     if (!onImage) this.fromEmpty = true;
     if (this.fingers.size === 2) this.beginMulti();
+    else this.twoTap = null;
   }
 
   move(id: number, x: number, y: number): void {
@@ -352,6 +363,7 @@ export class ScreenTouch {
     const at = { x, y };
     const before = this.last;
     this.fingers.set(id, at);
+    this.checkTwoTap(id, at);
     if (this.phase === 'pan') {
       // Until the finger leaves the slop the reference stays where it landed: the image then follows the whole way.
       if (before === this.origin && !this.far(at)) return;
@@ -413,7 +425,11 @@ export class ScreenTouch {
       case 'multi':
         if (this.fingers.size < 2) this.endMulti();
         return;
+      case 'pan':
+        this.endPan(finger, timeMs);
+        break;
       case 'spent':
+        if (this.fingers.size === 0) this.endTwoTap(timeMs);
         this.phase = 'idle';
         break;
       default:
@@ -427,9 +443,11 @@ export class ScreenTouch {
     this.cancelTimer();
     this.flushPending(false);
     if (this.phase === 'dragging') this.handlers.tap('LEFT', 'UP', this.last);
+    if (this.phase === 'multi') this.endMulti();
     this.fingers.clear();
     this.phase = 'idle';
-    this.center = null;
+    this.twoTap = null;
+    this.emptyTap = null;
   }
 
   /** Esquece o toque que esperava o segundo (a tela mudou: um clique atrasado cairia no lugar errado). */
@@ -495,7 +513,30 @@ export class ScreenTouch {
     return Math.hypot(a.x - b.x, a.y - b.y) <= this.config.doubleTapRadiusPx;
   }
 
+  /** A finger that left the slop around where it landed: the two-finger gesture is not a tap any more. */
+  private checkTwoTap(id: number, at: TouchPoint): void {
+    const landed = this.twoTap?.landed.get(id);
+    if (landed && Math.hypot(at.x - landed.x, at.y - landed.y) > this.config.slopPx)
+      this.twoTap = null;
+  }
+
+  private endTwoTap(timeMs: number): void {
+    const tap = this.twoTap;
+    this.twoTap = null;
+    if (tap && timeMs - this.startedAt <= this.config.tapMaxMs)
+      this.handlers.tap('RIGHT', 'CLICK', tap.at);
+  }
+
+  private endPan(at: TouchPoint, timeMs: number): void {
+    const tapped = this.last === this.origin && timeMs - this.startedAt <= this.config.tapMaxMs;
+    const second = this.emptyTap !== null;
+    this.emptyTap = tapped && !second ? { at, time: timeMs } : null;
+    if (tapped && second) this.handlers.emptyDouble();
+  }
+
   private beginMulti(): void {
+    const still = this.phase === 'first' || this.phase === 'second';
+    this.emptyTap = null;
     this.cancelTimer();
     this.flushPending(false);
     // Um segundo dedo no meio do arrasto solta o botão antes de virar zoom: nada fica apertado.
@@ -504,7 +545,9 @@ export class ScreenTouch {
     const [a, b] = [...this.fingers.values()];
     this.center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     this.spread = Math.hypot(a.x - b.x, a.y - b.y);
-    this.intent = this.scrolling && !this.fromEmpty ? 'undecided' : 'pinch';
+    this.intent = this.fromEmpty ? 'pinch' : 'undecided';
+    this.twoTap =
+      still && !this.fromEmpty ? { at: this.center, landed: new Map(this.fingers) } : null;
     this.zooming = false;
     this.heard = false;
   }
@@ -528,6 +571,7 @@ export class ScreenTouch {
       // settles it: from the other finger, or from the same one while the other stays still.
       if (this.intent === 'pinch' && !this.heard) this.intent = 'undecided';
       if (this.intent === 'undecided') return;
+      this.twoTap = null;
     }
     if (this.intent === 'scroll') {
       this.handlers.scroll(dx, dy);
@@ -545,5 +589,6 @@ export class ScreenTouch {
     this.center = null;
     // O que restou do gesto de dois dedos não vira toque nem arrasto: espera todos os dedos saírem.
     this.phase = this.fingers.size === 0 ? 'idle' : 'spent';
+    if (this.intent === 'pinch') this.handlers.pinchEnd();
   }
 }

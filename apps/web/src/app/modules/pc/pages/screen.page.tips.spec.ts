@@ -156,6 +156,14 @@ describe('screenTips', () => {
     expect(tip?.icon).toBe('two-tap');
   });
 
+  it('lists the two-finger tap and the way back from the zoom, and no gesture that needs a button', () => {
+    const tips = screenTips('direct', true);
+    const result = (gesture: string) => tips.find((tip) => tip.gesture === gesture)?.result;
+    expect(result('Toque com dois dedos')).toBe('Botão direito');
+    expect(result('Dois toques com zoom')).toBe('Imagem no tamanho normal');
+    expect(tips.map((tip) => tip.gesture).join()).not.toContain('Rolar desligado');
+  });
+
   it('tells in both modes that the empty part moves the image, but not on the mouse surface', () => {
     const gestures = (tips: ReturnType<typeof screenTips>) => tips.map((tip) => tip.gesture);
     expect(gestures(screenTips('direct', true))).toContain('Começar na parte preta');

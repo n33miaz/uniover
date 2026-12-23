@@ -148,9 +148,11 @@ async function emptyPixels(page: Page): Promise<{ total: number; other: string[]
     const frame = document.querySelector<HTMLElement>('app-pc-screen-page .frame')!;
     const box = frame.getBoundingClientRect();
     const radius = parseFloat(getComputedStyle(frame).borderTopLeftRadius) + 2;
-    // What is drawn over the frame: the image and the arrow of the bottom keys.
+    // What is drawn over the frame: the image, the keys in its corner and the arrow of the bottom keys.
     const covers = [
-      ...document.querySelectorAll('app-pc-screen-page canvas, app-pc-bottom-keys .toggle'),
+      ...document.querySelectorAll(
+        'app-pc-screen-page canvas, app-pc-screen-page .corner, app-pc-bottom-keys .toggle',
+      ),
     ].map((element) => element.getBoundingClientRect());
     const other = new Set<string>();
     let total = 0;
@@ -240,11 +242,10 @@ test('one finger on the empty part moves the image, up to the limit that keeps i
   expect(frame.y + frame.height - far.y).toBeGreaterThan(KEEP_VISIBLE_PX - 2);
   expect(frame.y + frame.height - far.y).toBeLessThan(KEEP_VISIBLE_PX + 4);
 
-  await page.getByRole('button', { name: 'Zoom 1x' }).click();
+  await page.mouse.dblclick(frame.x + 12, frame.y + 60);
   const back = await imageRect(page);
   expect(back.x).toBeCloseTo(home.x, 0);
   expect(back.y).toBeCloseTo(home.y, 0);
-  await expect(page.getByRole('button', { name: 'Zoom 1x' })).toHaveCount(0);
 
   await page.waitForTimeout(TAP_SETTLED_MS);
   expect(await taps(page)).toEqual([]);
@@ -261,7 +262,6 @@ test('a touch on the moved image reaches its pixel and a touch on the empty part
 
   // Where the image was before: empty now.
   await page.mouse.click(frame.x + frame.width / 2, frame.y + 40);
-  await page.mouse.dblclick(frame.x + frame.width / 2, frame.y + 60);
   await page.waitForTimeout(TAP_SETTLED_MS);
   expect(await taps(page)).toEqual([]);
 
@@ -295,7 +295,7 @@ test('the position survives the bottom keys coming and going', async ({ page }) 
   expect(back.y).toBeCloseTo(moved.y, 0);
 });
 
-test('two fingers on the image still scroll the PC; from the empty part, or with Rolar off, they move the image', async ({
+test('two fingers on the image still scroll the PC; from the empty part they move the image', async ({
   page,
 }) => {
   await openImage(page);
@@ -313,13 +313,6 @@ test('two fingers on the image still scroll the PC; from the empty part, or with
   await twoFingers(page, [at(100, 100), at(200, below)], [at(100, 170), at(200, below + 70)]);
   expect((await imageRect(page)).y - home.y).toBeCloseTo(70, 0);
 
-  await page.getByRole('button', { name: 'Rolar' }).click();
-  await twoFingers(page, [at(100, 120), at(200, 120)], [at(120, 170), at(220, 170)]);
-  const moved = await imageRect(page);
-  expect(moved.y - home.y).toBeCloseTo(120, 0);
-  expect(moved.x - home.x).toBeCloseTo(20, 0);
-  expect(moved.width).toBeCloseTo(home.width, 0);
-
   // Opening the fingers on the empty part zooms there.
   const low = home.height + 180;
   await twoFingers(page, [at(130, low), at(230, low)], [at(80, low), at(280, low)]);
@@ -333,7 +326,7 @@ test('in touchpad mode the empty part moves the image and the image stays the to
   page,
 }) => {
   await openImage(page);
-  await page.getByRole('button', { name: 'Toque direto' }).click();
+  await page.getByRole('button', { name: 'Touchpad' }).click();
   const home = await imageRect(page);
 
   await drag(page, await emptyPoint(page), 25, 100);
@@ -346,6 +339,26 @@ test('in touchpad mode the empty part moves the image and the image stays the to
   await expect.poll(async () => (await pointerMessages(page)).length).toBeGreaterThan(0);
   expect((await imageRect(page)).y).toBeCloseTo(moved.y, 0);
 
-  await page.getByRole('button', { name: 'Zoom 1x' }).click();
+  await page.mouse.dblclick(home.x + home.width / 2, home.y + 20);
   expect((await imageRect(page)).y).toBeCloseTo(home.y, 0);
+});
+
+test('a two-finger tap is a right click, and a double tap on the enlarged image brings it back', async ({
+  page,
+}) => {
+  await openImage(page);
+  const home = await imageRect(page);
+  const at = (x: number, y: number) => ({ x: home.x + x, y: home.y + y });
+
+  const still = [at(100, 100), at(200, 100)] as const;
+  await twoFingers(page, still, still);
+  await expect.poll(async () => (await taps(page)).length).toBe(1);
+  expect((await taps(page))[0]).toMatchObject({ button: 'RIGHT', action: 'CLICK' });
+
+  await twoFingers(page, still, [at(50, 100), at(250, 100)]);
+  expect((await imageRect(page)).width / home.width).toBeCloseTo(2, 1);
+  await page.mouse.dblclick(home.x + 150, home.y + 100);
+  expect((await imageRect(page)).width).toBeCloseTo(home.width, 0);
+  await page.waitForTimeout(TAP_SETTLED_MS);
+  expect(await taps(page)).toHaveLength(1);
 });

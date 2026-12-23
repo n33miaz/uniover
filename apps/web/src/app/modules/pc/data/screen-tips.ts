@@ -1,6 +1,6 @@
 import { InjectionToken } from '@angular/core';
 
-/** The two ways the finger drives the PC on the screen ("Toque direto" and "Touchpad"). */
+/** The two ways the finger drives the PC on the screen (direct touch and touchpad). */
 export type ScreenTipsMode = 'direct' | 'pad';
 
 /** The drawing next to each tip (one SVG path set per gesture, see `ScreenTipsSheet`). */
@@ -60,7 +60,7 @@ const EMPTY_TIP: ScreenTip = {
   result: $localize`:@@pc.screen.tips.empty.result:Mover a imagem com um dedo, zoom com dois`,
 };
 
-/** "Toque direto": the finger is the mouse where it touches (gestures read by `ScreenTouch`). */
+/** Direct touch: the finger is the mouse where it touches (gestures read by `ScreenTouch`). */
 const DIRECT_TIPS: readonly ScreenTip[] = [
   {
     icon: 'tap',
@@ -71,6 +71,11 @@ const DIRECT_TIPS: readonly ScreenTip[] = [
     icon: 'double',
     gesture: $localize`:@@pc.screen.tips.double:Dois toques`,
     result: $localize`:@@pc.screen.tips.double.result:Clique duplo`,
+  },
+  {
+    icon: 'two-tap',
+    gesture: $localize`:@@pc.screen.tips.pad.two:Toque com dois dedos`,
+    result: $localize`:@@pc.screen.tips.hold.result:Botão direito`,
   },
   {
     icon: 'hold',
@@ -93,9 +98,9 @@ const DIRECT_TIPS: readonly ScreenTip[] = [
     result: $localize`:@@pc.screen.tips.pinch.result:Zoom na imagem`,
   },
   {
-    icon: 'pan',
-    gesture: $localize`:@@pc.screen.tips.pan:Rolar desligado e dois dedos`,
-    result: $localize`:@@pc.screen.tips.pan.result:Mover a imagem`,
+    icon: 'double',
+    gesture: $localize`:@@pc.screen.tips.zoom.reset:Dois toques com zoom`,
+    result: $localize`:@@pc.screen.tips.zoom.reset.result:Imagem no tamanho normal`,
   },
   EMPTY_TIP,
   KEYBOARD_TIP,

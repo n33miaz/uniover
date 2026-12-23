@@ -211,6 +211,8 @@ function setup() {
     pinch: vi.fn<ScreenTouchHandlers['pinch']>(),
     pan: vi.fn<ScreenTouchHandlers['pan']>(),
     scroll: vi.fn<ScreenTouchHandlers['scroll']>(),
+    pinchEnd: vi.fn<ScreenTouchHandlers['pinchEnd']>(),
+    emptyDouble: vi.fn<ScreenTouchHandlers['emptyDouble']>(),
   };
   const clock = fakeTimers();
   let now = 0;
@@ -391,7 +393,6 @@ describe('ScreenTouch', () => {
 
   it('cancelling a scroll gesture releases no button and the next tap works', () => {
     const { handlers, touch, at } = setup();
-    touch.scrolling = true;
     // Start a two-finger scroll gesture
     touch.down(1, 100, 100, at(0));
     touch.down(2, 160, 100, at(5));
@@ -429,9 +430,8 @@ describe('ScreenTouch', () => {
     expect(handlers.scroll).not.toHaveBeenCalled();
   });
 
-  it('in scroll mode two fingers become wheel steps instead of zoom', () => {
+  it('two fingers walking together become wheel steps instead of zoom', () => {
     const { handlers, touch, at } = setup();
-    touch.scrolling = true;
     touch.down(1, 100, 100, at(0));
     touch.down(2, 140, 100, at(5));
     touch.move(1, 100, 130);
@@ -539,27 +539,6 @@ describe('ScreenTouch', () => {
     expect(handlers.pinch).not.toHaveBeenCalled();
   });
 
-  it('with Rolar turned off, two fingers moving together only pan the image: no click, no drag', () => {
-    const { handlers, touch, at } = setup();
-    touch.scrolling = false;
-    touch.down(1, 100, 100, at(0));
-    touch.down(2, 160, 100, at(5));
-    touch.move(1, 60, 140);
-    touch.move(2, 120, 140);
-    touch.up(1, at(30));
-    touch.up(2, at(5));
-    at(1000);
-    // A distância entre os dedos acaba igual: o zoom, somado, não muda.
-    const zoom = handlers.pinch.mock.calls.reduce((total, [factor]) => total * factor, 1);
-    expect(zoom).toBeCloseTo(1);
-    const dx = handlers.pinch.mock.calls.reduce((total, [, , x]) => total + x, 0);
-    const dy = handlers.pinch.mock.calls.reduce((total, [, , , y]) => total + y, 0);
-    expect(dx).toBeCloseTo(-40);
-    expect(dy).toBeCloseTo(40);
-    expect(handlers.tap).not.toHaveBeenCalled();
-    expect(handlers.drag).not.toHaveBeenCalled();
-  });
-
   it('one finger on the empty part moves the image the whole way and never clicks', () => {
     const { handlers, touch, at } = setup();
     touch.down(1, 100, 400, at(0), false);
@@ -588,6 +567,57 @@ describe('ScreenTouch', () => {
     expect(handlers.pan).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['two quick taps', 100, 40, 1],
+    ['taps too far apart in time', 100, DEFAULT_SCREEN_TOUCH.doubleTapMs + 1, 0],
+    ['taps too far apart on the screen', 180, 40, 0],
+  ])('on the empty part, %s (x %i, %i ms later)', (_, x, gap, calls) => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 400, at(0), false);
+    touch.up(1, at(40));
+    touch.down(1, x, 400, at(gap), false);
+    touch.up(1, at(40));
+    expect(handlers.emptyDouble).toHaveBeenCalledTimes(calls);
+    expect(handlers.tap).not.toHaveBeenCalled();
+  });
+
+  it('a tap and then a drag on the empty part only move the image', () => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 400, at(0), false);
+    touch.up(1, at(40));
+    touch.down(1, 100, 400, at(40), false);
+    touch.move(1, 100, 440);
+    touch.up(1, at(40));
+    expect(handlers.pan).toHaveBeenCalledExactlyOnceWith(0, 40);
+    expect(handlers.emptyDouble).not.toHaveBeenCalled();
+  });
+
+  it('tells once that a pinch ended, also when it is cancelled, and never for a scroll', () => {
+    const { handlers, touch, at } = setup();
+    const start = () => {
+      touch.down(1, 100, 100, at(500));
+      touch.down(2, 160, 100, at(5));
+    };
+    start();
+    touch.move(2, 200, 100);
+    touch.move(2, 220, 100);
+    expect(handlers.pinchEnd).not.toHaveBeenCalled();
+    touch.up(2, at(5));
+    touch.up(1, at(5));
+    expect(handlers.pinchEnd).toHaveBeenCalledTimes(1);
+    start();
+    touch.move(2, 200, 100);
+    touch.move(2, 220, 100);
+    touch.cancel();
+    expect(handlers.pinchEnd).toHaveBeenCalledTimes(2);
+    start();
+    touch.move(1, 100, 140);
+    touch.move(2, 160, 140);
+    touch.up(2, at(5));
+    touch.up(1, at(5));
+    expect(handlers.pinchEnd).toHaveBeenCalledTimes(2);
+  });
+
   it('a touch on the empty part sends the tap that waited before the image moves under it', () => {
     const { handlers, touch, at } = setup();
     touch.down(1, 100, 220, at(0));
@@ -606,7 +636,7 @@ describe('ScreenTouch', () => {
     [true, false],
     [false, false],
   ])(
-    'two fingers with one on the empty part move the image, with Rolar on (on the image: %s, %s)',
+    'two fingers with one on the empty part move the image (on the image: %s, %s)',
     (first, second) => {
       const { handlers, touch, at } = setup();
       touch.down(1, 100, 200, at(0), first);
@@ -642,11 +672,84 @@ describe('ScreenTouch', () => {
     expect(dy).toBeCloseTo(64);
   });
 
-  it('a quick two-finger touch without moving is not a click', () => {
+  it('a short two-finger tap without moving is one right click between the fingers', () => {
     const { handlers, touch, at } = setup();
     touch.down(1, 100, 100, at(0));
-    touch.down(2, 160, 100, at(10));
+    touch.down(2, 160, 120, at(10));
+    touch.move(1, 103, 102);
     touch.up(1, at(40));
+    expect(handlers.tap).not.toHaveBeenCalled();
+    touch.up(2, at(5));
+    at(1000);
+    expect(handlers.tap.mock.calls).toEqual([['RIGHT', 'CLICK', { x: 130, y: 110 }]]);
+    expect(handlers.scroll).not.toHaveBeenCalled();
+    expect(handlers.pinch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [DEFAULT_SCREEN_TOUCH.tapMaxMs, 1],
+    [DEFAULT_SCREEN_TOUCH.tapMaxMs + 1, 0],
+  ])('two still fingers held for %i ms send %i right clicks', (held, clicks) => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 160, 100, at(0));
+    touch.up(1, at(held));
+    touch.up(2, at(0));
+    at(1000);
+    expect(handlers.tap).toHaveBeenCalledTimes(clicks);
+  });
+
+  // How far each finger walks (px): together, away from each other, turning around, only one of them.
+  it.each([
+    ['right click', [0, 10], [0, 10], 1, 0, 0],
+    ['scroll', [0, 11], [0, 11], 0, 1, 0],
+    ['right click', [-6, 0], [6, 0], 1, 0, 0],
+    ['zoom', [-7, 0], [7, 0], 0, 0, 1],
+    ['nothing', [0, -12], [0, 12], 0, 0, 0],
+    ['nothing', [0, 0], [12, 0], 0, 0, 0],
+  ])('decides between %s for fingers that walk %j and %j', (_, a, b, taps, scrolls, pinches) => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 160, 100, at(5));
+    touch.move(1, 100 + a[0], 100 + a[1]);
+    touch.move(2, 160 + b[0], 100 + b[1]);
+    touch.up(1, at(30));
+    touch.up(2, at(5));
+    at(1000);
+    expect(handlers.tap).toHaveBeenCalledTimes(taps);
+    expect(handlers.scroll.mock.calls.length > 0).toBe(scrolls > 0);
+    expect(handlers.pinch.mock.calls.length > 0).toBe(pinches > 0);
+  });
+
+  it('two fingers are no right click when one lands on the empty part, a third joins or the first already moved', () => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 160, 100, at(5), false);
+    touch.up(1, at(20));
+    touch.up(2, at(5));
+
+    touch.down(1, 100, 100, at(500));
+    touch.down(2, 160, 100, at(5));
+    touch.down(3, 220, 100, at(5));
+    touch.up(1, at(20));
+    touch.up(2, at(5));
+    touch.up(3, at(5));
+
+    touch.down(1, 100, 100, at(500));
+    touch.move(1, 100, 130);
+    touch.down(2, 160, 130, at(5));
+    touch.up(1, at(20));
+    touch.up(2, at(5));
+    at(1000);
+    expect(handlers.tap).not.toHaveBeenCalled();
+  });
+
+  it('a cancelled two-finger tap sends nothing', () => {
+    const { handlers, touch, at } = setup();
+    touch.down(1, 100, 100, at(0));
+    touch.down(2, 160, 100, at(5));
+    touch.up(1, at(20));
+    touch.cancel();
     touch.up(2, at(5));
     at(1000);
     expect(handlers.tap).not.toHaveBeenCalled();
