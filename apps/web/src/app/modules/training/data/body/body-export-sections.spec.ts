@@ -45,6 +45,21 @@ describe('body export sections', () => {
       hipCm: null,
       armCm: null,
       thighCm: null,
+      chestCm: null,
+      abdomenCm: null,
+      forearmCm: null,
+      calfCm: null,
+      armRightCm: null,
+      armLeftCm: null,
+      forearmRightCm: null,
+      forearmLeftCm: null,
+      thighRightCm: null,
+      thighLeftCm: null,
+      calfRightCm: null,
+      calfLeftCm: null,
+      chestSkinfoldMm: null,
+      abdomenSkinfoldMm: null,
+      thighSkinfoldMm: null,
       note: 'de manhã',
       updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
@@ -57,6 +72,38 @@ describe('body export sections', () => {
     });
     // Medição apagada não vai no arquivo (nem o que ela guardava).
     expect(JSON.stringify(document)).not.toContain('apagada');
+  });
+
+  it('exports every measure an entry can hold', async () => {
+    const t = setupBody();
+    const measures = {
+      waistCm: 86,
+      neckCm: 39,
+      hipCm: 98,
+      armCm: 36,
+      thighCm: 58,
+      chestCm: 104,
+      abdomenCm: 90,
+      forearmCm: 29,
+      calfCm: 38,
+      armRightCm: 36.5,
+      armLeftCm: 36.1,
+      forearmRightCm: 29.4,
+      forearmLeftCm: 29.2,
+      thighRightCm: 58.5,
+      thighLeftCm: 58.1,
+      calfRightCm: 38.4,
+      calfLeftCm: 38.2,
+      chestSkinfoldMm: 9.5,
+      abdomenSkinfoldMm: 15,
+      thighSkinfoldMm: 12.5,
+    };
+    await t.repository.saveEntry({ measuredOn: '2025-10-05', ...measures });
+
+    const document = await TestBed.inject(ExportService).buildJson();
+
+    const sections = document.sections as Record<string, unknown[]>;
+    expect(sections['bodyEntries'][0]).toMatchObject(measures);
   });
 
   it('is empty without measurements and has a null profile until it is filled in', async () => {

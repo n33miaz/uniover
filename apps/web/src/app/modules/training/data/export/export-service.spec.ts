@@ -138,6 +138,15 @@ async function seedEverything(t: ReturnType<typeof setup>) {
 
 describe('ExportService', () => {
   describe('buildJson', () => {
+    it('keeps the program and the week days of a routine', async () => {
+      const t = setup();
+      await t.trainingDb.routines.put(routine('r1', 'A', { programId: 'p1', weekdays: [1, 4] }));
+
+      const document = await t.service.buildJson();
+
+      const sections = document.sections as Record<string, unknown[]>;
+      expect(sections['routines'][0]).toMatchObject({ programId: 'p1', weekdays: [1, 4] });
+    });
     it('has the header and one section per registered source, with only live data of the owner', async () => {
       const t = setup();
       await seedEverything(t);
