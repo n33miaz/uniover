@@ -156,3 +156,81 @@ async def test_a_known_tv_saved_with_a_hyphen_mac_is_found_again(isolated_env: P
     moved = DiscoveredTv("192.168.0.55", RAPHAEL.kind, RAPHAEL.ids, RAPHAEL.name)
     assert await tv_find(find=finder(NEIGHBOUR, moved), interactive=False) == EXIT_OK
     assert saved(isolated_env)["tv_host"] == "192.168.0.55"
+
+
+def test_partial_refresh_preserves_other_identifier(tmp_path: Path) -> None:
+    """When a known TV is refreshed with only one identifier, the other is preserved."""
+    config = tmp_path / "agent.toml"
+
+    # Save a TV with both id_hint and mac
+    remember_tvs(
+        config,
+        {
+            "tv_kind": "samsung",
+            "tv_host": "192.168.0.12",
+            "tv_id_hint": "ABC123",
+            "tv_mac": "AA:BB:CC:DD:EE:FF",
+        },
+    )
+    known = load_known_tvs(config)
+    assert known[0]["tv_id_hint"] == "ABC123"
+    assert known[0]["tv_mac"] == "AA:BB:CC:DD:EE:FF"
+
+    # Refresh with only id_hint (partial rediscovery) - should preserve mac
+    remember_tvs(config, {"tv_kind": "samsung", "tv_host": "192.168.0.55", "tv_id_hint": "ABC123"})
+    known = load_known_tvs(config)
+    assert len(known) == 1
+    assert known[0]["tv_host"] == "192.168.0.55"
+    assert known[0]["tv_id_hint"] == "ABC123"
+    assert known[0]["tv_mac"] == "AA:BB:CC:DD:EE:FF", "MAC should be preserved from previous record"
+
+
+def test_partial_refresh_preserves_id_hint_when_only_mac_provided(tmp_path: Path) -> None:
+    """When a known TV is refreshed with only MAC, the id_hint is preserved."""
+    config = tmp_path / "agent.toml"
+
+    # Save a TV with both id_hint and mac
+    remember_tvs(
+        config,
+        {
+            "tv_kind": "samsung",
+            "tv_host": "192.168.0.12",
+            "tv_id_hint": "ABC123",
+            "tv_mac": "AA:BB:CC:DD:EE:FF",
+        },
+    )
+    known = load_known_tvs(config)
+    assert known[0]["tv_id_hint"] == "ABC123"
+    assert known[0]["tv_mac"] == "AA:BB:CC:DD:EE:FF"
+
+    # Refresh with only MAC (partial rediscovery) - should preserve id_hint
+    remember_tvs(
+        config, {"tv_kind": "samsung", "tv_host": "192.168.0.55", "tv_mac": "aa:bb:cc:dd:ee:ff"}
+    )
+    known = load_known_tvs(config)
+    assert len(known) == 1
+    assert known[0]["tv_host"] == "192.168.0.55"
+    assert known[0]["tv_id_hint"] == "ABC123", "id_hint should be preserved from previous record"
+    assert known[0]["tv_mac"] == "aa:bb:cc:dd:ee:ff"
+
+
+def test_a_refresh_joining_two_records_leaves_one_and_keeps_others(tmp_path: Path) -> None:
+    config = tmp_path / "agent.toml"
+    other = {"tv_kind": "roku", "tv_host": "192.168.0.30", "tv_id_hint": "OTHER1"}
+    remember_tvs(
+        config,
+        {"tv_kind": "samsung", "tv_host": "192.168.0.12", "tv_mac": "AA:BB:CC:DD:EE:FF"},
+        other,
+        {"tv_kind": "samsung", "tv_host": "192.168.0.13", "tv_id_hint": "ABC123"},
+    )
+    assert len(load_known_tvs(config)) == 3
+
+    joined = {
+        "tv_kind": "samsung",
+        "tv_host": "192.168.0.55",
+        "tv_id_hint": "ABC123",
+        "tv_mac": "aa:bb:cc:dd:ee:ff",
+    }
+    remember_tvs(config, joined)
+
+    assert load_known_tvs(config) == [other, joined]
