@@ -20,11 +20,16 @@ import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
 
+    /** Android is rebuilding the activity, and hands it again the intent that first opened it. */
+    private boolean restoring;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Before super.onCreate, which builds the bridge.
         registerPlugin(FilesPlugin.class);
+        restoring = savedInstanceState != null;
         super.onCreate(savedInstanceState);
+        restoring = false;
         EdgeToEdge.enable(this);
         Bridge bridge = getBridge();
         if (bridge != null) {
@@ -48,7 +53,15 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         Bridge bridge = getBridge();
-        if (bridge == null || intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) {
+        if (bridge == null || intent == null) {
+            return;
+        }
+        String shareUrl = restoring ? null : ShareRules.shareUrl(bridge.getServerUrl(), intent);
+        if (shareUrl != null) {
+            bridge.getWebView().loadUrl(shareUrl);
+            return;
+        }
+        if (!Intent.ACTION_VIEW.equals(intent.getAction())) {
             return;
         }
         // App Links and launcher shortcuts: only addresses of the site are opened inside the app.
