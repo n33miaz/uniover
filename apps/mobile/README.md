@@ -26,8 +26,9 @@ npm test
 ```
 
 The APK is built in CI, not on developer machines: `npm ci`, `npm run sync` (copies `www/` and the resolved
-config into the Android project) and then Gradle in `android/`. `versionName` and `versionCode` come from the
-repository `VERSION` file.
+config into the Android project) and then Gradle in `android/`. `versionName` comes from the repository `VERSION`
+file. `versionCode` is that version times 2,000 plus the `appBuildNumber` Gradle property (the workflow run number),
+so a later build never has a lower code. `./gradlew testReleaseUnitTest` runs the JVM tests.
 
 Release signing uses `UNIOVER_APP_STORE_FILE`, `UNIOVER_APP_STORE_PASSWORD`, `UNIOVER_APP_KEY_ALIAS` and
 `UNIOVER_APP_KEY_PASSWORD` (Gradle properties or environment variables). Without them the APK is signed with the
@@ -40,6 +41,8 @@ debug key.
 | Site origin | `https://uniover.onrender.com` | `app.config.json` (`siteOrigin`) |
 | App id | `br.uniover.app` | `capacitor.config.js`, `android/app/build.gradle` |
 | User agent token | ` UniOverApp/<VERSION>` | `capacitor.config.js` (`android.appendUserAgent`) |
+| Passkeys in the WebView | `true` | `android/app/src/main/res/values/bools.xml` (`passkeys_in_webview`) |
+| Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
 
 Changing the origin also means updating the three addresses in `android/app/src/main/res/xml/shortcuts.xml`
 (Android accepts only literals there; the tests point out the mismatch). Changing the app id also means updating
@@ -48,4 +51,7 @@ Changing the origin also means updating the three addresses in `android/app/src/
 ## Not covered yet
 
 - App Links are only verified once the site publishes `/.well-known/assetlinks.json` for the signing certificate.
-- Passkeys inside a WebView need that same file plus WebView web authentication support.
+- Passkeys inside the app need that same file, plus a WebView version with web authentication support.
+  Android identifies an app to the server by its signing certificate (`android:apk-key-hash:<hash>`), not by the site
+  address: if a passkey is refused only inside the app, add that origin to the API's
+  `Modules:Identity:Passkeys:Origins`.
