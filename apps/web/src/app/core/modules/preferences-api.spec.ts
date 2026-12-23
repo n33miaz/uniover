@@ -1,4 +1,4 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { PreferencesApi } from './preferences-api';
@@ -148,14 +148,93 @@ describe('PreferencesApi', () => {
       http.expectOne(URL).flush({ title: 'em andamento' }, { status: 409, statusText: 'Conflict' });
       await expect(done).rejects.toBeDefined();
     });
+
+    it('strips extra fields from every entry and keeps the order of the list', async () => {
+      const home = [
+        { id: 'training', enabled: true, label: 'x' },
+        { id: 'tv', enabled: false, position: 9 },
+      ];
+      const done = api.save(5, home);
+      const request = http.expectOne(URL);
+      expect(request.request.body).toStrictEqual({
+        baseVersion: 5,
+        home: [
+          { id: 'training', enabled: true },
+          { id: 'tv', enabled: false },
+        ],
+      });
+      request.flush({ version: 6, updatedAt: null, home: [] });
+      await done;
+    });
+
+    it('sends an empty list as a list, not as the default', async () => {
+      const done = api.save(3, []);
+      const request = http.expectOne(URL);
+      expect(request.request.body).toStrictEqual({ baseVersion: 3, home: [] });
+      request.flush({ version: 4, updatedAt: null, home: [] });
+      await done;
+    });
+
+    it('rejects a successful save whose body is not preferences', async () => {
+      const done = api.save(1, null);
+      http.expectOne(URL).flush({ outra: 'coisa' });
+      await expect(done).rejects.toThrow();
+    });
+
+    it('passes along the soon modules released for every account', async () => {
+      const body = { version: 1, updatedAt: null, home: null, soonModules: ['health'] };
+      const done = api.get();
+      http.expectOne(URL).flush(body);
+      expect(await done).toEqual(body);
+    });
+
+    it.each([
+      ['an empty body', null],
+      ['a version that is not a number', { version: '1', home: null }],
+      ['a missing home', { version: 1 }],
+      ['a home that is not a list', { version: 1, home: {} }],
+    ])('rejects preferences with %s', async (_case, body) => {
+      const done = api.get();
+      http.expectOne(URL).flush(body);
+      await expect(done).rejects.toThrow();
+    });
+
+    it('hands the HTTP failure of a read to the caller', async () => {
+      const done = api.get();
+      http.expectOne(URL).flush({ title: 'x' }, { status: 503, statusText: 'Unavailable' });
+      await expect(done).rejects.toMatchObject({ status: 503 });
+    });
+
+    it('hands the HTTP failure of an install hint read to the caller', async () => {
+      const done = api.getInstallHint();
+      http.expectOne(HINT_URL).flush({ title: 'x' }, { status: 503, statusText: 'Unavailable' });
+      await expect(done).rejects.toMatchObject({ status: 503 });
+    });
+
+    it('drops the apps whose install hint answer is not an object', async () => {
+      const done = api.getInstallHint();
+      http.expectOne(HINT_URL).flush({ root: null, tv: 3, treino: { never: true } });
+      expect(await done).toStrictEqual({ treino: { dismissedAt: undefined, never: true } });
+    });
+
+    it.each([
+      ['empty', null],
+      ['a list', [1]],
+      ['a number', 7],
+    ])('reads no answers when the body of an install hint save is %s', async (_case, body) => {
+      const done = api.saveInstallHint({ root: { never: true } });
+      http.expectOne(HINT_URL).flush(body);
+      expect(await done).toEqual({});
+    });
   });
 
   it('fails like an offline call when the screen has no HTTP client, so the app keeps the local copy', async () => {
-    TestBed.configureTestingModule({});
+    TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: null }] });
     const api = TestBed.inject(PreferencesApi);
-    await expect(api.get()).rejects.toThrow();
-    await expect(api.save(0, null)).rejects.toThrow();
-    await expect(api.saveInstallHint({ root: { never: true } })).rejects.toThrow();
-    await expect(api.getInstallHint()).rejects.toThrow();
+    const offline = 'Sem cliente HTTP.';
+    await expect(api.get()).rejects.toThrow(offline);
+    await expect(api.save(0, null)).rejects.toThrow(offline);
+    await expect(api.saveInstallHint({ root: { never: true } })).rejects.toThrow(offline);
+    await expect(api.getInstallHint()).rejects.toThrow(offline);
   });
 });
