@@ -15,6 +15,7 @@ export type TvFailureKind =
   | 'adb-device-changed'
   | 'rate-limited'
   | 'cleanup-busy'
+  | 'schedule-changed'
   | 'shortcut-disabled'
   | 'unsupported'
   | 'not-found'
@@ -262,6 +263,14 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
           $localize`:@@tv.error.settings-unsupported:Esta TV não abre essa tela pelo app.`,
           null,
           'unavailable',
+        );
+      }
+      if (problem.kind === 'power-schedule-changed') {
+        return make(
+          'schedule-changed',
+          $localize`:@@tv.error.schedule-changed:O agendamento mudou. Confira e tente de novo.`,
+          null,
+          'unknown',
         );
       }
       return problem.kind === 'cleanup-in-progress'

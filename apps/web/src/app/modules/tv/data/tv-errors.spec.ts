@@ -155,6 +155,12 @@ describe('describeFailure', () => {
     expect(failure.message).toBe('Esta TV não abre essa tela pelo app.');
   });
 
+  it('says a schedule that changed (409) is not a missing app', () => {
+    const failure = describeFailure(http(409, 'power-schedule-changed'));
+    expect(failure.kind).toBe('schedule-changed');
+    expect(failure.message).toBe('O agendamento mudou. Confira e tente de novo.');
+  });
+
   it('maps 429 to one short text, keeping the Retry-After seconds for the wait', () => {
     const withWait = describeFailure(http(429, 'rate-limited', {}, { 'Retry-After': '7' }));
     expect(withWait.kind).toBe('rate-limited');

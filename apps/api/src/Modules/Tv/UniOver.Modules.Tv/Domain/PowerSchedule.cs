@@ -44,6 +44,14 @@ public sealed class PowerSchedule
         Version++;
     }
 
+    /// <summary>
+    /// A mesma pessoa repetiu o pedido que já está salvo (a resposta se perdeu): a versão que ela mandou é a de antes dele,
+    /// ou nenhuma quando era a criação.
+    /// </summary>
+    public bool IsRepeatOf(long? version, DateTimeOffset dueAtUtc, string timeZone, Guid requestedBy) =>
+        Status == Pending && (version ?? 0) == Version - 1
+        && DueAtUtc == dueAtUtc && TimeZone == timeZone && RequestedBy == requestedBy;
+
     public void Cancel(string reason, DateTimeOffset now)
     {
         Status = Cancelled;
@@ -63,14 +71,15 @@ public sealed class PowerSchedule
 
     /// <summary>
     /// Devolve a reserva à fila: nada foi enviado e o pedido volta a valer depois de <paramref name="retryAfter"/>. Até lá
-    /// <see cref="LeaseUntil"/> segura o pedido fora da fila (não bloqueia os das outras TVs).
+    /// <see cref="LeaseUntil"/> segura o pedido fora da fila (não bloqueia os das outras TVs). A versão volta à de antes de
+    /// <see cref="BeginDispatch"/>: o pedido é o mesmo que a pessoa vê, e ela pode cancelá-lo ou mudá-lo com o que tem na tela.
     /// </summary>
     public void ReleaseDispatch(DateTimeOffset now, TimeSpan retryAfter)
     {
         Status = Pending;
         LeaseUntil = now + retryAfter;
         UpdatedAt = now;
-        Version++;
+        Version--;
     }
 
     public void Finish(string result, DateTimeOffset now)

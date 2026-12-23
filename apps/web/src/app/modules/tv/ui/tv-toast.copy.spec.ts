@@ -25,6 +25,7 @@ const CASES: readonly (readonly [string, HttpErrorResponse, TvFailureContext?])[
   ['404', problem(404)],
   ['409 settings', problem(409, { type: 'https://uniover.app/problems/settings-unsupported' })],
   ['409 cleanup', problem(409, { type: 'https://uniover.app/problems/cleanup-in-progress' })],
+  ['409 schedule', problem(409, { type: 'https://uniover.app/problems/power-schedule-changed' })],
   ['409 shortcut', problem(409)],
   ['429', problem(429)],
   ['502 generic', problem(502)],
