@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  computed,
   inject,
   signal,
   viewChild,
@@ -27,8 +28,8 @@ const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
  * segundos, tela cheia, legendas) e Slides (anterior e próximo ocupando a tela, iniciar, ir ao slide, cronômetro). Música e
  * Vídeo dividem o volume (relativo: arrastar, ou os botões, que repetem segurando), o mudo e o parar. Embaixo, nos três, os
  * favoritos que o próprio PC deixa abrir. Os comandos de mídia saem por `sendMedia` e as teclas pela fila de entrada
- * compartilhada: os dois pelo mesmo `PcApi`, então o canal direto e a nuvem valem para tudo. Na Música, em cima, o "Tocando
- * agora" do Windows do PC, para um PC que o declara.
+ * compartilhada: os dois pelo mesmo `PcApi`, então o canal direto e a nuvem valem para tudo. Na Música e no
+ * Vídeo, em cima, o "Tocando agora" do Windows do PC, para um PC que o declara; na Música, o botão do meio segue essa leitura.
  */
 @Component({
   selector: 'app-pc-media-page',
@@ -69,14 +70,16 @@ const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
       [class.grow]="mode() === 'slides'"
       [attr.aria-labelledby]="'pc-mode-' + mode()"
     >
+      @if (mode() !== 'slides') {
+        <app-pc-now-playing />
+      }
       @switch (mode()) {
         @case ('music') {
-          <app-pc-now-playing />
           <app-pc-transport
             previousLabel="Faixa anterior"
             i18n-previousLabel="@@pc.media.previous"
-            toggleLabel="Tocar ou pausar"
-            i18n-toggleLabel="@@pc.media.play-pause"
+            [playing]="playing() === true"
+            [toggleLabel]="toggleLabel()"
             nextLabel="Próxima faixa"
             i18n-nextLabel="@@pc.media.next"
             (previous)="press('PREVIOUS')"
@@ -159,6 +162,13 @@ export class MediaPage {
   }
 
   private readonly nowPlaying = viewChild(PcNowPlayingPanel);
+  protected readonly playing = computed(() => this.nowPlaying()?.isPlaying() ?? null);
+  /** O nome do botão do meio diz o que o toque faz; sem saber se toca, diz as duas coisas. */
+  protected readonly toggleLabel = computed(() => {
+    const playing = this.playing();
+    if (playing === null) return $localize`:@@pc.media.play-pause:Tocar ou pausar`;
+    return playing ? $localize`:@@pc.media.pause:Pausar` : $localize`:@@pc.media.play:Tocar`;
+  });
 
   protected press(action: PcMediaAction): void {
     tick();

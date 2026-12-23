@@ -42,18 +42,27 @@ export function appLabel(app: string): string {
   template: `
     @if (store.supportsNowPlaying()) {
       <section class="now" aria-labelledby="pc-now-playing-heading" [attr.aria-live]="'polite'">
-        <h2 id="pc-now-playing-heading" class="heading">{{ heading() }}</h2>
-        @if (playing(); as track) {
-          @if (track.title) {
-            <p class="title">{{ track.title }}</p>
+        <span class="art" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path
+              [attr.d]="'M9 17.5V6l10-2v11.5M4 17.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M14 15.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0'"
+            />
+          </svg>
+        </span>
+        <div class="about">
+          <h2 id="pc-now-playing-heading" class="heading">{{ heading() }}</h2>
+          @if (playing(); as track) {
+            @if (track.title) {
+              <p class="title">{{ track.title }}</p>
+            }
+            @if (track.artist) {
+              <p class="artist">{{ track.artist }}</p>
+            }
+            @if (source(); as name) {
+              <p class="app">{{ name }}</p>
+            }
           }
-          @if (track.artist) {
-            <p class="artist">{{ track.artist }}</p>
-          }
-          @if (source(); as name) {
-            <p class="app">{{ name }}</p>
-          }
-        }
+        </div>
       </section>
     }
   `,
@@ -63,13 +72,35 @@ export function appLabel(app: string): string {
     }
     .now {
       display: flex;
-      flex-direction: column;
-      gap: var(--space-1);
-      padding: var(--space-3) var(--space-4);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-      background: var(--a-surface);
+      align-items: center;
+      gap: var(--space-3);
+      min-width: 0;
       color: var(--a-ink);
+    }
+    .art {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: 58px;
+      height: 58px;
+      border-radius: var(--radius);
+      background: var(--a-accent-soft);
+      color: var(--a-accent-ink);
+    }
+    .art svg {
+      width: 28px;
+      height: 28px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .about {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: 2px;
       min-width: 0;
     }
     .heading {
@@ -122,6 +153,14 @@ export class PcNowPlayingPanel {
     }
   });
   protected readonly source = computed(() => appLabel(this.playing()?.app ?? ''));
+
+  /** Toca (`true`), está pausado ou parado (`false`), ou não se sabe (`null`: nada tocando, PC fora ou ainda sem leitura). */
+  readonly isPlaying = computed<boolean | null>(() => {
+    if (!this.store.canSend()) return null;
+    const status = this.playing()?.status;
+    if (status === 'playing') return true;
+    return status === 'paused' || status === 'stopped' ? false : null;
+  });
 
   private reading = false;
   private soonTimer: ReturnType<typeof setTimeout> | null = null;

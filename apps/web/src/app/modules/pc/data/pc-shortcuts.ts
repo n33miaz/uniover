@@ -137,18 +137,8 @@ export const SHORTCUTS: readonly PcShortcut[] = [
 /** Quantos atalhos cabem em "Fixados". */
 export const MAX_PINNED = 12;
 
-/** Os fixados de quem ainda não escolheu: os que mais se usa sem teclado físico. */
-export const DEFAULT_PINNED: readonly string[] = [
-  'copy',
-  'paste',
-  'cut',
-  'undo',
-  'select-all',
-  'switch-window',
-  'task-view',
-  'show-desktop',
-  'close-window',
-];
+/** Os fixados de quem ainda não escolheu: uma fileira só, com o que mais se usa sem teclado físico. */
+export const DEFAULT_PINNED: readonly string[] = ['copy', 'paste', 'screenshot', 'lock'];
 
 const BY_ID = new Map(SHORTCUTS.map((shortcut) => [shortcut.id, shortcut]));
 

@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  InjectionToken,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
 import type { PcFailure, PcFailureKind } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
@@ -28,8 +35,14 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
   'key-unsupported',
 ]);
 
+/** O lugar dos arquivos na Transferência: desligado enquanto o app não envia nem recebe arquivos (nada aparece sobre eles). */
+export const PC_TRANSFER_FILES = new InjectionToken<boolean>('PC_TRANSFER_FILES', {
+  providedIn: 'root',
+  factory: () => false,
+});
+
 /**
- * Área de transferência do PC, nos dois sentidos e sempre a pedido: a leitura mostra o texto copiado no PC
+ * Transferência com o PC, nos dois sentidos e sempre a pedido, num cartão só: a leitura mostra o texto copiado no PC
  * (com o botão de copiar para o celular), e "Enviar ao PC" põe o texto escrito aqui na área do PC, pronto para colar. Só texto.
  * O que passa por aqui pode ser uma senha: fica só na memória desta tela, nunca é guardado, e some ao sair dela ou em
  * "Limpar". O texto compartilhado de outro app só enche a caixa: quem envia é o toque da pessoa. Só existe para um PC que declarou `pc.clipboard.v1`.
@@ -39,54 +52,41 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.supportsClipboard()) {
-      @if (store.capabilities().includes('pc.clipboard.read.v1')) {
-        <section class="block" aria-labelledby="pc-clipboard-from">
-          <h2 id="pc-clipboard-from" i18n="@@pc.clipboard.from-pc">Área de transferência do PC</h2>
+      <section class="card" aria-labelledby="pc-clipboard-text">
+        <h2 id="pc-clipboard-text" i18n="@@pc.transfer.text">Texto</h2>
+        <textarea
+          class="text"
+          rows="3"
+          placeholder="Digite ou cole aqui"
+          i18n-placeholder="@@pc.transfer.placeholder"
+          aria-label="Texto para a área de transferência do PC"
+          i18n-aria-label="@@pc.clipboard.write-label"
+          [attr.maxlength]="max"
+          [value]="draft()"
+          (input)="onDraft($event)"
+        ></textarea>
+        <div class="row">
           <button
             type="button"
-            class="ui-btn"
-            [attr.data-action]="'read'"
-            [disabled]="!store.canSend() || busy()"
-            (click)="read()"
+            class="ui-btn primary"
+            [attr.data-action]="'write'"
+            [disabled]="!store.canSend() || busy() || !draftFits()"
+            (click)="write()"
           >
-            <span i18n="@@pc.clipboard.read">Ler área de transferência do PC</span>
+            <span i18n="@@pc.clipboard.write">Enviar ao PC</span>
           </button>
-          @if (fromPc(); as text) {
-            <textarea
-              class="text"
-              readonly
-              rows="4"
-              aria-label="Texto da área de transferência do PC"
-              i18n-aria-label="@@pc.clipboard.read-label"
-              [value]="text"
-            ></textarea>
-            <div class="row">
-              <button
-                type="button"
-                class="ui-btn"
-                [attr.data-action]="'copy'"
-                (click)="copyHere(text)"
-              >
-                <span i18n="@@pc.clipboard.copy-here">Copiar neste aparelho</span>
-              </button>
-              <button type="button" class="ui-btn" [attr.data-action]="'forget'" (click)="forget()">
-                <span i18n="@@pc.clipboard.forget">Limpar</span>
-              </button>
-            </div>
-          } @else if (emptyOnPc()) {
-            <p class="hint" i18n="@@pc.clipboard.empty">
-              A área de transferência do PC não tem texto.
-            </p>
+          @if (canRead()) {
+            <button
+              type="button"
+              class="ui-btn"
+              [attr.data-action]="'read'"
+              [disabled]="!store.canSend() || busy()"
+              (click)="read()"
+            >
+              <span i18n="@@pc.transfer.read">Ler do PC</span>
+            </button>
           }
-        </section>
-      } @else {
-        <p class="hint" i18n="@@pc.clipboard.read-unavailable">
-          A leitura da área de transferência do PC está indisponível.
-        </p>
-      }
-
-      <section class="block" aria-labelledby="pc-clipboard-to">
-        <h2 id="pc-clipboard-to" i18n="@@pc.clipboard.to-pc">Enviar texto ao PC</h2>
+        </div>
         @if (canPaste) {
           <button
             type="button"
@@ -98,29 +98,44 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
             <span i18n="@@pc.clipboard.paste-send">Colar do celular e enviar</span>
           </button>
         }
-        <p id="pc-clipboard-draft-hint" class="hint" i18n="@@pc.clipboard.draft-hint">
-          Digite ou cole texto da área de transferência deste aparelho.
-        </p>
-        <textarea
-          class="text"
-          rows="4"
-          aria-label="Texto para a área de transferência do PC"
-          i18n-aria-label="@@pc.clipboard.write-label"
-          aria-describedby="pc-clipboard-draft-hint"
-          [attr.maxlength]="max"
-          [value]="draft()"
-          (input)="onDraft($event)"
-        ></textarea>
-        <button
-          type="button"
-          class="ui-btn"
-          [attr.data-action]="'write'"
-          [disabled]="!store.canSend() || busy() || !draftFits()"
-          (click)="write()"
-        >
-          <span i18n="@@pc.clipboard.write">Enviar ao PC</span>
-        </button>
+        @if (!canRead()) {
+          <p class="hint" i18n="@@pc.clipboard.read-unavailable">
+            A leitura da área de transferência do PC está indisponível.
+          </p>
+        } @else if (fromPc(); as text) {
+          <textarea
+            class="text"
+            readonly
+            rows="4"
+            aria-label="Texto da área de transferência do PC"
+            i18n-aria-label="@@pc.clipboard.read-label"
+            [value]="text"
+          ></textarea>
+          <div class="row">
+            <button
+              type="button"
+              class="ui-btn"
+              [attr.data-action]="'copy'"
+              (click)="copyHere(text)"
+            >
+              <span i18n="@@pc.clipboard.copy-here">Copiar neste aparelho</span>
+            </button>
+            <button type="button" class="ui-btn" [attr.data-action]="'forget'" (click)="forget()">
+              <span i18n="@@pc.clipboard.forget">Limpar</span>
+            </button>
+          </div>
+        } @else if (emptyOnPc()) {
+          <p class="hint" role="status" i18n="@@pc.clipboard.empty">
+            A área de transferência do PC não tem texto.
+          </p>
+        }
       </section>
+
+      @if (files) {
+        <section class="card" [attr.data-section]="'files'" aria-labelledby="pc-transfer-files">
+          <h2 id="pc-transfer-files" i18n="@@pc.transfer.files">Arquivos</h2>
+        </section>
+      }
 
       @if (notice(); as text) {
         <p class="ui-notice" role="status">{{ text }}</p>
@@ -140,10 +155,14 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
       flex-direction: column;
       gap: var(--space-4);
     }
-    .block {
+    .card {
       display: flex;
       flex-direction: column;
-      gap: var(--space-2);
+      gap: var(--space-3);
+      padding: var(--space-4);
+      border: 1px solid var(--a-line);
+      border-radius: var(--radius);
+      background: var(--a-surface);
     }
     h2 {
       margin: 0;
@@ -164,9 +183,19 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
       outline: 3px solid var(--a-accent);
       outline-offset: 2px;
     }
+    .text::placeholder {
+      color: var(--a-ink3);
+      opacity: 1;
+    }
+    /* Dois botões iguais lado a lado; um sozinho toma a linha. */
     .row {
-      display: flex;
+      display: grid;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
       gap: var(--space-2);
+    }
+    .row .ui-btn {
+      padding: 0 var(--space-2);
     }
     .hint {
       margin: 0;
@@ -178,6 +207,10 @@ export class ClipboardPage {
   protected readonly store = inject(PcStore);
   protected readonly max = PC_CLIPBOARD_MAX;
   protected readonly canPaste = typeof navigator.clipboard?.readText === 'function';
+  protected readonly files = inject(PC_TRANSFER_FILES);
+  protected readonly canRead = computed(() =>
+    this.store.capabilities().includes('pc.clipboard.read.v1'),
+  );
   protected readonly busy = signal(false);
   /** O texto que veio do PC: só na memória desta tela. */
   protected readonly fromPc = signal<string | null>(null);
