@@ -73,6 +73,11 @@ public static class TvCommandNames
     /// <summary>O administrador revogou uma chave dos Atalhos do iPhone. O detalhe é o nome da chave.</summary>
     public const string SiriTokenRevoke = "tv.siri.revoke";
 
+    /// <summary>The owner created or revoked a link that shares the TV, or an account accepted one. The detail is the id of the link, never the secret.</summary>
+    public const string ShareCreate = "tv.share.create";
+    public const string ShareRevoke = "tv.share.revoke";
+    public const string ShareAccept = "tv.share.accept";
+
     /// <summary>Uma chave dos Atalhos pediu o que não tinha direito (ação fora da lista, outra TV ou permissão perdida). O detalhe é a ação pedida e o motivo.</summary>
     public const string SiriDenied = "tv.siri.denied";
 }

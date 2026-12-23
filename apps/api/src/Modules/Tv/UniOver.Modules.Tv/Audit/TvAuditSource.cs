@@ -43,6 +43,9 @@ internal static class TvAuditNormalizer
         TvCommandNames.SiriTokenCreate,
         TvCommandNames.SiriTokenRevoke,
         TvCommandNames.SiriDenied,
+        TvCommandNames.ShareCreate,
+        TvCommandNames.ShareRevoke,
+        TvCommandNames.ShareAccept,
         TvCommandNames.AuditLimit,
     ];
 

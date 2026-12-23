@@ -32,7 +32,10 @@ internal sealed record UpdateTvRequest(string? AgentSlug, string? Name, bool? Al
     bool? FocusModeEnabled = null, bool? ShortAnimationsEnabled = null, IReadOnlyList<string?>? RestrictedBackgroundPackages = null,
     bool? FocusClosesBackground = null, IReadOnlyList<string?>? FocusPackages = null,
     bool? AutoMaintenanceEnabled = null);
-internal sealed record TvMembersResponse(IReadOnlyList<Guid> UserIds);
+internal sealed record TvMemberName(Guid UserId, string DisplayName);
+
+/// <summary>The people this TV was given to, and nobody else. An account that no longer exists has an id and no name.</summary>
+internal sealed record TvMembersResponse(IReadOnlyList<Guid> UserIds, IReadOnlyList<TvMemberName> Members);
 internal sealed record UpdateTvMembersRequest(IReadOnlyList<Guid>? UserIds);
 
 /// <summary>Uma limpeza como o administrador a vê em Sistema: o que fez, o que pulou e por quê (<c>Reason</c> é um código).</summary>
@@ -58,7 +61,7 @@ internal sealed record TvAppsResponse(IReadOnlyList<TvAppOption> Items);
 internal sealed class ManageTvsHandler(
     TvDbContext db, IAgentDirectory agents, IAgentPresenceReader presence, TimeProvider time, ITvCommandAudit audit,
     ITvCleanupSettingsPublisher cleanupPublisher, TvLinkWatcher watcher, ITvAgentResolver resolver,
-    TvLinkedAgents linked, IEventBus? events = null)
+    TvLinkedAgents linked, IAccountDirectory accounts, IEventBus? events = null)
 {
     /// <summary>The TVs the account sees. The PC is named only on the ones it owns.</summary>
     public async Task<TvListResponse> ListAsync(IReadOnlyList<TvTarget> visible, IReadOnlyCollection<Guid> owned, CancellationToken cancellationToken)
@@ -286,6 +289,7 @@ internal sealed class ManageTvsHandler(
         await db.CleanupReports.Where(report => report.TvId == id).ExecuteDeleteAsync(cancellationToken);
         await db.TvMemberConversions.Where(conversion => conversion.TvId == id).ExecuteDeleteAsync(cancellationToken);
         await db.TvMemberRemovals.Where(removal => removal.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.TvShareLinks.Where(link => link.TvId == id).ExecuteDeleteAsync(cancellationToken);
         db.TvMembers.RemoveRange(members);
         db.Tvs.Remove(tv);
         await PublishAccessRemovedAsync(tv.AgentSlug, null, cancellationToken);
@@ -378,7 +382,13 @@ internal sealed class ManageTvsHandler(
         }
 
         var users = await db.TvMembers.AsNoTracking().Where(m => m.TvId == id).OrderBy(m => m.UserId).Select(m => m.UserId).ToListAsync(cancellationToken);
-        return new TvMembersResponse(users);
+        return await WithNamesAsync(users, cancellationToken);
+    }
+
+    private async Task<TvMembersResponse> WithNamesAsync(List<Guid> members, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<AccountName> names = members.Count == 0 ? [] : await accounts.NamesAsync(members, cancellationToken);
+        return new TvMembersResponse(members, [.. names.Select(n => new TvMemberName(n.UserId, n.DisplayName))]);
     }
 
     public async Task<TvMembersResponse?> ReplaceMembersAsync(Guid id, IReadOnlyList<Guid>? userIds, CancellationToken cancellationToken) =>
@@ -432,7 +442,7 @@ internal sealed class ManageTvsHandler(
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return (new TvMembersResponse([.. userIds.Order()]), false);
+        return (await WithNamesAsync([.. userIds.Order()], cancellationToken), false);
     }
 
     /// <summary>Publica na outbox (sem salvar: o commit é o da mudança) que pessoas perderam a TV deste computador no canal direto.</summary>

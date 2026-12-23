@@ -96,7 +96,20 @@ public sealed class TvModuleOptions
 
     public int ConversionRetryMaxSeconds { get; set; } = 60;
 
+    /// <summary>How long a link that shares a TV can be accepted.</summary>
+    public int ShareLinkHours { get; set; } = 48;
+
+    /// <summary>How many links of one TV may wait to be accepted at the same time.</summary>
+    public int MaxShareLinksPerTv { get; set; } = 5;
+
+    /// <summary>How many days a link that ended (expired, used or revoked) is still kept.</summary>
+    public int ShareLinkRetentionDays { get; set; } = 30;
+
     public SseStreamOptions Sse { get; set; } = new();
+
+    public TimeSpan ShareLinkLifetime => TimeSpan.FromHours(ShareLinkHours);
+
+    public TimeSpan ShareLinkRetention => TimeSpan.FromDays(ShareLinkRetentionDays);
 
     public TimeSpan ConversionRetry => TimeSpan.FromSeconds(ConversionRetrySeconds);
 
@@ -144,6 +157,9 @@ public sealed class TvModuleOptions
             && options.ConversionRetrySeconds is >= 1 and <= 60
             && options.ConversionRetryMaxSeconds >= options.ConversionRetrySeconds
             && options.ConversionRetryMaxSeconds <= 3600
+            && options.ShareLinkHours is >= 1 and <= 30 * 24
+            && options.MaxShareLinksPerTv is >= 1 and <= 100
+            && options.ShareLinkRetentionDays is >= 1 and <= 3650
             && options.Sse.IsValid();
     }
 }

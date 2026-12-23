@@ -50,7 +50,7 @@ Nesta ordem. Cada etapa sobe sozinha e ninguém perde uma TV que usa hoje. `GET 
 (`Tv/Features/Access/TvAccess.cs`) já devolve as TVs de cada conta pedida e serve de comparação: guardar a resposta de
 todas as contas antes de cada etapa.
 
-As etapas a, b, c e d e a parte 1 da etapa e estão no código. O texto do contexto acima descreve a `develop` de antes delas.
+As etapas a, b, c e d e as partes 1 e 2 da etapa e estão no código. O texto do contexto acima descreve a `develop` de antes delas.
 
 **a. Só os próprios PCs (ponto 5).** Vem primeiro porque, sem isso, cada filiação criada na etapa b deixaria a conta
 procurar TVs no PC de outra pessoa e movê-las. Junto entra a parte do ponto 1 sobre mover: o PC novo tem de ser da mesma
@@ -120,10 +120,21 @@ TV que não é da conta responde como hoje responde a TV que a conta não vê.
 - Desfazer: voltar a versão. As rotas voltam a ser só do administrador e as TVs continuam como estão.
 - **Parte 1, a API: feita.** Uma conferência só (`Tv/Features/Selection/TvOwnerAccess.cs`), sobre a mesma pergunta de posse
   da etapa d, vale para toda rota que cuida de uma TV. O papel só escolhe a confirmação: passkey (`tv.bind-agent`) para o
-  administrador, senha (`devices.pair-self`) para as outras contas. Falta compartilhar por link (parte 2) e a tela (parte 3).
+  administrador, senha (`devices.pair-self`) para as outras contas.
+- **Parte 2, compartilhar por link: feita na API** (`Tv/Features/Sharing/TvShareLinks.cs`). Falta a tela (parte 3).
+  - O dono cria o link com a mesma confirmação de mudar membros. O segredo (256 bits) aparece só na resposta da criação; o
+    banco guarda o SHA-256. O link vale uma vez, por 48 h, e cada TV tem no máximo 5 esperando
+    (`Modules__Tv__ShareLinkHours`, `Modules__Tv__MaxShareLinksPerTv`). Links encerrados somem 30 dias depois
+    (`Modules__Tv__ShareLinkRetentionDays`).
+  - Quem abre o link entra com a própria conta, precisa do módulo da TV e aceita. O servidor confere de novo que quem criou
+    ainda é dono da TV, gasta o link e cria a filiação na mesma transação. A marca de retirada da conta é apagada.
+  - Link desconhecido, usado, vencido, cancelado, de quem não é mais dono ou aceito por quem o criou: a mesma resposta (410).
+    Quem já é membro recebe sucesso, e o link é gasto.
+  - `GET /tvs/{id}/members` devolve ao dono o nome dos membros daquela TV, e de mais ninguém.
+  - Desfazer: voltar a versão. As filiações aceitas continuam; a tabela `tv.tv_share_links` fica sem uso.
 - O administrador continua confirmando com a passkey toda mudança que já a pedia, inclusive renomear e ajustar a própria TV.
   A posse é conferida antes da confirmação.
-- Até existir o link aceito da parte 2, o dono que não é administrador só retira pessoas da própria TV. Um id que ainda não
+- Em `PUT /tvs/{id}/members`, o dono que não é administrador só retira pessoas da própria TV; para acrescentar, usa o link. Um id que ainda não
   é membro recusa o pedido inteiro (400), nada é gravado, e a resposta é a mesma para uma conta que existe e para um id que
   não existe.
 - A TV que não é da conta, compartilhada ou não, responde nas rotas de dono o mesmo 404 de um id que não existe. As duas
@@ -137,6 +148,8 @@ TV que não é da conta responde como hoje responde a TV que a conta não vê.
 | `DELETE /tvs/{id}` | administrador que vê a TV, passkey | conta dona, com confirmação |
 | `PUT /tvs/{id}/members` | administrador que vê a TV, passkey | conta dona, com confirmação; só o administrador acrescenta pessoas, as outras contas só retiram |
 | `GET /tvs/{id}/members`, `cleanup-reports`, `apps`, `focus-catalog` | administrador que vê a TV | conta dona |
+| `POST` e `GET /tvs/{id}/share-links`, `DELETE /tvs/{id}/share-links/{linkId}` | não existiam | conta dona; criar pede confirmação |
+| `POST /share-links/accept` | não existia | conta com o módulo, com o segredo do link |
 | `POST /adb/rebind` e `/livre*`, menos `/livre/sleep` | administrador que vê a TV | conta dona |
 | `POST` e `PUT /layout` | administrador dono da TV | conta dona |
 | `POST /livre/sleep` | `tv:control`; só o administrador instala o launcher | `tv:control`; só a conta dona instala o launcher |
@@ -166,9 +179,8 @@ permitir que o dono exclua a própria TV, mesmo sendo a única.
   seguem a TV padrão; `IAccountRoleDirectory` só responde conta a conta.
 - **Rotas que hoje confiam no papel.** Além das citadas, membros, relatórios de limpeza, apps, catálogo do Modo Foco
   (`ManageTvs.cs`) e `POST /pair` precisam conferir a posse nas etapas d e e.
-- **Com quem compartilhar (decidido; parte 2 da etapa e).** Só o administrador lista contas (`GET /guests`). O dono que não é
-  administrador pode compartilhar pela decisão, mas não tem como escolher a pessoa. Ele
-  compartilha por um link ou código de uso único que a outra pessoa aceita, e a lista de contas nunca aparece.
+- **Com quem compartilhar (decidido e feito na parte 2 da etapa e).** O dono compartilha por um link de uso único que a outra
+  pessoa aceita, e a lista de contas nunca aparece. Só o administrador lista contas (`GET /guests`).
 - **Confirmação do convidado (decidido).** Renomear e ajustar a própria TV não pedem confirmação, como renomear o próprio
   PC. Adicionar, mover, excluir e mudar membros pedem a senha. O administrador segue com a passkey em todas elas.
 - **TV de conta desativada.** Se o dono é retirado, o administrador não herda a TV: os membros continuam usando e

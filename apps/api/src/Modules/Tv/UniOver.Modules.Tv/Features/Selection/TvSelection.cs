@@ -103,6 +103,8 @@ internal static class TvSelectionEndpointFilter
             || path.StartsWith("/api/v1/tv/config", StringComparison.Ordinal)
             || path.StartsWith("/api/v1/tv/tvs", StringComparison.Ordinal)
             || string.Equals(path.TrimEnd('/'), "/api/v1/tv/permission", StringComparison.Ordinal)
+            // Who accepts a link may not see any TV yet.
+            || path.StartsWith("/api/v1/tv/share-links", StringComparison.Ordinal)
             || path.StartsWith("/api/v1/tv/siri", StringComparison.Ordinal)))
         {
             return await next(context);

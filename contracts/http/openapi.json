@@ -43,6 +43,20 @@
         ],
         "type": "object"
       },
+      "AcceptTvShareLinkRequest": {
+        "properties": {
+          "secret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "secret"
+        ],
+        "type": "object"
+      },
       "AccountPreferencesResponse": {
         "properties": {
           "home": {
@@ -8799,8 +8813,30 @@
         ],
         "type": "object"
       },
+      "TvMemberName": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName"
+        ],
+        "type": "object"
+      },
       "TvMembersResponse": {
         "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/TvMemberName"
+            },
+            "type": "array"
+          },
           "userIds": {
             "items": {
               "format": "uuid",
@@ -8810,7 +8846,8 @@
           }
         },
         "required": [
-          "userIds"
+          "userIds",
+          "members"
         ],
         "type": "object"
       },
@@ -8840,6 +8877,79 @@
           "SETTINGS",
           null
         ]
+      },
+      "TvShareAccepted": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tvId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tvId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "TvShareLinkCreated": {
+        "properties": {
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "secret",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "TvShareLinkList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TvShareLinkSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "TvShareLinkSummary": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object"
       },
       "TvShortcut": {
         "properties": {
@@ -24749,6 +24859,61 @@
         ]
       }
     },
+    "/api/v1/tv/share-links/accept": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AcceptTvShareLinkRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TvShareAccepted"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "410": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Gone"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "TvShareLinksEndpoint"
+        ]
+      }
+    },
     "/api/v1/tv/shortcuts": {
       "get": {
         "responses": {
@@ -25869,6 +26034,136 @@
         ]
       }
     },
+    "/api/v1/tv/tvs/{id}/share-links": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TvShareLinkList"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "TvShareLinksEndpoint"
+        ]
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TvShareLinkCreated"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "TvShareLinksEndpoint"
+        ]
+      }
+    },
+    "/api/v1/tv/tvs/{id}/share-links/{linkId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "linkId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "TvShareLinksEndpoint"
+        ]
+      }
+    },
     "/api/v1/tv/wake": {
       "post": {
         "responses": {
@@ -26015,6 +26310,9 @@
     },
     {
       "name": "ManageTvsEndpoint"
+    },
+    {
+      "name": "TvShareLinksEndpoint"
     },
     {
       "name": "PermissionEndpoint"
