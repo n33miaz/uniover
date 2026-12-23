@@ -50,6 +50,42 @@ describe('problemFrom', () => {
     expect(problemFrom(502, null, null).kind).toBe('');
     expect(problemFrom(502, 'texto', null).message).toBe('HTTP 502');
   });
+
+  it('drops trailing slashes, query and fragment from the type', () => {
+    for (const suffix of ['/', '///', '?a=/b', '#c/d', '/?a=1#c', '#c?a=1']) {
+      const type = `https://uniover.app/problems/login-locked${suffix}`;
+      expect(problemFrom(429, { type }, null).kind).toBe('login-locked');
+    }
+  });
+
+  it('falls back when type, title, code or action is not a string', () => {
+    for (const value of [7, true, null, {}, ['x']]) {
+      const problem = problemFrom(
+        500,
+        { type: value, title: value, code: value, action: value },
+        null,
+      );
+      expect(problem.kind).toBe('');
+      expect(problem.message).toBe('HTTP 500');
+      expect(problem.code).toBeNull();
+      expect(problem.action).toBeNull();
+    }
+  });
+
+  it('keeps only arrays of strings in the field errors', () => {
+    const errors = {
+      email: ['a', 1, null, {}, ['b'], 'c'],
+      empty: [2, false],
+      text: 'x',
+      count: 3,
+      nested: { a: ['x'] },
+      none: null,
+    };
+    expect(problemFrom(400, { errors }, null).fieldErrors).toEqual({
+      email: ['a', 'c'],
+      empty: [],
+    });
+  });
 });
 
 describe('isStepUpRequired', () => {
@@ -85,6 +121,11 @@ describe('isPermissionDenied', () => {
     );
   });
 
+  it('leaves out a forbidden type that carries the step-up code', () => {
+    const problem = new ApiProblem(403, 'forbidden', 'x', 'step_up_required');
+    expect(isPermissionDenied(problem)).toBe(false);
+  });
+
   it('leaves out every status other than 403', () => {
     expect(isPermissionDenied(new ApiProblem(401, 'forbidden', 'x'))).toBe(false);
     expect(isPermissionDenied(new ApiProblem(404, 'not-found', 'x'))).toBe(false);
@@ -104,9 +145,19 @@ describe('parseRetryAfter', () => {
     expect(parseRetryAfter('Sun, 18 Oct 2026 12:01:00 GMT', now)).toBe(60);
   });
 
+  it('clamps negative seconds and past HTTP dates to 1', () => {
+    const now = Date.parse('2026-10-18T12:00:00Z');
+    expect(parseRetryAfter('-1', now)).toBe(1);
+    expect(parseRetryAfter('-120.5', now)).toBe(1);
+    expect(parseRetryAfter('Sun, 18 Oct 2026 11:59:00 GMT', now)).toBe(1);
+  });
+
   it('returns null when absent or unreadable', () => {
     expect(parseRetryAfter(null)).toBeNull();
+    expect(parseRetryAfter('')).toBeNull();
     expect(parseRetryAfter('em breve')).toBeNull();
+    expect(parseRetryAfter('Infinity')).toBeNull();
+    expect(parseRetryAfter('NaN')).toBeNull();
   });
 });
 
