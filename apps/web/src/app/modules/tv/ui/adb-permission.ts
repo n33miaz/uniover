@@ -1,5 +1,6 @@
 import { Component, DestroyRef, effect, inject, untracked } from '@angular/core';
 import { TvAdbPermission } from '../data/tv-adb-permission';
+import { TvNoticeBoard } from '../data/tv-notice-board';
 import { TvStore } from '../data/tv-store';
 
 /**
@@ -20,6 +21,18 @@ import { TvStore } from '../data/tv-store';
 export class AdbPermissionNotice {
   protected readonly permission = inject(TvAdbPermission);
   private readonly store = inject(TvStore);
+  private readonly board = inject(TvNoticeBoard);
+  protected readonly sheetShows = this.board.claim('permission-sheet', () =>
+    this.permission.sheetOpen() ? 'action' : null,
+  );
+  protected readonly waitShows = this.board.claim('permission-wait', () =>
+    this.permission.waiting() ? 'action' : null,
+  );
+  protected readonly noteShows = this.board.claim('permission-note', () =>
+    !this.permission.waiting() && (this.permission.done() || this.permission.cleared())
+      ? 'info'
+      : null,
+  );
 
   constructor() {
     // O estado do agente só vale com a conexão em dia: um estado guardado (sem rede) não diz o que a TV pensa agora.

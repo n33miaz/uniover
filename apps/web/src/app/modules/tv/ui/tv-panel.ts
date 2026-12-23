@@ -11,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
+import { TvNoticeBoard } from '../data/tv-notice-board';
 import { TvStore } from '../data/tv-store';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
@@ -86,6 +87,11 @@ export class TvPanel {
   private dragFrom: number | null = null;
 
   constructor() {
+    // The panel covers the screen: while it has a notice, the ones behind it wait.
+    inject(TvNoticeBoard).claim('panel', () => {
+      const notice = this.store.notice();
+      return notice && (notice.kind === 'error' ? 'error' : 'info');
+    });
     this.store.clearNotice();
     afterNextRender(() => this.dialog().nativeElement.showModal());
     // O painel sai do DOM pela página (sem `close()`), então o navegador não devolve o foco sozinho.

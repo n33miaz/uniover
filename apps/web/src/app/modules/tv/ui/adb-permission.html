@@ -1,20 +1,20 @@
-@if (permission.waiting()) {
+@if (permission.waiting() && waitShows()) {
   <p class="notice" role="status" [animate.leave]="'notice-leave'">
     <span class="ui-spinner" aria-hidden="true"></span>
     <span i18n="@@tv.adb.waiting">Aceite na TV e marque Sempre permitir</span>
   </p>
-} @else if (permission.done()) {
+} @else if (!permission.waiting() && permission.done() && noteShows()) {
   <p class="notice done" role="status" [animate.leave]="'notice-leave'">
     <span i18n="@@tv.adb.done">Pronto: a TV liberou o UniOver</span>
   </p>
-} @else if (permission.cleared()) {
+} @else if (!permission.waiting() && permission.cleared() && noteShows()) {
   <!-- O registro foi apagado porque a TV mudou: um recado calmo, nunca em silêncio. -->
   <p class="notice" role="status" [animate.leave]="'notice-leave'">
     <span i18n="@@tv.adb.cleared">Permissão apagada: a TV mudou. Será pedida de novo.</span>
   </p>
 }
 
-@if (permission.sheetOpen()) {
+@if (permission.sheetOpen() && sheetShows()) {
   <section
     class="sheet"
     role="region"
