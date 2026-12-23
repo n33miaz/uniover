@@ -22,6 +22,7 @@ import { QrLoginPanel } from './qr/qr-login-panel';
 import { AuthService } from './auth.service';
 import { createCountdown, describeWait, formatCountdown } from './countdown';
 import { SessionState } from '../session/session-state';
+import { SignOutMark } from './sign-out-mark';
 import { safeNextUrl } from './next-url';
 import { GoogleMark } from './google-mark';
 import { ThemeToggle } from './theme-toggle';
@@ -35,6 +36,7 @@ type LoginError =
   | 'locked'
   | 'rate-limited'
   | 'paused'
+  | 'sign-out-pending'
   | 'factor-required'
   | 'factor-invalid';
 
@@ -64,6 +66,7 @@ type LoginError =
 export class LoginPage {
   private readonly auth = inject(AuthService);
   private readonly session = inject(SessionState);
+  private readonly signOut = inject(SignOutMark);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly doc = inject(DOCUMENT);
@@ -115,8 +118,11 @@ export class LoginPage {
   );
 
   protected readonly banner = computed<AuthBanner | null>(() => {
-    // A sessão que acabou por pausa já chega aqui avisada: o aviso vale até a pessoa tentar entrar de novo.
-    const error = this.error() ?? (this.session.paused() ? 'paused' : null);
+    // A sessão que acabou por pausa, ou sem o servidor confirmar a saída, já chega aqui avisada: o aviso vale até a
+    // pessoa tentar entrar de novo (e o da saída some sozinho quando o servidor confirma).
+    const error =
+      this.error() ??
+      (this.session.paused() ? 'paused' : this.signOut.pending() ? 'sign-out-pending' : null);
     if (!error) return null;
     switch (error) {
       case 'paused':
@@ -124,6 +130,13 @@ export class LoginPage {
           'warn',
           'alert-circle',
           $localize`:@@auth.login.error.paused:Acesso Pausado`,
+        );
+      case 'sign-out-pending':
+        return this.plain(
+          'warn',
+          'wifi-off',
+          $localize`:@@auth.login.sign-out-pending:Você saiu, mas o servidor ainda não confirmou.`,
+          $localize`:@@auth.login.sign-out-pending-detail:O app termina a saída quando a internet voltar.`,
         );
       case 'invalid':
         return this.plain(

@@ -8,7 +8,13 @@ import { QR_PANEL_CONFIG, QrLoginPanel, QrPanelConfig } from './qr-login-panel';
 describe('QrLoginPanel', () => {
   const api = { qrStart: vi.fn(), qrPoll: vi.fn(), qrConfirm: vi.fn() };
   const status = signal<'anonymous' | 'pending' | 'authenticated'>('anonymous');
-  const auth = { init: vi.fn(), status, signInWithTokens: vi.fn(), renew: vi.fn() };
+  const auth = {
+    init: vi.fn(),
+    status,
+    signInWithTokens: vi.fn(),
+    renew: vi.fn(),
+    finishSignOut: vi.fn(),
+  };
   const approved = {
     status: 'approved',
     account: { displayName: 'Ana Souza', email: 'ana@exemplo.com' },
@@ -48,6 +54,7 @@ describe('QrLoginPanel', () => {
       .mockReset()
       .mockResolvedValue({ status: 'approved', accessToken: 'jwt', expiresIn: 600 });
     auth.renew.mockReset().mockResolvedValue('renewed');
+    auth.finishSignOut.mockReset().mockResolvedValue(true);
     auth.init.mockReset().mockResolvedValue(undefined);
     auth.signInWithTokens.mockReset().mockResolvedValue(undefined);
     status.set('anonymous');
@@ -331,6 +338,26 @@ describe('QrLoginPanel', () => {
     expect(text(el)).toBe('');
     await settle(fixture, 30_000);
     expect(api.qrStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends an unconfirmed sign-out before confirming; when it cannot, says so and lets the person try again', async () => {
+    api.qrStart.mockResolvedValue(started('CODE1234CODE1234', 'segredo'));
+    api.qrPoll.mockResolvedValueOnce(approved);
+    auth.finishSignOut.mockResolvedValueOnce(false);
+    const { fixture, el, signedIn } = await render();
+    await settle(fixture, 1_000);
+
+    buttonNamed(el, 'Confirmar Entrada')!.click();
+    await settle(fixture);
+    expect(api.qrConfirm).not.toHaveBeenCalled();
+    expect(text(el)).toContain('Não foi possível confirmar. Tente de novo.');
+    expect(text(el)).toContain('Ana Souza');
+
+    buttonNamed(el, 'Confirmar Entrada')!.click();
+    await settle(fixture);
+    expect(auth.finishSignOut).toHaveBeenCalledTimes(2);
+    expect(api.qrConfirm).toHaveBeenCalledTimes(1);
+    expect(signedIn).toHaveBeenCalledTimes(1);
   });
 
   describe('after a 409 on confirmation, when the re-read finds no open session', () => {

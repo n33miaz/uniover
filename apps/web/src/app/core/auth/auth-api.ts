@@ -13,6 +13,7 @@ import {
   RECOVERY_PROOF_HEADER,
 } from './device-keys';
 import { underSessionLock } from './session-lock';
+import { SignOutMark } from './sign-out-mark';
 
 /** `fetch` injetável: os testes trocam por um falso. */
 export const FETCH_FN = new InjectionToken<typeof fetch>('FETCH_FN', {
@@ -82,6 +83,7 @@ export class AuthApi {
   private readonly connectivity = inject(ConnectivityService);
   private readonly idempotency = inject(IdempotencyKeys);
   private readonly deviceKeys = inject(DEVICE_KEYS);
+  private readonly signOutMark = inject(SignOutMark);
   /** Par gerado para a entrada em andamento; sobrevive a tentativas que falham e some quando uma delas dá certo. */
   private opening: Promise<PendingDeviceKey | null> | null = null;
 
@@ -369,10 +371,16 @@ export class AuthApi {
     const headers = key ? { [DEVICE_KEY_HEADER]: key.publicKey } : undefined;
     // Sob o mesmo bloqueio entre abas da renovação: a resposta desta entrada não se cruza com a de outra aba, e o cookie
     // que fica no navegador é sempre o da última a terminar (as outras abas o seguem pelo aviso de entrada).
-    const result = await underSessionLock(globalThis.navigator?.locks, () =>
-      this.send<T>('POST', path, { body, headers }),
-    );
-    if (typeof (result as { accessToken?: unknown } | null)?.accessToken === 'string') {
+    const [result, opened] = await underSessionLock(globalThis.navigator?.locks, async () => {
+      const answer = await this.send<T>('POST', path, { body, headers });
+      const signedIn =
+        typeof (answer as { accessToken?: unknown } | null)?.accessToken === 'string';
+      // Ainda sob o bloqueio: outra aba que espera por ele para terminar uma saída antiga já não encontra a marca e não
+      // encerra a sessão que acabou de nascer.
+      if (signedIn) this.signOutMark.clear();
+      return [answer, signedIn] as const;
+    });
+    if (opened) {
       this.opening = null;
       // Sem onde guardar, a sessão vale do mesmo jeito: só não terá recuperação.
       await key?.commit().catch(() => undefined);

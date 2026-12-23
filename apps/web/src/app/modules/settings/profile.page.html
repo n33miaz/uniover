@@ -159,14 +159,6 @@
           <app-settings-glyph name="logout" />
           <span i18n="@@settings.account.logout">Sair</span>
         </button>
-        @if (logoutUnconfirmed()) {
-          <p class="note ui-notice warn" role="status">
-            <app-settings-glyph name="alert" />
-            <span i18n="@@settings.account.logout-unconfirmed"
-              >Sem conexão: acesso encerrado só neste aparelho.</span
-            >
-          </p>
-        }
       </div>
     </section>
     @if (isGuest()) {

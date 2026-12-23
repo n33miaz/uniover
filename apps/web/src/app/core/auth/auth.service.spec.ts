@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import 'fake-indexeddb/auto';
@@ -9,6 +9,7 @@ import { AuthApi, TokenResponse } from './auth-api';
 import { AuthService, SESSION_CHANNEL } from './auth.service';
 import { DEVICE_KEYS } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
+import { SignOutMark } from './sign-out-mark';
 import { StepUpService } from './step-up/step-up.service';
 
 @Component({ template: '' })
@@ -81,6 +82,12 @@ describe('AuthService', () => {
     deviceKeys.hasKey.mockResolvedValue(false);
     api.me.mockResolvedValue(ME);
     api.logout.mockResolvedValue(undefined);
+    openPage();
+  });
+
+  /** Uma página nova do app: tudo o que vive em memória recomeça, o armazenamento do aparelho fica. */
+  function openPage() {
+    TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
@@ -94,7 +101,7 @@ describe('AuthService', () => {
         { provide: REFRESH_MARKER, useValue: marker },
       ],
     });
-  });
+  }
 
   afterEach(() => {
     vi.useRealTimers();
@@ -686,6 +693,332 @@ describe('AuthService', () => {
       api.logout.mockRejectedValue(networkProblem());
       expect(await service().logout()).toBe(false);
       expect(service().status()).toBe('anonymous');
+    });
+  });
+
+  describe('a sign-out the server did not confirm', () => {
+    /** Entra e sai sem rede: o servidor não ficou sabendo e o cookie dele continua valendo. */
+    async function leaveOffline() {
+      api.login.mockResolvedValue(tokens('jwt'));
+      await service().login('a@b.c', 'x');
+      api.logout.mockRejectedValueOnce(networkProblem());
+      expect(await service().logout()).toBe(false);
+      for (const fn of [api.refresh, api.logout, api.me]) fn.mockClear();
+    }
+
+    /** Abre o app de novo e deixa os pedidos dele terminarem. */
+    async function reopen() {
+      openPage();
+      await service().init();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    const expectSignedOut = () => {
+      expect(service().status()).toBe('anonymous');
+      expect(session().bearer()).toBeNull();
+      expect(session().accountId()).toBeNull();
+      expect(api.me).not.toHaveBeenCalled();
+    };
+
+    it('opening the app again ends the session on the server and never signs in by itself', async () => {
+      await leaveOffline();
+      api.refresh.mockResolvedValue(tokens('only-to-leave'));
+
+      await reopen();
+
+      expectSignedOut();
+      expect(api.refresh).toHaveBeenCalledTimes(1);
+      expect(api.logout.mock.calls).toEqual([['only-to-leave']]);
+    });
+
+    it('opens signed out at once, without waiting for the server', async () => {
+      await leaveOffline();
+      api.refresh.mockReturnValue(new Promise(() => undefined));
+      openPage();
+      await service().init();
+      expectSignedOut();
+    });
+
+    it('a page closed in the middle of the sign-out finishes it on the next opening', async () => {
+      api.login.mockResolvedValue(tokens('jwt'));
+      await service().login('a@b.c', 'x');
+      api.me.mockClear();
+      api.logout.mockReturnValueOnce(new Promise(() => undefined));
+      void service().logout();
+      await vi.advanceTimersByTimeAsync(0);
+
+      api.refresh.mockResolvedValue(tokens('only-to-leave'));
+      await reopen();
+
+      expectSignedOut();
+      expect(api.logout).toHaveBeenLastCalledWith('only-to-leave');
+    });
+
+    const mark = () => TestBed.inject(SignOutMark);
+
+    it('once the server confirmed, the next opening is an ordinary one', async () => {
+      await leaveOffline();
+      api.refresh.mockResolvedValueOnce(tokens('only-to-leave'));
+      await reopen();
+      expect(mark().isSet()).toBe(false);
+
+      api.refresh.mockResolvedValue(tokens('jwt-2'));
+      await reopen();
+      expect(service().status()).toBe('authenticated');
+      expect(api.logout).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([401, 403])(
+      'a renewal refused with %i means the session is already gone: nothing else is asked',
+      async (status) => {
+        await leaveOffline();
+        api.refresh.mockRejectedValue(problem(status));
+        await reopen();
+        expectSignedOut();
+        expect(api.logout).not.toHaveBeenCalled();
+        expect(mark().isSet()).toBe(false);
+      },
+    );
+
+    it.each([
+      ['no connection', networkProblem()],
+      ['503', problem(503)],
+      ['429', problem(429, 'rate-limited')],
+    ])('with %s on the renewal it waits for the next opening', async (_label, error) => {
+      await leaveOffline();
+      api.refresh.mockRejectedValueOnce(error);
+      await reopen();
+      expectSignedOut();
+      expect(api.logout).not.toHaveBeenCalled();
+      expect(mark().isSet()).toBe(true);
+
+      api.refresh.mockResolvedValue(tokens('only-to-leave'));
+      await reopen();
+      expectSignedOut();
+      expect(api.logout.mock.calls).toEqual([['only-to-leave']]);
+      expect(mark().isSet()).toBe(false);
+    });
+
+    it('when the renewal works and the sign-out does not, it waits for the next opening too', async () => {
+      await leaveOffline();
+      api.refresh.mockResolvedValue(tokens('only-to-leave'));
+      api.logout.mockRejectedValueOnce(problem(503));
+      await reopen();
+      expectSignedOut();
+      expect(mark().isSet()).toBe(true);
+
+      await reopen();
+      expectSignedOut();
+      expect(api.logout).toHaveBeenCalledTimes(2);
+      expect(mark().isSet()).toBe(false);
+    });
+
+    it('does not insist by itself: it tries again when the connection returns', async () => {
+      await leaveOffline();
+      api.refresh.mockRejectedValue(networkProblem());
+      await reopen();
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(api.refresh).toHaveBeenCalledTimes(1);
+
+      deviceKeys.hasKey.mockResolvedValue(false);
+      api.refresh.mockResolvedValue(tokens('only-to-leave'));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expectSignedOut();
+      expect(api.logout.mock.calls).toEqual([['only-to-leave']]);
+      expect(mark().isSet()).toBe(false);
+    });
+
+    it('coming back to the app counts as opening it, at most once every 30 s', async () => {
+      await leaveOffline();
+      api.refresh.mockRejectedValue(networkProblem());
+      await reopen();
+      const comeBack = async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+
+      await comeBack();
+      expect(api.refresh).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(30_000);
+      await comeBack();
+      await comeBack();
+      expect(api.refresh).toHaveBeenCalledTimes(2);
+      expectSignedOut();
+    });
+
+    it('a lost renewal from before the sign-out is still recovered, not replayed', async () => {
+      marked = true;
+      await leaveOffline();
+      expect(marked).toBe(false);
+
+      // The sign-in cleared the old doubt; this one was born afterwards and has to outlive the sign-out.
+      openPage();
+      mark().clear();
+      api.login.mockResolvedValue(tokens('jwt'));
+      await service().login('a@b.c', 'x');
+      marked = true;
+      api.logout.mockRejectedValueOnce(networkProblem());
+      await service().logout();
+      expect(marked).toBe(true);
+    });
+
+    it('with no usable token in memory, leaving asks for one only to end the session', async () => {
+      api.refresh.mockRejectedValueOnce(networkProblem());
+      await service().init();
+      expect(service().status()).toBe('pending');
+
+      api.refresh.mockResolvedValue(tokens('only-to-leave'));
+      expect(await service().logout()).toBe(true);
+      expectSignedOut();
+      expect(api.logout.mock.calls).toEqual([['only-to-leave']]);
+      expect(mark().isSet()).toBe(false);
+    });
+
+    it('a session the server had already ended leaves nothing pending', async () => {
+      api.login.mockResolvedValue(tokens('jwt'));
+      await service().login('a@b.c', 'x');
+      api.logout.mockRejectedValue(problem(401));
+      api.refresh.mockRejectedValue(problem(401));
+      expect(await service().logout()).toBe(true);
+      expect(mark().isSet()).toBe(false);
+    });
+
+    describe('with two tabs', () => {
+      /** Outra aba do mesmo navegador: serviços próprios, o mesmo armazenamento e o mesmo servidor. */
+      function otherTab() {
+        const tab = createEnvironmentInjector(
+          [SessionState, SignOutMark, AuthService],
+          TestBed.inject(EnvironmentInjector),
+        );
+        return {
+          auth: tab.get(AuthService),
+          session: tab.get(SessionState),
+          close: () => tab.destroy(),
+        };
+      }
+
+      /** O bloqueio do navegador: um dono por vez, na ordem dos pedidos. */
+      function installLock() {
+        let tail: Promise<unknown> = Promise.resolve();
+        const request = (_name: string, callback: () => Promise<unknown>) => {
+          const run = tail.then(callback);
+          tail = run.catch(() => undefined);
+          return run;
+        };
+        Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+      }
+
+      it('the other tab leaves as soon as it is told', async () => {
+        const other = otherTab();
+        try {
+          other.session.setToken('other', 600);
+          await leaveOffline();
+          api.refresh.mockRejectedValue(networkProblem());
+          await vi.waitFor(() => expect(other.auth.status()).toBe('anonymous'));
+          expect(other.session.bearer()).toBeNull();
+        } finally {
+          other.close();
+        }
+      });
+
+      it('a tab that was not told leaves at its next renewal, with no session renewed', async () => {
+        api.login.mockResolvedValue(tokens('jwt'));
+        await service().login('a@b.c', 'x');
+        api.me.mockClear();
+        mark().set();
+        api.refresh.mockResolvedValue(tokens('only-to-leave'));
+
+        expect(await service().renew()).toBe('unauthenticated');
+        await vi.advanceTimersByTimeAsync(0);
+
+        expectSignedOut();
+        expect(TestBed.inject(Router).url).toContain('/entrar');
+        expect(api.logout.mock.calls).toEqual([['only-to-leave']]);
+      });
+
+      it('a renewal in flight when the other tab leaves does not open the session', async () => {
+        let answer!: (value: TokenResponse) => void;
+        api.refresh.mockReturnValueOnce(
+          new Promise<TokenResponse>((resolve) => (answer = resolve)),
+        );
+        const opening = service().init();
+        await vi.advanceTimersByTimeAsync(0);
+        mark().set();
+        api.refresh.mockResolvedValue(tokens('only-to-leave'));
+        answer(tokens('late'));
+        await opening;
+        await vi.advanceTimersByTimeAsync(0);
+        expectSignedOut();
+        expect(api.logout.mock.calls).toEqual([['only-to-leave']]);
+      });
+
+      it('only one of them asks the server', async () => {
+        installLock();
+        await leaveOffline();
+        api.refresh.mockRejectedValueOnce(networkProblem());
+        await reopen();
+        const other = otherTab();
+        try {
+          api.refresh.mockClear();
+          api.refresh.mockResolvedValue(tokens('only-to-leave'));
+          window.dispatchEvent(new Event('online'));
+          expect(
+            await Promise.all([service().finishSignOut(), other.auth.finishSignOut()]),
+          ).toEqual([true, true]);
+          expect(api.refresh).toHaveBeenCalledTimes(1);
+          expect(api.logout).toHaveBeenCalledTimes(1);
+        } finally {
+          other.close();
+        }
+      });
+
+      it('a sign-in that got the lock first is never ended by the tab that was waiting', async () => {
+        await leaveOffline();
+        installLock();
+        openPage();
+        let signedIn!: () => void;
+        void navigator.locks.request(
+          'uniover-refresh',
+          () => new Promise<void>((resolve) => (signedIn = resolve)),
+        );
+        await service().init();
+        await vi.advanceTimersByTimeAsync(0);
+        localStorage.removeItem('uniover.sign-out-pending');
+        signedIn();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.refresh).not.toHaveBeenCalled();
+        expect(api.logout).not.toHaveBeenCalled();
+      });
+
+      it('a sign-in between the renewal and the sign-out keeps its session (browser without locks)', async () => {
+        await leaveOffline();
+        api.refresh.mockImplementation(() => {
+          localStorage.removeItem('uniover.sign-out-pending');
+          return Promise.resolve(tokens('only-to-leave'));
+        });
+        await reopen();
+        expect(api.refresh).toHaveBeenCalledTimes(1);
+        expect(api.logout).not.toHaveBeenCalled();
+      });
+
+      it('a late notice does not drop a tab that signed in again', async () => {
+        await leaveOffline();
+        mark().clear();
+        await service().login('a@b.c', 'x');
+        const other = new BroadcastChannel(SESSION_CHANNEL);
+        const heard = new BroadcastChannel(SESSION_CHANNEL);
+        const seen: unknown[] = [];
+        heard.onmessage = (event) => seen.push(event.data);
+        try {
+          other.postMessage('signed-out');
+          await vi.waitFor(() => expect(seen).toContain('signed-out'));
+          expect(service().status()).toBe('authenticated');
+        } finally {
+          other.close();
+          heard.close();
+        }
+      });
     });
   });
 
