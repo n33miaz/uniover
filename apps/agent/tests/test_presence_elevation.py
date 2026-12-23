@@ -9,7 +9,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, NamedTuple
 
 import pytest
@@ -55,6 +55,20 @@ class FakeDll:
     def __init__(self, calls: list[str]) -> None:
         for name in ("ShellExecuteExW", "WaitForSingleObject", "GetExitCodeProcess", "CloseHandle"):
             setattr(self, name, FakeFunction(name, calls, 0))
+        self.GetSystemDirectoryW = system_directory(WINDOWS_SYSTEM)
+
+
+WINDOWS_SYSTEM = r"C:\Windows\system32"
+
+
+def system_directory(answer: str, length: int | None = None) -> Any:
+    """O `GetSystemDirectoryW` de mentira: grava `answer` e devolve o tamanho."""
+
+    def get(buffer: Any, _size: int) -> int:
+        buffer.value = answer
+        return len(answer) if length is None else length
+
+    return get
 
 
 def elevate(
@@ -246,6 +260,47 @@ def test_elevation_refuses_when_an_acl_cannot_be_read(
 # ACL de verdade (Windows)
 # ---------------------------------------------------------------------------------------------
 
+POWERSHELL = PureWindowsPath(WINDOWS_SYSTEM, "WindowsPowerShell", "v1.0", "powershell.exe")
+
+
+def test_the_shell_path_comes_from_windows_and_not_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_k: FakeDll([]), raising=False)
+    assert PureWindowsPath(str(presence_elevation.powershell_path())) == POWERSHELL
+
+
+def test_other_platforms_get_a_fixed_shell_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert PureWindowsPath(str(presence_elevation.powershell_path())) == POWERSHELL
+
+
+@pytest.mark.parametrize("length", [0, 260, 400])
+def test_nothing_is_elevated_when_windows_does_not_give_the_system_folder(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    length: int,
+) -> None:
+    calls: list[str] = []
+    dll = FakeDll(calls)
+    setattr(dll, "GetSystemDirectoryW", system_directory("", length))  # noqa: B010
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_k: dll, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 0, raising=False)
+    monkeypatch.setattr(presence_elevation, "_read_security", lambda _p: SAFE, raising=False)
+    monkeypatch.setattr(presence_elevation, "_current_user_sid", lambda: USER, raising=False)
+    result = ShellElevator().run(script_in(tmp_path), ["-Action", "install"])
+    assert result.outcome == "failed"
+    assert "ShellExecuteExW" not in calls
+    assert "pasta do sistema" in capsys.readouterr().err
+
+
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="ACL e junção só no Windows")
 
 
@@ -261,6 +316,16 @@ def protected_folder(tmp_path: Path) -> Path:
     grants = [f"*{sid}:(OI)(CI)F" for sid in (user, ADMINS, SYSTEM)]
     icacls(str(folder), "/inheritance:r", "/grant:r", *grants)
     return folder
+
+
+@windows_only
+def test_the_real_windows_answers_with_its_own_shell(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    path = presence_elevation.powershell_path()
+    assert path.is_file()
+    assert not path.is_relative_to(tmp_path)
 
 
 @windows_only
