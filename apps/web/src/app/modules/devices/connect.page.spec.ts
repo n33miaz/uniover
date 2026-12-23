@@ -479,7 +479,11 @@ describe('ConnectPage', () => {
     const page = await render();
     await walk(page, 2);
     await vi.waitFor(() =>
-      expect(devices.connectStatus).toHaveBeenCalledWith('install-1', expect.any(Number)),
+      expect(devices.connectStatus).toHaveBeenCalledWith(
+        'install-1',
+        expect.any(Number),
+        expect.any(AbortSignal),
+      ),
     );
     expect(button(page.el, 'É Este Computador')).toBeUndefined();
     answer({ status: 'connected', computer: SALA });
@@ -511,9 +515,17 @@ describe('ConnectPage', () => {
     await press(page, 'Conectar Outro Computador');
     await walk(page, 2);
     await vi.waitFor(() =>
-      expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
+      expect(devices.connectStatus).toHaveBeenCalledWith(
+        'install-2',
+        expect.any(Number),
+        expect.any(AbortSignal),
+      ),
     );
-    expect(devices.connectStatus).not.toHaveBeenCalledWith('install-1', expect.any(Number));
+    expect(devices.connectStatus).not.toHaveBeenCalledWith(
+      'install-1',
+      expect.any(Number),
+      expect.any(AbortSignal),
+    );
   });
 
   it('starts another installation when the help of the connect sheet opens a new tab', async () => {
@@ -528,9 +540,17 @@ describe('ConnectPage', () => {
     page.el.querySelector<HTMLButtonElement>('button.next')!.click();
     await page.fixture.whenStable();
     await vi.waitFor(() =>
-      expect(devices.connectStatus).toHaveBeenCalledWith('install-1', expect.any(Number)),
+      expect(devices.connectStatus).toHaveBeenCalledWith(
+        'install-1',
+        expect.any(Number),
+        expect.any(AbortSignal),
+      ),
     );
-    expect(devices.connectStatus).not.toHaveBeenCalledWith('install-0', expect.any(Number));
+    expect(devices.connectStatus).not.toHaveBeenCalledWith(
+      'install-0',
+      expect.any(Number),
+      expect.any(AbortSignal),
+    );
   });
 
   it('hands the account to the installer of this computer, and only to this computer', async () => {
@@ -594,7 +614,11 @@ describe('ConnectPage', () => {
     await until(page, () => expect(button(page.el, 'Esperar de Novo')).toBeDefined());
     await press(page, 'Esperar de Novo');
     await vi.waitFor(() =>
-      expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
+      expect(devices.connectStatus).toHaveBeenCalledWith(
+        'install-2',
+        expect.any(Number),
+        expect.any(AbortSignal),
+      ),
     );
   });
 
@@ -764,12 +788,20 @@ describe('ConnectPage', () => {
     const { page, opens } = await twoInstallations();
     opens[1].resolve({ id: 'install-2', expiresAt: later() });
     await vi.waitFor(() =>
-      expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
+      expect(devices.connectStatus).toHaveBeenCalledWith(
+        'install-2',
+        expect.any(Number),
+        expect.any(AbortSignal),
+      ),
     );
     opens[0].resolve({ id: 'install-1', expiresAt: later() });
     await settle(page);
     expect(localStorage.getItem(SESSION_KEY)).toContain('install-2');
-    expect(devices.connectStatus).not.toHaveBeenCalledWith('install-1', expect.any(Number));
+    expect(devices.connectStatus).not.toHaveBeenCalledWith(
+      'install-1',
+      expect.any(Number),
+      expect.any(AbortSignal),
+    );
   });
 
   it('still shares the pending installation after the other account gets its answer', async () => {
@@ -787,10 +819,166 @@ describe('ConnectPage', () => {
     await settle(page);
     opens[1].resolve({ id: 'install-2', expiresAt: later() });
     await vi.waitFor(() =>
-      expect(devices.connectStatus).toHaveBeenCalledWith('install-2', expect.any(Number)),
+      expect(devices.connectStatus).toHaveBeenCalledWith(
+        'install-2',
+        expect.any(Number),
+        expect.any(AbortSignal),
+      ),
     );
     await settle(page);
     expect(button(page.el, 'Esperar de Novo')).toBeUndefined();
+  });
+
+  const saved = (id: string) =>
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({ id, userId: 'owner-1', expiresAt: later() }),
+    );
+
+  function connectedVisit() {
+    const now = Date.now();
+    sessionStorage.setItem(
+      VISIT_KEY,
+      JSON.stringify({
+        phase: 'connected',
+        startedAt: now,
+        userId: 'owner-1',
+        pc: SALA,
+        seen: [SALA.id],
+        at: now,
+      }),
+    );
+  }
+
+  it('asks about a new installation after the computer was approved by hand', async () => {
+    const page = await render();
+    await walk(page, 2);
+    await vi.waitFor(() => expect(devices.connectStatus).toHaveBeenCalled());
+    await press(page, 'Aprovar com o Código');
+    const sheet = page.fixture.debugElement.query(By.directive(PairSheetStub));
+    (sheet.componentInstance as PairSheetStub).done.emit({
+      kind: 'approved',
+      name: SALA.name,
+      pc: SALA,
+    });
+    await until(page, () => expect(button(page.el, 'Conectar Outro Computador')).toBeDefined());
+    devices.openConnectSession.mockResolvedValue({ id: 'install-2', expiresAt: later() });
+    await press(page, 'Conectar Outro Computador');
+    await walk(page, 2);
+    await vi.waitFor(() =>
+      expect(devices.connectStatus).toHaveBeenLastCalledWith(
+        'install-2',
+        expect.any(Number),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
+  it.each(['a.download', 'button.have-file'])(
+    'does not reuse the installation of a closed tab when starting from %s',
+    async (start) => {
+      saved('install-0');
+      const page = await render();
+      const control = page.el.querySelector<HTMLElement>(start)!;
+      control.addEventListener('click', (event) => event.preventDefault());
+      control.click();
+      await page.fixture.whenStable();
+      await vi.waitFor(() =>
+        expect(devices.connectStatus).toHaveBeenCalledWith(
+          'install-1',
+          expect.any(Number),
+          expect.any(AbortSignal),
+        ),
+      );
+      expect(devices.connectStatus).not.toHaveBeenCalledWith(
+        'install-0',
+        expect.any(Number),
+        expect.any(AbortSignal),
+      );
+    },
+  );
+
+  it('lets the tab opened by the installer resume the installation under way', async () => {
+    saved('install-0');
+    fragment = LOCAL;
+    await render();
+    await vi.waitFor(() => expect(left).toHaveLength(1));
+    expect(devices.connectTicket).toHaveBeenCalledWith('install-0');
+    expect(devices.openConnectSession).not.toHaveBeenCalled();
+  });
+
+  it('hides the computer of the stored visit while the account is loading', async () => {
+    connectedVisit();
+    TestBed.inject(SessionState).clear('unknown');
+    const page = await render();
+    expect(page.el.textContent).not.toContain(SALA.name);
+    expect(page.el.querySelector('app-connect-steps')).toBeNull();
+    expect(page.el.querySelector('a.download')).toBeNull();
+    TestBed.inject(SessionState).setPending();
+    await settle(page);
+    expect(page.el.textContent).not.toContain(SALA.name);
+    expect(page.el.querySelector('a.download')).toBeNull();
+    signIn();
+    await until(page, () => expect(h1(page.el)).toBe('Computador da Sala Está Conectado'));
+  });
+
+  it('does not reopen the approval after signing out and back in', async () => {
+    const page = await render();
+    await walk(page, 2);
+    await press(page, 'Aprovar com o Código');
+    TestBed.inject(SessionState).clear();
+    await settle(page);
+    signIn();
+    await settle(page);
+    expect(page.el.querySelector('app-pair-sheet')).toBeNull();
+  });
+
+  it('takes the notice of the account off the screen when it signs out', async () => {
+    const page = await render();
+    const link = page.el.querySelector<HTMLAnchorElement>('a.download')!;
+    link.addEventListener('click', (event) => event.preventDefault());
+    link.click();
+    await page.fixture.whenStable();
+    expect(page.el.querySelector('.said')).not.toBeNull();
+    TestBed.inject(SessionState).clear();
+    await settle(page);
+    expect(page.el.querySelector('.said')).toBeNull();
+  });
+
+  it('cancels the pending question when the page is left', async () => {
+    const page = await render();
+    await walk(page, 2);
+    await vi.waitFor(() => expect(devices.connectStatus).toHaveBeenCalled());
+    // Um passo não é sair: a consulta continua a mesma.
+    await press(page, 'Voltar');
+    expect(devices.connectStatus).toHaveBeenCalledTimes(1);
+    const signal = devices.connectStatus.mock.calls[0][2] as AbortSignal | undefined;
+    expect(signal?.aborted).toBe(false);
+    page.fixture.destroy();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('announces the end of the wait in a region that was already on the page', async () => {
+    const page = await render();
+    await walk(page, 2);
+    await vi.waitFor(() => expect(devices.connectStatus).toHaveBeenCalled());
+    const region = page.el.querySelector('.stopped-status[role="status"]');
+    expect(region).not.toBeNull();
+    expect(region!.textContent?.trim()).toBe('');
+    answer({ status: 'expired' });
+    await until(page, () => expect(region!.textContent).toContain('parou de esperar'));
+  });
+
+  it('announces the hand over in a region that was already on the page', async () => {
+    fragment = LOCAL;
+    TestBed.inject(SessionState).clear('unknown');
+    holdEach(devices.connectTicket);
+    const page = await render();
+    const region = page.el.querySelector('.link-status[role="status"]');
+    expect(region).not.toBeNull();
+    expect(region!.textContent?.trim()).toBe('');
+    signIn();
+    await until(page, () => expect(region!.textContent).toContain('Conectando este computador'));
   });
 
   it('opens the approval with the code here, only for an account that may approve', async () => {

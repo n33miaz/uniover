@@ -1,7 +1,7 @@
 <app-auth-layout [attr.data-screen-ready]="'devices-connect'">
   <div class="pane" [class.moved]="moved()" [class.back]="moved() === 'back'">
     @if (system() === 'windows' && !notDesktop) {
-      <app-connect-progress [phase]="phase()" />
+      <app-connect-progress [phase]="shownPhase()" />
     }
 
     @if (notDesktop) {
@@ -22,7 +22,7 @@
       <ng-container *ngTemplateOutlet="addressBlock" />
     } @else if (underway()) {
       <app-connect-steps
-        [phase]="phase()"
+        [phase]="shownPhase()"
         [offer]="offer()"
         [browser]="browser"
         [pc]="pc()"
@@ -51,55 +51,60 @@
       </h1>
 
       @if (system() === 'windows') {
-        @if (linking()) {
-          <div class="waiting" aria-hidden="true"><i></i><i></i><i></i></div>
-          <p class="lead" role="status" i18n="@@devices.connect-page.linking">
-            Conectando este computador à sua conta.
-          </p>
-        } @else if (linkFailed()) {
-          <p class="lead" role="alert" i18n="@@devices.connect-page.link-failed">
-            Não foi possível conectar agora.
-          </p>
-          <button
-            type="button"
-            class="link-again primary ui-btn block"
-            (click)="tryLinkAgain()"
-            i18n="@@devices.connect-page.link-again"
-          >
-            Tentar de Novo
-          </button>
-        } @else if (signedIn()) {
-          <a
-            class="download primary ui-btn block"
-            [attr.href]="offer().url"
-            [attr.download]="offer().file"
-            (click)="startDownload()"
-            i18n="@@devices.connect-page.download"
-            >Baixar para Windows</a
-          >
-          <p class="file">
-            <span class="file-name">{{ offer().file }}</span> ·
-            <span i18n="@@devices.connect-page.windows-versions">Windows 10 ou 11</span>
-          </p>
-          <button
-            type="button"
-            class="have-file text-link"
-            (click)="haveFile()"
-            i18n="@@devices.connect-page.have-file"
-          >
-            Já Tenho o Arquivo
-          </button>
-        } @else if (!checking()) {
-          <p class="lead" i18n="@@devices.connect-page.sign-in-first">
-            Entre na sua conta e o computador já sai conectado a ela.
-          </p>
-          <a
-            class="sign-in primary ui-btn block"
-            routerLink="/entrar"
-            [queryParams]="{ next: returnTo() }"
-            i18n="@@devices.connect-page.sign-in"
-            >Entrar para Baixar</a
-          >
+        <div class="link-status" role="status">
+          @if (linking()) {
+            <div class="waiting" aria-hidden="true"><i></i><i></i><i></i></div>
+            <p class="lead" i18n="@@devices.connect-page.linking">
+              Conectando este computador à sua conta.
+            </p>
+          }
+        </div>
+        @if (!linking()) {
+          @if (linkFailed()) {
+            <p class="lead" role="alert" i18n="@@devices.connect-page.link-failed">
+              Não foi possível conectar agora.
+            </p>
+            <button
+              type="button"
+              class="link-again primary ui-btn block"
+              (click)="tryLinkAgain()"
+              i18n="@@devices.connect-page.link-again"
+            >
+              Tentar de Novo
+            </button>
+          } @else if (signedIn() && !checking()) {
+            <a
+              class="download primary ui-btn block"
+              [attr.href]="offer().url"
+              [attr.download]="offer().file"
+              (click)="startDownload()"
+              i18n="@@devices.connect-page.download"
+              >Baixar para Windows</a
+            >
+            <p class="file">
+              <span class="file-name">{{ offer().file }}</span> ·
+              <span i18n="@@devices.connect-page.windows-versions">Windows 10 ou 11</span>
+            </p>
+            <button
+              type="button"
+              class="have-file text-link"
+              (click)="haveFile()"
+              i18n="@@devices.connect-page.have-file"
+            >
+              Já Tenho o Arquivo
+            </button>
+          } @else if (!checking()) {
+            <p class="lead" i18n="@@devices.connect-page.sign-in-first">
+              Entre na sua conta e o computador já sai conectado a ela.
+            </p>
+            <a
+              class="sign-in primary ui-btn block"
+              routerLink="/entrar"
+              [queryParams]="{ next: returnTo() }"
+              i18n="@@devices.connect-page.sign-in"
+              >Entrar para Baixar</a
+            >
+          }
         }
       } @else {
         <div class="unavailable ui-notice" role="status">
@@ -207,10 +212,15 @@
       }
     }
 
-    @if (stopped() && underway() && phase() !== 'connected') {
-      <p class="lead" role="status" i18n="@@devices.connect-page.stopped">
-        Esta página parou de esperar o computador.
-      </p>
+    @let gaveUp = stopped() && underway() && phase() !== 'connected';
+    <div class="stopped-status" role="status">
+      @if (gaveUp) {
+        <p class="lead" i18n="@@devices.connect-page.stopped">
+          Esta página parou de esperar o computador.
+        </p>
+      }
+    </div>
+    @if (gaveUp) {
       <button
         type="button"
         class="look-again ui-btn block"

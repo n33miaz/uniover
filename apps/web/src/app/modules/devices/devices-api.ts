@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, fromEvent, takeUntil } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { PcHttp } from '../../core/direct/pc-http';
@@ -236,12 +236,18 @@ export class DevicesApi {
   }
 
   /** O computador que saiu da instalação. A API segura a resposta por até `wait` segundos e responde na hora em que ele entra. */
-  connectStatus(id: string, wait: number): Promise<components['schemas']['ConnectStatusResponse']> {
+  connectStatus(
+    id: string,
+    wait: number,
+    cancel: AbortSignal,
+  ): Promise<components['schemas']['ConnectStatusResponse']> {
     return firstValueFrom(
-      this.http.get<components['schemas']['ConnectStatusResponse']>(
-        `${BASE}/connect/sessions/${encodeURIComponent(id)}`,
-        { params: { wait } },
-      ),
+      this.http
+        .get<components['schemas']['ConnectStatusResponse']>(
+          `${BASE}/connect/sessions/${encodeURIComponent(id)}`,
+          { params: { wait } },
+        )
+        .pipe(takeUntil(fromEvent(cancel, 'abort'))),
     );
   }
 

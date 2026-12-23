@@ -83,9 +83,11 @@ export class ConnectLink {
     return this.read(userId)?.id ?? null;
   }
 
-  /** A instalação que já terminou não serve para o próximo computador. */
+  /**
+   * A pessoa pediu uma instalação nova: a guardada sai, mesmo sem constar como terminada (aprovada à mão ou com a aba
+   * fechada, ela já pode ter um computador). Retomar (recarga, programa que abre a página) não passa por aqui.
+   */
   startOver(): void {
-    if (!this.load()?.done) return;
     this.memory = null;
     try {
       localStorage.removeItem(SESSION_KEY);
@@ -110,11 +112,16 @@ export class ConnectLink {
   /** Espera o computador desta instalação, sem perguntar de tempos em tempos: a API responde quando ele entra. */
   watch(id: string, watch: LinkWatch): () => void {
     let stopped = false;
+    const cancel = new AbortController();
     const follow = async () => {
       while (!stopped) {
         const askedAt = Date.now();
         try {
-          const { status, computer } = await this.api.connectStatus(id, this.config.waitSeconds);
+          const { status, computer } = await this.api.connectStatus(
+            id,
+            this.config.waitSeconds,
+            cancel.signal,
+          );
           if (stopped) return;
           if (status === 'connected' && computer) {
             this.finish(id);
@@ -133,7 +140,10 @@ export class ConnectLink {
       }
     };
     void follow();
-    return () => (stopped = true);
+    return () => {
+      stopped = true;
+      cancel.abort();
+    };
   }
 
   private async ticket(userId: string): Promise<string> {
