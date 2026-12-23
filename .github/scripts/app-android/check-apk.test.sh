@@ -3,6 +3,7 @@
 set -euo pipefail
 
 guard="$(cd "$(dirname "$0")" && pwd)/check-apk.sh"
+workflows="$(cd "$(dirname "$0")/../../workflows" && pwd)"
 python=python3
 "$python" -c '' 2>/dev/null || python=python
 work="$(mktemp -d)"
@@ -44,5 +45,18 @@ expect refused "above the size limit" offline.apk 10
 printf 'not a zip' >broken.apk
 expect refused "not an APK" broken.apk
 expect refused "missing file" absent.apk
+
+# The publish job is skipped in a pull request, so a commit that does not exist would only show after the merge.
+# An action shared with the workflows that already publish has to use the same commit as they do.
+# pins <workflow>...: one "<action> <commit>" line per step.
+pins() { sed -n 's/^[ -]*uses: *\([^@ ]*\)@\([0-9a-f]*\).*/\1 \2/p' "$@"; }
+differing="$(awk 'NR == FNR { seen[$1 " " $2] = 1; known[$1] = 1; next } known[$1] && !seen[$1 " " $2]' \
+  <(pins "$workflows/deploy.yml" "$workflows/windows-installer.yml") <(pins "$workflows/app-android.yml"))"
+if [ -z "$differing" ]; then
+  echo "ok - shared actions use the same commit"
+else
+  echo "not ok - shared actions use another commit: $differing"
+  failures=$((failures + 1))
+fi
 
 [ "$failures" = 0 ]

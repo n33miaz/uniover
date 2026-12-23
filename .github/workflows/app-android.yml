@@ -29,18 +29,6 @@ on:
       max_apk_mb:
         description: Largest accepted APK, in MB
         default: '12'
-      keystore_secret:
-        description: Name of the secret with the keystore in base64
-        default: UNIOVER_APP_KEYSTORE_BASE64
-      keystore_password_secret:
-        description: Name of the secret with the keystore password
-        default: UNIOVER_APP_KEYSTORE_PASSWORD
-      key_alias_secret:
-        description: Name of the secret with the key alias
-        default: UNIOVER_APP_KEY_ALIAS
-      key_password_secret:
-        description: Name of the secret with the key password
-        default: UNIOVER_APP_KEY_PASSWORD
 
 permissions:
   contents: read
@@ -84,10 +72,10 @@ jobs:
       - name: Build the APK
         working-directory: apps/mobile/android
         env:
-          APP_KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets[inputs.keystore_secret || 'UNIOVER_APP_KEYSTORE_BASE64'] || '' }}
-          APP_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets[inputs.keystore_password_secret || 'UNIOVER_APP_KEYSTORE_PASSWORD'] || '' }}
-          APP_KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets[inputs.key_alias_secret || 'UNIOVER_APP_KEY_ALIAS'] || '' }}
-          APP_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets[inputs.key_password_secret || 'UNIOVER_APP_KEY_PASSWORD'] || '' }}
+          APP_KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.UNIOVER_APP_KEYSTORE_BASE64 || '' }}
+          APP_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.UNIOVER_APP_KEYSTORE_PASSWORD || '' }}
+          APP_KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.UNIOVER_APP_KEY_ALIAS || '' }}
+          APP_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.UNIOVER_APP_KEY_PASSWORD || '' }}
           TV_KEYSTORE_BASE64: ${{ github.event_name != 'pull_request' && secrets.UNIOVER_TV_KEYSTORE_BASE64 || '' }}
           TV_KEYSTORE_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.UNIOVER_TV_KEYSTORE_PASSWORD || '' }}
           TV_KEY_ALIAS: ${{ github.event_name != 'pull_request' && secrets.UNIOVER_TV_KEY_ALIAS || '' }}
@@ -173,7 +161,7 @@ jobs:
       group: app-android-publish
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@d5f2f5bfab82bbaf1fcf41dc4ee3ded0ca0ef67d # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: app-android
           path: app-assets
