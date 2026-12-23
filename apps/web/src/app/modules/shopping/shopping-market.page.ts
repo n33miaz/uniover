@@ -19,6 +19,7 @@ import { ShoppingItemSheet, type SheetResult } from './shopping-item-sheet';
 import {
   budgetState,
   byCategory,
+  cents,
   lineTotal,
   neededCount,
   parseMoney,
@@ -206,7 +207,7 @@ export class ShoppingMarketPage {
   }
 
   protected useAsBudget(value: number): Promise<void> {
-    return this.actions.saveBudget(Math.floor(value * 100) / 100);
+    return this.actions.saveBudget(cents(value) / 100);
   }
 
   protected async category(key: CategoryKey): Promise<void> {

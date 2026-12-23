@@ -402,7 +402,7 @@ export function marketRows(snapshot: Snapshot, purchase: Purchase): readonly Mar
   );
 }
 
-const cents = (value: number): number => Math.round(value * 100);
+export const cents = (value: number): number => Math.round(value * 100);
 
 /** O que a promoção economizou nas linhas pegas: (preço normal - preço pago) x quantidade. */
 export function pickedSavings(rows: readonly MarketRow[]): number {

@@ -3,12 +3,13 @@ import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
 import { ShoppingActions } from './shopping-actions';
+import { ShoppingAdviceCard } from './shopping-advice-card';
 import { ShoppingEconomizeApi } from './shopping-economize-api';
 import { ShoppingHistoryPage } from './shopping-history.page';
 import { ShoppingHubPage } from './shopping-hub.page';
 import { ShoppingListPage } from './shopping-list.page';
 import { ShoppingMarketPage } from './shopping-market.page';
-import { marketRows, openPurchase } from './shopping-model';
+import { marketRows, openPurchase, pickedTotal, purchaseLines } from './shopping-model';
 import { ShoppingSession } from './shopping-session';
 import type { ShoppingStore } from './shopping-store';
 import { storeBench, type StoreBench } from './shopping-test-kit';
@@ -298,6 +299,19 @@ describe('Compras: the screens', () => {
       expect(openPurchase(store.snapshot())).toBeUndefined();
       expect(navigate).toHaveBeenCalledWith('/compras/historico');
     });
+
+    it('uses the free amount as the budget to the cent', async () => {
+      await store.enqueue('openPurchase', 'p1', {});
+      await store.settled();
+      await mount(ShoppingMarketPage);
+
+      fixture.debugElement
+        .query((node) => node.componentInstance instanceof ShoppingAdviceCard)
+        .componentInstance.useAsBudget.emit(25603 / 100);
+      await settle();
+
+      expect(openPurchase(store.snapshot())!.budget).toBe(256.03);
+    });
   });
 
   describe('adding what is already there, and taking an item out of the purchase', () => {
@@ -446,6 +460,32 @@ describe('Compras: the screens', () => {
       await settle();
       expect(text()).toContain('Leite');
       expect(text()).toContain('2 × R$ 5,00');
+    });
+
+    it('shows each line with the same rounding as the total', async () => {
+      await store.enqueue('openPurchase', 'p1', {});
+      await store.settled();
+      const line = [...store.snapshot().purchaseItems.values()].find(
+        (l) => l.productId === 'milk',
+      )!;
+      await store.enqueue(
+        'purchaseItem',
+        line.id,
+        { productId: 'milk', quantity: 0.5, unitPrice: 0.57, picked: true },
+        'p1',
+      );
+      await store.settled();
+      const total = pickedTotal(purchaseLines(store.snapshot(), 'p1'));
+      await store.enqueue('closePurchase', 'p1', { totalPaid: total, store: null });
+      await store.settled();
+
+      await mount(ShoppingHistoryPage);
+      el.querySelector<HTMLButtonElement>('button.trip')!.click();
+      await settle();
+
+      const amount = (selector: string) =>
+        el.querySelector(selector)!.textContent!.replace(/\s/g, ' ').trim();
+      expect(amount('.detail .money')).toBe(amount('button.trip .money'));
     });
   });
 });
