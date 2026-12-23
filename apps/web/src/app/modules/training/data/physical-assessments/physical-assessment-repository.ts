@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import { TRAINING_DB } from '../training-db';
+import { isAssessmentImage } from './assessment-image';
 import type {
   AssessmentDocumentInfo,
   LocalAssessmentDocument,
@@ -10,13 +11,6 @@ import type {
 
 export const ASSESSMENT_DOCUMENT_MAX_BYTES = 12 * 1024 * 1024;
 export const ASSESSMENT_DOCUMENTS_MAX_BYTES = 30 * 1024 * 1024;
-const ALLOWED_DOCUMENT_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-]);
 
 export interface PhysicalAssessmentDraft {
   readonly assessedOn: string;
@@ -113,9 +107,9 @@ export class PhysicalAssessmentRepository {
     name = 'documento',
   ): Promise<AssessmentDocumentAddResult> {
     if ((await this.get(assessmentId)) === undefined) return { status: 'not-found' };
-    if (!ALLOWED_DOCUMENT_TYPES.has(file.type.toLowerCase())) return { status: 'invalid-type' };
     if (file.size > ASSESSMENT_DOCUMENT_MAX_BYTES) return { status: 'too-large' };
     const data = await file.arrayBuffer();
+    if (!isAssessmentImage(new Uint8Array(data), file.type)) return { status: 'invalid-type' };
     const row: LocalAssessmentDocument = {
       id: uuidV7(),
       assessmentId,

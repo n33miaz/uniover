@@ -6,6 +6,7 @@ import type {
   LocalPhysicalAssessment,
   PhysicalAssessmentMeasure,
 } from '../../data/physical-assessments/physical-assessment';
+import { isAssessmentImage } from '../../data/physical-assessments/assessment-image';
 import {
   ASSESSMENT_DOCUMENT_MAX_BYTES,
   ASSESSMENT_DOCUMENTS_MAX_BYTES,
@@ -55,16 +56,11 @@ interface ImportAssessment {
   notes?: string | null;
   measurements?: PhysicalAssessmentMeasure[];
   documents?: ImportedDocument[];
+  /** Algum anexo do arquivo não é uma imagem legível: fica de fora e o resto da avaliação segue. */
+  skippedDocuments?: boolean;
 }
 
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
-const ALLOWED_IMAGE_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-]);
 
 @Component({
   selector: 'app-physical-assessment-import-page',
@@ -474,9 +470,9 @@ export class PhysicalAssessmentImportPage {
       this.importedDocuments.set(
         (row.documents ?? []).map((document) => ({ ...document, selected: false })),
       );
-      this.status.set(
-        $localize`:@@training.assessments.preview-ready:Prévia carregada. Revise e confirme cada campo.`,
-      );
+      const ready = $localize`:@@training.assessments.preview-ready:Prévia carregada. Revise e confirme cada campo.`;
+      const skipped = $localize`:@@training.assessments.import-image-skipped:Uma imagem não pôde ser lida e ficou de fora.`;
+      this.status.set(row.skippedDocuments ? `${ready} ${skipped}` : ready);
     } catch {
       this.status.set(
         $localize`:@@training.assessments.import-invalid:Não foi possível ler este arquivo. Escolha um JSON exportado pelo UniOver com uma avaliação física.`,
@@ -612,10 +608,9 @@ export class PhysicalAssessmentImportPage {
     const rawDocuments = raw['documents'] ?? [];
     if (!Array.isArray(rawMeasurements) || !rawMeasurements.every(isMeasure))
       throw new Error('Medição inválida');
-    if (!Array.isArray(rawDocuments) || !rawDocuments.every(isDocument))
-      throw new Error('Anexo inválido');
+    if (!Array.isArray(rawDocuments)) throw new Error('Anexos inválidos');
     const measurements = rawMeasurements;
-    const documents: ImportedDocument[] = rawDocuments.map((document) => ({
+    const documents: ImportedDocument[] = rawDocuments.filter(isDocument).map((document) => ({
       name: document['name'],
       mediaType: document['mediaType'],
       dataBase64: document['dataBase64'],
@@ -632,6 +627,7 @@ export class PhysicalAssessmentImportPage {
       notes: stringOrNull(raw['notes']),
       measurements,
       documents,
+      skippedDocuments: documents.length < rawDocuments.length,
     };
   }
 
@@ -752,48 +748,11 @@ function isDocument(value: unknown): value is Record<string, string> {
   return (
     value['name'].length > 0 &&
     value['name'].length <= 255 &&
-    ALLOWED_IMAGE_TYPES.has(value['mediaType'].toLowerCase()) &&
     base64ByteLength(value['dataBase64']) !== null &&
-    hasExpectedImageSignature(value['dataBase64'], value['mediaType'].toLowerCase())
+    isAssessmentImage(base64ToBytes(value['dataBase64'].slice(0, 16)), value['mediaType'])
   );
 }
 
-function hasExpectedImageSignature(dataBase64: string, mediaType: string): boolean {
-  const prefix = atob(dataBase64.slice(0, 32));
-  const bytes = Array.from(prefix, (character) => character.charCodeAt(0));
-  if (mediaType === 'image/jpeg')
-    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  if (mediaType === 'image/png')
-    return (
-      bytes[0] === 0x89 &&
-      bytes[1] === 0x50 &&
-      bytes[2] === 0x4e &&
-      bytes[3] === 0x47 &&
-      bytes[4] === 0x0d &&
-      bytes[5] === 0x0a &&
-      bytes[6] === 0x1a &&
-      bytes[7] === 0x0a
-    );
-  if (mediaType === 'image/webp')
-    return (
-      bytes[0] === 0x52 &&
-      bytes[1] === 0x49 &&
-      bytes[2] === 0x46 &&
-      bytes[3] === 0x46 &&
-      bytes[8] === 0x57 &&
-      bytes[9] === 0x45 &&
-      bytes[10] === 0x42 &&
-      bytes[11] === 0x50
-    );
-  if (mediaType === 'image/heic' || mediaType === 'image/heif') {
-    const brand = prefix.slice(8, 12);
-    return (
-      prefix.slice(4, 8) === 'ftyp' &&
-      ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand)
-    );
-  }
-  return false;
-}
 function parseOptionalNumber(value: string | undefined): number | null {
   return value !== undefined && /^\d+(\.\d+)?$/.test(value) ? Number(value) : null;
 }
@@ -806,13 +765,10 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
 }
 
 function base64ByteLength(value: string): number | null {
-  if (
-    !value ||
-    value.length % 4 !== 0 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
-  )
-    return null;
+  if (!value || value.length % 4 !== 0) return null;
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  // Procura um caractere fora do alfabeto: um padrão com grupo repetido estoura a pilha em imagens de alguns MB.
+  if (/[^A-Za-z0-9+/]/.test(value.slice(0, value.length - padding))) return null;
   const bytes = (value.length * 3) / 4 - padding;
   return bytes <= ASSESSMENT_DOCUMENT_MAX_BYTES ? bytes : null;
 }

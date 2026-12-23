@@ -3,6 +3,7 @@ import { registerUnsavedWork } from '../../../../core/pwa/unsaved-work';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import type { PhysicalAssessmentMeasure } from '../../data/physical-assessments/physical-assessment';
+import { isAssessmentImageFile } from '../../data/physical-assessments/assessment-image';
 import {
   ASSESSMENT_DOCUMENT_MAX_BYTES,
   ASSESSMENT_DOCUMENTS_MAX_BYTES,
@@ -493,39 +494,34 @@ export class PhysicalAssessmentEditorPage {
     return $localize`:@@training.assessments.remove-measure-label:Remover medida ${index + 1}:index:`;
   }
 
-  protected attach(event: Event): void {
+  protected async attach(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const files = [...(input.files ?? [])];
     if (!files.length) return;
-    const next = [...this.pendingDocuments(), ...files];
-    let total = 0;
-    for (const file of next) {
-      if (
-        !['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(
-          file.type.toLowerCase(),
-        )
-      ) {
+    input.value = '';
+    try {
+      const images = await Promise.all(files.map((file) => isAssessmentImageFile(file)));
+      if (images.includes(false)) {
         this.status.set(this.documentError('invalid-type'));
-        input.value = '';
         return;
       }
-      if (file.size > ASSESSMENT_DOCUMENT_MAX_BYTES) {
-        this.status.set(this.documentError('too-large'));
-        input.value = '';
-        return;
-      }
-      total += file.size;
+    } catch {
+      this.status.set(this.documentError('unreadable'));
+      return;
     }
-    if (total > ASSESSMENT_DOCUMENTS_MAX_BYTES) {
+    const next = [...this.pendingDocuments(), ...files];
+    const total = next.reduce((sum, file) => sum + file.size, 0);
+    if (
+      next.some((file) => file.size > ASSESSMENT_DOCUMENT_MAX_BYTES) ||
+      total > ASSESSMENT_DOCUMENTS_MAX_BYTES
+    ) {
       this.status.set(this.documentError('too-large'));
-      input.value = '';
       return;
     }
     this.pendingDocuments.set(next);
     this.status.set(
       $localize`:@@training.assessments.documents-staged:Imagens selecionadas. Toque em Salvar avaliação para guardá-las neste aparelho.`,
     );
-    input.value = '';
   }
 
   protected async save(): Promise<void> {
