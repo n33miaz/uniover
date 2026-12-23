@@ -9,7 +9,11 @@ import {
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
+import {
+  leaveDialog,
+  onDialogBackdropClick,
+  restoreDialogFocus,
+} from '../../shared/ui/dialog-motion';
 import { InstallerOffers } from './installer-offer';
 import { isWindowsPc } from './windows-pc';
 
@@ -39,12 +43,14 @@ export class ConnectSheet {
   protected readonly pageUrl = `${this.document.location.origin}/conectar`;
   protected readonly copied = signal(false);
   private readonly leaving = signal(false);
+  private returnFocusTo: Element | null = null;
 
   constructor() {
     inject(InstallerOffers).load();
     afterNextRender(() => {
       // showModal prende o foco na folha, deixa o resto da tela inerte e trata o Esc.
       const dialog = this.dialog().nativeElement;
+      this.returnFocusTo = this.document.activeElement;
       dialog.showModal();
       onDialogBackdropClick(dialog, () => this.close());
     });
@@ -64,6 +70,11 @@ export class ConnectSheet {
     event?.preventDefault(); // quem tira a folha do DOM é a página; evita o fechamento duplo do navegador
     if (this.leaving()) return;
     this.leaving.set(true);
-    leaveDialog(this.dialog().nativeElement, () => this.closed.emit());
+    const dialog = this.dialog().nativeElement;
+    leaveDialog(dialog, () => {
+      dialog.close();
+      restoreDialogFocus(this.returnFocusTo);
+      this.closed.emit();
+    });
   }
 }
