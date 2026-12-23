@@ -73,7 +73,8 @@ jobs:
           npm ci
           npm test
           npx cap sync android
-      - name: Build the APK
+      - name: Run the unit tests and build the APK
+        id: gradle
         working-directory: apps/mobile/android
         run: |
           set -euo pipefail
@@ -83,7 +84,41 @@ jobs:
             ./gradlew --no-daemon --version >/dev/null && break
             [ "$wait" = 180 ] && { echo "::error::the Gradle distribution did not download after 4 attempts."; exit 1; }
           done
+          ./gradlew --no-daemon testReleaseUnitTest -PappBuildNumber=${{ github.run_number }}
           ./gradlew --no-daemon assembleRelease -PappBuildNumber=${{ github.run_number }}
+      # A Gradle run that finds no test succeeds, so the count comes from the JUnit XML files.
+      - name: Count the unit tests
+        if: ${{ !cancelled() && steps.gradle.outcome != 'skipped' }}
+        run: |
+          python3 -I - <<'PY'
+          import glob, os, sys
+          import xml.etree.ElementTree as ET
+
+          ran = failed = skipped = 0
+          for path in glob.glob('apps/mobile/android/app/build/test-results/testReleaseUnitTest/*.xml'):
+              suite = ET.parse(path).getroot()
+              count = lambda name: int(suite.get(name, '0'))
+              ran += count('tests') - count('skipped')
+              failed += count('failures') + count('errors')
+              skipped += count('skipped')
+          line = f'Android unit tests: {ran} ran, {failed} failed, {skipped} skipped.'
+          print(line)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write(line + '\n')
+          if ran == 0:
+              sys.exit('::error::no Android unit test ran.')
+          PY
+      - name: Keep the test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-android-test-report
+          path: |
+            apps/mobile/android/app/build/reports/tests/testReleaseUnitTest
+            apps/mobile/android/app/build/test-results/testReleaseUnitTest
+          if-no-files-found: ignore
+          retention-days: 3
+          overwrite: true
       - name: Read the version
         id: version
         run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"

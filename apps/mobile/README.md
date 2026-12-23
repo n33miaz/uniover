@@ -35,7 +35,8 @@ npm test
 The APK is built in CI, not on developer machines: `npm ci`, `npm run sync` (copies `www/` and the resolved
 config into the Android project) and then Gradle in `android/`. `versionName` comes from the repository `VERSION`
 file. `versionCode` is that version times 2,000 plus the `appBuildNumber` Gradle property (the workflow run number),
-so a later build never has a lower code. `./gradlew testReleaseUnitTest` runs the JVM tests.
+so a later build never has a lower code. `./gradlew testReleaseUnitTest` runs the JVM tests. CI runs them
+before the build and fails when none ran.
 
 Release signing uses `UNIOVER_APP_STORE_FILE`, `UNIOVER_APP_STORE_PASSWORD`, `UNIOVER_APP_KEY_ALIAS` and
 `UNIOVER_APP_KEY_PASSWORD` (Gradle properties or environment variables). Without them the APK is signed with the
