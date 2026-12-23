@@ -21,6 +21,23 @@ describe('extractVideoUrl', () => {
     expect(url).toBe('https://www.instagram.com/reel/C3abc123/');
   });
 
+  it('prefers the url field when every field has a different valid link', () => {
+    const url = extractVideoUrl({
+      url: 'https://youtu.be/from-url',
+      text: 'https://youtu.be/from-text',
+      title: 'https://youtu.be/from-title',
+    });
+    expect(url).toBe('https://youtu.be/from-url');
+  });
+
+  it('prefers the text link over the title link when url is absent', () => {
+    const url = extractVideoUrl({
+      text: 'https://youtu.be/from-text',
+      title: 'https://youtu.be/from-title',
+    });
+    expect(url).toBe('https://youtu.be/from-text');
+  });
+
   it('extracts URL from title when url and text are empty', () => {
     const url = extractVideoUrl({
       url: null,
