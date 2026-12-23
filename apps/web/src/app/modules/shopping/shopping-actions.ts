@@ -108,7 +108,8 @@ export class ShoppingActions {
       productId: row.item.productId,
       quantity,
       note: row.item.note ?? null,
-      needed: true,
+      needed: row.item.needed,
+      only: 'quantity',
     });
   }
 
@@ -219,7 +220,8 @@ export class ShoppingActions {
    * Grava uma mudança na linha de um produto. As mudanças saem uma por vez e cada uma parte do que a anterior deixou:
    * quem digita o preço e toca em "peguei" logo em seguida dispara as duas quase juntas, e a segunda não pode partir da
    * linha como a tela a desenhou antes da primeira (o preço se perderia, ou o produto ganharia duas linhas). O servidor
-   * fica sabendo só o que mudou (`only`): o toque em "peguei" não leva junto o preço que este aparelho tinha.
+   * fica sabendo só o que mudou (`only`), uma escrita para cada campo: o toque em "peguei" ou a quantidade não levam
+   * junto o preço que este aparelho tinha.
    */
   private putLine(productId: string, change: (now: LineState) => LineState | null): Promise<void> {
     const write = this.lineWrites.then(async () => {
@@ -241,20 +243,21 @@ export class ShoppingActions {
         wanted.unitPrice !== now.unitPrice ||
         wanted.regularPrice !== now.regularPrice ||
         wanted.promoNote !== now.promoNote;
-      const only =
-        !row?.lineId || wanted.quantity !== now.quantity
-          ? {}
-          : !priceChanged
-            ? { only: 'picked' }
-            : wanted.picked === now.picked
-              ? { only: 'price' }
-              : {};
-      await this.store()?.enqueue(
-        'purchaseItem',
-        row?.lineId ?? uuidV7(),
-        { productId, ...wanted, ...only },
-        purchase.id,
-      );
+      const changed = [
+        ...(wanted.quantity !== now.quantity ? ['quantity'] : []),
+        ...(priceChanged ? ['price'] : []),
+        ...(wanted.picked !== now.picked ? ['picked'] : []),
+      ];
+      const lineId = row?.lineId ?? uuidV7();
+      // Sem mudança nenhuma, o "peguei" confirma a linha (e a cria, se ela ainda não existe).
+      for (const only of changed.length > 0 ? changed : ['picked']) {
+        await this.store()?.enqueue(
+          'purchaseItem',
+          lineId,
+          { productId, ...wanted, only },
+          purchase.id,
+        );
+      }
     });
     this.lineWrites = write.catch(() => undefined);
     return write;

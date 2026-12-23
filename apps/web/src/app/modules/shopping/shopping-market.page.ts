@@ -222,7 +222,7 @@ export class ShoppingMarketPage {
   protected async saved(result: SheetResult): Promise<void> {
     const row = this.sheetItem();
     if (!row) return;
-    if (result.quantity !== row.quantity) await this.actions.setQuantity(row, result.quantity);
+    if (result.quantity !== undefined) await this.actions.setQuantity(row, result.quantity);
     if (result.price) await this.actions.price(row, result.price);
   }
 

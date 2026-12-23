@@ -135,7 +135,9 @@ export class MarketServer implements ShoppingTransport {
           id,
           known && only === 'needed'
             ? { ...known.payload, needed: body['needed'] }
-            : { ...body, deleted: false },
+            : known && only === 'quantity'
+              ? { ...known.payload, quantity: body['quantity'] }
+              : { ...body, deleted: false },
         );
         return { status: 200, entityId: id };
       }
@@ -181,24 +183,25 @@ export class MarketServer implements ShoppingTransport {
             row.payload['productId'] === body['productId'],
         );
         const line = twin && !known ? twin : known;
+        const picks = only !== 'price' && only !== 'quantity';
+        const prices = only !== 'picked' && only !== 'quantity';
         // Na linha que nasce aqui, o campo que a pessoa não mexeu entra neutro, como a junção o trataria.
         const next: Record<string, unknown> = line
           ? { ...line.payload }
           : { ...body, unitPrice: null, picked: false, purchaseId: purchase.id, deleted: false };
         if (twin && !known) {
           this.merged.set(id, twin.id);
-          next['picked'] =
-            twin.payload['picked'] === true || (only !== 'price' && body['picked'] === true);
+          next['picked'] = twin.payload['picked'] === true || (picks && body['picked'] === true);
           next['quantity'] = Math.max(Number(twin.payload['quantity']), Number(body['quantity']));
         } else {
-          if (!line || !only) next['quantity'] = body['quantity'];
-          if (only !== 'price') next['picked'] = body['picked'] === true;
+          if (!line || !only || only === 'quantity') next['quantity'] = body['quantity'];
+          if (picks) next['picked'] = body['picked'] === true;
         }
         // O preço informado por último vale; num registro juntado, "sem preço" não informa nada.
         const price = (body['unitPrice'] as number | null | undefined) ?? null;
         const target = line?.id ?? id;
         const informed =
-          only !== 'picked' &&
+          prices &&
           !(price === null && (next['unitPrice'] ?? null) === null) &&
           !(twin && !known && price === null);
         if (informed && operation.createdAt >= (this.pricedAt.get(target) ?? -Infinity)) {

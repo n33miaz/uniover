@@ -10,8 +10,9 @@ internal sealed record MemberRequest(Guid OperationId, bool Deleted = false);
 internal sealed record ProductRequest(Guid OperationId, string? Name, string? Section, string? Unit, string? Size, bool Deleted = false);
 
 /// <param name="Only">
-/// O que a pessoa mudou num item que já existe: <see cref="ChangedFields.Needed"/> mexe só no "precisa" e deixa a
-/// quantidade e a observação como estão (o aparelho pode tê-las desatualizadas). Sem ele, o item inteiro é gravado.
+/// O que a pessoa mudou num item que já existe: <see cref="ChangedFields.Needed"/> mexe só no "precisa" e
+/// <see cref="ChangedFields.Quantity"/>, só na quantidade. O resto fica como está (o aparelho pode tê-lo desatualizado).
+/// Sem ele, o item inteiro é gravado.
 /// </param>
 internal sealed record ListItemRequest(
     Guid OperationId, Guid ProductId, decimal Quantity, string? Note, bool Needed, bool Deleted = false, string? Only = null);
@@ -23,9 +24,9 @@ internal sealed record ListItemRequest(
 internal sealed record OpenPurchaseRequest(Guid OperationId, decimal? Budget, bool? FromList = null);
 
 /// <param name="Only">
-/// O que a pessoa mudou na linha: <see cref="ChangedFields.Picked"/> (o toque em "peguei") ou
-/// <see cref="ChangedFields.Price"/> (o preço). O outro campo fica como está no servidor, para o toque de uma pessoa não
-/// apagar o preço que outra digitou. Sem ele, a linha inteira é gravada.
+/// O que a pessoa mudou na linha: <see cref="ChangedFields.Picked"/> (o toque em "peguei"),
+/// <see cref="ChangedFields.Price"/> (o preço) ou <see cref="ChangedFields.Quantity"/> (a quantidade). O resto fica como
+/// está no servidor, para o toque de uma pessoa não apagar o preço que outra digitou. Sem ele, a linha inteira é gravada.
 /// </param>
 /// <param name="At">Quando a pessoa fez a mudança, no relógio do aparelho. Só decide entre dois preços; nunca vale à frente do servidor.</param>
 /// <param name="SentAt">
@@ -50,6 +51,7 @@ internal static class ChangedFields
     public const string Needed = "needed";
     public const string Picked = "picked";
     public const string Price = "price";
+    public const string Quantity = "quantity";
 }
 
 internal sealed record BudgetRequest(Guid OperationId, decimal? Budget);

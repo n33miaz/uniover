@@ -36,9 +36,13 @@ export interface SheetItem {
   readonly promoNote?: string | null;
 }
 
+/**
+ * Só o que a pessoa mudou: o campo que ela não tocou não volta por cima do que outra pessoa gravou enquanto a folha
+ * estava aberta.
+ */
 export interface SheetResult {
-  readonly quantity: number;
-  /** Só no mercado. */
+  readonly quantity?: number;
+  /** O preço com a promoção. Só no mercado. */
   readonly price?: PriceChange;
 }
 
@@ -110,6 +114,9 @@ export class ShoppingItemSheet {
   private readonly productId = computed(() => this.item()?.product.id ?? null);
   /** O texto que a promoção já tinha: salvar sem mexer nela não o troca. */
   private keptNote: string | null = null;
+  /** O que os campos diziam ao abrir, para saber o que a pessoa mudou. */
+  private openedQuantity: number | null = null;
+  private openedPrice: ReturnType<ShoppingItemSheet['readPrice']> = null;
 
   constructor() {
     // Os campos só recomeçam quando a folha abre ou o produto muda: notícia do feed não apaga o que foi digitado.
@@ -150,8 +157,9 @@ export class ShoppingItemSheet {
       );
       return;
     }
+    const changed: SheetResult = quantity === this.openedQuantity ? {} : { quantity };
     if (this.mode() === 'list') {
-      this.saved.emit({ quantity });
+      this.saved.emit(changed);
       this.close();
       return;
     }
@@ -166,7 +174,7 @@ export class ShoppingItemSheet {
       );
       return;
     }
-    this.saved.emit({ quantity, price });
+    this.saved.emit(samePrice(price, this.openedPrice) ? changed : { ...changed, price });
     this.close();
   }
 
@@ -240,6 +248,8 @@ export class ShoppingItemSheet {
       moneyField(kind === '3x2' || kind === '2x1' ? item.regularPrice : item.unitPrice),
     );
     this.regular.set(kind === 'lower' ? moneyField(item.regularPrice) : '');
+    this.openedQuantity = this.readQuantity();
+    this.openedPrice = this.readPrice();
   }
 
   private readQuantity(): number | null {
@@ -280,4 +290,14 @@ export class ShoppingItemSheet {
     }
     return { unitPrice: typed };
   }
+}
+
+function samePrice(price: PriceChange, opened: PriceChange | string | null): boolean {
+  return (
+    opened !== null &&
+    typeof opened !== 'string' &&
+    price.unitPrice === opened.unitPrice &&
+    (price.regularPrice ?? null) === (opened.regularPrice ?? null) &&
+    (price.promoNote ?? null) === (opened.promoNote ?? null)
+  );
 }

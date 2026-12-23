@@ -244,6 +244,47 @@ public sealed class ShoppingMergeTests(PostgresFixture postgres)
         (line.Picked, line.UnitPrice).Should().Be((true, 7m), "o preço que só um digitou vale, e o toque do outro também");
     }
 
+    [Fact]
+    public async Task AQuantityChange_KeepsThePriceThePromotionAndThePickOfAnotherPerson()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var (owner, ownerToken, _, guestToken) = await TwoMembersAsync(app, 96);
+        var milk = await owner.NewProductAsync("Leite");
+        var purchase = await owner.OpenPurchaseAsync();
+        var line = Guid.NewGuid();
+        var t0 = DateTimeOffset.UtcNow.AddMinutes(-10);
+
+        await BatchAsync(app, ownerToken,
+            Operation("purchaseItem", line, new { productId = milk, quantity = 2, picked = true, unitPrice = 5.49m, regularPrice = 6.99m, promoNote = "promo" }, purchase, t0));
+
+        // O outro aparelho ainda tinha um preço antigo na tela (e uma promoção que nem valeria): só a quantidade conta.
+        await BatchAsync(app, guestToken,
+            Operation("purchaseItem", line, new { productId = milk, quantity = 3, picked = false, unitPrice = 4, regularPrice = 3, only = "quantity" }, purchase, t0.AddMinutes(5)));
+
+        await using var db = TrainingApp.CreateShoppingContext(app.Database.OwnerConnection);
+        var saved = await db.PurchaseItems.AsNoTracking().SingleAsync(Ct);
+        (saved.Quantity, saved.UnitPrice, saved.RegularPrice, saved.PromoNote, saved.Picked).Should().Be((3m, 5.49m, 6.99m, "promo", true));
+    }
+
+    [Fact]
+    public async Task AQuantityChangeInTheList_DoesNotBringBackWhatAnotherPersonDropped()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var (owner, ownerToken, _, guestToken) = await TwoMembersAsync(app, 95);
+        var milk = await owner.NewProductAsync("Leite");
+        var item = Guid.NewGuid();
+
+        await BatchAsync(app, ownerToken,
+            Operation("listItem", item, new { productId = milk, quantity = 2, note = "integral", needed = true }),
+            Operation("listItem", item, new { productId = milk, quantity = 2, needed = false, only = "needed" }));
+        await BatchAsync(app, guestToken,
+            Operation("listItem", item, new { productId = milk, quantity = 5, needed = true, only = "quantity" }));
+
+        await using var db = TrainingApp.CreateShoppingContext(app.Database.OwnerConnection);
+        var saved = await db.ListItems.AsNoTracking().SingleAsync(Ct);
+        (saved.Quantity, saved.Note, saved.Needed).Should().Be((5m, "integral", false));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

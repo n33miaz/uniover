@@ -118,7 +118,9 @@ export class ShoppingListPage {
 
   protected async saved(result: SheetResult): Promise<void> {
     const row = this.openRow();
-    if (row) await this.actions.setListQuantity(row, result.quantity);
+    if (row && result.quantity !== undefined) {
+      await this.actions.setListQuantity(row, result.quantity);
+    }
   }
 
   protected async removed(): Promise<void> {
