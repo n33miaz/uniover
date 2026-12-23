@@ -7,12 +7,18 @@ function readPage() {
       .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, '<time>');
   // Animation and encapsulation classes that Angular numbers at run time.
   const volatileClass = /^ng-(tns-|star-inserted$|trigger|animating$)/;
+  // An element that fades in and out in a loop is visible, whatever its opacity is at this instant.
+  const fading = (element) =>
+    element !== null &&
+    (element.getAnimations().some((animation) => animation.playState === 'running') ||
+      fading(element.parentElement));
   const visible = (element) => {
     const box = element.getBoundingClientRect();
     return (
       box.width > 0 &&
       box.height > 0 &&
-      element.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      element.checkVisibility({ visibilityProperty: true }) &&
+      (element.checkVisibility({ opacityProperty: true }) || fading(element))
     );
   };
 
@@ -47,7 +53,7 @@ function readPage() {
   walk(document.body, 0);
 
   const landmarkSelector =
-    'header, nav, main, footer, aside, form, h1, dialog, ' +
+    'header, nav, main, footer, aside, section, form, h1, h2, h3, dialog, ' +
     '[role=banner], [role=navigation], [role=main], [role=contentinfo], [role=dialog]';
   const counts = {};
   const landmarks = [...document.querySelectorAll(landmarkSelector)]

@@ -46,7 +46,8 @@ export async function openApp({ packageName, siteOrigin, settleMs, timeoutMs }) 
 
 /** A mobile Chromium with the same viewport, insets, language and preferences as the app. */
 export async function openBrowser(environment, { profile, siteOrigin, settleMs, timeoutMs }) {
-  const browser = await chromium.launch();
+  // Android draws text without hinting; with it, desktop Linux gives lines another size.
+  const browser = await chromium.launch({ args: ['--font-render-hinting=none'] });
   const { userAgent, insets, ...screenOptions } = environment;
   const context = await browser.newContext({
     ...devices[profile],
