@@ -77,6 +77,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pairing-token:Acesso do computador liberado`;
     case 'agent_revoked':
       return $localize`:@@settings.audit.action.agent-revoked:Acesso do computador removido`;
+    case 'agent_renamed':
+      return $localize`:@@settings.audit.action.agent-renamed:Nome do computador alterado`;
     case 'agent_logs_viewed':
       return $localize`:@@settings.audit.action.agent-logs-viewed:Registro do computador visto`;
     case 'agent_update_requested':
@@ -436,6 +438,7 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pairing_expired':
     case 'pairing_token_issued':
     case 'agent_revoked':
+    case 'agent_renamed':
     case 'agent_logs_viewed':
     case 'agent_update_requested':
     case 'agent_restart_requested':

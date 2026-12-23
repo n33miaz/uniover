@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.StartPairing;
 using UniOver.Modules.Devices.Persistence;
@@ -19,9 +20,6 @@ internal sealed record RenameAgentResponse(Guid Id, string Name);
 
 internal sealed class RenameAgentHandler(DevicesDbContext db, PairingAuditWriter audit, PcTargetCache targets)
 {
-    /// <summary>O valor da coluna <c>event</c> de <c>pairing_audit</c> para a troca de nome.</summary>
-    public const string AuditEvent = "agent_renamed";
-
     /// <summary>
     /// <c>false</c> quando o PC não existe para quem pede: de outra conta, removido ou desconhecido. O mesmo nome de novo é
     /// sucesso e não repete auditoria.
@@ -42,7 +40,7 @@ internal sealed class RenameAgentHandler(DevicesDbContext db, PairingAuditWriter
             return true;
         }
 
-        audit.Add(AuditEvent, command.Client, agentId: agent.Id, userId: command.UserId);
+        audit.Add(PairingEvents.AgentRenamed, command.Client, agentId: agent.Id, userId: command.UserId);
         try
         {
             await db.SaveChangesAsync(cancellationToken);

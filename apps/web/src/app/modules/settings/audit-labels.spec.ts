@@ -329,6 +329,13 @@ describe('describeTarget', () => {
     ).toBe('PC de casa');
   });
 
+  it('names a renamed PC in the history and shows which one it is', () => {
+    const renamed = item({ module: 'devices', action: 'agent_renamed', target: 'PC de casa' });
+
+    expect(auditActionLabel(renamed.action)).toBe('Nome do computador alterado');
+    expect(describeTarget(renamed)).toBe('PC de casa');
+  });
+
   it('hides what is only an opaque id (invite, passkey, pairing) and any shape it does not know', () => {
     const id = '0123456789abcdef0123456789abcdef';
     expect(describeTarget(item({ action: 'guest_invite_revoked', target: id }))).toBeNull();

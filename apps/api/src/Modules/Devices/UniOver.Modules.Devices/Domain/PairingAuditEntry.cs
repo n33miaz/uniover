@@ -21,6 +21,7 @@ public static class PairingEvents
     public const string Expired = "expired";
     public const string TokenIssued = "token_issued";
     public const string AgentRevoked = "agent_revoked";
+    public const string AgentRenamed = "agent_renamed";
 
     // Serviço de presença (ADR 0025): o agente pede o token de presença ao instalar o serviço e o tira ao desinstalar.
     public const string PresenceTokenIssued = "presence_token_issued";

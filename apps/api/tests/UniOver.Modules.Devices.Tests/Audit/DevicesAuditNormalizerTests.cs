@@ -20,6 +20,7 @@ public class DevicesAuditNormalizerTests
     [InlineData(PairingEvents.Expired, "pairing_expired", AuditOutcome.Failure)]
     [InlineData(PairingEvents.TokenIssued, "pairing_token_issued", AuditOutcome.Success)]
     [InlineData(PairingEvents.AgentRevoked, "agent_revoked", AuditOutcome.Success)]
+    [InlineData(PairingEvents.AgentRenamed, "agent_renamed", AuditOutcome.Success)]
     [InlineData(PairingEvents.PresenceTokenIssued, "presence_token_issued", AuditOutcome.Success)]
     [InlineData(PairingEvents.PresenceTokenRevoked, "presence_token_revoked", AuditOutcome.Success)]
     [InlineData(PairingEvents.AgentLogsViewed, "agent_logs_viewed", AuditOutcome.Success)]
