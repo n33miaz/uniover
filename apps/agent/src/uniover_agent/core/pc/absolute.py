@@ -8,8 +8,8 @@ arranjo inteiro daquele anúncio (`l`, ver `layout_print`). Aqui, sem tocar no s
 - `physical_point` confere a impressão contra a leitura de agora (pixels físicos, como a tela ao
   vivo os mede), acha o monitor e dá o pixel; um arranjo diferente (monitor ligado, desligado,
   movido ou de outro tamanho) é `stale_layout`, e o app espera o próximo `s.mon` (clicar no lugar
-  errado é pior que não clicar). Só o número e o tamanho não bastam: com dois monitores iguais,
-  desligar o primeiro faz o outro virar o número 0 com o mesmo tamanho;
+  errado é pior que não clicar). Só o número e o tamanho não bastam: o monitor pode ter mudado de
+  lugar, e sem o nome do Windows a numeração segue a ordem e muda quando outro sai;
 - `normalized` leva o pixel à escala do `SendInput` absoluto sobre o desktop virtual
   (`MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK`): `round((X - vx) * 65535 / (vw - 1))`. A volta
   que o Windows faz cai no mesmo pixel ou no vizinho, qualquer que seja o arredondamento dele, e não

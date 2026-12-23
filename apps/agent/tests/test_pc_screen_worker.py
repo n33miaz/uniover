@@ -34,7 +34,7 @@ from uniover_agent.adapters.pc_screen_worker import (
     encode_frame,
 )
 from uniover_agent.contracts.pc_screen_mon_v1 import PcScreenMonV1Message
-from uniover_agent.core.pc.absolute import layout_print
+from uniover_agent.core.pc.absolute import MAX_MONITOR_ID, layout_print
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
 
 from .test_pc_screen_worker_loopback import (
@@ -1520,6 +1520,7 @@ def test_capture_uses_the_virtual_rectangle_and_the_width_limit_applies_to_it(
 def test_list_monitors_reads_the_real_layout() -> None:
     monitors = list_monitors()
     assert monitors
-    assert [m.id for m in monitors] == list(range(len(monitors)))
+    assert len({m.id for m in monitors}) == len(monitors)
+    assert all(0 <= m.id <= MAX_MONITOR_ID for m in monitors)
     assert sum(m.primary for m in monitors) == 1
     assert all(m.width > 0 and m.height > 0 for m in monitors)
