@@ -233,7 +233,7 @@ describe('update drill of the PC program', () => {
   test('runs whole on Windows every night, on the commit of the run, and a failure reaches the alert', () => {
     const drill = jobOf(nightly, 'agent-update-drill');
     assert.match(drill, /^ {4}runs-on: windows-latest$/m);
-    assert.match(drill, /ref: \$\{\{ needs\.plan\.outputs\.sha \}\}/);
+    assert.doesNotMatch(drill, /^ +ref:/m);
     assert.match(drill, /upgrade-drill\.ps1 -BaseSha /);
     assert.match(jobOf(nightly, 'notify'), /needs: \[.*\bagent-update-drill\b.*\]/);
   });

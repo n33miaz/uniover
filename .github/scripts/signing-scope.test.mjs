@@ -1,6 +1,7 @@
 // Tests for where the workflows read the signing secrets: only in runs that are not pull requests. A job that names one
 // belongs to a workflow without a pull request trigger, has an `if:` that leaves pull requests out, or reads the secret
 // in expressions that never yield it on a pull request (the `sign` job of app-android.yml).
+// Also: every job of nightly.yml checks out the commit of its own run.
 // Usage: node --test .github/scripts/signing-scope.test.mjs
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -95,6 +96,14 @@ describe('signing secrets stay out of pull request runs', () => {
     assert.deepEqual(results.get('app-android.yml').reading, ['sign']);
     assert.deepEqual(results.get('deploy.yml').reading, ['sign_agent_manifest', 'launcher']);
   });
+});
+
+test('nightly.yml: every checkout uses the commit of the run', () => {
+  const jobs = entries(entry(clean(readFileSync(join(folder, 'nightly.yml'), 'utf8')), 0, 'jobs'), 2);
+  const checkouts = jobs.flatMap(([name, body]) => body.split(/^ {6}- /m).slice(1)
+    .filter((step) => /\buses:\s*['"]?actions\/checkout@/.test(step)).map((step) => [name, step]));
+  assert.ok(checkouts.length > 0, 'no checkout found');
+  assert.deepEqual(checkouts.filter(([, step]) => /\bref['"]?\s*:/.test(step)).map(([name]) => name), [], 'jobs whose checkout sets a ref');
 });
 
 describe('the rule itself', () => {
