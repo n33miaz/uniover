@@ -377,6 +377,35 @@ public sealed class RemoteCareTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Maintenance_WhenTheAppDisconnectsAfterTheRequestLeft_IsStillAudited()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectAsync(app, Maintenance);
+        var (devices, authenticator) = await WithPasskeyAsync(app);
+        using var _ = authenticator;
+        await devices.ConfirmStepUpAsync(app.Login, authenticator, StepUpAction);
+
+        using var page = new CancellationTokenSource();
+        var http = app.App.SendAsync(
+            HttpMethod.Post, MaintenanceUrl(app), new { action = "restart" }, app.Login.AccessToken, abandon: page.Token);
+        var command = (await agent.ReceiveAsync())!.Value;
+        await page.CancelAsync();
+        // Dá ao servidor tempo de ver o pedido abandonado antes de o agente responder.
+        await Task.Delay(250, Ct);
+        await agent.SendTextAsync(agent.Envelope("command.result.v1", Ok(), command.GetProperty("id").GetGuid()));
+
+        await TransportApp.WaitUntilAsync(
+            async () =>
+            {
+                await using var db = app.App.Db();
+                return await db.PairingAudit.AnyAsync(a => a.Event == "agent_restart_requested" && a.UserId != null, Ct);
+            },
+            "linha de auditoria da manutenção");
+        // Só termina depois que o servidor conclui o pedido abandonado, por isso vem no fim.
+        await FluentActions.Awaiting(() => http).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task Maintenance_WithAnUnknownAction_Returns400_AfterTheConfirmation()
     {
         await using var app = await TransportApp.StartAsync(postgres);

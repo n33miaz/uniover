@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
@@ -479,6 +480,7 @@ internal sealed partial class PcControlHandler(
     PcPowerNotices powerNotices,
     IOptions<DevicesModuleOptions> options,
     ILogger<PcControlHandler> logger,
+    IHostApplicationLifetime lifetime,
     PcNearbyFinder? nearby = null)
 {
     /// <summary>
@@ -640,7 +642,9 @@ internal sealed partial class PcControlHandler(
             ? clipboard.Expect(target.Slug, requestId, cancellationToken)
             : null;
         var started = time.GetTimestamp();
-        var reply = await gateway.RequestAsync(target.Slug, outbound, timeout, cancellationToken);
+        // O comando que deixa linha é esperado mesmo que o app largue o pedido: o PC age assim mesmo, e a trilha precisa dizer quem pediu.
+        var wait = auditEvent is null ? cancellationToken : lifetime.ApplicationStopping;
+        var reply = await gateway.RequestAsync(target.Slug, outbound, timeout, wait);
         var elapsedMs = (long)time.GetElapsedTime(started).TotalMilliseconds;
         var outcome = OutcomeOf(reply);
         LogOperation(origin.OperationId, message.Type, "nuvem", elapsedMs, outcome);
@@ -652,7 +656,7 @@ internal sealed partial class PcControlHandler(
             // tentativa fica sem linha.
             if (reply.Error.Code == AgentErrors.TimeoutCode)
             {
-                await AuditFailedAttemptAsync(auditEvent, client, target.AgentId, userId, cancellationToken);
+                await AuditFailedAttemptAsync(auditEvent, client, target.AgentId, userId);
             }
 
             return PcProblems.FromGateway(reply.Error);
@@ -666,7 +670,7 @@ internal sealed partial class PcControlHandler(
 
         if (!reply.Value.Ok)
         {
-            await AuditFailedAttemptAsync(auditEvent, client, target.AgentId, userId, cancellationToken);
+            await AuditFailedAttemptAsync(auditEvent, client, target.AgentId, userId);
             // O dono não aprovou este aparelho no PC (ainda ou nunca): 403 claro, e não "o agente não conseguiu".
             return PcProblems.IsDeviceRefusal(reply.Value.Error?.Code)
                 ? PcProblems.DeviceRefused(reply.Value.Error!.Code)
@@ -676,7 +680,7 @@ internal sealed partial class PcControlHandler(
         if (auditEvent is not null)
         {
             audit.Add(auditEvent, client, agentId: target.AgentId, userId: userId);
-            await db.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(CancellationToken.None);
         }
 
         RememberCountdown(auditEvent, target, userId, client, reply.Value.CorrelationId);
@@ -839,8 +843,7 @@ internal sealed partial class PcControlHandler(
     private partial void LogOperation(string operationId, string type, string path, long elapsedMs, string outcome);
 
     /// <summary>Grava a tentativa que o agente recusou ou deixou sem resposta; só as ações auditadas têm linha.</summary>
-    private async Task AuditFailedAttemptAsync(
-        string? auditEvent, ClientInfo client, Guid agentId, Guid userId, CancellationToken cancellationToken)
+    private async Task AuditFailedAttemptAsync(string? auditEvent, ClientInfo client, Guid agentId, Guid userId)
     {
         if (auditEvent is null || PairingEvents.PcFailureOf(auditEvent) is not { } failedEvent)
         {
@@ -848,7 +851,7 @@ internal sealed partial class PcControlHandler(
         }
 
         audit.Add(failedEvent, client, agentId: agentId, userId: userId);
-        await db.SaveChangesAsync(cancellationToken);
+        await db.SaveChangesAsync(CancellationToken.None);
     }
 
     public async Task<IResult> LaunchAsync(
