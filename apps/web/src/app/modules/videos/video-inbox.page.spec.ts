@@ -2,7 +2,7 @@ import { LOCALE_ID } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { TestBed } from '@angular/core/testing';
 import { clearTranslations, loadTranslations } from '@angular/localize';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -287,6 +287,16 @@ describe('VideoInboxPage', () => {
     const items = await inboxService.list();
     expect(items).toHaveLength(1);
     expect(items[0].platform).toBe('tiktok');
+  });
+
+  it('says no valid link was found when the parameters of /videos have none', async () => {
+    const { el } = await open('/videos?text=Lista%20de%20compras');
+
+    expect(el.querySelector('.notice')?.textContent?.trim()).toBe(
+      'Nenhum link válido encontrado no texto informado.',
+    );
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/videos'));
+    expect(await inboxService.list()).toEqual([]);
   });
 
   it('adds a link manually using the input field and button', async () => {

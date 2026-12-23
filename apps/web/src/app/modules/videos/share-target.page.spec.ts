@@ -162,6 +162,51 @@ describe('ShareTargetPage', () => {
     expect(peekPendingShare()?.url).toBe('https://x.com/uniover/status/1234567890');
   });
 
+  it.each([
+    ['text', 'Lista de compras'],
+    ['title', 'Receita da semana'],
+    ['url', 'javascript:alert(1)'],
+  ])('says no valid link was found when the shared %s has none', async (field, value) => {
+    await open(`/videos/compartilhar?${field}=${encodeURIComponent(value)}`);
+
+    const notice = harness.fixture.nativeElement.querySelector('.notice');
+    expect(notice?.textContent?.trim()).toBe('Nenhum link válido encontrado no texto informado.');
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/videos'));
+    expect(await TestBed.inject(VideoInboxService).list()).toEqual([]);
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('says no valid link was found after sign-in without carrying the shared text', async () => {
+    authStatus = 'anonymous';
+    await open('/videos/compartilhar?text=Lista+de+compras&title=Mercado');
+
+    const router = TestBed.inject(Router);
+    expect(router.url).not.toMatch(/Lista|compras|Mercado/);
+    expect(sessionStorage.length).toBe(0);
+    expect(localStorage.length).toBe(0);
+
+    authStatus = 'authenticated';
+    await harness.navigateByUrl(router.parseUrl(router.url).queryParams['next']);
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(harness.fixture.nativeElement.querySelector('.notice')?.textContent).toContain(
+        'Nenhum link válido encontrado',
+      );
+    });
+  });
+
+  it.each(['/videos', '/videos/compartilhar', '/videos/compartilhar?url=&text=+&title='])(
+    'says nothing when %s brings no content',
+    async (url) => {
+      await open(url);
+
+      expect(TestBed.inject(Router).url).toBe('/videos');
+      expect(harness.fixture.nativeElement.querySelector('.empty-state')).not.toBeNull();
+      expect(harness.fixture.nativeElement.querySelector('.notice')).toBeNull();
+    },
+  );
+
   it('does not stash a share whose url carries credentials', async () => {
     authStatus = 'anonymous';
     await open('/videos/compartilhar?url=https%3A%2F%2Fuser%3Asecret%40youtu.be%2Fabc');
@@ -169,7 +214,7 @@ describe('ShareTargetPage', () => {
     expect(sessionStorage.length).toBe(0);
     expect(localStorage.length).toBe(0);
     const router = TestBed.inject(Router);
-    expect(router.parseUrl(router.url).queryParams['next']).toBe('/videos');
+    expect(router.parseUrl(router.url).queryParams['next']).toBe('/videos?share=no-link');
   });
 
   it('preserves the share until account permissions are known', async () => {

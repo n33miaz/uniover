@@ -5,6 +5,9 @@ import { extractVideoUrl } from './video-url-extractor';
 export const PENDING_SHARE_STORAGE_KEY = 'uniover.videos.pending_share';
 const PENDING_SHARE_MAX_AGE_MS = 60 * 60 * 1000;
 
+/** Value of `?share=` for content without an acceptable link. The content itself never goes there. */
+export const SHARE_WITHOUT_LINK = 'no-link';
+
 export interface PendingShare extends RawSharePayload {
   readonly id: string;
   readonly timestamp: number;

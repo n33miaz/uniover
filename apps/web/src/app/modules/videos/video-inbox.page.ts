@@ -14,7 +14,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
-import { clearPendingShare, interruptedShareId } from './pending-share-storage';
+import { SHARE_WITHOUT_LINK, clearPendingShare, interruptedShareId } from './pending-share-storage';
 import { type ImportSummary, VideoInboxService } from './video-inbox.service';
 import { IMPORT_ACCEPT, InstagramImportError, MAX_IMPORT_LINKS } from './instagram-export-import';
 import { readInstagramExportFile } from './instagram-export-zip';
@@ -207,6 +207,9 @@ export class VideoInboxPage implements OnInit {
       if (this.activeAccountId() !== accountId) return;
       if (captured) {
         this.showFeedback(this.savedMessage(captured));
+      } else if (!share || share === SHARE_WITHOUT_LINK) {
+        // An id without a record (already saved or expired) says nothing about the link: no notice.
+        this.showFeedback(this.noLinkMessage());
       }
       // Limpa a query string para não duplicar se recarregar
       void this.router.navigate([], {
@@ -221,6 +224,10 @@ export class VideoInboxPage implements OnInit {
     return item.triage === 'trash'
       ? $localize`:@@videos.inbox.feedback.discarded:Este link já foi descartado antes. Veja os descartados no filtro.`
       : $localize`:@@videos.inbox.feedback.saved:Link salvo com sucesso!`;
+  }
+
+  private noLinkMessage(): string {
+    return $localize`:@@videos.inbox.feedback.invalid:Nenhum link válido encontrado no texto informado.`;
   }
 
   protected async loadItems(): Promise<void> {
@@ -254,9 +261,7 @@ export class VideoInboxPage implements OnInit {
         this.showFeedback(this.savedMessage(item));
         await this.loadItems();
       } else {
-        this.showFeedback(
-          $localize`:@@videos.inbox.feedback.invalid:Nenhum link válido encontrado no texto informado.`,
-        );
+        this.showFeedback(this.noLinkMessage());
       }
     } catch {
       if (this.activeAccountId() !== accountId) return;
