@@ -348,6 +348,8 @@ def test_the_code_only_enters_by_the_keyboard(results: dict[str, dict[str, Any]]
     window = results["closed"]
     assert (window["shortcuts"], window["drop"], window["initial"]) == (False, False, "")
     code = "\n".join(line for line in _source().splitlines() if not line.lstrip().startswith("#"))
+    # The module path is only written, never read.
+    code = code.replace("$env:PSModulePath = ", "")
     inputs = r"\$env:|GetEnvironmentVariable|Clipboard|Read-Host|Get-Content|ReadAll|\$args|\$input"
     assert re.findall(inputs, code, re.IGNORECASE) == []
 
@@ -371,3 +373,42 @@ def test_no_code_is_shown_printed_or_logged(
     everything = "\n".join([written, *said]).upper().replace("-", "")
     for code in (*(vector["code"] for vector in VECTORS), WRONG):
         assert code.replace("-", "") not in everything
+
+
+# Named like the module of `Test-Path` and `Join-Path`; being loaded only leaves a mark.
+OTHER_MODULE = r"""
+[IO.File]::WriteAllText($env:UNIOVER_TEST_ROOT + '\loaded', '')
+function Test-Path { $false }
+function Join-Path($Path, $ChildPath) { [IO.Path]::Combine($Path, $ChildPath) }
+"""
+
+
+def _loads_the_other_module(folder: Path, text: str) -> bool:
+    module = folder / "modules" / "Microsoft.PowerShell.Management"
+    module.mkdir(parents=True)
+    (module / f"{module.name}.psm1").write_text(OTHER_MODULE, encoding="ascii")
+    # No command here: the first one has to be the script's own.
+    first = "$env:PSModulePath = $env:UNIOVER_TEST_ROOT + '\\modules;' + $PSHOME + '\\Modules'\n"
+    _powershell(folder, f"{first}{text}\n")
+    return (folder / "loaded").exists()
+
+
+def test_the_other_module_would_be_loaded(tmp_path: Path) -> None:
+    # The control of the next test: without it, a module nobody can load would prove nothing.
+    assert _loads_the_other_module(tmp_path, "[void](Join-Path 'a' 'b')")
+
+
+@pytest.mark.parametrize(
+    ("script", "arguments"),
+    [
+        ("unlock-trust.ps1", "-Lock on"),
+        ("install-desktop.ps1", "-Action install"),
+        ("install-presence.ps1", "-Action install"),
+    ],
+)
+def test_the_elevated_scripts_only_load_the_modules_of_windows(
+    tmp_path: Path, script: str, arguments: str
+) -> None:
+    # Dot-sourced, as the other tests do: the scripts load each other and define, nothing else runs.
+    path = str(SCRIPT.with_name(script)).replace("'", "''")
+    assert not _loads_the_other_module(tmp_path, f". '{path}' {arguments}")

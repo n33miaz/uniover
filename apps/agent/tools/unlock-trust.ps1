@@ -19,6 +19,9 @@ param(
     [int]$ServiceWaitSeconds = 30
 )
 
+# Antes de qualquer comando: so as pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 

@@ -27,13 +27,14 @@ param(
     [switch]$AllowInsecure
 )
 
-Set-StrictMode -Version Latest
-$ErrorActionPreference = 'Stop'
-
 # Chamado de um PowerShell 7, o processo herda o PSModulePath dele e carregaria os modulos de la (Get-Acl e Set-Acl
 # falham). Ficam so as pastas de modulos do Windows PowerShell; a do usuario fica de fora (gravavel por ele, e este
-# processo e elevado). Montado sem cmdlets: qualquer um deles ja carregaria um modulo pelo caminho herdado.
+# processo e elevado). Montado sem cmdlets: qualquer um deles ja carregaria um modulo pelo caminho herdado. Por
+# isso e a primeira instrucao de todo script e bloco elevado, antes ate do Set-StrictMode.
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
 
 # O processo elevado herda o ambiente do usuario: nenhuma variavel UV_* dele muda o que o uv faz aqui.
 foreach ($variable in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*' })) {
