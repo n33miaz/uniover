@@ -1,7 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
 using Npgsql;
 using Testcontainers.PostgreSql;
+using UniOver.BuildingBlocks.Persistence;
 
 namespace UniOver.IntegrationTests.Infrastructure;
 
@@ -11,35 +13,102 @@ public sealed record TestDatabase(string Name, string OwnerConnection, string Ru
 /// <summary>
 /// Um container <c>postgres:18</c> (a mesma major do Neon) por coleção de testes. No start cria os dois papéis
 /// reais do projeto; cada teste pede o seu banco isolado com <see cref="CreateDatabaseAsync"/>.
+/// <para>Sem Docker: com <see cref="ExternalServerVariable"/> preenchida (string de conexão de um superusuário de um
+/// PostgreSQL 18 em loopback, subido com <c>max_connections=400</c>), nenhum container é criado. Os papéis ganham um
+/// sufixo por processo, e a fixture apaga só os bancos e papéis que criou.</para>
 /// </summary>
 public sealed class PostgresFixture : IAsyncLifetime
 {
-    public const string OwnerRole = "uniover_owner";
-    public const string RuntimeRole = "uniover_app";
+    public const string ExternalServerVariable = "UNIOVER_TEST_POSTGRES";
+
+    // Num servidor externo os papéis são do servidor inteiro: o sufixo evita colisão entre execuções simultâneas e
+    // com papéis que já existiam nele. Precisa vir antes dos nomes (ordem de inicialização dos estáticos).
+    private static readonly string _roleSuffix =
+        string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ExternalServerVariable))
+            ? string.Empty
+            : "_" + Guid.NewGuid().ToString("N")[..12];
+
+    public static readonly string OwnerRole = "uniover_owner" + _roleSuffix;
+    public static readonly string RuntimeRole = RuntimeRoleGrants.DefaultRole + _roleSuffix;
 
     // O padrão do Postgres (100) é pouco para uma coleção inteira num container só: cada banco de teste tem os seus
     // pools do Npgsql, e conexão ociosa fica retida por 5 minutos. Sem folga, as últimas classes de uma execução longa
     // morrem com "remaining connection slots are reserved" (53300) mesmo sem nenhum vazamento novo.
     private const int MaxConnections = 400;
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18")
-        .WithCommand("-c", $"max_connections={MaxConnections}")
-        // Rótulo para uma limpeza externa achar containers órfãos quando o processo de teste morre sem o Dispose.
-        .WithLabel("uniover.tests", "1")
-        // O /dev/shm padrão do container (64 MB) acaba quando consultas paralelas simultâneas pedem memória compartilhada
-        // (53100 "could not resize shared memory segment"): os testes de concorrência derrubavam as classes seguintes.
-        .WithCreateParameterModifier(parameters => parameters.HostConfig!.ShmSize = 512L * 1024 * 1024)
-        .Build();
+    // Só um dos dois existe: o servidor externo já em execução ou o container desta fixture.
+    private readonly string? _externalServer;
+    private readonly PostgreSqlContainer? _container;
 
-    // Senhas descartáveis do container de teste, geradas a cada execução.
-    private readonly string _ownerPassword = Guid.NewGuid().ToString("N");
-    private readonly string _runtimePassword = Guid.NewGuid().ToString("N");
+    // Senhas descartáveis dos papéis de teste, geradas a cada execução. No servidor externo as fixtures do processo
+    // dividem os mesmos papéis, então dividem também as senhas.
+    private static readonly string _processOwnerPassword = Guid.NewGuid().ToString("N");
+    private static readonly string _processRuntimePassword = Guid.NewGuid().ToString("N");
+    private readonly string _ownerPassword;
+    private readonly string _runtimePassword;
+
+    // Quantas fixtures do processo usam os papéis do servidor externo: a primeira cria, a última apaga.
+    private static readonly SemaphoreSlim _externalRolesLock = new(1, 1);
+    private static int _externalRoleUsers;
+    private static string? _previousRuntimeRole;
+    private bool _usesExternalRoles;
+
+    public PostgresFixture()
+    {
+        _externalServer = ExternalServer(Environment.GetEnvironmentVariable(ExternalServerVariable));
+        if (_externalServer is not null)
+        {
+            _ownerPassword = _processOwnerPassword;
+            _runtimePassword = _processRuntimePassword;
+            return;
+        }
+
+        _ownerPassword = Guid.NewGuid().ToString("N");
+        _runtimePassword = Guid.NewGuid().ToString("N");
+        _container = new PostgreSqlBuilder("postgres:18")
+            .WithCommand("-c", $"max_connections={MaxConnections}")
+            // Rótulo para uma limpeza externa achar containers órfãos quando o processo de teste morre sem o Dispose.
+            .WithLabel("uniover.tests", "1")
+            // O /dev/shm padrão do container (64 MB) acaba quando consultas paralelas simultâneas pedem memória compartilhada
+            // (53100 "could not resize shared memory segment"): os testes de concorrência derrubavam as classes seguintes.
+            .WithCreateParameterModifier(parameters => parameters.HostConfig!.ShmSize = 512L * 1024 * 1024)
+            .Build();
+    }
+
+    private string AdminConnection => _externalServer ?? _container!.GetConnectionString();
+
+    /// <summary>
+    /// A string de conexão do servidor externo, ou null (variável ausente ou vazia) para usar um container. Recusa host
+    /// que não seja de loopback, para ninguém apontar os testes para um banco de verdade por engano.
+    /// </summary>
+    public static string? ExternalServer(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var host = new NpgsqlConnectionStringBuilder(value).Host;
+        var loopback = string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address));
+        if (!loopback)
+        {
+            throw new InvalidOperationException(
+                $"{ExternalServerVariable} só aceita um servidor local (Host=localhost, 127.0.0.1 ou ::1, com a porta "
+                + $"em Port=); o host informado foi '{host}'.");
+        }
+
+        return value;
+    }
 
     public async ValueTask InitializeAsync()
     {
-        await _container.StartAsync();
+        if (_container is not null)
+        {
+            await _container.StartAsync();
+        }
 
-        await using var admin = new NpgsqlConnection(_container.GetConnectionString());
+        await using var admin = new NpgsqlConnection(AdminConnection);
         await admin.OpenAsync();
 
         // Se o container ignorar o parâmetro, é melhor falhar aqui do que no meio da coleção, minutos depois.
@@ -53,8 +122,66 @@ public sealed class PostgresFixture : IAsyncLifetime
             }
         }
 
+        if (_externalServer is null)
+        {
+            await CreateRolesAsync(admin);
+            return;
+        }
+
+        await _externalRolesLock.WaitAsync();
+        try
+        {
+            if (_externalRoleUsers == 0)
+            {
+                await CreateRolesAsync(admin);
+
+                // As migrations leem o papel runtime do ambiente ao serem aplicadas.
+                _previousRuntimeRole = Environment.GetEnvironmentVariable(RuntimeRoleGrants.RoleVariable);
+                Environment.SetEnvironmentVariable(RuntimeRoleGrants.RoleVariable, RuntimeRole);
+            }
+
+            _externalRoleUsers++;
+            _usesExternalRoles = true;
+        }
+        finally
+        {
+            _externalRolesLock.Release();
+        }
+    }
+
+    private async Task CreateRolesAsync(NpgsqlConnection admin)
+    {
         await ExecuteAsync(admin, $"CREATE ROLE {OwnerRole} LOGIN PASSWORD '{_ownerPassword}'");
         await ExecuteAsync(admin, $"CREATE ROLE {RuntimeRole} LOGIN PASSWORD '{_runtimePassword}'");
+    }
+
+    private async Task ReleaseExternalRolesAsync()
+    {
+        if (!_usesExternalRoles)
+        {
+            return;
+        }
+
+        await _externalRolesLock.WaitAsync();
+        try
+        {
+            _usesExternalRoles = false;
+            if (--_externalRoleUsers > 0)
+            {
+                return;
+            }
+
+            Environment.SetEnvironmentVariable(RuntimeRoleGrants.RoleVariable, _previousRuntimeRole);
+            NpgsqlConnection.ClearAllPools();
+            await using var admin = new NpgsqlConnection(AdminConnection);
+            await admin.OpenAsync();
+            await ExecuteAsync(admin, $"DROP ROLE IF EXISTS {OwnerRole}");
+            await ExecuteAsync(admin, $"DROP ROLE IF EXISTS {RuntimeRole}");
+        }
+        finally
+        {
+            _externalRolesLock.Release();
+        }
     }
 
     // Bancos criados e ainda não apagados, com o teste que os pediu (null quando criados fora de um teste, por exemplo
@@ -68,17 +195,21 @@ public sealed class PostgresFixture : IAsyncLifetime
         try
         {
             await DropDatabasesAsync(_ => true);
+            await ReleaseExternalRolesAsync();
         }
         finally
         {
-            await _container.DisposeAsync();
+            if (_container is not null)
+            {
+                await _container.DisposeAsync();
+            }
         }
     }
 
     /// <summary>Diz se o banco ainda existe no servidor (consulta a <c>pg_database</c>).</summary>
     public async Task<bool> DatabaseExistsAsync(string name)
     {
-        await using var admin = new NpgsqlConnection(_container.GetConnectionString());
+        await using var admin = new NpgsqlConnection(AdminConnection);
         await admin.OpenAsync();
         await using var command = new NpgsqlCommand("SELECT count(*) FROM pg_database WHERE datname = @name", admin);
         command.Parameters.AddWithValue("name", name);
@@ -104,7 +235,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         NpgsqlConnection.ClearAllPools();
         try
         {
-            await using var admin = new NpgsqlConnection(_container.GetConnectionString());
+            await using var admin = new NpgsqlConnection(AdminConnection);
             await admin.OpenAsync();
             foreach (var name in names)
             {
@@ -113,12 +244,12 @@ public sealed class PostgresFixture : IAsyncLifetime
         }
         catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
         {
-            // Só perde espaço em disco até o container ser removido.
+            // Num container só perde espaço em disco até ele ser removido; num servidor externo o banco fica para trás.
         }
     }
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
-        Justification = "Nome do banco gerado a partir de um GUID e senhas geradas aqui; container descartável de teste.")]
+        Justification = "Nome do banco gerado a partir de um GUID e senhas geradas aqui; servidor de teste.")]
     public async Task<TestDatabase> CreateDatabaseAsync()
     {
         // Os testes da coleção rodam em fila: ao pedir um banco novo, o do teste anterior já acabou e os pools dele (um
@@ -132,7 +263,7 @@ public sealed class PostgresFixture : IAsyncLifetime
 
         var name = "t" + Guid.NewGuid().ToString("N");
 
-        await using var admin = new NpgsqlConnection(_container.GetConnectionString());
+        await using var admin = new NpgsqlConnection(AdminConnection);
         await admin.OpenAsync();
         await ExecuteAsync(admin, $"CREATE DATABASE {name} OWNER {OwnerRole}");
         await ExecuteAsync(admin, $"REVOKE ALL ON DATABASE {name} FROM PUBLIC");
@@ -149,7 +280,7 @@ public sealed class PostgresFixture : IAsyncLifetime
     }
 
     private string ConnectionFor(string database, string user, string password) =>
-        new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        new NpgsqlConnectionStringBuilder(AdminConnection)
         {
             Database = database,
             Username = user,

@@ -259,7 +259,7 @@ public sealed class RetentionTests(PostgresFixture postgres)
         var database = await MigratedDatabaseAsync(postgres);
 
         // O que uma herança de papel (ou um GRANT à mão) faria: o papel volta a poder apagar na trilha.
-        await ExecuteAsync(database.OwnerConnection, "GRANT DELETE ON tv.command_audit TO uniover_app");
+        await ExecuteAsync(database.OwnerConnection, $"GRANT DELETE ON tv.command_audit TO {PostgresFixture.RuntimeRole}");
         await using var app = await StartAppAsync(postgres, database);
         var service = app.Services.GetRequiredService<AuditPurgeService>();
 
