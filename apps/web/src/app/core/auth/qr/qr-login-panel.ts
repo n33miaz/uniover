@@ -11,7 +11,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { ApiProblem } from '../api-problem';
+import { ApiProblem, networkProblem } from '../api-problem';
 import { LoadingSkeleton } from '../../../shared/ui/skeleton/loading-skeleton';
 import { AuthApi, QrLoginStarted } from '../auth-api';
 import { AuthGlyph } from '../auth-glyph';
@@ -210,6 +210,9 @@ export class QrLoginPanel {
     this.confirmFailed.set(false);
     this.phase.set('approved');
     try {
+      // Uma saída que o servidor não confirmou vem antes: com a sessão antiga ainda viva, ele recusaria esta entrada.
+      if (!(await this.auth.finishSignOut())) throw networkProblem();
+      if (mine !== this.generation) return;
       const result = await this.api.qrConfirm(qr.secret);
       if (mine !== this.generation) return;
       if (result.status !== 'approved' || !result.accessToken) {

@@ -63,7 +63,6 @@ export class ProfilePage {
   protected readonly touched = signal(false);
 
   protected readonly loggingOut = signal(false);
-  protected readonly logoutUnconfirmed = signal(false);
 
   protected readonly counter = computed(() => displayNameCounterText(this.name()));
   protected readonly overLimit = computed(() => displayNameLength(this.name()) > MAX_DISPLAY_NAME);
@@ -144,7 +143,7 @@ export class ProfilePage {
   protected async logout(): Promise<void> {
     this.loggingOut.set(true);
     try {
-      this.logoutUnconfirmed.set(!(await this.auth.logout()));
+      await this.auth.logout();
     } finally {
       this.loggingOut.set(false);
     }

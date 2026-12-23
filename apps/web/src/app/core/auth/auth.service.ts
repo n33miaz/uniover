@@ -15,6 +15,7 @@ import { DEVICE_KEYS, recoveryMessage } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
 import { safeNextUrl } from './next-url';
 import { underSessionLock } from './session-lock';
+import { SignOutMark } from './sign-out-mark';
 import type { StepUpService } from './step-up/step-up.service';
 
 export interface AuthConfig {
@@ -48,11 +49,12 @@ export interface AuthConfig {
 }
 
 /**
- * Canal entre as abas do mesmo navegador: quem entra avisa as outras, que dividem o cookie de refresh e o conferem. Só o
- * aviso viaja, nunca o token.
+ * Canal entre as abas do mesmo navegador: quem entra avisa as outras, que dividem o cookie de refresh e o conferem; quem
+ * sai sem o servidor confirmar também avisa, e elas largam a sessão. Só o aviso viaja, nunca o token.
  */
 export const SESSION_CHANNEL = 'uniover-session';
 const SIGNED_IN = 'signed-in';
+const SIGNED_OUT = 'signed-out';
 
 export const AUTH_CONFIG = new InjectionToken<AuthConfig>('AUTH_CONFIG', {
   providedIn: 'root',
@@ -90,7 +92,9 @@ function sleep(ms: number): Promise<void> {
  * - só um 401 do refresh encerra a sessão; rede, 404 e 5xx deixam `pending` e **nunca** apagam dado local;
  * - uma renovação por vez: dentro da aba, uma promessa compartilhada; entre abas, `navigator.locks` (o mesmo bloqueio
  *   das entradas, ver `session-lock.ts`);
- * - o cookie de refresh é do navegador: quando outra aba entra, esta renova e segue a conta dele.
+ * - o cookie de refresh é do navegador: quando outra aba entra, esta renova e segue a conta dele;
+ * - quem pediu para sair não volta sozinho: enquanto o servidor não confirma (`SignOutMark`), nada renova a sessão, e o
+ *   único refresh possível é o de `finishSignOut`, que serve só para encerrá-la.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -102,6 +106,7 @@ export class AuthService {
   private readonly doc = inject(DOCUMENT);
   private readonly deviceKeys = inject(DEVICE_KEYS);
   private readonly marker = inject(REFRESH_MARKER);
+  private readonly signOutMark = inject(SignOutMark);
   private readonly win = this.doc.defaultView;
 
   readonly status = this.session.status;
@@ -109,6 +114,9 @@ export class AuthService {
 
   private initPromise: Promise<void> | null = null;
   private renewing: Promise<RenewOutcome> | null = null;
+  /** A saída pendente sendo terminada no servidor (todo gatilho a divide) e quando a última tentativa começou. */
+  private finishing: Promise<boolean> | null = null;
+  private lastFinishAt = Number.NEGATIVE_INFINITY;
   private renewTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingTimer: ReturnType<typeof setInterval> | undefined;
   /** A única repetição rápida depois de um refresh sem resposta (o intervalo de `pendingTimer` segue depois). */
@@ -125,6 +133,8 @@ export class AuthService {
   constructor() {
     const onForeground = () => {
       if (this.doc.visibilityState !== 'visible') return;
+      if (this.signOutMark.isSet() && Date.now() - this.lastFinishAt >= this.config.pendingRetryMs)
+        void this.finishSignOut();
       const status = this.session.status();
       const expiring = this.session.bearer(Date.now() + this.config.minLeadMs) === null;
       // Renovar já relê a conta; só quando o token ainda dura é que a volta para a tela relê por conta própria.
@@ -136,6 +146,7 @@ export class AuthService {
       if ((event as PageTransitionEvent).persisted) onForeground();
     };
     const onOnline = () => {
+      void this.finishSignOut();
       if (this.session.status() === 'pending') void this.renew();
     };
     this.doc.addEventListener('visibilitychange', onForeground);
@@ -146,6 +157,8 @@ export class AuthService {
       typeof BroadcastChannel === 'function' ? new BroadcastChannel(SESSION_CHANNEL) : null;
     this.channel?.addEventListener('message', (event) => {
       if (event.data === SIGNED_IN) this.followSignIn();
+      // Conferida na hora: um aviso atrasado não derruba quem já entrou de novo (a entrada apaga a marca).
+      else if (event.data === SIGNED_OUT && this.signOutMark.isSet()) this.leaveMarked();
     });
     inject(DestroyRef).onDestroy(() => {
       this.channel?.close();
@@ -158,7 +171,8 @@ export class AuthService {
 
   /**
    * Primeira confirmação da sessão pelo cookie de refresh. Idempotente (uma só promessa) e limitada no tempo:
-   * 200 → `authenticated`; 401 → `anonymous`; qualquer outra coisa ou demora → `pending`.
+   * 200 → `authenticated`; 401 → `anonymous`; qualquer outra coisa ou demora → `pending`. Com uma saída por confirmar é
+   * `anonymous` na hora, sem renovar: a saída termina em segundo plano.
    */
   init(): Promise<void> {
     this.initPromise ??= this.runInit();
@@ -194,27 +208,38 @@ export class AuthService {
 
   /**
    * Encerra a sessão neste aparelho. Zera só a memória: IndexedDB e filas locais ficam como estão. Devolve
-   * `false` se o servidor não confirmou (sem rede): o cookie de refresh pode continuar valendo até a próxima
-   * chamada que o servidor conseguir receber.
+   * `false` se o servidor não confirmou (sem rede): o cookie de refresh ainda vale, então a marca fica e o aparelho não
+   * renova mais nada até `finishSignOut` conseguir ou alguém entrar com uma credencial.
    */
   async logout(): Promise<boolean> {
     let confirmed = true;
     if (this.session.status() !== 'anonymous') {
-      try {
-        await this.authorized((token) => this.api.logout(token), {
-          stepUp: false,
-          rereadOnForbidden: false,
-        });
-      } catch {
-        confirmed = false;
-      }
+      // Antes do pedido: se a página fechar no meio dele, a próxima abertura já sabe que a pessoa saiu.
+      this.signOutMark.set();
+      confirmed = await this.askToEnd();
     }
-    this.stopTimers();
-    this.sessionEpoch++;
-    this.marker.clear();
-    this.session.clear('anonymous');
+    this.endLocally();
+    // Sem confirmação, a marca de uma renovação perdida fica: é ela que faz a próxima tentativa ir pela recuperação.
+    if (confirmed) this.marker.clear();
+    else this.channel?.postMessage(SIGNED_OUT);
     await this.router.navigate(['/entrar'], { replaceUrl: true });
     return confirmed;
+  }
+
+  /**
+   * Termina no servidor a saída que ele ainda não confirmou. Devolve `true` se não há (ou não há mais) saída pendente. O
+   * servidor só encerra uma sessão com um token de acesso, e o app reaberto não tem um: faz uma renovação cujo token vive
+   * só aqui, para este pedido. Uma tentativa por vez na aba e entre abas; se falhar, a marca fica para a próxima abertura
+   * ou para quando a conexão voltar. Nunca rejeita.
+   */
+  finishSignOut(): Promise<boolean> {
+    if (!this.signOutMark.isSet()) return Promise.resolve(true);
+    this.finishing ??= underSessionLock(this.win?.navigator?.locks, () =>
+      this.endOnServer(),
+    ).finally(() => {
+      this.finishing = null;
+    });
+    return this.finishing;
   }
 
   /** Renova o token de acesso. Uma por vez na aba e entre abas; chamadas simultâneas dividem o resultado. */
@@ -406,6 +431,7 @@ export class AuthService {
   }
 
   private async runInit(): Promise<void> {
+    if (this.signOutMark.isSet()) return this.leaveMarked();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), this.config.initTimeoutMs);
@@ -419,7 +445,68 @@ export class AuthService {
   }
 
   private renewUnderLock(): Promise<RenewOutcome> {
-    return underSessionLock(this.win?.navigator?.locks, () => this.doRenew());
+    return underSessionLock(this.win?.navigator?.locks, async () => {
+      if (!this.signOutMark.isSet()) return this.doRenew();
+      this.leaveMarked();
+      return 'unauthenticated';
+    });
+  }
+
+  /** A pessoa saiu deste navegador (nesta aba, noutra ou antes de o app abrir): larga a sessão e termina a saída. */
+  private leaveMarked(): void {
+    const status = this.session.status();
+    if (status === 'anonymous') return;
+    this.endLocally();
+    // Em `unknown` ninguém está numa tela ainda: quem leva ao login é o guarda.
+    if (status !== 'unknown') this.redirectToLogin();
+    // Sem esperar: quem chama pode estar com o bloqueio entre abas, que esta tentativa também pede.
+    void this.finishSignOut();
+  }
+
+  /** Esquece a sessão na memória desta aba; o que ainda estiver em voo por ela não vale mais. */
+  private endLocally(): void {
+    this.stopTimers();
+    this.sessionEpoch++;
+    this.session.clear('anonymous');
+  }
+
+  /** O pedido de fim de quem toca em "Sair": com o token em memória; se não há um ou ele não vale mais, com um só para isso. */
+  private async askToEnd(): Promise<boolean> {
+    const token = this.session.bearer();
+    if (token) {
+      try {
+        await this.api.logout(token);
+        this.signOutMark.clear();
+        return true;
+      } catch (error) {
+        if (problemOf(error)?.status !== 401) return false;
+      }
+    }
+    return this.finishSignOut();
+  }
+
+  /** Corre sob o bloqueio entre abas. Confere a marca antes de cada pedido: outra aba pode ter terminado, ou entrado de novo. */
+  private async endOnServer(): Promise<boolean> {
+    if (!this.signOutMark.isSet()) return true;
+    this.lastFinishAt = Date.now();
+    let token: string;
+    try {
+      token = (await this.refreshOnce()).accessToken;
+    } catch (error) {
+      const status = problemOf(error)?.status;
+      // O servidor recusou o cookie: a sessão já não existe.
+      const gone = status === 401 || status === 403;
+      if (gone) this.signOutMark.clear();
+      return gone;
+    }
+    if (!this.signOutMark.isSet()) return true;
+    try {
+      await this.api.logout(token);
+    } catch {
+      return false;
+    }
+    this.signOutMark.clear();
+    return true;
   }
 
   private async doRenew(): Promise<RenewOutcome> {
@@ -432,6 +519,11 @@ export class AuthService {
     try {
       const tokens = await this.refreshOnce();
       if (epoch !== this.sessionEpoch) return 'unauthenticated';
+      // Outra aba saiu enquanto a resposta vinha: este token não abre mais nada.
+      if (this.signOutMark.isSet()) {
+        this.leaveMarked();
+        return 'unauthenticated';
+      }
       this.session.setToken(tokens.accessToken, tokens.expiresIn);
       this.scheduleRenewal(tokens.expiresIn);
       this.stopPendingRetry();
@@ -443,9 +535,7 @@ export class AuthService {
     } catch (error) {
       if (epoch !== this.sessionEpoch) return 'unauthenticated';
       if (error instanceof ApiProblem && error.status === 401) {
-        this.stopTimers();
-        this.sessionEpoch++;
-        this.session.clear('anonymous');
+        this.endLocally();
         if (isGuestPaused(error)) this.session.markPaused();
         if (wasKnown) this.redirectToLogin();
         return 'unauthenticated';

@@ -3,6 +3,7 @@ import { Router, provideRouter } from '@angular/router';
 import { ApiProblem, networkProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
+import { SignOutMark } from '../../core/auth/sign-out-mark';
 import { LiveScreenWork } from '../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
@@ -363,13 +364,12 @@ describe('ProfilePage', () => {
       expect(el.querySelector('.session')?.classList.contains('bad')).toBe(false);
     });
 
-    it('warns when sign-out could not reach the server', async () => {
+    it('goes to the sign-in page, which has the warning, when sign-out could not reach the server', async () => {
       api.logout.mockRejectedValue(networkProblem());
-      const { fixture, el } = await render();
+      const { el } = await render();
       el.querySelector<HTMLButtonElement>('button.secondary')!.click();
       await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/entrar'));
-      fixture.detectChanges();
-      expect(el.textContent).toContain('acesso encerrado só neste aparelho');
+      expect(TestBed.inject(SignOutMark).pending()).toBe(true);
     });
   });
 

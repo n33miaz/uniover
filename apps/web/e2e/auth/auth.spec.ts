@@ -297,6 +297,47 @@ test.describe('entrada e sessão', () => {
     expect(mock.maxRefreshInFlight).toBe(1);
   });
 
+  test('sair sem rede vale para as duas abas e termina no servidor quando a rede volta', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/entrar');
+    await signIn(page);
+    await expect(page).toHaveURL(/\/$/);
+    const second = await context.newPage();
+    await second.goto('/');
+    await expect(second.getByRole('heading', { level: 1 })).toHaveText(
+      /Bom dia|Boa tarde|Boa noite/,
+    );
+    await page.goto('/ajustes/perfil');
+    await expect(page.getByText('Acesso ativo.')).toBeVisible();
+
+    const warning = 'Você saiu, mas o servidor ainda não confirmou.';
+    mock.offline = true;
+    await page.getByRole('button', { name: 'Sair' }).click();
+    for (const tab of [page, second]) {
+      await expect(tab).toHaveURL(/\/entrar/);
+      await expect(tab.getByText(warning)).toBeVisible();
+    }
+    // Abrir o app de novo, pela raiz, continua na entrada: nada renova a sessão.
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/entrar$/);
+    await expect(page.getByText(warning)).toBeVisible();
+    expect(mock.loggedIn).toBe(true);
+
+    mock.refreshCalls = 0;
+    mock.offline = false;
+    for (const tab of [page, second])
+      await tab.evaluate(() => window.dispatchEvent(new Event('online')));
+    for (const tab of [page, second]) {
+      await expect(tab.getByText(warning)).toBeHidden();
+      await expect(tab).toHaveURL(/\/entrar/);
+    }
+    expect(mock.loggedIn).toBe(false);
+    // As duas abas souberam da rede; só uma pediu o fim ao servidor.
+    expect(mock.refreshCalls).toBe(1);
+  });
+
   test('sem rede a sessão fica a confirmar, a casca abre e nada é apagado', async ({ page }) => {
     await page.goto('/entrar');
     await signIn(page);

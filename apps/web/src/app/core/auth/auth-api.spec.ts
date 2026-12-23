@@ -3,6 +3,7 @@ import { ConnectivityService } from '../connectivity/connectivity.service';
 import { ApiProblem } from './api-problem';
 import { AuthApi, FETCH_FN } from './auth-api';
 import { DEVICE_KEYS, DeviceKeys, PendingDeviceKey } from './device-keys';
+import { SignOutMark } from './sign-out-mark';
 
 function reply(status: number, body?: unknown, headers: Record<string, string> = {}): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -425,6 +426,35 @@ describe('AuthApi', () => {
         expect(fetchFn).toHaveBeenCalledTimes(1);
       },
     );
+
+    it.each([
+      ['login', () => api().login('a@b.c', 'senha')],
+      ['invite accept', () => api().acceptInvite('segredo', 'a@b.c', 'senha-longa-1')],
+      ['QR confirm', () => api().qrConfirm('segredo-da-consulta')],
+    ])('%s settles an older sign-out before the next tab gets the lock', async (_n, call) => {
+      installLock();
+      const mark = TestBed.inject(SignOutMark);
+      mark.set();
+      fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 600 }));
+
+      const signingIn = call();
+      await vi.waitFor(() => expect(fetchFn).toHaveBeenCalled());
+      const seenByNextTab = navigator.locks.request('uniover-refresh', async () => mark.isSet());
+
+      expect(await seenByNextTab).toBe(false);
+      await signingIn;
+    });
+
+    it('a sign-in that opened nothing keeps the older sign-out pending', async () => {
+      const mark = TestBed.inject(SignOutMark);
+      mark.set();
+      fetchFn.mockResolvedValueOnce(reply(401, { title: 'x' }));
+      await expect(api().login('a@b.c', 'errada')).rejects.toBeInstanceOf(ApiProblem);
+      fetchFn.mockResolvedValueOnce(reply(200, { status: 'expired' }));
+      await api().qrConfirm('segredo-da-consulta');
+      expect(mark.isSet()).toBe(true);
+      mark.clear();
+    });
   });
 
   describe('device key and recovery', () => {

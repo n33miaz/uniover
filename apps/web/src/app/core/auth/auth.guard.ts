@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { CanMatchFn, Router } from '@angular/router';
 import { AuthService } from './auth.service';
+import { SignOutMark } from './sign-out-mark';
 
 /**
  * Protege as telas do app. Espera a primeira confirmação da sessão (limitada no tempo) e decide:
@@ -26,10 +27,13 @@ export const authGuard: CanMatchFn = async (_route, segments) => {
 
 /**
  * A raiz do site para quem não entrou: só `anonymous` vê a apresentação. Com a sessão confirmada, ou ainda por confirmar
- * (sem rede, servidor dormindo), a rota não casa e a busca segue até a casca.
+ * (sem rede, servidor dormindo), a rota não casa e a busca segue até a casca. Quem saiu sem o servidor confirmar vai para
+ * a tela de entrada, que é onde está o aviso.
  */
 export const visitorGuard: CanMatchFn = async () => {
   const auth = inject(AuthService);
+  const signOut = inject(SignOutMark);
   await auth.init();
-  return auth.status() === 'anonymous';
+  if (auth.status() !== 'anonymous') return false;
+  return signOut.pending() ? auth.loginUrlTree('/') : true;
 };

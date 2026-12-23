@@ -4,12 +4,15 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi } from './auth-api';
-import { authGuard } from './auth.guard';
+import { authGuard, visitorGuard } from './auth.guard';
+import { SignOutMark } from './sign-out-mark';
 
 @Component({ template: '' })
 class Inside {}
 @Component({ template: '' })
 class Login {}
+@Component({ template: '<hr />' })
+class Landing {}
 
 describe('authGuard', () => {
   const api = { refresh: vi.fn(), me: vi.fn() };
@@ -69,5 +72,44 @@ describe('authGuard', () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/tv');
     expect(TestBed.inject(Router).url).toBe('/tv');
+  });
+});
+
+describe('visitorGuard', () => {
+  const api = { refresh: vi.fn(), me: vi.fn(), logout: vi.fn() };
+
+  beforeEach(() => {
+    localStorage.clear();
+    api.refresh.mockReset().mockRejectedValue(new ApiProblem(401, '', 'x'));
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: 'entrar', component: Login },
+          { path: '', pathMatch: 'full', component: Landing, canMatch: [visitorGuard] },
+          { path: '', component: Inside, canMatch: [authGuard] },
+        ]),
+        { provide: AuthApi, useValue: api },
+      ],
+    });
+  });
+
+  afterEach(() => localStorage.clear());
+
+  async function openRoot() {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/');
+    return harness.routeNativeElement;
+  }
+
+  it('shows the presentation to a visitor', async () => {
+    expect((await openRoot())?.querySelector('hr')).not.toBeNull();
+    expect(TestBed.inject(Router).url).toBe('/');
+  });
+
+  it('opens the sign-in page, where the warning is, while a sign-out is not confirmed', async () => {
+    api.refresh.mockRejectedValue(networkProblem());
+    TestBed.inject(SignOutMark).set();
+    await openRoot();
+    expect(TestBed.inject(Router).url).toBe('/entrar');
   });
 });
