@@ -249,6 +249,7 @@ async def test_the_service_is_installed_and_removed(
         assert service["State"] == "Running"
         assert service["PathName"].startswith(f'"{program}')
         assert not list(program.rglob("planted*"))
+        assert not (program / "temp").exists()
         for name in secure_desktop.ELEVATED_SCRIPTS:
             installed = program / "app" / "tools" / name
             assert installed.read_bytes() == (AGENT / "tools" / name).read_bytes()

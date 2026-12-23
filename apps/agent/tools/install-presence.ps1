@@ -38,8 +38,8 @@ $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('Progra
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# O processo elevado herda o ambiente do usuario: nenhuma variavel UV_* dele, nem um ambiente virtual ativo, muda o que o uv faz.
-foreach ($variable in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*' -or $_.Name -eq 'VIRTUAL_ENV' })) {
+# O processo elevado herda o ambiente do usuario: nenhuma variavel UV_* ou CONDA_* dele, nem um ambiente virtual ativo, muda o que o uv faz.
+foreach ($variable in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*' -or $_.Name -like 'CONDA_*' -or $_.Name -eq 'VIRTUAL_ENV' })) {
     [Environment]::SetEnvironmentVariable($variable.Name, $null, 'Process')
 }
 
@@ -86,6 +86,8 @@ $DataLogs = Join-Path $DataRoot 'logs'
 # Copia do uv que o passo elevado roda: Windows procura DLLs primeiro na pasta do programa, e a pasta de origem pode
 # deixar outro usuario criar arquivos ao lado. Existe so durante a instalacao.
 $UvCopyFolder = 'uv'
+# TEMP e TMP do uv e do Python durante a instalacao: o uv sem cache desempacota ali e roda dali. Sai no fim.
+$TempFolder = 'temp'
 $PreviousSuffix = '.previous'
 # Marca uma troca em andamento: se a execucao morrer no meio, a proxima sabe que o *.previous e a copia que funcionava.
 $PendingMarker = 'install.pending'
@@ -217,7 +219,7 @@ function Remove-TreeNoFollow([string]$Path) {
 function Remove-ProgramFolder([string]$Path) {
     # So as pastas do proprio servico, conferidas pelo caminho completo; nunca a partir de algo vindo de fora.
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
-    $allowed = @($ProgramRoot, (Join-Path $ProgramRoot $UvCopyFolder))
+    $allowed = @($ProgramRoot, (Join-Path $ProgramRoot $UvCopyFolder), (Join-Path $ProgramRoot $TempFolder))
     foreach ($part in $ProgramParts) {
         $allowed += (Join-Path $ProgramRoot $part)
         $allowed += (Join-Path $ProgramRoot ($part + $PreviousSuffix))
@@ -517,6 +519,17 @@ function Copy-UvToProgram {
     return $copy
 }
 
+function New-TempFolder {
+    # Uma pasta do programa que ja existia pode ter outra ACL: esta nao herda dela. Usuarios so leem, como no resto do
+    # programa: um arquivo que o uv mova daqui leva a ACL junto, e o servico precisa le-lo.
+    $folder = Join-Path $ProgramRoot $TempFolder
+    Remove-ProgramFolder $folder
+    New-Item -ItemType Directory -Path $folder | Out-Null
+    if (Test-ReparsePoint $folder) { throw "'$folder' e um link" }
+    Set-ProtectedAcl $folder @((New-Rule $AdminsSid 'FullControl'), (New-Rule $SystemSid 'FullControl'), (New-Rule $UsersSid 'ReadAndExecute'))
+    return $folder
+}
+
 function Get-CodeFiles([string]$Root, [string]$Relative) {
     # Caminhos com /, a partir de $Root. O __pycache__ fica de fora: o agente grava nele a qualquer momento.
     foreach ($entry in @(Get-ChildItem -LiteralPath (Join-Path $Root $Relative) -Force)) {
@@ -583,32 +596,43 @@ function Install-Runtime {
     $env:UV_PYTHON_INSTALL_DIR = $python
     $env:UV_NO_CACHE = '1'
     $env:UV_LINK_MODE = 'copy'
-    Push-Location -LiteralPath $ProgramRoot
+    $previousTemp = $env:TEMP
+    $previousTmp = $env:TMP
     try {
-        $uvCopy = Copy-UvToProgram
-        # Antes de o uv rodar pela primeira vez: so seguem os bytes conferidos antes do pedido.
-        if ((Get-InputsDigest $app $uvCopy) -cne $InputsDigest) {
-            $script:ExitCode = $InputsChangedExit
-            throw 'os arquivos do agente mudaram durante o pedido'
+        $temp = New-TempFolder
+        $env:TEMP = $temp
+        $env:TMP = $temp
+        Push-Location -LiteralPath $ProgramRoot
+        try {
+            $uvCopy = Copy-UvToProgram
+            # Antes de o uv rodar pela primeira vez: so seguem os bytes conferidos antes do pedido.
+            if ((Get-InputsDigest $app $uvCopy) -cne $InputsDigest) {
+                $script:ExitCode = $InputsChangedExit
+                throw 'os arquivos do agente mudaram durante o pedido'
+            }
+            Invoke-Checked 'uv python install' $uvCopy @('python', 'install', $PythonVersion, '--no-bin', '--no-registry', '--no-config') | Out-Null
+            $found = (Invoke-Checked 'uv python find' $uvCopy @('python', 'find', '--managed-python', '--no-project', '--no-config', $PythonVersion)).Trim()
+            $py = [IO.Path]::GetFullPath($found)
+            if (-not $py.StartsWith($python + '\') -or -not (Test-Path -LiteralPath $py)) { throw "Python fora da pasta do servico: '$py'" }
+            $requirements = Join-Path $ProgramRoot 'requirements.txt'
+            # O grapheme so existe em codigo-fonte, que nunca e compilado como administrador; so o menu da bandeja o usa.
+            Invoke-Checked 'uv export' $uvCopy @('export', '--project', $app, '--frozen', '--no-dev', '--no-emit-project', '--no-emit-package', 'grapheme', '--no-header', '--no-config', '--format', 'requirements-txt', '--output-file', $requirements) | Out-Null
+            # A lista exportada ja e completa e fixa (o uv.lock deixa o `av` de fora); `--no-deps` impede resolver de novo.
+            Invoke-Checked 'uv pip install' $uvCopy @('pip', 'install', '--python', $py, '--system', '--break-system-packages', '--require-hashes', '--only-binary', ':all:', '--no-deps', '--no-config', '-r', $requirements) | Out-Null
+        } finally {
+            Pop-Location
+            try { Remove-ProgramFolder (Join-Path $ProgramRoot $UvCopyFolder) } catch { Write-Log ('copia do uv ficou: ' + $_.Exception.Message) }
         }
-        Invoke-Checked 'uv python install' $uvCopy @('python', 'install', $PythonVersion, '--no-bin', '--no-registry', '--no-config') | Out-Null
-        $found = (Invoke-Checked 'uv python find' $uvCopy @('python', 'find', '--managed-python', '--no-project', '--no-config', $PythonVersion)).Trim()
-        $py = [IO.Path]::GetFullPath($found)
-        if (-not $py.StartsWith($python + '\') -or -not (Test-Path -LiteralPath $py)) { throw "Python fora da pasta do servico: '$py'" }
-        $requirements = Join-Path $ProgramRoot 'requirements.txt'
-        # O grapheme so existe em codigo-fonte, que nunca e compilado como administrador; so o menu da bandeja o usa.
-        Invoke-Checked 'uv export' $uvCopy @('export', '--project', $app, '--frozen', '--no-dev', '--no-emit-project', '--no-emit-package', 'grapheme', '--no-header', '--no-config', '--format', 'requirements-txt', '--output-file', $requirements) | Out-Null
-        # A lista exportada ja e completa e fixa (o uv.lock deixa o `av` de fora); `--no-deps` impede resolver de novo.
-        Invoke-Checked 'uv pip install' $uvCopy @('pip', 'install', '--python', $py, '--system', '--break-system-packages', '--require-hashes', '--only-binary', ':all:', '--no-deps', '--no-config', '-r', $requirements) | Out-Null
+        $purelib = (Invoke-Checked 'site-packages' $py @('-I', '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])")).Trim()
+        [IO.File]::WriteAllText((Join-Path $purelib $PthName), $app + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+        Invoke-Checked 'compileall' $py @('-I', '-m', 'compileall', '-q', $app) | Out-Null
+        Invoke-Checked 'importa o servico' $py @('-I', '-c', ('import ' + $ImportCheck)) | Out-Null
+        return $py
     } finally {
-        Pop-Location
-        try { Remove-ProgramFolder (Join-Path $ProgramRoot $UvCopyFolder) } catch { Write-Log ('copia do uv ficou: ' + $_.Exception.Message) }
+        [Environment]::SetEnvironmentVariable('TEMP', $previousTemp, 'Process')
+        [Environment]::SetEnvironmentVariable('TMP', $previousTmp, 'Process')
+        try { Remove-ProgramFolder (Join-Path $ProgramRoot $TempFolder) } catch { Write-Log ('pasta temporaria ficou: ' + $_.Exception.Message) }
     }
-    $purelib = (Invoke-Checked 'site-packages' $py @('-I', '-c', "import sysconfig; print(sysconfig.get_paths()['purelib'])")).Trim()
-    [IO.File]::WriteAllText((Join-Path $purelib $PthName), $app + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
-    Invoke-Checked 'compileall' $py @('-I', '-m', 'compileall', '-q', $app) | Out-Null
-    Invoke-Checked 'importa o servico' $py @('-I', '-c', ('import ' + $ImportCheck)) | Out-Null
-    return $py
 }
 
 function Register-PresenceService([string]$Python) {
