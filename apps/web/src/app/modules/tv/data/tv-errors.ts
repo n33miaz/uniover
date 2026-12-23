@@ -111,16 +111,8 @@ export function adbDeviceChangedMessage(): string {
 
 /** A tecla de digitação que a TV recusou, sem ADB para digitar por outro caminho. */
 const TEXT_KEY_UNSUPPORTED_CODE = 'text_key_unsupported';
-/** Codes where the TV itself lacks the function; `apk_signature_unsupported` is about the APK, so it stays out. */
-const TV_UNSUPPORTED_CODES: ReadonlySet<string> = new Set([
-  'unsupported',
-  'screen_unsupported',
-  'handover_unsupported',
-]);
-
-function isUnsupportedCode(code: string): boolean {
-  return TV_UNSUPPORTED_CODES.has(code);
-}
+/** The TV itself lacks the function only on this exact code; other `*_unsupported` codes refuse something else. */
+const TV_UNSUPPORTED_CODE = 'unsupported';
 
 /** O texto do comando que a TV recusou e a causa dele na folha de ajuda (a TV fora do ar pede outro conselho). */
 function commandFailedMessage(
@@ -179,7 +171,7 @@ function commandFailedMessage(
       help: 'unknown',
     };
   }
-  if (code !== null && isUnsupportedCode(code)) {
+  if (code === TV_UNSUPPORTED_CODE) {
     return {
       message: $localize`:@@tv.error.unsupported:Esta TV não oferece essa função pelo app.`,
       help: 'unknown',
