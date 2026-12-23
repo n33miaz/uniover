@@ -64,6 +64,25 @@ describe('AppearancePage', () => {
       expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
       expect(dark.checked).toBe(true);
     });
+
+    it('slides the same pill under the chosen card and lets the finger drag it', async () => {
+      const { fixture, el } = await render();
+      const track = el.querySelector<HTMLElement>('.slide-switch')!;
+      expect(track.style.getPropertyValue('--slide-index')).toBe('2');
+      track.getBoundingClientRect = () => ({ left: 0, width: 308 }) as DOMRect;
+      for (const [type, clientX] of [
+        ['pointerdown', 254],
+        ['pointermove', 154],
+        ['pointerup', 154],
+      ] as const) {
+        track.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX }),
+        );
+      }
+      fixture.detectChanges();
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(track.style.getPropertyValue('--slide-index')).toBe('1');
+    });
   });
 
   it('keeps module visibility out of Appearance, so it has one home for customization', async () => {

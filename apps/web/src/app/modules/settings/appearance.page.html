@@ -13,7 +13,12 @@
         <legend class="ui-visually-hidden" i18n="@@settings.appearance.legend">
           Como o app aparece
         </legend>
-        <div class="choices">
+        <div
+          class="choices"
+          [appSlideSwitch]="selectedTheme()"
+          [slideCount]="themeChoices.length"
+          (slidePicked)="chooseTheme(themeChoices[$event].value)"
+        >
           @for (choice of themeChoices; track choice.value) {
             <label class="theme">
               <input

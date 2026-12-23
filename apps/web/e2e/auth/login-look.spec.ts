@@ -153,6 +153,24 @@ test.describe('tela de entrada: aparência', () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test('a pílula do tema acompanha o arrasto e fica no lado onde é solta', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await openLogin(page);
+    const track = page.locator('app-theme-toggle .slide-switch');
+    const box = (await track.boundingBox())!;
+    const y = box.y + box.height / 2;
+
+    await page.mouse.move(box.x + box.width * 0.25, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, y, { steps: 4 });
+    await expect(track).toHaveClass(/dragging/);
+    await page.mouse.move(box.x + box.width * 0.75, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByRole('button', { name: 'Usar tema claro' })).toBeVisible();
+    await expect(track).not.toHaveClass(/dragging/);
+  });
+
   test('as cores do sistema acompanham o fundo ao trocar o tema e durante a abertura', async ({
     page,
   }) => {
