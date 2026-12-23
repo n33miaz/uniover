@@ -168,7 +168,7 @@ def test_a_truncated_file_fails_and_is_left_untouched(tmp_path: Path, content: b
         update_config(path, {"tv_host": "tv.local"})
 
     assert path.read_bytes() == content
-    assert not _temporary(path).exists()
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_a_file_that_is_not_utf8_fails_and_is_left_untouched(tmp_path: Path) -> None:
@@ -308,7 +308,7 @@ def test_a_value_toml_cannot_hold_fails_and_keeps_the_old_file(
         update_config(path, {"k": value})
 
     assert path.read_bytes() == b'api_url = "https://a.test"\n'
-    assert not _temporary(path).exists()
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_text_that_reads_back_different_never_replaces_the_file(
@@ -322,7 +322,7 @@ def test_text_that_reads_back_different_never_replaces_the_file(
         update_config(path, {"k": "v"})
 
     assert path.read_bytes() == b'api_url = "https://a.test"\n'
-    assert not _temporary(path).exists()
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_every_character_toml_can_hold_round_trips(tmp_path: Path) -> None:
@@ -488,15 +488,30 @@ def test_the_original_error_wins_when_the_cleanup_also_fails(
     assert raised.value is failure
 
 
-def test_a_stale_temporary_file_is_overwritten_and_not_left_behind(tmp_path: Path) -> None:
+def test_a_file_at_the_old_temporary_name_is_left_alone(tmp_path: Path) -> None:
     path = tmp_path / "agent.toml"
     path.write_bytes(b"k = 1\n")
-    _temporary(path).write_bytes(b"lixo de uma queda anterior")
+    _temporary(path).write_bytes(b"keep")
 
     update_config(path, {"k": 2})
 
     assert _load(path) == {"k": 2}
-    assert list(tmp_path.iterdir()) == [path]
+    assert _temporary(path).read_bytes() == b"keep"
+    assert set(tmp_path.iterdir()) == {path, _temporary(path)}
+
+
+def test_a_link_at_the_old_temporary_name_is_not_written_through(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"keep")
+    path = tmp_path / "config" / "agent.toml"
+    path.parent.mkdir()
+    os.link(outside, _temporary(path))
+
+    update_config(path, {"k": 2})
+
+    assert _load(path) == {"k": 2}
+    assert outside.read_bytes() == b"keep"
+    assert set(path.parent.iterdir()) == {path, _temporary(path)}
 
 
 def test_a_stale_temporary_file_does_not_leak_into_the_config(tmp_path: Path) -> None:
