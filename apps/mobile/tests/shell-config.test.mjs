@@ -70,16 +70,41 @@ test('the App Links filter targets the site host', () => {
   assert.match(gradle, /siteHost:\s*new URI\(appConfig\.siteOrigin\)\.host/);
 });
 
-test('versionCode follows the launcher rule', () => {
+test('versionCode grows with the version and with the build number', () => {
   const gradle = read('android/app/build.gradle');
   assert.match(gradle, /\.\.\/\.\.\/\.\.\/VERSION/);
-  const rule = gradle.match(/def repoVersionCode = (.+)/);
-  assert.ok(rule, 'no versionCode rule');
-  assert.match(rule[1], /^[\sversionPart\[\]\d_*+]+$/);
-  const code = new Function('versionParts', `return ${rule[1]}`);
-  assert.equal(code([0, 89, 3]), 8903);
-  assert.match(gradle, /versionCode repoVersionCode/);
+  const ruleOf = (name) => {
+    const rule = gradle.match(new RegExp(`def ${name} = (.+)`));
+    assert.ok(rule, `no ${name} rule`);
+    assert.match(rule[1], /^[\w\s[\]*+]+$/);
+    return rule[1];
+  };
+  const repoRule = new Function('versionParts', `return ${ruleOf('repoVersionCode')}`);
+  const codeRule = new Function('repoVersionCode', 'appBuildNumber', `return ${ruleOf('appVersionCode')}`);
+  const code = (version, build) => codeRule(repoRule(version.split('.').map(Number)), build);
+
+  const current = read('../../VERSION').trim();
+  const androidLimit = 2_100_000_000;
+  // Far more runs than the workflow will reach.
+  for (const version of [current, '99.99.99']) {
+    assert.ok(code(version, 99_999) < androidLimit, `${version} does not fit`);
+  }
+  assert.ok(code(current, 2) > code(current, 1));
+  assert.ok(code('0.89.4', 41) > code('0.89.3', 40));
+  // The first published preview used the version alone: 0.89.3 was 8903.
+  assert.ok(code('0.89.3', 0) > 8903);
+
+  assert.match(gradle, /findProperty\('appBuildNumber'\) \?: '0'/);
+  assert.match(gradle, /versionCode appVersionCode/);
   assert.match(gradle, /versionName repoVersion/);
+});
+
+test('the app declares a webkit library with web authentication', () => {
+  assert.match(read('android/app/build.gradle'), /implementation "androidx\.webkit:webkit:\$androidxWebkitVersion"/);
+  const version = read('android/variables.gradle').match(/androidxWebkitVersion = '(\d+)\.(\d+)\./);
+  assert.ok(version, 'no androidxWebkitVersion');
+  // setWebAuthenticationSupport was added in 1.12.0.
+  assert.ok(Number(version[1]) > 1 || Number(version[2]) >= 12);
 });
 
 test('release signing falls back to the debug key', () => {

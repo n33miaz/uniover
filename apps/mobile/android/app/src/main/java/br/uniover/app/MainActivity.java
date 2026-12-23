@@ -5,8 +5,11 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
@@ -24,6 +27,17 @@ public class MainActivity extends BridgeActivity {
         Bridge bridge = getBridge();
         if (bridge != null) {
             bridge.setWebViewClient(new OfflinePageClient(bridge));
+            enablePasskeys(bridge.getWebView().getSettings());
+        }
+    }
+
+    // Off by default in a WebView. Without the feature the site sees a browser that has no passkeys.
+    private void enablePasskeys(WebSettings settings) {
+        if (
+            getResources().getBoolean(R.bool.passkeys_in_webview) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)
+        ) {
+            WebSettingsCompat.setWebAuthenticationSupport(settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_APP);
         }
     }
 
