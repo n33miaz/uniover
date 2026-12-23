@@ -118,7 +118,7 @@ public sealed class ShoppingInvitesTests(PostgresFixture postgres)
         var alice = await app.NewGuestAsync("Alice", ["module:shopping"], 94);
         var aliceClient = new ShoppingClient(app, alice.Login.AccessToken);
         var ownGroup = await aliceClient.GroupIdAsync();
-        var product = await aliceClient.NewProductAsync("Café");
+        await aliceClient.NewListItemAsync(await aliceClient.NewProductAsync("Café"));
         var token = await NewInviteAsync(owner);
 
         using (var refused = await aliceClient.WriteAsync(HttpMethod.Post, "/group/invites/accept", new() { ["token"] = token }))
@@ -128,13 +128,60 @@ public sealed class ShoppingInvitesTests(PostgresFixture postgres)
         }
 
         (await aliceClient.GroupIdAsync()).Should().Be(ownGroup);
+        await using var db = TrainingApp.CreateShoppingContext(app.Database.OwnerConnection);
+        (await db.GroupInvites.AsNoTracking().SingleAsync(Ct)).UsedAt.Should().BeNull();
+    }
 
-        // Esvaziada a lista dela, o mesmo convite ainda vale.
-        await ShoppingClient.OkAsync(aliceClient.WriteAsync(HttpMethod.Put, $"/products/{product}", new() { ["deleted"] = true }));
-        await using (var db = TrainingApp.CreateShoppingContext(app.Database.OwnerConnection))
+    [Theory]
+    [InlineData("not needed")]
+    [InlineData("item deleted")]
+    [InlineData("product deleted")]
+    public async Task APersonWhoEmptiedTheirList_CanAcceptTheSameInvite(string emptiedBy)
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var owner = new ShoppingClient(app, (await app.LoginAsync()).AccessToken);
+        var alice = await app.NewGuestAsync("Alice", ["module:shopping"], 96);
+        var aliceClient = new ShoppingClient(app, alice.Login.AccessToken);
+        var product = await aliceClient.NewProductAsync("Café");
+        var item = await aliceClient.NewListItemAsync(product);
+        var ownerGroup = await owner.GroupIdAsync();
+        var token = await NewInviteAsync(owner);
+
+        using (var refused = await aliceClient.WriteAsync(HttpMethod.Post, "/group/invites/accept", new() { ["token"] = token }))
         {
-            (await db.GroupInvites.AsNoTracking().SingleAsync(Ct)).UsedAt.Should().BeNull();
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
         }
+
+        var (path, body) = emptiedBy switch
+        {
+            "not needed" => ($"/list-items/{item}", new Dictionary<string, object?> { ["productId"] = product, ["quantity"] = 1, ["needed"] = false }),
+            "item deleted" => ($"/list-items/{item}", new Dictionary<string, object?> { ["productId"] = product, ["deleted"] = true }),
+            _ => ($"/products/{product}", new Dictionary<string, object?> { ["deleted"] = true }),
+        };
+        await ShoppingClient.OkAsync(aliceClient.WriteAsync(HttpMethod.Put, path, body));
+
+        await ShoppingClient.OkAsync(aliceClient.WriteAsync(HttpMethod.Post, "/group/invites/accept", new() { ["token"] = token }));
+        (await aliceClient.GroupIdAsync()).Should().Be(ownerGroup);
+    }
+
+    [Fact]
+    public async Task APersonWithAPurchase_AndNothingNeeded_IsStillRefused()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var owner = new ShoppingClient(app, (await app.LoginAsync()).AccessToken);
+        var alice = await app.NewGuestAsync("Alice", ["module:shopping"], 97);
+        var aliceClient = new ShoppingClient(app, alice.Login.AccessToken);
+        var ownGroup = await aliceClient.GroupIdAsync();
+        await aliceClient.OpenPurchaseAsync();
+        var token = await NewInviteAsync(owner);
+
+        using (var refused = await aliceClient.WriteAsync(HttpMethod.Post, "/group/invites/accept", new() { ["token"] = token }))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await refused.Content.ReadAsStringAsync(Ct)).Should().Contain("shopping-member-in-another-group");
+        }
+
+        (await aliceClient.GroupIdAsync()).Should().Be(ownGroup);
     }
 
     [Fact]

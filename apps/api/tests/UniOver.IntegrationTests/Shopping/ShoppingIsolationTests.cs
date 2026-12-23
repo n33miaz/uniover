@@ -225,7 +225,7 @@ public sealed class ShoppingIsolationTests(PostgresFixture postgres)
 
         // Quem já abriu o módulo e tem o grupo próprio vazio entra; quem tem conteúdo no próprio grupo não é arrancado dele.
         await guest.GroupIdAsync();
-        await busy.NewProductAsync("Meu produto");
+        await busy.NewListItemAsync(await busy.NewProductAsync("Meu produto"));
         await ShoppingClient.OkAsync(owner.WriteAsync(HttpMethod.Put, $"/group/members/{guestSession.UserId}", []));
         using (var refused = await owner.WriteAsync(HttpMethod.Put, $"/group/members/{busySession.UserId}", []))
         {

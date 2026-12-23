@@ -130,7 +130,7 @@ describe('ShoppingPeople', () => {
     await click('Adicionar: Carla');
 
     expect(alert()).toBe(
-      'Essa pessoa já tem uma lista com itens. Ela precisa esvaziar a dela antes.',
+      'Essa pessoa já tem uma lista com itens ou compras registradas, ou está em outro grupo. Ela precisa tirar os itens ou sair do grupo antes.',
     );
     expect(names('members')).toEqual(['Neemias', 'Raphael']);
     expect(changed).toBe(0);

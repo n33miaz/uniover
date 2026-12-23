@@ -74,7 +74,7 @@ type JoinState = 'joining' | 'invalid' | 'elsewhere' | 'changed' | 'forbidden' |
         }
         @case ('elsewhere') {
           <p class="ui-notice warn" role="alert" i18n="@@shopping.join.elsewhere">
-            Você já tem uma lista com itens. Esvazie a sua ou saia do seu grupo antes.
+            Você já tem uma lista com itens ou compras registradas. Tire todos os itens da lista ou saia do grupo em que está e tente de novo.
           </p>
         }
         @case ('changed') {

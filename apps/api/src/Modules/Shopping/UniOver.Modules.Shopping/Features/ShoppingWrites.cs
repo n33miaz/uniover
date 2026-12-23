@@ -135,7 +135,7 @@ internal static class ShoppingWrites
 
     /// <summary>
     /// Só quem criou o grupo inclui ou remove pessoas. Quem entra precisa ter a permissão do módulo. Quem já abriu o
-    /// módulo tem um grupo próprio: se esse grupo está vazio (só a pessoa, nenhum produto nem compra), ela o deixa e
+    /// módulo tem um grupo próprio: se esse grupo está vazio (só a pessoa, nada pedido na lista nem compra), ela o deixa e
     /// entra neste; se tem conteúdo ou outras pessoas, a inclusão é recusada, para ninguém perder a lista sem saber.
     /// </summary>
     private static async Task<IResult> PutMemberAsync(
@@ -258,7 +258,8 @@ internal static class ShoppingWrites
 
     /// <summary>
     /// Tira a pessoa do grupo próprio dela, se ele estiver vazio. O grupo é travado antes de ser conferido, para um
-    /// produto criado no mesmo instante não ficar para trás. Devolve falso se o grupo tem conteúdo ou outras pessoas.
+    /// item pedido no mesmo instante não ficar para trás. Vazio é: nenhum produto vivo pedido na lista e nenhuma compra
+    /// (a compra guarda o histórico). Devolve falso se o grupo tem um dos dois ou outras pessoas.
     /// </summary>
     internal static async Task<bool> LeaveEmptyGroupAsync(ShoppingDbContext db, ShoppingMember membership, DateTimeOffset now, CancellationToken ct)
     {
@@ -267,7 +268,10 @@ internal static class ShoppingWrites
 
         var empty = membership.IsOwner
             && !await db.Members.AnyAsync(x => x.GroupId == groupId && x.UserId != membership.UserId && x.DeletedAt == null, ct)
-            && !await db.Products.AnyAsync(x => x.GroupId == groupId, ct)
+            && !await db.ListItems.AnyAsync(
+                x => x.GroupId == groupId && x.Needed && x.DeletedAt == null
+                    && db.Products.Any(p => p.Id == x.ProductId && p.DeletedAt == null),
+                ct)
             && !await db.Purchases.AnyAsync(x => x.GroupId == groupId, ct);
         if (!empty)
         {

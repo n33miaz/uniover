@@ -111,7 +111,7 @@ export class ShoppingPeople {
 
   private failure(kind: string | undefined, network: boolean): string {
     if (kind === MEMBER_ELSEWHERE) {
-      return $localize`:@@shopping.people.elsewhere:Essa pessoa já tem uma lista com itens. Ela precisa esvaziar a dela antes.`;
+      return $localize`:@@shopping.people.elsewhere:Essa pessoa já tem uma lista com itens ou compras registradas, ou está em outro grupo. Ela precisa tirar os itens ou sair do grupo antes.`;
     }
     if (kind === GROUP_CHANGED) {
       return $localize`:@@shopping.group-changed:A situação mudou. Tente de novo.`;
