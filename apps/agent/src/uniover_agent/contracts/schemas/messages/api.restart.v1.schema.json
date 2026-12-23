@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/api.restart.v1.schema.json",
+  "title": "api.restart.v1",
+  "description": "API para agente: outra instância da API já está no ar e esta vai sair. O agente abre uma conexão candidata e só deixa a atual depois de a nova ser confirmada. Só vai a quem declarou a capacidade transport.swap.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "api.restart.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "type": "null" },
+    "body": {
+      "type": "object", "additionalProperties": false,
+      "required": ["serverInstance"],
+      "properties": {
+        "serverInstance": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Identificador opaco da instância que vai sair (a que manda o aviso). O agente o devolve em swapFrom, sem interpretar." }
+      }
+    }
+  }
+}

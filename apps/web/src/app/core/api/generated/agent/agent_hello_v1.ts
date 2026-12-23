@@ -3,6 +3,7 @@
 export type AgentHelloV1BodyCapabilitiesItem =
   | 'transport.keepalive.v1'
   | 'transport.restart.v1'
+  | 'transport.swap.v1'
   | 'agent.handover.v1'
   | 'agent.logs.v1'
   | 'agent.maintenance.v1'
@@ -100,6 +101,10 @@ export interface AgentHelloV1Body {
    * A execução nova pede que a anterior encerre sem tentar reconectar; exige o instanceId.
    */
   handover?: boolean;
+  /**
+   * O serverInstance do api.restart.v1: só vai na conexão candidata aberta por causa do aviso, junto de handover e instanceId. A instância cujo id é este recusa a candidata com 1012 (o agente ainda alcançou a que vai sair e tenta de novo).
+   */
+  swapFrom?: string;
   capabilities: AgentHelloV1BodyCapabilitiesItem[];
   os?: string;
   /**

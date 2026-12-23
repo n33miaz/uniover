@@ -49,6 +49,16 @@ existe, a API não envia o batimento novo para preservar a compatibilidade duran
 `1012` de sempre. O agente só a declara depois de a API listá-la em `features` (`GET /api/v1/devices/info`), porque uma
 API anterior recusa capacidade que não conhece.
 
+`transport.swap.v1` é a capacidade de quem troca de conexão ANTES de a API sair, sem ficar fora do ar. Com a instância nova já
+no ar, a que vai sair manda `api.restart.v1` com `serverInstance` (o id opaco dela, até 64 caracteres). O agente mantém a
+conexão atual e tenta, a cada 0,3 a 0,6 s e por até 60 s, uma candidata na rota `.../ws/handover`, com `handover: true`, um
+`instanceId` novo e `swapFrom` (o `serverInstance` recebido) no `hello`. A instância cujo id é igual a `swapFrom` recusa a
+candidata com o fechamento `1012` (o mesmo de quem alcança uma instância de saída: "tente de novo") e não toca na conexão
+atual; qualquer outra a promove e responde `agent.handover.accepted.v1`. Só depois dela o agente passa a usar a nova; a antiga
+segue lida por até 30 s, e a resposta de um comando que veio por ela volta por ela enquanto estiver aberta. Sem troca no
+prazo nada muda, e um segundo aviso durante a janela não a recomeça. O agente só declara a capacidade depois de a API listá-la
+em `features`, e só manda `swapFrom` por causa do aviso.
+
 | `type` | Direção | Corpo |
 |---|---|---|
 | `tv.key.v1` | API para agente | `key` (14 teclas). Segue válido e inalterado. |

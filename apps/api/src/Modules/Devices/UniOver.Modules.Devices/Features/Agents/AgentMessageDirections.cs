@@ -58,6 +58,7 @@ internal static class AgentMessageDirections
     {
         ApiKeepAlive,
         AgentMessageTypes.AgentHandoverAcceptedV1,
+        AgentMessageTypes.ApiRestartV1,
         AgentMessageTypes.AgentLogsRequestV1,
         AgentMessageTypes.AgentMaintenanceV1,
         AgentMessageTypes.NetWakeV1,
