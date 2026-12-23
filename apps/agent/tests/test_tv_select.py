@@ -5,8 +5,10 @@ The agent searches again, finds the TV by its opaque id, writes it as this PC's 
 Nothing of the TV's address or MAC goes back to the API.
 """
 
+import asyncio
 import json
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ import pytest
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
 from uniover_agent.adapters.tv_nearby import (
     PendingSwitch,
+    SharedSearch,
     build_finder,
     build_selector,
     opaque_id,
@@ -30,6 +33,8 @@ from uniover_agent.core.tv.locator import TvKnown
 
 CURRENT = DiscoveredTv("192.168.0.50", "samsung", ("duid-sala",), "Sala")
 OTHER = DiscoveredTv("192.168.0.77", "android", ("serial-quarto", "AA:BB:CC:00:00:77"), "Quarto")
+
+NETWORKS = [("192.168.0.5", 24)]
 
 
 @pytest.fixture
@@ -55,9 +60,17 @@ def _text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _selector(config: Path, restarts: list[str]) -> TvSelector:
+def _selector(
+    config: Path,
+    restarts: list[str],
+    networks: Callable[[], list[tuple[str, int]]] = lambda: NETWORKS,
+) -> TvSelector:
     return build_selector(
-        CURRENT.host, TvKnown("duid-sala", None), config, lambda: restarts.append("restart")
+        CURRENT.host,
+        TvKnown("duid-sala", None),
+        config,
+        lambda: restarts.append("restart"),
+        networks=networks,
     )
 
 
@@ -155,7 +168,9 @@ async def test_a_search_after_switching_answers_at_once_without_scanning(
     monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
     pending = PendingSwitch()
     known = TvKnown("duid-sala", None)
-    select = build_selector(CURRENT.host, known, config, lambda: None, pending=pending)
+    select = build_selector(
+        CURRENT.host, known, config, lambda: None, pending=pending, networks=lambda: NETWORKS
+    )
     find = build_finder(CURRENT.host, known, pending=pending, networks=list)
 
     assert len(await find()) == 2
@@ -164,3 +179,162 @@ async def test_a_search_after_switching_answers_at_once_without_scanning(
 
     assert await find() == []
     assert scans == []
+
+
+@pytest.mark.usefixtures("network")
+async def test_a_tv_outside_the_current_networks_is_not_saved(config: Path) -> None:
+    """The PC may have changed networks while the search ran."""
+    before = _text(config)
+    restarts: list[str] = []
+
+    select = _selector(config, restarts, lambda: [("10.1.2.5", 24)])
+
+    assert await select(opaque_id(OTHER)) == "not_found"
+    assert _text(config) == before
+    assert restarts == []
+
+
+class Sweeps:
+    """A sweep that ends only when the test says so."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.started = 0
+        self.cancelled = 0
+        self.finish = asyncio.Event()
+        monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", self.scan)
+
+    async def scan(self) -> list[DiscoveredTv]:
+        self.started += 1
+        try:
+            await self.finish.wait()
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+        return [CURRENT, OTHER]
+
+
+async def _settle() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def test_a_search_and_a_selection_share_one_sweep(
+    config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sweeps = Sweeps(monkeypatch)
+    known = TvKnown("duid-sala", None)
+    search = SharedSearch()
+    find = build_finder(CURRENT.host, known, networks=list, search=search)
+    select = build_selector(
+        CURRENT.host, known, config, lambda: None, networks=lambda: NETWORKS, search=search
+    )
+
+    searching = asyncio.ensure_future(find())
+    selecting = asyncio.ensure_future(select(opaque_id(OTHER)))
+    await _settle()
+    assert sweeps.started == 1
+    sweeps.finish.set()
+
+    assert len(await searching) == 2
+    assert await selecting == "switched"
+    assert sweeps.started == 1
+    # A finished sweep is never reused: the next search looks at the network again.
+    await find()
+    assert sweeps.started == 2
+
+
+async def test_a_cancelled_caller_keeps_the_sweep_of_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sweeps = Sweeps(monkeypatch)
+    search = SharedSearch()
+    first, second = asyncio.ensure_future(search()), asyncio.ensure_future(search())
+    await _settle()
+
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert sweeps.cancelled == 0
+    sweeps.finish.set()
+
+    assert await second == [CURRENT, OTHER]
+    assert sweeps.started == 1
+
+
+async def test_a_sweep_nobody_waits_for_stops_and_is_not_joined(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sweeps = Sweeps(monkeypatch)
+    search = SharedSearch()
+    only = asyncio.ensure_future(search())
+    await _settle()
+
+    only.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await only
+    assert sweeps.cancelled == 1
+    sweeps.finish.set()
+
+    assert await search() == [CURRENT, OTHER]
+    assert sweeps.started == 2
+
+
+async def test_a_failed_sweep_fails_every_caller_and_the_next_one_starts_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def broken() -> list[DiscoveredTv]:
+        await asyncio.sleep(0)
+        raise OSError("no network")
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", broken)
+    search = SharedSearch()
+
+    results = await asyncio.gather(search(), search(), return_exceptions=True)
+    assert [type(result) for result in results] == [OSError, OSError]
+
+    sweeps = Sweeps(monkeypatch)
+    sweeps.finish.set()
+    assert await search() == [CURRENT, OTHER]
+
+
+@pytest.mark.usefixtures("network")
+async def test_selections_run_one_at_a_time_and_the_last_one_stays(config: Path) -> None:
+    """Going back to the first TV before the restart must count as a change again."""
+    restarts: list[str] = []
+    select = _selector(config, restarts)
+
+    outcomes = await asyncio.gather(
+        select(opaque_id(OTHER)), select(opaque_id(OTHER)), select(opaque_id(CURRENT))
+    )
+
+    assert list(outcomes) == ["switched", "current", "switched"]
+    assert tomllib.loads(_text(config))["tv_host"] == CURRENT.host
+    assert restarts == ["restart", "restart"]
+
+
+async def test_a_second_selection_waits_for_the_first(
+    config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    running = 0
+    most = 0
+
+    class Counting(SharedSearch):
+        async def __call__(self) -> list[DiscoveredTv]:
+            nonlocal running, most
+            running += 1
+            most = max(most, running)
+            await _settle()
+            running -= 1
+            return [CURRENT, OTHER]
+
+    select = build_selector(
+        CURRENT.host,
+        TvKnown("duid-sala", None),
+        config,
+        lambda: None,
+        networks=lambda: NETWORKS,
+        search=Counting(),
+    )
+    await asyncio.gather(select(opaque_id(OTHER)), select(opaque_id(CURRENT)))
+
+    assert most == 1

@@ -5,6 +5,7 @@ identificador mais estável que a TV entregou (e, sem nenhum, do endereço), ent
 e continua igual a cada procura.
 """
 
+import asyncio
 import hashlib
 import ipaddress
 import logging
@@ -14,11 +15,19 @@ from pathlib import Path
 
 from uniover_agent.adapters.known_tvs import current_tv, remember_tvs
 from uniover_agent.adapters.local_config import ConfigValue, update_config
-from uniover_agent.adapters.tv_discovery import DiscoveredTv, find_tvs, same_tv, scan_targets
+from uniover_agent.adapters.tv_discovery import (
+    DiscoveredTv,
+    find_tvs,
+    on_searched_network,
+    same_tv,
+    scan_targets,
+)
 from uniover_agent.core.tv.discovery import FoundTv, SelectOutcome, TvFinder, TvSelector
 from uniover_agent.core.tv.locator import TvKnown, normalize_mac
 
 _ID_LENGTH = 16
+# How long the last caller to give up waits for the sweep to close its sockets.
+_SWEEP_CLOSE_SECONDS = 3.0
 _log = logging.getLogger(__name__)
 
 
@@ -31,6 +40,41 @@ class PendingSwitch:
 
     def __init__(self) -> None:
         self.active = False
+
+
+class SharedSearch:
+    """One sweep of the network at a time: whoever asks while it runs waits for the same one.
+
+    A caller that is cancelled leaves the sweep to the others; the last one to leave stops it. A
+    finished sweep is never reused, so every answer is fresh. For a single event loop.
+    """
+
+    def __init__(self) -> None:
+        self._sweep: asyncio.Task[list[DiscoveredTv]] | None = None
+        self._waiting = 0
+
+    async def __call__(self) -> list[DiscoveredTv]:
+        sweep = self._sweep
+        if sweep is None:
+            sweep = self._sweep = asyncio.create_task(find_tvs())
+            self._waiting = 0
+            sweep.add_done_callback(self._forget)
+        self._waiting += 1
+        try:
+            await asyncio.wait({sweep})  # unlike awaiting it, never passes our cancellation on
+        except asyncio.CancelledError:
+            if self._sweep is sweep:
+                self._waiting -= 1
+                if self._waiting == 0:
+                    self._sweep = None
+                    sweep.cancel()
+                    await asyncio.wait({sweep}, timeout=_SWEEP_CLOSE_SECONDS)
+            raise
+        return list(sweep.result())
+
+    def _forget(self, sweep: asyncio.Task[list[DiscoveredTv]]) -> None:
+        if self._sweep is sweep:
+            self._sweep = None
 
 
 def opaque_id(tv: DiscoveredTv) -> str:
@@ -60,15 +104,17 @@ def private_subnets(targets: list[tuple[str, int]]) -> str:
     return ",".join(found) or "desconhecida"
 
 
-def build_finder(
+def build_finder(  # noqa: PLR0913 - all optional by name, injected by the tests
     host: str | None,
     known: TvKnown,
     *,
     pc_name: str | None = None,
     networks: Callable[[], list[tuple[str, int]]] = scan_targets,
     pending: PendingSwitch | None = None,
+    search: SharedSearch | None = None,
 ) -> TvFinder:
     pc = pc_name or socket.gethostname()
+    sweep = search or SharedSearch()
 
     async def find() -> list[FoundTv]:
         if pending is not None and pending.active:
@@ -77,7 +123,7 @@ def build_finder(
                 "procura de TVs pedida pelo app: reiniciando para a TV escolhida; sem varredura"
             )
             return []
-        return await _search(host, known, pc, networks)
+        return await _search(host, known, pc, networks, sweep)
 
     return find
 
@@ -87,10 +133,11 @@ async def _search(
     known: TvKnown,
     pc: str,
     networks: Callable[[], list[tuple[str, int]]],
+    search: SharedSearch,
 ) -> list[FoundTv]:
     found = [
         FoundTv(opaque_id(tv), tv.kind, tv.name, is_controlled(tv, host, known))
-        for tv in await find_tvs()
+        for tv in await search()
     ]
     # One line per search the app asks for ("connect a new TV"): PC name, private subnet and
     # counts; never a TV name, a TV address, a MAC or a public address.
@@ -127,31 +174,52 @@ def point_at(config: Path, chosen: DiscoveredTv, **extra: ConfigValue) -> None:
     update_config(config, slot)
 
 
-def build_selector(
+def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the shared pieces
     host: str | None,
     known: TvKnown,
     config: Path,
     restart: Callable[[], None],
     *,
     pending: PendingSwitch | None = None,
+    networks: Callable[[], list[tuple[str, int]]] = scan_targets,
+    search: SharedSearch | None = None,
 ) -> TvSelector:
     """`tv.select.v1`: searches again, points this PC at the TV with that opaque id and restarts.
 
     Each TV gets its own `tv_name`, so its pairing folder and Samsung token never overwrite those
-    of the TV driven before.
+    of the TV driven before. Selections run one at a time, in the order they arrived.
     """
+    sweep = search or SharedSearch()
+    switch = pending or PendingSwitch()
+    turn = asyncio.Lock()
+
+    def driven(tv: DiscoveredTv) -> bool:
+        if not switch.active:
+            return is_controlled(tv, host, known)
+        # Already switched and about to restart: the file, not this process, names the TV.
+        saved = current_tv(config)
+        return is_controlled(
+            tv, saved.get("tv_host"), TvKnown(saved.get("tv_id_hint"), saved.get("tv_mac"))
+        )
 
     async def select(tv_id: str) -> SelectOutcome:
-        chosen = next((tv for tv in await find_tvs() if opaque_id(tv) == tv_id), None)
+        async with turn:
+            return await switch_to(tv_id)
+
+    async def switch_to(tv_id: str) -> SelectOutcome:
+        chosen = next((tv for tv in await sweep() if opaque_id(tv) == tv_id), None)
         if chosen is None:
             _log.info("troca de TV pedida pelo app: a TV não está na rede")
             return "not_found"
-        if is_controlled(chosen, host, known):
+        if driven(chosen):
             return "current"
+        # Read again: the PC may have changed networks while the search ran.
+        if not on_searched_network(chosen.host, networks()):
+            _log.info("troca de TV pedida pelo app: a TV não está numa rede deste PC")
+            return "not_found"
         point_at(config, chosen, tv_name=f"tv-{tv_id}")
         _log.info("troca de TV pedida pelo app: tipo=%s; reiniciando para usá-la", chosen.kind)
-        if pending is not None:
-            pending.active = True
+        switch.active = True
         restart()
         return "switched"
 

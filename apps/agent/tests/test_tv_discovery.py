@@ -13,9 +13,9 @@ import pytest
 from zeroconf import ServiceStateChange
 
 from uniover_agent.adapters import arp as arp_module
-from uniover_agent.adapters import tv_discovery
+from uniover_agent.adapters import local_networks, tv_discovery
 from uniover_agent.adapters.arp import parse_arp_table
-from uniover_agent.adapters.local_networks import local_ipv4
+from uniover_agent.adapters.local_networks import LocalInterface, local_ipv4
 from uniover_agent.adapters.tv_discovery import (
     ANDROID_REMOTE_PORT,
     MDNS_SERVICE_TYPE,
@@ -100,6 +100,27 @@ async def test_a_samsung_without_duid_falls_back_to_the_wifi_mac() -> None:
     network = FakeNetwork({"192.168.0.21": {SAMSUNG_REST_PORT}}, {"192.168.0.21": info})
     [tv] = await network.scan(["192.168.0.21"])
     assert (tv.ids, tv.name) == (("AA:BB:CC:DD:EE:02",), None)
+
+
+@pytest.mark.parametrize(
+    "duid",
+    ["", "uuid:", "x" * 129, "a\x7fb", "a\nb", "a\x00b", "\ud800", 7, None],
+    ids=["empty", "prefix", "long", "del", "newline", "nul", "surrogate", "number", "null"],
+)
+async def test_an_unusable_duid_is_ignored_and_the_mac_names_the_tv(duid: object) -> None:
+    device = {"type": "Samsung SmartTV", "duid": duid, "wifiMac": "AA:BB:CC:DD:EE:02"}
+    network = FakeNetwork(
+        {"192.168.0.21": {SAMSUNG_REST_PORT}}, {"192.168.0.21": {"device": device}}
+    )
+    [tv] = await network.scan(["192.168.0.21"])
+    assert tv.ids == ("AA:BB:CC:DD:EE:02",)
+
+
+def test_an_unusable_roku_serial_is_ignored() -> None:
+    info = {"serial-number": "x" * 129, "wifi-mac": "aa:bb:cc:dd:ee:03"}
+    tv = tv_discovery.roku_found("192.168.0.22", info)
+    assert tv is not None
+    assert tv.ids == ("AA:BB:CC:DD:EE:03",)
 
 
 async def test_other_devices_on_port_8001_are_not_samsung_tvs() -> None:
@@ -516,15 +537,73 @@ async def test_find_tvs_adds_what_mdns_found_to_the_scan_without_duplicates() ->
     async def mdns(listen_seconds: float) -> list[DiscoveredTv]:
         return [
             DiscoveredTv("10.1.2.21", "android", name="Sala"),
-            DiscoveredTv("10.9.9.20", "android", name="Outra sub-rede"),
+            DiscoveredTv("10.1.2.77", "android", name="Só no anúncio"),
         ]
 
     found = await _find(None, mdns)
     assert [(tv.host, tv.kind, tv.name) for tv in found] == [
         ("10.1.2.21", "android", "Sala"),
         ("10.1.2.40", "samsung", "[TV] Sala"),
-        ("10.9.9.20", "android", "Outra sub-rede"),
+        ("10.1.2.77", "android", "Só no anúncio"),
     ]
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "10.9.9.20",  # a subnet this PC has no card on
+        "8.8.8.8",
+        "127.0.0.1",
+        "224.0.0.251",
+        "255.255.255.255",
+        "0.0.0.0",  # noqa: S104 - an address to refuse, nothing listens on it
+        "10.1.2.0",
+        "10.1.2.255",
+        "10.1.2.5",  # this PC
+        "tv.local",
+    ],
+)
+async def test_an_announced_address_outside_the_searched_networks_is_left_out(
+    address: str,
+) -> None:
+    async def mdns(listen_seconds: float) -> list[DiscoveredTv]:
+        return [DiscoveredTv(address, "android", name="Fora")]
+
+    found = await _find(None, mdns)
+    assert [tv.host for tv in found] == ["10.1.2.21", "10.1.2.40"]
+
+
+async def test_an_announced_tv_on_any_network_card_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each card counts with its real size: only the sweep stops at a /24."""
+    cards = [LocalInterface("192.168.0.5", 23), LocalInterface("10.1.2.5", 24)]
+    monkeypatch.setattr(local_networks, "local_interfaces", lambda: cards)
+    network = FakeNetwork({})
+
+    async def mdns(listen_seconds: float) -> list[DiscoveredTv]:
+        hosts = ("192.168.1.30", "10.1.2.31", "192.168.2.30")
+        return [DiscoveredTv(host, "android") for host in hosts]
+
+    found = await find_tvs(
+        "android",
+        connect=network.connect,
+        fetch_json=network.fetch_json,
+        lookup_mac=network.lookup_mac,
+        discover_mdns=mdns,
+    )
+    assert [tv.host for tv in found] == ["10.1.2.31", "192.168.1.30"]
+
+
+def test_another_address_of_this_pc_on_the_same_network_is_not_a_tv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cards = [LocalInterface("192.168.0.5", 24), LocalInterface("192.168.0.6", 24)]
+    monkeypatch.setattr(local_networks, "local_interfaces", lambda: cards)
+    targets = tv_discovery.scan_targets()
+
+    assert not tv_discovery.on_searched_network("192.168.0.6", targets)
+    assert tv_discovery.on_searched_network("192.168.0.7", targets)
 
 
 async def test_find_tvs_keeps_the_scan_result_when_mdns_fails() -> None:
