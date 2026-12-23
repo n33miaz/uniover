@@ -286,6 +286,59 @@ public sealed class FoodEndpointsTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AFoodPutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("foods");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        var id = Guid.CreateVersion7();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.SendAsync(HttpMethod.Put, $"/api/v1/training/foods/{id}", new
+            {
+                name = "Alimento próprio",
+                kcalPer100g = main ? 200m : 100m,
+                proteinPer100g = 5m,
+                carbsPer100g = 20m,
+                fatPer100g = 2m,
+                clientUpdatedAt = at,
+            }, login.AccessToken, Guid.NewGuid()));
+
+        await using var db = app.Db();
+        var row = await db.Set<Food>().SingleAsync(f => f.Id == id, Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.KcalPer100g.Should().Be(200m);
+    }
+
+    [Fact]
+    public async Task AMealPutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("meal_entries");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        var id = Guid.CreateVersion7();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.SendAsync(HttpMethod.Put, $"/api/v1/training/meals/{id}", new
+            {
+                eatenOn = DateOnly.FromDateTime(DateTime.UtcNow),
+                mealType = "lunch",
+                name = "Almoço",
+                quantityG = 150m,
+                kcal = main ? 300m : 150m,
+                proteinG = 7.5m,
+                carbG = 30m,
+                fatG = 3m,
+                clientUpdatedAt = at,
+            }, login.AccessToken, Guid.NewGuid()));
+
+        await using var db = app.Db();
+        var row = await db.Set<MealEntry>().SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.Kcal.Should().Be(300m);
+    }
+
+    [Fact]
     public async Task SameMealIdUnderFiftyConcurrentWritesProducesOneRow_AndSnapshotSurvivesFoodChanges()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

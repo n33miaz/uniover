@@ -1,10 +1,11 @@
-using System.Data.Common;
 using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
+using UniOver.BuildingBlocks.Persistence;
+using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Training.Catalog;
 using UniOver.Modules.Training.Domain;
 using UniOver.Modules.Training.Domain.Goals;
 using static UniOver.IntegrationTests.Training.Goals.GoalHelpers;
@@ -187,29 +188,71 @@ public sealed class UpsertGoalTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    public async Task ACrowdOnOneGoal_WaitsWithoutTakingEveryConnection()
     {
-        var race = new RivalOnEverySave();
-        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        await using var app = await TrainingApp.StartAsync(postgres);
         var login = await app.LoginAsync();
-        var now = DateTimeOffset.UtcNow;
-        using (await app.PutGoalAsync(login, "weekly_sessions", GoalBody(now, 2m)))
+        var lockKey = $"uniover:goal:{TrainingApp.UserIdOf(login):N}:weekly_sessions:";
+
+        await CrowdWaitsAsync(app, login, "weekly_sessions", null, $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))");
+    }
+
+    [Fact]
+    public async Task ACrowdOnTheFirstCatalogLoad_WaitsWithoutTakingEveryConnection()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+
+        await CrowdWaitsAsync(app, login, "exercise_e1rm", CatalogId(0), $"SELECT pg_advisory_xact_lock({CatalogSeeder.AdvisoryLockKey})");
+    }
+
+    /// <summary>
+    /// Outra instância da API segura a trava; aqui chegam mais pedidos dela do que as 10 conexões do pool, e um pedido de
+    /// outra meta ainda precisa ser atendido.
+    /// </summary>
+    private static async Task CrowdWaitsAsync(TrainingApp app, LoggedIn login, string kind, Guid? exercise, FormattableString takeLock)
+    {
+        const int crowdSize = 20;
+        await using var db = app.Db();
+        await using var otherInstance = await db.Database.BeginTransactionAsync(Ct);
+        await db.Database.ExecuteSqlAsync(takeLock, Ct);
+
+        var body = GoalBody(DateTimeOffset.UtcNow, 5m, exercise);
+        var crowd = Enumerable.Range(0, crowdSize).Select(_ => app.PutGoalAsync(login, kind, body, Guid.NewGuid())).ToArray();
+
+        // A chave de idempotência é gravada logo antes do handler: com todas lá, todos os pedidos chegaram à fila.
+        while (await db.Set<IdempotencyRecord>().CountAsync(Ct) < crowdSize && !crowd.Any(put => put.IsCompleted))
         {
+            await Task.Delay(50, Ct);
         }
 
-        // Cada rival é mais novo que o guardado e mais velho que o pedido principal: sem a vez por meta, ele sempre passa na frente.
-        race.SendRival = turn => app.PutGoalAsync(login, "weekly_sessions", GoalBody(now.AddSeconds(turn), 3m));
-        using var newest = await app.PutGoalAsync(login, "weekly_sessions", GoalBody(now.AddHours(1), 7m));
-        race.SendRival = null;
-        var rivals = await Task.WhenAll(race.Rivals);
+        using (var other = await app.PutGoalAsync(login, "daily_kcal", GoalBody(DateTimeOffset.UtcNow, 2200m)))
+        {
+            other.StatusCode.Should().Be(HttpStatusCode.OK, "a fila de uma trava não pode deixar os outros pedidos sem conexão");
+        }
 
-        rivals.Should().NotBeEmpty("a disputa foi provocada").And.OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
-        newest.StatusCode.Should().Be(HttpStatusCode.OK, "a escrita mais nova não pode depender de sorte para entrar");
-        (await TrainingApp.JsonAsync(newest)).GetProperty("value").GetDecimal().Should().Be(7m);
-        (await TrainingApp.JsonAsync(rivals[^1])).GetProperty("value").GetDecimal().Should().Be(7m, "a escrita mais velha recebe a meta guardada");
+        crowd.Should().NotContain(put => put.IsCompleted, "a trava ainda está com a outra instância");
+        await otherInstance.CommitAsync(Ct);
+        var responses = await Task.WhenAll(crowd);
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        (await db.Set<Goal>().CountAsync(g => g.Kind == kind, Ct)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("goals");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.PutGoalAsync(login, "weekly_sessions", GoalBody(at, main ? 7m : 3m)));
+
         await using var db = app.Db();
+        outcome.Newest.GetProperty("value").GetDecimal().Should().Be(7m);
+        outcome.LastRival.GetProperty("value").GetDecimal().Should().Be(7m, "a escrita mais velha recebe a meta guardada");
         var row = await db.Set<Goal>().SingleAsync(Ct);
-        row.ClientUpdatedAt.Should().Be(TimeStamps.ToStorage(now.AddHours(1)));
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
         row.Value.Should().Be(7m);
     }
 
@@ -475,52 +518,5 @@ public sealed class UpsertGoalTests(PostgresFixture postgres)
         limited!.Headers.Contains("Retry-After").Should().BeTrue();
         (await TrainingAssertions.ProblemTypeAsync(limited)).Should().EndWith("rate-limited");
         limited.Dispose();
-    }
-
-    /// <summary>
-    /// Quando armado, segura cada gravação da meta do pedido principal até um pedido rival terminar ou entrar na fila da
-    /// mesma meta (pedir a trava do Postgres). Sem espera fixa: a ordem dos dois é sempre a mesma.
-    /// </summary>
-    private sealed class RivalOnEverySave : DbCommandInterceptor
-    {
-        // Só para o teste terminar se alguém trocar a trava por tentativas sem limite.
-        private const int MaxRivals = 100;
-
-        private TaskCompletionSource? _rivalQueued;
-
-        public Func<int, Task<HttpResponseMessage>>? SendRival { get; set; }
-
-        public List<Task<HttpResponseMessage>> Rivals { get; } = [];
-
-        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-        {
-            if (command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.OrdinalIgnoreCase))
-            {
-                Volatile.Read(ref _rivalQueued)?.TrySetResult();
-            }
-
-            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            // Com um rival em andamento, a gravação que passa por aqui é a dele: segue direto.
-            if (SendRival is { } send
-                && Rivals.Count < MaxRivals
-                && Volatile.Read(ref _rivalQueued) is null
-                && command.CommandText.Contains("UPDATE training.goals", StringComparison.OrdinalIgnoreCase))
-            {
-                var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                Volatile.Write(ref _rivalQueued, queued);
-                var rival = send(Rivals.Count + 1);
-                Rivals.Add(rival);
-                await Task.WhenAny(rival, queued.Task).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
-                Volatile.Write(ref _rivalQueued, null);
-            }
-
-            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
-        }
     }
 }

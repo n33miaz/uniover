@@ -22,18 +22,20 @@ internal sealed record SetExerciseStepResult(SetStepOutcome Outcome, ExerciseRes
 /// <summary>
 /// Grava a escolha de salto de carga do dono para qualquer exercício visível a ele, <b>fora</b> da linha do exercício
 /// (<c>exercise_overrides</c>), para a semente poder corrigir o texto do catálogo sem apagar a escolha. Idempotente por
-/// (usuário, exercício) e com a regra do último a escrever.
+/// (usuário, exercício) e com a regra do último a escrever; pedidos simultâneos da mesma escolha entram em fila
+/// (<see cref="WriteTurn"/>).
 /// </summary>
 internal sealed class SetExerciseStepHandler(TrainingDbContext db, TimeProvider time)
 {
+    // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+    // versão anterior da API ainda no ar durante uma publicação.
     private const int MaxAttempts = 8;
 
     public async Task<SetExerciseStepResult> HandleAsync(SetExerciseStepCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
-        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, now))
+        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new SetExerciseStepResult(SetStepOutcome.ClockAhead);
         }
@@ -48,6 +50,8 @@ internal sealed class SetExerciseStepHandler(TrainingDbContext db, TimeProvider 
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("exercise-step", $"{userId:N}:{command.ExerciseId:N}", cancellationToken);
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var choice = await db.ExerciseOverrides
                 .SingleOrDefaultAsync(o => o.UserId == userId && o.ExerciseId == command.ExerciseId, cancellationToken);
 
@@ -78,6 +82,7 @@ internal sealed class SetExerciseStepHandler(TrainingDbContext db, TimeProvider 
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return new SetExerciseStepResult(SetStepOutcome.Ok, ExerciseResponse.From(exercise, choice));
             }
             catch (DbUpdateConcurrencyException)

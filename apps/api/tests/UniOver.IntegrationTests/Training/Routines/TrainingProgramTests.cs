@@ -94,6 +94,22 @@ public sealed class TrainingProgramTests(PostgresFixture postgres)
         row.ProgramId.Should().Be(FullBody, "a escolha mais nova (i = 11) vence");
     }
 
+    [Fact]
+    public async Task AChoiceThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("programs");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+
+        var outcome = await race.RunAsync((at, main) =>
+            SelectAsync(app, login, main ? FullBody : Split, at));
+
+        await using var db = app.Db();
+        var row = await db.Programs.SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.ProgramId.Should().Be(FullBody);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

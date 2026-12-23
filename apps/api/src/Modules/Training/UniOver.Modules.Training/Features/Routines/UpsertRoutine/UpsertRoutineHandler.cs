@@ -9,21 +9,21 @@ namespace UniOver.Modules.Training.Features.Routines.UpsertRoutine;
 
 /// <summary>
 /// Cria, edita ou apaga (por lápide) a rotina do usuário, com a rotina inteira num pedido só. O handler é idempotente
-/// pelo id, com ou sem o filtro de <c>Idempotency-Key</c>: o reenvio do mesmo pedido não muda nada, e dois envios
-/// simultâneos do mesmo id terminam numa rotina só (a unicidade decide; quem perde relê e aplica a regra do último a
-/// escrever). Os itens são trocados na mesma gravação do cabeçalho, então ninguém vê a rotina pela metade.
+/// pelo id, com ou sem o filtro de <c>Idempotency-Key</c>: o reenvio do mesmo pedido não muda nada, e envios
+/// simultâneos do mesmo id entram em fila (<see cref="WriteTurn"/>): cada um lê o que o anterior gravou e aplica a regra
+/// do último a escrever. Os itens são trocados na mesma gravação do cabeçalho, então ninguém vê a rotina pela metade.
 /// </summary>
 internal sealed class UpsertRoutineHandler(TrainingDbContext db, CatalogSeeder seeder, TimeProvider time)
 {
-    // Cada rodada perdida significa que outra escrita ganhou; com conteúdo igual a segunda rodada já encerra sem gravar.
+    // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+    // versão anterior da API ainda no ar durante uma publicação.
     private const int MaxAttempts = 8;
 
     public async Task<UpsertRoutineResult> HandleAsync(UpsertRoutineCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
-        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, now))
+        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new UpsertRoutineResult(UpsertRoutineOutcome.ClockAhead);
         }
@@ -46,6 +46,8 @@ internal sealed class UpsertRoutineHandler(TrainingDbContext db, CatalogSeeder s
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("routine", $"{command.Id:N}", cancellationToken);
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var row = await db.Set<Routine>().Include(r => r.Items).SingleOrDefaultAsync(r => r.Id == command.Id, cancellationToken);
             if (row is null)
             {
@@ -71,6 +73,7 @@ internal sealed class UpsertRoutineHandler(TrainingDbContext db, CatalogSeeder s
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return new UpsertRoutineResult(UpsertRoutineOutcome.Ok, RoutineResponse.From(row));
             }
             catch (DbUpdateConcurrencyException)

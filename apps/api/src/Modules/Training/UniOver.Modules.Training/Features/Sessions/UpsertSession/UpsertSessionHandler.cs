@@ -25,8 +25,7 @@ internal sealed class UpsertSessionHandler(TrainingDbContext db, TimeProvider ti
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
-        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, now))
+        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new UpsertSessionResult(UpsertSessionOutcome.ClockAhead);
         }
@@ -54,6 +53,9 @@ internal sealed class UpsertSessionHandler(TrainingDbContext db, TimeProvider ti
             var row = await db.Set<Session>()
                 .FromSqlInterpolated($"SELECT * FROM training.sessions WHERE id = {command.Id} FOR UPDATE")
                 .SingleOrDefaultAsync(cancellationToken);
+
+            // O instante é lido depois da espera: a leitura incremental anda por ele.
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             if (row is null)
             {
                 if (willBeOpen && await FindOtherOpenAsync(command, cancellationToken) is { } other)

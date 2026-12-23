@@ -172,6 +172,24 @@ public sealed class ExerciseStepTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("exercise_overrides");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        await SeedAsync(app, login);
+        var id = FirstCatalogId();
+
+        var outcome = await race.RunAsync((at, main) =>
+            PutStepAsync(app, login, id, main ? 5m : 2m, at));
+
+        await using var db = app.Db();
+        var row = await db.ExerciseOverrides.SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.StepKg.Should().Be(5m);
+    }
+
+    [Fact]
     public async Task UnknownExercise_Returns404_AndAnotherUsersOwnExerciseToo()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

@@ -262,6 +262,24 @@ public sealed class UpsertSetTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_KeepsTheNewestWrite_StampedAfterTheWait()
+    {
+        var race = new RivalOnEverySave("session_sets");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        var sessionId = await app.OpenSessionAsync(login);
+        var id = Guid.CreateVersion7();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.PutSetAsync(login, sessionId, id, SetBody(at, CatalogId(0), weightKg: main ? 90m : 80m)));
+
+        await using var db = app.Db();
+        var row = await db.Set<SessionSet>().SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.WeightKg.Should().Be(90m);
+    }
+
+    [Fact]
     public async Task OlderPut_IsIgnored_AndANewerOneUpdatesTheSet()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

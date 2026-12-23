@@ -21,8 +21,7 @@ internal sealed class UpsertSetHandler(TrainingDbContext db, CatalogSeeder seede
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
-        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, now))
+        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new UpsertSetResult(UpsertSetOutcome.ClockAhead);
         }
@@ -61,6 +60,8 @@ internal sealed class UpsertSetHandler(TrainingDbContext db, CatalogSeeder seede
                 return new UpsertSetResult(UpsertSetOutcome.ShapeInvalid);
             }
 
+            // O instante é lido depois da espera: a leitura incremental anda por ele.
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var row = await db.Set<SessionSet>().SingleOrDefaultAsync(s => s.Id == command.Id, cancellationToken);
             if (row is null)
             {

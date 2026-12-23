@@ -57,6 +57,22 @@ public sealed class CalendarEntriesTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("calendar_entries");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.SendAsync(HttpMethod.Put, Url, Body(at, note: main ? "Mais nova" : "Rival"), login.AccessToken, Guid.NewGuid()));
+
+        await using var db = app.Db();
+        var row = await db.Set<CalendarEntry>().SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.Note.Should().Be("Mais nova");
+    }
+
+    [Fact]
     public async Task TwoUsers_WritingTheSameDay_NeverShareARow()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

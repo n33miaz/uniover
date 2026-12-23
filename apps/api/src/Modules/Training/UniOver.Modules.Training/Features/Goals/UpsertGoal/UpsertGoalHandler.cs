@@ -10,7 +10,7 @@ namespace UniOver.Modules.Training.Features.Goals.UpsertGoal;
 /// <summary>
 /// Grava, troca ou remove (por lápide) a meta do usuário, achando-a pela chave natural (tipo + exercício). É idempotente
 /// com ou sem o filtro de <c>Idempotency-Key</c>: o reenvio não muda nada, e pedidos simultâneos da mesma meta entram em
-/// fila (uma trava por meta, solta no fim da transação): cada um lê o que o anterior gravou e aplica o último a escrever.
+/// fila (<see cref="WriteTurn"/>): cada um lê o que o anterior gravou e aplica o último a escrever.
 /// </summary>
 internal sealed class UpsertGoalHandler(TrainingDbContext db, CatalogSeeder seeder, TimeProvider time)
 {
@@ -34,11 +34,8 @@ internal sealed class UpsertGoalHandler(TrainingDbContext db, CatalogSeeder seed
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            await WaitTurnAsync(command, cancellationToken);
-
-            // O instante é lido depois da espera: a leitura incremental anda por ele, e um valor de antes da fila ficaria
-            // atrás do que o aparelho já leu.
+            await using var transaction = await db.BeginWriteTurnAsync(
+                "goal", $"{command.UserId:N}:{command.Kind}:{command.ExerciseId:N}", cancellationToken);
             var now = TimeStamps.ToStorage(time.GetUtcNow());
             var row = await FindAsync(command, cancellationToken);
             if (row is null)
@@ -82,13 +79,6 @@ internal sealed class UpsertGoalHandler(TrainingDbContext db, CatalogSeeder seed
         }
 
         throw new InvalidOperationException("Não foi possível gravar a meta: muitas escritas concorrentes na mesma meta.");
-    }
-
-    /// <summary>Espera a vez desta meta (usuário + tipo + exercício); outras metas não esperam. O fim da transação solta a trava.</summary>
-    private async Task WaitTurnAsync(UpsertGoalCommand command, CancellationToken cancellationToken)
-    {
-        var lockKey = $"uniover:goal:{command.UserId:N}:{command.Kind}:{command.ExerciseId:N}";
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", cancellationToken);
     }
 
     /// <summary>
