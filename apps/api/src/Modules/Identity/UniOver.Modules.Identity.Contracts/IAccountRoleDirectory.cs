@@ -1,7 +1,13 @@
 namespace UniOver.Modules.Identity.Contracts;
 
-/// <summary>An account that uses a module, and whether it is an administrator.</summary>
-public sealed record ModuleAccount(Guid UserId, bool IsOwner);
+/// <summary>An account that uses a module.</summary>
+/// <param name="UserId">The account.</param>
+/// <param name="IsOwner">Whether it is an administrator.</param>
+/// <param name="InvitedWithTvs">
+/// Whether the invite that created it says which TVs are shared. True from the moment the account exists, even while
+/// <see cref="GuestInviteTvsShared"/> is still on its way.
+/// </param>
+public sealed record ModuleAccount(Guid UserId, bool IsOwner, bool InvitedWithTvs);
 
 /// <summary>
 /// O papel e a origem das contas, para quem não conhece a persistência do Identity. O administrador (papel <c>owner</c>)

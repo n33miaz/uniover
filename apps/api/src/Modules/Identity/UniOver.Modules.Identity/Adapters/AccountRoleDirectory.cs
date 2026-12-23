@@ -36,6 +36,7 @@ internal sealed class AccountRoleDirectory(IdentityDbContext db) : IAccountRoleD
             .Where(u => u.Role == AccountRoles.Owner || u.PredatesModuleInvites
                 || db.UserGrants.Any(g => g.UserId == u.Id && g.Permission == modulePermission))
             .OrderBy(u => u.Id)
-            .Select(u => new ModuleAccount(u.Id, u.Role == AccountRoles.Owner))
+            .Select(u => new ModuleAccount(
+                u.Id, u.Role == AccountRoles.Owner, db.GuestInvites.Any(i => i.UsedBy == u.Id && i.TvIds.Length > 0)))
             .ToListAsync(cancellationToken);
 }

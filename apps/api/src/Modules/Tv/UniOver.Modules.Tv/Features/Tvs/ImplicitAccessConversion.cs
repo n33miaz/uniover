@@ -236,7 +236,8 @@ internal sealed partial class ImplicitAccessConversion(
         {
             // The rule that ends here: an account with the TV module and no membership used the default TV, unless it had the mark.
             // The mark is only about the default TV: the administrator saw the others by the role, and for them only "settled" counts.
-            var followsDefault = !account.IsOwner && !withMembership.Contains(account.UserId) && !optedOut.Contains(account.UserId);
+            // An invite with a list of TVs already says what is shared: its delivery may be pending, or be made by the previous version.
+            var followsDefault = !account.IsOwner && !account.InvitedWithTvs && !withMembership.Contains(account.UserId) && !optedOut.Contains(account.UserId);
             foreach (var tv in tvs)
             {
                 var pair = (tv.Id, account.UserId);
