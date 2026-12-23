@@ -98,6 +98,8 @@ public static class TvModule
         services.AddSingleton<ISavedTvReader, EfSavedTvReader>();
         services.AddSingleton<ITvAgentResolver, TvAgentResolver>();
         services.AddHostedService<LegacyAgentImport>();
+        // After the import, which can create the default TV, and before anything that reads who sees which TV.
+        services.AddSingleton<ImplicitAccessGate>();
         services.AddHostedService<ImplicitAccessConversion>();
         services.AddSingleton<ITvAgentPresence, DevicesAgentPresence>();
         services.AddSingleton<TvLinkWatcher>();

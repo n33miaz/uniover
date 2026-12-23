@@ -43,6 +43,9 @@ internal enum SiriStatus
 
     TvNotFound,
 
+    /// <summary>Which TVs the account sees is not known yet; nothing was sent.</summary>
+    NotReady,
+
     /// <summary>O pedido foi montado e entregue ao agente (ou ao menos tentado): <see cref="SiriResult.Send"/> diz como terminou.</summary>
     Ran,
 
@@ -65,6 +68,7 @@ internal sealed class SiriCommandHandler(
     TvDbContext db,
     IAccessGrants grants,
     TvSelectionService selection,
+    ImplicitAccessGate gate,
     ITvCurrentSelection current,
     SendKeyHandler sendKey,
     PowerOffHandler powerOff,
@@ -84,6 +88,12 @@ internal sealed class SiriCommandHandler(
         if (SiriSecrets.HashPresented(presentedToken) is not { } hash)
         {
             return new SiriResult(SiriStatus.Unauthorized);
+        }
+
+        // Before the first query: the gate is closed when the database is away, and the query would fail with 500.
+        if (!gate.IsOpen)
+        {
+            return new SiriResult(SiriStatus.NotReady);
         }
 
         var now = time.GetUtcNow();
@@ -117,8 +127,8 @@ internal sealed class SiriCommandHandler(
             return await DenyAsync(token, code, SiriDenials.PermissionLost, client, now);
         }
 
-        // Só o administrador cria chaves, então quem a criou vê todas as TVs; a TV pode ter sido excluída desde então.
-        var target = await selection.ResolveAsync(token.UserId, isOwner: true, token.TvId, cancellationToken);
+        // The key works only while the account that created it sees the TV: it may have been deleted, or stopped being shared.
+        var target = await selection.ResolveAsync(token.UserId, token.TvId, cancellationToken);
         if (target is null)
         {
             return new SiriResult(SiriStatus.TvNotFound);
@@ -241,6 +251,7 @@ internal static class SiriCommandEndpoint
                 statusCode: StatusCodes.Status401Unauthorized, title: "Atalho sem permissão. Gere uma nova chave no app."),
             SiriStatus.Denied => Results.Problem(
                 statusCode: StatusCodes.Status403Forbidden, title: "Este atalho não tem permissão para isso."),
+            SiriStatus.NotReady => TvProblems.AccessNotReady(),
             SiriStatus.TvNotFound or SiriStatus.ShortcutNotFound => TypedResults.NotFound(),
             SiriStatus.ShortcutNotInstalled => Results.Problem(
                 statusCode: StatusCodes.Status409Conflict,

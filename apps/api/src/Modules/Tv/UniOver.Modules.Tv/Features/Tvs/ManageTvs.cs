@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
@@ -57,12 +58,13 @@ internal sealed record TvAppsResponse(IReadOnlyList<TvAppOption> Items);
 internal sealed class ManageTvsHandler(
     TvDbContext db, IAgentDirectory agents, IAgentPresenceReader presence, TimeProvider time, ITvCommandAudit audit,
     ITvCleanupSettingsPublisher cleanupPublisher, TvLinkWatcher watcher, ITvAgentResolver resolver,
-    TvLinkedAgents linked, IEventBus? events = null, IAccountRoleDirectory? roles = null)
+    TvLinkedAgents linked, IEventBus? events = null)
 {
+    /// <summary>The TVs the account sees. The role only decides whether the name of the PC is shown.</summary>
     public async Task<TvListResponse> ListAsync(IReadOnlyList<TvTarget> visible, bool isOwner, CancellationToken cancellationToken)
     {
         var ids = visible.Select(t => t.Id).ToHashSet();
-        var tvs = await db.Tvs.AsNoTracking().Where(t => isOwner || ids.Contains(t.Id)).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(cancellationToken);
+        var tvs = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id)).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(cancellationToken);
         return new TvListResponse([.. tvs.Select(ToSummary).Select(tv => isOwner ? tv : tv with { AgentSlug = null })]);
     }
 
@@ -392,8 +394,6 @@ internal sealed class ManageTvsHandler(
         var added = userIds.Where(userId => !present.Contains(userId)).ToList();
 
         var now = time.GetUtcNow();
-        // Lido antes de gravar: a pessoa sem nenhuma filiação enxergava a TV padrão e, ao entrar só nesta TV, deixa de enxergá-la.
-        IReadOnlyList<Guid> lostDefault = memberTv.IsDefault ? [] : await TvMembershipLedger.FirstMembershipsAsync(db, id, added, roles, cancellationToken);
         db.TvMembers.RemoveRange(removed);
         db.TvMembers.AddRange(added.Select(userId => TvMember.Create(id, userId, now)));
         await TvMembershipLedger.ReconcileAsync(db, id, [.. removed.Select(m => m.UserId)], added, now, cancellationToken);
@@ -403,16 +403,6 @@ internal sealed class ManageTvsHandler(
             // Quem saiu da TV deixa de levar teclas dela pelo canal direto (que não passa pela API a cada tecla): o aviso sai na outbox,
             // na mesma transação da filiação, e o Devices o repete até fechar o canal.
             await PublishAccessRemovedAsync(memberTv.AgentSlug, [.. removed.Select(m => m.UserId)], cancellationToken);
-        }
-
-        if (lostDefault.Count > 0)
-        {
-            // O canal direto com o escopo da TV no computador da TV padrão (que não passa pela API a cada tecla) segue aberto até vencer.
-            var defaultSlug = await db.Tvs.AsNoTracking().Where(t => t.IsDefault).Select(t => t.AgentSlug).FirstOrDefaultAsync(cancellationToken);
-            if (defaultSlug is not null)
-            {
-                await PublishAccessRemovedAsync(defaultSlug, lostDefault, cancellationToken);
-            }
         }
 
         await db.SaveChangesAsync(cancellationToken);
@@ -510,20 +500,35 @@ internal static class ManageTvsEndpoint
     {
         group.MapGet("/tvs", ListAsync).RequireAuthorization(TvAuth.Module).Produces<TvListResponse>();
         group.MapPost("/tvs", CreateAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapPatch("/tvs/{id:guid}", UpdateAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapDelete("/tvs/{id:guid}", DeleteAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapGet("/tvs/{id:guid}/members", MembersAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvMembersResponse>();
-        group.MapGet("/tvs/{id:guid}/cleanup-reports", CleanupReportsAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvCleanupReportsResponse>();
-        group.MapGet("/tvs/{id:guid}/apps", AppsAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvAppsResponse>();
-        group.MapGet("/tvs/{id:guid}/focus-catalog", FocusCatalogAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvFocusCatalogResponse>();
-        group.MapPut("/tvs/{id:guid}/members", ReplaceMembersAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces<TvMembersResponse>();
+        group.MapPatch("/tvs/{id:guid}", UpdateAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict).AddEndpointFilter(RequireVisibleAsync);
+        group.MapDelete("/tvs/{id:guid}", DeleteAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status409Conflict).AddEndpointFilter(RequireVisibleAsync);
+        group.MapGet("/tvs/{id:guid}/members", MembersAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvMembersResponse>().AddEndpointFilter(RequireVisibleAsync);
+        group.MapGet("/tvs/{id:guid}/cleanup-reports", CleanupReportsAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvCleanupReportsResponse>().AddEndpointFilter(RequireVisibleAsync);
+        group.MapGet("/tvs/{id:guid}/apps", AppsAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvAppsResponse>().AddEndpointFilter(RequireVisibleAsync);
+        group.MapGet("/tvs/{id:guid}/focus-catalog", FocusCatalogAsync).RequireAuthorization(UniOverAuth.OwnerPolicy).Produces<TvFocusCatalogResponse>().AddEndpointFilter(RequireVisibleAsync);
+        group.MapPut("/tvs/{id:guid}/members", ReplaceMembersAsync).RequireAuthorization(StepUp.Policy(TvAuth.BindAgentAction)).Produces<TvMembersResponse>().AddEndpointFilter(RequireVisibleAsync);
+    }
+
+    /// <summary>On every route of one TV: the administrator of the installation manages only the TVs it sees, and the others do not exist for it.</summary>
+    private static async ValueTask<object?> RequireVisibleAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (http.RequestServices.GetRequiredService<ICurrentUser>().UserId is not { } userId)
+        {
+            return TvProblems.Unauthenticated();
+        }
+
+        return Guid.TryParse(http.GetRouteValue("id") as string, out var id)
+            && await http.RequestServices.GetRequiredService<TvSelectionService>().ResolveAsync(userId, id, http.RequestAborted) is not null
+                ? await next(context)
+                : Results.NotFound();
     }
 
     private static async Task<IResult> ListAsync(ICurrentUser current, System.Security.Claims.ClaimsPrincipal principal, TvSelectionService selection, ManageTvsHandler handler, CancellationToken ct)
     {
         if (current.UserId is not { } userId) return TvProblems.Unauthenticated();
         var isOwner = string.Equals(AccountRoles.Of(principal), AccountRoles.Owner, StringComparison.Ordinal);
-        var visible = await selection.ListVisibleAsync(userId, isOwner, ct);
+        var visible = await selection.ListVisibleAsync(userId, ct);
         return TypedResults.Ok(await handler.ListAsync(visible, isOwner, ct));
     }
 

@@ -139,10 +139,10 @@ public sealed class PermissionLeaseTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         await AnnounceAsync(app, agent, "tv.remote", "tv.permission.lease.v1");
-        var controller = await app.NewGuestAsync("Controla", ["module:tv", "tv:control"], 71);
-        var launcher = await app.NewGuestAsync("Abre apps", ["module:tv", "tv:launch"], 72);
-        var viewer = await app.NewGuestAsync("So olha", ["module:tv"], 73);
-        var power = await app.NewGuestAsync("Desliga", ["module:tv", "tv:power"], 74);
+        var controller = await app.NewHouseGuestAsync("Controla", ["module:tv", "tv:control"], 71);
+        var launcher = await app.NewHouseGuestAsync("Abre apps", ["module:tv", "tv:launch"], 72);
+        var viewer = await app.NewHouseGuestAsync("So olha", ["module:tv"], 73);
+        var power = await app.NewHouseGuestAsync("Desliga", ["module:tv", "tv:power"], 74);
         var body = new { leaseId = Guid.NewGuid(), active = true };
 
         using var anonymous = await app.PostAsync(Url, body, bearer: null);
@@ -171,7 +171,7 @@ public sealed class PermissionLeaseTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         await AnnounceAsync(app, agent, "tv.remote", "tv.permission.lease.v1");
-        var guest = await app.NewGuestAsync("Sem filiacao", ["module:tv", "tv:control"], 75);
+        var guest = await app.NewHouseGuestAsync("Sem filiacao", ["module:tv", "tv:control"], 75);
 
         using var response = await Within(app.PostAsync(
             $"{Url}?tvId={Guid.NewGuid()}", new { leaseId = Guid.NewGuid(), active = true }, bearer: guest.Login.AccessToken));

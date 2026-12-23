@@ -50,6 +50,8 @@ Nesta ordem. Cada etapa sobe sozinha e ninguém perde uma TV que usa hoje. `GET 
 (`Tv/Features/Access/TvAccess.cs`) já devolve as TVs de cada conta pedida e serve de comparação: guardar a resposta de
 todas as contas antes de cada etapa.
 
+As etapas a, b, c e d estão no código. O texto do contexto acima descreve a `develop` de antes delas.
+
 **a. Só os próprios PCs (ponto 5).** Vem primeiro porque, sem isso, cada filiação criada na etapa b deixaria a conta
 procurar TVs no PC de outra pessoa e movê-las. Junto entra a parte do ponto 1 sobre mover: o PC novo tem de ser da mesma
 conta que o PC atual da TV.
@@ -65,7 +67,8 @@ migração SQL do módulo da TV que lesse outros schemas. Ela registra as filia�
 
 - Conferir: a resposta de acesso de cada conta é igual à de antes; o administrador é membro de toda TV que não é dele;
   rodar de novo não cria nada.
-- Desfazer: apagar só as filiações registradas, direto, sem criar a marca de retirada (`TvMemberOptOut`). A retirada
+- Desfazer, só enquanto a etapa d não subiu (depois dela, apagar uma filiação tira a TV da conta, e nenhuma partida
+  converte de novo): apagar só as filiações registradas, direto, sem criar a marca de retirada (`TvMemberOptOut`). A retirada
   normal de membros criaria a marca e a conta deixaria de seguir a TV padrão.
   Antes, `Modules__Tv__ConvertImplicitAccess=false` (ou a versão anterior), senão a próxima partida converte de novo:
   `WITH c AS (DELETE FROM tv.tv_member_conversions RETURNING *) DELETE FROM tv.tv_members m USING c
@@ -83,7 +86,28 @@ administrador pode não criar filiação nenhuma para ele.
 
 - Conferir: a resposta de acesso de quem já existia não muda; uma conta nova com o módulo e sem convite não vê TV
   nenhuma; o administrador retirado de uma TV de outra conta recebe 404.
-- Desfazer: voltar a versão. As filiações não atrapalham as regras antigas.
+- **Última conversão.** A conversão da etapa b roda uma última vez na partida, antes de a API atender. Na mesma
+  transação ela grava a linha única de `tv.tv_implicit_access_end`; com a linha gravada, nenhuma partida converte de novo.
+  Duas instâncias disputam a mesma trava de filiações, e a segunda encontra a linha pronta.
+  - Linha ausente e conversão com erro, ou leitura recusada pelo próprio banco (sem permissão): três tentativas e a
+    partida falha; a versão que está no ar continua atendendo.
+  - Tabela da linha ou esquema `tv` ausente (a parte da TV não está instalada nesse banco): a API sobe na hora, sem
+    esperar, as rotas da TV e a Siri respondem 503, e a leitura é tentada de novo até a linha aparecer.
+  - Linha ausente e `Modules__Tv__ConvertImplicitAccess=false`: a partida falha com a explicação. Com a linha gravada, a
+    opção não tem efeito.
+  - Linha ilegível (banco fora) também depois das três tentativas: a API sobe, as rotas da TV e a Siri respondem 503, o
+    desligamento agendado espera, e a leitura é tentada de novo até dar certo. Ninguém recebe "você não tem TV" por engano.
+- **Convite pendente.** O convite sem lista de TVs, aceito depois da última conversão, não compartilha nada. Se ele tem
+  lista e a entrega chega depois da conversão, a filiação que a conversão criou fora dessa lista é desfeita.
+- **Limite conhecido.** Num convite aceito antes da conversão, cujas TVs já tinham todas saído de quem convidou, o módulo
+  da TV não guarda sinal da escolha. Essa conta é convertida como quem segue a TV padrão. Distinguir os dois casos pede
+  uma mudança no Identity. Enquanto a versão antiga ainda atende depois da conversão, a conta que ela cria, ou à qual ela
+  dá o módulo da TV, não vê TV nenhuma até alguém compartilhar uma, e o convite com lista que ela entrega mantém a TV
+  padrão; por isso a publicação é feita num horário de pouco uso.
+- Desfazer: voltar a versão, com `Modules__Tv__ConvertImplicitAccess=false` nela. Sem isso, a versão anterior converte a
+  cada partida: o administrador vira membro das TVs novas de outras contas, as contas novas viram membros da TV padrão, e
+  essas filiações continuam valendo quando a versão nova voltar. A linha gravada fica; na volta, a versão nova não
+  converte outra vez, e quem só usou a TV padrão pela regra antiga nesse intervalo precisa de um compartilhamento.
 
 **e. Rotas de dono abertas a toda conta, para as próprias TVs** (pontos 2 e 6). Cada rota confere a posse no servidor;
 TV que não é da conta responde como hoje responde a TV que a conta não vê.

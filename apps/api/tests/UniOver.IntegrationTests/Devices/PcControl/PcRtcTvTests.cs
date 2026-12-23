@@ -675,7 +675,7 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
         (await members.TvMembers.AnyAsync(m => m.TvId == tvId && m.UserId == guest.UserId, Ct)).Should().BeFalse();
     }
 
-    // ---- ganhar a primeira filiação tira a TV padrão: o canal dela fecha também ----
+    // ---- a primeira filiação não tira nenhuma outra TV: nenhum canal fecha ----
 
     private static async Task<Guid> SeedDefaultTvAsync(TransportApp app)
     {
@@ -696,7 +696,7 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task AddingAPersonWithNoMembershipToANonDefaultTv_ClosesTheirChannelOnTheDefaultTvComputer_OnlyThen()
+    public async Task AFirstMembership_TakesNoOtherTvAway_AndPublishesNothing()
     {
         await using var app = await TransportApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.App.Client, app.App.Database, app.App.Time.GetUtcNow(), "Raphael", GuestWithTheTv);
@@ -707,26 +707,28 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
         await using (var scope = app.App.Services.CreateAsyncScope())
         {
             var manage = scope.ServiceProvider.GetRequiredService<ManageTvsHandler>();
-            // O veterano já tem filiação (na outra TV): nada muda para ele. O novato perde a padrão.
+            // Neither who already has a membership nor who gets the first one loses a TV.
             (await manage.ReplaceMembersAsync(otherTvId, [veteran.UserId, guest.UserId], Ct)).Should().NotBeNull();
         }
 
-        var rows = await RemovalsAsync(app);
-        rows.Should().ContainSingle("só quem ganhou a primeira filiação perdeu a TV padrão");
-        rows[0].Payload.Should().Contain("pc-padrao").And.Contain(guest.UserId.ToString()).And.NotContain(veteran.UserId.ToString());
+        (await RemovalsAsync(app)).Should().BeEmpty("a first membership takes no other TV away");
 
         await using (var scope = app.App.Services.CreateAsyncScope())
         {
             var manage = scope.ServiceProvider.GetRequiredService<ManageTvsHandler>();
-            // Entrar na própria TV padrão não tira nada dela, e quem já tem filiação não perde nada ao entrar em outra.
             (await manage.ReplaceMembersAsync(defaultTvId, [veteran.UserId], Ct)).Should().NotBeNull();
         }
 
-        (await RemovalsAsync(app)).Should().ContainSingle("nenhum aviso novo");
+        (await RemovalsAsync(app)).Should().BeEmpty("joining the default TV takes nothing away either");
+        await using var tvs = TvApp.CreateContext(app.App.Database.OwnerConnection);
+        (await tvs.TvMembers.AsNoTracking().Select(m => new { m.TvId, m.UserId }).ToListAsync(Ct)).Should().Contain(
+        [
+            new { TvId = otherTvId, veteran.UserId }, new { TvId = otherTvId, guest.UserId }, new { TvId = defaultTvId, veteran.UserId },
+        ]);
     }
 
     [Fact]
-    public async Task PairingANonDefaultTvWithAMemberWithNoMembership_ClosesTheirChannelOnTheDefaultTvComputer()
+    public async Task PairingATvWithAMemberWithNoMembership_TakesNoOtherTvAway_AndPublishesNothing()
     {
         await using var app = await TransportApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.App.Client, app.App.Database, app.App.Time.GetUtcNow(), "Raphael", GuestWithTheTv);
@@ -742,17 +744,16 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
                 new PairedTvRegistration("pc-quarto", "Quarto", "TV do quarto", OwnerIdOf(app), [guest.UserId], CanBeDefault: false),
                 connection, transaction, Ct);
             await transaction.CommitAsync(Ct);
-            afterCommit.Should().NotBeNull("o aviso gravado fora do contexto do escopo precisa acordar a entrega depois do commit");
-            afterCommit!();
+            afterCommit.Should().BeNull("nothing was recorded, so there is no delivery to wake up");
         }
 
-        var rows = await RemovalsAsync(app);
-        rows.Should().ContainSingle();
-        rows[0].Payload.Should().Contain("pc-padrao").And.Contain(guest.UserId.ToString());
+        (await RemovalsAsync(app)).Should().BeEmpty("a first membership takes no other TV away");
+        await using var tvs = TvApp.CreateContext(app.App.Database.OwnerConnection);
+        (await tvs.TvMembers.AnyAsync(m => m.UserId == guest.UserId, Ct)).Should().BeTrue();
     }
 
     [Fact]
-    public async Task AddingTheOwnerToANonDefaultTv_DoesNotCloseTheirChannelOnTheDefaultTv_BecauseTheyStillSeeEveryTv()
+    public async Task AddingTheOwnerToANonDefaultTv_DoesNotCloseTheirChannelOnTheDefaultTv()
     {
         await using var app = await TransportApp.StartAsync(postgres);
         await SeedDefaultTvAsync(app);
@@ -764,6 +765,6 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
             (await manage.ReplaceMembersAsync(otherTvId, [OwnerIdOf(app)], Ct)).Should().NotBeNull();
         }
 
-        (await RemovalsAsync(app)).Should().BeEmpty("o administrador vê todas as TVs, qualquer que seja a filiação");
+        (await RemovalsAsync(app)).Should().BeEmpty("a membership in one TV takes no other TV away");
     }
 }

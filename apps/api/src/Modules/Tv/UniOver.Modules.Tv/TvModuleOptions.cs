@@ -81,12 +81,26 @@ public sealed class TvModuleOptions
     public int PermissionLeaseSeconds { get; set; } = 15;
 
     /// <summary>
-    /// Whether each start turns implicit access to a TV into a membership (ADR 0043, step b). Turn it off before undoing the
-    /// conversion, or the next start creates the memberships again.
+    /// Whether this start may run the last conversion of implicit access into memberships (ADR 0043, step d). Once the conversion
+    /// is recorded this has no effect. If the record is missing and this is false, the API refuses to start: without the
+    /// conversion some accounts would lose the TVs they use. Turn it off on an OLDER version when going back to one, because that
+    /// version converts at every start.
     /// </summary>
     public bool ConvertImplicitAccess { get; set; } = true;
 
+    /// <summary>How many times the start tries to read the record and convert before it gives up, or starts with the TV routes closed.</summary>
+    public int ConversionStartAttempts { get; set; } = 3;
+
+    /// <summary>Wait between two attempts; it doubles, up to the maximum below, while the API runs without knowing the record.</summary>
+    public int ConversionRetrySeconds { get; set; } = 2;
+
+    public int ConversionRetryMaxSeconds { get; set; } = 60;
+
     public SseStreamOptions Sse { get; set; } = new();
+
+    public TimeSpan ConversionRetry => TimeSpan.FromSeconds(ConversionRetrySeconds);
+
+    public TimeSpan ConversionRetryMax => TimeSpan.FromSeconds(ConversionRetryMaxSeconds);
 
     public TimeSpan InboxRetention => TimeSpan.FromDays(InboxRetentionDays);
 
@@ -126,6 +140,10 @@ public sealed class TvModuleOptions
             && options.PowerOffStartupPollSeconds is >= 1 and <= 600
             && options.InboxRetentionDays is > TvDirectUsed.RetentionDays and <= 3650
             && options.PermissionLeaseSeconds is >= 5 and <= 120
+            && options.ConversionStartAttempts is >= 1 and <= 10
+            && options.ConversionRetrySeconds is >= 1 and <= 60
+            && options.ConversionRetryMaxSeconds >= options.ConversionRetrySeconds
+            && options.ConversionRetryMaxSeconds <= 3600
             && options.Sse.IsValid();
     }
 }

@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Persistence;
 
@@ -17,7 +16,7 @@ internal static class TvMembershipLedger
     /// <summary>
     /// Serializa as gravações de filiação (bloqueio de transação do Postgres, solto no commit ou no rollback). Sem ele,
     /// duas remoções simultâneas de filiações da mesma conta enxergam, cada uma, a filiação que a outra está tirando e
-    /// nenhuma grava a marca: a conta ficaria sem filiação e sem marca, e voltaria a cair na TV padrão do dono. Mudar
+    /// nenhuma grava a marca: a conta ficaria sem filiação e sem marca, e a versão anterior lhe devolveria a TV padrão. Mudar
     /// filiação é ação rara do administrador, então a fila não custa nada, e um bloqueio único não tem como travar em ciclo.
     /// </summary>
     public static Task LockAsync(TvDbContext db, CancellationToken cancellationToken) =>
@@ -86,38 +85,5 @@ internal static class TvMembershipLedger
         var changed = removed.Concat(added).ToArray();
         await db.TvMemberRemovals.Where(r => r.TvId == tvId && changed.Contains(r.UserId)).ExecuteDeleteAsync(cancellationToken);
         db.TvMemberRemovals.AddRange(removed.Select(userId => TvMemberRemoval.Create(tvId, userId, now)));
-    }
-
-    /// <summary>
-    /// Entre <paramref name="added"/>, quem ainda não tinha filiação em NENHUMA outra TV além de <paramref name="tvId"/>: pela regra da
-    /// seleção, quem não tem filiação enxerga a TV padrão, e ao ganhar a primeira filiação (numa TV que não é a padrão) passa a ver só
-    /// a dela e perde a padrão (menos o administrador, que vê todas e fica de fora, se <paramref name="roles"/> o conhece). Só vale com o bloqueio de <see cref="LockAsync"/> tomado e ANTES de gravar a mudança.
-    /// </summary>
-    public static async Task<IReadOnlyList<Guid>> FirstMembershipsAsync(
-        TvDbContext db, Guid tvId, IReadOnlyCollection<Guid> added, IAccountRoleDirectory? roles, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(db);
-        ArgumentNullException.ThrowIfNull(added);
-
-        if (added.Count == 0)
-        {
-            return [];
-        }
-
-        var candidates = added.ToArray();
-        var already = await db.TvMembers.AsNoTracking()
-            .Where(m => m.TvId != tvId && candidates.Contains(m.UserId))
-            .Select(m => m.UserId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        var first = candidates.Except(already).ToArray();
-        if (first.Length == 0 || roles is null)
-        {
-            return first;
-        }
-
-        // O administrador enxerga todas as TVs (a seleção não olha a filiação dele): entrar numa TV não tira a padrão dele.
-        var owners = (await roles.OwnersAmongAsync(first, cancellationToken)).ToHashSet();
-        return [.. first.Where(userId => !owners.Contains(userId))];
     }
 }

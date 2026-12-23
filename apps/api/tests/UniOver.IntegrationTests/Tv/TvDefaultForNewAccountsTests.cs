@@ -12,9 +12,8 @@ using UniOver.Modules.Identity.Security;
 namespace UniOver.IntegrationTests.Tv;
 
 /// <summary>
-/// A TV padrão do dono deixa de ser o padrão de toda conta sem filiação. Só a segue a conta antiga (marca gravada pela migration
-/// do Identity) e a conta com a concessão vigente do módulo da TV, lida no Identity a cada pedido: concedida, vale na hora;
-/// retirada, some na hora. A conta retirada da TV não a vê e recebe 404, como para uma TV que não existe.
+/// The default TV belongs to somebody, and no account sees it for being new, old or for having the TV module: only who owns it or
+/// was given it. To the others it answers 404, like a TV that does not exist.
 /// </summary>
 [Collection(PostgresGroup.Name)]
 public sealed class TvDefaultForNewAccountsTests(PostgresFixture postgres)
@@ -54,46 +53,24 @@ public sealed class TvDefaultForNewAccountsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task AcceptingAnInviteWithTheTv_FollowsTheDefaultTv_ButTheAccountIsNotOld()
+    public async Task ANewAccountWithTheTvModule_SeesNoTv_UntilSomebodySharesOne()
     {
         await using var app = await TvApp.StartAsync(postgres);
         var defaultTvId = await DefaultTvIdAsync(app);
 
         var guest = await app.NewGuestAsync("Nova", null, 71);
 
-        // O EF tem de gravar o false de verdade: se a coluna caísse no padrão do banco (true), toda conta nova seria antiga.
+        // EF has to write the real false: with the default of the column (true), every new account would count as an old one.
         (await PredatesModuleInvitesAsync(app, guest.UserId)).Should().BeFalse();
 
-        (await VisibleTvsAsync(app, guest.Login.AccessToken)).Should().Equal(defaultTvId);
-        using var state = await app.GetAsync($"/api/v1/tv/state?tvId={defaultTvId}", bearer: guest.Login.AccessToken);
-        ReachedTheTv(state.StatusCode).Should().BeTrue();
-    }
+        (await VisibleTvsAsync(app, guest.Login.AccessToken)).Should().BeEmpty();
+        foreach (var url in new[] { "/api/v1/tv/state", $"/api/v1/tv/state?tvId={defaultTvId}", "/api/v1/tv/shortcuts" })
+        {
+            using var hidden = await app.GetAsync(url, bearer: guest.Login.AccessToken);
+            hidden.StatusCode.Should().Be(HttpStatusCode.NotFound, url);
+        }
 
-    [Fact]
-    public async Task FirstRequestRightAfterTheInvite_SeesTheDefaultTv_WithoutWaitingForTheOutbox()
-    {
-        await using var app = await TvApp.StartAsync(postgres);
-        var defaultTvId = await DefaultTvIdAsync(app);
-
-        var (_, token) = await GuestSeed.InsertInviteAsync(app.Database, app.Time.GetUtcNow(), "Apressada");
-        using var accepted = await GuestSeed.AcceptAsync(app.Client, token, GuestSeed.NewEmail(), GuestSeed.NewPassword(), forwardedFor: "203.0.113.75");
-        var login = await GuestSeed.ReadLoginAsync(accepted);
-
-        // Logo depois do aceite, com o token que ele devolveu: a concessão vigente basta.
-        (await VisibleTvsAsync(app, login.AccessToken)).Should().Equal(defaultTvId);
-        using var state = await app.GetAsync($"/api/v1/tv/state?tvId={defaultTvId}", bearer: login.AccessToken);
-        ReachedTheTv(state.StatusCode).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task FirstRequestAfterTheOwnerAddsTheTv_SeesTheDefaultTv_WithoutWaitingForTheOutbox()
-    {
-        await using var app = await TvApp.StartAsync(postgres);
-        var defaultTvId = await DefaultTvIdAsync(app);
-        var guest = await app.NewGuestAsync("Treino depois TV", OnlyTraining, 76);
-
-        await SetPermissionsAsync(app, guest.UserId, TrainingAndTv);
-
+        await app.ShareDefaultTvAsync(guest.UserId);
         (await VisibleTvsAsync(app, guest.Login.AccessToken)).Should().Equal(defaultTvId);
     }
 
@@ -102,7 +79,7 @@ public sealed class TvDefaultForNewAccountsTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var defaultTvId = await DefaultTvIdAsync(app);
-        var guest = await app.NewGuestAsync("Perde a TV", TrainingAndTv, 77);
+        var guest = await app.NewHouseGuestAsync("Perde a TV", TrainingAndTv, 77);
         (await VisibleTvsAsync(app, guest.Login.AccessToken)).Should().Equal(defaultTvId);
 
         await SetPermissionsAsync(app, guest.UserId, OnlyTraining);
@@ -155,32 +132,27 @@ public sealed class TvDefaultForNewAccountsTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task InviteWithoutTheTv_GivesNoTv_UntilTheOwnerAddsTheModule()
+    public async Task AddingTheTvModuleLater_GivesNoTv()
     {
         await using var app = await TvApp.StartAsync(postgres);
-        var defaultTvId = await DefaultTvIdAsync(app);
         var guest = await app.NewGuestAsync("Treino", OnlyTraining, 73);
 
-        using (var before = await app.GetAsync($"/api/v1/tv/state?tvId={defaultTvId}", bearer: guest.Login.AccessToken))
-        {
-            ReachedTheTv(before.StatusCode).Should().BeFalse("sem o módulo da TV a conta nova não segue a TV do dono");
-        }
-
-        // O módulo da TV acrescentado depois tem o mesmo efeito do convite.
         await SetPermissionsAsync(app, guest.UserId, TrainingAndTv);
-        (await VisibleTvsAsync(app, guest.Login.AccessToken)).Should().Equal(defaultTvId);
+
+        (await VisibleTvsAsync(app, guest.Login.AccessToken)).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task AccountThatExistedBeforeTheMigration_KeepsTheDefaultTv_WithoutMembershipOrMark()
+    public async Task AccountThatExistedBeforeTheMigration_KeepsTheDefaultTv_AsAMember()
     {
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { SeedBeforeGrants = SeedTheOldAccountAsync });
         var defaultTvId = await DefaultTvIdAsync(app);
 
         (await PredatesModuleInvitesAsync(app, OldId)).Should().BeTrue("a migration marca toda conta que já existia");
+        await app.ConvertImplicitAccessAsync();
         await using (var db = app.Db())
         {
-            (await db.TvMembers.AnyAsync(m => m.UserId == OldId, Ct)).Should().BeFalse();
+            (await db.TvMembers.AnyAsync(m => m.UserId == OldId, Ct)).Should().BeTrue();
         }
 
         var login = await LoginOldAccountAsync(app);

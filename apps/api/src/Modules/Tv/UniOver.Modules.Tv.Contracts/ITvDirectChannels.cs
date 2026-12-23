@@ -12,9 +12,9 @@ public interface ITvDirectChannels
 {
     /// <summary>
     /// A TV <paramref name="tvId"/> (ou a única/padrão que a pessoa vê, se nulo), se ela pode controlá-la agora: tem
-    /// <c>tv:control</c> e a TV está entre as dela (o administrador vê todas). Nulo quando não pode: o canal não leva TV.
+    /// <c>tv:control</c> e a TV é dela ou foi compartilhada com ela (o papel da conta não conta). Nulo quando não pode: o canal não leva TV.
     /// </summary>
-    Task<TvDirectTarget?> ResolveAsync(Guid userId, bool isOwner, Guid? tvId, CancellationToken cancellationToken = default);
+    Task<TvDirectTarget?> ResolveAsync(Guid userId, Guid? tvId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

@@ -72,7 +72,7 @@ public sealed class PowerScheduleTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres, Manual);
         var tvId = await ConfigureAsync(app);
-        var guest = await app.NewGuestAsync("Convidado", ["module:tv", "tv:control"], 88);
+        var guest = await app.NewHouseGuestAsync("Convidado", ["module:tv", "tv:control"], 88);
         using var read = await app.GetAsync($"/api/v1/tv/power/schedule?tvId={tvId}", guest.Login.AccessToken);
         read.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         using var save = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/power/schedule?tvId={tvId}",
@@ -266,14 +266,13 @@ public sealed class PowerScheduleTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres, Manual);
         var tvId = await ConfigureAsync(app);
-        var guest = await app.NewGuestAsync("Convidado", ["module:tv", "tv:power"], 89);
+        var guest = await app.NewHouseGuestAsync("Convidado", ["module:tv", "tv:power"], 89);
         using (var save = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/power/schedule?tvId={tvId}",
             new { dueAtUtc = app.Time.GetUtcNow().AddSeconds(1), timeZone = "America/Sao_Paulo" }, guest.Login.AccessToken))
             save.StatusCode.Should().Be(HttpStatusCode.OK);
         await using (var db = app.Db())
         {
-            db.TvMemberOptOuts.Add(TvMemberOptOut.Create(guest.UserId, app.Time.GetUtcNow()));
-            await db.SaveChangesAsync(Ct);
+            await db.TvMembers.Where(m => m.TvId == tvId && m.UserId == guest.UserId).ExecuteDeleteAsync(Ct);
         }
         app.Time.Advance(TimeSpan.FromSeconds(2));
         await using var scope = app.Services.CreateAsyncScope();
@@ -288,7 +287,7 @@ public sealed class PowerScheduleTests(PostgresFixture postgres)
         // Sem o ajuste Manual: quem despacha é o laço do host, acordado no instante combinado.
         await using var app = await TvApp.StartAsync(postgres);
         var tvId = await ConfigureAsync(app);
-        var guest = await app.NewGuestAsync("Convidado", ["module:tv", "tv:power"], 91);
+        var guest = await app.NewHouseGuestAsync("Convidado", ["module:tv", "tv:power"], 91);
         using (var save = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/power/schedule?tvId={tvId}",
             new { dueAtUtc = app.Time.GetUtcNow().AddSeconds(1), timeZone = "America/Sao_Paulo" }, guest.Login.AccessToken))
             save.StatusCode.Should().Be(HttpStatusCode.OK);

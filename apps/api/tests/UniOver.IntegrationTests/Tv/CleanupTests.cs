@@ -336,6 +336,7 @@ public sealed class CleanupTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
 
         var request = app.SendAsync(HttpMethod.Post, "/api/v1/tv/cleanup", bearer: guest.Login.AccessToken);
         await ReportThenReplyAsync(agent, await TvApp.NextCommandAsync(agent));

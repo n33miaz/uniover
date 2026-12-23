@@ -30,6 +30,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
 
     public DbSet<TvMemberRemoval> TvMemberRemovals => Set<TvMemberRemoval>();
 
+    public DbSet<TvImplicitAccessEnd> TvImplicitAccessEnds => Set<TvImplicitAccessEnd>();
+
     public DbSet<TvLayout> TvLayouts => Set<TvLayout>();
 
     public DbSet<PowerSchedule> PowerSchedules => Set<PowerSchedule>();
@@ -166,6 +168,13 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
         {
             e.ToTable("tv_member_removals");
             e.HasKey(x => new { x.TvId, x.UserId });
+        });
+
+        modelBuilder.Entity<TvImplicitAccessEnd>(e =>
+        {
+            e.ToTable("tv_implicit_access_end", t => t.HasCheckConstraint("ck_tv_implicit_access_end_only_row", "id = 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
         });
 
         modelBuilder.Entity<TvLayout>(e =>

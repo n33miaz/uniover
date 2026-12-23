@@ -3,17 +3,26 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Tv.Features.Commands;
+using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.Modules.Tv.Features.Config;
 
-internal sealed class GetConfigHandler(ITvAgentResolver agents, TvConfigView view)
+internal sealed class GetConfigHandler(TvConfigView view, TvSelectionService selection)
 {
-    public async Task<TvConfigResponse> HandleAsync(Guid userId, CancellationToken cancellationToken) =>
-        await view.ReadAsync(await agents.ResolveAsync(cancellationToken), userId, cancellationToken);
+    /// <summary>
+    /// Describes the default TV only to who sees it; to anybody else it is as if none were set, and only their PCs are listed.
+    /// Reads the row the account sees, not the cached default, which may still name the PC of before a change elsewhere.
+    /// </summary>
+    public async Task<TvConfigResponse> HandleAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var tv = (await selection.ListVisibleAsync(userId, cancellationToken)).FirstOrDefault(t => t.IsDefault);
+        var binding = tv is null ? TvAgentBinding.NotConfigured : new TvAgentBinding(tv.AgentSlug, tv.Name, TvAgentSource.Saved);
+        return await view.ReadAsync(binding, userId, cancellationToken);
+    }
 
-    public Task<OwnTvAgentsResponse> ListOwnAsync(Guid userId, bool isAdministrator, CancellationToken cancellationToken) =>
-        view.ReadOwnAsync(userId, isAdministrator, cancellationToken);
+    public Task<OwnTvAgentsResponse> ListOwnAsync(Guid userId, CancellationToken cancellationToken) =>
+        view.ReadOwnAsync(userId, cancellationToken);
 }
 
 internal static class GetConfigEndpoint
@@ -38,7 +47,7 @@ internal static class GetConfigEndpoint
         // answer describes the default TV and the PC behind it, so that data never depends on a filter by role.
         group.MapGet("/config/agent", async (HttpRequest request, ICurrentUser current, GetConfigHandler handler, CancellationToken cancellationToken) =>
                 LegacyConfigRoute.RejectTvId(request) ?? (current.UserId is { } userId
-                    ? TypedResults.Ok(await handler.ListOwnAsync(userId, TvLinkedAgents.IsAdministrator(request.HttpContext.User), cancellationToken))
+                    ? TypedResults.Ok(await handler.ListOwnAsync(userId, cancellationToken))
                     : TvProblems.Unauthenticated()))
             .RequireAuthorization(TvAuth.Module)
             .Produces<OwnTvAgentsResponse>()

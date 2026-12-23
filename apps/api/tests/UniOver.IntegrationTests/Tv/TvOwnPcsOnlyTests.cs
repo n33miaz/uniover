@@ -279,7 +279,7 @@ public sealed class TvOwnPcsOnlyTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         var administrator = await AdministratorIdAsync(app);
         var shared = await ShareWithTheAdministratorAsync(app, 117);
-        var follower = await app.NewGuestAsync("Segue a padrão", TvOnly, 118);
+        var sharedWith = await app.NewHouseGuestAsync("Usa a padrão", TvOnly, 118);
         var removed = await app.NewGuestAsync("Retirada", TvOnly, 119);
         await app.ExecuteSqlAsync($"INSERT INTO tv.tv_member_optouts (user_id, created_at) VALUES ('{removed.UserId}', now())");
         using var authenticator = await ConfirmedAsync(app);
@@ -293,7 +293,7 @@ public sealed class TvOwnPcsOnlyTests(PostgresFixture postgres)
         {
             [administrator] = [ownTv, shared.Tv],
             [shared.PersonId] = [shared.Tv],
-            [follower.UserId] = [ownTv],
+            [sharedWith.UserId] = [ownTv],
             [removed.UserId] = [],
         };
         await AccessIsAsync(app, expected);

@@ -80,7 +80,7 @@ public sealed class TvStreamPermissionTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         using var authenticator = new VirtualAuthenticator();
         await app.RegisterOwnerPasskeyAsync(authenticator);
-        var guest = await app.NewGuestAsync("Alice", null, 40);
+        var guest = await app.NewHouseGuestAsync("Alice", null, 40);
         using var response = await OpenAsync(app, guest.Login.AccessToken);
         using var reader = await ReadSnapshotAsync(response);
 
@@ -92,19 +92,23 @@ public sealed class TvStreamPermissionTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Stream_ClosesAtTheNextKeepAlive_WhenTheGrantIsRemovedBehindTheCache()
+    public async Task Stream_ClosesOnceTheCachedPermissionExpires_WhenTheGrantIsRemovedBehindTheCache()
     {
-        // Outra instância: o banco muda sem passar pela invalidação desta. O cache das permissões (30 s) ainda diz que vale,
-        // mas a TV que o convidado vê sai da concessão vigente, lida no Identity a cada conferência: fecha no próximo keep-alive.
+        // Outra instância: o banco muda sem passar pela invalidação desta. A filiação continua, então quem fecha o fluxo é a
+        // permissão, assim que o cache dela (30 s) vence.
         await using var app = await TvApp.StartAsync(postgres);
-        var guest = await app.NewGuestAsync("Alice", null, 41);
+        var guest = await app.NewHouseGuestAsync("Alice", null, 41);
         using var response = await OpenAsync(app, guest.Login.AccessToken);
         using var reader = await ReadSnapshotAsync(response);
 
         await app.ExecuteSqlAsync($"DELETE FROM identity.user_grants WHERE user_id = '{guest.UserId}' AND permission = 'module:tv'");
-        var frame = await AdvanceThenReadAsync(app, reader, 15);
+        var checks = 1;
+        while (checks <= 3 && await AdvanceThenReadAsync(app, reader, 15) is not null)
+        {
+            checks++;
+        }
 
-        frame.Should().BeNull("sem a concessão a TV some da seleção, sem esperar o cache das permissões vencer");
+        checks.Should().BeLessThanOrEqualTo(3, "o cache das permissões vence em 30 s, e a conferência seguinte fecha o fluxo");
     }
 
     [Fact]
@@ -112,7 +116,7 @@ public sealed class TvStreamPermissionTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
-        var guest = await app.NewGuestAsync("Alice", null, 42);
+        var guest = await app.NewHouseGuestAsync("Alice", null, 42);
         using var response = await OpenAsync(app, guest.Login.AccessToken);
         using var reader = await ReadSnapshotAsync(response);
 
@@ -138,7 +142,7 @@ public sealed class TvStreamPermissionTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Stream_ClosesWhenTheGuestGainsMembershipOfAnotherTv_AndLosesTheDefault()
+    public async Task Stream_StaysOpenWhenTheGuestGainsAnotherTv_AndClosesWhenItLosesTheOpenOne()
     {
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { WithoutTv = true });
         using var authenticator = new VirtualAuthenticator();
@@ -157,18 +161,20 @@ public sealed class TvStreamPermissionTests(PostgresFixture postgres)
             otherTvId = (await TvApp.JsonAsync(create)).GetProperty("id").GetGuid();
         }
 
-        var guest = await app.NewGuestAsync("Alice", ModuleOnly, 45);
+        var guest = await app.NewHouseGuestAsync("Alice", ModuleOnly, 45);
         using var response = await OpenAsync(app, guest.Login.AccessToken);
         using var reader = await ReadSnapshotAsync(response);
 
-        // A conta legada vê a padrão até ganhar a primeira filiação. A partir daí o fluxo aberto não pode continuar
-        // expondo a TV padrão, mesmo que module:tv permaneça válido.
+        // Ganhar outra TV não tira a que está aberta.
         using (var members = await app.SendAsync(HttpMethod.Put, $"/api/v1/tv/tvs/{otherTvId}/members", new { userIds = new[] { guest.UserId } }))
         {
             members.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
+        (await AdvanceThenReadAsync(app, reader, 15)).Should().NotBeNull("a TV aberta continua compartilhada com a conta");
+
         // A filiação é consultada diretamente no banco na próxima conferência (15 s): o relógio para aí e o fluxo fecha.
+        await app.ExecuteSqlAsync($"DELETE FROM tv.tv_members WHERE user_id = '{guest.UserId}' AND tv_id <> '{otherTvId}'");
         var frame = await AdvanceThenReadAsync(app, reader, 15);
 
         frame.Should().BeNull("a TV originalmente escolhida deixou de ser visível já na próxima conferência do fluxo");
@@ -180,7 +186,7 @@ public sealed class TvStreamPermissionTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         using var authenticator = new VirtualAuthenticator();
         await app.RegisterOwnerPasskeyAsync(authenticator);
-        var guest = await app.NewGuestAsync("Alice", null, 43);
+        var guest = await app.NewHouseGuestAsync("Alice", null, 43);
         using var response = await OpenAsync(app, guest.Login.AccessToken);
         using var reader = await ReadSnapshotAsync(response);
 
@@ -197,7 +203,7 @@ public sealed class TvStreamPermissionTests(PostgresFixture postgres)
     public async Task Stream_OfTheOwner_KeepsGoing_WhateverHappensToAGuest()
     {
         await using var app = await TvApp.StartAsync(postgres);
-        var guest = await app.NewGuestAsync("Alice", null, 44);
+        var guest = await app.NewHouseGuestAsync("Alice", null, 44);
         using var ownerResponse = await OpenAsync(app, app.Login.AccessToken);
         using var ownerReader = await ReadSnapshotAsync(ownerResponse);
 

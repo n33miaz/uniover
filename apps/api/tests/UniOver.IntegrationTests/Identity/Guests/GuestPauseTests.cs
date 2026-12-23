@@ -45,6 +45,7 @@ public sealed class GuestPauseTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
 
         using var pause = await app.SendAsync(HttpMethod.Post, PauseRoute(guest.UserId));
         using var login = await LoginAsync(app, guest.Email, guest.Password);
@@ -75,6 +76,7 @@ public sealed class GuestPauseTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         using var pause = await app.SendAsync(HttpMethod.Post, PauseRoute(guest.UserId));
 
         using var resume = await app.SendAsync(HttpMethod.Post, ResumeRoute(guest.UserId));

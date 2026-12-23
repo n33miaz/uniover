@@ -654,7 +654,9 @@ public sealed class CommandTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { CommandsPermitted = 3 });
         app.PassReconnectGrace();
-        var other = app.OtherUserToken();
+        var otherId = Guid.NewGuid();
+        await app.ShareDefaultTvAsync(otherId);
+        var other = app.OtherUserToken(otherId);
 
         for (var i = 0; i < 3; i++)
         {

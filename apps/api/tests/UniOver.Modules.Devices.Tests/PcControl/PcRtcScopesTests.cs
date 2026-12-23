@@ -585,7 +585,7 @@ public sealed class PcRtcScopesTests
     {
         var token = TestContext.Current.CancellationToken;
 
-        var noResolver = () => PcRtcRights.StillValidAsync(null!, null!, null, UserId, false, PcRtcScopes.Pc, null, "pc-casa", token);
+        var noResolver = () => PcRtcRights.StillValidAsync(null!, null!, null, UserId, PcRtcScopes.Pc, null, "pc-casa", token);
 
         await noResolver.Should().ThrowAsync<ArgumentNullException>();
     }
@@ -603,7 +603,7 @@ public sealed class PcRtcScopesTests
         var grants = new ModuleOnlyGrants();
 
         var valid = await PcRtcRights.StillValidAsync(
-            resolver, grants, null, UserId, false, PcRtcScopes.Pc | PcRtcScopes.Screen, null, "pc-casa", token);
+            resolver, grants, null, UserId, PcRtcScopes.Pc | PcRtcScopes.Screen, null, "pc-casa", token);
 
         valid.Should().Be(PcRtcScopes.Pc, "the screen needs pc:screen even when it comes together with the pc scope");
     }
@@ -624,7 +624,7 @@ public sealed class PcRtcScopesTests
         (await resolver.ResolveAsync(UserId, token))!.Slug.Should().Be("pc-casa");
 
         var valid = await PcRtcRights.StillValidAsync(
-            resolver, new ModuleOnlyGrants(), null, UserId, false, PcRtcScopes.Pc, null, channelPc, token);
+            resolver, new ModuleOnlyGrants(), null, UserId, PcRtcScopes.Pc, null, channelPc, token);
 
         valid.Should().Be(stays ? PcRtcScopes.Pc : PcRtcScopes.None);
     }
@@ -646,7 +646,7 @@ public sealed class PcRtcScopesTests
         var grants = new ScreenGrants(screenGranted);
 
         var valid = await PcRtcRights.StillValidAsync(
-            resolver, grants, new FixedTv(tvId, "pc-casa"), UserId, false, PcRtcScopes.Tv | PcRtcScopes.Screen, tvId, "pc-casa", token);
+            resolver, grants, new FixedTv(tvId, "pc-casa"), UserId, PcRtcScopes.Tv | PcRtcScopes.Screen, tvId, "pc-casa", token);
 
         valid.Should().Be(expected);
     }
@@ -662,7 +662,7 @@ public sealed class PcRtcScopesTests
 
     private sealed class FixedTv(Guid tvId, string slug) : ITvDirectChannels
     {
-        public Task<TvDirectTarget?> ResolveAsync(Guid userId, bool isOwner, Guid? requested, CancellationToken cancellationToken = default) =>
+        public Task<TvDirectTarget?> ResolveAsync(Guid userId, Guid? requested, CancellationToken cancellationToken = default) =>
             Task.FromResult<TvDirectTarget?>(new TvDirectTarget(tvId, slug));
     }
 

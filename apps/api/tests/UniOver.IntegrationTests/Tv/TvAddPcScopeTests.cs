@@ -171,6 +171,8 @@ public sealed class TvAddPcScopeTests(PostgresFixture postgres)
                 .ExecuteUpdateAsync(set => set.SetProperty(a => a.PairedBy, Guid.NewGuid()), Ct);
         }
 
+        await app.ShareWithOwnerAsync(next.Slug);
+
         using var renamed = await app.SendAsync(
             HttpMethod.Patch, $"/api/v1/tv/tvs/{tvId}", new { agentSlug = next.Slug, name = "TV do Quarto" });
         renamed.StatusCode.Should().Be(HttpStatusCode.OK);

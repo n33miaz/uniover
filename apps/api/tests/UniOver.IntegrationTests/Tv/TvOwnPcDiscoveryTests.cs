@@ -151,10 +151,13 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
         }
     }
 
-    /// <summary>The administrator's key is the first command the agent sees, so nothing refused before it was sent.</summary>
-    private static async Task NothingReachedAsync(TvApp app, FakeAgent agent, Guid tvId)
+    /// <summary>
+    /// The key of <paramref name="token"/> (the administrator by default) is the first command the agent sees, so nothing
+    /// refused before it was sent.
+    /// </summary>
+    private static async Task NothingReachedAsync(TvApp app, FakeAgent agent, Guid tvId, string? token = "")
     {
-        var probe = app.PostAsync($"/api/v1/tv/keys?tvId={tvId}", new { key = "MUTE" });
+        var probe = app.PostAsync($"/api/v1/tv/keys?tvId={tvId}", new { key = "MUTE" }, token);
         var command = await TvApp.NextCommandAsync(agent);
         command.GetProperty("body").GetProperty("key").GetString().Should().Be("MUTE");
         await TvApp.ReplyAsync(agent, command);
@@ -240,10 +243,10 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task AGuestThatOnlyFollowsTheDefaultTv_CannotPairIt_AndHasNoPcToSearchWith()
+    public async Task AGuestThatOnlySharesTheDefaultTv_CannotPairIt_AndHasNoPcToSearchWith()
     {
         await using var app = await TvApp.StartAsync(postgres);
-        var guest = await app.NewGuestAsync("Visita", TvOnly, 103);
+        var guest = await app.NewHouseGuestAsync("Visita", TvOnly, 103);
         await using var agent = await ConnectAsync(app, app.Agent);
 
         await PairRefusedAsync(app, PairUrl, guest.Login.AccessToken);
@@ -304,7 +307,7 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
         await RefusedLikeAnUnknownPcAsync(app, pc.Slug, app.Login.AccessToken);
         (await OwnSlugsAsync(app)).Should().Equal(app.Agent.Slug);
 
-        await NothingReachedAsync(app, agent, tv);
+        await NothingReachedAsync(app, agent, tv, guest.Login.AccessToken);
     }
 
     [Fact]

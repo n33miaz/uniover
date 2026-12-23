@@ -623,6 +623,25 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                     b.ToTable("siri_tokens", "tv");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvImplicitAccessEnd", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tv_implicit_access_end");
+
+                    b.ToTable("tv_implicit_access_end", "tv", t =>
+                        {
+                            t.HasCheckConstraint("ck_tv_implicit_access_end_only_row", "id = 1");
+                        });
+                });
+
             modelBuilder.Entity("UniOver.Modules.Tv.Domain.TvLayout", b =>
                 {
                     b.Property<Guid>("TvId")

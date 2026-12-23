@@ -37,6 +37,7 @@ public sealed class GuestRevocationTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         using var before = await app.GetAsync("/api/v1/tv/state", bearer: guest.Login.AccessToken);
 
         using var revoke = await app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{guest.UserId}/revoke");
@@ -58,6 +59,7 @@ public sealed class GuestRevocationTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         using var warm = await app.GetAsync("/api/v1/tv/state", bearer: guest.Login.AccessToken);
 
         // Revogação feita por outra instância: direto no banco, sem passar pela invalidação desta.
@@ -79,6 +81,7 @@ public sealed class GuestRevocationTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         await app.ExecuteSqlAsync($"DELETE FROM identity.users WHERE id = '{guest.UserId}'");
 
         using var state = await app.GetAsync("/api/v1/tv/state", bearer: guest.Login.AccessToken);
@@ -91,6 +94,7 @@ public sealed class GuestRevocationTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         var guestTicket = await TicketAsync(app, guest.Login.AccessToken);
         var ownerTicket = await TicketAsync(app, app.Login.AccessToken);
         using var guestResponse = await OpenStreamAsync(app, guestTicket);
@@ -124,6 +128,7 @@ public sealed class GuestRevocationTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         var guest = await GuestSeed.CreateGuestAsync(app.Client, app.Database, app.Time.GetUtcNow());
+        await app.ShareDefaultTvAsync(guest.UserId);
         await agent.SendTextAsync(agent.Envelope("tv.apps.v1", TvApp.AppsBody(("com.a.um", "Um"))));
         await TvApp.WaitUntilAsync(async () =>
         {

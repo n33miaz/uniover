@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using UniOver.BuildingBlocks.Web;
-using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Selection;
@@ -51,7 +50,6 @@ internal static class StreamEventsEndpoint
         StreamEventsHandler handler,
         ITvCurrentSelection selection,
         TvSelectionService selections,
-        IAccountRoleDirectory roles,
         TvStreamPublisher stream,
         TimeProvider time,
         IHostApplicationLifetime lifetime,
@@ -86,8 +84,7 @@ internal static class StreamEventsEndpoint
                     }
 
                     // A stream opened with no TV ends once the account resolves to one: it belongs to that TV's stream now.
-                    var isOwner = (await roles.OwnersAmongAsync([userId], ct)).Contains(userId);
-                    return await selections.ResolveAsync(userId, isOwner, tvId, ct) is { } resolved && resolved.Id == openedId;
+                    return await selections.ResolveAsync(userId, tvId, ct) is { } resolved && resolved.Id == openedId;
                 }
                 finally
                 {

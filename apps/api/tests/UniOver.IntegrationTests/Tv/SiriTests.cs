@@ -621,7 +621,7 @@ public sealed class SiriTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var setup = await SetUpAsync(app);
-        var guest = await app.NewGuestAsync("só controle", ["module:tv", "tv:control"], ipSuffix: 71);
+        var guest = await app.NewHouseGuestAsync("só controle", ["module:tv", "tv:control"], ipSuffix: 71);
 
         // A API só cria chave para o administrador; este convidado ganhou uma por fora para provar a conferência a cada uso.
         var (secret, hash) = SiriSecrets.New();
@@ -654,7 +654,7 @@ public sealed class SiriTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         var setup = await SetUpAsync(app);
-        var guest = await app.NewGuestAsync("saiu", ["module:tv", "tv:control"], ipSuffix: 72);
+        var guest = await app.NewHouseGuestAsync("saiu", ["module:tv", "tv:control"], ipSuffix: 72);
         var (secret, hash) = SiriSecrets.New();
         await using (var db = app.Db())
         {

@@ -1443,8 +1443,8 @@ public sealed class TvLivreTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await ConnectAsync(app, extended: true, sleepNoInstall: true);
-        var controller = await app.NewGuestAsync("Sala", ["module:tv", "tv:control"], 62);
-        var viewer = await app.NewGuestAsync("Sala", ["module:tv", "tv:power", "tv:launch"], 63);
+        var controller = await app.NewHouseGuestAsync("Sala", ["module:tv", "tv:control"], 62);
+        var viewer = await app.NewHouseGuestAsync("Sala", ["module:tv", "tv:power", "tv:launch"], 63);
 
         foreach (var (method, path, body) in SleepRoutes)
         {
@@ -1482,7 +1482,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await ConnectAsync(app, extended: true, sleepNoInstall: true);
-        var controller = await app.NewGuestAsync("Sala", ["module:tv", "tv:control"], 64);
+        var controller = await app.NewHouseGuestAsync("Sala", ["module:tv", "tv:control"], 64);
 
         var request = app.SendAsync(HttpMethod.Post, $"{Base}/sleep", null, bearer: controller.Login.AccessToken);
         var check = await NextAsync(agent, "tv.livre.v1");
@@ -1508,7 +1508,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await ConnectAsync(app, extended: true);
-        var controller = await app.NewGuestAsync("Sala", ["module:tv", "tv:control"], 65);
+        var controller = await app.NewHouseGuestAsync("Sala", ["module:tv", "tv:control"], 65);
 
         using var refused = await Within(app.SendAsync(
             HttpMethod.Post, $"{Base}/sleep", null, bearer: controller.Login.AccessToken));
@@ -1532,7 +1532,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         app.PassReconnectGrace();
-        var controller = await app.NewGuestAsync("Sala", ["module:tv", "tv:control"], 66);
+        var controller = await app.NewHouseGuestAsync("Sala", ["module:tv", "tv:control"], 66);
 
         using var refused = await Within(app.SendAsync(
             HttpMethod.Post, $"{Base}/sleep", null, bearer: controller.Login.AccessToken));
@@ -1585,7 +1585,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await ConnectAsync(app);
         string[] everything = ["module:tv", "tv:control", "tv:power", "tv:launch", "tv:edit-shortcuts", "tv:history"];
-        var guest = await app.NewGuestAsync("Sala", everything, 61);
+        var guest = await app.NewHouseGuestAsync("Sala", everything, 61);
 
         var refusals = new List<string>();
         foreach (var (method, path, body) in AllRoutes)
@@ -1633,7 +1633,7 @@ public sealed class TvLivreTests(PostgresFixture postgres)
     public async Task APhotoUpload_ByAGuest_IsDeniedBeforeReadingTheBody()
     {
         await using var app = await TvApp.StartAsync(postgres);
-        var guest = await app.NewGuestAsync("Sala", ["module:tv", "tv:control"], 62);
+        var guest = await app.NewHouseGuestAsync("Sala", ["module:tv", "tv:control"], 62);
 
         using var response = await PutPhotoAsync(app, Jpeg(1000), bearer: guest.Login.AccessToken);
 

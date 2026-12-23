@@ -81,6 +81,7 @@ public sealed class TvLegacyGuestTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { SeedBeforeGrants = SeedTheOldSchemaAsync });
         app.PassReconnectGrace();
+        await app.ConvertImplicitAccessAsync();
         var login = await LoginAsync(app);
 
         // O backfill deu a ela, exatamente, o que ela tinha (e nada de editar atalhos).

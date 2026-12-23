@@ -135,7 +135,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
 
         foreach (var (label, permissions) in Sets)
         {
-            var guest = await app.NewGuestAsync(label, permissions, ip++);
+            var guest = await app.NewHouseGuestAsync(label, permissions, ip++);
             var ticket = await app.StreamTicketAsync(guest.Login.AccessToken);
             foreach (var route in TvPermissionMap.Routes)
             {
@@ -193,7 +193,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
-        var guest = await app.NewGuestAsync("So ver", ModuleOnly, 11);
+        var guest = await app.NewHouseGuestAsync("So ver", ModuleOnly, 11);
         var token = guest.Login.AccessToken;
 
         using var state = await app.GetAsync("/api/v1/tv/state", bearer: token);
@@ -217,7 +217,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
-        var guest = await app.NewGuestAsync("Controle", WithControl, 12);
+        var guest = await app.NewHouseGuestAsync("Controle", WithControl, 12);
         var token = guest.Login.AccessToken;
 
         var key = app.SendAsync(HttpMethod.Post, KeysUrl, new { key = "VOLUME_UP" }, bearer: token);
@@ -252,7 +252,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         await app.DeclareLegacyAgentAsync(agent);
-        var guest = await app.NewGuestAsync("Desligar", WithPower, 13);
+        var guest = await app.NewHouseGuestAsync("Desligar", WithPower, 13);
         var token = guest.Login.AccessToken;
 
         var off = app.SendAsync(HttpMethod.Post, "/api/v1/tv/power/off", bearer: token);
@@ -273,7 +273,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         var ids = await SeedShortcutsAsync(app, agent, ("com.a.um", "Um"), ("com.b.dois", "Dois"));
-        var guest = await app.NewGuestAsync("Abrir apps", WithLaunch, 14);
+        var guest = await app.NewHouseGuestAsync("Abrir apps", WithLaunch, 14);
         var token = guest.Login.AccessToken;
 
         var launch = app.SendAsync(HttpMethod.Post, $"/api/v1/tv/shortcuts/{ids[0]}/launch", bearer: token);
@@ -305,7 +305,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
         var ids = await SeedShortcutsAsync(app, agent, ("com.a.um", "Um"), ("com.b.dois", "Dois"));
-        var guest = await app.NewGuestAsync("Editar atalhos", WithEditShortcuts, 15);
+        var guest = await app.NewHouseGuestAsync("Editar atalhos", WithEditShortcuts, 15);
         var token = guest.Login.AccessToken;
 
         using var reorder = await app.SendAsync(HttpMethod.Put, "/api/v1/tv/shortcuts/order", new { ids = new[] { ids[1], ids[0] } }, bearer: token);
@@ -335,8 +335,8 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         await using var agent = await app.ConnectAndWaitAsync();
-        var withLegacyGrant = await app.NewGuestAsync("Historico", ControlAndHistory, 16);
-        var plain = await app.NewGuestAsync("Sem historico", WithControl, 17);
+        var withLegacyGrant = await app.NewHouseGuestAsync("Historico", ControlAndHistory, 16);
+        var plain = await app.NewHouseGuestAsync("Sem historico", WithControl, 17);
 
         async Task SendAsync(string? bearer, string key)
         {
@@ -373,7 +373,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
         await app.ExecuteSqlAsync(
             "INSERT INTO tv.tvs (id, name, agent_slug, is_default, created_at, updated_at, updated_by) " +
             $"VALUES ('{secondTv}', 'Quarto', '{second.Slug}', false, now(), now(), gen_random_uuid())");
-        var guest = await app.NewGuestAsync("Convidado", ControlAndHistory, 19);
+        var guest = await app.NewHouseGuestAsync("Convidado", ControlAndHistory, 19);
 
         using var asOwner = await app.GetAsync($"/api/v1/tv/commands/recent?tvId={secondTv}");
         using var asGuest = await app.GetAsync($"/api/v1/tv/commands/recent?tvId={secondTv}", bearer: guest.Login.AccessToken);
@@ -394,7 +394,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         app.PassReconnectGrace();
-        var guest = await app.NewGuestAsync("Revogada", null, 18);
+        var guest = await app.NewHouseGuestAsync("Revogada", null, 18);
         var token = guest.Login.AccessToken;
         var ticket = await app.StreamTicketAsync(token);
         using (var warm = await app.GetAsync("/api/v1/tv/state", bearer: token))
@@ -420,7 +420,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         app.PassReconnectGrace();
-        var guest = await app.NewGuestAsync("So ver", ModuleOnly, 19);
+        var guest = await app.NewHouseGuestAsync("So ver", ModuleOnly, 19);
         var now = app.Time.GetUtcNow();
         var forged = IdentityApp.CraftToken(
             app.SigningKey,
@@ -448,7 +448,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         app.PassReconnectGrace();
-        var guest = await app.NewGuestAsync("Controle", WithControl, 20);
+        var guest = await app.NewHouseGuestAsync("Controle", WithControl, 20);
         var token = guest.Login.AccessToken;
         (await KeyStatusAsync(app, token)).Should().NotBe(HttpStatusCode.Forbidden);
 
@@ -469,7 +469,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
         app.PassReconnectGrace();
         using var authenticator = new VirtualAuthenticator();
         await app.RegisterOwnerPasskeyAsync(authenticator);
-        var guest = await app.NewGuestAsync("Controle", WithControl, 21);
+        var guest = await app.NewHouseGuestAsync("Controle", WithControl, 21);
         var token = guest.Login.AccessToken;
         (await KeyStatusAsync(app, token)).Should().NotBe(HttpStatusCode.Forbidden, "o cache já tem a conta com a permissão");
         using (var offBefore = await app.SendAsync(HttpMethod.Post, "/api/v1/tv/power/off", bearer: token))
@@ -491,7 +491,7 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
         // Simula outra instância: o banco muda sem passar pela invalidação desta.
         await using var app = await TvApp.StartAsync(postgres);
         app.PassReconnectGrace();
-        var guest = await app.NewGuestAsync("Controle", WithControl, 22);
+        var guest = await app.NewHouseGuestAsync("Controle", WithControl, 22);
         var token = guest.Login.AccessToken;
         (await KeyStatusAsync(app, token)).Should().NotBe(HttpStatusCode.Forbidden);
 
@@ -517,8 +517,8 @@ public sealed partial class TvPermissionTests(PostgresFixture postgres)
     {
         await using var app = await TvApp.StartAsync(postgres);
         app.PassReconnectGrace();
-        var training = await app.NewGuestAsync("Raphael", TrainingOnly, 23);
-        var tv = await app.NewGuestAsync("So TV", ModuleOnly, 24);
+        var training = await app.NewHouseGuestAsync("Raphael", TrainingOnly, 23);
+        var tv = await app.NewHouseGuestAsync("So TV", ModuleOnly, 24);
 
         foreach (var route in TvPermissionMap.Routes.Where(r => !r.IsStream))
         {

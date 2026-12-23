@@ -175,7 +175,8 @@ internal interface IPowerOffQueue
 /// <summary>Reserva no banco antes de enviar; após uma queda, a operação ambígua termina como incerta e nunca é repetida.</summary>
 internal sealed class ScheduledPowerOffDispatcher(
     TvDbContext db, TimeProvider time, IAccessGrants grants, TvSelectionService selection,
-    IAgentDirectory agents, IAgentPresenceReader presence, ITvCommandSender sender, IOptions<TvModuleOptions> options) : IPowerOffQueue
+    IAgentDirectory agents, IAgentPresenceReader presence, ITvCommandSender sender, IOptions<TvModuleOptions> options,
+    ImplicitAccessGate gate) : IPowerOffQueue
 {
     private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
 
@@ -201,6 +202,8 @@ internal sealed class ScheduledPowerOffDispatcher(
 
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
+        // Before any reservation: past it, a failure to tell who sees the TV would end the request as uncertain, never sent.
+        gate.EnsureOpen();
         var now = time.GetUtcNow();
         // Uma reserva expirada pode ter enviado POWER antes da queda. Só a classificamos e auditamos; não a reenviamos.
         await using (var recovery = await db.Database.BeginTransactionAsync(ct))
@@ -239,7 +242,8 @@ internal sealed class ScheduledPowerOffDispatcher(
             result = "cancelled";
         }
         else if (!await grants.HasAsync(schedule.RequestedBy, AccessPermissions.TvPower, ct)
-            || await selection.ResolveAsync(schedule.RequestedBy, schedule.RequestedAsOwner, schedule.TvId, ct) is null)
+            // RequestedAsOwner gives nothing: it is written only for the version before this rule.
+            || await selection.ResolveAsync(schedule.RequestedBy, schedule.TvId, ct) is null)
         {
             reason = "permission_removed";
             result = "cancelled";

@@ -145,7 +145,7 @@ internal sealed partial class PcRtcHandler(
         }
 
         var resolution = await ResolveOfferTargetAsync(
-            userId, isOwner, requested, isScreen, asksScreen, request.TvId, request.ParentSessionId, cancellationToken);
+            userId, requested, isScreen, asksScreen, request.TvId, request.ParentSessionId, cancellationToken);
         if (resolution.Error is not null)
         {
             return resolution.Error;
@@ -212,7 +212,7 @@ internal sealed partial class PcRtcHandler(
             // A permissão pode ter caído entre a primeira conferência e a aceitação do agente (o ouvinte de revogação não achava a sessão: ela
             // ainda não estava aceita). Reconfere com a MESMA regra da oferta (e do reconcile); se algum escopo caiu, nada do canal chega ao app.
             // As anteriores já saíram acima: o agente as trocou ao aceitar, e elas não podem ficar no registro segurando o PC.
-            if (await PcRtcRights.StillValidAsync(resolver, grants, tv, userId, isOwner, granted, tvId, target.Slug, cancellationToken) != granted)
+            if (await PcRtcRights.StillValidAsync(resolver, grants, tv, userId, granted, tvId, target.Slug, cancellationToken) != granted)
             {
                 sessions.TakeOwned(session.Id, userId);
                 Note("rights_revoked");
@@ -288,7 +288,6 @@ internal sealed partial class PcRtcHandler(
 
     private async Task<OfferTargetResolution> ResolveOfferTargetAsync(
         Guid userId,
-        bool isOwner,
         PcRtcScopes requested,
         bool isScreen,
         bool asksScreen,
@@ -303,7 +302,7 @@ internal sealed partial class PcRtcHandler(
 
         // A TV: quem decide a permissão e a filiação é o módulo TV, agora; o agente do canal é o da TV.
         if (requested.HasFlag(PcRtcScopes.Tv) && tv is not null
-            && await tv.ResolveAsync(userId, isOwner, requestedTvId, cancellationToken) is { } tvTarget)
+            && await tv.ResolveAsync(userId, requestedTvId, cancellationToken) is { } tvTarget)
         {
             allowed = true;
             if (await resolver.ResolveBySlugAsync(tvTarget.AgentSlug, cancellationToken) is { } tvAgent)
