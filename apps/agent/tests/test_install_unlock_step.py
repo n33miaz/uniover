@@ -46,7 +46,7 @@ SCRIPTS = ("unlock-trust.ps1", "install-desktop.ps1", "install-presence.ps1")
 
 # Runs the installer's own code (`check`) or the real helper up to its pipe (`helper`).
 PYTHON = r"""
-import logging, sys, types
+import logging, os, sys, types
 from pathlib import Path
 src, mode, *rest = sys.argv[1:]
 sys.path.insert(0, src)
@@ -75,9 +75,13 @@ win.drop_privileges = lambda: None
 win.write_secret = lambda *_: b's' * 32
 win.Win32DesktopApi = win.DesktopWorker = lambda *_, **__: None
 win.send_events = win.grab_rgb = None
-def no_pipe(*_, **__):
-    raise OSError('no pipe in this test')
-win.create_pipe = no_pipe
+def pipe(*_, **__):
+    if os.environ.get('UNIOVER_TEST_PIPE') == 'refused':
+        raise OSError('no pipe in this test')
+    return 1
+def leave(*_):
+    raise SystemExit(0)
+win.create_pipe, win.accept = pipe, leave
 sys.modules['uniover_agent.adapters.secure_desktop_windows'] = win
 adapters.secure_desktop_windows = win
 secure_desktop._watch_unlock = lambda *_, **__: None
@@ -151,6 +155,11 @@ function New-UnlockSecurity {
     return $security
 }
 function Test-Elevated { return ($Fail -ne 'not-elevated') }
+function Get-CimInstance([string]$ClassName) {
+    if ($env:UNIOVER_TEST_CONSOLE -eq 'unknown') { throw 'no answer' }
+    $user = if ($env:UNIOVER_TEST_CONSOLE -ne 'none') { 'PC\someone' }
+    return [pscustomobject]@{ UserName = $user }
+}
 function Get-ServiceBinary {
     if ($Service.Registered -and $Fail -ne 'no-service') { return $Binary }
 }
@@ -191,6 +200,11 @@ function Stop-PresenceService {
 function Start-PresenceService {
     $Calls.Add('start')
     $Starts.Count++
+    $env:UNIOVER_TEST_PIPE = ''
+    if ($Fail -eq 'no-pipe' -and $Starts.Count -eq 1) {
+        $env:UNIOVER_TEST_PIPE = 'refused'
+        $script:ServiceWaitSeconds = 1
+    }
     if ($Starts.Count -eq 1) {
         if ($Fail -in @('start', 'was-stopped', 'no-stop')) { throw 'the service did not start' }
         if ($Fail -like 'hold-previous*') { Hold-File $UnlockPrevious; throw 'the start failed' }
@@ -798,3 +812,28 @@ def test_only_the_code_window_calls_the_step_and_receives_the_candidates() -> No
     assert len(uses) == 2
     assert uses[0].endswith("{ Invoke-FirstUnlock }")
     assert "unlock-trust.ps1" in uses[1]
+
+
+def test_a_helper_that_never_becomes_ready_fails_the_unlock_step(pc: Pc) -> None:
+    pc.file.write_text(OLD, encoding="ascii")
+    result = pc.run("set", keys=(NEXT_KEY,), fail="no-pipe")
+    assert result.startswith("failed: ")
+    assert "o ajudante nao confirmou a leitura" in result
+    assert pc.file.read_text(encoding="ascii") == OLD
+
+
+def test_an_install_with_a_console_user_waits_for_the_helper(pc: Pc) -> None:
+    assert pc.run("install") == "ok"
+    assert "ajudante da tela de bloqueio no ar" in _install_log(pc)
+
+
+def test_an_install_whose_helper_never_becomes_ready_fails(pc: Pc) -> None:
+    result = pc.run("install", fail="no-pipe")
+    assert result.startswith("failed: o ajudante nao confirmou a leitura")
+
+
+@pytest.mark.parametrize("console", ["none", "unknown"])
+def test_an_install_without_a_known_console_user_only_logs_it(pc: Pc, console: str) -> None:
+    pc.extra["UNIOVER_TEST_CONSOLE"] = console
+    assert pc.run("install", fail="no-pipe") == "ok"
+    assert "ajudante da tela de bloqueio nao visto" in _install_log(pc)

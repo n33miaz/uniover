@@ -116,20 +116,11 @@ async def test_a_script_another_account_can_change_leaves_no_plan(
     assert "aberto a outra conta" in said.err
 
 
-@pytest.mark.usefixtures("checked")
-@pytest.mark.parametrize("open_script", SCRIPTS)
-@pytest.mark.parametrize("command", ["install", "uninstall"])
-async def test_a_script_another_account_can_change_is_never_elevated(
-    command: str,
-    open_script: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def shell_requests(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The real elevator over a shell that counts the requests and answers each one as declined."""
     asked: list[str] = []
 
     class Shell:
-        """Counts the administrator requests and answers each one as declined."""
-
         def __getattr__(self, name: str) -> Callable[..., int]:
             def call(*_: object) -> int:
                 asked.append(name)
@@ -138,13 +129,43 @@ async def test_a_script_another_account_can_change_is_never_elevated(
             setattr(self, name, call)
             return call
 
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_k: Shell(), raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 1223, raising=False)
+    monkeypatch.setattr(presence_elevation, "powershell_path", lambda: Path("powershell.exe"))
+    monkeypatch.setattr(secure_desktop, "_default_elevator", DEFAULT_ELEVATOR)
+    return asked
+
+
+@pytest.mark.usefixtures("checked")
+async def test_uninstall_does_not_ask_for_the_script_it_does_not_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(script: Path) -> str | None:
+        return "ausente" if script.name == "unlock-trust.ps1" else None
+
+    monkeypatch.setattr(presence_elevation, "script_refusal", refuse)
+    asked = shell_requests(monkeypatch)
+    assert await secure_desktop.uninstall() == secure_desktop.EXIT_DECLINED
+    assert "ShellExecuteExW" in asked
+
+
+@pytest.mark.usefixtures("checked")
+@pytest.mark.parametrize(
+    ("command", "open_script"),
+    [("install", name) for name in SCRIPTS]
+    + [("uninstall", name) for name in ("install-desktop.ps1", "install-presence.ps1")],
+)
+async def test_a_script_another_account_can_change_is_never_elevated(
+    command: str,
+    open_script: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     def refuse(script: Path) -> str | None:
         return "aberto a outra conta" if script.name == open_script else None
 
     monkeypatch.setattr(presence_elevation, "script_refusal", refuse)
-    monkeypatch.setattr(ctypes, "WinDLL", lambda *_a, **_k: Shell(), raising=False)
-    monkeypatch.setattr(ctypes, "get_last_error", lambda: 1223, raising=False)
-    monkeypatch.setattr(secure_desktop, "_default_elevator", DEFAULT_ELEVATOR)
+    asked = shell_requests(monkeypatch)
     ended = (
         await secure_desktop.install(load=offers(None))
         if command == "install"
