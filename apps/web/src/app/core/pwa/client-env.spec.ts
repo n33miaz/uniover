@@ -48,6 +48,12 @@ describe('client-env', () => {
     );
   });
 
+  it('reports the app shell as the installed app', () => {
+    expect(clientEnvHeaderValue({ userAgent: `${ANDROID} UniOverApp/1.0.0` })).toBe(
+      'android;standalone',
+    );
+  });
+
   it('has nothing to report without a window', () => {
     expect(currentClientEnvHeader(null)).toBeNull();
   });

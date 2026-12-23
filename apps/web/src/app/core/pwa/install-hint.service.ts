@@ -13,6 +13,7 @@ import {
   isStandalone,
   readInstallEnv,
 } from './install-env';
+import { readNativeShell } from '../native/native-shell';
 import { moduleScopeOf } from './module-head.service';
 import {
   INSTALL_INTENT_KEY,
@@ -330,7 +331,9 @@ export class InstallHintService {
   );
 
   readonly mode = computed<InstallMode>(() => {
+    // The app shell is the installed app: no module or pending browser prompt has anything to offer there.
     if (
+      readNativeShell(this.env.userAgent) !== null ||
       this.ackedScopes().has(this.scope()) ||
       (this.installedRelated() === true && !this.crossScope())
     )
