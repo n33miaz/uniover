@@ -1,5 +1,13 @@
 import { signal } from '@angular/core';
-import { TvFailure } from './tv-errors';
+import { TvFailure, TvFailureKind } from './tv-errors';
+
+/** Falhas depois das quais não se sabe se o texto chegou à TV. As outras são recusa: a TV ficou como estava. */
+const UNCERTAIN: ReadonlySet<TvFailureKind> = new Set([
+  'network',
+  'timeout',
+  'command-failed',
+  'unknown',
+]);
 
 /** `sent` só vale enquanto o campo é igual ao que a TV recebeu; ao digitar de novo volta a `idle`. */
 export type LiveTextStatus = 'idle' | 'sending' | 'sent' | 'error';
@@ -41,7 +49,7 @@ export interface LiveTextOptions {
  *   envio está em voo, se juntam e só o texto mais recente vai depois (coalescência);
  * - **uma** requisição em voo por vez; o intervalo entre dois envios nunca é menor que a cauda, e nunca passa de
  *   `maxRequests` por `windowMs`;
- * - o que a TV já recebeu não é reenviado;
+ * - o que a TV já recebeu não é reenviado (depois de uma falha incerta, não se sabe o que ela recebeu);
  * - falha não apaga nada e não gera laço: a próxima mudança tenta de novo (e, se o servidor pediu espera por excesso
  *   de comandos, qualquer envio, inclusive o imediato, aguarda o prazo);
  * - **texto vazio é válido**: apagar o campo até esvaziar manda o vazio, e o agente apaga tudo o que digitou. Só o que
@@ -55,9 +63,10 @@ export class LiveTextSync {
   private latest = '';
   /**
    * O que a TV tem (o último envio confirmado). Começa vazio: abrir e fechar o painel sem digitar nada não manda
-   * nada, e apagar de volta ao vazio só manda se a TV tinha algo.
+   * nada, e apagar de volta ao vazio só manda se a TV tinha algo. `null` depois de uma falha incerta: não se sabe o
+   * que a TV tem, então o próximo texto sempre vai, o vazio inclusive.
    */
-  private lastSent = '';
+  private lastSent: string | null = '';
   private inFlight = false;
   private queued = false;
   /** O que ficou na fila veio de um `flush` (Enter, "Limpar"): quando o envio em voo voltar, sai sem esperar a cauda. */
@@ -170,6 +179,7 @@ export class LiveTextSync {
       // virou algo que não se envia (passou do limite), nada mais sairá e o estado não pode ficar preso em "enviando".
       this.status.set(this.latest === text ? 'sent' : 'idle');
     } else {
+      if (UNCERTAIN.has(failure.kind)) this.lastSent = null;
       this.failure.set(failure);
       this.status.set('error');
       if (failure.retryAfterSeconds !== null) {

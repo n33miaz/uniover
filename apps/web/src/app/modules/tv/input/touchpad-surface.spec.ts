@@ -16,13 +16,15 @@ describe('TouchpadSurface', () => {
   const keys = () => sendKey.mock.calls.map(([key]) => key);
 
   function pointer(
-    type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+    type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'lostpointercapture',
     x: number,
     y: number,
     timeStamp: number,
+    pointerId = 1,
+    isPrimary = pointerId === 1,
   ) {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
-    Object.assign(event, { pointerId: 1, isPrimary: true });
+    Object.assign(event, { pointerId, isPrimary });
     Object.defineProperty(event, 'timeStamp', { value: timeStamp });
     pad().dispatchEvent(event);
   }
@@ -39,6 +41,8 @@ describe('TouchpadSurface', () => {
     fixture = TestBed.createComponent(TouchpadSurface);
     fixture.detectChanges();
     root = fixture.nativeElement;
+    // A captura só existe para ponteiro real: com o sintético o navegador lança.
+    pad().setPointerCapture = () => undefined;
   });
 
   afterEach(() => {
@@ -52,6 +56,30 @@ describe('TouchpadSurface', () => {
     const help = root.querySelector('#pad-help')!.textContent ?? '';
     expect(help).toContain('Touchpad');
     expect(help).toContain('modo Botões');
+  });
+
+  it('a second finger on the pad sends no arrow and does not end the first', async () => {
+    pointer('pointerdown', 100, 100, 0);
+    pointer('pointerdown', 200, 100, 10, 2);
+    pointer('pointermove', 200, 101, 20, 2);
+    pointer('pointerup', 200, 101, 30, 2);
+    pointer('lostpointercapture', 200, 101, 30, 2);
+    pointer('pointerdown', 200, 100, 40, 3);
+    pointer('pointercancel', 200, 100, 50, 3);
+    await flush();
+    expect(keys()).toEqual([]);
+
+    pointer('pointermove', 140, 100, 60);
+    await flush();
+    expect(keys()).toEqual(['RIGHT']);
+  });
+
+  it('another primary pointer does not take over the gesture in progress', async () => {
+    pointer('pointerdown', 100, 100, 0);
+    pointer('pointerdown', 200, 100, 10, 2, true);
+    pointer('pointermove', 140, 100, 20);
+    await flush();
+    expect(keys()).toEqual(['RIGHT']);
   });
 
   it('a quick still tap sends OK', async () => {
