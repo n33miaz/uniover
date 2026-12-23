@@ -61,6 +61,27 @@ describe('share-input-limits', () => {
       });
     });
 
+    describe.each(['url', 'text', 'title'] as const)('%s', (field) => {
+      // Two UTF-16 code units per character, so the limit counts code units.
+      const astralAtLimit = '😀'.repeat(MAX_SHARE_PARAM_LENGTH / 2);
+
+      it.each([
+        ['null', null, null],
+        ['empty', '', ''],
+        ['exactly at the limit', astralAtLimit, astralAtLimit],
+        ['one code unit over the limit', `${atLimit}z`, atLimit],
+      ])(
+        'handles a value that is %s without touching the other fields',
+        (_label, input, output) => {
+          const others = { url: 'some url', text: 'some text', title: 'some title', timestamp: 1 };
+
+          const result = clampSharePayload({ ...others, [field]: input });
+
+          expect(result).toStrictEqual({ ...others, [field]: output });
+        },
+      );
+    });
+
     it('normalizes undefined fields to null', () => {
       const result = clampSharePayload({});
 
