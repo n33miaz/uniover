@@ -55,7 +55,8 @@ internal sealed class EfCommandAudit(TvDbContext db) : ITvCommandAudit
     private static async Task<bool> ShouldRecordAsync(TvDbContext db, CommandAuditEntry entry, CancellationToken cancellationToken)
     {
         if (entry.Command is TvCommandNames.Add or TvCommandNames.Remove or TvCommandNames.ConfigBind
-            or TvCommandNames.CleanupSetting or TvCommandNames.SiriTokenCreate or TvCommandNames.SiriTokenRevoke)
+            or TvCommandNames.CleanupSetting or TvCommandNames.SiriTokenCreate or TvCommandNames.SiriTokenRevoke
+            or TvCommandNames.ShareCreate or TvCommandNames.ShareRevoke or TvCommandNames.ShareAccept)
         {
             return true;
         }

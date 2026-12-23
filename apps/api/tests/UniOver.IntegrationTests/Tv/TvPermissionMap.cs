@@ -22,7 +22,9 @@ internal sealed record TvRoute(string Method, string Pattern, string Permission,
     public bool IsStream => Pattern.EndsWith("/events", StringComparison.Ordinal);
 
     /// <summary>O caminho com um id de atalho de exemplo no lugar do parâmetro.</summary>
-    public string Url(Guid? id = null) => Pattern.Replace("{id:guid}", (id ?? Guid.NewGuid()).ToString(), StringComparison.Ordinal);
+    public string Url(Guid? id = null) => Pattern
+        .Replace("{id:guid}", (id ?? Guid.NewGuid()).ToString(), StringComparison.Ordinal)
+        .Replace("{linkId:guid}", Guid.NewGuid().ToString(), StringComparison.Ordinal);
 
     public override string ToString() => $"{Method} {Pattern}";
 }
@@ -109,6 +111,11 @@ internal static class TvPermissionMap
         new("GET", "/api/v1/tv/tvs/{id:guid}/apps", "module:tv"),
         new("GET", "/api/v1/tv/tvs/{id:guid}/focus-catalog", "module:tv"),
         new("PUT", "/api/v1/tv/tvs/{id:guid}/members", "module:tv", new { userIds = new[] { Guid.NewGuid() } }),
+        new("POST", "/api/v1/tv/tvs/{id:guid}/share-links", "module:tv"),
+        new("GET", "/api/v1/tv/tvs/{id:guid}/share-links", "module:tv"),
+        new("DELETE", "/api/v1/tv/tvs/{id:guid}/share-links/{linkId:guid}", "module:tv"),
+        // Accepting a link: any account with the module; the secret is what opens the TV (TvShareLinkTests).
+        new("POST", "/api/v1/tv/share-links/accept", "module:tv", new { }),
         new("POST", "/api/v1/tv/layout", "module:tv", LayoutBody),
         new("PUT", "/api/v1/tv/layout", "module:tv", LayoutBody),
         new("GET", "/api/v1/tv/livre", "module:tv"),

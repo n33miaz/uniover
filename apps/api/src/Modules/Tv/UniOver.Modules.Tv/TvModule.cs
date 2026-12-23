@@ -40,6 +40,7 @@ using UniOver.Modules.Tv.Features.ReorderShortcuts;
 using UniOver.Modules.Tv.Features.SendKey;
 using UniOver.Modules.Tv.Features.Siri;
 using UniOver.Modules.Tv.Features.SendText;
+using UniOver.Modules.Tv.Features.Sharing;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Features.TvLivre;
 using UniOver.Modules.Tv.Features.UpdateShortcut;
@@ -68,7 +69,7 @@ public static class TvModule
         // Sem nenhuma TV salva a API sobe normalmente e os comandos respondem 503.
         services.AddOptions<TvModuleOptions>()
             .Bind(configuration.GetSection(TvModuleOptions.SectionName))
-            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias).")
+            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas).")
             .ValidateOnStart();
 
         // Cada rota da TV cita a política da sua permissão (catálogo do BuildingBlocks, lida do banco com cache curto); só o
@@ -139,6 +140,7 @@ public static class TvModule
         services.AddAuditPurge<TvDbContext>(configuration, TvDbContext.SchemaName, "scrub_removal_audit", AuditRetentionPolicy.SecurityDays,
             checkAppendOnly: false);
         services.AddTvInboxRetention();
+        services.AddTvShareLinks();
         services.AddScoped<ITvShortcutReader, EfShortcutReader>();
         // A trilha dos comandos entra numa fila e é gravada depois (o comando não espera o banco). A troca do computador e a
         // edição de atalhos seguem no ITvCommandAudit síncrono acima: gravam os próprios dados no mesmo SaveChanges.
@@ -224,6 +226,7 @@ public static class TvModule
         group.MapGetConfig();
         group.MapBindAgent();
         group.MapTvs();
+        group.MapTvShareLinks();
         group.MapPermission();
         group.MapPair();
         group.MapNearbyTvs();

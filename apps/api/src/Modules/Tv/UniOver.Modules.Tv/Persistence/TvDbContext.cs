@@ -30,6 +30,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
 
     public DbSet<TvMemberRemoval> TvMemberRemovals => Set<TvMemberRemoval>();
 
+    public DbSet<TvShareLink> TvShareLinks => Set<TvShareLink>();
+
     public DbSet<TvImplicitAccessEnd> TvImplicitAccessEnds => Set<TvImplicitAccessEnd>();
 
     public DbSet<TvLayout> TvLayouts => Set<TvLayout>();
@@ -168,6 +170,17 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
         {
             e.ToTable("tv_member_removals");
             e.HasKey(x => new { x.TvId, x.UserId });
+        });
+
+        modelBuilder.Entity<TvShareLink>(e =>
+        {
+            e.ToTable("tv_share_links");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.SecretHash).HasColumnType("bytea").IsRequired();
+            // The secret presented is looked up by its hash.
+            e.HasIndex(x => x.SecretHash).IsUnique();
+            e.HasIndex(x => x.TvId);
         });
 
         modelBuilder.Entity<TvImplicitAccessEnd>(e =>
