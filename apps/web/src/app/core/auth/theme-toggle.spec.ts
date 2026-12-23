@@ -1,18 +1,32 @@
 import { TestBed } from '@angular/core/testing';
-import { AppearanceService } from '../session/appearance.service';
+import { AppearanceService, ThemePreference } from '../session/appearance.service';
 import { ThemeToggle } from './theme-toggle';
+
+function stubSystemTheme(dark: boolean): void {
+  vi.stubGlobal('matchMedia', () => ({
+    matches: dark,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+
+const SHOWN = {
+  light: { label: 'Usar tema escuro', index: '0', current: [true, false] },
+  dark: { label: 'Usar tema claro', index: '1', current: [false, true] },
+} as const;
 
 describe('ThemeToggle', () => {
   beforeEach(() => localStorage.clear());
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
   });
 
-  async function render() {
+  async function render(preference: ThemePreference = 'light') {
     const appearance = TestBed.inject(AppearanceService);
-    appearance.set('light');
+    appearance.set(preference);
     const fixture = TestBed.createComponent(ThemeToggle);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
@@ -54,4 +68,32 @@ describe('ThemeToggle', () => {
     button.click();
     expect(appearance.preference()).toBe('light');
   });
+
+  it.each([
+    { preference: 'auto', system: 'light', current: 'light', next: 'dark' },
+    { preference: 'auto', system: 'dark', current: 'dark', next: 'light' },
+    { preference: 'light', system: 'dark', current: 'light', next: 'dark' },
+    { preference: 'dark', system: 'light', current: 'dark', next: 'light' },
+  ] as const)(
+    'shows $current for $preference on a $system system and a press picks $next',
+    async ({ preference, system, current, next }) => {
+      stubSystemTheme(system === 'dark');
+      const { appearance, fixture, button, track } = await render(preference);
+      const shown = () => ({
+        label: button.getAttribute('aria-label'),
+        index: track().style.getPropertyValue('--slide-index'),
+        current: Array.from(track().querySelectorAll('app-auth-glyph'), (glyph) =>
+          glyph.classList.contains('current'),
+        ),
+      });
+      expect(shown()).toEqual(SHOWN[current]);
+
+      button.click();
+      await fixture.whenStable();
+
+      expect(appearance.preference()).toBe(next);
+      expect(document.documentElement.getAttribute('data-theme')).toBe(next);
+      expect(shown()).toEqual(SHOWN[next]);
+    },
+  );
 });
