@@ -164,6 +164,12 @@ test('versionTable de uma versão consistente não tem problemas', () =>
     assert.match(versionTable(report), /consistente/);
   }));
 
+test('versionTable escapes the backslash before the pipe in a cell', () => {
+  const row = { item: 'a\\|b', expected: 'c\\', actual: 'd|e', ok: true };
+  const table = versionTable({ version: '0.5.0', tag: null, rows: [row], problems: [] });
+  assert.ok(table.includes(String.raw`| a\\\|b | c\\ | d\|e | ok |`), table);
+});
+
 test('verify recusa versão menor que a maior tag', () =>
   withFixture('0.4.0', (root) => {
     git(root, 'tag', 'v0.4.3');

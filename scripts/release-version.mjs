@@ -434,7 +434,7 @@ export function verifyReport(root) {
 
 /** A tabela esperado x encontrado em Markdown, para o resumo do job. */
 export function versionTable(report) {
-  const cell = (text) => String(text).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  const cell = (text) => String(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
   const lines = [
     '### Versão da publicação',
     '',
