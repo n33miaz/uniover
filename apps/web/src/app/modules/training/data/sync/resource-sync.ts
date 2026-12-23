@@ -24,6 +24,11 @@ export interface ResourceSync<TRemote = unknown> {
   readonly pageSize?: number;
   /** Funde uma página no banco local (com `mergeById`: nunca apaga linha por ausência). */
   merge(items: readonly TRemote[]): Promise<void>;
+  /**
+   * Roda no fim de cada passada que puxou TODOS os recursos sem falha: é a hora de uma decisão que depende de mais de um
+   * deles. Falhar aqui não é falha de sincronia; a próxima passada tenta de novo.
+   */
+  afterPass?(): Promise<void>;
 }
 
 export const TRAINING_RESOURCE_SYNCS = new InjectionToken<readonly ResourceSync[]>(

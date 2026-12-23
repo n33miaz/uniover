@@ -17,6 +17,11 @@ export class RoutinesResourceSync implements ResourceSync<RoutineDto> {
   merge(items: readonly RoutineDto[]): Promise<void> {
     return this.repository.applyRemote(items.map(toLocalRoutine));
   }
+
+  /** Só com os treinos também em dia se sabe se uma cópia já foi usada. */
+  afterPass(): Promise<void> {
+    return this.repository.removeProgramDuplicates();
+  }
 }
 
 /** O programa da semana ativo como recurso sincronizável: a escolha feita em outro aparelho chega por aqui. */
