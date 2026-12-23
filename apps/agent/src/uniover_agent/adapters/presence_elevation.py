@@ -29,6 +29,7 @@ _ERROR_CANCELLED: Final = 1223
 # O passo elevado baixa o Python e instala as dependências: pode levar minutos numa rede lenta.
 _WAIT_MS: Final = 30 * 60 * 1000
 _WAIT_TIMEOUT: Final = 0x00000102
+_MAX_PATH: Final = 260
 
 _log = logging.getLogger(__name__)
 
@@ -79,9 +80,22 @@ class _ShellExecuteInfo(ctypes.Structure):
 
 
 def powershell_path() -> Path:
-    """O PowerShell do próprio Windows, por caminho absoluto (nunca o do `PATH`)."""
-    root = os.environ.get("SystemRoot") or r"C:\Windows"
-    return Path(root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    """O PowerShell do próprio Windows, por caminho absoluto (nunca o do `PATH` nem o que o
+    ambiente indicar). `OSError` se o Windows não informar a pasta do sistema."""
+    return _system_directory() / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+
+
+def _system_directory() -> Path:
+    if sys.platform != "win32":
+        return Path(r"C:\Windows\System32")  # fora do Windows nada é elevado
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetSystemDirectoryW.argtypes = (wintypes.LPWSTR, wintypes.UINT)
+    kernel.GetSystemDirectoryW.restype = wintypes.UINT
+    buffer = ctypes.create_unicode_buffer(_MAX_PATH)
+    length = kernel.GetSystemDirectoryW(buffer, _MAX_PATH)
+    if not 0 < length < _MAX_PATH:  # 0: falhou; do tamanho do buffer para cima: não coube
+        raise OSError("o Windows não informou a pasta do sistema")
+    return Path(buffer.value)
 
 
 def build_parameters(script: Path, arguments: list[str]) -> str:
@@ -332,6 +346,12 @@ class ShellElevator:
                 file=sys.stderr,
             )
             return ElevationResult("failed")
+        try:
+            powershell = powershell_path()
+        except OSError as failure:
+            _log.error("passo elevado recusado: %s", failure)
+            print(f"Não pedi a permissão de administrador: {failure}.", file=sys.stderr)
+            return ElevationResult("failed")
         shell = ctypes.WinDLL("shell32", use_last_error=True)
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         shell.ShellExecuteExW.argtypes = (ctypes.POINTER(_ShellExecuteInfo),)
@@ -346,15 +366,14 @@ class ShellElevator:
         info.cbSize = ctypes.sizeof(_ShellExecuteInfo)
         info.fMask = _SEE_MASK_NOCLOSEPROCESS | _SEE_MASK_NOASYNC
         info.lpVerb = "runas"
-        info.lpFile = str(powershell_path())
+        info.lpFile = str(powershell)
         info.lpParameters = build_parameters(script, arguments)
-        info.lpDirectory = str(powershell_path().parent)
+        info.lpDirectory = str(powershell.parent)
         info.nShow = _SW_HIDE
         if not shell.ShellExecuteExW(ctypes.byref(info)):
             error = ctypes.get_last_error()
-            if error == _ERROR_CANCELLED:
-                return ElevationResult("cancelled")
-            return ElevationResult("failed", error)
+            cancelled = error == _ERROR_CANCELLED
+            return ElevationResult("cancelled") if cancelled else ElevationResult("failed", error)
         if not info.hProcess:
             return ElevationResult("failed")
         try:
