@@ -1,0 +1,16 @@
+{
+  "name": "@uniover/mobile-parity",
+  "private": true,
+  "description": "Compares the Android app with the site in a mobile browser",
+  "type": "module",
+  "engines": {
+    "node": "^24.15.0 || ^26"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "parity": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
