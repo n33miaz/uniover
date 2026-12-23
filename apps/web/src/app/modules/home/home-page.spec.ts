@@ -621,6 +621,27 @@ describe('HomePage', () => {
     expect(JSON.parse(localStorage.getItem(KEY)!)[0].id).toBe('training');
   });
 
+  it('saving the sheet keeps the choice of a module it does not show', async () => {
+    // Sem a resposta do PC o módulo fica fora da folha.
+    setPc(null);
+    const [tv, ...rest] = TestBed.inject(ModuleRegistry).modules.map((m) => m.id);
+    const order = [tv, 'pc', ...rest.filter((id) => id !== 'pc')];
+    localStorage.setItem(
+      KEY,
+      JSON.stringify(order.map((id) => ({ id, size: 'small', enabled: id !== 'pc' }))),
+    );
+    const { fixture, el } = await render();
+
+    el.querySelector<HTMLButtonElement>('button.edit')!.click();
+    await fixture.whenStable();
+    el.querySelector<HTMLButtonElement>('.done')!.click();
+    await fixture.whenStable();
+
+    const saved = JSON.parse(localStorage.getItem(KEY)!) as { id: string; enabled: boolean }[];
+    expect(saved).toHaveLength(order.length);
+    expect(saved[1]).toMatchObject({ id: 'pc', enabled: false });
+  });
+
   describe('the PC control card', () => {
     const card = (el: HTMLElement) => el.querySelector<HTMLElement>('article[data-module="pc"]')!;
     const refresh = pcRefresh;
