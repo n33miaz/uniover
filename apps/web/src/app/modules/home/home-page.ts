@@ -255,7 +255,12 @@ export class HomePage {
   }
 
   protected applyEdit(next: readonly WidgetPref[]): void {
-    this.prefs.apply(next);
+    // A folha só traz parte dos módulos: os demais ficam no lugar e como estavam, porque `apply` troca a lista inteira.
+    const listed = new Set(next.map((pref) => pref.id));
+    let taken = 0;
+    this.prefs.apply(
+      this.prefs.widgets().map((pref) => (listed.has(pref.id) ? next[taken++] : pref)),
+    );
     this.closeEditor();
   }
 
