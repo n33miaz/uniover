@@ -38,7 +38,13 @@ function signIn(id: string) {
 
 /** A store controlling the desk, with the notebook to change to. */
 function setup() {
-  const capabilities = ['pc.key.v2', 'pc.media.state.v1', 'pc.clipboard.v1'];
+  const capabilities = [
+    'pc.key.v2',
+    'pc.media.state.v1',
+    'pc.clipboard.v1',
+    'pc.volume.v1',
+    'pc.pointer.zoom.v1',
+  ];
   const api = {
     pointer: vi.fn(() => Promise.resolve()),
     click: vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve()),
@@ -49,6 +55,8 @@ function setup() {
     launch: vi.fn(() => Promise.resolve()),
     nowPlaying: vi.fn(() => Promise.resolve({})),
     readClipboard: vi.fn(() => Promise.resolve('')),
+    volume: vi.fn<(change: object) => Promise<void>>(() => Promise.resolve()),
+    zoom: vi.fn<(steps: number) => Promise<void>>(() => Promise.resolve()),
   };
   const current = signal<PcStatus | null>(status({ capabilities }));
   TestBed.configureTestingModule({
@@ -63,6 +71,8 @@ function setup() {
             apps: () => [],
             capabilities: () => current()?.capabilities ?? [],
             volume: () => null,
+            readsStarted: () => 0,
+            lastRead: () => 0,
             power: () => null,
             inUse: computed(() => choice.id()),
             refresh: vi.fn(() => Promise.resolve(true)),
@@ -99,6 +109,57 @@ describe('PcStore on a change of PC', () => {
 
     expect(api.click.mock.calls).toEqual([['LEFT', 'UP', LEFT_DESK]]);
     expect(store.dragging()).toBe(false);
+  });
+
+  it('a late volume failure of the previous PC does not drop the one asked on the new PC', async () => {
+    const { api, store, choice } = setup();
+    const hung = deferred();
+    api.volume.mockReturnValueOnce(hung.promise);
+    void store.setVolume({ level: 20 });
+    await flush();
+    void store.setVolume({ level: 25 });
+    choice.choose(NOTEBOOK);
+    TestBed.tick();
+    void store.setVolume({ level: 70 });
+
+    hung.reject(new HttpErrorResponse({ status: 504 }));
+    await flush();
+
+    expect(api.volume.mock.calls).toEqual([[{ level: 20 }], [{ level: 70 }]]);
+    expect(store.volume()?.level).toBe(70);
+    expect(store.notice()).toBeNull();
+  });
+
+  it('a late zoom failure of the previous PC does not drop the pinch made on the new PC', async () => {
+    const { api, store, choice } = setup();
+    const hung = deferred();
+    api.zoom.mockReturnValueOnce(hung.promise);
+    store.zoomPointer(2);
+    await flush();
+    store.zoomPointer(5);
+    choice.choose(NOTEBOOK);
+    TestBed.tick();
+    store.zoomPointer(3);
+
+    hung.reject(new HttpErrorResponse({ status: 504 }));
+    await flush();
+
+    expect(api.zoom.mock.calls).toEqual([[2], [3]]);
+  });
+
+  it('a level that waited for the previous PC is never sent to the new one', async () => {
+    const { api, store, choice } = setup();
+    const slow = deferred();
+    api.volume.mockReturnValueOnce(slow.promise);
+    void store.setVolume({ level: 20 });
+    await flush();
+    void store.setVolume({ level: 25 });
+    choice.choose(NOTEBOOK);
+
+    slow.resolve();
+    await flush();
+
+    expect(api.volume.mock.calls).toEqual([[{ level: 20 }]]);
   });
 
   it('releases the held keys on the previous PC', async () => {

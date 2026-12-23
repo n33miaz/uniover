@@ -14,12 +14,29 @@ interface VolumeChange {
 
 function setup(initial: PcStatus | null = status()) {
   const current = signal<PcStatus | null>(initial);
+  const lastRead = signal(0);
+  let reads = 0;
+  /** A status read on its way: `arrive` is its answer. */
+  const startRead = () => {
+    const read = ++reads;
+    return {
+      arrive: (value: PcStatus | null = current()) => {
+        current.set(value);
+        lastRead.set(read);
+      },
+    };
+  };
   const availability = {
+    readsStarted: () => reads,
+    lastRead: lastRead.asReadonly(),
     status: current.asReadonly(),
     apps: () => current()?.apps ?? [],
     capabilities: () => current()?.capabilities ?? [],
     volume: () => current()?.volume ?? null,
-    refresh: vi.fn(() => Promise.resolve(true)),
+    refresh: vi.fn(() => {
+      startRead().arrive();
+      return Promise.resolve(true);
+    }),
   };
   const api = {
     pointer: vi.fn(() => Promise.resolve()),
@@ -40,7 +57,7 @@ function setup(initial: PcStatus | null = status()) {
       { provide: PcApi, useValue: api },
     ],
   });
-  return { store: TestBed.inject(PcStore), api, availability, current };
+  return { store: TestBed.inject(PcStore), api, availability, current, startRead };
 }
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -132,10 +149,28 @@ describe('PcStore pinch zoom', () => {
     api.zoom.mockRejectedValueOnce(new HttpErrorResponse({ status: 502 }));
     store.zoomPointer(1);
     await flush();
+    expect(store.notice()).not.toBeNull();
     store.zoomPointer(2); // chega depois da falha: o que esperava antes dela já foi descartado
     await flush();
-    expect(store.notice()).not.toBeNull();
+    expect(store.notice()).toBeNull();
     expect(api.zoom.mock.calls.map(([steps]) => steps)).toEqual([1, 2]);
+  });
+
+  it('steps left when the PC went offline are not added to the next pinch', async () => {
+    const { store, api, current } = setup(status({ capabilities: ZOOM }));
+    const calls: number[] = [];
+    const slow = gated(calls);
+    api.zoom.mockImplementationOnce(slow.fn);
+    store.zoomPointer(2);
+    await flush();
+    store.zoomPointer(5);
+    current.set(status({ capabilities: ZOOM, online: false }));
+    slow.release();
+    await flush();
+    current.set(status({ capabilities: ZOOM }));
+    store.zoomPointer(1);
+    await flush();
+    expect(api.zoom.mock.calls.map(([steps]) => steps)).toEqual([2, 1]);
   });
 
   it('with the PC offline nothing is sent', async () => {
@@ -249,6 +284,57 @@ describe('PcStore absolute volume', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('a later poll shows the PC volume when the read after the change failed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { store, availability, startRead } = setup(
+        status({ capabilities: VOLUME, volume: { level: 40, muted: false } }),
+      );
+      availability.refresh.mockImplementationOnce(() => {
+        startRead();
+        return Promise.resolve(false);
+      });
+      await store.setVolume({ level: 30 });
+      await vi.advanceTimersByTimeAsync(VOLUME_REFRESH_MS + 1);
+      expect(availability.refresh).toHaveBeenCalledTimes(1);
+      expect(store.volume()?.level).toBe(30);
+      startRead().arrive(status({ capabilities: VOLUME, volume: { level: 80, muted: false } }));
+      expect(store.volume()).toEqual({ level: 80, muted: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a read that started before the PC accepted the change keeps the level asked', async () => {
+    const { store, startRead } = setup(
+      status({ capabilities: VOLUME, volume: { level: 40, muted: false } }),
+    );
+    const poll = startRead();
+    await store.setVolume({ level: 30 });
+    poll.arrive(status({ capabilities: VOLUME, volume: { level: 40, muted: false } }));
+    expect(store.volume()?.level).toBe(30);
+    startRead().arrive(status({ capabilities: VOLUME, volume: { level: 31, muted: false } }));
+    expect(store.volume()?.level).toBe(31);
+  });
+
+  it('a level left when the PC went offline is neither shown nor sent later', async () => {
+    const { store, api, current } = setup(
+      status({ capabilities: VOLUME, volume: { level: 40, muted: false } }),
+    );
+    const slow = gated<VolumeChange>([]);
+    api.volume.mockImplementationOnce(slow.fn);
+    void store.setVolume({ level: 10 });
+    await flush();
+    void store.setVolume({ level: 90 });
+    current.set(status({ capabilities: VOLUME, online: false }));
+    slow.release();
+    await flush();
+    current.set(status({ capabilities: VOLUME, volume: { level: 10, muted: false } }));
+    expect(store.volume()?.level).toBe(10);
+    await store.setVolume({ muted: true });
+    expect(api.volume).toHaveBeenLastCalledWith({ muted: true });
   });
 
   it('the volume keys and the mute key also read the state again, once for a burst', async () => {

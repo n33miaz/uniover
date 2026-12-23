@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Injectable, computed, inject, linkedSignal } from '@angular/core';
+import { Injectable, computed, inject, linkedSignal, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { PcChoice, type ChosenPc } from '../direct/pc-choice';
 import { PcHttp, pcUrl } from '../direct/pc-http';
@@ -199,6 +199,12 @@ export class PcAvailability {
     computation: () => null,
   });
 
+  /** Reads are numbered as they leave; two may be on their way at once and answer out of order. */
+  private started = 0;
+  private readonly applied = signal(0);
+  /** The number of the read the state came from (0 before the first one). */
+  readonly lastRead = this.applied.asReadonly();
+
   /** Existe um computador com o controle ligado? Só `true` depois de a API dizer que sim. */
   readonly available = computed(() => this.current()?.available === true);
   readonly online = computed(() => this.current()?.online === true);
@@ -213,22 +219,30 @@ export class PcAvailability {
   /** The PC that gets the commands: the chosen one, or the default the API reported. */
   readonly inUse = computed(() => this.choice.id() ?? this.current()?.agentId ?? null);
 
+  /** How many reads have left: a later state with a higher `lastRead` was asked after this moment. */
+  readsStarted(): number {
+    return this.started;
+  }
+
   /**
    * Relê o estado. Devolve `false` quando a API não respondeu (rede, sessão, sem permissão): o estado anterior fica. Uma
    * resposta que sai de uma conta e chega depois de a aba trocar para outra é descartada: o status e os favoritos do PC
    * de uma pessoa nunca aparecem para a seguinte. O mesmo vale para a troca de PC, que antes espera o anterior soltar tudo.
+   * An answer older than the state already shown is dropped too, and returns `true`: the API answered, with something newer.
    */
   async refresh(): Promise<boolean> {
     while (this.choice.leaving) await this.choice.leaving;
     const scope = this.choice.scope();
     const chosen = this.choice.current();
     const stale = () => this.choice.scope() !== scope || this.choice.id() !== (chosen?.id ?? null);
+    const order = ++this.started;
     try {
       const parsed = await this.read();
       if (!parsed || stale()) return false;
-      this.accept(parsed, chosen);
+      if (this.takeTurn(order)) this.accept(parsed, chosen);
       return true;
     } catch (error) {
+      if (!stale() && order < this.applied()) return true;
       const missing = error instanceof HttpErrorResponse && error.status === 404;
       return missing && chosen !== null && !stale() ? this.confirmRemoved(chosen, stale) : false;
     }
@@ -239,6 +253,13 @@ export class PcAvailability {
     const samePc = this.choice.id() === null && this.current()?.agentId === pc.id;
     this.choice.choose(pc, { samePc });
     return this.refresh();
+  }
+
+  /** Whether the answer of this read is newer than the state shown; if so, it becomes the last one applied. */
+  private takeTurn(order: number): boolean {
+    if (order < this.applied()) return false;
+    this.applied.set(order);
+    return true;
   }
 
   private async read(pc?: null): Promise<PcStatus | null> {
@@ -273,6 +294,7 @@ export class PcAvailability {
 
   /** A single 404 may be passing: the choice is only forgotten when the account's own list no longer has that PC. */
   private async confirmRemoved(chosen: ChosenPc, stale: () => boolean): Promise<boolean> {
+    const order = ++this.started;
     try {
       const status = await this.read(null);
       if (!status || stale() || status.pcs?.some((pc) => pc.id === chosen.id)) return false;
@@ -280,7 +302,7 @@ export class PcAvailability {
       const scope = this.choice.scope();
       await this.choice.leaving;
       if (this.choice.scope() !== scope || this.choice.id() !== null) return false;
-      this.current.set(status);
+      if (this.takeTurn(order)) this.current.set(status);
       return true;
     } catch {
       return false;

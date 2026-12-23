@@ -220,6 +220,50 @@ describe('PcAvailability', () => {
     expect(availability.available()).toBe(true);
   });
 
+  describe('with two reads on their way', () => {
+    const online = (level: number) => ({
+      available: true,
+      online: true,
+      apps: [],
+      volume: { level, muted: false },
+    });
+
+    function twoReads() {
+      const availability = TestBed.inject(PcAvailability);
+      const reads = [availability.refresh(), availability.refresh()];
+      const [older, newer] = http.match(PC_STATUS_PATH);
+      return { availability, reads, older: older!, newer: newer! };
+    }
+
+    it('a status read that answers after a newer one is dropped', async () => {
+      const { availability, reads, older, newer } = twoReads();
+      newer.flush(online(80));
+      await reads[1];
+      older.flush(online(30));
+      expect(await reads[0]).toBe(true);
+      expect(availability.volume()?.level).toBe(80);
+    });
+
+    it('answers in order are both applied', async () => {
+      const { availability, reads, older, newer } = twoReads();
+      older.flush(online(30));
+      await reads[0];
+      expect(availability.volume()?.level).toBe(30);
+      newer.flush(online(80));
+      await reads[1];
+      expect(availability.volume()?.level).toBe(80);
+    });
+
+    it('the older answer counts when the newer read failed', async () => {
+      const { availability, reads, older, newer } = twoReads();
+      newer.flush({}, { status: 503, statusText: 'x' });
+      expect(await reads[1]).toBe(false);
+      older.flush(online(30));
+      expect(await reads[0]).toBe(true);
+      expect(availability.volume()?.level).toBe(30);
+    });
+  });
+
   describe('with two PCs', () => {
     const DESK = { id: 'pc-desk', name: 'Desk' };
     const NOTEBOOK = { id: 'pc-notebook', name: 'Notebook' };
