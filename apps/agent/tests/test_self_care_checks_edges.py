@@ -72,7 +72,7 @@ async def test_installation_stays_healthy_when_disk_usage_is_unavailable(
     result = await checks.installation_check(installation_root).run()
 
     assert result == CheckResult(True, "pasta em ordem (espaço em disco desconhecido)")
-    assert not (installation_root / "logs" / ".escrita").exists()
+    assert list((installation_root / "logs").iterdir()) == []
 
 
 @pytest.mark.parametrize(
@@ -215,3 +215,26 @@ def test_a_powershell_that_only_mentions_the_runner_is_not_a_supervisor(
     monkeypatch.setattr(checks, "run_hidden", with_synthetic_processes)
 
     assert checks.supervisor_pids(runner) == list(installed)
+
+
+async def test_the_write_probe_leaves_an_existing_file_alone(installation_root: Path) -> None:
+    existing = installation_root / "logs" / ".escrita"
+    existing.write_text("keep", encoding="ascii")
+
+    await checks.installation_check(installation_root).run()
+
+    assert existing.read_text(encoding="ascii") == "keep"
+    assert list(existing.parent.iterdir()) == [existing]
+
+
+def test_marking_a_restart_replaces_an_existing_link(tmp_path: Path) -> None:
+    outside, marker = tmp_path / "outside.txt", tmp_path / "runtime" / "restart.txt"
+    outside.write_text("keep", encoding="ascii")
+    marker.parent.mkdir()
+    os.link(outside, marker)
+
+    checks._mark_restart(marker)
+
+    assert outside.read_text(encoding="ascii") == "keep"
+    assert marker.read_text(encoding="ascii").isdigit()
+    assert list(marker.parent.iterdir()) == [marker]

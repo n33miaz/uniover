@@ -1,6 +1,7 @@
 r"""O ponteiro da versão em uso (`runtime\current.json`) e a versão preparada (`prepared.json`)."""
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -152,3 +153,13 @@ def test_pruning_keeps_the_previous_one_in_the_pointer(tmp_path: Path) -> None:
     assert pointer.prune(tmp_path) == []
     assert previous.app.exists()
     assert previous.venv.exists()
+
+
+def link_folder(link: Path, target: Path) -> None:
+    """A folder link that needs no privilege."""
+    if sys.platform == "win32":
+        import _winapi  # noqa: PLC0415 - Windows only
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)

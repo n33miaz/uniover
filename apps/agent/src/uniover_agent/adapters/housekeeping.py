@@ -8,12 +8,11 @@ dono precise saber que existem, e cada ação vai para o registro.
 
 Só se apaga o que tem nome conhecido e fica dentro da pasta de instalação; a versão em uso, a
 anterior guardada para voltar atrás, a configuração, o certificado da TV e os registros nunca são
-tocados.
+tocados. Uma pasta que é um link é pulada, e de um item que é um link sai só o próprio link.
 """
 
 import logging
 import os
-import shutil
 import time
 from pathlib import Path
 from typing import Final
@@ -34,17 +33,14 @@ _STALE_ROOT_PREFIX: Final = "uniover-update-"
 
 def _age(path: Path, now: float) -> float:
     try:
-        return now - path.stat().st_mtime
+        return now - os.lstat(path).st_mtime
     except OSError:
         return 0.0
 
 
-def _remove(path: Path, done: list[str], what: str) -> None:
+def _remove(path: Path, done: list[str], what: str, *, root: Path | None = None) -> None:
     try:
-        if path.is_dir():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
+        current_pointer.remove_entry(root or path.parent, path)
     except OSError:
         _log.info("não consegui remover %s agora; tento de novo na próxima vez", what)
         return
@@ -60,13 +56,14 @@ def _prune_rejected(runtime: Path, done: list[str]) -> None:
                     for item in runtime.iterdir()
                     if item.is_dir() and item.name.startswith(prefix)
                 ),
-                key=lambda item: item.stat().st_mtime,
+                key=lambda item: os.lstat(item).st_mtime,
                 reverse=True,
             )
         except OSError:
             continue
         for old in found[KEEP_REJECTED:]:
-            _remove(old, done, f"versão recusada antiga ({prefix.rstrip('-')})")
+            what = f"versão recusada antiga ({prefix.rstrip('-')})"
+            _remove(old, done, what, root=runtime.parent)
 
 
 def tidy(root: Path, *, now: float | None = None) -> list[str]:
@@ -83,16 +80,17 @@ def tidy(root: Path, *, now: float | None = None) -> list[str]:
                 continue
             done.append(f"pasta {name} criada")
     runtime = root / "runtime"
-    if runtime.is_dir():
+    # Pasta que é um link: pulada aqui, e quem avisa é a poda, no fim (um aviso só por pasta).
+    if current_pointer.linked_level(root, runtime) is None and runtime.is_dir():
         _prune_rejected(runtime, done)
         try:
             for item in runtime.iterdir():
                 if item.suffix == ".tmp" and _age(item, moment) > STALE_SECONDS:
-                    _remove(item, done, "arquivo temporário velho")
+                    _remove(item, done, "arquivo temporário velho", root=root)
         except OSError:
             pass
     try:
-        for item in root.iterdir():
+        for item in root.iterdir() if current_pointer.linked_level(root, root) is None else ():
             stale = item.name in _STALE_ROOT_NAMES or item.name.startswith(_STALE_ROOT_PREFIX)
             if stale and _age(item, moment) > STALE_SECONDS:
                 _remove(item, done, "resto de uma atualização que não terminou")

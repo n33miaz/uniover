@@ -10,6 +10,8 @@ import pytest
 from uniover_agent.adapters import current_pointer as pointer
 from uniover_agent.adapters.current_pointer import Pointer, Slot
 
+from .test_current_pointer import link_folder
+
 OLD = "a" * 40
 NEW = "b" * 40
 OLDER = "c" * 40
@@ -264,3 +266,90 @@ def test_clearing_a_marker_that_cannot_be_removed_does_not_raise(tmp_path: Path)
     (tmp_path / "runtime" / "prepared.json").mkdir(parents=True)
     pointer.clear_prepared(tmp_path)  # a operação sobre pasta falha com OSError, engolido
     assert pointer.prepared_path(tmp_path).is_dir()
+
+
+# --- links ---
+
+
+@pytest.mark.parametrize("folder", ["app.staging", "runtime"])
+def test_pruning_skips_a_linked_folder_with_one_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, folder: str
+) -> None:
+    base, outside = tmp_path / "base", tmp_path / "outside"
+    base.mkdir()
+    kept = [outside / OLD / "file.txt", outside / f"venv-{OLD}" / "file.txt"]
+    for item in kept:
+        item.parent.mkdir(parents=True)
+        item.write_text("keep", encoding="utf-8")
+    link_folder(base / folder, outside)
+
+    assert pointer.prune(base) == []
+
+    assert all(item.is_file() for item in kept)
+    assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 1
+
+
+def test_pruning_removes_only_the_link_of_a_linked_version(tmp_path: Path) -> None:
+    base, outside = tmp_path / "base", tmp_path / "outside"
+    (base / "app.staging").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "file.txt").write_text("keep", encoding="utf-8")
+    link = base / "app.staging" / OLD
+    link_folder(link, outside)
+
+    assert len(pointer.prune(base)) == 1
+
+    assert not os.path.lexists(link)
+    assert (outside / "file.txt").is_file()
+
+
+def test_pruning_does_not_follow_a_link_inside_a_version(tmp_path: Path) -> None:
+    base, outside = tmp_path / "base", tmp_path / "outside"
+    old = base / "app.staging" / OLD
+    old.mkdir(parents=True)
+    outside.mkdir()
+    (outside / "file.txt").write_text("keep", encoding="utf-8")
+    link_folder(old / "inner", outside)
+
+    assert len(pointer.prune(base)) == 1
+
+    assert not old.exists()
+    assert (outside / "file.txt").is_file()
+
+
+def test_pruning_works_when_only_a_folder_above_the_root_is_linked(tmp_path: Path) -> None:
+    real = tmp_path / "real"
+    old = make_dirs(real / "base", OLD)
+    link_folder(tmp_path / "profile", real)
+
+    assert len(pointer.prune(tmp_path / "profile" / "base")) == 2
+
+    assert not old.app.exists()
+    assert not old.venv.exists()
+
+
+@pytest.mark.parametrize("name", [pointer.POINTER_FILE, pointer.PREPARED_FILE])
+def test_writing_leaves_an_existing_temporary_name_alone(tmp_path: Path, name: str) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep", encoding="utf-8")
+    base = tmp_path / "base"
+    (base / "runtime").mkdir(parents=True)
+    os.link(outside, base / "runtime" / f"{name}.tmp")
+
+    if name == pointer.POINTER_FILE:
+        pointer.switch_to(base, staged(base, NEW))
+    else:
+        pointer.write_prepared(base, NEW)
+
+    assert outside.read_text(encoding="utf-8") == "keep"
+    names = {item.name for item in (base / "runtime").iterdir()}
+    assert names == {name, f"{name}.tmp"}
+
+
+def test_a_failed_replace_leaves_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "replace", refuse_replace)
+    with pytest.raises(PermissionError):
+        pointer.write_prepared(tmp_path, NEW)
+    assert list((tmp_path / "runtime").iterdir()) == []

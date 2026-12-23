@@ -2,10 +2,10 @@
 
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Final
 
+from uniover_agent.adapters.current_pointer import replace_text
 from uniover_agent.ports.pc_devices import DeviceRecord
 
 _log = logging.getLogger(__name__)
@@ -72,7 +72,4 @@ class JsonDeviceStore:
                 key: {"state": r.state, "name": r.name, "at": r.at} for key, r in records.items()
             },
         }
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self._path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(temporary, self._path)
+        replace_text(self._path, json.dumps(body, ensure_ascii=False, indent=1))
