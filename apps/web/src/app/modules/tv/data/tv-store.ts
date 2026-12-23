@@ -530,6 +530,8 @@ export class TvStore {
    * ele continua o mesmo: uma resposta da TV anterior nunca cai na atual.
    */
   private epoch = 0;
+  /** Número da leitura ou da mudança do agendamento que vale agora: uma leitura pedida antes dela já é antiga. */
+  private scheduleStamp = 0;
   /** Quando a lista de apps foi pedida à TV pela última vez, por TV (limita a leitura de rotina ao abrir o modal). */
   private readonly shortcutsAskedAt = new Map<string, number>();
   /** Numera, na ordem em que acontecem, os pedidos ao servidor e os estados que chegam pelo fluxo. */
@@ -649,8 +651,9 @@ export class TvStore {
     this.offResume = null;
     this.doc.removeEventListener('pointerdown', this.onTouch, { capture: true });
     this.doc.removeEventListener('keydown', this.onTouch, { capture: true });
-    clearTimeout(this.noticeTimer);
-    clearTimeout(this.watchdogTimer);
+    // O prazo que apagaria cada um para aqui, então os dois saem junto: senão voltariam na próxima abertura.
+    this.clearNotice();
+    this.clearWatchdog();
     // Ao sair, o erro de uma leitura sem resposta não fica para a próxima vez que a tela abrir.
     this.stateWatch.done();
     this.shortcutsWatch.done();
@@ -988,9 +991,11 @@ export class TvStore {
   async refreshPowerSchedule(): Promise<void> {
     const epoch = this.begin();
     if (!this.access.power() || this.account === null || this.link() !== 'ok') return;
+    const asked = this.ticket();
     try {
       const response = await this.api.powerSchedule();
-      if (this.live(epoch)) {
+      if (this.live(epoch) && asked > this.scheduleStamp) {
+        this.scheduleStamp = asked;
         this._powerSchedule.set(response.active);
         this._lastPowerSchedule.set(response.last);
         this._powerScheduleLoaded.set(true);
@@ -1017,7 +1022,7 @@ export class TvStore {
         timeZone,
         this._powerSchedule()?.version ?? null,
       );
-      if (this.live(epoch)) this._powerSchedule.set(saved);
+      if (this.live(epoch)) this.changeSchedule(saved);
       return null;
     } catch (error) {
       return describeFailure(error);
@@ -1034,13 +1039,19 @@ export class TvStore {
     const done = this.slow.begin('tv');
     try {
       await this.api.cancelPowerSchedule(active.version);
-      if (this.live(epoch)) this._powerSchedule.set(null);
+      if (this.live(epoch)) this.changeSchedule(null);
       return null;
     } catch (error) {
       return describeFailure(error);
     } finally {
       done();
     }
+  }
+
+  /** O servidor confirmou a mudança: nenhuma leitura pedida antes desta resposta a desfaz. */
+  private changeSchedule(active: TvPowerSchedule | null): void {
+    this.scheduleStamp = this.ticket();
+    this._powerSchedule.set(active);
   }
 
   /**
@@ -1065,6 +1076,8 @@ export class TvStore {
     let asked = 0;
     try {
       await this.presence();
+      // A TV ou a conta mudou durante a espera: o pedido iria para a escolhida depois, então não sai.
+      if (!this.live(epoch)) return false;
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
       asked = this.ticket();
       await this.api.launch(shortcut.id);
@@ -1095,6 +1108,8 @@ export class TvStore {
     let asked = 0;
     try {
       await this.presence();
+      // A TV ou a conta mudou durante a espera: o pedido iria para a escolhida depois, então não sai.
+      if (!this.live(epoch)) return false;
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
       asked = this.ticket();
       await this.api.openSettings(screen);
@@ -1141,6 +1156,8 @@ export class TvStore {
     let asked = 0;
     try {
       await this.presence();
+      // A TV ou a conta mudou durante a espera: o pedido iria para a escolhida depois, então não sai.
+      if (!this.live(epoch)) return false;
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
       asked = this.ticket();
       const result = await this.api.cleanup();
@@ -1403,6 +1420,12 @@ export class TvStore {
     this.applyShortcuts(list);
   }
 
+  private clearWatchdog(): void {
+    clearTimeout(this.watchdogTimer);
+    this.watchdogTimer = undefined;
+    this._watchdog.set(null);
+  }
+
   private updateWatchdogTimer(entry: TvWatchdog): void {
     clearTimeout(this.watchdogTimer);
     this.watchdogTimer = undefined;
@@ -1560,9 +1583,7 @@ export class TvStore {
     this._state.set(null);
     this._seenAt.set(null);
     this._shortcuts.set(null);
-    this._watchdog.set(null);
-    clearTimeout(this.watchdogTimer);
-    this.watchdogTimer = undefined;
+    this.clearWatchdog();
     this._notConfigured.set(false);
     this._agentUnavailable.set(false);
     this.stateWatch.stop();

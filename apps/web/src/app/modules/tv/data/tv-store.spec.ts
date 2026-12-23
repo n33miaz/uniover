@@ -1350,6 +1350,32 @@ describe('TvStore', () => {
       expect(api.wake).toHaveBeenCalledTimes(1);
     });
 
+    it('a notice on screen when the remote closes is gone when it opens again', async () => {
+      await started();
+      await store.powerOff();
+      expect(store.notice()).not.toBeNull();
+      store.stop();
+      await vi.advanceTimersByTimeAsync(600_000);
+      await started();
+      expect(store.notice()).toBeNull();
+    });
+
+    it('a repair note on screen when the remote closes is gone when it opens again', async () => {
+      await started();
+      emit('tv.watchdog', {
+        kind: 'repair_started',
+        severity: 'info',
+        detail: '',
+        attempts: 1,
+        at: '2026-10-19T14:30:00Z',
+      });
+      expect(store.watchdog()).not.toBeNull();
+      store.stop();
+      await vi.advanceTimersByTimeAsync(600_000);
+      await started();
+      expect(store.watchdog()).toBeNull();
+    });
+
     it('does not call the server without network, and comes back when the network does', async () => {
       online.set(false);
       await started();
@@ -1876,6 +1902,57 @@ describe('TvStore', () => {
         expect(api.cancelPowerSchedule).toHaveBeenCalledWith(2);
         expect(store.powerSchedule()).toBeNull();
         expect(api.powerOff).not.toHaveBeenCalled();
+      });
+
+      const scheduled = {
+        id: 'agendamento',
+        dueAtUtc: '2026-10-20T01:00:00Z',
+        timeZone: 'America/Sao_Paulo',
+        status: 'pending',
+        result: null,
+        reason: null,
+        version: 1,
+      };
+      const heldRead = () => {
+        let answer!: (value: unknown) => void;
+        api.powerSchedule.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        return (value: unknown) => answer(value);
+      };
+
+      it('a schedule read that answers after a save does not hide the saved schedule', async () => {
+        api.tvs.mockResolvedValue([safeTv]);
+        await started();
+        const answer = heldRead();
+        const reading = store.refreshPowerSchedule();
+        api.savePowerSchedule.mockResolvedValue(scheduled);
+        await store.savePowerSchedule(scheduled.dueAtUtc, scheduled.timeZone);
+        answer({ active: null, last: null });
+        await reading;
+        expect(store.powerSchedule()).toEqual(scheduled);
+      });
+
+      it('a schedule read that answers after a cancel does not bring the schedule back', async () => {
+        api.tvs.mockResolvedValue([safeTv]);
+        api.powerSchedule.mockResolvedValue({ active: scheduled, last: null });
+        await started();
+        const answer = heldRead();
+        const reading = store.refreshPowerSchedule();
+        await store.cancelPowerSchedule();
+        answer({ active: scheduled, last: null });
+        await reading;
+        expect(store.powerSchedule()).toBeNull();
+      });
+
+      it('a schedule read that answers after a newer one is dropped', async () => {
+        api.tvs.mockResolvedValue([safeTv]);
+        await started();
+        const answer = heldRead();
+        const older = store.refreshPowerSchedule();
+        api.powerSchedule.mockResolvedValue({ active: scheduled, last: null });
+        await store.refreshPowerSchedule();
+        answer({ active: null, last: null });
+        await older;
+        expect(store.powerSchedule()).toEqual(scheduled);
       });
 
       it('asks for the safe power off, and says the TV is off once the agent confirmed it', async () => {
@@ -2915,6 +2992,31 @@ describe('TvStore', () => {
     };
 
     afterEach(() => localStorage.clear());
+
+    for (const [name, act, sent] of [
+      ['a cleanup', () => store.cleanup(), api.cleanup],
+      ['opening settings', () => store.openSettings('WIFI'), api.openSettings],
+      ['an app launch', () => store.launch(shortcut(1)), api.launch],
+    ] as const) {
+      it(`${name} still waiting for presence is not sent after switching TV`, async () => {
+        const capabilities = [...CASA.capabilities, 'tv.settings.open.v1'];
+        api.tvs.mockResolvedValue([
+          { ...CASA, capabilities },
+          { ...AMIGO, capabilities },
+        ]);
+        await started();
+        const presence = deferred<void>();
+        api.presence.mockReturnValueOnce(presence.promise);
+        const pending = act();
+        await flush();
+        store.selectTv('amigo');
+        presence.resolve();
+        await expect(pending).resolves.toBe(false);
+        expect(sent).not.toHaveBeenCalled();
+        expect(store.notice()).toBeNull();
+        expect(help()).toBeNull();
+      });
+    }
 
     it('keeps the plain events path with a single TV', async () => {
       api.tvs.mockResolvedValue([CASA]);
