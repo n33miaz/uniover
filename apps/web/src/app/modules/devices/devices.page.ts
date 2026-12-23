@@ -23,7 +23,7 @@ import { InstallerOffers } from './installer-offer';
 import { OwnPcs } from './own-pcs';
 import { OwnPcName } from './own-pcs.name';
 import { PairOutcome, PairSheet } from './pair-sheet';
-import { ScanConnect } from './scan-connect';
+import { ScanConnect, type ScanReading } from './scan-connect';
 import { formatCodeInput } from './pairing-code';
 import { UnlockGate, UnlockTrustCard, UnlockTrustGate } from './unlock-trust-card';
 import { isWindowsPc } from './windows-pc';
@@ -111,8 +111,8 @@ export class DevicesPage {
   protected readonly withTv = computed(() => hasTvModule(this.session));
   private readonly ownPcs = viewChild(OwnPcs);
   protected readonly guestPairing = signal(false);
-  /** O código que a câmera do celular trouxe: conecta sem botão (`ScanConnect`). */
-  protected readonly scanned = signal<string | null>(null);
+  /** A leitura que a câmera do celular trouxe: conecta sem botão (`ScanConnect`). */
+  protected readonly scanned = signal<ScanReading | null>(null);
   private readonly installers = inject(InstallerOffers);
   protected readonly offer = this.installers.windows;
   protected readonly loadingLabel = $localize`:@@devices.loading:Carregando os computadores…`;
@@ -159,7 +159,7 @@ export class DevicesPage {
       this.dropCodeFromUrl();
       if (raw.trim() && (this.canManage || this.canPairSelf)) {
         this.closeSheets();
-        this.scanned.set(formatCodeInput(raw));
+        this.scanned.set({ code: formatCodeInput(raw) });
       }
     });
   }
