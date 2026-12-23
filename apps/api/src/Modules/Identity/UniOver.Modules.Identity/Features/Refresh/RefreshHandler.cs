@@ -31,7 +31,8 @@ internal sealed record RefreshResult(
     string? AccessToken = null,
     int ExpiresInSeconds = 0,
     string? RefreshSecret = null,
-    TimeSpan RefreshMaxAge = default);
+    TimeSpan RefreshMaxAge = default,
+    string? EndReason = null);
 
 /// <summary>
 /// Refresh rotativo. Cada uso gira o token dentro da família; um token já girado que reaparece fora da
@@ -56,13 +57,13 @@ internal sealed class RefreshHandler(
         var hash = SecretTokens.Hash(command.Secret);
         if (hash is null)
         {
-            return new RefreshResult(RefreshStatus.Unauthenticated);
+            return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: RecoveryDenials.MissingOrUnknown(command.Secret));
         }
 
         var token = await db.RefreshTokens.SingleOrDefaultAsync(t => t.TokenHash == hash, cancellationToken);
         if (token is null)
         {
-            return new RefreshResult(RefreshStatus.Unauthenticated);
+            return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: SessionEndReasons.UnknownToken);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -75,14 +76,14 @@ internal sealed class RefreshHandler(
         await db.Entry(token).ReloadAsync(cancellationToken);
         if (db.Entry(token).State == EntityState.Detached)
         {
-            return new RefreshResult(RefreshStatus.Unauthenticated);
+            return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: SessionEndReasons.UnknownToken);
         }
 
         var now = time.GetUtcNow();
 
         if (await recovery.EndedByPauseAsync(token, cancellationToken) is { } paused)
         {
-            return new RefreshResult(paused ? RefreshStatus.Paused : RefreshStatus.Unauthenticated);
+            return new RefreshResult(paused ? RefreshStatus.Paused : RefreshStatus.Unauthenticated, EndReason: RevokeReasons.GuestPaused);
         }
 
         // O token que o cliente apresentou; numa recuperação é o antigo, e `token` passa a ser o sucessor que ele nunca recebeu.
@@ -98,12 +99,18 @@ internal sealed class RefreshHandler(
                     denial = await recovery.ConsumeAndVerifyAsync(token, candidate.Key!, command.Client, now, cancellationToken);
                 }
 
+                if (denial == RecoveryDenials.ChallengeExpired)
+                {
+                    // É o aparelho, com a prova certa, que chegou tarde: nada sai daqui, e ele pede outro desafio.
+                    return new RefreshResult(RefreshStatus.Conflict);
+                }
+
                 if (denial is not null)
                 {
                     await recovery.RevokeFamilyForReuseAsync(token, now, command.Client, denial, cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
                     await recovery.NotifyFamilyRevokedAsync(token);
-                    return new RefreshResult(RefreshStatus.Unauthenticated);
+                    return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: token.RevokedReason ?? denial);
                 }
 
                 token = candidate.Successor!;
@@ -112,7 +119,8 @@ internal sealed class RefreshHandler(
             case RefreshDecision.Conflict:
                 return new RefreshResult(RefreshStatus.Conflict);
             case RefreshDecision.Expired:
-                return new RefreshResult(RefreshStatus.Unauthenticated);
+                return new RefreshResult(
+                    RefreshStatus.Unauthenticated, EndReason: await recovery.ExpiryReasonAsync(token, policy, cancellationToken));
         }
 
         // O papel entra no JWT novo e a conta revogada não renova: o dono troca de papel ou revoga sem esperar o refresh vencer.
@@ -123,7 +131,7 @@ internal sealed class RefreshHandler(
             .SingleOrDefaultAsync(cancellationToken);
         if (account is null || account.DisabledAt is not null || account.PausedAt is not null)
         {
-            return new RefreshResult(RefreshStatus.Unauthenticated);
+            return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: SessionEndReasons.AccountUnavailable);
         }
 
         // O teto absoluto sai da data do primeiro token da família: não há coluna própria para ele.
@@ -132,7 +140,7 @@ internal sealed class RefreshHandler(
             .MinAsync(t => t.CreatedAt, cancellationToken);
         if (policy.FamilyExpired(now, familyStartedAt))
         {
-            return new RefreshResult(RefreshStatus.Unauthenticated);
+            return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: SessionEndReasons.AbsoluteLimit);
         }
 
         var (secret, newHash) = SecretTokens.Generate();

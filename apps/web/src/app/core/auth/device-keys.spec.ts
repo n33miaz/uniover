@@ -17,7 +17,8 @@ class MemoryStore implements DeviceKeyStore {
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
-  const padded = text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4);
+  const padded =
+    text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4);
   return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
 }
 
@@ -118,15 +119,43 @@ describe('WebCryptoDeviceKeys', () => {
     expect(await keys.sign('x')).not.toBeNull();
   });
 
-  it('gives no signature when there is no key, and none when the store fails', async () => {
+  it('gives no signature when there is no key', async () => {
+    const keys = new WebCryptoDeviceKeys(new MemoryStore());
+    expect(await keys.sign('x')).toBeNull();
+    expect(await keys.hasKey()).toBe(false);
+  });
+
+  it('never reads a store that failed as a device without a key (WebKit drops the connection on resume)', async () => {
     const store = new MemoryStore();
     const keys = new WebCryptoDeviceKeys(store);
-    expect(await keys.sign('x')).toBeNull();
-    expect(await keys.hasKey()).toBe(false);
+    await (await keys.create())!.commit();
+    const read = store.read;
 
-    store.read = () => Promise.reject(new Error('IndexedDB indisponível'));
-    expect(await keys.sign('x')).toBeNull();
-    expect(await keys.hasKey()).toBe(false);
+    store.read = () => Promise.reject(new Error('Connection to Indexed Database server lost'));
+    await expect(keys.hasKey()).rejects.toThrow('server lost');
+    await expect(keys.sign('x')).rejects.toThrow('server lost');
+
+    store.read = read;
+    expect(await keys.hasKey()).toBe(true);
+    expect(await keys.sign('x')).not.toBeNull();
+  });
+
+  it('gives up on a store that never answers, so it cannot hold the renewal or the sign-in', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = new MemoryStore();
+      const keys = new WebCryptoDeviceKeys(store);
+      const pending = (await keys.create())!;
+      store.read = () => new Promise(() => undefined);
+      store.write = () => new Promise(() => undefined);
+
+      const read = expect(keys.hasKey()).rejects.toThrow();
+      const write = expect(pending.commit()).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(3_000);
+      await Promise.all([read, write]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('gives no key when the browser has no WebCrypto', async () => {

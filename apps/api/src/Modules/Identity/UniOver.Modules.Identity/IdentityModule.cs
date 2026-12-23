@@ -107,6 +107,7 @@ public static class IdentityModule
         services.AddSingleton<TotpKeyProvider>();
         services.AddSingleton<AccessTokenIssuer>();
         services.AddSingleton<AuthCookieWriter>();
+        services.AddSingleton<SessionEndLog>();
         services.AddScoped<LoginAuditWriter>();
         services.AddScoped<UserAccessNotifier>();
 

@@ -43,7 +43,8 @@ internal sealed record RefreshChallengeResult(
     RefreshChallengeStatus Status,
     string? Challenge = null,
     Guid FamilyId = default,
-    int ExpiresInSeconds = 0);
+    int ExpiresInSeconds = 0,
+    string? EndReason = null);
 
 /// <summary>
 /// Primeiro passo da recuperação. Apresentar aqui um token já girado equivale a apresentá-lo ao refresh: sem direito à
@@ -64,13 +65,13 @@ internal sealed class RefreshChallengeHandler(
         var hash = SecretTokens.Hash(command.Secret);
         if (hash is null)
         {
-            return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated);
+            return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated, EndReason: RecoveryDenials.MissingOrUnknown(command.Secret));
         }
 
         var token = await db.RefreshTokens.SingleOrDefaultAsync(t => t.TokenHash == hash, cancellationToken);
         if (token is null)
         {
-            return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated);
+            return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated, EndReason: SessionEndReasons.UnknownToken);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -78,12 +79,13 @@ internal sealed class RefreshChallengeHandler(
         await db.Entry(token).ReloadAsync(cancellationToken);
         if (db.Entry(token).State == EntityState.Detached)
         {
-            return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated);
+            return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated, EndReason: SessionEndReasons.UnknownToken);
         }
 
         if (await recovery.EndedByPauseAsync(token, cancellationToken) is { } paused)
         {
-            return new RefreshChallengeResult(paused ? RefreshChallengeStatus.Paused : RefreshChallengeStatus.Unauthenticated);
+            return new RefreshChallengeResult(
+                paused ? RefreshChallengeStatus.Paused : RefreshChallengeStatus.Unauthenticated, EndReason: RevokeReasons.GuestPaused);
         }
 
         var now = time.GetUtcNow();
@@ -94,7 +96,9 @@ internal sealed class RefreshChallengeHandler(
             case RefreshDecision.Conflict:
                 return new RefreshChallengeResult(RefreshChallengeStatus.Conflict);
             case RefreshDecision.Expired:
-                return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated);
+                return new RefreshChallengeResult(
+                    RefreshChallengeStatus.Unauthenticated,
+                    EndReason: await recovery.ExpiryReasonAsync(token, policy, cancellationToken));
         }
 
         var candidate = await recovery.CheckAsync(token, now, policy, cancellationToken);
@@ -103,7 +107,7 @@ internal sealed class RefreshChallengeHandler(
             await recovery.RevokeFamilyForReuseAsync(token, now, command.Client, denial, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             await recovery.NotifyFamilyRevokedAsync(token);
-            return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated);
+            return new RefreshChallengeResult(RefreshChallengeStatus.Unauthenticated, EndReason: token.RevokedReason ?? denial);
         }
 
         var challenge = await recovery.IssueChallengeAsync(token, now, policy, cancellationToken);
@@ -129,6 +133,7 @@ internal static class RefreshChallengeEndpoint
         HttpContext http,
         RefreshChallengeHandler handler,
         AuthCookieWriter cookies,
+        SessionEndLog ends,
         CancellationToken cancellationToken)
     {
         if (!IdentityProblems.HasClientHeader(http.Request))
@@ -137,7 +142,12 @@ internal static class RefreshChallengeEndpoint
         }
 
         http.Request.Cookies.TryGetValue(AuthCookieWriter.RefreshCookieName, out var secret);
-        var result = await handler.HandleAsync(new RefreshCommand(secret, ClientInfo.From(http)), cancellationToken);
+        var client = ClientInfo.From(http);
+        var result = await handler.HandleAsync(new RefreshCommand(secret, client), cancellationToken);
+        if (result.Status is RefreshChallengeStatus.Unauthenticated or RefreshChallengeStatus.Paused)
+        {
+            ends.Write(result.EndReason, client);
+        }
 
         switch (result.Status)
         {

@@ -30,13 +30,20 @@ export interface PendingDeviceKey {
  * Chave do aparelho. A cada entrada (senha, convite, QR) nasce um par ECDSA P-256 **não exportável**, guardado no
  * IndexedDB: nem um script da página copia a chave privada, só pede assinaturas. Sem suporte (ou com o armazenamento
  * apagado) tudo devolve `null` e a sessão segue como antes, sem recuperação (o reuso do refresh revoga).
+ *
+ * Não conseguir LER o armazenamento não é o mesmo que não ter chave: ao voltar da suspensão o WebKit derruba a conexão do
+ * IndexedDB (bugs 197050, 273827 e 309386), às vezes até a página recarregar. `hasKey` e `sign` rejeitam nesse caso, e quem
+ * chama tenta de novo depois em vez de tratar o aparelho como outro.
  */
 export interface DeviceKeys {
   /** Par novo para a sessão que está para nascer; `null` sem suporte. Nada é guardado antes do `commit`. */
   create(): Promise<PendingDeviceKey | null>;
-  /** Há uma chave guardada? Sem ela não há como provar nada. */
+  /** Há uma chave guardada? Sem ela não há como provar nada. Rejeita se o armazenamento falhou ou não respondeu. */
   hasKey(): Promise<boolean>;
-  /** Assina a mensagem com a chave guardada (lida a cada chamada, nunca de memória); `null` se não há chave ou falha. */
+  /**
+   * Assina a mensagem com a chave guardada (lida a cada chamada, nunca de memória); `null` se não há chave ou ela não
+   * assina. Rejeita se o armazenamento falhou ou não respondeu.
+   */
   sign(message: string): Promise<string | null>;
 }
 
@@ -59,6 +66,17 @@ export const DEVICE_KEYS = new InjectionToken<DeviceKeys>('DEVICE_KEYS', {
 const DB_NAME = 'uniover-device';
 const STORE = 'keys';
 const RECORD = 'refresh-proof';
+
+/** Quanto se espera pelo IndexedDB: no WebKit um pedido pode nunca voltar, e a renovação espera sob o bloqueio entre abas. */
+const STORE_TIMEOUT_MS = 3_000;
+
+function withDeadline<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Device key store timed out')), STORE_TIMEOUT_MS);
+  });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
 
 function base64Url(bytes: ArrayBuffer | Uint8Array): string {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -89,8 +107,7 @@ export class IndexedDbKeyStore implements DeviceKeyStore {
     const db = await openDb();
     try {
       const stored = (await request(db.transaction(STORE).objectStore(STORE).get(RECORD))) as
-        | StoredDeviceKey
-        | undefined;
+        StoredDeviceKey | undefined;
       return stored?.privateKey && stored.spki ? stored : null;
     } finally {
       db.close();
@@ -127,7 +144,7 @@ export class WebCryptoDeviceKeys implements DeviceKeys {
       const spki = base64Url(await crypto.subtle.exportKey('spki', pair.publicKey));
       return {
         publicKey: spki,
-        commit: () => this.store.write({ privateKey: pair.privateKey, spki }),
+        commit: () => withDeadline(this.store.write({ privateKey: pair.privateKey, spki })),
       };
     } catch {
       return null;
@@ -135,11 +152,11 @@ export class WebCryptoDeviceKeys implements DeviceKeys {
   }
 
   async hasKey(): Promise<boolean> {
-    return (await this.read()) !== null;
+    return (await withDeadline(this.store.read())) !== null;
   }
 
   async sign(message: string): Promise<string | null> {
-    const stored = await this.read();
+    const stored = await withDeadline(this.store.read());
     if (!stored) return null;
     try {
       // O WebCrypto devolve ECDSA já em r||s (IEEE P1363), o formato que a API confere.
@@ -149,14 +166,6 @@ export class WebCryptoDeviceKeys implements DeviceKeys {
         new TextEncoder().encode(message),
       );
       return base64Url(signature);
-    } catch {
-      return null;
-    }
-  }
-
-  private async read(): Promise<StoredDeviceKey | null> {
-    try {
-      return await this.store.read();
     } catch {
       return null;
     }

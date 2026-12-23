@@ -31,11 +31,21 @@ internal static class RecoveryDenials
     /// <summary>Desafio desconhecido, de outra família ou de outro token, ou com nonce errado.</summary>
     public const string ChallengeInvalid = "challenge-invalid";
 
-    /// <summary>Desafio já consumido ou vencido.</summary>
+    /// <summary>Desafio já consumido.</summary>
     public const string ChallengeReplayed = "challenge-replayed";
+
+    /// <summary>
+    /// Desafio vencido sem uso, com a assinatura certa: a página foi suspensa entre o desafio e a prova. É o único motivo que
+    /// não revoga: só quem tem a chave da família chega aqui, e recebe apenas o convite para pedir outro desafio.
+    /// </summary>
+    public const string ChallengeExpired = "challenge-expired";
 
     /// <summary>A assinatura não confere com a chave da família.</summary>
     public const string BadSignature = "bad-signature";
+
+    /// <summary>O motivo de fim de sessão de um pedido cujo cookie nem tem a forma de um token.</summary>
+    public static string MissingOrUnknown(string? secret) =>
+        string.IsNullOrEmpty(secret) ? SessionEndReasons.NoCookie : SessionEndReasons.UnknownToken;
 }
 
 /// <summary>Resultado das condições que não dependem da prova: o sucessor e a chave, ou o motivo da recusa.</summary>
@@ -150,7 +160,8 @@ internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWri
     /// <summary>
     /// Consome o desafio apresentado (um UPDATE condicional: vale uma vez) e confere a assinatura. Devolve o motivo da
     /// recusa, ou <c>null</c> se a prova vale. O desafio é consumido antes de a assinatura ser conferida: errar custa o
-    /// desafio, e quem erra tem a família revogada.
+    /// desafio, e quem erra tem a família revogada. Um desafio vencido e nunca usado também tem a assinatura conferida: certa,
+    /// o motivo é <see cref="RecoveryDenials.ChallengeExpired"/>, que não revoga; errada, é a de sempre.
     /// </summary>
     public async Task<string?> ConsumeAndVerifyAsync(
         RefreshToken token, RefreshDeviceKey key, ClientInfo client, DateTimeOffset now, CancellationToken cancellationToken)
@@ -178,13 +189,28 @@ internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWri
         var consumed = await db.RefreshRecoveryChallenges
             .Where(c => c.Id == challengeId && c.ConsumedAt == null && c.ExpiresAt > now)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.ConsumedAt, now), cancellationToken);
-        if (consumed != 1)
+        if (consumed != 1 && challenge.ConsumedAt is not null)
         {
             return RecoveryDenials.ChallengeReplayed;
         }
 
         var message = DeviceProof.Message(token.FamilyId, challenge.Id, presented.Nonce);
-        return DeviceProof.Verify(key.PublicKey, message, client.RecoveryProof) ? null : RecoveryDenials.BadSignature;
+        if (!DeviceProof.Verify(key.PublicKey, message, client.RecoveryProof))
+        {
+            return RecoveryDenials.BadSignature;
+        }
+
+        return consumed == 1 ? null : RecoveryDenials.ChallengeExpired;
+    }
+
+    /// <summary>Um token vencido: a pessoa ficou sem usar o app, ou a sessão chegou ao teto absoluto da família.</summary>
+    public async Task<string> ExpiryReasonAsync(RefreshToken token, RefreshPolicy policy, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(policy);
+        var familyId = token.FamilyId;
+        var startedAt = await db.RefreshTokens.Where(t => t.FamilyId == familyId).MinAsync(t => t.CreatedAt, cancellationToken);
+        return policy.FamilyExpired(token.ExpiresAt, startedAt) ? SessionEndReasons.AbsoluteLimit : SessionEndReasons.Expired;
     }
 
     /// <summary>

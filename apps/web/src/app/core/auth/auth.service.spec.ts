@@ -7,7 +7,7 @@ import { SessionState } from '../session/session-state';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi, TokenResponse } from './auth-api';
 import { AuthService, SESSION_CHANNEL } from './auth.service';
-import { DEVICE_KEYS } from './device-keys';
+import { DEVICE_KEYS, WebCryptoDeviceKeys } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
 import { SignOutMark } from './sign-out-mark';
 import { StepUpService } from './step-up/step-up.service';
@@ -356,6 +356,82 @@ describe('AuthService', () => {
       await vi.advanceTimersByTimeAsync(6_000);
 
       expect(api.refresh).toHaveBeenLastCalledWith(undefined);
+    });
+
+    it('when the key store fails on resume it keeps the session and never replays the cookie; the next attempt recovers', async () => {
+      await loseTheResponse();
+      const lost = () => Promise.reject(new Error('Connection to Indexed Database server lost'));
+      const broken = new WebCryptoDeviceKeys({ read: lost, write: lost });
+      deviceKeys.hasKey.mockImplementation(() => broken.hasKey());
+      deviceKeys.sign.mockImplementation((message: string) => broken.sign(message));
+      api.refreshChallenge.mockResolvedValue(CHALLENGE);
+
+      await vi.advanceTimersByTimeAsync(6_000);
+
+      expect(api.refresh).toHaveBeenCalledTimes(1);
+      expect(marked).toBe(true);
+      expect(service().status()).toBe('pending');
+
+      deviceKeys.hasKey.mockResolvedValue(true);
+      deviceKeys.sign.mockResolvedValue('assinatura');
+      api.refresh.mockResolvedValue(tokens('jwt-recovered'));
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(api.refresh).toHaveBeenLastCalledWith({
+        challenge: 'id1.nonce1',
+        proof: 'assinatura',
+      });
+      expect(service().status()).toBe('authenticated');
+    });
+
+    it('when the key store fails but the token never rotated, a plain refresh is still enough', async () => {
+      await loseTheResponse();
+      deviceKeys.hasKey.mockRejectedValue(new Error('no store'));
+      api.refreshChallenge.mockResolvedValue({ challenge: null, familyId: null, expiresIn: 0 });
+      api.refresh.mockResolvedValue(tokens('jwt-1'));
+
+      await vi.advanceTimersByTimeAsync(6_000);
+
+      expect(service().status()).toBe('authenticated');
+    });
+
+    it('a challenge that expired while the page was suspended is asked again at once, and only once', async () => {
+      await loseTheResponse();
+      api.refreshChallenge.mockResolvedValueOnce(CHALLENGE);
+      api.refreshChallenge.mockResolvedValue({ ...CHALLENGE, challenge: 'id2.nonce2' });
+      api.refresh.mockRejectedValueOnce(problem(409, 'refresh-conflict'));
+      api.refresh.mockResolvedValueOnce(tokens('jwt-recovered', 10_000));
+
+      await vi.advanceTimersByTimeAsync(6_000);
+
+      expect(api.refresh).toHaveBeenLastCalledWith({
+        challenge: 'id2.nonce2',
+        proof: 'assinatura',
+      });
+      expect(service().status()).toBe('authenticated');
+
+      marked = true;
+      api.refreshChallenge.mockClear();
+      api.refresh.mockRejectedValue(problem(409, 'refresh-conflict'));
+      expect(await service().renew()).toBe('unavailable');
+      expect(api.refreshChallenge).toHaveBeenCalledTimes(2);
+    });
+
+    it('a page suspended between a 409 and its retry asks before showing the cookie again', async () => {
+      api.refresh.mockRejectedValueOnce(problem(409, 'refresh-conflict'));
+      api.refreshChallenge.mockResolvedValue(CHALLENGE);
+      api.refresh.mockResolvedValue(tokens('jwt-recovered'));
+
+      const done = service().init();
+      await vi.advanceTimersByTimeAsync(250);
+      await done;
+
+      expect(api.refreshChallenge).toHaveBeenCalledTimes(1);
+      expect(api.refresh).toHaveBeenLastCalledWith({
+        challenge: 'id1.nonce1',
+        proof: 'assinatura',
+      });
+      expect(service().status()).toBe('authenticated');
     });
 
     it('concurrent renewals during the recovery share one challenge', async () => {

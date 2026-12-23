@@ -575,6 +575,22 @@ describe('AuthApi', () => {
       expect(headers['X-UniOver-Client']).toBe('web');
     });
 
+    it.each([
+      ['refresh', () => api().refresh()],
+      ['challenge', () => api().refreshChallenge()],
+    ])(
+      'a 401 the API did not write (a proxy, a captive portal) is no answer: %s',
+      async (_, call) => {
+        const page = { status: 401, headers: { 'Content-Type': 'text/html' } };
+        fetchFn.mockResolvedValue(new Response('<html></html>', page));
+        await expect(call()).rejects.toMatchObject({ status: 0 });
+
+        const refusal = { status: 401, headers: { 'Content-Type': 'application/problem+json' } };
+        fetchFn.mockResolvedValue(new Response('{}', refusal));
+        await expect(call()).rejects.toMatchObject({ status: 401 });
+      },
+    );
+
     it('asks for the challenge with a POST that has the client header and no body', async () => {
       fetchFn.mockResolvedValue(
         reply(200, { challenge: 'id.nonce', familyId: 'f', expiresIn: 120 }),

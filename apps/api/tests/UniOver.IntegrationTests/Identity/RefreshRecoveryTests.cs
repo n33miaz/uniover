@@ -436,15 +436,54 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Recovery_WithAChallengeThatExpired_RevokesTheFamily()
+    public async Task Recovery_WhenThePageWasSuspendedPastTheChallenge_KeepsTheSessionAndRecoversWithANewOne()
     {
         await using var scene = await LostResponse.StartAsync(postgres);
         var (challenge, family) = await scene.App.ChallengeAsync(scene.OldSecret);
+
+        // O iPhone suspendeu a página entre o desafio e a prova: ela sai assinada pelo aparelho, mas vencida.
+        scene.App.Time.Advance(TimeSpan.FromMinutes(3));
+        using var late = await scene.App.RefreshWithProofAsync(scene.OldSecret, challenge, scene.Device.Sign(family, challenge));
+
+        late.StatusCode.Should().Be(HttpStatusCode.Conflict, "um desafio vencido não emite sessão, mas a assinatura mostra que é o aparelho");
+        IdentityApp.Cookies(late).Should().BeEmpty("o cookie continua no aparelho para a próxima tentativa");
+        await using (var db = scene.App.Db())
+        {
+            (await db.RefreshTokens.CountAsync(t => t.RevokedAt != null, Ct)).Should().Be(0);
+            (await db.RefreshTokens.CountAsync(Ct)).Should().Be(2, "nenhum token novo saiu do desafio vencido");
+            (await db.LoginAudit.CountAsync(a => a.Event == AuditEvents.RefreshReuseDetected, Ct)).Should().Be(0);
+        }
+
+        using var recovered = await scene.App.RecoverAsync(scene.OldSecret, scene.Device);
+        recovered.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Recovery_WithAnExpiredChallengeSignedByAnotherKey_RevokesTheFamily()
+    {
+        await using var scene = await LostResponse.StartAsync(postgres);
+        var (challenge, family) = await scene.App.ChallengeAsync(scene.OldSecret);
+        using var thief = new TestDevice();
         scene.App.Time.Advance(TimeSpan.FromMinutes(3));
 
-        using var response = await scene.App.RefreshWithProofAsync(scene.OldSecret, challenge, scene.Device.Sign(family, challenge));
+        using var response = await scene.App.RefreshWithProofAsync(scene.OldSecret, challenge, thief.Sign(family, challenge));
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await AssertFamilyRevokedAsync(scene.App, RecoveryDenials.BadSignature);
+    }
+
+    [Fact]
+    public async Task Recovery_ReplayOfASpentProofAfterTheChallengeExpired_StillRevokes()
+    {
+        await using var scene = await LostResponse.StartAsync(postgres);
+        var (challenge, family) = await scene.App.ChallengeAsync(scene.OldSecret);
+        var proof = scene.Device.Sign(family, challenge);
+        (await scene.App.RefreshWithProofAsync(scene.OldSecret, challenge, proof)).StatusCode.Should().Be(HttpStatusCode.OK);
+        scene.App.Time.Advance(TimeSpan.FromMinutes(3));
+
+        using var replay = await scene.App.RefreshWithProofAsync(scene.OldSecret, challenge, proof);
+
+        replay.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         await AssertFamilyRevokedAsync(scene.App, RecoveryDenials.ChallengeReplayed);
     }
 
