@@ -198,6 +198,8 @@ jobs:
         run: bash .github/scripts/install-playwright-browser.test.sh
       - name: Testar a conferência de termos
         run: python3 .github/scripts/check-terms.test.py
+      - name: Test the lock file cooldown
+        run: python3 .github/scripts/uv-lock-cooldown.test.py
       - name: Testar os hooks de commit e o instalador
         run: bash .githooks/commit-msg.test.sh && node --test scripts/install-git-hooks.test.mjs
       - name: Testar a checagem dos ADRs
@@ -370,6 +372,15 @@ jobs:
           python-version: "3.14"
           enable-cache: true
           cache-dependency-glob: apps/agent/uv.lock
+      # Dependabot's cooldown skips transitive releases: a version new in the lock must be at least 7 days old (--days).
+      - name: Check the age of new locked versions
+        if: github.event_name == 'pull_request'
+        working-directory: ${{ github.workspace }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"
+          python3 .github/scripts/uv-lock-cooldown.py "$BASE_SHA"
       - run: uv sync --locked
       - name: Ruff (lint)
         run: uv run ruff check
