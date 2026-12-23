@@ -186,18 +186,24 @@ export class OutboxStore {
     });
   }
 
-  /** Reenvio manual de um item `failed`: volta a `pending`, com a mesma chave, sem contagem de tentativas. */
+  /**
+   * Reenvio manual de um item `failed`: volta a `pending`, sem contagem de tentativas e no mesmo lugar da fila, com um id
+   * novo. O servidor guarda a recusa por chave e a devolveria sem avaliar de novo; `failed` só existe depois de uma
+   * resposta definitiva, então a chave antiga já cumpriu o papel dela. Item sem resposta definitiva não passa por aqui.
+   */
   retry(id: string): Promise<OutboxItem | undefined> {
     return this.mutate(id, async (row) => {
       if (row.status !== 'failed') return undefined;
       const next: OutboxItem = {
         ...row,
+        id: uuidV7(),
         status: 'pending',
         attempts: 0,
         nextAttemptAt: 0,
         lastError: null,
         revision: row.revision + 1,
       };
+      await this.db.outbox.delete(row.id);
       await this.db.outbox.put(next);
       return next;
     });

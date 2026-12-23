@@ -381,9 +381,9 @@ export class SessionRepository {
   /**
    * Reenvia um treino inteiro (o treino e as séries dele) como pedidos **novos**, e tira da fila os pedidos dele que o
    * servidor recusou. É a saída para o caso em que o treino foi recusado (por exemplo, outro aparelho tinha um treino
-   * aberto) e as séries foram recusadas junto: o servidor guarda a recusa por chave, então "tentar de novo" o mesmo item
-   * devolve a recusa antiga mesmo depois de o motivo passar; já um pedido novo chega. O conteúdo é o mesmo que já está
-   * no aparelho, e o servidor aceita o reenvio sem duplicar.
+   * aberto) e as séries foram recusadas junto: o servidor guarda a recusa por chave, então só um pedido com chave nova é
+   * avaliado de novo. Reenvia tudo de uma vez, o treino antes das séries. O conteúdo é o que está no aparelho agora, e o
+   * servidor aceita o reenvio sem duplicar.
    */
   async resendSession(sessionId: string): Promise<ResendResult> {
     const session = await this.db.sessions.get(sessionId);

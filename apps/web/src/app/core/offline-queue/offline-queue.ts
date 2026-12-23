@@ -110,7 +110,7 @@ export class OfflineQueue {
     return updated !== undefined;
   }
 
-  /** Reenvia um item que o servidor recusou. */
+  /** Reenvia um item que o servidor recusou, com uma chave nova (o id do item muda). */
   async retry(id: string): Promise<boolean> {
     const queue = this.current();
     if (!queue) return false;
