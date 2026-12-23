@@ -140,7 +140,7 @@ def test_a_failed_replace_keeps_the_previous_file_intact(
     def failing_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
         raise PermissionError("held")
 
-    monkeypatch.setattr("uniover_agent.adapters.pc_device_store.os.replace", failing_replace)
+    monkeypatch.setattr(os, "replace", failing_replace)
     with pytest.raises(OSError):
         store.save({"new": DeviceRecord("denied", "Outro", 9.0)})
     monkeypatch.undo()
@@ -149,33 +149,42 @@ def test_a_failed_replace_keeps_the_previous_file_intact(
     assert store.load() == {"old": _RECORD}
 
 
-def test_a_failed_temporary_write_keeps_the_previous_file_intact(tmp_path: Path) -> None:
+def _refuse_open(self: Path, *args: object, **kwargs: object) -> None:
+    raise PermissionError("no new files here")
+
+
+def test_a_failed_temporary_write_keeps_the_previous_file_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _path(tmp_path)
     store = JsonDeviceStore(path)
     store.save({"old": _RECORD})
     before = path.read_bytes()
-    path.with_suffix(".tmp").mkdir()  # o nome temporário está ocupado por uma pasta
 
-    with pytest.raises(OSError):
+    with monkeypatch.context() as patch, pytest.raises(OSError):
+        patch.setattr(Path, "open", _refuse_open)
         store.save({"new": DeviceRecord("denied", "Outro", 9.0)})
 
     assert path.read_bytes() == before
     assert store.load() == {"old": _RECORD}
 
 
-def test_a_failed_mark_does_not_set_the_flag_and_a_retry_succeeds(tmp_path: Path) -> None:
+def test_a_failed_mark_does_not_set_the_flag_and_a_retry_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _path(tmp_path)
     store = JsonDeviceStore(path)
     store.save({"k": _RECORD})
-    blocker = path.with_suffix(".tmp")
-    blocker.mkdir()
 
-    with pytest.raises(OSError):
+    def refuse_replace(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        raise PermissionError("held")
+
+    with monkeypatch.context() as patch, pytest.raises(OSError):
+        patch.setattr(os, "replace", refuse_replace)
         store.mark_api_seen()
     assert not store.api_seen()
     assert not JsonDeviceStore(path).api_seen()
 
-    blocker.rmdir()
     store.mark_api_seen()
     assert store.api_seen()
     again = JsonDeviceStore(path)
@@ -207,3 +216,17 @@ def test_the_seen_flag_survives_a_corrupt_file_in_memory_only(tmp_path: Path) ->
 
     assert store.api_seen()  # lido uma vez na criação
     assert not JsonDeviceStore(path).api_seen()
+
+
+def test_saving_leaves_an_existing_temporary_name_alone(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep", encoding="utf-8")
+    path = _path(tmp_path)
+    path.parent.mkdir()
+    os.link(outside, path.with_suffix(".tmp"))
+
+    JsonDeviceStore(path).save({"k": _RECORD})
+
+    assert outside.read_text(encoding="utf-8") == "keep"
+    assert JsonDeviceStore(path).load() == {"k": _RECORD}
+    assert len(list(path.parent.iterdir())) == 2

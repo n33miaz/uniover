@@ -80,9 +80,7 @@ def _installation_result(root: Path) -> CheckResult:  # noqa: PLR0911 - um retor
     if not _VERSION.fullmatch(version):
         return CheckResult(False, "a pasta do agente não tem a marca da versão", critical=True)
     try:
-        probe = root / "logs" / ".escrita"
-        probe.write_text("ok", encoding="ascii")
-        probe.unlink()
+        current_pointer.create_exclusive(root / "logs" / ".escrita", "ok").unlink()
     except OSError:
         return CheckResult(False, "não consigo gravar na pasta de registros")
     try:
@@ -579,8 +577,7 @@ def _may_restart(marker: Path, moment: float) -> bool:
 
 def _mark_restart(marker: Path) -> None:
     try:
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(str(int(time.time())), encoding="ascii")
+        current_pointer.replace_text(marker, str(int(time.time())), encoding="ascii")
     except OSError:
         _log.warning("não consegui anotar o reinício pedido pelo auto-reparo", exc_info=True)
 

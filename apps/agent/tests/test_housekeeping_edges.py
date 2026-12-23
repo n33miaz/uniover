@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ from uniover_agent.adapters import current_pointer as pointer
 from uniover_agent.adapters import housekeeping
 
 from . import conftest
-from .test_current_pointer import NEW, OLD, OLDER, make_slot
+from .test_current_pointer import NEW, OLD, OLDER, link_folder, make_slot
 
 NOW = 1_800_000_000.0
 DAY = housekeeping.STALE_SECONDS
@@ -444,3 +445,47 @@ def test_tidy_on_an_empty_root_is_idempotent_and_leaves_no_staging_folder(tmp_pa
     housekeeping.tidy(tmp_path, now=NOW)
     assert housekeeping.tidy(tmp_path, now=NOW) == []
     assert not (tmp_path / pointer.STAGING_DIR).exists()
+
+
+# ---- links ----
+
+
+@pytest.mark.parametrize("linked", ["runtime", "."])
+def test_tidy_skips_a_linked_folder_with_one_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, linked: str
+) -> None:
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    outside.mkdir()
+    if linked == "runtime":
+        root.mkdir()
+    link_folder(root / linked, outside)
+    (outside / "state.json.tmp").write_text("keep", encoding="utf-8")
+    (outside / "app.new").mkdir()
+    for number in range(housekeeping.KEEP_REJECTED + 2):
+        (outside / f"app.rejected-{number}").mkdir()
+    before = {item.name for item in outside.iterdir()}
+
+    done = housekeeping.tidy(root, now=time.time() + 2 * DAY)
+
+    assert before <= {item.name for item in outside.iterdir()}
+    assert all(action.endswith("criada") for action in done)
+    assert len([r for r in caplog.records if r.levelname == "WARNING"]) == 1
+
+
+@pytest.mark.parametrize("name", ["app.new", "runtime/state.tmp"])
+@pytest.mark.parametrize("dangling", [False, True])
+def test_tidy_removes_only_the_link_of_a_linked_leftover(
+    tmp_path: Path, name: str, dangling: bool
+) -> None:
+    root, outside = tmp_path / "root", tmp_path / "outside"
+    (root / "runtime").mkdir(parents=True)
+    outside.mkdir()
+    (outside / "file.txt").write_text("keep", encoding="utf-8")
+    link_folder(root / name, outside)
+    if dangling:
+        outside.rename(tmp_path / "moved")
+
+    housekeeping.tidy(root, now=time.time() + 2 * DAY)
+
+    assert not os.path.lexists(root / name)
+    assert (tmp_path / ("moved" if dangling else "outside") / "file.txt").is_file()

@@ -16,10 +16,14 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Final
+
+from uniover_agent.adapters.presence_elevation import is_link
 
 _log = logging.getLogger(__name__)
 
@@ -53,6 +57,62 @@ class Pointer:
     previous: Slot | None
     # `False` = nenhum arquivo: é o layout de sempre (`app` + `runtime\venv`).
     explicit: bool = False
+
+
+def linked_level(base: Path, folder: Path) -> Path | None:
+    """The first link among `base` and `folder` (`base` itself or a direct child of it), or `None`.
+
+    The folders above `base` are not checked: the user profile may legitimately be linked. A level
+    that cannot be read counts as a link, so nothing is removed through it."""
+    for level in (base,) if folder == base else (base, folder):
+        try:
+            if is_link(os.lstat(level)):
+                return level
+        except FileNotFoundError, NotADirectoryError:
+            return None
+        except OSError:
+            return level
+    return None
+
+
+def remove_entry(base: Path, item: Path) -> None:
+    """Removes `item`, listed in `base` or in a direct child of it; a link loses only itself."""
+    # Checked again right before each removal, in case the folder was swapped after the listing.
+    linked = linked_level(base, item.parent)
+    if linked is not None:
+        raise OSError(f"folder is a link: {linked}")
+    if item.is_dir() and not is_link(os.lstat(item)):
+        shutil.rmtree(item)
+    else:
+        item.unlink()
+
+
+def create_exclusive(path: Path, text: str, *, encoding: str = "utf-8") -> Path:
+    """Writes `text` to a new file next to `path`, under a name nobody else uses, and returns it."""
+    # Not `tempfile.mkstemp`: on Windows it retries almost forever in a folder that denies writing.
+    temporary = path.with_name(f"{path.name}.{secrets.token_hex(8)}.tmp")
+    created = temporary.open("x")
+    try:
+        # Kept open while writing: Windows then refuses to remove or rename the new file.
+        with created:
+            temporary.write_text(text, encoding=encoding)
+    except BaseException:
+        with suppress(OSError):
+            temporary.unlink()
+        raise
+    return temporary
+
+
+def replace_text(path: Path, text: str, *, encoding: str = "utf-8") -> None:
+    """Writes the whole file at once; a link at `path` is replaced, never written through."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = create_exclusive(path, text, encoding=encoding)
+    try:
+        os.replace(temporary, path)
+    except BaseException:
+        with suppress(OSError):
+            temporary.unlink()
+        raise
 
 
 def base_of(source: Path) -> Path:
@@ -150,10 +210,7 @@ def write(base: Path, pointer: Pointer) -> None:
     body: dict[str, Any] = {"v": 1, "current": _slot_json(base, pointer.current)}
     if pointer.previous is not None:
         body["previous"] = _slot_json(base, pointer.previous)
-    temp = path.with_name(path.name + ".tmp")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp.write_text(json.dumps(body, sort_keys=True), encoding="utf-8")
-    os.replace(temp, path)
+    replace_text(path, json.dumps(body, sort_keys=True))
 
 
 def switch_to(base: Path, target: Slot) -> Pointer:
@@ -196,9 +253,16 @@ def prune(base: Path, *, keep_extra: frozenset[str] = frozenset()) -> list[str]:
         wanted.add(passing)
     done: list[str] = []
     candidates = [(base / STAGING_DIR, False), (base / "runtime", True)]
+    skipped: set[Path] = set()
     for folder, is_runtime in candidates:
+        linked = linked_level(base, folder)
+        if linked is not None:
+            if linked not in skipped:
+                _log.warning("a limpeza pulou a pasta %s: ela é um link", linked)
+                skipped.add(linked)
+            continue
         try:
-            entries = [item for item in folder.iterdir() if item.is_dir()]
+            entries = [i for i in folder.iterdir() if i.is_dir() or is_link(os.lstat(i))]
         except OSError:
             continue
         for item in entries:
@@ -210,7 +274,7 @@ def prune(base: Path, *, keep_extra: frozenset[str] = frozenset()) -> list[str]:
             if not _SHA.fullmatch(name) or name in wanted:
                 continue
             try:
-                shutil.rmtree(item)
+                remove_entry(base, item)
             except OSError:
                 _log.info("não consegui remover a versão antiga %s agora", name[:12])
                 continue
@@ -226,10 +290,7 @@ def write_prepared(base: Path, sha: str) -> None:
     """Marca `sha` como preparada: o supervisor troca para ela assim que puder."""
     path = prepared_path(base)
     slot = Slot(sha, staged_app(base, sha), staged_venv(base, sha))
-    temp = path.with_name(path.name + ".tmp")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp.write_text(json.dumps(_slot_json(base, slot), sort_keys=True), encoding="utf-8")
-    os.replace(temp, path)
+    replace_text(path, json.dumps(_slot_json(base, slot), sort_keys=True))
 
 
 def read_prepared(base: Path) -> Slot | None:
