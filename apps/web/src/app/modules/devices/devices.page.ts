@@ -1,5 +1,13 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  DOCUMENT,
+  DestroyRef,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
@@ -28,6 +36,8 @@ const PC_MODULE = 'module:pc';
 
 /** De quanto em quanto tempo o "Ligado há" é recalculado com a página aberta. */
 export const UPTIME_REFRESH_MS = 30_000;
+/** De quanto em quanto tempo a lista se atualiza sozinha enquanto a página está à vista. */
+export const LIST_REFRESH_MS = 30_000;
 
 /** Agente de uma versão que não sabe fazer o pedido: ele se atualiza sozinho em algumas horas. */
 const outdatedText = () =>
@@ -119,6 +129,7 @@ export class DevicesPage {
   protected readonly message = signal<string | null>(null);
   protected readonly messageIsError = signal(false);
   private readonly uptimeTick = signal(0);
+  private refreshing = false;
   protected readonly dateFormat = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium' });
   /** Curto, para caber na metade da largura do resumo: "18/10, 15:30". */
   protected readonly sinceFormat = new Intl.DateTimeFormat('pt-BR', {
@@ -134,9 +145,12 @@ export class DevicesPage {
 
   constructor() {
     const timer = setInterval(() => this.uptimeTick.update((tick) => tick + 1), UPTIME_REFRESH_MS);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
-    if (this.canManage) void this.load();
-    else if (this.canUnlockOwn()) void this.loadUnlockGate();
+    const destroyRef = inject(DestroyRef);
+    destroyRef.onDestroy(() => clearInterval(timer));
+    if (this.canManage) {
+      void this.load();
+      this.keepFresh(inject(DOCUMENT), destroyRef);
+    } else if (this.canUnlockOwn()) void this.loadUnlockGate();
     if (this.canPairSelf && this.windowsPc) this.installers.load();
     // Assina em vez de ler uma vez: com o app já aberto nesta tela, um novo QR muda só o endereço.
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -504,6 +518,42 @@ export class DevicesPage {
       this.agents.set(await this.api.list());
     } catch {
       this.loadFailed.set(true);
+    }
+  }
+
+  private keepFresh(doc: Document, destroyRef: DestroyRef): void {
+    const refresh = () => {
+      if (doc.visibilityState === 'visible') void this.refresh();
+    };
+    const timer = setInterval(refresh, LIST_REFRESH_MS);
+    doc.addEventListener('visibilitychange', refresh);
+    destroyRef.onDestroy(() => {
+      clearInterval(timer);
+      doc.removeEventListener('visibilitychange', refresh);
+    });
+  }
+
+  /**
+   * Atualiza a lista e os avisos sem esqueleto e sem erro: o que falhar fica como estava. Antes da primeira lista, quem
+   * cuida é `load()`.
+   */
+  private async refresh(): Promise<void> {
+    const agents = this.agents();
+    if (this.refreshing || !agents) return;
+    this.refreshing = true;
+    const alerts = this.alerts();
+    try {
+      await Promise.allSettled([
+        this.api.list().then((next) => {
+          // A lista mudou na tela durante o pedido: a resposta pode ser anterior à mudança.
+          if (this.agents() === agents) this.agents.set(next);
+        }),
+        this.api.alerts().then((next) => {
+          if (this.alerts() === alerts) this.alerts.set(next);
+        }),
+      ]);
+    } finally {
+      this.refreshing = false;
     }
   }
 
