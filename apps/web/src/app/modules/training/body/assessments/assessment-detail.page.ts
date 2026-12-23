@@ -287,6 +287,9 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
         @if (message()) {
           <p class="status" role="status">{{ message() }}</p>
         }
+        @if (exportError()) {
+          <p class="transfer-error" role="alert">{{ exportError() }}</p>
+        }
         @if (previewUrl(); as url) {
           <dialog open class="preview" aria-labelledby="preview-title">
             <div class="preview-bar">
@@ -575,6 +578,7 @@ export class PhysicalAssessmentDetailPage {
   protected readonly docs = signal<AssessmentDocumentInfo[]>([]);
   protected readonly loading = signal(true);
   protected readonly message = signal('');
+  protected readonly exportError = signal('');
   protected readonly transferOpen = signal(false);
   protected readonly transferLoading = signal(false);
   protected readonly transferCheckComplete = signal(false);
@@ -811,12 +815,21 @@ export class PhysicalAssessmentDetailPage {
   protected async export(): Promise<void> {
     const row = this.assessment();
     if (!row) return;
-    const payload = await this.exports.build(row.id);
-    if (!payload) return;
-    this.delivery.download(
-      new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
-      `avaliacao-fisica-${row.assessedOn}.json`,
-    );
+    this.message.set('');
+    this.exportError.set('');
+    try {
+      const payload = await this.exports.build(row.id);
+      if (!payload) return;
+      this.delivery.download(
+        new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+        `avaliacao-fisica-${row.assessedOn}.json`,
+      );
+    } catch {
+      this.exportError.set(
+        $localize`:@@training.assessments.export-failed:Não foi possível salvar o arquivo. A avaliação continua neste aparelho. Com muitas fotos do relatório, ele pode ficar grande demais para o app.`,
+      );
+      return;
+    }
     this.message.set(
       $localize`:@@training.assessments.exported:A avaliação e seus arquivos foram exportados para uma cópia local.`,
     );

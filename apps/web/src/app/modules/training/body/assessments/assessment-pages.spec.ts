@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
+import { BrowserFileDownload } from '../../../../core/download/browser-file-download';
 import { UnsavedWork } from '../../../../core/pwa/unsaved-work';
 import { PhysicalAssessmentRepository } from '../../data/physical-assessments/physical-assessment-repository';
 import { BodyRepository } from '../../data/body/body-repository';
@@ -175,6 +176,38 @@ describe('physical assessment screens', () => {
       return saved;
     });
     expect(documents.map((document) => document.name)).toEqual(['relatorio-sintetico.jpg']);
+  });
+
+  it('tells when the export could not be saved, without the success message', async () => {
+    const kit = await setupScreen([
+      { path: 'treino', data: { title: 'Treino' }, children: TRAINING_ROUTES },
+    ]);
+    const row = await TestBed.inject(PhysicalAssessmentRepository).save({
+      assessedOn: '2026-01-12',
+      measurements: [{ type: 'waist', reportedValue: 81, unit: 'cm', kind: 'measured' }],
+    });
+    const save = vi.spyOn(TestBed.inject(BrowserFileDownload), 'save').mockImplementation(() => {
+      throw new RangeError('too large');
+    });
+    const harness = await kit.harness();
+    await harness.navigateByUrl(`/treino/corpo/avaliacoes/${row.id}`);
+    const detail = harness.routeNativeElement as HTMLElement;
+    const view = { detectChanges: () => harness.detectChanges() };
+    const button = () =>
+      Array.from(detail.querySelectorAll('button')).find((item) =>
+        item.textContent?.includes('Exportar Avaliação'),
+      );
+    await eventually(view, () => expect(button()).toBeDefined());
+
+    button()!.click();
+
+    await eventually(view, () => {
+      expect(detail.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível salvar o arquivo',
+      );
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(detail.textContent).not.toContain('foram exportados');
   });
 
   it('holds automatic reloads while an imported assessment is under review, until it is saved', async () => {
