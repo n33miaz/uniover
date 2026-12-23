@@ -10,6 +10,7 @@ const PUBLIC_SCREENS: readonly string[] = [
   '/redefinir-senha',
   '/conectar',
   '/conhecer',
+  '/instalar',
   '/convite',
   '/videos/compartilhar',
 ];

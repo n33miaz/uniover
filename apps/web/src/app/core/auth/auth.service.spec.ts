@@ -100,6 +100,7 @@ describe('AuthService', () => {
           { path: 'redefinir-senha', component: Blank },
           { path: 'conectar', component: Blank },
           { path: 'conhecer', component: Blank },
+          { path: 'instalar', component: Blank },
           { path: 'compras/convite', loadComponent: () => slowScreen },
           { path: 'lenta', loadComponent: () => slowScreen },
           { path: 'convite/lento', loadComponent: () => slowScreen },
@@ -531,6 +532,7 @@ describe('AuthService', () => {
       '/conectar',
       '/conectar?tenho=1',
       '/conhecer',
+      '/instalar',
     ])('keeps the visitor on %s', async (url) => {
       const router = await arriveUnconfirmed();
       await router.navigateByUrl(url);
