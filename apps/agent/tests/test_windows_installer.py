@@ -46,8 +46,8 @@ def test_the_generated_wrapper_is_ascii_and_recovers_the_uv_and_venv() -> None:
 def test_windows_startup_names_have_one_source_for_install_and_update() -> None:
     names = json.loads(STARTUP_NAMES.read_text(encoding="utf-8"))
     assert names == {
-        "startup_app_name": "UniOver",
-        "scheduled_task_name": "UniOver",
+        "startup_app_name": "uniover",
+        "scheduled_task_name": "uniover",
         "scheduled_task_priority": 1,
     }
     assert names["startup_app_name"] == names["scheduled_task_name"]
@@ -664,12 +664,13 @@ def _run_cleanup(
                 "if ($found.Extent.Text -match '-Recurse') { throw 'nao pode usar -Recurse' }",
                 "Invoke-Expression $found.Extent.Text",
                 "$base = $env:UNIOVER_TEST_BASE",
-                "$startupAppName = 'UniOver'",
+                "$startupAppName = 'uniover'",
                 *(
                     [
                         "function Set-StartupNames {}",
                         "function Stop-Agent {}",
-                        "function Unregister-ScheduledTask {}",
+                        "function Unregister-ScheduledTask { param($TaskName) $TaskName }",
+                        "$taskName = 'uniover'; $previousTaskName = 'UniOver agente'",
                         "function Remove-FirewallRules {}",
                         "$launcher = Join-Path $base 'launcher.ps1'",
                         "$launcherVbs = Join-Path $base 'launcher.vbs'",
@@ -705,6 +706,10 @@ def _run_cleanup(
         creationflags=NO_WINDOW,
     )
     assert result.returncode == 0, result.stderr or result.stdout
+    if uninstall:
+        # A tarefa sai com o nome de hoje e com os antigos; as letras não mudam o nome.
+        gone = {line.lower() for line in result.stdout.splitlines()}
+        assert {"uniover", "uniover agente", "uniover agent"} <= gone
     return programs
 
 
@@ -717,7 +722,12 @@ def test_uninstall_removes_only_owned_tray_shortcuts(tmp_path: Path) -> None:
     owned = (WSCRIPT, _tray_argument(tmp_path / "UniOver", "app", "tools", "tray-open.vbs"))
     outside = (WSCRIPT, _tray_argument(tmp_path / "Other", "app", "tools", "tray-open.vbs"))
     notepad = str(Path(os.environ["SystemRoot"]) / "System32" / "notepad.exe")
-    removed = ["Startup/UniOver.lnk", "UniOver Agente.lnk", "Startup/Saved Label.lnk"]
+    removed = [
+        "Startup/UniOver.lnk",
+        "UniOver Agente.lnk",
+        "UniOver Agent.lnk",
+        "Startup/Saved Label.lnk",
+    ]
     preserved = {
         "UniOver.lnk": (notepad, owned[1]),
         "Startup/UniOver Agente.lnk": outside,
@@ -740,11 +750,17 @@ def test_cleanup_old_startup_shortcuts_removes_only_the_old_tray_links(tmp_path:
         WSCRIPT,
         _tray_argument(base, "app.staging", STAGED_SHA, "tools", "tray-open.vbs"),
     )
-    removed = ["UniOver Agente.lnk", "Startup/UniOver Agente.lnk", "UniOver Antigo.lnk"]
+    removed = [
+        "UniOver Agente.lnk",
+        "Startup/UniOver Agente.lnk",
+        "UniOver Agent.lnk",
+        "UniOver Antigo.lnk",
+    ]
     preserved = ["UniOver.lnk", "Startup/UniOver.lnk", "Outro App.lnk"]
     links = {
         "UniOver Agente.lnk": app,
         "Startup/UniOver Agente.lnk": staged,
+        "UniOver Agent.lnk": app,
         "UniOver Antigo.lnk": app,
     } | dict.fromkeys(preserved, app)
 

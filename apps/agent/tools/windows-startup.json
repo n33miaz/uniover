@@ -1,5 +1,5 @@
 {
-  "startup_app_name": "UniOver",
-  "scheduled_task_name": "UniOver",
+  "startup_app_name": "uniover",
+  "scheduled_task_name": "uniover",
   "scheduled_task_priority": 1
 }

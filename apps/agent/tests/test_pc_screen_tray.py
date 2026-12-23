@@ -613,7 +613,7 @@ async def test_the_tray_tooltip_names_the_viewing_device(
 
     await pc_screen_worker.main()
 
-    assert titles == ["UniOver: tela vista por Celular do escritório"]
+    assert titles == ["uniover: tela vista por Celular do escritório"]
     assert not read_tray_inputs(datetime.now(UTC)).screen_session
 
 
@@ -624,7 +624,7 @@ async def test_a_name_with_only_control_characters_keeps_the_generic_tooltip() -
         current = read_tray_inputs(datetime.now(UTC))
         assert current.screen_session == "b" * 32
         assert current.screen_device_name is None
-        assert view_of(current).title == "UniOver: um aparelho está vendo a tela"
+        assert view_of(current).title == "uniover: um aparelho está vendo a tela"
 
 
 @windows_only

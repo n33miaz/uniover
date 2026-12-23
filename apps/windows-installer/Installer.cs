@@ -10,10 +10,10 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("UniOver")]
-[assembly: AssemblyProduct("UniOver")]
+[assembly: AssemblyTitle(UniOver.Installer.Setup.AppName)]
+[assembly: AssemblyProduct(UniOver.Installer.Setup.AppName)]
 [assembly: AssemblyCompany("UniOver")]
-[assembly: AssemblyDescription("UniOver")]
+[assembly: AssemblyDescription(UniOver.Installer.Setup.AppName)]
 
 namespace UniOver.Installer
 {
@@ -89,7 +89,7 @@ namespace UniOver.Installer
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96f, 96f);
             AutoScaleMode = AutoScaleMode.Dpi;
-            Text = "UniOver";
+            Text = Setup.AppName;
             Icon = LoadIcon(32);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -306,7 +306,7 @@ namespace UniOver.Installer
             if (running && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;
-                MessageBox.Show(this, "A instalação ainda está em andamento. A janela pode ser fechada quando ela terminar.", "UniOver", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "A instalação ainda está em andamento. A janela pode ser fechada quando ela terminar.", Setup.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             base.OnFormClosing(e);
         }

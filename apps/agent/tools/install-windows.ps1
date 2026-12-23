@@ -66,12 +66,12 @@ try {
 catch { }
 $env:PYTHONUTF8 = '1'
 
-$taskName = 'UniOver'
-$startupAppName = 'UniOver'
+$taskName = 'uniover'
+$startupAppName = 'uniover'
 
 function Read-WindowsStartupNames {
     # O supervisor le este arquivo a cada atualizacao: mudar os rotulos nao exige reinstalacao nem UAC.
-    $names = @{ scheduled_task_name = 'UniOver'; startup_app_name = 'UniOver' }
+    $names = @{ scheduled_task_name = 'uniover'; startup_app_name = 'uniover' }
     try {
         $path = Join-Path $source 'tools\windows-startup.json'
         $chosen = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -315,7 +315,7 @@ function Test-OwnProcess($Process, [string]$Base) {
 
 function Stop-Agent {
     # Parar a tarefa e os processos que ela deixou: pasta em uso nao pode ser trocada.
-    foreach ($name in @($taskName, $previousTaskName, 'UniOver agente') | Select-Object -Unique) {
+    foreach ($name in @($taskName, $previousTaskName, 'UniOver agente', 'UniOver Agent', 'UniOver') | Select-Object -Unique) {
         Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
     }
     $mine = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
@@ -1114,7 +1114,7 @@ O que tem aqui (voce nao precisa mexer em nada):
   icons     as figuras dos apps da TV
 
 Se algo nao funcionar, rode de novo o instalador do UniOver.
-Para remover, abra Configuracoes > Aplicativos > Aplicativos instalados, escolha UniOver Agent
+Para remover, abra Configuracoes > Aplicativos > Aplicativos instalados, escolha uniover
 e clique em Desinstalar. Depois, se quiser, apague esta pasta.
 '@
     [System.IO.File]::WriteAllText((Join-Path $base 'LEIA-ME.txt'), $readme, [System.Text.UTF8Encoding]::new($false))
@@ -1142,7 +1142,7 @@ function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
         $programs = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
         $startup = Join-Path $programs 'Startup'
         $oldStartupLabel = Join-Path $base 'runtime\startup-label.txt'
-        $names = @('UniOver Agente', 'UniOver agente')
+        $names = @('UniOver Agente', 'UniOver agente', 'UniOver Agent', 'UniOver')
         if ($IncludeCurrent) { $names += $startupAppName }
         try {
             $saved = [System.IO.File]::ReadAllText($oldStartupLabel, [System.Text.Encoding]::UTF8).Trim()
@@ -1202,7 +1202,7 @@ try { Remove-NetFirewallRule -Name '__RULES__' -ErrorAction Stop; exit 0 } catch
 if ($Uninstall) {
     Set-StartupNames
     Stop-Agent
-    foreach ($name in @($taskName, $previousTaskName, 'UniOver agente') | Select-Object -Unique) {
+    foreach ($name in @($taskName, $previousTaskName, 'UniOver agente', 'UniOver Agent', 'UniOver') | Select-Object -Unique) {
         Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
@@ -1372,7 +1372,7 @@ if ($grants -ccontains 'network-card-power') {
 if ($grants -ccontains 'tv-discovery-firewall') {
     try {
         Get-NetFirewallRule -Name 'UniOver-SSDP-In' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
-        New-NetFirewallRule -Name 'UniOver-SSDP-In' -DisplayName 'UniOver descoberta da TV (SSDP)' -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
+        New-NetFirewallRule -Name 'UniOver-SSDP-In' -DisplayName 'uniover descoberta da TV (SSDP)' -Direction Inbound -Protocol UDP -LocalPort 1900 -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
     }
     catch { $failed = $failed -bor 4 }
 }
@@ -1381,7 +1381,7 @@ $directRule = '__DIRECT_RULE__'
 if ($program -and $grants -ccontains 'direct-channel-firewall') {
     try {
         Get-NetFirewallRule -Name $directRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
-        New-NetFirewallRule -Name $directRule -DisplayName 'UniOver canal direto com o celular' -Direction Inbound -Protocol UDP -Program $program -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
+        New-NetFirewallRule -Name $directRule -DisplayName 'uniover canal direto com o celular' -Direction Inbound -Protocol UDP -Program $program -Action Allow -Profile Private,Domain -RemoteAddress LocalSubnet -ErrorAction Stop | Out-Null
         # Fechar a pergunta do Windows cria um bloqueio, que vence a permissao. Sai so o que o proprio Windows criou (o nome
         # comeca assim) para este programa e que vale em rede privada ou de dominio (4 = so redes publicas).
         foreach ($rule in @(Get-NetFirewallRule -Direction Inbound -Action Block -ErrorAction SilentlyContinue)) {

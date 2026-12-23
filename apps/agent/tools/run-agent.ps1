@@ -4,7 +4,7 @@ param(
     # Pagina mostrada em Aplicativos instalados; a mesma do instalador (install-windows.ps1 -ApiUrl).
     [string]$AboutUrl = 'https://uniover.onrender.com',
     [string]$UninstallKeyName = 'UniOver',
-    [string]$ProductName = 'UniOver Agent'
+    [string]$ProductName = 'uniover'
 )
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
@@ -54,7 +54,7 @@ if ($script:startOpen) {
 
 function Get-WindowsStartupNames {
     # Os dois rotulos vivem no mesmo arquivo que o instalador e o agente Python leem.
-    $names = @{ startup_app_name = 'UniOver'; scheduled_task_name = 'UniOver' }
+    $names = @{ startup_app_name = 'uniover'; scheduled_task_name = 'uniover' }
     try {
         $file = Join-Path $source 'tools\windows-startup.json'
         $chosen = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -1344,6 +1344,11 @@ function Ensure-TrayShortcut {
                 -not (Get-ScheduledTask -TaskName 'UniOver agente' -ErrorAction SilentlyContinue)) { continue }
             New-Item -ItemType Directory -Path $folder -Force | Out-Null
             $path = Join-Path $folder ($name + '.lnk')
+            # Para o Windows, UniOver.lnk e uniover.lnk sao o mesmo arquivo, e gravar por cima mantem as letras antigas.
+            try {
+                Get-ChildItem -LiteralPath $folder -Filter ($name + '.lnk') | Where-Object { $_.Name -cne ($name + '.lnk') } |
+                    ForEach-Object { [System.IO.File]::Move($_.FullName, $path) }
+            } catch { }
             if (Test-Path -LiteralPath $path) {
                 $existing = $shell.CreateShortcut($path)
                 if ($existing.Arguments -eq $wanted -and $existing.TargetPath -like '*wscript.exe') {
@@ -1374,7 +1379,7 @@ function Ensure-TrayShortcut {
         # Limpa todos os nomes anteriores conhecidos, inclusive uma primeira atualizacao sem marcador.
         # So um atalho para o NOSSO tray-open.vbs pode ser removido. No Startup, a preferencia
         # habilitado/desabilitado acompanha o nome novo antes de apagar o antigo.
-        $oldNames = @($oldName, 'UniOver Agente', 'UniOver agente') | Select-Object -Unique
+        $oldNames = @($oldName, 'UniOver Agente', 'UniOver agente', 'UniOver Agent', 'UniOver') | Select-Object -Unique
         foreach ($old in $oldNames) {
             if (-not $old -or $old -ieq $name -or $old -match '[\\/:*?"<>|]') { continue }
             foreach ($folder in @($programs, $startup)) {

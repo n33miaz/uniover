@@ -64,7 +64,7 @@ if ($Smoke) {
     if ($run.ExitCode -ne 0) { throw "--check failed: $([System.IO.File]::ReadAllText($report))" }
     Get-Content -LiteralPath $report
     $details = (Get-Item -LiteralPath $exe).VersionInfo
-    if ($details.ProductName -ne 'UniOver' -or $details.FileVersion -ne "$version.0" -or $details.ProductVersion -ne $version) {
+    if ($details.ProductName -cne 'uniover' -or $details.FileVersion -ne "$version.0" -or $details.ProductVersion -ne $version) {
         throw "file properties: $($details.ProductName) $($details.FileVersion) $($details.ProductVersion)"
     }
     & (Join-Path $PSScriptRoot 'tests\icon-check.ps1') -Exe $exe

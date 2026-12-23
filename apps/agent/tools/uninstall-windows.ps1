@@ -1,4 +1,4 @@
-# Desinstalador do UniOver Agent (Aplicativos instalados do Windows). Somente ASCII.
+# Desinstalador do uniover (Aplicativos instalados do Windows). Somente ASCII.
 # Pergunta Sim/Nao do Windows antes de remover (padrao Nao) e aviso ao terminar. -NoDialogs roda sem janelas.
 # A pasta de dados (configuracao e pareamento) so e apagada com -ForceRemoveFolder.
 # Uma pasta escolhida na instalacao (location.txt) fora da area em que o script apaga fica no disco; o resto sai.
@@ -148,7 +148,7 @@ function Remove-OwnedItems([string]$Folder, [string[]]$Names) {
 }
 
 function Get-StartupNames([string]$Base) {
-    $names = @{ startup_app_name = 'UniOver'; scheduled_task_name = 'UniOver' }
+    $names = @{ startup_app_name = 'uniover'; scheduled_task_name = 'uniover' }
     try {
         $file = Join-Path $Base 'app\tools\windows-startup.json'
         $chosen = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -396,7 +396,8 @@ function Invoke-Uninstall {
     }
     Say "Pasta de instalacao: $base"
     $names = Get-StartupNames $base
-    $taskNames = @($names.scheduled_task_name, 'UniOver', 'UniOver agente') | Select-Object -Unique
+    # Os nomes de hoje e os antigos; `uniover` tambem acha `UniOver`: para o Windows as letras nao mudam o nome.
+    $taskNames = @($names.scheduled_task_name, 'uniover', 'UniOver agente', 'UniOver Agent') | Select-Object -Unique
     foreach ($task in $taskNames) {
         if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
             Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
@@ -416,7 +417,7 @@ function Invoke-Uninstall {
             Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
         }
     }
-    $labels = @($names.startup_app_name, 'UniOver Agente', 'UniOver agente')
+    $labels = @($names.startup_app_name, 'uniover', 'UniOver Agente', 'UniOver agente', 'UniOver Agent')
     try { $labels += [System.IO.File]::ReadAllText((Join-Path $base 'runtime\startup-label.txt'), [System.Text.Encoding]::UTF8).Trim() } catch { }
     Remove-OwnedShortcuts $labels @($base, $anchor)
     # O nome do servico so e lido de uma pasta aceita; nas outras vale o padrao.

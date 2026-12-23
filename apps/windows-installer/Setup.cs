@@ -10,6 +10,8 @@ namespace UniOver.Installer
     public static class Setup
     {
         public const string ProgramName = "uniover.exe";
+        // The one name of the program on Windows: file properties, window title and message box.
+        public const string AppName = "uniover";
 
         public static string Anchor()
         {
