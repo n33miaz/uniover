@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { SessionState } from '../../../core/session/session-state';
 import { CANCELLED } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
 import { FAILURE, FakePcStore, createFakePcStore } from '../pc-test-kit';
@@ -25,7 +26,13 @@ describe('ClipboardPage', () => {
   beforeEach(() => {
     store = createFakePcStore();
     store.capabilities.set(['pc.clipboard.v1', 'pc.clipboard.read.v1']);
-    TestBed.configureTestingModule({ providers: [{ provide: PcStore, useValue: store }] });
+    sessionStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PcStore, useValue: store },
+        { provide: SessionState, useValue: { accountId: () => 'account-a' } },
+      ],
+    });
     fixture = TestBed.createComponent(ClipboardPage);
     fixture.detectChanges();
     root = fixture.nativeElement;
@@ -145,6 +152,63 @@ describe('ClipboardPage', () => {
     type('texto');
     expect(button('read').disabled).toBe(true);
     expect(button('write').disabled).toBe(true);
+  });
+
+  describe('text shared from another app', () => {
+    /** The record the share page writes (`modules/videos/pending-share-storage.ts`): one module never imports another. */
+    const KEY = 'uniover.pc.pending_text';
+
+    function render(record: object): void {
+      sessionStorage.setItem(
+        KEY,
+        JSON.stringify({ accountId: 'account-a', cut: false, timestamp: Date.now(), ...record }),
+      );
+      reopen();
+    }
+    function reopen(): void {
+      fixture.destroy();
+      fixture = TestBed.createComponent(ClipboardPage);
+      fixture.detectChanges();
+      root = fixture.nativeElement;
+    }
+    const alert = () => root.querySelector('[role="alert"]')?.textContent;
+
+    it('fills the box once and sends nothing before a tap', async () => {
+      render({ text: 'texto do celular' });
+      await settle();
+      expect(draft().value).toBe('texto do celular');
+      expect(sessionStorage.getItem(KEY)).toBeNull();
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+      expect(alert()).toBeUndefined();
+
+      button('write').click();
+      await settle();
+      expect(store.writeClipboard).toHaveBeenCalledExactlyOnceWith('texto do celular');
+
+      reopen();
+      expect(draft().value).toBe('');
+    });
+
+    it('says that a text over the limit was cut', () => {
+      render({ text: 'a'.repeat(5000), cut: true });
+      expect(draft().value).toHaveLength(5000);
+      expect(alert()).toContain('é grande demais');
+      expect(alert()).toContain('só o começo');
+      expect(button('write').disabled).toBe(false);
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+    });
+
+    it('blocks a text with control characters and says why', () => {
+      render({ text: 'a\u0000b' });
+      expect(button('write').disabled).toBe(true);
+      expect(alert()).toContain('caracteres não aceitos');
+    });
+
+    it('drops the text of another account', () => {
+      render({ text: 'texto', accountId: 'account-b' });
+      expect(draft().value).toBe('');
+      expect(sessionStorage.getItem(KEY)).toBeNull();
+    });
   });
 
   describe('pasting from the phone', () => {

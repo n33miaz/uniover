@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { SessionState } from '../../../core/session/session-state';
 import type { PcFailure, PcFailureKind } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
 import { PC_CLIPBOARD_MAX, clipboardTextFits } from '../data/pc-types';
+import { takePendingPcText } from '../data/pending-pc-text';
 import { tick } from '../input/haptics';
 
 /**
@@ -30,7 +32,7 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
  * Área de transferência do PC, nos dois sentidos e sempre a pedido: a leitura mostra o texto copiado no PC
  * (com o botão de copiar para o celular), e "Enviar ao PC" põe o texto escrito aqui na área do PC, pronto para colar. Só texto.
  * O que passa por aqui pode ser uma senha: fica só na memória desta tela, nunca é guardado, e some ao sair dela ou em
- * "Limpar". Só existe para um PC que declarou `pc.clipboard.v1`.
+ * "Limpar". O texto compartilhado de outro app só enche a caixa: quem envia é o toque da pessoa. Só existe para um PC que declarou `pc.clipboard.v1`.
  */
 @Component({
   selector: 'app-pc-clipboard-page',
@@ -186,6 +188,18 @@ export class ClipboardPage {
   protected readonly notice = signal<string | null>(null);
   protected readonly error = signal<string | null>(null);
 
+  constructor() {
+    const shared = takePendingPcText(inject(SessionState).accountId());
+    if (!shared) return;
+    this.draft.set(shared.text);
+    if (!shared.cut && clipboardTextFits(shared.text)) return;
+    this.error.set(this.unfitMessage());
+    if (shared.cut) {
+      const cut = $localize`:@@pc.clipboard.shared-cut:Na caixa ficou só o começo dele.`;
+      this.error.update((message) => `${message} ${cut}`);
+    }
+  }
+
   protected async read(): Promise<void> {
     tick();
     this.start();
@@ -229,9 +243,7 @@ export class ClipboardPage {
     }
     if (!clipboardTextFits(text)) {
       this.busy.set(false);
-      this.error.set(
-        $localize`:@@pc.clipboard.paste-unfit:Esse texto não pode ser enviado: é grande demais ou tem caracteres não aceitos.`,
-      );
+      this.error.set(this.unfitMessage());
       if (!this.keepUnsent(text)) this.addNothingSent();
       return;
     }
@@ -264,6 +276,10 @@ export class ClipboardPage {
     if (this.draft() !== '') return false;
     this.draft.set(text);
     return true;
+  }
+
+  private unfitMessage(): string {
+    return $localize`:@@pc.clipboard.paste-unfit:Esse texto não pode ser enviado: é grande demais ou tem caracteres não aceitos.`;
   }
 
   private addNothingSent(): void {

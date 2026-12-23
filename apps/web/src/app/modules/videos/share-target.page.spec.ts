@@ -23,6 +23,9 @@ import { VideoInboxService } from './video-inbox.service';
 @Component({ template: '' })
 class BlankComponent {}
 
+/** The record the PC clipboard page reads (`modules/pc/data/pending-pc-text.ts`): one module never imports another. */
+const PENDING_PC_TEXT_KEY = 'uniover.pc.pending_text';
+
 describe('ShareTargetPage', () => {
   let authStatus: 'anonymous' | 'authenticated' | 'pending';
   let accountRole: 'owner' | 'guest' | null;
@@ -32,12 +35,13 @@ describe('ShareTargetPage', () => {
 
   let harness: RouterTestingHarness;
 
-  async function open(url: string): Promise<void> {
+  async function start(url: string): Promise<void> {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
           { path: 'videos/compartilhar', component: ShareTargetPage },
           { path: 'videos', canMatch: [authGuard], children: VIDEOS_ROUTES },
+          { path: 'pc/area-de-transferencia', component: BlankComponent },
           { path: 'entrar', component: BlankComponent },
           { path: '', component: BlankComponent },
         ]),
@@ -78,6 +82,10 @@ describe('ShareTargetPage', () => {
 
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl(url);
+  }
+
+  async function open(url: string): Promise<void> {
+    await start(url);
     await vi.waitFor(() => {
       harness.detectChanges();
       expect(TestBed.inject(Router).url).not.toContain('/videos/compartilhar');
@@ -92,10 +100,12 @@ describe('ShareTargetPage', () => {
     accountPermissions = null;
     currentAccountId = 'test-account';
     clearPendingShare();
+    sessionStorage.removeItem(PENDING_PC_TEXT_KEY);
   });
 
   afterEach(() => {
     clearPendingShare();
+    sessionStorage.removeItem(PENDING_PC_TEXT_KEY);
   });
 
   it('stashes pending share and redirects to login when anonymous user shares', async () => {
@@ -167,6 +177,8 @@ describe('ShareTargetPage', () => {
     ['title', 'Receita da semana'],
     ['url', 'javascript:alert(1)'],
   ])('says no valid link was found when the shared %s has none', async (field, value) => {
+    accountRole = 'guest';
+    accountPermissions = ['module:tv'];
     await open(`/videos/compartilhar?${field}=${encodeURIComponent(value)}`);
 
     const notice = harness.fixture.nativeElement.querySelector('.notice');
@@ -328,14 +340,15 @@ describe('ShareTargetPage', () => {
 
   it('truncates parameters exceeding MAX_SHARE_PARAM_LENGTH before stashing', async () => {
     authStatus = 'authenticated';
-    accountRole = 'owner';
+    accountRole = 'guest';
+    accountPermissions = ['module:tv'];
 
     const oversized = 'A'.repeat(MAX_SHARE_PARAM_LENGTH + 500);
     const urlSafe = encodeURIComponent(oversized);
     await open(`/videos/compartilhar?text=${urlSafe}&title=${urlSafe}`);
 
     const pending = peekPendingShare();
-    // The authenticated owner flow processes (consumes) the pending share
+    // The authenticated flow processes (consumes) the pending share
     // immediately, so it must be null after navigation completes.
     expect(pending).toBeNull();
     const { clampShareParam } = await import('./share-input-limits');
@@ -354,6 +367,118 @@ describe('ShareTargetPage', () => {
 
     const router = TestBed.inject(Router);
     expect(router.url).toBe('/videos');
+  });
+
+  describe('a text without a link', () => {
+    const TEXT = 'Lista de compras: arroz e feijão';
+    const SHARED = `/videos/compartilhar?text=${encodeURIComponent(TEXT)}&title=Mercado`;
+    const root = () => harness.fixture.nativeElement as HTMLElement;
+    const button = (action: string) =>
+      root().querySelector<HTMLButtonElement>(`button[data-action="${action}"]`);
+    const preview = () => root().querySelector<HTMLTextAreaElement>('textarea');
+
+    async function ask(url = SHARED): Promise<void> {
+      await start(url);
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(button('pc')).not.toBeNull();
+      });
+    }
+
+    it('asks before sending it to the PC, with nothing stored and the text out of the address', async () => {
+      await ask();
+
+      expect(button('pc')?.textContent?.trim()).toBe('Enviar para o PC');
+      expect(button('cancel')?.textContent?.trim()).toBe('Cancelar');
+      expect(preview()?.value).toBe(TEXT);
+      expect(preview()?.readOnly).toBe(true);
+      expect(TestBed.inject(Router).url).toBe('/videos/compartilhar');
+      expect(sessionStorage.length).toBe(0);
+      expect(localStorage.length).toBe(0);
+    });
+
+    it('keeps the text in this tab and opens the PC clipboard page', async () => {
+      await ask();
+      button('pc')!.click();
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/pc/area-de-transferencia'));
+
+      expect(JSON.parse(sessionStorage.getItem(PENDING_PC_TEXT_KEY)!)).toEqual({
+        accountId: 'test-account',
+        text: TEXT,
+        cut: false,
+        timestamp: expect.any(Number),
+      });
+      expect(localStorage.length).toBe(0);
+    });
+
+    it('drops the text on "Cancelar"', async () => {
+      await ask();
+      button('cancel')!.click();
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/'));
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it('stays on the question when the browser does not keep the text', async () => {
+      await ask();
+      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new DOMException('full', 'QuotaExceededError');
+      });
+      button('pc')!.click();
+      harness.detectChanges();
+      setItem.mockRestore();
+
+      expect(root().querySelector('[role="alert"]')?.textContent).toContain('Copie o texto');
+      expect(TestBed.inject(Router).url).toBe('/videos/compartilhar');
+    });
+
+    it('shows markup as plain text', async () => {
+      const markup = '<img src=x onerror=alert(1)>';
+      await ask(`/videos/compartilhar?text=${encodeURIComponent(markup)}`);
+      expect(preview()?.value).toBe(markup);
+      expect(root().querySelector('img')).toBeNull();
+    });
+
+    it('replaces the question when another text is shared to the open page', async () => {
+      await ask();
+      await harness.navigateByUrl('/videos/compartilhar?text=Outro');
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(preview()?.value).toBe('Outro');
+      });
+      expect(TestBed.inject(Router).url).toBe('/videos/compartilhar');
+    });
+
+    it('takes a link shared while the question is open to Videos', async () => {
+      await ask();
+      await harness.navigateByUrl('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fabc');
+      const service = TestBed.inject(VideoInboxService);
+      await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+      expect(TestBed.inject(Router).url).toBe('/videos');
+    });
+
+    it('asks a guest who has the PC module', async () => {
+      accountRole = 'guest';
+      accountPermissions = ['module:pc'];
+      await ask();
+      expect(button('pc')).not.toBeNull();
+    });
+
+    it.each([
+      ['without the PC module', 'guest', ['module:tv']],
+      ['whose permissions are not known yet', 'guest', null],
+    ] as const)('keeps the Videos path for a guest %s', async (_case, role, permissions) => {
+      accountRole = role;
+      accountPermissions = permissions;
+      await open(SHARED);
+      expect(TestBed.inject(Router).url).not.toMatch(/Lista|Mercado|pc/);
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it('never asks when the text has a link', async () => {
+      await open('/videos/compartilhar?text=Veja+https%3A%2F%2Fyoutu.be%2Fabc');
+      expect(TestBed.inject(Router).url).toBe('/videos');
+      expect(sessionStorage.getItem(PENDING_PC_TEXT_KEY)).toBeNull();
+    });
   });
 
   describe('unsafe protocol rejection in share target', () => {
