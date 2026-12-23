@@ -6,6 +6,7 @@ import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fa
 import { routes } from './app.routes';
 import { ApiProblem, networkProblem } from './core/auth/api-problem';
 import { AuthApi } from './core/auth/auth-api';
+import { isPublicScreen } from './core/auth/public-screens';
 import { OFFLINE_DB_FACTORY, OfflineDb } from './core/offline-queue/offline-db';
 import { FakeAccountScope } from './core/offline-queue/queue-test-kit';
 import { AccountScope } from './core/session/account-scope';
@@ -159,6 +160,18 @@ describe('app routes', () => {
     const route = routes.find((candidate) => candidate.path === 'compras/convite');
     expect(route?.canMatch).toBeUndefined();
     expect(route?.canActivate).toBeUndefined();
+  });
+
+  it('lists every screen without a guard as one that needs no session', () => {
+    const open = routes
+      .filter((route) => route.loadComponent && !route.canMatch && !route.canActivate)
+      .map((route) => `/${route.path}`);
+    expect(open).toContain('/convite');
+    // Joining a shopping group needs a session, so that screen asks for sign-in itself.
+    expect(open.filter((path) => !isPublicScreen(path))).toEqual(['/compras/convite']);
+    expect(['/', '/tv', '/ajustes', '/boas-vindas', '/conviteiro'].filter(isPublicScreen)).toEqual(
+      [],
+    );
   });
 
   it('serves the share target route outside the shell and without a guard', async () => {

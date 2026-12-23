@@ -62,6 +62,8 @@ describe('AuthService', () => {
   };
   const stepUp = { confirm: vi.fn() };
   const deviceKeys = { create: vi.fn(), hasKey: vi.fn(), sign: vi.fn() };
+  /** The code of a screen that is still downloading; each test that uses it settles it. */
+  let slowScreen: Promise<typeof Blank>;
   // A marca vive fora do TestBed: recriar o módulo equivale a recarregar a página, e a marca (no localStorage) sobrevive.
   let marked = false;
   const marker = {
@@ -93,6 +95,14 @@ describe('AuthService', () => {
         provideRouter([
           { path: 'entrar', component: Blank },
           { path: 'tv', component: Blank },
+          { path: 'convite', component: Blank },
+          { path: 'recuperar-senha', component: Blank },
+          { path: 'redefinir-senha', component: Blank },
+          { path: 'conectar', component: Blank },
+          { path: 'conhecer', component: Blank },
+          { path: 'compras/convite', loadComponent: () => slowScreen },
+          { path: 'lenta', loadComponent: () => slowScreen },
+          { path: 'convite/lento', loadComponent: () => slowScreen },
           { path: '', component: Blank },
         ]),
         { provide: AuthApi, useValue: api },
@@ -490,6 +500,78 @@ describe('AuthService', () => {
       expect(service().status()).toBe('anonymous');
       expect(session().bearer()).toBeNull();
       expect(router.url).toBe('/entrar?next=%2Ftv');
+    });
+  });
+
+  describe('a refused retry of a session that could not be confirmed', () => {
+    /** The server does not confirm the session on arrival; the next answer is a refusal. */
+    async function arriveUnconfirmed() {
+      api.refresh.mockRejectedValueOnce(problem(503)).mockRejectedValue(problem(401));
+      await service().init();
+      expect(service().status()).toBe('pending');
+      return TestBed.inject(Router);
+    }
+
+    async function retryIsRefused() {
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(api.refresh).toHaveBeenCalledTimes(2);
+      expect(service().status()).toBe('anonymous');
+    }
+
+    it('a refused retry does not take a visitor away from the invitation screen', async () => {
+      const router = await arriveUnconfirmed();
+      await router.navigateByUrl('/convite');
+      await retryIsRefused();
+      expect(router.url).toBe('/convite');
+    });
+
+    it.each([
+      '/recuperar-senha',
+      '/redefinir-senha',
+      '/conectar',
+      '/conectar?tenho=1',
+      '/conhecer',
+    ])('keeps the visitor on %s', async (url) => {
+      const router = await arriveUnconfirmed();
+      await router.navigateByUrl(url);
+      await retryIsRefused();
+      expect(router.url).toBe(url);
+    });
+
+    it('still goes to sign-in from a screen that needs a session', async () => {
+      const router = await arriveUnconfirmed();
+      await router.navigateByUrl('/tv?codigo=BCDF-2345');
+      await retryIsRefused();
+      expect(router.url).toBe('/entrar?next=%2Ftv%3Fcodigo%3DBCDF-2345');
+    });
+
+    it('does not cancel the opening of a public screen that is still downloading', async () => {
+      let arrive!: (screen: typeof Blank) => void;
+      slowScreen = new Promise((resolve) => (arrive = resolve));
+      const router = await arriveUnconfirmed();
+      const opening = router.navigateByUrl('/convite/lento#segredo');
+      await retryIsRefused();
+      arrive(Blank);
+      expect(await opening).toBe(true);
+      expect(router.url).toBe('/convite/lento#segredo');
+    });
+
+    it('goes to sign-in when a screen that needs a session is opening from a public one', async () => {
+      slowScreen = new Promise(() => undefined);
+      const router = await arriveUnconfirmed();
+      await router.navigateByUrl('/conectar');
+      void router.navigateByUrl('/lenta');
+      await retryIsRefused();
+      expect(router.url).toBe('/entrar?next=%2Flenta');
+    });
+
+    it('never carries the fragment of a link to the sign-in address', async () => {
+      slowScreen = new Promise(() => undefined);
+      const router = await arriveUnconfirmed();
+      void router.navigateByUrl('/compras/convite#segredo');
+      await retryIsRefused();
+      expect(router.url).toMatch(/^\/entrar/);
+      expect(router.url).not.toContain('segredo');
     });
   });
 
