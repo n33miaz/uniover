@@ -3,7 +3,13 @@ import { ShoppingActions } from './shopping-actions';
 import { formatDay, formatMoney, formatQuantity } from './shopping-format';
 import { ShoppingItemIcon } from './shopping-item-icon';
 import { ShoppingOpening } from './shopping-opening';
-import { closedPurchases, purchaseLines, type MarketRow, type Purchase } from './shopping-model';
+import {
+  closedPurchases,
+  lineTotal,
+  purchaseLines,
+  type MarketRow,
+  type Purchase,
+} from './shopping-model';
 
 /** O histórico: uma linha por compra fechada (dia, loja, total). Um toque abre o que foi comprado nela. */
 @Component({
@@ -47,11 +53,15 @@ import { closedPurchases, purchaseLines, type MarketRow, type Purchase } from '.
                         }
                       </span>
                       @if (row.unitPrice !== null) {
-                        <span class="money">{{ money(row.unitPrice * row.quantity) }}</span>
+                        <span class="money">{{
+                          money(lineTotal(row.quantity, row.unitPrice))
+                        }}</span>
                       }
                     </li>
                   } @empty {
-                    <li class="hint none" i18n="@@shopping.history.no-items">Sem itens guardados.</li>
+                    <li class="hint none" i18n="@@shopping.history.no-items">
+                      Sem itens guardados.
+                    </li>
                   }
                 </ul>
               }
@@ -67,6 +77,7 @@ import { closedPurchases, purchaseLines, type MarketRow, type Purchase } from '.
   `,
 })
 export class ShoppingHistoryPage {
+  protected readonly lineTotal = lineTotal;
   protected readonly actions = inject(ShoppingActions);
   protected readonly selected = signal<string | null>(null);
   protected readonly history = computed(() => closedPurchases(this.actions.snapshot()));
