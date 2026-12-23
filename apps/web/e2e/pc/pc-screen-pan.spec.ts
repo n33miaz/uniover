@@ -277,8 +277,18 @@ test('the position survives the bottom keys coming and going', async ({ page }) 
   await openImage(page);
   const home = await imageRect(page);
   await drag(page, await emptyPoint(page), 20, 250);
+  expect((await imageRect(page)).y - home.y).toBeCloseTo(250, 0);
+  // Then down to the last place the whole height allows, from the empty part above it.
+  const tall = await frameRect(page);
+  const last = tall.y + tall.height - KEEP_VISIBLE_PX - 5;
+  await drag(
+    page,
+    { x: tall.x + tall.width / 2, y: tall.y + 20 },
+    0,
+    last - (await imageRect(page)).y,
+  );
   const moved = await imageRect(page);
-  expect(moved.y - home.y).toBeCloseTo(250, 0);
+  expect(moved.y).toBeCloseTo(last, 0);
 
   // With the keys on the page the frame is shorter: the image is held inside it.
   await page.getByRole('button', { name: 'Mostrar as teclas' }).click();

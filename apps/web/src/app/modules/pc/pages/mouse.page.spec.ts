@@ -3,6 +3,7 @@ import { provideRouter } from '@angular/router';
 import { PcArmed } from '../data/pc-armed';
 import { PcInput } from '../data/pc-input';
 import { PcPrefs } from '../data/pc-prefs';
+import { PcKeysOpen } from '../ui/pc-bottom-keys-state';
 import { PcStore } from '../data/pc-store';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { LONG_PRESS_MS } from '../input/pad-gesture';
@@ -58,6 +59,14 @@ describe('MousePage', () => {
     }
     return root.querySelector<HTMLButtonElement>(`app-pc-action-bar button[aria-label="${name}"]`)!;
   };
+
+  it('makes room for the corner arrow beside the click buttons while the bottom keys are closed', () => {
+    const buttons = () => root.querySelector('.buttons')!.classList;
+    expect(buttons()).not.toContain('beside-arrow');
+    TestBed.inject(PcKeysOpen).set('mouse', false);
+    fixture.detectChanges();
+    expect(buttons()).toContain('beside-arrow');
+  });
 
   it('never draws the row of keys at rest, in any state of the PC; it comes and goes with the phone keyboard', () => {
     const row = () => root.querySelector('app-pc-action-bar');

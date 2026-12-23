@@ -1,0 +1,227 @@
+/*
+ * The `corner` design: one piece. Closed, it is a round arrow over the bottom left corner of the area above (the top
+ * right one with the phone sideways); open, the same circle has stretched into the row, with the arrow still at its start.
+ * The host only gives the row its room, so the area above follows in the same time and curve; closed, it takes none.
+ */
+:host(.corner) {
+  --pc-slide-ms: 420ms;
+  --pc-glide: cubic-bezier(0.32, 0.72, 0, 1);
+  /* The page takes this and one gap back when the keys are away: here the host itself already has no height. */
+  --pc-arrow-h: 0px;
+  --pc-row: 62px;
+  /* How far the open row passes the sides of the page, the arrow's left side open and closed, and the arrow's room. */
+  --pc-out: 0px;
+  --pc-open-x: 8px;
+  --pc-shut-x: 8px;
+  --pc-lead: 39px;
+  display: block;
+  height: var(--pc-row);
+}
+/* Mouse: the keys stand exactly where the loading shapes were, so the arrow uses the margin of the page. */
+:host(.corner:not(.collapsible)) {
+  --pc-out: 12px;
+  --pc-open-x: -12px;
+  --pc-shut-x: 0px;
+  --pc-lead: 19px;
+  height: calc(var(--pc-row) + var(--space-1));
+}
+@media (max-width: 380px) {
+  :host(.corner) {
+    --pc-lead: 49px;
+  }
+  :host(.corner:not(.collapsible)) {
+    --pc-lead: 27px;
+  }
+}
+/* Closed, only the arrow takes the touch: everything around it still belongs to the area under it. */
+:host(.corner.collapsed) {
+  height: 0;
+  pointer-events: none;
+}
+:host(.corner) .tray {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--pc-row);
+}
+:host(.corner) .pill {
+  position: absolute;
+  bottom: 0;
+  left: calc(-1 * var(--pc-out));
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--pc-out));
+  height: 100%;
+  border: 1px solid var(--a-line);
+  border-radius: 32px;
+  background: var(--a-surface);
+}
+:host(.corner.collapsed) .pill {
+  bottom: 4px;
+  left: calc(var(--pc-shut-x) + 2px);
+  width: 40px;
+  height: 40px;
+}
+:host(.corner) .toggle {
+  --pc-icon: 22px;
+  position: absolute;
+  bottom: 9px;
+  left: var(--pc-open-x);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--a-ink);
+  cursor: pointer;
+}
+:host(.corner.collapsed) .toggle {
+  bottom: 2px;
+  left: var(--pc-shut-x);
+  pointer-events: auto;
+}
+/* Over the image and its black ground the circle is dark in both themes. */
+:host(.corner.collapsible.collapsed) .pill {
+  border-color: rgb(255 255 255 / 0.55);
+  background: rgb(24 31 26 / 0.92);
+}
+:host(.corner.collapsible.collapsed) .toggle {
+  color: #e9efea;
+}
+:host(.corner.collapsible.collapsed) .toggle:focus-visible {
+  outline-color: #e9efea;
+}
+/* The arrow points to where the row opens from and, open, back to the corner. */
+:host(.corner) .turn {
+  display: grid;
+  transform: rotate(-90deg);
+}
+:host(.corner.collapsed) .turn {
+  transform: none;
+}
+
+:host(.corner) .keys {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+}
+/* The keys stay in the middle of the row and only move aside when the arrow needs the room. */
+:host(.corner) .keys::before,
+:host(.corner) .keys::after {
+  content: '';
+  flex: 1 1 0;
+}
+:host(.corner) .keys::before {
+  min-width: var(--pc-lead);
+}
+:host(.corner) .key {
+  flex: 0 1 80px;
+  min-width: var(--tap);
+  min-height: var(--tap);
+}
+:host(.corner) .round {
+  border-color: transparent;
+}
+/* Closed, the row has no box: nothing (the guided tour included) can point at keys that are not there. */
+:host(.corner.collapsed) .keys {
+  visibility: hidden;
+  scale: 0;
+}
+:host(.corner.collapsed) .key {
+  opacity: 0;
+  transform: translateX(-30px) scale(0.7);
+}
+
+/* The phone sideways: a column on the right edge, opening down from the arrow. */
+:host(.corner.side) {
+  width: var(--pc-row);
+  height: 100%;
+}
+:host(.corner.side.collapsed) {
+  width: 0;
+}
+:host(.corner.side) .tray {
+  inset: 4px 0 4px auto;
+  width: var(--pc-row);
+  height: auto;
+}
+:host(.corner.side) .pill {
+  inset: 0 0 auto auto;
+}
+:host(.corner.side.collapsed) .pill {
+  inset: 10px 18px auto auto;
+}
+:host(.corner.side) .toggle {
+  inset: 12px 9px auto auto;
+}
+:host(.corner.side.collapsed) .toggle {
+  inset: 12px 16px auto auto;
+}
+:host(.corner.side) .turn {
+  transform: none;
+}
+:host(.corner.side.collapsed) .turn {
+  transform: rotate(-90deg);
+}
+:host(.corner.side) .keys {
+  flex-direction: column;
+}
+:host(.corner.side) .keys::before {
+  min-width: 0;
+  min-height: 48px;
+}
+:host(.corner.side) .key {
+  flex-basis: 72px;
+  align-content: center;
+}
+:host(.corner.side.collapsed) .key {
+  transform: translateY(-30px) scale(0.7);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :host(.corner) {
+    transition:
+      width var(--pc-slide-ms) var(--pc-glide),
+      height var(--pc-slide-ms) var(--pc-glide),
+      margin-top var(--pc-slide-ms) var(--pc-glide);
+  }
+  :host(.corner) .pill,
+  :host(.corner) .toggle {
+    transition:
+      inset var(--pc-slide-ms) var(--pc-glide),
+      width var(--pc-slide-ms) var(--pc-glide),
+      height var(--pc-slide-ms) var(--pc-glide),
+      color var(--pc-slide-ms),
+      background-color var(--pc-slide-ms),
+      border-color var(--pc-slide-ms);
+  }
+  :host(.corner) .turn {
+    transition: transform var(--pc-slide-ms) var(--pc-glide);
+  }
+  /* The row leaves only after its keys have gone; it is there at once when they come. */
+  :host(.corner.collapsed) .keys {
+    transition:
+      visibility 0s var(--pc-slide-ms),
+      scale 0s var(--pc-slide-ms);
+  }
+  :host(.corner) .key {
+    transition:
+      transform var(--pc-slide-ms) var(--pc-glide),
+      opacity 260ms ease-out;
+  }
+  :host(.corner:not(.collapsed)) .key:nth-child(1) {
+    transition-delay: 40ms;
+  }
+  :host(.corner:not(.collapsed)) .key:nth-child(2) {
+    transition-delay: 80ms;
+  }
+  :host(.corner:not(.collapsed)) .key:nth-child(3) {
+    transition-delay: 120ms;
+  }
+  :host(.corner:not(.collapsed)) .key:nth-child(n + 4) {
+    transition-delay: 160ms;
+  }
+}

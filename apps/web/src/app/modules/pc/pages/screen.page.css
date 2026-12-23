@@ -338,15 +338,16 @@ button:disabled {
 /*
  * The bottom keys put away (`grow`): the screen area grows down to the bottom edge, its rounded bottom going all the way
  * down; the image stays on top. The frame has the same border with the keys shown or put away, so only its height changes,
- * with the keys' slide (at once with reduced motion). The notes under it stay clear of the arrow over the bottom edge.
+ * with the keys' slide (at once with reduced motion). With the corner arrow it fills the free height with the keys open too.
+ * The notes under it stay clear of the arrow over the bottom edge (`under-arrow`).
  */
 .shell {
   --pc-slide-ms: 260ms;
   flex: 1 1 auto;
   min-height: 0;
 }
-.shell.grow:has(> .frame ~ :is(.note, .retry, .action)) {
-  padding-bottom: calc(28px + var(--space-2));
+.shell.under-arrow:has(> .frame ~ :is(.note, .retry, .action)) {
+  padding-bottom: calc(48px + var(--space-2));
 }
 @media (prefers-reduced-motion: no-preference) {
   .shell {

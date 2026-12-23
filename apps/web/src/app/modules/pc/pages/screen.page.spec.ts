@@ -1622,6 +1622,23 @@ describe('Tela do PC (página)', () => {
     expect(light().classList).toContain('sweep');
   });
 
+  it('fills the free height on show with the keys open or closed; only the closed arrow needs room', () => {
+    const { root, fixture } = setup();
+    const shell = () => root.querySelector('.shell')!.classList;
+    fixture.componentRef.setInput('warm', true);
+    fixture.detectChanges();
+    expect(shell()).toContain('grow');
+    expect(shell()).not.toContain('under-arrow');
+    fixture.componentRef.setInput('grow', true);
+    fixture.detectChanges();
+    expect(shell()).toContain('under-arrow');
+    // Lying sideways the image has its own fit.
+    fixture.componentRef.setInput('grow', false);
+    fixture.componentRef.setInput('fit', true);
+    fixture.detectChanges();
+    expect(shell()).not.toContain('grow');
+  });
+
   it('grows the screen area only when the host asks for it', () => {
     const { root, fixture } = setup();
     const shell = () => root.querySelector('.shell')!;
