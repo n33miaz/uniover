@@ -1,4 +1,3 @@
-import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -12,6 +11,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { AccountScope } from '../../core/session/account-scope';
+import { TourMarks } from './tour/tour-marks';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -84,7 +84,7 @@ export class QuickTour {
   readonly days = input(30);
 
   private readonly account = inject(AccountScope);
-  private readonly win = inject(DOCUMENT).defaultView;
+  private readonly marks = inject(TourMarks);
   private readonly info = viewChild<ElementRef<HTMLButtonElement>>('info');
   private readonly key = computed(() => {
     const account = this.account.id();
@@ -98,7 +98,6 @@ export class QuickTour {
   protected readonly currentStep = computed(() =>
     Math.min(this.step(), Math.max(0, this.steps().length - 1)),
   );
-  private readonly seen = new Map<string, number>();
 
   constructor() {
     effect(() => {
@@ -112,18 +111,13 @@ export class QuickTour {
           return;
         }
         const now = Date.now();
-        let seenAt = this.seen.get(key);
-        try {
-          const stored = Number(this.win?.localStorage.getItem(key));
-          if (Number.isFinite(stored) && stored > 0) seenAt = stored;
-          if (seenAt === undefined) this.win?.localStorage.setItem(key, String(now));
-        } catch {
-          // Sem armazenamento, a informação continua disponível enquanto a tela existe.
-        }
+        const stored = Number(this.marks.get(key));
+        const seenAt = Number.isFinite(stored) && stored > 0 ? stored : undefined;
+        // Sem armazenamento, a marca vale enquanto o app estiver aberto.
+        if (seenAt === undefined) this.marks.set(key, String(now));
         this.step.set(0);
         this.available.set(seenAt === undefined || now - seenAt < days * DAY_MS);
         this.opened.set(seenAt === undefined);
-        this.seen.set(key, seenAt ?? now);
       });
     });
   }
