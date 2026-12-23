@@ -68,6 +68,8 @@ PIPE_ACCESS_DUPLEX: Final = 0x3
 FIRST_PIPE_INSTANCE: Final = 0x00080000
 # Modo de bytes, bloqueante, só clientes locais.
 PIPE_REJECT_REMOTE_CLIENTS: Final = 0x8
+# Nomes tentados para um segredo novo antes de desistir.
+SECRET_NAME_TRIES: Final = 5
 # S-1-<autoridade>-<subautoridades>, só dígitos ASCII: nada que feche ou abra uma ACE no SDDL.
 _SID: Final = re.compile(r"S-1-[0-9]{1,13}(?:-[0-9]{1,10}){1,15}")
 
@@ -79,6 +81,19 @@ def data_dir() -> Path:
 
 def secret_path(session: int, folder: Path | None = None) -> Path:
     return (folder or data_dir()) / f"session-{int(session)}.key"
+
+
+def secret_files(session: int, folder: Path | None = None) -> list[tuple[int, Path]]:
+    """Os segredos da sessão na pasta, do mais antigo ao mais novo, com o número de cada um:
+    `session-<sessão>.key` é o 0 e `session-<sessão>-<número>.key` só existe quando um anterior
+    não pôde sair. A ordem vem do número, não da hora do arquivo."""
+    pattern = re.compile(rf"session-{int(session)}(?:-([0-9]{{1,9}}))?\.key")
+    try:
+        entries = list((folder or data_dir()).iterdir())
+    except FileNotFoundError:
+        return []
+    found = ((pattern.fullmatch(path.name), path) for path in entries)
+    return sorted((int(match[1] or 0), path) for match, path in found if match)
 
 
 def secret_sddl(user_sid: str) -> str:
@@ -402,6 +417,7 @@ if sys.platform == "win32":
         (_kernel32.GetCurrentProcessId, (), DWORD),
         (_kernel32.CreateFileW, (_W, DWORD, DWORD, _V, DWORD, DWORD, HANDLE), HANDLE),
         (_kernel32.WaitNamedPipeW, (_W, DWORD), BOOL),
+        (_kernel32.CancelIoEx, (HANDLE, _V), BOOL),
         (_kernel32.GetNamedPipeServerSessionId, (HANDLE, ctypes.POINTER(DWORD)), BOOL),
         (
             _advapi32.GetSecurityInfo,
@@ -600,6 +616,10 @@ if sys.platform == "win32":
                 ):
                     raise EOFError
                 view = view[done.value :]
+
+        def cancel(self) -> None:
+            """De outra thread: a leitura ou a escrita em curso termina com `EOFError`."""
+            _kernel32.CancelIoEx(self.handle, None)
 
         def close(self) -> None:
             _kernel32.CloseHandle(self.handle)
@@ -871,12 +891,30 @@ if sys.platform == "win32":
             _user32.CloseDesktop(handle)
 
     def write_secret(session: int, user_sid: str, folder: Path | None = None) -> bytes:
-        """Um segredo novo por início do ajudante: SYSTEM grava, só o usuário da sessão lê."""
-        path = secret_path(session, folder)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with contextlib.suppress(FileNotFoundError):
-            path.unlink()
+        """Um segredo novo por início do ajudante: SYSTEM grava, só o usuário da sessão lê. Um
+        anterior que outro programa mantém aberto fica na pasta sem valer (o ajudante só aceita o
+        que devolve aqui), e o novo leva um número maior que o de todos os que ficaram."""
+        base = secret_path(session, folder)
+        base.parent.mkdir(parents=True, exist_ok=True)
+        for _number, path in secret_files(session, folder):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                _log.warning("%s em uso por outro programa (erro %s)", path.name, exc.errno)
+        left = secret_files(session, folder)
+        first = left[-1][0] + 1 if left else 0
         value = secrets.token_bytes(SECRET_BYTES)
+        for number in range(first, first + SECRET_NAME_TRIES):
+            path = base.with_name(f"session-{int(session)}-{number}.key") if number else base
+            try:
+                _create_secret(path, user_sid, value)
+                break
+            except OSError:
+                if number == first + SECRET_NAME_TRIES - 1:
+                    raise
+        return value
+
+    def _create_secret(path: Path, user_sid: str, value: bytes) -> None:
         with _security_attributes(secret_sddl(user_sid)) as attributes:
             handle = _kernel32.CreateFileW(
                 str(path), _GENERIC_WRITE, 0, ctypes.byref(attributes), _CREATE_NEW,
@@ -893,7 +931,6 @@ if sys.platform == "win32":
             )
         finally:
             _kernel32.CloseHandle(handle)
-        return value
 
     # --- cliente (agente do usuário) -----------------------------------------------------------
 
@@ -936,7 +973,10 @@ if sys.platform == "win32":
         return channel
 
     def read_secret(session: int, folder: Path | None = None) -> bytes:
-        text = secret_path(session, folder).read_text(encoding="ascii").strip()
+        """O segredo mais novo da sessão: um anterior ainda na pasta já não vale."""
+        found = secret_files(session, folder)
+        path = found[-1][1] if found else secret_path(session, folder)
+        text = path.read_text(encoding="ascii").strip()
         value = bytes.fromhex(text)
         if len(value) != SECRET_BYTES:
             raise ValueError("segredo fora do tamanho")

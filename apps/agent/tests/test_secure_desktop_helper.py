@@ -169,6 +169,65 @@ def test_admitted_session_checks_the_worker_allow_list(
     assert served[0].secure_desktops is allowed
 
 
+def test_a_connection_that_cannot_be_served_gives_its_slot_back(
+    fake_win: _FakeWin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class NoThread:
+        def __init__(self, **_: object) -> None: ...
+
+        def start(self) -> None:
+            raise RuntimeError("can't start new thread")
+
+    slots = threading.BoundedSemaphore(1)
+
+    def admit(*_: object, **__: object) -> None:
+        slots.acquire()
+
+    monkeypatch.setattr(secure_desktop, "admit_peer", admit)
+    monkeypatch.setattr(
+        fake_win, "client_facts", lambda _handle: types.SimpleNamespace(pid=7), raising=False
+    )
+    monkeypatch.setattr(threading, "Thread", NoThread)
+    worker = types.SimpleNamespace(secure_desktops=frozenset({"winlogon"}))
+    limiter = RateLimiter(1.0, 1.0, lambda: 0.0)
+    parts = (b"s" * 32, worker, limiter, limiter, limiter)
+    sid = "S-1-5-21-1-2-3-1001"
+    shared = threading.Lock()
+    secure_desktop._admit(fake_win, 100, 1, sid, AuditCounters(), shared, slots, parts)
+    assert ("close", 100) in fake_win.calls
+    assert slots.acquire(blocking=False)
+
+
+def test_a_failed_close_still_gives_the_slot_back() -> None:
+    def fail() -> None:
+        raise OSError("close")
+
+    def ended(_size: int) -> bytes:
+        raise EOFError
+
+    unused = RateLimiter(1, 1, lambda: 0.0)
+    broker = BrokerSession(
+        b"s" * 32, cast(DesktopPort, None), AuditCounters(), unused, unused, unused
+    )
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    channel = types.SimpleNamespace(read_exact=ended, close=fail)
+    with pytest.raises(OSError, match="close"):
+        secure_desktop._serve(channel, broker, threading.Lock(), slots)
+    assert slots.acquire(blocking=False)
+
+
+def test_helper_logs_why_it_has_no_secret(
+    fake_win: _FakeWin, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def full(*_: object) -> bytes:
+        raise OSError(112, "CreateFile(segredo)")
+
+    monkeypatch.setattr(fake_win, "write_secret", full)
+    assert secure_desktop.run_helper(1, "S-1-5-21-1-2-3-1001") == EXIT_FAILURE
+    assert "segredo da conexão não gravado" in caplog.text
+
+
 def test_helper_refuses_another_session(fake_win: _FakeWin) -> None:
     assert secure_desktop.run_helper(2, "S-1-5-21-1-2-3-1001") == EXIT_FAILURE
     assert fake_win.calls == []

@@ -19,18 +19,28 @@ import threading
 import uuid
 from collections.abc import Iterator
 from ctypes import wintypes
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from uniover_agent.adapters import secure_desktop_windows as win
+from uniover_agent.composition import secure_desktop
+from uniover_agent.composition.system import EXIT_FAILURE
 from uniover_agent.core.pc.secure_desktop import (
     INTEGRITY_MEDIUM,
     NO_SESSION,
     AuditCounters,
+    BrokerSession,
+    DesktopPort,
+    HelperSupervisor,
+    Launch,
     PeerFacts,
+    RateLimiter,
+    Stop,
     admit_peer,
     encode_message,
+    hello_message,
     read_message,
 )
 
@@ -1194,3 +1204,110 @@ def test_client_and_helper_talk_over_the_real_pipe(monkeypatch: pytest.MonkeyPat
         for thread in threads:
             thread.join(timeout=5)
         worker.close()
+
+
+# --- segredo num arquivo que outro programa mantém aberto --------------------------------------
+
+
+@pytest.fixture
+def secrets_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """Um usuário comum não pode dar o arquivo ao SYSTEM: o teste é o dono no lugar dele."""
+    sid = _own_sid()
+    monkeypatch.setattr(win, "secret_sddl", lambda _user: f"O:{sid}G:{sid}D:P(A;;FA;;;{sid})")
+    return tmp_path / "desktop"
+
+
+@windows_only
+def test_a_secret_file_in_use_does_not_stop_the_next_one(secrets_folder: Path) -> None:
+    first = win.write_secret(7, SID, secrets_folder)
+    assert win.read_secret(7, secrets_folder) == first
+    with (secrets_folder / "session-7.key").open("rb"):
+        second = win.write_secret(7, SID, secrets_folder)
+        assert second != first
+        assert win.read_secret(7, secrets_folder) == second
+        with win.secret_files(7, secrets_folder)[-1][1].open("rb"):
+            third = win.write_secret(7, SID, secrets_folder)
+            assert win.read_secret(7, secrets_folder) == third
+            assert third not in {first, second}
+    # Livres outra vez: só sobra o nome de sempre, o único que uma versão anterior lê.
+    last = win.write_secret(7, SID, secrets_folder)
+    assert [path.name for path in secrets_folder.iterdir()] == ["session-7.key"]
+    assert win.read_secret(7, secrets_folder) == last
+
+
+@windows_only
+def test_the_secret_of_another_session_is_left_alone(secrets_folder: Path) -> None:
+    other = win.write_secret(71, SID, secrets_folder)
+    win.write_secret(7, SID, secrets_folder)
+    assert win.read_secret(71, secrets_folder) == other
+
+
+# --- conexões sem pedido e nome já em uso -----------------------------------------------------
+
+
+@windows_only
+@pytest.mark.usefixtures("prefix")
+@pytest.mark.parametrize("greets", [False, True], ids=["before-hello", "after-hello"])
+def test_a_quiet_connection_gives_its_slot_back(
+    monkeypatch: pytest.MonkeyPatch, greets: bool
+) -> None:
+    monkeypatch.setattr(secure_desktop, "HELLO_SECONDS", 60.0 if greets else 0.2, raising=False)
+    monkeypatch.setattr(secure_desktop, "IDLE_SECONDS", 0.2 if greets else 60.0, raising=False)
+    monkeypatch.setattr(secure_desktop, "WATCH_SECONDS", 0.05, raising=False)
+    secret = b"\x11" * 32
+    limiter = RateLimiter(10.0, 10.0, lambda: 0.0)
+    broker = BrokerSession(
+        secret, cast(DesktopPort, None), AuditCounters(), limiter, limiter, limiter
+    )
+    shared, slots = threading.Lock(), threading.BoundedSemaphore(1)
+    slots.acquire()
+    sid = _own_pipe(monkeypatch)
+    session = _own_session()
+    server = win.create_pipe(session, sid, first=True)
+    handle, error = _open(win.pipe_name(session))
+    assert handle is not None, error
+    client = win.PipeChannel(handle)
+    win.accept(server)
+    serving = threading.Thread(
+        target=secure_desktop._serve,
+        args=(win.PipeChannel(server), broker, shared, slots),
+        daemon=True,
+    )
+    serving.start()
+    try:
+        if greets:
+            client.write(encode_message(hello_message(secret)))
+            assert read_message(client.read_exact)[0]["ok"]
+        assert slots.acquire(timeout=5)
+    finally:
+        client.close()
+        serving.join(timeout=5)
+
+
+@windows_only
+@pytest.mark.usefixtures("prefix")
+def test_a_pipe_name_already_in_use_is_logged_and_tried_again(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    sid = _own_pipe(monkeypatch)
+    session = _own_session()
+    monkeypatch.setattr(secure_desktop, "_logging", lambda _name: None)
+    monkeypatch.setattr(win, "drop_privileges", lambda: None)  # o token é o do próprio teste
+    monkeypatch.setattr(win, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(win, "write_secret", lambda *_: b"s" * 32)
+    monkeypatch.setattr(win, "DesktopWorker", lambda *_a, **_k: None)
+    taken = win._kernel32.CreateNamedPipeW(
+        win.pipe_name(session), win.PIPE_ACCESS_DUPLEX, 0, 255, 4096, 4096, 0, None
+    )
+    assert taken not in (None, 0, win.INVALID_HANDLE)
+    try:
+        with caplog.at_level(logging.ERROR, logger=secure_desktop.__name__):
+            assert secure_desktop.run_helper(session, sid) == EXIT_FAILURE
+    finally:
+        win._kernel32.CloseHandle(taken)
+    assert "outro programa já usa o nome do pipe" in caplog.text
+    supervisor = HelperSupervisor()
+    supervisor.launched(Launch(session, sid), 0.0)
+    assert isinstance(supervisor.decide(session, sid, False, 1.0), Stop)
+    supervisor.stopped(1.0, crashed=True)
+    assert supervisor.decide(session, sid, False, supervisor.next_try) == Launch(session, sid)
