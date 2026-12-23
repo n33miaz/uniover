@@ -1,0 +1,7 @@
+# Versions that may enter apps/agent/uv.lock before the cooldown passes, such as a security fix. One entry per package
+# and version; all three fields are required. Remove the entry once the version is older than the cooldown.
+#
+# [[allow]]
+# name = "package"
+# version = "1.2.3"
+# reason = "fixes <advisory id>"
