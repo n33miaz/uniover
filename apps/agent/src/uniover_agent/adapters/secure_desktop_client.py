@@ -131,14 +131,24 @@ class _Link:
         self.key_ids: tuple[str, ...] = ()
 
     def _connect(self) -> Channel | None:
+        """A conexão em uso, ou uma nova. Parada há `RENEW_SECONDS`, ela só sai depois que a nova
+        respondeu ao `hello`: sem a nova (chave ilegível, ajudante sem vaga), segue a que há."""
         now = self._monotonic()
-        if self._channel is not None:
-            if now - self._used_at < RENEW_SECONDS:
-                return self._channel
-            self._drop(0)
-            self._on_session()
+        current = self._channel
+        if current is not None and now - self._used_at < RENEW_SECONDS:
+            return current
         if now < self._blocked_until:
-            return None
+            return current
+        channel = self._open()
+        if channel is None:
+            return current
+        if current is not None:
+            current.close()
+        self._on_session()
+        return channel
+
+    def _open(self) -> Channel | None:
+        """Abre e cumprimenta; só com a resposta a conexão nova toma o lugar da anterior."""
         try:
             channel, secret = self._opener()
         except Exception as exc:
@@ -161,8 +171,8 @@ class _Link:
         self._channel = channel
         self._used_at = self._monotonic()
         self._warned = False
+        self._code = None  # um código só vale na conexão que o pediu
         self.key_ids = _loaded_keys(reply)
-        self._on_session()
         return channel
 
     def _fail(self, message: str) -> None:
