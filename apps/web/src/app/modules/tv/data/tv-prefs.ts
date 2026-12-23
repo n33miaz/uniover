@@ -72,6 +72,8 @@ export interface TvPrefsValue {
   readonly showMedia: boolean;
   readonly showChannel: boolean;
   readonly vibration: boolean;
+  /** A tela do celular segue acesa enquanto o controle da TV está à vista. */
+  readonly keepAwake: boolean;
   /**
    * As páginas do palco além das direções: o teclado numérico e o touchpad. Desligadas de início; como a vibração, são
    * da pessoa neste aparelho e nunca entram na disposição comum (a API da disposição recusa campos que não conhece).
@@ -98,6 +100,7 @@ export interface TvPrefsValue {
 /** As escolhas que ficam com a pessoa e o aparelho, fora do documento comum da disposição. */
 export const TV_PERSONAL_KEYS = [
   'vibration',
+  'keepAwake',
   'showNumbers',
   'showTouchpad',
   'showAppNames',
@@ -140,6 +143,7 @@ const TV_VISUAL_DEFAULTS: Omit<TvPrefsValue, 'name'> = {
   showMedia: true,
   showChannel: true,
   vibration: true,
+  keepAwake: true,
   showNumbers: false,
   showTouchpad: false,
   showAppNames: false,
@@ -196,6 +200,7 @@ function parsePrefs(raw: unknown): TvPrefsValue {
     showMedia: flag(stored['showMedia'], defaults.showMedia),
     showChannel: flag(stored['showChannel'], defaults.showChannel),
     vibration: flag(stored['vibration'], defaults.vibration),
+    keepAwake: flag(stored['keepAwake'], defaults.keepAwake),
     showNumbers: flag(stored['showNumbers'], defaults.showNumbers),
     showTouchpad: flag(stored['showTouchpad'], defaults.showTouchpad),
     showAppNames: flag(stored['showAppNames'], defaults.showAppNames),
@@ -327,6 +332,7 @@ export class TvPrefs {
   readonly showMedia = computed(() => this.value().showMedia);
   readonly showChannel = computed(() => this.value().showChannel);
   readonly vibration = computed(() => this.value().vibration);
+  readonly keepAwake = computed(() => this.value().keepAwake);
   readonly showNumbers = computed(() => this.value().showNumbers);
   readonly showTouchpad = computed(() => this.value().showTouchpad);
   readonly showAppNames = computed(() => this.value().showAppNames);
@@ -670,6 +676,7 @@ function sameAsDefaults(value: TvPrefsValue): boolean {
     value.showMedia === defaults.showMedia &&
     value.showChannel === defaults.showChannel &&
     value.vibration === defaults.vibration &&
+    value.keepAwake === defaults.keepAwake &&
     value.showNumbers === defaults.showNumbers &&
     value.showTouchpad === defaults.showTouchpad &&
     value.showAppNames === defaults.showAppNames &&

@@ -41,11 +41,19 @@ describe('TvPrefs', () => {
     expect(prefs.showMedia()).toBe(true);
     expect(prefs.showChannel()).toBe(true);
     expect(prefs.vibration()).toBe(true);
+    expect(prefs.keepAwake()).toBe(true);
     expect(prefs.startPage()).toBe('last');
     expect(prefs.padSpeed()).toBe('normal');
     expect(prefs.pillLayout()).toBe('sides');
     expect(prefs.customized()).toBe(false);
     expect(localStorage.getItem(accountKey())).toBeNull();
+  });
+
+  it('reads an older stored value without the keep-awake choice as on', () => {
+    localStorage.setItem(accountKey(), JSON.stringify({ vibration: false }));
+    const prefs = fresh();
+    expect(prefs.vibration()).toBe(false);
+    expect(prefs.keepAwake()).toBe(true);
   });
 
   it('keeps every choice for the next visit', () => {
@@ -56,6 +64,7 @@ describe('TvPrefs', () => {
       showMedia: false,
       showChannel: false,
       vibration: false,
+      keepAwake: false,
       startPage: 'numbers',
       padSpeed: 'fast',
       pillLayout: 'row',
@@ -68,6 +77,7 @@ describe('TvPrefs', () => {
       showMedia: false,
       showChannel: false,
       vibration: false,
+      keepAwake: false,
       showNumbers: false,
       showTouchpad: false,
       showAppNames: false,
@@ -86,6 +96,7 @@ describe('TvPrefs', () => {
     expect(again.showMedia()).toBe(false);
     expect(again.showChannel()).toBe(false);
     expect(again.vibration()).toBe(false);
+    expect(again.keepAwake()).toBe(false);
     expect(again.startPage()).toBe('numbers');
     expect(again.padSpeed()).toBe('fast');
     expect(again.pillLayout()).toBe('row');

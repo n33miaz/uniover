@@ -101,6 +101,80 @@ describe('TvPage', () => {
     expect(store.stop).toHaveBeenCalledTimes(1);
   });
 
+  describe('screen wake lock', () => {
+    let release: ReturnType<typeof vi.fn<() => Promise<void>>>;
+    let request: ReturnType<typeof vi.fn<() => Promise<unknown>>>;
+
+    beforeEach(() => {
+      release = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+      request = vi
+        .fn<() => Promise<unknown>>()
+        .mockResolvedValue({ release, addEventListener: () => undefined });
+      Object.defineProperty(navigator, 'wakeLock', { value: { request }, configurable: true });
+      // The page of the outer setup was created before the browser had the API.
+      fixture.destroy();
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'wakeLock');
+    });
+
+    const open = async () => {
+      fixture = TestBed.createComponent(TvPage);
+      root = fixture.nativeElement;
+      await render();
+    };
+
+    it('requests a screen wake lock while a TV remote is shown', async () => {
+      store.tvs.set([makeTv('tv-1')]);
+      await open();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith('screen');
+    });
+
+    it('requests none when the preference is off', async () => {
+      store.tvs.set([makeTv('tv-1')]);
+      TestBed.inject(TvPrefs).set({ keepAwake: false });
+      await open();
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('requests none while there is no TV or the first reading is still loading', async () => {
+      store.tvs.set([]);
+      store.status.set('unconfigured');
+      await open();
+      store.tvs.set([makeTv('tv-1')]);
+      store.status.set('loading');
+      await render();
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('releases it under the help guides and takes it again when they close', async () => {
+      store.tvs.set([makeTv('tv-1')]);
+      await open();
+      await chooseOnTv('Ajuda');
+      expect(release).toHaveBeenCalledTimes(1);
+      root.querySelector<HTMLButtonElement>('app-tv-panel button[aria-label="Fechar"]')!.click();
+      await render();
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it('releases it when the person turns the preference off', async () => {
+      store.tvs.set([makeTv('tv-1')]);
+      await open();
+      TestBed.inject(TvPrefs).set({ keepAwake: false });
+      await render();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases it when the page is left', async () => {
+      store.tvs.set([makeTv('tv-1')]);
+      await open();
+      fixture.destroy();
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('header', () => {
     it('has back and menu on the left, the name TV as the h1 in the middle, and state dot and power on the right', () => {
       const back = root.querySelector('a.back')!;
