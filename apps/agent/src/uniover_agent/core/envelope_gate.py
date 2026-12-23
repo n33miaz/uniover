@@ -19,6 +19,8 @@ from uniover_agent.core.domain import Command
 _ENVELOPE_FILE = "envelope.schema.json"
 _MAX_REPORTED_PATHS = 5
 _UUID_TEXT_LENGTH = 36
+# Os campos do corpo que identificam sessões do canal direto (um id ou uma lista deles).
+_SESSION_FIELDS = ("sessionId", "parentSessionId", "sessionIds")
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +93,20 @@ def _as_uuid(value: object) -> str | None:
         return str(uuid.UUID(value))
     except ValueError:
         return None
+
+
+def _with_canonical_sessions(body: dict[str, Any]) -> dict[str, Any]:
+    """O corpo com os ids de sessão em uma forma só: o núcleo os compara como texto, e o mesmo UUID
+    em maiúsculas seria outra sessão. A API os lê como UUID e aceita esta forma de volta."""
+
+    def canonical(value: object) -> object:
+        if isinstance(value, list):
+            return [canonical(item) for item in value]
+        return _as_uuid(value) or value
+
+    return {
+        name: canonical(value) if name in _SESSION_FIELDS else value for name, value in body.items()
+    }
 
 
 def _location(error: SchemaError) -> list[str]:
@@ -171,7 +187,7 @@ class EnvelopeGate:
         command = Command(
             id=data["id"],
             type=message_type,
-            body=data["body"],
+            body=_with_canonical_sessions(data["body"]),
             correlation_id=data["correlationId"],
             sent_at=data["ts"],
             operation_id=data.get("operationId"),

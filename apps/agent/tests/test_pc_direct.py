@@ -413,7 +413,7 @@ async def test_an_offer_the_peer_cannot_take_is_refused_with_a_stable_code(lab: 
 
     lab.service._factory = broken
     with pytest.raises(DirectRefused) as failed:
-        await lab.open()
+        await lab.open(session="0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02")  # outra oferta, outro id
     assert failed.value.code == REFUSED_FAILED
 
 
@@ -1575,7 +1575,8 @@ async def test_an_offer_that_never_finishes_is_given_up_and_the_next_offer_is_no
         assert lab.service.session_id is None
 
         lab.service._factory = original
-        assert await asyncio.wait_for(lab.open(), 2) == "ANSWER-SDP"
+        following = lab.open(session="0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02")
+        assert await asyncio.wait_for(following, 2) == "ANSWER-SDP"
     finally:
         await lab.aclose()
 
