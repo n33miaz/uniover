@@ -198,9 +198,10 @@ describe('ProgressRepository', () => {
         ...sets('c2', 'C', 'militar', 8, '2026-10-16', {}, 10),
         ...sets('c0', 'C', 'agacha', 3, '2026-10-16', { setType: 'warmup' }, 8),
         // Fora da semana e de treino apagado: não contam.
-        ...sets('x1', 'A', 'supino', 5, '2026-10-19'),
+        ...sets('x1', 'E', 'supino', 5, '2026-10-19'),
       ]);
       await t.trainingDb.sessions.put(session('D', '2026-10-15', { deletedAt: 3 }));
+      await t.trainingDb.sessions.put(session('E', '2026-10-19'));
       await t.trainingDb.sets.bulkPut(sets('d1', 'D', 'supino', 4, '2026-10-15'));
 
       const { week, volume } = await t.repository.weekVolume(at('2026-10-14'), {
@@ -285,6 +286,36 @@ describe('ProgressRepository', () => {
       expect(summary.records).toEqual([
         { exerciseId: 'supino', exerciseName: 'Supino reto', kinds: ['maxWeight', 'oneRepMax'] },
       ]);
+    });
+
+    it('counts a workout that crosses Saturday midnight in the week it started, with all its sets', async () => {
+      const t = setupProgress();
+      await seedExerciseCatalog(t.trainingDb);
+      await t.trainingDb.sessions.bulkPut([
+        session('antes', '2026-10-10'),
+        session('virada', '2026-10-17', { startedAt: at('2026-10-17', 23, 40) }),
+      ]);
+      await t.trainingDb.sets.bulkPut([
+        ...sets('p', 'antes', 'supino', 1, '2026-10-10', { weightKg: 40 }),
+        ...sets('s', 'virada', 'supino', 2, '2026-10-17', { weightKg: 40 }, 23),
+        // A carga nova sai depois da meia-noite: o recorde é do treino, e o treino é da semana de sábado.
+        ...sets('d', 'virada', 'supino', 5, '2026-10-18', { weightKg: 50 }, 0),
+      ]);
+
+      const started = await t.repository.weekSummary({
+        timeZone: SAO_PAULO,
+        now: at('2026-10-17', 12),
+      });
+      const next = await t.repository.weekSummary(OPTIONS);
+
+      expect(started).toMatchObject({ sessions: 1, workingSets: 7, volumeKg: 2 * 400 + 5 * 500 });
+      expect(started.volume.total).toBe(7);
+      expect(started.records.map((record) => record.exerciseId)).toEqual(['supino']);
+      expect(next).toMatchObject({ sessions: 0, workingSets: 0, volumeKg: 0, records: [] });
+      expect(next.volume.total).toBe(0);
+      const options = { timeZone: SAO_PAULO };
+      expect((await t.repository.weekVolume(started.week.start, options)).volume.total).toBe(7);
+      expect((await t.repository.weekVolume(next.week.start, options)).volume.total).toBe(0);
     });
 
     it('is empty in a week without workouts', async () => {
