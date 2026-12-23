@@ -67,6 +67,12 @@ from .pc_unlock_request_v1 import PcUnlockRequestV1Message
 from .pc_unlock_result_v1 import PcUnlockResultV1Message
 from .pc_volume_state_v1 import PcVolumeStateV1Message
 from .pc_volume_v1 import PcVolumeV1Message
+from .prelogon_answer_v1 import PrelogonAnswerV1Message
+from .prelogon_challenge_v1 import PrelogonChallengeV1Message
+from .prelogon_offer_v1 import PrelogonOfferV1Message
+from .prelogon_proof_v1 import PrelogonProofV1Message
+from .prelogon_result_v1 import PrelogonResultV1Message
+from .prelogon_state_v1 import PrelogonStateV1Message
 from .presence_state_v1 import PresenceStateV1Message
 from .tv_adb_rebind_v1 import TvAdbRebindV1Message
 from .tv_app_launch_v1 import TvAppLaunchV1Message
@@ -159,6 +165,12 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "pc.unlock.result.v1": PcUnlockResultV1Message,
     "pc.volume.state.v1": PcVolumeStateV1Message,
     "pc.volume.v1": PcVolumeV1Message,
+    "prelogon.answer.v1": PrelogonAnswerV1Message,
+    "prelogon.challenge.v1": PrelogonChallengeV1Message,
+    "prelogon.offer.v1": PrelogonOfferV1Message,
+    "prelogon.proof.v1": PrelogonProofV1Message,
+    "prelogon.result.v1": PrelogonResultV1Message,
+    "prelogon.state.v1": PrelogonStateV1Message,
     "presence.state.v1": PresenceStateV1Message,
     "tv.adb.rebind.v1": TvAdbRebindV1Message,
     "tv.app.launch.v1": TvAppLaunchV1Message,

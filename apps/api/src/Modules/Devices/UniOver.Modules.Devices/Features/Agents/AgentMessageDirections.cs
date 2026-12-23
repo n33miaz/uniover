@@ -7,7 +7,8 @@ namespace UniOver.Modules.Devices.Features.Agents;
 /// Quem manda cada tipo de mensagem, como o <c>asyncapi.yaml</c> declara (canal de comandos: API para agente;
 /// canal de eventos: agente para API). O agente que manda um tipo que só a API manda (por exemplo uma tecla de
 /// TV) está fora do contrato, mesmo com o formato certo. Tipo novo no contrato precisa entrar numa das duas
-/// listas (ou na do serviço de presença, que tem canal próprio): um teste falha enquanto houver tipo sem direção.
+/// listas (ou nas dos serviços de presença e da tela de entrada, que têm canal próprio): um teste falha enquanto houver
+/// tipo sem direção.
 /// </summary>
 internal static class AgentMessageDirections
 {
@@ -55,6 +56,25 @@ internal static class AgentMessageDirections
     public static FrozenSet<string> FromPresenceService { get; } = new[]
     {
         AgentMessageTypes.PresenceStateV1,
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Tipos que só o serviço da tela de entrada envia, e só pela rota própria (ADR 0046), ainda sem implementação. Os canais
+    /// do agente e da presença os recusam.
+    /// </summary>
+    public static FrozenSet<string> FromPrelogonService { get; } = new[]
+    {
+        AgentMessageTypes.PrelogonStateV1,
+        AgentMessageTypes.PrelogonAnswerV1,
+        AgentMessageTypes.PrelogonChallengeV1,
+        AgentMessageTypes.PrelogonResultV1,
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>Tipos que a API envia só ao serviço da tela de entrada, nunca ao agente (ADR 0046).</summary>
+    public static FrozenSet<string> ToPrelogonService { get; } = new[]
+    {
+        AgentMessageTypes.PrelogonOfferV1,
+        AgentMessageTypes.PrelogonProofV1,
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Tipos que a API envia ao agente.</summary>

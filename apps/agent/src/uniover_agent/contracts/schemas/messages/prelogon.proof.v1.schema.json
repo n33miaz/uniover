@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/prelogon.proof.v1.schema.json",
+  "title": "prelogon.proof.v1",
+  "description": "API para o serviço da tela de entrada: a prova assinada que responde ao código de prelogon.challenge.v1. Tem domínio próprio (`uniover-prelogon-proof-v1`): a prova da tela de bloqueio não vale aqui, nem o contrário. Os bytes estão em secure-desktop/vectors/prelogon-proof.v1.json. O serviço a entrega ao ajudante e responde com prelogon.result.v1. correlationId é nulo.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "prelogon.proof.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "type": "null"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sessionId",
+        "proof"
+      ],
+      "properties": {
+        "sessionId": {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "proof": {
+          "description": "Prova de 99 bytes em hexadecimal minúsculo: versão (1), código (32), janela em segundos (u16 little-endian, de 1 a 120) e assinatura Ed25519 (64).",
+          "type": "string",
+          "pattern": "^01[0-9a-f]{196}$"
+        }
+      }
+    }
+  }
+}

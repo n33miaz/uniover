@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ea1",
+  "type": "prelogon.state.v1",
+  "source": "agent:pc-casa",
+  "target": "api",
+  "ts": "2026-12-23T12:00:00.000Z",
+  "correlationId": null,
+  "body": {
+    "state": "ready",
+    "serviceVersion": "0.80.0+3f2a9c1d4e5b",
+    "text": "exemplo"
+  }
+}

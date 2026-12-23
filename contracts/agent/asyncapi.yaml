@@ -26,6 +26,16 @@ servers:
     variables:
       agentId:
         description: Identificador do agente pareado a que o serviço pertence (ex. pc-casa).
+  api-websocket-prelogon:
+    host: uniover.example.com
+    protocol: wss
+    pathname: /api/v1/devices/agents/{agentId}/prelogon
+    description: >-
+      Canal do serviço da tela de entrada (ADR 0046), separado dos canais do agente e da presença: aceita só a
+      credencial desse serviço e só as mensagens prelogon.*. Ainda sem implementação.
+    variables:
+      agentId:
+        description: Identificador do agente pareado a que o serviço pertence (ex. pc-casa).
   mqtt-futuro:
     host: broker.example.com
     protocol: mqtts
@@ -498,6 +508,54 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/presence.state.v1.schema.json'
+  prelogonCommands:
+    address: uniover/{agentId}/prelogon
+    description: >-
+      API para o serviço da tela de entrada. Só no WebSocket, na rota própria.
+    servers:
+      - $ref: '#/servers/api-websocket-prelogon'
+    parameters:
+      agentId: {}
+    messages:
+      prelogonOffer:
+        name: prelogon.offer.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/prelogon.offer.v1.schema.json'
+      prelogonProof:
+        name: prelogon.proof.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/prelogon.proof.v1.schema.json'
+  prelogonEvents:
+    address: uniover/{agentId}/prelogon
+    description: >-
+      Serviço da tela de entrada para API, no mesmo socket de prelogonCommands.
+    servers:
+      - $ref: '#/servers/api-websocket-prelogon'
+    parameters:
+      agentId: {}
+    messages:
+      prelogonState:
+        name: prelogon.state.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/prelogon.state.v1.schema.json'
+      prelogonAnswer:
+        name: prelogon.answer.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/prelogon.answer.v1.schema.json'
+      prelogonChallenge:
+        name: prelogon.challenge.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/prelogon.challenge.v1.schema.json'
+      prelogonResult:
+        name: prelogon.result.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/prelogon.result.v1.schema.json'
   pcScreenData:
     address: screen
     description: >-
@@ -565,6 +623,48 @@ operations:
     summary: A API recebe do serviço de presença o estado do PC (ligado desde, sessão do usuário e agente no ar).
     messages:
       - $ref: '#/channels/presenceEvents/messages/presenceState'
+  receivePrelogonState:
+    action: receive
+    channel:
+      $ref: '#/channels/prelogonEvents'
+    summary: A API recebe se o PC aceita uma conexão antes do primeiro logon.
+    messages:
+      - $ref: '#/channels/prelogonEvents/messages/prelogonState'
+  sendPrelogonOffer:
+    action: send
+    channel:
+      $ref: '#/channels/prelogonCommands'
+    summary: A API leva a oferta do canal direto à tela de entrada.
+    messages:
+      - $ref: '#/channels/prelogonCommands/messages/prelogonOffer'
+  receivePrelogonAnswer:
+    action: receive
+    channel:
+      $ref: '#/channels/prelogonEvents'
+    summary: A API recebe a resposta à oferta.
+    messages:
+      - $ref: '#/channels/prelogonEvents/messages/prelogonAnswer'
+  receivePrelogonChallenge:
+    action: receive
+    channel:
+      $ref: '#/channels/prelogonEvents'
+    summary: A API recebe o código que a prova precisa assinar.
+    messages:
+      - $ref: '#/channels/prelogonEvents/messages/prelogonChallenge'
+  sendPrelogonProof:
+    action: send
+    channel:
+      $ref: '#/channels/prelogonCommands'
+    summary: A API envia a prova assinada depois da confirmação com a passkey.
+    messages:
+      - $ref: '#/channels/prelogonCommands/messages/prelogonProof'
+  receivePrelogonResult:
+    action: receive
+    channel:
+      $ref: '#/channels/prelogonEvents'
+    summary: A API recebe se a conexão foi liberada.
+    messages:
+      - $ref: '#/channels/prelogonEvents/messages/prelogonResult'
   receiveAgentKeepalive:
     action: receive
     channel:

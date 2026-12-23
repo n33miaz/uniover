@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/prelogon.answer.v1.schema.json",
+  "title": "prelogon.answer.v1",
+  "description": "Serviço da tela de entrada para API: a resposta SDP à oferta do canal direto. correlationId é o id de prelogon.offer.v1 e `sessionId` é o dela. A API a entrega ao app pela rota autenticada e não a guarda.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "prelogon.answer.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sessionId",
+        "sdp"
+      ],
+      "properties": {
+        "sessionId": {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "sdp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384,
+          "description": "A resposta SDP, com a impressão digital DTLS do serviço."
+        }
+      }
+    }
+  }
+}

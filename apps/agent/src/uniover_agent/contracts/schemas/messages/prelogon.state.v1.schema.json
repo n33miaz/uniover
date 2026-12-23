@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/prelogon.state.v1.schema.json",
+  "title": "prelogon.state.v1",
+  "description": "Serviço da tela de entrada para API, só pela rota dele (ADR 0046): diz se o PC aceita agora uma conexão antes do primeiro logon. Sai ao conectar, quando o estado muda e a cada intervalo, como batimento. É a única mensagem que não depende de confirmação. correlationId é nulo.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "prelogon.state.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "type": "null"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "serviceVersion"
+      ],
+      "properties": {
+        "state": {
+          "description": "`ready`: ninguém entrou no Windows e uma conexão pode ser pedida. `connected`: há uma conexão em andamento. `closed`: nenhuma conexão é aceita, e `reason` diz por quê.",
+          "enum": [
+            "ready",
+            "connected",
+            "closed"
+          ]
+        },
+        "reason": {
+          "description": "Só com `closed`. `off`: o modo está desligado no PC. `lock_invalid`: a trava do PC falta ou não vale. `signed_in`: alguém entrou no Windows, mesmo com a sessão desconectada. `unknown`: não deu para saber se alguém entrou, e na dúvida o modo fica fechado. `unavailable`: a tela de entrada não pode ser atendida agora.",
+          "enum": [
+            "off",
+            "lock_invalid",
+            "signed_in",
+            "unknown",
+            "unavailable"
+          ]
+        },
+        "serviceVersion": {
+          "description": "Versão do serviço da tela de entrada, no formato da `serviceVersion` de `presence.state.v1`.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9A-Za-z.+-]+$"
+        }
+      },
+      "if": {
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "const": "closed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": true
+        }
+      },
+      "else": {
+        "properties": {
+          "reason": false
+        }
+      }
+    }
+  }
+}
