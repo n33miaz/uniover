@@ -46,4 +46,40 @@ describe('SyncStatusLine', () => {
     await fixture.whenStable();
     expect(el.querySelector('.error')?.textContent).toContain('1 com erro');
   });
+
+  it('updates when failed changes independently while pending stays constant', async () => {
+    const { fixture, text } = await render({ pending: 2, failed: 1 });
+    expect(text()).toBe('2 ainda não sincronizados · 1 com erro');
+    fixture.componentRef.setInput('failed', 0);
+    await fixture.whenStable();
+    expect(text()).toBe('2 ainda não sincronizados');
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.error')).toBeNull();
+  });
+
+  it('updates when pending changes independently while failed stays constant', async () => {
+    const { fixture, text } = await render({ pending: 1, failed: 0 });
+    expect(text()).toBe('1 ainda não sincronizado');
+    fixture.componentRef.setInput('pending', 0);
+    await fixture.whenStable();
+    expect(text()).toBe('');
+  });
+
+  it('reveals last sync time when failed drops to zero and pending is already zero', async () => {
+    const at = new Date(2026, 9, 18, 14, 5).getTime();
+    const { fixture, text } = await render({ pending: 0, failed: 1, lastSyncAt: at });
+    expect(text()).toBe('1 com erro');
+    fixture.componentRef.setInput('failed', 0);
+    await fixture.whenStable();
+    expect(text()).toBe('sincronizado às 14:05');
+  });
+
+  it('reveals last sync time when pending drops to zero and failed is already zero', async () => {
+    const at = new Date(2026, 9, 18, 14, 5).getTime();
+    const { fixture, text } = await render({ pending: 1, failed: 0, lastSyncAt: at });
+    expect(text()).toBe('1 ainda não sincronizado');
+    fixture.componentRef.setInput('pending', 0);
+    await fixture.whenStable();
+    expect(text()).toBe('sincronizado às 14:05');
+  });
 });
