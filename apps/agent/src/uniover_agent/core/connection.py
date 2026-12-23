@@ -10,6 +10,16 @@ from typing import Any, Final
 
 from uniover_agent.core.diagnostics import DiagnosticsRecorder, describe_exception
 from uniover_agent.core.envelopes import EnvelopeFactory
+from uniover_agent.core.link_swap import (
+    HANDOVER_ACCEPTED_TYPE,
+    RESTART_NOTICE_TYPE,
+    LinkSwap,
+    NewLink,
+    SwappableTransport,
+    api_message_body,
+    close_quietly,
+    discard,
+)
 from uniover_agent.ports import (
     Clock,
     ConnectionReplaced,
@@ -18,6 +28,7 @@ from uniover_agent.ports import (
     HandoverUnsupported,
     NetworkChangeWatcher,
     NetworkChangeWatcherFactory,
+    PolicyViolation,
     ServerRestarting,
     ServerRestartNow,
     Transport,
@@ -73,8 +84,6 @@ STOP_HANDOVER_UNSUPPORTED: Final = "handover_unsupported"
 # vaga): volta a valer a espera de sempre.
 RECANDIDACY_LIMIT: Final = 5
 RECANDIDACY_WINDOW_SECONDS: Final = 60.0
-# A API confirma que promoveu esta conexão (candidata da passagem): só então deixa de ser candidato.
-HANDOVER_ACCEPTED_TYPE: Final = "agent.handover.accepted.v1"
 # Numa queda, a primeira falha vai ao registro; as repetidas viram um resumo de tempos em tempos,
 # para não empurrar para fora do arquivo rotativo o histórico que explica a falha.
 OUTAGE_SUMMARY_SECONDS: Final = 5 * 60.0
@@ -114,6 +123,13 @@ class BackoffPolicy:
     # para uma frota de agentes não bater junta na instância nova.
     restart_now_min: float = 0.2
     restart_now_max: float = 0.5
+    # A troca de conexão que a API pede antes de sair (`api.restart.v1`): intervalo sorteado entre
+    # as tentativas, por quanto tempo tentar, prazo de cada uma e até quando ler a anterior.
+    swap_retry_min: float = 0.3
+    swap_retry_max: float = 0.6
+    swap_window: float = 60.0
+    swap_attempt_timeout: float = 10.0
+    swap_drain: float = 30.0
     # Fração de variação para mais e para menos (0,2 = de 80% a 120%).
     jitter: float = 0.2
     # Prazos de cada passo (ver as constantes acima).
@@ -147,7 +163,7 @@ class Backoff:
 class ConnectionSupervisor:
     """Mantém o canal aberto: conecta, anuncia (`agent.hello.v1`), processa e reconecta."""
 
-    def __init__(  # noqa: PLR0913 - dependências injetadas, todas necessárias
+    def __init__(  # noqa: PLR0913, PLR0915 - dependências injetadas, todas necessárias
         self,
         transport: Transport,
         process_message: Callable[[str | bytes], Awaitable[None]],
@@ -274,6 +290,12 @@ class ConnectionSupervisor:
         self._outage: _Outage | None = None
         # A sessão atual (ou a última) chegou a enviar o `hello`.
         self._established = False
+        # A última sessão durou o bastante para a primeira volta não esperar.
+        self._was_stable = False
+        # A conexão que a próxima sessão assume, já aberta e confirmada, e a anterior, ainda lida.
+        self._adopted: NewLink | None = None
+        self._draining: int | None = None
+        self._drain: asyncio.Task[None] | None = None
 
     @property
     def handover_pending(self) -> bool:
@@ -423,7 +445,10 @@ class ConnectionSupervisor:
             return None
         return seconds
 
-    def _hello(self) -> dict[str, Any]:
+    def _hello(
+        self, instance_id: str | None = None, swap_from: str | None = None
+    ) -> dict[str, Any]:
+        """Com `swap_from`, o anúncio da candidata de uma troca de conexão."""
         declared = self._declared()
         pc_mouse = self._mouse_for(declared)
         uptime_seconds = self._uptime_for_hello()
@@ -440,8 +465,9 @@ class ConnectionSupervisor:
                 os_description=self._os_description,
                 tv=self._tv,
                 update=update,
-                instance_id=self._hello_instance_id(),
-                handover=self._handover_pending,
+                instance_id=instance_id or self._hello_instance_id(),
+                handover=self._handover_pending or swap_from is not None,
+                swap_from=swap_from,
                 pc_mouse=pc_mouse,
                 uptime_seconds=uptime_seconds,
             )
@@ -455,8 +481,9 @@ class ConnectionSupervisor:
                 declared,
                 os_description=self._os_description,
                 tv=self._tv,
-                instance_id=self._hello_instance_id(),
-                handover=self._handover_pending,
+                instance_id=instance_id or self._hello_instance_id(),
+                handover=self._handover_pending or swap_from is not None,
+                swap_from=swap_from,
                 pc_mouse=pc_mouse,
                 uptime_seconds=uptime_seconds,
             )
@@ -498,6 +525,10 @@ class ConnectionSupervisor:
             await asyncio.gather(loop_task, waiter, return_exceptions=True)
             self._stop_requested = None
             self._stop_network_watcher()
+            await self._end_drain()
+            if self._adopted is not None:
+                self._adopted = None
+                await self._drop_link(None)
 
     async def _run(self) -> None:  # noqa: PLR0912, PLR0915 - um ramo por desfecho da sessão
         """Roda até ser cancelado; só devolve (sem erro) para parar de vez (ver `stop_reason`):
@@ -509,7 +540,8 @@ class ConnectionSupervisor:
         """
         while True:
             try:
-                await self._session()
+                if await self._session():
+                    continue  # a conexão nova já está de pé: nada caiu
             except CredentialRejected:
                 _log.error(REVOKED_MESSAGE)
                 self.stop_reason = STOP_CREDENTIAL_REJECTED
@@ -518,11 +550,7 @@ class ConnectionSupervisor:
                 # Rara e limitada (espera longa, parada por disputa): sempre vai ao registro.
                 self._note_loss("outra instância deste agente assumiu a conexão")
                 if self._recandidate():
-                    wait = (
-                        self._policy.restart_now_min
-                        + (self._policy.restart_now_max - self._policy.restart_now_min)
-                        * self._random()
-                    )
+                    wait = self._soon()
                     _log.warning(
                         "tiraram esta execução do lugar antes de ela virar a dona; volto como "
                         "candidata da passagem em %.1f s",
@@ -545,10 +573,7 @@ class ConnectionSupervisor:
                 await self._sleep(wait)
                 continue
             except ServerRestartNow as exc:
-                wait = (
-                    self._policy.restart_now_min
-                    + (self._policy.restart_now_max - self._policy.restart_now_min) * self._random()
-                )
+                wait = self._soon()
                 _log.log(
                     self._note_loss(f"a API pediu reconectar já ({exc})"),
                     "conexão perdida após %.1f s: a API pediu reconectar já (%s); volto em %.1f s",
@@ -589,6 +614,8 @@ class ConnectionSupervisor:
             except TransportError as exc:
                 level = self._note_loss(str(exc))
                 _log.log(level, "conexão perdida após %.1f s: %s", self._last_session_seconds, exc)
+                if isinstance(exc, PolicyViolation):
+                    self._was_stable = False  # a API recusou esta conexão: vale a espera comum
                 await self._note_failure(exc, unexpected=False)
             except Exception as exc:
                 # Nada que o laço não preveja pode matar o agente: PC ligado há horas e agente fora
@@ -608,9 +635,20 @@ class ConnectionSupervisor:
                     "conexão encerrada pelo servidor após %.1f s",
                     self._last_session_seconds,
                 )
-            delay = self._backoff.next_delay(self._recent_connection_cap())
+            if self._was_stable:
+                # Caiu de repente depois de muito tempo de pé: a primeira volta é logo.
+                delay = self._soon()
+            else:
+                delay = self._backoff.next_delay(self._recent_connection_cap())
             _log.log(level, "reconectando em %.1f s", delay)
             await self._sleep_for_reconnect(delay)
+
+    def _between(self, low: float, high: float) -> float:
+        return low + (high - low) * self._random()
+
+    def _soon(self) -> float:
+        """A volta mais curta, sorteada para uma frota de agentes não bater junta na API."""
+        return self._between(self._policy.restart_now_min, self._policy.restart_now_max)
 
     def _recandidate(self) -> bool:
         """A candidata da passagem foi tirada do lugar antes de ser dona: vale voltar já a ser
@@ -721,34 +759,29 @@ class ConnectionSupervisor:
         except TimeoutError:
             raise TransportError(f"{what} passou de {seconds:.0f} s") from None
 
-    async def _session(self) -> None:
+    async def _session(self) -> bool:
+        """Uma conexão, do começo ao fim. `True`: outra, já confirmada, tomou o lugar dela."""
         started: float | None = None
-        tasks: list[asyncio.Task[None]] = []
+        tasks: list[asyncio.Task[Any]] = []
+        adopted, self._adopted = self._adopted, None
+        swap = self._link_swap()
+        searching: asyncio.Task[NewLink | None] | None = None
+        swapped = False
         self._generation += 1
         mine = self._generation
         self._established = False
         try:
-            await self._open()
+            if adopted is None:
+                await self._open()
             started = self._clock.monotonic()
-            # Numa queda, quem avisa a volta é `_note_recovery`, depois do `hello`.
-            _log.log(logging.INFO if self._outage is None else logging.DEBUG, "conectado")
-            await self._bounded(
-                self._transport.send(self._hello()), self._policy.send_timeout, "o envio do hello"
-            )
-            self._last_connected_at = self._clock.monotonic()
-            self._hello_done = True
-            self._in_session = True
-            self._established = True
-            self._note_recovery()
-            if self._on_connected is not None:
-                await self._bounded(
-                    self._on_connected(),
-                    self._policy.on_connected_timeout,
-                    "o anúncio depois da conexão",
-                )
+            await self._begin(announce=adopted is None)
             keepalive = asyncio.create_task(self._send_keepalives(mine), name="keepalive")
-            reader = asyncio.create_task(self._read(mine), name="reader")
+            early = adopted.early if adopted is not None else ()
+            reader = asyncio.create_task(self._read(mine, swap, early), name="reader")
             tasks = [keepalive, reader]
+            if swap is not None:
+                searching = asyncio.create_task(swap.run(), name="link-swap")
+                tasks.append(searching)
             watcher: asyncio.Task[None] | None = None
             network = self._network_changed
             if network is not None and self._liveness is not None:
@@ -759,19 +792,15 @@ class ConnectionSupervisor:
                 )
                 tasks.append(watcher)
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            if reader.done():
-                reader.result()
-                return
-            if watcher is not None and watcher.done():
-                watcher.result()  # sobe `NetworkMoved`: o canal ficou na rota velha
-                return
-            # O batimento acabou antes da leitura: não consegue mais enviar. A leitura pode estar
-            # parada num canal meio morto, então a sessão termina aqui (o `finally` cancela a
-            # leitura e fecha o canal, com prazo) e o laço reconecta.
-            failure = keepalive.exception()
-            if failure is not None:
-                _log.warning("o batimento não saiu (%s); reconecto", type(failure).__name__)
-                raise failure
+            if swap is not None and searching is not None:
+                link = await self._confirmed_link(swap, searching, reader)
+                if link is not None:
+                    await self._switch_to(link, reader, mine)
+                    tasks.remove(reader)
+                    swapped = True
+                    return True
+            self._raise_loss(keepalive, reader, watcher)
+            return False
         finally:
             self._in_session = False
             # Antes de tudo: o que ficar para trás (ignorando o cancelamento) sai por conta própria.
@@ -779,11 +808,131 @@ class ConnectionSupervisor:
             await self._stop(tasks)
             if started is not None:
                 self._last_session_seconds = max(0.0, self._clock.monotonic() - started)
-                if self._last_session_seconds >= self._policy.stable_after:
-                    self._backoff.reset()
-            await self._close_channel()
-            if self._on_disconnected is not None:
-                self._on_disconnected()
+            self._was_stable = (
+                started is not None and self._last_session_seconds >= self._policy.stable_after
+            )
+            if self._was_stable:
+                self._backoff.reset()
+            if not swapped:
+                await self._drop_link(searching)
+
+    async def _drop_link(self, searching: asyncio.Task[NewLink | None] | None) -> None:
+        """A conexão caiu, e não foi trocada: fecha o canal e avisa o resto do agente."""
+        if searching is not None:
+            await discard(searching, self._policy.close_timeout)
+        await self._close_channel()
+        if self._on_disconnected is not None:
+            self._on_disconnected()
+
+    async def _begin(self, *, announce: bool) -> None:
+        """O começo de uma sessão com o canal aberto. `announce`: o `hello` ainda não foi enviado
+        (numa troca de conexão, a candidata já o enviou)."""
+        if announce:
+            # Numa queda, quem avisa a volta é `_note_recovery`, depois do `hello`.
+            _log.log(logging.INFO if self._outage is None else logging.DEBUG, "conectado")
+            await self._bounded(
+                self._transport.send(self._hello()), self._policy.send_timeout, "o envio do hello"
+            )
+        self._last_connected_at = self._clock.monotonic()
+        self._hello_done = True
+        self._in_session = True
+        self._established = True
+        self._note_recovery()
+        if self._on_connected is not None:
+            await self._bounded(
+                self._on_connected(),
+                self._policy.on_connected_timeout,
+                "o anúncio depois da conexão",
+            )
+
+    @staticmethod
+    def _raise_loss(
+        keepalive: asyncio.Task[None],
+        reader: asyncio.Task[None],
+        watcher: asyncio.Task[None] | None,
+    ) -> None:
+        """Levanta o motivo do fim da sessão; não levanta nada quando o servidor fechou limpo."""
+        if reader.done():
+            reader.result()
+            return
+        if watcher is not None and watcher.done():
+            watcher.result()  # sobe `NetworkMoved`: o canal ficou na rota velha
+            return
+        # O batimento acabou antes da leitura: não consegue mais enviar. A leitura pode estar
+        # parada num canal meio morto, então a sessão termina aqui (o `finally` dela cancela a
+        # leitura e fecha o canal, com prazo) e o laço reconecta.
+        failure = keepalive.exception() if keepalive.done() else None
+        if failure is not None:
+            _log.warning("o batimento não saiu (%s); reconecto", type(failure).__name__)
+            raise failure
+
+    def _link_swap(self) -> LinkSwap | None:
+        """Só com um transporte que sustenta duas conexões, e nunca no meio da passagem de versão
+        (a candidatura dela usa a mesma rota)."""
+        if self._handover_pending or not isinstance(self._transport, SwappableTransport):
+            return None
+        policy = self._policy
+        return LinkSwap(
+            self._transport,
+            self._hello,
+            self._clock,
+            lambda: self._between(policy.swap_retry_min, policy.swap_retry_max),
+            window=policy.swap_window,
+            attempt_timeout=policy.swap_attempt_timeout,
+            close_timeout=policy.close_timeout,
+        )
+
+    async def _confirmed_link(
+        self, swap: LinkSwap, searching: asyncio.Task[NewLink | None], reader: asyncio.Task[None]
+    ) -> NewLink | None:
+        """A conexão nova, se confirmada. Se a atual acabou com uma tentativa em curso, espera só
+        por ela; uma credencial revogada não espera nada."""
+        if reader.done() and isinstance(reader.exception(), CredentialRejected):
+            return None
+        if not searching.done():
+            if not swap.attempting:
+                return None
+            swap.last_attempt = True
+            self._expect(self._policy.swap_attempt_timeout + self._policy.close_timeout)
+            await asyncio.wait({searching})
+        link = searching.result()
+        if (
+            link is None
+            and reader.done()
+            and isinstance(reader.exception(), HandoverRequested | ConnectionReplaced)
+        ):
+            # A nossa candidata foi promovida, mas a confirmação não chegou: quem tirou esta conexão
+            # do lugar fomos nós, e o agente reconecta em vez de encerrar ou esperar.
+            raise ServerRestartNow("a troca de conexão não se completou")
+        return link
+
+    async def _switch_to(self, link: NewLink, reader: asyncio.Task[None], mine: int) -> None:
+        """Passa a usar `link`. A anterior segue lida até a API a fechar, com prazo."""
+        await self._end_drain()
+        assert isinstance(self._transport, SwappableTransport)  # noqa: S101 - ver `_link_swap`
+        old = self._transport.adopt(link.transport)
+        self._adopted = link
+        self._draining = mine
+        self._drain = asyncio.create_task(self._drain_old(old, reader), name="link-drain")
+        _log.info("conexão trocada sem queda: a nova está de pé")
+
+    async def _drain_old(self, old: Transport, reader: asyncio.Task[None]) -> None:
+        try:
+            await asyncio.wait({reader}, timeout=self._policy.swap_drain)
+            if reader.done() and isinstance(reader.exception(), CredentialRejected):
+                _log.error(REVOKED_MESSAGE)
+                self.request_stop(STOP_CREDENTIAL_REJECTED)
+        finally:
+            self._draining = None
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+            await close_quietly(old, self._policy.close_timeout)
+
+    async def _end_drain(self) -> None:
+        drain, self._drain = self._drain, None
+        if drain is not None:
+            drain.cancel()
+            await asyncio.gather(drain, return_exceptions=True)
 
     def _network_settle(self) -> float:
         span = NETWORK_SETTLE_MAX_SECONDS - NETWORK_SETTLE_MIN_SECONDS
@@ -877,12 +1026,22 @@ class ConnectionSupervisor:
                 raise NetworkMoved("a rede mudou e o canal com a API parou de responder")
             _log.info("a rede mudou e o canal com a API segue de pé")
 
-    async def _read(self, generation: int) -> None:
+    async def _read(
+        self, generation: int, swap: LinkSwap | None, early: Sequence[str | bytes] = ()
+    ) -> None:
+        for raw in early:
+            await self._receive(raw, swap)
         async for raw in self._transport.incoming():
-            if generation != self._generation:
+            if generation not in (self._generation, self._draining):
                 return
-            if self._take_handover_accepted(raw):
-                continue
+            await self._receive(raw, swap)
+
+    async def _receive(self, raw: str | bytes, swap: LinkSwap | None) -> None:
+        notice = api_message_body(raw, RESTART_NOTICE_TYPE)
+        if notice is not None:
+            if swap is not None:
+                swap.notice(notice)
+        elif not self._take_handover_accepted(raw):
             await self._process(raw)
 
     def _take_handover_accepted(self, raw: str | bytes) -> bool:
@@ -912,7 +1071,7 @@ class ConnectionSupervisor:
                 self._on_handover_accepted()
         return True
 
-    async def _stop(self, tasks: list[asyncio.Task[None]]) -> None:
+    async def _stop(self, tasks: list[asyncio.Task[Any]]) -> None:
         """Cancela as tarefas da sessão e espera por elas, com prazo: uma que ignore o
         cancelamento é abandonada, nunca espera-se por ela para sempre."""
         if not tasks:

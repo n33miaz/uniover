@@ -205,6 +205,8 @@ TIDY_TIMEOUT_SECONDS = 60.0
 # Quem entende o fechamento 4411 "reconecte já" (`ServerRestartNow`): a API só o usa com quem
 # declarou isto.
 RESTART_CAPABILITY = "transport.restart.v1"
+# Quem abre a conexão nova antes de a API sair (`api.restart.v1`).
+SWAP_CAPABILITY = "transport.swap.v1"
 # Quem entende o fechamento 4410 (a passagem de versão): a API só o usa com a sessão que declarou
 # isto (senão a antiga sai como substituída).
 HANDOVER_CAPABILITY = HANDOVER_FEATURE
@@ -244,6 +246,7 @@ HANDOVER_TV_PREPARE_SECONDS = 20.0
 API_LISTED_CAPABILITIES = frozenset(
     {
         RESTART_CAPABILITY,
+        SWAP_CAPABILITY,
         HANDOVER_CAPABILITY,
         PAIR_CAPABILITY,
         PRESENCE_CAPABILITY,
@@ -1361,6 +1364,7 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
             *declarable_capabilities(
                 (
                     RESTART_CAPABILITY,
+                    SWAP_CAPABILITY,
                     # Desligada a passagem, a antiga sai como substituída (4409).
                     *((HANDOVER_CAPABILITY,) if settings.update_handover else ()),
                 ),
