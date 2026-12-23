@@ -189,6 +189,11 @@ describe('normalizeVideoUrl', () => {
         'https://www.youtube.com/watch?v=AbC&time_continue=9&list=xyz#top',
         'https://www.youtube.com/watch?v=AbC&t=9',
       ],
+      ['https://youtu.be/AbC?time_continue=9&t=42', 'https://www.youtube.com/watch?v=AbC&t=42'],
+      [
+        'https://www.youtube.com/watch?v=AbC&time_continue=9&t=42',
+        'https://www.youtube.com/watch?v=AbC&t=42',
+      ],
       ['https://www.youtube.com/watch', 'https://www.youtube.com/watch'],
       ['https://www.youtube.com/watch?v=&si=1', 'https://www.youtube.com/watch?v='],
       ['https://youtube.com/@creator/?si=1', 'https://www.youtube.com/@creator/'],
