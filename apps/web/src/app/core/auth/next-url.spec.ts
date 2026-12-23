@@ -46,7 +46,23 @@ describe('safeNextUrl', () => {
     ['below the sign-in page', '/entrar/outra'],
     ['below the sign-in QR page', '/entrar/qr/x'],
     ['too long', '/' + 'a'.repeat(600)],
+    ['one character over the length limit', '/' + 'a'.repeat(512)],
+    ['encoded null byte', '/%00'],
+    ['encoded newline', '/tv%0a'],
+    ['encoded delete character', '/tv%7f'],
+    ['dot segments resolving to the sign-in page', '/tv/../entrar'],
+    ['dot segments resolving to the first-access name page', '/tv/../boas-vindas'],
   ])('rejects %s', (_label, candidate) => {
     expect(safeNextUrl(candidate, ORIGIN)).toBeNull();
+  });
+
+  it('accepts a path at the length limit', () => {
+    const path = '/' + 'a'.repeat(511);
+
+    expect(safeNextUrl(path, ORIGIN)).toBe(path);
+  });
+
+  it('returns null instead of throwing for an invalid origin', () => {
+    expect(safeNextUrl('/tv', 'not-an-origin')).toBeNull();
   });
 });
