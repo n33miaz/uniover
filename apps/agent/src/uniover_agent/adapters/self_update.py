@@ -16,6 +16,7 @@ isso, deixa o ambiente virtual **fora** dela (`UV_PROJECT_ENVIRONMENT`) e roda o
 
 import base64
 import binascii
+import functools
 import hashlib
 import json
 import logging
@@ -89,6 +90,8 @@ MANIFEST_PUBLIC_KEYS: tuple[str, ...] = ()
 DRILL_SOURCE_ENV = "UNIOVER_UPDATE_SOURCE_URL"
 _DRILL_HOSTS = frozenset({"127.0.0.1", "localhost"})
 BLOCKED_VERSIONS_FILE = ".blocked-versions"
+# Beside it, and only for this module: the digest of the installed files of each blocked commit.
+BLOCKED_FILES_FILE = ".blocked-files.json"
 AGENT_PREFIX = ("apps", "agent")
 # The only file from outside `AGENT_PREFIX` that `extract_agent` installs.
 APP_ICON = "apps/web/public/icons/icon-192.png"
@@ -96,6 +99,7 @@ APP_ICON = "apps/web/public/icons/icon-192.png"
 _FILE_TYPE_MASK = 0o170000
 _SYMLINK = 0o120000
 _SHA = re.compile(r"[0-9a-f]{40}")
+_DIGEST = re.compile(r"[0-9a-f]{64}")
 _TIMEOUT = httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=15.0)
 # O repositório inteiro compactado tem poucos MB; este teto só barra resposta absurda.
 _MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
@@ -136,7 +140,7 @@ CHECK_TIMEOUT_SECONDS = 120
 # mais uma consulta que comece dentro dele (conexão e leitura de `_TIMEOUT`).
 TREE_RETRY_BUDGET_SECONDS = 60.0
 TREE_CHECK_SECONDS = TREE_RETRY_BUDGET_SECONDS + 75.0
-# The comparison with the installed version only saves a restart: it gives up sooner.
+# The comparison with the installed and the blocked versions gives up sooner.
 SAME_FILES_BUDGET_SECONDS = 20.0
 SAME_FILES_SECONDS = SAME_FILES_BUDGET_SECONDS + 75.0
 # O pior caso de uma atualização que ainda anda: tudo isto, em série. O teto de quem a executa por
@@ -788,11 +792,17 @@ def install_files_digest(sha: str, client: _TreeClient) -> str | None:
     return hashlib.sha256(listing.encode()).hexdigest()
 
 
+def files_reader() -> Callable[[str], str | None]:
+    """Digest of the installed files of a commit, asked once; every read shares one deadline."""
+    client = _TreeClient(time.sleep, time.monotonic, time.time, budget=SAME_FILES_BUDGET_SECONDS)
+    return functools.cache(lambda sha: install_files_digest(sha, client))
+
+
 def write_same_files(source: Path, record: SameFiles) -> None:
     current_pointer.replace_text(source / SAME_FILES_FILE, json.dumps(asdict(record)))
 
 
-def keeps_installed_files(source: Path, sha: str) -> bool:
+def keeps_installed_files(source: Path, sha: str, files_of: Callable[[str], str | None]) -> bool:
     """Does `sha` install the very files already in use? If so, records it as the current commit.
 
     Nothing is downloaded or installed here: the integrity checks belong to the package, and there
@@ -800,11 +810,9 @@ def keeps_installed_files(source: Path, sha: str) -> bool:
     installed = read_version(source)
     if installed is None or not _SHA.fullmatch(installed) or not _SHA.fullmatch(sha):
         return False
-    # One client for both commits: they share the deadline.
-    client = _TreeClient(time.sleep, time.monotonic, time.time, budget=SAME_FILES_BUDGET_SECONDS)
     known = read_same_files(source)
-    files = known.files if known is not None else install_files_digest(installed, client)
-    if files is None or install_files_digest(sha, client) != files:
+    files = known.files if known is not None else files_of(installed)
+    if files is None or files_of(sha) != files:
         return False
     try:
         write_same_files(source, SameFiles(installed, sha, files))
@@ -812,6 +820,52 @@ def keeps_installed_files(source: Path, sha: str) -> bool:
         _log.warning("não consegui registrar o commit %s como atual", sha[:12])
         return False
     _log.info("o commit %s não muda os arquivos do agente; nada a instalar", sha[:12])
+    return True
+
+
+def read_blocked_files(source: Path) -> dict[str, str]:
+    """The digests already read (commit -> digest); a broken record counts as an empty one."""
+    path = base_of(source) / "runtime" / BLOCKED_FILES_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        sha: files
+        for sha, files in data.items()
+        if _SHA.fullmatch(sha) and isinstance(files, str) and _DIGEST.fullmatch(files)
+    }
+
+
+def carries_blocked_files(source: Path, sha: str, files_of: Callable[[str], str | None]) -> bool:
+    """Does `sha` install the very files of a blocked commit? Any doubt answers no.
+
+    The digests of the blocked commits are kept for the next checks."""
+    blocked = blocked_versions(source)
+    files = files_of(sha) if blocked else None
+    if files is None:
+        return False
+    known = read_blocked_files(source)
+    digests = {commit: known[commit] for commit in blocked if commit in known}
+    # Newest first: if the deadline ends, the older ones wait for the next check.
+    for commit in reversed(blocked):
+        if files in digests.values():
+            break
+        digest = digests.get(commit) or files_of(commit)
+        if digest is not None:
+            digests[commit] = digest
+    if digests != known:
+        try:
+            current_pointer.replace_text(
+                base_of(source) / "runtime" / BLOCKED_FILES_FILE, json.dumps(digests)
+            )
+        except OSError:
+            _log.warning("não consegui guardar os arquivos das versões bloqueadas")
+    if files not in digests.values():
+        return False
+    _log.info("o commit %s traz os mesmos arquivos de uma versão bloqueada", sha[:12])
     return True
 
 
@@ -967,15 +1021,16 @@ def deferred_versions(source: Path, now: float, *, disk_ok: bool = False) -> set
     return deferred
 
 
-def blocked_versions(source: Path) -> set[str]:
-    """Commits recusados pelo monitor do Windows depois de uma queda repetida."""
+def blocked_versions(source: Path) -> list[str]:
+    """Commits recusados pelo monitor do Windows depois de uma queda repetida, do mais antigo ao
+    mais novo."""
     try:
         runtime_file = base_of(source) / "runtime" / BLOCKED_VERSIONS_FILE
         path = runtime_file if runtime_file.exists() else base_of(source) / BLOCKED_VERSIONS_FILE
         entries = path.read_text(encoding="utf-8").splitlines()
-        return {line.strip() for line in entries if _SHA.fullmatch(line.strip())}
+        return [line.strip() for line in entries if _SHA.fullmatch(line.strip())]
     except OSError:
-        return set()
+        return []
 
 
 def swap_directories(current: Path, new: Path, *, keep_previous: bool = False) -> None:
@@ -1314,6 +1369,17 @@ def _drop_prepared(base: Path, sha: str) -> None:
         current_pointer.clear_prepared(base)
 
 
+def _blocked_result(base: Path, sha: str) -> UpdateResult:
+    _drop_prepared(base, sha)
+    return UpdateResult(
+        False,
+        "a versão nova caiu repetidamente; aguardando outro commit",
+        "blocked",
+        latest=sha,
+        blocked=sha,
+    )
+
+
 def _prepared_result(sha: str) -> UpdateResult:
     return UpdateResult(
         False, "a versão nova está preparada e entra sem derrubar o agente", "prepared", latest=sha
@@ -1415,14 +1481,7 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
         if known is not None and known.current == sha:
             return up_to_date(sha)
         if sha in blocked_versions(source):
-            _drop_prepared(base, sha)
-            return UpdateResult(
-                False,
-                "a versão nova caiu repetidamente; aguardando outro commit",
-                "blocked",
-                latest=sha,
-                blocked=sha,
-            )
+            return _blocked_result(base, sha)
         free = free_bytes(base)
         disk_ok = free is None or free >= resume_free_bytes
         if not ignore_deferral and sha in deferred_versions(source, wall(), disk_ok=disk_ok):
@@ -1435,12 +1494,16 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
                 "deferred",
                 latest=sha,
             )
-        if staged:
-            already = current_pointer.read_prepared(base)
-            if already is not None and already.sha == sha:
-                return _prepared_result(sha)
-        if keeps_installed_files(source, sha):
+        already = current_pointer.read_prepared(base) if staged else None
+        prepared = already is not None and already.sha == sha
+        files_of = files_reader()
+        if not prepared and keeps_installed_files(source, sha, files_of):
             return up_to_date(sha)
+        # A version prepared before an equal one was blocked is refused here too.
+        if carries_blocked_files(source, sha, files_of):
+            return _blocked_result(base, sha)
+        if prepared:
+            return _prepared_result(sha)
         within_budget()
         low = _low_disk_result(free, min_free_bytes, sha)
         if low is not None:
@@ -1569,14 +1632,7 @@ def apply_prepared(  # noqa: PLR0911, PLR0913 - dependências injetadas deixam a
             False, "o agente já está na versão mais recente", "up_to_date", latest=sha
         )
     if sha in blocked_versions(source):
-        _drop_prepared(base, sha)
-        return UpdateResult(
-            False,
-            "a versão nova caiu repetidamente; aguardando outro commit",
-            "blocked",
-            latest=sha,
-            blocked=sha,
-        )
+        return _blocked_result(base, sha)
     if update_in_trial(source):
         return UpdateResult(
             False, "a versão instalada ainda está em prova; troco quando ela se confirmar"

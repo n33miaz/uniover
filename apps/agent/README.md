@@ -851,7 +851,9 @@ endereço nem identificador.
 consulta `tools/update-channel.json` na `main` para saber qual branch publica em produção (hoje `develop`), depois consulta o commit dela. Um commit que não muda nenhum arquivo que a instalação usa (`apps/agent` e o ícone do app) é só registrado como o atual em `.same-files.json`, sem download nem reinício; na dúvida, segue como versão nova. O mesmo valor seleciona a branch autorizada no `deploy.yml`. Se a consulta ao arquivo falhar, o agente usa a cópia instalada. A candidata é baixada para `app.new`, passa por `uv sync` e por um import rápido
 do agente e do contrato `agent.hello.v1`; só então entra no lugar. A pasta anterior fica em `app.previous`.
 Se a versão recém-instalada cair três vezes antes de completar 10 min, o wrapper restaura a anterior e anota o SHA
-em `.blocked-versions`, para não tentar o mesmo commit ruim de novo. Falha de rede, limite do GitHub, teste ou pasta
+em `.blocked-versions`, para não tentar o mesmo commit ruim de novo. Um commit posterior com os mesmos arquivos de instalação
+de um bloqueado também é recusado, sem download (o resumo de cada bloqueado fica em `runtime\.blocked-files.json`); o que muda
+qualquer um deles entra normalmente. Falha de rede, limite do GitHub, teste ou pasta
 em uso só preserva a versão que está rodando. Para a renomeação funcionar no Windows, o ambiente Python fica fora da
 pasta (`UV_PROJECT_ENVIRONMENT=%LOCALAPPDATA%\UniOver\runtime\venv`) e o `uv` roda com `--project`.
 
