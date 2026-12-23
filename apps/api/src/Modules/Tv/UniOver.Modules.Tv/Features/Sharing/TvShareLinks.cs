@@ -118,6 +118,13 @@ internal sealed class TvShareLinksHandler(
             return null;
         }
 
+        // Taking the account out of the TV is newer than this link and wins. The link stays valid for anybody else.
+        if (await db.TvMemberRemovals.AsNoTracking().AnyAsync(
+            r => r.TvId == tv.Id && r.UserId == userId && r.RemovedAt >= link.CreatedAt, cancellationToken))
+        {
+            return null;
+        }
+
         // Read after the wait for the lock: a link that expired meanwhile is not accepted.
         var now = time.GetUtcNow();
         var claimed = await db.TvShareLinks

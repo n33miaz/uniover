@@ -221,13 +221,10 @@ public sealed class TvShareLinkTests(PostgresFixture postgres)
         var (owner, tv) = await OwnerAsync(app, 174);
         var other = await app.NewGuestAsync("Cunhada", TvRouteOwnership.TvOnly, 175);
         await TvRouteOwnership.ShareAsync(app, tv, other.UserId);
-        using (var emptied = await app.SendAsync(
-            HttpMethod.Put, $"{TvRouteOwnership.TvsUrl}/{tv}/members", new { userIds = Array.Empty<Guid>() }, owner.Login.AccessToken))
-        {
-            emptied.StatusCode.Should().Be(HttpStatusCode.OK);
-        }
+        await RemoveEveryoneAsync(app, owner, tv);
 
         (await SeenAsync(app, other)).Should().BeEmpty();
+        app.Time.Advance(TimeSpan.FromSeconds(1));
         var (_, secret) = await CreateAsync(app, owner, tv);
         using var accepted = await AcceptAsync(app, other, secret);
 
@@ -236,6 +233,55 @@ public sealed class TvShareLinkTests(PostgresFixture postgres)
         await using var db = app.Db();
         (await db.TvMemberOptOuts.AnyAsync(o => o.UserId == other.UserId, Ct)).Should().BeFalse();
         (await db.TvMemberRemovals.AnyAsync(r => r.UserId == other.UserId, Ct)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AnAccountTakenOutOfTheTv_IsRefusedByALinkCreatedBefore()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var (owner, tv) = await OwnerAsync(app, 182);
+        var other = await app.NewGuestAsync("Cunhada", TvRouteOwnership.TvOnly, 183);
+        var (_, first) = await CreateAsync(app, owner, tv);
+        var (_, second) = await CreateAsync(app, owner, tv);
+        using (var accepted = await AcceptAsync(app, other, first))
+        {
+            accepted.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        app.Time.Advance(TimeSpan.FromSeconds(1));
+        await RemoveEveryoneAsync(app, owner, tv);
+        using var unknown = await AcceptAsync(app, other, new string('A', 43));
+        using var refused = await AcceptAsync(app, other, second);
+
+        refused.StatusCode.Should().Be(HttpStatusCode.Gone);
+        refused.Content.Headers.ContentType.Should().Be(unknown.Content.Headers.ContentType);
+        (await TvRouteOwnership.BodyAsync(refused)).Should().Be(await TvRouteOwnership.BodyAsync(unknown));
+        (await TvRouteOwnership.MembersAsync(app, tv)).Should().BeEmpty();
+        (await SeenAsync(app, other)).Should().BeEmpty();
+        await using var db = app.Db();
+        (await db.TvMemberRemovals.AnyAsync(r => r.TvId == tv && r.UserId == other.UserId, Ct)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ARemoval_DoesNotEndAnOlderLinkForAnotherAccount()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var (owner, tv) = await OwnerAsync(app, 184);
+        var removed = await app.NewGuestAsync("Cunhada", TvRouteOwnership.TvOnly, 185);
+        var another = await app.NewGuestAsync("Primo", TvRouteOwnership.TvOnly, 186);
+        await TvRouteOwnership.ShareAsync(app, tv, removed.UserId);
+        var (_, secret) = await CreateAsync(app, owner, tv);
+        app.Time.Advance(TimeSpan.FromSeconds(1));
+        await RemoveEveryoneAsync(app, owner, tv);
+        using (var refused = await AcceptAsync(app, removed, secret))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Gone);
+        }
+
+        using var accepted = await AcceptAsync(app, another, secret);
+
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK, "a refused attempt does not use the link up");
+        (await TvRouteOwnership.MembersAsync(app, tv)).Should().Equal(another.UserId);
     }
 
     [Fact]
@@ -312,6 +358,13 @@ public sealed class TvShareLinkTests(PostgresFixture postgres)
         response.Headers.CacheControl!.NoStore.Should().BeTrue();
         var body = await TvApp.JsonAsync(response);
         return (body.GetProperty("id").GetGuid(), body.GetProperty("secret").GetString()!);
+    }
+
+    private static async Task RemoveEveryoneAsync(TvApp app, GuestSession owner, Guid tv)
+    {
+        using var emptied = await app.SendAsync(
+            HttpMethod.Put, $"{TvRouteOwnership.TvsUrl}/{tv}/members", new { userIds = Array.Empty<Guid>() }, owner.Login.AccessToken);
+        emptied.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private static Task<HttpResponseMessage> AcceptAsync(TvApp app, GuestSession person, string? secret) =>
