@@ -151,9 +151,35 @@ describe('deltaSince', () => {
     expect(deltaSince(mixed, 'topWeight')?.sinceDate).toBe('2026-08-29');
   });
 
+  it('ends at the last point that has a value for the metric', () => {
+    const mixed = dailyBest(
+      [
+        pset({ completedAt: at('2026-08-29'), weightKg: 40, reps: 10 }),
+        pset({ completedAt: at('2026-09-26'), weightKg: 42.5, reps: 8 }),
+        pset({ completedAt: at('2026-10-18'), weightKg: 45, reps: 15 }),
+      ],
+      SAO_PAULO,
+    );
+
+    expect(deltaSince(mixed, 'oneRepMax')?.toKg).toBeCloseTo(53.8333, 4);
+    expect(deltaSince(mixed, 'topWeight')?.toKg).toBe(45);
+  });
+
   it('is empty with fewer than two points that have a value', () => {
     expect(deltaSince([], 'oneRepMax')).toBeNull();
     expect(deltaSince(points.slice(0, 1), 'oneRepMax')).toBeNull();
+  });
+
+  it('is empty when only one of several points has a value for the metric', () => {
+    const mixed = dailyBest(
+      [
+        pset({ completedAt: at('2026-09-26'), weightKg: 30, reps: 15 }),
+        pset({ completedAt: at('2026-10-18'), weightKg: 42.5, reps: 8 }),
+      ],
+      SAO_PAULO,
+    );
+
+    expect(deltaSince(mixed, 'oneRepMax')).toBeNull();
   });
 
   it('can be negative when the load went down', () => {
