@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { setupTraining } from '../sync/training-test-kit';
+import { TrainingSync } from '../sync/training-sync';
+import { closeBeforeQueue, setupTraining } from '../sync/training-test-kit';
 import { type CalendarEntryDto, toLocalCalendarEntry } from './calendar-entry';
 import { CalendarEntryRepository } from './calendar-entry-repository';
 
@@ -15,6 +16,26 @@ const dto = (overrides: Partial<CalendarEntryDto> = {}): CalendarEntryDto => ({
 });
 
 describe('CalendarEntryRepository', () => {
+  it('queues again on the next start a note saved just before the app was closed', async () => {
+    const kit = setupTraining();
+    kit.pause();
+    await closeBeforeQueue(kit.queue(), () =>
+      TestBed.inject(CalendarEntryRepository).save('2026-10-27', { absent: false, note: 'Viagem' }),
+    );
+
+    TestBed.resetTestingModule();
+    const reopened = setupTraining(kit.trainingDb);
+    reopened.pause();
+    await TestBed.inject(TrainingSync).start();
+
+    const queued = await reopened.db.outbox.toArray();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      url: expect.stringContaining('2026-10-27'),
+      body: { note: 'Viagem', deleted: false },
+    });
+  });
+
   it('keeps a note attached to its civil day and sends it through the offline queue', async () => {
     const kit = setupTraining();
     kit.pause();

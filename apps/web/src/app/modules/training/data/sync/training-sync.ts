@@ -23,6 +23,7 @@ import {
   ResourceSync,
   TRAINING_RESOURCE_SYNCS,
 } from './resource-sync';
+import { requeueUnsent } from './unsent-writes';
 
 /**
  * Por que o último puxar falhou, sem texto: a tela escolhe a mensagem ("usando o que está no aparelho desde
@@ -248,6 +249,9 @@ export class TrainingSync {
     this._lastPullAt.set(await this.readLastPullAt());
     this._lastPullKnown.set(true);
     await this.queue.start();
+    // O que foi gravado e não chegou à fila (o app fechou no meio) entra nela antes do primeiro puxar. Se a fila não aceitar
+    // (sem espaço, por exemplo), segue anotado para a próxima partida e não impede a leitura.
+    await requeueUnsent(this.db, this.queue).catch(() => undefined);
     this.seenSyncAt = this.queue.lastSyncAt();
     this.started = true;
     await this.request();

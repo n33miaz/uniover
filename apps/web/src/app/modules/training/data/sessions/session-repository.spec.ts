@@ -4,7 +4,8 @@ import { isUuid } from '../../../../core/offline-queue/uuid-v7';
 import { networkError, ok, problem } from '../../../../core/offline-queue/queue-test-kit';
 import { SessionState } from '../../../../core/session/session-state';
 import { TestBed } from '@angular/core/testing';
-import { createTrainingTestDb } from '../sync/training-test-kit';
+import { closeBeforeQueue, createTrainingTestDb } from '../sync/training-test-kit';
+import { TrainingSync } from '../sync/training-sync';
 import { exclusiveLocks, grantEverything, installLocks, removeLocks } from '../tab-lock-test-kit';
 import { TRAINING_DB, TrainingDb } from '../training-db';
 import { SessionRepository, type SetWriteResult } from './session-repository';
@@ -597,6 +598,47 @@ describe('SessionRepository', () => {
         set.id,
       ]);
       expect(await reopened.repository.skippedExercises()).toEqual(['agacha']);
+    });
+  });
+
+  describe('app closed between the local save and the queue', () => {
+    it('queues again on the next start a set saved just before the app was closed', async () => {
+      const t = setupSessions();
+      const session = await started(t);
+      await closeBeforeQueue(t.queue(), () =>
+        t.repository.addSet({ exerciseId: 'supino', weightKg: 80, reps: 8 }),
+      );
+      expect(await t.outbox()).toHaveLength(1);
+
+      TestBed.resetTestingModule();
+      const reopened = setupSessions(t.trainingDb);
+      await TestBed.inject(TrainingSync).start();
+
+      const [set] = await reopened.repository.setsOfSession(session.id);
+      const queued = await reopened.outbox();
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({
+        method: 'PUT',
+        module: 'training',
+        url: `/api/v1/training/sessions/${session.id}/sets/${set.id}`,
+        body: { weightKg: 80, reps: 8, deleted: false },
+      });
+      // Com envio pendente nada é puxado: o servidor vê a série antes.
+      expect(reopened.pull.calls).toEqual([]);
+    });
+
+    it('queues again the finish of a workout', async () => {
+      const t = setupSessions();
+      const session = await started(t);
+      await closeBeforeQueue(t.queue(), () => t.repository.finish({ feeling: 4 }));
+
+      TestBed.resetTestingModule();
+      const reopened = setupSessions(t.trainingDb);
+      await TestBed.inject(TrainingSync).start();
+
+      const queued = await reopened.outbox();
+      expect(queued.map((item) => item.url)).toEqual([`/api/v1/training/sessions/${session.id}`]);
+      expect(queued[0].body).toMatchObject({ feeling: 4, finishedAt: expect.any(String) });
     });
   });
 

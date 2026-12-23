@@ -4,7 +4,8 @@ import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fa
 import { isUuid } from '../../../../core/offline-queue/uuid-v7';
 import { networkError } from '../../../../core/offline-queue/queue-test-kit';
 import { shape } from '../../domain/routines/routine-test-kit';
-import { createTrainingTestDb, localExercise } from '../sync/training-test-kit';
+import { closeBeforeQueue, createTrainingTestDb, localExercise } from '../sync/training-test-kit';
+import { TrainingSync } from '../sync/training-sync';
 import { exclusiveLocks, grantEverything, installLocks, removeLocks } from '../tab-lock-test-kit';
 import { TRAINING_DB, TrainingDb } from '../training-db';
 import {
@@ -52,6 +53,26 @@ function failSecondEnqueue(t: ReturnType<typeof setupRoutines>) {
 }
 
 describe('RoutineRepository', () => {
+  describe('app closed between the local save and the queue', () => {
+    it('queues again on the next start every routine and the program of the choice', async () => {
+      const t = setupRoutines();
+      await seedCatalog(t.trainingDb, ['supino', 'crucifixo', 'rosca', 'triceps']);
+      await closeBeforeQueue(t.queue(), () => t.repository.selectProgram('duplo'));
+      expect(await t.outbox()).toEqual([]);
+
+      TestBed.resetTestingModule();
+      const reopened = setupRoutines(t.trainingDb);
+      await TestBed.inject(TrainingSync).start();
+
+      const routines = await reopened.repository.listAll();
+      expect(routines).toHaveLength(2);
+      expect((await reopened.outbox()).map((item) => item.url)).toEqual([
+        ...routines.map((row) => `/api/v1/training/routines/${row.id}`),
+        '/api/v1/training/program',
+      ]);
+    });
+  });
+
   describe('save', () => {
     it('writes to the device first and queues exactly one PUT of the whole routine', async () => {
       const t = setupRoutines();

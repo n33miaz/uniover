@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import {
   type GoalIssue,
@@ -10,6 +9,7 @@ import {
 } from '../../domain/progress/goal-model';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
+import { commitAndQueue } from '../sync/unsent-writes';
 import { TRAINING_DB } from '../training-db';
 import { type LocalGoal, resolveGoal, toGoalBody } from './goal';
 import { goalPath } from './goal-api';
@@ -23,8 +23,6 @@ export type GoalWriteResult =
   | { readonly status: 'invalid'; readonly issues: readonly GoalIssue[] }
   | { readonly status: 'not-found' }
   | { readonly status: 'storage-full' };
-
-const QUEUE_MODULE = 'training';
 
 /**
  * Único ponto de acesso às metas. A tela lê daqui, sempre do banco local e sem rede, e nunca vê lápide.
@@ -121,32 +119,22 @@ export class GoalRepository {
     written: LocalGoal,
     previous: LocalGoal | undefined,
   ): Promise<GoalWriteResult> {
-    await this.db.goals.put(written);
-    this.touch();
-    try {
-      await this.queue.enqueue({
-        method: 'PUT',
-        module: QUEUE_MODULE,
-        url: goalPath(written.kind),
-        body: toGoalBody(written),
-      });
-      return { status: 'saved', goal: written };
-    } catch (error) {
-      await this.undo(written, previous);
-      if (error instanceof QueueStorageFullError) return { status: 'storage-full' };
-      throw error;
-    }
+    const saved = await commitAndQueue(this.db, this.queue, {
+      tables: [this.db.goals],
+      requests: [{ url: goalPath(written.kind), body: toGoalBody(written) }],
+      apply: async () => void (await this.db.goals.put(written)),
+      revert: () => this.undo(written, previous),
+      changed: () => this.touch(),
+    });
+    return saved ? { status: 'saved', goal: written } : { status: 'storage-full' };
   }
 
   /** Desfaz a gravação local que a fila recusou; só mexe na linha se ela ainda é a que foi gravada. */
   private async undo(written: LocalGoal, previous: LocalGoal | undefined): Promise<void> {
-    await this.db.transaction('rw', this.db.goals, async () => {
-      const current = await this.db.goals.get(written.id);
-      if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) return;
-      if (previous) await this.db.goals.put(previous);
-      else await this.db.goals.delete(written.id);
-    });
-    this.touch();
+    const current = await this.db.goals.get(written.id);
+    if (current === undefined || current.clientUpdatedAt !== written.clientUpdatedAt) return;
+    if (previous) await this.db.goals.put(previous);
+    else await this.db.goals.delete(written.id);
   }
 
   private touch(): void {

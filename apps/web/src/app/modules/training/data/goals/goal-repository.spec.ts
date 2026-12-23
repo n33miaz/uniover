@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../../core/session/session-state';
 import { goalKey } from '../../domain/progress/goal-model';
+import { TrainingSync } from '../sync/training-sync';
+import { closeBeforeQueue } from '../sync/training-test-kit';
 import { goalDto, setupGoals } from './goal-data-test-kit';
 import { toLocalGoal } from './goal';
 import type { GoalWriteResult } from './goal-repository';
@@ -286,6 +288,24 @@ describe('GoalRepository', () => {
       await t.repository.applyRemote([]);
 
       expect(await t.trainingDb.goals.count()).toBe(0);
+    });
+  });
+});
+
+describe('goal saved just before the app was closed', () => {
+  it('is queued again on the next start', async () => {
+    const t = setupGoals();
+    await closeBeforeQueue(t.queue(), () => t.repository.set('daily_kcal', 2200));
+
+    TestBed.resetTestingModule();
+    const reopened = setupGoals(t.trainingDb);
+    await TestBed.inject(TrainingSync).start();
+
+    const queued = await reopened.outbox();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({
+      url: '/api/v1/training/goals/daily_kcal',
+      body: { value: 2200 },
     });
   });
 });

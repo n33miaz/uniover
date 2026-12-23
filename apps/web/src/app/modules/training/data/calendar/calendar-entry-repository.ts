@@ -1,9 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
-import { QueueStorageFullError } from '../../../../core/offline-queue/outbox-store';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
+import { commitAndQueue } from '../sync/unsent-writes';
 import { TRAINING_DB } from '../training-db';
 import { calendarEntryPath } from './calendar-api';
 import { type LocalCalendarEntry, calendarEntryBody, resolveCalendarEntry } from './calendar-entry';
@@ -84,26 +84,19 @@ export class CalendarEntryRepository {
       clientUpdatedAt: stamp,
       deletedAt: change.absent || note !== '' ? null : stamp,
     };
-    await this.db.calendarEntries.put(entry);
-    this.touch();
-    try {
-      await this.queue.enqueue({
-        method: 'PUT',
-        module: 'training',
-        url: calendarEntryPath(dayKey),
-        body: calendarEntryBody(entry),
-      });
-      return { status: 'saved', entry };
-    } catch (error) {
-      const current = await this.db.calendarEntries.get(dayKey);
-      if (current?.clientUpdatedAt === entry.clientUpdatedAt) {
+    const saved = await commitAndQueue(this.db, this.queue, {
+      tables: [this.db.calendarEntries],
+      requests: [{ url: calendarEntryPath(dayKey), body: calendarEntryBody(entry) }],
+      apply: async () => void (await this.db.calendarEntries.put(entry)),
+      revert: async () => {
+        const current = await this.db.calendarEntries.get(dayKey);
+        if (current?.clientUpdatedAt !== entry.clientUpdatedAt) return;
         if (previous) await this.db.calendarEntries.put(previous);
         else await this.db.calendarEntries.delete(dayKey);
-        this.touch();
-      }
-      if (error instanceof QueueStorageFullError) return { status: 'storage-full' };
-      throw error;
-    }
+      },
+      changed: () => this.touch(),
+    });
+    return saved ? { status: 'saved', entry } : { status: 'storage-full' };
   }
 
   async applyRemote(entries: readonly LocalCalendarEntry[]): Promise<void> {
