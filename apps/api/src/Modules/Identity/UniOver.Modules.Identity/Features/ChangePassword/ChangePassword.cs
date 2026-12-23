@@ -42,13 +42,21 @@ internal sealed class ChangePasswordHandler(
         ClientInfo client, CancellationToken cancellationToken = default)
     {
         var now = time.GetUtcNow();
+        var before = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (before is null)
+        {
+            return new ChangePasswordResult(ChangePasswordStatus.Unauthenticated);
+        }
+
+        // As contas de hash são caras: ficam prontas antes da trava, e o resultado só é usado depois das conferências.
+        var currentMatches = passwords.Verify(before, currentPassword) != PasswordCheck.Failed;
+        var samePassword = string.Equals(currentPassword, newPassword, StringComparison.Ordinal);
+        var newHash = currentMatches && !samePassword ? passwords.Hash(newPassword) : null;
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         // Duas trocas simultâneas da mesma conta não podem validar a mesma senha antiga.
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({userId.ToString("N")}, 42))", cancellationToken);
-
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        var user = await AccountSessions.LockAccountAsync(db, userId, cancellationToken);
         if (user is null || user.IsBlocked || !await db.RefreshTokens.AnyAsync(
                 t => t.UserId == userId && t.FamilyId == sessionId && t.RevokedAt == null, cancellationToken))
         {
@@ -63,7 +71,7 @@ internal sealed class ChangePasswordHandler(
             return new ChangePasswordResult(ChangePasswordStatus.Locked, user.RemainingLockout(now));
         }
 
-        if (passwords.Verify(user, currentPassword) == PasswordCheck.Failed)
+        if (!currentMatches || user.PasswordHash != before.PasswordHash)
         {
             await failures.RegisterAsync(userId, now, options.Value.Lockout, cancellationToken);
             audit.Add(userId, AuditEvents.PasswordChangeFailed, client);
@@ -72,18 +80,15 @@ internal sealed class ChangePasswordHandler(
             return new ChangePasswordResult(ChangePasswordStatus.InvalidCurrentPassword);
         }
 
-        if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
+        if (newHash is null)
         {
             return new ChangePasswordResult(ChangePasswordStatus.SamePassword);
         }
 
         user.RegisterSuccess();
-        user.ReplacePasswordHash(passwords.Hash(newPassword));
+        user.ReplacePasswordHash(newHash);
 
-        await db.RefreshTokens.Where(t => t.UserId == userId && t.FamilyId != sessionId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.RevokedAt, now)
-                .SetProperty(t => t.RevokedReason, RevokeReasons.PasswordChanged), cancellationToken);
-        await db.StepUpConfirmations.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await AccountSessions.EndAllAsync(db, userId, RevokeReasons.PasswordChanged, now, cancellationToken, keep: sessionId);
 
         audit.Add(userId, AuditEvents.PasswordChanged, client);
         await db.SaveChangesAsync(cancellationToken);

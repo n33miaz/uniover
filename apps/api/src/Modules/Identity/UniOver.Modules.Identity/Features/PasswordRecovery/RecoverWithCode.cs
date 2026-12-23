@@ -24,10 +24,10 @@ internal sealed class RecoverWithCodeHandler(
         CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
+        // A conta do hash é cara: fica pronta antes da trava.
+        var newHash = passwords.Hash(newPassword);
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({userId.ToString("N")}, 45))", cancellationToken);
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        var user = await AccountSessions.LockAccountAsync(db, userId, cancellationToken);
         if (user is null || user.IsBlocked || !await db.RefreshTokens.AnyAsync(
             t => t.UserId == userId && t.FamilyId == sessionId && t.RevokedAt == null, cancellationToken))
             return RecoverWithCodeStatus.Unauthenticated;
@@ -52,12 +52,9 @@ internal sealed class RecoverWithCodeHandler(
             return RecoverWithCodeStatus.InvalidCode;
         }
 
-        user.ReplacePasswordHash(passwords.Hash(newPassword));
+        user.ReplacePasswordHash(newHash);
         user.RegisterSuccess();
-        await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now)
-                .SetProperty(t => t.RevokedReason, RevokeReasons.PasswordReset), cancellationToken);
-        await db.StepUpConfirmations.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await AccountSessions.EndAllAsync(db, userId, RevokeReasons.PasswordReset, now, cancellationToken);
         await db.PasswordResetTokens.Where(t => t.UserId == userId && t.UsedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.UsedAt, now), cancellationToken);
         audit.Add(userId, AuditEvents.PasswordRecovered, client, "recovery-code");

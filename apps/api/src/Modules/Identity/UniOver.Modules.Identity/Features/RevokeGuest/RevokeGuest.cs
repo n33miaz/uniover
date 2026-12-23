@@ -23,34 +23,19 @@ internal sealed class RevokeGuestHandler(
         ArgumentNullException.ThrowIfNull(client);
 
         // O filtro por papel impede revogar o dono por aqui, mesmo com um id certo.
-        var guest = await db.Users.SingleOrDefaultAsync(u => u.Id == guestId && u.Role == AccountRoles.Guest, cancellationToken);
-        if (guest is null)
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var guest = await AccountSessions.LockAccountAsync(db, guestId, cancellationToken);
+        if (guest is null || guest.Role != AccountRoles.Guest)
         {
             return false;
         }
 
         var now = time.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-
-        // Trava as famílias do convidado (ordem estável) antes de revogar: um refresh em voo termina antes e a
-        // revogação alcança o sucessor dele, ou só começa depois e encontra a conta já desativada.
-        var families = await db.RefreshTokens.AsNoTracking()
-            .Where(t => t.UserId == guestId)
-            .Select(t => t.FamilyId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-        await FamilyLock.AcquireAllAsync(db, families, cancellationToken);
-
         guest.Disable(now);
         await db.SaveChangesAsync(cancellationToken);
 
         // Repetir a revogação também limpa o que sobrou (uma sessão aberta no meio do caminho): é idempotente.
-        await db.RefreshTokens
-            .Where(t => t.UserId == guestId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(
-                s => s.SetProperty(t => t.RevokedAt, now).SetProperty(t => t.RevokedReason, RevokeReasons.GuestRevoked),
-                cancellationToken);
-        await db.StepUpConfirmations.Where(c => c.UserId == guestId).ExecuteDeleteAsync(cancellationToken);
+        await AccountSessions.EndAllAsync(db, guestId, RevokeReasons.GuestRevoked, now, cancellationToken);
 
         audit.Add(ownerId, AuditEvents.GuestRevoked, client, guestId.ToString("N"));
         await db.SaveChangesAsync(cancellationToken);

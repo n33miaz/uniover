@@ -32,8 +32,9 @@ internal sealed class PauseGuestHandler(
         ArgumentNullException.ThrowIfNull(client);
 
         // O filtro por papel impede pausar o dono, mesmo com um id certo.
-        var guest = await db.Users.SingleOrDefaultAsync(u => u.Id == guestId && u.Role == AccountRoles.Guest, cancellationToken);
-        if (guest is null)
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var guest = await AccountSessions.LockAccountAsync(db, guestId, cancellationToken);
+        if (guest is null || guest.Role != AccountRoles.Guest)
         {
             return PauseGuestStatus.NotFound;
         }
@@ -44,19 +45,12 @@ internal sealed class PauseGuestHandler(
         }
 
         var now = time.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-
         var wasPaused = guest.IsPaused;
         guest.Pause(now);
         await db.SaveChangesAsync(cancellationToken);
 
         // Repetir a pausa também limpa o que sobrou (uma sessão aberta no meio do caminho): é idempotente.
-        await db.RefreshTokens
-            .Where(t => t.UserId == guestId && t.RevokedAt == null)
-            .ExecuteUpdateAsync(
-                s => s.SetProperty(t => t.RevokedAt, now).SetProperty(t => t.RevokedReason, RevokeReasons.GuestPaused),
-                cancellationToken);
-        await db.StepUpConfirmations.Where(c => c.UserId == guestId).ExecuteDeleteAsync(cancellationToken);
+        await AccountSessions.EndAllAsync(db, guestId, RevokeReasons.GuestPaused, now, cancellationToken);
 
         if (!wasPaused)
         {

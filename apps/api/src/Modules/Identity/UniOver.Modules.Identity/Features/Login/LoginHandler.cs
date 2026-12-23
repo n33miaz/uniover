@@ -47,7 +47,7 @@ internal sealed class LoginHandler(
         var now = time.GetUtcNow();
         var email = EmailRules.Normalize(command.Email);
 
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Email == email, cancellationToken);
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Email == email, cancellationToken);
 
         // Nas tentativas que falham (abaixo) o ator da trilha é NULO: quem chuta a senha não está autenticado e não se sabe
         // quem é; gravar a conta como autora faria o ataque aparecer como "a conta tentou entrar e errou". A conta vai
@@ -91,9 +91,23 @@ internal sealed class LoginHandler(
             return new LoginResult(LoginStatus.Paused);
         }
 
+        // A conta do hash é cara: fica pronta antes da trava.
+        var rehash = check == PasswordCheck.SuccessRehashNeeded ? passwords.Hash(command.Password) : null;
+
         // O código de recuperação ou o passo TOTP e a nova sessão entram na mesma transação.
         // Se salvar a sessão falhar, o código não é consumido.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // A sessão só nasce para a conta como ela está agora: a linha fica travada até o fim e é conferida de novo.
+        var account = await AccountSessions.LockAccountAsync(db, user.Id, cancellationToken);
+        if (account is null || account.IsBlocked || account.PasswordHash != user.PasswordHash)
+        {
+            audit.Add(null, AuditEvents.LoginFailed, command.Client, AuditAboutAccount.Detail(user.Id, "account-changed"));
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new LoginResult(LoginStatus.InvalidCredentials);
+        }
+
         var factor = await secondFactor.VerifyAsync(
             user.Id, command.TotpCode, command.RecoveryCode, now, cancellationToken);
         if (factor == SecondFactorStatus.Required) return new LoginResult(LoginStatus.SecondFactorRequired);
@@ -107,10 +121,10 @@ internal sealed class LoginHandler(
             return new LoginResult(LoginStatus.SecondFactorInvalid);
         }
 
-        user.RegisterSuccess();
-        if (check == PasswordCheck.SuccessRehashNeeded)
+        account.RegisterSuccess();
+        if (rehash is not null)
         {
-            user.ReplacePasswordHash(passwords.Hash(command.Password));
+            account.ReplacePasswordHash(rehash);
         }
 
         var familyId = IdGenerator.NewId();
@@ -121,7 +135,7 @@ internal sealed class LoginHandler(
             command.Client.Platform, command.Client.Installed));
         DeviceKeyRegistration.Add(db, familyId, user.Id, command.Client, now);
 
-        var access = tokens.Issue(user.Id, familyId, user.Role, UniOverAuth.ApiAudience, settings.AccessLifetime, now);
+        var access = tokens.Issue(account.Id, familyId, account.Role, UniOverAuth.ApiAudience, settings.AccessLifetime, now);
         audit.Add(user.Id, AuditEvents.LoginSucceeded, command.Client);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
