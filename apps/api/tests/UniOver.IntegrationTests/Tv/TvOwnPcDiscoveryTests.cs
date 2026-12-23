@@ -7,6 +7,7 @@ using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.IntegrationTests.Tv;
 
@@ -71,6 +72,12 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
         await db.SaveChangesAsync(Ct);
         return (pc, tv.Id);
     }
+
+    /// <summary>
+    /// The trail without the membership entries: pairing a PC writes one for the new TV before any command is sent.
+    /// </summary>
+    private static IQueryable<CommandAuditEntry> SentCommands(TvDbContext db) =>
+        db.CommandAudit.AsNoTracking().Where(a => a.Command != TvCommandNames.MemberAdd && a.Command != TvCommandNames.MemberRemove);
 
     private static async Task<Guid> TvOfAsync(TvApp app, string slug)
     {
@@ -201,10 +208,10 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
         await TvApp.WaitUntilAsync(async () =>
         {
             await using var db = app.Db();
-            return await db.CommandAudit.CountAsync(Ct) == 6;
+            return await SentCommands(db).CountAsync(Ct) == 6;
         }, "audit rows");
         await using var audit = app.Db();
-        var rows = await audit.CommandAudit.AsNoTracking().ToListAsync(Ct);
+        var rows = await SentCommands(audit).ToListAsync(Ct);
         rows.Select(r => r.Command).Order(StringComparer.Ordinal).Should().Equal(
             new[] { TvCommandNames.Discover, TvCommandNames.Discover, TvCommandNames.Pair, TvCommandNames.Pair, TvCommandNames.Pair, TvCommandNames.Select }
                 .Order(StringComparer.Ordinal));
@@ -239,7 +246,7 @@ public sealed class TvOwnPcDiscoveryTests(PostgresFixture postgres)
         await NothingReachedAsync(app, adminAgent, adminTv);
         await NothingReachedAsync(app, sharedAgent, sharedTv);
         await using var db = app.Db();
-        (await db.CommandAudit.AnyAsync(a => a.UserId == guest.UserId, Ct)).Should().BeFalse();
+        (await SentCommands(db).AnyAsync(a => a.UserId == guest.UserId, Ct)).Should().BeFalse();
     }
 
     [Fact]
