@@ -95,6 +95,20 @@ describe('FoodRepository', () => {
     });
   });
 
+  it('reads a food by id whatever its name or source, except a deleted one', async () => {
+    const t = setupFoods();
+    await t.trainingDb.foods.bulkPut([
+      localFood('food-a', { name: 'Nome novo' }),
+      localFood('food-b', { source: 'own' }),
+      localFood('food-c', { deleted: true }),
+    ]);
+
+    expect((await t.repository.get('food-a'))?.name).toBe('Nome novo');
+    expect((await t.repository.get('food-b'))?.id).toBe('food-b');
+    expect(await t.repository.get('food-c')).toBeUndefined();
+    expect(await t.repository.get('missing')).toBeUndefined();
+  });
+
   it('deletes only a personal food by sending a queued tombstone', async () => {
     const t = setupFoods();
     const saved = await t.repository.saveOwn({

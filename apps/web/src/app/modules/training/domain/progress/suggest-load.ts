@@ -105,8 +105,8 @@ export function suggestNextLoad(input: SuggestNextLoadInput): LoadSuggestion {
   if (!work.every((set) => (set.reps as number) >= repMax)) return keep('within-range');
   if (work.some((set) => (reserveReps(set) ?? 0) > MAX_RIR_TO_RAISE)) return keep('rir-too-high');
 
-  // Sem salto (peso do corpo) a carga não sobe: fica a mesma e o alvo é a faixa inteira.
-  if (!(stepKg > 0)) return keep('top-of-range');
+  // Sem salto (peso do corpo, ou menor que um centésimo) a carga não sobe: fica a mesma e o alvo é a faixa inteira.
+  if (!(toHundredths(stepKg) > 0)) return keep('top-of-range');
 
   return {
     weightKg: roundToStep(currentKg + stepKg, stepKg),

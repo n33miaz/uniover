@@ -101,6 +101,12 @@ export class FoodRepository {
     }
   }
 
+  /** Lê da cópia local pelo id: o nome pode ter mudado no catálogo desde o lançamento. */
+  async get(id: string): Promise<LocalFood | undefined> {
+    const food = await this.db.foods.get(id);
+    return food?.deletedAt === null ? food : undefined;
+  }
+
   /** Lê um alimento escolhido da cópia local, incluindo os que chegaram pela busca online. */
   async useOnline(foodId: string): Promise<LocalFood | undefined> {
     const food = await this.db.foods.get(foodId);

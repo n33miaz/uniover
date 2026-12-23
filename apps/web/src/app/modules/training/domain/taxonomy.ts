@@ -101,6 +101,14 @@ export function musclesOfGroup(group: string): MuscleId[] {
   return MUSCLE_IDS.filter((muscle) => MUSCLE_GROUP_OF[muscle] === group);
 }
 
+/** Maior salto de carga que o servidor aceita (kg). */
+const STEP_KG_MAX = 1000;
+
+/** O salto cabe na regra do servidor: de 0 (sem salto) a 1000 kg, com até duas casas decimais. */
+export function isValidStepKg(stepKg: number): boolean {
+  return stepKg >= 0 && stepKg <= STEP_KG_MAX && Number(stepKg.toFixed(2)) === stepKg;
+}
+
 /** Salto de carga que vale para o exercício: o escolhido, ou o do equipamento (0 para equipamento desconhecido). */
 export function effectiveStepKg(exercise: {
   readonly stepKg: number | null;

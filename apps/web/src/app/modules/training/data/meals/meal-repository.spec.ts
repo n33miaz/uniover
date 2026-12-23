@@ -106,6 +106,28 @@ describe('MealRepository', () => {
     expect((await t.trainingDb.meals.get(saved.entry.id))?.deletedAt).not.toBeNull();
   });
 
+  it('keeps the quantity when an entry whose food is gone is edited as a free entry', async () => {
+    const t = setupMeals();
+    await t.trainingDb.meals.put(localMeal('meal-a', { name: 'Arroz', quantityG: 250, kcal: 325 }));
+    const draft = {
+      name: 'Arroz',
+      nutrition: { kcal: 325, proteinG: 10, carbG: 20, fatG: 5 },
+      eatenOn: '2026-10-01',
+      mealType: 'lunch' as const,
+      note: 'sem sal',
+    };
+
+    await t.repository.editEntry('meal-a', draft);
+    expect(await t.trainingDb.meals.get('meal-a')).toMatchObject({
+      quantityGrams: 250,
+      kcal: 325,
+      note: 'sem sal',
+    });
+
+    await t.repository.editEntry('meal-a', { ...draft, name: 'Outro prato' });
+    expect((await t.trainingDb.meals.get('meal-a'))?.quantityGrams).toBe(100);
+  });
+
   it('validates days and quantities before creating rows', async () => {
     const t = setupMeals();
     await t.trainingDb.foods.put(localFood('food-a'));

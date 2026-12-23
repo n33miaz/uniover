@@ -169,6 +169,15 @@ describe('suggestNextLoad', () => {
     expect(suggestion).toEqual({ weightKg: 0, repsFrom: 6, repsTo: 10, reason: 'top-of-range' });
   });
 
+  it('keeps the load when the stored step is too small to count', () => {
+    expect(suggestNextLoad({ lastSets: sets(3, 40, 10), ...RANGE, stepKg: 0.004 })).toEqual({
+      weightKg: 40,
+      repsFrom: 6,
+      repsTo: 10,
+      reason: 'top-of-range',
+    });
+  });
+
   it('shrinks the new target to the top of a narrow range', () => {
     expect(
       suggestNextLoad({ lastSets: sets(3, 40, 9), repMin: 8, repMax: 9, stepKg: 2.5 }),

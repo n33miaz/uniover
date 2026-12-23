@@ -137,7 +137,8 @@ export class MealRepository {
         return { status: 'invalid' };
       values = roundNutrition(draft.nutrition);
       name = draft.name.trim();
-      grams = 100;
+      // O mesmo prato continua com a quantidade lançada, mesmo que o alimento não exista mais.
+      grams = name === previous.name ? previous.quantityGrams : 100;
       foodId = null;
     }
     const stamp = Math.max(this.runtime.now(), previous.clientUpdatedAt + 1);

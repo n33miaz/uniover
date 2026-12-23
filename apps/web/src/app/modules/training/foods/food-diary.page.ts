@@ -639,7 +639,8 @@ export class FoodDiaryPage {
   }
 
   protected groupKcal(type: MealType): number {
-    return this.groupEntries(type).reduce((sum, entry) => sum + entry.kcal, 0);
+    const total = this.groupEntries(type).reduce((sum, entry) => sum + entry.kcal, 0);
+    return Math.round(total * 100) / 100;
   }
 
   protected async search(): Promise<void> {
@@ -756,12 +757,11 @@ export class FoodDiaryPage {
       this.mode.set('food');
       this.selectedFood.set(null);
       void this.foodRepository
-        .searchLocal(entry.name)
-        .then((found) => {
+        .get(entry.foodId)
+        .then((match) => {
           if (request !== this.editRequest || this.editingId() !== entry.id) return;
           // Só vira o novo ponto de partida se a pessoa ainda não mexeu: o que ela digitou nesse meio-tempo continua a perder.
           const untouched = this.snapshot() === this.baseline;
-          const match = found.find((item) => item.id === entry.foodId);
           if (match) {
             this.selectFood(match);
             this.grams.set(String(entry.quantityGrams));
