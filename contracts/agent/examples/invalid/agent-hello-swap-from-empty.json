@@ -1,0 +1,1 @@
+{ "v": 1, "id": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8ed3", "type": "agent.hello.v1", "source": "agent:pc-casa", "target": "api", "ts": "2026-12-23T14:00:00Z", "correlationId": null, "body": { "agentVersion": "0.1.0+3f2a9c1d4e5b", "capabilities": ["transport.swap.v1"], "instanceId": "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8eb2", "handover": true, "swapFrom": "" } }

@@ -45,6 +45,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/api.keepalive.v1.schema.json'
+      apiRestart:
+        name: api.restart.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/api.restart.v1.schema.json'
       agentHandoverAccepted:
         name: agent.handover.accepted.v1
         contentType: application/json
@@ -489,6 +494,13 @@ operations:
     summary: A API mantém o canal WebSocket ativo no proxy.
     messages:
       - $ref: '#/channels/agentCommands/messages/apiKeepalive'
+  sendApiRestart:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API avisa que outra instância já está no ar, para o agente trocar de conexão antes de esta sair.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/apiRestart'
   sendAgentHandoverAccepted:
     action: send
     channel:

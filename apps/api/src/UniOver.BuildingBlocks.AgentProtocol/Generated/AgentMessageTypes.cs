@@ -34,6 +34,9 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>api.keepalive.v1</c>.</summary>
     public const string ApiKeepaliveV1 = "api.keepalive.v1";
 
+    /// <summary>Tipo de mensagem <c>api.restart.v1</c>.</summary>
+    public const string ApiRestartV1 = "api.restart.v1";
+
     /// <summary>Tipo de mensagem <c>command.result.v1</c>.</summary>
     public const string CommandResultV1 = "command.result.v1";
 
@@ -250,6 +253,7 @@ public static class AgentMessageTypes
         AgentMaintenanceV1,
         AgentUpdateStatusV1,
         ApiKeepaliveV1,
+        ApiRestartV1,
         CommandResultV1,
         NetWakeV1,
         PcAppLaunchV1,
