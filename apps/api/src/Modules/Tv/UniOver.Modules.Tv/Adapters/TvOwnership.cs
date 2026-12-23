@@ -19,19 +19,15 @@ internal sealed class TvOwnership(TvDbContext db, IAgentDirectory agents) : ITvO
             return [];
         }
 
-        var tvs = await db.Tvs.AsNoTracking()
-            .Where(t => asked.Contains(t.Id))
-            .Select(t => new { t.Id, t.AgentSlug })
-            .ToListAsync(cancellationToken);
-        var owned = new List<Guid>(tvs.Count);
-        foreach (var tv in tvs)
+        var slugs = await agents.ListSlugsPairedByAsync(userId, cancellationToken);
+        if (slugs.Count == 0)
         {
-            if (await agents.WasPairedByAsync(userId, tv.AgentSlug, cancellationToken))
-            {
-                owned.Add(tv.Id);
-            }
+            return [];
         }
 
-        return owned;
+        return await db.Tvs.AsNoTracking()
+            .Where(t => asked.Contains(t.Id) && slugs.Contains(t.AgentSlug))
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
     }
 }

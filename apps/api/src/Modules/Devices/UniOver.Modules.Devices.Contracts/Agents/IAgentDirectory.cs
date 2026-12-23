@@ -33,4 +33,10 @@ public interface IAgentDirectory
     /// account and one that never existed both answer <c>false</c>, and nothing says whose it is.
     /// </summary>
     Task<bool> WasPairedByAsync(Guid userId, string slug, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The slugs of every agent <paramref name="userId"/> paired, removed ones included: <see cref="WasPairedByAsync"/> for
+    /// all of them in one query. A slug is never reused, so it never changes account.
+    /// </summary>
+    Task<IReadOnlyList<string>> ListSlugsPairedByAsync(Guid userId, CancellationToken cancellationToken = default);
 }

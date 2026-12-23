@@ -40,4 +40,10 @@ internal sealed class EfAgentDirectory(DevicesDbContext db) : IAgentDirectory
     // One row per slug, kept after the removal: whoever that row names is the answer.
     public async Task<bool> WasPairedByAsync(Guid userId, string slug, CancellationToken cancellationToken = default) =>
         await db.Agents.AsNoTracking().AnyAsync(a => a.Slug == slug && a.PairedBy == userId, cancellationToken);
+
+    public async Task<IReadOnlyList<string>> ListSlugsPairedByAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        await db.Agents.AsNoTracking()
+            .Where(a => a.PairedBy == userId)
+            .Select(a => a.Slug)
+            .ToListAsync(cancellationToken);
 }

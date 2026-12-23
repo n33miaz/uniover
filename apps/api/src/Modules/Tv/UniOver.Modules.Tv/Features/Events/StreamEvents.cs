@@ -1,10 +1,10 @@
-using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Selection;
@@ -37,8 +37,8 @@ internal static class StreamEventsEndpoint
 {
     /// <summary>
     /// Fluxo SSE do estado da TV. Só o cookie de bilhete de stream vale (política <c>TvStream</c>: só GET e a permissão
-    /// <c>module:tv</c>): token na URL nunca é aceito. O servidor encerra o fluxo a cada 10 minutos e a tela reabre; quem
-    /// não é administrador é reavaliado durante o fluxo e o perde assim que a permissão sai.
+    /// <c>module:tv</c>): token na URL nunca é aceito. O servidor encerra o fluxo a cada 10 minutos e a tela reabre; toda
+    /// conta, administradora ou não, é reavaliada durante o fluxo e o perde assim que a permissão ou a TV sai.
     /// </summary>
     public static void MapStreamEvents(this IEndpointRouteBuilder group) =>
         group.MapGet("/events", HandleAsync).RequireAuthorization(TvAuth.StreamPolicy)
@@ -47,11 +47,11 @@ internal static class StreamEventsEndpoint
 
     private static async Task<IResult> HandleAsync(
         ICurrentUser current,
-        ClaimsPrincipal principal,
         IServiceProvider services,
         StreamEventsHandler handler,
         ITvCurrentSelection selection,
         TvSelectionService selections,
+        IAccountRoleDirectory roles,
         TvStreamPublisher stream,
         TimeProvider time,
         IHostApplicationLifetime lifetime,
@@ -65,16 +65,12 @@ internal static class StreamEventsEndpoint
 
         var subscription = await handler.OpenAsync(userId, cancellationToken);
 
-        // O administrador não paga a consulta. Quem não é administrador tem a permissão e a visibilidade da TV escolhida
-        // reavaliadas com o fluxo aberto: conta revogada, sem module:tv ou removida da TV fecha o fluxo. A leitura é do
-        // banco, nunca do JWT; sem a porta registrada, nega (falha fechada), nunca "sem conferência".
-        if (string.Equals(AccountRoles.Of(principal), AccountRoles.Owner, StringComparison.Ordinal))
-        {
-            return SseResults.Stream(subscription, stream.Options, time, lifetime.ApplicationStopping);
-        }
-
+        // A permissão e a visibilidade da TV escolhida são reavaliadas com o fluxo aberto, para toda conta: revogada, sem
+        // module:tv ou removida da TV fecha o fluxo. A leitura é do banco (o papel também), nunca do JWT; sem a porta
+        // registrada, nega (falha fechada), nunca "sem conferência".
         var grants = services.GetService<IAccessGrants>();
-        Guid? tvId = selection.Current.IsPersisted ? selection.Current.Id : null;
+        var openedId = selection.Current.Id;
+        Guid? tvId = selection.Current.IsPersisted ? openedId : null;
         var recheckGate = new SemaphoreSlim(1, 1);
         Func<CancellationToken, Task<bool>> stillAllowed =
             async ct =>
@@ -84,9 +80,14 @@ internal static class StreamEventsEndpoint
                 await recheckGate.WaitAsync(ct);
                 try
                 {
-                    return grants is not null
-                        && await grants.HasAsync(userId, AccessPermissions.TvModule, ct)
-                        && await selections.ResolveAsync(userId, isOwner: false, tvId, ct) is not null;
+                    if (grants is null || !await grants.HasAsync(userId, AccessPermissions.TvModule, ct))
+                    {
+                        return false;
+                    }
+
+                    // A stream opened with no TV ends once the account resolves to one: it belongs to that TV's stream now.
+                    var isOwner = (await roles.OwnersAmongAsync([userId], ct)).Contains(userId);
+                    return await selections.ResolveAsync(userId, isOwner, tvId, ct) is { } resolved && resolved.Id == openedId;
                 }
                 finally
                 {
