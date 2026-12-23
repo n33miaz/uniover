@@ -35,6 +35,7 @@
     "apps/api/tests/UniOver.IntegrationTests/Idempotency/**",
     "apps/api/tests/UniOver.IntegrationTests/Messaging/**",
     "apps/api/tests/UniOver.IntegrationTests/TestModule/**",
+    "apps/api/tests/UniOver.IntegrationTests/Web/**",
     "apps/api/tests/UniOver.IntegrationTests/HostEndpointsTests.cs",
     "apps/api/tests/UniOver.ArchitectureTests/**",
     "contracts/boot-variants.json"
@@ -47,7 +48,8 @@
     "UniOver.IntegrationTests.Idempotency*",
     "UniOver.IntegrationTests.Infrastructure*",
     "UniOver.IntegrationTests.Messaging*",
-    "UniOver.IntegrationTests.TestModule*"
+    "UniOver.IntegrationTests.TestModule*",
+    "UniOver.IntegrationTests.Web*"
   ],
   "parts": [
     {
