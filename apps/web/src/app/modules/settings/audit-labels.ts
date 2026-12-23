@@ -212,6 +212,12 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.tv-siri-revoke:Chave dos Atalhos removida`;
     case 'tv.siri.denied':
       return $localize`:@@settings.audit.action.tv-siri-denied:Atalho recusado`;
+    case 'tv.share.create':
+      return $localize`:@@settings.audit.action.tv-share-create:Link da TV criado`;
+    case 'tv.share.revoke':
+      return $localize`:@@settings.audit.action.tv-share-revoke:Link da TV cancelado`;
+    case 'tv.share.accept':
+      return $localize`:@@settings.audit.action.tv-share-accept:Pessoa entrou na TV por link`;
     case 'tv.livre.refresh':
       return $localize`:@@settings.audit.action.tv-livre-refresh:Estado do TV Livre lido`;
     case 'tv.livre.install':
