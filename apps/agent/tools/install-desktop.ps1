@@ -57,7 +57,7 @@ $ProtectedScripts = @('unlock-trust.ps1', 'install-desktop.ps1', 'install-presen
 function Get-SessionKeyNames([string]$Folder) {
     # Um segredo por sessao do Windows, e o numero da sessao nao tem teto: vale o que esta na pasta.
     @(Get-ChildItem -LiteralPath $Folder -File -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^session-\d+\.key$' } | ForEach-Object { $_.Name })
+        Where-Object { $_.Name -match '^session-\d+(-\d{1,9})?\.key$' } | ForEach-Object { $_.Name })
 }
 
 $KnownDataFiles = @(
