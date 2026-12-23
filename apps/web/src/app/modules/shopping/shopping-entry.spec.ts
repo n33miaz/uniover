@@ -125,6 +125,18 @@ describe('parseEntry', () => {
     expect(parseEntry('carro R$ 99999999')).toMatchObject({ unitPrice: null });
   });
 
+  it('keeps three decimals in the quantity, and ignores one that rounds to zero', () => {
+    for (const text of ['leite 0,0004x', 'tomate 0,0004kg', 'tomate 0,4g']) {
+      const entry = parseEntry(text)!;
+      expect(entry, text).toMatchObject({ quantity: 1, unit: null });
+      expect(typedQuantity(entry), text).toBeUndefined();
+    }
+    expect(parseEntry('tomate 0,0005kg')).toMatchObject({ quantity: 0.001, unit: 'kg' });
+    expect(parseEntry('leite 1,2345x')).toMatchObject({ quantity: 1.235 });
+    expect(typedQuantity(parseEntry('leite 1,0004x')!)).toBe(1);
+    expect(parseEntry('leite 999999,9995x')).toMatchObject({ quantity: 1 });
+  });
+
   it('ignores a zero quantity', () => {
     expect(parseEntry('leite 0x 5,49')).toMatchObject({ quantity: 1, unitPrice: 5.49 });
     expect(parseEntry('pão 0')).toMatchObject({ name: 'Pão', quantity: 1, unitPrice: null });

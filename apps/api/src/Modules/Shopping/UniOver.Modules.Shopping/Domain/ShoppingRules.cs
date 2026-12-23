@@ -29,7 +29,9 @@ public static class ShoppingRules
     /// <summary>Verdadeiro se o texto (já aparado) cabe no limite.</summary>
     public static bool Fits(string? value, int max) => value is null || value.Length <= max;
 
-    public static bool IsQuantity(decimal value) => value is > 0 and <= ShoppingLimits.MaxQuantity;
+    /// <summary>Vale o número que a coluna guarda: com três casas, arredondado como o banco arredonda.</summary>
+    public static bool IsQuantity(decimal value) =>
+        Math.Round(value, 3, MidpointRounding.AwayFromZero) is > 0 and <= ShoppingLimits.MaxQuantity;
 
     /// <summary>Dinheiro opcional (preço, teto, total): ausente ou entre zero e o que a coluna guarda.</summary>
     public static bool IsMoney(decimal? value) => value is null or (>= 0 and <= ShoppingLimits.MaxMoney);
