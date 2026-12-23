@@ -41,7 +41,10 @@ describe('Compras: the screens', () => {
         provideRouter([]),
         ShoppingActions,
         { provide: ShoppingSession, useValue: { store: signal(store) } },
-        { provide: SessionState, useValue: { role: signal('guest') } },
+        {
+          provide: SessionState,
+          useValue: { role: signal('guest'), accountId: () => 'me', needsWelcome: () => false },
+        },
         {
           provide: ShoppingEconomizeApi,
           useValue: { advice: async () => ({ available: false, reason: 'disabled' }) },
