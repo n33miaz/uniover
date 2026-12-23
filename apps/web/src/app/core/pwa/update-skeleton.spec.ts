@@ -332,6 +332,14 @@ describe('UpdateSkeleton', () => {
     expect(service.showSkeleton()).toBe(true);
     expect(document.documentElement.getAttribute('data-screen-timeout')).toBe('tv');
     expect(sessionStorage.getItem('uniover.screen-timeout')).toContain('missing-screen-marker');
+    const reload = vi.fn();
+    // `document.location` cannot be redefined: swap the injected document only for the click.
+    const component = fixture.componentInstance as unknown as { doc: unknown };
+    const injected = component.doc;
+    component.doc = { location: { reload } };
+    el.querySelector<HTMLButtonElement>('.bs-timeout button')!.click();
+    component.doc = injected;
+    expect(reload).toHaveBeenCalledTimes(1);
     addReadyMarker('tv');
     await Promise.resolve();
     fixture.detectChanges();
