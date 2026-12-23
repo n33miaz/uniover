@@ -4,6 +4,9 @@ chave está em uso, nenhum outro programa a abre só para si."""
 import ctypes
 import sys
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 from tests.test_secure_desktop_client import SECRET, FakeDesktop, LoopChannel, _session
 from tests.test_secure_desktop_win32 import SID, secrets_folder, windows_only
@@ -114,6 +117,28 @@ def test_the_key_in_use_cannot_be_opened_exclusively(secrets_folder: Path) -> No
     path = secrets_folder / "session-7.key"
     assert _open_alone(path) == SHARING_VIOLATION
     assert win.read_secret(7, secrets_folder) == value
+
+
+@windows_only
+def test_a_key_without_a_held_read_is_logged_by_session(
+    secrets_folder: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    create = win._kernel32.CreateFileW
+
+    def refuse_the_read(*args: Any) -> Any:
+        if args[1] == 0x80000000:  # a leitura mantida: um arquivo que não existe dá o erro 2
+            return create(f"{args[0]}.missing", *args[1:])
+        return create(*args)
+
+    monkeypatch.setattr(win._kernel32, "CreateFileW", refuse_the_read)
+    value = win.write_secret(7, SID, secrets_folder)
+
+    assert win.read_secret(7, secrets_folder) == value
+    [record] = caplog.records
+    assert record.getMessage() == "sessão 7: chave sem leitura mantida (erro 2)"
+    assert record.exc_info is None
+    assert value.hex() not in caplog.text
+    assert repr(value) not in caplog.text
 
 
 @windows_only
