@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionRepository } from '../data/sessions/session-repository';
+import { RoutineRepository } from '../data/routines/routine-repository';
 import { RestTimerService } from '../data/session-live/rest-timer.service';
 import { setupSessions } from '../data/sessions/session-data-test-kit';
 import type { RoutineItemModel } from '../domain/routines/routine-model';
@@ -163,6 +164,32 @@ describe('LiveStore', () => {
       expect(live.workoutName()).toBe('');
       await live.load();
       expect(live.workoutName()).toBe('Treino Livre');
+    });
+  });
+
+  describe('a routine deleted during or after the workout', () => {
+    it('keeps the plan of the open workout when its routine is deleted', async () => {
+      const t = await setup();
+      const { routine, live } = await begin([A(), B()]);
+      await conclude(t, live);
+
+      await TestBed.inject(RoutineRepository).softDelete(routine.id);
+      await live.load();
+
+      expect(live.workoutName()).toBe('Treino A');
+      expect(live.plan().entries.map((entry) => entry.key)).toEqual(['item:a1', 'item:a2']);
+      expect(live.focus()).toMatchObject({ key: 'item:a1', setNumber: 2, targetSets: 3 });
+    });
+
+    it('keeps the name in the summary of a finished workout', async () => {
+      const t = await setup();
+      const { routine, live } = await begin([A()]);
+      await conclude(t, live);
+      const id = (await live.finish())!;
+
+      await TestBed.inject(RoutineRepository).softDelete(routine.id);
+
+      expect((await live.loadSummary(id))!.routineName).toBe('Treino A');
     });
   });
 

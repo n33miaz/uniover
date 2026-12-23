@@ -280,7 +280,7 @@ export class TodayStore {
       return;
     }
     const [routine, sets] = await Promise.all([
-      active.routineId === null ? undefined : this.routines.get(active.routineId),
+      active.routineId === null ? undefined : this.routines.readRaw(active.routineId),
       this.sessions.setsOfSession(active.id),
     ]);
     this.activeRoutine.set(routine);

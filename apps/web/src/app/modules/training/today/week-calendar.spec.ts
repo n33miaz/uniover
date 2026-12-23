@@ -159,6 +159,28 @@ describe('WeekCalendar agenda', () => {
     );
   });
 
+  it('keeps the name of a deleted routine on a past workout', async () => {
+    const kit = await open();
+    await seedProgram(kit);
+    await kit.trainingDb.routines.update('r1', { deletedAt: 2 });
+    for (const id of ['first', 'second']) {
+      await workout(kit, id, kit.runtime.now() - HOUR);
+      await kit.trainingDb.sessions.update(id, { routineId: 'r1' });
+    }
+
+    const { fixture, element } = await render(kit);
+    await eventually(fixture, () => expect(element.querySelector('.day.done')).not.toBeNull());
+    element.querySelector<HTMLButtonElement>('.day.done')!.click();
+
+    await eventually(fixture, () =>
+      expect(
+        [...element.querySelectorAll('app-calendar-day-detail .ui-row-title')].map((title) =>
+          title.textContent?.trim(),
+        ),
+      ).toEqual(['Treino A', 'Treino A']),
+    );
+  });
+
   it('starts on Sunday and always shows the week totals, with the volume', async () => {
     const kit = await open();
     await TestBed.inject(GoalRepository).set('weekly_sessions', 2);

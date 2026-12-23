@@ -270,7 +270,7 @@ export class LiveStore {
     }
 
     const [routine, sets, dispositions, limitMinutes] = await Promise.all([
-      session.routineId === null ? undefined : this.routines.get(session.routineId),
+      session.routineId === null ? undefined : this.routines.readRaw(session.routineId),
       this.sessions.setsOfSession(session.id),
       this.sessions.exerciseDispositions(session.id),
       this.sessions.sessionLimitMinutes(session.id),
@@ -626,7 +626,7 @@ export class LiveStore {
     if (session === undefined || session.finishedAt === null) return null;
     const [sets, routine] = await Promise.all([
       this.sessions.setsOfSession(sessionId),
-      session.routineId === null ? undefined : this.routines.get(session.routineId),
+      session.routineId === null ? undefined : this.routines.readRaw(session.routineId),
     ]);
     const ids = new Set(sets.map((set) => set.exerciseId));
     const [exercises, past] = await Promise.all([
