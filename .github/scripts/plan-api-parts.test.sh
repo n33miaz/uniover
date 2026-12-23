@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,identity,tv,tv-b,pc-control,devices,shopping,agent-protocol,guards,rest"
+all_parts="training,identity,identity-b,tv,tv-b,pc-control,devices,shopping,agent-protocol,guards,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -74,7 +74,7 @@ check "tv,tv-b" "módulo único: teste unitário de TV" \
   "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
 check "training,agent-protocol,guards" "módulo único: Training" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
-check "identity" "módulo único: teste de Identity" \
+check "identity,identity-b" "módulo único: teste de Identity" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/UserTests.cs"
 check "$all_parts" "Identity de produção é compartilhado: roda todas as partes" \
   "apps/api/src/Modules/Identity/UniOver.Modules.Identity/Domain/User.cs"
@@ -97,11 +97,11 @@ check "guards,rest" "helper novo em Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/NovoHelper.cs"
 check "guards,rest" "teste de Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
-check "training,identity,guards" "mapa de permissões de Training roda training, identity e guards" \
+check "training,identity,identity-b,guards" "mapa de permissões de Training roda training, identity e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs"
 check "$all_parts" "fixture compartilhada de Identity (IdentityApp) roda todas as partes" \
   "apps/api/tests/UniOver.IntegrationTests/Identity/IdentityApp.cs"
-check "training,identity,tv,tv-b,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
+check "training,identity,identity-b,tv,tv-b,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
 check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
@@ -115,7 +115,7 @@ check "training,tv,tv-b,agent-protocol,guards" "vários módulos: TV e Training 
   "apps/web/src/app/app.ts" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvApp.cs"
-check "identity,pc-control,shopping,agent-protocol,guards" "vários módulos: teste de Identity, PcControl e Shopping" \
+check "identity,identity-b,pc-control,shopping,agent-protocol,guards" "vários módulos: teste de Identity, PcControl e Shopping" \
   "apps/api/tests/UniOver.IntegrationTests/Shopping/ShoppingEndpointsTests.cs" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcMessages.cs" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/IdentityModuleTests.cs"
