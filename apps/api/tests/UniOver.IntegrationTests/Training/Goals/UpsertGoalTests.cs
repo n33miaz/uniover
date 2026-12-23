@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Training.Domain;
 using UniOver.Modules.Training.Domain.Goals;
@@ -182,6 +184,33 @@ public sealed class UpsertGoalTests(PostgresFixture postgres)
         var row = await db.Set<Goal>().SingleAsync(Ct);
         row.ClientUpdatedAt.Should().Be(TimeStamps.ToStorage(now.AddSeconds(49)));
         row.Value.Should().Be(1 + (49 % 14));
+    }
+
+    [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave();
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        var now = DateTimeOffset.UtcNow;
+        using (await app.PutGoalAsync(login, "weekly_sessions", GoalBody(now, 2m)))
+        {
+        }
+
+        // Cada rival é mais novo que o guardado e mais velho que o pedido principal: sem a vez por meta, ele sempre passa na frente.
+        race.SendRival = turn => app.PutGoalAsync(login, "weekly_sessions", GoalBody(now.AddSeconds(turn), 3m));
+        using var newest = await app.PutGoalAsync(login, "weekly_sessions", GoalBody(now.AddHours(1), 7m));
+        race.SendRival = null;
+        var rivals = await Task.WhenAll(race.Rivals);
+
+        rivals.Should().NotBeEmpty("a disputa foi provocada").And.OnlyContain(r => r.StatusCode == HttpStatusCode.OK);
+        newest.StatusCode.Should().Be(HttpStatusCode.OK, "a escrita mais nova não pode depender de sorte para entrar");
+        (await TrainingApp.JsonAsync(newest)).GetProperty("value").GetDecimal().Should().Be(7m);
+        (await TrainingApp.JsonAsync(rivals[^1])).GetProperty("value").GetDecimal().Should().Be(7m, "a escrita mais velha recebe a meta guardada");
+        await using var db = app.Db();
+        var row = await db.Set<Goal>().SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(TimeStamps.ToStorage(now.AddHours(1)));
+        row.Value.Should().Be(7m);
     }
 
     [Fact]
@@ -446,5 +475,52 @@ public sealed class UpsertGoalTests(PostgresFixture postgres)
         limited!.Headers.Contains("Retry-After").Should().BeTrue();
         (await TrainingAssertions.ProblemTypeAsync(limited)).Should().EndWith("rate-limited");
         limited.Dispose();
+    }
+
+    /// <summary>
+    /// Quando armado, segura cada gravação da meta do pedido principal até um pedido rival terminar ou entrar na fila da
+    /// mesma meta (pedir a trava do Postgres). Sem espera fixa: a ordem dos dois é sempre a mesma.
+    /// </summary>
+    private sealed class RivalOnEverySave : DbCommandInterceptor
+    {
+        // Só para o teste terminar se alguém trocar a trava por tentativas sem limite.
+        private const int MaxRivals = 100;
+
+        private TaskCompletionSource? _rivalQueued;
+
+        public Func<int, Task<HttpResponseMessage>>? SendRival { get; set; }
+
+        public List<Task<HttpResponseMessage>> Rivals { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("pg_advisory_xact_lock", StringComparison.OrdinalIgnoreCase))
+            {
+                Volatile.Read(ref _rivalQueued)?.TrySetResult();
+            }
+
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            // Com um rival em andamento, a gravação que passa por aqui é a dele: segue direto.
+            if (SendRival is { } send
+                && Rivals.Count < MaxRivals
+                && Volatile.Read(ref _rivalQueued) is null
+                && command.CommandText.Contains("UPDATE training.goals", StringComparison.OrdinalIgnoreCase))
+            {
+                var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref _rivalQueued, queued);
+                var rival = send(Rivals.Count + 1);
+                Rivals.Add(rival);
+                await Task.WhenAny(rival, queued.Task).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+                Volatile.Write(ref _rivalQueued, null);
+            }
+
+            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }
