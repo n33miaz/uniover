@@ -53,17 +53,14 @@
   outline: none;
 }
 .key {
+  position: relative;
   display: grid;
   justify-items: center;
-  gap: var(--space-1);
   min-width: 64px;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--a-ink);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 650;
   cursor: pointer;
 }
 .round {
@@ -78,7 +75,10 @@
   border-radius: 50%;
   background: var(--a-surface);
 }
-/* The TV press light: the palette colour grows from the centre and fades slowly (`--press-fade-ms`). */
+/*
+ * The TV press light: the palette colour grows from the centre and fades slowly (`--press-fade-ms`). It stays on while what
+ * the key opened is open (`open`).
+ */
 .round::after {
   content: '';
   position: absolute;
@@ -89,11 +89,11 @@
   opacity: 0;
   pointer-events: none;
 }
-.key.lit .round::after,
+.key:is(.lit, .open) .round::after,
 .key:active .round::after {
   opacity: 1;
 }
-.key.lit .round {
+.key:is(.lit, .open) .round {
   border-color: var(--a-accent);
 }
 .key:disabled {
@@ -139,9 +139,6 @@
   width: auto;
   padding: 0 0 0 var(--space-2);
 }
-:host(.side) .label {
-  display: none;
-}
 :host(.side) .toggle {
   width: 28px;
   height: 44px;
@@ -164,7 +161,7 @@
       opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
       transform 0s linear var(--press-fade-ms, 900ms);
   }
-  .key.lit .round::after,
+  .key:is(.lit, .open) .round::after,
   .key:active .round::after {
     transform: none;
     transition:

@@ -3,8 +3,11 @@ import {
   Component,
   InjectionToken,
   computed,
+  effect,
   input,
   output,
+  untracked,
+  viewChildren,
 } from '@angular/core';
 import { PcIcon, type PcIconName } from './pc-icon';
 import { PressFx, type PressFxKind } from '../../../shared/ui/press-fx';
@@ -40,7 +43,8 @@ export const PC_KEY_LOOK: Readonly<Record<PcBottomKey, KeyLook>> = {
 export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
 
 /**
- * The bottom bar of the PC remote: 4 round keys with the TV press light. On the PC screen it slides down out of the way
+ * The bottom bar of the PC remote: 4 round keys, icons only, with the TV press light. The key of something open (`opened`)
+ * stays lit until it closes, like the TV keyboard key. On the PC screen it slides down out of the way
  * (`collapsed`) and a small arrow brings it back; in landscape (`side`) it becomes a column on the right edge.
  */
 @Component({
@@ -74,8 +78,11 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
       >
         @for (key of keys(); track key) {
           <button
+            #keyLight
             type="button"
             class="key"
+            [class.open]="opened().includes(key)"
+            [attr.aria-expanded]="opened().includes(key)"
             [attr.data-key]="key"
             [class.fresh]="marked().includes(key)"
             [attr.aria-label]="look[key].label"
@@ -85,7 +92,7 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
             (click)="chosen.emit(key)"
           >
             <span class="round"><app-pc-icon [name]="look[key].icon" /></span>
-            <span class="label">{{ look[key].label }}</span>
+            <span class="label ui-visually-hidden">{{ look[key].label }}</span>
           </button>
         }
       </div>
@@ -101,10 +108,14 @@ export class PcBottomKeys {
   readonly side = input(false);
   /** Keys that carry the first-visit dot. */
   readonly marked = input<readonly PcBottomKey[]>([]);
+  /** Keys whose sheet, or the phone keyboard, is open now. */
+  readonly opened = input<readonly PcBottomKey[]>([]);
   readonly chosen = output<PcBottomKey>();
   /** A finger touched a key: the page keeps the phone keyboard open through the blur that follows. */
   readonly pressing = output<PcBottomKey>();
   readonly flip = output<void>();
+
+  private readonly keyLights = viewChildren('keyLight', { read: PressFx });
 
   protected readonly look = PC_KEY_LOOK;
   /** The arrow points where the bar will go: up/left brings it back, down/right puts it away. */
@@ -114,4 +125,18 @@ export class PcBottomKeys {
   protected readonly groupLabel = $localize`:@@pc.keys.group:Teclas do PC`;
   protected readonly showLabel = $localize`:@@pc.keys.show:Mostrar as teclas`;
   protected readonly hideLabel = $localize`:@@pc.keys.hide:Esconder as teclas`;
+
+  constructor() {
+    // What the key opened has closed: the light of the tap goes with it, even before its own time is over.
+    let before: readonly PcBottomKey[] = [];
+    effect(() => {
+      const opened = this.opened();
+      untracked(() => {
+        for (const key of before) {
+          if (!opened.includes(key)) this.keyLights()[this.keys().indexOf(key)]?.unlight();
+        }
+      });
+      before = opened;
+    });
+  }
 }

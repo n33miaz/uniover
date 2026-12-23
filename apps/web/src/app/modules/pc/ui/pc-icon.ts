@@ -22,7 +22,7 @@ export type PcIconName =
 const dot = (cx: number, cy: number) =>
   `M${cx - 1.25} ${cy}a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0`;
 
-/** Same 24 px grid and 2 px stroke as the TV icons; `back`, `power`, `keyboard`, `up` and `down` are the TV drawings. */
+/** Same 24 px grid and 2 px stroke as the TV icons; `back`, `power`, `keyboard`, `media`, `up` and `down` are the TV drawings. */
 export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
   back: 'M19 12H5 M11 6l-6 6 6 6',
   more: `${dot(12, 5.5)} ${dot(12, 12)} ${dot(12, 18.5)}`,
@@ -30,8 +30,9 @@ export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
   keyboard:
     'M5.5 6h13a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z M6.5 10h.01 M10 10h.01 M14 10h.01 M17.5 10h.01 M8 14h8',
   shortcuts: 'M13 2.5 4.5 13.5h6.5l-1 8 8.5-11h-6.5z',
-  media: 'M8 5.5v13l10.5-6.5z',
-  clipboard: 'M9 4h6v3H9z M7 5.5H5.5v15h13v-15H17',
+  media: 'M8 5.6v12.8L18.4 12z',
+  clipboard:
+    'M9.5 3h5a1.5 1.5 0 0 1 1.5 1.5v1.5a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 8 6V4.5A1.5 1.5 0 0 1 9.5 3z M6.5 5v1.5a3 3 0 0 0 3 3h5a3 3 0 0 0 3-3V5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
   gestures:
     'M9 15V5.5a1.5 1.5 0 0 1 3 0V11 M12 10V9a1.5 1.5 0 0 1 3 0v2 M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7l-2.4-3.8a1.5 1.5 0 0 1 2.5-1.6L9 15',
   apps: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',
@@ -44,7 +45,14 @@ export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
   right: 'M9.5 6l6 6-6 6',
 };
 
-const FILLED: ReadonlySet<PcIconName> = new Set<PcIconName>(['more']);
+const FILLED: ReadonlySet<PcIconName> = new Set<PcIconName>([
+  'more',
+  'shortcuts',
+  'media',
+  'clipboard',
+]);
+/** The filled drawings that are complete without the 2 px stroke around them. */
+const STROKELESS: ReadonlySet<PcIconName> = new Set<PcIconName>(['more', 'clipboard']);
 
 /** A decorative icon: the button around it carries the accessible name. */
 @Component({
@@ -56,7 +64,7 @@ const FILLED: ReadonlySet<PcIconName> = new Set<PcIconName>(['more']);
       aria-hidden="true"
       focusable="false"
       [attr.fill]="filled() ? 'currentColor' : 'none'"
-      [attr.stroke]="filled() ? 'none' : 'currentColor'"
+      [attr.stroke]="strokeless() ? 'none' : 'currentColor'"
     >
       <path [attr.d]="path()" />
     </svg>
@@ -79,4 +87,5 @@ export class PcIcon {
   readonly name = input.required<PcIconName>();
   protected readonly path = computed(() => PC_ICON_PATHS[this.name()]);
   protected readonly filled = computed(() => FILLED.has(this.name()));
+  protected readonly strokeless = computed(() => STROKELESS.has(this.name()));
 }

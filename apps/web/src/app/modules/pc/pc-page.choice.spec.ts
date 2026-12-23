@@ -82,6 +82,23 @@ describe('PcPage with more than one PC', () => {
     expect(root.textContent).not.toContain('O controle usa o PC que está conectado.');
   });
 
+  it('takes the list of PCs away in the same tap that picks one', async () => {
+    setup();
+    const { fixture, root } = render(PcPage);
+    (fixture.componentInstance as unknown as { pcsOpen: { set(open: boolean): void } }).pcsOpen.set(
+      true,
+    );
+    fixture.detectChanges();
+    // A browser where the way out of a sheet would take some time.
+    Object.defineProperty(root.querySelector('app-pc-list-sheet dialog'), 'getAnimations', {
+      value: () => [{ finished: new Promise(() => undefined) }],
+    });
+    options(root)[1].click();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(root.querySelector('app-pc-list-sheet')).toBeNull();
+  });
+
   it('says which PC is off, and the arrows only move the focus until one is touched', () => {
     const { use } = setup({ online: false }, 'offline');
     const { fixture, root } = render(PcPage);
@@ -127,6 +144,25 @@ describe('PcPage with more than one PC', () => {
     TestBed.tick();
     fixture.detectChanges();
     expect(root.querySelector('app-pc-power-page')).toBeNull();
+  });
+});
+
+describe('the sheets of the bottom keys with more than one PC', () => {
+  it.each([
+    ['mediaOpen', 'app-pc-media-page'],
+    ['clipboardOpen', 'app-pc-clipboard-page'],
+  ])('%s closes when the PC changes', (name, content) => {
+    const { choice } = setup();
+    const { fixture, root } = render(PcPage);
+    (fixture.componentInstance as unknown as Record<string, { set(open: boolean): void }>)[
+      name
+    ].set(true);
+    fixture.detectChanges();
+    expect(root.querySelector(content)).not.toBeNull();
+    choice.choose(NOTEBOOK);
+    TestBed.tick();
+    fixture.detectChanges();
+    expect(root.querySelector(content)).toBeNull();
   });
 });
 

@@ -40,6 +40,16 @@ async function openKeys(page: Page) {
   await expect(page.locator('app-pc-action-bar')).toBeVisible();
 }
 
+/** Leaves the mouse for the "Mais opções" page, by the menu of the header. */
+async function openMoreOptions(page: Page) {
+  await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Mais opções' })
+    .getByRole('button', { name: 'Mais opções', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/pc\/mais$/);
+}
+
 /** Closes the phone keyboard: the row goes away and the bottom keys come back. */
 async function closeKeys(page: Page) {
   await page
@@ -244,8 +254,7 @@ test.describe('Mouse', () => {
       'aria-pressed',
       'true',
     );
-    await bottomKey(page, 'media').click();
-    await expect(page).toHaveURL(/\/pc\/midia$/);
+    await openMoreOptions(page);
     await expect
       .poll(() => pc.sent('/click').map((body) => body['action']))
       .toEqual(['DOWN', 'UP']);
@@ -325,6 +334,29 @@ test.describe('Mouse', () => {
       'Mídia',
       'Transferência',
     ]);
+  });
+
+  test('the bottom keys open over the page, stay lit until closed and never change the address', async ({
+    page,
+  }) => {
+    pc.status = { ...READY, apps: [...READY.apps], capabilities: ['pc.clipboard.v1'] };
+    await openPc(page);
+    for (const [key, name] of [
+      ['shortcuts', 'Atalhos'],
+      ['media', 'Mídia'],
+      ['clipboard', 'Área de transferência'],
+    ] as const) {
+      await bottomKey(page, key).click();
+      const sheet = page.getByRole('dialog', { name, exact: true });
+      await expect(sheet).toBeVisible();
+      await expect(page).toHaveURL(/\/pc\/?$/);
+      await expect(bottomKey(page, key)).toHaveClass(/\bopen\b/);
+      await expectNoA11yViolations(page);
+      await page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
+      await expect(bottomKey(page, key)).not.toHaveClass(/\bopen\b/);
+    }
+    await expect(page.locator('app-pc-mouse-page .pad')).toBeVisible();
   });
 
   test('em 360 px de largura as sete teclas rápidas têm 44 px e não se encostam', async ({
@@ -2177,8 +2209,7 @@ test.describe('Teclas do pc.key.v2', () => {
     }) => {
       await openPc(page);
       await holdAlt(page);
-      await bottomKey(page, 'media').click();
-      await expect(page).toHaveURL(/\/pc\/midia$/);
+      await openMoreOptions(page);
       await expect(bar(page)).toBeVisible();
       // A folga da barra acima das abas vem da altura medida delas (um quadro depois): espera a medida assentar. Uma barra que
       // de fato fica fora (atrás das abas ou além da borda da tela) continua reprovando ao fim do prazo.

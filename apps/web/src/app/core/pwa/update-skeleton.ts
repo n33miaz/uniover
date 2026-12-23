@@ -185,23 +185,15 @@ export const PAGE_READY_TIMEOUT_MS = 8_000;
               <div class="bs-pc-keys">
                 <span class="bs-pc-key">
                   <span class="bone ui-skeleton bs-pc-round"></span>
-                  <span class="bone ui-skeleton bs-pc-word" i18n="@@pc.keys.keyboard">Teclado</span>
                 </span>
                 <span class="bs-pc-key">
                   <span class="bone ui-skeleton bs-pc-round"></span>
-                  <span class="bone ui-skeleton bs-pc-word" i18n="@@pc.keys.shortcuts"
-                    >Atalhos</span
-                  >
                 </span>
                 <span class="bs-pc-key">
                   <span class="bone ui-skeleton bs-pc-round"></span>
-                  <span class="bone ui-skeleton bs-pc-word" i18n="@@pc.keys.media">Mídia</span>
                 </span>
                 <span class="bs-pc-key">
                   <span class="bone ui-skeleton bs-pc-round"></span>
-                  <span class="bone ui-skeleton bs-pc-word" i18n="@@pc.keys.clipboard"
-                    >Transferência</span
-                  >
                 </span>
               </div>
             </div>

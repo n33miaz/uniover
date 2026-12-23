@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
   inject,
@@ -10,6 +11,7 @@ import {
 } from '@angular/core';
 import {
   closeDialog,
+  leaveDialog,
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
@@ -82,8 +84,10 @@ export class PcShortcutSheet {
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
+  private gone = false;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.gone = true));
     afterNextRender(() => {
       const dialog = this.dialog().nativeElement;
       this.opener = document.activeElement;
@@ -102,8 +106,12 @@ export class PcShortcutSheet {
   /** Fecha a folha (o navegador também chega aqui pelo Esc: quem tira a folha do DOM é a página). */
   protected dismiss(event?: Event): void {
     event?.preventDefault();
-    closeDialog(this.dialog().nativeElement);
-    restoreDialogFocus(this.opener);
-    this.closed.emit();
+    const dialog = this.dialog().nativeElement;
+    leaveDialog(dialog, () => {
+      if (this.gone) return;
+      closeDialog(dialog);
+      restoreDialogFocus(this.opener);
+      this.closed.emit();
+    });
   }
 }
