@@ -243,6 +243,32 @@ for (const screen of SCREENS) {
   });
 }
 
+test.describe('channel pill at 390x664', () => {
+  test.use({ viewport: { width: 390, height: 664 } });
+
+  test('keeps the channel tap targets apart', async ({ page }) => {
+    await openTv(page);
+    await expect(page.locator('.bottom')).toHaveAttribute('data-pills', 'sides');
+    const up = await box(button(page, 'Próximo canal'));
+    const down = await box(button(page, 'Canal anterior'));
+    for (const target of [up, down]) {
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+    }
+
+    // Taps one pixel above and below the middle of the CH caption.
+    const caption = await box(page.getByText('CH', { exact: true }));
+    const x = caption.x + caption.width / 2;
+    const middle = caption.y + caption.height / 2;
+    await page.touchscreen.tap(x, middle - 1);
+    await expect.poll(() => tv.keysSent()).toEqual(['CHANNEL_UP']);
+    await page.touchscreen.tap(x, middle + 1);
+    await expect.poll(() => tv.keysSent()).toEqual(['CHANNEL_UP', 'CHANNEL_DOWN']);
+
+    expect(up.y + up.height, 'the channel targets must not overlap').toBeLessThanOrEqual(down.y);
+  });
+});
+
 test.describe('menu dos três pontos', () => {
   test('abre ao lado de voltar, à esquerda, e traz apps, personalizar e, para o dono, trocar a TV', async ({
     page,

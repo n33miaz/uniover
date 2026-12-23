@@ -286,6 +286,10 @@ button:is(:disabled, .off) {
   --icon-inset: calc(var(--pill-icon-inset, 28px) * var(--key-scale));
   min-height: calc(var(--tap) * 2 + 44px * var(--key-scale) + 2px);
 }
+/* The CH caption is shorter than the volume number: each channel button reaches under less than half of it. */
+[data-pills='sides'] .pill:not(.volume) {
+  --reach: 0.35rem;
+}
 [data-pills='sides'] .pill-btn {
   flex-basis: 0;
   /* O quadro do ícone tem o dobro do desenho (12 de 24 unidades); o 1 px é a borda da pílula. */
