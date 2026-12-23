@@ -53,6 +53,7 @@ function manifestFor(id: string, prefix = ''): Record<string, unknown> {
     scope: id,
     display: 'standalone',
     display_override: ['standalone'],
+    orientation: 'any',
     lang: 'pt-BR',
     dir: 'ltr',
     background_color: '#F2F5F1',
@@ -160,6 +161,15 @@ test.describe('auditoria dos manifests', () => {
     expect(auditManifests(fixture).join('\n')).toContain(
       'display_override deve ser ["standalone"]',
     );
+  });
+
+  test('orientation ausente ou travando a tela falha', () => {
+    for (const orientation of [undefined, 'portrait', 'natural']) {
+      editManifest(fixture, 'tv', (m) => (m['orientation'] = orientation));
+      expect(auditManifests(fixture)).toEqual([
+        '/tv/manifest.webmanifest: orientation deve ser "any"',
+      ]);
+    }
   });
 
   test('id sem barra inicial falha', () => {
