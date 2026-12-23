@@ -61,11 +61,15 @@ export class ScreenPageSession {
     factory: () => RTCPeerConnection,
     parentSessionId: string,
     preferredMonitorId: number | null,
+    /** Opens behind what is on show, which only changes when the PC answers in the new session. */
+    behind = false,
   ): Promise<void> {
     const { state, signaling } = this.sources;
-    state.phase.set('connecting');
-    state.viewState.set('ok');
-    state.failure.set(null);
+    if (!behind) {
+      state.phase.set('connecting');
+      state.viewState.set('ok');
+      state.failure.set(null);
+    }
     let step: ScreenFailureCause = 'setup';
     let offering = false;
     let link: ScreenLink | null = null;
@@ -100,14 +104,18 @@ export class ScreenPageSession {
         sessionId: null,
         painting: false,
       };
+      const mine = () => state.link === active || state.standby === active;
       link = active;
-      state.link = active;
-      state.monitorId.set(preferredMonitorId);
+      if (behind) state.standby = active;
+      else {
+        state.link = active;
+        state.monitorId.set(preferredMonitorId);
+      }
       this.listen(active);
       step = 'local-offer';
       await connection.setLocalDescription(await connection.createOffer());
       await gatherDirectIce(connection);
-      if (state.link !== active) return;
+      if (!mine()) return;
       const sdp = connection.localDescription?.sdp;
       if (!sdp) throw new Error('oferta ausente');
       // Da falha do pedido só o tipo estável é lido: nada do corpo, da oferta ou do token vai para a tela ou o registro.
@@ -118,7 +126,7 @@ export class ScreenPageSession {
         parentSessionId,
       });
       offering = false;
-      if (state.link !== active) {
+      if (!mine()) {
         void signaling.close(answer.sessionId, true).catch(() => undefined);
         return;
       }
@@ -130,7 +138,7 @@ export class ScreenPageSession {
       channel.addEventListener(
         'open',
         () => {
-          if (state.link !== active) return;
+          if (!mine()) return;
           try {
             channel.send(JSON.stringify({ k: 'auth', token: answer.token }));
           } catch {
@@ -151,6 +159,45 @@ export class ScreenPageSession {
   /** Closes the open session here and on the server; what stays on screen is up to the page. */
   close(link: ScreenLink): void {
     this.sources.state.link = null;
+    this.dropStandby();
+    this.closeRetired();
+    this.dispose(link);
+  }
+
+  /** Gives up on the session opening behind the one on show. */
+  dropStandby(): void {
+    const { state } = this.sources;
+    const standby = state.standby;
+    state.standby = null;
+    if (standby) this.dispose(standby);
+  }
+
+  /** The new session painted: the one it replaced can go. */
+  closeRetired(): void {
+    const { state } = this.sources;
+    const retired = state.retiring;
+    state.retiring = null;
+    if (retired) this.dispose(retired);
+  }
+
+  /** The PC answered in the session opened behind: it takes over, and the image on show stays until it paints. */
+  private promote(link: ScreenLink): void {
+    const { state } = this.sources;
+    const old = state.link;
+    state.standby = null;
+    state.link = link;
+    if (old) {
+      old.loop.stop();
+      clearTimeout(old.watchdog);
+      clearTimeout(old.renew);
+      state.retiring = old;
+    }
+    state.phase.set('connecting');
+    state.viewState.set('ok');
+    state.failure.set(null);
+  }
+
+  private dispose(link: ScreenLink): void {
     clearTimeout(link.watchdog);
     clearTimeout(link.renew);
     link.loop.stop();
@@ -170,6 +217,7 @@ export class ScreenPageSession {
       if (link.connection.connectionState === 'failed') lost(link, 'connection-failed');
     });
     link.channel.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
+      if (state.standby === link) this.promote(link);
       if (state.link !== link) return;
       try {
         this.receive(link, data);

@@ -58,7 +58,11 @@ describe('screen page regressions', () => {
         { provide: ClientTelemetry, useValue: telemetry },
         {
           provide: DirectChannel,
-          useValue: { pcSessionId: signal('pc-session'), pcOfferRefusal: signal(null) },
+          useValue: {
+            pcSessionId: signal('pc-session'),
+            pcOfferRefusal: signal(null),
+            renewing: signal(false),
+          },
         },
         { provide: PcStore, useValue: createFakePcStore() },
         { provide: DirectSignaling, useValue: signaling },
@@ -91,8 +95,8 @@ describe('screen page regressions', () => {
     }
     expect(telemetry.record).not.toHaveBeenCalled();
 
-    // Access ends while the renewal is closing the old session, before the page reacts to it.
-    connection.channel.close.mockImplementation(() => allowed.set(false));
+    // Access ends right before the renewal, before the page reacts to it.
+    allowed.set(false);
     await vi.advanceTimersByTimeAsync(1_000);
     fixture.detectChanges();
 
