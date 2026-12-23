@@ -27,14 +27,16 @@ internal sealed record PullTrainingProgramResponse(IReadOnlyList<TrainingProgram
 /// <summary>
 /// O programa semanal ativo da conta, como registro próprio e sincronizado. As fichas do programa são criadas no
 /// aparelho (com o programa e os dias da semana) e viajam pela fila das rotinas; aqui fica só a ESCOLHA, que o outro
-/// aparelho lê no pull. Idempotente: o reenvio não muda nada, e as primeiras escolhas simultâneas terminam numa linha só
-/// (a chave primária decide; quem perde relê e aplica o último a escrever).
+/// aparelho lê no pull. Idempotente: o reenvio não muda nada, e escolhas simultâneas entram em fila
+/// (<see cref="WriteTurn"/>): cada uma lê o que a anterior gravou e aplica o último a escrever.
 /// </summary>
 internal sealed class TrainingProgramHandler(TrainingDbContext db, RoutineTemplateSource templates, TimeProvider time)
 {
     /// <summary>O histórico rejeitado nunca vira programa: só se cria por "Usar modelo", inativo.</summary>
     public const string HistoricalTemplateId = "historical-ab";
 
+    // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+    // versão anterior da API ainda no ar durante uma publicação.
     private const int MaxAttempts = 8;
 
     public bool IsProgram(string? programId) =>
@@ -45,15 +47,16 @@ internal sealed class TrainingProgramHandler(TrainingDbContext db, RoutineTempla
     public async Task<(bool ClockAhead, TrainingProgramResponse? Program)> UpsertAsync(
         Guid userId, string programId, DateTimeOffset clientUpdatedAt, CancellationToken cancellationToken)
     {
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
         var client = TimeStamps.ToStorage(clientUpdatedAt);
-        if (LastWriterWins.IsClockAhead(client, now))
+        if (LastWriterWins.IsClockAhead(client, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return (true, null);
         }
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("training-program", $"{userId:N}", cancellationToken);
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var row = await db.Programs.SingleOrDefaultAsync(p => p.UserId == userId, cancellationToken);
             if (row is null)
             {
@@ -75,6 +78,7 @@ internal sealed class TrainingProgramHandler(TrainingDbContext db, RoutineTempla
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return (false, TrainingProgramResponse.From(row));
             }
             catch (DbUpdateConcurrencyException)

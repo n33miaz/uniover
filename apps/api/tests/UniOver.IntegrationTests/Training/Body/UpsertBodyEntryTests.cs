@@ -207,6 +207,23 @@ public sealed class UpsertBodyEntryTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("body_entries");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        var id = Guid.CreateVersion7();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.PutEntryAsync(login, id, EntryBody(at, weightKg: main ? 90m : 80m)));
+
+        await using var db = app.Db();
+        var row = await db.Set<BodyEntry>().SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.WeightKg.Should().Be(90m);
+    }
+
+    [Fact]
     public async Task ANewerPut_ReplacesTheValues_KeepingTheSameRow_AndAnOlderOneIsIgnored()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

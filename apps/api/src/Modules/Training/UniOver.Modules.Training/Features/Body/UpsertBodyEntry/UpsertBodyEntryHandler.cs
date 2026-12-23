@@ -8,21 +8,21 @@ namespace UniOver.Modules.Training.Features.Body.UpsertBodyEntry;
 
 /// <summary>
 /// Cria, edita ou apaga (por lápide) a medição do usuário. É idempotente pelo id, com ou sem o filtro de
-/// <c>Idempotency-Key</c>: o reenvio não muda nada, e dois envios simultâneos do mesmo id terminam numa linha só (a chave
-/// primária decide; quem perde relê e aplica o último a escrever). O servidor não calcula nada de saúde: guarda o que o
+/// <c>Idempotency-Key</c>: o reenvio não muda nada, e envios simultâneos do mesmo id entram em fila (<see cref="WriteTurn"/>):
+/// cada um lê o que o anterior gravou e aplica o último a escrever. O servidor não calcula nada de saúde: guarda o que o
 /// aparelho mandou, com o método da gordura. A lápide esvazia os valores: o dono apagou, não há por que mantê-los.
 /// </summary>
 internal sealed class UpsertBodyEntryHandler(TrainingDbContext db, TimeProvider time)
 {
-    // Cada rodada perdida significa que outra escrita ganhou; com conteúdo igual a segunda rodada já encerra sem gravar.
+    // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+    // versão anterior da API ainda no ar durante uma publicação.
     private const int MaxAttempts = 8;
 
     public async Task<UpsertBodyEntryResult> HandleAsync(UpsertBodyEntryCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
-        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, now))
+        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new UpsertBodyEntryResult(UpsertBodyEntryOutcome.ClockAhead);
         }
@@ -36,6 +36,8 @@ internal sealed class UpsertBodyEntryHandler(TrainingDbContext db, TimeProvider 
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("body-entry", $"{command.Id:N}", cancellationToken);
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var row = await db.Set<BodyEntry>().SingleOrDefaultAsync(e => e.Id == command.Id, cancellationToken);
             if (row is null)
             {
@@ -61,6 +63,7 @@ internal sealed class UpsertBodyEntryHandler(TrainingDbContext db, TimeProvider 
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return new UpsertBodyEntryResult(UpsertBodyEntryOutcome.Ok, BodyEntryResponse.From(row));
             }
             catch (DbUpdateConcurrencyException)

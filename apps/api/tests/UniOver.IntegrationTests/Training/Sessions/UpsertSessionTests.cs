@@ -150,6 +150,23 @@ public sealed class UpsertSessionTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_KeepsTheNewestWrite_StampedAfterTheWait()
+    {
+        var race = new RivalOnEverySave("sessions");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        var id = Guid.CreateVersion7();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.PutSessionAsync(login, id, SessionBody(at, note: main ? "Mais nova" : "Rival")));
+
+        await using var db = app.Db();
+        var row = await db.Set<Session>().SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.Note.Should().Be("Mais nova");
+    }
+
+    [Fact]
     public async Task OlderPut_IsIgnored_AndTheStoredSessionComesBack()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

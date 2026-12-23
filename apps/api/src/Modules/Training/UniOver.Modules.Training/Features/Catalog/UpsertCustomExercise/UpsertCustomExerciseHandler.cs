@@ -8,26 +8,28 @@ namespace UniOver.Modules.Training.Features.Catalog.UpsertCustomExercise;
 
 /// <summary>
 /// Cria, edita ou apaga (por lápide) o exercício próprio do usuário. O handler é idempotente pelo id, com ou sem o filtro
-/// de <c>Idempotency-Key</c>: o reenvio do mesmo pedido não muda nada e dois envios simultâneos do mesmo id terminam numa
-/// linha só (a unicidade decide; quem perde relê e aplica a regra do último a escrever).
+/// de <c>Idempotency-Key</c>: o reenvio do mesmo pedido não muda nada e envios simultâneos do mesmo id entram em fila
+/// (<see cref="WriteTurn"/>): cada um lê o que o anterior gravou e aplica a regra do último a escrever.
 /// </summary>
 internal sealed class UpsertCustomExerciseHandler(TrainingDbContext db, TimeProvider time)
 {
-    // Cada rodada perdida significa que outra escrita ganhou; com conteúdo igual a segunda rodada já encerra sem gravar.
+    // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+    // versão anterior da API ainda no ar durante uma publicação.
     private const int MaxAttempts = 8;
 
     public async Task<UpsertCustomExerciseResult> HandleAsync(UpsertCustomExerciseCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
-        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, now))
+        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new UpsertCustomExerciseResult(UpsertOutcome.ClockAhead);
         }
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("exercise", $"{command.Id:N}", cancellationToken);
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var row = await db.Exercises.SingleOrDefaultAsync(e => e.Id == command.Id, cancellationToken);
             if (row is null)
             {
@@ -64,6 +66,7 @@ internal sealed class UpsertCustomExerciseHandler(TrainingDbContext db, TimeProv
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return await RespondAsync(row, command.UserId, cancellationToken);
             }
             catch (DbUpdateConcurrencyException)

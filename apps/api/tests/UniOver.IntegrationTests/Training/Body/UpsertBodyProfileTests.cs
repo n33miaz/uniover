@@ -119,6 +119,22 @@ public sealed class UpsertBodyProfileTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("body_profile");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.PutProfileAsync(login, ProfileBody(at, heightCm: main ? 190m : 180m)));
+
+        await using var db = app.Db();
+        var row = await db.Set<BodyProfile>().SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.HeightCm.Should().Be(190m);
+    }
+
+    [Fact]
     public async Task ANewerPut_ReplacesTheProfile_AndAnOlderOneIsIgnored()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

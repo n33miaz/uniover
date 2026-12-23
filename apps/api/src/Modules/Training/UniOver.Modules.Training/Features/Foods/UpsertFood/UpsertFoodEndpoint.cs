@@ -19,10 +19,13 @@ internal sealed class UpsertFoodHandler(TrainingDbContext db, TimeProvider time)
 {
     public async Task<UpsertFoodResult> HandleAsync(Guid id, Guid userId, UpsertFoodRequest request, CancellationToken ct)
     {
-        var now = UniOver.Modules.Training.Domain.TimeStamps.ToStorage(time.GetUtcNow());
-        if (UniOver.Modules.Training.Domain.LastWriterWins.IsClockAhead(request.ClientUpdatedAt!.Value, now)) return new(UpsertFoodOutcome.ClockAhead);
+        if (UniOver.Modules.Training.Domain.LastWriterWins.IsClockAhead(request.ClientUpdatedAt!.Value, UniOver.Modules.Training.Domain.TimeStamps.ToStorage(time.GetUtcNow()))) return new(UpsertFoodOutcome.ClockAhead);
+        // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+        // versão anterior da API ainda no ar durante uma publicação.
         for (var attempt = 0; attempt < 8; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("food", $"{id:N}", ct);
+            var now = UniOver.Modules.Training.Domain.TimeStamps.ToStorage(time.GetUtcNow());
             var row = await db.Set<Food>().SingleOrDefaultAsync(f => f.Id == id, ct);
             if (row is not null && row.Source != FoodSources.Own) return new(UpsertFoodOutcome.Forbidden);
             // Another person's food and a new id that is not UUIDv7 get the same answer, so it never reveals that an id exists.
@@ -42,7 +45,7 @@ internal sealed class UpsertFoodHandler(TrainingDbContext db, TimeProvider time)
             row.ClientUpdatedAt = request.ClientUpdatedAt.Value;
             row.UpdatedAt = now;
             if (db.Entry(row).State == EntityState.Detached) db.Set<Food>().Add(row);
-            try { await db.SaveChangesAsync(ct); return new(UpsertFoodOutcome.Ok, FoodResponse.From(row)); }
+            try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return new(UpsertFoodOutcome.Ok, FoodResponse.From(row)); }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation }) { db.ChangeTracker.Clear(); }
             catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); }
         }

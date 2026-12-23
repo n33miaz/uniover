@@ -15,7 +15,7 @@ namespace UniOver.Modules.Training.Catalog;
 internal sealed class CatalogSeeder(TrainingDbContext db, CatalogSeedSource source, TimeProvider time)
 {
     // Chave do trava de aviso do Postgres: duas leituras simultâneas com banco vazio não carregam duas vezes.
-    private const long AdvisoryLockKey = 0x7472_6E5F_7365_6564;
+    internal const long AdvisoryLockKey = 0x7472_6E5F_7365_6564;
 
     private const int MaxAttempts = 3;
 
@@ -30,6 +30,8 @@ internal sealed class CatalogSeeder(TrainingDbContext db, CatalogSeedSource sour
                 return;
             }
 
+            // Quem espera a carga de outro pedido espera sem conexão: ela leva segundos, e a fila tomaria o pool inteiro.
+            using var turn = await db.EnterGateAsync("uniover:catalog-seed", cancellationToken);
             try
             {
                 await ApplyAsync(seed, cancellationToken);

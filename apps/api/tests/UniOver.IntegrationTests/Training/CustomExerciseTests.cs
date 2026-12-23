@@ -181,6 +181,23 @@ public sealed class CustomExerciseTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("exercises");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        var id = Guid.CreateVersion7();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.PutCustomAsync(login, id, TrainingApp.CustomBody(at, main ? "Mais novo" : "Rival")));
+
+        await using var db = app.Db();
+        var row = await db.Exercises.SingleAsync(e => e.Id == id, Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.Name.Should().Be("Mais novo");
+    }
+
+    [Fact]
     public async Task OlderWrite_IsIgnored_AndTheStoredRowComesBack()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

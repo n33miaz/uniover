@@ -22,10 +22,13 @@ internal sealed class UpsertMealHandler(TrainingDbContext db, TimeProvider time)
             var food = await db.Set<Food>().AsNoTracking().SingleOrDefaultAsync(f => f.Id == foodId && (f.OwnerUserId == null || f.OwnerUserId == userId), ct);
             if (food is null) return null;
         }
-        var now = Domain.TimeStamps.ToStorage(time.GetUtcNow());
-        if (Domain.LastWriterWins.IsClockAhead(request.ClientUpdatedAt!.Value, now)) return null;
+        if (Domain.LastWriterWins.IsClockAhead(request.ClientUpdatedAt!.Value, Domain.TimeStamps.ToStorage(time.GetUtcNow()))) return null;
+        // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+        // versão anterior da API ainda no ar durante uma publicação.
         for (var attempt = 0; attempt < 8; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("meal", $"{id:N}", ct);
+            var now = Domain.TimeStamps.ToStorage(time.GetUtcNow());
             var row = await db.Set<MealEntry>().SingleOrDefaultAsync(e => e.Id == id, ct);
             if (row is not null && row.UserId != userId) return null;
             if (row is not null && !Domain.LastWriterWins.ShouldApply(request.ClientUpdatedAt.Value, row.ClientUpdatedAt)) return MealResponse.From(row);
@@ -48,7 +51,7 @@ internal sealed class UpsertMealHandler(TrainingDbContext db, TimeProvider time)
             row.ClientUpdatedAt = request.ClientUpdatedAt.Value;
             row.UpdatedAt = now;
             if (db.Entry(row).State == EntityState.Detached) db.Set<MealEntry>().Add(row);
-            try { await db.SaveChangesAsync(ct); return MealResponse.From(row); }
+            try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return MealResponse.From(row); }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation }) { db.ChangeTracker.Clear(); }
             catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); }
         }

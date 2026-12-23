@@ -237,6 +237,24 @@ public sealed class UpsertRoutineTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APutThatMeetsARivalOnEverySave_StillSettles_HoldingTheNewestWrite()
+    {
+        var race = new RivalOnEverySave("routines");
+        await using var app = await TrainingApp.StartAsync(postgres, new TrainingAppOptions { CommandInterceptor = race });
+        var login = await app.LoginAsync();
+        var id = Guid.CreateVersion7();
+
+        var outcome = await race.RunAsync((at, main) =>
+            app.PutRoutineAsync(login, id, Body(at, [Item(Guid.CreateVersion7(), CatalogId(main ? 1 : 0), 0)], name: main ? "Mais nova" : "Rival")));
+
+        await using var db = app.Db();
+        var row = await db.Set<Routine>().SingleAsync(Ct);
+        row.ClientUpdatedAt.Should().Be(outcome.NewestAt);
+        row.Name.Should().Be("Mais nova");
+        (await ItemsOfAsync(app, id)).Should().ContainSingle().Which.ExerciseId.Should().Be(CatalogId(1));
+    }
+
+    [Fact]
     public async Task Edit_SwapsTheItemsTogether_KeepingTheOnesWithTheSameId_AndDroppingWhatLeft()
     {
         await using var app = await TrainingApp.StartAsync(postgres);

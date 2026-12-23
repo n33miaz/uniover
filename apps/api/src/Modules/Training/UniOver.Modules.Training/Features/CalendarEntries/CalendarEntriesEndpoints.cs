@@ -112,7 +112,8 @@ internal static class CalendarEntryValidator
 
 internal sealed class CalendarEntriesHandler(TrainingDbContext db, TimeProvider time)
 {
-    // Cada rodada perdida significa que outra escrita ganhou; com conteúdo igual a segunda rodada já encerra sem gravar.
+    // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+    // versão anterior da API ainda no ar durante uma publicação.
     private const int MaxAttempts = 8;
 
     /// <summary>
@@ -123,9 +124,8 @@ internal sealed class CalendarEntriesHandler(TrainingDbContext db, TimeProvider 
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
         var client = TimeStamps.ToStorage(request.ClientUpdatedAt!.Value);
-        if (LastWriterWins.IsClockAhead(client, now))
+        if (LastWriterWins.IsClockAhead(client, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new CalendarEntryResult(CalendarEntryOutcome.ClockAhead);
         }
@@ -133,6 +133,8 @@ internal sealed class CalendarEntriesHandler(TrainingDbContext db, TimeProvider 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("calendar-entry", $"{userId:N}:{day:O}", cancellationToken);
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var row = await db.Set<CalendarEntry>()
                 .SingleOrDefaultAsync(x => x.UserId == userId && x.Day == day, cancellationToken);
             if (row is null)
@@ -154,6 +156,7 @@ internal sealed class CalendarEntriesHandler(TrainingDbContext db, TimeProvider 
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return new CalendarEntryResult(CalendarEntryOutcome.Ok, CalendarEntryResponse.From(row));
             }
             catch (DbUpdateConcurrencyException)

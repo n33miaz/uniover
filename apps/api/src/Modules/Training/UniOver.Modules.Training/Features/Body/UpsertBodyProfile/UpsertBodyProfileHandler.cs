@@ -8,26 +8,28 @@ namespace UniOver.Modules.Training.Features.Body.UpsertBodyProfile;
 
 /// <summary>
 /// Grava ou troca o perfil do usuário, achando-o pela chave natural (o próprio usuário). É idempotente com ou sem o filtro
-/// de <c>Idempotency-Key</c>: o reenvio não muda nada, e pedidos simultâneos terminam numa linha só (a chave primária
-/// decide; quem perde relê e aplica o último a escrever). Não há lápide: o perfil só troca de valor.
+/// de <c>Idempotency-Key</c>: o reenvio não muda nada, e pedidos simultâneos entram em fila (<see cref="WriteTurn"/>):
+/// cada um lê o que o anterior gravou e aplica o último a escrever. Não há lápide: o perfil só troca de valor.
 /// </summary>
 internal sealed class UpsertBodyProfileHandler(TrainingDbContext db, TimeProvider time)
 {
-    // Cada rodada perdida significa que outra escrita ganhou; com conteúdo igual a segunda rodada já encerra sem gravar.
+    // Com a vez por linha, dois pedidos daqui nunca disputam a gravação. As tentativas só cobrem quem grava sem ela, como a
+    // versão anterior da API ainda no ar durante uma publicação.
     private const int MaxAttempts = 8;
 
     public async Task<UpsertBodyProfileResult> HandleAsync(UpsertBodyProfileCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var now = TimeStamps.ToStorage(time.GetUtcNow());
-        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, now))
+        if (LastWriterWins.IsClockAhead(command.ClientUpdatedAt, TimeStamps.ToStorage(time.GetUtcNow())))
         {
             return new UpsertBodyProfileResult(UpsertBodyProfileOutcome.ClockAhead);
         }
 
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
         {
+            await using var transaction = await db.BeginWriteTurnAsync("body-profile", $"{command.UserId:N}", cancellationToken);
+            var now = TimeStamps.ToStorage(time.GetUtcNow());
             var userId = command.UserId;
             var row = await db.Set<BodyProfile>().SingleOrDefaultAsync(p => p.UserId == userId, cancellationToken);
             if (row is null)
@@ -49,6 +51,7 @@ internal sealed class UpsertBodyProfileHandler(TrainingDbContext db, TimeProvide
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return new UpsertBodyProfileResult(UpsertBodyProfileOutcome.Ok, BodyProfileResponse.From(row));
             }
             catch (DbUpdateConcurrencyException)
