@@ -1,0 +1,82 @@
+name: Suite
+
+# One test suite, or a slice of it, for the branch chosen in "Run workflow", without the whole CI run.
+#   gh workflow run suite.yml --ref <branch> -f suite=e2e -f filter=e2e/tv/tv-menu.spec.ts
+# What each suite accepts as the filter: .github/scripts/run-single-suite.sh. It is no check of a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite to run
+        type: choice
+        required: true
+        options: [api-part, web-unit, e2e, agent]
+      filter:
+        description: "API part (required for api-part), spec file or test file; empty = the whole suite (e2e: the smoke list)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One run at a time per branch and suite; a newer one waits for the run in progress.
+concurrency:
+  group: suite-${{ github.ref }}-${{ inputs.suite }}
+  cancel-in-progress: false
+
+jobs:
+  suite:
+    name: suite (${{ inputs.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The inputs reach the script only as environment variables, never as text of a `run`.
+    env:
+      SUITE: ${{ inputs.suite }}
+      FILTER: ${{ inputs.filter }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the inputs
+        run: bash .github/scripts/run-single-suite.sh --check "$SUITE" "$FILTER"
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: inputs.suite == 'api-part'
+        with:
+          global-json-file: apps/api/global.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.suite == 'api-part'
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('apps/api/Directory.Packages.props', 'apps/api/global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: inputs.suite == 'web-unit' || inputs.suite == 'e2e'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install the web packages
+        if: inputs.suite == 'web-unit' || inputs.suite == 'e2e'
+        working-directory: apps/web
+        run: npm ci
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: inputs.suite == 'agent'
+        with:
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: apps/agent/uv.lock
+      - name: Install the Python packages
+        if: inputs.suite == 'agent'
+        working-directory: apps/agent
+        run: uv sync --locked
+      - name: Run the suite
+        run: bash .github/scripts/run-single-suite.sh "$SUITE" "$FILTER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && inputs.suite == 'e2e'
+        with:
+          name: suite-e2e-report
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          if-no-files-found: ignore
