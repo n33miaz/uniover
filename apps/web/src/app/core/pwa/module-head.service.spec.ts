@@ -34,6 +34,15 @@ function head() {
   };
 }
 
+/** Metas theme-color do head. */
+function themeColorHead() {
+  const metas = document.head.querySelectorAll('meta[name="theme-color"]');
+  return {
+    content: Array.from(metas).map((m) => m.getAttribute('content')),
+    media: Array.from(metas).map((m) => m.getAttribute('media')),
+  };
+}
+
 /** Os dois ícones da aba, como o index.html os declara (o servidor não os troca). */
 function seedTabIcons() {
   for (const [type, href] of [
@@ -82,6 +91,17 @@ function seedServerHead(prefix: string) {
     link.setAttribute('rel', rel);
     link.setAttribute('href', href);
     document.head.appendChild(link);
+  }
+  // O servidor também entrega as metas theme-color do index.html.
+  for (const [media, content] of [
+    ['(prefers-color-scheme: light)', '#f2f5f1'],
+    ['(prefers-color-scheme: dark)', '#101512'],
+  ] as const) {
+    const meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('media', media);
+    meta.setAttribute('content', content);
+    document.head.appendChild(meta);
   }
 }
 
@@ -150,7 +170,7 @@ describe('ModuleHeadService', () => {
     window.history.replaceState(null, '', '/');
     document.head
       .querySelectorAll(
-        'link[rel="manifest"], link[rel="apple-touch-icon"], link[rel="icon"], meta[name="apple-mobile-web-app-title"]',
+        'link[rel="manifest"], link[rel="apple-touch-icon"], link[rel="icon"], meta[name="apple-mobile-web-app-title"], meta[name="theme-color"]',
       )
       .forEach((element) => element.remove());
     document.title = '';
@@ -307,5 +327,58 @@ describe('ModuleHeadService', () => {
     } finally {
       Reflect.deleteProperty(document, 'head');
     }
+  });
+
+  it('preserva as metas theme-color do servidor ao navegar para um módulo instalado', async () => {
+    seedServerHead('');
+    const { router } = setup('/');
+    // Na raiz, o servidor já entregou as metas theme-color.
+    expect(themeColorHead().content).toEqual(['#f2f5f1', '#101512']);
+    expect(themeColorHead().media).toEqual([
+      '(prefers-color-scheme: light)',
+      '(prefers-color-scheme: dark)',
+    ]);
+
+    await router.navigateByUrl('/tv');
+    // Ao navegar para /tv/, o serviço mantém as metas theme-color (não as remove nem duplica).
+    expect(themeColorHead().content).toEqual(['#f2f5f1', '#101512']);
+    expect(themeColorHead().media).toEqual([
+      '(prefers-color-scheme: light)',
+      '(prefers-color-scheme: dark)',
+    ]);
+
+    await router.navigateByUrl('/treino');
+    expect(themeColorHead().content).toEqual(['#f2f5f1', '#101512']);
+    expect(themeColorHead().media).toEqual([
+      '(prefers-color-scheme: light)',
+      '(prefers-color-scheme: dark)',
+    ]);
+
+    await router.navigateByUrl('/pc');
+    expect(themeColorHead().content).toEqual(['#f2f5f1', '#101512']);
+    expect(themeColorHead().media).toEqual([
+      '(prefers-color-scheme: light)',
+      '(prefers-color-scheme: dark)',
+    ]);
+
+    await router.navigateByUrl('/');
+    expect(themeColorHead().content).toEqual(['#f2f5f1', '#101512']);
+    expect(themeColorHead().media).toEqual([
+      '(prefers-color-scheme: light)',
+      '(prefers-color-scheme: dark)',
+    ]);
+  });
+
+  it('não duplica metas theme-color em recargas do mesmo escopo', async () => {
+    seedServerHead('');
+    const { router } = setup('/tv');
+    const initialCount = document.head.querySelectorAll('meta[name="theme-color"]').length;
+    expect(initialCount).toBe(2);
+
+    await router.navigateByUrl('/tv?aba=1');
+    expect(document.head.querySelectorAll('meta[name="theme-color"]').length).toBe(initialCount);
+
+    await router.navigateByUrl('/tv/');
+    expect(document.head.querySelectorAll('meta[name="theme-color"]').length).toBe(initialCount);
   });
 });
