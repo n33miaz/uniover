@@ -3,6 +3,7 @@ import type { components } from '../../../../core/api/generated/schema';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
 import { QUEUE_RUNTIME } from '../../../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
+import { isValidStepKg } from '../../domain/taxonomy';
 import { normalizeText } from '../../domain/text-search';
 import type { UnsentRequest } from '../sync/unsent-writes';
 import { exercisePath, exerciseStepPath } from './catalog-api';
@@ -128,9 +129,7 @@ export class CatalogWriter {
    * O relógio da escolha é separado do relógio do exercício, como no servidor.
    */
   async setStepKg(id: string, stepKg: number | null): Promise<WriteResult> {
-    if (stepKg !== null && (!Number.isFinite(stepKg) || stepKg < 0)) {
-      throw new TypeError('O salto de carga precisa ser um número maior ou igual a zero.');
-    }
+    requireValidStep(stepKg);
     const previous = await this.repository.readRaw(id);
     if (previous === undefined || previous.deletedAt !== null) return { status: 'not-found' };
 
@@ -162,6 +161,12 @@ interface ValidFields {
   readonly instructions: string[];
 }
 
+function requireValidStep(stepKg: number | null | undefined): void {
+  if (stepKg != null && !isValidStepKg(stepKg)) {
+    throw new TypeError('O salto de carga precisa ficar entre 0 e 1000 kg, com até duas casas.');
+  }
+}
+
 /** Os mesmos limites do servidor: o que ele recusaria não deve nem entrar na fila. */
 function validate(draft: CustomExerciseDraft): ValidFields {
   const name = draft.name.trim();
@@ -172,6 +177,7 @@ function validate(draft: CustomExerciseDraft): ValidFields {
   if (primaryMuscles.length < 1 || primaryMuscles.length > MAX_PRIMARY_MUSCLES) {
     throw new TypeError(`Informe de 1 a ${MAX_PRIMARY_MUSCLES} músculos principais.`);
   }
+  requireValidStep(draft.stepKg);
   const instructions = (draft.instructions ?? []).map((step) => step.trim()).filter(Boolean);
   if (
     instructions.length > MAX_INSTRUCTIONS ||

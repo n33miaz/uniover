@@ -21,6 +21,7 @@ describe('FoodDiaryPage', () => {
   let runtime: FakeRuntime;
   let foods: {
     revision: ReturnType<WritableSignal<number>['asReadonly']>;
+    get: ReturnType<typeof vi.fn>;
     searchLocal: ReturnType<typeof vi.fn>;
     searchOnline: ReturnType<typeof vi.fn>;
     saveOwn: ReturnType<typeof vi.fn>;
@@ -53,6 +54,7 @@ describe('FoodDiaryPage', () => {
     runtime.time = new Date(2026, 9, 23, 22).getTime();
     foods = {
       revision: foodRevision.asReadonly(),
+      get: vi.fn(async (id: string) => (id === food.id ? food : undefined)),
       searchLocal: vi.fn(async (query: string) =>
         query.toLowerCase().includes('iogurte') ? [food] : [],
       ),
@@ -415,6 +417,43 @@ describe('FoodDiaryPage', () => {
     expect(fixture.nativeElement.textContent).toContain('Iogurte natural');
   });
 
+  it('keeps the quantity and the food when the catalog renamed it', async () => {
+    const fixture = await open();
+    const old = localMeal('meal-b', { name: 'Leite antigo', foodId: food.id, quantityG: 250 });
+    meals.entriesOf.mockResolvedValue([old]);
+    mealRevision.update((value) => value + 1);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('.entry-actions .text-button')?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const note = fixture.nativeElement.querySelector('#entry-note') as HTMLInputElement;
+    note.value = 'sem açúcar';
+    note.dispatchEvent(new Event('input'));
+    button(fixture, 'Salvar Alterações').click();
+
+    await vi.waitFor(() => expect(meals.editEntry).toHaveBeenCalled());
+    expect(meals.editEntry).toHaveBeenCalledWith(
+      'meal-b',
+      expect.objectContaining({ foodId: food.id, grams: 250, note: 'sem açúcar' }),
+    );
+  });
+
+  it('shows the group total without floating point noise', async () => {
+    const fixture = await open();
+    meals.entriesOf.mockResolvedValue(
+      [120.1, 80.2, 35.4].map((kcal, index) => localMeal(`meal-${index}`, { kcal, foodId: null })),
+    );
+    mealRevision.update((value) => value + 1);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const totals = Array.from<HTMLElement>(
+      fixture.nativeElement.querySelectorAll('.group-heading > span'),
+    ).map((total) => total.textContent?.trim());
+    expect(totals).toContain('235.7 kcal');
+  });
+
   describe('unsaved work', () => {
     const type = (fixture: ComponentFixture<FoodDiaryPage>, selector: string, value: string) => {
       const input = fixture.nativeElement.querySelector(selector) as HTMLInputElement;
@@ -466,7 +505,7 @@ describe('FoodDiaryPage', () => {
       fixture.nativeElement.querySelector('.entry-actions .text-button')?.click();
       await fixture.whenStable();
       fixture.detectChanges();
-      await vi.waitFor(() => expect(foods.searchLocal).toHaveBeenCalled());
+      await vi.waitFor(() => expect(foods.get).toHaveBeenCalled());
       await fixture.whenStable();
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('#entry-title')?.textContent).toContain('Editar');

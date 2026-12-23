@@ -24,6 +24,7 @@ import type { MuscleId } from '../../domain/taxonomy';
 import {
   DEFAULT_STEP_KG,
   effectiveStepKg,
+  isValidStepKg,
   equipmentLabel,
   isEquipmentId,
   isMuscleId,
@@ -295,7 +296,7 @@ export class ExerciseDetailPage {
   protected async saveStep(value: number | null): Promise<void> {
     const exercise = this.exercise();
     if (!exercise) return;
-    if (value !== null && (!Number.isFinite(value) || value < 0 || value > 100)) {
+    if (value !== null && (!isValidStepKg(value) || value > 100)) {
       this.stepError.set(
         $localize`:@@training.detail.step-invalid:Use um número de 0 a 100, como 2,5.`,
       );

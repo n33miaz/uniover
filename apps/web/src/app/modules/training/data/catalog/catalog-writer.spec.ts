@@ -359,6 +359,27 @@ describe('CatalogWriter', () => {
       await expect(t.writer.setStepKg('catalogo', Number.NaN)).rejects.toThrow(TypeError);
       expect(await t.outbox()).toEqual([]);
     });
+
+    it.each([1.134, 0.004, 1000.01])(
+      'refuses the step %s, outside the API contract',
+      async (step) => {
+        const t = setup();
+        await t.repository.applyRemote([localExercise('catalogo')]);
+
+        await expect(t.writer.setStepKg('catalogo', step)).rejects.toThrow(TypeError);
+        await expect(t.writer.saveCustomExercise({ ...DRAFT, stepKg: step })).rejects.toThrow(
+          TypeError,
+        );
+        expect(await t.outbox()).toEqual([]);
+      },
+    );
+
+    it.each([0, 0.01, 0.29, 1.13, 1000])('accepts the step %s', async (step) => {
+      const t = setup();
+      await t.repository.applyRemote([localExercise('catalogo')]);
+
+      expect((await t.writer.setStepKg('catalogo', step)).status).toBe('saved');
+    });
   });
 });
 

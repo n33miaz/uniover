@@ -353,6 +353,22 @@ describe('ExerciseDetailPage', () => {
       expect((await trainingDb.exercises.get('supino-reto'))?.stepKg).toBeNull();
     });
 
+    it('refuses a step with more than two decimals', async () => {
+      const { fixture, el, trainingDb } = await open('supino-reto');
+      await eventually(fixture, () => expect(text(el)).toContain('padrão de barra'));
+      button(el, 'Editar').click();
+      fixture.detectChanges();
+      const input = el.querySelector<HTMLInputElement>('#step-input')!;
+      input.value = '1,134';
+      input.dispatchEvent(new Event('input'));
+      button(el, 'Salvar').click();
+      await eventually(fixture, () =>
+        expect(el.querySelector('.error')?.textContent).toContain('0 a 100'),
+      );
+      expect((await trainingDb.exercises.get('supino-reto'))?.stepKg).toBeNull();
+      expect(await TestBed.inject(OfflineQueue).items()).toEqual([]);
+    });
+
     it('goes back to the equipment default', async () => {
       const { fixture, el, trainingDb } = await open('supino-reto');
       await TestBed.inject(CatalogWriter).setStepKg('supino-reto', 4);
