@@ -16,14 +16,49 @@ describe('format', () => {
     expect(formatKg(1.25)).toBe('1,25 kg');
   });
 
-  it('writes the day and month of an instant', () => {
+  it('formats small and precise kilogram values with Brazilian decimal comma', () => {
+    expect(formatKg(0.5)).toBe('0,5 kg');
+    expect(formatKg(0.05)).toBe('0,05 kg');
+    expect(formatKg(100.1)).toBe('100,1 kg');
+    expect(formatKg(100.99)).toBe('100,99 kg');
+  });
+
+  it('writes the day and month of an instant using local calendar', () => {
+    // Local calendar date fixture: October 18, 2026 at noon local time
     expect(formatDayMonth(new Date(2026, 9, 18, 12).getTime())).toBe('18/10');
+  });
+
+  it('formats day and month across month and year boundaries', () => {
+    // January 1st
+    expect(formatDayMonth(new Date(2026, 0, 1, 12).getTime())).toBe('01/01');
+    // December 31st
+    expect(formatDayMonth(new Date(2026, 11, 31, 12).getTime())).toBe('31/12');
+    // February 28th (non-leap year)
+    expect(formatDayMonth(new Date(2026, 1, 28, 12).getTime())).toBe('28/02');
+    // February 29th (leap year)
+    expect(formatDayMonth(new Date(2024, 1, 29, 12).getTime())).toBe('29/02');
   });
 
   it('writes a duration in minutes and seconds', () => {
     expect(formatDuration(45)).toBe('45 s');
     expect(formatDuration(60)).toBe('1 min');
     expect(formatDuration(95)).toBe('1 min 35 s');
+  });
+
+  it('rounds duration at the 60-second boundary', () => {
+    expect(formatDuration(59)).toBe('59 s');
+    expect(formatDuration(60)).toBe('1 min');
+    expect(formatDuration(61)).toBe('1 min 1 s');
+    expect(formatDuration(119)).toBe('1 min 59 s');
+    expect(formatDuration(120)).toBe('2 min');
+    expect(formatDuration(121)).toBe('2 min 1 s');
+  });
+
+  it('clamps negative durations to zero', () => {
+    expect(formatDuration(-1)).toBe('0 s');
+    expect(formatDuration(-59)).toBe('0 s');
+    expect(formatDuration(-60)).toBe('0 s');
+    expect(formatDuration(-9001)).toBe('0 s');
   });
 });
 
