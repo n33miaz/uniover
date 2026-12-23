@@ -382,6 +382,39 @@ describe('base comum do controle', () => {
     expect(offlinePrefs.name()).toBe('Sala offline');
   });
 
+  it('keeps a nickname saved on another device when only the size changes here', async () => {
+    layouts.set('casa', base('Sala'));
+    selection.setTvs([CASA]);
+    await settle();
+    // Another device renames the TV after this one read the layout.
+    layouts.set('casa', base('Quarto'));
+    prefs.set({ buttonSize: 'compact' });
+    await vi.waitFor(() => expect(layouts.get('casa')?.buttonSize).toBe('compact'));
+    expect(layouts.get('casa')).toEqual({ ...base('Quarto'), buttonSize: 'compact' });
+    await vi.waitFor(() => expect(prefs.name()).toBe('Quarto'));
+  });
+
+  it('keeps the change pending when the read before saving fails', async () => {
+    layouts.set('casa', base('Sala'));
+    selection.setTvs([CASA]);
+    await settle();
+    const read = api.layout;
+    api.layout = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    prefs.set({ buttonSize: 'compact' });
+    await new Promise((done) => setTimeout(done));
+    expect(api.saveLayout).not.toHaveBeenCalled();
+    expect(prefs.buttonSize()).toBe('compact');
+
+    layouts.set('casa', base('Quarto'));
+    api.layout = read;
+    selection.setTvs([{ ...CASA }]);
+    await vi.waitFor(() =>
+      expect(layouts.get('casa')).toEqual({ ...base('Quarto'), buttonSize: 'compact' }),
+    );
+  });
+
   it('envia uma mudança do dono feita sem rede na próxima leitura', async () => {
     layouts.set('casa', base('Sala'));
     selection.setTvs([CASA]);
