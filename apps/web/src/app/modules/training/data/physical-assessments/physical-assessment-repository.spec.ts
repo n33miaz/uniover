@@ -9,6 +9,12 @@ import {
   PhysicalAssessmentRepository,
 } from './physical-assessment-repository';
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+function pngImage(...content: number[]): Blob {
+  return new Blob([new Uint8Array([...PNG_SIGNATURE, ...content])], { type: 'image/png' });
+}
+
 describe('PhysicalAssessmentRepository', () => {
   it('preserves historical date, provenance, reported text, sides, methods and value kinds', async () => {
     const t = setupTraining();
@@ -91,7 +97,7 @@ describe('PhysicalAssessmentRepository', () => {
     const t = setupTraining();
     const repository = TestBed.inject(PhysicalAssessmentRepository);
     const assessment = await repository.save({ assessedOn: '2026-10-08' });
-    const image = new Blob([new Uint8Array([0x41, 0x42, 0x43])], { type: 'image/png' });
+    const image = pngImage(0x41, 0x42, 0x43);
     const added = await repository.addDocument(assessment.id, image, 'relatorio.png');
 
     expect(added.status).toBe('saved');
@@ -99,10 +105,10 @@ describe('PhysicalAssessmentRepository', () => {
     expect(added.document).toMatchObject({
       assessmentId: assessment.id,
       name: 'relatorio.png',
-      bytes: 3,
+      bytes: 11,
     });
     expect(new Uint8Array((await repository.documentData(added.document.id))!)).toEqual(
-      new Uint8Array([0x41, 0x42, 0x43]),
+      new Uint8Array([...PNG_SIGNATURE, 0x41, 0x42, 0x43]),
     );
     expect(await t.trainingDb.assessmentDocuments.count()).toBe(1);
     expect(await t.trainingDb.photos.count()).toBe(0);
@@ -111,6 +117,17 @@ describe('PhysicalAssessmentRepository', () => {
     ).toEqual({
       status: 'invalid-type',
     });
+  });
+
+  it('refuses an image whose first bytes do not match its type', async () => {
+    const t = setupTraining();
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    const assessment = await repository.save({ assessedOn: '2026-10-08' });
+    const mislabelled = new Blob([pngImage(0x41)], { type: 'image/jpeg' });
+    expect(await repository.addDocument(assessment.id, mislabelled)).toEqual({
+      status: 'invalid-type',
+    });
+    expect(await t.trainingDb.assessmentDocuments.count()).toBe(0);
   });
 
   it('enforces per-assessment attachment size before storing more bytes', async () => {
@@ -134,7 +151,7 @@ describe('PhysicalAssessmentRepository', () => {
     });
     const added = await repository.addDocument(
       assessment.id,
-      new Blob([new Uint8Array([0x61, 0x62])], { type: 'image/jpeg' }),
+      new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }),
       'documento.jpg',
     );
     expect(added.status).toBe('saved');
@@ -146,7 +163,7 @@ describe('PhysicalAssessmentRepository', () => {
       assessment: { assessedOn: string; documents: { dataBase64: string }[] };
     };
     expect(explicit.assessment.assessedOn).toBe('2026-10-08');
-    expect(explicit.assessment.documents[0]?.dataBase64).toBe('YWI=');
+    expect(explicit.assessment.documents[0]?.dataBase64).toBe('/9j/');
     expect(await TestBed.inject(PhysicalAssessmentExport).build('inexistente')).toBeNull();
     expect(t.trainingDb).toBe(TestBed.inject(TRAINING_DB));
     expect(TestBed.inject(TRAINING_EXPORT_SECTIONS).map((section) => section.key)).not.toContain(
@@ -163,16 +180,16 @@ describe('PhysicalAssessmentRepository', () => {
     const assessmentA = await repository.save({ assessedOn: '2026-10-01' });
     const assessmentB = await repository.save({ assessedOn: '2026-10-02' });
 
-    const imageA1 = new Blob([new Uint8Array([0x41, 0x42, 0x43])], { type: 'image/png' });
-    const imageA2 = new Blob([new Uint8Array([0x44, 0x45, 0x46])], { type: 'image/png' });
-    const imageB1 = new Blob([new Uint8Array([0x47, 0x48, 0x49])], { type: 'image/png' });
+    const imageA1 = pngImage(0x41, 0x42, 0x43);
+    const imageA2 = pngImage(0x44, 0x45, 0x46);
+    const imageB1 = pngImage(0x47, 0x48, 0x49);
 
     await repository.addDocument(assessmentA.id, imageA1, 'a1.png');
     await repository.addDocument(assessmentA.id, imageA2, 'a2.png');
     await repository.addDocument(assessmentB.id, imageB1, 'b1.png');
 
     t.runtime.advance(1000);
-    await repository.addDocument(assessmentA.id, new Blob([new Uint8Array([0x4A, 0x4B])], { type: 'image/png' }), 'a3.png');
+    await repository.addDocument(assessmentA.id, pngImage(0x4A, 0x4B), 'a3.png');
 
     const result = (await exportService.build(assessmentA.id)) as { assessment: { id: string; documents: { name: string }[] } } | null;
     expect(result).not.toBeNull();
@@ -191,11 +208,11 @@ describe('PhysicalAssessmentRepository', () => {
 
     const assessment = await repository.save({ assessedOn: '2026-10-01' });
 
-    await repository.addDocument(assessment.id, new Blob([new Uint8Array([0x31])], { type: 'image/png' }), 'first.png');
+    await repository.addDocument(assessment.id, pngImage(0x31), 'first.png');
     t.runtime.advance(100);
-    await repository.addDocument(assessment.id, new Blob([new Uint8Array([0x32])], { type: 'image/png' }), 'second.png');
+    await repository.addDocument(assessment.id, pngImage(0x32), 'second.png');
     t.runtime.advance(100);
-    await repository.addDocument(assessment.id, new Blob([new Uint8Array([0x33])], { type: 'image/png' }), 'third.png');
+    await repository.addDocument(assessment.id, pngImage(0x33), 'third.png');
 
     const result = (await exportService.build(assessment.id)) as { assessment: { documents: { name: string; addedAt: string }[] } } | null;
     expect(result).not.toBeNull();
@@ -212,7 +229,7 @@ describe('PhysicalAssessmentRepository', () => {
     const assessment = await repository.save({ assessedOn: '2026-10-08' });
     await repository.addDocument(
       assessment.id,
-      new Blob([new Uint8Array([0x41])], { type: 'image/png' }),
+      pngImage(0x41),
     );
     expect(await repository.delete(assessment.id)).toBe(true);
     expect(await repository.get(assessment.id)).toBeUndefined();

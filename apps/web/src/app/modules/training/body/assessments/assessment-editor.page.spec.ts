@@ -73,6 +73,28 @@ describe('PhysicalAssessmentEditorPage', () => {
     expect(saveButton(el).disabled).toBe(false);
   });
 
+  it('stages only images whose first bytes match their type', async () => {
+    const { harness, el } = await open('/treino/corpo/avaliacoes/nova');
+    const view = { detectChanges: () => harness.detectChanges() };
+    await eventually(view, () => expect(saveButton(el)).toBeDefined());
+    const choose = (file: File) => {
+      const input = el.querySelector<HTMLInputElement>('#documents')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      input.dispatchEvent(new Event('change'));
+    };
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    choose(new File([png], 'relatorio.jpg', { type: 'image/jpeg' }));
+    await eventually(view, () =>
+      expect(el.textContent).toContain('Esse formato de imagem não é aceito.'),
+    );
+    expect(saveButton(el).disabled).toBe(true);
+
+    choose(new File([png], 'relatorio.png', { type: 'image/png' }));
+    await eventually(view, () => expect(el.textContent).toContain('Imagens selecionadas.'));
+    expect(saveButton(el).disabled).toBe(false);
+  });
+
   it('is no longer unsaved work once saved, before navigating, even if the navigation then fails', async () => {
     const { harness, el } = await open('/treino/corpo/avaliacoes/nova');
     await eventually({ detectChanges: () => harness.detectChanges() }, () =>
