@@ -107,7 +107,12 @@ export class TvSelection {
     if (tv) this.remember(tv);
   }
 
-  private remember(tv: TvSummary): void {
+  /** Uma TV que a conta acabou de receber: fica em uso assim que a lista a trouxer, mesmo que ainda não esteja nela. */
+  prefer(id: string): void {
+    this.remember(this._tvs()?.find((item) => item.id === id) ?? { id, isDefault: false });
+  }
+
+  private remember(tv: StoredSelection): void {
     const current = this.stored();
     if (current?.id === tv.id && current.isDefault === tv.isDefault) return;
     const next: StoredSelection = { id: tv.id, isDefault: tv.isDefault };

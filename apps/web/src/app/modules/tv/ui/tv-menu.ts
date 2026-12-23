@@ -1,4 +1,4 @@
-import { Component, computed, inject, output } from '@angular/core';
+import { Component, computed, inject, linkedSignal, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SessionState } from '../../../core/session/session-state';
 import { TvAccess } from '../data/tv-access';
@@ -10,6 +10,8 @@ import { TvStore } from '../data/tv-store';
 import { TvSelection } from '../data/tv-selection';
 import { tvHasLivre } from '../livre/data/livre-types';
 import { TvIcon } from '../../../shared/ui/tv-icon';
+import { TvPanel } from './tv-panel';
+import { TvShareSheet } from './tv-share-sheet';
 
 /**
  * O que o menu pede à tela (o menu fecha antes): abrir o painel Apps, o Mais botões, a folha Personalizar, a de limpar a TV
@@ -31,7 +33,7 @@ export const TV_BINDING_ROUTE = '/ajustes/sistema';
  */
 @Component({
   selector: 'app-tv-menu',
-  imports: [RouterLink, TvIcon],
+  imports: [RouterLink, TvIcon, TvPanel, TvShareSheet],
   templateUrl: './tv-menu.html',
   styleUrl: './tv-menu.css',
 })
@@ -45,7 +47,7 @@ export class TvMenu {
   private readonly selection = inject(TvSelection);
   private readonly session = inject(SessionState);
   private readonly ownPcs = inject(TvOwnPcs);
-  private readonly isGuest = this.session.isGuest;
+  protected readonly isGuest = this.session.isGuest;
 
   readonly choose = output<TvMenuChoice>();
 
@@ -60,6 +62,18 @@ export class TvMenu {
   );
   /** The same entry for the other accounts, which only reach their own PCs: a block of its own, not "Para todos". */
   protected readonly ownEntry = computed(() => (this.isGuest() ? this.ownPcs.entry() : null));
+  /** A TV em uso, se é desta conta: a API só diz o PC da TV a quem é dono dela. */
+  protected readonly ownedTv = computed(() => {
+    const tv = this.selection.selected();
+    return tv?.agentSlug ? tv.id : null;
+  });
+  private readonly shareOf = computed(() => `${this.session.accountId()} ${this.ownedTv()}`);
+  /** A folha de compartilhar, sobre o menu. Fecha se a conta ou a TV mudar: o link novo é só de quem o criou. */
+  protected readonly shareOpen = linkedSignal<string, boolean>({
+    source: this.shareOf,
+    computation: () => false,
+  });
+  private readonly panel = inject(TvPanel, { optional: true });
   /** Mesma regra da página: sem TV configurada, ou lista vazia com o agente fora do ar. */
   private readonly unconfigured = computed(
     () =>
@@ -95,6 +109,11 @@ export class TvMenu {
       !this.access.control() &&
       this.prefs.dismissedSuggestions().length > 0,
   );
+
+  protected shareClosed(): void {
+    this.shareOpen.set(false);
+    this.panel?.close();
+  }
 
   protected restoreSuggestions(): void {
     this.prefs.set({ dismissedSuggestions: [] });

@@ -11,7 +11,8 @@ export interface TvRequest {
 
 /**
  * Uma TV do servidor de mentira (várias TVs). `state` e `shortcuts` são os dela; sem eles valem os do mock inteiro, o que
- * mantém todos os cenários de uma TV só como eram. `agentSlug` só chega ao administrador, como na API.
+ * mantém todos os cenários de uma TV só como eram. `agentSlug` só chega a quem é dono da TV: aqui, o administrador e quem
+ * pareou o PC dela (`ownPcs`).
  */
 export interface MockTv {
   id: string;
@@ -38,6 +39,15 @@ export interface MockTv {
   history?: MockHistoryRow[];
   state?: MockTvState;
   shortcuts?: MockShortcut[];
+}
+
+export interface MockShareLink {
+  id: string;
+  tvId: string;
+  /** O segredo do link, que a API só devolve na criação. */
+  secret: string;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export interface MockHistoryRow {
@@ -126,6 +136,10 @@ export interface TvMock {
   tvs: MockTv[] | null;
   /** As contas de cada TV (`tvId` para os ids das contas), como `GET/PUT /tvs/{id}/members`. */
   members: Record<string, string[]>;
+  /** O nome de cada conta em `members`; um id sem nome aqui é uma conta que a API não soube nomear. */
+  names: Record<string, string>;
+  /** Os links de uso único que esperam alguém; aceitar ou cancelar tira o link daqui. */
+  shareLinks: MockShareLink[];
   layouts: Record<string, Record<string, unknown>>;
   /** Enquanto houver uma promessa aqui, `GET /shortcuts` espera por ela (para ver a TV nova ainda sem atalhos). */
   shortcutsGate: Promise<void> | null;
@@ -200,6 +214,7 @@ function requiredPermission(method: string, path: string): string | null {
     return 'module:tv';
   }
   if (method === 'GET' && path === '/permission') return 'module:tv';
+  if (method === 'POST' && path === '/share-links/accept') return 'module:tv';
   if (method === 'POST' && path === '/permission/request') return 'tv:control';
   if (method === 'POST' && path === '/permission/lease') return 'tv:control';
   if (method === 'GET' && path === '/cleanup/latest') return 'tv:control';
@@ -304,6 +319,8 @@ export async function mockTvApi(context: BrowserContext, identity: IdentityMock)
     shortcuts: SHORTCUTS.map((s) => ({ ...s })),
     tvs: null,
     members: {},
+    names: {},
+    shareLinks: [],
     layouts: {},
     powerSchedule: { active: null, last: null },
     shortcutsGate: null,
@@ -637,13 +654,15 @@ async function handleTvs(
   const { method, path, body } = request;
   const tvs = mock.tvs!;
   const owner = identity.role === 'owner';
+  // O dono de uma TV é quem pareou o PC dela; o administrador do simulador é dono de todas.
+  const owns = (tv: MockTv) => owner || mock.ownPcs.some((pc) => pc.slug === tv.agentSlug);
 
   if (method === 'GET' && path === '/tvs') {
     const items = visibleTvs(mock, identity).map((tv) => ({
       id: tv.id,
       name: tv.name,
       isDefault: tv.isDefault,
-      ...(owner ? { agentSlug: tv.agentSlug } : {}),
+      ...(owns(tv) ? { agentSlug: tv.agentSlug } : {}),
       kind: tv.kind,
       online: tv.online,
       capabilities: tv.capabilities,
@@ -696,9 +715,28 @@ async function handleTvs(
     return true;
   }
 
-  const target = /^\/tvs(?:\/([^/]+)(\/members|\/cleanup-reports|\/apps|\/focus-catalog)?)?$/.exec(
-    path,
-  );
+  // Aceitar um link: vale uma vez, e toda recusa é a mesma resposta.
+  if (method === 'POST' && path === '/share-links/accept') {
+    const link = mock.shareLinks.find((item) => item.secret === body?.['secret']);
+    const shared = tvs.find((tv) => tv.id === link?.tvId);
+    const me = accountOf(identity);
+    if (!link || !shared || !me) {
+      await problem(route, { status: 410, kind: 'tv-share-link-invalid' });
+      return true;
+    }
+    mock.shareLinks.splice(mock.shareLinks.indexOf(link), 1);
+    mock.members[shared.id] = [...new Set([...(mock.members[shared.id] ?? []), me])];
+    await json(route, 200, { tvId: shared.id, name: shared.name });
+    return true;
+  }
+
+  const sharing = /^\/tvs\/([^/]+)\/(members|share-links)(?:\/([^/]+))?$/.exec(path);
+  if (sharing) {
+    await handleSharing(route, mock, identity, request, sharing);
+    return true;
+  }
+
+  const target = /^\/tvs(?:\/([^/]+)(\/cleanup-reports|\/apps|\/focus-catalog)?)?$/.exec(path);
   if (!target) return false;
   if (!owner) {
     await problem(route, { status: 403, kind: 'forbidden' });
@@ -836,19 +874,67 @@ async function handleTvs(
     return true;
   }
 
-  if (target[2] && method === 'GET') {
-    await json(route, 200, { userIds: mock.members[found.id] ?? [] });
-    return true;
-  }
-
-  if (target[2] && method === 'PUT') {
-    const ids = Array.isArray(body?.['userIds']) ? (body['userIds'] as string[]) : [];
-    mock.members[found.id] = [...ids];
-    await json(route, 200, { userIds: mock.members[found.id] });
-    return true;
-  }
-
   return false;
+}
+
+/**
+ * Quem usa uma TV e os links que a compartilham: só de quem é dono dela (a TV de outra conta é como uma que não existe).
+ * Mudar as pessoas e criar um link pedem a confirmação: a passkey do administrador, a senha das outras contas.
+ */
+async function handleSharing(
+  route: Route,
+  mock: TvMock,
+  identity: IdentityMock,
+  { method, body }: TvRequest,
+  [, tvId, resource, linkId]: RegExpExecArray,
+): Promise<void> {
+  const owner = identity.role === 'owner';
+  const tv = mock.tvs?.find((item) => item.id === tvId);
+  if (!tv || !(owner || mock.ownPcs.some((pc) => pc.slug === tv.agentSlug))) {
+    return problem(route, { status: 404, kind: 'not-found' });
+  }
+  if ((method === 'PUT' || method === 'POST') && !identity.stepUpValid) {
+    return problem(route, {
+      status: 403,
+      kind: 'step-up-required',
+      extra: { code: 'step_up_required', action: owner ? 'tv.bind-agent' : 'devices.pair-self' },
+    });
+  }
+
+  if (resource === 'members') {
+    if (method === 'PUT') {
+      mock.members[tv.id] = Array.isArray(body?.['userIds']) ? (body['userIds'] as string[]) : [];
+    }
+    const userIds = mock.members[tv.id] ?? [];
+    const members = userIds
+      .filter((userId) => mock.names[userId])
+      .map((userId) => ({ userId, displayName: mock.names[userId] }));
+    return json(route, 200, { userIds, members });
+  }
+
+  if (method === 'POST') {
+    const count = mock.requests.filter(
+      (r) => r.method === 'POST' && r.path.endsWith('/share-links'),
+    );
+    const link: MockShareLink = {
+      id: `link-${count.length}`,
+      tvId: tv.id,
+      secret: `segredo-de-teste-${String(count.length).padStart(26, '0')}`,
+      createdAt: '2026-12-23T10:00:00Z',
+      expiresAt: '2026-12-25T10:00:00Z',
+    };
+    mock.shareLinks.push(link);
+    return json(route, 200, { id: link.id, secret: link.secret, expiresAt: link.expiresAt });
+  }
+  if (method === 'DELETE') {
+    const index = mock.shareLinks.findIndex((link) => link.tvId === tv.id && link.id === linkId);
+    if (index >= 0) mock.shareLinks.splice(index, 1);
+    return route.fulfill({ status: 204 });
+  }
+  const items = mock.shareLinks
+    .filter((link) => link.tvId === tv.id)
+    .map(({ id, createdAt, expiresAt }) => ({ id, createdAt, expiresAt }));
+  return json(route, 200, { items });
 }
 
 /**

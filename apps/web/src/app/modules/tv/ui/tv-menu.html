@@ -94,6 +94,22 @@
   </section>
 }
 
+@if (isGuest() && ownedTv()) {
+  <div class="ui-group">
+    <button
+      type="button"
+      class="ui-row"
+      [attr.aria-haspopup]="'dialog'"
+      (click)="shareOpen.set(true)"
+    >
+      <span class="ui-tile"><app-tv-icon name="arrow-up" /></span>
+      <span class="ui-row-text">
+        <span class="ui-row-title" i18n="@@tv.menu.share">Compartilhar TV</span>
+      </span>
+    </button>
+  </div>
+}
+
 @if (ownEntry(); as entry) {
   <div class="ui-group">
     @if (entry === 'connect') {
@@ -138,7 +154,7 @@
           <span class="ui-row-title">{{ bindingLabel() }}</span>
         </span>
       </a>
-      @if (canAdd()) {
+      @if (canAdd() && !ownedTv()) {
         <button
           type="button"
           class="ui-row"
@@ -152,6 +168,31 @@
         </button>
       }
     </div>
+    <!-- Lado a lado, para o menu mais cheio continuar cabendo sem rolar. -->
+    @if (ownedTv()) {
+      <div class="tiles">
+        <button
+          type="button"
+          class="tile"
+          [attr.aria-haspopup]="'dialog'"
+          (click)="shareOpen.set(true)"
+        >
+          <app-tv-icon name="arrow-up" />
+          <span i18n="@@tv.menu.share">Compartilhar TV</span>
+        </button>
+        @if (canAdd()) {
+          <button
+            type="button"
+            class="tile"
+            [attr.aria-haspopup]="'dialog'"
+            (click)="choose.emit('add')"
+          >
+            <app-tv-icon name="plus" />
+            <span i18n="@@tv.menu.add">Conectar nova TV</span>
+          </button>
+        }
+      </div>
+    }
   </section>
 }
 
@@ -182,4 +223,10 @@
       </button>
     }
   </div>
+}
+
+@if (shareOpen() && ownedTv(); as tvId) {
+  <app-tv-panel heading="Compartilhar TV" i18n-heading="@@tv.menu.share" (closed)="shareClosed()">
+    <app-tv-share-sheet [tvId]="tvId" />
+  </app-tv-panel>
 }

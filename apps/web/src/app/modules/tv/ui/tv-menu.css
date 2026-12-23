@@ -4,6 +4,11 @@
   gap: var(--space-3);
 }
 
+/* A folha de compartilhar abre por cima do menu e não ocupa lugar nele. */
+app-tv-panel {
+  position: absolute;
+}
+
 /* Um grupo sem linhas (permissões que não deixam nenhuma) não deixa um cartão vazio. */
 .ui-group:empty {
   display: none;

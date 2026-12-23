@@ -24,6 +24,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/tv/configurar',
   '/tv/livre',
   '/tv/internet',
+  '/tv/convite',
   '/tv/apps',
   '/tv/teclado',
   '/pc',

@@ -60,6 +60,11 @@ export const routes: Routes = [
       import('./modules/shopping/shopping-join.page').then((m) => m.ShoppingJoinPage),
   },
   {
+    // O link que compartilha uma TV também traz o segredo no fragmento: a mesma regra do convite das Compras.
+    path: 'tv/convite',
+    loadComponent: () => import('./modules/tv/pages/share-join.page').then((m) => m.ShareJoinPage),
+  },
+  {
     // Ponto de entrada do Web Share Target (Android Chrome). Fica fora da casca para acolher compartilhamento
     // anônimo (guardando no storage antes de pedir login) e autenticado (salvando direto na caixa).
     path: 'videos/compartilhar',
