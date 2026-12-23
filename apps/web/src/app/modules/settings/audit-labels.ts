@@ -218,6 +218,10 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.tv-share-revoke:Link da TV cancelado`;
     case 'tv.share.accept':
       return $localize`:@@settings.audit.action.tv-share-accept:Pessoa entrou na TV por link`;
+    case 'tv.member.add':
+      return $localize`:@@settings.audit.action.tv-member-add:Pessoa incluída na TV`;
+    case 'tv.member.remove':
+      return $localize`:@@settings.audit.action.tv-member-remove:Pessoa removida da TV`;
     case 'tv.livre.refresh':
       return $localize`:@@settings.audit.action.tv-livre-refresh:Estado do TV Livre lido`;
     case 'tv.livre.install':
