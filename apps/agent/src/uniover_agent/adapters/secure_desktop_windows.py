@@ -30,6 +30,7 @@ from pathlib import Path
 from queue import Queue
 from typing import Any, Final
 
+from uniover_agent.core.pc.prelogon import SessionReading
 from uniover_agent.core.pc.secure_desktop import (
     NO_SESSION,
     SECRET_BYTES,
@@ -298,6 +299,9 @@ if sys.platform == "win32":
             ("bInheritHandle", BOOL),
         )
 
+    class _SessionInfo(ctypes.Structure):
+        _fields_ = (("SessionId", DWORD), ("Name", wintypes.LPWSTR), ("State", ctypes.c_int))
+
     class _StartupInfo(ctypes.Structure):
         _fields_ = (
             ("cb", DWORD),
@@ -372,6 +376,9 @@ if sys.platform == "win32":
         (_kernel32.SetInformationJobObject, (HANDLE, ctypes.c_int, ctypes.c_void_p, DWORD), BOOL),
         (_kernel32.AssignProcessToJobObject, (HANDLE, HANDLE), BOOL),
         (_wtsapi32.WTSQueryUserToken, (wintypes.ULONG, ctypes.POINTER(HANDLE)), BOOL),
+        (_wtsapi32.WTSEnumerateSessionsW, (HANDLE, DWORD, DWORD, _V, _V), BOOL),
+        (_wtsapi32.WTSQuerySessionInformationW, (HANDLE, DWORD, _INT, _V, _V), BOOL),
+        (_wtsapi32.WTSFreeMemory, (_V,), None),
         (
             _advapi32.DuplicateTokenEx,
             (HANDLE, DWORD, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(HANDLE)),
@@ -449,6 +456,8 @@ if sys.platform == "win32":
     for _fn, _args, _res in _sigs:
         _fn.argtypes, _fn.restype = _args, _res
 
+    _WTS_USER_NAME: Final = 5
+    _SERVICES_SESSION: Final = 0
     _TOKEN_QUERY: Final = 0x0008
     _TOKEN_USER: Final = 1
     _TOKEN_INTEGRITY: Final = 25
@@ -702,6 +711,41 @@ if sys.platform == "win32":
             return None
         finally:
             _kernel32.CloseHandle(token)
+
+    def read_sessions() -> list[SessionReading] | None:
+        """Todas as sessões, menos a dos serviços (ninguém entra nela). `None`: sem a lista. Uma
+        sessão que falhou fica na lista como ilegível, nunca some dela. Sem log: quem chama lê a
+        cada volta e registra só a mudança."""
+        rows = ctypes.POINTER(_SessionInfo)()
+        count = DWORD()
+        if not _wtsapi32.WTSEnumerateSessionsW(None, 0, 1, ctypes.byref(rows), ctypes.byref(count)):
+            return None
+        try:
+            found = [(int(rows[i].SessionId), int(rows[i].State)) for i in range(count.value)]
+        finally:
+            _wtsapi32.WTSFreeMemory(rows)
+        if not found:  # a dos serviços existe sempre: lista vazia não é resposta
+            return None
+        return [
+            SessionReading(state, _session_has_user(session))
+            for session, state in found
+            if session != _SERVICES_SESSION
+        ]
+
+    def _session_has_user(session: int) -> bool | None:
+        """Só se há nome (ele não sai daqui); `None` se não deu para ler."""
+        name, size = ctypes.c_void_p(), DWORD()
+        ok = _wtsapi32.WTSQuerySessionInformationW(
+            None, session, _WTS_USER_NAME, ctypes.byref(name), ctypes.byref(size)
+        )
+        if not ok or not name.value:
+            return None
+        try:
+            if size.value < ctypes.sizeof(wintypes.WCHAR):
+                return None
+            return bool(wintypes.WCHAR.from_address(name.value).value != "\0")
+        finally:
+            _wtsapi32.WTSFreeMemory(name)
 
     def _luid(name: str) -> tuple[int, int]:
         luid = _Luid()

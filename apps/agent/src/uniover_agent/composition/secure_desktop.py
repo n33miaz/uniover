@@ -1,7 +1,8 @@
 r"""Montagem do serviço do desktop seguro (ADR 0036) e dos comandos que o instalam e tiram.
 
 - `desktop-service`: o serviço `UniOverDesktop` (LocalSystem). Só mantém um ajudante vivo na sessão
-  do console; não abre rede, não lê a pasta do usuário, não recebe comandos.
+  do console; não abre rede, não lê a pasta do usuário, não recebe comandos. Também registra no log
+  se o acesso antes do logon (ADR 0046) abriria, ou por que não (`PrelogonWatch`), e nada mais.
 - `desktop-helper`: o ajudante, lançado pelo serviço na sessão do console, no desktop seguro. Atende
   o pipe local do usuário daquela sessão e só age quando o desktop de entrada não é o dele.
 - `secure-desktop install | uninstall | status`: rodam como o usuário; instalar e tirar pedem UAC
@@ -51,6 +52,7 @@ from uniover_agent.adapters.unlock_candidates import (
 )
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import agent_source_dir
+from uniover_agent.core.pc.prelogon import Blocker, LockFile, blockers, describe, signed_in
 from uniover_agent.core.pc.secure_desktop import (
     NO_SESSION,
     AuditCounters,
@@ -108,6 +110,8 @@ WATCH_SECONDS: Final = 0.5
 PIPE_NAME_TAKEN: Final = frozenset({5, 231})  # ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY
 # Na pasta do ajudante (só administradores e SYSTEM escrevem): o PC e as chaves de quem confirma.
 UNLOCK_FILE: Final = "unlock.json"
+# O campo dele que liga o acesso antes do logon (ADR 0046). Nada o escreve ainda: chega desligado.
+PRELOGON_FIELD: Final = "prelogon"
 MAX_UNLOCK_FILE_BYTES: Final = 64 * 1024
 # O serviço só precisa disto (o instalador restringe o token do serviço a esta lista).
 SERVICE_PRIVILEGES: Final = (
@@ -164,6 +168,7 @@ def supervise(stop: threading.Event, timings: SupervisorTimings) -> None:
 
     supervisor = HelperSupervisor(timings)
     helper: win.HelperProcess | None = None
+    prelogon = PrelogonWatch(win)
     python = win.helper_python()
     try:
         while not stop.is_set():
@@ -179,11 +184,37 @@ def supervise(stop: threading.Event, timings: SupervisorTimings) -> None:
                 supervisor.stopped(now, crashed=not alive)
             elif isinstance(action, Launch):
                 helper = _launch(win, supervisor, action, python, now)
+            prelogon.poll()
             stop.wait(timings.poll_seconds)
     finally:
         if helper is not None:
             helper.stop()
         _forget_secrets(win.data_dir())
+
+
+class PrelogonWatch:
+    """Consulta a regra do acesso antes do logon a cada volta e registra só quando a resposta muda.
+    Não lança, não cria e não abre nada."""
+
+    def __init__(self, win: Any, guard: FileGuard | None = None) -> None:
+        self._win = win
+        self._guard = guard
+        self._last: tuple[Blocker, ...] | None = None
+
+    def poll(self) -> None:
+        answer = self._answer()
+        if answer != self._last:
+            self._last = answer
+            _log.info("%s", describe(answer))
+
+    def _answer(self) -> tuple[Blocker, ...]:
+        file, enabled = LockFile.INVALID, False
+        try:
+            file, enabled = _prelogon_lock(self._win.data_dir(), self._guard)
+            someone = signed_in(self._win.read_sessions())  # por último: a leitura mais nova
+        except Exception:  # sem leitura: fechado, e o serviço segue
+            someone = None
+        return blockers(enabled=enabled, lock=file, signed_in=someone)
 
 
 def _launch(win: Any, supervisor: HelperSupervisor, action: Launch, python: str, now: float) -> Any:
@@ -306,63 +337,88 @@ def _pinned_gate(
     base64>", ...]}`, escrito pelo passo com elevação. Sem o arquivo, `None` (ADR 0036, recurso
     desligado). Link (nele ou numa pasta acima, mesmo sem destino), ilegível, fora do formato ou que
     outra conta possa alterar (`guard`): trava que recusa toda prova, nunca ponte sem trava."""
-    from uniover_agent.adapters.presence_elevation import first_link  # noqa: PLC0415
-
     challenges = Challenges(monotonic)
     key_ids: tuple[str, ...] = ()
-    path = folder / UNLOCK_FILE
+    verify: Callable[[bytes], float | None] = _refuse_proof
     try:
-        link = first_link(path)
-    except FileNotFoundError:
-        return None
-    except OSError:
-        raw = b""
-    else:
-        if link is not None:
-            _log.error("%s recusado: '%s' é um link", UNLOCK_FILE, link)
-        raw = b"" if link is not None else _read_pinned(path, guard)
-    try:
-        data = json.loads(raw)
-        encoded = data["keys"]
-        if not isinstance(encoded, list) or not encoded or len(raw) > MAX_UNLOCK_FILE_BYTES:
-            raise ValueError("chaves fora do formato")
-        keys = [
-            Ed25519PublicKey.from_public_bytes(b64decode(key, validate=True)) for key in encoded
-        ]
-        verify: Callable[[bytes], float | None] = SignedProofs(
-            keys, data["device"], session, challenges
-        )
-        key_ids = tuple(dict.fromkeys(key_id(key) for key in keys))
+        pinned = _load_pinned(folder, session, challenges, guard, _log.error)
     except Exception:  # fora do formato: fechada
         _log.error("%s fora do formato; toda prova será recusada", UNLOCK_FILE)
-        verify = _refuse_proof
+    else:
+        if pinned is None:
+            return None
+        verify = pinned[0]
+        key_ids = tuple(dict.fromkeys(key_id(key) for key in pinned[0].keys))
     return UnlockGate(
         verify, monotonic, max_holders=max_holders, challenges=challenges, key_ids=key_ids
     )
 
 
-def _read_pinned(path: Path, guard: FileGuard | None) -> bytes:
+def _prelogon_lock(folder: Path, guard: FileGuard | None) -> tuple[LockFile, bool]:
+    """A trava, conferida como a do ajudante, e se ela liga o acesso antes do logon: só com
+    `"prelogon": true` no `unlock.json`. Ligar ou desligar a trava reescreve o arquivo sem o campo,
+    então o modo nunca volta sozinho. Sem log: o serviço lê a cada volta."""
+    try:
+        pinned = _load_pinned(folder, 0, Challenges(time.monotonic), guard, lambda *_: None)
+    except Exception:
+        return LockFile.INVALID, False
+    if pinned is None:
+        return LockFile.MISSING, False
+    return LockFile.VALID, pinned[1].get(PRELOGON_FIELD) is True
+
+
+def _load_pinned(
+    folder: Path,
+    session: int,
+    challenges: Challenges,
+    guard: FileGuard | None,
+    report: Callable[..., None],
+) -> tuple[SignedProofs, dict[str, Any]] | None:
+    """O conferente das provas e o documento de `unlock.json`; `None` sem o arquivo. Levanta erro se
+    ele não é confiável ou está fora do formato; `report` recebe o motivo da recusa."""
+    from uniover_agent.adapters.presence_elevation import first_link  # noqa: PLC0415
+
+    path = folder / UNLOCK_FILE
+    try:
+        link = first_link(path)
+    except FileNotFoundError:
+        return None
+    if link is not None:
+        report("%s recusado: '%s' é um link", UNLOCK_FILE, link)
+        raise ValueError("link no caminho")
+    raw = _read_pinned(path, guard, report)
+    data = json.loads(raw)
+    encoded = data["keys"]
+    if not isinstance(encoded, list) or not encoded or len(raw) > MAX_UNLOCK_FILE_BYTES:
+        raise ValueError("chaves fora do formato")
+    keys = [Ed25519PublicKey.from_public_bytes(b64decode(key, validate=True)) for key in encoded]
+    return SignedProofs(keys, data["device"], session, challenges), data
+
+
+def _read_pinned(path: Path, guard: FileGuard | None, report: Callable[..., None]) -> bytes:
     """O conteúdo, ou vazio se não é um arquivo comum, não é confiável ou não abre. Conferido antes
     de abrir (o recusado nunca é aberto) e de novo aberto, quando o Windows não deixa trocá-lo: se o
     aberto é o do caminho, o conferido é o lido."""
     try:
-        if not stat.S_ISREG(os.lstat(path).st_mode) or not _only_admins_write(path, guard):
+        if not stat.S_ISREG(os.lstat(path).st_mode) or not _only_admins_write(path, guard, report):
             return b""
         with path.open("rb") as file:
             if not os.path.samestat(os.fstat(file.fileno()), os.lstat(path)):
                 return b""
-            return file.read(MAX_UNLOCK_FILE_BYTES + 1) if _only_admins_write(path, guard) else b""
+            if not _only_admins_write(path, guard, report):
+                return b""
+            return file.read(MAX_UNLOCK_FILE_BYTES + 1)
     except OSError:  # inclusive se sumiu depois de visto
         return b""
 
 
-def _only_admins_write(path: Path, guard: FileGuard | None) -> bool:
+def _only_admins_write(path: Path, guard: FileGuard | None, report: Callable[..., None]) -> bool:
     try:
         refusal = (guard or _default_file_guard()).refusal(path)
     except Exception as exc:  # sem ler as permissões: não confia
         refusal = f"permissões ilegíveis ({exc})"
     if refusal is not None:
-        _log.error("%s recusado: %s", path.name, refusal)
+        report("%s recusado: %s", path.name, refusal)
     return refusal is None
 
 
