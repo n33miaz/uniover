@@ -10,9 +10,10 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel
 
 
-class PcRtcOfferV1BodyScopesItem(RootModel[Literal['pc', 'tv', 'screen']]):
+class PcRtcOfferV1BodyScopesItem(RootModel[Literal['pc', 'tv', 'screen', 'files']]):
     root: Annotated[
-        Literal['pc', 'tv', 'screen'], Field(title='PcRtcOfferV1BodyScopesItem')
+        Literal['pc', 'tv', 'screen', 'files'],
+        Field(title='PcRtcOfferV1BodyScopesItem'),
     ]
 
 

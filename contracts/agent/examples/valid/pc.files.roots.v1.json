@@ -1,0 +1,1 @@
+{"v":1,"id":"0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e9f","type":"pc.files.roots.v1","source":"agent:pc-casa","target":"api","ts":"2026-12-23T14:00:00Z","correlationId":"0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e00","body":{"roots":[{"id":"inbox","label":"Arquivos recebidos"},{"id":"documents","label":"Documentos"}],"at":"2026-12-23T14:00:00Z"}}

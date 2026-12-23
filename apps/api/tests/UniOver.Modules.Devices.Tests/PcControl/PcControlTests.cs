@@ -112,6 +112,20 @@ public sealed class PcMessagesTests
     }
 
     [Fact]
+    public void TheFileMessages_GoEachOnlyInItsOwnDirection()
+    {
+        string[] commands =
+        [
+            "pc.files.roots.query.v1", "pc.files.list.query.v1", "pc.files.change.v1", "pc.files.put.begin.v1",
+            "pc.files.get.begin.v1", "pc.files.cancel.v1",
+        ];
+        string[] answers = ["pc.files.roots.v1", "pc.files.list.v1", "pc.files.put.ready.v1", "pc.files.get.ready.v1"];
+
+        AgentMessageDirections.ToAgent.Should().Contain(commands).And.NotContain(answers);
+        AgentMessageDirections.FromAgent.Should().Contain(answers).And.NotContain(commands);
+    }
+
+    [Fact]
     public void AMessageThatDoesNotSayOtherwise_WaitsForTheReconnectionAsTheTvAlwaysDid() =>
         new OutboundMessage("tv.key.v1", JsonDocument.Parse("{}").RootElement.Clone()).Delivery
             .Should().Be(AgentDelivery.WaitForReconnect);

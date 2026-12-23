@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/pc.files.list.v1.schema.json",
+  "title": "pc.files.list.v1",
+  "description": "Agente para API: uma página de uma pasta. Até 100 itens, ou menos quando os nomes fariam a mensagem passar de 64 KB; `cursor` só vem quando há mais. Item oculto, do sistema, atalho de pasta (link) ou de nome que o contrato não aceita não aparece. Responde a `pc.files.list.query.v1` (`correlationId`). São nomes da pessoa: a API os entrega a quem pediu e os esquece, sem registrar, auditar nem guardar.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "id", "type", "source", "target", "ts", "correlationId", "body"],
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "type": { "const": "pc.files.list.v1" },
+    "source": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "target": { "$ref": "../envelope.schema.json#/$defs/endpoint" },
+    "ts": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+    "correlationId": { "$ref": "../envelope.schema.json#/$defs/uuid" },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["folder", "items", "at"],
+      "properties": {
+        "folder": { "$ref": "../envelope.schema.json#/$defs/fileFolder" },
+        "items": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "kind", "size", "modifiedAt", "onPc"],
+            "properties": {
+              "name": { "$ref": "../envelope.schema.json#/$defs/fileName" },
+              "kind": { "enum": ["file", "folder"] },
+              "size": { "$ref": "../envelope.schema.json#/$defs/fileBytes" },
+              "modifiedAt": { "$ref": "../envelope.schema.json#/$defs/timestamp" },
+              "onPc": { "type": "boolean", "description": "Falso quando o item só está na nuvem: aparece na lista e não pode ser buscado." }
+            }
+          }
+        },
+        "cursor": { "$ref": "../envelope.schema.json#/$defs/fileCursor" },
+        "at": { "$ref": "../envelope.schema.json#/$defs/timestamp" }
+      }
+    }
+  }
+}

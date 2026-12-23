@@ -280,6 +280,36 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.app.launch.v1.schema.json'
+      pcFilesRootsQuery:
+        name: pc.files.roots.query.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.roots.query.v1.schema.json'
+      pcFilesListQuery:
+        name: pc.files.list.query.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.list.query.v1.schema.json'
+      pcFilesChange:
+        name: pc.files.change.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.change.v1.schema.json'
+      pcFilesPutBegin:
+        name: pc.files.put.begin.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.put.begin.v1.schema.json'
+      pcFilesGetBegin:
+        name: pc.files.get.begin.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.get.begin.v1.schema.json'
+      pcFilesCancel:
+        name: pc.files.cancel.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.cancel.v1.schema.json'
       pcRtcOffer:
         name: pc.rtc.offer.v1
         contentType: application/json
@@ -419,6 +449,26 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.power.outcome.v1.schema.json'
+      pcFilesRoots:
+        name: pc.files.roots.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.roots.v1.schema.json'
+      pcFilesList:
+        name: pc.files.list.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.list.v1.schema.json'
+      pcFilesPutReady:
+        name: pc.files.put.ready.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.put.ready.v1.schema.json'
+      pcFilesGetReady:
+        name: pc.files.get.ready.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.files.get.ready.v1.schema.json'
       pcRtcAnswer:
         name: pc.rtc.answer.v1
         contentType: application/json
@@ -896,6 +946,28 @@ operations:
     summary: A API pede para abrir um app favorito do PC pelo identificador que o agente publicou.
     messages:
       - $ref: '#/channels/agentCommands/messages/pcAppLaunch'
+  sendPcFiles:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API lista as pastas liberadas do PC, muda itens nelas e começa ou cancela a troca de um arquivo.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/pcFilesRootsQuery'
+      - $ref: '#/channels/agentCommands/messages/pcFilesListQuery'
+      - $ref: '#/channels/agentCommands/messages/pcFilesChange'
+      - $ref: '#/channels/agentCommands/messages/pcFilesPutBegin'
+      - $ref: '#/channels/agentCommands/messages/pcFilesGetBegin'
+      - $ref: '#/channels/agentCommands/messages/pcFilesCancel'
+  receivePcFiles:
+    action: receive
+    channel:
+      $ref: '#/channels/agentEvents'
+    summary: A API recebe as raízes, uma página de pasta ou o ponto em que a troca de um arquivo continua.
+    messages:
+      - $ref: '#/channels/agentEvents/messages/pcFilesRoots'
+      - $ref: '#/channels/agentEvents/messages/pcFilesList'
+      - $ref: '#/channels/agentEvents/messages/pcFilesPutReady'
+      - $ref: '#/channels/agentEvents/messages/pcFilesGetReady'
   receivePcApps:
     action: receive
     channel:
