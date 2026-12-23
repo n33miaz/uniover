@@ -1,4 +1,4 @@
-r"""Em que dia a limpeza leve automática da TV já foi avaliada, guardado em `runtime`.
+r"""Em que dia a limpeza leve automática da TV já foi avaliada, guardado na pasta da TV.
 
 Sem isto o "já avaliei hoje" vivia só na memória e cada reinício do agente (o canal de
 desenvolvimento reinicia várias vezes por dia) repetia a limpeza do dia. O arquivo é minúsculo
@@ -22,8 +22,8 @@ _MAX_BYTES: Final = 1024
 
 
 class CleanupDayFile:
-    def __init__(self, runtime: Path) -> None:
-        self._path = runtime / CLEANUP_DAY_FILE
+    def __init__(self, folder: Path) -> None:
+        self._path = folder / CLEANUP_DAY_FILE
 
     def load(self) -> date | None:
         try:

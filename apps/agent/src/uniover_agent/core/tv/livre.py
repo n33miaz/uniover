@@ -41,6 +41,7 @@ from uniover_agent.core.tv.livre_config import (
     is_valid_package_name,
 )
 from uniover_agent.core.tv.presence import SleepScreenObserver
+from uniover_agent.core.tv.state_owner import with_mac
 from uniover_agent.ports import AdbError, AdbNotReady, Clock, Transport, TransportError
 from uniover_agent.ports.tv_livre import LauncherApkError, LauncherApkSource, TvLivreAdb
 
@@ -279,8 +280,18 @@ class PhotoStaging:
 class LivreStateFile:
     """O que precisa sobreviver a uma queda do agente: o original e o que foi desativado."""
 
-    def __init__(self, path: Path) -> None:
-        self._path = path
+    def __init__(
+        self, path: Path | Callable[[], Path], tv_mac: Callable[[], str | None] = lambda: None
+    ) -> None:
+        # A callable is resolved at the first use: only then is this run the one that owns the file.
+        self._where = path
+        self._tv_mac = tv_mac
+
+    @property
+    def _path(self) -> Path:
+        if not isinstance(self._where, Path):
+            self._where = self._where()
+        return self._where
 
     def load(self) -> dict[str, Any]:
         try:
@@ -292,6 +303,7 @@ class LivreStateFile:
     def save(self, data: dict[str, Any]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self._path.with_suffix(".tmp")
+        data = with_mac(self._path, data, self._tv_mac())
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         temporary.replace(self._path)
 

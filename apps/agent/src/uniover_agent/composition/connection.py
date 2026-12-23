@@ -57,6 +57,7 @@ from uniover_agent.adapters.tv_discovery import (
 )
 from uniover_agent.adapters.tv_locate import build_locator, probe_roku, probe_samsung
 from uniover_agent.adapters.tv_remote_v2 import AndroidTvRemoteV2
+from uniover_agent.adapters.tv_state_files import remember_same_tv
 from uniover_agent.adapters.tv_use_marker import MARKER_FILE as TV_USE_MARKER_FILE
 from uniover_agent.adapters.tv_use_marker import PC_MARKER_FILE as PC_USE_MARKER_FILE
 from uniover_agent.adapters.tv_use_marker import TvUseMarker
@@ -402,7 +403,7 @@ def build_remote_care(
     }
 
 
-def build_relocator(  # noqa: PLR0913, PLR0917
+def build_relocator(  # noqa: PLR0913, PLR0915, PLR0917
     settings: Settings,
     clock: Clock,
     is_hot: Callable[[], bool],
@@ -470,12 +471,19 @@ def build_relocator(  # noqa: PLR0913, PLR0917
             return "reachable" if state is PortState.OPEN else "unreachable"
         return await (probe_roku if settings.tv_kind == "roku" else probe_samsung)(host, identity)
 
+    def keep_state_of(before: tuple[str, ...]) -> None:
+        """The confirmed TV may have another MAC now: what was saved for it stays its own."""
+        if settings.tv_kind == "android":
+            remember_same_tv(tv_cert_dir(settings.tv_name), before, identity.macs)
+
     async def rescan() -> str | None:
+        before = identity.macs
         located = await locator.find(host)
         if located is None or located.host == host:
             return None
         if settings.tv_kind == "android" and identity.mac is None:
             await locator.learn_mac(located.host)
+        keep_state_of(before)
         values: dict[str, ConfigValue] = {"tv_host": located.host}
         if identity.mac is not None:
             values["tv_mac"] = identity.mac
@@ -520,8 +528,10 @@ def build_relocator(  # noqa: PLR0913, PLR0917
         if learned_at and (learned_at[0] < 0 or now - learned_at[0] < ARP_LEARN_SECONDS):
             return
         learned_at[:] = [now]
+        before = identity.macs
         mac = await locator.learn_mac(host)
         if mac is not None:
+            keep_state_of(before)
             update_config(config_path(), {"tv_mac": mac})
             learned_at[:] = [-1.0]
             _log.info("MAC da TV guardado a partir da tabela ARP")
