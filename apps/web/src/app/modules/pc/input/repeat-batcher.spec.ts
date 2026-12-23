@@ -83,13 +83,13 @@ describe('RepeatBatcher', () => {
     batcher.stop();
   });
 
-  it('stopping before the first scheduled flush discards owed repeats and a new start begins from zero', () => {
+  it('stopping before the first round cancels it and a new start begins from zero', () => {
     const { sent, batcher } = setup();
     batcher.start();
     // Advance just before the first round would fire - no flush has happened yet
     vi.advanceTimersByTime(BATCH_EVERY_MS - 1);
     expect(sent).toEqual([]);
-    // Stop before the round runs - this discards the partial owed count
+    // Stop before the round runs - this cancels the pending timer
     batcher.stop();
     expect(batcher.active).toBe(false);
     // Advance past where the first round would have fired - nothing should be sent
