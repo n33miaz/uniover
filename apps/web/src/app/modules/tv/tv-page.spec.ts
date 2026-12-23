@@ -175,6 +175,146 @@ describe('TvPage', () => {
     });
   });
 
+  describe('volume buttons of the phone', () => {
+    interface Press {
+      key: 'up' | 'down';
+      repeat: boolean;
+    }
+    let listeners: Set<(event: Press) => void>;
+    let setEnabled: ReturnType<typeof vi.fn<(options: { enabled: boolean }) => Promise<unknown>>>;
+    const isOn = () => setEnabled.mock.lastCall?.[0].enabled ?? false;
+    const press = (key: Press['key'], repeat = false) =>
+      listeners.forEach((listener) => listener({ key, repeat }));
+    const volumeSwitch = () =>
+      root.querySelector<HTMLInputElement>('app-tv-panel input[aria-labelledby="tv-volume-keys"]');
+
+    beforeEach(() => {
+      listeners = new Set();
+      setEnabled = vi
+        .fn<(options: { enabled: boolean }) => Promise<unknown>>()
+        .mockResolvedValue(undefined);
+      const addListener = (_name: string, listener: (event: Press) => void) => {
+        listeners.add(listener);
+        return { remove: () => listeners.delete(listener) };
+      };
+      Object.defineProperty(window, 'Capacitor', {
+        value: { Plugins: { UniOverVolume: { setEnabled, addListener } } },
+        configurable: true,
+      });
+      // The page of the outer setup was created in a browser.
+      fixture.destroy();
+      store.tvs.set([makeTv('tv-1')]);
+    });
+
+    afterEach(() => {
+      fixture.destroy();
+      Reflect.deleteProperty(window, 'Capacitor');
+      Reflect.deleteProperty(document, 'visibilityState');
+    });
+
+    const open = async () => {
+      fixture = TestBed.createComponent(TvPage);
+      root = fixture.nativeElement;
+      await render();
+    };
+    const show = (state: 'visible' | 'hidden') => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    it('sends the volume keys of the TV', async () => {
+      await open();
+      expect(isOn()).toBe(true);
+      press('up');
+      press('down');
+      expect(store.sendKey.mock.calls).toEqual([['VOLUME_UP'], ['VOLUME_DOWN']]);
+    });
+
+    it('takes the buttons only while the TV is connected', async () => {
+      store.status.set('loading');
+      await open();
+      expect(setEnabled).not.toHaveBeenCalled();
+      store.status.set('hot');
+      await render();
+      expect(isOn()).toBe(true);
+      store.status.set('tv-unreachable');
+      await render();
+      expect(isOn()).toBe(false);
+      store.status.set('hot');
+      store.canSend.set(false);
+      await render();
+      expect(isOn()).toBe(false);
+    });
+
+    it('gives them back while the page is hidden and when it is left', async () => {
+      await open();
+      show('hidden');
+      expect(isOn()).toBe(false);
+      show('visible');
+      expect(isOn()).toBe(true);
+      fixture.destroy();
+      expect(isOn()).toBe(false);
+      expect(listeners.size).toBe(0);
+    });
+
+    it('gives them back under the help guides', async () => {
+      await open();
+      await chooseOnTv('Ajuda');
+      expect(isOn()).toBe(false);
+    });
+
+    it('skips repeats while too many keys wait for the TV, never a new press', async () => {
+      await open();
+      store.inFlightKeys.set(3);
+      press('up', true);
+      expect(store.sendKey).not.toHaveBeenCalled();
+      press('up');
+      expect(store.sendKey).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops repeating after a failure until the next press', async () => {
+      await open();
+      store.sendKey.mockResolvedValueOnce(false);
+      press('up');
+      await render();
+      press('up', true);
+      expect(store.sendKey).toHaveBeenCalledTimes(1);
+      press('up');
+      press('up', true);
+      expect(store.sendKey).toHaveBeenCalledTimes(3);
+    });
+
+    it('has a switch in the menu, on by default and remembered on the device', async () => {
+      await open();
+      menuButton().click();
+      await render();
+      expect(volumeSwitch()!.checked).toBe(true);
+      volumeSwitch()!.click();
+      await render();
+      expect(isOn()).toBe(false);
+
+      fixture.destroy();
+      setEnabled.mockClear();
+      await open();
+      expect(setEnabled).not.toHaveBeenCalled();
+      menuButton().click();
+      await render();
+      expect(volumeSwitch()!.checked).toBe(false);
+      volumeSwitch()!.click();
+      await render();
+      expect(isOn()).toBe(true);
+    });
+
+    it('shows no switch in a browser', async () => {
+      Reflect.deleteProperty(window, 'Capacitor');
+      await open();
+      menuButton().click();
+      await render();
+      expect(root.querySelector('app-tv-menu')).not.toBeNull();
+      expect(volumeSwitch()).toBeNull();
+    });
+  });
+
   describe('header', () => {
     it('has back and menu on the left, the name TV as the h1 in the middle, and state dot and power on the right', () => {
       const back = root.querySelector('a.back')!;

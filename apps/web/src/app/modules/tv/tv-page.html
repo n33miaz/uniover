@@ -228,6 +228,24 @@
 @if (menuOpen() && hasMenu()) {
   <app-tv-panel #menuPanel [heading]="menuTitle" [opener]="menuOpener()" (closed)="menuClosed()">
     <app-tv-menu (choose)="chooseFromMenu($event, menuPanel)" />
+    @if (volumeKeys.supported && access.control()) {
+      <!-- Só no app Android, que entrega os botões de volume do celular; a escolha fica neste aparelho. -->
+      <label class="ui-group ui-row volume-keys">
+        <span class="ui-row-text">
+          <span id="tv-volume-keys" class="ui-row-title" i18n="@@tv.menu.volume-keys"
+            >Botões de volume do celular controlam a TV</span
+          >
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="ui-switch"
+          aria-labelledby="tv-volume-keys"
+          [checked]="volumeKeysChoice.enabled()"
+          (change)="volumeKeysChoice.set($any($event.target).checked)"
+        />
+      </label>
+    }
   </app-tv-panel>
 }
 

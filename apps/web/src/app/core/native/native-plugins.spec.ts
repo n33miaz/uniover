@@ -1,4 +1,4 @@
-import { readUniOverFiles } from './native-plugins';
+import { readUniOverFiles, readUniOverVolume } from './native-plugins';
 
 describe('readUniOverFiles', () => {
   const plugin = { save: () => Promise.resolve() };
@@ -10,5 +10,25 @@ describe('readUniOverFiles', () => {
     ['the app', { Capacitor: { Plugins: { UniOverFiles: plugin } } }, plugin],
   ])('reads the global: %s', (_name, win, expected) => {
     expect(readUniOverFiles(win as Window)).toBe(expected);
+  });
+});
+
+describe('readUniOverVolume', () => {
+  const plugin = {
+    setEnabled: () => Promise.resolve(),
+    addListener: () => ({ remove: () => undefined }),
+  };
+
+  it.each<[string, object, unknown]>([
+    ['a browser', {}, null],
+    ['an app without the plugin', { Capacitor: { Plugins: {} } }, null],
+    [
+      'a plugin without the method',
+      { Capacitor: { Plugins: { UniOverVolume: { addListener: plugin.addListener } } } },
+      null,
+    ],
+    ['the app', { Capacitor: { Plugins: { UniOverVolume: plugin } } }, plugin],
+  ])('reads the global: %s', (_name, win, expected) => {
+    expect(readUniOverVolume(win as Window)).toBe(expected);
   });
 });

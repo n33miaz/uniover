@@ -167,6 +167,13 @@ app-tv-status-strip + .toast-slot {
   margin: 0;
 }
 
+/* The switch follows the menu's groups, with their gap and row height. */
+.volume-keys {
+  min-height: 48px;
+  margin-top: var(--space-3);
+  padding-block: 4px;
+}
+
 /* Paisagem: duas colunas no controle e mais largura. */
 @media (min-aspect-ratio: 6/5) {
   :host {

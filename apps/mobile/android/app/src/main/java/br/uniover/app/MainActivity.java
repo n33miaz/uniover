@@ -3,6 +3,7 @@ package br.uniover.app;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -27,6 +28,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // Before super.onCreate, which builds the bridge.
         registerPlugin(FilesPlugin.class);
+        registerPlugin(VolumeKeysPlugin.class);
         restoring = savedInstanceState != null;
         super.onCreate(savedInstanceState);
         restoring = false;
@@ -36,6 +38,11 @@ public class MainActivity extends BridgeActivity {
             bridge.setWebViewClient(new OfflinePageClient(bridge));
             enablePasskeys(bridge.getWebView().getSettings());
         }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return VolumeKeysPlugin.handle(getBridge(), event) || super.dispatchKeyEvent(event);
     }
 
     // Off by default in a WebView. Without the feature the site sees a browser that has no passkeys.
