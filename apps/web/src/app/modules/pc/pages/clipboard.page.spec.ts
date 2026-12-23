@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { CANCELLED } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
 import { FAILURE, FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { ClipboardPage } from './clipboard.page';
@@ -144,5 +145,161 @@ describe('ClipboardPage', () => {
     type('texto');
     expect(button('read').disabled).toBe(true);
     expect(button('write').disabled).toBe(true);
+  });
+
+  describe('pasting from the phone', () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const readText = vi.fn<() => Promise<string>>();
+
+    function render(clipboard: unknown): void {
+      Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+      fixture.destroy();
+      fixture = TestBed.createComponent(ClipboardPage);
+      fixture.detectChanges();
+      root = fixture.nativeElement;
+    }
+    const paste = async () => {
+      button('paste').click();
+      await settle();
+    };
+
+    beforeEach(() => readText.mockReset());
+    afterEach(() => {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    });
+
+    it('pastes from the phone clipboard and sends it to the PC', async () => {
+      readText.mockResolvedValueOnce('https://example.test/a');
+      render({ readText });
+      expect(readText).not.toHaveBeenCalled();
+      expect(button('paste').textContent?.trim()).toBe('Colar do celular e enviar');
+      await paste();
+      expect(store.writeClipboard).toHaveBeenCalledExactlyOnceWith('https://example.test/a');
+      expect(draft().value).toBe('');
+      expect(root.querySelector('[role="status"]')?.textContent).toContain('colar no PC');
+    });
+
+    it('offers no paste button when the browser cannot read the clipboard', () => {
+      render({});
+      expect(button('paste')).toBeNull();
+    });
+
+    it('sends nothing when the phone has no text copied', async () => {
+      readText.mockResolvedValueOnce('');
+      render({ readText });
+      type('rascunho');
+      await paste();
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+      expect(draft().value).toBe('rascunho');
+      expect(root.querySelector('[role="status"]')?.textContent).toContain('Nada copiado');
+    });
+
+    it('asks to paste by hand when the browser refuses the read', async () => {
+      readText.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
+      render({ readText });
+      await paste();
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain('Cole à mão');
+      type('colado');
+      expect(button('write').disabled).toBe(false);
+    });
+
+    it('keeps a pasted text outside the contract in the box and says why', async () => {
+      readText.mockResolvedValueOnce('a\u0000b');
+      render({ readText });
+      await paste();
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+      expect(button('write').disabled).toBe(true);
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain('não pode ser enviado');
+    });
+
+    it('sends the pasted text and leaves what was typed in the box', async () => {
+      readText.mockResolvedValueOnce('https://example.test/a');
+      render({ readText });
+      type('rascunho');
+      await paste();
+      expect(store.writeClipboard).toHaveBeenCalledExactlyOnceWith('https://example.test/a');
+      expect(draft().value).toBe('rascunho');
+      expect(root.querySelector('[role="status"]')?.textContent).toContain('colar no PC');
+    });
+
+    it('keeps what was typed when the pasted text does not fit', async () => {
+      readText.mockResolvedValueOnce('a\u0000b');
+      render({ readText });
+      type('rascunho');
+      await paste();
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+      expect(draft().value).toBe('rascunho');
+      const alert = root.querySelector('[role="alert"]')?.textContent;
+      expect(alert).toContain('não pode ser enviado');
+      expect(alert).toContain('Nada foi enviado.');
+    });
+
+    it('keeps what was typed when the send of the pasted text fails', async () => {
+      readText.mockResolvedValueOnce('colado');
+      store.writeClipboard.mockResolvedValueOnce(FAILURE);
+      render({ readText });
+      type('rascunho');
+      await paste();
+      expect(draft().value).toBe('rascunho');
+      const alert = root.querySelector('[role="alert"]')?.textContent;
+      expect(alert).toContain('O PC está desconectado.');
+      expect(alert).toContain('Nada foi enviado.');
+    });
+
+    it('puts the pasted text in the empty box when the send fails', async () => {
+      readText.mockResolvedValueOnce('colado');
+      store.writeClipboard.mockResolvedValueOnce(FAILURE);
+      render({ readText });
+      await paste();
+      expect(draft().value).toBe('colado');
+      expect(button('write').disabled).toBe(false);
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain(
+        'O PC está desconectado.',
+      );
+    });
+
+    for (const [kind, message] of [
+      ['network', 'Sem conexão com o servidor.'],
+      ['timeout', 'O PC não respondeu a tempo.'],
+      ['unknown', 'Não deu certo. Tente de novo.'],
+      ['failed', 'O PC não executou o comando.'],
+    ] as const) {
+      for (const typed of ['rascunho', '']) {
+        it(`does not claim that nothing was sent on a ${kind} failure, box "${typed}"`, async () => {
+          readText.mockResolvedValueOnce('colado');
+          store.writeClipboard.mockResolvedValueOnce({ kind, message });
+          render({ readText });
+          type(typed);
+          await paste();
+          const alert = root.querySelector('[role="alert"]')?.textContent;
+          expect(alert).toContain(message);
+          expect(alert).toContain(
+            'Não foi possível confirmar o envio. Confira no PC antes de tentar de novo.',
+          );
+          expect(alert).not.toContain('Nada foi enviado.');
+          expect(draft().value).toBe(typed || 'colado');
+          expect(store.writeClipboard).toHaveBeenCalledOnce();
+        });
+      }
+    }
+
+    it('says nothing about a send dropped by an account or PC change', async () => {
+      readText.mockResolvedValueOnce('colado');
+      store.writeClipboard.mockResolvedValueOnce(CANCELLED);
+      render({ readText });
+      type('rascunho');
+      await paste();
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+      expect(draft().value).toBe('rascunho');
+    });
+
+    it('cannot paste while the PC is not connected', () => {
+      render({ readText });
+      store.phase.set('offline');
+      fixture.detectChanges();
+      expect(button('paste').disabled).toBe(true);
+    });
   });
 });
