@@ -93,4 +93,28 @@ describe('training rhythm', () => {
       ]),
     ).toBe(2);
   });
+
+  it('has no default goal when every routine of the program is inactive or deleted', () => {
+    const inactive = { ...routine('inactive', [1]), active: false };
+    const deleted = { ...routine('deleted', [3]), deletedAt: 1 };
+    expect(programWeeklyGoal([inactive], 'p1')).toBeNull();
+    expect(programWeeklyGoal([deleted], 'p1')).toBeNull();
+    expect(programWeeklyGoal([inactive, deleted], 'p1')).toBeNull();
+  });
+
+  it('clamps out-of-range available and absent days', () => {
+    expect(adjustedWeeklyGoal(3, 0, 0)).toBe(3);
+    expect(adjustedWeeklyGoal(3, 0, -2)).toBe(3);
+    expect(adjustedWeeklyGoal(7, 1, 14)).toBe(6);
+    expect(adjustedWeeklyGoal(3, -2)).toBe(3);
+    expect(adjustedWeeklyGoal(3, 9, 5)).toBe(0);
+  });
+
+  it('has no streak without weeks', () => {
+    expect(weeklyStreak([])).toBe(0);
+  });
+
+  it('counts a week still in progress that already met its adjusted goal', () => {
+    expect(weeklyStreak([{ completed: 2, goal: 3, absentDays: 3, open: true }])).toBe(1);
+  });
 });
