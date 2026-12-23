@@ -98,7 +98,7 @@ function readPage() {
 }
 
 /** Reads the page until two readings `settleMs` apart are the same, or fails after `timeoutMs`. */
-async function readSettledPage(page, { settleMs, timeoutMs }) {
+export async function readSettledPage(page, { settleMs, timeoutMs }) {
   const deadline = Date.now() + timeoutMs;
   let previous;
   while (Date.now() < deadline) {
@@ -125,6 +125,24 @@ export async function recordPage(page, base, route, options) {
     return response.ok ? (await response.json()).commit : `HTTP ${response.status}`;
   });
   return { route, commit, ...content };
+}
+
+/**
+ * The app window grows behind the system bars a moment after the page loads: waits until three readings, one second
+ * apart, are the same.
+ */
+export async function readStableEnvironment(page, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let previous;
+  let equal = 1;
+  while (Date.now() < deadline) {
+    const current = await readEnvironment(page);
+    equal = JSON.stringify(current) === JSON.stringify(previous) ? equal + 1 : 1;
+    if (equal === 3) return current;
+    previous = current;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  throw new Error(`the window of the app was still changing after ${timeoutMs} ms`);
 }
 
 /** Everything about the device that the browser side has to copy. */
