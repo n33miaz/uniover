@@ -47,7 +47,7 @@ class MemoryMarker:
         self.paths.remove(executable)
 
 
-OURS = NotifyIconEntry("111", OWN, "UniOver: conectado - Sala ligada")
+OURS = NotifyIconEntry("111", OWN, "uniover: conectado - Sala ligada")
 
 
 def test_promotes_our_icon_once_and_never_again() -> None:
@@ -107,13 +107,16 @@ def test_an_entry_without_a_tooltip_is_never_taken_for_ours() -> None:
 
 
 def test_an_entry_with_another_icon_id_is_not_ours() -> None:
-    foreign = NotifyIconEntry("444", OWN, "UniOver: parece nosso", uid=4242)
-    ours = NotifyIconEntry("555", OWN, "UniOver: conectado", uid=ICON_ID)
+    foreign = NotifyIconEntry("444", OWN, "uniover: parece nosso", uid=4242)
+    ours = NotifyIconEntry("555", OWN, "uniover: conectado", uid=ICON_ID)
 
     assert find_entry([foreign], OWN) is None
     assert find_entry([foreign, ours], OWN) is ours
+    # O Windows guarda a primeira dica: a de quem já tinha o programa continua com o nome antigo.
+    renamed = NotifyIconEntry("555", OWN, "UniOver: conectado", uid=ICON_ID)
+    assert find_entry([foreign, renamed], OWN) is renamed
     # Linha sem UID (versão antiga do Windows) vale pela dica.
-    assert find_entry([NotifyIconEntry("666", OWN, "UniOver: conectado")], OWN) is not None
+    assert find_entry([NotifyIconEntry("666", OWN, "uniover: conectado")], OWN) is not None
 
 
 def test_the_path_comparison_ignores_case_and_accepts_known_folder_prefixes() -> None:

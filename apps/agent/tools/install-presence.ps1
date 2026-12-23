@@ -44,7 +44,7 @@ foreach ($variable in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'UV_*'
 }
 
 $ServiceName = 'UniOverPresence'
-$DisplayName = 'UniOver - presenca do PC'
+$DisplayName = 'uniover - presenca do PC'
 $Description = 'Informa ao UniOver que este PC esta ligado e se ha sessao aberta, mesmo antes do logon. Nao recebe comandos.'
 $ServiceAccount = 'NT AUTHORITY\LocalService'
 # O que muda de um servico do UniOver para outro (install-desktop.ps1 carrega este script e troca estes valores).

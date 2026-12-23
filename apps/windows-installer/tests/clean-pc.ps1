@@ -87,6 +87,33 @@ if ($process.ExitCode -ne 0) { throw "the preparation failed on a new PC (exit c
 foreach ($expected in @((Join-Path $base 'app\pyproject.toml'), (Join-Path $base 'runtime\venv\Scripts\python.exe'), (Join-Path $local 'python'))) {
     if (-not (Test-Path -LiteralPath $expected)) { throw "missing after the preparation: $expected" }
 }
+# What the person then sees, by the supervisor that came in the package: one name on this new PC, and the same single name
+# on a PC that had the program under the two older ones. No scheduled task: that part is in the tests of the agent.
+function Get-ShownNames([string]$Roaming, [string]$Steps) {
+    $start.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot 'one-name.ps1') + '"'
+    $start.RedirectStandardOutput = $true
+    $start.EnvironmentVariables['APPDATA'] = $Roaming
+    $start.EnvironmentVariables['UNIOVER_TEST_BASE'] = $base
+    $start.EnvironmentVariables['UNIOVER_TEST_RUNNER'] = Join-Path $base 'app\tools\run-agent.ps1'
+    $start.EnvironmentVariables['UNIOVER_TEST_STEPS'] = $Steps
+    $child = [System.Diagnostics.Process]::Start($start)
+    $text = $child.StandardOutput.ReadToEnd()
+    $child.WaitForExit()
+    if ($child.ExitCode -ne 0) { throw "the names could not be read (exit code $($child.ExitCode))" }
+    return ($text | ConvertFrom-Json)
+}
+$today = '{"label":"","product":""}'
+$pcs = [ordered]@{
+    'new PC' = "[$today]"
+    'upgraded PC' = '[{"label":"UniOver Agente","product":"UniOver Agent"},{"label":"UniOver","product":"UniOver Agent"},' + $today + ']'
+}
+foreach ($pc in $pcs.Keys) {
+    $seen = Get-ShownNames (Join-Path $person ('AppData\' + $pc)) $pcs[$pc]
+    $shortcuts = (@($seen.Programs) + @($seen.Startup) | Select-Object -Unique) -join ', '
+    $entries = @($seen.entries) -join ', '
+    if ($shortcuts -cne 'uniover.lnk' -or $entries -cne 'UniOver=uniover') { throw "names on the ${pc}: shortcuts $shortcuts; installed programs $entries" }
+    Write-Host "One name on the ${pc}: uniover."
+}
 $shown = '{0:N1} s' -f $clock.Elapsed.TotalSeconds
 Write-Host "Prepared on a new PC in $shown."
 if ($env:GITHUB_STEP_SUMMARY) { [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, "### New PC`n`n- From finding uv to the self-check: $shown`n") }

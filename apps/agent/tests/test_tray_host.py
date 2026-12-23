@@ -41,7 +41,7 @@ def host_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_host_state_keeps_the_menu_model_and_attention(tmp_path: Path) -> None:
     state = tmp_path / "state.json"
-    view = TrayView("error", True, "UniOver: sem conexão - atenção")
+    view = TrayView("error", True, "uniover: sem conexão - atenção")
     tray_host._write_state(
         state, view, tmp_path, balloon={"title": "Falha", "message": "Veja o registro"}
     )
@@ -85,7 +85,7 @@ def test_host_state_carries_the_state_and_its_short_line(tmp_path: Path) -> None
     view = TrayView(
         "error",
         False,
-        "UniOver: sem internet em casa",
+        "uniover: sem internet em casa",
         "no_internet",
         detail="Sem internet em casa",
     )
@@ -658,7 +658,7 @@ def test_host_state_recovers_when_windows_briefly_locks_the_file(
         replace(source, target)
 
     monkeypatch.setattr(os, "replace", busy_once)
-    view = TrayView("connected", False, "UniOver: conectado")
+    view = TrayView("connected", False, "uniover: conectado")
     assert tray_host._write_state(state, view, tmp_path)
     assert attempts == 2
     assert json.loads(state.read_text(encoding="utf-8"))["status"] == "Conectado"
@@ -679,7 +679,7 @@ def test_host_state_that_stays_locked_warns_once_without_raising(
         return real_write(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "write_text", deny_target)
-    view = TrayView("connected", False, "UniOver: conectado")
+    view = TrayView("connected", False, "uniover: conectado")
     recorded: list[tuple[str, str, str]] = []
 
     with caplog.at_level("WARNING", logger=tray_host.__name__):
@@ -708,7 +708,7 @@ def test_denied_swap_falls_back_to_in_place_write_and_is_counted(
     monkeypatch.setattr("uniover_agent.adapters.tray_host.time.sleep", lambda _: None)
     before = tray_host.state_write_stats()
     recorded: list[tuple[str, str, str]] = []
-    view = TrayView("connected", False, "UniOver: conectado")
+    view = TrayView("connected", False, "uniover: conectado")
 
     assert tray_host._write_state(
         state, view, tmp_path, record=lambda *event: recorded.append(event), replace_attempts=2
@@ -738,7 +738,7 @@ def test_failed_in_place_fallback_is_counted_and_does_not_raise(
 
     monkeypatch.setattr(Path, "write_text", deny_target)
     before = tray_host.state_write_stats()
-    view = TrayView("connected", False, "UniOver: conectado")
+    view = TrayView("connected", False, "uniover: conectado")
 
     assert not tray_host._write_state(state, view, tmp_path)
     assert tray_host.state_write_stats()["failures"] == before["failures"] + 1
@@ -756,7 +756,7 @@ def test_missing_host_uses_pystray_without_starting_a_process(
     result = tray_host.run_host(
         tmp_path,
         tmp_path,
-        TrayView("connected", False, "UniOver: conectado"),
+        TrayView("connected", False, "uniover: conectado"),
         cast(TrayController, None),  # não é consultado sem script
         lambda _: called.append("stop"),
         lambda _: called.append("notify"),
@@ -775,7 +775,7 @@ def test_host_startup_failure_returns_to_pystray(
     result = tray_host.run_host(
         tmp_path,
         tmp_path,  # nao contem o .ico esperado
-        TrayView("connected", False, "UniOver: conectado"),
+        TrayView("connected", False, "uniover: conectado"),
         cast(TrayController, None),  # host falha antes de consultar controlador
         lambda _: None,
         lambda _: None,
@@ -798,7 +798,7 @@ def test_real_host_opens_and_exits_without_a_console(
 
     class Controller:
         def refresh(self) -> TrayView:
-            return TrayView("connected", False, "UniOver: conectado")
+            return TrayView("connected", False, "uniover: conectado")
 
         def handle(self, action: str, screen_session: str | None = None) -> None:
             alarms.append(action)
@@ -809,7 +809,7 @@ def test_real_host_opens_and_exits_without_a_console(
     assert tray_host.run_host(
         tmp_path,
         assets_dir(),
-        TrayView("connected", False, "UniOver: conectado"),
+        TrayView("connected", False, "uniover: conectado"),
         cast(TrayController, Controller()),  # modelo mínimo de controlador
         set_stop,
         lambda _: None,

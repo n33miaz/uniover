@@ -10,11 +10,14 @@ depois, nada o traz de volta.
 import re
 from typing import Final, Literal
 
+from uniover_agent.core.tray_model import APP_NAME
 from uniover_agent.ports.tray import ICON_ID, NotifyIconEntry, NotifyIconSettings, PromotionMarker
 
 PromotionResult = Literal["promoted", "already_done", "not_found", "failed"]
 
-TOOLTIP_PREFIX: Final = "UniOver"
+TOOLTIP_PREFIX: Final = APP_NAME
+# O Windows guarda a primeira dica de cada ícone: quem já tinha o programa continua com a antiga.
+LEGACY_TOOLTIP_PREFIX: Final = "UniOver"
 # O Windows troca pastas conhecidas por um GUID no começo do caminho (`{GUID}\Programs\...`).
 _KNOWN_FOLDER = re.compile(r"^\{[0-9A-Fa-f-]{36}\}[\\/]")
 
@@ -37,7 +40,7 @@ def same_executable(entry_path: str, own_path: str) -> bool:
 
 
 def find_entry(entries: list[NotifyIconEntry], own_path: str) -> NotifyIconEntry | None:
-    """A linha do nosso ícone: mesmo executável, `UID` do nosso ícone e dica começando por UniOver.
+    """A linha do nosso ícone: mesmo executável, `UID` do nosso ícone e dica com o nosso nome.
 
     O executável é, em geral, o `python.exe` do ambiente, que outros programas Python também usam; a
     dica separa. Linha sem dica não vale: não dá para ter certeza de que é nossa, e promover a
@@ -47,7 +50,7 @@ def find_entry(entries: list[NotifyIconEntry], own_path: str) -> NotifyIconEntry
             continue
         if entry.uid is not None and entry.uid != ICON_ID:
             continue
-        if entry.tooltip.startswith(TOOLTIP_PREFIX):
+        if entry.tooltip.startswith((TOOLTIP_PREFIX, LEGACY_TOOLTIP_PREFIX)):
             return entry
     return None
 

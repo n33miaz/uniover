@@ -383,7 +383,7 @@ function Add-Label([string]$Part, [string]$Text) {
     return $label
 }
 function Add-Separator([string]$Part) { (Add-Label $Part '').AccessibleRole = [System.Windows.Forms.AccessibleRole]::Separator }
-[void](Add-Label 'heading' 'UniOver')
+[void](Add-Label 'heading' 'uniover')
 $caption = Add-Label 'caption' 'AGENTE DESTE PC'
 $caption.AccessibleName = 'Agente deste PC'
 $stateLabel = Add-Label 'state' 'Iniciando'

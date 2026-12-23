@@ -39,7 +39,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'install-presence.ps1') -Action $Action -Source $Source -Uv $Uv -InputsDigest $InputsDigest -PythonVersion $PythonVersion -ServiceWaitSeconds $ServiceWaitSeconds
 
 $ServiceName = 'UniOverDesktop'
-$DisplayName = 'UniOver - tela de bloqueio'
+$DisplayName = 'uniover - tela de bloqueio'
 $Description = 'Leva o controle e a tela do UniOver a tela de bloqueio, ao UAC e ao Ctrl+Alt+Del. So atende o usuario logado neste PC, por um pipe local; sem rede.'
 $ServiceAccount = 'LocalSystem'
 $ServiceCommand = 'desktop-service'

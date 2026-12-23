@@ -44,7 +44,7 @@ def test_connected_agent_is_green_without_the_seal() -> None:
 
     assert (view.state, view.attention) == ("connected", False)
     assert view.icon_file == "connected.ico"
-    assert view.title == "UniOver: conectado - Sala ligada"
+    assert view.title == "uniover: conectado - Sala ligada"
 
 
 def test_the_line_under_the_state_says_the_tv_or_what_is_going_on() -> None:
@@ -64,7 +64,7 @@ def test_viewing_the_screen_has_its_own_state_icon_and_tooltip() -> None:
     assert (view.state, view.attention, view.screen_session) == ("viewing", False, VIEWING)
     assert view.icon_file == "connected.ico"
     assert (view.status_text, view.detail) == ("Tela sendo vista", "Um aparelho está vendo")
-    assert view.title == "UniOver: um aparelho está vendo a tela"
+    assert view.title == "uniover: um aparelho está vendo a tela"
     assert len(view.title) <= 63  # o host corta a legenda em 63 caracteres
     assert status_summary(view, current, None).splitlines() == [
         "Agente: conectado",
@@ -77,7 +77,7 @@ def test_the_viewing_tooltip_fits_the_windows_host_with_a_long_unicode_name() ->
     letter = "\U0001d54f"
     view = view_of(inputs(screen_session=VIEWING, screen_device_name="A" + letter * 59))
 
-    assert view.title == "UniOver: tela vista por A" + letter * 19
+    assert view.title == "uniover: tela vista por A" + letter * 19
 
 
 def test_the_viewing_tooltip_truncates_at_grapheme_boundaries_with_emoji() -> None:
@@ -97,7 +97,7 @@ def test_the_viewing_tooltip_truncates_at_grapheme_boundaries_with_emoji() -> No
     view = view_of(inputs(screen_session=VIEWING, screen_device_name=name))
 
     # Should not split any grapheme cluster; truncates at 10 e_acute (62 UTF-16 total)
-    expected = "UniOver: tela vista por " + wave + flag + family + e_acute * 10
+    expected = "uniover: tela vista por " + wave + flag + family + e_acute * 10
     assert view.title == expected
     # Verify UTF-16 length is within limit
     utf16_len = len(view.title.encode("utf-16-le")) // 2
@@ -114,26 +114,26 @@ def test_the_viewing_tooltip_drops_a_zwj_sequence_that_does_not_fit() -> None:
     view = view_of(inputs(screen_session=VIEWING, screen_device_name="x" * 36 + family))
 
     # A plain slice at the limit would leave "x" * 36 + man + ZWJ (half a family).
-    assert view.title == "UniOver: tela vista por " + "x" * 36
+    assert view.title == "uniover: tela vista por " + "x" * 36
 
 
 def test_the_viewing_tooltip_names_the_device() -> None:
     view = view_of(inputs(screen_session=VIEWING, screen_device_name="Celular da sala"))
 
-    assert view.title == "UniOver: tela vista por Celular da sala"
+    assert view.title == "uniover: tela vista por Celular da sala"
 
 
 @pytest.mark.parametrize("name", [None, "", "   ", "\n\t\x07", "\u202e\u200b\x1b"])
 def test_without_a_device_name_the_viewing_tooltip_stays_generic(name: str | None) -> None:
     view = view_of(inputs(screen_session=VIEWING, screen_device_name=name))
 
-    assert view.title == "UniOver: um aparelho está vendo a tela"
+    assert view.title == "uniover: um aparelho está vendo a tela"
 
 
 def test_a_long_device_name_is_cut_to_the_windows_host_limit() -> None:
     view = view_of(inputs(screen_session=VIEWING, screen_device_name="Tablet " + "x" * 200))
 
-    assert view.title == ("UniOver: tela vista por Tablet " + "x" * 200)[:63]
+    assert view.title == ("uniover: tela vista por Tablet " + "x" * 200)[:63]
     assert len(view.title) == 63
 
 
@@ -141,20 +141,20 @@ def test_a_cut_that_lands_on_a_space_leaves_no_trailing_space() -> None:
     name = "y" * 38 + " depois"
     view = view_of(inputs(screen_session=VIEWING, screen_device_name=name))
 
-    assert view.title == "UniOver: tela vista por " + "y" * 38
+    assert view.title == "uniover: tela vista por " + "y" * 38
 
 
 def test_control_and_invisible_characters_leave_the_device_name() -> None:
     name = "  Celular\x07 da\u202e\n\r  sala\x1b\u200b  "
     view = view_of(inputs(screen_session=VIEWING, screen_device_name=name))
 
-    assert view.title == "UniOver: tela vista por Celular da sala"
+    assert view.title == "uniover: tela vista por Celular da sala"
 
 
 def test_the_device_name_shows_only_while_the_screen_is_viewed() -> None:
     view = view_of(inputs(power="on", tv_name="Sala", screen_device_name="Celular da sala"))
 
-    assert view.title == "UniOver: conectado - Sala ligada"
+    assert view.title == "uniover: conectado - Sala ligada"
 
 
 def test_the_icon_goes_to_viewing_and_back_with_the_session() -> None:
@@ -186,7 +186,7 @@ def test_viewing_with_a_failed_update_draws_no_seal() -> None:
     view = view_of(inputs(screen_session=VIEWING, update_outcome="failed", update_checked_at=NOW))
 
     assert view.icon_file == "connected.ico"
-    assert view.title == "UniOver: um aparelho está vendo a tela"
+    assert view.title == "uniover: um aparelho está vendo a tela"
 
 
 def test_the_stop_item_exists_only_while_someone_is_viewing() -> None:
@@ -304,7 +304,7 @@ def test_the_menu_has_the_five_items_plus_update_now_in_order() -> None:
     entries = [entry for entry in menu_for(None) if entry is not None]
 
     assert [entry.label for entry in entries] == [
-        "Abrir UniOver",
+        "Abrir uniover",
         "Status",
         "Ver Registro",
         "Atualizar Agora",
@@ -319,7 +319,7 @@ def test_the_menu_has_the_five_items_plus_update_now_in_order() -> None:
         "restart",
         "quit",
     ]
-    assert [entry.label for entry in entries if entry.default] == ["Abrir UniOver"]
+    assert [entry.label for entry in entries if entry.default] == ["Abrir uniover"]
     # "Sair" é sempre o último e vem depois de um separador.
     assert MENU[-1] is entries[-1]
     assert menu_for(None)[-2] is None
@@ -349,9 +349,9 @@ class TestNetProblem:
     @pytest.mark.parametrize(
         ("problem", "title", "detail"),
         [
-            ("no_internet", "UniOver: sem internet em casa", "Sem internet em casa"),
-            ("api_down", "UniOver: servidor fora do ar", "Servidor fora do ar"),
-            ("no_network", "UniOver: PC sem rede", "PC sem rede"),
+            ("no_internet", "uniover: sem internet em casa", "Sem internet em casa"),
+            ("api_down", "uniover: servidor fora do ar", "Servidor fora do ar"),
+            ("no_network", "uniover: PC sem rede", "PC sem rede"),
         ],
     )
     def test_each_reason_names_itself_and_keeps_the_icon(
@@ -375,7 +375,7 @@ class TestNetProblem:
         fresh = view_of(self.drop("no_internet", seconds=NET_PROBLEM_AFTER.total_seconds() - 1))
         later = view_of(self.drop("no_internet", seconds=NET_PROBLEM_AFTER.total_seconds() + 1))
 
-        assert (fresh.problem, fresh.hint, fresh.title) == (None, "", "UniOver: reconectando")
+        assert (fresh.problem, fresh.hint, fresh.title) == (None, "", "uniover: reconectando")
         assert (later.state, later.problem) == ("reconnecting", "no_internet")
 
     def test_connected_or_updating_ignores_an_old_reason(self) -> None:
@@ -393,13 +393,13 @@ class TestNetProblem:
         )
 
         assert (view.state, view.problem, view.hint) == ("error", None, "")
-        assert view.title == "UniOver: sem conexão"
+        assert view.title == "uniover: sem conexão"
 
     def test_without_a_reason_the_texts_stay_as_they_were(self) -> None:
         view = view_of(self.drop(None))
 
         assert (view.title, view.status_text, view.hint, view.detail) == (
-            "UniOver: sem conexão",
+            "uniover: sem conexão",
             "Sem conexão",
             "",
             "",

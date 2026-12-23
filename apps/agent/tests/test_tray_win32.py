@@ -117,7 +117,7 @@ def test_the_native_menu_offers_to_stop_only_the_viewing_it_shows(
     [icon] = built
     entries = {str(item.text): item for item in icon.menu}
     assert ("Parar de mostrar a tela" in entries) is (session is not None)
-    assert "Abrir UniOver" in entries
+    assert "Abrir uniover" in entries
     if session is not None:
         entries["Parar de mostrar a tela"](icon)
     assert asked == ([] if session is None else [session])
@@ -143,7 +143,7 @@ def test_the_icon_id_sent_to_the_shell_is_fixed_and_the_structure_is_complete(
     second = SharpIcon("dois", Image.new("RGBA", (16, 16)))
     for icon in (first, second):
         icon._hwnd = 4242
-        icon._message(win32.NIM_MODIFY, win32.NIF_TIP, szTip="UniOver: conectado")
+        icon._message(win32.NIM_MODIFY, win32.NIF_TIP, szTip="uniover: conectado")
 
     assert [code for code, _ in sent] == [win32.NIM_MODIFY, win32.NIM_MODIFY]
     ids = {getattr(data, "hID") for _, data in sent}  # noqa: B009 - campos da estrutura do Windows
@@ -152,4 +152,4 @@ def test_the_icon_id_sent_to_the_shell_is_fixed_and_the_structure_is_complete(
     assert data.cbSize == ctypes.sizeof(win32.NOTIFYICONDATAW)  # type: ignore[attr-defined]
     assert data.hWnd == 4242  # type: ignore[attr-defined]
     assert data.uFlags == win32.NIF_TIP  # type: ignore[attr-defined]
-    assert data.szTip == "UniOver: conectado"  # type: ignore[attr-defined]
+    assert data.szTip == "uniover: conectado"  # type: ignore[attr-defined]

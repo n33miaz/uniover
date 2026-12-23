@@ -4,7 +4,7 @@ quando avisar.
 `adapters/tray.py` liga isto ao pystray; os testes ligam a fakes. Regras que moram aqui:
 
 - "Sair" só fecha o ícone. Deixa `runtime\tray-closed` (para o supervisor não o reabrir sozinho) e
-  para o ícone; o agente não é tocado. O ícone volta pelo atalho "UniOver Agente" do menu Iniciar ou
+  para o ícone; o agente não é tocado. O ícone volta pelo atalho "uniover" do menu Iniciar ou
   no próximo logon.
 - Nenhum balão de rotina abre sozinho: a tela sendo vista e a falha de atualização aparecem na
   legenda do ícone e no menu. Só abre balão o que a pessoa pede no menu ("Status" e "Ver Registro"
@@ -41,6 +41,7 @@ from uniover_agent.adapters.unlock_candidates import (
 )
 from uniover_agent.core.diagnostics import describe_exception
 from uniover_agent.core.tray_model import (
+    APP_NAME,
     LOCK_LABELS,
     VIEWING_RESUMES_WITHIN,
     LockStep,
@@ -69,7 +70,7 @@ LOCK_MESSAGE: Final = f"{_LOCK_REASON}ligue a trava de novo: uniover-agent secur
 # Com o item no menu, o aviso aponta para ele.
 LOCK_MENU_MESSAGE: Final = f'{_LOCK_REASON}use "{LOCK_LABELS["update"]}" no ícone do UniOver.'
 LOCK_FAILED: Final = "Não consegui pedir a mudança da trava. Veja o registro."
-TITLE: Final = "UniOver"
+TITLE: Final = APP_NAME
 VIEWING_TITLE: Final = "Tela do PC"
 VIEWING_MESSAGE: Final = (
     "Um aparelho está vendo a tela deste PC. Para encerrar, use "

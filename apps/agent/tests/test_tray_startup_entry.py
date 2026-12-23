@@ -157,7 +157,7 @@ def test_an_old_label_shortcut_of_another_generation_leaves_the_startup_folder(
     source = tmp_path / "UniOver" / "app" / "tools" / "tray-open.vbs"
     # Exactly the name Windows lists in the Startup apps: the one in tools/windows-startup.json.
     link = f"{installation.STARTUP_APP_NAME}.lnk"
-    assert link == "UniOver.lnk"
+    assert link == "uniover.lnk"
 
     # O atalho velho é nosso mesmo com o caminho de outra pasta de origem: sai dos dois lugares.
     assert "UniOverAntigo.lnk" not in _as_list(answer["startup"])

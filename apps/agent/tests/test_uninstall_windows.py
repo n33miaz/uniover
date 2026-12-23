@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from uniover_agent.adapters import installation
 from uniover_agent.adapters.secret_store_keyring import SERVICE
 
 from .support_install_folders import FOLDER_CASES, FolderCase
@@ -34,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 $log = $env:UNIOVER_TEST_LOG
 function Get-ScheduledTask {
     param($TaskName)
-    if ($TaskName -eq 'UniOver') { [pscustomobject]@{ TaskName = $TaskName } }
+    if ($TaskName -eq $env:UNIOVER_TEST_NAME) { [pscustomobject]@{ TaskName = $TaskName } }
 }
 function Stop-ScheduledTask { param($TaskName) Add-Content $log "stop:$TaskName" }
 function Unregister-ScheduledTask {
@@ -54,7 +55,8 @@ $shell = New-Object -ComObject WScript.Shell
 $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
 New-Item -ItemType Directory -Path $startup -Force | Out-Null
 $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
-$pairs = @(@('UniOver', $env:UNIOVER_TEST_TRAY), @('UniOver Agente', $env:UNIOVER_TEST_FOREIGN))
+$name = $env:UNIOVER_TEST_NAME
+$pairs = @(@('UniOver Agente', $env:UNIOVER_TEST_FOREIGN), @($name, $env:UNIOVER_TEST_TRAY))
 foreach ($pair in $pairs) {
     $link = $shell.CreateShortcut((Join-Path $startup ($pair[0] + '.lnk')))
     $link.TargetPath = $wscript
@@ -71,7 +73,7 @@ $hkcu = [Microsoft.Win32.Registry]::CurrentUser
 $approved = $hkcu.CreateSubKey($scratch + '\Approved')
 if (-not $env:UNIOVER_TEST_NOREG) {
     $kind = [Microsoft.Win32.RegistryValueKind]::Binary
-    $approved.SetValue('UniOver.lnk', [byte[]](2, 0, 0, 0), $kind)
+    $approved.SetValue($name + '.lnk', [byte[]](2, 0, 0, 0), $kind)
 }
 $approved.Dispose()
 $hkcu.CreateSubKey($scratch + '\Uninstall').Dispose()
@@ -81,7 +83,7 @@ $splat['StartupApprovedKey'] = $scratch + '\Approved'
 & $env:UNIOVER_TEST_SCRIPT @splat
 $code = $LASTEXITCODE
 $approved = $hkcu.OpenSubKey($scratch + '\Approved')
-Add-Content $log ('approval-left:' + ($null -ne $approved.GetValue('UniOver.lnk')))
+Add-Content $log ('approval-left:' + ($null -ne $approved.GetValue($name + '.lnk')))
 $approved.Dispose()
 $entry = $hkcu.OpenSubKey($scratch + '\Uninstall\UniOver')
 Add-Content $log ('entry-left:' + ($null -ne $entry))
@@ -106,6 +108,7 @@ class Pc:
             self.roaming / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
         )
         self.outside = root / "outside"
+        self.installed_name = installation.STARTUP_APP_NAME
         for folder in ("runtime", "config", "app/tools"):
             (self.base / folder).mkdir(parents=True)
         (self.base / "config" / "agent.toml").write_text("x", encoding="ascii")
@@ -138,6 +141,7 @@ class Pc:
             "UNIOVER_TEST_FORCE": "1" if force else "",
             "UNIOVER_TEST_DECLINE": "1" if decline else "",
             "UNIOVER_TEST_NOREG": "1" if no_registry else "",
+            "UNIOVER_TEST_NAME": self.installed_name,
             "TEMP": str(self.temp),
             "TMP": str(self.temp),
             "UNIOVER_TEST_TRAY": str(self.tray),
@@ -441,7 +445,7 @@ def test_without_force_it_removes_the_registrations_and_keeps_the_data(pc: Pc) -
     done = pc.run()
     assert done.returncode == 0, done.stdout + done.stderr
     calls = pc.calls()
-    assert {"stop:UniOver", "unregister:UniOver", "approval-left:False", "entry-left:False"} <= set(
+    assert {"stop:uniover", "unregister:uniover", "approval-left:False", "entry-left:False"} <= set(
         calls
     )
     assert "unregister:UniOver agente" not in calls
@@ -449,10 +453,24 @@ def test_without_force_it_removes_the_registrations_and_keeps_the_data(pc: Pc) -
         "cmdkey:/delete:device-1@uniover-agent",
         "cmdkey:/delete:uniover-agent",
     ]
-    assert not (pc.startup / "UniOver.lnk").exists()
+    assert not (pc.startup / "uniover.lnk").exists()
     assert (pc.startup / "UniOver Agente.lnk").exists()  # aponta para outro programa
     assert (pc.base / "config" / "agent.toml").exists()
     assert not (pc.base / "launcher.ps1").exists()
+
+
+@pytest.mark.parametrize(
+    "name", ["uniover", "UniOver", "UniOver Agent", "UniOver Agente", "UniOver agente"]
+)
+def test_what_was_installed_under_any_name_leaves(pc: Pc, name: str) -> None:
+    pc.installed_name = name
+    done = pc.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    # Para o Windows as letras não mudam o nome: `uniover` acha também a tarefa `UniOver`.
+    calls = [call.lower() for call in pc.calls()]
+    assert calls.count(f"stop:{name.lower()}") == calls.count(f"unregister:{name.lower()}") == 1
+    assert {"approval-left:false", "entry-left:false"} <= set(calls)
+    assert not (pc.startup / f"{name}.lnk").exists()
 
 
 def test_hidden_mode_without_force_exits_cleanly_without_waiting_for_input(pc: Pc) -> None:
@@ -628,8 +646,8 @@ def test_an_install_on_another_disk_stops_starting_at_logon(
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert stopped
-    assert {"unregister:UniOver", "approval-left:False", "entry-left:False"} <= set(pc.calls())
-    assert not (pc.startup / "UniOver.lnk").exists()
+    assert {"unregister:uniover", "approval-left:False", "entry-left:False"} <= set(pc.calls())
+    assert not (pc.startup / "uniover.lnk").exists()
     assert not (pc.base / "launcher.ps1").exists()
     assert not (pc.base / "uniover.exe").exists()
     assert tree(chosen) == before
@@ -645,7 +663,7 @@ def test_a_pointer_the_launcher_ignores_does_not_keep_the_install_starting(
     (pc.base / "location.txt").write_text(text, encoding="utf-8")
     done = pc.run(force=True)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert {"unregister:UniOver", "approval-left:False", "entry-left:False"} <= set(pc.calls())
+    assert {"unregister:uniover", "approval-left:False", "entry-left:False"} <= set(pc.calls())
     assert not (pc.base / "launcher.ps1").exists()
     assert (pc.base / "config" / "agent.toml").exists()
     assert "ficou no disco" not in done.stdout
@@ -658,7 +676,7 @@ def test_declining_the_question_removes_nothing(pc: Pc) -> None:
     assert {"approval-left:True", "entry-left:True"} <= set(pc.calls())
     assert (pc.base / "config" / "agent.toml").exists()
     assert (pc.base / "launcher.ps1").exists()
-    assert (pc.startup / "UniOver.lnk").exists()
+    assert (pc.startup / "uniover.lnk").exists()
     assert "AVISO: O UniOver foi removido" not in done.stdout
 
 
@@ -689,8 +707,8 @@ def test_a_missing_install_folder_still_cleans_the_registrations(pc: Pc) -> None
     done = pc.run(force=True)
     assert done.returncode == 0, done.stdout + done.stderr
     assert not pc.base.exists()
-    assert {"unregister:UniOver", "approval-left:False", "entry-left:False"} <= set(pc.calls())
-    assert not (pc.startup / "UniOver.lnk").exists()
+    assert {"unregister:uniover", "approval-left:False", "entry-left:False"} <= set(pc.calls())
+    assert not (pc.startup / "uniover.lnk").exists()
 
 
 def test_a_missing_folder_chosen_by_install_dir_exits_cleanly(pc: Pc) -> None:
@@ -709,7 +727,7 @@ def test_a_missing_folder_chosen_by_install_dir_exits_cleanly(pc: Pc) -> None:
 def test_a_missing_uninstall_entry_and_approval_value_are_not_an_error(pc: Pc, force: bool) -> None:
     done = pc.run(force=force, no_registry=True)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert {"entry-left:False", "approval-left:False", "unregister:UniOver"} <= set(pc.calls())
+    assert {"entry-left:False", "approval-left:False", "unregister:uniover"} <= set(pc.calls())
 
 
 @pytest.mark.parametrize("force", [False, True])
@@ -722,7 +740,7 @@ def test_a_second_run_is_idempotent(pc: Pc, force: bool) -> None:
     assert second.returncode == 0, second.stdout + second.stderr
     assert (pc.base / "minhas-notas.txt").read_text(encoding="ascii") == "minhas"
     assert {"entry-left:False", "approval-left:False"} <= set(pc.calls())
-    assert not (pc.startup / "UniOver.lnk").exists()
+    assert not (pc.startup / "uniover.lnk").exists()
     assert (pc.startup / "UniOver Agente.lnk").exists()
 
 

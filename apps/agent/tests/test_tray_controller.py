@@ -126,7 +126,7 @@ def test_status_shows_a_balloon_with_the_summary(world: World) -> None:
     world.controller().handle("status")
 
     ((message, title),) = world.balloons
-    assert title == "UniOver"
+    assert title == "uniover"
     assert message.splitlines()[:2] == ["Agente: conectado", "TV: Sala ligada"]
     assert message.endswith("Versão: bbbbbbbbbbbb")
 
@@ -135,7 +135,7 @@ def test_log_opens_the_file_or_says_there_is_none(world: World) -> None:
     controller = world.controller()
     controller.handle("log")
     assert world.opened_files == []
-    assert world.balloons == [("Ainda não há registro para mostrar.", "UniOver")]
+    assert world.balloons == [("Ainda não há registro para mostrar.", "uniover")]
 
     (world.base / "logs").mkdir()
     (world.base / "logs" / "agent.log").write_text("x", encoding="utf-8")
@@ -195,7 +195,7 @@ class TestNothingOpensByItself:
         view = controller.refresh()
 
         assert world.balloons == []
-        assert view.title == "UniOver: um aparelho está vendo a tela"
+        assert view.title == "uniover: um aparelho está vendo a tela"
         # É o que mostra o "Parar de mostrar a tela" no menu.
         assert view.screen_session == FIRST
 
@@ -216,7 +216,7 @@ class TestNothingOpensByItself:
         world.controller().handle("status")
 
         ((message, title),) = world.balloons
-        assert title == "UniOver"
+        assert title == "uniover"
         assert "Tela: um aparelho está vendo" in message
         assert "Atualização: falhou; veja o registro" in message
 

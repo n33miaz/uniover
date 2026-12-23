@@ -121,7 +121,7 @@ function New-UnlockWindow($Attempt) {
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()
     $form = New-Object System.Windows.Forms.Form
-    $form.Text = Expand-UnlockText 'UniOver - prote\u00e7\u00e3o da tela de bloqueio'
+    $form.Text = Expand-UnlockText 'uniover - prote\u00e7\u00e3o da tela de bloqueio'
     $form.Font = [System.Drawing.SystemFonts]::MessageBoxFont
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
@@ -205,7 +205,7 @@ function Show-UnlockWindow($Window) {
 
 function Show-UnlockMessage([string]$Text) {
     Add-Type -AssemblyName System.Windows.Forms
-    [void][System.Windows.Forms.MessageBox]::Show($Text, 'UniOver')
+    [void][System.Windows.Forms.MessageBox]::Show($Text, 'uniover')
 }
 
 function Show-UnlockFailure([string]$Reason) {

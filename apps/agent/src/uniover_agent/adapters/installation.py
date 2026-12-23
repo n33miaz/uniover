@@ -23,7 +23,7 @@ POWER_SETTINGS_MAX_ATTEMPTS = 3
 # Depois de uma tentativa que falhou, espera isto antes de tentar de novo (custa segundos).
 RETRY_AFTER_SECONDS = 24 * 3600
 LEGACY_TASK_NAME = "UniOver agente"
-DEFAULT_WINDOWS_NAME = "UniOver"
+DEFAULT_WINDOWS_NAME = "uniover"
 MAX_WINDOWS_NAME_LENGTH = 80
 
 
@@ -418,6 +418,18 @@ def launcher_task_script(
         " (Get-ScheduledTask -TaskName $oldName -ErrorAction SilentlyContinue)) {",
         "Unregister-ScheduledTask -TaskName $oldName -Confirm:$false -ErrorAction Stop",
         "}",
+        # `UniOver` e `uniover` são a mesma tarefa, e registrar por cima mantém as letras antigas:
+        # ela sai e volta igual com as novas. São só letras: recusadas, a tarefa volta como era.
+        "$letters=[string]$read.TaskName",
+        "if ($letters -cne $name) {",
+        "try { Unregister-ScheduledTask -TaskName $letters -Confirm:$false -ErrorAction Stop }"
+        " catch { exit 0 }",
+        "foreach ($as in @($name,$letters)) { try {",
+        "Register-ScheduledTask -TaskName $as -Action @($read.Actions) -Trigger @($read.Triggers)"
+        " -Principal $read.Principal -Settings $read.Settings -Description $desc -Force"
+        " -ErrorAction Stop|Out-Null",
+        "break } catch { if ($as -ceq $letters) { throw } } }",
+        "}",
         "exit 0",
         "} catch { exit 4 }",
     )
@@ -706,7 +718,7 @@ def _write_readme(root: Path) -> None:
         "  icons     as figuras dos apps da TV\n\n"
         "Se algo nao funcionar, rode de novo o instalador do UniOver.\n"
         "Para remover, abra Configuracoes > Aplicativos > Aplicativos instalados, "
-        "escolha UniOver Agent\n"
+        "escolha uniover\n"
         "e clique em Desinstalar. Depois, se quiser, apague esta pasta.\n"
     )
     try:

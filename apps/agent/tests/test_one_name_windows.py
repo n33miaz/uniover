@@ -1,0 +1,192 @@
+"""Um nome só no Windows: `uniover`, e uma instalação antiga renomeada no lugar.
+
+Para o Windows, `UniOver` e `uniover` são o mesmo arquivo, a mesma tarefa e o mesmo valor do
+Registro: gravar por cima mantém as letras antigas. Aqui rodam as funções reais do supervisor, no
+Windows PowerShell 5.1, com `APPDATA` temporário, o Agendador falso e chaves de rascunho.
+"""
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from uniover_agent.adapters import installation
+from uniover_agent.core import tray_model, tray_promotion
+
+from .scheduler_tasks import POWERSHELL, SchedulerTasks, powershell
+
+NAME = "uniover"
+OLD = {"label": "UniOver", "product": "UniOver Agent"}
+NEW = {"label": "", "product": ""}  # vazio: o que a própria versão diz
+TOOLS = Path(__file__).parents[1] / "tools"
+RUNNER = TOOLS / "run-agent.ps1"
+WINDOWS_INSTALLER = Path(__file__).parents[2] / "windows-installer"
+SHOWN_NAMES = WINDOWS_INSTALLER / "tests" / "one-name.ps1"
+windows_only = pytest.mark.skipif(not POWERSHELL.is_file(), reason="precisa do Windows")
+
+
+def _start_sessions(tmp_path: Path, *steps: dict[str, str], runner: Path = RUNNER) -> Any:
+    """Uma partida do supervisor por passo, cada uma com os nomes da versão que estava instalada."""
+    (tmp_path / "UniOver" / "runtime").mkdir(parents=True)
+    # A entrada da pasta Inicializar só existe quando a tarefa existe.
+    registered = powershell(
+        "$a=New-ScheduledTaskAction -Execute 'wscript.exe' -Argument '//B';"
+        "$t=New-ScheduledTaskTrigger -Once -At '2099-01-01';"
+        "Register-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK -Action $a -Trigger $t -Force"
+        " | Out-Null",
+        task=installation.TASK_NAME,
+    )
+    assert registered.returncode == 0, registered.stderr
+    done = subprocess.run(  # noqa: S603 - PowerShell do sistema e script do próprio teste
+        [str(POWERSHELL), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SHOWN_NAMES)],
+        env=os.environ
+        | {
+            "APPDATA": str(tmp_path / "appdata"),
+            "UNIOVER_TEST_BASE": str(tmp_path / "UniOver"),
+            "UNIOVER_TEST_RUNNER": str(runner),
+            "UNIOVER_TEST_STEPS": json.dumps(steps),
+            "UNIOVER_TEST_TASK_NAME": installation.TASK_NAME,
+        },
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        creationflags=0x08000000,
+    )
+    assert done.returncode == 0, done.stderr or done.stdout
+    return json.loads(done.stdout)
+
+
+@windows_only
+def test_an_installed_copy_is_renamed_in_place_with_one_entry_and_one_shortcut(
+    tmp_path: Path,
+) -> None:
+    answer = _start_sessions(tmp_path, OLD, NEW)
+
+    assert answer["Programs"] == [f"{NAME}.lnk"]
+    assert answer["Startup"] == [f"{NAME}.lnk"]
+    # A chave do Registro não muda de nome: é a mesma entrada, com o rótulo novo.
+    assert answer["entries"] == [f"UniOver={NAME}"]
+    # Quem desligou o ícone na inicialização continua com ele desligado.
+    assert answer["approved"] == [f"{NAME}.lnk=3"]
+
+
+@windows_only
+def test_a_clean_pc_gets_only_the_one_name(tmp_path: Path) -> None:
+    answer = _start_sessions(tmp_path, NEW)
+
+    assert (answer["Programs"], answer["Startup"]) == ([f"{NAME}.lnk"], [f"{NAME}.lnk"])
+    assert answer["entries"] == [f"UniOver={NAME}"]
+
+
+@windows_only
+def test_a_rollback_to_the_old_name_finds_everything_and_duplicates_nothing(
+    tmp_path: Path,
+) -> None:
+    answer = _start_sessions(tmp_path, OLD, NEW, OLD)
+
+    opens = [f'"{tmp_path / "UniOver" / "app" / "tools" / "tray-open.vbs"}"']
+    for folder in ("Programs", "Startup"):
+        assert [name.lower() for name in answer[folder]] == [f"{NAME}.lnk"]
+        assert answer[f"{folder}Opens"] == opens
+    assert answer["entries"] == ["UniOver=UniOver Agent"]
+    assert answer["approved"] == [f"{NAME}.lnk=3"]
+
+
+def _tasks_named(name: str) -> list[dict[str, Any]]:
+    shown = powershell(
+        "@(Get-ScheduledTask | Where-Object { $_.TaskName -ieq $env:UNIOVER_TEST_TASK } |"
+        " ForEach-Object { [ordered]@{ name = $_.TaskName; opens = $_.Actions[0].Arguments;"
+        " triggers = @($_.Triggers).Count; restarts = $_.Settings.RestartCount } })"
+        " | ConvertTo-Json -Compress",
+        task=name,
+    )
+    found = json.loads(shown.stdout) if shown.stdout.strip() else []
+    return found if isinstance(found, list) else [found]
+
+
+def _old_task(tasks: SchedulerTasks, tmp_path: Path) -> tuple[str, Path]:
+    old = tasks.name("Old")
+    root = tmp_path / "UniOver"
+    root.mkdir()
+    (root / "launcher.vbs").write_text("' idle\n", encoding="ascii")
+    assert tasks.register(old, tmp_path / "old.vbs").returncode == 0
+    return old, root
+
+
+@windows_only
+def test_the_task_takes_the_new_letters_and_stays_one(
+    scheduler_tasks: SchedulerTasks, tmp_path: Path
+) -> None:
+    old, root = _old_task(scheduler_tasks, tmp_path)
+    opens = f'//B //Nologo "{root / "launcher.vbs"}"'
+    whole = {"opens": opens, "triggers": 2, "restarts": 999}
+
+    renamed = powershell(installation.launcher_task_script(root, old.lower(), old))
+    assert renamed.returncode == 0, renamed.stderr or renamed.stdout
+    assert _tasks_named(old) == [{"name": old.lower(), **whole}]
+
+    # A versão anterior, de volta, acha a mesma tarefa pelo nome dela.
+    back = powershell(installation.launcher_task_script(root, old, old.lower()))
+    assert back.returncode == 0, back.stderr or back.stdout
+    (task,) = _tasks_named(old)
+    assert task["name"].lower() == old.lower()
+    assert {key: task[key] for key in whole} == whole
+
+
+@windows_only
+def test_a_refused_task_rename_leaves_the_working_task(
+    scheduler_tasks: SchedulerTasks, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old, root = _old_task(scheduler_tasks, tmp_path)
+    monkeypatch.setenv("UNIOVER_FAKE_REFUSE_NAME", old.lower())
+
+    done = powershell(installation.launcher_task_script(root, old.lower(), old))
+
+    # São só as letras do nome: a tarefa conferida volta inteira e a troca vale como feita.
+    assert done.returncode == 0, done.stderr or done.stdout
+    (task,) = _tasks_named(old)
+    assert (task["name"], task["triggers"], task["restarts"]) == (old, 2, 999)
+    assert task["opens"].endswith('launcher.vbs"')
+
+
+def test_every_place_that_shows_the_program_uses_the_same_name() -> None:
+    runner = RUNNER.read_text(encoding="utf-8")
+    assert f"[string]$ProductName = '{NAME}'" in runner
+    assert (tray_model.APP_NAME, installation.DEFAULT_WINDOWS_NAME) == (NAME, NAME)
+    assert tray_promotion.TOOLTIP_PREFIX == NAME
+    assert f"Add-Label 'heading' '{NAME}'" in (TOOLS / "tray-host.ps1").read_text(encoding="utf-8")
+    for script in (RUNNER, TOOLS / "install-windows.ps1", TOOLS / "uninstall-windows.ps1"):
+        # O rótulo de reserva, para quando `windows-startup.json` não abre.
+        fallback = re.search(r"\$names = @\{(.+)\}", script.read_text(encoding="utf-8"))
+        assert fallback is not None
+        assert re.findall(r"= '([^']+)'", fallback.group(1)) == [NAME, NAME]
+    assert f'AppName = "{NAME}"' in (WINDOWS_INSTALLER / "Setup.cs").read_text(encoding="utf-8")
+    labels = json.loads((TOOLS / "windows-startup.json").read_text(encoding="utf-8"))
+    assert {labels["startup_app_name"].lower(), labels["scheduled_task_name"].lower()} == {NAME}
+
+
+def test_services_and_firewall_rules_change_only_the_label_and_only_when_elevated() -> None:
+    installer = (TOOLS / "install-windows.ps1").read_text(encoding="utf-8")
+    # O nome interno é o que acha o serviço e a regra de hoje: a etapa aprovada troca, não soma.
+    for script, service in (("desktop", "UniOverDesktop"), ("presence", "UniOverPresence")):
+        text = (TOOLS / f"install-{script}.ps1").read_text(encoding="utf-8")
+        assert f"$ServiceName = '{service}'" in text
+        assert re.search(rf"(?m)^\$DisplayName = '{NAME} - ", text)
+    rules = re.findall(r"New-NetFirewallRule -Name (\S+) -DisplayName '(\w+) ", installer)
+    assert rules == [("'UniOver-SSDP-In'", NAME), ("$directRule", NAME)]
+    for rule in ("'UniOver-SSDP-In'", "$directRule"):
+        assert (
+            f"Get-NetFirewallRule -Name {rule} -ErrorAction SilentlyContinue | Remove-" in installer
+        )
+    # A partida, que renomeia o resto, não pede administrador nem toca em serviço ou regra.
+    runner = RUNNER.read_text(encoding="utf-8")
+    task = installation.launcher_task_script(Path("C:/x"))
+    for text in (runner, task):
+        assert not re.search(r"-Verb RunAs|Set-Service|NetFirewallRule", text)

@@ -63,7 +63,9 @@ _STATE_DETAIL: Final[dict[TrayState, str]] = {
     "updating": "Atualização em andamento",
     "viewing": "Um aparelho está vendo",
 }
-_VIEWING_TITLE: Final = "UniOver: um aparelho está vendo a tela"
+# O nome do programa como o Windows o mostra: legenda do ícone, menu e balões.
+APP_NAME: Final = "uniover"
+_VIEWING_TITLE: Final = f"{APP_NAME}: um aparelho está vendo a tela"
 # Uma queda mais curta que isto não ganha motivo: um tropeço de DNS não vira "sem internet".
 NET_PROBLEM_AFTER: Final = timedelta(seconds=60)
 # Motivo da queda, curto (cabe na legenda do ícone, cortada em 63 caracteres, e na linha sob o
@@ -236,14 +238,14 @@ def tooltip(
     state: TrayState, attention: bool, inputs: TrayInputs, problem: NetProblem | None = None
 ) -> str:
     """Texto do balãozinho ao parar o mouse; o host corta em TOOLTIP_LIMIT unidades UTF-16."""
-    text = f"UniOver: {_PROBLEM_TEXT[problem] if problem else _STATE_TEXT[state]}"
+    text = f"{APP_NAME}: {_PROBLEM_TEXT[problem] if problem else _STATE_TEXT[state]}"
     if state == "viewing":
         # O nome vem do aparelho: sem controle nem formatação invisível; vazio fica a legenda
         # genérica. O host WinForms corta a legenda em 63 unidades UTF-16; truncamos em
         # fronteiras de grafema para não partir emoji/compostos.
         name = clean_name(inputs.screen_device_name, fallback="")
         if name:
-            text = f"UniOver: tela vista por {name}"
+            text = f"{APP_NAME}: tela vista por {name}"
         else:
             text = _VIEWING_TITLE
     if state == "connected":
@@ -308,7 +310,7 @@ class MenuEntry:
 # trava, quando há o que fazer com ela (ver `TrayView.lock`), com o texto de `LOCK_LABELS`.
 MENU: Final[tuple[MenuEntry | None, ...]] = (
     MenuEntry("stop_screen", "Parar de mostrar a tela"),
-    MenuEntry("open", "Abrir UniOver", default=True),
+    MenuEntry("open", f"Abrir {APP_NAME}", default=True),
     MenuEntry("status", "Status"),
     MenuEntry("log", "Ver Registro"),
     MenuEntry("lock", "Trava da tela"),

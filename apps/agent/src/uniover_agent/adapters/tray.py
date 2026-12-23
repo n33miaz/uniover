@@ -65,7 +65,7 @@ from uniover_agent.adapters.tray_win32 import (
 from uniover_agent.adapters.update_basics import DRILL_ENV
 from uniover_agent.config import Settings
 from uniover_agent.core.diagnostics import describe_exception
-from uniover_agent.core.tray_model import MenuEntry, TrayView, menu_for
+from uniover_agent.core.tray_model import APP_NAME, MenuEntry, TrayView, menu_for
 from uniover_agent.ports.diagnostics import Severity
 from uniover_agent.ports.tray import ICON_ID
 
@@ -301,7 +301,7 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
 
     size = small_icon_size()
     icon = SharpIcon(
-        "UniOver",
+        APP_NAME,
         frame(assets / first.icon_file, size),
         first.title,
         pystray.Menu(items),

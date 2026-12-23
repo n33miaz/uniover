@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 
 namespace UniOver.Installer
@@ -44,6 +45,7 @@ namespace UniOver.Installer.Tests
                 { "a failed replacement puts the old program back", PlaceRestoresOldProgram },
                 { "run mode starts the launcher hidden and returns its exit code", RunAgent },
                 { "run mode without a launcher fails", RunAgentMissingLauncher },
+                { "the file properties and the window show the one name", OneName },
             };
             foreach (var test in tests)
             {
@@ -79,6 +81,15 @@ namespace UniOver.Installer.Tests
             var path = Path.Combine(scratch, name);
             Directory.CreateDirectory(path);
             return path;
+        }
+
+        static void OneName()
+        {
+            var assembly = typeof(Setup).Assembly;
+            Equal("uniover", Setup.AppName, "name");
+            Equal(Setup.AppName, ((AssemblyTitleAttribute)Attribute.GetCustomAttribute(assembly, typeof(AssemblyTitleAttribute))).Title, "title");
+            Equal(Setup.AppName, ((AssemblyProductAttribute)Attribute.GetCustomAttribute(assembly, typeof(AssemblyProductAttribute))).Product, "product");
+            using (var form = new InstallerForm(Folder("one-name"))) Equal(Setup.AppName, form.Text, "window title");
         }
 
         static void PairingPage()

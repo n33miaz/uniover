@@ -87,7 +87,7 @@ def test_an_unreadable_startup_manifest_falls_back_to_the_product_name(
 
     monkeypatch.setattr("uniover_agent.adapters.installation.json.loads", unreadable)
 
-    assert installation._startup_names() == ("UniOver", "UniOver")
+    assert installation._startup_names() == ("uniover", "uniover")
 
 
 @windows_only

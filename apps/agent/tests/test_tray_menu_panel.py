@@ -363,7 +363,7 @@ def test_the_menu_entries_come_in_the_approved_order(tmp_path: Path) -> None:
         """,
     )
     assert said == [
-        "heading,caption,state,detail,line,stop_screen=Parar de mostrar a tela,open=Abrir UniOver,"
+        "heading,caption,state,detail,line,stop_screen=Parar de mostrar a tela,open=Abrir uniover,"
         "status=Status,log=Ver Registro,split,update=Atualizar Agora,restart=Reiniciar,split,"
         "quit=Sair"
     ]
