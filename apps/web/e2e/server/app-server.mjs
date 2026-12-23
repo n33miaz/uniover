@@ -139,6 +139,11 @@ export function createAppServer({
         res.writeHead(req.method === 'GET' || head ? 404 : 405).end();
         return;
       }
+      // /.well-known é lido por máquinas: o que não existe ali é 404, nunca a página do app (como a API).
+      if (pathname.startsWith('/.well-known/')) {
+        res.writeHead(404).end();
+        return;
+      }
       await beforePage(req, pathname);
       await sendPage(root, pathname, res, head);
     } catch {

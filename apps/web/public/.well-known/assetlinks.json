@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "br.uniover.app",
+      "sha256_cert_fingerprints": [
+        "F7:82:15:1A:18:E6:BC:3F:F2:2A:20:1F:F5:58:FD:83:3F:EB:21:20:18:20:34:A3:DE:C6:AE:AB:41:B1:2B:FC"
+      ]
+    }
+  }
+]
