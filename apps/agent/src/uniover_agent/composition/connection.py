@@ -734,6 +734,7 @@ async def run(
     kit: DiagnosticsKit | None = None,
     *,
     handover: bool = False,
+    relocate: bool = True,
 ) -> int:
     """Conecta e serve até a credencial ser recusada, a TV mudar de endereço ou outra assumir.
 
@@ -744,10 +745,14 @@ async def run(
 
     A thread da faixa da TV pertence a este escopo: para mesmo se a montagem falhar ou for
     cancelada antes de o agente começar a servir (no caminho normal ela já parou; parar de novo
-    não faz nada)."""
+    não faz nada).
+
+    `relocate=False`: o endereço da TV não é vigiado nem procurado."""
     lanes: list[TvLaneHop] = []
     try:
-        return await _serve(settings, open_store, kit, handover=handover, lanes=lanes)
+        return await _serve(
+            settings, open_store, kit, handover=handover, lanes=lanes, relocate=relocate
+        )
     finally:
         for hop in lanes:
             await hop.stop()
@@ -879,13 +884,14 @@ def _exit_code(supervisor: ConnectionSupervisor, *, timed_out: bool, moved: bool
     return EXIT_CREDENTIAL_REJECTED
 
 
-async def _serve(  # noqa: PLR0912, PLR0915 - composição
+async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     settings: Settings,
     open_store: StoreFactory,
     kit: DiagnosticsKit | None,
     *,
     handover: bool,
     lanes: list[TvLaneHop],
+    relocate: bool,
 ) -> int:
     """O corpo de `run`; `lanes` recebe a faixa da TV antes de ela subir."""
     agent_id = settings.agent_id
@@ -1625,7 +1631,7 @@ async def _serve(  # noqa: PLR0912, PLR0915 - composição
             start=agent_start(),
             session_epoch=lambda: tv.manager.epoch,
         )
-        if tv is not None
+        if tv is not None and relocate
         else None
     )
     if tv is not None and relocator is not None:

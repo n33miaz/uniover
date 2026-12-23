@@ -35,6 +35,27 @@ def current_tv(config: Path) -> TvRecord:
     return {field: values[field] for field in TV_FIELDS if isinstance(values.get(field), str)}
 
 
+def restart_slot(config: Path) -> dict[str, str | None]:
+    """The TV `agent.toml` names, to go over the variables after the agent wrote it there.
+
+    An identifier or MAC the file lacks is `None`: a variable's would be the previous TV's.
+    """
+    try:
+        values = tomllib.loads(config.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    if not isinstance(values.get("tv_host"), str):
+        return {}
+    slot: dict[str, str | None] = {
+        key: values[key]
+        for key in ("tv_kind", "tv_host", "tv_name")
+        if isinstance(values.get(key), str)
+    }
+    for key in ("tv_id_hint", "tv_mac"):
+        slot[key] = values[key] if isinstance(values.get(key), str) else None
+    return slot
+
+
 def load_known_tvs(config: Path) -> list[TvRecord]:
     try:
         items = json.loads(known_tvs_path(config).read_text(encoding="utf-8"))["tvs"]

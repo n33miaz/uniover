@@ -9,7 +9,7 @@ import sys
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
@@ -18,6 +18,7 @@ from uniover_agent.adapters.installation import (
     legacy_wrapper_start,
     migrate_layout,
 )
+from uniover_agent.adapters.known_tvs import restart_slot
 from uniover_agent.adapters.single_instance import (
     ALREADY_RUNNING_MESSAGE,
     EXIT_ALREADY_RUNNING,
@@ -31,7 +32,7 @@ from uniover_agent.adapters.startup_trace import (
 )
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.composition import system
-from uniover_agent.config import ConfigError, Settings
+from uniover_agent.config import ConfigError, Settings, config_path
 from uniover_agent.ports import SecretStore
 
 if TYPE_CHECKING:
@@ -204,14 +205,14 @@ class InvalidSettingsError(ConfigError):
         self.fields = tuple(fields)
 
 
-def _load_settings() -> Settings:
+def _load_settings(overrides: dict[str, Any] | None = None) -> Settings:
     """`Settings()`, com a recusa do pydantic vista como erro de configuração.
 
     A mensagem do pydantic traz os valores recebidos, e eles podem ser segredos: só os nomes dos
     campos seguem adiante.
     """
     try:
-        return Settings()
+        return Settings(**(overrides or {}))
     except ValidationError as exc:
         fields = ", ".join(sorted({".".join(str(part) for part in e["loc"]) for e in exc.errors()}))
         raise InvalidSettingsError(
@@ -428,9 +429,13 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
 
         # Uma vez por processo (o laço abaixo recomeça quando a TV muda de endereço).
         _keep_responsive()
+        relocate = True
+        warned = False
         while True:
             with secure_desktop.lock_watch(installation_base() / "runtime"):
-                code = asyncio.run(connection.run(settings, open_store, kit, handover=handover))
+                code = asyncio.run(
+                    connection.run(settings, open_store, kit, handover=handover, relocate=relocate)
+                )
             # Um recomeço (a TV mudou de endereço) já é desta execução, dona da instalação.
             handover = False
             if code == system.EXIT_NOT_PAIRED:
@@ -440,8 +445,17 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
                 record_startup_failure("credencial_recusada", "o servidor recusou a credencial")
             if code != system.EXIT_TV_MOVED:
                 return code
-            # O endereço novo da TV já está no arquivo: recomeça lendo a configuração de novo.
-            settings = _load_settings()
+            # A TV nova já está no arquivo: neste processo, ela vale sobre as variáveis.
+            previous = (settings.tv_kind, settings.tv_host, settings.tv_name)
+            settings = _load_settings(restart_slot(config_path()))
+            # Sem mudança no arquivo, procurar de novo só repetiria o recomeço.
+            relocate = (settings.tv_kind, settings.tv_host, settings.tv_name) != previous
+            named = os.environ.get("UNIOVER_TV_HOST")
+            if not warned and named and named != settings.tv_host:
+                warned = True
+                logging.getLogger("uniover_agent").warning(
+                    "UNIOVER_TV_HOST aponta outro endereço; vale o do agent.toml até o agente sair"
+                )
     except _expected_errors() as exc:
         print(f"Erro: {exc}", file=sys.stderr)
         if command == "run" and not session_started():

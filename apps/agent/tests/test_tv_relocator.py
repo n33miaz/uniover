@@ -15,10 +15,11 @@ from uniover_agent.adapters.local_config import update_config
 from uniover_agent.adapters.local_networks import LocalInterface
 from uniover_agent.adapters.tv_discovery import PortState
 from uniover_agent.composition import connection as connection_module
+from uniover_agent.composition import system as system_module
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.connection import build_relocator, run
 from uniover_agent.composition.system import EXIT_CREDENTIAL_REJECTED, EXIT_TV_MOVED
-from uniover_agent.config import Settings
+from uniover_agent.config import Settings, config_path
 from uniover_agent.core import TvKnown, TvRelocator, TvSessionError
 from uniover_agent.main import main
 from uniover_agent.ports import TvNotPaired
@@ -494,6 +495,32 @@ async def test_run_returns_tv_moved_so_main_can_restart_with_the_new_address(
     assert not remote.connected
 
 
+async def test_run_without_relocation_does_not_watch_the_tv_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    remote = FakeTvRemote()
+    pair_fake_tv(monkeypatch, remote)
+    built: list[object] = []
+    monkeypatch.setattr(connection_module, "build_relocator", lambda *a, **k: built.append(a))
+    connected = asyncio.Event()
+
+    async def script(connection: ServerConnection) -> None:
+        connected.set()
+        await asyncio.sleep(5)
+
+    store = FakeSecretStore()
+    store.set(AGENT_ID, TOKEN)
+    async with FakeApi(script) as api:
+        settings = Settings(
+            api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True, tv_host=TV_HOST
+        )
+        task = asyncio.create_task(run(settings, lambda: store, relocate=False))
+        await asyncio.wait_for(connected.wait(), 5)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert built == []
+
+
 def test_main_restarts_run_with_fresh_settings_after_a_move(
     monkeypatch: pytest.MonkeyPatch, isolated_env: Path
 ) -> None:
@@ -501,7 +528,11 @@ def test_main_restarts_run_with_fresh_settings_after_a_move(
     seen: list[str | None] = []
 
     async def fake_run(
-        settings: Settings, open_store: Any, kit: Any = None, handover: Any = None
+        settings: Settings,
+        open_store: Any,
+        kit: Any = None,
+        handover: Any = None,
+        relocate: bool = True,
     ) -> int:
         seen.append(settings.tv_host)
         if len(seen) == 1:
@@ -543,3 +574,78 @@ async def test_the_watch_does_nothing_while_focus_is_active() -> None:
 
     assert [await relocator.step() for _ in range(5)] == [None] * 5
     assert scene.rescans == 0
+
+
+def run_restarts(
+    monkeypatch: pytest.MonkeyPatch, *writes: dict[str, str | None]
+) -> list[tuple[Settings, bool]]:
+    """`main run` with one restart per item of `writes`, each written to the file before it."""
+    seen: list[tuple[Settings, bool]] = []
+    pending = list(writes)
+
+    async def fake_run(
+        settings: Settings,
+        open_store: Any,
+        kit: Any = None,
+        handover: Any = None,
+        relocate: bool = True,
+    ) -> int:
+        seen.append((settings, relocate))
+        if not pending:
+            return EXIT_CREDENTIAL_REJECTED
+        update_config(config_path(), dict(pending.pop(0)))
+        return EXIT_TV_MOVED
+
+    monkeypatch.setattr(connection_module, "run", fake_run)
+    monkeypatch.setattr(system_module, "configure_logging", lambda *args: None)
+    assert main(["run"], secrets=FakeSecretStore()) == EXIT_CREDENTIAL_REJECTED
+    return seen
+
+
+def test_a_moved_tv_is_used_even_when_the_environment_names_the_old_address(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("UNIOVER_TV_HOST", OLD_HOST)
+    with caplog.at_level(logging.WARNING):
+        seen = run_restarts(monkeypatch, {"tv_host": NEW_HOST}, {"tv_host": "192.168.0.78"})
+    assert [settings.tv_host for settings, _ in seen] == [OLD_HOST, NEW_HOST, "192.168.0.78"]
+    assert all(relocate for _, relocate in seen)
+    assert caplog.text.count("UNIOVER_TV_HOST") == 1
+    assert OLD_HOST not in caplog.text
+    assert NEW_HOST not in caplog.text
+
+
+def test_a_chosen_tv_takes_nothing_of_the_tv_the_environment_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name, value in (
+        ("HOST", OLD_HOST),
+        ("KIND", "android"),
+        ("NAME", "old"),
+        ("MAC", MAC),
+        ("ID_HINT", "old-id"),
+    ):
+        monkeypatch.setenv(f"UNIOVER_TV_{name}", value)
+    chosen = {"tv_kind": "roku", "tv_host": NEW_HOST, "tv_name": "tv-new", "tv_mac": None}
+    _, (settings, _) = run_restarts(monkeypatch, chosen)
+    assert (settings.tv_kind, settings.tv_host, settings.tv_name) == ("roku", NEW_HOST, "tv-new")
+    assert (settings.tv_mac, settings.tv_id_hint) == (None, None)
+
+
+def test_the_variables_still_apply_to_what_the_file_does_not_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UNIOVER_TV_HOST", OLD_HOST)
+    monkeypatch.setenv("UNIOVER_TV_KIND", "samsung")
+    monkeypatch.setenv("UNIOVER_TV_NAME", "living")
+    _, (settings, _) = run_restarts(monkeypatch, {"tv_host": NEW_HOST})
+    assert (settings.tv_kind, settings.tv_name) == ("samsung", "living")
+
+
+def test_a_restart_that_keeps_the_same_tv_stops_watching_its_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UNIOVER_TV_HOST", OLD_HOST)
+    update_config(config_path(), {"tv_host": OLD_HOST})
+    seen = run_restarts(monkeypatch, {}, {})
+    assert [relocate for _, relocate in seen] == [True, False, False]
