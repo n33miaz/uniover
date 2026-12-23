@@ -1,0 +1,255 @@
+import { computed, signal } from '@angular/core';
+import {
+  RENEW_MS,
+  START_TIMEOUT_MS,
+  ScreenConnectionState,
+  type ScreenLink,
+} from '../data/screen-connection-state';
+import { ScreenPageSession, type ScreenSessionSources } from './screen-page-session';
+
+class FakeChannel extends EventTarget {
+  readonly send = vi.fn<(message: string) => void>();
+  readonly close = vi.fn();
+  binaryType = '';
+
+  receive(data: unknown): void {
+    this.dispatchEvent(
+      new MessageEvent('message', { data: typeof data === 'string' ? data : JSON.stringify(data) }),
+    );
+  }
+}
+
+class FakeConnection extends EventTarget {
+  readonly iceGatheringState = 'complete';
+  connectionState: RTCPeerConnectionState = 'new';
+  localDescription: RTCSessionDescriptionInit | null = null;
+  readonly close = vi.fn();
+  readonly channel = new FakeChannel();
+  readonly createDataChannel = vi.fn(() => this.channel);
+  readonly createOffer = vi.fn(async () => ({ type: 'offer' as const, sdp: 'OFFER' }));
+  readonly setRemoteDescription = vi.fn(async () => {
+    this.channel.dispatchEvent(new Event('open'));
+  });
+
+  async setLocalDescription(description: RTCSessionDescriptionInit): Promise<void> {
+    this.localDescription = description;
+  }
+}
+
+const ANSWER = { sessionId: 'screen-1', sdp: 'ANSWER', token: 'token-1', scopes: ['screen'] };
+const MONITORS = {
+  k: 's.mon',
+  monitors: [
+    { id: 3, width: 1280, height: 1024, primary: false },
+    { id: 7, width: 1920, height: 1080, primary: true },
+  ],
+  layout: 1,
+};
+
+function setup() {
+  const state = new ScreenConnectionState();
+  const visible = signal(true);
+  const peer = new FakeConnection();
+  const signaling = {
+    offer: vi.fn(async () => ANSWER),
+    close: vi.fn(async () => undefined),
+  };
+  const page = {
+    resetView: vi.fn<ScreenSessionSources['resetView']>(),
+    paint: vi.fn<ScreenSessionSources['paint']>(async () => undefined),
+    lost: vi.fn<ScreenSessionSources['lost']>(),
+    fail: vi.fn<ScreenSessionSources['fail']>(),
+    renew: vi.fn<ScreenSessionSources['renew']>(),
+    stopped: vi.fn<ScreenSessionSources['stopped']>(),
+  };
+  const session = new ScreenPageSession({
+    state,
+    signaling: signaling as unknown as ScreenSessionSources['signaling'],
+    current: computed(() => state.monitors().find((item) => item.id === state.monitorId()) ?? null),
+    visible,
+    active: () => true,
+    ...page,
+  });
+  const open = (monitorId: number | null = null) =>
+    session.open(() => peer as unknown as RTCPeerConnection, 'parent-1', monitorId);
+  const link = (): ScreenLink => state.link!;
+  const sent = () =>
+    peer.channel.send.mock.calls.map(([text]) => JSON.parse(text) as Record<string, unknown>);
+  return { state, visible, peer, signaling, page, session, open, link, sent };
+}
+
+describe('ScreenPageSession', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+  afterEach(() => vi.useRealTimers());
+
+  it('opens under the parent session and authorizes the channel', async () => {
+    const { state, signaling, page, open, link, sent } = setup();
+    state.viewState.set('locked');
+    state.failure.set('setup');
+    await open(3);
+
+    expect(signaling.offer).toHaveBeenCalledWith('OFFER', {
+      scopes: ['screen'],
+      tvId: null,
+      parentSessionId: 'parent-1',
+    });
+    expect(link().sessionId).toBe('screen-1');
+    expect(sent()).toEqual([{ k: 'auth', token: 'token-1' }]);
+    expect(state.phase()).toBe('connecting');
+    expect(state.viewState()).toBe('ok');
+    expect(state.failure()).toBeNull();
+    expect(state.monitorId()).toBe(3);
+    expect(page.fail).not.toHaveBeenCalled();
+  });
+
+  it('fails without a link when the connection cannot be created', async () => {
+    const { state, page, session } = setup();
+    await session.open(
+      () => {
+        throw new Error('unsupported');
+      },
+      'parent-1',
+      null,
+    );
+
+    expect(state.link).toBeNull();
+    expect(page.fail).toHaveBeenCalledExactlyOnceWith(null, 'setup');
+  });
+
+  it('reports the step that failed', async () => {
+    const offer = setup();
+    offer.peer.createOffer.mockRejectedValueOnce(new Error('offer'));
+    await offer.open();
+    expect(offer.page.fail).toHaveBeenCalledExactlyOnceWith(offer.link(), 'local-offer');
+
+    const scope = setup();
+    scope.signaling.offer.mockResolvedValueOnce({ ...ANSWER, scopes: [] });
+    await scope.open();
+    expect(scope.page.fail).toHaveBeenCalledExactlyOnceWith(scope.link(), 'scope-missing');
+
+    const answer = setup();
+    answer.peer.setRemoteDescription.mockRejectedValueOnce(new Error('answer'));
+    await answer.open();
+    expect(answer.page.fail).toHaveBeenCalledExactlyOnceWith(answer.link(), 'remote-answer');
+  });
+
+  it('reports a refused offer as a cloud failure', async () => {
+    const { signaling, page, open, link } = setup();
+    signaling.offer.mockRejectedValueOnce(new Error('refused'));
+    await open();
+
+    expect(page.fail).toHaveBeenCalledExactlyOnceWith(link(), expect.any(String), 'cloud');
+  });
+
+  it('closes on the server a session answered after it was closed here', async () => {
+    const { state, signaling, page, session, open, link, peer } = setup();
+    signaling.offer.mockImplementationOnce(async () => {
+      session.close(link());
+      return ANSWER;
+    });
+    await open();
+
+    expect(state.link).toBeNull();
+    expect(signaling.close).toHaveBeenCalledExactlyOnceWith('screen-1', true);
+    expect(peer.setRemoteDescription).not.toHaveBeenCalled();
+    expect(page.fail).not.toHaveBeenCalled();
+  });
+
+  it('closes the channel, the connection and the server session, with no timer left', async () => {
+    const { state, signaling, page, session, open, link, peer } = setup();
+    await open();
+    session.close(link());
+    vi.advanceTimersByTime(RENEW_MS + START_TIMEOUT_MS);
+
+    expect(state.link).toBeNull();
+    expect(peer.channel.close).toHaveBeenCalledTimes(1);
+    expect(peer.close).toHaveBeenCalledTimes(1);
+    expect(signaling.close).toHaveBeenCalledExactlyOnceWith('screen-1', true);
+    expect(page.lost).not.toHaveBeenCalled();
+    expect(page.renew).not.toHaveBeenCalled();
+  });
+
+  it('goes live with the monitor list, asks for a frame and renews before the limit', async () => {
+    const { state, page, open, link, peer, sent } = setup();
+    await open();
+    peer.channel.receive(MONITORS);
+
+    expect(state.phase()).toBe('live');
+    expect(state.monitorId()).toBe(7);
+    expect(sent().at(-1)).toMatchObject({ k: 's.get', monitor: 7, width: 1280 });
+
+    page.lost.mockClear();
+    vi.advanceTimersByTime(RENEW_MS);
+    expect(page.renew).toHaveBeenCalledExactlyOnceWith(link());
+    expect(page.lost).not.toHaveBeenCalledWith(link(), 'start-timeout');
+  });
+
+  it('goes live without asking for frames while the page is hidden', async () => {
+    const { state, visible, open, peer, sent } = setup();
+    visible.set(false);
+    await open();
+    peer.channel.receive(MONITORS);
+
+    expect(state.phase()).toBe('live');
+    expect(sent().some((message) => message['k'] === 's.get')).toBe(false);
+  });
+
+  it('resets the view only when the arrangement changes', async () => {
+    const { page, open, peer } = setup();
+    await open();
+    peer.channel.receive(MONITORS);
+    peer.channel.receive(MONITORS);
+    expect(page.resetView).not.toHaveBeenCalled();
+
+    peer.channel.receive({ ...MONITORS, layout: 2 });
+    expect(page.resetView).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the state of the PC and tells the page when the owner stops', async () => {
+    const { state, page, open, peer } = setup();
+    await open();
+    peer.channel.receive({ k: 's.state', state: 'locked' });
+    expect(state.viewState()).toBe('locked');
+    expect(page.stopped).not.toHaveBeenCalled();
+
+    peer.channel.receive({ k: 's.state', state: 'stopped' });
+    expect(state.viewState()).toBe('stopped');
+    expect(page.stopped).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports each way the session drops', async () => {
+    const { page, open, link, peer } = setup();
+    await open();
+    peer.connectionState = 'disconnected';
+    peer.dispatchEvent(new Event('connectionstatechange'));
+    expect(page.lost).not.toHaveBeenCalled();
+
+    peer.connectionState = 'failed';
+    peer.dispatchEvent(new Event('connectionstatechange'));
+    peer.channel.dispatchEvent(new Event('close'));
+    peer.channel.dispatchEvent(new Event('error'));
+    peer.channel.receive('not json');
+    vi.advanceTimersByTime(START_TIMEOUT_MS);
+
+    expect(page.lost.mock.calls).toEqual(
+      [
+        'connection-failed',
+        'channel-closed',
+        'channel-error',
+        'invalid-message',
+        'start-timeout',
+      ].map((cause) => [link(), cause]),
+    );
+  });
+
+  it('ignores messages of a session that is no longer the open one', async () => {
+    const { state, page, session, open, link, peer } = setup();
+    await open();
+    session.close(link());
+    peer.channel.receive(MONITORS);
+    peer.channel.receive('not json');
+
+    expect(state.monitors()).toEqual([]);
+    expect(page.lost).not.toHaveBeenCalled();
+  });
+});
