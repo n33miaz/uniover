@@ -23,6 +23,15 @@ class PcRtcOfferV1Body(BaseModel):
     sessionId: UUID
     sdp: Annotated[str, Field(max_length=16384, min_length=1)]
     token: Annotated[str, Field(pattern='^[A-Za-z0-9_-]{32,86}$')]
+    deviceKey: Annotated[
+        str | None,
+        Field(
+            description='Chave pública P-256 do aparelho, ponto não comprimido (65 bytes) em base64url sem preenchimento. Só vai a quem declara pc.device-key.v1.',
+            max_length=87,
+            min_length=87,
+            pattern='^B[A-P][A-Za-z0-9_-]{85}$',
+        ),
+    ] = None
     tokenTtlSeconds: Annotated[int, Field(ge=5, le=120)]
     maxLifetimeSeconds: Annotated[int, Field(ge=30, le=3600)]
     scopes: Annotated[
