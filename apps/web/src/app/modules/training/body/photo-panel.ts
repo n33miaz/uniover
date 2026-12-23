@@ -240,8 +240,16 @@ export class BodyPhotoPanel {
     await this.load();
   }
   protected async share(id: string): Promise<void> {
+    this.error.set('');
+    this.message.set('');
     try {
       const outcome = await this.store.shareFile(id);
+      if (outcome === 'not-saved') {
+        this.error.set(
+          $localize`:@@training.body.photos.not-saved:Não foi possível salvar a foto. Ela continua neste aparelho; tente de novo.`,
+        );
+        return;
+      }
       this.message.set(
         outcome === 'shared'
           ? $localize`:@@training.body.photos.shared:Foto enviada para compartilhar.`

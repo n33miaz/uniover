@@ -43,7 +43,7 @@ export type PhotoAddResult =
  * usuário fechou a folha de propósito. `downloaded`: sem compartilhar arquivo (ou o sistema recusou), o arquivo foi baixado.
  * `not-found`: não há foto com esse id.
  */
-export type PhotoShareOutcome = 'shared' | 'cancelled' | 'downloaded' | 'not-found';
+export type PhotoShareOutcome = 'shared' | 'cancelled' | 'downloaded' | 'not-saved' | 'not-found';
 
 function isQuotaError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
@@ -205,7 +205,11 @@ export class PhotoStore {
     const outcome = await this.delivery.share({ file });
     if (outcome === 'shared') return 'shared';
     if (outcome === 'cancelled') return 'cancelled';
-    this.delivery.download(file, filename);
+    try {
+      this.delivery.download(file, filename);
+    } catch {
+      return 'not-saved';
+    }
     return 'downloaded';
   }
 

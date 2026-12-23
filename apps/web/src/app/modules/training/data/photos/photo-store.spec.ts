@@ -333,6 +333,17 @@ describe('PhotoStore', () => {
       expect((t.delivery.downloads[0].blob as File).type).toBe('image/jpeg');
     });
 
+    it('says the file was not saved when the download throws', async () => {
+      const t = setup();
+      const photo = saved(await t.store.add(original()));
+      t.delivery.outcome = 'unsupported';
+      t.delivery.download = () => {
+        throw new RangeError('too large');
+      };
+
+      expect(await t.store.shareFile(photo.id)).toBe('not-saved');
+    });
+
     it('says when there is no such photo, without opening any sheet', async () => {
       const t = setup();
 
