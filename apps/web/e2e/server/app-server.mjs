@@ -16,6 +16,20 @@ const CSP_TEMPLATE =
   "font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; " +
   "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
+// O mesmo texto de SecurityHeadersOptions.TrustedTypesDirectives, no cabeçalho que só relata (o padrão da API). O cookie
+// `trusted-types=enforce` pede o modo que barra, só para a sessão do teste que o gravou.
+const TRUSTED_TYPES = "require-trusted-types-for 'script'; trusted-types angular uniover#sw";
+
+function policyHeaders(req, nonce) {
+  const policy = CSP_TEMPLATE.replace('{nonce}', nonce);
+  return /(?:^|;\s*)trusted-types=enforce(?:;|$)/.test(req.headers.cookie ?? '')
+    ? { 'content-security-policy': `${policy}; ${TRUSTED_TYPES}` }
+    : {
+        'content-security-policy': policy,
+        'content-security-policy-report-only': TRUSTED_TYPES,
+      };
+}
+
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -72,7 +86,7 @@ async function bootVariant(root, pathname) {
   }
 }
 
-async function sendPage(root, pathname, res, head) {
+async function sendPage(root, pathname, req, res, head) {
   const nonce = randomBytes(16).toString('base64');
   const variant = await bootVariant(root, pathname);
   const links = await manifestLinks(root, pathname);
@@ -82,7 +96,7 @@ async function sendPage(root, pathname, res, head) {
     .replace('<!--uniover:manifest-->', links);
   res.writeHead(200, {
     'content-type': TYPES['.html'],
-    'content-security-policy': CSP_TEMPLATE.replace('{nonce}', nonce),
+    ...policyHeaders(req, nonce),
     'cache-control': 'no-cache',
   });
   res.end(head ? undefined : html);
@@ -145,7 +159,7 @@ export function createAppServer({
         return;
       }
       await beforePage(req, pathname);
-      await sendPage(root, pathname, res, head);
+      await sendPage(root, pathname, req, res, head);
     } catch {
       res.writeHead(404).end();
     }

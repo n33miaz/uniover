@@ -12,6 +12,13 @@ public partial class SecurityHeadersAndPwaTests
         ["ConnectionStrings:Default"] = "Host=h;Database=d;Username=u;Password=p",
     };
 
+    private const string BaseCsp =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-{nonce}'; img-src 'self' data:; "
+        + "font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; "
+        + "base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+    private const string TrustedTypesCsp = "require-trusted-types-for 'script'; trusted-types angular uniover#sw";
+
     [GeneratedRegex("'nonce-(?<n>[^']+)'")]
     private static partial Regex NonceInCsp();
 
@@ -37,6 +44,45 @@ public partial class SecurityHeadersAndPwaTests
         response.Headers.GetValues("Permissions-Policy").Single().Should().Contain("camera=()");
         response.Headers.GetValues("Cross-Origin-Opener-Policy").Single().Should().Be("same-origin");
         response.Headers.Contains("Access-Control-Allow-Origin").Should().BeFalse("não há CORS: a origem é a mesma");
+    }
+
+    [Theory]
+    [InlineData(null, BaseCsp, TrustedTypesCsp)]
+    [InlineData("ReportOnly", BaseCsp, TrustedTypesCsp)]
+    [InlineData("Off", BaseCsp, null)]
+    [InlineData("Enforce", BaseCsp + "; " + TrustedTypesCsp, null)]
+    public async Task TrustedTypes_FollowTheConfiguredMode(string? mode, string expectedCsp, string? expectedReportOnly)
+    {
+        var settings = new Dictionary<string, string?>();
+        if (mode is not null)
+        {
+            settings["SecurityHeaders:TrustedTypes"] = mode;
+        }
+
+        await using var factory = new EdgeFactory(settings: settings);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/", TestContext.Current.CancellationToken);
+
+        var csp = response.Headers.GetValues("Content-Security-Policy").Single();
+        csp.Replace(CspNonceOf(response), "{nonce}", StringComparison.Ordinal).Should().Be(expectedCsp);
+        var reportOnly = response.Headers.TryGetValues("Content-Security-Policy-Report-Only", out var values)
+            ? values.Single()
+            : null;
+        reportOnly.Should().Be(expectedReportOnly);
+    }
+
+    [Theory]
+    [InlineData("Talvez")]
+    [InlineData("7")]
+    public async Task TrustedTypes_UnknownMode_StopsTheStartup(string mode)
+    {
+        await using var factory = new EdgeFactory(
+            settings: new Dictionary<string, string?> { ["SecurityHeaders:TrustedTypes"] = mode });
+
+        var start = () => factory.CreateClient();
+
+        start.Should().Throw<Exception>().Which.ToString().Should().Contain("TrustedTypes");
     }
 
     [Fact]
