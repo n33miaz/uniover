@@ -15,6 +15,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ConnectivityService } from '../../../../core/connectivity/connectivity.service';
 import { uuidV7 } from '../../../../core/offline-queue/uuid-v7';
 import { registerUnsavedWork } from '../../../../core/pwa/unsaved-work';
+import { ListDrag } from '../../../../shared/ui/list-drag';
 import { CatalogRepository } from '../../data/catalog/catalog-repository';
 import type { LocalExercise } from '../../data/catalog/exercise';
 import { RoutineRepository } from '../../data/routines/routine-repository';
@@ -110,7 +111,7 @@ export class RoutineEditorPage {
 
   protected readonly expandedId = signal<string | null>(null);
   protected readonly removingId = signal<string | null>(null);
-  protected readonly draggingId = signal<string | null>(null);
+  protected readonly drag = new ListDrag();
   protected readonly pickerOpen = signal(false);
   protected readonly submitted = signal(false);
   protected readonly saving = signal(false);
@@ -300,25 +301,13 @@ export class RoutineEditorPage {
 
   // ---- arrastar (extra) ----
 
-  protected startDrag(event: PointerEvent, id: string): void {
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-    this.draggingId.set(id);
-  }
-
   protected dragOver(event: PointerEvent): void {
-    const id = this.draggingId();
-    if (!id) return;
-    const doc = this.host.nativeElement.ownerDocument;
-    const target = doc
-      .elementFromPoint?.(event.clientX, event.clientY)
-      ?.closest<HTMLElement>('[data-id]');
-    const overId = target?.dataset['id'];
-    if (!overId || overId === id) return;
-    this.draft.update((draft) => ({ ...draft, items: dropItemOn(draft.items, id, overId) }));
-  }
-
-  protected endDrag(): void {
-    this.draggingId.set(null);
+    const move = this.drag.over(event);
+    if (!move) return;
+    this.draft.update((draft) => ({
+      ...draft,
+      items: dropItemOn(draft.items, move.id, move.overId),
+    }));
   }
 
   // ---- adicionar exercício ----

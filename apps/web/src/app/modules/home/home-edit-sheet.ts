@@ -13,6 +13,7 @@ import {
 import { WidgetPref, moveWidget, moveWidgetTo } from '../../core/modules/module-prefs';
 import { ModuleIconName, ModuleRegistry } from '../../core/modules/module-registry';
 import { leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
+import { ListDrag } from '../../shared/ui/list-drag';
 import { HomeGlyph } from './home-glyph';
 import { ModuleAppIcon } from './module-app-icon';
 
@@ -38,7 +39,7 @@ export class HomeEditSheet implements OnInit {
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   protected readonly draft = signal<readonly WidgetPref[]>([]);
-  protected readonly dragging = signal<string | null>(null);
+  protected readonly drag = new ListDrag();
   private leaving = false;
 
   ngOnInit(): void {
@@ -123,26 +124,11 @@ export class HomeEditSheet implements OnInit {
     );
   }
 
-  protected startDrag(event: PointerEvent, id: string): void {
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-    this.dragging.set(id);
-  }
-
   protected dragOver(event: PointerEvent): void {
-    const id = this.dragging();
-    if (!id) return;
-    const doc = this.dialog().nativeElement.ownerDocument;
-    const target = doc
-      .elementFromPoint?.(event.clientX, event.clientY)
-      ?.closest<HTMLElement>('[data-id]');
-    const overId = target?.dataset['id'];
-    if (!overId || overId === id) return;
-    const to = this.draft().findIndex((item) => item.id === overId);
-    this.draft.update((list) => moveWidgetTo(list, id, to));
-  }
-
-  protected endDrag(): void {
-    this.dragging.set(null);
+    const move = this.drag.over(event);
+    if (!move) return;
+    const to = this.draft().findIndex((item) => item.id === move.overId);
+    this.draft.update((list) => moveWidgetTo(list, move.id, to));
   }
 
   protected apply(): void {

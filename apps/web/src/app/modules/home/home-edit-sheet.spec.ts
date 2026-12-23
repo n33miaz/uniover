@@ -212,12 +212,74 @@ describe('HomeEditSheet', () => {
     (doc as { elementFromPoint?: unknown }).elementFromPoint = () => rows[1];
     const grip = rows[0].querySelector('.grip')!;
     // O jsdom recusa capturar um ponteiro que não está ativo; este toque é sintético.
-    (grip as HTMLElement).setPointerCapture = () => undefined;
-    grip.dispatchEvent(new Event('pointerdown'));
-    grip.dispatchEvent(new Event('pointermove'));
-    grip.dispatchEvent(new Event('pointerup'));
+    el.querySelector<HTMLElement>('.rows')!.setPointerCapture = () => undefined;
+    grip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    grip.dispatchEvent(new Event('pointermove', { bubbles: true }));
+    grip.dispatchEvent(new Event('pointerup', { bubbles: true }));
     await fixture.whenStable();
     el.querySelector<HTMLButtonElement>('.primary')!.click();
     expect(host.applied?.map((w) => w.id)).toEqual(['training', 'tv']);
+  });
+
+  describe('a drag and its pointer', () => {
+    const pointer = (type: string, pointerId: number) =>
+      Object.assign(new MouseEvent(type, { bubbles: true }), { pointerId });
+
+    async function dragUp() {
+      const { el, fixture } = await render();
+      const list = el.querySelector<HTMLElement>('.rows')!;
+      const rows = () => Array.from(el.querySelectorAll<HTMLElement>('.row'));
+      const order = () => rows().map((row) => row.dataset['id']);
+      const grip = (id: string) => el.querySelector<HTMLElement>(`[data-id="${id}"] .grip`)!;
+      let over = 'tv';
+      (el.ownerDocument as { elementFromPoint?: unknown }).elementFromPoint = () =>
+        el.querySelector(`[data-id="${over}"]`);
+      // O jsdom não captura ponteiro: só registra quem pediu a captura.
+      const captured: Element[] = [];
+      for (const node of [list, grip('training')]) {
+        node.setPointerCapture = () => captured.push(node);
+      }
+      const send = async (target: Element, type: string, pointerId = 1) => {
+        target.dispatchEvent(pointer(type, pointerId));
+        await fixture.whenStable();
+      };
+      await send(grip('training'), 'pointerdown');
+      await send(grip('training'), 'pointermove');
+      expect(order()).toEqual(['training', 'tv']);
+      const hover = async (id: string, pointerId = 1) => {
+        over = id;
+        await send(list, 'pointermove', pointerId);
+      };
+      const active = () => el.querySelector('.row.dragging') !== null;
+      return { list, captured, grip, send, hover, order, active };
+    }
+
+    it('ends an upward drag released away from the handle', async () => {
+      const { list, captured, send, hover, order, active } = await dragUp();
+      // A captura fica na lista, que não muda de lugar quando as linhas trocam.
+      expect(captured).toEqual([list]);
+      await send(list, 'pointerup');
+      expect(active()).toBe(false);
+      await hover('tv');
+      expect(order()).toEqual(['training', 'tv']);
+    });
+
+    it('ends with the order it has when the capture is lost', async () => {
+      const { list, send, order, active } = await dragUp();
+      await send(list, 'lostpointercapture');
+      expect(active()).toBe(false);
+      expect(order()).toEqual(['training', 'tv']);
+    });
+
+    it('follows only the pointer that started it', async () => {
+      const { list, grip, send, hover, order, active } = await dragUp();
+      await send(grip('tv'), 'pointerdown', 2);
+      await hover('tv', 2);
+      await send(list, 'pointerup', 2);
+      expect(active()).toBe(true);
+      expect(order()).toEqual(['training', 'tv']);
+      await hover('tv');
+      expect(order()).toEqual(['tv', 'training']);
+    });
   });
 });

@@ -272,4 +272,27 @@ test.describe('rotinas: editor', () => {
     await expect(names(page).last()).toHaveText('Supino reto com barra');
     await expect(names(page).first()).toHaveText('Supino inclinado com halteres');
   });
+
+  test('encerra o arrasto para cima solto fora da alça (Chromium)', async ({
+    page,
+    context,
+  }, info) => {
+    test.skip(info.project.name !== 's23-fe', 'O arrastar por ponteiro é medido no Chromium.');
+    await startTraining(context, page);
+    await openTraining(page, `/treino/rotinas/${SEED_ROUTINE_IDS.a}`);
+    await expect(names(page)).toHaveCount(3);
+    const grip = page.locator('.items .entry').nth(2).locator('.grip');
+    const first = page.locator('.items .entry').nth(0);
+    const from = (await grip.boundingBox())!;
+    const to = (await first.boundingBox())!;
+    const x = from.x + from.width / 2;
+    await page.mouse.move(x, from.y + from.height / 2);
+    await page.mouse.down();
+    // Dois lugares para cima no mesmo gesto, e a soltura longe da alça.
+    await page.mouse.move(x, to.y + to.height / 2, { steps: 20 });
+    await page.mouse.move(x + 150, to.y + to.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect(names(page).first()).toHaveText('Tríceps na polia com corda');
+    await expect(page.locator('.items .item.dragging')).toHaveCount(0);
+  });
 });
