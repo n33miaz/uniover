@@ -10,6 +10,8 @@ from uniover_agent.core import Accepted, EnvelopeFactory, EnvelopeGate, Rejected
 from .support import AGENT_ID, dump, envelope, tv_key
 
 gate = EnvelopeGate(AGENT_ID)
+SESSION = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e01"
+PARENT = "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02"
 
 
 def rejected(raw: str | bytes) -> Rejected:
@@ -25,6 +27,39 @@ def test_valid_command_is_accepted_with_typed_model() -> None:
     assert outcome.command.body == {"key": "MUTE"}
     assert outcome.command.correlation_id is None
     assert type(outcome.message).__name__ == "TvKeyV1Message"
+
+
+@pytest.mark.parametrize(
+    ("message_type", "body"),
+    [
+        (
+            "pc.rtc.offer.v1",
+            {
+                "sessionId": SESSION,
+                "parentSessionId": PARENT,
+                "sdp": "v=0",
+                "token": "t" * 32,
+                "tokenTtlSeconds": 30,
+                "maxLifetimeSeconds": 600,
+                "scopes": ["screen"],
+            },
+        ),
+        ("pc.rtc.candidate.v1", {"sessionId": SESSION, "candidate": "candidate:1"}),
+        ("pc.rtc.close.v1", {"sessionId": SESSION, "reason": "requested"}),
+        ("pc.rtc.reconciled.v1", {"sessionIds": [SESSION]}),
+    ],
+)
+def test_session_ids_reach_the_core_in_one_form(message_type: str, body: dict[str, Any]) -> None:
+    ids = {"sessionId", "parentSessionId"} & body.keys()
+    received = {**body, **{name: body[name].upper() for name in ids}}
+    if "sessionIds" in body:
+        received["sessionIds"] = [value.upper() for value in body["sessionIds"]]
+
+    device = {"deviceId": "aparelho-1"} if "parentSessionId" in body else {}
+    outcome = gate.check_inbound(dump(envelope(message_type, received, **device)))
+
+    assert isinstance(outcome, Accepted), outcome
+    assert outcome.command.body == body
 
 
 def test_extra_field_in_envelope_is_rejected() -> None:

@@ -492,15 +492,14 @@ class PcDirectService:
 
         A API sorteia um `session_id` por oferta: um repetido é a mesma oferta entregue de novo e
         nunca fecha o canal em uso (ver `_repeated_answer`). A que passou do próprio prazo
-        (`ttl_seconds` desde `sent_at`) é recusada; sem como saber a idade, vale como veio.
+        (`ttl_seconds` desde `sent_at`) é recusada, também se venceu esperando a vez; sem como saber
+        a idade, vale como veio.
 
         `scopes` é o que a API concedeu ao canal (sem eles, só o PC). De um aparelho que o dono não
         aprovou no PC (ou recusou) a oferta de escopo `pc` é recusada, e o app segue pela nuvem, que
         também o recusa; um canal só da TV não depende dessa aprovação (a TV pela nuvem também
         não)."""
-        age = self._api_clock.age(sent_at)
-        if age is not None and age > ttl_seconds:
-            raise DirectRefused(REFUSED_CLOSED, "offer_expired")
+        self._check_offer_age(sent_at, ttl_seconds)
         granted = frozenset(scopes) if scopes is not None else frozenset({SCOPE_PC})
         if granted == {SCOPE_SCREEN}:
             return await self._open_screen(
@@ -517,9 +516,11 @@ class PcDirectService:
         async with self._lifecycle:
             if self._was_closed(session_id):
                 raise DirectRefused(REFUSED_CLOSED)
+            if self._current is not None and self._current.id == session_id:
+                return self._repeated_answer(self._current, sdp, token)
+            # De novo: a espera pela vez pode ter passado do prazo da oferta.
+            self._check_offer_age(sent_at, ttl_seconds)
             if self._current is not None:
-                if self._current.id == session_id:
-                    return self._repeated_answer(self._current, sdp, token)
                 await self._finish(
                     self._current,
                     REASON_REPLACED,
@@ -553,6 +554,12 @@ class PcDirectService:
             session.answer = answer
             session.watchdog = asyncio.create_task(self._watch(session))
             return answer
+
+    def _check_offer_age(self, sent_at: str | None, ttl_seconds: int) -> None:
+        """Recusa a oferta que passou do próprio prazo; de idade desconhecida, aceita."""
+        age = self._api_clock.age(sent_at)
+        if age is not None and age > ttl_seconds:
+            raise DirectRefused(REFUSED_CLOSED, "offer_expired")
 
     def _repeated_answer(self, session: _Session, sdp: str, token: str) -> str:
         """A oferta da sessão em uso chegou de novo: a mesma resposta enquanto o token ainda serve,
@@ -1742,10 +1749,9 @@ class PcDirectService:
         if session.closed:
             return False
         session.closed = True
-        if session.answer is not None:
-            # A oferta já respondida, se chegar de novo, não abre outro canal nem troca o que veio
-            # depois.
-            self._remember_closed(session.id)
+        # A mesma oferta, respondida ou não, se chegar de novo não abre outro canal nem troca o que
+        # veio depois.
+        self._remember_closed(session.id)
         if self._current is session:
             self._stop_screen()
             self._current = None
