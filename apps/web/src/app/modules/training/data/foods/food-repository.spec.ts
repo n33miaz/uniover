@@ -185,6 +185,37 @@ describe('FoodRepository', () => {
     expect(http.match('/api/v1/training/foods/off/search')).toHaveLength(0);
   });
 
+  it('preserves local search results when the online catalog returns a generic server error', async () => {
+    const t = setupFoods();
+    await t.repository.applyRemote([localFood('cached-food', { name: 'Cached Iogurte' })]);
+    const http = TestBed.inject(HttpTestingController);
+    const request = t.repository.searchOnline('iogurte');
+    const httpRequest = await vi.waitFor(() =>
+      http.expectOne((req) => req.url === '/api/v1/training/foods/off/search'),
+    );
+    httpRequest.flush(
+      { message: 'Internal Server Error' },
+      { status: 500, statusText: 'Internal Server Error' },
+    );
+    const result = await request;
+    expect(result.status).toBe('unavailable');
+    expect(result.foods.map((f) => f.name)).toEqual(['Cached Iogurte']);
+  });
+
+  it('preserves local search results when the online catalog request fails with a network error', async () => {
+    const t = setupFoods();
+    await t.repository.applyRemote([localFood('cached-food', { name: 'Cached Arroz' })]);
+    const http = TestBed.inject(HttpTestingController);
+    const request = t.repository.searchOnline('arroz');
+    const httpRequest = await vi.waitFor(() =>
+      http.expectOne((req) => req.url === '/api/v1/training/foods/off/search'),
+    );
+    httpRequest.error(new ProgressEvent('error'));
+    const result = await request;
+    expect(result.status).toBe('unavailable');
+    expect(result.foods.map((f) => f.name)).toEqual(['Cached Arroz']);
+  });
+
   it('keeps the newest edit and deletion tombstone when remote rows merge', async () => {
     const t = setupFoods();
     await t.repository.saveOwn({
