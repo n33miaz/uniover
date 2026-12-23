@@ -1,9 +1,24 @@
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
+import {
+  DestroyRef,
+  Injectable,
+  InjectionToken,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { ConnectivityService } from '../connectivity/connectivity.service';
 import { AccountScope } from '../session/account-scope';
 import { SessionState } from '../session/session-state';
-import { SendOutcome, classifyResult } from './classify-result';
+import {
+  DEFAULT_SERVER_ERROR_LIMITS,
+  SendOutcome,
+  ServerErrorLimits,
+  classifyResult,
+  countServerError,
+  reachedServerErrorLimits,
+} from './classify-result';
 import { OutboxItem } from './offline-db';
 import { OutboxStore } from './outbox-store';
 import { QUEUE_ACCOUNT, QUEUE_READY } from './queue-account';
@@ -15,6 +30,12 @@ export const POLL_INTERVAL_MS = 30_000;
 
 /** Espera depois de um 401 antes de tentar o mesmo item de novo (a sessão pode ser renovada nesse meio tempo). */
 export const AUTH_RETRY_MS = 10_000;
+
+/** Limites do motor para um item em que o próprio servidor falha sempre. */
+export const SERVER_ERROR_LIMITS = new InjectionToken<ServerErrorLimits>('SERVER_ERROR_LIMITS', {
+  providedIn: 'root',
+  factory: () => DEFAULT_SERVER_ERROR_LIMITS,
+});
 
 export interface DrainOptions {
   /**
@@ -33,7 +54,9 @@ export interface DrainOptions {
  * - ordem **FIFO**; um erro de infraestrutura (rede, 5xx, 429, servidor acordando, 401) interrompe a passagem e
  *   agenda a próxima, para não furar a fila nem martelar o servidor; recusa de negócio (4xx) marca o item
  *   `failed` e **segue** para o próximo;
- * - **nunca desiste por tempo e nunca apaga item** por 401, logout ou erro de rede: só um 2xx remove, e só se o
+ * - um item em que o próprio servidor falha sempre (500) vira `failed` quando passa dos dois limites de
+ *   `SERVER_ERROR_LIMITS` (número de respostas e tempo desde a primeira), e a fila segue;
+ * - **nunca desiste por indisponibilidade e nunca apaga item** por 401, logout ou erro de rede: só um 2xx remove, e só se o
  *   item não mudou durante o voo;
  * - sem Background Sync (não existe no iPhone): reenvia com o app aberto, ao gravar, ao voltar a rede, ao voltar
  *   para a aba, na partida, no botão e num temporizador de 30 s que só existe com pendência e página visível.
@@ -49,6 +72,7 @@ export class SyncEngine {
   private readonly account = inject(AccountScope);
   private readonly accountId = inject(QUEUE_ACCOUNT);
   private readonly ready = inject(QUEUE_READY);
+  private readonly serverErrorLimits = inject(SERVER_ERROR_LIMITS);
   private readonly doc = inject(DOCUMENT);
   private readonly win = this.doc.defaultView;
 
@@ -248,8 +272,20 @@ export class SyncEngine {
             return;
           }
           case 'retry': {
-            const at = this.runtime.now() + decision.delayMs;
-            await this.store.scheduleRetry(sending.id, sending.revision, at, decision.reason);
+            const answeredAt = this.runtime.now();
+            const count = decision.serverError ? countServerError(sending, answeredAt) : undefined;
+            if (count && reachedServerErrorLimits(count, this.serverErrorLimits, answeredAt)) {
+              await this.store.markFailed(sending.id, sending.revision, decision.reason);
+              break;
+            }
+            const at = answeredAt + decision.delayMs;
+            await this.store.scheduleRetry(
+              sending.id,
+              sending.revision,
+              at,
+              decision.reason,
+              count,
+            );
             this.scheduleWake(at);
             return;
           }

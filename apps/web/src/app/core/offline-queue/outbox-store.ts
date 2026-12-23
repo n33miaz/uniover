@@ -1,4 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
+import { ServerErrorCount } from './classify-result';
 import { OFFLINE_DB, OutboxItem, OutboxMethod, OutboxStatus } from './offline-db';
 import { QUEUE_RUNTIME } from './queue-ports';
 import { uuidV7 } from './uuid-v7';
@@ -28,6 +29,9 @@ function isQuotaError(error: unknown): boolean {
 
 const LAST_SYNC_KEY = 'lastSyncAt';
 const PERSIST_KEY = 'persistRequested';
+
+/** Item editado ou reenviado à mão: a contagem de erros do servidor recomeça. */
+const NO_SERVER_ERRORS = { serverErrors: undefined, firstServerErrorAt: undefined } as const;
 
 /**
  * Tudo o que toca o IndexedDB da fila de UMA conta. As mudanças que dependem do estado anterior (marcar em envio, dar por
@@ -148,17 +152,26 @@ export class OutboxStore {
     return removed;
   }
 
-  /** Volta o item para `pending` com a próxima tentativa agendada. Não mexe se ele mudou durante o voo. */
+  /**
+   * Volta o item para `pending` com a próxima tentativa agendada. Não mexe se ele mudou durante o voo. Sem `count`, a
+   * contagem de erros do servidor fica como estava.
+   */
   async scheduleRetry(
     id: string,
     revision: number,
     nextAttemptAt: number,
     error: string,
+    count?: ServerErrorCount,
   ): Promise<void> {
-    await this.settle(id, revision, { status: 'pending', nextAttemptAt, lastError: error });
+    await this.settle(id, revision, {
+      status: 'pending',
+      nextAttemptAt,
+      lastError: error,
+      ...count,
+    });
   }
 
-  /** Recusa definitiva: o item fica visível como `failed` e deixa de ser tentado. */
+  /** Recusa definitiva, ou limite de erros do servidor atingido: o item fica visível como `failed` e deixa de ser tentado. */
   async markFailed(id: string, revision: number, error: string): Promise<void> {
     await this.settle(id, revision, { status: 'failed', lastError: error });
   }
@@ -178,6 +191,7 @@ export class OutboxStore {
         attempts: 0,
         nextAttemptAt: 0,
         lastError: null,
+        ...NO_SERVER_ERRORS,
         revision: row.revision + 1,
       };
       if (next.id !== row.id) await this.db.outbox.delete(row.id);
@@ -189,7 +203,8 @@ export class OutboxStore {
   /**
    * Reenvio manual de um item `failed`: volta a `pending`, sem contagem de tentativas e no mesmo lugar da fila, com um id
    * novo. O servidor guarda a recusa por chave e a devolveria sem avaliar de novo; `failed` só existe depois de uma
-   * resposta definitiva, então a chave antiga já cumpriu o papel dela. Item sem resposta definitiva não passa por aqui.
+   * resposta definitiva ou do limite de erros do servidor, então a chave antiga já cumpriu o papel dela (o handler é
+   * idempotente pelo id de negócio). Item que ainda está sendo tentado não passa por aqui.
    */
   retry(id: string): Promise<OutboxItem | undefined> {
     return this.mutate(id, async (row) => {
@@ -201,6 +216,7 @@ export class OutboxStore {
         attempts: 0,
         nextAttemptAt: 0,
         lastError: null,
+        ...NO_SERVER_ERRORS,
         revision: row.revision + 1,
       };
       await this.db.outbox.delete(row.id);
@@ -259,7 +275,8 @@ export class OutboxStore {
   private async settle(
     id: string,
     revision: number,
-    changes: Partial<Pick<OutboxItem, 'status' | 'nextAttemptAt' | 'lastError'>>,
+    changes: Partial<Pick<OutboxItem, 'status' | 'nextAttemptAt' | 'lastError'>> &
+      Partial<ServerErrorCount>,
   ): Promise<void> {
     await this.db.transaction('rw', this.db.outbox, async () => {
       const row = await this.db.outbox.get(id);
