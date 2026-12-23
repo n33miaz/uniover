@@ -147,6 +147,16 @@ describe('training routes', () => {
       expect(el.querySelector('app-exercise-detail-page')).toBeNull();
     });
 
+    it.each(['/treino/corpo/avaliacoes/nova', '/treino/corpo/avaliacoes/exemplo/editar'])(
+      '%s opens the assessment editor, not the detail page',
+      async (url) => {
+        const { harness } = await navigate(url);
+        const el = harness.routeNativeElement as HTMLElement;
+        expect(el.querySelector('app-physical-assessment-editor-page')).not.toBeNull();
+        expect(el.querySelector('app-physical-assessment-detail-page')).toBeNull();
+      },
+    );
+
     it('links the Body screen to the local physical assessment history', async () => {
       const { harness } = await navigate('/treino/corpo');
       // A aba Corpo é o esqueleto até a leitura do banco local terminar.
