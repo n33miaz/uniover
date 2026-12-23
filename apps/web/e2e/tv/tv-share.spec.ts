@@ -150,6 +150,46 @@ test('the owner of a TV shares it with a link that one other account accepts', a
   expect(tv.members[MINE.id]).toEqual([ALICE]);
 });
 
+test('the link survives the sign-in without touching web storage, and a reload asks for it again', async ({
+  context,
+  page,
+}) => {
+  const { identity, tv } = await account(context, page, BRUNO);
+  identity.loggedIn = false;
+  const secret = 'segredo-de-teste-com-entrada-000000000';
+  tv.shareLinks.push({
+    id: 'link-8',
+    tvId: MINE.id,
+    secret,
+    createdAt: '2026-12-23T10:00:00Z',
+    expiresAt: '2026-12-25T10:00:00Z',
+  });
+  const saved = () => page.evaluate(() => JSON.stringify([sessionStorage, localStorage]));
+  const signIn = async () => {
+    await expect(page).toHaveURL(/\/entrar\?next=%2Ftv%2Fconvite$/);
+    expect(await saved()).not.toContain(secret);
+    await page.getByLabel('E-mail').fill(GUEST.email);
+    await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  };
+
+  await page.goto(`/tv/convite#${secret}`);
+  await expect(page).toHaveURL(/\/entrar/);
+  await page.reload();
+  await signIn();
+  await expect(page.getByRole('alert')).toContainText('Abra o link de novo.');
+  expect(tv.shareLinks).toHaveLength(1);
+
+  identity.loggedIn = false;
+  await page.goto('about:blank');
+  await page.goto(`/tv/convite#${secret}`);
+  await signIn();
+  await page.getByRole('button', { name: 'Aceitar a TV' }).click();
+  await expect(page).toHaveURL(/\/tv\/?$/);
+  expect(tv.shareLinks).toHaveLength(0);
+  expect(await saved()).not.toContain(secret);
+});
+
 test('an account without the TV module is told so, and the link is not spent', async ({
   browser,
   context,
