@@ -220,43 +220,21 @@ internal sealed partial class PcRtcHandler(
                 return PcProblems.DirectRevoked();
             }
 
-            var answer = await pending.WaitAsync(AnswerGrace, cancellationToken);
-            if (answer is null)
+            var negotiationResult = await WaitForAnswerAndCompleteNegotiationAsync(
+                pending, session, userId, isScreen, target.Slug, issuedAt, maxLifetime, target, tvId, client, request.ParentSessionId, cancellationToken);
+            if (negotiationResult is null)
             {
-                sessions.TakeOwned(session.Id, userId);
-                Note("answer_timeout");
-                if (isScreen)
-                {
-                    await CloseWithoutRequestAsync(target.Slug, session.Id);
-                }
-
                 return RemoteCareProblems.Timeout();
             }
 
-            // A requisição pode ter caído enquanto a resposta chegava: sem ninguém para receber o canal, o catch abaixo o limpa e o registra.
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // A negociação leva segundos, e a sessão pode ter sido revogada nesse meio (o ouvinte a tirou daqui e mandou o fechamento,
-            // que pode ter passado na frente da oferta no agente): nada do canal chega ao app, e o agente é avisado outra vez.
-            if (!sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime)))
+            var result = negotiationResult.Value;
+            if (result.IsRevoked)
             {
-                if (isScreen)
-                {
-                    sessions.TakeOwned(session.Id, userId);
-                }
-
-                Note("closed_during_negotiation");
-                await CloseWithoutRequestAsync(target.Slug, session.Id);
                 return PcProblems.DirectRevoked();
             }
 
-            await RecordOfferOpenedAsync(userId, target, tvId, isScreen, client, cancellationToken);
-
-            // A requisição pode ter caído enquanto a trilha era gravada: sem ninguém para receber o canal, o catch abaixo o limpa e o registra.
-            cancellationToken.ThrowIfCancellationRequested();
-
             return TypedResults.Ok(new PcRtcOfferResponse(
-                session.Id, answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted),
+                session.Id, result.Answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted),
                 (granted & (PcRtcScopes.Pc | PcRtcScopes.Screen)) != PcRtcScopes.None ? target.AgentId : null));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -466,6 +444,62 @@ internal sealed partial class PcRtcHandler(
         }
 
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>Resultado da espera pela resposta e conclusão da negociação.</summary>
+    private readonly record struct NegotiationResult(string Answer, bool IsRevoked);
+
+    /// <summary>Espera a resposta do agente e completa a negociação: valida timeout, cancelamento, revogação e grava a trilha de abertura.</summary>
+    private async Task<NegotiationResult?> WaitForAnswerAndCompleteNegotiationAsync(
+        PcRtcAnswers.Pending pending,
+        PcRtcSession session,
+        Guid userId,
+        bool isScreen,
+        string agentSlug,
+        DateTimeOffset issuedAt,
+        int maxLifetime,
+        PcTarget target,
+        Guid? tvId,
+        ClientInfo client,
+        Guid? parentSessionId,
+        CancellationToken cancellationToken)
+    {
+        var answer = await pending.WaitAsync(AnswerGrace, cancellationToken);
+        if (answer is null)
+        {
+            sessions.TakeOwned(session.Id, userId);
+            LogScreenRefusal(isScreen, "answer_timeout", session.Id, parentSessionId);
+            if (isScreen)
+            {
+                await CloseWithoutRequestAsync(agentSlug, session.Id);
+            }
+
+            return null;
+        }
+
+        // A requisição pode ter caído enquanto a resposta chegava: sem ninguém para receber o canal, o catch abaixo o limpa e o registra.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // A negociação leva segundos, e a sessão pode ter sido revogada nesse meio (o ouvinte a tirou daqui e mandou o fechamento,
+        // que pode ter passado na frente da oferta no agente): nada do canal chega ao app, e o agente é avisado outra vez.
+        if (!sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime)))
+        {
+            if (isScreen)
+            {
+                sessions.TakeOwned(session.Id, userId);
+            }
+
+            LogScreenRefusal(isScreen, "closed_during_negotiation", session.Id, parentSessionId);
+            await CloseWithoutRequestAsync(agentSlug, session.Id);
+            return new NegotiationResult("", true);
+        }
+
+        await RecordOfferOpenedAsync(userId, target, tvId, isScreen, client, cancellationToken);
+
+        // A requisição pode ter caído enquanto a trilha era gravada: sem ninguém para receber o canal, o catch abaixo o limpa e o registra.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return new NegotiationResult(answer, false);
     }
 
     /// <summary>A vida do canal em segundos: o que resta do token de acesso, limitado pelo teto do tipo de canal.</summary>
