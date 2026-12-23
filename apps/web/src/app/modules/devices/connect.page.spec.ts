@@ -707,7 +707,7 @@ describe('ConnectPage', () => {
   });
 
   it('hands over the account that opened while the other one was still waiting', async () => {
-    const { page, tickets } = await handingOver();
+    const { tickets } = await handingOver();
     signIn('owner-2');
     await vi.waitFor(() => expect(tickets).toHaveLength(2));
     expect(devices.connectTicket).toHaveBeenLastCalledWith('install-2');
