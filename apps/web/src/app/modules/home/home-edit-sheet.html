@@ -9,21 +9,22 @@
     </header>
   </div>
 
-  <ul class="rows">
+  <ul
+    #list
+    class="rows"
+    (pointermove)="dragOver($event)"
+    (pointerup)="drag.end($event)"
+    (pointercancel)="drag.end($event)"
+    (lostpointercapture)="drag.end($event)"
+  >
     @for (item of draft(); track item.id; let first = $first; let last = $last) {
       <li
         class="row"
         [attr.data-id]="item.id"
-        [class.dragging]="dragging() === item.id"
+        [class.dragging]="drag.dragging() === item.id"
         [class.off]="!item.enabled"
       >
-        <span
-          class="grip"
-          aria-hidden="true"
-          (pointerdown)="startDrag($event, item.id)"
-          (pointermove)="dragOver($event)"
-          (pointerup)="endDrag()"
-          (pointercancel)="endDrag()"
+        <span class="grip" aria-hidden="true" (pointerdown)="drag.start($event, item.id, list)"
           ><app-home-glyph name="grip"
         /></span>
         <app-module-app-icon class="ico" [planned]="isPlanned(item.id)" [icon]="iconOf(item.id)" />

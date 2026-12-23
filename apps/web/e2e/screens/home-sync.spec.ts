@@ -41,12 +41,34 @@ const visibleModules = (page: Page) =>
   page
     .locator('article.card')
     .evaluateAll((cards) =>
-      cards
-        .map((card) => card.getAttribute('data-module'))
-        .filter((id) => id !== 'connect-pc'),
+      cards.map((card) => card.getAttribute('data-module')).filter((id) => id !== 'connect-pc'),
     );
 
 test.describe('Início sincronizada com a conta', () => {
+  test('encerra o arrasto para cima solto fora da alça (Chromium)', async ({ page }, info) => {
+    test.skip(info.project.name !== 's23-fe', 'O arrastar por ponteiro é medido no Chromium.');
+    await openHome(page);
+    await page.getByRole('button', { name: 'Editar' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Personalizar' });
+    await expect(sheet).toBeVisible();
+    await settle(page);
+    const rows = sheet.locator('.rows .row');
+    const order = () =>
+      rows.evaluateAll((items) => items.map((row) => row.getAttribute('data-id')));
+    const before = await order();
+    const from = (await rows.nth(2).locator('.grip').boundingBox())!;
+    const to = (await rows.nth(0).boundingBox())!;
+    const x = from.x + from.width / 2;
+    await page.mouse.move(x, from.y + from.height / 2);
+    await page.mouse.down();
+    // Dois lugares para cima no mesmo gesto, e a soltura longe da alça.
+    await page.mouse.move(x, to.y + to.height / 2, { steps: 20 });
+    await page.mouse.move(x + 150, to.y + to.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(order).toEqual([before[2], before[0], before[1], ...before.slice(3)]);
+    await expect(sheet.locator('.row.dragging')).toHaveCount(0);
+  });
+
   test('Personalizar grava na conta e um aparelho sem nada local recebe a mesma Início', async ({
     page,
   }) => {

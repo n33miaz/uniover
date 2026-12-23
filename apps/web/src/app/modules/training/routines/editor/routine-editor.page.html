@@ -48,7 +48,15 @@
       <p class="hint">{{ dragHint }}</p>
     }
 
-    <ul class="items ui-plain" [attr.aria-label]="itemsLabel">
+    <ul
+      #list
+      class="items ui-plain"
+      [attr.aria-label]="itemsLabel"
+      (pointermove)="dragOver($event)"
+      (pointerup)="drag.end($event)"
+      (pointercancel)="drag.end($event)"
+      (lostpointercapture)="drag.end($event)"
+    >
       @for (
         item of draft().items;
         track item.id;
@@ -60,17 +68,14 @@
           <div
             class="item ui-card"
             [class.open]="expandedId() === item.id"
-            [class.dragging]="draggingId() === item.id"
+            [class.dragging]="drag.dragging() === item.id"
             [class.invalid]="errors().reps.has(item.id)"
           >
             <div class="top">
               <span
                 class="grip"
                 aria-hidden="true"
-                (pointerdown)="startDrag($event, item.id)"
-                (pointermove)="dragOver($event)"
-                (pointerup)="endDrag()"
-                (pointercancel)="endDrag()"
+                (pointerdown)="drag.start($event, item.id, list)"
                 ><app-training-glyph name="grip"
               /></span>
               <button

@@ -110,6 +110,38 @@ describe('RoutineEditorPage', () => {
       expect(grips).toHaveLength(3);
       expect(grips.every((grip) => grip.getAttribute('aria-hidden') === 'true')).toBe(true);
     });
+
+    it('ends an upward drag released away from the handle, or with its capture lost', async () => {
+      const { fixture, el } = await open('/treino/rotinas/:id');
+      await loaded(fixture, el);
+      const list = el.querySelector<HTMLElement>('ul.items')!;
+      let over = 0;
+      (el.ownerDocument as { elementFromPoint?: unknown }).elementFromPoint = () => entry(el, over);
+      // O jsdom não captura ponteiro: a lista só registra o pedido.
+      let captures = 0;
+      list.setPointerCapture = () => void captures++;
+      const send = (target: Element, type: string) => {
+        target.dispatchEvent(
+          Object.assign(new MouseEvent(type, { bubbles: true }), { pointerId: 1 }),
+        );
+        fixture.detectChanges();
+      };
+      const active = () => el.querySelector('.item.dragging') !== null;
+      for (const end of ['pointerup', 'lostpointercapture']) {
+        const grip = entry(el, 1).querySelector('.grip')!;
+        const dragged = names(el)[1];
+        over = 0;
+        send(grip, 'pointerdown');
+        send(grip, 'pointermove');
+        expect(names(el)[0]).toBe(dragged);
+        send(list, end);
+        expect(active()).toBe(false);
+        over = 1;
+        send(list, 'pointermove');
+        expect(names(el)[0]).toBe(dragged);
+      }
+      expect(captures).toBe(2);
+    });
   });
 
   describe('the goal of an exercise', () => {
