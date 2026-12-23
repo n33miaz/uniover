@@ -923,6 +923,25 @@ describe('TvLivreStore', () => {
       expect(store.draft()?.wallpaper.type).toBe('gradient');
     }
 
+    it('keeps the screen and the draft when the list only names the TV already in use', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: 'conta-dono',
+        email: 'dono@exemplo.com',
+        displayName: 'Dono',
+        role: 'owner',
+      });
+      TestBed.tick();
+      api.get.mockResolvedValue(OLD);
+      await open();
+      const draft = store.draft();
+      const reads = api.get.mock.calls.length;
+      TestBed.inject(TvSelection).setTvs([makeTv('a', { isDefault: true })]);
+      TestBed.tick();
+      await settle();
+      expect(store.draft()).toBe(draft);
+      expect(api.get).toHaveBeenCalledTimes(reads);
+    });
+
     for (const change of SWITCHES) {
       describe(`when the ${change.name} changes during`, () => {
         for (const action of ACTIONS) {

@@ -3018,11 +3018,43 @@ describe('TvStore', () => {
       });
     }
 
-    it('keeps the plain events path with a single TV', async () => {
+    it('names the only TV in the stream once it is known, and a second opening does not reopen it', async () => {
       api.tvs.mockResolvedValue([CASA]);
       await started();
-      expect(open.mock.calls[0][0]).toBe('/api/v1/tv/events');
+      expect(open.mock.calls.map(([path]) => path)).toEqual([
+        '/api/v1/tv/events',
+        '/api/v1/tv/events?tvId=casa',
+      ]);
+      expect(events.observed).toBe(true);
       expect(store.multiple()).toBe(false);
+      // O que já se sabia fica: é a mesma TV.
+      expect(store.state()?.volume).toBe(22);
+      expect(store.shortcuts()).toHaveLength(2);
+      await store.refreshTvs();
+      expect(open).toHaveBeenCalledTimes(2);
+
+      // Outra visita neste aparelho: o fluxo já abre com o id e não se refaz.
+      store.stop();
+      TestBed.resetTestingModule();
+      configure();
+      identify(ACCOUNT);
+      store = TestBed.inject(TvStore);
+      open.mockClear();
+      await started();
+      expect(open.mock.calls.map(([path]) => path)).toEqual(['/api/v1/tv/events?tvId=casa']);
+    });
+
+    it('stays on the TV on the screen when another one, the default, reaches the account', async () => {
+      api.tvs.mockResolvedValue([AMIGO]);
+      await started();
+      const streams = open.mock.calls.length;
+      api.tvs.mockResolvedValue([CASA, AMIGO]);
+      await store.refreshTvs();
+      expect(store.multiple()).toBe(true);
+      expect(store.selectedTv()?.id).toBe('amigo');
+      expect(selection().tvId()).toBe('amigo');
+      expect(open).toHaveBeenCalledTimes(streams);
+      expect(store.state()?.volume).toBe(22);
     });
 
     it('keeps the plain events path when the list of TVs cannot be read', async () => {
@@ -3034,13 +3066,15 @@ describe('TvStore', () => {
       expect(store.state()?.volume).toBe(22);
     });
 
-    it('adopts the first TV of the list without reopening the stream the server already chose', async () => {
+    it('adopts the first TV of the list, naming it in the stream without losing what is on the screen', async () => {
       api.tvs.mockResolvedValue([CASA, AMIGO]);
       await started();
       expect(store.multiple()).toBe(true);
       expect(store.selectedTv()?.id).toBe('casa');
-      expect(open).toHaveBeenCalledTimes(1);
-      expect(open.mock.calls[0][0]).toBe('/api/v1/tv/events');
+      expect(open.mock.calls.map(([path]) => path)).toEqual([
+        '/api/v1/tv/events',
+        '/api/v1/tv/events?tvId=casa',
+      ]);
       expect(store.state()?.volume).toBe(22);
     });
 
@@ -3058,6 +3092,7 @@ describe('TvStore', () => {
       api.tvs.mockResolvedValue([CASA, AMIGO]);
       await started();
       expect(store.shortcuts()).not.toBeNull();
+      open.mockClear();
       const gate = deferred<TvShortcut[]>();
       api.shortcuts.mockReturnValueOnce(gate.promise);
 
@@ -3067,8 +3102,8 @@ describe('TvStore', () => {
       expect(store.shortcuts()).toBeNull();
       expect(store.status()).toBe('loading');
       expect(store.selectedTv()?.id).toBe('amigo');
-      expect(open).toHaveBeenCalledTimes(2);
-      expect(open.mock.calls[1][0]).toBe('/api/v1/tv/events?tvId=amigo');
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open.mock.calls[0][0]).toBe('/api/v1/tv/events?tvId=amigo');
 
       gate.resolve([shortcut(7)]);
       await flush();
@@ -3079,9 +3114,10 @@ describe('TvStore', () => {
     it('does nothing when the chosen TV is the one already in use', async () => {
       api.tvs.mockResolvedValue([CASA, AMIGO]);
       await started();
+      open.mockClear();
       store.selectTv('casa');
       await flush();
-      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).not.toHaveBeenCalled();
       expect(store.state()).not.toBeNull();
     });
 
@@ -3284,9 +3320,9 @@ describe('TvStore', () => {
         await started();
         emit('tv.state', { ...hot, volume: 31 });
         emit('tv.shortcuts', [shortcut(5)]);
-        expect(open).toHaveBeenCalledTimes(1);
         expect(events.observed).toBe(true);
         expect(store.state()?.volume).toBe(31);
+        open.mockClear();
         api.sendKey.mockClear();
 
         // Outra aba entrou noutra conta e esta página renovou a sessão com ela, com a tela da TV aberta.
@@ -3304,7 +3340,7 @@ describe('TvStore', () => {
         expect(store.tvs()).toBeNull();
         expect(store.state()).toBeNull();
         expect(store.shortcuts()).toBeNull();
-        expect(open).toHaveBeenCalledTimes(1);
+        expect(open).not.toHaveBeenCalled();
 
         // O que A ainda tinha em voo chega tarde e não é pintado.
         lateState.resolve({ ...hot, volume: 99 });
@@ -3313,8 +3349,8 @@ describe('TvStore', () => {
 
         list.resolve([SALA]);
         await flush();
-        expect(open).toHaveBeenCalledTimes(2);
-        expect(open.mock.calls[1][0]).toBe('/api/v1/tv/events');
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open.mock.calls[0][0]).toBe('/api/v1/tv/events?tvId=sala');
         expect(events.observed).toBe(true);
         expect(store.tvs()?.map((tv) => tv.id)).toEqual(['sala']);
         expect(store.state()?.volume).toBe(22);

@@ -65,9 +65,8 @@ export function tvEventsPath(tvId: string | null): string {
  * Teclas e comandos não passam pela fila offline: controle é em tempo real, e um comando velho executado depois
  * seria pior do que nenhum.
  *
- * Com mais de uma TV visível, toda chamada leva `?tvId=` da TV escolhida (`TvSelection`), lida no instante da chamada: o
- * pedido que já saiu continua sendo da TV de quando saiu, mesmo que a pessoa troque de TV em seguida. Com uma só, nada
- * muda na URL (a API usa a única visível).
+ * Conhecida a lista de TVs, toda chamada leva `?tvId=` da TV em uso (`TvSelection`), lida no instante da chamada: o pedido
+ * que já saiu continua sendo da TV de quando saiu, mesmo que a pessoa troque de TV em seguida.
  *
  * As teclas e o texto saem pelo canal direto do aparelho (`TvDirect`) quando ele pode levá-los agora; senão, e sempre que o canal
  * não puder, saem pela API como sempre. Quem chama não sabe por onde o comando foi. Todo o resto só existe pela nuvem.
@@ -82,7 +81,7 @@ export class TvApi {
     return this.injector.get(HttpClient);
   }
 
-  /** O parâmetro `tvId` da TV escolhida, quando há mais de uma. */
+  /** O parâmetro `tvId` da TV em uso, quando ela já é conhecida. */
   private target(): { params?: { tvId: string } } {
     const tvId = this.selection.tvId();
     return tvId ? { params: { tvId } } : {};

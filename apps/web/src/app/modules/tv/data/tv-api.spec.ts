@@ -343,6 +343,14 @@ describe('TvApi', () => {
       await rename;
     });
 
+    it('names the only TV of the account in a command', async () => {
+      choose('casa');
+      TestBed.inject(TvSelection).setTvs([tv('casa', true)]);
+      const off = api.powerOff();
+      http.expectOne('/api/v1/tv/power/off?tvId=casa').flush({});
+      await off;
+    });
+
     it('reads the TV id at the moment of the call: a request already sent stays with its TV', async () => {
       choose('amigo');
       const first = api.state();
@@ -371,7 +379,7 @@ describe('TvApi', () => {
     });
   });
 
-  it('sends nothing extra with a single TV or no list at all', async () => {
+  it('sends nothing extra while the list of TVs is unknown', async () => {
     const state = api.state();
     http.expectOne('/api/v1/tv/state').flush({ agentOnline: true });
     await state;

@@ -709,15 +709,21 @@ export class TvStore {
     if (this.connected || !this.started || !this.access.view()) return;
     this.connected = true;
     this._streamStatus.set('connecting');
+    this.openStream();
+    this.hadControl = this.access.control();
+    void this.refresh();
+    void this.wake();
+    this.armWake();
+  }
+
+  /** Abre o fluxo da TV em uso no lugar do que estiver aberto; o que já está na tela fica. */
+  private openStream(): void {
+    this.streamSub?.unsubscribe();
     this.streamSub = this.stream
       .open(tvEventsPath(this.selection.tvId()), STREAM_EVENTS)
       .subscribe((event) => {
         this.onEvent(event);
       });
-    this.hadControl = this.access.control();
-    void this.refresh();
-    void this.wake();
-    this.armWake();
   }
 
   private disconnect(): void {
@@ -1551,14 +1557,16 @@ export class TvStore {
 
   /**
    * Põe o que o controle mostra de acordo com a escolha. Sem TV resolvida ainda (o fluxo abriu sem `tvId`), a API
-   * escolheu a primeira da lista, que é a que a escolha também aponta: só se adota, sem reabrir nada. Já com TV resolvida,
-   * uma escolha diferente (a pessoa trocou, ou a guardada sumiu) troca de TV.
+   * escolheu a primeira da lista, que é a que a escolha também aponta: adota-se, e só o fluxo reabre, com o id dela (uma vez
+   * por aparelho: na próxima visita a TV já está guardada). Já com TV resolvida, uma escolha diferente (a pessoa trocou, ou
+   * a guardada sumiu) troca de TV.
    */
   private reconcile(): void {
     const target = this.selection.selected()?.id ?? null;
     if (target === null) return;
     if (this.resolvedId === null) {
       this.resolvedId = target;
+      if (this.connected) this.openStream();
       return;
     }
     if (target !== this.resolvedId) this.switchTo(target);

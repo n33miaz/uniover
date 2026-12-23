@@ -40,12 +40,49 @@ describe('TvSelection', () => {
     expect(selection.scope()).toBeNull();
   });
 
-  it('sends no tv id with a single TV, whichever it is', () => {
+  it('names the only TV it knows, so a TV shared later never receives its commands', () => {
     const selection = fresh();
     selection.setTvs([FRIEND]);
     expect(selection.selected()?.id).toBe('friend');
     expect(selection.multiple()).toBe(false);
+    expect(selection.tvId()).toBe('friend');
+  });
+
+  it('stays on the TV in use when a second one appears, even if that one is the default', () => {
+    const selection = fresh();
+    selection.setTvs([FRIEND]);
+    selection.setTvs([HOME, FRIEND]);
+    expect(selection.multiple()).toBe(true);
+    expect(selection.selected()?.id).toBe('friend');
+    expect(selection.tvId()).toBe('friend');
+  });
+
+  it('remembers on this device the TV in use, also when the person never chose one', () => {
+    fresh().setTvs([FRIEND]);
+    expect(stored()).toEqual({ id: 'friend', isDefault: false });
+
+    const next = fresh();
+    expect(next.tvId()).toBe('friend');
+    next.setTvs([HOME, FRIEND]);
+    expect(next.selected()?.id).toBe('friend');
+  });
+
+  it('keeps the remembered TV through an empty list, and names none meanwhile', () => {
+    const selection = fresh();
+    selection.setTvs([FRIEND]);
+    selection.setTvs([]);
     expect(selection.tvId()).toBeNull();
+    selection.setTvs([HOME, FRIEND]);
+    expect(selection.tvId()).toBe('friend');
+  });
+
+  it('follows a change of the default TV without moving, and keeps the matching key', () => {
+    const selection = fresh();
+    selection.setTvs([HOME, FRIEND]);
+    selection.setTvs([tv('friend', { isDefault: true }), tv('home')]);
+    expect(selection.tvId()).toBe('home');
+    expect(selection.scope()).toBe('home');
+    expect(stored()).toEqual({ id: 'home', isDefault: false });
   });
 
   it('with several TVs picks the default first, and sends its id', () => {
@@ -128,10 +165,10 @@ describe('TvSelection', () => {
     next.setTvs([HOME, tv('another')]);
     expect(next.selected()?.id).toBe('home');
     expect(next.tvId()).toBe('home');
-    // A escolha guardada não é apagada: a TV pode voltar a aparecer.
-    expect(stored()).toEqual({ id: 'friend', isDefault: false });
+    // A TV em uso passa a ser a padrão: a que volta à lista não move o controle sozinha.
+    expect(stored()).toEqual({ id: 'home', isDefault: true });
     next.setTvs([HOME, FRIEND]);
-    expect(next.selected()?.id).toBe('friend');
+    expect(next.selected()?.id).toBe('home');
   });
 
   it('gives the default TV the old keys (no scope) and every other TV its own', () => {
@@ -151,7 +188,7 @@ describe('TvSelection', () => {
     expect(selection.selected()?.id).toBe('home');
   });
 
-  it('falls back to first TV when saved TV is gone and no default exists, preserving preference', () => {
+  it('falls back to first TV when saved TV is gone and no default exists, and stays there', () => {
     const first = fresh();
     first.setTvs([HOME, FRIEND]);
     first.select('friend');
@@ -164,14 +201,14 @@ describe('TvSelection', () => {
     // Falls back to first TV in list
     expect(next.selected()?.id).toBe('another');
     expect(next.tvId()).toBe('another');
-    // Stored preference preserved
-    expect(stored()).toEqual({ id: 'friend', isDefault: false });
+    expect(stored()).toEqual({ id: 'another', isDefault: false });
     // Scope uses the fallback TV (not default)
     expect(next.scope()).toBe('another');
 
-    // When saved TV returns, it is selected again
-    next.setTvs([tv('another'), FRIEND, tv('third')]);
-    expect(next.selected()?.id).toBe('friend');
+    // The TV that comes back does not move the remote: only the person does
+    next.setTvs([FRIEND, tv('another'), tv('third')]);
+    expect(next.selected()?.id).toBe('another');
+    next.select('friend');
     expect(next.tvId()).toBe('friend');
     expect(next.scope()).toBe('friend');
   });
