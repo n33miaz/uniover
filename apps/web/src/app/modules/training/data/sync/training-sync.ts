@@ -395,6 +395,7 @@ export class TrainingSync {
         done.add(next.resource);
         await this.pullResource(next, accountId);
       }
+      for (const resource of this.resources) await resource.afterPass?.().catch(() => undefined);
       this._error.set(null);
       this._lastPullAt.set(this.runtime.now());
     } catch (error) {

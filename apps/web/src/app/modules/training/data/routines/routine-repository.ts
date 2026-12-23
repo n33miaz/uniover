@@ -185,7 +185,10 @@ export class RoutineRepository {
   async save(draft: RoutineDraft): Promise<RoutineWriteResult> {
     const previous = draft.id ? await this.readRaw(draft.id) : undefined;
     if (draft.id && (previous === undefined || previous.deletedAt !== null)) {
-      return { status: 'not-found' };
+      // A cópia repetida pode ter saído sozinha com o editor aberto: o que a pessoa escreveu nela vale, e a traz de volta.
+      if (previous === undefined || !(await this.hasLiveTwin(previous))) {
+        return { status: 'not-found' };
+      }
     }
 
     const id = draft.id ?? uuidV7();
@@ -443,6 +446,56 @@ export class RoutineRepository {
     };
   }
 
+  /**
+   * Dois aparelhos que escolhem o mesmo programa sem se ver criam cada um as suas fichas. Aqui sai a cópia repetida, como
+   * um apagamento normal. Chame só com rotinas e treinos em dia com o servidor.
+   *
+   * - Fica sempre a de menor id (a criada primeiro), usada ou não: a regra não depende do que cada aparelho já viu, então
+   *   dois aparelhos nunca apagam um a cópia do outro.
+   * - Só sai a que está como o programa a criou e nunca entrou num treino (nem no aberto). Na dúvida ficam as duas.
+   * - A lápide é só 1 ms mais nova que a cópia: qualquer edição feita em outro aparelho, mesmo ainda não enviada, a vence.
+   * - Os modelos vêm da cópia guardada, sem rede: todo aparelho que criou fichas de um programa a tem.
+   */
+  removeProgramDuplicates(): Promise<void> {
+    return withTabLock(`${PROGRAM_LOCK}:${this.db.name}`, async () => {
+      const repeated = repeatedCopies(await this.listAll());
+      if (repeated.length === 0) return;
+      const cached = (await this.db.meta.get(TEMPLATES_KEY))?.value;
+      if (!Array.isArray(cached)) return;
+
+      const originals = new Set<string>();
+      for (const template of cached as RoutineTemplate[]) {
+        if (!repeated.some(({ copy }) => copy.programId === template.id)) continue;
+        const built = await this.buildRoutines(template, {
+          active: true,
+          programId: template.id,
+          basePosition: 0,
+        });
+        for (const { written } of built.writes) originals.add(contentKey(written));
+      }
+
+      for (const { kept, copy } of repeated) {
+        if (!originals.has(contentKey(copy)) || (await this.wasTrained(copy.id))) continue;
+        const stamp = copy.clientUpdatedAt + 1;
+        await this.commit(
+          [
+            {
+              written: { ...copy, updatedAt: stamp, clientUpdatedAt: stamp, deletedAt: stamp },
+              previous: copy,
+              deleted: true,
+            },
+          ],
+          undefined,
+          // Conferido de novo junto da gravação: a pessoa pode ter mexido nas fichas ou começado o treino neste meio-tempo.
+          async () =>
+            (await this.get(kept.id)) !== undefined &&
+            (await this.readRaw(copy.id))?.clientUpdatedAt === copy.clientUpdatedAt &&
+            !(await this.wasTrained(copy.id)),
+        );
+      }
+    });
+  }
+
   /** Funde a escolha de programa que veio do servidor (outro aparelho escolheu). A mais nova vence. */
   async applyRemoteProgram(remote: readonly LocalProgram[]): Promise<void> {
     if (remote.length === 0) return;
@@ -553,6 +606,17 @@ export class RoutineRepository {
     return Math.max(this.runtime.now(), (previous ?? 0) + 1);
   }
 
+  /** Algum treino, aberto, terminado ou apagado, é desta ficha. */
+  private async wasTrained(routineId: string): Promise<boolean> {
+    return (await this.db.sessions.where('routineId').equals(routineId).count()) > 0;
+  }
+
+  /** Há uma ficha viva que é o mesmo dia do mesmo programa que esta. */
+  private async hasLiveTwin(row: LocalRoutine): Promise<boolean> {
+    if (!row.programId) return false;
+    return (await this.listAll()).some((other) => dayKey(other) === dayKey(row));
+  }
+
   /** Nenhuma ficha viva é deste programa (lido de novo a cada chamada: serve dentro da transação de gravação). */
   private async hasNoLiveRoutinesOf(programId: string): Promise<boolean> {
     const rows = await this.db.routines.toArray();
@@ -593,7 +657,8 @@ export class RoutineRepository {
     if (program) requests.push({ url: PROGRAM_PATH, body: toProgramBody(program.written) });
 
     return commitAndQueue<'refused'>(this.db, this.queue, {
-      tables: [this.db.routines, this.db.program],
+      // Os treinos entram porque uma `precondition` pode depender deles.
+      tables: [this.db.routines, this.db.program, this.db.sessions],
       requests,
       apply: async () => {
         if (precondition && !(await precondition())) return 'refused';
@@ -630,6 +695,40 @@ export class RoutineRepository {
 
 function byPosition(a: LocalRoutine, b: LocalRoutine): number {
   return a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/** O dia do programa que a ficha representa: programa, nome e dias da semana. */
+function dayKey(row: LocalRoutine): string {
+  return JSON.stringify([row.programId, row.name, [...(row.weekdays ?? [])].sort()]);
+}
+
+/** Tudo o que a pessoa pode escrever numa ficha, sem os ids nem a posição na sequência. */
+function contentKey(row: LocalRoutine): string {
+  const items = row.items.map((item) => [
+    item.exerciseId,
+    item.targetSets,
+    item.repMin,
+    item.repMax,
+    item.restSeconds,
+    item.supersetGroup,
+    item.note,
+  ]);
+  return JSON.stringify([dayKey(row), row.note, items]);
+}
+
+/** As cópias a mais de um mesmo dia de programa, cada uma com a que fica (a de menor id). Ligada e desligada não são par. */
+function repeatedCopies(
+  rows: readonly LocalRoutine[],
+): { readonly kept: LocalRoutine; readonly copy: LocalRoutine }[] {
+  const keptByDay = new Map<string, LocalRoutine>();
+  const repeated: { kept: LocalRoutine; copy: LocalRoutine }[] = [];
+  for (const row of [...rows].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (!row.programId) continue;
+    const kept = keptByDay.get(dayKey(row));
+    if (kept === undefined) keptByDay.set(dayKey(row), row);
+    else if (kept.active === row.active) repeated.push({ kept, copy: row });
+  }
+  return repeated;
 }
 
 function assertValid(model: RoutineModel): void {
