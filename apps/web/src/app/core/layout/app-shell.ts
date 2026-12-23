@@ -31,6 +31,7 @@ const HOME_BACK: ShellBack = {
 /** O tour de cada área, pelo primeiro trecho do endereço; o arquivo só é buscado quando a pessoa chega nela. */
 const TOURS: TourLoaders = {
   tv: () => import('../../modules/tv/tour/tv-tour').then((m) => m.TV_TOUR),
+  treino: () => import('../../modules/training/tour/training-tour').then((m) => m.TRAINING_TOUR),
 };
 
 /**

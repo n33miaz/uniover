@@ -4,6 +4,10 @@ export interface TrainingHeaderAction {
   readonly id: string;
   readonly label: string;
   readonly run: () => void;
+  /** The action shows something on the screen already open: the menu leaves first and gives the focus back. */
+  readonly onScreen?: boolean;
+  /** Read each time the menu opens: a dot on the line while there is something the person has not seen. */
+  readonly unseen?: () => boolean;
 }
 
 /** Ações da tela aberta que entram no único menu do cabeçalho. */
