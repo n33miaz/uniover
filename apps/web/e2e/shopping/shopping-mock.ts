@@ -171,7 +171,13 @@ export async function mockShoppingApi(
           });
           return { status: 200, entityId: twin.id };
         }
-        put('listItem', id, { ...body, deleted: false });
+        const { only, ...item } = body;
+        put('listItem', id, {
+          ...item,
+          ...(known && only === 'needed' ? { quantity: known.payload['quantity'] } : {}),
+          ...(known && only === 'quantity' ? { needed: known.payload['needed'] } : {}),
+          deleted: false,
+        });
         return { status: 200, entityId: id };
       }
       case 'openPurchase': {
@@ -241,14 +247,15 @@ export async function mockShoppingApi(
             line.payload['productId'] === body['productId'],
         );
         const only = body['only'];
+        const picks = only !== 'price' && only !== 'quantity';
+        const prices = only !== 'picked' && only !== 'quantity';
         if (twin && !known) {
           // Junta: "peguei" vence, a maior quantidade, e o preço se a linha que chega mexeu nele.
           merged.set(id, twin.id);
-          const price = only !== 'picked' && body['unitPrice'] != null;
+          const price = prices && body['unitPrice'] != null;
           put('purchaseItem', twin.id, {
             ...twin.payload,
-            picked:
-              twin.payload['picked'] === true || (only !== 'price' && body['picked'] === true),
+            picked: twin.payload['picked'] === true || (picks && body['picked'] === true),
             quantity: Math.max(Number(twin.payload['quantity']), Number(body['quantity'])),
             ...(price ? { unitPrice: body['unitPrice'] } : {}),
           });
@@ -261,9 +268,15 @@ export async function mockShoppingApi(
         put('purchaseItem', id, {
           ...base,
           ...fields,
-          ...(only === 'picked' ? { unitPrice: base['unitPrice'] ?? null } : {}),
-          ...(only === 'price' ? { picked: base['picked'] === true } : {}),
-          ...(only && known ? { quantity: base['quantity'] } : {}),
+          ...(prices
+            ? {}
+            : {
+                unitPrice: base['unitPrice'] ?? null,
+                regularPrice: base['regularPrice'] ?? null,
+                promoNote: base['promoNote'] ?? null,
+              }),
+          ...(!picks ? { picked: base['picked'] === true } : {}),
+          ...(only && only !== 'quantity' && known ? { quantity: base['quantity'] } : {}),
           purchaseId: purchase.id,
           deleted: false,
         });

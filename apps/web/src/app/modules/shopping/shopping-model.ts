@@ -148,15 +148,17 @@ export function applyOperation(snapshot: Snapshot, operation: PendingOperation):
       });
     }
     case 'listItem': {
-      // Num item que já existe, `only: 'needed'` mexe só no "precisa": a quantidade e a observação ficam como estão.
+      // Num item que já existe, `only` diz o que mudou: 'needed' mexe só no "precisa" e 'quantity', só na quantidade.
       const current = snapshot.listItems.get(id);
-      const kept = body['only'] === 'needed' && current && !current.deleted ? current : null;
+      const only = body['only'];
+      const partial = only === 'needed' || only === 'quantity';
+      const kept = partial && current && !current.deleted ? current : null;
       return withEntity(snapshot, 'listItem', {
         id,
         productId: String(body['productId']),
-        quantity: kept ? kept.quantity : Number(body['quantity'] ?? 1),
+        quantity: kept && only === 'needed' ? kept.quantity : Number(body['quantity'] ?? 1),
         note: kept ? (kept.note ?? null) : ((body['note'] as string | undefined) ?? null),
-        needed: body['needed'] === true,
+        needed: kept && only === 'quantity' ? kept.needed : body['needed'] === true,
         deleted: body['deleted'] === true,
       });
     }
@@ -183,32 +185,34 @@ export function applyOperation(snapshot: Snapshot, operation: PendingOperation):
         : snapshot;
     }
     case 'purchaseItem': {
-      // `only` diz o que a pessoa mudou ("peguei" ou o preço); o resto fica como está, para o toque de uma pessoa não
-      // apagar o preço que outra digitou. Na linha que nasce aqui, o que ela não mexeu entra neutro, como no servidor.
+      // `only` diz o que a pessoa mudou ("peguei", o preço ou a quantidade); o resto fica como está, para o toque de
+      // uma pessoa não apagar o preço que outra digitou. Na linha que nasce aqui, o que ela não mexeu entra neutro, como
+      // no servidor.
       const current = snapshot.purchaseItems.get(id);
       const only = body['only'];
       const kept = current && !current.deleted ? current : null;
+      const keepsPrice = only === 'picked' || only === 'quantity';
+      const keepsPick = only === 'price' || only === 'quantity';
       // A promoção anda com o preço: muda junto com ele e some quando ele some (como no servidor).
-      const unitPrice =
-        only === 'picked'
-          ? (kept?.unitPrice ?? null)
-          : ((body['unitPrice'] as number | undefined) ?? null);
-      const promo =
-        only === 'picked'
-          ? { regularPrice: kept?.regularPrice ?? null, promoNote: kept?.promoNote ?? null }
-          : {
-              regularPrice: (body['regularPrice'] as number | undefined) ?? null,
-              promoNote: String(body['promoNote'] ?? '').trim() || null,
-            };
+      const unitPrice = keepsPrice
+        ? (kept?.unitPrice ?? null)
+        : ((body['unitPrice'] as number | undefined) ?? null);
+      const promo = keepsPrice
+        ? { regularPrice: kept?.regularPrice ?? null, promoNote: kept?.promoNote ?? null }
+        : {
+            regularPrice: (body['regularPrice'] as number | undefined) ?? null,
+            promoNote: String(body['promoNote'] ?? '').trim() || null,
+          };
       return withEntity(snapshot, 'purchaseItem', {
         id,
         purchaseId: operation.purchaseId ?? '',
         productId: String(body['productId']),
-        quantity: only && kept ? kept.quantity : Number(body['quantity'] ?? 1),
+        quantity:
+          only && only !== 'quantity' && kept ? kept.quantity : Number(body['quantity'] ?? 1),
         unitPrice,
         regularPrice: unitPrice === null ? null : promo.regularPrice,
         promoNote: unitPrice === null ? null : promo.promoNote,
-        picked: only === 'price' ? (kept?.picked ?? false) : body['picked'] === true,
+        picked: keepsPick ? (kept?.picked ?? false) : body['picked'] === true,
         deleted: body['deleted'] === true,
       });
     }

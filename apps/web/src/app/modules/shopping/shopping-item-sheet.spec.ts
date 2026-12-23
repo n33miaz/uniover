@@ -146,6 +146,62 @@ describe('Compras: the item sheet', () => {
     });
   });
 
+  describe('fields nobody touched', () => {
+    const priced = { productId: 'milk', quantity: 2, unitPrice: 5.49, picked: false };
+
+    it('saves only the quantity when the price arrived with the sheet open', async () => {
+      await openMarketSheet();
+      await news('purchaseItem', row().lineId!, priced);
+
+      type('#shopping-sheet-quantity', '3');
+      await save();
+
+      expect(row()).toMatchObject({ quantity: 3, unitPrice: 5.49 });
+    });
+
+    it('saves only the price when the quantity arrived with the sheet open', async () => {
+      await openMarketSheet();
+      await news('purchaseItem', row().lineId!, { ...priced, unitPrice: null, quantity: 6 });
+
+      type('#shopping-sheet-price', '7,30');
+      await save();
+
+      expect(row()).toMatchObject({ quantity: 6, unitPrice: 7.3 });
+    });
+
+    it('saves nothing when nothing was touched', async () => {
+      await openMarketSheet();
+      await news('purchaseItem', row().lineId!, { ...priced, quantity: 6 });
+
+      await save();
+
+      expect(row()).toMatchObject({ quantity: 6, unitPrice: 5.49 });
+      expect(dialog().hasAttribute('open')).toBe(false);
+    });
+
+    it('still clears a price the person erased', async () => {
+      await openMarketSheet();
+      await save();
+      await news('purchaseItem', row().lineId!, priced);
+      await click('button.price');
+
+      type('#shopping-sheet-price', '');
+      await save();
+
+      expect(row()).toMatchObject({ quantity: 2, unitPrice: null });
+    });
+
+    it('keeps the list quantity that arrived with the sheet open', async () => {
+      await mount(ShoppingListPage);
+      await click('button.open');
+      await news('listItem', 'li-milk', { productId: 'milk', quantity: 6, needed: true });
+
+      await save();
+
+      expect(store.snapshot().listItems.get('li-milk')).toMatchObject({ quantity: 6 });
+    });
+  });
+
   describe('a promotion without a regular price', () => {
     it('keeps the promotion of a line when only the quantity changes', async () => {
       await mount(ShoppingMarketPage);

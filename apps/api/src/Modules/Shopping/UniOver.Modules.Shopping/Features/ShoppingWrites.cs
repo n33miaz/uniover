@@ -501,7 +501,7 @@ internal static class ShoppingWrites
                 }
 
                 // Dois aparelhos puseram o mesmo produto na lista: fica um item só. "Precisa" vence, vale a maior quantidade.
-                twin.Needed |= request.Needed;
+                twin.Needed |= request.Only != ChangedFields.Quantity && request.Needed;
                 twin.Quantity = Math.Max(twin.Quantity, request.Quantity);
                 twin.Note = ShoppingRules.Prefer(twin.Note, note);
                 twin.UpdatedAt = scope.Now;
@@ -510,8 +510,9 @@ internal static class ShoppingWrites
                 return WriteStep.Done(TypedResults.Ok(twin.ToResponse()));
             }
 
-            // Num item que já existe, o toque em "precisa" ou "já tenho" não regrava o resto com o que o aparelho tinha.
-            var whole = item is null || item.DeletedAt is not null || request.Only != ChangedFields.Needed;
+            // Num item que já existe, o toque em "precisa" ou "já tenho" não regrava o resto com o que o aparelho tinha,
+            // e a quantidade nova não traz de volta o que outra pessoa tirou da lista.
+            var fresh = item is null || item.DeletedAt is not null;
             if (item is null)
             {
                 item = new ShoppingListItem { Id = id, GroupId = scope.GroupId, CreatedAt = scope.Now };
@@ -519,13 +520,21 @@ internal static class ShoppingWrites
             }
 
             item.ProductId = productId;
-            if (whole)
+            if (fresh || request.Only != ChangedFields.Needed)
             {
                 item.Quantity = request.Quantity;
+            }
+
+            if (fresh || request.Only is not (ChangedFields.Needed or ChangedFields.Quantity))
+            {
                 item.Note = note;
             }
 
-            item.Needed = request.Needed;
+            if (fresh || request.Only != ChangedFields.Quantity)
+            {
+                item.Needed = request.Needed;
+            }
+
             item.DeletedAt = null;
             item.UpdatedAt = scope.Now;
             scope.Change(ChangeTypes.ListItem, id, item.ToResponse());
@@ -782,8 +791,8 @@ internal static class ShoppingWrites
             }
 
             // A promoção só faz sentido junto do preço pago e acima dele. Vale só quando o pedido grava o preço: o toque
-            // em "peguei" leva a linha como estava e não é recusado por ela.
-            if (request.Only != ChangedFields.Picked && request.RegularPrice is { } regular)
+            // em "peguei" e a quantidade levam a linha como estava e não são recusados por ela.
+            if (request.Only is not (ChangedFields.Picked or ChangedFields.Quantity) && request.RegularPrice is { } regular)
             {
                 if (request.UnitPrice is not { } paid)
                 {
@@ -855,8 +864,8 @@ internal static class ShoppingWrites
             // O relógio do aparelho só decide entre dois preços, descontada a diferença para o do servidor, e nunca vale à
             // frente dele.
             var at = ShoppingRules.ChangedAt(request.At, request.SentAt, scope.Now);
-            var picks = request.Only != ChangedFields.Price;
-            var prices = request.Only != ChangedFields.Picked;
+            var picks = request.Only is not (ChangedFields.Price or ChangedFields.Quantity);
+            var prices = request.Only is not (ChangedFields.Picked or ChangedFields.Quantity);
 
             var twin = await db.PurchaseItems.SingleOrDefaultAsync(
                 x => x.PurchaseId == purchaseId && x.ProductId == productId && x.DeletedAt == null && x.Id != id, ct);
@@ -899,7 +908,7 @@ internal static class ShoppingWrites
             }
 
             item.ProductId = productId;
-            if (fresh || request.Only is null)
+            if (fresh || request.Only is null or ChangedFields.Quantity)
             {
                 item.Quantity = request.Quantity;
             }
