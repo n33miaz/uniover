@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink, UrlTree } from '@angular/router';
 import { skip } from 'rxjs';
 import { problemOf } from '../../../core/auth/api-problem';
 import { AuthLayout } from '../../../core/auth/auth-layout';
@@ -8,23 +8,20 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { SessionState } from '../../../core/session/session-state';
 import { TvSelection } from '../data/tv-selection';
 import { TvShareApi } from '../data/tv-share-api';
+import { SHARE_JOIN_PATH, TvShareSecret } from '../data/tv-share-secret';
 
 /** A forma do segredo do link (Base64Url de 32 bytes, como o servidor o gera). */
 const SHARE_SECRET = /^[A-Za-z0-9_-]{20,64}$/;
 
-/** O endereço da tela, sempre sem o segredo: é o que fica no histórico e o que vai no `next` do login. */
-export const SHARE_JOIN_PATH = '/tv/convite';
-
-/** Onde o segredo espera enquanto a pessoa entra (só nesta aba; apagado com a resposta definitiva). */
-export const SHARE_SECRET_KEY = 'uniover.tv.share';
-
-type JoinState = 'opening' | 'ask' | 'joining' | 'invalid' | 'forbidden' | 'offline' | 'failed';
+type JoinState =
+  'opening' | 'ask' | 'joining' | 'missing' | 'invalid' | 'forbidden' | 'offline' | 'failed';
 
 /**
  * A entrada pelo link que compartilha uma TV (`/tv/convite#segredo`). Fica fora da casca e sem guarda, como o convite das
- * Compras: antes de qualquer navegação a tela guarda o segredo nesta aba e tira o fragmento do endereço e do histórico, e
- * sem sessão manda para o login com `next=/tv/convite`. O link vale uma vez, então nada é aceito sem o toque no botão. Toda
- * recusa do link tem o mesmo texto; só a conta sem o módulo da TV tem o dela.
+ * Compras: antes de qualquer navegação a tela guarda o segredo na memória (`TvShareSecret`) e tira o fragmento do endereço e
+ * do histórico, e sem sessão manda para o login com `next=/tv/convite`. O link vale uma vez, então nada é aceito sem o toque
+ * no botão. Toda recusa do link tem o mesmo texto; só a conta sem o módulo da TV tem o dela. Sem segredo (a página foi
+ * recarregada no caminho) a tela pede para abrir o link de novo: ele não foi gasto.
  */
 @Component({
   selector: 'app-tv-share-join-page',
@@ -62,6 +59,11 @@ type JoinState = 'opening' | 'ask' | 'joining' | 'invalid' | 'forbidden' | 'offl
         }
         @case ('joining') {
           <p class="text" role="status" i18n="@@tv.join.joining">Aceitando…</p>
+        }
+        @case ('missing') {
+          <p class="ui-notice warn" role="alert" i18n="@@tv.join.missing">
+            O convite se perdeu no caminho. Abra o link de novo.
+          </p>
         }
         @case ('invalid') {
           <p class="ui-notice warn" role="alert" i18n="@@tv.join.invalid">
@@ -118,8 +120,7 @@ export class ShareJoinPage {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly state = signal<JoinState>('opening');
-  /** Só em memória, para o botão: nunca na tela. */
-  #secret: string | null = null;
+  private readonly secret = inject(TvShareSecret);
   /** A tentativa atual: a resposta de uma anterior (de outro link, por exemplo) não mexe mais na tela nem no segredo. */
   #attempt = 0;
 
@@ -133,7 +134,9 @@ export class ShareJoinPage {
 
   private open(fragment: string | null): void {
     // Tudo isto antes de qualquer espera ou navegação: o segredo sai do endereço já.
-    if (fragment && SHARE_SECRET.test(fragment)) stash(fragment);
+    const malformed = !!fragment && !SHARE_SECRET.test(fragment);
+    if (malformed) this.secret.forget();
+    else if (fragment) this.secret.keep(fragment);
     if (fragment !== null || location.pathname !== SHARE_JOIN_PATH || location.search) {
       history.replaceState(null, '', SHARE_JOIN_PATH);
     }
@@ -142,52 +145,61 @@ export class ShareJoinPage {
       fragment !== null
         ? this.router.navigateByUrl(SHARE_JOIN_PATH, { replaceUrl: true }).catch(() => false)
         : Promise.resolve(true);
-    void this.start(forgotten);
+    void this.start(forgotten, malformed);
   }
 
-  private async start(forgotten: Promise<unknown>): Promise<void> {
+  private async start(forgotten: Promise<unknown>, malformed: boolean): Promise<void> {
     const attempt = ++this.#attempt;
     this.state.set('opening');
     await forgotten;
     await this.auth.init();
     if (attempt !== this.#attempt) return;
     if (this.auth.status() === 'anonymous') {
-      await this.goToLogin();
+      await this.goThrough(this.auth.loginUrlTree(SHARE_JOIN_PATH), attempt);
       return;
     }
-    // Conta nova: a pergunta do nome vem antes, e volta para cá (o segredo continua guardado nesta aba).
+    // Conta nova: a pergunta do nome vem antes, e volta para cá (o segredo continua na memória).
     await this.auth.ensureUser();
     if (attempt !== this.#attempt) return;
     if (this.session.needsWelcome()) {
-      await this.router.navigateByUrl(this.auth.welcomeUrlTree(SHARE_JOIN_PATH), {
-        replaceUrl: true,
-      });
+      await this.goThrough(this.auth.welcomeUrlTree(SHARE_JOIN_PATH), attempt);
       return;
     }
-    this.#secret = stashed();
-    this.state.set(this.#secret ? 'ask' : 'invalid');
+    this.state.set(this.secret.read() ? 'ask' : malformed ? 'invalid' : 'missing');
   }
 
-  private goToLogin(): Promise<boolean> {
-    return this.router.navigateByUrl(this.auth.loginUrlTree(SHARE_JOIN_PATH), { replaceUrl: true });
+  /**
+   * Vai para a entrada ou para a pergunta do nome, que voltam para cá. Se a tela não abre (a casca é de uma versão antiga),
+   * solta o segredo: ele seguraria a recarga que conserta isso, e a pessoa ficaria presa em "Abrindo…".
+   */
+  private async goThrough(screen: UrlTree, attempt: number): Promise<void> {
+    try {
+      // Cancelada não é falha: a própria sessão, ao acabar, também leva ao login, e o segredo segue valendo.
+      await this.router.navigateByUrl(screen, { replaceUrl: true });
+    } catch {
+      if (attempt !== this.#attempt) return;
+      this.secret.forget();
+      this.state.set('missing');
+    }
   }
 
   protected async accept(): Promise<void> {
-    const secret = this.#secret;
+    const secret = this.secret.read();
     if (!secret || this.state() === 'joining') return;
     const attempt = ++this.#attempt;
     this.state.set('joining');
     try {
       const { tvId } = await this.api.accept(secret);
       if (attempt !== this.#attempt) return;
-      forget();
+      this.secret.forget();
       this.selection.prefer(tvId);
       await this.router.navigateByUrl('/tv', { replaceUrl: true });
     } catch (error) {
       if (attempt !== this.#attempt) return;
       const problem = problemOf(error);
-      // A sessão acabou no meio: o segredo segue guardado nesta aba e vale na volta do login.
-      if (problem?.status === 401 && this.auth.status() === 'anonymous') await this.goToLogin();
+      // A sessão acabou no meio: o segredo segue na memória e vale na volta do login.
+      if (problem?.status === 401 && this.auth.status() === 'anonymous')
+        await this.goThrough(this.auth.loginUrlTree(SHARE_JOIN_PATH), attempt);
       else if (problem?.isNetwork) this.state.set('offline');
       else if (problem?.status === 410) this.refuse('invalid');
       else if (problem?.status === 403) this.refuse('forbidden');
@@ -196,33 +208,7 @@ export class ShareJoinPage {
   }
 
   private refuse(state: JoinState): void {
-    forget();
-    this.#secret = null;
+    this.secret.forget();
     this.state.set(state);
-  }
-}
-
-function stash(secret: string): void {
-  try {
-    sessionStorage.setItem(SHARE_SECRET_KEY, secret);
-  } catch {
-    // Sem armazenamento (aba privada restrita) o link não atravessa o login: a tela diz que ele não vale.
-  }
-}
-
-function stashed(): string | null {
-  try {
-    const secret = sessionStorage.getItem(SHARE_SECRET_KEY);
-    return secret && SHARE_SECRET.test(secret) ? secret : null;
-  } catch {
-    return null;
-  }
-}
-
-function forget(): void {
-  try {
-    sessionStorage.removeItem(SHARE_SECRET_KEY);
-  } catch {
-    // Sem armazenamento não há o que apagar.
   }
 }

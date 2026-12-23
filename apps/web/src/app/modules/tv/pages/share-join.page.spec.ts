@@ -8,7 +8,8 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { SessionState } from '../../../core/session/session-state';
 import { TvSelection } from '../data/tv-selection';
 import { TvShareApi } from '../data/tv-share-api';
-import { SHARE_JOIN_PATH, SHARE_SECRET_KEY, ShareJoinPage } from './share-join.page';
+import { SHARE_JOIN_PATH, TvShareSecret } from '../data/tv-share-secret';
+import { ShareJoinPage } from './share-join.page';
 
 @Component({ template: '' })
 class Blank {}
@@ -21,6 +22,7 @@ describe('ShareJoinPage', () => {
   let outcome: unknown;
   let status: 'anonymous' | 'authenticated';
   let welcome: boolean;
+  let signIn: string;
   let harness: RouterTestingHarness;
   const prefer = vi.fn();
 
@@ -40,6 +42,7 @@ describe('ShareJoinPage', () => {
           { path: 'tv/convite', component: ShareJoinPage },
           { path: 'tv', component: Blank },
           { path: 'entrar', component: Blank },
+          { path: 'entrar-cancelado', component: Blank, canActivate: [() => false] },
           { path: 'boas-vindas', component: Blank },
           { path: '', component: Blank },
         ]),
@@ -64,7 +67,7 @@ describe('ShareJoinPage', () => {
               init: async () => undefined,
               ensureUser: async () => undefined,
               status: () => status,
-              loginUrlTree: tree('/entrar') as (next: string) => UrlTree,
+              loginUrlTree: tree(signIn) as (next: string) => UrlTree,
               welcomeUrlTree: tree('/boas-vindas') as (next: string) => UrlTree,
             };
           },
@@ -82,17 +85,24 @@ describe('ShareJoinPage', () => {
     return settle();
   };
   const url = () => TestBed.inject(Router).url;
-  const stored = () => sessionStorage.getItem(SHARE_SECRET_KEY);
+  const kept = () => TestBed.inject(TvShareSecret).read();
 
   beforeEach(() => {
     sent = [];
     outcome = null;
     status = 'authenticated';
     welcome = false;
+    signIn = '/entrar';
     prefer.mockReset();
     sessionStorage.clear();
+    localStorage.clear();
   });
-  afterEach(() => sessionStorage.clear());
+  // Nenhum caminho da tela deixa o segredo no armazenamento do navegador.
+  afterEach(() => {
+    const saved = JSON.stringify([{ ...sessionStorage }, { ...localStorage }]);
+    expect(saved).not.toContain(SECRET);
+    expect(saved).not.toContain(OTHER);
+  });
 
   it('has its route before the shell and with no guard to see the secret', async () => {
     const index = routes.findIndex((route) => route.path === 'tv/convite');
@@ -110,15 +120,15 @@ describe('ShareJoinPage', () => {
     await accept(root);
     expect(sent).toEqual([SECRET]);
     expect(prefer).toHaveBeenCalledWith('t9');
-    expect(stored()).toBeNull();
+    expect(kept()).toBeNull();
     expect(url()).toBe('/tv');
   });
 
-  it('keeps the secret in this tab through the sign-in, never in the address', async () => {
+  it('keeps the secret in memory through the sign-in, never in the address', async () => {
     status = 'anonymous';
     await open(`/tv/convite#${SECRET}`);
     expect(url()).toBe('/entrar?next=%2Ftv%2Fconvite');
-    expect(stored()).toBe(SECRET);
+    expect(kept()).toBe(SECRET);
     expect(sent).toEqual([]);
   });
 
@@ -126,13 +136,39 @@ describe('ShareJoinPage', () => {
     welcome = true;
     await open(`/tv/convite#${SECRET}`);
     expect(url()).toBe('/boas-vindas?next=%2Ftv%2Fconvite');
-    expect(stored()).toBe(SECRET);
+    expect(kept()).toBe(SECRET);
   });
 
   it('back from the sign-in it accepts with the kept secret', async () => {
-    sessionStorage.setItem(SHARE_SECRET_KEY, SECRET);
-    await accept(await open('/tv/convite'));
+    status = 'anonymous';
+    await open(`/tv/convite#${SECRET}`);
+    status = 'authenticated';
+    await TestBed.inject(Router).navigateByUrl('/tv/convite');
+    await accept(await settle());
     expect(sent).toEqual([SECRET]);
+  });
+
+  it('after a page reload it asks to open the link again', async () => {
+    const root = await open('/tv/convite');
+    expect(root.textContent).toContain('Abra o link de novo');
+    expect(root.querySelector('button')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('keeps the secret when another redirect to the sign-in overtakes its own', async () => {
+    status = 'anonymous';
+    signIn = '/entrar-cancelado';
+    await open(`/tv/convite#${SECRET}`);
+    expect(url()).toBe(SHARE_JOIN_PATH);
+    expect(kept()).toBe(SECRET);
+  });
+
+  it('lets go of the secret when the sign-in screen cannot open', async () => {
+    status = 'anonymous';
+    signIn = '/nao-abre';
+    const root = await open(`/tv/convite#${SECRET}`);
+    expect(root.textContent).toContain('Abra o link de novo');
+    expect(kept()).toBeNull();
   });
 
   it('a new link opened in the same tab replaces the previous one', async () => {
@@ -147,11 +183,11 @@ describe('ShareJoinPage', () => {
     [new ApiProblem(403, 'forbidden', 'x'), 'ainda não usa a TV', null],
     [networkProblem(), 'Sem sinal', SECRET],
     [new ApiProblem(429, 'rate-limited', 'x'), 'Não deu certo', SECRET],
-  ])('explains a refusal plainly (%s)', async (problem, text, kept) => {
+  ])('explains a refusal plainly (%s)', async (problem, text, left) => {
     outcome = problem;
     const root = await accept(await open(`/tv/convite#${SECRET}`));
     expect(root.textContent).toContain(text);
-    expect(stored()).toBe(kept);
+    expect(kept()).toBe(left);
     expect(url()).toBe(SHARE_JOIN_PATH);
   });
 
@@ -160,7 +196,7 @@ describe('ShareJoinPage', () => {
     expect(root.textContent).toContain('não vale mais');
     expect(root.querySelector('button')).toBeNull();
     expect(url()).toBe(SHARE_JOIN_PATH);
-    expect(stored()).toBeNull();
+    expect(kept()).toBeNull();
     expect(sent).toEqual([]);
   });
 });
