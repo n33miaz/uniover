@@ -25,6 +25,15 @@ describe('client-env', () => {
     ).toBe('pc');
   });
 
+  it.each([
+    [1, 'pc'],
+    [2, 'ipad'],
+  ])('classifies a MacIntel device with %i touch points as %s', (maxTouchPoints, expected) => {
+    expect(clientPlatform({ userAgent: IPAD_AS_MAC, platform: 'MacIntel', maxTouchPoints })).toBe(
+      expected,
+    );
+  });
+
   it('reports the installed app on iOS through navigator.standalone', () => {
     expect(clientEnvHeaderValue({ userAgent: IPHONE, standalone: true })).toBe('iphone;standalone');
     expect(clientEnvHeaderValue({ userAgent: IPHONE, standalone: false })).toBe('iphone;browser');
