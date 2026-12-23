@@ -17,6 +17,8 @@ contínuo levava 11,9 min do push ao fim, quase metade esperando o CI; em 15/12,
 - No modo contínuo, o `migrate` gera os bundles enquanto o CI roda e espera o `ci-ok` antes de tocar o banco; o `deploy` reconfere antes do
   hook. Vale como prova um CI verde de PR do próprio repositório sobre a mesma árvore git e com o mesmo `ci.yml`; uma
   execução de push vermelha sempre vence. Sem migration nova desde o último `migrate` verde, não há bundles.
+- Uma execução só atesta uma árvore quando o próprio commit de cabeça dela tem essa árvore. Custo: um PR atrás da
+  `develop` não serve de prova, e o deploy espera a execução de push.
 - As migrations seguem antes do código novo, e a fila de produção não cancela execuções. Um push que já não é a ponta,
   quando a ponta tem a própria execução, para verde no `gate`.
 - A imagem retém os arquivos com hash do build no ar, lidos do `sw.js`, para uma aba aberta não perder rotas.

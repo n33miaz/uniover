@@ -30,7 +30,8 @@
 # at that run's head commit is the same blob as at HEAD_SHA (a pull request that edits it could upload a forged
 # artifact name) and the latest attempt of that run's ci-ok is green. A push run of HEAD_SHA that completed red always
 # wins: the deploy fails. The API does not tell which test merge commit a run used, hence the head commit: a pull request
-# with an older WORKFLOW file than HEAD_SHA is no proof and the deploy waits for the push run.
+# with an older WORKFLOW file than HEAD_SHA is no proof and the deploy waits for the push run. A run vouches for a tree
+# only when its own head commit has that tree.
 #
 # Push run that ended without a finished ci-ok (it may have no job at all): its own conclusion decides.
 #   - replaced by a newer commit while it waited (`cancelled`, see "Superseded run"): it proves nothing against the
@@ -117,7 +118,7 @@ workflow_blob() {
 # The artifact name is chosen by the workflow file the run executed, which a pull request can change: the run only
 # vouches for the tree when the workflow file at its head commit is the same blob as at HEAD_SHA.
 tested_tree_run() {
-  local ids id owner run_head head_blob
+  local ids id owner run_head head_blob run_tree
   head_blob=$(workflow_blob "$sha")
   [[ "$head_blob" =~ ^[0-9a-f]{40}$ ]] || return 0
   ids=$(gh api "repos/$repo/actions/artifacts?name=${artifact_prefix}${tree}&per_page=100" |
@@ -130,6 +131,8 @@ tested_tree_run() {
     [ "${owner%% *}" = same-repo ] || continue
     run_head="${owner#same-repo }"
     [ "$(workflow_blob "$run_head")" = "$head_blob" ] || continue
+    run_tree=$(gh api "repos/$repo/git/commits/$run_head" | jq -r '.tree.sha // empty' | tr -d '\r') || continue
+    [[ "$run_tree" =~ ^[0-9a-f]{40}$ ]] && [ "$run_tree" = "$tree" ] || continue
     if [ "$(check_state "$id" 2>/dev/null || true)" = "completed success" ]; then
       echo "$id"
       return 0

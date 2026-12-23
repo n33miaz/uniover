@@ -41,6 +41,11 @@ gh() {
       ;;
     # Tree reuse: FAKE_TREE is the tree of HEAD_SHA (empty = API error), FAKE_ARTIFACTS the artifact search (empty =
     # API error), FAKE_RUN20 and FAKE_JOBS20 the run 20 that uploaded the artifact and its jobs.
+    # The tree of the head commit of run 20 (FAKE_RUN_TREE); empty = API error.
+    repos/*/git/commits/aaa)
+      [ -n "${FAKE_RUN_TREE:-}" ] || return 1
+      printf '{"sha":"aaa","tree":{"sha":"%s"}}\n' "$FAKE_RUN_TREE"
+      ;;
     repos/*/git/commits/*)
       [ -n "${FAKE_TREE:-}" ] || return 1
       printf '{"sha":"%s","tree":{"sha":"%s"}}\n' "${2##*/}" "$FAKE_TREE"
@@ -186,7 +191,7 @@ reuse() {
   done
   : > "$work/log"
   status=0
-  FAKE_TREE="${R_TREE-$tree_sha}" FAKE_ARTIFACTS="${R_ARTIFACTS-$(artifact false 1)}" \
+  FAKE_TREE="${R_TREE-$tree_sha}" FAKE_RUN_TREE="${R_RUN_TREE-$tree_sha}" FAKE_ARTIFACTS="${R_ARTIFACTS-$(artifact false 1)}" \
     FAKE_RUN20="${R_RUN-$(pr_run .github/workflows/ci.yml owner/repo)}" FAKE_JOBS20="${R_JOBS-$success}" \
     FAKE_BLOB_HEAD="${R_BLOB_HEAD-$ci_blob}" FAKE_BLOB_RUN="${R_BLOB_RUN-$ci_blob}" \
     FAKE_LOG="$work/log" FAKE_STATES="$work/states" GH_REPO=owner/repo HEAD_SHA=abc123def456 GH_BRANCH=develop \
@@ -230,6 +235,9 @@ else
   sed 's/^/       /' "$work/log"
   failures=$((failures + 1))
 fi
+R_RUN_TREE=3333333333333333333333333333333333333333 \
+  reuse 'reuse: a run whose head commit has another tree is no proof' 1 "$pending"
+R_RUN_TREE='' reuse 'reuse: an unreadable head commit of the run is no proof' 1 "$pending"
 R_BLOB_RUN='' reuse "reuse: an unreadable ci.yml of the run does not count" 1 "$pending"
 R_BLOB_HEAD='' reuse 'reuse: an unreadable ci.yml at HEAD_SHA does not count' 1 "$pending"
 R_RUN='{"id":20,"event":"pull_request","path":".github/workflows/ci.yml","repository":{"full_name":"owner/repo"},"head_repository":{"full_name":"owner/repo"}}' \
@@ -296,7 +304,7 @@ superseded() {
   (
     unset GITHUB_OUTPUT
     FAKE_TIP="${S_TIP-$new_tip}" FAKE_RUN10="${S_RUN-$run_cancelled}" ON_SUPERSEDED="${S_ON-stop}" WAIT_CI="${S_WAIT-on}" \
-      FAKE_TREE="$tree_sha" FAKE_ARTIFACTS="${S_ARTIFACTS-}" FAKE_RUN20="$(pr_run .github/workflows/ci.yml owner/repo)" \
+      FAKE_TREE="$tree_sha" FAKE_RUN_TREE="$tree_sha" FAKE_ARTIFACTS="${S_ARTIFACTS-}" FAKE_RUN20="$(pr_run .github/workflows/ci.yml owner/repo)" \
       FAKE_JOBS20="$success" FAKE_BLOB_HEAD="$ci_blob" FAKE_BLOB_RUN="$ci_blob" FAKE_LOG="$work/log" \
       FAKE_STATES="$work/states" GH_REPO=owner/repo HEAD_SHA="${S_SHA-abc123def456}" GH_BRANCH=develop POLL_SECONDS=0 \
       TIMEOUT_MINUTES=0 bash "$script"
