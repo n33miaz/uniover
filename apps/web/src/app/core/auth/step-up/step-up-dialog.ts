@@ -23,6 +23,10 @@ export function actionLabel(action: string | null): string {
       return $localize`:@@auth.step-up.action.passkey-remove:remover uma passkey`;
     case 'identity.guest-invite':
       return $localize`:@@auth.step-up.action.guest-invite:criar um convite de convidado`;
+    case 'identity.household-invite':
+      return $localize`:@@auth.step-up.action.household-invite:criar um convite para a família`;
+    case 'identity.household-manage':
+      return $localize`:@@auth.step-up.action.household-manage:mudar ou apagar a família`;
     case 'identity.password-change':
       return $localize`:@@auth.step-up.action.password-change:trocar a senha`;
     case 'devices.agent-maintenance':
