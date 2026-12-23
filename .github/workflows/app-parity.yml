@@ -1,0 +1,108 @@
+name: Android app parity
+
+# Opens the published `uniover-app.apk` in an Android emulator and the site in a mobile browser with the same viewport,
+# and fails when they show different things. Signed-out pages only, read-only requests. See apps/mobile/parity/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Site address (empty = the one built into the app)
+        default: ''
+      apk_tag:
+        description: Release that holds the APK
+        default: app-android-preview
+      api_level:
+        description: Android API level of the emulator
+        default: '37.0'
+      retries:
+        description: Extra attempts after a difference
+        default: '1'
+      box_tolerance:
+        description: Accepted difference of a landmark box, in px
+        default: '2'
+      screenshot_threshold:
+        description: Share of different pixels (0 to 1) that is pointed out in the report
+        default: '0.2'
+      sabotage:
+        description: Open other pages in the browser, to prove that the check fails
+        type: boolean
+        default: false
+  schedule:
+    - cron: "40 7 * * *"
+  # Runs only from the default branch, after a new APK was published.
+  workflow_run:
+    workflows: [Android app]
+    types: [completed]
+    branches: [develop]
+  pull_request:
+    paths:
+      - 'apps/mobile/parity/**'
+      - '.github/workflows/app-parity.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-parity-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  parity:
+    name: app parity
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Download the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.apk_tag || 'app-android-preview' }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/apk"
+          cd "$RUNNER_TEMP/apk"
+          gh release download "$TAG" --pattern uniover-app.apk --pattern uniover-app.apk.sha256
+          sha256sum --check uniover-app.apk.sha256
+          echo "APK=$PWD/uniover-app.apk" >> "$GITHUB_ENV"
+      - name: Install and test the comparison
+        working-directory: apps/mobile/parity
+        run: |
+          npm ci
+          npm test
+          npx playwright install --with-deps --only-shell chromium
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compare the app with the site
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          BASE: ${{ inputs.base }}
+          RETRIES: ${{ inputs.retries || '1' }}
+          BOX_TOLERANCE: ${{ inputs.box_tolerance || '2' }}
+          SCREENSHOT_THRESHOLD: ${{ inputs.screenshot_threshold || '0.2' }}
+          SABOTAGE: ${{ inputs.sabotage || 'false' }}
+        with:
+          api-level: ${{ inputs.api_level || '37.0' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          working-directory: apps/mobile/parity
+          script: bash emulator.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: app-parity
+          path: apps/mobile/parity/results
+          if-no-files-found: ignore
+          retention-days: 14
