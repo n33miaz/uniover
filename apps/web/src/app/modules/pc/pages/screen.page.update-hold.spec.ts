@@ -13,7 +13,11 @@ describe('ScreenPage and app updates', () => {
       providers: [
         {
           provide: DirectChannel,
-          useValue: { pcSessionId: signal('pc-session'), pcOfferRefusal: signal(null) },
+          useValue: {
+            pcSessionId: signal('pc-session'),
+            pcOfferRefusal: signal(null),
+            renewing: signal(false),
+          },
         },
         { provide: PcStore, useValue: createFakePcStore() },
       ],

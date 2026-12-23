@@ -302,11 +302,10 @@ describe('PcDirect opening', () => {
     expect(connections).toHaveLength(1);
   });
 
-  it('hiding the page closes the channel with a keepalive close', async () => {
+  it('leaving the page closes the channel with a keepalive close', async () => {
     const { direct, connections, signaling } = setup();
     await openChannel(direct, connections);
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('pagehide'));
 
     expect(direct.mode()).toBe('cloud');
     expect(signaling.close).toHaveBeenCalledWith('s1', true);
@@ -347,8 +346,9 @@ describe('PcDirect bye (the reason the app closes, said to the agent)', () => {
     expect(pointer.readyState).toBe('closed');
   });
 
-  it('hiding the page says `hidden`', async () => {
+  it('hiding the page with something held on the PC says `hidden`', async () => {
     const { direct, connections } = setup();
+    direct.setBusyProbe(() => true);
     const { input } = await openChannel(direct, connections);
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     document.dispatchEvent(new Event('visibilitychange'));
@@ -484,9 +484,16 @@ describe('PcDirect bye (the reason the app closes, said to the agent)', () => {
     await vi.advanceTimersByTimeAsync(10);
     first.channel('input').receive({ k: 'ready', life: 50 });
     await vi.advanceTimersByTimeAsync(10 + 22_000);
-
-    expect(byes(first.channel('input'))).toEqual([{ k: 'bye', r: 'renew' }]);
     expect(connections).toHaveLength(2);
+    expect(byes(first.channel('input'))).toEqual([]);
+
+    const next = connections[1]!;
+    next.channel('pointer').open();
+    next.channel('input').open();
+    await vi.advanceTimersByTimeAsync(10);
+    next.channel('input').receive({ k: 'ready', life: 600 });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(byes(first.channel('input'))).toEqual([{ k: 'bye', r: 'renew' }]);
   });
 });
 
@@ -1024,7 +1031,14 @@ describe('PcDirect clock and lifetime', () => {
 
     await vi.advanceTimersByTimeAsync(19_000);
     expect(connections).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(3_000 + BYE_FLUSH_MS);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(first.closed).toBe(false);
+    const next = connections[1]!;
+    next.channel('pointer').open();
+    next.channel('input').open();
+    await vi.advanceTimersByTimeAsync(10);
+    next.channel('input').receive({ k: 'ready', life: 600 });
+    await vi.advanceTimersByTimeAsync(10 + BYE_FLUSH_MS);
 
     expect(first.closed).toBe(true);
     expect(signaling.close).toHaveBeenCalledWith('s1', false);

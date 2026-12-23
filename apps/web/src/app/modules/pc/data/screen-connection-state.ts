@@ -10,6 +10,13 @@ import type {
 
 export const START_TIMEOUT_MS = 20_000;
 export const RENEW_MS = 75_000;
+/** Wait before another renewal: after one that failed with the session in use still alive, or with a finger on the image. */
+export const RENEW_RETRY_MS = 3_000;
+export const RENEW_TOUCH_WAIT_MS = 1_000;
+/** How many times a touch in progress postpones the renewal: the PC ends the session at 90 s. */
+export const RENEW_TOUCH_WAITS = 10;
+/** How long the last image may wait for the new session once the one in use ended, before the page says it reconnects. */
+export const RENEW_SWAP_LIMIT_MS = 8_000;
 export const MAX_WIDTH = 1280;
 export const MIN_WIDTH = 128;
 /**
@@ -27,6 +34,8 @@ export const LOCKED_RETRY_LIMIT_MS = 10 * 60_000;
 export const RECONNECT_DELAYS_MS: readonly number[] = [500, 1_000, 2_000, 4_000, 8_000, 15_000];
 /** Attempts in a row without a frame after which the page stops and offers the manual reconnect. */
 export const RECONNECT_FALLBACK_AFTER = 8;
+/** How long a tap refused by a session being replaced waits for the new one before it is given up. */
+export const TAP_RESEND_LIMIT_MS = 3_000;
 /** How long a hidden page keeps the screen session (frames paused) before closing it; back sooner, nothing reopens. */
 export const HIDDEN_GRACE_MS = 30_000;
 
@@ -47,6 +56,10 @@ export interface ScreenLink {
   readonly parentSessionId: string;
   sessionId: string | null;
   painting: boolean;
+  /** The PC ended it while its replacement opens: the last image stays. */
+  ended?: boolean;
+  /** Renewals postponed by a touch in progress. */
+  touchWaits?: number;
   requested?: { readonly view: ScreenFrameView; readonly width: number };
   watchdog?: ReturnType<typeof setTimeout>;
   renew?: ReturnType<typeof setTimeout>;
@@ -67,4 +80,8 @@ export class ScreenConnectionState {
   /** The page reopens the screen by itself until the Windows secure desktop goes away. */
   readonly autoResume = signal(false);
   link: ScreenLink | null = null;
+  /** The session that will replace `link`: it takes over on its first message. */
+  standby: ScreenLink | null = null;
+  /** The session already replaced, closed once the new one painted. */
+  retiring: ScreenLink | null = null;
 }

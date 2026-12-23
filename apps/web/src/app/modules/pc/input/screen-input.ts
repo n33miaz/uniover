@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, signal } from '@angular/core';
 import { DirectChannel, DirectNotSent } from '../../../core/direct/direct-channel';
 import { pcFailureOf } from '../data/pc-failure';
@@ -25,9 +26,18 @@ interface ScreenInputOptions {
   readonly hasFrame: () => boolean;
   readonly touchReady: () => boolean;
   readonly painted: () => ScreenFrameView | null;
+  /** Call before a tap; the result says, after a refusal, whether a new session took over and the tap can go once more. */
+  readonly watchRenewal: () => () => Promise<boolean>;
 }
 
 type TouchMode = 'direct' | 'pad';
+
+/** The tap never left, or the PC refused it before running it (`not_allowed`): sending it again cannot repeat it. */
+function notDelivered(error: unknown): boolean {
+  return (
+    error instanceof DirectNotSent || (error instanceof HttpErrorResponse && error.status === 400)
+  );
+}
 
 export class ScreenInput {
   readonly mode = signal<TouchMode>('direct');
@@ -67,6 +77,11 @@ export class ScreenInput {
   });
 
   constructor(private readonly options: ScreenInputOptions) {}
+
+  /** A finger is on the image. */
+  get touching(): boolean {
+    return this.touch.active || this.pad.active;
+  }
 
   toggleMode(): void {
     this.settleTouch();
@@ -190,7 +205,15 @@ export class ScreenInput {
       this.notice.set(this.noChannelText());
       return;
     }
-    this.options.direct.command('pc.tap.v1', { ...target, button, action }).then(
+    const send = () => this.options.direct.command('pc.tap.v1', { ...target, button, action });
+    const renewed = this.options.watchRenewal();
+    const whole = action === 'CLICK' || action === 'DOUBLE';
+    const sent = send().catch(async (error: unknown) => {
+      // Refused before it ran because the session was being replaced: a whole tap goes once more, in the new one.
+      if (whole && notDelivered(error) && (await renewed())) return send();
+      throw error;
+    });
+    sent.then(
       () => this.notice.set(null),
       (error: unknown) => this.notice.set(this.refusal(error)),
     );

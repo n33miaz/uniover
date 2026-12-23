@@ -27,10 +27,15 @@ import {
   HIDDEN_GRACE_MS,
   RECONNECT_DELAYS_MS,
   RECONNECT_FALLBACK_AFTER,
+  RENEW_RETRY_MS,
+  RENEW_SWAP_LIMIT_MS,
+  RENEW_TOUCH_WAITS,
+  RENEW_TOUCH_WAIT_MS,
   ScreenConnectionState,
   type ScreenFrameView,
   type ScreenLink,
   type ScreenPhase,
+  TAP_RESEND_LIMIT_MS,
 } from '../data/screen-connection-state';
 import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
@@ -359,6 +364,10 @@ export class ScreenPage {
     hasFrame: () => this.hasFrame(),
     touchReady: () => this.touchReady(),
     painted: () => this.painted(),
+    watchRenewal: () => {
+      const before = this.link;
+      return () => this.renewedSince(before);
+    },
   });
   protected readonly mode = this.screenInput.mode;
   protected readonly scrolling = this.screenInput.scrolling;
@@ -538,10 +547,17 @@ export class ScreenPage {
       // Os sinais são lidos antes de `link` (que não é sinal) para o efeito sempre registrar a dependência.
       const open = this.canOpen();
       const parent = this.direct.pcSessionId();
-      const link = this.link;
-      if (link && (!open || parent !== link.parentSessionId)) {
-        untracked(() => this.fail(link, this.unavailableCause()));
-      }
+      const renewing = this.direct.renewing();
+      const { link, standby } = this.connectionState;
+      if (!link) return;
+      const newest = standby ?? link;
+      untracked(() => {
+        if (!open) this.fail(link, this.unavailableCause());
+        // The channel was renewed (a drop leaves it without a session first): the screen follows it, keeping the image.
+        else if (parent !== newest.parentSessionId) this.followChannel(link);
+        // The renewal of the channel that explained the end of this session did not come to be.
+        else if (link.ended && !standby && !renewing) this.fail(link, 'channel-closed');
+      });
     });
     // The PC keeps one screen session per phone: while the owner's latency probe holds it, this one closes on its own terms
     // (instead of being replaced on the PC and showing a failure) and, warm, opens again when the probe ends.
@@ -615,7 +631,7 @@ export class ScreenPage {
         }
       } else if (this.link !== null) {
         clearTimeout(this.hiddenTimer);
-        if (this.phase() === 'live') this.link.loop.start();
+        if (this.phase() === 'live' && !this.link.ended) this.link.loop.start();
       } else if (this.resumePending()) {
         // The reopen waits in `resumePending` until the direct channel is ready (see the effect above).
         if (this.canOpen()) this.resumeNow();
@@ -760,9 +776,64 @@ export class ScreenPage {
     await this.session.open(this.factory, parentSessionId, preferredMonitorId);
   }
 
+  /** Opens a session behind what is on show (see `ScreenPageSession.open`). */
+  private openBehind(preferredMonitorId: number | null): void {
+    const parentSessionId = this.direct.pcSessionId();
+    if (!this.factory || !parentSessionId) return;
+    void this.session.open(this.factory, parentSessionId, preferredMonitorId, true);
+  }
+
+  /** The PC ended the session in use because its replacement is opening: the image stays, for a limited time. */
+  private holdImage(link: ScreenLink): void {
+    link.ended = true;
+    link.loop.stop();
+    clearTimeout(link.renew);
+    clearTimeout(link.watchdog);
+    const standby = this.connectionState.standby;
+    if (!standby) return;
+    clearTimeout(standby.watchdog);
+    standby.watchdog = setTimeout(() => this.lost(standby, 'start-timeout'), RENEW_SWAP_LIMIT_MS);
+  }
+
+  /** The channel under the screen was renewed, which ends the screen session on the PC: another one opens on the new channel. */
+  private followChannel(link: ScreenLink): void {
+    this.session.dropStandby();
+    if (!this.visible()) {
+      clearTimeout(this.hiddenTimer);
+      this.pauseHidden();
+      return;
+    }
+    this.openBehind(this.monitorId());
+    this.holdImage(link);
+  }
+
+  /** The session opened behind failed: with the one in use alive nobody notices, and it is tried again. */
+  private standbyFailed(cause: ScreenFailureCause): void {
+    this.session.dropStandby();
+    const link = this.link;
+    if (!link) return;
+    if (link.ended || !retryableScreenFailure(cause)) this.fail(link, cause);
+    else link.renew = setTimeout(() => this.renew(link), RENEW_RETRY_MS);
+  }
+
+  /** Whether another session took the place of `before`, waiting a moment for a renewal in progress. */
+  private async renewedSince(before: ScreenLink | null): Promise<boolean> {
+    const replacing = () =>
+      this.connectionState.standby !== null || before?.ended === true || this.direct.renewing();
+    for (let waited = 0; this.link === before && replacing(); waited += 50) {
+      if (waited >= TAP_RESEND_LIMIT_MS) return false;
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    }
+    return this.link !== null && this.link !== before;
+  }
+
   /** A sessão caiu. Bloqueada, o PC avisa e fecha: é um aviso estável, não uma falha. */
   private lost(link: ScreenLink, cause: ScreenFailureCause): void {
-    if (this.link !== link) return;
+    if (link === this.connectionState.standby) {
+      this.standbyFailed(cause);
+      return;
+    }
+    if (this.link !== link || link.ended) return;
     // Hidden, the browser or the system may cut the session it keeps: nothing failed, the return opens a new one.
     if (!this.visible()) {
       clearTimeout(this.hiddenTimer);
@@ -770,7 +841,9 @@ export class ScreenPage {
       return;
     }
     const phase = closingPhase(this.state());
-    if (phase === 'failed') this.fail(link, cause);
+    if (phase === 'failed' && (this.connectionState.standby || this.direct.renewing())) {
+      this.holdImage(link);
+    } else if (phase === 'failed') this.fail(link, cause);
     else this.finish(phase);
   }
 
@@ -783,6 +856,10 @@ export class ScreenPage {
     cause: ScreenFailureCause,
     transport: TelemetryTransport = 'direct',
   ): void {
+    if (link && link === this.connectionState.standby) {
+      this.standbyFailed(cause);
+      return;
+    }
     if (link && this.link !== link) return;
     this.lockedRetry.cancel();
     this.telemetry.record({
@@ -883,20 +960,27 @@ export class ScreenPage {
     link.loop.restart();
   }
 
-  /** Fim normal da sessão de tela (90 s): fecha esta e abre outra, em vez de esperar o PC encerrar. */
+  /** Fim normal da sessão de tela (90 s): abre outra por trás desta, que só fecha depois de a nova pintar. */
   private renew(link: ScreenLink): void {
-    if (this.link !== link) return;
+    if (this.link !== link || link.ended || this.connectionState.standby) return;
     // Hidden, there is nothing to renew for: the session closes and the return opens a new one.
     if (!this.visible()) {
       clearTimeout(this.hiddenTimer);
       this.pauseHidden();
       return;
     }
-    const preferredMonitorId = this.monitorId();
-    // The last frame stays on screen until the new session paints over it: the renewal does not show.
-    this.finish('connecting', true);
-    if (this.canOpen()) void this.open(preferredMonitorId);
-    else this.fail(null, this.unavailableCause());
+    if (!this.canOpen()) {
+      this.fail(link, this.unavailableCause());
+      return;
+    }
+    // A touch in progress ends first: the PC lets go of a drag when it changes sessions.
+    const waits = link.touchWaits ?? 0;
+    if ((this.screenInput.touching || this.direct.renewing()) && waits < RENEW_TOUCH_WAITS) {
+      link.touchWaits = waits + 1;
+      link.renew = setTimeout(() => this.renew(link), RENEW_TOUCH_WAIT_MS);
+      return;
+    }
+    this.openBehind(this.monitorId());
   }
 
   private async paint(
@@ -930,6 +1014,7 @@ export class ScreenPage {
     this.lockedRetry.cancel();
     // A frame from the new session: the reconnect is over and the next drop starts counting again.
     if (this.reconnecting() || this.reconnectAttempt > 0) this.cancelReconnect();
+    this.session.closeRetired();
     link.loop.answered(!this.active());
   }
 

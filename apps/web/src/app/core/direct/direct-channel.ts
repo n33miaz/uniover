@@ -59,6 +59,12 @@ export const POINTER_TAIL_MS = 60;
 export const RENEW_MARGIN_MS = 30_000;
 /** O canal que durou isto (ou mais) antes de cair já provou que funciona: o recuo recomeça do início. */
 export const STABLE_MS = 60_000;
+/** How long a hidden page keeps an open PC channel (the screen session it carries has the same grace); a page that goes away closes it at once. */
+export const DIRECT_HIDDEN_GRACE_MS = 30_000;
+/** Wait before another renewal after one that failed with the channel in use still alive. */
+export const RENEW_RETRY_MS = 5_000;
+/** How long the new channel may take to serve once the one in use ended: past it, this is a drop like any other. */
+export const RENEW_SWAP_LIMIT_MS = 8_000;
 /**
  * Quanto o par fica aberto depois do `bye` (o aviso do motivo ao agente): fechar a conexão na mesma hora costuma levar a
  * mensagem junto, e o agente ficaria sem saber por que o canal caiu.
@@ -278,6 +284,12 @@ interface Link {
   statusAtAnswer: PcStatus | null;
   /** O `auth` já saiu no canal de entrada: o agente tem um canal a que o `bye` se refere (e nunca o recebe como primeira mensagem). */
   authSent: boolean;
+  /** The v2 messages the agent listed in the `ready` of this channel, and the life it gave (seconds). */
+  types: ReadonlySet<string>;
+  life: number;
+  /** Rejects when this side lets the link go, so the opening does not wait for its deadlines. */
+  readonly dropped: Promise<never>;
+  readonly drop: () => void;
 }
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -462,6 +474,13 @@ export class DirectChannel {
   /** A API recusou a permissão do PC (403 `forbidden`): a abertura não se repete sozinha até `retryNow`. */
   private refused = false;
   private link: Link | null = null;
+  /** The channel that will replace the one in use (renewal): it only becomes `link` once it can serve. */
+  private standby: Link | null = null;
+  /** The channel in use ended while its replacement opens (the PC ends it when the new offer arrives). */
+  private linkEnded = false;
+  private swapTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Closes the channel when the page stays hidden longer than {@link DIRECT_HIDDEN_GRACE_MS}. */
+  private hiddenTimer: ReturnType<typeof setTimeout> | null = null;
   private attempts = 0;
   private backoffTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -474,7 +493,6 @@ export class DirectChannel {
   private pingCount = 0;
   private readonly pingSentAt = new Map<number, number>();
   private lastRtt: number | null = null;
-  private lifeSeconds = 0;
   /** As mensagens v2 que o agente deste canal listou no `ready` (vazio até ele responder, e com um agente anterior). */
   private channelTypes: ReadonlySet<string> = new Set();
   private readyWaiter: (() => void) | null = null;
@@ -513,6 +531,9 @@ export class DirectChannel {
   readonly pcOpenFailure = this.openFailure.asReadonly();
   /** Por onde os comandos saem agora, para o ponto de estado da tela. */
   readonly mode = computed<'direct' | 'cloud'>(() => (this.open() ? 'direct' : 'cloud'));
+  private readonly swapping = signal(false);
+  /** The channel is being replaced by its renewal: the session id is about to change, and nothing dropped. */
+  readonly renewing = this.swapping.asReadonly();
   /** O último tempo de ida e volta medido no canal (ms), ou `null`. */
   readonly rtt = signal<number | null>(null);
   /** Sessão de entrada autenticada que pode acompanhar a medição. */
@@ -556,7 +577,17 @@ export class DirectChannel {
       this.destroy();
     });
     // Comando em voo ou algo segurado no PC (botão, tecla): uma recarga o cortaria no meio.
-    registerUnsavedWork(() => this.pending.size > 0 || this.busyProbe?.() === true, 'live');
+    // The PC page on show, or away for a moment, is in use too: a reload would close the channel and the screen with it.
+    registerUnsavedWork(
+      () => this.pending.size > 0 || this.busyProbe?.() === true || this.pcInUse(),
+      'live',
+    );
+  }
+
+  private pcInUse(): boolean {
+    return (
+      this.owners.has('pc') && (document.visibilityState !== 'hidden' || this.hiddenTimer !== null)
+    );
   }
 
   /** The channel and everything learned from its failures belong to the previous account or PC. */
@@ -584,7 +615,10 @@ export class DirectChannel {
     // Um canal só da TV (a tela do PC abriu por cima dele e ainda não o refez) não leva o PC: o agente recusaria cada mensagem
     // como violação e fecharia o canal. A nuvem leva até o canal ser refeito com o escopo do PC.
     // O PC em uso mudou: o canal ainda é do anterior, e a nuvem já leva ao novo até ele ser refeito.
-    if (!this.open() || !this.grantedScopes().includes('pc') || this.pcMoved()) return false;
+    // Durante a troca pela renovação o canal de antes já não responde: a nuvem leva até o novo servir.
+    if (!this.open() || this.swapping() || !this.grantedScopes().includes('pc') || this.pcMoved()) {
+      return false;
+    }
     if (!this.adopted && this.cloudInFlight === 0 && this.cloudQuiet()) this.adopted = true;
     return this.adopted;
   }
@@ -606,6 +640,7 @@ export class DirectChannel {
     const target = this.tvTarget();
     if (
       !this.open() ||
+      this.swapping() ||
       !this.grantedScopes().includes('tv') ||
       this.tvCloudInFlight() > 0 ||
       target?.usable !== true ||
@@ -699,14 +734,22 @@ export class DirectChannel {
     }
     this.hidden = document.visibilityState === 'hidden';
     const onPageHide = () => {
+      this.clearHiddenTimer();
       this.hidden = true;
       this.resumedAt = null;
       this.teardown('hidden', { keepalive: true });
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
-        onPageHide();
+        // A short trip away keeps the PC channel, and the screen on it; with something held on the PC it closes now, to let go.
+        if (this.owners.has('pc') && this.open() && this.busyProbe?.() !== true) {
+          this.clearHiddenTimer();
+          this.hiddenTimer = setTimeout(onPageHide, DIRECT_HIDDEN_GRACE_MS);
+        } else {
+          onPageHide();
+        }
       } else {
+        this.clearHiddenTimer();
         if (this.hidden) {
           this.hidden = false;
           this.resumedAt = performance.now();
@@ -719,10 +762,16 @@ export class DirectChannel {
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onPageHide);
     this.cleanup = () => {
+      this.clearHiddenTimer();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
     };
     this.evaluate();
+  }
+
+  private clearHiddenTimer(): void {
+    if (this.hiddenTimer !== null) clearTimeout(this.hiddenTimer);
+    this.hiddenTimer = null;
   }
 
   /**
@@ -837,7 +886,7 @@ export class DirectChannel {
    */
   command(type: DirectCommandType, body: Record<string, unknown>): Promise<void> {
     const link = this.link;
-    if (!link || !this.open() || link.input.readyState !== 'open') {
+    if (!link || !this.open() || this.swapping() || link.input.readyState !== 'open') {
       return Promise.reject(new DirectNotSent());
     }
     // Cada mensagem só vai se o canal tem o escopo dela: o agente recusa o resto como violação, e violações demais fecham o canal.
@@ -960,10 +1009,12 @@ export class DirectChannel {
   private async connect(
     factory: () => RTCPeerConnection,
     desired: ReadonlySet<DirectScope>,
+    renewal = false,
   ): Promise<void> {
     this.connecting = true;
     const account = this.account;
     let link: Link | null = null;
+    const mine = () => link !== null && (this.link === link || this.standby === link);
     let stage: DirectOpenStage = 'setup';
     try {
       const connection = factory();
@@ -972,6 +1023,11 @@ export class DirectChannel {
         maxRetransmits: 0,
       });
       const input = connection.createDataChannel('input', { ordered: true });
+      let drop: () => void = () => undefined;
+      const dropped = new Promise<never>((_, reject) => {
+        drop = () => reject(new Error('link dropped'));
+      });
+      dropped.catch(() => undefined);
       link = {
         connection,
         pointer,
@@ -982,21 +1038,32 @@ export class DirectChannel {
         agentId: null,
         statusAtAnswer: null,
         authSent: false,
+        types: new Set(),
+        life: 0,
+        dropped,
+        drop,
       };
-      this.link = link;
+      if (renewal) this.standby = link;
+      else this.link = link;
       this.listen(link);
       stage = 'local-offer';
       await connection.setLocalDescription(await connection.createOffer());
       await gatherDirectIce(connection);
-      if (this.link !== link || this.session.accountId() !== account) return;
+      if (!mine() || this.session.accountId() !== account) return;
       const sdp = connection.localDescription?.sdp;
       if (!sdp) throw new Error('sem oferta');
+      if (renewal) {
+        // The PC ends the channel in use when this offer arrives: what it still has to answer, or holds, finishes first.
+        while (mine() && !this.linkEnded && this.inFlight()) await pause(50);
+        if (!mine()) return;
+        this.swapping.set(true);
+      }
       stage = 'offer';
       const answer = await this.signaling.offer(sdp, {
         scopes: [...desired],
         tvId: link.tvId,
       });
-      if (this.link !== link || this.session.accountId() !== account) {
+      if (!mine() || this.session.accountId() !== account) {
         // Fechou enquanto negociava: avisa a API (e o agente) que a sessão acabou.
         void this.signaling.close(answer.sessionId).catch(() => undefined);
         return;
@@ -1021,13 +1088,11 @@ export class DirectChannel {
       stage = 'remote-answer';
       await connection.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       stage = 'channels';
-      await this.opened(link);
-      if (this.link !== link) return;
+      await Promise.race([this.opened(link), link.dropped]);
+      if (!mine()) return;
       const ready = new Promise<void>((resolve) => {
         this.readyWaiter = resolve;
       });
-      this.lifeSeconds = 0;
-      this.channelTypes = new Set();
       link.authSent = true;
       stage = 'auth-send';
       link.input.send(
@@ -1036,20 +1101,33 @@ export class DirectChannel {
       stage = 'ready';
       await Promise.race([
         ready,
+        link.dropped,
         pause(OPEN_TIMEOUT_MS).then(() => Promise.reject(new Error('sem ready'))),
       ]);
-      if (this.link !== link) return;
+      if (!mine()) return;
       // O agente só aceita entrada depois de firmar a escala de relógio com dois sinais de vida; o canal só vale daqui.
       stage = 'clock';
       await this.syncClock(link);
-      if (this.link !== link) return;
+      if (!mine()) return;
+      if (renewal) this.retire(link);
       // Uma resposta sem a lista (uma API de antes do escopo) é só do PC, como sempre foi.
-      this.grantedScopes.set(answer.scopes ?? ['pc']);
+      // Uma lista nova a cada canal: é ela que avisa quem lê `pcSessionId` de que a sessão mudou.
+      this.grantedScopes.set([...(answer.scopes ?? ['pc'])]);
       this.openFailure.set(null);
-      this.onOpen(this.lifeSeconds);
+      this.channelTypes = link.types;
+      this.onOpen(link.life);
     } catch (error) {
-      if ((link !== null && this.link !== link) || this.session.accountId() !== account) return;
+      if ((link !== null && !mine()) || this.session.accountId() !== account) return;
       const refusal = offerRefusalOf(error);
+      if (renewal && !this.linkEnded && refusal === null && !isDirectRevoked(error)) {
+        // The channel in use still serves: it stays, and the renewal tries again before its life ends.
+        this.dropStandby('failed');
+        this.renewTimer = setTimeout(() => {
+          this.renewTimer = null;
+          this.renewPending = true;
+        }, RENEW_RETRY_MS);
+        return;
+      }
       if (desired.has('pc') && this.owners.has('pc')) {
         // The chosen PC may have been removed: the state is what tells it apart from a passing failure.
         const missing = error instanceof HttpErrorResponse && error.status === 404;
@@ -1070,7 +1148,8 @@ export class DirectChannel {
       const pcForbidden = refusal === 'forbidden' && desired.has('pc');
       const refused = pcForbidden && this.owners.has('pc');
       // O teardown zera o pedido de nova tentativa; uma aprovação que chegou durante a negociação não pode se perder.
-      if (link !== null && this.link === link) this.teardown('failed', { keepRetry: true });
+      // Numa renovação cai também o canal de antes: para a tela é uma queda.
+      if (renewal || mine()) this.teardown('failed', { keepRetry: true, unexpected: renewal });
       // Um `forbidden` do PC cuja tela fechou durante a oferta não arma o recuo: a recusa era do PC, não da TV que sobrou, e
       // o `finally` reavalia na hora só o escopo que ainda resta.
       if (refused) {
@@ -1112,6 +1191,51 @@ export class DirectChannel {
     );
   }
 
+  /** Something the PC has not answered yet, or holds: the channel cannot be replaced now. */
+  private inFlight(): boolean {
+    return this.pending.size > 0 || this.busyProbe?.() === true;
+  }
+
+  /** The channel in use ended while its replacement opens: not a drop, unless the replacement takes too long. */
+  private endLink(): void {
+    if (this.linkEnded) return;
+    this.linkEnded = true;
+    this.swapping.set(true);
+    this.swapTimer = setTimeout(
+      () => this.teardown('closed', { unexpected: true, keepRetry: true }),
+      RENEW_SWAP_LIMIT_MS,
+    );
+  }
+
+  /** The renewal can serve: it takes the place of the channel in use, which closes only now. */
+  private retire(next: Link): void {
+    const old = this.link;
+    this.standby = null;
+    this.endRenewal();
+    this.link = next;
+    this.attempts = 0;
+    this.stopServing();
+    if (old === null) return;
+    this.usage.flush({ ended: old.sessionId, keepalive: false });
+    this.discard(old, false, this.sendBye(old, 'renew'));
+  }
+
+  private dropStandby(reason: string): void {
+    const standby = this.standby;
+    this.standby = null;
+    this.endRenewal();
+    if (standby === null) return;
+    standby.drop();
+    this.discard(standby, false, standby.authSent && this.sendBye(standby, reason));
+  }
+
+  private endRenewal(): void {
+    if (this.swapTimer !== null) clearTimeout(this.swapTimer);
+    this.swapTimer = null;
+    this.linkEnded = false;
+    this.swapping.set(false);
+  }
+
   private opened(link: Link): Promise<void> {
     const channels = [link.pointer, link.input];
     return new Promise<void>((resolve, reject) => {
@@ -1131,7 +1255,9 @@ export class DirectChannel {
     link.input.addEventListener('message', (event) => this.onInput(link, event.data));
     link.pointer.addEventListener('message', (event) => this.onPointer(link, event.data));
     const lost = () => {
-      if (this.link === link) this.teardown('closed', { unexpected: true, keepRetry: true });
+      if (this.standby === link) link.drop();
+      else if (this.link === link && this.standby !== null) this.endLink();
+      else if (this.link === link) this.teardown('closed', { unexpected: true, keepRetry: true });
     };
     link.input.addEventListener('close', lost);
     link.pointer.addEventListener('close', lost);
@@ -1151,6 +1277,7 @@ export class DirectChannel {
     try {
       await Promise.race([
         synced,
+        link.dropped,
         pause(CLOCK_TIMEOUT_MS).then(() => Promise.reject(new Error('sem relógio'))),
       ]);
     } finally {
@@ -1202,17 +1329,25 @@ export class DirectChannel {
   // ---- mensagens -------------------------------------------------------------------------------
 
   private onInput(link: Link, data: unknown): void {
-    if (this.link !== link) return;
+    if (this.link !== link && this.standby !== link) return;
     const message = parse(data);
     if (message?.['k'] === 'ready') {
-      this.lifeSeconds = typeof message['life'] === 'number' ? message['life'] : 0;
+      link.life = typeof message['life'] === 'number' ? message['life'] : 0;
       const caps = message['caps'];
-      this.channelTypes = new Set(
+      link.types = new Set(
         Array.isArray(caps) ? caps.filter((cap): cap is string => typeof cap === 'string') : [],
       );
       this.readyWaiter?.();
     } else if (message?.['k'] === 'bye') {
-      this.onBye(typeof message['r'] === 'string' ? message['r'] : '');
+      const reason = typeof message['r'] === 'string' ? message['r'] : '';
+      // While the renewal opens, the PC ends the channel in use by itself (`replaced` by our own offer, or its life).
+      const expected =
+        this.link === link &&
+        this.standby !== null &&
+        reason !== 'revoked' &&
+        (reason !== 'replaced' || this.swapping());
+      if (expected) this.endLink();
+      else this.onBye(reason);
     } else if (message?.['k'] === 'ack' && typeof message['i'] === 'string') {
       const waiting = this.pending.get(message['i']);
       if (!waiting) return;
@@ -1252,12 +1387,14 @@ export class DirectChannel {
   }
 
   private onPointer(link: Link, data: unknown): void {
-    if (this.link !== link) return;
+    if (this.link !== link && this.standby !== link) return;
     const message = parse(data);
     if (message?.['k'] !== 'pong' || typeof message['n'] !== 'number') return;
+    // Only the channel being opened waits for the clock scale.
+    if (message['c'] === true && (this.standby ?? this.link) === link) this.clockWaiter?.();
+    if (this.standby === link) return;
     this.lastPong = Date.now();
     this.stallStrikes = 0;
-    if (message['c'] === true) this.clockWaiter?.();
     const sent = this.pingSentAt.get(message['n']);
     if (sent !== undefined) {
       this.pingSentAt.delete(message['n']);
@@ -1283,26 +1420,30 @@ export class DirectChannel {
 
   private ping(): void {
     const link = this.link;
-    if (!link || !this.open()) return;
+    if (!link || !this.open() || this.linkEnded) return;
     if (Date.now() - this.lastPong > STALL_MS) {
       // A primeira amostra só avisa (o sinal de vida logo abaixo é o teste); a segunda seguida derruba o canal.
       this.stallStrikes++;
       if (this.stallStrikes >= STALL_CONFIRMATIONS) {
-        this.teardown('stalled', { unexpected: true });
+        if (this.standby !== null) this.endLink();
+        else this.teardown('stalled', { unexpected: true });
         return;
       }
     } else {
       this.stallStrikes = 0;
     }
     // O canal pediu renovação (vida perto do fim) e nada está segurado: troca agora, de modo transparente.
-    if (this.renewPending && this.busyProbe?.() !== true) {
-      this.teardown('renew', {});
-      this.attempts = 0;
-      this.clearBackoff();
-      this.evaluate();
-      return;
-    }
+    if (this.renewPending && !this.inFlight()) this.renew();
     this.sendPing(link);
+  }
+
+  /** Opens the next channel with the one in use still serving; hidden, there is nothing to renew for. */
+  private renew(): void {
+    if (this.factory === null || this.connecting || document.visibilityState === 'hidden') return;
+    const desired = this.desiredScopes();
+    if (desired.size === 0) return;
+    this.renewPending = false;
+    void this.connect(this.factory, desired, true);
   }
 
   // ---- fechar ----------------------------------------------------------------------------------
@@ -1326,28 +1467,18 @@ export class DirectChannel {
     },
   ): void {
     if (options.keepRetry !== true) this.takePendingRetry(this.account, this.link);
+    this.dropStandby(reason);
     const link = this.link;
     if (link === null) return;
     this.link = null;
+    link.drop();
     const wasOpen = this.open();
     const lived = wasOpen ? Date.now() - this.openedAt : 0;
     this.open.set(false);
     this.grantedScopes.set([]);
-    this.adopted = false;
-    this.renewPending = false;
-    if (this.renewTimer !== null) clearTimeout(this.renewTimer);
-    this.renewTimer = null;
     this.rtt.set(null);
-    if (this.pingTimer !== null) clearInterval(this.pingTimer);
-    this.pingTimer = null;
-    if (this.tailTimer !== null) clearTimeout(this.tailTimer);
-    this.tailTimer = null;
-    this.pingSentAt.clear();
-    for (const [, waiting] of this.pending) {
-      clearTimeout(waiting.timer);
-      waiting.reject(new HttpErrorResponse({ status: 504 }));
-    }
-    this.pending.clear();
+    this.channelTypes = new Set();
+    this.stopServing();
     // A abertura encerrada pelo `bye` `revoked` do agente ou pela conexão que caiu deste lado não passa pelo `catch` do
     // `connect` (o link já saiu): a causa da falha de abertura sai aqui, na hora em que o canal fechou.
     let dropped: DirectOpenCause | null = null;
@@ -1384,6 +1515,24 @@ export class DirectChannel {
         this.scheduleRetry(reason);
       }
     }
+  }
+
+  /** Stops the timers of the channel in use; what it had not answered is uncertain (504, never sent again). */
+  private stopServing(): void {
+    this.adopted = false;
+    this.renewPending = false;
+    if (this.renewTimer !== null) clearTimeout(this.renewTimer);
+    this.renewTimer = null;
+    if (this.pingTimer !== null) clearInterval(this.pingTimer);
+    this.pingTimer = null;
+    if (this.tailTimer !== null) clearTimeout(this.tailTimer);
+    this.tailTimer = null;
+    this.pingSentAt.clear();
+    for (const [, waiting] of this.pending) {
+      clearTimeout(waiting.timer);
+      waiting.reject(new HttpErrorResponse({ status: 504 }));
+    }
+    this.pending.clear();
   }
 
   /**

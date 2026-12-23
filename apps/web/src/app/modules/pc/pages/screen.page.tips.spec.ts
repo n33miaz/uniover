@@ -26,7 +26,11 @@ function setup(options: { touch?: boolean; config?: ScreenTipsConfig; warm?: boo
       { provide: ClientTelemetry, useValue: { record: vi.fn() } },
       {
         provide: DirectChannel,
-        useValue: { pcSessionId: signal('pc-session'), pcOfferRefusal: signal(null) },
+        useValue: {
+          pcSessionId: signal('pc-session'),
+          pcOfferRefusal: signal(null),
+          renewing: signal(false),
+        },
       },
       { provide: PcStore, useValue: createFakePcStore() },
       { provide: DirectSignaling, useValue: { offer: vi.fn(), close: vi.fn() } },
