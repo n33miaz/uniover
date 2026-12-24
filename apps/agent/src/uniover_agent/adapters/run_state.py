@@ -199,7 +199,8 @@ class RunState:
                 if not self._newer_owner():
                     self._owner.write_text(f"{self._run} {self._started}", encoding="ascii")
                 self._claimed = True
-            latest = self._owner.read_text(encoding="ascii").partition(" ")[0] == self._run
+            owner = self._owner.read_text(encoding="ascii", errors="replace")
+            latest = owner.partition(" ")[0] == self._run
             if latest and self._may_replace(self._on_disk()):
                 self._store(data)
             else:
