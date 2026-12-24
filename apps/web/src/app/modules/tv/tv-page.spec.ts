@@ -1,3 +1,4 @@
+import { DestroyRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -14,6 +15,7 @@ import { collectShellData } from '../../core/layout/route-data';
 import { SessionState } from '../../core/session/session-state';
 import { TvAddApi } from './data/tv-add-api';
 import { TvApi } from './data/tv-api';
+import { TvAutoCleanup } from './data/tv-auto-cleanup';
 import { TvPrefs, tvPrefsStorageKey } from './data/tv-prefs';
 import { TvSelection } from './data/tv-selection';
 import { TvStore } from './data/tv-store';
@@ -264,6 +266,15 @@ describe('TvPage', () => {
       fixture.destroy();
       expect(release).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('looks after the memory of the TV of this phone while the page is open', async () => {
+    fixture.destroy();
+    const start = vi.spyOn(TestBed.inject(TvAutoCleanup), 'start');
+    fixture = TestBed.createComponent(TvPage);
+    root = fixture.nativeElement;
+    await render();
+    expect(start).toHaveBeenCalledExactlyOnceWith(fixture.componentRef.injector.get(DestroyRef));
   });
 
   describe('volume buttons of the phone', () => {

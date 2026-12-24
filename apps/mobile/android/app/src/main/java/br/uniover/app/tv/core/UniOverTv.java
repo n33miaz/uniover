@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import androidx.webkit.WebViewFeature;
 import br.uniover.app.R;
 import br.uniover.app.tv.adb.AdbTools;
+import br.uniover.app.tv.adb.AdbTvs;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -42,6 +43,9 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     private static final int LOCAL_NETWORK_SDK = 37;
     /** Goes up when the page needs to know that a method changed. */
     private static final int VERSION = 2;
+    /** The limits the agent contract gives to the memory of a cleanup. */
+    private static final int LIGHT_MIN_MB = 64;
+    private static final int LIGHT_MAX_MB = 512;
 
     /** What the tests replace: the family and the network. */
     interface Parts {
@@ -342,6 +346,24 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         counter.add();
         boolean closeApps = Boolean.TRUE.equals(call.getBoolean("closeApps", false));
         answer(call, sessions.aside(call.getString("id"), tv -> tools.cleanup(tv, closeApps)), ToolCalls::shape);
+    }
+
+    /**
+     * The one the page starts by itself, so it does not count as a command: asks the open apps but {@code front} for memory
+     * back when the TV has less than {@code belowMb} free.
+     */
+    @PluginMethod
+    public void cleanupLight(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        Integer belowMb = call.getInt("belowMb");
+        String front = call.getString("front");
+        if (belowMb == null || belowMb < LIGHT_MIN_MB || belowMb > LIGHT_MAX_MB || front == null || !AdbTvs.isPackage(front)) {
+            reject(call, TvError.INVALID);
+            return;
+        }
+        answer(call, sessions.aside(call.getString("id"), tv -> tools.cleanupLight(tv, belowMb, front)), ToolCalls::shape);
     }
 
     /** One {@code action} of {@link LivreRequest.Action} and its options; answers with the state of the TV after it. */

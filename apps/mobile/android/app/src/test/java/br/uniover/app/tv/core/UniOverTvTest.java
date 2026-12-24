@@ -241,6 +241,7 @@ public class UniOverTvTest {
     private static final class FakeTools implements TvTools {
 
         final List<Boolean> cleanups = new CopyOnWriteArrayList<>();
+        final List<String> lights = new CopyOnWriteArrayList<>();
         final List<LivreRequest> requests = new CopyOnWriteArrayList<>();
         volatile TvError error;
 
@@ -251,6 +252,15 @@ public class UniOverTvTest {
                 throw error;
             }
             return new CleanupReport(List.of("com.example.app"), 256, 640, List.of("go-home"));
+        }
+
+        @Override
+        public CleanupReport cleanupLight(PairedTv tv, int belowMb, String front) throws TvError {
+            lights.add(belowMb + " " + front);
+            if (error != null) {
+                throw error;
+            }
+            return new CleanupReport(List.of(), 120, null, List.of());
         }
 
         @Override
@@ -277,6 +287,41 @@ public class UniOverTvTest {
         assertEquals(TvError.ADB_UNREACHABLE, call(plugin::cleanup, "cleanup", "id", tv).outcome());
         assertEquals(TvError.UNKNOWN_TV, call(plugin::cleanup, "cleanup", "id", "outra").outcome());
         assertTrue("the remote is not involved", family.sent.isEmpty());
+    }
+
+    private FakeCall light(String tv, Object belowMb, Object front) throws Exception {
+        return call(plugin::cleanupLight, "cleanupLight", "id", tv, "belowMb", belowMb, "front", front);
+    }
+
+    @Test
+    public void theLightCleanupReportsAndIsNotACommandOfThePerson() throws Exception {
+        String tv = paired();
+        int before = call(plugin::info, "info").done().value.getInt("commandsToday");
+        JSObject report = light(tv, 160, "com.example.front").done().value;
+        assertEquals(120, report.getInt("memoryBeforeMb"));
+        assertFalse("nothing was asked back", report.has("memoryAfterMb") || report.has("freedMb"));
+        assertEquals("ok", light(tv, 64, "com.example.front").outcome());
+        assertEquals("ok", light(tv, 512, "com.example.front").outcome());
+        assertEquals(List.of("160 com.example.front", "64 com.example.front", "512 com.example.front"), tools.lights);
+        assertTrue(tools.cleanups.isEmpty() && family.sent.isEmpty());
+        assertEquals(before, call(plugin::info, "info").done().value.getInt("commandsToday"));
+        tools.error = new TvError(TvError.BUSY);
+        assertEquals(TvError.BUSY, light(tv, 160, "com.example.front").outcome());
+    }
+
+    @Test
+    public void theLightCleanupRefusesWhatIsOutsideItsLimits() throws Exception {
+        String tv = paired();
+        for (Object belowMb : new Object[] { null, 0, -1, 63, 513, "160" }) {
+            assertEquals(String.valueOf(belowMb), TvError.INVALID, light(tv, belowMb, "com.example.front").outcome());
+        }
+        for (Object front : new Object[] { null, "", "front", "com.example.front; reboot", "a." + "b".repeat(300), 7 }) {
+            assertEquals(String.valueOf(front), TvError.INVALID, light(tv, 160, front).outcome());
+        }
+        assertEquals(TvError.UNKNOWN_TV, light("outra", 160, "com.example.front").outcome());
+        controller.pause().stop();
+        assertEquals(TvError.HIDDEN, light(tv, 160, "com.example.front").outcome());
+        assertTrue(tools.lights.isEmpty());
     }
 
     @Test

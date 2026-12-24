@@ -65,6 +65,11 @@ public final class AdbTools implements TvTools {
     }
 
     @Override
+    public CleanupReport cleanupLight(PairedTv tv, int belowMb, String front) throws TvError {
+        return alone(tv, shell -> new Cleanup(shell, limits, clock).light(belowMb, front));
+    }
+
+    @Override
     public LivreState livre(PairedTv tv, LivreRequest request) throws TvError {
         return alone(tv, shell -> {
             Livre livre = new Livre(shell, records, tv.data().get(AdbTvs.SERIAL), apk, isPhoto, limits);
