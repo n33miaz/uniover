@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -12,6 +13,9 @@ import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewFeature;
+import br.uniover.app.phone.PhoneGuard;
+import br.uniover.app.phone.UniOverPhone;
+import br.uniover.app.schedule.UniOverRest;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
@@ -19,6 +23,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.Set;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
@@ -33,6 +38,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(VolumeKeysPlugin.class);
         registerPlugin(br.uniover.app.tv.core.UniOverTv.class);
         registerPlugin(br.uniover.app.wake.UniOverWake.class);
+        UniOverPhone.use(new PhoneChecks());
+        registerPlugin(UniOverPhone.class);
+        registerPlugin(br.uniover.app.schedule.UniOverSchedule.class);
+        registerPlugin(UniOverRest.class);
         restoring = savedInstanceState != null;
         super.onCreate(savedInstanceState);
         restoring = false;
@@ -47,6 +56,12 @@ public class MainActivity extends BridgeActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         return VolumeKeysPlugin.handle(getBridge(), event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        UniOverPhone.touched(getBridge(), event);
+        return super.dispatchTouchEvent(event);
     }
 
     // Off by default in a WebView. Without the feature the site sees a browser that has no passkeys.
@@ -72,6 +87,10 @@ public class MainActivity extends BridgeActivity {
             bridge.getWebView().loadUrl(shareUrl);
             return;
         }
+        if (UniOverRest.OPEN.equals(intent.getAction()) && !restoring) {
+            openWorkout(bridge);
+            return;
+        }
         if (!Intent.ACTION_VIEW.equals(intent.getAction())) {
             return;
         }
@@ -80,6 +99,34 @@ public class MainActivity extends BridgeActivity {
         Uri site = Uri.parse(bridge.getServerUrl());
         if (link != null && "https".equals(link.getScheme()) && site.getHost().equalsIgnoreCase(link.getHost())) {
             bridge.getWebView().loadUrl(link.toString());
+        }
+    }
+
+    /** A workout already open stays as it is, with what the person typed and did not save yet. */
+    private void openWorkout(Bridge bridge) {
+        String workout = bridge.getServerUrl() + UniOverRest.WORKOUT;
+        String page = String.valueOf(bridge.getWebView().getUrl());
+        if (!page.equals(workout) && !page.startsWith(workout + "/") && !page.startsWith(workout + "?")) {
+            bridge.getWebView().loadUrl(workout);
+        }
+    }
+
+    /** The phone functions check with the same rules as the other plugins. */
+    private static class PhoneChecks implements PhoneGuard {
+
+        @Override
+        public boolean isOriginBound(Bridge bridge) {
+            return FilesPlugin.isOriginBound(bridge);
+        }
+
+        @Override
+        public boolean isSafeName(String name) {
+            return FileRules.isSafeName(name);
+        }
+
+        @Override
+        public String allowedType(String mimeType, Set<String> allowed) {
+            return FileRules.allowedType(mimeType, allowed);
         }
     }
 

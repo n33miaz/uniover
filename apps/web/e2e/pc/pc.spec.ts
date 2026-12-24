@@ -351,6 +351,7 @@ test.describe('Mouse', () => {
       await expect(sheet).toBeVisible();
       await expect(page).toHaveURL(/\/pc\/?$/);
       await expect(bottomKey(page, key)).toHaveClass(/\bopen\b/);
+      await settle(page);
       await expectNoA11yViolations(page);
       await page.keyboard.press('Escape');
       await expect(sheet).toHaveCount(0);

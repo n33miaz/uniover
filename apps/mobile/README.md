@@ -53,7 +53,7 @@ site's; the page decides who carries each command (ADR 0047) and the plugin says
 - **Which devices.** Only another device of the private IPv4 network of the current Wi-Fi or cable connection, checked when
   each connection is made. Under a VPN there is no TV control.
 - **Sending.** One thread per TV. A key that waited too long is dropped, a connection found closed is opened again before
-  the first byte, and a command that may have reached the TV is never repeated. Hidden, the app sends nothing.
+  the first byte, and a command that may have reached the TV is never repeated. Hidden, the remote sends nothing.
 - **Permission.** From Android 17 on, `ACCESS_LOCAL_NETWORK` is asked by "add TV" and by the first remote opened, after one
   line that says why.
 - **On the device.** The paired TVs are in an encrypted file whose key is in the Android Keystore. The site keeps, per
@@ -147,6 +147,66 @@ refusal is one of the codes in `TvError`, and nothing is logged.
 | `tvState` | `id`, `reachable`, `needsPairing`, `needsPermission`, `power`, `app`, `volume` and `adb` (`granted`, `missing`, `pending`; empty in the other families) |
 | `tvPairing` | How a pairing without a code ended: `id`, `phase` (`done` or `failed`), `tv`, `error` |
 
+## Turning the TV off at a time
+
+`UniOverSchedule` (package `schedule`) turns off a TV this phone paired, at the time chosen in the power sheet of the site,
+with the app closed and no PC (ADR 0048). One side keeps the timer: the server and the agent while the agent is online,
+otherwise the phone, if it reaches the TV. The sheet says which. The phone has to be on and in the network of the TV at that
+time and, after a restart, unlocked once.
+
+- **The alarm.** `setAlarmClock`, with `USE_EXACT_ALARM` (`SCHEDULE_EXACT_ALARM` on Android 12). Android leaves deep sleep for
+  it, and shows it as the next alarm of the phone. Alarms are set again after a restart, an update and at each opening.
+- **When it rings.** `TimerReceiver` starts `TimerService`, a foreground service of the type `connectedDevice`, without the
+  page. It uses the families of the remote, reads the power and presses the button once at most. A Roku has no turning off.
+- **Never repeated.** What is about to be sent is written down first. A TV out of reach is tried again only while nothing
+  was sent; a send without a certain end stays `uncertain`.
+- **Never late.** Past the limit, or with the phone off at the time, it ends as `missed`.
+- **The result.** The sheet shows it, and a notification does when the app is not on the screen. The permission for
+  notifications is asked once, after a timer is set; a refusal changes nothing else.
+
+| Method | What it does |
+|---|---|
+| `get` | `active` (`pending` or `sending`) and `last` (`off`, `already_off`, `uncertain`, `missed`, `failed`) of the TV `id`, each with `dueAt` in ms |
+| `set` | Sets the timer of the TV `id` to `dueAt`, in place of the one it had |
+| `cancel` | Removes it; `busy` when it is already being sent |
+
+Refusals are the codes of `TvError`, or `no_alarm` when Android does not let the app set one. Limits, in `ScheduleLimits`:
+
+| Limit | Default | Field |
+|---|---|---|
+| Farthest time | 24 h | `maxAheadMs` |
+| Latest turning off after the time | 10 min | `maxLateMs` |
+| Alarm accepted before its time | 5 s | `earlyMs` |
+| TV out of reach: whole time, between tries | 2 min, 10 s | `tryForMs`, `tryEveryMs` |
+| Phone kept awake: by one alarm, until the service starts | 4 min, 10 s | `awakeMs`, `handoverMs` |
+
+Not verified on a device: hours of deep sleep, the battery savers of each maker and the local network permission of
+Android 17 with the app closed. A Samsung TV in standby may not accept the session, and then ends as `failed`.
+
+## The end of a rest
+
+In a workout the page vibrates when the rest between two sets ends. With the screen locked, or another app in front,
+`UniOverRest` (package `schedule`) tells it: a notification that vibrates with the pattern of the page, makes no sound and
+opens the workout when touched. With the app on the screen only the page tells it.
+
+- **One at a time.** `set` takes `at` (ms since 1970) in place of the one before; `cancel` also takes the notification away.
+  The site calls them when a rest starts, gets more time, is skipped or ends, and when the workout ends.
+- **The alarm.** `setExactAndAllowWhileIdle`: it also rings while the phone saves battery, and Android does not show it as the
+  next alarm. In deep sleep Android gives an app one of these every nine minutes at most; the screen used between two sets
+  keeps the phone out of it.
+- **Nothing is kept.** After a restart of the phone nothing is set again.
+- **The permission.** The one for notifications is asked once in all, at the first rest or timer. A refusal changes nothing
+  in the page.
+
+Refusals are `origin`, `invalid` and `no_alarm`. Limits, in `RestLimits`:
+
+| Limit | Default | Field |
+|---|---|---|
+| Farthest end of a rest | 30 min | `maxAheadMs` |
+| Latest notification after the end | 60 s | `maxLateMs` |
+
+Not verified on a device: the notification after minutes with the screen off.
+
 ## Sharing into the app
 
 The app is in the Android share sheet for plain text. `MainActivity` opens the site's own share page, the one the web
@@ -154,6 +214,30 @@ manifest declares as `share_target`, with the shared title and text; a text that
 `ShareRules` treats the share as untrusted: other types, files and extras are ignored, each field is cut at the web
 limit and encoded, and the address is always on the site origin. The JVM tests compare the path, the parameter names
 and the limit with the web sources.
+
+## Phone functions
+
+The screens use the standard functions of a browser. `UniOverPhone` (package `phone`) gives the app the ones a WebView does
+not do, and the site's `core/native/phone-functions.ts` completes `navigator` with them at start-up. What the WebView does by
+itself stays its own: the app answers only for a function that does not exist there, or that the WebView refuses with
+`NotAllowedError`. A browser, and an app version without the plugin, stay as they are.
+
+| Function | In the app |
+|---|---|
+| `navigator.share`, `canShare` | The share sheet of Android, with title, text, link and files. Closing it rejects with `AbortError` |
+| `navigator.wakeLock` | The screen stays on until the page releases it or is hidden, another page loads or the app leaves the screen |
+| `navigator.clipboard.readText` | The text of the clipboard, once per tap and up to 5 s after it |
+| `navigator.vibrate` | The WebView does it; the manifest has `VIBRATE`, which asks nothing at run time |
+| `<input type="file">` | Capacitor opens the camera app for `capture` with `image/*`, otherwise the file picker |
+
+- **Same guards.** `MainActivity` hands the plugin the checks of `FilesPlugin` and `FileRules`. Refusals are the codes of
+  `PhoneError`, and nothing is logged.
+- **Files.** JPEG, PNG, WebP, JSON, CSV and plain text. The copies are in the cache of the app, and only the chosen app can read
+  them. A cancelled share removes them at once; the others go after an hour, at the next share or opening.
+- **Tap.** The app sees the touch itself, so the page cannot claim one. A click made by an accessibility service is not a
+  touch: the page then asks the person to paste by hand.
+- **Camera.** The camera app takes the photo, so the app does not declare `CAMERA`: once declared, Android would ask for it even
+  to open that app. The `<queries>` entry of the manifest lets Capacitor find the camera app.
 
 ## Test and build
 
@@ -205,6 +289,10 @@ debug key.
 | Share page | `/videos/compartilhar` | `ShareRules.SHARE_PATH`, same as `share_target` in the web manifest |
 | Longest shared field | 4096 characters | `ShareRules.MAX_FIELD_LENGTH`, same as `MAX_SHARE_PARAM_LENGTH` (web) |
 | Shortest time between two events of a held volume button | 250 ms (100 to 2,000) | `VolumeKeys.DEFAULT_REPEAT_MS`; the page may send `repeatMs`, and the TV remote sends its `repeatIntervalMs` |
+| Largest share: files together, number of files | 20 MB, 10 | `MAX_BYTES`, `MAX_FILES` in `ShareRequest` and in `phone-functions.ts` (web) |
+| Longest shared text, longest clipboard text read | 100,000 characters | `ShareRequest.MAX_TEXT`, same as `MAX_TEXT` (web); `UniOverPhone.MAX_CLIPBOARD` |
+| Time a tap allows reading the clipboard | 5 s | `TapWindow.TAP_MS` |
+| Time a shared copy stays in the cache | 1 h | `SharedFiles.KEEP_MS` |
 | Volume buttons control the TV | on | switch in the TV page's menu (`HARDWARE_VOLUME_KEY` on the device) |
 | Where the key TVs know the phone by is kept | `keystore` (or `wrapped`, a software key encrypted on disk) | `tv_key_mode` in `android/app/src/main/res/values/strings.xml`; changing it needs a new pairing |
 | Time between two automatic tries of the offline page | 5 s | `RETRY_MS` in `www/offline.js` |
@@ -254,9 +342,14 @@ Changing the origin also means updating the three addresses in `android/app/src/
   - Samsung and Roku: how each model answers the pairing, the text, the apps and the volume;
   - all: that the identity of `accountHash` is the same on two phones and after the TV restarts;
   - all: the Android 17 permission, the search on real Wi-Fi, the key delay and, where there is `wake`, waking from standby.
+- The phone functions were tested in the JVM and with a simulated WebView. Still to see on a phone: the vibration, the share
+  sheet with a photo in other apps, the screen staying on, the notice Android shows when the clipboard is read, and the photo
+  of the camera app reaching the page.
 - App Links are verified only in an APK signed with the certificate listed in
   [`assetlinks.json`](../web/public/.well-known/assetlinks.json). One signed with another key, such as the debug key, is not.
 - Passkeys inside the app need that same certificate, plus a WebView version with web authentication support.
   Android identifies an app to the server by its signing certificate (`android:apk-key-hash:<hash>`), not by the site
-  address: if a passkey is refused only inside the app, add that origin to the API's
-  `Modules:Identity:Passkeys:Origins`.
+  address. The API accepts that origin for the certificates in `Modules:Identity:Passkeys:AndroidCertSha256`, written as
+  in `assetlinks.json`; the default is the certificate of the official app, and a test keeps both equal. An app signed
+  with another key needs its fingerprint in both places. Setting `Modules__Identity__Passkeys__AndroidCertSha256__0` to
+  an empty value turns the app's origin off.

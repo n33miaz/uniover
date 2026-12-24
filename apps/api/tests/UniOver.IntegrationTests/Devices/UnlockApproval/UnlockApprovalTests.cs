@@ -46,7 +46,7 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
 
     private static string IdOf(string seed) => UnlockSigningKey.IdOf(PublicOf(seed).Export(KeyBlobFormat.RawPublicKey));
 
-    private Task<TransportApp> StartAsync(string? seed, string? previous = null, bool enabled = true, params (string Key, string Value)[] more)
+    private async Task<TransportApp> StartAsync(string? seed, string? previous = null, bool enabled = true, params (string Key, string Value)[] more)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -59,7 +59,10 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
             settings[Section + key] = value;
         }
 
-        return TransportApp.StartAsync(postgres, new DevicesAppOptions { ExtraSettings = settings });
+        var step = new ClockStepAfterUnlockLine();
+        var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { CommandInterceptor = step, ExtraSettings = settings });
+        step.Time = app.App.Time;
+        return app;
     }
 
     private static async Task<FakeAgent> ConnectAsync(TransportApp app, PairedAgent? paired = null, params string[] capabilities)
@@ -130,8 +133,12 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
     private static async Task<string[]> AuditAsync(TransportApp app)
     {
         await using var db = app.App.Db();
-        return await db.PairingAudit.Where(a => a.Event.StartsWith("pc_unlock")).OrderBy(a => a.OccurredAt).ThenBy(a => a.Id)
-            .Select(a => a.Event).ToArrayAsync(Ct);
+        var lines = await db.PairingAudit.Where(a => a.Event.StartsWith("pc_unlock")).OrderBy(a => a.OccurredAt)
+            .Select(a => new { a.Event, a.OccurredAt }).ToArrayAsync(Ct);
+
+        // Com o mesmo instante em duas linhas, a ordem dependeria do id, que não é sequencial no mesmo milissegundo.
+        lines.Select(a => a.OccurredAt).Should().OnlyHaveUniqueItems("a ordem da trilha vem do instante de cada linha");
+        return [.. lines.Select(a => a.Event)];
     }
 
     private static async Task<string> TypeAsync(HttpResponseMessage response) =>
@@ -530,13 +537,7 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
     public async Task AnAgentReplacedBetweenTheCodesAndTheProofs_DoesNotGetTheProofs()
     {
         var seed = NewSeed();
-        var step = new ClockStepAfterApprovalLine();
-        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions
-        {
-            CommandInterceptor = step,
-            ExtraSettings = new Dictionary<string, string?> { [Section + "Enabled"] = "true", [Section + "SigningKey"] = seed },
-        });
-        step.Time = app.App.Time;
+        await using var app = await StartAsync(seed);
         await using var agent = await ConnectAsync(app);
         await ConfirmAsync(app, await PasskeyAsync(app));
 
@@ -557,10 +558,6 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
         (await agent.ReceiveAsync()).Should().BeNull("a conexão trocada fecha sem receber as provas");
         await NothingWasSentAsync(app, replacement);
         (await AuditAsync(app)).Should().Equal("pc_unlock_approved", "pc_unlock_failed");
-        // Com o mesmo instante nas duas linhas, a ordem dependeria do id, que não é sequencial no mesmo milissegundo.
-        await using var db = app.App.Db();
-        var at = await db.PairingAudit.Where(a => a.Event.StartsWith("pc_unlock")).ToDictionaryAsync(a => a.Event, a => a.OccurredAt, Ct);
-        at["pc_unlock_failed"].Should().BeAfter(at["pc_unlock_approved"]);
     }
 
     [Fact]
@@ -796,12 +793,12 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
         app.App.Time.Advance(TimeSpan.FromMinutes(1));
     }
 
-    private static bool IsApprovalLine(DbCommand command) =>
+    private static bool IsAuditLine(DbCommand command, Func<string, bool> isEvent) =>
         command.CommandText.Contains("INSERT INTO devices.pairing_audit", StringComparison.OrdinalIgnoreCase)
-        && command.Parameters.Cast<DbParameter>().Any(p => p.Value is "pc_unlock_approved");
+        && command.Parameters.Cast<DbParameter>().Any(p => p.Value is string value && isEvent(value));
 
-    /// <summary>O relógio anda depois da linha da aprovação, para a linha seguinte não ter o mesmo instante.</summary>
-    private sealed class ClockStepAfterApprovalLine : DbCommandInterceptor
+    /// <summary>O relógio anda depois de cada linha da aprovação, para a linha seguinte não ter o mesmo instante.</summary>
+    private sealed class ClockStepAfterUnlockLine : DbCommandInterceptor
     {
         public FakeTimeProvider? Time { get; set; }
 
@@ -821,7 +818,7 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
 
         private void Step(DbCommand command)
         {
-            if (IsApprovalLine(command))
+            if (IsAuditLine(command, e => e.StartsWith("pc_unlock_", StringComparison.Ordinal)))
             {
                 Time?.Advance(TimeSpan.FromMilliseconds(1));
             }
@@ -851,7 +848,7 @@ public sealed class UnlockApprovalTests(PostgresFixture postgres)
 
         private void FailOnApproval(DbCommand command)
         {
-            if (IsApprovalLine(command))
+            if (IsAuditLine(command, e => e == "pc_unlock_approved"))
             {
                 Interlocked.Increment(ref _hits);
                 throw new InvalidOperationException("falha simulada do banco");

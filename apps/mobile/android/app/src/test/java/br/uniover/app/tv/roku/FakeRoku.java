@@ -27,14 +27,19 @@ final class FakeRoku implements AutoCloseable {
     /** Every request received, as {@code METHOD path}. */
     final List<String> requests = new CopyOnWriteArrayList<>();
     final Map<String, Reply> replies = new ConcurrentHashMap<>();
-    private final ServerSocket server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+    private final ServerSocket server;
+    private final Thread accepting = new Thread(this::accept, "fake-roku");
 
     FakeRoku() throws IOException {
+        this(new ServerSocket(0, 50, InetAddress.getLoopbackAddress()));
+    }
+
+    FakeRoku(ServerSocket server) {
+        this.server = server;
         info(SERIAL, "<is-tv>true</is-tv><ecp-setting-mode>enabled</ecp-setting-mode>");
         xml("/query/active-app", "<active-app><app id=\"837\">YouTube</app></active-app>");
-        Thread thread = new Thread(this::accept, "fake-roku");
-        thread.setDaemon(true);
-        thread.start();
+        accepting.setDaemon(true);
+        accepting.start();
     }
 
     int port() {
@@ -106,8 +111,10 @@ final class FakeRoku implements AutoCloseable {
         }
     }
 
+    /** On Linux a closed port may still take a connection until the thread that waits for one leaves it. */
     @Override
-    public void close() throws IOException {
+    public void close() throws IOException, InterruptedException {
         server.close();
+        accepting.join();
     }
 }

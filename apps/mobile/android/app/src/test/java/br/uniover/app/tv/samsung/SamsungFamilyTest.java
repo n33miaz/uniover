@@ -23,11 +23,13 @@ import br.uniover.app.tv.core.TvSearch;
 import br.uniover.app.tv.core.TvState;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -38,6 +40,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
 import org.json.JSONObject;
 import org.junit.After;
@@ -443,6 +447,25 @@ public class SamsungFamilyTest {
         assertEquals("closed", next(closed));
         assertFalse(link.isOpen());
         assertEquals(TvError.UNREACHABLE, code(() -> link.key("OK", TvLink.Direction.SHORT)));
+    }
+
+    /** Without the wait, a TV that left could still take the next connection. */
+    @Test
+    public void aClosedFakeNoLongerWaitsForConnections() throws Exception {
+        AtomicBoolean left = new AtomicBoolean();
+        ServerSocket slow = new ServerSocket(0, 50, InetAddress.getLoopbackAddress()) {
+            @Override
+            public Socket accept() throws IOException {
+                try {
+                    return super.accept();
+                } finally {
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200));
+                    left.set(true);
+                }
+            }
+        };
+        new FakeSamsungTv(ownKeys, slow).close();
+        assertTrue(left.get());
     }
 
     @Test

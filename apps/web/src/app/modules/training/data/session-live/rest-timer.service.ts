@@ -11,6 +11,7 @@ import {
 import { META_REST_ENDS_AT } from '../sessions/session-repository';
 import { TRAINING_DB } from '../training-db';
 import { RestAlert } from './rest-alert';
+import { RestReminder } from './rest-reminder';
 
 /** Intervalo do tique do descanso (só existe com timer ativo e página visível). */
 export const REST_TICK_MS = 1000;
@@ -21,13 +22,15 @@ export const REST_TICK_MS = 1000;
  *
  * O tique de 1 s só existe enquanto há timer **ativo** (não acabou) **e** a página está visível: nada de `setInterval`
  * à toa. Ao zerar durante o tique avisa uma vez (só vibração, se disponível). Com a tela bloqueada o JavaScript é
- * suspenso e **não há aviso**; ao voltar, o descanso aparece como acabado, sem apitar (o aviso já não faz sentido).
+ * suspenso e quem avisa é o app do Android, pelo lembrete pedido a cada descanso (`RestReminder`); no navegador não há
+ * aviso. Ao voltar, o descanso aparece como acabado, sem apitar (o aviso já não faz sentido).
  */
 @Injectable()
 export class RestTimerService {
   private readonly db = inject(TRAINING_DB);
   private readonly runtime = inject(QUEUE_RUNTIME);
   private readonly alert = inject(RestAlert);
+  private readonly reminder = inject(RestReminder);
   private readonly doc = inject(DOCUMENT);
 
   private readonly _endsAt = signal<number | null>(null);
@@ -87,8 +90,13 @@ export class RestTimerService {
     this._endsAt.set(endsAt);
     this._now.set(this.runtime.now());
     this.syncTick();
-    if (endsAt === null) await this.db.meta.delete(META_REST_ENDS_AT);
-    else await this.db.meta.put({ key: META_REST_ENDS_AT, value: endsAt });
+    if (endsAt === null) {
+      this.reminder.cancel();
+      await this.db.meta.delete(META_REST_ENDS_AT);
+    } else {
+      this.reminder.set(endsAt);
+      await this.db.meta.put({ key: META_REST_ENDS_AT, value: endsAt });
+    }
   }
 
   private visible(): boolean {
@@ -110,6 +118,7 @@ export class RestTimerService {
     this._now.set(this.runtime.now());
     if (this.over()) {
       this.stopTick();
+      this.reminder.cancel();
       this.alert.fire();
     }
   }

@@ -93,7 +93,16 @@ function readPage() {
   const themeColor = [...document.querySelectorAll('meta[name=theme-color]')].find(
     (meta) => !meta.media || matchMedia(meta.media).matches,
   );
+  // An entry animation often ends by changing a class: the page is still while none that ends is running.
+  const moving = document
+    .getAnimations()
+    .some(
+      (animation) =>
+        animation.playState === 'running' &&
+        animation.effect?.getComputedTiming().iterations !== Infinity,
+    );
   return {
+    moving,
     path: location.pathname + location.search,
     title: document.title,
     themeColor: themeColor?.content ?? null,
@@ -103,14 +112,15 @@ function readPage() {
   };
 }
 
-/** Reads the page until two readings `settleMs` apart are the same, or fails after `timeoutMs`. */
+/** Reads the page until two readings `settleMs` apart are the same and still, or fails after `timeoutMs`. */
 export async function readSettledPage(page, { settleMs, timeoutMs }) {
   const deadline = Date.now() + timeoutMs;
   let previous;
   while (Date.now() < deadline) {
     let current;
     try {
-      current = await page.evaluate(readPage);
+      const { moving, ...content } = await page.evaluate(readPage);
+      current = moving ? undefined : content;
     } catch (error) {
       // A redirect in the middle of a reading destroys the context: read again.
       if (!/context was destroyed|navigat/i.test(error.message)) throw error;
@@ -122,15 +132,20 @@ export async function readSettledPage(page, { settleMs, timeoutMs }) {
   throw new Error(`${page.url()} did not settle in ${timeoutMs} ms`);
 }
 
-/** Opens `route` in `page` and returns its page record. */
-export async function recordPage(page, base, route, options) {
-  await page.goto(new URL(route, base).href, { waitUntil: 'load', timeout: options.timeoutMs });
+/** Opens a page of a setup in `page` and returns its page record. */
+export async function recordPage(page, base, { name, path, shows, open, gone }, options) {
+  await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: options.timeoutMs });
+  await open?.(page, options);
+  if (shows) await page.locator(shows).first().waitFor({ timeout: options.timeoutMs });
+  if (gone) {
+    await page.locator(gone).first().waitFor({ state: 'hidden', timeout: options.timeoutMs });
+  }
   const content = await readSettledPage(page, options);
   const commit = await page.evaluate(async () => {
     const response = await fetch('/health/version', { cache: 'no-store' });
     return response.ok ? (await response.json()).commit : `HTTP ${response.status}`;
   });
-  return { route, commit, ...content };
+  return { route: name, commit, ...content };
 }
 
 /**

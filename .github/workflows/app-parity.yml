@@ -1,7 +1,8 @@
 name: Android app parity
 
 # Opens the published `uniover-app.apk` in an Android emulator and the site in a mobile browser with the same viewport,
-# and fails when they show different things. Signed-out pages only, read-only requests. See apps/mobile/parity/README.md.
+# and fails when they show different things. The signed-in screens use sample answers, never an account or the live API.
+# One job for each setup of apps/mobile/parity/setups.json. See apps/mobile/parity/README.md.
 on:
   workflow_dispatch:
     inputs:
@@ -37,6 +38,7 @@ on:
   pull_request:
     paths:
       - 'apps/mobile/parity/**'
+      - 'apps/web/src/app/core/native/native-plugins.ts'
       - '.github/workflows/app-parity.yml'
 
 permissions:
@@ -48,10 +50,14 @@ concurrency:
 
 jobs:
   parity:
-    name: app parity
+    name: app parity (${{ matrix.setup }})
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        setup: [public, signed-in-light, signed-in-dark, signed-in-small]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,8 +81,8 @@ jobs:
         working-directory: apps/mobile/parity
         run: |
           npm ci
-          npm test
           npx playwright install --with-deps --only-shell chromium
+          npm test
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -85,6 +91,7 @@ jobs:
       - name: Compare the app with the site
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         env:
+          SETUP: ${{ matrix.setup }}
           BASE: ${{ inputs.base }}
           RETRIES: ${{ inputs.retries || '1' }}
           BOX_TOLERANCE: ${{ inputs.box_tolerance || '2' }}
@@ -102,7 +109,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: app-parity
+          name: app-parity-${{ matrix.setup }}
           path: apps/mobile/parity/results
           if-no-files-found: ignore
           retention-days: 14

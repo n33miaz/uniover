@@ -17,6 +17,7 @@ import { AuthService } from './core/auth/auth.service';
 import { connectivityInterceptor } from './core/connectivity/connectivity.interceptor';
 import { resumeRetryInterceptor } from './core/connectivity/resume-retry.interceptor';
 import { watchKeyboardInset } from './core/layout/keyboard-inset';
+import { completePhoneFunctions } from './core/native/phone-functions';
 import { AppIdentityNotice } from './core/pwa/app-identity-notice';
 import { ChunkAwareErrorHandler, recoverFromChunkNavigationError } from './core/pwa/chunk-error';
 import { InstallPromptCapture } from './core/pwa/install-prompt-capture';
@@ -53,6 +54,8 @@ export const appConfig: ApplicationConfig = {
         idempotencyInterceptor,
       ]),
     ),
+    // No app Android, completa as funções de celular que o WebView não faz (compartilhar, tela acesa, colar).
+    provideAppInitializer(() => completePhoneFunctions(inject(DOCUMENT).defaultView)),
     // Registra o service worker sem segurar a primeira tela (só em produção).
     provideAppInitializer(() => inject(PwaUpdateService).start()),
     // Guarda cedo o pedido único do Chromium; a memória e a folha da dica carregam depois da primeira pintura.

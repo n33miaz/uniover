@@ -91,11 +91,16 @@ public final class FakeAdbd implements AutoCloseable {
     public volatile int cutPushAt;
     private final List<Socket> open = new CopyOnWriteArrayList<>();
     private final ServerSocket server;
+    private final Thread accepting;
 
     public FakeAdbd() throws IOException {
-        server = new ServerSocket(0, 10, InetAddress.getLoopbackAddress());
+        this(new ServerSocket(0, 10, InetAddress.getLoopbackAddress()));
+    }
+
+    FakeAdbd(ServerSocket server) {
+        this.server = server;
         answers.put(SERIAL_COMMAND, "TV000TEST01\r\n");
-        thread(() -> {
+        accepting = thread(() -> {
             while (true) {
                 Socket socket = server.accept();
                 // Every message goes out in two parts, which would wait for each other.
@@ -129,7 +134,7 @@ public final class FakeAdbd implements AutoCloseable {
         void run() throws Exception;
     }
 
-    private static void thread(Risky work) {
+    private static Thread thread(Risky work) {
         Thread thread = new Thread(() -> {
             try {
                 work.run();
@@ -139,6 +144,7 @@ public final class FakeAdbd implements AutoCloseable {
         });
         thread.setDaemon(true);
         thread.start();
+        return thread;
     }
 
     private record Packet(int command, int arg0, int arg1, byte[] data) {}
@@ -390,9 +396,11 @@ public final class FakeAdbd implements AutoCloseable {
         write(socket, CLSE, id, opened.arg0(), new byte[0]);
     }
 
+    /** On Linux a closed port may still take a connection until the thread that waits for one leaves it. */
     @Override
-    public void close() throws IOException {
+    public void close() throws IOException, InterruptedException {
         server.close();
+        accepting.join();
         for (Socket socket : open) {
             socket.close();
         }

@@ -157,8 +157,63 @@ export interface UniOverWakePlugin {
   wake(options: { id: string }): Promise<unknown>;
 }
 
+/** A file on its way to the share sheet. */
+export interface UniOverPhoneFile {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly base64: string;
+}
+
+/** Functions of the phone that a WebView does not give. Every method rejects with a closed `code`. */
+export interface UniOverPhonePlugin {
+  /** Resolves when the person chose where to send it; `cancelled` when they closed the sheet. */
+  share(options: {
+    title?: string;
+    text?: string;
+    url?: string;
+    files: readonly UniOverPhoneFile[];
+  }): Promise<unknown>;
+  /** The app also ends it when another page loads and when it leaves the screen. */
+  keepScreenOn(options: { enabled: boolean }): Promise<unknown>;
+  /** Once per tap, right after it. */
+  readText(): Promise<{ readonly value: string }>;
+}
+
+/** A timer of the phone: one that waits, or how the last one ended. */
+export interface UniOverScheduleTimer {
+  /** Milliseconds since 1970. */
+  readonly dueAt: number;
+  readonly state: 'pending' | 'sending' | 'off' | 'already_off' | 'uncertain' | 'missed' | 'failed';
+}
+
+/**
+ * The phone turns off a TV it paired, at a chosen time and with the app closed. `id` is the one of `UniOverTv`. Every
+ * method rejects with a closed `code`: those of `UniOverTv`, or `no_alarm` when Android does not let the app set one.
+ */
+export interface UniOverSchedulePlugin {
+  get(options: {
+    id: string;
+  }): Promise<{ readonly active?: UniOverScheduleTimer; readonly last?: UniOverScheduleTimer }>;
+  /** One timer per TV, at most 24 h ahead: a new one takes the place of the one it had. */
+  set(options: { id: string; dueAt: number }): Promise<unknown>;
+  cancel(options: { id: string }): Promise<unknown>;
+}
+
+/**
+ * The phone tells the end of the rest between two sets with the screen locked: one reminder at a time, at most 30 min
+ * ahead. With the app on the screen it tells nothing. Both methods reject with a closed `code`.
+ */
+export interface UniOverRestPlugin {
+  /** `at` in milliseconds since 1970. Takes the place of the one before. */
+  set(options: { at: number }): Promise<unknown>;
+  cancel(): Promise<unknown>;
+}
+
 interface CapacitorGlobal {
   readonly Plugins?: {
+    readonly UniOverRest?: UniOverRestPlugin;
+    readonly UniOverPhone?: UniOverPhonePlugin;
+    readonly UniOverSchedule?: UniOverSchedulePlugin;
     readonly UniOverWake?: UniOverWakePlugin;
     readonly UniOverTv?: UniOverTvPlugin;
     readonly UniOverFiles?: UniOverFilesPlugin;
@@ -191,4 +246,22 @@ export function readUniOverTv(win: Window): UniOverTvPlugin | null {
 export function readUniOverWake(win: Window): UniOverWakePlugin | null {
   const plugin = plugins(win)?.UniOverWake;
   return typeof plugin?.wake === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not complete the functions of the phone. */
+export function readUniOverPhone(win: Window): UniOverPhonePlugin | null {
+  const plugin = plugins(win)?.UniOverPhone;
+  return typeof plugin?.share === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not turn a TV off by itself. */
+export function readUniOverSchedule(win: Window): UniOverSchedulePlugin | null {
+  const plugin = plugins(win)?.UniOverSchedule;
+  return typeof plugin?.set === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not tell the end of a rest. */
+export function readUniOverRest(win: Window): UniOverRestPlugin | null {
+  const plugin = plugins(win)?.UniOverRest;
+  return typeof plugin?.set === 'function' ? plugin : null;
 }

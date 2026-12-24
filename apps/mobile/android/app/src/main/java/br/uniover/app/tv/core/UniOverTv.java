@@ -1,5 +1,6 @@
 package br.uniover.app.tv.core;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.os.Build;
@@ -7,10 +8,6 @@ import android.os.SystemClock;
 import androidx.webkit.WebViewFeature;
 import br.uniover.app.R;
 import br.uniover.app.tv.adb.AdbTools;
-import br.uniover.app.tv.adb.AdbTvs;
-import br.uniover.app.tv.androidtv.AndroidTvFamily;
-import br.uniover.app.tv.roku.RokuFamily;
-import br.uniover.app.tv.samsung.SamsungFamily;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -21,11 +18,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
-import java.io.File;
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Lets the site control the TVs of the current network. The page asks by opaque ids and closed lists; it never gives or
@@ -67,6 +63,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     };
 
     private final TvLimits limits = new TvLimits();
+    private final Supplier<Activity> screen = this::getActivity;
     private AndroidNetwork network;
     private TvSessions sessions;
     private CommandCounter counter;
@@ -76,34 +73,22 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
 
     private TvSessions create() {
         Context context = getContext();
-        File folder = context.getNoBackupFilesDir();
-        Vault vault = new KeystoreVault();
+        TvStack stack = TvStack.of(context);
+        stack.showOn(screen);
         network = new AndroidNetwork(context);
-        AddressRules.Check rule = address -> AddressRules.allows(address, network.current());
-        Dialer dialer = new Dialer(network, rule);
-        PairedTvs tvs = new PairedTvs(new File(folder, "tvs"), vault);
-        AdbTvs adb = AdbTvs.create(dialer, tvs, limits, SystemClock::elapsedRealtime);
-        tools = AdbTools.create(context, adb, folder, vault, limits, SystemClock::elapsedRealtime);
-        TvFamilies families = new TvFamilies(
-            List.of(
-                AndroidTvFamily.create(
-                    context.getString(R.string.tv_key_mode),
-                    folder,
-                    vault,
-                    dialer,
-                    new NsdBrowser(context),
-                    limits,
-                    adb
-                ),
-                SamsungFamily.create(folder, vault, dialer, network, limits),
-                RokuFamily.create(dialer, limits, this::getActivity)
-            )
+        tools = AdbTools.create(
+            context,
+            stack.adb,
+            context.getNoBackupFilesDir(),
+            stack.vault,
+            limits,
+            SystemClock::elapsedRealtime
         );
         TvSessions made = new TvSessions(
-            families,
-            tvs,
+            stack.families,
+            stack.tvs,
             network,
-            rule,
+            stack.rule,
             limits,
             SystemClock::elapsedRealtime,
             this
@@ -555,6 +540,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     protected void handleOnDestroy() {
         if (network != null) {
             network.stop();
+            TvStack.of(getContext()).leave(screen);
         }
         sessions.close();
     }

@@ -1,5 +1,8 @@
 import {
   readUniOverFiles,
+  readUniOverPhone,
+  readUniOverRest,
+  readUniOverSchedule,
   readUniOverTv,
   readUniOverVolume,
   readUniOverWake,
@@ -61,5 +64,44 @@ describe('readUniOverWake', () => {
     ['the app', { Capacitor: { Plugins: { UniOverWake: plugin } } }, plugin],
   ])('reads the global: %s', (_name, win, expected) => {
     expect(readUniOverWake(win as Window)).toBe(expected);
+  });
+});
+
+describe('readUniOverPhone', () => {
+  const plugin = { share: () => Promise.resolve() };
+
+  it.each<[string, object, unknown]>([
+    ['a browser', {}, null],
+    ['an app without the plugin', { Capacitor: { Plugins: {} } }, null],
+    ['a plugin without the method', { Capacitor: { Plugins: { UniOverPhone: {} } } }, null],
+    ['the app', { Capacitor: { Plugins: { UniOverPhone: plugin } } }, plugin],
+  ])('reads the global: %s', (_name, win, expected) => {
+    expect(readUniOverPhone(win as Window)).toBe(expected);
+  });
+});
+
+describe('readUniOverSchedule', () => {
+  const plugin = { set: () => Promise.resolve() };
+
+  it.each<[string, object, unknown]>([
+    ['a browser', {}, null],
+    ['an app without the plugin', { Capacitor: { Plugins: {} } }, null],
+    ['a plugin without the method', { Capacitor: { Plugins: { UniOverSchedule: {} } } }, null],
+    ['the app', { Capacitor: { Plugins: { UniOverSchedule: plugin } } }, plugin],
+  ])('reads the global: %s', (_name, win, expected) => {
+    expect(readUniOverSchedule(win as Window)).toBe(expected);
+  });
+});
+
+describe('readUniOverRest', () => {
+  const plugin = { set: () => Promise.resolve(), cancel: () => Promise.resolve() };
+
+  it.each<[string, object, unknown]>([
+    ['a browser', {}, null],
+    ['an app without the plugin', { Capacitor: { Plugins: {} } }, null],
+    ['a plugin without the method', { Capacitor: { Plugins: { UniOverRest: {} } } }, null],
+    ['the app', { Capacitor: { Plugins: { UniOverRest: plugin } } }, plugin],
+  ])('reads the global: %s', (_name, win, expected) => {
+    expect(readUniOverRest(win as Window)).toBe(expected);
   });
 });
