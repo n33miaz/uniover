@@ -15,9 +15,26 @@
 .shell:not(.full, .fit) {
   margin-top: calc(-1 * var(--pc-frame-gap));
 }
-/* Alone on the display, the image keeps the smaller corner: there is no other tab beside it to match. */
+/* The keys bring their own space, as on the Mouse: the image runs over the gap of the page, down to their row. */
+.shell.near-keys:not(.full) {
+  margin-bottom: calc(-1 * var(--pc-frame-gap));
+}
+/* The typed text stands where the Mouse has it, whether the row of keys is under the image or put away. */
+.shell {
+  --pc-live-bottom: calc(var(--pc-live-room) - var(--pc-keys-room));
+}
+.shell.under-arrow {
+  --pc-live-bottom: var(--pc-live-room);
+}
+/*
+ * Alone on the display there is no other tab to match: the image keeps the smaller corner, and the typed text is only as
+ * wide as it needs, near the bottom edge, clear of the keys over the corners of the image.
+ */
 .shell:is(.full, .fit) {
   --pc-frame-radius: var(--radius);
+  --pc-live-bottom: var(--space-2);
+  --pc-live-width: fit-content;
+  --pc-live-max: min(100% - 2 * 48px, 36rem);
 }
 /*
  * Fixa a tela sobre a página inteira em qualquer modo: na Fullscreen API isso não muda nada; sem ela (iPhone), ou com um
@@ -204,13 +221,20 @@
   position: relative;
   transform-origin: 0 0;
 }
-/* The touchpad is on: a light green over the image, which moves and zooms with it. */
-.view.pad::after {
+/*
+ * The touchpad is on: a light green over the whole frame, the black around the image included, wherever the image is. It
+ * lets the touch through and stays under the small keys and the badges. A held touch makes all of it stronger.
+ */
+.frame.touchpad::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--a-ok) 18%, transparent);
+  z-index: 1;
+  background: color-mix(in srgb, var(--a-ok) var(--pad-tint, 18%), transparent);
   pointer-events: none;
+}
+.frame.touchpad.holding {
+  --pad-tint: 32%;
 }
 canvas {
   display: block;

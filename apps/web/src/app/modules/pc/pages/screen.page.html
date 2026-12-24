@@ -16,6 +16,7 @@
     [class.fit]="fit()"
     [class.pseudo]="fullscreen() === 'css'"
     [class.grow]="fills()"
+    [class.near-keys]="cornerKeys && fills()"
     [class.under-arrow]="grow()"
   >
     @if ((hasFrame() && !warm()) || fullscreen() !== 'off') {
@@ -39,6 +40,8 @@
       class="frame pc-frame"
       [class.live]="hasFrame()"
       [class.touch]="access.touch() && hasFrame()"
+      [class.touchpad]="padOn()"
+      [class.holding]="padOn() && store.dragging()"
       [style.--ratio]="ratio()"
       (pointerdown)="onDown($event)"
       (pointermove)="onMove($event)"
@@ -59,11 +62,7 @@
         </div>
       }
       <div #stage class="stage" [hidden]="!hasFrame()">
-        <div
-          class="view"
-          [class.pad]="access.touch() && mode() === 'pad'"
-          [style.transform]="viewTransform()"
-        >
+        <div class="view" [style.transform]="viewTransform()">
           <canvas
             #surface
             width="1"

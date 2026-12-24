@@ -123,17 +123,17 @@
 }
 
 /*
- * Over the PC screen: the image has no row to give, so the same line floats over its bottom edge for as long as the typing
- * lasts, above the bottom keys and never behind the phone keyboard (`--covered` is how much of the image is behind it). It
- * takes no touch and leaves the sides to the keys over the corners of the image.
+ * Over the PC screen: the image has no row to give, so the same line floats over it for as long as the typing lasts, above
+ * the keys over the corners of the image and never behind the phone keyboard (`--covered` is how much of the image is behind
+ * it). It takes no touch. The page says where it ends and how wide it is, so it has the box of the Mouse's row.
  */
 .echo.floating {
   position: absolute;
-  inset: auto 0 calc(var(--covered, 0px) + var(--space-2));
+  inset: auto 0 calc(var(--covered, 0px) + var(--pc-live-bottom, var(--space-2)));
   z-index: 3;
   box-sizing: border-box;
-  width: fit-content;
-  max-width: min(100% - 2 * 48px, 36rem);
+  width: var(--pc-live-width, auto);
+  max-width: var(--pc-live-max, none);
   margin-inline: auto;
   padding-inline: var(--space-3);
   border: 1px solid var(--a-line);
