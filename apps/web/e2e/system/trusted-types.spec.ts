@@ -60,6 +60,39 @@ plain.describe('Trusted Types: o que o servidor de teste declara', () => {
   });
 });
 
+test.describe('Trusted Types no modo que só relata: o aviso do WebKit sobre o cabeçalho', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('passa sozinho, e uma violação de verdade continua contando', async ({
+    page,
+    cspViolations,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'webkit', 'só o WebKit escreve este aviso');
+    const notice = page.waitForEvent('console', (message) =>
+      message.text().includes(`'${DIRECTIVES}' was delivered in report-only mode`),
+    );
+    await page.goto('/entrar');
+    const text = (await notice).text();
+    expect(cspViolations).toEqual([]);
+
+    // O mesmo aviso sobre outra política não é o tolerado.
+    const other = text.replace(DIRECTIVES, "script-src 'self'");
+    await page.evaluate((line) => console.error(line), other);
+    await expect.poll(() => cspViolations).toEqual([other]);
+    cspViolations.length = 0;
+
+    await page.evaluate(() => {
+      const script = document.createElement('script');
+      script.textContent = 'void 0';
+      document.body.append(script);
+    });
+    await expect.poll(() => cspViolations.join('\n')).toMatch(/^script-src\S* inline/m);
+    await expect.poll(() => cspViolations.join('\n')).toContain('Refused to execute');
+    cspViolations.length = 0; // esperado: não deve derrubar o teste
+  });
+});
+
 test.describe('Trusted Types no modo que barra: nenhuma violação', () => {
   test.use({ storageState: ENFORCE, timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
 

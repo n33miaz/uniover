@@ -22,6 +22,13 @@ const TOOL_STYLE_CONSOLE = /stylesheet|style-src/i;
 const WEBKIT_SELECT_CONSOLE =
   /^Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline'/;
 
+/**
+ * O WebKit avisa, uma vez por página, que a política de Trusted Types só relata e não diz para onde. É um aviso sobre o
+ * cabeçalho (`TRUSTED_TYPES` em `server/app-server.mjs`), não uma violação. Só este texto exato, com esta política, passa.
+ */
+const WEBKIT_REPORT_ONLY_NOTICE =
+  /^The Content Security Policy 'require-trusted-types-for 'script'; trusted-types angular uniover#sw' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect\. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header\.$/;
+
 function lateToolStyle(page: Page, pattern: RegExp, detail: string): boolean {
   return pattern.test(detail) && Date.now() < (toolStyleUntil.get(page) ?? 0);
 }
@@ -91,8 +98,9 @@ export const test = base.extend<{
   cspViolations: [
     async ({ page, browserName }, use) => {
       const violations: string[] = [];
-      // Só no WebKit: lá o `<select>` provoca o par descrito em WEBKIT_SELECT_CONSOLE; no Chromium nada é tolerado.
-      const tolerateSelect = browserName === 'webkit';
+      // Só no WebKit: o par do `<select>` (WEBKIT_SELECT_CONSOLE) e o aviso do cabeçalho (WEBKIT_REPORT_ONLY_NOTICE).
+      // No Chromium nada é tolerado.
+      const webkit = browserName === 'webkit';
       let selectEvents = 0;
       const selectConsole: string[] = [];
       await page.exposeFunction('__reportCsp', (detail: string) => {
@@ -118,13 +126,14 @@ export const test = base.extend<{
             `${event.violatedDirective} ${event.blockedURI} ${event.sample} ${event.sourceFile}:${event.lineNumber}`,
           );
         });
-      }, tolerateSelect);
+      }, webkit);
       page.on('console', (message) => {
         if (muted.has(page)) return;
         const text = message.text();
         if (/Content Security Policy|Refused to (apply|execute|load)/i.test(text)) {
           if (lateToolStyle(page, TOOL_STYLE_CONSOLE, text)) return;
-          if (tolerateSelect && WEBKIT_SELECT_CONSOLE.test(text)) selectConsole.push(text);
+          if (webkit && WEBKIT_REPORT_ONLY_NOTICE.test(text)) return;
+          if (webkit && WEBKIT_SELECT_CONSOLE.test(text)) selectConsole.push(text);
           else violations.push(text);
         }
       });
