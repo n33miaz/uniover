@@ -1,6 +1,6 @@
 # 0047. O app controla a TV pelo próprio celular
 
-- **Status:** Proposto
+- **Status:** Aceito (desligamento agendado tratado em 0048)
 - **Data:** 23/12/2026
 
 ## Contexto

@@ -1,6 +1,6 @@
 # 0048. O celular pode guardar o desligamento agendado da TV
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 24/12/2026
 
 ## Contexto
