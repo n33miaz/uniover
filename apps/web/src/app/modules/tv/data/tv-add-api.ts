@@ -4,6 +4,8 @@ import { Observable, firstValueFrom, timeout } from 'rxjs';
 import type { TvDiscoveryV1BodyTvsItemKind } from '../../../core/api/generated/agent/tv_discovery_v1';
 import { APP_CONFIG } from '../../../core/config/app-config';
 import { SessionState } from '../../../core/session/session-state';
+import { PhonePairing } from './transport/phone-pairing';
+import { PhoneTvs, familyKind } from './transport/phone-tvs';
 import { parseState } from './tv-types';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
@@ -16,6 +18,9 @@ export const TV_ADD_DEADLINES_MS = { scan: 45_000, pair: 45_000, create: 30_000,
 
 /** Ends the request with an error (and cancels it) when the API does not answer in `ms`. */
 const within = <T>(request: Observable<T>, ms: number): Observable<T> => request.pipe(timeout(ms));
+
+/** O próprio celular na lista dos PCs: no app ele procura e pareia a TV sem PC nenhum. */
+export const PHONE_PC = 'phone:';
 
 /** Um PC pareado que pode controlar uma TV (o `TvAgentChoice` da API). */
 export interface AddPc {
@@ -67,9 +72,22 @@ export interface AddCreated {
 export class TvAddApi {
   private readonly http = inject(HttpClient);
   private readonly session = inject(SessionState);
+  private readonly phones = inject(PhoneTvs);
+  private readonly pairing = inject(PhonePairing);
+
+  /**
+   * Who may connect a TV: this phone first, inside an app that controls TVs, and then the PCs. Without the server the
+   * phone still can.
+   */
+  async pcs(): Promise<AddPc[]> {
+    if (this.phones.present) await this.phones.start();
+    if (!this.phones.available()) return this.agents();
+    const phone = { slug: PHONE_PC, name: $localize`:@@tv.add.pc.phone:Este celular`, online: true };
+    return [phone, ...(await this.agents().catch(() => []))];
+  }
 
   /** The administrator reads the PCs from the TV settings; the other accounts, only their own, with the TV of each one. */
-  async pcs(): Promise<AddPc[]> {
+  private async agents(): Promise<AddPc[]> {
     const own = this.session.isGuest();
     const dto = await firstValueFrom(
       this.http.get<{ agents?: unknown }>(`${BASE}/config${own ? '/agent' : ''}`),
@@ -87,6 +105,7 @@ export class TvAddApi {
 
   /** `ms` ends (and cancels) the request sooner, for a search that is retried instead of awaited. */
   async scan(slug: string, ms: number = TV_ADD_DEADLINES_MS.scan): Promise<{ status: AddScanStatus; items: AddFoundTv[] }> {
+    if (slug === PHONE_PC) return { status: 'ok', items: await this.nearPhone() };
     const dto = await firstValueFrom(
       this.http
         .get<{ status?: unknown; items?: unknown }>(`${BASE}/tvs/nearby`, { params: { agent: slug } })
@@ -109,6 +128,14 @@ export class TvAddApi {
         : [],
     );
     return { status, items };
+  }
+
+  /** The TVs this phone sees. None is "controlled": pairing the phone changes nothing on any PC. */
+  private async nearPhone(): Promise<AddFoundTv[]> {
+    return (await this.pairing.search()).flatMap((tv): AddFoundTv[] => {
+      const kind = familyKind(tv.family);
+      return kind ? [{ id: tv.id, kind, name: tv.name ?? null, controlled: false }] : [];
+    });
   }
 
   /** O PC passa a controlar a TV achada com este id (só o id opaco da procura vai à API). */

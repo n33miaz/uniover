@@ -29,6 +29,7 @@ public class MainActivity extends BridgeActivity {
         // Before super.onCreate, which builds the bridge.
         registerPlugin(FilesPlugin.class);
         registerPlugin(VolumeKeysPlugin.class);
+        registerPlugin(br.uniover.app.tv.core.UniOverTv.class);
         restoring = savedInstanceState != null;
         super.onCreate(savedInstanceState);
         restoring = false;

@@ -1,0 +1,888 @@
+package br.uniover.app.tv.core;
+
+import java.net.InetAddress;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
+
+/**
+ * The searches, the pairing and the open connections of the app. Each TV has one thread, so its commands arrive in order.
+ * Every answer is a future that ends with a value or with a {@link TvError}.
+ */
+public final class TvSessions implements AutoCloseable {
+
+    public interface Events {
+        void state(String id, TvStatus status);
+
+        /** {@code phase}: {@code done} (with the TV) or {@code failed} (with the error code). */
+        void pairing(String foundId, String phase, PairedTv tv, String error);
+    }
+
+    /** A paired TV and its state now. */
+    public record Listed(PairedTv tv, TvStatus status) {}
+
+    private interface Work<T> {
+        T run() throws TvError;
+    }
+
+    private interface OnLink<T> {
+        T run(TvLink link) throws TvError;
+    }
+
+    private record Seen(String family, InetAddress address, String name, long at) {}
+
+    private static final int NAME_MAX = 60;
+    private static final long TURN_POLL_MS = 10;
+    private static final long IDLE_CHECK_MS = 30_000;
+
+    private final TvFamilies families;
+    private final PairedTvs tvs;
+    private final NetworkAccess network;
+    private final AddressRules.Check rule;
+    private final TvLimits limits;
+    private final LongSupplier clock;
+    private final Events events;
+    private final ThreadFactory threads = work -> {
+        Thread thread = new Thread(work, "tv");
+        thread.setDaemon(true);
+        return thread;
+    };
+    private final ExecutorService pool = Executors.newCachedThreadPool(threads);
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(threads);
+    private final Map<String, Lane> lanes = new ConcurrentHashMap<>();
+    private final Map<String, Seen> seen = new HashMap<>();
+    private final SlidingLimit pairStarts;
+
+    private Search search;
+    private Long searchEndedAt;
+    private Pairing pairing;
+    private Future<?> hiding;
+    private volatile boolean visible = true;
+
+    public TvSessions(
+        TvFamilies families,
+        PairedTvs tvs,
+        NetworkAccess network,
+        AddressRules.Check rule,
+        TvLimits limits,
+        LongSupplier clock,
+        Events events
+    ) {
+        this.families = families;
+        this.tvs = tvs;
+        this.network = network;
+        this.rule = rule;
+        this.limits = limits;
+        this.clock = clock;
+        this.events = events;
+        pairStarts = new SlidingLimit(limits.pairStarts, limits.pairWindowMs, clock);
+        timer.scheduleWithFixedDelay(this::closeIdle, IDLE_CHECK_MS, IDLE_CHECK_MS, TimeUnit.MILLISECONDS);
+    }
+
+    // --- what there is --------------------------------------------------------------------------
+
+    public List<TvFamily> families() {
+        return families.offered();
+    }
+
+    public List<Listed> list() {
+        List<Listed> list = new ArrayList<>();
+        for (PairedTv tv : tvs.all()) {
+            Lane lane = lanes.get(tv.id());
+            list.add(new Listed(tv, lane == null ? new TvStatus(false, false, TvState.UNKNOWN) : lane.status()));
+        }
+        return list;
+    }
+
+    boolean connecting(String id) {
+        Lane lane = lanes.get(id);
+        return lane != null && lane.connecting;
+    }
+
+    // --- search ---------------------------------------------------------------------------------
+
+    /** {@code family}: one of them or {@code null} for all the offered ones. */
+    public synchronized CompletableFuture<List<FoundTv>> discover(String family) {
+        try {
+            List<TvFamily> asked = family == null ? families.offered() : List.of(families.get(family));
+            if (search != null) {
+                throw new TvError(TvError.BUSY);
+            }
+            if (searchEndedAt != null && clock.getAsLong() - searchEndedAt < limits.searchGapMs) {
+                throw new TvError(TvError.RATE_LIMITED);
+            }
+            if (network.current() == null) {
+                throw new TvError(TvError.NO_NETWORK);
+            }
+            Search next = new Search(asked.size());
+            search = next;
+            timer.schedule(() -> next.end(null), limits.searchMs, TimeUnit.MILLISECONDS);
+            for (TvFamily one : asked) {
+                pool.execute(() -> next.run(one));
+            }
+            return next.answer;
+        } catch (TvError e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private final class Search {
+
+        final CompletableFuture<List<FoundTv>> answer = new CompletableFuture<>();
+        private final Map<InetAddress, Seen> found = new LinkedHashMap<>();
+        private int running;
+        private volatile boolean stopped;
+
+        Search(int families) {
+            running = families;
+        }
+
+        void run(TvFamily family) {
+            try {
+                family.discover(
+                    new TvSearch() {
+                        @Override
+                        public boolean stopped() {
+                            return stopped;
+                        }
+
+                        @Override
+                        public void found(String name, InetAddress address) {
+                            add(family.id(), name, address);
+                        }
+                    }
+                );
+            } catch (TvError | RuntimeException e) {
+                // A family that cannot search does not hide what the others found.
+            }
+            synchronized (this) {
+                running--;
+                if (running > 0) {
+                    return;
+                }
+            }
+            end(null);
+        }
+
+        private synchronized void add(String family, String name, InetAddress address) {
+            if (stopped || !rule.allows(address)) {
+                return;
+            }
+            Seen known = found.get(address);
+            if (known == null || (known.name() == null && known.family().equals(family))) {
+                found.put(address, new Seen(family, address, cleanName(name), clock.getAsLong()));
+            }
+        }
+
+        void end(TvError why) {
+            synchronized (TvSessions.this) {
+                synchronized (this) {
+                    if (stopped) {
+                        return;
+                    }
+                    stopped = true;
+                }
+                search = null;
+                searchEndedAt = clock.getAsLong();
+                if (why == null) {
+                    forgetOld();
+                    List<FoundTv> list = new ArrayList<>();
+                    for (Seen tv : found.values()) {
+                        String id = UUID.randomUUID().toString();
+                        seen.put(id, tv);
+                        list.add(new FoundTv(id, tv.family(), tv.name()));
+                    }
+                    pool.execute(() -> answer.complete(list));
+                    return;
+                }
+            }
+            answer.completeExceptionally(why);
+        }
+    }
+
+    private static String cleanName(String name) {
+        if (name == null) {
+            return null;
+        }
+        String clean = name.replaceAll("\\p{Cntrl}", " ").trim();
+        int length = Math.min(NAME_MAX, clean.codePointCount(0, clean.length()));
+        return length == 0 ? null : clean.substring(0, clean.offsetByCodePoints(0, length));
+    }
+
+    private void forgetOld() {
+        seen.values().removeIf(tv -> clock.getAsLong() - tv.at() > limits.foundTtlMs);
+    }
+
+    // --- pairing --------------------------------------------------------------------------------
+
+    /** Makes the TV with this search id show its code or question. A pairing already open is given up. */
+    public synchronized CompletableFuture<TvPairing.Method> pairStart(String foundId) {
+        try {
+            forgetOld();
+            Seen tv = seen.get(foundId);
+            if (tv == null) {
+                throw new TvError(TvError.NOT_FOUND);
+            }
+            TvFamily family = families.get(tv.family());
+            if (!pairStarts.tryUse()) {
+                throw new TvError(TvError.RATE_LIMITED);
+            }
+            endPairing(TvError.CANCELLED);
+            Pairing next = new Pairing(foundId, tv, family);
+            pairing = next;
+            pool.execute(next::start);
+            return next.started;
+        } catch (TvError e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    /** Ends the open pairing with the code of the screen. One try: a refused code needs a new one. */
+    public CompletableFuture<PairedTv> pairFinish(String foundId, String code) {
+        Pairing open;
+        synchronized (this) {
+            open = pairing;
+            if (open == null || !open.foundId.equals(foundId) || !open.waitsCode()) {
+                return CompletableFuture.failedFuture(new TvError(TvError.PAIR_CLOSED));
+            }
+            pairing = null;
+        }
+        CompletableFuture<PairedTv> answer = new CompletableFuture<>();
+        pool.execute(() -> open.finish(code, answer));
+        return answer;
+    }
+
+    public synchronized void pairCancel(String foundId) {
+        if (pairing != null && pairing.foundId.equals(foundId)) {
+            endPairing(TvError.CANCELLED);
+        }
+    }
+
+    private synchronized void endPairing(String why) {
+        Pairing open = pairing;
+        pairing = null;
+        if (open != null) {
+            open.giveUp(why);
+        }
+    }
+
+    private final class Pairing {
+
+        final String foundId;
+        final CompletableFuture<TvPairing.Method> started = new CompletableFuture<>();
+        private final Seen tv;
+        private final TvFamily family;
+        private TvPairing open;
+        private String ended;
+
+        Pairing(String foundId, Seen tv, TvFamily family) {
+            this.foundId = foundId;
+            this.tv = tv;
+            this.family = family;
+        }
+
+        void start() {
+            TvPairing.Method method;
+            try {
+                TvPairing next = family.pair(tv.address());
+                synchronized (this) {
+                    open = next;
+                    if (ended != null) {
+                        next.close();
+                        throw new TvError(ended);
+                    }
+                }
+                method = next.method();
+            } catch (TvError | RuntimeException e) {
+                drop();
+                started.completeExceptionally(asTvError(e));
+                return;
+            }
+            timer.schedule(this::expire, limits.pairWaitMs, TimeUnit.MILLISECONDS);
+            started.complete(method);
+            if (method == TvPairing.Method.CODE) {
+                return;
+            }
+            CompletableFuture<PairedTv> answer = new CompletableFuture<>();
+            finish(null, answer);
+            drop();
+            answer.whenComplete((paired, error) ->
+                events.pairing(foundId, error == null ? "done" : "failed", paired, error == null ? null : asTvError(error).code)
+            );
+        }
+
+        synchronized boolean waitsCode() {
+            return open != null && ended == null && open.method() == TvPairing.Method.CODE;
+        }
+
+        void finish(String code, CompletableFuture<PairedTv> answer) {
+            try {
+                PairedTv accepted = open.finish(code);
+                String name = accepted.name() == null ? tv.name() : cleanName(accepted.name());
+                answer.complete(
+                    remember(
+                        family,
+                        new PairedTv(null, family.id(), name, accepted.address(), accepted.mac(), accepted.data())
+                    )
+                );
+            } catch (TvError | RuntimeException e) {
+                String why;
+                synchronized (this) {
+                    why = ended;
+                }
+                answer.completeExceptionally(why == null ? asTvError(e) : new TvError(why));
+            } finally {
+                open.close();
+            }
+        }
+
+        private void expire() {
+            synchronized (TvSessions.this) {
+                if (pairing == this) {
+                    endPairing(TvError.PAIR_CLOSED);
+                }
+            }
+        }
+
+        private void drop() {
+            synchronized (TvSessions.this) {
+                if (pairing == this) {
+                    pairing = null;
+                }
+            }
+        }
+
+        synchronized void giveUp(String why) {
+            ended = why;
+            if (open != null) {
+                TvPairing closing = open;
+                // It may write to the TV, and this may run on the thread of the page.
+                pool.execute(closing::close);
+            }
+        }
+    }
+
+    /**
+     * Opens the first session, right after the TV accepted this phone, to learn the certificate that later sessions must
+     * show. The same certificate as a TV already in the list is that TV.
+     */
+    private PairedTv remember(TvFamily family, PairedTv accepted) throws TvError {
+        PairedTv learned = accepted.withId(UUID.randomUUID().toString());
+        try (TvLink first = family.open(learned, new Quiet())) {
+            learned = first.tv();
+        } catch (TvError e) {
+            // The TV is still settling: the next session teaches it.
+        }
+        String certificate = learned.data().get(PairedTv.CERTIFICATE);
+        for (PairedTv known : tvs.all()) {
+            if (
+                certificate != null &&
+                known.family().equals(learned.family()) &&
+                certificate.equals(known.data().get(PairedTv.CERTIFICATE))
+            ) {
+                learned = learned.withId(known.id());
+            }
+        }
+        Lane old = lanes.remove(learned.id());
+        if (old != null) {
+            old.end();
+        }
+        tvs.put(learned);
+        return learned;
+    }
+
+    private static final class Quiet implements TvLink.Listener {
+
+        @Override
+        public void onState(TvState state) {}
+
+        @Override
+        public void onClosed(TvError why) {}
+    }
+
+    /** The page is gone: nobody waits for a search or a pairing any more. */
+    public void cancelPending() {
+        Search running;
+        synchronized (this) {
+            running = search;
+            endPairing(TvError.CANCELLED);
+        }
+        if (running != null) {
+            running.end(new TvError(TvError.CANCELLED));
+        }
+    }
+
+    // --- commands -------------------------------------------------------------------------------
+
+    /** Opens the session. With {@code power} the person asked to turn the TV on, so a TV off the network gets the wake packet. */
+    public CompletableFuture<TvStatus> wake(String id, boolean power) {
+        return submit(id, lane -> {
+            if (power && !lane.isOpen()) {
+                LocalNetwork now = network.current();
+                PairedTv tv = tvs.get(id);
+                if (now != null && tv != null) {
+                    WakePacket.send(tv.mac(), now.broadcast(), limits.wakePorts, network::bind);
+                }
+            }
+            lane.ensureOpen();
+            return lane.status();
+        });
+    }
+
+    public CompletableFuture<Void> key(String id, String key, TvLink.Direction direction, long maxAgeMs) {
+        long asked = clock.getAsLong();
+        long limit = Math.min(maxAgeMs, limits.keyMaxAgeMs);
+        return submit(id, lane -> {
+            lane.waitTurn(asked, limit, direction);
+            return lane.on(link -> {
+                refuseLate(asked, limit, direction);
+                link.key(key, direction);
+                return null;
+            });
+        });
+    }
+
+    /** The release of a held button is always worth sending. */
+    private void refuseLate(long asked, long limit, TvLink.Direction direction) throws TvError {
+        if (direction != TvLink.Direction.END_LONG && clock.getAsLong() - asked > limit) {
+            throw new TvError(TvError.EXPIRED);
+        }
+    }
+
+    public CompletableFuture<Void> text(String id, String text) {
+        return command(id, link -> {
+            link.text(text);
+            return null;
+        });
+    }
+
+    public CompletableFuture<Void> launch(String id, String url) {
+        return command(id, link -> {
+            link.launch(url);
+            return null;
+        });
+    }
+
+    /** Only an app of the TV's own list. */
+    public CompletableFuture<Void> launchApp(String id, String app) {
+        return submit(id, lane -> lane.on(link -> {
+            if (!lane.apps.contains(app)) {
+                lane.readApps(link);
+            }
+            if (!lane.apps.contains(app)) {
+                throw new TvError(TvError.INVALID);
+            }
+            link.launchApp(app);
+            return null;
+        }));
+    }
+
+    public CompletableFuture<List<TvApp>> apps(String id) {
+        return submit(id, lane -> lane.on(lane::readApps));
+    }
+
+    public CompletableFuture<Void> openSettings(String id, String screen) {
+        return command(id, link -> {
+            link.openSettings(screen);
+            return null;
+        });
+    }
+
+    public CompletableFuture<String> powerOff(String id) {
+        return command(id, TvLink::powerOff);
+    }
+
+    public CompletableFuture<Void> forget(String id) {
+        CompletableFuture<Void> answer = new CompletableFuture<>();
+        pool.execute(() -> {
+            try {
+                PairedTv tv = tvs.get(id);
+                tvs.remove(id);
+                Lane lane = lanes.remove(id);
+                if (lane != null) {
+                    lane.end();
+                }
+                if (tv != null) {
+                    families.get(tv.family()).forget(tv);
+                }
+                answer.complete(null);
+            } catch (TvError e) {
+                answer.completeExceptionally(e);
+            }
+        });
+        return answer;
+    }
+
+    private <T> CompletableFuture<T> command(String id, OnLink<T> work) {
+        return submit(id, lane -> lane.on(work));
+    }
+
+    private interface OnLane<T> {
+        T run(Lane lane) throws TvError;
+    }
+
+    private <T> CompletableFuture<T> submit(String id, OnLane<T> work) {
+        try {
+            if (!visible) {
+                throw new TvError(TvError.HIDDEN);
+            }
+            Lane lane = lane(id);
+            Task<T> task = new Task<>(() -> work.run(lane));
+            lane.execute(task);
+            return task.answer;
+        } catch (TvError e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private synchronized Lane lane(String id) throws TvError {
+        PairedTv tv = tvs.get(id);
+        if (tv == null) {
+            throw new TvError(TvError.UNKNOWN_TV);
+        }
+        Lane lane = lanes.get(id);
+        if (lane == null) {
+            lane = new Lane(id, families.get(tv.family()));
+            lanes.put(id, lane);
+        }
+        return lane;
+    }
+
+    private static final class Task<T> implements Runnable {
+
+        final CompletableFuture<T> answer = new CompletableFuture<>();
+        private final Work<T> work;
+
+        Task(Work<T> work) {
+            this.work = work;
+        }
+
+        @Override
+        public void run() {
+            try {
+                answer.complete(work.run());
+            } catch (TvError | RuntimeException e) {
+                answer.completeExceptionally(asTvError(e));
+            }
+        }
+
+        void drop() {
+            answer.completeExceptionally(new TvError(TvError.EXPIRED));
+        }
+    }
+
+    static TvError asTvError(Throwable error) {
+        return error instanceof TvError ? (TvError) error : new TvError(TvError.FAILED);
+    }
+
+    // --- the life of the connections --------------------------------------------------------------
+
+    /** Hidden, the app sends nothing: what waited is dropped at once and the connections close a little later. */
+    public synchronized void setVisible(boolean now) {
+        visible = now;
+        if (hiding != null) {
+            hiding.cancel(false);
+            hiding = null;
+        }
+        if (now) {
+            return;
+        }
+        for (Lane lane : lanes.values()) {
+            lane.empty();
+        }
+        hiding = timer.schedule(
+            () -> {
+                cancelPending();
+                closeLinks(lanes.values());
+            },
+            limits.hiddenCloseMs,
+            TimeUnit.MILLISECONDS
+        );
+    }
+
+    /** Another network, or a VPN: an address means nothing there until the TV proves again who it is. */
+    public void networkChanged() {
+        cancelPending();
+        synchronized (this) {
+            seen.clear();
+        }
+        pool.execute(() -> closeLinks(lanes.values()));
+    }
+
+    private void closeIdle() {
+        long now = clock.getAsLong();
+        for (Lane lane : lanes.values()) {
+            if (now - lane.usedAt > limits.idleCloseMs) {
+                lane.closeLink();
+            }
+        }
+    }
+
+    private static void closeLinks(Collection<Lane> lanes) {
+        for (Lane lane : lanes) {
+            lane.empty();
+            lane.closeLink();
+        }
+    }
+
+    @Override
+    public void close() {
+        cancelPending();
+        closeLinks(lanes.values());
+        for (Lane lane : lanes.values()) {
+            lane.executor.shutdownNow();
+        }
+        timer.shutdownNow();
+        pool.shutdown();
+    }
+
+    /** One TV: its thread, its short queue and its connection. */
+    private final class Lane {
+
+        private final String id;
+        private final TvFamily family;
+        private final SlidingLimit keys = new SlidingLimit(limits.keysPerSecond, 1000, clock);
+        final ThreadPoolExecutor executor = new ThreadPoolExecutor(
+            1,
+            1,
+            0,
+            TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(limits.queue),
+            threads
+        );
+        /** The ids of the last app list the TV gave. */
+        volatile Set<String> apps = Set.of();
+        volatile boolean connecting;
+        volatile long usedAt = clock.getAsLong();
+        /** Goes up when the connections must end, so one that was still opening is not kept. */
+        private int round;
+        private boolean ended;
+        private Watcher watcher;
+        private boolean needsPairing;
+        private TvStatus published;
+
+        Lane(String id, TvFamily family) {
+            this.id = id;
+            this.family = family;
+        }
+
+        List<TvApp> readApps(TvLink link) throws TvError {
+            List<TvApp> list = link.apps();
+            apps = list.stream().map(TvApp::id).collect(Collectors.toSet());
+            return list;
+        }
+
+        void execute(Task<?> task) throws TvError {
+            try {
+                executor.execute(task);
+            } catch (RejectedExecutionException e) {
+                throw new TvError(TvError.BUSY);
+            }
+        }
+
+        void empty() {
+            List<Runnable> waiting = new ArrayList<>();
+            executor.getQueue().drainTo(waiting);
+            for (Runnable task : waiting) {
+                ((Task<?>) task).drop();
+            }
+        }
+
+        void waitTurn(long asked, long limit, TvLink.Direction direction) throws TvError {
+            while (!keys.tryUse()) {
+                refuseLate(asked, limit, direction);
+                try {
+                    Thread.sleep(TURN_POLL_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new TvError(TvError.EXPIRED);
+                }
+            }
+            refuseLate(asked, limit, direction);
+        }
+
+        /** Runs on an open connection. A connection found closed before the first byte is opened again, once. */
+        <T> T on(OnLink<T> work) throws TvError {
+            TvLink link = ensureOpen();
+            try {
+                return checked(work, link);
+            } catch (TvError e) {
+                if (!TvError.UNREACHABLE.equals(e.code)) {
+                    throw e;
+                }
+                forgetLink(link);
+            }
+            return checked(work, ensureOpen());
+        }
+
+        private <T> T checked(OnLink<T> work, TvLink link) throws TvError {
+            if (!visible) {
+                throw new TvError(TvError.HIDDEN);
+            }
+            return work.run(link);
+        }
+
+        TvLink ensureOpen() throws TvError {
+            usedAt = clock.getAsLong();
+            int started;
+            synchronized (this) {
+                if (isOpen()) {
+                    return watcher.link;
+                }
+                started = round;
+            }
+            PairedTv tv = tvs.get(id);
+            if (tv == null) {
+                throw new TvError(TvError.UNKNOWN_TV);
+            }
+            if (network.current() == null) {
+                throw new TvError(TvError.NO_NETWORK);
+            }
+            Watcher next = new Watcher(this);
+            connecting = true;
+            TvLink link;
+            try {
+                link = family.open(tv, next);
+            } catch (TvError e) {
+                synchronized (this) {
+                    needsPairing = TvError.NOT_PAIRED.equals(e.code);
+                }
+                publish();
+                throw e;
+            } finally {
+                connecting = false;
+            }
+            synchronized (this) {
+                if (ended || started != round) {
+                    link.close();
+                    throw new TvError(TvError.UNREACHABLE);
+                }
+                next.link = link;
+                watcher = next;
+                needsPairing = false;
+            }
+            if (!link.tv().equals(tv)) {
+                tvs.put(link.tv());
+            }
+            publish();
+            return link;
+        }
+
+        synchronized boolean isOpen() {
+            return watcher != null && watcher.link.isOpen();
+        }
+
+        synchronized TvStatus status() {
+            return isOpen()
+                ? new TvStatus(true, false, watcher.state)
+                : new TvStatus(false, needsPairing, TvState.UNKNOWN);
+        }
+
+        void closeLink() {
+            TvLink link;
+            synchronized (this) {
+                round++;
+                link = watcher == null ? null : watcher.link;
+                watcher = null;
+            }
+            if (link != null) {
+                link.close();
+            }
+            publish();
+        }
+
+        private void forgetLink(TvLink link) {
+            synchronized (this) {
+                if (watcher != null && watcher.link == link) {
+                    watcher = null;
+                }
+            }
+            link.close();
+        }
+
+        void end() {
+            synchronized (this) {
+                ended = true;
+            }
+            empty();
+            closeLink();
+            executor.shutdown();
+        }
+
+        void publish() {
+            TvStatus now;
+            synchronized (this) {
+                now = status();
+                if (
+                    published != null &&
+                    published.reachable == now.reachable &&
+                    published.needsPairing == now.needsPairing &&
+                    published.state.equals(now.state)
+                ) {
+                    return;
+                }
+                published = now;
+            }
+            events.state(id, now);
+        }
+    }
+
+    /** Follows one connection; what an old one still says is not the state of the TV any more. */
+    private static final class Watcher implements TvLink.Listener {
+
+        private final Lane lane;
+        private volatile TvLink link;
+        private volatile TvState state = TvState.UNKNOWN;
+
+        Watcher(Lane lane) {
+            this.lane = lane;
+        }
+
+        @Override
+        public void onState(TvState now) {
+            state = now;
+            if (current()) {
+                lane.publish();
+            }
+        }
+
+        @Override
+        public void onClosed(TvError why) {
+            boolean mine;
+            synchronized (lane) {
+                mine = current();
+                if (mine) {
+                    lane.watcher = null;
+                    lane.needsPairing = why != null && TvError.NOT_PAIRED.equals(why.code);
+                }
+            }
+            if (mine) {
+                lane.publish();
+            }
+        }
+
+        private boolean current() {
+            synchronized (lane) {
+                return link != null && lane.watcher == this;
+            }
+        }
+    }
+}

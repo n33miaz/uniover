@@ -1,0 +1,483 @@
+package br.uniover.app.tv.core;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.os.Build;
+import android.os.SystemClock;
+import androidx.webkit.WebViewFeature;
+import br.uniover.app.R;
+import br.uniover.app.tv.adb.AdbFamily;
+import br.uniover.app.tv.androidtv.AndroidTvFamily;
+import br.uniover.app.tv.roku.RokuFamily;
+import br.uniover.app.tv.samsung.SamsungFamily;
+import com.getcapacitor.Bridge;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import java.io.File;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+
+/**
+ * Lets the site control the TVs of the current network. The page asks by opaque ids and closed lists; it never gives or
+ * receives an address, a port, a key or raw bytes. Every refusal is a code of {@link TvError}.
+ */
+@CapacitorPlugin(
+    name = UniOverTv.NAME,
+    permissions = @Permission(alias = UniOverTv.LOCAL_NETWORK, strings = { UniOverTv.LOCAL_NETWORK_PERMISSION })
+)
+public class UniOverTv extends Plugin implements TvSessions.Events {
+
+    static final String NAME = "UniOverTv";
+    static final String STATE_EVENT = "tvState";
+    static final String PAIRING_EVENT = "tvPairing";
+    static final String LOCAL_NETWORK = "localNetwork";
+    /** By name: the constant only exists from the SDK of Android 17 on. */
+    static final String LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
+    private static final int LOCAL_NETWORK_SDK = 37;
+    /** Goes up when the page needs to know that a method changed. */
+    private static final int VERSION = 1;
+
+    /** What the tests replace: the family and the network. */
+    interface Parts {
+        TvSessions sessions(UniOverTv plugin);
+
+        boolean asksPermission();
+    }
+
+    static Parts parts = new Parts() {
+        @Override
+        public TvSessions sessions(UniOverTv plugin) {
+            return plugin.create();
+        }
+
+        @Override
+        public boolean asksPermission() {
+            return Build.VERSION.SDK_INT >= LOCAL_NETWORK_SDK;
+        }
+    };
+
+    private final TvLimits limits = new TvLimits();
+    private AndroidNetwork network;
+    private TvSessions sessions;
+    private CommandCounter counter;
+    /** The remote asks for the permission once per run of the app; "Add TV" asks each time. */
+    private boolean askedOnWake;
+
+    private TvSessions create() {
+        Context context = getContext();
+        File folder = context.getNoBackupFilesDir();
+        Vault vault = new KeystoreVault();
+        network = new AndroidNetwork(context);
+        AddressRules.Check rule = address -> AddressRules.allows(address, network.current());
+        Dialer dialer = new Dialer(network, rule);
+        TvFamilies families = new TvFamilies(
+            List.of(
+                AndroidTvFamily.create(
+                    context.getString(R.string.tv_key_mode),
+                    folder,
+                    vault,
+                    dialer,
+                    new NsdBrowser(context),
+                    limits
+                ),
+                new AdbFamily(),
+                new SamsungFamily(),
+                new RokuFamily()
+            )
+        );
+        TvSessions made = new TvSessions(
+            families,
+            new PairedTvs(new File(folder, "tvs"), vault),
+            network,
+            rule,
+            limits,
+            SystemClock::elapsedRealtime,
+            this
+        );
+        network.watch(made::networkChanged);
+        return made;
+    }
+
+    @Override
+    public void load() {
+        counter = new CommandCounter(getContext());
+        sessions = parts.sessions(this);
+    }
+
+    // --- the page ---------------------------------------------------------------------------------
+
+    @PluginMethod
+    public void info(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        JSArray families = new JSArray();
+        for (TvFamily family : sessions.families()) {
+            JSArray features = new JSArray();
+            for (Feature feature : family.features()) {
+                features.put(feature.label);
+            }
+            families.put(new JSObject().put("id", family.id()).put("features", features));
+        }
+        call.resolve(
+            new JSObject()
+                .put("version", VERSION)
+                .put("families", families)
+                .put("needsPermission", needsPermission())
+                .put("commandsToday", counter.count())
+        );
+    }
+
+    @PluginMethod
+    public void list(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        JSArray tvs = new JSArray();
+        for (TvSessions.Listed listed : sessions.list()) {
+            tvs.put(shape(listed.status(), shape(listed.tv())));
+        }
+        call.resolve(new JSObject().put("tvs", tvs));
+    }
+
+    @PluginMethod
+    public void discover(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        if (needsPermission()) {
+            explainPermission(call);
+            return;
+        }
+        answer(call, sessions.discover(call.getString("family")), found -> {
+            JSArray tvs = new JSArray();
+            for (FoundTv tv : found) {
+                tvs.put(new JSObject().put("id", tv.id()).put("family", tv.family()).put("name", tv.name()));
+            }
+            return new JSObject().put("tvs", tvs);
+        });
+    }
+
+    @PluginMethod
+    public void pairStart(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        answer(call, sessions.pairStart(call.getString("id")), method ->
+            new JSObject().put("method", method.name().toLowerCase(Locale.ROOT))
+        );
+    }
+
+    @PluginMethod
+    public void pairFinish(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        String code = call.getString("code");
+        if (!TvRules.isCode(code)) {
+            reject(call, TvError.INVALID);
+            return;
+        }
+        answer(call, sessions.pairFinish(call.getString("id"), code), tv -> new JSObject().put("tv", shape(tv)));
+    }
+
+    @PluginMethod
+    public void pairCancel(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        sessions.pairCancel(call.getString("id"));
+        call.resolve();
+    }
+
+    /** {@code power} (default false): the person asked to turn the TV on, and not only to open the remote. */
+    @PluginMethod
+    public void wake(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        if (needsPermission()) {
+            if (askedOnWake) {
+                reject(call, TvError.PERMISSION);
+            } else {
+                askedOnWake = true;
+                explainPermission(call);
+            }
+            return;
+        }
+        boolean power = Boolean.TRUE.equals(call.getBoolean("power", false));
+        answer(call, sessions.wake(call.getString("id"), power), status -> shape(status, new JSObject()));
+    }
+
+    /** {@code direction} (default SHORT) and {@code maxAgeMs}, which can only shorten the limit of the app. */
+    @PluginMethod
+    public void key(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        String key = call.getString("key");
+        TvLink.Direction direction = direction(call.getString("direction", "SHORT"));
+        Integer age = call.getInt("maxAgeMs");
+        if (key == null || !TvRules.KEYS.contains(key) || direction == null || (age != null && age <= 0)) {
+            reject(call, TvError.INVALID);
+            return;
+        }
+        command(call, sessions.key(call.getString("id"), key, direction, age == null ? limits.keyMaxAgeMs : age));
+    }
+
+    private static TvLink.Direction direction(String name) {
+        for (TvLink.Direction direction : TvLink.Direction.values()) {
+            if (direction.name().equals(name)) {
+                return direction;
+            }
+        }
+        return null;
+    }
+
+    @PluginMethod
+    public void text(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        String text = call.getString("text");
+        if (!TvRules.isText(text, limits.textMax)) {
+            reject(call, TvError.INVALID);
+            return;
+        }
+        command(call, sessions.text(call.getString("id"), text));
+    }
+
+    /** One of {@code link}, with a scheme of the list, or {@code app}, an id of the TV's own list. */
+    @PluginMethod
+    public void launch(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        String link = call.getString("link");
+        String app = call.getString("app");
+        if ((link == null) == (app == null) || (link != null && !TvRules.isLink(link))) {
+            reject(call, TvError.INVALID);
+            return;
+        }
+        String id = call.getString("id");
+        command(call, link != null ? sessions.launch(id, link) : sessions.launchApp(id, app));
+    }
+
+    @PluginMethod
+    public void apps(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        answer(call, sessions.apps(call.getString("id")), list -> {
+            JSArray apps = new JSArray();
+            for (TvApp app : list) {
+                apps.put(new JSObject().put("id", app.id()).put("name", app.name()));
+            }
+            return new JSObject().put("apps", apps);
+        });
+    }
+
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        String screen = call.getString("screen");
+        if (screen == null || !TvRules.SETTINGS.contains(screen)) {
+            reject(call, TvError.INVALID);
+            return;
+        }
+        command(call, sessions.openSettings(call.getString("id"), screen));
+    }
+
+    @PluginMethod
+    public void powerOff(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        counter.add();
+        answer(call, sessions.powerOff(call.getString("id")), outcome -> new JSObject().put("outcome", outcome));
+    }
+
+    @PluginMethod
+    public void forget(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        answer(call, sessions.forget(call.getString("id")), done -> new JSObject());
+    }
+
+    @Override
+    @PluginMethod(returnType = PluginMethod.RETURN_NONE)
+    public void addListener(PluginCall call) {
+        if (!refused(call)) {
+            super.addListener(call);
+        }
+    }
+
+    @Override
+    @PluginMethod
+    public void checkPermissions(PluginCall call) {
+        if (!refused(call)) {
+            super.checkPermissions(call);
+        }
+    }
+
+    /** The permission is only asked by a search or by the remote, after the explanation. */
+    @Override
+    @PluginMethod
+    public void requestPermissions(PluginCall call) {
+        reject(call, TvError.UNSUPPORTED);
+    }
+
+    // --- answers ----------------------------------------------------------------------------------
+
+    private boolean refused(PluginCall call) {
+        if (isOriginBound(getBridge())) {
+            return false;
+        }
+        reject(call, TvError.ORIGIN);
+        return true;
+    }
+
+    private boolean refusedOffline(PluginCall call) {
+        if (refused(call)) {
+            return true;
+        }
+        if (needsPermission()) {
+            reject(call, TvError.PERMISSION);
+            return true;
+        }
+        return false;
+    }
+
+    /** The same rule as the other plugins of the app: the bridge answers only when it is bound to the origin of the site. */
+    static boolean isOriginBound(Bridge bridge) {
+        return (
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
+            !bridge.getConfig().isUsingLegacyBridge()
+        );
+    }
+
+    private static void reject(PluginCall call, String code) {
+        call.reject(code, code);
+    }
+
+    private void command(PluginCall call, CompletableFuture<Void> work) {
+        counter.add();
+        answer(call, work, done -> new JSObject());
+    }
+
+    private static <T> void answer(PluginCall call, CompletableFuture<T> work, Function<T, JSObject> shape) {
+        work.whenComplete((value, error) -> {
+            if (error == null) {
+                call.resolve(shape.apply(value));
+            } else {
+                reject(call, TvSessions.asTvError(error).code);
+            }
+        });
+    }
+
+    private static JSObject shape(PairedTv tv) {
+        return new JSObject().put("id", tv.id()).put("family", tv.family()).put("name", tv.name());
+    }
+
+    private JSObject shape(TvStatus status, JSObject into) {
+        return into
+            .put("reachable", status.reachable)
+            .put("needsPairing", status.needsPairing)
+            .put("needsPermission", needsPermission())
+            .put("power", status.state.power())
+            .put("app", status.state.app())
+            .put("volume", status.state.volume());
+    }
+
+    // --- events -----------------------------------------------------------------------------------
+
+    @Override
+    public void state(String id, TvStatus status) {
+        emit(STATE_EVENT, shape(status, new JSObject().put("id", id)));
+    }
+
+    @Override
+    public void pairing(String foundId, String phase, PairedTv tv, String error) {
+        JSObject event = new JSObject().put("id", foundId).put("phase", phase).put("error", error);
+        emit(PAIRING_EVENT, tv == null ? event : event.put("tv", shape(tv)));
+    }
+
+    private void emit(String event, JSObject data) {
+        Bridge bridge = getBridge();
+        if (bridge != null && isOriginBound(bridge)) {
+            bridge.executeOnMainThread(() -> notifyListeners(event, data));
+        }
+    }
+
+    // --- permission -------------------------------------------------------------------------------
+
+    private boolean needsPermission() {
+        return parts.asksPermission() && getPermissionState(LOCAL_NETWORK) != PermissionState.GRANTED;
+    }
+
+    /** One line of why, before the question of Android. */
+    private void explainPermission(PluginCall call) {
+        getActivity().runOnUiThread(() ->
+            new AlertDialog.Builder(getActivity())
+                .setMessage(R.string.tv_permission_why)
+                .setPositiveButton(R.string.tv_permission_continue, (dialog, button) ->
+                    requestPermissionForAlias(LOCAL_NETWORK, call, "permissionAnswered")
+                )
+                .setNegativeButton(R.string.tv_permission_not_now, (dialog, button) -> reject(call, TvError.PERMISSION))
+                .setOnCancelListener(dialog -> reject(call, TvError.PERMISSION))
+                .show()
+        );
+    }
+
+    @PermissionCallback
+    private void permissionAnswered(PluginCall call) {
+        if (needsPermission()) {
+            reject(call, TvError.PERMISSION);
+        } else if ("discover".equals(call.getMethodName())) {
+            discover(call);
+        } else {
+            wake(call);
+        }
+    }
+
+    // --- life of the page and of the app ------------------------------------------------------------
+
+    // Capacitor calls it when the WebView starts another page, a reload included.
+    @Override
+    public void removeAllListeners() {
+        super.removeAllListeners();
+        if (sessions != null) {
+            sessions.cancelPending();
+        }
+    }
+
+    @Override
+    protected void handleOnStart() {
+        sessions.setVisible(true);
+    }
+
+    @Override
+    protected void handleOnStop() {
+        sessions.setVisible(false);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (network != null) {
+            network.stop();
+        }
+        sessions.close();
+    }
+}

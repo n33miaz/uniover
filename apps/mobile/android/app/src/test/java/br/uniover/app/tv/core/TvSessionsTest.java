@@ -1,0 +1,357 @@
+package br.uniover.app.tv.core;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+public class TvSessionsTest {
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
+
+    private final AtomicLong now = new AtomicLong(1_000_000);
+    private final FakeFamily family = new FakeFamily();
+    private final TvLimits limits = new TvLimits();
+    private final List<String> events = Collections.synchronizedList(new ArrayList<>());
+    private LocalNetwork network = AddressRulesTest.network("192.168.40.23", 24, "192.168.40.1");
+    private PairedTvs tvs;
+    private TvSessions sessions;
+
+    @Before
+    public void setUp() {
+        tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), new MemoryVault());
+        limits.wakePorts = new int[0];
+        sessions = new TvSessions(
+            new TvFamilies(List.of(family)),
+            tvs,
+            new NetworkAccess() {
+                @Override
+                public LocalNetwork current() {
+                    return network;
+                }
+
+                @Override
+                public void bind(Socket socket) {}
+
+                @Override
+                public void bind(DatagramSocket socket) {}
+            },
+            address -> AddressRules.allows(address, network),
+            limits,
+            now::get,
+            new TvSessions.Events() {
+                @Override
+                public void state(String id, TvStatus status) {
+                    events.add("state:" + status.reachable + ":" + status.needsPairing);
+                }
+
+                @Override
+                public void pairing(String id, String phase, PairedTv tv, String error) {
+                    events.add("pairing:" + phase + ":" + error);
+                }
+            }
+        );
+    }
+
+    @After
+    public void tearDown() {
+        sessions.close();
+    }
+
+    private static <T> T ok(CompletableFuture<T> answer) throws Exception {
+        return answer.get(5, TimeUnit.SECONDS);
+    }
+
+    private static String code(CompletableFuture<?> answer) throws Exception {
+        try {
+            answer.get(5, TimeUnit.SECONDS);
+            return "ok";
+        } catch (ExecutionException e) {
+            return ((TvError) e.getCause()).code;
+        }
+    }
+
+    private static void until(BooleanSupplier done) throws Exception {
+        for (int i = 0; i < 500 && !done.getAsBoolean(); i++) {
+            Thread.sleep(10);
+        }
+        assertTrue(done.getAsBoolean());
+    }
+
+    private String found() throws Exception {
+        List<FoundTv> list = ok(sessions.discover(null));
+        assertEquals(1, list.size());
+        now.addAndGet(limits.searchGapMs);
+        return list.get(0).id();
+    }
+
+    private String paired() throws Exception {
+        String id = found();
+        assertEquals(TvPairing.Method.CODE, ok(sessions.pairStart(id)));
+        return ok(sessions.pairFinish(id, "A3F09C")).id();
+    }
+
+    /** A paired TV with its session open. */
+    private String connected() throws Exception {
+        String tv = paired();
+        assertTrue(ok(sessions.wake(tv, false)).reachable);
+        return tv;
+    }
+
+    private FakeFamily.FakeLink link() {
+        return family.links.get(family.links.size() - 1);
+    }
+
+    private CompletableFuture<Void> key(String tv, String key) {
+        return sessions.key(tv, key, TvLink.Direction.SHORT, limits.keyMaxAgeMs);
+    }
+
+    @Test
+    public void findsEachTvOnceAndLeavesForbiddenAddressesOut() throws Exception {
+        List<FoundTv> list = ok(sessions.discover(null));
+        assertEquals(1, list.size());
+        assertEquals("Sala", list.get(0).name());
+        assertFalse(list.toString().contains("192.168"));
+    }
+
+    @Test
+    public void searchesOneAtATimeWithAPauseBetweenSearches() throws Exception {
+        family.gate = new CountDownLatch(1);
+        CompletableFuture<List<FoundTv>> first = sessions.discover(null);
+        assertEquals(TvError.BUSY, code(sessions.discover(null)));
+        family.gate.countDown();
+        ok(first);
+        assertEquals(TvError.RATE_LIMITED, code(sessions.discover(null)));
+        now.addAndGet(limits.searchGapMs - 1);
+        assertEquals(TvError.RATE_LIMITED, code(sessions.discover(null)));
+        now.addAndGet(1);
+        assertEquals("ok", code(sessions.discover(null)));
+    }
+
+    @Test
+    public void refusesASearchWithoutANetworkAndAFamilyThatIsNotOffered() throws Exception {
+        assertEquals(TvError.UNSUPPORTED, code(sessions.discover("roku")));
+        network = null;
+        assertEquals(TvError.NO_NETWORK, code(sessions.discover(null)));
+    }
+
+    @Test
+    public void aFoundTvExpires() throws Exception {
+        String id = found();
+        now.addAndGet(limits.foundTtlMs + 1);
+        assertEquals(TvError.NOT_FOUND, code(sessions.pairStart(id)));
+        assertEquals(TvError.NOT_FOUND, code(sessions.pairStart("nada")));
+    }
+
+    @Test
+    public void pairsByCodeAndRemembersTheCertificateOfTheFirstSession() throws Exception {
+        String tv = paired();
+        assertEquals("c1", tvs.get(tv).data().get(PairedTv.CERTIFICATE));
+        assertEquals("ok", code(key(tv, "OK")));
+        assertEquals(List.of("OK"), family.sent);
+    }
+
+    @Test
+    public void aWrongCodeStoresNothingAndEndsThePairing() throws Exception {
+        String id = found();
+        ok(sessions.pairStart(id));
+        assertEquals(TvError.WRONG_CODE, code(sessions.pairFinish(id, "000000")));
+        assertTrue(tvs.all().isEmpty());
+        assertEquals(TvError.PAIR_CLOSED, code(sessions.pairFinish(id, "A3F09C")));
+    }
+
+    @Test
+    public void pairingTheSameTvAgainKeepsItsId() throws Exception {
+        String first = paired();
+        assertEquals(first, paired());
+        family.certificate = "c2";
+        assertFalse(first.equals(paired()));
+    }
+
+    @Test
+    public void limitsThePairingStarts() throws Exception {
+        String id = found();
+        for (int i = 0; i < limits.pairStarts; i++) {
+            assertEquals("ok", code(sessions.pairStart(id)));
+        }
+        assertEquals(TvError.RATE_LIMITED, code(sessions.pairStart(id)));
+        now.addAndGet(limits.pairWindowMs);
+        assertEquals("ok", code(sessions.pairStart(found())));
+    }
+
+    @Test
+    public void waitsForAllowOnTheTvAndTellsByEvent() throws Exception {
+        family.method = TvPairing.Method.ALLOW;
+        String id = found();
+        family.gate = new CountDownLatch(1);
+        assertEquals(TvPairing.Method.ALLOW, ok(sessions.pairStart(id)));
+        assertTrue(tvs.all().isEmpty());
+        family.gate.countDown();
+        until(() -> events.contains("pairing:done:null"));
+        assertEquals(1, tvs.all().size());
+    }
+
+    @Test
+    public void aReloadCancelsTheSearchAndThePairing() throws Exception {
+        family.gate = new CountDownLatch(1);
+        CompletableFuture<List<FoundTv>> search = sessions.discover(null);
+        sessions.cancelPending();
+        assertEquals(TvError.CANCELLED, code(search));
+
+        family.gate = new CountDownLatch(0);
+        now.addAndGet(limits.searchGapMs);
+        String id = found();
+        ok(sessions.pairStart(id));
+        sessions.cancelPending();
+        until(() -> family.pairingsClosed == 1);
+        assertEquals(TvError.PAIR_CLOSED, code(sessions.pairFinish(id, "A3F09C")));
+    }
+
+    @Test
+    public void dropsAKeyThatWaitedTooLong() throws Exception {
+        String tv = connected();
+        link().drop();
+        family.openGate = new CountDownLatch(1);
+        CompletableFuture<Void> late = key(tv, "OK");
+        until(() -> sessions.connecting(tv));
+        now.addAndGet(limits.keyMaxAgeMs + 1);
+        family.openGate.countDown();
+        assertEquals(TvError.EXPIRED, code(late));
+        assertTrue(family.sent.isEmpty());
+        assertEquals("ok", code(key(tv, "BACK")));
+    }
+
+    @Test
+    public void keepsAShortQueueAndASteadyRate() throws Exception {
+        String tv = connected();
+        link().drop();
+        family.openGate = new CountDownLatch(1);
+        List<CompletableFuture<Void>> answers = new ArrayList<>();
+        for (int i = 0; i < limits.queue + 2; i++) {
+            answers.add(key(tv, "OK"));
+            if (i == 0) {
+                until(() -> sessions.connecting(tv));
+            }
+        }
+        assertEquals(TvError.BUSY, code(answers.get(limits.queue + 1)));
+        family.openGate.countDown();
+        for (int i = 0; i <= limits.queue; i++) {
+            assertEquals("ok", code(answers.get(i)));
+        }
+        for (int i = family.sent.size(); i < limits.keysPerSecond; i++) {
+            assertEquals("ok", code(key(tv, "OK")));
+        }
+        CompletableFuture<Void> over = key(tv, "OK");
+        Thread.sleep(50);
+        assertFalse(over.isDone());
+        now.addAndGet(1000);
+        assertEquals("ok", code(over));
+    }
+
+    @Test
+    public void opensAgainWhenNothingWasSentAndNeverRepeatsAnUncertainKey() throws Exception {
+        String tv = connected();
+        link().drop();
+        assertEquals("ok", code(key(tv, "OK")));
+        assertTrue(link().open);
+
+        family.keyError = new TvError(TvError.UNCERTAIN);
+        assertEquals(TvError.UNCERTAIN, code(key(tv, "OK")));
+        assertEquals(List.of("OK"), family.sent);
+    }
+
+    @Test
+    public void hidingTheAppEmptiesTheQueueAndClosesTheConnectionLater() throws Exception {
+        limits.hiddenCloseMs = 50;
+        String tv = connected();
+        FakeFamily.FakeLink link = link();
+        sessions.setVisible(false);
+        assertEquals(TvError.HIDDEN, code(key(tv, "OK")));
+        until(() -> !link.open);
+        sessions.setVisible(true);
+        assertEquals("ok", code(key(tv, "OK")));
+        assertEquals(List.of("OK"), family.sent);
+    }
+
+    @Test
+    public void aNetworkChangeClosesTheConnection() throws Exception {
+        String tv = connected();
+        FakeFamily.FakeLink link = link();
+        sessions.networkChanged();
+        until(() -> !link.open);
+        assertFalse(sessions.list().get(0).status().reachable);
+        network = AddressRulesTest.network("192.168.77.23", 24, "192.168.77.1");
+        assertEquals("ok", code(key(tv, "OK")));
+    }
+
+    @Test
+    public void asksToPairWhenTheTvIsNotTheOneThatWasPaired() throws Exception {
+        String tv = connected();
+        link().drop();
+        family.openError = new TvError(TvError.NOT_PAIRED);
+        assertEquals(TvError.NOT_PAIRED, code(sessions.wake(tv, false)));
+        until(() -> events.contains("state:false:true"));
+        assertTrue(sessions.list().get(0).status().needsPairing);
+    }
+
+    @Test
+    public void powersOffOnceAndForgets() throws Exception {
+        String tv = connected();
+        assertEquals("off", ok(sessions.powerOff(tv)));
+        assertEquals(List.of("POWER"), family.sent);
+        ok(sessions.forget(tv));
+        assertTrue(sessions.list().isEmpty());
+        assertFalse(link().open);
+        assertEquals(TvError.UNKNOWN_TV, code(key(tv, "OK")));
+    }
+
+    @Test
+    public void whatTheFamilyLacksIsUnsupported() throws Exception {
+        String tv = connected();
+        assertEquals(TvError.UNSUPPORTED, code(sessions.apps(tv)));
+        assertEquals(TvError.UNSUPPORTED, code(sessions.openSettings(tv, "WIFI")));
+        assertEquals(TvError.UNSUPPORTED, code(sessions.launchApp(tv, "com.example.app")));
+    }
+
+    @Test
+    public void opensOnlyAnAppOfTheListOfTheTv() throws Exception {
+        String tv = connected();
+        family.apps = List.of(new TvApp("com.example.app", "Exemplo"));
+        assertEquals("ok", code(sessions.launchApp(tv, "com.example.app")));
+        assertEquals(TvError.INVALID, code(sessions.launchApp(tv, "com.example.other")));
+        assertEquals(List.of("app:com.example.app"), family.sent);
+    }
+
+    @Test
+    public void sendsTheWakePacketToTheBroadcastAddress() throws Exception {
+        try (DatagramSocket tv = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+            tv.setSoTimeout(5000);
+            DatagramPacket packet = new DatagramPacket(new byte[200], 200);
+            WakePacket.send("02:00:5E:10:20:30", tv.getLocalAddress(), new int[] { tv.getLocalPort() }, socket -> {});
+            tv.receive(packet);
+            assertEquals(102, packet.getLength());
+        }
+        assertNotNull(sessions.list());
+    }
+}

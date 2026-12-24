@@ -1,0 +1,305 @@
+package br.uniover.app.tv.androidtv;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.LocalNetwork;
+import br.uniover.app.tv.core.MemoryVault;
+import br.uniover.app.tv.core.NetworkAccess;
+import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvLimits;
+import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvPairing;
+import br.uniover.app.tv.core.TvState;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.function.ThrowingRunnable;
+import org.junit.rules.TemporaryFolder;
+
+/** Every connection goes to a fake TV on loopback, which only the rule injected here accepts. */
+public class AndroidTvFamilyTest {
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
+
+    private final TvLimits limits = new TvLimits();
+    private final Listener listener = new Listener();
+    private final MemoryVault vault = new MemoryVault();
+    private FakeAndroidTv tv;
+    private AndroidTvFamily family;
+
+    private static final class Listener implements TvLink.Listener {
+
+        final BlockingQueue<TvState> states = new LinkedBlockingQueue<>();
+        final BlockingQueue<String> closed = new LinkedBlockingQueue<>();
+
+        @Override
+        public void onState(TvState state) {
+            states.add(state);
+        }
+
+        @Override
+        public void onClosed(TvError why) {
+            closed.add(why == null ? "closed" : why.code);
+        }
+    }
+
+    @Before
+    public void setUp() throws Exception {
+        tv = new FakeAndroidTv();
+        family = family("identity");
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        tv.close();
+    }
+
+    private AndroidTvFamily family(String identityFile) {
+        NetworkAccess network = new NetworkAccess() {
+            @Override
+            public LocalNetwork current() {
+                return null;
+            }
+
+            @Override
+            public void bind(Socket socket) {}
+
+            @Override
+            public void bind(DatagramSocket socket) {}
+        };
+        return new AndroidTvFamily(
+            new Dialer(network, InetAddress::isLoopbackAddress),
+            new WrappedIdentity(new File(folder.getRoot(), identityFile), vault),
+            (type, search) -> {},
+            limits,
+            tv.ports()
+        );
+    }
+
+    private static String code(ThrowingRunnable work) {
+        return assertThrows(TvError.class, work).code;
+    }
+
+    private String received() throws Exception {
+        return tv.received.poll(5, TimeUnit.SECONDS);
+    }
+
+    private PairedTv pair(AndroidTvFamily with) throws Exception {
+        try (TvPairing pairing = with.pair(InetAddress.getLoopbackAddress())) {
+            assertEquals(TvPairing.Method.CODE, pairing.method());
+            PairedTv accepted = pairing.finish(tv.codes.poll(5, TimeUnit.SECONDS));
+            return new PairedTv("tv", "android", accepted.name(), accepted.address(), accepted.mac(), accepted.data());
+        }
+    }
+
+    private TvLink open() throws Exception {
+        PairedTv paired = pair(family);
+        TvLink link = family.open(paired, listener);
+        assertEquals("pair:UniOver Phone", received());
+        assertEquals("configure:615", received());
+        assertEquals("active:615", received());
+        return link;
+    }
+
+    @Test
+    public void pairsWithTheCodeOfTheScreen() throws Exception {
+        PairedTv paired = pair(family);
+        assertEquals("TV de Teste", paired.name());
+        assertEquals("02:00:5E:10:20:30", paired.mac());
+        assertEquals(1, tv.paired.size());
+    }
+
+    @Test
+    public void aWrongCodeIsRefusedHereAndByTheTv() throws Exception {
+        try (TvPairing pairing = family.pair(InetAddress.getLoopbackAddress())) {
+            String right = tv.codes.poll(5, TimeUnit.SECONDS);
+            int first = Integer.parseInt(right.substring(0, 2), 16);
+            String wrong = String.format("%02X", first ^ 1) + right.substring(2);
+            assertEquals(TvError.WRONG_CODE, code(() -> pairing.finish(wrong)));
+        }
+        assertTrue(tv.paired.isEmpty());
+    }
+
+    @Test
+    public void closingThePairingEndsIt() throws Exception {
+        TvPairing pairing = family.pair(InetAddress.getLoopbackAddress());
+        String right = tv.codes.poll(5, TimeUnit.SECONDS);
+        pairing.close();
+        assertEquals(TvError.PAIR_CLOSED, code(() -> pairing.finish(right)));
+        assertTrue(tv.paired.isEmpty());
+    }
+
+    @Test
+    public void opensAgainWithTheSameIdentityAfterTheAppRestarts() throws Exception {
+        PairedTv paired = pair(family);
+        try (TvLink link = family("identity").open(paired, listener)) {
+            assertTrue(link.isOpen());
+        }
+        assertEquals(1, tv.paired.size());
+    }
+
+    @Test
+    public void twoPhonesStayConnectedAtOnce() throws Exception {
+        AndroidTvFamily other = family("other");
+        PairedTv mine = pair(family);
+        PairedTv theirs = pair(other);
+        assertEquals(2, tv.paired.size());
+        try (TvLink one = family.open(mine, listener); TvLink two = other.open(theirs, new Listener())) {
+            one.key("OK", TvLink.Direction.SHORT);
+            two.key("HOME", TvLink.Direction.SHORT);
+            assertTrue(one.isOpen());
+            assertTrue(two.isOpen());
+        }
+    }
+
+    @Test
+    public void aPhoneThatIsNotPairedIsToldSo() {
+        assertEquals(TvError.NOT_PAIRED, code(() -> family.open(tv.as("x"), listener)));
+    }
+
+    @Test
+    public void refusesAnotherCertificateAtTheSameAddress() throws Exception {
+        PairedTv paired = pair(family);
+        PairedTv known;
+        try (TvLink link = family.open(paired, listener)) {
+            known = link.tv();
+        }
+        assertEquals(64, known.data().get(PairedTv.CERTIFICATE).length());
+        family.open(known, listener).close();
+
+        try (FakeAndroidTv another = new FakeAndroidTv()) {
+            another.paired.addAll(tv.paired);
+            FakeAndroidTv first = tv;
+            tv = another;
+            assertEquals(TvError.NOT_PAIRED, code(() -> family("identity").open(known, listener)));
+            assertTrue(another.sessions.isEmpty());
+            assertTrue(another.received.isEmpty());
+            tv = first;
+        }
+    }
+
+    @Test
+    public void answersThePing() throws Exception {
+        try (TvLink link = open()) {
+            tv.push("05420308ac02");
+            assertEquals("pong:300", received());
+        }
+    }
+
+    @Test
+    public void sendsKeysTextAndLinksAsTheAgentDoes() throws Exception {
+        try (TvLink link = open()) {
+            link.key("OK", TvLink.Direction.SHORT);
+            assertEquals("520408171003", received());
+            link.text("a");
+            assertEquals("5204081d1003", received());
+            link.text("");
+            assertEquals("520408431003", received());
+            tv.push("07aa010408071009");
+            tv.push("05420308ac02");
+            assertEquals("pong:300", received());
+            link.text("Olá");
+            assertEquals("aa0114080710091a0e0801120a080210021a044f6cc3a1", received());
+            link.launch("https://example.com/a");
+            assertEquals("d205170a1568747470733a2f2f6578616d706c652e636f6d2f61", received());
+        }
+    }
+
+    @Test
+    public void tellsWhatTheTvPushes() throws Exception {
+        try (TvLink link = open()) {
+            assertEquals(new TvState("on", null, null), listener.states.poll(5, TimeUnit.SECONDS));
+            tv.push("0c92030908011a015030643816");
+            assertEquals(new TvState("on", null, 22), listener.states.poll(5, TimeUnit.SECONDS));
+            tv.push("18a201150a130803620f636f6d2e6578616d706c652e617070");
+            assertEquals(new TvState("on", "com.example.app", 22), listener.states.poll(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    public void aConnectionCutBeforeTheKeySendsNothing() throws Exception {
+        TvLink link = open();
+        tv.cut();
+        assertEquals("closed", listener.closed.poll(5, TimeUnit.SECONDS));
+        assertFalse(link.isOpen());
+        assertEquals(TvError.UNREACHABLE, code(() -> link.key("OK", TvLink.Direction.SHORT)));
+        assertNull(tv.received.poll(50, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    public void aConnectionCutAfterTheFirstByteIsUncertain() throws Exception {
+        TvLink link = open();
+        ((RemoteLink) link).out = new OutputStream() {
+            @Override
+            public void write(int part) throws IOException {
+                throw new IOException("cut");
+            }
+        };
+        assertEquals(TvError.UNCERTAIN, code(() -> link.key("OK", TvLink.Direction.SHORT)));
+        assertFalse(link.isOpen());
+    }
+
+    @Test
+    public void powersOffOnceAndNotWhenItIsOff() throws Exception {
+        try (TvLink link = open()) {
+            assertEquals("off", link.powerOff());
+            assertEquals("5204081a1003", received());
+            assertEquals("already_off", link.powerOff());
+            assertNull(tv.received.poll(50, TimeUnit.MILLISECONDS));
+        }
+    }
+
+    @Test
+    public void givesUpOnATvThatAcceptsAndSaysNothing() throws Exception {
+        limits.connectMs = 300;
+        PairedTv paired = pair(family);
+        tv.silent = true;
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+    }
+
+    @Test
+    public void aSilentTvIsALostConnection() throws Exception {
+        limits.silenceMs = 200;
+        TvLink link = open();
+        assertEquals("closed", listener.closed.poll(5, TimeUnit.SECONDS));
+        assertFalse(link.isOpen());
+    }
+
+    @Test
+    public void whatThePortIsNotAllowedToReachIsUnreachable() {
+        PairedTv outside = new PairedTv("x", "android", "TV", "192.168.40.50", null, Map.of());
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(outside, listener)));
+    }
+
+    @Test
+    public void readsTheNameAndTheHardwareAddressOfTheCertificate() throws Exception {
+        assertEquals(List.of("Caixa", "02:00:5E:00:00:01"), about("atvremote/a/b/Caixa/02:00:5E:00:00:01"));
+        assertEquals(List.of("", ""), about("outra coisa"));
+        assertNotEquals("", about("atvremote/a/b/Caixa/sem endereco").get(0));
+    }
+
+    private static List<String> about(String commonName) throws Exception {
+        TvCertificate about = TvCertificate.of(FakeAndroidTv.newIdentity(commonName).certificate());
+        return List.of(about.name() == null ? "" : about.name(), about.mac() == null ? "" : about.mac());
+    }
+}

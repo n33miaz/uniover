@@ -20,6 +20,26 @@
         A TV vai mostrar um código na tela. Digite-o aqui.
       </p>
     }
+    @case ('searching') {
+      <p id="pair-text" class="text" role="status" i18n="@@tv.pair.searching">
+        Procurando a TV na rede do celular…
+      </p>
+    }
+    @case ('choose') {
+      <p id="pair-text" class="text" i18n="@@tv.pair.choose">Qual é a TV que você quer parear?</p>
+      <div class="choices">
+        @for (tv of found(); track tv.id) {
+          <button type="button" class="secondary" (click)="choose(tv)">
+            {{ tv.name || 'Android TV' }}
+          </button>
+        }
+      </div>
+    }
+    @case ('allow') {
+      <p id="pair-text" class="text" role="status" i18n="@@tv.pair.allow">
+        Com o controle da TV, escolha Permitir no aviso que apareceu nela.
+      </p>
+    }
     @case ('entry') {
       <form id="pair-form" class="code-form" (submit)="pair($event)">
         <label id="pair-text" class="text" for="pair-code" i18n="@@tv.pair.code-label">
@@ -52,6 +72,11 @@
     @case ('unreachable') {
       <p id="pair-text" class="text" role="alert" i18n="@@tv.pair.unreachable">
         A TV não respondeu. Ligue-a e tente de novo.
+      </p>
+    }
+    @case ('expired') {
+      <p id="pair-text" class="text" role="alert" i18n="@@tv.pair.expired">
+        Ninguém aceitou na TV. Tente de novo e escolha Permitir.
       </p>
     }
     @case ('unsupported') {

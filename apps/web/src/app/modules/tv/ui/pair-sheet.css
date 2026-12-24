@@ -75,8 +75,18 @@ h2 {
   margin-top: 6px;
 }
 
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .footer button {
   flex: 1 1 0;
+}
+
+.footer button,
+.choices button {
   min-height: 48px;
   border-radius: var(--radius);
   font: inherit;

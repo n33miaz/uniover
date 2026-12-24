@@ -59,14 +59,25 @@ test('the user agent carries the shell version', () => {
   assert.equal(appendUserAgent, ` UniOverApp/${version}`);
 });
 
-test('the manifest asks for INTERNET only and refuses cleartext', () => {
+test('the manifest asks for the network permissions only and refuses cleartext', () => {
   const manifest = read(`${main}/AndroidManifest.xml`);
   const permissions = [...manifest.matchAll(/<uses-permission[^>]*android:name="([^"]+)"/g)];
   assert.deepEqual(
-    permissions.map((match) => match[1]),
-    ['android.permission.INTERNET'],
+    permissions.map((match) => match[1].replace('android.permission.', '')),
+    ['INTERNET', 'ACCESS_LOCAL_NETWORK', 'ACCESS_NETWORK_STATE', 'CHANGE_WIFI_MULTICAST_STATE'],
   );
   assert.match(manifest, /android:usesCleartextTraffic="false"/);
+});
+
+test('the app points at the statements of the site', () => {
+  assert.match(
+    read(`${main}/AndroidManifest.xml`),
+    /android:name="asset_statements"\s+android:resource="@string\/asset_statements"/,
+  );
+  const text = read(`${main}/res/values/strings.xml`).match(/<string name="asset_statements"[^>]*>([^<]*)</)[1];
+  assert.deepEqual(JSON.parse(text.replaceAll('\\"', '"')), [
+    { include: `${origin().origin}/.well-known/assetlinks.json` },
+  ]);
 });
 
 test('the App Links filter targets the site host', () => {

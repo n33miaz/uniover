@@ -13,6 +13,9 @@ import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv
 import { TvApi } from '../data/tv-api';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
+import type { UniOverTvRef } from '../../../core/native/native-plugins';
+import { PhonePairing } from '../data/transport/phone-pairing';
+import { type PhoneTv, PhoneTvs, familyKind } from '../data/transport/phone-tvs';
 import { TvPairFailure, cleanPairCode, isPairCode, pairFailureOf } from '../data/tv-pair';
 import {
   closeDialog,
@@ -34,6 +37,11 @@ export type PairPhase =
   | 'done'
   | 'refused'
   | 'unconfirmed'
+  /** Só pelo celular: procurando a TV, escolhendo entre as achadas, esperando o "Permitir" nela, sem aceite. */
+  | 'searching'
+  | 'choose'
+  | 'allow'
+  | 'expired'
   | Exclude<TvPairFailure, 'code'>;
 
 /**
@@ -42,6 +50,8 @@ export type PairPhase =
  */
 export const PAIR_CONFIRM_MS = 20_000;
 export const PAIR_CONFIRM_POLL_MS = 250;
+/** Quanto a folha espera o "Permitir" na tela da TV. */
+export const PAIR_ALLOW_MS = 60_000;
 
 function failurePhase(failure: TvPairFailure): PairPhase {
   return failure === 'code' ? 'refused' : failure;
@@ -54,6 +64,9 @@ function failurePhase(failure: TvPairFailure): PairPhase {
  * pareada" (se não deixar, diz que a TV não aceitou). Fechar a folha com o código na tela da TV avisa o computador, que
  * larga o pareamento. O código só existe no campo desta folha: nunca vai para a URL, o armazenamento do navegador
  * nem o registro, e some quando a folha fecha. O `closed` sai depois da saída suave (a página tira a folha do DOM).
+ *
+ * Quando quem perdeu o pareamento é este celular (`PhoneTvs`), é ele que procura a TV, pede o código (ou espera o
+ * "Permitir") e conclui, sem passar pelo servidor; a TV pareada de novo continua sendo a mesma da lista.
  */
 @Component({
   selector: 'app-tv-pair-sheet',
@@ -64,6 +77,8 @@ export class PairSheet {
   private readonly api = inject(TvApi);
   private readonly store = inject(TvStore);
   private readonly selection = inject(TvSelection);
+  private readonly phones = inject(PhoneTvs);
+  private readonly pairing = inject(PhonePairing);
   private readonly leases = inject(TvPromptLease);
   private readonly paint = inject(WAIT_FOR_PAINT);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
@@ -76,11 +91,18 @@ export class PairSheet {
 
   protected readonly phase = signal<PairPhase>('intro');
   protected readonly code = signal('');
-  protected readonly busy = computed(() => this.phase() === 'asking' || this.phase() === 'pairing');
+  protected readonly busy = computed(() =>
+    ['asking', 'pairing', 'searching', 'allow'].includes(this.phase()),
+  );
+  /** As TVs que o celular achou, quando é preciso escolher. */
+  protected readonly found = signal<readonly UniOverTvRef[]>([]);
+  /** A TV que o celular está pareando de novo, e a achada com que ele fala. */
+  private lost: PhoneTv | null = null;
+  private target: UniOverTvRef | null = null;
   protected readonly canPair = computed(() => this.phase() === 'entry' && isPairCode(this.code()));
   /** Os problemas em que tentar de novo (do começo) faz sentido. */
   protected readonly canRetry = computed(() =>
-    ['unreachable', 'refused', 'unconfirmed', 'wait', 'failed'].includes(this.phase()),
+    ['unreachable', 'refused', 'unconfirmed', 'wait', 'failed', 'expired'].includes(this.phase()),
   );
 
   constructor() {
@@ -97,6 +119,8 @@ export class PairSheet {
   protected async ask(): Promise<void> {
     if (this.busy() || this.leaving) return;
     this.code.set('');
+    this.lost ??= this.phoneToPair();
+    if (this.lost) return this.search(this.lost);
     this.phase.set('asking');
     // O texto do que vai aparecer na TV já está à vista quando o aval abre e o código é pedido.
     await this.paint();
@@ -127,7 +151,78 @@ export class PairSheet {
       return;
     }
     this.phase.set('entry');
-    // O campo recém-aparecido já recebe o foco: a pessoa olha a TV e digita.
+    this.focusCode();
+  }
+
+  /** A TV em uso, quando é o celular que precisa parear com ela. */
+  private phoneToPair(): PhoneTv | null {
+    const tv = this.phones.find(this.selection.tvId());
+    return tv?.status.needsPairing ? tv : null;
+  }
+
+  private async search(lost: PhoneTv): Promise<void> {
+    this.phase.set('searching');
+    try {
+      const all = await this.pairing.search();
+      if (this.leaving) return;
+      const list = all.filter((tv) => familyKind(tv.family) === lost.kind);
+      this.found.set(list);
+      if (list.length === 1) await this.choose(list[0]);
+      else this.phase.set(list.length === 0 ? 'unreachable' : 'choose');
+    } catch (error) {
+      this.failed(error);
+    }
+  }
+
+  /** A TV mostra o código, ou a pergunta que a pessoa aceita nela. */
+  protected async choose(tv: UniOverTvRef): Promise<void> {
+    this.target = tv;
+    this.phase.set('asking');
+    try {
+      const method = await this.pairing.start(tv.id);
+      if (this.leaving) {
+        this.pairing.cancel(tv.id);
+        return;
+      }
+      if (method === 'code') {
+        this.phase.set('entry');
+        this.focusCode();
+        return;
+      }
+      this.phase.set('allow');
+      const accepted = await this.pairing.accepted(tv.id, PAIR_ALLOW_MS);
+      if (this.leaving) return;
+      if (accepted) await this.keep(accepted);
+      else this.phase.set('expired');
+    } catch (error) {
+      this.failed(error);
+    }
+  }
+
+  private async pairByPhone(tv: UniOverTvRef): Promise<void> {
+    try {
+      const accepted = await this.pairing.finish(tv.id, this.code());
+      await this.keep(accepted);
+    } catch (error) {
+      this.failed(error);
+    } finally {
+      this.code.set('');
+    }
+  }
+
+  private async keep(tv: UniOverTvRef): Promise<void> {
+    const tvId = await this.phones.replace(this.lost!, tv);
+    this.store.selectTv(tvId);
+    void this.phones.open(tvId);
+    if (!this.leaving) this.phase.set('done');
+  }
+
+  private failed(error: unknown): void {
+    if (!this.leaving) this.phase.set(failurePhase(pairFailureOf(error)));
+  }
+
+  // O campo recém-aparecido já recebe o foco: a pessoa olha a TV e digita.
+  private focusCode(): void {
     queueMicrotask(() => this.dialog().nativeElement.querySelector<HTMLElement>('input')?.focus());
   }
 
@@ -144,6 +239,7 @@ export class PairSheet {
     event?.preventDefault();
     if (!this.canPair() || this.leaving) return;
     this.phase.set('pairing');
+    if (this.lost && this.target) return this.pairByPhone(this.target);
     try {
       await this.api.pair(this.code());
     } catch (error) {
@@ -196,7 +292,11 @@ export class PairSheet {
     this.leaving = true;
     this.code.set('');
     this.dropLease();
-    if (this.phase() === 'asking' || this.phase() === 'entry') {
+    if (this.lost) {
+      if (this.target && ['asking', 'entry', 'allow'].includes(this.phase())) {
+        this.pairing.cancel(this.target.id);
+      }
+    } else if (this.phase() === 'asking' || this.phase() === 'entry') {
       // A TV mostra o código até o computador desistir: avisa que a folha fechou, sem esperar e sem barulho.
       void this.api.cancelPair().catch(() => undefined);
     }

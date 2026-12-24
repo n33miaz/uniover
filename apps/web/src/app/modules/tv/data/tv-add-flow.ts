@@ -7,12 +7,17 @@ import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvAccess } from './tv-access';
+import { PhonePairing } from './transport/phone-pairing';
+import { PhoneTvs, isPhoneTv, phoneTvId } from './transport/phone-tvs';
+import { TV_LINK_QUESTION } from './transport/tv-link-question';
+import type { UniOverTvRef } from '../../../core/native/native-plugins';
 import {
   AddFoundTv,
   AddPc,
   AddScanStatus,
   AddSelectStatus,
   AddTvKind,
+  PHONE_PC,
   TvAddApi,
 } from './tv-add-api';
 import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
@@ -118,6 +123,9 @@ export const ADD_KIND_ACCEPT: Readonly<Record<AddTvKind, 'code' | 'allow' | 'non
  *
  * Para quem não é o administrador a TV já existe (parear o PC a criou, `AddPc.tvId`): nada é criado, e o PC sem TV fica
  * fora da escolha.
+ *
+ * No app, "Este celular" vem na lista dos PCs: ele mesmo procura e pareia a TV, sem PC, sem aval e sem nada no servidor.
+ * No fim a pessoa diz se essa TV já é uma das da conta.
  */
 @Injectable()
 export class TvAddFlowState implements OnDestroy {
@@ -129,6 +137,9 @@ export class TvAddFlowState implements OnDestroy {
   private readonly prefs = inject(TvPrefs);
   private readonly access = inject(TvAccess);
   private readonly session = inject(SessionState);
+  private readonly phones = inject(PhoneTvs);
+  private readonly pairing = inject(PhonePairing);
+  private readonly askLink = inject(TV_LINK_QUESTION);
 
   /** Quantos segundos a contagem do "Permitir" mostra e espera. */
   allowSeconds = ALLOW_SECONDS;
@@ -163,8 +174,13 @@ export class TvAddFlowState implements OnDestroy {
    */
   readonly blocked = computed(() => {
     const tv = this.tv();
+    if (this.byPhone()) return tv !== null && !this.access.control();
     return tv !== null && !tv.controlled && !this.mayAsk(tv.kind);
   });
+  /** Quem conecta a TV é este celular. */
+  private readonly byPhone = computed(() => this.pc()?.slug === PHONE_PC);
+  /** A TV que aceitou este celular neste passo a passo. */
+  private accepted: UniOverTvRef | null = null;
   readonly codeOk = computed(() => isPairCode(this.code()));
   private readonly taken = computed(
     () => new Set((this.store.tvs() ?? []).map((tv) => tv.agentSlug)),
@@ -324,6 +340,11 @@ export class TvAddFlowState implements OnDestroy {
       this.fail('permission');
       return;
     }
+    if (this.byPhone()) {
+      if (ADD_KIND_ACCEPT[tv.kind] === 'code') this.phase.set('show-code');
+      else await this.acceptOnTv(run, tv);
+      return;
+    }
     if (!tv.controlled && !(await this.switchTo(run, pc, tv))) return;
     const fresh = this.switched.has(tv.id);
     const known = pc.tvId
@@ -447,7 +468,93 @@ export class TvAddFlowState implements OnDestroy {
     else this.step.set('done');
   }
 
+  /** O celular pede e espera o aceite na tela da TV (ou nem isso, numa TV que não pergunta nada). */
+  private async acceptOnTv(run: number, tv: AddFoundTv): Promise<void> {
+    this.phase.set('asking');
+    try {
+      const method = await this.send(run, () => this.within(this.pairing.start(tv.id)));
+      if (run !== this.run) return;
+      if (method === 'code') {
+        this.phase.set('code');
+        return;
+      }
+      // O app conta o aceite: a pessoa não precisa confirmar nada.
+      this.tracked.set(true);
+      this.phase.set('waiting');
+      this.startTimer();
+      const accepted = await this.pairing.accepted(tv.id, this.allowSeconds * 1000);
+      if (run !== this.run) return;
+      this.stopTimer();
+      if (accepted) await this.keepOnPhone(accepted);
+      else this.phase.set('expired');
+    } catch (error) {
+      if (run === this.run) this.failPhone(tv, error);
+    }
+  }
+
+  /** A TV mostra o código e o celular o entrega: nada passa pelo servidor. */
+  private async pairOnPhone(withCode: boolean): Promise<void> {
+    const tv = this.tv();
+    if (!tv || this.busy || (withCode && !this.codeOk())) return;
+    const run = ++this.run;
+    const code = this.code();
+    if (!withCode) {
+      this.requestingCode = true;
+      await this.acceptOnTv(run, tv);
+      if (run === this.run) this.requestingCode = false;
+      return;
+    }
+    this.phase.set('asking');
+    try {
+      const accepted = await this.send(run, () => this.within(this.pairing.finish(tv.id, code)));
+      if (run === this.run) await this.keepOnPhone(accepted);
+    } catch (error) {
+      if (run === this.run) this.failPhone(tv, error);
+    } finally {
+      if (run === this.run) this.code.set('');
+    }
+  }
+
+  /** Guardada já aqui: sair antes de "Concluir" não perde a TV que aceitou. */
+  private async keepOnPhone(tv: UniOverTvRef): Promise<void> {
+    this.accepted = tv;
+    await this.phones.keep(tv, null);
+    this.step.set('done');
+  }
+
+  private failPhone(tv: AddFoundTv, error: unknown): void {
+    if (error instanceof StepTimeout) {
+      this.pairing.cancel(tv.id);
+      this.fail('timeout');
+      return;
+    }
+    const why = pairFailureOf(error);
+    this.fail(why === 'forbidden' ? 'failed' : why);
+  }
+
+  /**
+   * A TV pode já ser da conta, por um PC: só a pessoa sabe, e só entre as que podem ser ela. Devolve o id da TV na lista da
+   * conta.
+   */
+  private async linkOnPhone(tv: UniOverTvRef): Promise<string> {
+    const own = phoneTvId(tv.id);
+    // Pareada de novo, ela segue sendo a TV que já era.
+    if (!this.phones.find(own)) return this.phones.linkedTo(tv.id) ?? own;
+    const kind = this.tv()?.kind;
+    const choices = (this.store.tvs() ?? []).filter(
+      (item) =>
+        !isPhoneTv(item.id) &&
+        this.phones.find(item.id) === null &&
+        (item.kind === null || item.kind === kind),
+    );
+    const chosen = choices.length > 0 ? await this.askLink(choices) : null;
+    if (chosen) await this.phones.keep(tv, chosen);
+    return chosen ?? own;
+  }
+
   async askAllow(): Promise<void> {
+    const tv = this.tv();
+    if (this.byPhone() && tv && !this.busy) return this.acceptOnTv(++this.run, tv);
     const id = this.created?.id;
     if (!id || this.busy) return;
     const run = ++this.run;
@@ -495,6 +602,7 @@ export class TvAddFlowState implements OnDestroy {
 
   /** Android TV: sem código a TV mostra um na tela; com ele o pareamento termina. */
   async pair(withCode: boolean): Promise<void> {
+    if (this.byPhone()) return this.pairOnPhone(withCode);
     const id = this.created?.id;
     if (!id || this.busy || (withCode && !this.codeOk())) return;
     const run = ++this.run;
@@ -567,9 +675,9 @@ export class TvAddFlowState implements OnDestroy {
    * apelido digitado e ele não foi guardado, porque a lista não trouxe a TV nova.
    */
   async finish(): Promise<boolean> {
-    const id = this.created?.id;
-    if (!id) return true;
     const account = this.session.accountId();
+    const id = this.accepted ? await this.linkOnPhone(this.accepted) : this.created?.id;
+    if (!id) return true;
     await this.within(this.store.refreshTvs()).catch((error: unknown) => {
       if (!this.nickname().trim()) throw error;
     });
@@ -772,6 +880,13 @@ export class TvAddFlowState implements OnDestroy {
   private dropPair(): void {
     const asked = this.phase() === 'code' || (this.phase() === 'asking' && this.requestingCode);
     this.requestingCode = false;
+    const tv = this.tv();
+    if (this.byPhone()) {
+      if (this.step() === 'accept' && tv && (asked || this.phase() === 'waiting')) {
+        this.pairing.cancel(tv.id);
+      }
+      return;
+    }
     if (this.step() === 'accept' && asked && this.created) {
       this.api.cancelPair(this.created.id).catch(() => undefined);
     }

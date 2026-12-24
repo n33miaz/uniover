@@ -7,4 +7,10 @@
     <string name="shortcut_tv">TV</string>
     <string name="shortcut_pc">PC</string>
     <string name="shortcut_treino">Treino</string>
+    <string name="tv_permission_why">Para achar e controlar a TV, o uniover precisa falar com os aparelhos da sua rede Wi-Fi.</string>
+    <string name="tv_permission_continue">Continuar</string>
+    <string name="tv_permission_not_now">Agora não</string>
+    <!-- Where the key that TVs know this phone by is kept: keystore, or wrapped (a software key, encrypted). -->
+    <string name="tv_key_mode" translatable="false">keystore</string>
+    <string name="asset_statements" translatable="false">[{\"include\": \"https://uniover.onrender.com/.well-known/assetlinks.json\"}]</string>
 </resources>

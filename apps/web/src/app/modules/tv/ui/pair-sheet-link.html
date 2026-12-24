@@ -1,0 +1,22 @@
+<dialog
+  #dialog
+  class="sheet"
+  aria-labelledby="pair-link-title"
+  aria-describedby="pair-link-text"
+  (cancel)="choose(null, $event)"
+>
+  <h2 id="pair-link-title" i18n="@@tv.pair.link.title">Esta TV já está na sua conta?</h2>
+  <p id="pair-link-text" class="text" i18n="@@tv.pair.link.text">
+    Se for uma destas, escolha-a: o celular e o PC passam a controlar a mesma TV.
+  </p>
+  <div class="choices">
+    @for (tv of tvs(); track tv.id) {
+      <button type="button" class="secondary" (click)="choose(tv.id)">{{ nameOf(tv) }}</button>
+    }
+  </div>
+  <div class="footer">
+    <button type="button" class="primary" (click)="choose(null)" i18n="@@tv.pair.link.none">
+      É Outra TV
+    </button>
+  </div>
+</dialog>

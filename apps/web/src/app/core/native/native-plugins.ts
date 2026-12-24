@@ -18,8 +18,68 @@ export interface UniOverVolumePlugin {
   ): { remove(): unknown };
 }
 
+/** What the app knows of a paired TV now. Never an address or a key. */
+export interface UniOverTvStatus {
+  readonly reachable: boolean;
+  /** The TV did not accept this phone, or another device answers in its place. */
+  readonly needsPairing: boolean;
+  /** Android asks the person before an app may talk to the devices of the network. */
+  readonly needsPermission: boolean;
+  readonly power: 'on' | 'off' | 'unknown';
+  readonly app?: string | null;
+  readonly volume?: number | null;
+}
+
+/** A TV this phone found or paired; `id` is opaque, and the one of a search expires in minutes. */
+export interface UniOverTvRef {
+  readonly id: string;
+  readonly family: string;
+  readonly name?: string | null;
+}
+
+export type UniOverTvListed = UniOverTvRef & UniOverTvStatus;
+
+/** How a pairing without a code ended. `id` is the one of the search. */
+export interface UniOverTvPairing {
+  readonly id: string;
+  readonly phase: 'done' | 'failed';
+  readonly tv?: UniOverTvRef;
+  readonly error?: string;
+}
+
+/** The app controls TVs of the current network. Every method rejects with a closed `code`. */
+export interface UniOverTvPlugin {
+  info(): Promise<{
+    readonly version: number;
+    readonly needsPermission: boolean;
+    readonly families: readonly { readonly id: string; readonly features: readonly string[] }[];
+  }>;
+  list(): Promise<{ readonly tvs: readonly UniOverTvListed[] }>;
+  discover(options: { family?: string }): Promise<{ readonly tvs: readonly UniOverTvRef[] }>;
+  pairStart(options: { id: string }): Promise<{ readonly method: 'code' | 'allow' | 'none' }>;
+  pairFinish(options: { id: string; code: string }): Promise<{ readonly tv: UniOverTvRef }>;
+  pairCancel(options: { id: string }): Promise<unknown>;
+  /** `power`: the person asked to turn the TV on, and not only to open the remote. */
+  wake(options: { id: string; power?: boolean }): Promise<UniOverTvStatus>;
+  key(options: { id: string; key: string; direction?: string }): Promise<unknown>;
+  text(options: { id: string; text: string }): Promise<unknown>;
+  launch(options: { id: string; link?: string; app?: string }): Promise<unknown>;
+  apps(options: { id: string }): Promise<{
+    readonly apps: readonly { readonly id: string; readonly name: string }[];
+  }>;
+  openSettings(options: { id: string; screen: string }): Promise<unknown>;
+  powerOff(options: { id: string }): Promise<{ readonly outcome: string }>;
+  forget(options: { id: string }): Promise<unknown>;
+  addListener(
+    eventName: 'tvState',
+    listener: (event: UniOverTvStatus & { readonly id: string }) => void,
+  ): unknown;
+  addListener(eventName: 'tvPairing', listener: (event: UniOverTvPairing) => void): unknown;
+}
+
 interface CapacitorGlobal {
   readonly Plugins?: {
+    readonly UniOverTv?: UniOverTvPlugin;
     readonly UniOverFiles?: UniOverFilesPlugin;
     readonly UniOverVolume?: UniOverVolumePlugin;
   };
@@ -38,4 +98,10 @@ export function readUniOverFiles(win: Window): UniOverFilesPlugin | null {
 export function readUniOverVolume(win: Window): UniOverVolumePlugin | null {
   const plugin = plugins(win)?.UniOverVolume;
   return typeof plugin?.setEnabled === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not control TVs. */
+export function readUniOverTv(win: Window): UniOverTvPlugin | null {
+  const plugin = plugins(win)?.UniOverTv;
+  return typeof plugin?.info === 'function' ? plugin : null;
 }
