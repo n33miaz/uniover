@@ -482,7 +482,7 @@ async def test_run_returns_tv_moved_so_main_can_restart_with_the_new_address(
     monkeypatch.setattr(connection_module, "build_relocator", lambda *a, **k: Moved())
 
     async def script(connection: ServerConnection) -> None:
-        await asyncio.sleep(5)
+        await connection.wait_closed()
 
     store = FakeSecretStore()
     store.set(AGENT_ID, TOKEN)
@@ -506,7 +506,7 @@ async def test_run_without_relocation_does_not_watch_the_tv_address(
 
     async def script(connection: ServerConnection) -> None:
         connected.set()
-        await asyncio.sleep(5)
+        await connection.wait_closed()
 
     store = FakeSecretStore()
     store.set(AGENT_ID, TOKEN)

@@ -402,7 +402,7 @@ jobs:
       # inteira no Windows a cada mudança em apps/agent.
       - name: Testes
         run: >-
-          uv run pytest --no-cov -p no:cacheprovider --durations=15
+          uv run pytest --no-cov -p no:cacheprovider -n 4 --dist loadfile --durations=15
           --ignore=tests/test_update_path.py --ignore=tests/test_upgrade_drill.py --ignore=tests/test_windows_installer.py
           --deselect=tests/test_current_pointer.py::test_the_pointer_round_trips_with_relative_paths
           --deselect=tests/test_memory_protection.py::test_a_priority_that_cannot_be_read_is_a_refusal_not_normal
