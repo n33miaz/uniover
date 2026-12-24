@@ -252,6 +252,25 @@ describe('superseded deploys', () => {
   });
 });
 
+describe('grouped publications', () => {
+  const gate = deploy.slice(deploy.indexOf('\n  gate:\n'), deploy.indexOf('\n  migrate:\n'));
+
+  test('the gate reads DEPLOY_GROUP_MINUTES, off by default', () => {
+    assert.match(gate, /^ {10}DEPLOY_GROUP_MINUTES: \$\{\{ vars\.DEPLOY_GROUP_MINUTES \|\| '0' \}\}$/m);
+  });
+
+  test('the gate job outlives the longest wait, which a run never adds to the wait for the Nightly', () => {
+    const longest = Number(read('scripts/release-gate.sh').match(/-gt (\d+) \]; then\n +echo "::warning::DEPLOY_GROUP_MINUTES /)[1]);
+    assert.ok(Number(gate.match(/^ {4}timeout-minutes: (\d+)$/m)[1]) >= longest + 10);
+    assert.match(gate, /id: nightly\n {8}if: .*steps\.new\.outputs\.kind == 'release'\n/);
+  });
+
+  test('the job whose success dates a publication is the one named deploy', () => {
+    assert.match(read('scripts/release-gate.sh'), /select\(\.name == "deploy" and \.conclusion == "success"\)/);
+    assert.match(deploy, /^ {2}deploy:\n {4}name: deploy$/m);
+  });
+});
+
 /** The `run: |` block of the nightly step whose name starts with `prefix`, dedented as the runner sees it. */
 function nightlyRun(prefix) {
   const lines = read('workflows/nightly.yml').split('\n');

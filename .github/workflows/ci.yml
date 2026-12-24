@@ -170,6 +170,8 @@ jobs:
           persist-credentials: false
       - name: Testar o gate do Deploy
         run: bash .github/scripts/release-gate.test.sh
+      - name: Test the grouping of close publications
+        run: bash .github/scripts/deploy-group.test.sh
       - name: Test the Nightly release gate
         run: bash .github/scripts/nightly-gate.test.sh
       - name: Test the release candidate gate

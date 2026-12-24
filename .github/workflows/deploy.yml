@@ -14,6 +14,14 @@ name: Deploy
 #   ends. DEPLOY_DAST=release (default `always`): the scan runs only on release deploys.
 # - DEPLOY_SKIP_SUPERSEDED (default `on`): a continuous push whose commit is no longer the tip of the branch stops green at
 #   the gate, so several merges in a row deploy once. Never a release, a manual run or the drill; `off` deploys each push.
+# - DEPLOY_GROUP_MINUTES (default `0`, at most 60) groups close publications, because each one replaces the server and ends
+#   the open connections. With N above zero, a continuous push publishes at once when the last successful publication ended
+#   N minutes ago or more; before that it waits in the gate for the rest of the time. When a newer push arrives, the waiting
+#   one stops green and the newer one takes over the same wait, so the last push of a group is always published.
+#   A release, a manual run and the drill never wait. To publish now: `gh workflow run deploy.yml --ref <production branch>`;
+#   within 30 s the waiting push sees that run (or a release) in the queue and publishes at once, then the queue goes on.
+#   A value that is not a whole number from 0 to 60, or an unreadable API answer, warns and publishes. Removing the variable
+#   (or `0`) turns the grouping off for the next runs; DEPLOY_SKIP_SUPERSEDED=off turns it off too.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -91,7 +99,8 @@ jobs:
   gate:
     name: gate
     runs-on: ubuntu-latest
-    # Covers NIGHTLY_WAIT_MINUTES (default 60) of the Nightly rerun plus the other stages; raise both together.
+    # Covers NIGHTLY_WAIT_MINUTES (default 60) of the Nightly rerun plus the other stages; raise both together. It also covers
+    # DEPLOY_GROUP_MINUTES (at most 60): only a continuous push waits for the group and only a release waits for the Nightly.
     timeout-minutes: 75
     permissions:
       contents: read
@@ -122,6 +131,7 @@ jobs:
           PRODUCTION_QUEUE: "${{ startsWith(github.event.head_commit.message, 'chore: release ') || (vars.DEPLOY_MODE || 'release') == 'continuous' }}"
           DEPLOY_MODE: ${{ vars.DEPLOY_MODE || 'release' }}
           SKIP_SUPERSEDED: ${{ vars.DEPLOY_SKIP_SUPERSEDED || 'on' }}
+          DEPLOY_GROUP_MINUTES: ${{ vars.DEPLOY_GROUP_MINUTES || '0' }}
         run: bash .github/scripts/release-gate.sh
       # The production branch is always read from main, whatever branch was pushed.
       - name: Ler o ramo de produção
