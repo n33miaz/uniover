@@ -79,7 +79,7 @@ final class KeystoreLikeVault extends Vault implements AutoCloseable {
     private static final class KeystoreProvider extends Provider {
 
         KeystoreProvider() {
-            super("KeystoreLike", "1", "answers as the Android Keystore");
+            super("KeystoreLike", 1.0, "answers as the Android Keystore");
             Map<String, String> keys = Map.of("SupportedKeyClasses", StoredKey.class.getName());
             putService(
                 new Service(this, "Cipher", CIPHER, KeystoreCipher.class.getName(), List.of(), keys) {
