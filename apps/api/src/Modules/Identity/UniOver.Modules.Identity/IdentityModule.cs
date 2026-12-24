@@ -132,6 +132,7 @@ public static class IdentityModule
 
         // Limpeza das famílias de refresh mortas, no mesmo despertar diário da retenção da auditoria (sem relógio novo).
         services.AddRefreshFamilyCleanup();
+        services.AddRecoveryRecordCleanup();
 
         // Amostra diária do tamanho do banco e avisos de capacidade, também no mesmo despertar.
         services.AddCapacitySampling();
