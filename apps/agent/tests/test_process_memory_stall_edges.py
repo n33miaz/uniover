@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import sys
 from pathlib import Path
@@ -123,7 +124,6 @@ def test_budget_recording_many_times_in_a_row_is_deterministic() -> None:
     assert not budget.allows(5.0, "d", 0)  # perguntar de novo não muda a resposta
 
 
-@pytest.mark.xfail(strict=True, reason="no primeiro dia a cota diária de zero não vale (#2084)")
 def test_budget_with_zero_per_day_never_allows_a_dump() -> None:
     budget = DumpBudget(per_day=0)
 
@@ -396,9 +396,6 @@ def test_close_before_any_tick_is_a_noop(tmp_path: Path) -> None:
     assert not (tmp_path / STALL_FILE).exists()
 
 
-@pytest.mark.xfail(
-    strict=True, reason="um tick depois do close reabre o arquivo e re-arma o cão (#2084)"
-)
 def test_a_tick_after_close_does_not_rearm(tmp_path: Path) -> None:
     harness = Harness(tmp_path)
     harness.tick()
@@ -408,6 +405,20 @@ def test_a_tick_after_close_does_not_rearm(tmp_path: Path) -> None:
 
     assert harness.dumper.armed is False
     assert len(harness.arms) == 1
+
+
+def test_a_restarted_run_arms_again_after_the_previous_one_closed(tmp_path: Path) -> None:
+    async def fail(seconds: float) -> None:
+        raise OSError("falhou")
+
+    harness = Harness(tmp_path, sleep=fail)
+
+    for _ in range(2):
+        with pytest.raises(OSError, match="falhou"):
+            asyncio.run(harness.dumper.run())
+
+    assert len(harness.arms) == 2
+    assert harness.disarms == 2
 
 
 def test_the_log_folder_is_created_when_missing(tmp_path: Path) -> None:

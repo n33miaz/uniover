@@ -62,7 +62,8 @@ class DumpBudget:
             return False
         if self._last is not None and now - self._last < self._min_gap:
             return False
-        return not (day == self._day and self._today >= self._per_day)
+        today = self._today if day == self._day else 0
+        return today < self._per_day
 
     def record(self, now: float, day: str) -> None:
         """Um despejo aconteceu."""
@@ -119,6 +120,7 @@ class StallDumper:
         self._growing: int | None = None  # tamanho visto no tick anterior, se estava crescendo
         self._gap = 0.0  # a demora do tick que viu o arquivo crescer
         self._broken = False
+        self._closed = False
         self.dumps = 0
 
     @property
@@ -128,7 +130,7 @@ class StallDumper:
     def _open(self) -> bool:
         if self._handle is not None:
             return True
-        if self._broken:
+        if self._broken or self._closed:
             return False
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -193,6 +195,7 @@ class StallDumper:
 
     def close(self) -> None:
         """Desarma o cão e solta o arquivo (o `faulthandler` não pode mais escrever nele)."""
+        self._closed = True
         if self._armed:
             self._disarm()
             self._armed = False
@@ -205,6 +208,7 @@ class StallDumper:
 
     async def run(self) -> None:
         """Tarefa a rodar no laço vigiado (o da entrada do PC)."""
+        self._closed = False  # a supervisão recomeça esta tarefa depois de um erro
         try:
             while True:
                 self.tick()
