@@ -344,6 +344,31 @@ public class TvSessionsTest {
     }
 
     @Test
+    public void asksToPairWhenTheTvEndsTheConnectionRefusingThisPhone() throws Exception {
+        connected();
+        link().open = false;
+        link().listener.onClosed(new TvError(TvError.NOT_PAIRED));
+        assertTrue(events.contains("state:false:true"));
+        assertTrue(sessions.list().get(0).status().needsPairing);
+    }
+
+    @Test
+    public void anOldConnectionDoesNotSpeakForTheTv() throws Exception {
+        String tv = connected();
+        FakeFamily.FakeLink old = link();
+        old.drop();
+        assertEquals("ok", code(key(tv, "OK")));
+        events.clear();
+        old.listener.onState(new TvState("off", "old", null));
+        old.listener.onClosed(new TvError(TvError.NOT_PAIRED));
+        assertTrue(events.isEmpty());
+        TvStatus status = sessions.list().get(0).status();
+        assertTrue(status.reachable);
+        assertFalse(status.needsPairing);
+        assertEquals(new TvState("on", null, 22), status.state);
+    }
+
+    @Test
     public void powersOffOnceAndForgets() throws Exception {
         String tv = connected();
         assertEquals("off", ok(sessions.powerOff(tv)));
