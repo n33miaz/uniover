@@ -25,7 +25,7 @@ import { PcStore } from '../data/pc-store';
 import { PcSwitcher } from '../data/pc-switcher';
 import { PC_MODIFIERS, type PcClickModifier, type PcKey, type PcModifier } from '../data/pc-types';
 import { tick } from '../input/haptics';
-import { PadButton, PadGesture, PadPoint, SwipeDirection } from '../input/pad-gesture';
+import { PadButton, PadGesture, SwipeDirection } from '../input/pad-gesture';
 import { ScrollInertia } from '../input/scroll-inertia';
 import { PcActionBar } from '../ui/action-bar';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
@@ -35,22 +35,13 @@ import { PcPadSettingsSheet } from '../ui/pad-settings-sheet';
 import { PcScreenProbe } from '../ui/screen-probe';
 import { PcShortcutSheet } from '../ui/shortcut-sheet';
 import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
+import { MousePageRings } from './mouse-page-rings';
 
 /** Quanto tempo a falha de uma tecla fica na tela. */
 const ERROR_MS = 4_000;
 
-/** Quanto tempo o anel de um toque fica na tela. */
-const RING_MS = 450;
-
 /** What belongs to typing: with a physical keyboard, the mode lasts while the focus is in any of these. */
 const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel, .echo';
-
-interface Ring {
-  readonly id: number;
-  readonly x: number;
-  readonly y: number;
-  readonly kind: 'left' | 'right' | 'middle';
-}
 
 /**
  * A tela principal do controle do PC: a superfície do touchpad enche tudo o que sobra. A barra de ações (Enter, apagar,
@@ -310,9 +301,8 @@ export class MousePage {
   private readonly session = inject(SessionState);
   private readonly doc = inject(DOCUMENT);
   private readonly padRef = viewChild.required<ElementRef<HTMLElement>>('pad');
-  protected readonly rings = signal<readonly Ring[]>([]);
-  private ringId = 0;
-  private readonly ringTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly tapRings = new MousePageRings(() => this.padRef().nativeElement);
+  protected readonly rings = this.tapRings.rings;
   /** Os dedos que só pararam a rolagem que seguia sozinha: o gesto os ignora até saírem. */
   private readonly swallowed = new Set<number>();
   protected readonly active = signal(false);
@@ -397,7 +387,7 @@ export class MousePage {
     tap: (button, at, gapMs) => {
       this.probe()?.markTouch(this.tapReleasedAt);
       this.press(button, gapMs);
-      this.showRing(button, at);
+      this.tapRings.showRing(button, at);
     },
     dragStart: () => this.startHold(),
     dragEnd: () => this.endHold(),
@@ -457,7 +447,7 @@ export class MousePage {
       this.doc.removeEventListener('visibilitychange', onVisibility);
       this.doc.defaultView?.removeEventListener('pagehide', hide);
       this.inertia.stop();
-      this.ringTimers.forEach((timer) => clearTimeout(timer));
+      this.tapRings.destroy();
       this.wakeLock.stop();
       clearTimeout(this.errorTimer);
       // Cancelar solta o que uma pressão longa segurava; o resto (o "Arrastar") o store solta aqui.
@@ -697,23 +687,6 @@ export class MousePage {
     // Um aperto mais novo (o botão "Arrastar" tocado enquanto o dedo ainda estava na tela) não é deste dedo.
     if (this.store.pressEpoch !== this.holdEpoch) return;
     void this.store.release({ persistent: true });
-  }
-
-  /** O anel do toque: aparece no ponto do dedo e some sozinho (o iOS não vibra, então é a resposta de todo toque). */
-  private showRing(button: PadButton, at: PadPoint): void {
-    const box = this.padRef().nativeElement.getBoundingClientRect();
-    const ring: Ring = {
-      id: ++this.ringId,
-      x: at.x - box.left,
-      y: at.y - box.top,
-      kind: button === 'RIGHT' ? 'right' : button === 'MIDDLE' ? 'middle' : 'left',
-    };
-    this.rings.update((current) => [...current, ring]);
-    const timer = setTimeout(() => {
-      this.ringTimers.delete(timer);
-      this.rings.update((current) => current.filter((item) => item.id !== ring.id));
-    }, RING_MS);
-    this.ringTimers.add(timer);
   }
 
   private finish(): void {
