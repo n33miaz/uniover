@@ -22,11 +22,13 @@ export class MousePageRings {
 
   /** O anel do toque: aparece no ponto do dedo e some sozinho (o iOS não vibra, então é a resposta de todo toque). */
   showRing(button: PadButton, at: PadPoint): void {
-    const box = this.pad().getBoundingClientRect();
+    const pad = this.pad();
+    const box = pad.getBoundingClientRect();
     const ring: Ring = {
       id: ++this.ringId,
-      x: at.x - box.left,
-      y: at.y - box.top,
+      // The ring is placed from the inner edge of the border.
+      x: at.x - box.left - pad.clientLeft,
+      y: at.y - box.top - pad.clientTop,
       kind: button === 'RIGHT' ? 'right' : button === 'MIDDLE' ? 'middle' : 'left',
     };
     this.rings.update((current) => [...current, ring]);

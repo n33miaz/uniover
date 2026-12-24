@@ -3,10 +3,12 @@ import { LiveScreenWork } from '../../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcArmed } from '../data/pc-armed';
 import { PcInput } from '../data/pc-input';
+import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { PC_CLIPBOARD_CAPABILITY } from '../data/pc-types';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PcLiveKeyboard, SENTINEL } from './live-keyboard';
+import { ECHO_LINGER_MS } from '../input/typed-echo';
 
 describe('PcLiveKeyboard', () => {
   let store: FakePcStore;
@@ -646,6 +648,45 @@ describe('PcLiveKeyboard', () => {
       expect(fixture.componentInstance.echo()).toEqual([]);
       fixture.componentInstance.open();
       expect(fixture.componentInstance.echo()).toEqual([]);
+    });
+
+    it('floating, it shows the text with the cursor while typing and leaves shortly after the last key', () => {
+      vi.useFakeTimers();
+      try {
+        const strip = () =>
+          (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('.echo.floating');
+        fixture.componentRef.setInput('floating', true);
+        fixture.componentInstance.open();
+        fixture.detectChanges();
+        expect(strip()).toBeNull();
+        type(SENTINEL + 'ola');
+        fixture.detectChanges();
+        expect(strip()?.querySelector('.echo-text')?.textContent).toBe('ola');
+        expect(strip()?.querySelector('.echo-caret')).not.toBeNull();
+        expect(strip()?.getAttribute('aria-hidden')).toBe('true');
+        vi.advanceTimersByTime(ECHO_LINGER_MS - 1);
+        fixture.componentInstance.press('BACKSPACE');
+        fixture.detectChanges();
+        expect(strip()?.querySelector('.echo-text')?.textContent).toBe('ol');
+        vi.advanceTimersByTime(ECHO_LINGER_MS - 1);
+        fixture.detectChanges();
+        expect(strip()).not.toBeNull();
+        vi.advanceTimersByTime(1);
+        fixture.detectChanges();
+        expect(strip()).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('floating, it respects the choice to hide what is typed', () => {
+      TestBed.inject(PcPrefs).set({ showTyped: false });
+      fixture.componentRef.setInput('floating', true);
+      fixture.componentInstance.open();
+      type(SENTINEL + 'abc');
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('abc');
+      expect((fixture.nativeElement as HTMLElement).querySelector('.echo')).toBeNull();
     });
 
     it('losing the PC clears it too', async () => {

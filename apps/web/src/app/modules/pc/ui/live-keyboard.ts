@@ -1,5 +1,5 @@
 import { PcAvailability } from '../../../core/modules/pc-availability';
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -11,12 +11,14 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcArmed } from '../data/pc-armed';
 import type { PcFailure } from '../data/pc-failure';
 import { MAX_KEYS_IN_FLIGHT, PcInput, type InputKind } from '../data/pc-input';
+import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import type { PcKey, PcLetter, PcModifier } from '../data/pc-types';
 import { tick } from '../input/haptics';
@@ -28,7 +30,8 @@ import {
   lineText,
   type FieldState,
 } from '../input/live-typing';
-import { TypedEcho, type EchoSegment } from '../input/typed-echo';
+import { ECHO_LINGER_MS, TypedEcho, type EchoSegment } from '../input/typed-echo';
+import { belowVisibleArea } from '../input/viewport-fit';
 
 /**
  * O que o campo escondido guarda antes de qualquer coisa digitada: alguns espaços de largura zero. Sem eles, apagar com o
@@ -81,8 +84,47 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
  */
 @Component({
   selector: 'app-pc-live-keyboard',
+  imports: [NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <!-- O que se digitou no PC nesta sessão, só na memória (pode ser uma senha), com o cursor no fim; sai pouco depois da
+      última tecla. O leitor de tela não lê o texto (o campo já fala com ele). -->
+    @if (floating()) {
+      @if (lingering() && prefs.showTyped()) {
+        <div class="echo floating" aria-hidden="true" [style.--covered.px]="covered()">
+          <ng-container [ngTemplateOutlet]="line" />
+        </div>
+      }
+    } @else if (typingMode()) {
+      <!-- No Mouse a fileira fica à vista o tempo todo no modo teclado (vazia, diz onde as letras vão aparecer; escondida, diz
+        que está escondida). Tocar no botão de esconder não fecha o teclado do celular. -->
+      <div class="echo">
+        @if (!prefs.showTyped()) {
+          <p class="echo-hint" i18n="@@pc.echo.hidden">Texto escondido</p>
+        } @else if (lingering() && echo().length > 0) {
+          <ng-container [ngTemplateOutlet]="line" />
+        } @else {
+          <p class="echo-hint" i18n="@@pc.echo.empty">O que você digitar aparece aqui</p>
+        }
+        <button
+          type="button"
+          class="echo-toggle"
+          [attr.aria-label]="prefs.showTyped() ? hideTypedLabel : showTypedLabel"
+          [attr.aria-pressed]="prefs.showTyped()"
+          (pointerdown)="holdFocus()"
+          (click)="toggleTyped()"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path [attr.d]="'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z'" />
+            <circle cx="12" cy="12" r="3" />
+            @if (prefs.showTyped()) {
+              <path [attr.d]="'M4 4l16 16'" />
+            }
+          </svg>
+        </button>
+      </div>
+    }
+    <!-- Depois do botão do eco: do campo, Shift+Tab chega nele, e das teclas da tela volta ao campo. -->
     <!-- O texto vai ao PC enquanto é digitado e o campo fica sempre na tela: o que sobra nele já chegou e não conta como
       trabalho (data-live-work="off"). O que ainda não saiu conta pela fila (PcInput) e pela composição em curso. -->
     <textarea
@@ -106,6 +148,21 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
       (focus)="onFocus()"
       (blur)="onBlur()"
     ></textarea>
+    <ng-template #line>
+      <!-- A linha mostra sempre o fim: o que não cabe sai pela esquerda, e a última letra fica à vista. -->
+      <p class="echo-line" aria-hidden="true">
+        <span class="echo-track">
+          @for (segment of echo(); track $index) {
+            @if (segment.kind === 'key') {
+              <span class="echo-key">{{ segment.value }}</span>
+            } @else {
+              <span class="echo-text">{{ segment.value }}</span>
+            }
+          }
+          <span class="echo-caret"></span>
+        </span>
+      </p>
+    </ng-template>
   `,
   styleUrl: './live-keyboard.css',
 })
@@ -116,6 +173,8 @@ export class PcLiveKeyboard {
   private readonly field = viewChild.required<ElementRef<HTMLTextAreaElement>>('field');
 
   readonly disabled = input(false);
+  /** The echo floats at the bottom of the area, above the keys and the phone keyboard (the PC screen), instead of being a row of the page (the mouse). */
+  readonly floating = input(false);
   /** O modo teclado ligou ou desligou (o botão do teclado abriu ou fechou o campo). */
   readonly typing = output<boolean>();
   /**
@@ -133,7 +192,13 @@ export class PcLiveKeyboard {
    * Android, "Concluído" do iOS) ou o foco vai para outro lugar. Tocar nas teclas da tela tira o foco do campo por um
    * instante (ver `holdFocus`) e não conta.
    */
-  private wanted = false;
+  protected readonly typingMode = signal(false);
+  private get wanted(): boolean {
+    return untracked(this.typingMode);
+  }
+  private set wanted(on: boolean) {
+    this.typingMode.set(on);
+  }
   /**
    * Um toque nas teclas da tela está em curso (do `pointerdown` ao fim do toque ou ao clique): a perda de foco que vem junto
    * não é o sistema. Segurar Apagar ou uma seta por muito tempo não pode fechar o teclado.
@@ -164,6 +229,14 @@ export class PcLiveKeyboard {
   private readonly echoView = signal<readonly EchoSegment[]>([]);
   /** O eco para a tela: o fim do que se digitou, em trechos (texto e teclas). */
   readonly echo = this.echoView.asReadonly();
+  protected readonly prefs = inject(PcPrefs);
+  /** Something was typed a moment ago: the echo is on show. */
+  protected readonly lingering = signal(false);
+  private lingerTimer: ReturnType<typeof setTimeout> | undefined;
+  /** How much of the area the echo floats over is behind the phone keyboard now (px). */
+  protected readonly covered = signal(0);
+  protected readonly hideTypedLabel = $localize`:@@pc.echo.hide:Esconder o que digito`;
+  protected readonly showTypedLabel = $localize`:@@pc.echo.show:Mostrar o que digito`;
 
   private readonly maybeLost = $localize`:@@pc.live.maybe-lost:Parte do texto pode não ter chegado.`;
   private readonly notSent = $localize`:@@pc.live.not-sent:O texto não foi enviado.`;
@@ -195,7 +268,10 @@ export class PcLiveKeyboard {
     const viewport = this.doc.defaultView?.visualViewport ?? null;
     this.fullHeight = viewport?.height ?? 0;
     const onViewport = () => this.watchViewport(viewport!.height);
+    const onCovered = () => this.measureCovered();
     viewport?.addEventListener('resize', onViewport);
+    viewport?.addEventListener('resize', onCovered);
+    viewport?.addEventListener('scroll', onCovered);
     const win = this.doc.defaultView;
     this.lastWidth = win?.innerWidth ?? 0;
     // Girar o aparelho muda a altura "cheia": a base é medida de novo (a janela cresce ou encolhe sem teclado nenhum).
@@ -214,6 +290,9 @@ export class PcLiveKeyboard {
       stopIdle();
       stopDiverge();
       viewport?.removeEventListener('resize', onViewport);
+      viewport?.removeEventListener('resize', onCovered);
+      viewport?.removeEventListener('scroll', onCovered);
+      clearTimeout(this.lingerTimer);
       win?.removeEventListener('resize', onResize);
       win?.removeEventListener('orientationchange', onRotate);
       clearTimeout(rotation);
@@ -373,9 +452,29 @@ export class PcLiveKeyboard {
     if (!this.wanted) return;
     apply(this.typedEcho);
     this.echoView.set(this.typedEcho.view());
+    this.measureCovered();
+    this.lingering.set(true);
+    clearTimeout(this.lingerTimer);
+    this.lingerTimer = setTimeout(() => this.lingering.set(false), ECHO_LINGER_MS);
+  }
+
+  private measureCovered(): void {
+    const win = this.doc.defaultView;
+    if (!win || !this.wanted || !this.floating()) return;
+    const area = this.field().nativeElement.offsetParent?.getBoundingClientRect();
+    const visibleBottom = win.innerHeight - belowVisibleArea(win);
+    this.covered.set(area ? Math.max(0, Math.ceil(area.bottom - visibleBottom)) : 0);
+  }
+
+  /** Esconde ou mostra o eco do que se digita. Só a escolha fica guardada; o texto nunca. */
+  protected toggleTyped(): void {
+    this.prefs.set({ showTyped: !this.prefs.showTyped() });
+    this.restore();
   }
 
   private clearEcho(): void {
+    clearTimeout(this.lingerTimer);
+    this.lingering.set(false);
     this.typedEcho.clear();
     this.echoView.set(this.typedEcho.view());
   }

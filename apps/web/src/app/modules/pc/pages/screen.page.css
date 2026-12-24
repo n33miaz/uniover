@@ -11,6 +11,14 @@
   gap: var(--space-3);
   min-width: 0;
 }
+/* The route of this tab is an empty page above this one, with a gap of its own: the frame starts where the Mouse's does. */
+.shell:not(.full, .fit) {
+  margin-top: calc(-1 * var(--pc-frame-gap));
+}
+/* Alone on the display, the image keeps the smaller corner: there is no other tab beside it to match. */
+.shell:is(.full, .fit) {
+  --pc-frame-radius: var(--radius);
+}
 /*
  * Fixa a tela sobre a página inteira em qualquer modo: na Fullscreen API isso não muda nada; sem ela (iPhone), ou com um
  * navegador que aceita o pedido e não entra, é o que dá à imagem a altura toda (abaixo só do aviso de versão nova).
@@ -62,7 +70,6 @@
 .frame:has(> .loading, > .stage:not([hidden])),
 .shell.grow .frame {
   border: 1px solid var(--a-line);
-  border-radius: var(--radius);
   overflow: hidden;
   background: var(--a-surface);
 }
@@ -79,7 +86,7 @@
   align-content: start;
   justify-items: center;
   overflow: hidden;
-  border-radius: calc(var(--radius) - 1px);
+  border-radius: calc(var(--pc-frame-radius) - 1px);
   background: var(--a-frame);
 }
 .loading::before {
@@ -163,7 +170,7 @@
 .shell.full .loading,
 .shell.fit .loading {
   border: 1px solid var(--a-line);
-  border-radius: var(--radius);
+  border-radius: var(--pc-frame-radius);
 }
 /* Before the first frame the loading light takes the place the image will have, not just the width of its label. */
 .shell.full .loading:not(:has(~ .stage:not([hidden]))),
@@ -177,7 +184,7 @@
  */
 .shell .frame.live {
   border: 1px solid var(--a-line);
-  border-radius: var(--radius);
+  border-radius: var(--pc-frame-radius);
   overflow: hidden;
   background: #000;
 }

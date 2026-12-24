@@ -22,6 +22,8 @@ export interface EchoSegment {
 
 /** O eco nunca guarda mais que isto (o que sai da frente some); a tela mostra só o fim. */
 export const ECHO_MAX_TOKENS = 200;
+/** Quanto tempo o eco fica à vista depois da última tecla: dá para reler o fim da frase, e não sobra texto na tela. */
+export const ECHO_LINGER_MS = 4_000;
 /** Quanto do fim a tela mostra (a linha é uma só). */
 export const ECHO_VISIBLE_TOKENS = 60;
 

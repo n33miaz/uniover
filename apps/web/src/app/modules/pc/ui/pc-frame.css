@@ -1,0 +1,12 @@
+/*
+ * The frame Mouse and Screen share: the touch area and the image have the same corner, so nothing moves or changes shape
+ * between the two tabs. The sides and the width need no number: the frame and the bottom bar both take the full column.
+ */
+:host {
+  --pc-frame-radius: 24px;
+  /* The space above the frame, and between the parts under it. */
+  --pc-frame-gap: var(--space-2);
+}
+.pc-frame {
+  border-radius: var(--pc-frame-radius);
+}

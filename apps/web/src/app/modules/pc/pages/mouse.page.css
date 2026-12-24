@@ -3,7 +3,7 @@
   display: grid;
   flex: 1 1 0;
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-2);
+  gap: var(--pc-frame-gap);
   min-height: 0;
 }
 
@@ -19,8 +19,7 @@
 }
 
 .pad,
-.settings,
-.echo {
+.settings {
   color: var(--a-ink2);
 }
 
@@ -31,7 +30,6 @@
   gap: var(--space-1);
   min-height: 120px;
   border: 2px solid transparent;
-  border-radius: 24px;
   background:
     linear-gradient(var(--pad-fill, var(--a-surface)) 0 0) padding-box,
     var(--pad-edge, var(--a-rim)) border-box;
@@ -49,7 +47,8 @@
 .pad.holding {
   --pad-edge: linear-gradient(var(--a-accent) 0 0);
   border-width: 4px;
-  box-shadow: 0 0 0 5px var(--a-accent-soft);
+  /* Fits in the space around the area on every side, so no neighbour cuts it. */
+  box-shadow: 0 0 0 var(--space-1) var(--a-accent-soft);
   color: var(--a-accent-ink);
   animation: pad-grab var(--dur-base) var(--ease-out);
 }
@@ -68,9 +67,10 @@
   font-size: var(--fs-title);
   font-weight: 700;
 }
+/* The pulse is the outline growing: the area itself keeps its size, so its colour reaches the border from the first frame. */
 @keyframes pad-grab {
   from {
-    transform: scale(0.97);
+    box-shadow: 0 0 0 0 var(--a-accent-soft);
   }
 }
 .pad:focus-visible {
@@ -108,8 +108,7 @@
   font-weight: 650;
 }
 
-.settings,
-.echo-toggle {
+.settings {
   display: grid;
   place-items: center;
   width: var(--tap);
@@ -118,8 +117,6 @@
   border: 0;
   cursor: pointer;
   touch-action: manipulation;
-}
-.settings {
   position: absolute;
   top: var(--space-1);
   right: var(--space-1);
@@ -175,60 +172,18 @@ svg {
 :host([data-typing]) .pad {
   min-height: 0;
 }
-
-/*
- * O eco da digitação, logo acima da barra de ações: no tamanho do texto do app e na cor do texto (é para ler de relance com
- * o teclado do celular aberto). Fica acima da superfície, abaixo do painel e do aviso.
- */
-.echo {
+/* On a short window the header leaves less than the two rows need: they rise together to the top of the keyboard. */
+:host([data-lifted]) app-pc-live-keyboard,
+:host([data-lifted]) app-pc-action-bar {
+  --pc-dock-shift: translateY(calc(-1 * var(--pc-lift, 0px)));
+}
+:host([data-lifted]) app-pc-action-bar {
   position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  min-height: var(--tap);
-  padding-inline-start: var(--space-3);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  font-size: var(--fs-body);
-}
-/*
- * A linha mostra sempre o fim do que se digitou. A trilha estica para encher a linha (o texto curto começa à esquerda) e
- * nunca encolhe; a linha a encosta à direita, então o texto longo sai pela esquerda e a última letra digitada fica à vista.
- */
-.echo-line,
-.echo-hint {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
-.echo-line {
-  display: flex;
-  flex-direction: row-reverse;
-  overflow: hidden;
-  color: var(--a-ink);
-  white-space: pre;
-}
-.echo-track {
-  flex: 1 0 auto;
-}
-.echo-key {
-  padding: 0 var(--space-1);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-sm);
-  font-size: 0.85em;
-  line-height: 1.5;
-}
-.echo-toggle {
-  flex: none;
-  margin-inline-start: auto;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--a-ink3);
-}
-.echo-toggle:focus-visible {
-  outline-offset: -3px;
+  z-index: 2;
+  background: var(--a-bg);
+  /* Fills the gap to the row above, so what is behind does not show between the two. */
+  box-shadow: 0 calc(-1 * var(--pc-frame-gap)) 0 var(--a-bg);
+  transform: var(--pc-dock-shift);
 }
 
 .buttons {

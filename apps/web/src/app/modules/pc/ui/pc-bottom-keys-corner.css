@@ -9,19 +9,15 @@
   /* The page takes this and one gap back when the keys are away: here the host itself already has no height. */
   --pc-arrow-h: 0px;
   --pc-row: 62px;
-  /* How far the open row passes the sides of the page, the arrow's left side open and closed, and the arrow's room. */
-  --pc-out: 0px;
+  /* The arrow's left side with the row open, and the arrow's room. The row is as wide as the frame above it. */
   --pc-open-x: 8px;
-  --pc-shut-x: 8px;
   --pc-lead: 39px;
   display: block;
   height: var(--pc-row);
 }
-/* Mouse: the keys stand exactly where the loading shapes were, so the arrow uses the margin of the page. */
+/* Mouse: the keys stand exactly where the loading shapes were, so the arrow stands closer to the side. */
 :host(.corner:not(.collapsible)) {
-  --pc-out: 12px;
-  --pc-open-x: -12px;
-  --pc-shut-x: 0px;
+  --pc-open-x: -10px;
   --pc-lead: 19px;
   height: calc(var(--pc-row) + var(--space-1));
 }
@@ -46,9 +42,9 @@
 :host(.corner) .pill {
   position: absolute;
   bottom: 0;
-  left: calc(-1 * var(--pc-out));
+  left: 0;
   box-sizing: border-box;
-  width: calc(100% + 2 * var(--pc-out));
+  width: 100%;
   height: 100%;
   border: 1px solid var(--a-line);
   border-radius: 32px;
@@ -56,7 +52,7 @@
 }
 :host(.corner.collapsed) .pill {
   bottom: 4px;
-  left: calc(var(--pc-shut-x) + 2px);
+  left: 2px;
   width: 40px;
   height: 40px;
 }
@@ -79,7 +75,7 @@
 }
 :host(.corner.collapsed) .toggle {
   bottom: 2px;
-  left: var(--pc-shut-x);
+  left: 0;
   pointer-events: auto;
 }
 /* Over the image and its black ground the circle is dark in both themes. */
