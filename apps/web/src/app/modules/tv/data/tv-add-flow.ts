@@ -10,98 +10,49 @@ import { PhoneTvAccount } from './transport/phone-tv-account';
 import { PhoneTvs, isDeviceTv, phoneTvId } from './transport/phone-tvs';
 import { TV_LINK_QUESTION } from './transport/tv-link-question';
 import type { UniOverTvRef } from '../../../core/native/native-plugins';
-import {
-  AddFoundTv,
-  AddPc,
-  AddScanStatus,
-  AddSelectStatus,
-  AddTvKind,
-  PHONE_PC,
-  TvAddApi,
-} from './tv-add-api';
+import { AddFoundTv, AddPc, AddSelectStatus, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
 import { AddFailure, addFailureText, addPermissionText, createFailureOf } from './tv-add-failure';
+import {
+  ADD_KIND_ACCEPT,
+  ADD_SHOW_INTRO,
+  ADD_STEPS,
+  ADD_SWITCH_MS,
+  ADD_SWITCH_POLL_MS,
+  ADD_SWITCH_SCAN_MAX_MS,
+  ADD_SWITCH_SCAN_MS,
+  ADD_WAIT_MS,
+  ALLOW_SECONDS,
+  AcceptPhase,
+  AddScanOutcome,
+  AddStep,
+  foundTvLabels,
+  ownName,
+} from './tv-add-steps';
 import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
 import { TV_NAME_MAX, TvPrefs } from './tv-prefs';
 import { TvStore } from './tv-store';
 
 export type { AddFailure } from './tv-add-failure';
 
-export type AddStep = 'intro' | 'pc' | 'scan' | 'found' | 'accept' | 'done';
-
-/** O passo "Como funciona" abre o passo a passo (o desenho do celular, do PC e da TV); desligado, começa pelo PC. */
-export const ADD_SHOW_INTRO = true;
-export const ADD_STEPS: readonly AddStep[] = ADD_SHOW_INTRO
-  ? ['intro', 'pc', 'scan', 'found', 'accept', 'done']
-  : ['pc', 'scan', 'found', 'accept', 'done'];
-
-/**
- * O aceite: criando a TV, pedindo, esperando o "Permitir" (Samsung), aviso vencido, aviso acabou sem a API poder dizer
- * se foi aceito (`confirm`: a pessoa diz), código (Android) ou falha.
- */
-export type AcceptPhase =
-  | 'switching'
-  | 'creating'
-  | 'asking'
-  | 'waiting'
-  | 'expired'
-  | 'confirm'
-  | 'show-code'
-  | 'code'
-  | 'failed';
-/** Como a procura acabou: o que a API disse ou `timeout` (a resposta não veio a tempo). */
-export type AddScanOutcome = AddScanStatus | 'timeout';
+export {
+  ADD_KIND_ACCEPT,
+  ADD_KIND_LABELS,
+  ADD_SHOW_INTRO,
+  ADD_STEPS,
+  ADD_SWITCH_MS,
+  ADD_SWITCH_POLL_MS,
+  ADD_SWITCH_SCAN_MAX_MS,
+  ADD_SWITCH_SCAN_MS,
+  ADD_WAIT_MS,
+  ALLOW_SECONDS,
+} from './tv-add-steps';
+export type { AcceptPhase, AddScanOutcome, AddStep } from './tv-add-steps';
 
 /** O pedido passou de `waitMs` sem resposta. */
 class StepTimeout extends Error {}
 
-/** Quanto o aviso "Permitir" fica na TV Samsung: o agente espera até 60 s (`SAMSUNG_PERMISSION_TIMEOUT_SECONDS`). */
-export const ALLOW_SECONDS = 60;
-
-/**
- * Quanto um pedido do passo a passo (ler os PCs, procurar, pedir o aviso, parear) pode levar antes de desistir: acima
- * dos 30 s + 2 s que a API espera a procura do PC (`NearbyTvsHandler`). Criar a TV fica de fora: ali a passkey espera
- * a pessoa.
- */
-export const ADD_WAIT_MS = 40_000;
-
-/**
- * Quanto o passo espera o PC mostrar a TV escolhida como a dele depois de trocar (o conector reinicia em até 15 s e
- * volta a se conectar), e o intervalo entre as procuras que conferem isso.
- */
-export const ADD_SWITCH_MS = 120_000;
-export const ADD_SWITCH_POLL_MS = 3_000;
-
-/**
- * Quanto cada procura que confere a troca pode levar: uma procura que chega ao conector que está fechando fica presa na
- * API até o prazo dela (30 s); essa é cancelada e o passo procura de novo no conector que voltou. A primeira usa o prazo
- * curto; cada uma depois de um prazo vencido espera o dobro, até o que a API espera pelo PC (30 s + 2 s), porque a
- * procura de um PC lento passa do prazo curto.
- */
-export const ADD_SWITCH_SCAN_MS = 6_000;
-export const ADD_SWITCH_SCAN_MAX_MS = 32_000;
-
 /** O aval abriu já perdido (a tela foi para o fundo): nada foi pedido à TV. */
 class LeaseLost extends Error {}
-
-/** O nome de cada tipo de TV quando ela não disse o dela. */
-export const ADD_KIND_LABELS: Readonly<Record<AddTvKind, string>> = {
-  android: 'Android TV',
-  samsung: 'Samsung',
-  roku: 'Roku',
-};
-
-/** O nome que a TV disse; sem ele, o do tipo dela. */
-const ownName = (tv: AddFoundTv): string => tv.name ?? ADD_KIND_LABELS[tv.kind];
-
-/**
- * Como cada tipo aceita o controle novo: a Android TV mostra um código, a Samsung pede "Permitir" na tela e a Roku não
- * pede nada (o controle pela rede vale sem aceite).
- */
-export const ADD_KIND_ACCEPT: Readonly<Record<AddTvKind, 'code' | 'allow' | 'none'>> = {
-  android: 'code',
-  samsung: 'allow',
-  roku: 'none',
-};
 
 /**
  * O estado do passo a passo "Conectar nova TV", sem tela: vai nos `providers` do componente que o
@@ -252,26 +203,7 @@ export class TvAddFlowState implements OnDestroy {
   readonly anyWithTv = computed(() => (this.pcs() ?? []).some((pc) => pc.tvId !== null));
 
   /** O nome de cada TV achada na tela: os iguais levam um número, na ordem do `id` (a mesma em toda procura). */
-  private readonly labels = computed(() => {
-    const list = this.found();
-    const names = new Set(list.map(ownName));
-    const labels = new Map<string, string>();
-    for (const name of names) {
-      const same = list.filter((tv) => ownName(tv) === name).map((tv) => tv.id);
-      if (same.length === 1) {
-        labels.set(same[0], name);
-        continue;
-      }
-      let number = 0;
-      for (const id of same.sort()) {
-        // Um número que já é o nome de outra TV achada fica de fora.
-        do number++;
-        while (names.has(`${name} ${number}`));
-        labels.set(id, `${name} ${number}`);
-      }
-    }
-    return labels;
-  });
+  private readonly labels = computed(() => foundTvLabels(this.found()));
 
   tvName(tv: AddFoundTv): string {
     return this.labels().get(tv.id) ?? ownName(tv);
