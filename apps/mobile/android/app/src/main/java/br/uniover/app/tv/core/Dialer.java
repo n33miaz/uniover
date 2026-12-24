@@ -1,0 +1,48 @@
+package br.uniover.app.tv.core;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+
+/** The only way a family reaches a TV: every connection passes the address rule at the moment it is made. */
+public final class Dialer {
+
+    private final NetworkAccess network;
+    private final AddressRules.Check rule;
+
+    public Dialer(NetworkAccess network, AddressRules.Check rule) {
+        this.network = network;
+        this.rule = rule;
+    }
+
+    public Socket open(InetAddress address, int port, int timeoutMs) throws TvError {
+        if (!rule.allows(address)) {
+            throw new TvError(TvError.UNREACHABLE);
+        }
+        Socket socket = new Socket();
+        try {
+            network.bind(socket);
+            socket.setTcpNoDelay(true);
+            socket.connect(new InetSocketAddress(address, port), timeoutMs);
+            return socket;
+        } catch (IOException | RuntimeException e) {
+            closeQuietly(socket);
+            throw new TvError(TvError.UNREACHABLE);
+        }
+    }
+
+    public LocalNetwork network() {
+        return network.current();
+    }
+
+    public static void closeQuietly(AutoCloseable resource) {
+        try {
+            if (resource != null) {
+                resource.close();
+            }
+        } catch (Exception e) {
+            // Already closed: nothing else to release.
+        }
+    }
+}

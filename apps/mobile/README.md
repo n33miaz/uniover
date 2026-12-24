@@ -34,6 +34,26 @@ then change the phone's own volume. The bridge has the same limits as in `FilesP
 rate, and a press belongs to whoever got its start until it is released. The person can turn this off in the TV page's menu;
 the choice stays on the device. An app or a site without its half of the bridge works as before.
 
+## TV remote without a PC
+
+`UniOverTv` (package `tv`) lets the TV page control a TV of the current network from the phone. The screens are the
+site's; the page decides who carries each command (ADR 0047) and the plugin says with `info()` what this app version can do.
+
+- **Families.** `TvFamily` is the interface of one protocol: search, pairing, session, commands. `tv/androidtv` is complete
+  (Remote v2, ports 6466 and 6467). `tv/adb`, `tv/samsung` and `tv/roku` answer `unsupported` and are not offered.
+- **What the page can ask.** `info`, `list`, `discover`, `pairStart`, `pairFinish`, `pairCancel`, `wake`, `key`, `text`,
+  `launch`, `apps`, `openSettings`, `powerOff`, `forget`, and the events `tvState` and `tvPairing`. TVs are opaque ids; the
+  one of a search expires. Keys, link schemes and settings screens are closed lists, compared with the agent's by
+  `tests/tv-rules.test.mjs`. Every refusal is one of the codes in `TvError`, and nothing is logged.
+- **Which devices.** Only another device of the private IPv4 network of the current Wi-Fi or cable connection, checked when
+  each connection is made. Under a VPN there is no TV control.
+- **Pairing.** The phone has its own key and shows up on the TV as `UniOver Phone`. After the first session the TV has to
+  show the same certificate. A TV that changes its address is paired again and stays the same TV.
+- **Sending.** One thread per TV. A key that waited too long is dropped, a connection found closed is opened again before
+  the first byte, and a command that may have reached the TV is never repeated. Hidden, the app sends nothing.
+- **Permission.** From Android 17 on, `ACCESS_LOCAL_NETWORK` is asked by "add TV" and by the first remote opened, after one
+  line that says why.
+
 ## Sharing into the app
 
 The app is in the Android share sheet for plain text. `MainActivity` opens the site's own share page, the one the web
@@ -72,6 +92,8 @@ debug key.
 | Longest shared field | 4096 characters | `ShareRules.MAX_FIELD_LENGTH`, same as `MAX_SHARE_PARAM_LENGTH` (web) |
 | Shortest time between two events of a held volume button | 250 ms (100 to 2,000) | `VolumeKeys.DEFAULT_REPEAT_MS`; the page may send `repeatMs`, and the TV remote sends its `repeatIntervalMs` |
 | Volume buttons control the TV | on | switch in the TV page's menu (`HARDWARE_VOLUME_KEY` on the device) |
+| Where the key TVs know the phone by is kept | `keystore` (or `wrapped`, a software key encrypted on disk) | `tv_key_mode` in `android/app/src/main/res/values/strings.xml`; changing it needs a new pairing |
+| Limits of the TV remote: search 8 s and 10 s apart, 5 pairing starts in 10 min, 12 keys per second, queue of 6, key age 1.5 s, close 30 s after hiding | as listed | `TvLimits` |
 | Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
 
 Changing the origin also means updating the three addresses in `android/app/src/main/res/xml/shortcuts.xml`
@@ -80,6 +102,8 @@ Changing the origin also means updating the three addresses in `android/app/src/
 
 ## Not covered yet
 
+- The TV remote was not tried on a phone with a real TV: the TLS handshake with a Keystore key, the PC and the phone paired
+  at the same time, the Android 17 permission, the search on real Wi-Fi, the key delay and waking from standby.
 - App Links are only verified once the site publishes `/.well-known/assetlinks.json` for the signing certificate.
 - Passkeys inside the app need that same file, plus a WebView version with web authentication support.
   Android identifies an app to the server by its signing certificate (`android:apk-key-hash:<hash>`), not by the site

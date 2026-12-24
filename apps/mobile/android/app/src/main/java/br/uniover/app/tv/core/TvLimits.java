@@ -1,0 +1,30 @@
+package br.uniover.app.tv.core;
+
+/** Every limit of the native TV control, with its default. The page cannot change them. */
+public final class TvLimits {
+
+    public long searchMs = 8_000;
+    public long searchGapMs = 10_000;
+    public long foundTtlMs = 5 * 60_000;
+    public int sweepThreads = 32;
+    public int sweepTimeoutMs = 500;
+    public int pairStarts = 5;
+    public long pairWindowMs = 10 * 60_000;
+    /** How long a pairing waits for the code or for "Allow". */
+    public long pairWaitMs = 2 * 60_000;
+    public int keysPerSecond = 12;
+    /** Commands that may wait behind the one running, per TV. */
+    public int queue = 6;
+    public long keyMaxAgeMs = 1_500;
+    public int connectMs = 5_000;
+    /** The TV pings every few seconds; a silence longer than this is a lost connection. */
+    public int silenceMs = 16_000;
+    public long powerOffConfirmMs = 4_000;
+    public long hiddenCloseMs = 30_000;
+    /** Without a command or a wake for this long the connection closes. */
+    public long idleCloseMs = 5 * 60_000;
+    public int textMax = 200;
+    /** After this pause, a text unrelated to the last one starts a new field. */
+    public long textIdleMs = 20_000;
+    public int[] wakePorts = { 9, 7 };
+}

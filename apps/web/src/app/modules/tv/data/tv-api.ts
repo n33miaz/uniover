@@ -3,9 +3,11 @@ import { Injectable, Injector, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { components } from '../../../core/api/generated/schema';
 import { APP_CONFIG } from '../../../core/config/app-config';
-import { TvDirect } from './tv-direct';
 import { TvSelection } from './tv-selection';
 import type { TvLayoutValue } from './tv-prefs';
+import { phoneCommandFailure, phoneErrorCode } from './transport/phone-errors';
+import { type PhoneTv, PhoneTvs, isPhoneTv } from './transport/phone-tvs';
+import { TvTransport } from './transport/tv-transport';
 import {
   TvCleanupResult,
   TvKey,
@@ -15,7 +17,6 @@ import {
   TvState,
   TvSummary,
   normalizeShortcut,
-  parsePowerOffOutcome,
   parseShortcuts,
   parseState,
   parseTvs,
@@ -60,6 +61,23 @@ export function tvEventsPath(tvId: string | null): string {
 }
 
 /**
+ * O que a TV contou ao celular, por cima do que a API sabe dela (`base`): energia, volume e app são os do celular, e o
+ * resto (o PC, a permissão do ADB) continua sendo o da API.
+ */
+export function phoneState(tv: PhoneTv | null, base: TvState | null): TvState {
+  const status = tv?.status;
+  return {
+    agentOnline: false,
+    updatedAt: null,
+    ...base,
+    power: status?.power ?? 'unknown',
+    volume: status?.volume ?? null,
+    app: status?.app ?? null,
+    connection: status?.reachable ? 'hot' : status?.needsPairing ? 'not_paired' : 'disconnected',
+  };
+}
+
+/**
  * Cliente da API da TV. Usa o `HttpClient` do app (os interceptadores levam o Bearer e renovam a sessão); o
  * cliente é buscado só na hora da chamada, para a tela abrir mesmo onde ele não foi provido (nos testes de rota).
  * Teclas e comandos não passam pela fila offline: controle é em tempo real, e um comando velho executado depois
@@ -68,14 +86,20 @@ export function tvEventsPath(tvId: string | null): string {
  * Conhecida a lista de TVs, toda chamada leva `?tvId=` da TV em uso (`TvSelection`), lida no instante da chamada: o pedido
  * que já saiu continua sendo da TV de quando saiu, mesmo que a pessoa troque de TV em seguida.
  *
- * As teclas e o texto saem pelo canal direto do aparelho (`TvDirect`) quando ele pode levá-los agora; senão, e sempre que o canal
- * não puder, saem pela API como sempre. Quem chama não sabe por onde o comando foi. Todo o resto só existe pela nuvem.
+ * Teclas, texto, abrir app, configurações e desligar saem por quem alcança a TV agora (`TvTransport`): o celular ou o PC dela.
+ * Quem chama não sabe por onde o comando foi. Todo o resto só existe pela nuvem, e uma TV que só este celular conhece não a usa.
  */
 @Injectable({ providedIn: 'root' })
 export class TvApi {
   private readonly injector = inject(Injector);
   private readonly selection = inject(TvSelection);
-  private readonly direct = inject(TvDirect);
+  private readonly transport = inject(TvTransport);
+  private readonly phones = inject(PhoneTvs);
+
+  /** A TV that only this phone knows: the server has no route for it. */
+  private get onlyPhone(): boolean {
+    return isPhoneTv(this.selection.tvId());
+  }
 
   private get http(): HttpClient {
     return this.injector.get(HttpClient);
@@ -106,6 +130,7 @@ export class TvApi {
 
   /** Base comum da TV; 204 indica que o dono ainda não a definiu. */
   async layout(tvId: string): Promise<TvLayoutValue | null> {
+    if (isPhoneTv(tvId)) return null;
     const result = await firstValueFrom(
       this.http.get<TvLayoutValue | null>(`${BASE}/layout`, { params: { tvId } }),
     );
@@ -113,18 +138,42 @@ export class TvApi {
   }
 
   async seedLayout(tvId: string, value: TvLayoutValue): Promise<TvLayoutValue> {
+    if (isPhoneTv(tvId)) return value;
     return firstValueFrom(
       this.http.post<TvLayoutValue>(`${BASE}/layout`, value, { params: { tvId } }),
     );
   }
 
   async saveLayout(tvId: string, value: TvLayoutValue): Promise<TvLayoutValue> {
+    if (isPhoneTv(tvId)) return value;
     return firstValueFrom(
       this.http.put<TvLayoutValue>(`${BASE}/layout`, value, { params: { tvId } }),
     );
   }
 
+  /** Os apps que a própria TV contou ao celular, na forma dos atalhos. */
+  private async phoneApps(): Promise<TvShortcut[]> {
+    const tv = this.phones.find(this.selection.tvId());
+    if (!tv?.features.includes('apps')) return [];
+    try {
+      const list = await this.phones.plugin()!.apps({ id: tv.nativeId });
+      return list.apps.map((app, index) => ({
+        id: app.id,
+        position: index + 1,
+        package: app.id,
+        tvLabel: app.name,
+        customLabel: null,
+        enabled: true,
+        installed: true,
+        iconDataUri: null,
+      }));
+    } catch (error) {
+      throw phoneCommandFailure(phoneErrorCode(error));
+    }
+  }
+
   async state(): Promise<TvState> {
+    if (this.onlyPhone) return phoneState(this.phones.find(this.selection.tvId()), null);
     const dto = await firstValueFrom(
       this.http.get<components['schemas']['TvState']>(`${BASE}/state`, this.target()),
     );
@@ -134,6 +183,7 @@ export class TvApi {
   }
 
   async shortcuts(): Promise<TvShortcut[]> {
+    if (this.onlyPhone) return this.phoneApps();
     const dto = await firstValueFrom(
       this.http.get<TvShortcut[]>(`${BASE}/shortcuts`, this.target()),
     );
@@ -157,53 +207,41 @@ export class TvApi {
 
   /** Pré-aquece a sessão com a TV; o servidor responde 202 sem esperar o agente. */
   async wake(): Promise<void> {
+    if (this.onlyPhone) return;
     await firstValueFrom(this.http.post(`${BASE}/wake`, null, this.target()));
   }
 
   /** Avisa que há alguém na tela da TV (visível agora); a API responde 202 sem esperar o agente e repassa no máximo um a cada 10 s. */
   async presence(): Promise<void> {
+    if (this.onlyPhone) return;
     await firstValueFrom(this.http.post(`${BASE}/presence`, null, this.target()));
   }
 
   /** `POWER` nunca passa aqui (a API responde 400): desligar é {@link powerOff}. */
   async sendKey(key: TvKey): Promise<void> {
-    // O canal leva a tecla (e o agente a põe na MESMA fila das teclas da nuvem); `false` é "nada saiu": a nuvem leva. Sem o canal o
-    // pedido da nuvem sai na hora, sem esperar nada.
-    if (this.direct.canUse() && (await this.direct.command('tv.key.v3', { key }))) return;
-    const body: components['schemas']['SendKeyRequest'] = { key, direction: null };
-    await this.direct.trackCloud(
-      firstValueFrom(this.http.post(`${BASE}/keys`, body, this.target())),
-    );
+    await this.transport.send({ kind: 'key', key });
   }
 
   /** Abre na TV a tela de rede ou as configurações (lista fechada); só por toque da pessoa, nunca sozinho. */
   async openSettings(screen: TvSettingsScreen): Promise<void> {
-    const body: components['schemas']['OpenSettingsRequest'] = { screen };
-    await firstValueFrom(this.http.post(`${BASE}/settings/open`, body, this.target()));
+    await this.transport.send({ kind: 'settings', screen });
   }
 
   async sendText(text: string): Promise<void> {
-    if (this.direct.canUse() && (await this.direct.command('tv.text.v1', { text }))) return;
-    const body: components['schemas']['SendTextRequest'] = { text };
-    await this.direct.trackCloud(
-      firstValueFrom(this.http.post(`${BASE}/text`, body, this.target())),
-    );
+    await this.transport.send({ kind: 'text', text });
   }
 
   /**
    * Sem passkey (decisão do dono): o freio é o limite de comandos e a trilha de auditoria da API. Com `safe` o pedido é o
    * desligamento com leitura, que só se faz a agente que o declara: o agente lê a energia, aperta `POWER` uma vez se a
-   * TV estiver ligada e confirma. Sem `safe` é o pedido de antes, sem corpo.
+   * TV estiver ligada e confirma. Sem `safe` é o pedido de antes, sem corpo. Pelo celular a leitura sempre acontece.
    */
   async powerOff(safe = false): Promise<TvPowerOffOutcome> {
-    const body: components['schemas']['PowerOffRequest'] | null = safe ? { mode: 'safe' } : null;
-    const dto = await firstValueFrom(
-      this.http.post<unknown>(`${BASE}/power/off`, body, this.target()),
-    );
-    return parsePowerOffOutcome(dto);
+    return (await this.transport.send({ kind: 'power-off', safe })) ?? 'sent';
   }
 
   async powerSchedule(): Promise<TvPowerScheduleResponse> {
+    if (this.onlyPhone) return { active: null, last: null };
     return firstValueFrom(
       this.http.get<TvPowerScheduleResponse>(`${BASE}/power/schedule`, this.target()),
     );
@@ -242,18 +280,19 @@ export class TvApi {
   }
 
   latestCleanup(): Promise<TvCleanupReport | null> {
+    if (this.onlyPhone) return Promise.resolve(null);
     return firstValueFrom(
       this.http.get<TvCleanupReport | null>(`${BASE}/cleanup/latest`, this.target()),
     );
   }
 
-  async launch(id: string): Promise<void> {
-    await firstValueFrom(
-      this.http.post(`${BASE}/shortcuts/${encodeURIComponent(id)}/launch`, null, this.target()),
-    );
+  /** `packageName` só interessa quando o celular leva o comando: a API acha o app pelo atalho. */
+  async launch(id: string, packageName?: string): Promise<void> {
+    await this.transport.send({ kind: 'launch', id, package: packageName });
   }
 
   async refreshShortcuts(): Promise<void> {
+    if (this.onlyPhone) return;
     await firstValueFrom(this.http.post(`${BASE}/shortcuts/refresh`, null, this.target()));
   }
 

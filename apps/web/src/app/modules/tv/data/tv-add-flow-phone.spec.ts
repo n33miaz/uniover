@@ -1,0 +1,223 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { SessionState } from '../../../core/session/session-state';
+import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
+import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
+import { type FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
+import { type FakeTvPlugin, createFakeTvPlugin, nativeError } from './transport/fake-tv-plugin';
+import { PhoneTvs } from './transport/phone-tvs';
+import { TV_LINK_QUESTION } from './transport/tv-link-question';
+import { PHONE_PC } from './tv-add-api';
+import { TvAddFlowState } from './tv-add-flow';
+import { TvPrefs } from './tv-prefs';
+import { TvStore } from './tv-store';
+
+describe('TvAddFlowState in the app', () => {
+  let plugin: FakeTvPlugin;
+  let http: HttpTestingController;
+  let store: FakeTvStore;
+  let flow: TvAddFlowState;
+  let phones: PhoneTvs;
+  const question = vi.fn();
+  const lease = vi.fn();
+  const prefs = { set: vi.fn() };
+
+  const settle = async () => {
+    for (let i = 0; i < 40; i++) await Promise.resolve();
+  };
+
+  const mount = async (permissions = ['module:tv', 'tv:control'], install = true) => {
+    localStorage.clear();
+    plugin = createFakeTvPlugin();
+    if (install) plugin.install();
+    question.mockReset().mockResolvedValue(null);
+    lease.mockReset();
+    prefs.set.mockReset();
+    store = createFakeTvStore();
+    store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('roku', { kind: 'roku' })]);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        TvAddFlowState,
+        { provide: TvPrefs, useValue: prefs },
+        { provide: TvStore, useValue: store },
+        { provide: TvPromptLease, useValue: { hold: lease } },
+        { provide: TV_LINK_QUESTION, useValue: question },
+        { provide: WAIT_FOR_PAINT, useValue: () => Promise.resolve() },
+      ],
+    });
+    TestBed.inject(SessionState).setUser({
+      id: 'ana',
+      email: 'ana@example.com',
+      displayName: 'Ana',
+      role: 'guest',
+      permissions,
+    });
+    http = TestBed.inject(HttpTestingController);
+    phones = TestBed.inject(PhoneTvs);
+    flow = TestBed.inject(TvAddFlowState);
+    const loading = flow.loadPcs();
+    await settle();
+    http.expectOne('/api/v1/tv/config/agent').flush({ agents: [] });
+    await loading;
+  };
+
+  const toCode = async () => {
+    await flow.scan();
+    await flow.accept();
+    await flow.pair(false);
+  };
+
+  afterEach(() => {
+    http.verify();
+    plugin.remove();
+    localStorage.clear();
+    vi.useRealTimers();
+  });
+
+  it('offers this phone first, chosen, even without any PC', async () => {
+    await mount();
+    expect(flow.pcs()?.map((pc) => pc.slug)).toEqual([PHONE_PC]);
+    expect(flow.pc()?.name).toBe('Este celular');
+    expect(flow.pcChoosable(flow.pc()!)).toBe(true);
+  });
+
+  it('offers only the PCs in a browser and in an app without the plugin', async () => {
+    await mount(undefined, false);
+    expect(flow.pcs()).toEqual([]);
+  });
+
+  it('searches and pairs from the phone, with no request to the server', async () => {
+    await mount();
+    await flow.scan();
+    expect(flow.step()).toBe('found');
+    expect(flow.found()).toEqual([{ id: 'f1', kind: 'android', name: 'Sala', controlled: false }]);
+    await flow.accept();
+    expect(flow.phase()).toBe('show-code');
+    await flow.pair(false);
+    expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f1' });
+    expect(flow.phase()).toBe('code');
+    flow.typeCode('a3f09c');
+    await flow.pair(true);
+    expect(plugin.pairFinish).toHaveBeenCalledWith({ id: 'f1', code: 'A3F09C' });
+    expect(flow.step()).toBe('done');
+    expect(flow.code()).toBe('');
+    expect(phones.find('phone:n1')).not.toBeNull();
+    expect(lease).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['wrong_code', 'code'],
+    ['pair_closed', 'code'],
+    ['unreachable', 'unreachable'],
+    ['rate_limited', 'wait'],
+  ])('says why the code did not pair: %s', async (code, failure) => {
+    await mount();
+    await toCode();
+    plugin.pairFinish.mockRejectedValue(nativeError(code));
+    flow.typeCode('A3F09C');
+    await flow.pair(true);
+    expect(flow.phase()).toBe('failed');
+    expect(flow.failure()).toBe(failure);
+    expect(phones.any()).toBe(false);
+  });
+
+  it('gives up the pairing when the person goes back with the code on the TV', async () => {
+    await mount();
+    await toCode();
+    flow.back();
+    expect(plugin.pairCancel).toHaveBeenCalledWith({ id: 'f1' });
+    expect(flow.step()).toBe('found');
+  });
+
+  it('waits for "Allow" on the TV', async () => {
+    await mount();
+    plugin.discover.mockResolvedValue({ tvs: [{ id: 'f1', family: 'samsung', name: 'Quarto' }] });
+    plugin.pairStart.mockResolvedValue({ method: 'allow' });
+    await flow.scan();
+    void flow.accept();
+    await settle();
+    expect(flow.phase()).toBe('waiting');
+    expect(flow.canConfirm()).toBe(false);
+    plugin.pairing({
+      id: 'f1',
+      phase: 'done',
+      tv: { id: 'n1', family: 'android', name: 'Quarto' },
+    });
+    await settle();
+    expect(flow.step()).toBe('done');
+    flow.ngOnDestroy();
+  });
+
+  it('says the question on the TV expired', async () => {
+    await mount();
+    plugin.discover.mockResolvedValue({ tvs: [{ id: 'f1', family: 'samsung', name: 'Quarto' }] });
+    plugin.pairStart.mockResolvedValue({ method: 'allow' });
+    await flow.scan();
+    void flow.accept();
+    await settle();
+    plugin.pairing({ id: 'f1', phase: 'failed', error: 'pair_closed' });
+    await settle();
+    expect(flow.phase()).toBe('expired');
+  });
+
+  it('does not let who cannot control the TV pair a phone with it', async () => {
+    await mount(['module:tv', 'tv:launch']);
+    await flow.scan();
+    expect(flow.blocked()).toBe(true);
+    await flow.accept();
+    expect(flow.failure()).toBe('permission');
+    expect(plugin.pairStart).not.toHaveBeenCalled();
+  });
+
+  it('waits its turn when the last search was just now', async () => {
+    await mount();
+    vi.useFakeTimers();
+    plugin.discover.mockRejectedValueOnce(nativeError('rate_limited'));
+    const scanning = flow.scan();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await scanning;
+    expect(plugin.discover).toHaveBeenCalledTimes(2);
+    expect(flow.step()).toBe('found');
+  });
+
+  describe('at the end', () => {
+    const paired = async () => {
+      await mount();
+      await toCode();
+      flow.typeCode('A3F09C');
+      await flow.pair(true);
+      store.refreshTvs.mockImplementation(async () => {
+        store.tvs.update((list) => [...(list ?? []), ...phones.deviceTvs()]);
+      });
+    };
+
+    it('asks which TV of the account it is, and only offers those it can be', async () => {
+      await paired();
+      question.mockResolvedValue('casa');
+      flow.nickname.set('Sala nova');
+      expect(await flow.finish()).toBe(true);
+      expect(question.mock.calls[0][0].map((tv: { id: string }) => tv.id)).toEqual(['casa']);
+      expect(phones.find('casa')?.nativeId).toBe('n1');
+      expect(phones.deviceTvs()).toEqual([]);
+      expect(store.selectTv).toHaveBeenCalledWith('casa');
+      expect(prefs.set).toHaveBeenCalledWith({ name: 'Sala nova' });
+    });
+
+    it('keeps it as a TV of this phone when it is none of them', async () => {
+      await paired();
+      expect(await flow.finish()).toBe(true);
+      expect(store.selectTv).toHaveBeenCalledWith('phone:n1');
+      expect(phones.deviceTvs()).toHaveLength(1);
+    });
+
+    it('asks nothing when the account has no TV it could be', async () => {
+      await paired();
+      store.tvs.set([makeTv('roku', { kind: 'roku' })]);
+      await flow.finish();
+      expect(question).not.toHaveBeenCalled();
+    });
+  });
+});

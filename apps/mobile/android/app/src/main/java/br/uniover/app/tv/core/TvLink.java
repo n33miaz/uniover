@@ -1,0 +1,60 @@
+package br.uniover.app.tv.core;
+
+import java.util.List;
+
+/**
+ * An open session with a TV, used by one thread at a time. A command that fails before its first byte throws
+ * {@link TvError#UNREACHABLE}; after it, {@link TvError#UNCERTAIN}.
+ */
+public interface TvLink extends AutoCloseable {
+    enum Direction {
+        SHORT,
+        START_LONG,
+        END_LONG,
+    }
+
+    interface Listener {
+        void onState(TvState state);
+
+        /** The TV or the network ended the session; {@code why} is {@code null} when nothing explains it. */
+        void onClosed(TvError why);
+    }
+
+    /** The TV with what this session taught about it. */
+    PairedTv tv();
+
+    boolean isOpen();
+
+    default void key(String key, Direction direction) throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    /** The field in focus becomes {@code text}; empty erases what this phone typed. */
+    default void text(String text) throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    default void launch(String link) throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    default void launchApp(String app) throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    default List<TvApp> apps() throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    default void openSettings(String screen) throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    /** {@code off}, {@code already_off} or {@code sent} (delivered, not confirmed). Presses the button once at most. */
+    default String powerOff() throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    @Override
+    void close();
+}

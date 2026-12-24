@@ -11,7 +11,7 @@ import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
 import { FailureHelpService } from '../../../shared/ui/help-sheet/failure-help.service';
 import { TvAccess } from './tv-access';
-import { TvApi, tvEventsPath } from './tv-api';
+import { TvApi, phoneState, tvEventsPath } from './tv-api';
 import { TvDirect } from './tv-direct';
 import { TvPresence } from './tv-presence';
 import type { TvCleanupReport, TvPowerSchedule } from './tv-api';
@@ -32,6 +32,8 @@ import { withOrder } from './tv-order';
 import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
 import { TvSelection } from './tv-selection';
+import { PhoneTvs, isPhoneTv } from './transport/phone-tvs';
+import { TvTransport } from './transport/tv-transport';
 import {
   TV_STREAM_EVENTS,
   TvKey,
@@ -234,6 +236,9 @@ export class TvStore {
   private readonly api = inject(TvApi);
   /** O canal direto do aparelho: a tela da TV o pede aberto, e ele só leva as teclas com a sessão da TV aberta. */
   private readonly direct = inject(TvDirect);
+  /** As TVs que o app controla pelo próprio celular, sem o PC; vazio no navegador. */
+  private readonly phones = inject(PhoneTvs);
+  private readonly transport = inject(TvTransport);
   private readonly stream = inject(StreamService);
   private readonly connectivity = inject(ConnectivityService);
   /** O comando que fica sem resposta ganha o aviso "A TV não está respondendo" (ver `SlowCommandWatch`). */
@@ -302,7 +307,18 @@ export class TvStore {
     this.accountEpoch();
     return this.session.accountId() === this.account;
   });
-  readonly state = computed(() => (this.currentAccount() ? this._state() : null));
+  /** A TV em uso, se este celular a pareou. */
+  private readonly phone = computed(() =>
+    this.currentAccount() ? this.phones.find(this.selection.tvId()) : null,
+  );
+  /** O celular alcança a TV agora: os comandos vão por ele e o estado é o que ela conta a ele. */
+  private readonly onPhone = computed(() => this.phone()?.status.reachable === true);
+  /** Só este celular conhece a TV: não há PC nem servidor por trás dela. */
+  private readonly onlyPhone = computed(() => isPhoneTv(this.selection.tvId()));
+  readonly state = computed(() => {
+    if (!this.currentAccount()) return null;
+    return this.onPhone() ? phoneState(this.phone(), this._state()) : this._state();
+  });
   readonly shortcuts = computed(() => (this.currentAccount() ? this._shortcuts() : null));
   readonly watchdog = computed(() => (this.currentAccount() ? this._watchdog() : null));
   readonly notConfigured = computed(() => this.currentAccount() && this._notConfigured());
@@ -377,9 +393,12 @@ export class TvStore {
    * o manda ou aparelho sem rede, em que o último valor já não descreve o agora). A queda de conexão o apaga de vez: na
    * volta, só uma leitura pedida depois dela ou um evento novo do fluxo o traz.
    */
-  readonly linkState = computed<TvLinkState | null>(() =>
-    this.currentAccount() && this.link() !== 'offline' ? (this._state()?.link ?? null) : null,
-  );
+  readonly linkState = computed<TvLinkState | null>(() => {
+    if (this.onPhone()) return 'ready';
+    return this.currentAccount() && this.link() !== 'offline'
+      ? (this._state()?.link ?? null)
+      : null;
+  });
 
   /** "PC Desligado desde 28/10 19:24" (horário local); `null` se o servidor não sabe desde quando. */
   readonly agentOffText = computed<string | null>(() => {
@@ -424,7 +443,12 @@ export class TvStore {
    * (`unresponsive`). O servidor acordando não prova falha nenhuma: fica verde até a resposta.
    */
   readonly status = computed<TvStatus>(() => {
+    if (this.onPhone()) return 'hot';
     if (this.link() === 'offline') return 'offline';
+    const phone = this.phone();
+    // Com o PC no ar é ele quem controla: o pareamento do celular só faz falta sem ele.
+    if (phone?.status.needsPairing && !this._state()?.agentOnline) return 'not-paired';
+    if (this.onlyPhone()) return phone?.tried ? 'tv-unreachable' : 'loading';
     if (this.currentAccount() && this._notConfigured()) return 'unconfigured';
     if (this.link() === 'waking') return 'loading';
     if (this.pcOffConfirmed()) return 'pc-off';
@@ -449,17 +473,22 @@ export class TvStore {
    * Dá para mandar comando: há rede, há agente configurado e ele não foi dado como desligado. O servidor acordando e a
    * primeira leitura em curso NÃO bloqueiam: o toque sai e espera (a API espera o agente até 25 s).
    */
-  readonly canSend = computed(
-    () =>
-      this.currentAccount() &&
-      this.account !== null &&
-      !this.listFirst() &&
-      this.link() !== 'offline' &&
+  readonly canSend = computed(() => {
+    if (!this.currentAccount() || this.account === null || this.listFirst()) return false;
+    if (this.onPhone()) return true;
+    if (this.link() === 'offline') return false;
+    if (this.onlyPhone()) {
+      // Um toque reabre a sessão, então a TV que não respondeu não apaga os botões.
+      const status = this.phone()?.status;
+      return status !== undefined && !status.needsPairing && !status.needsPermission;
+    }
+    return (
       !this._notConfigured() &&
       !this._agentUnavailable() &&
       this._state()?.connection !== 'not_paired' &&
-      this._state()?.agentOnline !== false,
-  );
+      this._state()?.agentOnline !== false
+    );
+  });
 
   /** Os botões respondem ao toque: mandam o comando ou, com o PC desligado, pedem para tentar de novo. */
   readonly keysLive = computed(() => this.canSend() || this.pcOff());
@@ -489,7 +518,10 @@ export class TvStore {
         ? $localize`:@@tv.reason.offline-seen:Sem rede: o controle precisa de internet. Estado visto às ${seen}:time:.`
         : $localize`:@@tv.reason.offline:Sem rede: o controle precisa de internet.`;
     }
-    if (this.lastKnownStatus() === 'not-paired') {
+    if (this.onlyPhone() && this.phone()?.status.needsPermission) {
+      return $localize`:@@tv.reason.local-network:Permita que o uniover acesse os dispositivos da rede nas configurações do celular.`;
+    }
+    if (this.lastKnownStatus() === 'not-paired' || this.status() === 'not-paired') {
       return $localize`:@@tv.reason.not-paired:A TV não está pareada.`;
     }
     return this.currentAccount() && this._notConfigured()
@@ -568,7 +600,7 @@ export class TvStore {
   private readonly onResume = () => {
     if (!this.visible()) return;
     this.connect();
-    void this.wake();
+    void this.wake(false);
     void this.refresh();
     this.armWake();
   };
@@ -579,7 +611,7 @@ export class TvStore {
   private readonly onOnline = () => {
     this.connect();
     void this.refresh();
-    void this.wake();
+    void this.wake(false);
   };
 
   constructor() {
@@ -596,16 +628,27 @@ export class TvStore {
         if (!this.started) return;
         if (!view) this.disconnect();
         else if (!this.connected) this.connect();
-        else if (control && !this.hadControl) void this.wake();
+        else if (control && !this.hadControl) void this.wake(false);
         this.hadControl = view && control;
       });
     });
     // O canal direto só leva as teclas com a sessão da TV aberta (`hot`): dormindo ou acordando, o agente reabre a sessão antes de
     // responder, e a espera da nuvem para isso é maior que a do canal.
     effect(() => {
-      const state = this.state();
+      const state = this.currentAccount() ? this._state() : null;
       const live = state?.connection === 'hot' && state.agentOnline !== false;
       untracked(() => this.direct.setLive(live));
+    });
+    // Uma TV pareada (ou esquecida) neste celular entra (ou sai) da lista na hora, sem esperar o servidor.
+    effect(() => {
+      const own = this.phones.deviceTvs();
+      untracked(() => {
+        const list = this.selection.tvs();
+        const account = list?.filter((tv) => !isPhoneTv(tv.id));
+        if (!list || !account || (own.length === 0 && account.length === list.length)) return;
+        this.selection.setTvs([...account, ...own]);
+        this.reconcile();
+      });
     });
     // A folha "Permissão da TV" diz a causa de verdade: a de ajuda que já estava aberta sai, e nunca ficam duas.
     effect(() => {
@@ -712,13 +755,15 @@ export class TvStore {
     this.openStream();
     this.hadControl = this.access.control();
     void this.refresh();
-    void this.wake();
+    void this.wake(false);
     this.armWake();
   }
 
   /** Abre o fluxo da TV em uso no lugar do que estiver aberto; o que já está na tela fica. */
   private openStream(): void {
     this.streamSub?.unsubscribe();
+    // O servidor não tem fluxo para uma TV que só este celular conhece: quem conta o estado dela é o app.
+    if (this.onlyPhone()) return;
     this.streamSub = this.stream
       .open(tvEventsPath(this.selection.tvId()), STREAM_EVENTS)
       .subscribe((event) => {
@@ -840,18 +885,24 @@ export class TvStore {
   /**
    * Pede ao agente que aqueça a sessão com a TV. Só com a tela visível, com rede e com permissão de controlar (a API
    * recusa o pedido de quem não tem `tv:control`); falha não vira aviso.
+   *
+   * No app, o celular tenta primeiro: se ele alcança a TV, o agente não é chamado, e os dois não disputam a sessão.
+   * `power` é o pedido da pessoa ("Tentar de Novo"), que também pode ligar a TV; as chamadas da própria tela não ligam nada.
    */
-  async wake(): Promise<void> {
+  async wake(power = true): Promise<void> {
     const epoch = this.begin();
-    if (
-      !this.visible() ||
-      this.link() !== 'ok' ||
-      !this.access.control() ||
-      this.account === null ||
-      this.listFirst()
-    ) {
+    if (!this.visible() || !this.access.control() || this.account === null || this.listFirst()) {
       return;
     }
+    if (this.phones.present) {
+      await this.phones.start();
+      if (!this.live(epoch)) return;
+      // Sem saber ainda qual é a TV não dá para saber quem a leva: a lista chama de novo ao chegar (`reconcile`).
+      if (this.selection.tvId() === null && this.phones.any()) return;
+      const reached = await this.phones.open(this.selection.tvId(), power);
+      if (reached || !this.live(epoch)) return;
+    }
+    if (this.link() !== 'ok' || this.onlyPhone()) return;
     // Com o agente fora do ar não há o que aquecer (e cada pedido recusado ocuparia a trilha de comandos): a volta
     // dele chega pelo fluxo, e a leitura periódica do estado cobre o fluxo caído.
     if (this._state()?.agentOnline === false) return;
@@ -871,9 +922,13 @@ export class TvStore {
    * mantém janela nenhuma aberta. Só com a tela **visível** (não basta "não oculta"), com rede, com permissão de
    * controlar e com o agente de pé; no máximo um a cada `presenceMinIntervalMs`, e quem chama espera o envio que já está a
    * caminho (ver {@link TvPresence}). Falha não vira aviso.
+   *
+   * Com o celular levando a TV os toques não avisam ninguém; `forAgent` é a exceção de um pedido que só o agente atende.
    */
-  async presence(): Promise<void> {
+  async presence(forAgent = false): Promise<void> {
     if (
+      this.onlyPhone() ||
+      (this.onPhone() && !forAgent) ||
       !this.started ||
       !this.connected ||
       this.doc.visibilityState !== 'visible' ||
@@ -1088,12 +1143,15 @@ export class TvStore {
     const done = this.slow.begin('tv');
     let asked = 0;
     try {
-      await this.presence();
+      if (!this.transport.carriesByPhone('launch')) await this.presence(true);
       // A TV ou a conta mudou durante a espera: o pedido iria para a escolhida depois, então não sai.
       if (!this.live(epoch)) return false;
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
       asked = this.ticket();
-      await this.api.launch(shortcut.id);
+      // Só o celular precisa saber qual é o app: a API o acha pelo atalho.
+      await (this.phone()
+        ? this.api.launch(shortcut.id, shortcut.package)
+        : this.api.launch(shortcut.id));
       // Sem o nome do app no aviso: ele já está na tela (o atalho que a pessoa tocou).
       if (this.live(epoch)) {
         this.showNotice('info', $localize`:@@tv.apps.launched:App aberto na TV.`);
@@ -1120,7 +1178,7 @@ export class TvStore {
     const done = this.slow.begin('tv');
     let asked = 0;
     try {
-      await this.presence();
+      if (!this.transport.carriesByPhone('settings')) await this.presence(true);
       // A TV ou a conta mudou durante a espera: o pedido iria para a escolhida depois, então não sai.
       if (!this.live(epoch)) return false;
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
@@ -1168,7 +1226,7 @@ export class TvStore {
     const done = this.slow.begin('tv', 'long');
     let asked = 0;
     try {
-      await this.presence();
+      await this.presence(true);
       // A TV ou a conta mudou durante a espera: o pedido iria para a escolhida depois, então não sai.
       if (!this.live(epoch)) return false;
       // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
@@ -1535,12 +1593,22 @@ export class TvStore {
     });
   }
 
-  /** A lista de TVs, ou `null` se ela não veio (rota ausente em servidor antigo, sem permissão, sem rede): é só "não sei". */
+  /**
+   * A lista de TVs, ou `null` se ela não veio (rota ausente em servidor antigo, sem permissão, sem rede): é só "não sei". No
+   * app ela termina com as TVs que só este celular conhece, que valem sozinhas quando uma delas é a em uso e a lista não veio.
+   */
   private async fetchTvs(): Promise<TvSummary[] | null> {
+    const account = this.account;
+    if (this.phones.present) await this.phones.start();
     try {
-      return await this.api.tvs();
+      const list = await this.api.tvs();
+      if (!list) return null;
+      if (account === this.session.accountId()) this.phones.reconcile(list);
+      return [...list, ...this.phones.deviceTvs()];
     } catch {
-      return null;
+      return this.selection.tvs() === null && this.onlyPhone() && this.phone()
+        ? [...this.phones.deviceTvs()]
+        : null;
     }
   }
 
@@ -1574,6 +1642,7 @@ export class TvStore {
     if (this.resolvedId === null) {
       this.resolvedId = target;
       if (this.connected) this.openStream();
+      if (this.connected && this.phones.any()) void this.wake(false);
       return;
     }
     if (target !== this.resolvedId) this.switchTo(target);
@@ -1864,7 +1933,7 @@ export class TvStore {
     this.disarmWake();
     if (!this.started || !this.connected || !this.visible()) return;
     this.wakeTimer = setInterval(() => {
-      void this.wake();
+      void this.wake(false);
       // Rede de segurança: se o fluxo caiu sem aviso, o estado ainda se renova a cada rodada.
       void this.refresh();
     }, this.config.wakeIntervalMs);

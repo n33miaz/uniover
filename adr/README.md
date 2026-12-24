@@ -62,3 +62,4 @@ que o código é como é, sem precisar adivinhar.
 | [0044](0044-estado-stopped-no-pc-screen-state-v1.md) | Estado `stopped` no `pc.screen.state.v1` sem nova versão | Aceito |
 | [0045](0045-fronteira-da-aprovacao-no-pc.md) | O que a aprovação de aparelho no PC protege | Aceito |
 | [0046](0046-acesso-antes-do-primeiro-logon.md) | Acesso ao PC antes do primeiro logon | Aceito (opção B, desligada por padrão; implementação pendente) |
+| [0047](0047-tv-pelo-proprio-celular.md) | O app controla a TV pelo próprio celular | Proposto |

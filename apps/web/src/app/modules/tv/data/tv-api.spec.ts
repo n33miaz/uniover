@@ -3,6 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
 import { TvApi, tvEventsPath } from './tv-api';
+import { type FakeTvPlugin, createFakeTvPlugin } from './transport/fake-tv-plugin';
+import { PhoneTvs } from './transport/phone-tvs';
 import { TvSelection } from './tv-selection';
 import type { TvShortcut } from './tv-types';
 
@@ -391,5 +393,62 @@ describe('TvApi', () => {
   it('builds the events path with the TV id only when there is one', () => {
     expect(tvEventsPath(null)).toBe('/api/v1/tv/events');
     expect(tvEventsPath('a b')).toBe('/api/v1/tv/events?tvId=a%20b');
+  });
+});
+
+describe('TvApi with a TV only of this phone', () => {
+  let plugin: FakeTvPlugin;
+  let api: TvApi;
+  let http: HttpTestingController;
+
+  const setUp = async (features?: string[]) => {
+    localStorage.clear();
+    plugin = createFakeTvPlugin(features);
+    plugin.has('n1');
+    plugin.install();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    TestBed.inject(SessionState).setUser({
+      id: '1',
+      email: '1@example.com',
+      displayName: '1',
+      role: 'owner',
+    });
+    const phones = TestBed.inject(PhoneTvs);
+    await phones.start();
+    await phones.keep({ id: 'n1', family: 'android', name: 'Sala' }, null);
+    TestBed.inject(TvSelection).setTvs(phones.deviceTvs());
+    api = TestBed.inject(TvApi);
+    http = TestBed.inject(HttpTestingController);
+  };
+
+  afterEach(() => {
+    // Nenhum pedido ao servidor: ele não conhece esta TV.
+    http.verify();
+    plugin.remove();
+    localStorage.clear();
+  });
+
+  it('asks the server nothing about it', async () => {
+    await setUp();
+    plugin.state('n1', { volume: 40 });
+    expect(await api.state()).toMatchObject({ connection: 'hot', volume: 40, agentOnline: false });
+    expect(await api.shortcuts()).toEqual([]);
+    expect(await api.powerSchedule()).toEqual({ active: null, last: null });
+    expect(await api.latestCleanup()).toBeNull();
+    expect(await api.layout('phone:n1')).toBeNull();
+    await api.wake();
+    await api.presence();
+    await api.refreshShortcuts();
+    await api.sendKey('OK');
+    expect(plugin.key).toHaveBeenCalledWith({ id: 'n1', key: 'OK' });
+  });
+
+  it('lists the apps the TV itself told', async () => {
+    await setUp(['key', 'launch', 'apps']);
+    expect(await api.shortcuts()).toMatchObject([
+      { id: 'com.example.app', tvLabel: 'Exemplo', position: 1, installed: true, enabled: true },
+    ]);
   });
 });
