@@ -70,6 +70,16 @@ internal static class TvMessages
                 },
             }.ToJson()));
 
+    /// <summary>Pede ao agente as entradas que a TV diz ter. O <paramref name="requestId"/> volta na lista.</summary>
+    public static TvMessage RefreshInputs(Guid requestId) =>
+        new(AgentMessageTypes.TvInputsRefreshV1, BodyOf(
+            new TvInputsRefreshV1Message { Body = new TvInputsRefreshV1Body { RequestId = requestId } }.ToJson()));
+
+    /// <summary>Troca a TV para uma entrada da lista dela; o agente confere o id na TV antes.</summary>
+    public static TvMessage SelectInput(string inputId) =>
+        new(AgentMessageTypes.TvInputSelectV1, BodyOf(
+            new TvInputSelectV1Message { Body = new TvInputSelectV1Body { InputId = inputId } }.ToJson()));
+
     public static TvMessage Text(string text) =>
         new(AgentMessageTypes.TvTextV1, BodyOf(
             new TvTextV1Message { Body = new TvTextV1Body { Text = text } }.ToJson()));

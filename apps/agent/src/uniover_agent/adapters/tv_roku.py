@@ -28,6 +28,13 @@ from uniover_agent.core.tv.handlers import UNSUPPORTED
 from uniover_agent.core.tv.locator import TvIdentity, normalize_mac
 from uniover_agent.core.tv.session import TvSessionError
 from uniover_agent.ports import TvNotPaired, TvSendUncertain, TvUnreachable
+from uniover_agent.ports.tv_inputs import (
+    INPUT_NAME_MAX,
+    MAX_INPUTS,
+    TvInput,
+    TvInputKind,
+    TvInputs,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -194,6 +201,28 @@ def roku_identity(info: dict[str, str] | None) -> TvIdentity | None:
     return TvIdentity((serial, mac) if mac else (serial,), mac) if serial else None
 
 
+# As entradas de um Roku que é TV vêm em `/query/apps` com o id `tvinput.*` e abrem por `/launch`.
+_ROKU_INPUT = re.compile(r"tvinput\.([a-z]+)(\d{0,2})[A-Za-z0-9._-]{0,40}")
+_ROKU_INPUT_KINDS: dict[str, TvInputKind] = {
+    "hdmi": "hdmi",
+    "cvbs": "av",
+    "av": "av",
+    "dtv": "antenna",
+}
+
+
+def _is_input(app: ET.Element) -> bool:
+    return bool(_ROKU_INPUT.fullmatch(app.get("id") or ""))
+
+
+def _input(app: ET.Element) -> TvInput:
+    input_id = app.get("id") or ""
+    parts = _ROKU_INPUT.fullmatch(input_id)
+    kind, number = (parts[1], int(parts[2] or 0)) if parts else ("", 0)
+    name = (app.text or "").strip()[:INPUT_NAME_MAX]
+    return TvInput(input_id, _ROKU_INPUT_KINDS.get(kind, "other"), number or None, name or None)
+
+
 class RokuDriver:
     """Controle do Roku: sem conexão contínua, cada comando é um pedido HTTP curto."""
 
@@ -318,6 +347,21 @@ class RokuDriver:
 
     async def run_app(self, app_id: str) -> None:
         await self._post("/launch/" + quote(app_id, safe=""))
+
+    async def list_inputs(self) -> TvInputs:
+        apps = parse_xml(await self._get("/query/apps"), "apps")
+        if apps is None:
+            raise TvUnreachable("o Roku não informou as entradas")
+        items = [_input(app) for app in apps.iter("app") if _is_input(app)][:MAX_INPUTS]
+        front = parse_xml(await self._get("/query/active-app"), "active-app") if items else None
+        app = front.find("app") if front is not None else None
+        current = app.get("id") if app is not None else None
+        return TvInputs(tuple(items), current if any(i.id == current for i in items) else None)
+
+    async def select_input(self, input_id: str) -> None:
+        if all(item.id != input_id for item in (await self.list_inputs()).items):
+            raise ValueError("a TV não tem essa entrada")
+        await self.run_app(input_id)
 
     def _reaches_volume(self) -> bool:
         """Só um "não" explícito do Roku que não é TV recusa, e nenhum campo de volume diz "sim":

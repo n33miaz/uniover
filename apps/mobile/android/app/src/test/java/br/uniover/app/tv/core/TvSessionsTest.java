@@ -404,6 +404,8 @@ public class TvSessionsTest {
         String tv = connected();
         assertEquals(TvError.UNSUPPORTED, code(sessions.apps(tv)));
         assertEquals(TvError.UNSUPPORTED, code(sessions.openSettings(tv, "WIFI")));
+        assertEquals(TvError.UNSUPPORTED, code(sessions.inputs(tv)));
+        assertEquals(TvError.UNSUPPORTED, code(sessions.selectInput(tv, "HW1")));
         assertEquals(TvError.UNSUPPORTED, code(sessions.launchApp(tv, "com.example.app")));
     }
 

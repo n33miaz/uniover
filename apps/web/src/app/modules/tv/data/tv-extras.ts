@@ -101,6 +101,9 @@ const EXTRA_BY_KEY: ReadonlyMap<string, TvExtraKey> = new Map(
   EXTRA_KEYS.map((extra) => [extra.key, extra]),
 );
 
+/** Declarada por quem lê as entradas na TV: ali o botão Entradas é um só, o do controle, e abre a folha. */
+export const TV_INPUTS_CAPABILITY = 'tv.inputs.v1';
+
 /** Prefixo das capacidades de tecla que o agente declara (`tv.key.GUIDE`). */
 const KEY_CAPABILITY_PREFIX = 'tv.key.';
 
@@ -115,6 +118,7 @@ export function isExtraKey(value: unknown): value is TvKey {
 /**
  * Os botões extras que a TV tem, na ordem de importância. Sem informação da TV (lista que não chegou, agente desligado)
  * vale só a Fonte, que o contrato antigo já trazia: ofertar teclas que a TV talvez não tenha seria pior do que não ofertar.
+ * A Fonte sai onde as entradas são lidas da TV (`tv.inputs.v1`): o botão Entradas do controle as mostra.
  */
 export function supportedExtras(tv: TvSummary | null): readonly TvExtraKey[] {
   const declared = new Set(
@@ -122,7 +126,8 @@ export function supportedExtras(tv: TvSummary | null): readonly TvExtraKey[] {
       .filter((capability) => capability.startsWith(KEY_CAPABILITY_PREFIX))
       .map((capability) => capability.slice(KEY_CAPABILITY_PREFIX.length)),
   );
-  declared.add('INPUT');
+  if (tv?.capabilities.includes(TV_INPUTS_CAPABILITY)) declared.delete('INPUT');
+  else declared.add('INPUT');
   return EXTRA_KEYS.filter((extra) => declared.has(extra.key));
 }
 

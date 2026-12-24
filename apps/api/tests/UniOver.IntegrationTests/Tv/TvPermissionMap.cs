@@ -59,6 +59,7 @@ internal static class TvPermissionMap
     private static readonly object TextBody = new { text = "filme" };
 
     private static readonly object SettingsBody = new { screen = "WIFI" };
+    private static readonly object InputBody = new { inputId = "tvinput.hdmi1" };
 
     private static readonly object RenameBody = new { customLabel = "Meu app" };
 
@@ -84,6 +85,8 @@ internal static class TvPermissionMap
         new("POST", "/api/v1/tv/wake", "tv:control"),
         new("POST", "/api/v1/tv/presence", "tv:control"),
         new("POST", "/api/v1/tv/settings/open", "tv:control", SettingsBody),
+        new("POST", "/api/v1/tv/inputs/refresh", "tv:control"),
+        new("POST", "/api/v1/tv/inputs/select", "tv:control", InputBody),
         new("POST", "/api/v1/tv/permission/request", "tv:control"),
         // O aviso da tela de espera serve a toda rota que pode fazer a TV pedir: controle (pedir, texto, TV Livre) ou atalhos (atualizar apps).
         new("POST", "/api/v1/tv/permission/lease", "tv:control", new { leaseId = Guid.NewGuid(), active = false }, Alternative: "tv:launch"),

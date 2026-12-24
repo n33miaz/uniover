@@ -21,6 +21,7 @@ import { TvKind } from '../data/tv-types';
 import { KeyButton, vibrate } from '../input/key-button';
 import { PressFx, PressFxKind } from '../../../shared/ui/press-fx';
 import { TvIcon, TvIconName } from '../../../shared/ui/tv-icon';
+import { InputButton } from './input-button';
 import { TV_QUICK_LIGHT } from './quick-light';
 
 /** As partes de uma pílula: o botão que aumenta, o nível (ou o rótulo) e o botão que diminui. */
@@ -106,7 +107,7 @@ const VOLUME_DASH = '–';
  */
 @Component({
   selector: 'app-tv-bottom-keys',
-  imports: [NgTemplateOutlet, KeyButton, PressFx, TvIcon],
+  imports: [InputButton, NgTemplateOutlet, KeyButton, PressFx, TvIcon],
   templateUrl: './bottom-keys.html',
   styleUrls: ['./bottom-keys.css', './pill-light.css'],
 })

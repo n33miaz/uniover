@@ -31,6 +31,7 @@ export type AgentHelloV1BodyCapabilitiesItem =
   | 'tv.select.v1'
   | 'tv.presence.v1'
   | 'tv.settings.open.v1'
+  | 'tv.inputs.v1'
   | 'tv.text.v1'
   | 'tv.adb.rebind.v1'
   | 'tv.key.INPUT'

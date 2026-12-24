@@ -30,6 +30,7 @@ internal sealed partial class TvAgentMessageHandler(
     TvLinkWatcher watcher,
     ITvCleanupReports cleanupReports,
     ITvDiscoveryReports discoveryReports,
+    ITvInputReports inputReports,
     TvLivreStore livreStore,
     ITvShortcutReader shortcutReader,
     IAgentPresenceReader presence,
@@ -44,7 +45,7 @@ internal sealed partial class TvAgentMessageHandler(
         [
             AgentMessageTypes.TvStateV1, AgentMessageTypes.TvAppsV1, AgentMessageTypes.TvAppsV2, AgentMessageTypes.TvWatchdogV1,
             AgentMessageTypes.TvCleanupResultV1, AgentMessageTypes.TvPermissionV1, AgentMessageTypes.TvDiscoveryV1,
-            AgentMessageTypes.TvLivreStateV1,
+            AgentMessageTypes.TvLivreStateV1, AgentMessageTypes.TvInputsV1,
         ];
 
     public async Task HandleAsync(InboundMessage message, CancellationToken cancellationToken)
@@ -57,6 +58,13 @@ internal sealed partial class TvAgentMessageHandler(
         if (string.Equals(message.Type, AgentMessageTypes.TvDiscoveryV1, StringComparison.Ordinal))
         {
             HandleDiscovery(message);
+            return;
+        }
+
+        // Também só chega a quem a pediu a este computador (o requestId é da API), e não grava nada.
+        if (string.Equals(message.Type, AgentMessageTypes.TvInputsV1, StringComparison.Ordinal))
+        {
+            HandleInputs(message);
             return;
         }
 
@@ -212,6 +220,20 @@ internal sealed partial class TvAgentMessageHandler(
     }
 
     /// <summary>Entrega a lista de TVs achadas ao pedido que a espera (<c>requestId</c>); o resto é ignorado.</summary>
+    private void HandleInputs(InboundMessage message)
+    {
+        var body = message.Body;
+        var items = body.GetProperty("inputs").EnumerateArray()
+            .Select(item => new TvInputInfo(
+                item.GetProperty("id").GetString()!,
+                item.GetProperty("kind").GetString()!,
+                item.GetProperty("number") is { ValueKind: JsonValueKind.Number } number ? number.GetInt32() : null,
+                item.GetProperty("name").GetString()))
+            .ToList();
+        inputReports.Complete(
+            message.AgentId, body.GetProperty("requestId").GetGuid(), new TvInputList(items, body.GetProperty("current").GetString()));
+    }
+
     private void HandleDiscovery(InboundMessage message)
     {
         var body = message.Body;

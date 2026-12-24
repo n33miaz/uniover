@@ -3,6 +3,7 @@ package br.uniover.app.tv.roku;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvState;
 import java.util.ArrayList;
@@ -10,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A Roku that proved its serial. There is no lasting connection: each command is a request, and the session ends with the
@@ -19,6 +22,9 @@ final class RokuLink implements TvLink {
 
     /** What the site knows the channels of a Roku by, their images included. */
     static final String APP_PREFIX = "roku.app.id";
+    /** The inputs of a Roku that is a TV are among its apps. */
+    private static final Pattern INPUT = Pattern.compile("tvinput\\.([a-z]+)([0-9]{0,2})[A-Za-z0-9._-]{0,40}");
+    private static final Map<String, String> INPUT_KINDS = Map.of("hdmi", "hdmi", "cvbs", "av", "av", "av", "dtv", "antenna");
     private static final Map<String, String> KEYS = Map.ofEntries(
         Map.entry("UP", "Up"),
         Map.entry("DOWN", "Down"),
@@ -131,6 +137,35 @@ final class RokuLink implements TvLink {
             }
         }
         return apps;
+    }
+
+    @Override
+    public TvInput.Listed inputs() throws TvError {
+        List<TvInput> inputs = new ArrayList<>();
+        for (TvApp app : apps()) {
+            String id = app.id().substring(APP_PREFIX.length());
+            Matcher parts = INPUT.matcher(id);
+            if (parts.matches() && inputs.size() < TvInput.MAX) {
+                int number = parts.group(2).isEmpty() ? 0 : Integer.parseInt(parts.group(2));
+                String name = app.name().substring(0, Math.min(TvInput.NAME_MAX, app.name().length()));
+                inputs.add(
+                    new TvInput(
+                        id,
+                        INPUT_KINDS.getOrDefault(parts.group(1), "other"),
+                        number == 0 ? null : number,
+                        name.isEmpty() ? null : name
+                    )
+                );
+            }
+        }
+        String front = inputs.isEmpty() ? null : activeApp();
+        String current = front == null ? null : front.substring(APP_PREFIX.length());
+        return new TvInput.Listed(inputs, inputs.stream().anyMatch(input -> input.id().equals(current)) ? current : null);
+    }
+
+    @Override
+    public void selectInput(String input) throws TvError {
+        launchApp(APP_PREFIX + inputs().find(input).id());
     }
 
     // --- what the phone sends -----------------------------------------------------------------------

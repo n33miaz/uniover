@@ -43,6 +43,7 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvAppsV2,
         AgentMessageTypes.TvCleanupResultV1,
         AgentMessageTypes.TvDiscoveryV1,
+        AgentMessageTypes.TvInputsV1,
         AgentMessageTypes.TvPermissionV1,
         AgentMessageTypes.TvLivreStateV1,
         AgentMessageTypes.TvStateV1,
@@ -138,6 +139,8 @@ internal static class AgentMessageDirections
         AgentMessageTypes.TvPowerOffV1,
         AgentMessageTypes.TvPresenceV1,
         AgentMessageTypes.TvSettingsOpenV1,
+        AgentMessageTypes.TvInputsRefreshV1,
+        AgentMessageTypes.TvInputSelectV1,
         AgentMessageTypes.TvTextV1,
         AgentMessageTypes.TvWakeV1,
     }.ToFrozenSet(StringComparer.Ordinal);

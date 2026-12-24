@@ -11,6 +11,7 @@ from uniover_agent.core.envelope_gate import EnvelopeGate
 from uniover_agent.ports import AppIcon, Clock
 from uniover_agent.ports.diagnostics import DiagnosticEvent
 from uniover_agent.ports.pc_media import NowPlaying
+from uniover_agent.ports.tv_inputs import TvInputs
 
 INVALID_MESSAGE = "invalid_message"
 
@@ -329,6 +330,19 @@ class EnvelopeFactory:
         """`tv.discovery.v1`: as TVs achadas na rede do agente (id opaco, nunca endereço)."""
         body: dict[str, Any] = {"requestId": request_id, "tvs": list(tvs), "at": self._utc_now()}
         return self._build("tv.discovery.v1", body, correlation_id)
+
+    def tv_inputs(self, request_id: str, correlation_id: str, inputs: TvInputs) -> dict[str, Any]:
+        """`tv.inputs.v1`: as entradas que a TV disse ter e, quando ela diz, a que está na tela."""
+        body: dict[str, Any] = {
+            "requestId": request_id,
+            "inputs": [
+                {"id": item.id, "kind": item.kind, "number": item.number, "name": item.name}
+                for item in inputs.items
+            ],
+            "current": inputs.current,
+            "at": self._utc_now(),
+        }
+        return self._build("tv.inputs.v1", body, correlation_id)
 
     def pc_apps(self, apps: Sequence[tuple[str, str]]) -> dict[str, Any]:
         """`pc.apps.v1`: pares (identificador, nome) dos favoritos que este PC deixa abrir."""

@@ -5,6 +5,7 @@ import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvQuestion;
@@ -358,6 +359,16 @@ final class RemoteLink implements TvLink {
     @Override
     public void openSettings(String screen) throws TvError {
         adb.openSettings(tv, screen);
+    }
+
+    @Override
+    public TvInput.Listed inputs() throws TvError {
+        return adb.inputs(tv);
+    }
+
+    @Override
+    public void selectInput(String input) throws TvError {
+        adb.selectInput(tv, input);
     }
 
     @Override

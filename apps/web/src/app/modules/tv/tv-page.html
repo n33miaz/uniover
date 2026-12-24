@@ -321,6 +321,17 @@
   <app-tv-customize-sheet (closed)="closeCustomize()" />
 }
 
+@if (inputsOpen() && access.control()) {
+  <app-tv-panel
+    #inputsPanel
+    [heading]="inputsTitle"
+    [opener]="inputsOpener()"
+    (closed)="inputsOpen.set(false)"
+  >
+    <app-tv-input-sheet (done)="inputsPanel.close()" />
+  </app-tv-panel>
+}
+
 @if (cleanupOpen() && access.cleanup()) {
   <app-tv-cleanup-sheet (closed)="closeCleanup()" />
 }

@@ -12,6 +12,7 @@ import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvLink.Direction;
@@ -122,7 +123,7 @@ public class RokuFamilyTest {
 
     @Test
     public void offersKeysTextAndApps() {
-        assertEquals(Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS), family.features());
+        assertEquals(Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.INPUTS), family.features());
     }
 
     @Test
@@ -451,6 +452,42 @@ public class RokuFamilyTest {
         }
         assertEquals(List.of("/launch/12", "/launch/tvinput.hdmi1"), roku.posts);
         assertEquals("roku.app.idtvinput.hdmi1", listener.states.get(listener.states.size() - 1).app());
+    }
+
+    @Test
+    public void listsOnlyTheInputsOfTheRokuAndChangesToOneOfThem() throws Exception {
+        roku.xml(
+            "/query/apps",
+            "<apps><app id=\"tvinput.hdmi1\" type=\"tvin\">Videogame</app><app id=\"tvinput.cvbs\" type=\"tvin\"></app>" +
+                "<app id=\"tvinput.dtv\" type=\"tvin\">Antena</app><app id=\"12\" type=\"appl\">Netflix</app></apps>"
+        );
+        try (TvLink link = open()) {
+            assertEquals(null, link.inputs().current());
+            roku.xml("/query/active-app", "<active-app><app id=\"tvinput.hdmi1\">Videogame</app></active-app>");
+            assertEquals(
+                new TvInput.Listed(
+                    List.of(
+                        new TvInput("tvinput.hdmi1", "hdmi", 1, "Videogame"),
+                        new TvInput("tvinput.cvbs", "av", null, null),
+                        new TvInput("tvinput.dtv", "antenna", null, "Antena")
+                    ),
+                    "tvinput.hdmi1"
+                ),
+                link.inputs()
+            );
+            link.selectInput("tvinput.dtv");
+            assertEquals(TvError.INVALID, code(() -> link.selectInput("tvinput.hdmi2")));
+            assertEquals(TvError.INVALID, code(() -> link.selectInput("12")));
+        }
+        assertEquals(List.of("/launch/tvinput.dtv"), roku.posts);
+    }
+
+    @Test
+    public void aRokuPlayerListsNoInput() throws Exception {
+        roku.xml("/query/apps", "<apps><app id=\"12\" type=\"appl\">Netflix</app></apps>");
+        try (TvLink link = open()) {
+            assertEquals(new TvInput.Listed(List.of(), null), link.inputs());
+        }
     }
 
     @Test

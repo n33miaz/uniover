@@ -255,6 +255,8 @@ export const API_ROUTES: readonly string[] = [
   'tv/config/agent',
   'tv/events',
   'tv/info',
+  'tv/inputs/refresh',
+  'tv/inputs/select',
   'tv/keys',
   'tv/layout',
   'tv/livre',

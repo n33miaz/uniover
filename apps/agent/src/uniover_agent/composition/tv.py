@@ -163,10 +163,16 @@ from uniover_agent.core import (
     unsupported_handler,
     user_initiated,
 )
+from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
 from uniover_agent.core.tv.adb_permission import AdbPermissionTracker
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY, tv_select_handler
 from uniover_agent.core.tv.handlers import LoopElapsed
+from uniover_agent.core.tv.inputs import (
+    INPUTS_CAPABILITY,
+    tv_input_select_handler,
+    tv_inputs_refresh_handler,
+)
 from uniover_agent.core.tv.key_timing import KeyTimings
 from uniover_agent.core.tv.livre import CAPABILITY as LIVRE_CAPABILITY
 from uniover_agent.core.tv.livre import EXTENDED_CAPABILITY as LIVRE_EXTENDED_CAPABILITY
@@ -196,6 +202,7 @@ from uniover_agent.ports import (
     SecretStore,
     Transport,
 )
+from uniover_agent.ports.tv_inputs import TvInputDriver
 
 __all__ = [
     "TvSetup",
@@ -483,6 +490,19 @@ def volume_reader_when_push_is_silent(
         return None if manager.remote_volume_seen else level
 
     return read
+
+
+def input_handlers(
+    manager: TvSessionManager,
+    driver: TvInputDriver,
+    transport: Transport,
+    envelopes: EnvelopeFactory,
+) -> dict[str, Handler]:
+    """A lista de entradas e a troca, iguais para toda TV que as lista."""
+    return {
+        "tv.inputs.refresh.v1": tv_inputs_refresh_handler(manager, driver, transport, envelopes),
+        "tv.input.select.v1": tv_input_select_handler(manager, driver),
+    }
 
 
 def key_capabilities(keys: Sequence[str]) -> list[str]:
@@ -780,8 +800,14 @@ def build_roku_tv(
             ),
             "tv.apps.refresh.v1": tv_apps_refresh_handler(apps),
             "tv.cleanup.v1": unsupported_handler("o Roku não fecha apps em segundo plano"),
+            **input_handlers(manager, remote, transport, envelopes),
         },
-        capabilities=["tv.remote", "tv.kind.roku", *key_capabilities(ROKU_OPTIONAL_KEYS)],
+        capabilities=[
+            "tv.remote",
+            "tv.kind.roku",
+            INPUTS_CAPABILITY,
+            *key_capabilities(ROKU_OPTIONAL_KEYS),
+        ],
         text=text,
         known=known,
         background=[announcer.run, timings.run, loop_progress.run],
@@ -924,6 +950,7 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
     setup.handlers["tv.app.launch.v1"] = tv_app_launch_handler(manager, packages=apps)
     # Rede e Configurações da TV: lista fechada de duas telas, só quando a pessoa toca no botão.
     setup.handlers["tv.settings.open.v1"] = tv_settings_open_handler(TvSettings(manager, adb))
+    setup.handlers |= input_handlers(manager, adb, setup.transport, setup.envelopes)
     # A saída do bloqueio "outro aparelho no endereço": só quando a pessoa confirma que é a mesma
     # TV. Um pareamento novo (também pedido por ela) apaga o registro do ADB, e o pedido recomeça.
     setup.handlers["tv.adb.rebind.v1"] = tv_adb_rebind_handler(adb)
@@ -998,6 +1025,7 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
         setup.capabilities.append("tv.adb")
         setup.capabilities.append(PRESENCE_CAPABILITY)
         setup.capabilities.append(SETTINGS_OPEN_CAPABILITY)
+        setup.capabilities.append(INPUTS_CAPABILITY)
         setup.capabilities.append(ADB_REBIND_CAPABILITY)
         # A limpeza automática depende do mesmo ADB (que responde agora ou quando a TV ligar).
         setup.capabilities.append("tv.cleanup.automatic.v1")

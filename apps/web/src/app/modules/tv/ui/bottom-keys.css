@@ -128,7 +128,7 @@ button:is(:disabled, .off) {
   gap: 6px;
   align-items: stretch;
 }
-/* A fileira do mudo e do Teclado: as mesmas colunas de baixo, cada botão centrado sobre a sua pílula. */
+/* A fileira do mudo, das Entradas e do Teclado: as mesmas colunas de baixo, cada botão centrado sobre a sua peça. */
 .aux-row {
   display: grid;
   grid-column: 1 / -1;
@@ -138,6 +138,9 @@ button:is(:disabled, .off) {
 }
 .aux.mute {
   grid-column: 1;
+}
+.aux-row app-tv-input-button {
+  grid-column: 2;
 }
 .aux.keyboard {
   grid-column: 3;
@@ -410,11 +413,15 @@ button:is(:disabled, .off) {
 .bottom[data-pills='row'].no-channel {
   grid-template-columns: minmax(0, 1fr);
 }
+/* O mudo e o Teclado (44 px) no centro de cada metade da fileira; o que fica entre os dois é a coluna das Entradas. */
 .bottom[data-pills='row'] .aux-row {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: calc(25% + 22px) minmax(0, 1fr) calc(25% + 22px);
+}
+.bottom[data-pills='row'] .aux.mute {
+  justify-self: end;
 }
 .bottom[data-pills='row'] .aux.keyboard {
-  grid-column: 2;
+  justify-self: start;
 }
 .bottom[data-pills='row'] .round-grid {
   grid-column: 1 / -1;

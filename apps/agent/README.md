@@ -1048,7 +1048,14 @@ Comportamentos que valem saber:
   agente, e não é de `user_initiated`: só o "Atualizar lista" pode abrir o aviso do ADB na TV). A capacidade
   `tv.settings.open.v1` é declarada junto com `tv.adb`, só depois de a rota pública `devices/info` listá-la em `features`
   (a mesma regra do pareamento e da presença), e **a Samsung não a declara** (não há canal para isso): o app esconde as
-  linhas. "Entradas" não usa isto: é a tecla `INPUT` que o controle já tem.
+  linhas.
+- **Entradas:** `tv.inputs.refresh.v1` responde com `tv.inputs.v1` (as entradas que a TV diz ter e, quando ela diz, a que está
+  na tela) e `tv.input.select.v1` troca para uma delas; um id fora da lista de agora é recusado (`invalid_target`) sem nada ir
+  à TV. O Roku as tem entre os apps (`tvinput.*` em `/query/apps`) e diz a atual em `/query/active-app`. A Android TV as tem no
+  `dumpsys tv_input` (`mHardwareList` com `mHardwareInputIdMap`), sem nome nem atual, e troca pelo endereço de passagem do
+  `TvContract` (a antena, pela tecla `KEYCODE_TV`). A capacidade `tv.inputs.v1` só vai depois de a API listá-la em `features`. A
+  Samsung não a declara: as teclas diretas não dizem se a entrada existe, e o app fica com a tecla `INPUT`, que abre o menu da
+  TV. Os nomes que a TV dá nunca vão para o registro.
 - A biblioteca não avisa quando a conexão cai e **descarta em silêncio** a tecla enviada depois da queda; por
   isso o adaptador vigia a queda e o gerenciador reabre a sessão (com a mesma espera de 1, 2 e 4 s).
 - **TV em standby** desliga a rede e não responde nada: cada comando espera as tentativas (até ~27 s no pior

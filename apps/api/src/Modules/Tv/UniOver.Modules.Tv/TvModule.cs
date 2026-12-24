@@ -23,6 +23,7 @@ using UniOver.Modules.Tv.Features.Config;
 using UniOver.Modules.Tv.Features.Events;
 using UniOver.Modules.Tv.Features.GetModuleInfo;
 using UniOver.Modules.Tv.Features.GetState;
+using UniOver.Modules.Tv.Features.Inputs;
 using UniOver.Modules.Tv.Features.LaunchShortcut;
 using UniOver.Modules.Tv.Features.ListShortcuts;
 using UniOver.Modules.Tv.Features.Layout;
@@ -110,6 +111,7 @@ public static class TvModule
         services.AddSingleton<ITvCleanupSettingsPublisher, CleanupSettingsPublisher>();
         services.AddSingleton<ITvCleanupReports, InMemoryTvCleanupReports>();
         services.AddSingleton<ITvDiscoveryReports, InMemoryTvDiscoveryReports>();
+        services.AddSingleton<ITvInputReports, InMemoryTvInputReports>();
         services.AddSingleton<ITvLivreRequests, TvLivreRequests>();
         services.AddSingleton<TvStatePersister>();
         services.AddScoped<TvStateProvider>();
@@ -170,6 +172,7 @@ public static class TvModule
         services.AddScoped<RefreshShortcutsHandler>();
         services.AddScoped<WakeHandler>();
         services.AddScoped<OpenSettingsHandler>();
+        services.AddScoped<TvInputsHandler>();
         services.AddScoped<AdbRebindHandler>();
         services.AddSingleton<PresenceThrottle>();
         services.AddScoped<PresenceHandler>();
@@ -210,6 +213,7 @@ public static class TvModule
         group.MapSendText();
         group.MapPowerOff();
         group.MapOpenSettings();
+        group.MapTvInputs();
         group.MapAdbRebind();
         group.MapPowerSchedule();
         group.MapLaunchShortcut();

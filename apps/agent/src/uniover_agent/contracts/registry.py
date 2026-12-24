@@ -85,6 +85,9 @@ from .tv_cleanup_result_v1 import TvCleanupResultV1Message
 from .tv_cleanup_v1 import TvCleanupV1Message
 from .tv_discover_v1 import TvDiscoverV1Message
 from .tv_discovery_v1 import TvDiscoveryV1Message
+from .tv_input_select_v1 import TvInputSelectV1Message
+from .tv_inputs_refresh_v1 import TvInputsRefreshV1Message
+from .tv_inputs_v1 import TvInputsV1Message
 from .tv_key_v1 import TvKeyV1Message
 from .tv_key_v2 import TvKeyV2Message
 from .tv_key_v3 import TvKeyV3Message
@@ -184,6 +187,9 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "tv.cleanup.v1": TvCleanupV1Message,
     "tv.discover.v1": TvDiscoverV1Message,
     "tv.discovery.v1": TvDiscoveryV1Message,
+    "tv.input.select.v1": TvInputSelectV1Message,
+    "tv.inputs.refresh.v1": TvInputsRefreshV1Message,
+    "tv.inputs.v1": TvInputsV1Message,
     "tv.key.v1": TvKeyV1Message,
     "tv.key.v2": TvKeyV2Message,
     "tv.key.v3": TvKeyV3Message,

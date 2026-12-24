@@ -1,0 +1,64 @@
+<p class="wait" role="status">
+  @if (loading()) {
+    <span class="ui-spinner" aria-hidden="true"></span>
+    <span i18n="@@tv.inputs.loading">Lendo as entradas da TV…</span>
+  }
+</p>
+
+@if (list(); as now) {
+  @if (now.inputs.length > 0) {
+    <ul class="ui-group">
+      @for (input of now.inputs; track input.id) {
+        <li>
+          <button
+            type="button"
+            class="ui-row"
+            [attr.aria-current]="input.id === now.current ? 'true' : null"
+            [attr.aria-disabled]="going() !== null || !store.canSend() ? 'true' : null"
+            (click)="pick(input)"
+          >
+            <span class="ui-tile"><app-tv-icon name="input" /></span>
+            <span class="ui-row-text">
+              <span class="ui-row-title">{{ label(input) }}</span>
+              @if (port(input); as port) {
+                <span class="ui-row-sub">{{ port }}</span>
+              }
+            </span>
+            @if (going() === input.id) {
+              <span class="ui-spinner" aria-hidden="true"></span>
+            } @else if (input.id === now.current) {
+              <span class="here">
+                <app-tv-icon name="check" />
+                <span i18n="@@tv.inputs.current">Na tela</span>
+              </span>
+            }
+          </button>
+        </li>
+      }
+    </ul>
+  } @else if (menuKey()) {
+    <p class="text" i18n="@@tv.inputs.none-menu">
+      Esta TV não diz quais entradas tem. Escolha no menu que ela abre na própria tela.
+    </p>
+  } @else {
+    <p class="text" i18n="@@tv.inputs.none">Esta TV não diz quais entradas tem.</p>
+  }
+}
+
+@if (failure(); as why) {
+  <p class="text" role="alert">{{ why }}</p>
+  <button type="button" class="ui-btn primary block" (click)="retry()" i18n="@@tv.inputs.retry">
+    Tentar de novo
+  </button>
+}
+@if (menuKey() && (failure() !== null || list()?.inputs?.length === 0)) {
+  <button
+    type="button"
+    class="ui-btn secondary block"
+    [disabled]="!store.canSend()"
+    (click)="openMenu()"
+    i18n="@@tv.inputs.open-menu"
+  >
+    Abrir o menu na TV
+  </button>
+}

@@ -5,6 +5,7 @@ import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvQuestion;
 import java.net.InetAddress;
@@ -54,6 +55,9 @@ public final class AdbTvs {
         "SETTINGS",
         "android.settings.SETTINGS"
     );
+
+    /** What {@code TvContract.buildChannelUriForPassthroughInput} makes; the id goes encoded. */
+    private static final String PASSTHROUGH = "content://android.media.tv/passthrough/";
 
     private record Rest(int tries, long startedAt, long until) {}
 
@@ -263,6 +267,31 @@ public final class AdbTvs {
         synchronized (turn) {
             try (AdbWire wire = enter(tv)) {
                 if (!AdbText.started(act(wire, "am start -a " + action))) {
+                    throw new TvError(TvError.FAILED);
+                }
+            }
+        }
+    }
+
+    public TvInput.Listed inputs(PairedTv tv) throws TvError {
+        synchronized (turn) {
+            try (AdbWire wire = enter(tv)) {
+                return new TvInput.Listed(InputText.read(wire.shell(InputText.COMMAND)), null);
+            }
+        }
+    }
+
+    public void selectInput(PairedTv tv, String id) throws TvError {
+        synchronized (turn) {
+            try (AdbWire wire = enter(tv)) {
+                TvInput input = new TvInput.Listed(InputText.read(wire.shell(InputText.COMMAND)), null).find(id);
+                // A tuner is not a passthrough input: the key of the live TV opens it.
+                boolean done = input.kind().equals("antenna")
+                    ? AdbText.succeeded(act(wire, "input keyevent KEYCODE_TV"))
+                    : AdbText.started(
+                        act(wire, "am start -a android.intent.action.VIEW -d '" + PASSTHROUGH + InputText.encode(id) + "'")
+                    );
+                if (!done) {
                     throw new TvError(TvError.FAILED);
                 }
             }

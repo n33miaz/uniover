@@ -330,6 +330,41 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         command(call, sessions.openSettings(call.getString("id"), screen));
     }
 
+    /** The inputs the TV says it has; {@code current} only when it tells which one is on the screen. */
+    @PluginMethod
+    public void inputs(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        answer(call, sessions.inputs(call.getString("id")), listed -> {
+            JSArray inputs = new JSArray();
+            for (TvInput input : listed.inputs()) {
+                inputs.put(
+                    new JSObject()
+                        .put("id", input.id())
+                        .put("kind", input.kind())
+                        .put("number", input.number())
+                        .put("name", input.name())
+                );
+            }
+            return new JSObject().put("inputs", inputs).put("current", listed.current());
+        });
+    }
+
+    /** {@code input}: an id of that list. */
+    @PluginMethod
+    public void selectInput(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        String input = call.getString("input");
+        if (input == null) {
+            reject(call, TvError.INVALID);
+            return;
+        }
+        command(call, sessions.selectInput(call.getString("id"), input));
+    }
+
     /**
      * The person asked the TV to accept this phone for apps, settings and the start of its remote service. The TV may show a
      * notice ({@code adb: pending} in the state); this ends when it is answered, at the latest after its waiting time.

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/tv.input.select.v1.schema.json",
+  "title": "tv.input.select.v1",
+  "description": "API para agente: troca a TV para uma das entradas de tv.inputs.v1. O agente confere o id na lista que a TV dá na hora: um id fora dela é recusado e nada vai à TV. Só é enviada a agente que declara a capacidade tv.inputs.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "tv.input.select.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "oneOf": [
+        {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputId"
+      ],
+      "properties": {
+        "inputId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:/$-]{1,255}$"
+        }
+      }
+    }
+  }
+}

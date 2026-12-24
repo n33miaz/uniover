@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
 from uniover_agent.ports.tv_channel import TvChannel, TvChannelError
+from uniover_agent.ports.tv_inputs import TvInputDriver
 
 ADB_UNAVAILABLE: Final = "adb_unavailable"
 ADB_UNAUTHORIZED: Final = "adb_unauthorized"
@@ -238,7 +239,7 @@ class LaunchableApp:
     user_installed: bool = False
 
 
-class TvAdb(TvChannel, Protocol):
+class TvAdb(TvChannel, TvInputDriver, Protocol):
     async def list_apps(self) -> list[LaunchableApp]:
         """Apps lançáveis: os da tela inicial da TV e, se não houver, os de celular.
 

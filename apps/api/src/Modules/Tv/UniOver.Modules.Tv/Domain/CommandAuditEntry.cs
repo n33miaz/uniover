@@ -25,6 +25,9 @@ public static class TvCommandNames
 
     /// <summary>Alguém tocou para abrir na TV a tela de rede ou as configurações. O detalhe é a tela (<c>WIFI</c> ou <c>SETTINGS</c>).</summary>
     public const string SettingsOpen = "tv.settings.open";
+
+    /// <summary>Alguém trocou a entrada da TV. O detalhe é o id da entrada, nunca o nome que a TV dá a ela.</summary>
+    public const string InputSelect = "tv.input.select";
     public const string PowerSchedule = "tv.power-schedule";
     public const string Cleanup = "tv.cleanup";
 

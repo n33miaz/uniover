@@ -107,6 +107,13 @@ export function createFakeTvPlugin(
       accountHash.mockImplementation(async ({ id }) => ({ hash: hashOf(id) }));
       Object.assign(plugin, { accountHash });
     },
+    /** A version of the app that reads the inputs of a TV. */
+    tellsInputs: (answer: object) => {
+      const inputs = vi.fn<(options: never) => Promise<object>>().mockResolvedValue(answer);
+      const selectInput = vi.fn<(options: never) => Promise<object>>().mockResolvedValue({});
+      Object.assign(plugin, { inputs, selectInput });
+      return { inputs, selectInput };
+    },
     /** The app has this TV paired. */
     has: (id: string, name: string | null = 'Sala', family = 'android') =>
       tvs.push({ ...AWAY, id, name, family }),

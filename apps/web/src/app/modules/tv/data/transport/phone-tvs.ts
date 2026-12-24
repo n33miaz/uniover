@@ -11,6 +11,7 @@ import {
   TV_LIVRE_CAPABILITY,
   TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY,
 } from '../../livre/data/livre-types';
+import { TV_INPUTS_CAPABILITY } from '../tv-extras';
 import { TV_CAPABILITY, type TvKind, type TvSummary, tvKind } from '../tv-types';
 import { phoneErrorCode } from './phone-errors';
 
@@ -65,7 +66,7 @@ const UNKNOWN: UniOverTvStatus = {
 /** What a TV that accepted this phone by its debugging port also does. */
 const ADB_FEATURES = ['apps', 'settings'];
 /** The same, when the version of the app has them. */
-const ADB_TOOLS = ['cleanup', 'livre'] as const;
+const ADB_TOOLS = ['cleanup', 'livre', 'inputs'] as const;
 
 const KIND_NAMES: Readonly<Record<TvKind, string>> = {
   android: 'Android TV',
@@ -413,6 +414,7 @@ function reachOf(tv: PhoneTv): Pick<TvSummary, 'online' | 'link' | 'capabilities
       ...(has('text') ? [TV_CAPABILITY.text] : []),
       ...(has('settings') ? [TV_CAPABILITY.settingsOpen] : []),
       ...(has('cleanup') ? [TV_CAPABILITY.adb] : []),
+      ...(has('inputs') ? [TV_INPUTS_CAPABILITY] : []),
       ...(has('livre') ? [TV_LIVRE_CAPABILITY, TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY] : []),
     ],
   };

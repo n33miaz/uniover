@@ -54,6 +54,8 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
         OnTv("POST", "wake"),
         OnTv("POST", "presence"),
         OnTv("POST", "settings/open", new { screen = "WIFI" }),
+        OnTv("POST", "inputs/refresh"),
+        OnTv("POST", "inputs/select", new { inputId = "tvinput.hdmi1" }),
         OnTv("POST", "permission/request"),
         OnTv("POST", "permission/lease", new { leaseId = Guid.NewGuid(), active = true }),
         OnTv("POST", "cleanup"),
@@ -250,7 +252,7 @@ public sealed class TvCrossAccountTests(PostgresFixture postgres)
         var pc = await app.ConnectAsync(account.Pc);
         await pc.SendHelloAsync(
             "2.0.0", "tv.remote", "tv.kind.android", "tv.power.off.v1", "tv.permission.v1", "tv.permission.lease.v1", "tv.pair.v1",
-            "tv.presence.v1", "tv.settings.open.v1", "tv.discovery.v1", "tv.select.v1");
+            "tv.presence.v1", "tv.settings.open.v1", "tv.inputs.v1", "tv.discovery.v1", "tv.select.v1");
         await TvApp.WaitUntilAsync(
             () => app.Presence.Get(account.Pc.Slug)?.Capabilities.Contains("tv.select.v1", StringComparer.Ordinal) == true,
             $"capabilities of {account.Pc.Slug}");

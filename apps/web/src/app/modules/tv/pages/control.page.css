@@ -22,13 +22,6 @@
   --tv-pill: calc(var(--key-scale) * 60px);
   /* Lado do azulejo dos atalhos (a fileira de cima): 60 px, o mesmo do ícone grande do painel Apps. */
   --tv-top: var(--key-tile);
-  /*
-   * Quanto o anel desce para ficar no meio do vazio de verdade. Em retrato, abaixo do palco vem a fileira do mudo e do
-   * Teclado (44 px + a folga de 6 px): são dois botões nas laterais e o meio dela é vazio, então o olho conta o espaço
-   * do anel até os botões redondos, e não até essa fileira. Metade do que a fileira ocupa é o quanto falta de baixo.
-   * Em paisagem a fileira fica na outra coluna: 0.
-   */
-  --ring-nudge: calc((var(--tap) + 6px) / 2);
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -111,10 +104,6 @@
     /* O maior quadrado que cabe no palco. O anel nunca encolhe para ficar no meio (o dono pediu o direcional grande). */
     --tv-ring: min(100cqi - 4px, 100cqb, 480px);
   }
-  app-directional-ring {
-    /* Desce até `--ring-nudge`, só no que sobra de altura no palco (o palco corta o que sai dele). */
-    translate: 0 max(0px, min(var(--ring-nudge), (100cqb - var(--tv-ring)) / 2));
-  }
   /*
    * Em tela larga (tablet) o direcional para em 360 px, para não ficar desproporcional aos botões de baixo, que não crescem
    * com a tela. No celular nada muda: o tamanho de hoje é o que ajuda a acertar a seta sem olhar.
@@ -139,7 +128,6 @@
     column-gap: 16px;
     row-gap: 8px;
     --tv-round: calc(var(--key-scale) * clamp(60px, 12dvh, 92px));
-    --ring-nudge: 0px;
   }
   .stage {
     grid-column: 1;

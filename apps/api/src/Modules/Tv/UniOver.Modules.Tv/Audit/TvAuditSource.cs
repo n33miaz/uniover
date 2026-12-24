@@ -24,6 +24,7 @@ internal static class TvAuditNormalizer
         TvCommandNames.PowerSchedule,
         TvCommandNames.Cleanup,
         TvCommandNames.SettingsOpen,
+        TvCommandNames.InputSelect,
         TvCommandNames.PermissionRequest,
         TvCommandNames.AdbRebind,
         TvCommandNames.Pair,

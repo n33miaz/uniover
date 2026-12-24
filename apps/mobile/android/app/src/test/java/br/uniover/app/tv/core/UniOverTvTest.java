@@ -209,10 +209,25 @@ public class UniOverTvTest {
         assertEquals(TvError.INVALID, call(plugin::launch, "launch", "id", tv, "link", "intent://a").outcome());
         assertEquals(TvError.INVALID, call(plugin::launch, "launch", "id", tv).outcome());
         assertEquals(TvError.INVALID, call(plugin::openSettings, "openSettings", "id", tv, "screen", "ADB").outcome());
+        assertEquals(TvError.INVALID, call(plugin::selectInput, "selectInput", "id", tv).outcome());
         assertEquals(TvError.INVALID, call(plugin::pairFinish, "pairFinish", "id", tv, "code", "12").outcome());
         assertEquals(TvError.UNKNOWN_TV, call(plugin::key, "key", "id", "outra", "key", "OK").outcome());
         assertEquals(TvError.UNKNOWN_TV, call(plugin::key, "key", "key", "OK").outcome());
         assertTrue(family.sent.isEmpty());
+    }
+
+    @Test
+    public void givesTheInputsOfTheTvAndChangesToOneOfThem() throws Exception {
+        String tv = paired();
+        family.inputs = new TvInput.Listed(List.of(new TvInput("HW1", "hdmi", 1, "Jogo"), new TvInput("HW2", "av", null, null)), "HW1");
+        JSObject listed = call(plugin::inputs, "inputs", "id", tv).done().value;
+        assertEquals("HW1", listed.getString("current"));
+        assertEquals(2, listed.getJSONArray("inputs").length());
+        assertEquals(1, listed.getJSONArray("inputs").getJSONObject(0).getInt("number"));
+        assertEquals("Jogo", listed.getJSONArray("inputs").getJSONObject(0).getString("name"));
+        assertFalse(listed.getJSONArray("inputs").getJSONObject(1).has("name"));
+        assertEquals("ok", call(plugin::selectInput, "selectInput", "id", tv, "input", "HW2").outcome());
+        assertEquals(List.of("input:HW2"), family.sent);
     }
 
     @Test

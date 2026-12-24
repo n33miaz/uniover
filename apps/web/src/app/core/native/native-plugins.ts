@@ -124,6 +124,18 @@ export interface UniOverTvPlugin {
     readonly apps: readonly { readonly id: string; readonly name: string }[];
   }>;
   openSettings(options: { id: string; screen: string }): Promise<unknown>;
+  /** The inputs the TV says it has. An older app does not have it. */
+  inputs?(options: { id: string }): Promise<{
+    readonly inputs: readonly {
+      readonly id: string;
+      readonly kind: string;
+      readonly number?: number;
+      readonly name?: string;
+    }[];
+    readonly current?: string;
+  }>;
+  /** `input`: an id of that list. */
+  selectInput?(options: { id: string; input: string }): Promise<unknown>;
   /** The person asks the TV to accept this phone; ends with the answer. An older app does not have it. */
   allowAdb?(options: { id: string }): Promise<unknown>;
   /** The person left the page that asked. */

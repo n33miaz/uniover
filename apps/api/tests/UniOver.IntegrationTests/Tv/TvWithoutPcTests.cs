@@ -192,6 +192,8 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
     [InlineData("POST", "power/off")]
     [InlineData("PUT", "power/schedule")]
     [InlineData("POST", "settings/open")]
+    [InlineData("POST", "inputs/refresh")]
+    [InlineData("POST", "inputs/select")]
     [InlineData("POST", "cleanup")]
     [InlineData("POST", "shortcuts/refresh")]
     [InlineData("POST", "permission/request")]
@@ -209,6 +211,7 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
             "keys" => new { key = "HOME" },
             "text" => new { text = "filme" },
             "settings/open" => new { screen = "WIFI" },
+            "inputs/select" => new { inputId = "tvinput.hdmi1" },
             "power/off" => new { mode = "safe" },
             "power/schedule" => new { dueAtUtc = app.Time.GetUtcNow().AddHours(1), timeZone = "America/Sao_Paulo" },
             _ => new { },

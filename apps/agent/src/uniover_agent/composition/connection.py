@@ -187,6 +187,7 @@ from uniover_agent.core.pc.unlock_exchange import PC_UNLOCK_CAPABILITY, UNLOCK_T
 from uniover_agent.core.self_care import SelfCare
 from uniover_agent.core.supervision import TaskHealth, keep_running, run_supervised
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY
+from uniover_agent.core.tv.inputs import INPUTS_CAPABILITY
 from uniover_agent.core.tv.livre import EXTENDED_CAPABILITY as LIVRE_EXTENDED_CAPABILITY
 from uniover_agent.core.tv.livre import NOTICE_CAPABILITY as LIVRE_NOTICE_CAPABILITY
 from uniover_agent.core.tv.livre import SLEEP_NO_INSTALL_CAPABILITY
@@ -256,6 +257,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PRESENCE_CAPABILITY,
         LEASE_CAPABILITY,
         SETTINGS_OPEN_CAPABILITY,
+        INPUTS_CAPABILITY,
         TEXT_CAPABILITY,
         ADB_REBIND_CAPABILITY,
         LIVRE_EXTENDED_CAPABILITY,

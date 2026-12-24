@@ -7,6 +7,7 @@ public enum Feature {
     LAUNCH("launch"),
     APPS("apps"),
     SETTINGS("settings"),
+    INPUTS("inputs"),
     POWER_OFF("powerOff"),
     WAKE("wake");
 

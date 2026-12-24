@@ -53,7 +53,7 @@ public final class RokuFamily implements TvFamily {
 
     @Override
     public Set<Feature> features() {
-        return Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS);
+        return Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.INPUTS);
     }
 
     @Override

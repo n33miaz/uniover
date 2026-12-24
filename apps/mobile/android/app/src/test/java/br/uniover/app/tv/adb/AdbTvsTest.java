@@ -14,6 +14,7 @@ import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvQuestion;
 import java.io.File;
@@ -163,6 +164,7 @@ public class AdbTvsTest {
         assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.apps(tv)));
         assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.launch(tv, "com.example.app")));
         assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.openSettings(tv, "WIFI")));
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.inputs(tv)));
         assertEquals(0, adbd.connections.get());
     }
 
@@ -340,6 +342,58 @@ public class AdbTvsTest {
         adbd.answers.put("am start -a android.settings.WIFI_SETTINGS", "Starting: Intent\n");
         adb.openSettings(tv, "WIFI");
         assertEquals(TvError.FAILED, code(() -> adb.openSettings(tv, "SETTINGS")));
+    }
+
+    // --- inputs -----------------------------------------------------------------------------------
+
+    private static final String HDMI = "com.example.tvinput/.hdmi.HdmiInputService/HW";
+    private static final String TUNER = "com.example.tvinput/.tuner.TunerService/HW1";
+    /** In the format of {@code TvInputHardwareManager.dump}. */
+    private static final String INPUTS =
+        "UserState (0):\n  inputMap: inputId -> TvInputState\nTvInputHardwareManager Info:\n  mHardwareList:\n" +
+        "    TvInputHardwareInfo {id=1, type=2, audio_type=0, audio_addr=, cable_connection_status=0}\n" +
+        "    TvInputHardwareInfo {id=6, type=9, audio_type=0, audio_addr=, hdmi_port=2, cable_connection_status=0}\n" +
+        "    TvInputHardwareInfo {id=5, type=9, audio_type=0, audio_addr=, hdmi_port=1}\n" +
+        "    TvInputHardwareInfo {id=3, type=3, audio_type=0, audio_addr=}\n" +
+        "    TvInputHardwareInfo {id=8, type=9, audio_type=0, audio_addr=, hdmi_port=3}\n" +
+        "  mHdmiDeviceList:\n  mHardwareInputIdMap: deviceId -> inputId\n    1: " + TUNER + "\n" +
+        "    3: com.example.tvinput/.av.AvInputService/HW3\n    5: " + HDMI + "5\n    6: " + HDMI + "6\n" +
+        "  mHdmiInputIdMap: id -> inputId\n    8: " + HDMI + "8\n";
+
+    @Test
+    public void listsOnlyTheHardwareInputsThatHaveAnId() throws Exception {
+        ask();
+        assertEquals(new TvInput.Listed(List.of(), null), adb.inputs(tv));
+        adbd.answers.put("dumpsys tv_input", INPUTS);
+        assertEquals(
+            List.of(
+                new TvInput(HDMI + "5", "hdmi", 1, null),
+                new TvInput(HDMI + "6", "hdmi", 2, null),
+                new TvInput("com.example.tvinput/.av.AvInputService/HW3", "av", null, null),
+                new TvInput(TUNER, "antenna", null, null)
+            ),
+            adb.inputs(tv).inputs()
+        );
+    }
+
+    @Test
+    public void changesOnlyToAnInputOfTheList() throws Exception {
+        ask();
+        adbd.answers.put("dumpsys tv_input", INPUTS);
+        String open =
+            "am start -a android.intent.action.VIEW -d 'content://android.media.tv/passthrough/" +
+            "com.example.tvinput%2F.hdmi.HdmiInputService%2FHW6'";
+        adbd.answers.put(open, "Starting: Intent\n");
+        adbd.commands.clear();
+        adb.selectInput(tv, HDMI + "6");
+        adb.selectInput(tv, TUNER);
+        assertEquals(TvError.INVALID, code(() -> adb.selectInput(tv, HDMI + "8")));
+        assertEquals(TvError.INVALID, code(() -> adb.selectInput(tv, "'; reboot '")));
+        assertEquals(
+            List.of("dumpsys tv_input", open, "dumpsys tv_input", "input keyevent KEYCODE_TV", "dumpsys tv_input", "dumpsys tv_input"),
+            adbd.ran()
+        );
+        assertEquals(TvError.FAILED, code(() -> adb.selectInput(tv, HDMI + "5")));
     }
 
     // --- volume -----------------------------------------------------------------------------------

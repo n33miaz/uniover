@@ -60,6 +60,16 @@ public interface TvLink extends AutoCloseable {
         throw new TvError(TvError.UNSUPPORTED);
     }
 
+    /** Only what the TV says it has. */
+    default TvInput.Listed inputs() throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    /** Changes to an input of the list the TV gives now. */
+    default void selectInput(String input) throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
     /** {@code off}, {@code already_off} or {@code sent} (delivered, not confirmed). Presses the button once at most. */
     default String powerOff() throws TvError {
         throw new TvError(TvError.UNSUPPORTED);

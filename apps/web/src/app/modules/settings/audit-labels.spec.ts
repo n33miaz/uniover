@@ -74,6 +74,7 @@ const TV_ACTIONS = [
   'tv.cleanup',
   'tv.cleanup.setting',
   'tv.settings.open',
+  'tv.input.select',
   'tv.permission.request',
   'tv.adb.rebind',
   'tv.discover',

@@ -1,0 +1,80 @@
+/* Ocupa a coluna do meio da fileira (`.aux-row` em `bottom-keys.css`), e o botão nunca passa dela. */
+:host {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  container-type: inline-size;
+}
+/* A altura, a borda, a superfície, a sombra e os estados do mudo e do Teclado (`.aux`), na forma de pílula. */
+button {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  box-sizing: border-box;
+  max-width: calc(100% - 2 * var(--space-1));
+  height: var(--tap);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--a-line);
+  border-radius: 999px;
+  background: var(--a-surface);
+  box-shadow:
+    var(--shadow-1),
+    inset 0 1px 0 var(--a-highlight);
+  color: var(--a-ink2);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+button.lit {
+  border-color: var(--a-accent);
+  color: var(--a-ink);
+}
+button:disabled {
+  opacity: var(--tv-key-off-dim, 0.4);
+  cursor: default;
+}
+@media (hover: hover) {
+  button:not(:disabled):hover {
+    border-color: var(--a-accent);
+  }
+}
+button:focus-visible {
+  outline: none;
+  border-color: var(--a-accent);
+  box-shadow: var(--a-ring);
+}
+app-tv-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Pílulas em fileira num celular estreito: o mudo e o Teclado ficam mais perto do meio. */
+@container (max-width: 139px) {
+  button {
+    gap: var(--space-1);
+    padding: 0 6px;
+    font-size: 0.75rem;
+  }
+  app-tv-icon {
+    width: 16px;
+    height: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      opacity 200ms ease-out,
+      border-color 200ms ease-out,
+      color 200ms ease-out;
+  }
+}

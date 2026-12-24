@@ -46,6 +46,7 @@ USER_ACTIVITY_TYPES: Final = frozenset(
         "tv.text.v1",
         "tv.app.launch.v1",
         "tv.settings.open.v1",
+        "tv.input.select.v1",
         "tv.wake.v1",
         "tv.power.off.v1",
         "tv.apps.refresh.v1",
