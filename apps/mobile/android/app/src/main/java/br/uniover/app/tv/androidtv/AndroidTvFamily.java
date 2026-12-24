@@ -1,5 +1,6 @@
 package br.uniover.app.tv.androidtv;
 
+import android.os.SystemClock;
 import br.uniover.app.tv.adb.AdbTvs;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.Feature;
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import javax.net.ssl.SSLSocket;
 
 /** Android TV and Google TV by their remote service, version 2: TLS on two ports, with a certificate of this phone. */
@@ -41,8 +43,8 @@ public final class AndroidTvFamily implements TvFamily {
     private final TvLimits limits;
     private final Ports ports;
     private final AdbTvs adb;
-    /** Outlives a connection: the field on the TV still has what was typed before it dropped. */
-    private final Map<String, TextEntry> entries = new ConcurrentHashMap<>();
+    private final LongSupplier clock;
+    private final Map<String, TvMemory> memories = new ConcurrentHashMap<>();
 
     /** {@code keyMode}: {@code keystore}, or {@code wrapped} for a software key encrypted in {@code folder}. */
     public static AndroidTvFamily create(
@@ -57,7 +59,7 @@ public final class AndroidTvFamily implements TvFamily {
         TlsIdentity.Source identity = KEY_WRAPPED.equals(keyMode)
             ? new WrappedIdentity(new File(folder, "tv-android-key"), vault)
             : new KeystoreIdentity();
-        return new AndroidTvFamily(dialer, identity, browser, limits, Ports.DEFAULT, adb);
+        return new AndroidTvFamily(dialer, identity, browser, limits, Ports.DEFAULT, adb, SystemClock::elapsedRealtime);
     }
 
     AndroidTvFamily(
@@ -66,7 +68,8 @@ public final class AndroidTvFamily implements TvFamily {
         ServiceBrowser browser,
         TvLimits limits,
         Ports ports,
-        AdbTvs adb
+        AdbTvs adb,
+        LongSupplier clock
     ) {
         this.dialer = dialer;
         this.identity = identity;
@@ -74,6 +77,7 @@ public final class AndroidTvFamily implements TvFamily {
         this.limits = limits;
         this.ports = ports;
         this.adb = adb;
+        this.clock = clock;
     }
 
     @Override
@@ -102,7 +106,11 @@ public final class AndroidTvFamily implements TvFamily {
     @Override
     public TvPairing pair(InetAddress address) throws TvError {
         Socket plain = dialer.open(address, ports.pairing(), limits.connectMs);
-        return new CodePairing(PinnedTls.over(plain, identity, null, limits), plain, own(), limits);
+        try {
+            return new CodePairing(PinnedTls.over(plain, identity, null, limits), plain, own(), limits);
+        } catch (TvError e) {
+            throw PinnedTls.CERTIFICATE_REFUSED.equals(e.code) ? new TvError(TvError.NOT_PAIRED) : e;
+        }
     }
 
     @Override
@@ -119,9 +127,18 @@ public final class AndroidTvFamily implements TvFamily {
             throw new TvError(TvError.FAILED);
         }
         Socket plain = dial(tv, address);
-        SSLSocket socket = PinnedTls.over(plain, identity, certificate, limits);
-        TextEntry entry = entries.computeIfAbsent(tv.id(), id -> new TextEntry(limits.textIdleMs, System::currentTimeMillis));
-        RemoteLink link = new RemoteLink(socket, tv, limits, entry, listener, adb);
+        TvMemory memory = memories.computeIfAbsent(tv.id(), id -> new TvMemory(limits.textIdleMs, clock));
+        RemoteLink link;
+        try {
+            SSLSocket socket = PinnedTls.over(plain, identity, certificate, limits);
+            link = new RemoteLink(socket, tv, limits, memory, listener, adb);
+        } catch (TvError e) {
+            if (!PinnedTls.CERTIFICATE_REFUSED.equals(e.code)) {
+                throw e;
+            }
+            throw new TvError(memory.refused() ? TvError.NOT_PAIRED : TvError.UNREACHABLE);
+        }
+        memory.accepted();
         adb.remoteOpened(tv);
         return link;
     }
@@ -173,7 +190,7 @@ public final class AndroidTvFamily implements TvFamily {
 
     @Override
     public void forget(PairedTv tv) {
-        entries.remove(tv.id());
+        memories.remove(tv.id());
         adb.forget(tv);
     }
 

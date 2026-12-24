@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
@@ -41,6 +42,10 @@ final class FakeAndroidTv implements AutoCloseable {
     final List<SSLSocket> sessions = new CopyOnWriteArrayList<>();
     volatile boolean on = true;
     volatile boolean silent;
+    /** How many times the remote port still refuses a paired phone, as a TV that is starting does. */
+    final AtomicInteger refusals = new AtomicInteger();
+    /** The button closes the session and nothing tells that the TV went off. */
+    volatile boolean cutsOnPower;
     /** How long the pairing port waits before its side of the handshake. */
     volatile long handshakeDelayMs;
     /** The pause after each byte of a pairing answer; 0 sends it whole. */
@@ -80,7 +85,7 @@ final class FakeAndroidTv implements AutoCloseable {
                 new X509TrustManager() {
                     @Override
                     public void checkClientTrusted(X509Certificate[] chain, String type) throws CertificateException {
-                        if (onlyPaired && !paired.contains(PinnedTls.fingerprint(chain[0]))) {
+                        if (onlyPaired && (!paired.contains(PinnedTls.fingerprint(chain[0])) || refusals.getAndUpdate(left -> Math.max(0, left - 1)) > 0)) {
                             // Java writes its last handshake messages one by one: let them all arrive before refusing.
                             pause(REFUSAL_MS);
                             throw new CertificateException("not paired");
@@ -216,6 +221,9 @@ final class FakeAndroidTv implements AutoCloseable {
                 received.add(ProtoTest.hex(message.raw()));
             }
             if (message.message(10) != null && message.message(10).number(1, 0) == RemoteKeys.POWER) {
+                if (cutsOnPower) {
+                    return;
+                }
                 on = !on;
                 out.write(ProtoTest.bytes(on ? "05c202020801" : "05c202020800"));
             }

@@ -23,6 +23,9 @@ import javax.net.ssl.X509TrustManager;
  */
 final class PinnedTls {
 
+    /** Inside this package only: the TV refused the certificate of this phone, which may be passing. */
+    static final String CERTIFICATE_REFUSED = "certificate_refused";
+
     private PinnedTls() {}
 
     /** {@code pin}: the fingerprint this TV must show, or {@code null} while pairing, when the code proves it. */
@@ -65,7 +68,10 @@ final class PinnedTls {
             return socket;
         } catch (IOException e) {
             Dialer.closeQuietly(plain);
-            throw new TvError(refused[0] || refusedByPeer(e) ? TvError.NOT_PAIRED : TvError.UNREACHABLE);
+            if (refused[0]) {
+                throw new TvError(TvError.NOT_PAIRED);
+            }
+            throw new TvError(refusedByPeer(e) ? CERTIFICATE_REFUSED : TvError.UNREACHABLE);
         } catch (GeneralSecurityException | RuntimeException e) {
             Dialer.closeQuietly(plain);
             throw new TvError(TvError.FAILED);

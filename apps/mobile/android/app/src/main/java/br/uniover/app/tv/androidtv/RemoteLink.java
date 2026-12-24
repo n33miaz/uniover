@@ -9,8 +9,11 @@ import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvQuestion;
 import br.uniover.app.tv.core.TvState;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -29,6 +32,7 @@ final class RemoteLink implements TvLink {
     OutputStream out;
     private final PairedTv tv;
     private final TvLimits limits;
+    private final TvMemory memory;
     private final TextEntry entry;
     private final Listener listener;
     private final AdbTvs adb;
@@ -44,16 +48,22 @@ final class RemoteLink implements TvLink {
     private volatile TvError why;
     private volatile int imeCounter;
     private volatile int fieldCounter;
+    /** The counters came with the field in focus, which knows better than the last edit. Used only by the reader. */
+    private boolean imeCounted;
+    private boolean fieldCounted;
+    private volatile long sentAt = System.nanoTime();
     private int features = RemoteMessages.FEATURES;
     private TvState state = TvState.UNKNOWN;
     private boolean ended;
 
-    RemoteLink(SSLSocket socket, PairedTv tv, TvLimits limits, TextEntry entry, Listener listener, AdbTvs adb)
+    RemoteLink(SSLSocket socket, PairedTv tv, TvLimits limits, TvMemory memory, Listener listener, AdbTvs adb)
         throws TvError {
         this.socket = socket;
         this.tv = tv;
         this.limits = limits;
-        this.entry = entry;
+        this.memory = memory;
+        entry = memory.entry;
+        entry.reconnected();
         this.listener = listener;
         this.adb = adb;
         try {
@@ -92,17 +102,41 @@ final class RemoteLink implements TvLink {
 
     private void read() {
         try {
+            PushbackInputStream in = new PushbackInputStream(socket.getInputStream());
             while (open) {
-                handle(Proto.read(socket.getInputStream()));
+                awaitMessage(in);
+                handle(Proto.read(in));
             }
         } catch (IOException e) {
             if (PinnedTls.refusedByPeer(e)) {
-                why = new TvError(TvError.NOT_PAIRED);
+                why = new TvError(PinnedTls.CERTIFICATE_REFUSED);
             }
         } catch (TvError e) {
             // The answer did not go out: the session is already ending.
         }
         end();
+    }
+
+    /** The TV pings only while no command arrives, so its silence counts from the last message of either side. */
+    private void awaitMessage(PushbackInputStream in) throws IOException {
+        int first;
+        while (true) {
+            try {
+                first = in.read();
+                break;
+            } catch (SocketTimeoutException e) {
+                long left = limits.silenceMs - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sentAt);
+                if (left <= 0) {
+                    throw e;
+                }
+                socket.setSoTimeout((int) left);
+            }
+        }
+        if (first < 0) {
+            throw new EOFException();
+        }
+        in.unread(first);
+        socket.setSoTimeout(limits.silenceMs);
     }
 
     private void handle(Proto.Message message) throws TvError {
@@ -134,12 +168,22 @@ final class RemoteLink implements TvLink {
                 }
                 change(now -> new TvState(now.power(), app, now.volume()));
             }
-            field(part.message(2));
+            Proto.Message field = part.message(2);
+            imeCounter = about == null ? 0 : about.number(1, 0);
+            fieldCounter = field == null ? 0 : field.number(1, 0);
+            imeCounted = imeCounter != 0;
+            fieldCounted = fieldCounter != 0;
+            echo(field);
         } else if ((part = message.message(22)) != null) {
-            field(part.message(2));
+            Proto.Message field = part.message(2);
+            if (field != null) {
+                fieldCounter = field.number(1, 0);
+                fieldCounted = true;
+            }
+            echo(field);
         } else if ((part = message.message(21)) != null) {
-            imeCounter = part.number(1, 0);
-            fieldCounter = part.number(2, 0);
+            imeCounter = imeCounted ? imeCounter : part.number(1, 0);
+            fieldCounter = fieldCounted ? fieldCounter : part.number(2, 0);
         }
     }
 
@@ -147,9 +191,9 @@ final class RemoteLink implements TvLink {
         return app.length() <= limits.appMax ? app : app.substring(0, limits.appMax);
     }
 
-    private void field(Proto.Message field) {
+    private void echo(Proto.Message field) {
         if (field != null) {
-            entry.echo(field.text(2));
+            entry.echo(field.text(2), field.number(1, 0));
         }
     }
 
@@ -206,6 +250,7 @@ final class RemoteLink implements TvLink {
             try {
                 out.write(bytes);
                 out.flush();
+                sentAt = System.nanoTime();
                 return;
             } catch (IOException e) {
                 open = false;
@@ -221,8 +266,13 @@ final class RemoteLink implements TvLink {
         if (code == null) {
             throw new TvError(TvError.UNSUPPORTED);
         }
+        boolean volume = VOLUME_KEYS.contains(key);
+        if (volume && direction != Direction.END_LONG) {
+            // A TV that told its volume when the session opened may not tell what the keys do to it.
+            volumePushed = false;
+        }
         write(RemoteMessages.key(code, direction));
-        if (VOLUME_KEYS.contains(key)) {
+        if (volume) {
             askVolume();
         }
     }
@@ -301,7 +351,10 @@ final class RemoteLink implements TvLink {
         askVolume();
     }
 
-    /** The button is a toggle: it is pressed once, only with the TV on, and never again to insist. */
+    /**
+     * The button is a toggle: it is pressed once, only with the TV on, and never again to insist. That holds for a new
+     * request right after a press too, even on another connection: a TV that is going off may still say that it is on.
+     */
     @Override
     public String powerOff() throws TvError {
         synchronized (stateLock) {
@@ -309,7 +362,18 @@ final class RemoteLink implements TvLink {
                 return "already_off";
             }
         }
-        write(RemoteMessages.key(RemoteKeys.POWER, Direction.SHORT));
+        if (memory.justPoweredOff()) {
+            return "sent";
+        }
+        try {
+            write(RemoteMessages.key(RemoteKeys.POWER, Direction.SHORT));
+            memory.poweredOff();
+        } catch (TvError e) {
+            if (TvError.UNCERTAIN.equals(e.code)) {
+                memory.poweredOff();
+            }
+            throw e;
+        }
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.powerOffConfirmMs);
         synchronized (stateLock) {
             while (open && !"off".equals(state.power())) {
@@ -334,7 +398,8 @@ final class RemoteLink implements TvLink {
         boolean first = !finished();
         close();
         if (first && started.getCount() == 0) {
-            listener.onClosed(why);
+            // Whatever ended a session that worked, only opening the next one tells if the pairing still holds.
+            listener.onClosed(null);
         }
         started.countDown();
     }
