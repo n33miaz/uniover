@@ -160,6 +160,36 @@ test('there is a stand-in for each plugin that the site reads', async () => {
   const names = [...source.matchAll(/readonly (UniOver\w+)\?:/g)].map(([, name]) => name);
   await page.evaluate(nativeStandIns);
   const standIns = await page.evaluate(() => Object.keys(window.Capacitor.Plugins));
-  assert.ok(names.length >= 4);
-  assert.deepEqual(standIns.sort(), names.sort());
+  assert.ok(names.length >= 5);
+  // A stand-in may come before the plugin that the site will read.
+  const missing = names.filter((name) => !standIns.includes(name));
+  assert.deepEqual(missing, [], `plugins without a stand-in: ${missing.join(', ')}`);
+});
+
+test('the stand-ins of the phone and of its timers refuse actions and have no timer', async () => {
+  await page.evaluate(nativeStandIns);
+  const answers = await page.evaluate(async () => {
+    const { UniOverPhone: phone, UniOverSchedule: schedule } = window.Capacitor.Plugins;
+    const codeOf = (call) =>
+      call.then(
+        () => 'done',
+        (error) => error.code,
+      );
+    return {
+      share: await codeOf(phone.share({ files: [] })),
+      readText: await codeOf(phone.readText()),
+      keepScreenOn: await codeOf(phone.keepScreenOn({ enabled: true })),
+      timers: await schedule.get({ id: 'tv' }),
+      set: await codeOf(schedule.set({ id: 'tv', dueAt: 0 })),
+      cancel: await codeOf(schedule.cancel({ id: 'tv' })),
+    };
+  });
+  assert.deepEqual(answers, {
+    share: 'failed',
+    readText: 'failed',
+    keepScreenOn: 'done',
+    timers: {},
+    set: 'failed',
+    cancel: 'failed',
+  });
 });

@@ -38,6 +38,7 @@ on:
   pull_request:
     paths:
       - 'apps/mobile/parity/**'
+      - 'apps/web/src/app/core/native/native-plugins.ts'
       - '.github/workflows/app-parity.yml'
 
 permissions:
