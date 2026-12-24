@@ -11,10 +11,11 @@ import {
 import { cleanupReasonText } from '../../../shared/tv-cleanup-text';
 import { PhoneTools } from '../data/transport/phone-tools';
 import { isPhoneTv } from '../data/transport/phone-tvs';
+import { TvAutoCleanup } from '../data/tv-auto-cleanup';
 import { freedMegabytes } from '../data/tv-cleanup';
 import { describeFailure } from '../data/tv-errors';
 import { TvStore } from '../data/tv-store';
-import { clockText } from '../data/tv-types';
+import { clockText, dayClockText } from '../data/tv-types';
 import {
   closeDialog,
   onDialogBackdropClick,
@@ -70,6 +71,18 @@ export class CleanupSheet {
     const tvId = this.store.selectedTv()?.id;
     const pcOn = !isPhoneTv(tvId) && this.store.state()?.agentOnline === true;
     return pcOn ? null : this.tools.find('cleanup', tvId);
+  });
+  /** What the phone does by itself on this TV, and the choice of the person. */
+  protected readonly auto = inject(TvAutoCleanup);
+  /** The last automatic cleaning by the phone, in one line; empty without one. */
+  protected readonly autoText = computed(() => {
+    const last = this.auto.last();
+    if (!last) return '';
+    const when = dayClockText(last.at);
+    const freed = freedMegabytes(last);
+    return freed === null
+      ? $localize`:@@tv.cleanup.auto-last:Última: ${when}:when:.`
+      : $localize`:@@tv.cleanup.auto-last-freed:Última: ${when}:when:, liberou ${freed}:mb: MB.`;
   });
   protected readonly running = signal(false);
   /** How the cleanup of the phone ended, in one sentence. */

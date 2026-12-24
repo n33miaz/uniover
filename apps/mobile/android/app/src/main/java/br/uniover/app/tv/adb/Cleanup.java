@@ -82,7 +82,7 @@ final class Cleanup {
                 break;
             }
             if (!closeApps) {
-                attempt("trim-memory:" + app, () -> act("am send-trim-memory '" + app + "' RUNNING_CRITICAL"));
+                trim(app);
             } else if (attempt("force-stop:" + app, () -> act("am force-stop '" + app + "'")) != null) {
                 closed.add(app);
             }
@@ -92,6 +92,35 @@ final class Cleanup {
         }
         Integer after = attempt("memory-after", this::memory);
         return new CleanupReport(closed, before, after, new ArrayList<>(failed));
+    }
+
+    /**
+     * The one the phone does by itself: with less than {@code belowMb} free, asks the open apps for memory back, except the one
+     * in {@code front}. It closes nothing and does not press HOME. Without a memory after, no app was asked.
+     */
+    CleanupReport light(int belowMb, String front) throws TvError {
+        long until = clock.getAsLong() + limits.cleanupBudgetMs;
+        Integer before = memory();
+        Integer after = null;
+        if (before != null && before < belowMb) {
+            if (front == null) {
+                failed.add("read-front");
+            } else {
+                List<String> apps = closable().stream().filter(app -> !app.equals(front)).collect(Collectors.toList());
+                for (String app : apps) {
+                    if (!hasTime(until)) {
+                        break;
+                    }
+                    trim(app);
+                }
+                after = apps.isEmpty() ? null : attempt("memory-after", this::memory);
+            }
+        }
+        return new CleanupReport(List.of(), before, after, new ArrayList<>(failed));
+    }
+
+    private void trim(String app) {
+        attempt("trim-memory:" + app, () -> act("am send-trim-memory '" + app + "' RUNNING_CRITICAL"));
     }
 
     /** The open apps that may be closed; none when something that has to be protected could not be read. */
