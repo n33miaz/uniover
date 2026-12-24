@@ -1,13 +1,18 @@
 import { DOCUMENT } from '@angular/common';
 import { Injectable, computed, inject, linkedSignal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
-import { TvSummary } from './tv-types';
+import { TvSummary, parseTvs } from './tv-types';
 
 /** Onde fica, por conta, a TV em uso neste aparelho. */
 export const TV_SELECTED_KEY = 'uniover.tv.selected';
 
 export function tvSelectedStorageKey(accountId: string): string {
   return `${TV_SELECTED_KEY}.${encodeURIComponent(accountId)}`;
+}
+
+/** Where the last list of TVs the server gave is, per account. */
+export function tvListStorageKey(accountId: string): string {
+  return `uniover.tv.list.${encodeURIComponent(accountId)}`;
 }
 
 /**
@@ -99,6 +104,28 @@ export class TvSelection {
     this._tvs.set(list);
     const inUse = this.selected();
     if (inUse) this.remember(inUse);
+  }
+
+  /** The last list the server gave this account on this device; empty without one. */
+  lastList(): readonly TvSummary[] {
+    const accountId = this.session.accountId();
+    if (!accountId) return [];
+    try {
+      return parseTvs(JSON.parse(this.storage?.getItem(tvListStorageKey(accountId)) ?? '')) ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Keeps the list the server just gave, for `lastList`. */
+  keepList(items: readonly TvSummary[]): void {
+    const accountId = this.session.accountId();
+    if (!accountId) return;
+    try {
+      this.storage?.setItem(tvListStorageKey(accountId), JSON.stringify({ items }));
+    } catch {
+      // no storage: the next opening waits for the server
+    }
   }
 
   /** A pessoa escolheu uma TV da lista; ignora um id que não está nela. */

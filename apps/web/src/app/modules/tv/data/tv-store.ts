@@ -391,7 +391,7 @@ export class TvStore {
    */
   readonly status = computed<TvStatus>(() => {
     if (this.phone.carries()) return 'hot';
-    if (this.link() === 'offline') return 'offline';
+    if (this.link() === 'offline') return this.phone.unreachedStatus(false, true) ?? 'offline';
     const unreached = this.phone.unreachedStatus(this._state()?.agentOnline === true);
     if (unreached) return unreached;
     if (this.currentAccount() && this._notConfigured()) return 'unconfigured';
@@ -421,8 +421,8 @@ export class TvStore {
   readonly canSend = computed(() => {
     if (!this.currentAccount() || this.account === null || this.listFirst()) return false;
     if (this.phone.carries()) return true;
-    if (this.link() === 'offline') return false;
     if (this.phone.only()) return this.phone.accepts();
+    if (this.link() === 'offline') return false;
     return (
       !this._notConfigured() &&
       !this._agentUnavailable() &&
@@ -669,8 +669,9 @@ export class TvStore {
     this.listing = true;
     const epoch = this.epoch;
     try {
-      if (this.link() === 'offline') return;
-      const list = await this.fetchTvs();
+      const known = await this.phone.knownTvs(this.link() === 'offline');
+      if (!this.live(epoch) || (!known && this.link() === 'offline')) return;
+      const list = known ?? (await this.fetchTvs());
       if (!this.live(epoch)) return;
       if (!list) return;
       this.selection.setTvs(list);
@@ -689,9 +690,27 @@ export class TvStore {
     this._streamStatus.set('connecting');
     this.openStream();
     this.hadControl = this.access.control();
+    void this.showKnown();
     void this.refresh();
     void this.wake(false);
     this.armWake();
+  }
+
+  /**
+   * With a TV paired on this phone the page does not wait for the server: until it answers, the list and the shortcuts are
+   * the last ones this device saw.
+   */
+  private async showKnown(): Promise<void> {
+    const epoch = this.begin();
+    const list = await this.phone.knownTvs(this.link() === 'offline');
+    if (!list || !this.live(epoch) || !this.started) return;
+    if (this.selection.tvs() === null) {
+      this.selection.setTvs(list);
+      this.reconcile();
+    }
+    if (this.account === null || !this.phone.tv() || this._shortcuts() !== null) return;
+    const seen = this.cache.load(this.account, this.selection.scope());
+    if (seen?.shortcuts) this._shortcuts.set(seen.shortcuts);
   }
 
   /** Abre o fluxo da TV em uso no lugar do que estiver aberto; o que já está na tela fica. */
