@@ -1056,7 +1056,8 @@ def test_a_successful_save_clears_a_pending_change(
 @pytest.mark.xfail(
     strict=True,
     raises=AssertionError,
-    reason="defeito: só horário e tamanho identificam uma gravação feita por outro processo",
+    reason="defeito: só horário e tamanho identificam uma gravação feita por outro processo"
+    " (#2084)",
 )
 def test_a_write_with_the_same_size_and_timestamp_is_still_read(setup: Setup) -> None:
     auth = granted_record(setup, timeout_attempts=0)

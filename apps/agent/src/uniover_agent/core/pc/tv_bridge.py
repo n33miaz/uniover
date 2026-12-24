@@ -77,7 +77,12 @@ class TvDirectBridge:
             # Roda no laço principal: o resultado volta ao laço do canal, onde o `ack` sai.
             self._to_lane(lambda: self._done(on_result, result))
 
-        self._to_main(self._guarded, command, received_at, finish, valid)
+        try:
+            self._to_main(self._guarded, command, received_at, finish, valid)
+        except Exception:
+            # Nothing was scheduled (closed loop): no result will come back to free the slot.
+            self._pending -= 1
+            raise
 
     def _guarded(
         self,
@@ -86,21 +91,22 @@ class TvDirectBridge:
         finish: Callable[[CommandResult], None],
         valid: Callable[[], bool],
     ) -> None:
-        """Roda no laço principal: um erro na entrega não pode deixar a vaga ocupada para sempre.
+        """Roda no laço principal: um erro na conferência ou na entrega não pode deixar a vaga
+        ocupada para sempre.
 
-        O canal que mandou a tecla pode ter fechado (revogação, troca, queda) enquanto ela esperava:
-        ela é
-        recusada e a vaga é liberada, nunca entregue à TV."""
-        if not valid():
-            finish(
-                CommandResult(command.id, ResultStatus.REJECTED, "canal fechado", CHANNEL_CLOSED)
-            )
-            return
+        O canal que mandou a tecla pode ter fechado (revogação, troca, queda) enquanto ela
+        esperava: ela é recusada e a vaga é liberada, nunca entregue à TV."""
         try:
-            self._deliver(command, received_at, finish, valid)
+            if valid():
+                self._deliver(command, received_at, finish, valid)
+                return
+            result = CommandResult(
+                command.id, ResultStatus.REJECTED, "canal fechado", CHANNEL_CLOSED
+            )
         except Exception:
             _log.exception("falha ao entregar a tecla da TV do canal direto")
-            finish(CommandResult(command.id, ResultStatus.FAILED, "falha interna", "failed"))
+            result = CommandResult(command.id, ResultStatus.FAILED, "falha interna", "failed")
+        finish(result)
 
     def _done(self, on_result: Callable[[CommandResult], None], result: CommandResult) -> None:
         self._pending = max(0, self._pending - 1)

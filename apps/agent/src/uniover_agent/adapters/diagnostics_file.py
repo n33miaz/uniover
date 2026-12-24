@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.core.diagnostics import (
@@ -64,8 +64,12 @@ def _event_from(raw: Any, now: datetime) -> DiagnosticEvent | None:
     kind, severity, detail = raw.get("kind"), raw.get("severity"), raw.get("detail")
     if not isinstance(kind, str) or not KIND_PATTERN.fullmatch(kind):
         return None
-    if severity not in _SEVERITIES or not isinstance(detail, str):
+    if not isinstance(severity, str) or severity not in _SEVERITIES or not isinstance(detail, str):
         return None
+    try:
+        detail.encode("utf-8")
+    except UnicodeEncodeError:
+        return None  # a lone surrogate (valid JSON escape) would fail the queue rewrite
     text = scrub_personal(" ".join(detail.split()))[:DETAIL_LIMIT].strip()
     if not text:
         return None
@@ -79,9 +83,10 @@ def _event_from(raw: Any, now: datetime) -> DiagnosticEvent | None:
     if not isinstance(at, str) or not _STAMP.fullmatch(at):
         at = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
     identifier = raw.get("id")
-    if not isinstance(identifier, str) or len(identifier) != len(str(uuid.uuid4())):
+    size = len(str(uuid.uuid4()))
+    if not isinstance(identifier, str) or len(identifier) != size or not identifier.isascii():
         identifier = str(uuid.uuid7())
-    severity_value: Severity = severity
+    severity_value = cast("Severity", severity)
     return DiagnosticEvent(
         id=identifier,
         at=at,
@@ -274,7 +279,7 @@ class FileDiagnosticStore:
         for line in text.splitlines():
             try:
                 event = _event_from(json.loads(line), now)
-            except ValueError:
+            except ValueError, RecursionError:
                 continue
             if event is not None:
                 found.append(event)

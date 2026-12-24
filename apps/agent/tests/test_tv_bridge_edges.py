@@ -242,7 +242,6 @@ def test_on_result_exception_still_frees_slot() -> None:
     assert rig.bridge.pending == 0
 
 
-@pytest.mark.xfail(strict=True, reason="slot leaks when to_main raises on a closed loop")
 def test_to_main_failure_does_not_leak_slot() -> None:
     def closed(callback: Callable[..., None], *args: Any) -> None:
         raise RuntimeError("Event loop is closed")
@@ -254,7 +253,6 @@ def test_to_main_failure_does_not_leak_slot() -> None:
     assert bridge.pending == 0
 
 
-@pytest.mark.xfail(strict=True, reason="slot leaks when valid() raises in the main loop")
 def test_valid_exception_frees_slot() -> None:
     rig = Rig()
 
@@ -270,7 +268,9 @@ def test_valid_exception_frees_slot() -> None:
     assert rig.bridge.pending == 0
 
 
-@pytest.mark.xfail(strict=True, reason="result is reported twice when deliver replies then raises")
+@pytest.mark.xfail(
+    strict=True, reason="result is reported twice when deliver replies then raises (#2084)"
+)
 def test_deliver_replying_then_raising_reports_once() -> None:
     rig = Rig()
 

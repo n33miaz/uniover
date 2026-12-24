@@ -96,9 +96,9 @@ async def test_deep_cleanup_waits_for_an_adb_read_to_recover(failed_step: str, r
 
 
 @pytest.mark.xfail(
-    strict=False,
+    strict=True,
     raises=AssertionError,
-    reason="A slow session permits deep cleanup even when ADB returns no memory reading.",
+    reason="A slow session permits deep cleanup even when ADB returns no memory reading. (#1873)",
 )
 async def test_deep_cleanup_requires_a_memory_reading_even_after_a_slow_session() -> None:
     scheduler, adb, transport, clock = make(foreground=HOME)
@@ -259,9 +259,9 @@ async def test_quiet_window_uses_one_alarm_and_shutdown_cancels_it(
 
 
 @pytest.mark.xfail(
-    strict=False,
+    strict=True,
     raises=AssertionError,
-    reason="Closing a waiting scheduler starts one more cleanup cycle before it exits.",
+    reason="Closing a waiting scheduler starts one more cleanup cycle before it exits. (#2084)",
 )
 async def test_closing_a_waiting_scheduler_does_not_start_pending_cleanup() -> None:
     scheduler, adb, transport, _ = make()

@@ -203,7 +203,7 @@ def test_a_lock_file_left_behind_does_not_block_the_next_run(tmp_path: Path) -> 
 @pytest.mark.xfail(
     strict=True,
     raises=UnicodeDecodeError,
-    reason="`_store_if_latest` lê o dono em ascii estrito e só `OSError` é capturado",
+    reason="`_store_if_latest` lê o dono em ascii estrito e só `OSError` é capturado (#2084)",
 )
 def test_an_owner_file_corrupted_after_the_claim_does_not_raise(tmp_path: Path) -> None:
     run = state(tmp_path)

@@ -454,7 +454,9 @@ def test_a_current_without_a_sha_does_not_protect_anything_extra(tmp_path: Path)
 # --- defects found while writing these tests (kept as strict expected failures) ---
 
 
-@pytest.mark.xfail(strict=True, reason="a path of just '.' resolves to the installation folder")
+@pytest.mark.xfail(
+    strict=True, reason="a path of just '.' resolves to the installation folder (#2084)"
+)
 def test_a_dot_path_is_not_accepted_as_the_app_folder(tmp_path: Path) -> None:
     write_pointer_file(tmp_path, {"current": slot_body(app=".")})
     assert pointer.read(tmp_path) is None
@@ -463,7 +465,8 @@ def test_a_dot_path_is_not_accepted_as_the_app_folder(tmp_path: Path) -> None:
 @pytest.mark.xfail(
     os.name == "nt",
     strict=True,
-    reason="a path rooted without a drive ('\\x') replaces the installation folder on Windows",
+    reason="a path rooted without a drive ('\\x') replaces the installation folder on Windows"
+    " (#2084)",
 )
 def test_a_rooted_path_without_a_drive_stays_inside_the_installation(tmp_path: Path) -> None:
     base = tmp_path / "install"
@@ -473,7 +476,7 @@ def test_a_rooted_path_without_a_drive_stays_inside_the_installation(tmp_path: P
 
 
 @pytest.mark.xfail(
-    strict=True, reason="switching to the version already in use erases the rollback"
+    strict=True, reason="switching to the version already in use erases the rollback (#2084)"
 )
 def test_switching_to_the_version_already_in_use_keeps_the_real_previous(tmp_path: Path) -> None:
     older = Slot(SHA_A, pointer.staged_app(tmp_path, SHA_A), pointer.staged_venv(tmp_path, SHA_A))
