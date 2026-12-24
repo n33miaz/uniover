@@ -32,6 +32,7 @@ import { withOrder } from './tv-order';
 import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
 import { TvSelection } from './tv-selection';
+import { TvStateCache } from './tv-state-cache';
 import { TvStorePhone } from './tv-store-phone';
 import { TvTransport } from './transport/tv-transport';
 import {
@@ -50,6 +51,13 @@ import {
   parseWatchdog,
   tvCanPowerOffSafely,
 } from './tv-types';
+
+export {
+  ICONS_CACHE_MAX_CHARS,
+  tvIconsCacheKey,
+  tvIconsStamp,
+  tvStateCacheKey,
+} from './tv-state-cache';
 
 /**
  * Chip de estado do cabeçalho. `hibernating` é "controle dormindo": a TV não está desligada, só a sessão dorme. `loading`
@@ -107,10 +115,6 @@ export interface TvLastCleanup {
 /** Limite do texto digitado, o mesmo da API (caracteres Unicode, não unidades UTF-16). */
 export const TV_TEXT_MAX = 200;
 
-/**
- * O último estado visto da TV. Cada conta guarda o seu (`tvStateCacheKey`): a chave sem conta, de antes, não dizia de quem
- * era o estado, e a TV padrão é a mesma para todas as contas, então a conta seguinte a receberia. Hoje ela só se descarta.
- */
 /** Teclas descartadas por chegarem velhas ao PC: tantas, dentro desta janela, viram um aviso. */
 const EXPIRED_KEYS_TO_WARN = 3;
 const EXPIRED_KEYS_WINDOW_MS = 5000;
@@ -145,40 +149,6 @@ export function unsupportedKeyMessage(key: TvKey): string {
   }
   return $localize`:@@tv.key.unsupported:Esta TV não tem essa tecla.`;
 }
-const CACHE_KEY = 'uniover.tv.last-state';
-/**
- * Os ícones dos apps ficam numa chave só deles (também por conta, `tvIconsCacheKey`; a de antes só se descarta): cada um
- * pode ter ~44 mil caracteres e o estado é regravado a cada mudança de volume, então dentro do estado eles pesariam a cada
- * toque (e uma lista cheia estouraria a cota do navegador, levando junto o "visto às"). Aqui a gravação só acontece quando
- * a lista muda, e tem teto.
- */
-const ICONS_KEY = 'uniover.tv.app-icons';
-/** Teto, em caracteres de base64, do que se guarda de ícones: cerca de 1 MB, bem abaixo da cota de 5 MB do navegador. */
-export const ICONS_CACHE_MAX_CHARS = 1_000_000;
-
-/** Onde fica, por conta, o último estado visto da TV (o mesmo padrão das preferências e da escolha da TV). */
-export function tvStateCacheKey(accountId: string): string {
-  return `${CACHE_KEY}.${encodeURIComponent(accountId)}`;
-}
-
-/** Onde ficam, por conta, os ícones dos apps guardados à parte do estado. */
-export function tvIconsCacheKey(accountId: string): string {
-  return `${ICONS_KEY}.${encodeURIComponent(accountId)}`;
-}
-
-/**
- * A marca do texto de ícones que vale para a lista guardada no estado (tamanho e FNV-1a de 32 bits). As duas chaves são
- * gravadas à parte, e uma pode falhar sem a outra (cota cheia) ou ficar de uma lista mais velha (a lista chega antes do
- * estado): sem a marca, um atalho que passou a ser de outro app abriria sem rede com o logo do app de antes.
- */
-export function tvIconsStamp(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index++) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `${text.length}:${(hash >>> 0).toString(16)}`;
-}
 
 const STREAM_EVENTS = [
   TV_STREAM_EVENTS.state,
@@ -189,16 +159,6 @@ const STREAM_EVENTS = [
   'open',
   'error',
 ];
-
-interface CachedTv {
-  /** A TV de quem é o estado guardado (`null` = a padrão, também nos guardados de antes de haver várias). */
-  readonly tv?: string | null;
-  readonly state: TvState;
-  readonly seenAt: number;
-  readonly shortcuts: TvShortcut[] | null;
-  /** A marca (`tvIconsStamp`) dos ícones desta lista; sem ela (ou outra), os ícones guardados não valem para ela. */
-  readonly icons?: string | null;
-}
 
 /**
  * Texto digitado válido para a API: 0 a 200 caracteres, sem quebra de linha nem outros caracteres de controle. O vazio
@@ -285,10 +245,8 @@ export class TvStore {
   private readonly _powerSchedule = signal<TvPowerSchedule | null>(null);
   private readonly _lastPowerSchedule = signal<TvPowerSchedule | null>(null);
   private readonly _powerScheduleLoaded = signal(false);
-  /** O último texto gravado em `ICONS_KEY`, para não regravar o mesmo. */
-  private iconsSaved = '';
-  /** A marca dos ícones da lista em uso, que o estado guardado leva junto (ver `tvIconsStamp`). */
-  private iconsStamp: string | null = null;
+  /** O último estado visto e os ícones dos apps, guardados no aparelho para abrir a tela sem rede. */
+  private readonly cache = new TvStateCache(this.doc);
   /** A última lista que o servidor confirmou, guardada enquanto a ordem nova não é confirmada (volta para ela se for recusada). */
   private reorderBase: TvShortcut[] | null = null;
   /** A ordem mais nova pedida e ainda não enviada: toques em sequência viram um envio só, sempre com a última. */
@@ -1543,7 +1501,7 @@ export class TvStore {
     const next = this.keepKnownIcons(list);
     this._shortcuts.set(next);
     // Os ícones antes: o estado leva a marca deles.
-    this.persistIcons(next);
+    if (this.account !== null) this.cache.saveIcons(this.account, next);
     this.persist();
   }
 
@@ -1671,8 +1629,7 @@ export class TvStore {
     this.accountEpoch.update((value) => value + 1);
     this.forget();
     this.resolvedId = null;
-    this.iconsSaved = '';
-    this.iconsStamp = null;
+    this.cache.reset();
     this.listing = false;
     // A primeira conta de uma página que nasce já identificada não espera: não havia nada de outra para esquecer.
     this.listFirst.set(next !== null && this.served);
@@ -1704,14 +1661,7 @@ export class TvStore {
 
   /** As chaves sem conta, de antes, não dizem de quem é o que guardam: ninguém as lê, e a primeira partida com conta as apaga. */
   private discardLegacyCaches(): void {
-    if (this.account === null) return;
-    try {
-      const storage = this.doc.defaultView?.localStorage;
-      storage?.removeItem(CACHE_KEY);
-      storage?.removeItem(ICONS_KEY);
-    } catch {
-      // armazenamento bloqueado: não há o que apagar nem o que vazar
-    }
+    if (this.account !== null) this.cache.discardLegacy();
   }
 
   /**
@@ -1914,89 +1864,21 @@ export class TvStore {
     // Só vale como "último estado visto" quando não há rede: com rede, o estado novo chega em instantes e um
     // estado antigo, mesmo por um segundo, contaria uma história velha.
     if (this._state() || this.link() !== 'offline' || this.account === null) return;
-    try {
-      const raw = this.doc.defaultView?.localStorage.getItem(tvStateCacheKey(this.account));
-      if (!raw) return;
-      const cached = JSON.parse(raw) as Partial<CachedTv>;
-      // O último estado guardado é de uma TV só: o de outra nunca vale como o desta.
-      if ((cached.tv ?? null) !== this.selection.scope()) return;
-      const state = parseState(cached.state);
-      if (!state || typeof cached.seenAt !== 'number') return;
-      // O elo é do instante em que chegou: o guardado não volta a valer quando a rede voltar.
-      this._state.set(state.link ? { ...state, link: null } : state);
-      this._seenAt.set(cached.seenAt);
-      this._shortcuts.set(this.withCachedIcons(parseShortcuts(cached.shortcuts), cached.icons));
-    } catch {
-      // armazenamento indisponível ou texto corrompido: começa sem estado conhecido
-    }
+    const seen = this.cache.load(this.account, this.selection.scope());
+    if (!seen) return;
+    this._state.set(seen.state);
+    this._seenAt.set(seen.seenAt);
+    this._shortcuts.set(seen.shortcuts);
   }
 
   private persist(): void {
     const state = this._state();
     const seenAt = this._seenAt();
     if (this.account === null || !state || seenAt === null) return;
-    try {
-      // Sem os ícones (ver `ICONS_KEY`): o estado cabe sempre, qualquer que seja o tamanho deles.
-      const shortcuts = this._shortcuts()?.map((item) => ({ ...item, iconDataUri: null })) ?? null;
-      const cached: CachedTv = {
-        tv: this.selection.scope(),
-        state,
-        seenAt,
-        shortcuts,
-        icons: this.iconsStamp,
-      };
-      this.doc.defaultView?.localStorage.setItem(
-        tvStateCacheKey(this.account),
-        JSON.stringify(cached),
-      );
-    } catch {
-      // sem armazenamento: o estado só vive nesta tela
-    }
-  }
-
-  /** Guarda os ícones da lista (os primeiros que couberem no teto); não regrava se nada mudou. */
-  private persistIcons(list: TvShortcut[]): void {
-    if (this.account === null) return;
-    const icons: Record<string, string> = {};
-    let used = 0;
-    for (const item of list) {
-      const uri = item.iconDataUri;
-      if (typeof uri !== 'string' || used + uri.length > ICONS_CACHE_MAX_CHARS) continue;
-      icons[item.id] = uri;
-      used += uri.length;
-    }
-    // Chaves em ordem fixa: mudar a ordem dos atalhos não deve regravar (até 1 MB) o que não mudou.
-    const text = JSON.stringify(
-      Object.fromEntries(Object.entries(icons).sort(([a], [b]) => (a < b ? -1 : 1))),
-    );
-    this.iconsStamp = tvIconsStamp(text);
-    if (text === this.iconsSaved) return;
-    try {
-      this.doc.defaultView?.localStorage.setItem(tvIconsCacheKey(this.account), text);
-      this.iconsSaved = text;
-    } catch {
-      // sem armazenamento ou sem espaço: sem ícones ao abrir sem rede (aparece a inicial; a marca não confere), o resto
-      // segue igual
-    }
-  }
-
-  /** Devolve à lista guardada os ícones guardados à parte (a tela offline mostra os mesmos azulejos). */
-  private withCachedIcons(list: TvShortcut[] | null, stamp: unknown): TvShortcut[] | null {
-    if (!list || this.account === null) return null;
-    let icons: Record<string, unknown> = {};
-    try {
-      const raw = this.doc.defaultView?.localStorage.getItem(tvIconsCacheKey(this.account));
-      // Ícones de outra lista (ou de antes da marca) não dizem de que app são: a tela abre com as iniciais.
-      const parsed: unknown = raw && stamp === tvIconsStamp(raw) ? JSON.parse(raw) : null;
-      // A lista da tela agora é a guardada: o estado regravado continua levando a marca dos ícones dela.
-      if (parsed) this.iconsStamp = stamp as string;
-      if (parsed && typeof parsed === 'object') icons = parsed as Record<string, unknown>;
-    } catch {
-      // texto corrompido: segue sem ícones
-    }
-    return list.map((item) => {
-      const icon = icons[item.id];
-      return item.iconDataUri || typeof icon !== 'string' ? item : { ...item, iconDataUri: icon };
+    this.cache.save(this.account, this.selection.scope(), {
+      state,
+      seenAt,
+      shortcuts: this._shortcuts(),
     });
   }
 }
