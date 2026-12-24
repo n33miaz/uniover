@@ -68,4 +68,14 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The TV remote: the answers of a search for TVs arrive by multicast. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
+    <!-- The functions of the phone: navigator.vibrate asks nothing at run time. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The functions of the phone: Capacitor looks for the camera app before opening it. The CAMERA permission stays out:
+         once declared, Android asks for it at run time also to open the camera app. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
 </manifest>

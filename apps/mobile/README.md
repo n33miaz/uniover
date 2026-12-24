@@ -155,6 +155,30 @@ manifest declares as `share_target`, with the shared title and text; a text that
 limit and encoded, and the address is always on the site origin. The JVM tests compare the path, the parameter names
 and the limit with the web sources.
 
+## Phone functions
+
+The screens use the standard functions of a browser. `UniOverPhone` (package `phone`) gives the app the ones a WebView does
+not do, and the site's `core/native/phone-functions.ts` completes `navigator` with them at start-up. What the WebView does by
+itself stays its own: the app answers only for a function that does not exist there, or that the WebView refuses with
+`NotAllowedError`. A browser, and an app version without the plugin, stay as they are.
+
+| Function | In the app |
+|---|---|
+| `navigator.share`, `canShare` | The share sheet of Android, with title, text, link and files. Closing it rejects with `AbortError` |
+| `navigator.wakeLock` | The screen stays on until the page releases it or is hidden, another page loads or the app leaves the screen |
+| `navigator.clipboard.readText` | The text of the clipboard, once per tap and up to 5 s after it |
+| `navigator.vibrate` | The WebView does it; the manifest has `VIBRATE`, which asks nothing at run time |
+| `<input type="file">` | Capacitor opens the camera app for `capture` with `image/*`, otherwise the file picker |
+
+- **Same guards.** `MainActivity` hands the plugin the checks of `FilesPlugin` and `FileRules`. Refusals are the codes of
+  `PhoneError`, and nothing is logged.
+- **Files.** JPEG, PNG, WebP, JSON, CSV and plain text. The copies are in the cache of the app, and only the chosen app can read
+  them. A cancelled share removes them at once; the others go after an hour, at the next share or opening.
+- **Tap.** The app sees the touch itself, so the page cannot claim one. A click made by an accessibility service is not a
+  touch: the page then asks the person to paste by hand.
+- **Camera.** The camera app takes the photo, so the app does not declare `CAMERA`: once declared, Android would ask for it even
+  to open that app. The `<queries>` entry of the manifest lets Capacitor find the camera app.
+
 ## Test and build
 
 ```sh
@@ -205,6 +229,10 @@ debug key.
 | Share page | `/videos/compartilhar` | `ShareRules.SHARE_PATH`, same as `share_target` in the web manifest |
 | Longest shared field | 4096 characters | `ShareRules.MAX_FIELD_LENGTH`, same as `MAX_SHARE_PARAM_LENGTH` (web) |
 | Shortest time between two events of a held volume button | 250 ms (100 to 2,000) | `VolumeKeys.DEFAULT_REPEAT_MS`; the page may send `repeatMs`, and the TV remote sends its `repeatIntervalMs` |
+| Largest share: files together, number of files | 20 MB, 10 | `MAX_BYTES`, `MAX_FILES` in `ShareRequest` and in `phone-functions.ts` (web) |
+| Longest shared text, longest clipboard text read | 100,000 characters | `ShareRequest.MAX_TEXT`, same as `MAX_TEXT` (web); `UniOverPhone.MAX_CLIPBOARD` |
+| Time a tap allows reading the clipboard | 5 s | `TapWindow.TAP_MS` |
+| Time a shared copy stays in the cache | 1 h | `SharedFiles.KEEP_MS` |
 | Volume buttons control the TV | on | switch in the TV page's menu (`HARDWARE_VOLUME_KEY` on the device) |
 | Where the key TVs know the phone by is kept | `keystore` (or `wrapped`, a software key encrypted on disk) | `tv_key_mode` in `android/app/src/main/res/values/strings.xml`; changing it needs a new pairing |
 | Time between two automatic tries of the offline page | 5 s | `RETRY_MS` in `www/offline.js` |
@@ -254,6 +282,9 @@ Changing the origin also means updating the three addresses in `android/app/src/
   - Samsung and Roku: how each model answers the pairing, the text, the apps and the volume;
   - all: that the identity of `accountHash` is the same on two phones and after the TV restarts;
   - all: the Android 17 permission, the search on real Wi-Fi, the key delay and, where there is `wake`, waking from standby.
+- The phone functions were tested in the JVM and with a simulated WebView. Still to see on a phone: the vibration, the share
+  sheet with a photo in other apps, the screen staying on, the notice Android shows when the clipboard is read, and the photo
+  of the camera app reaching the page.
 - App Links are verified only in an APK signed with the certificate listed in
   [`assetlinks.json`](../web/public/.well-known/assetlinks.json). One signed with another key, such as the debug key, is not.
 - Passkeys inside the app need that same certificate, plus a WebView version with web authentication support.
