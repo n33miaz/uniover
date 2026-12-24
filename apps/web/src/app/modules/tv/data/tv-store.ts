@@ -20,19 +20,17 @@ import { TV_CONFIG } from './tv-config';
 import { TvAdbPermission } from './tv-adb-permission';
 import {
   TvFailure,
-  TvFailureContext,
-  TvFailureKind,
   adbNoPromptMessage,
   describeFailure,
   forbiddenMessage,
   isExpiredInput,
-  isPermissionNeeded,
 } from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
 import { TvSelection } from './tv-selection';
 import { TvStateCache } from './tv-state-cache';
+import { TvStoreFailures } from './tv-store-failures';
 import { TvStorePhone } from './tv-store-phone';
 import { TvStorePowerSchedule } from './tv-store-power-schedule';
 import { TvStoreShortcuts } from './tv-store-shortcuts';
@@ -64,21 +62,6 @@ export { type TvStatus, appOnlyText } from './tv-store-status';
 
 export type TvLink = 'ok' | 'waking' | 'offline';
 export type TvStreamStatus = 'connecting' | 'live' | 'reconnecting';
-
-/** As falhas em que repetir o mesmo pedido pode dar certo (o resto precisa de outra ação antes). */
-const RETRYABLE_FAILURES: ReadonlySet<TvFailureKind> = new Set<TvFailureKind>([
-  'network',
-  'timeout',
-  'agent-reconnecting',
-  'command-failed',
-  'unknown',
-]);
-
-/** As falhas que a falta do "Permitir" na tela da TV explica: a TV recebeu o pedido do PC e não o atendeu. */
-const PERMISSION_FAILURES: ReadonlySet<TvFailureKind> = new Set<TvFailureKind>([
-  'command-failed',
-  'timeout',
-]);
 
 export interface TvNotice {
   readonly kind: 'error' | 'info';
@@ -241,6 +224,21 @@ export class TvStore {
     live: (epoch) => this.live(epoch),
     ticket: () => this.ticket(),
   });
+  /** The help and permission sheets of an action that failed or could not leave. */
+  private readonly failures = new TvStoreFailures({
+    started: () => this.started,
+    status: () => this.status(),
+    canSend: () => this.canSend(),
+    offline: () => this.link() === 'offline',
+    disabledReason: () => this.disabledReason(),
+    begin: () => this.begin(),
+    live: (epoch) => this.live(epoch),
+    absorb: (failure, asked) => this.absorb(failure, asked),
+    askPermission: () => this.askPermission(),
+    refreshShortcuts: () => void this.refreshShortcuts(),
+    canEditShortcuts: () => this.canEditShortcuts(),
+    reorder: (ids) => void this.reorder(ids),
+  });
   /** The shortcuts of the TV in use: the list, the edits and the order. */
   private readonly shortcutList = new TvStoreShortcuts({
     currentAccount: this.currentAccount,
@@ -250,11 +248,11 @@ export class TvStore {
     live: (epoch) => this.live(epoch),
     ticket: () => this.ticket(),
     save: (list) => this.saveShortcuts(list),
-    blocked: (retry) => this.blocked(retry),
+    blocked: (retry) => this.failures.blocked(retry),
     // Renaming and hiding only talk to the server: a PC that is off does not prevent a new try.
     failed: (error, asked, retry) =>
-      void this.fail(error, asked, undefined, retry, () => this.canEditShortcuts()),
-    reorderFailed: (error, ids) => this.reportReorderFailure(error, ids),
+      void this.failures.fail(error, asked, undefined, retry, () => this.canEditShortcuts()),
+    reorderFailed: (error, ids) => this.failures.reorderFailed(error, ids),
   });
   /** Status, whether a command can leave and why it cannot. */
   private readonly screen = new TvStoreStatus({
@@ -814,7 +812,7 @@ export class TvStore {
       if (this.live(epoch)) {
         if (isExpiredInput(error)) this.noteExpiredKey();
         else if (isUnsupportedKey(error)) this.refuseKey(key);
-        else this.fail(error, asked, undefined, () => void this.sendKey(key));
+        else this.failures.fail(error, asked, undefined, () => void this.sendKey(key));
       }
       return false;
     } finally {
@@ -950,7 +948,8 @@ export class TvStore {
       }
       return true;
     } catch (error) {
-      if (this.live(epoch)) this.fail(error, asked, undefined, () => void this.launch(shortcut));
+      if (this.live(epoch))
+        this.failures.fail(error, asked, undefined, () => void this.launch(shortcut));
       return false;
     } finally {
       done();
@@ -988,7 +987,7 @@ export class TvStore {
       return true;
     } catch (error) {
       if (this.live(epoch)) {
-        this.fail(error, asked, undefined, () => void this.openSettings(screen));
+        this.failures.fail(error, asked, undefined, () => void this.openSettings(screen));
       }
       return false;
     } finally {
@@ -1034,10 +1033,10 @@ export class TvStore {
         });
         if ((result.failedSteps?.length ?? 0) > 0) {
           // Etapas que não deram certo: dizer "TV limpa." seria mais do que foi feito.
-          this.openHelp({
+          this.failures.open({
             kind: 'unknown',
             detail: $localize`:@@tv.cleanup.some-failed:A limpeza terminou, mas algumas etapas não deram certo. Confira a TV.`,
-            retry: this.guardRetry(() => void this.cleanup()),
+            retry: this.failures.guardRetry(() => void this.cleanup()),
           });
         } else {
           this.showNotice('info', $localize`:@@tv.cleanup.done:TV limpa.`);
@@ -1045,7 +1044,7 @@ export class TvStore {
       }
       return true;
     } catch (error) {
-      if (this.live(epoch)) this.fail(error, asked, 'cleanup', () => void this.cleanup());
+      if (this.live(epoch)) this.failures.fail(error, asked, 'cleanup', () => void this.cleanup());
       return false;
     } finally {
       done();
@@ -1100,10 +1099,10 @@ export class TvStore {
       const unconfirmed = () => {
         // O aviso chega uns segundos depois do toque: a TV ou a conta podem ter mudado nesse meio-tempo.
         if (!this.live(epoch)) return;
-        this.openHelp({
+        this.failures.open({
           kind: 'unknown',
           detail: adbNoPromptMessage(),
-          retry: this.guardRetry(() => void this.refreshShortcuts()),
+          retry: this.failures.guardRetry(() => void this.refreshShortcuts()),
         });
       };
       if (
@@ -1111,7 +1110,7 @@ export class TvStore {
         !this.adbPermission.prompted(unconfirmed)
       ) {
         this.adbPermission.disarm();
-        this.fail(error, asked, undefined, () => void this.refreshShortcuts());
+        this.failures.fail(error, asked, undefined, () => void this.refreshShortcuts());
       }
       return false;
     } finally {
@@ -1147,27 +1146,6 @@ export class TvStore {
   /** Editar um atalho só precisa do servidor e da lista desta TV, não do PC nem da TV ligados. */
   private canEditShortcuts(): boolean {
     return this.link() === 'ok' && this.account !== null && !this.listFirst();
-  }
-
-  /** Falha de rede, de sessão ou de limite diz a causa; qualquer outra diz só o que importa aqui: não foi salvo. */
-  private reportReorderFailure(error: unknown, ids: readonly string[]): void {
-    const failure = describeFailure(error);
-    const known =
-      failure.kind === 'network' || failure.kind === 'session' || failure.kind === 'rate-limited';
-    this.openHelp({
-      // "Escolha outra opção" é conselho para a TV; a ordem quem recusou foi o servidor.
-      kind: failure.help === 'unavailable' ? 'unknown' : failure.help,
-      detail: known
-        ? failure.message
-        : $localize`:@@tv.apps.reorder-failed:Não foi possível salvar a nova ordem. Ela voltou ao que era.`,
-      retry:
-        RETRYABLE_FAILURES.has(failure.kind) && this.canEditShortcuts()
-          ? this.guardRetry(
-              () => void this.reorder(ids),
-              () => this.canEditShortcuts(),
-            )
-          : undefined,
-    });
   }
 
   private clearWatchdog(): void {
@@ -1450,53 +1428,6 @@ export class TvStore {
   }
 
   /**
-   * A ação falhou: a folha de ajuda abre com a causa e o que fazer, e `retry` (quando quem chamou sabe repetir a ação)
-   * vira o botão "Tentar de Novo" dela. Nada de aviso passageiro de erro: o que a pessoa precisa é do conselho.
-   */
-  private fail(
-    error: unknown,
-    asked: number,
-    context?: TvFailureContext,
-    retry?: () => void,
-    /** Se repetir pode sair agora. Por padrão é poder enviar à TV; ações só do servidor passam a própria condição. */
-    canRetry: () => boolean = () => this.canSend(),
-  ): TvFailure {
-    const failure = describeFailure(error, context);
-    this.absorb(failure, asked);
-    this.telemetry.record({ kind: 'command-failure', module: 'tv', code: failure.kind });
-    // Falta de permissão do ADB: a folha "Liberar na TV" abre (ou o aviso já está na TV) e o erro não se repete em cima;
-    // se a pessoa disse "Agora não", a folha de ajuda explica o que fazer.
-    const handled =
-      (failure.kind === 'adb-permission' && this.adbPermission.denied()) ||
-      (failure.kind === 'adb-device-changed' && this.adbPermission.deviceChanged()) ||
-      this.permissionExplains(failure) ||
-      this.permissionLearned(error, failure);
-    if (!handled) {
-      // O botão só aparece quando repetir o mesmo pedido pode dar certo: sem envio possível ou com a causa na conta
-      // (sessão, permissão, atalho que não existe mais), ele não faria nada ou repetiria o que não pode funcionar.
-      const offer = retry && RETRYABLE_FAILURES.has(failure.kind) && canRetry() ? retry : undefined;
-      // Permissão do ADB recusada depois de "Agora não": a folha de ajuda ganha o botão "Tentar de Novo",
-      // que chama o refreshShortcuts barulhento (não quiet). Não repete a ação recusada.
-      const adbPermissionRetry =
-        failure.kind === 'adb-permission' && this.access.launch() && canRetry()
-          ? () => void this.refreshShortcuts()
-          : undefined;
-      // Mensagem da ajuda: quando há botão "Tentar de Novo", inclui a instrução do botão.
-      let detail = failure.message;
-      if (adbPermissionRetry) {
-        detail = $localize`:@@tv.error.adb-unauthorized-retry:A TV ainda não liberou o app. Toque em Tentar de Novo e aceite na TV.`;
-      }
-      const retryFn = offer ?? adbPermissionRetry;
-      this.openHelp({
-        kind: failure.help,
-        detail,
-        retry: retryFn ? this.guardRetry(retryFn, canRetry) : undefined,
-      });
-    }
-    return failure;
-  }
-
-  /**
    * Uma tecla que o PC recebeu tarde e descartou (`expired`): sozinha não vira aviso (a pessoa já seguiu adiante). Várias em
    * poucos segundos querem dizer que o PC atrasou: o aviso sai uma vez por rajada (volta a valer depois de um respiro).
    */
@@ -1514,81 +1445,6 @@ export class TvStore {
     clearTimeout(this.noticeTimer);
     this._notice.set({ kind, text });
     this.noticeTimer = setTimeout(() => this._notice.set(null), this.config.noticeMs);
-  }
-
-  /** O motivo de uma ação que não sai: o dos botões apagados ou, com o servidor acordando (botões ativos), o dele. */
-  private blockedText(): string {
-    return (
-      this.disabledReason() ??
-      $localize`:@@tv.reason.app-starting:O UniOver está iniciando. Tente de novo em instantes.`
-    );
-  }
-
-  /**
-   * A TV ainda espera o "Permitir" na tela dela: a falha abre a folha que faz o pedido, e não a de ajuda. Quem não pode
-   * pedir lê na folha de ajuda o que falta. Devolve `true` se a falha já foi explicada.
-   */
-  private permissionExplains(failure: TvFailure): boolean {
-    if (!this.started || this.status() !== 'permission-needed') return false;
-    if (!PERMISSION_FAILURES.has(failure.kind)) return false;
-    if (this.access.control()) {
-      // Com uma folha de permissão já aberta (a desta TV ou a de outra) ela fica como está.
-      if (this.permission.current() === null) this.askPermission();
-    } else {
-      this.openHelp({ kind: 'unknown', detail: this.disabledReason() });
-    }
-    return true;
-  }
-
-  /**
-   * O agente disse que a TV precisa do "Permitir" (`tv_permission_needed`) antes de a lista da API saber: a lista é lida na
-   * hora e a folha "Permissão da TV" abre agora, sem esperar a próxima visita. Nada é pedido à TV por aqui: só o toque em
-   * "Pedir Agora" faz isso. Quem só vê o controle, ou uma lista que não traz a TV, cai na folha de ajuda de sempre.
-   */
-  private permissionLearned(error: unknown, failure: TvFailure): boolean {
-    if (!this.started || !isPermissionNeeded(error) || !this.access.control()) return false;
-    const epoch = this.begin();
-    void this.permission.refresh().then(() => {
-      if (!this.live(epoch)) return;
-      if (this.permission.pending().length > 0) this.askPermission();
-      else this.openHelp({ kind: 'unknown', detail: failure.message });
-    });
-    return true;
-  }
-
-  /**
-   * A folha de ajuda é da tela do controle: uma falha que chega depois de sair dela não abre nada por cima da próxima.
-   * Também não abre por cima da folha "Permissão da TV", que já diz o que fazer.
-   */
-  private openHelp(request: Parameters<FailureHelpService['open']>[0]): void {
-    if (!this.started || this.permission.current() !== null) return;
-    this.help.open(request);
-  }
-
-  /** A ação não saiu porque a TV não está pronta: a folha de ajuda diz o motivo, com o mesmo "Tentar de Novo". */
-  private blocked(retry?: () => void): void {
-    this.openHelp({
-      kind: this.link() === 'offline' ? 'network' : 'unknown',
-      detail: this.blockedText(),
-      retry: retry ? this.guardRetry(retry) : undefined,
-    });
-  }
-
-  /** Repete só se a TV e a conta ainda são as do pedido que falhou e o controle segue aberto. */
-  private guardRetry(
-    retry: () => void,
-    canRetry: () => boolean = () => this.canSend(),
-  ): () => void {
-    const epoch = this.begin();
-    return () => {
-      if (!this.started || !this.live(epoch)) return;
-      // Sem rede ou com o PC fora depois que a folha abriu: a ação sairia calada, então a folha diz o motivo.
-      if (!canRetry()) {
-        this.blocked();
-        return;
-      }
-      retry();
-    };
   }
 
   private visible(): boolean {
