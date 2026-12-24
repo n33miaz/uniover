@@ -1,0 +1,23 @@
+@if (state(); as text) {
+  <div class="update">
+    <span
+      class="chip update-state ui-chip"
+      [class.ok]="tone() === 'ok'"
+      [class.warn]="tone() === 'warn'"
+      [class.bad]="tone() === 'bad'"
+      >{{ text }}</span
+    >
+    @if (installed(); as text) {
+      <span class="meta update-installed">{{ text }}</span>
+    }
+    @if (newest(); as text) {
+      <span class="meta update-newest">{{ text }}</span>
+    }
+    @if (lastCheck(); as text) {
+      <span class="meta update-check">{{ text }}</span>
+    }
+    @if (rollbackNote(); as text) {
+      <span class="meta update-rollback">{{ text }}</span>
+    }
+  </div>
+}

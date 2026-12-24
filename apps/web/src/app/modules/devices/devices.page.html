@@ -178,28 +178,8 @@
                   @if (uptime(agent); as text) {
                     <span class="meta uptime">{{ text }}</span>
                   }
-                  @if (!agent.revoked && updateState(agent); as state) {
-                    <div class="update">
-                      <span
-                        class="chip update-state ui-chip"
-                        [class.ok]="updateTone(agent) === 'ok'"
-                        [class.warn]="updateTone(agent) === 'warn'"
-                        [class.bad]="updateTone(agent) === 'bad'"
-                        >{{ state }}</span
-                      >
-                      @if (installed(agent); as text) {
-                        <span class="meta update-installed">{{ text }}</span>
-                      }
-                      @if (newest(agent); as text) {
-                        <span class="meta update-newest">{{ text }}</span>
-                      }
-                      @if (lastCheck(agent); as text) {
-                        <span class="meta update-check">{{ text }}</span>
-                      }
-                      @if (rollbackNote(agent); as text) {
-                        <span class="meta update-rollback">{{ text }}</span>
-                      }
-                    </div>
+                  @if (!agent.revoked) {
+                    <app-agent-update-status [agent]="agent" />
                   }
                 </div>
                 @if (!agent.revoked) {
