@@ -70,7 +70,13 @@ from typing import Any, Final
 
 from uniover_agent.core.domain import Command, CommandResult
 from uniover_agent.core.envelope_gate import Accepted, EnvelopeGate
-from uniover_agent.core.pc import direct_messages, direct_pointer, direct_protocol, direct_summary
+from uniover_agent.core.pc import (
+    direct_admission,
+    direct_messages,
+    direct_pointer,
+    direct_protocol,
+    direct_summary,
+)
 from uniover_agent.core.pc.absolute import MAX_ABS_SEQ, TAP_TYPE
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import (
@@ -95,7 +101,6 @@ from uniover_agent.core.pc.direct_viewing import ScreenViewings
 from uniover_agent.core.pc.freshness import MAX_COMMAND_AGE_SECONDS
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
 from uniover_agent.core.pc.peer_proof import proven_peer
-from uniover_agent.core.tv.handlers import KEY_MAX_AGE_SECONDS
 from uniover_agent.ports.pc_devices import ApprovalScope
 from uniover_agent.ports.pc_direct import (
     INPUT_CHANNEL,
@@ -217,10 +222,7 @@ TOMBSTONE_MARGIN_SECONDS: Final = 60.0
 
 AnnounceReconcile = Callable[[ReconcileClaim], Awaitable[None]]
 Submit = Callable[[Command, Callable[[CommandResult], None] | None], None]
-# Leva um comando da TV (já validado) ao laço principal: `received_at` é o instante da chegada aqui
-# (relógio monotônico do processo), a resposta volta por `on_result`, neste laço, e `valid` diz se a
-# sessão do canal ainda vale (fechou ou foi revogada: o que ainda esperava não pode chegar à TV).
-TvSubmit = Callable[[Command, float, Callable[[CommandResult], None], Callable[[], bool]], None]
+TvSubmit = direct_admission.TvSubmit
 # O motivo e, de um canal com escopo `tv`, quantas teclas e textos da TV ele levou.
 NotifyClosed = Callable[[str, str, TvCounts | None], Awaitable[None]]
 
@@ -1161,7 +1163,18 @@ class PcDirectService:
             self._refuse_command(session, command_id, code, violation=violation)
 
         if isinstance(message_type, str) and message_type in TV_TYPES and isinstance(body, dict):
-            self._on_tv_command(session, data, command_id, message_type, body, now, refuse)
+            direct_admission.on_tv_command(
+                session,
+                data,
+                command_id,
+                message_type,
+                body,
+                now=now,
+                refuse=refuse,
+                submit=self._tv,
+                validate=self._validate,
+                send=self._send,
+            )
             return
         prepared = self._prepare_pc_command(
             session, data, message_type, body, now=now, refuse=refuse
@@ -1208,7 +1221,7 @@ class PcDirectService:
         # Os tetos são conferidos já (a enxurrada é barrada antes de qualquer trabalho), mas só
         # são COBRADOS depois de o pedido passar na idade, na prontidão e no esquema: uma recusa
         # por `invalid_message`, `not_ready` ou `expired` não gasta vaga nem balde de ninguém.
-        charges = self._rate_charges(session, message_type, body, release=release)
+        charges = direct_admission.rate_charges(session, message_type, body, release=release)
         if not all(rate.can(now, cost) for rate, cost in charges):
             refuse("rate_limited")
             return None
@@ -1217,7 +1230,7 @@ class PcDirectService:
         if sent_ms is None:
             refuse("invalid_message", violation=True)
             return None
-        age = self._age_of(session, sent_ms, release=release)
+        age = direct_admission.age_of(session, sent_ms, release=release)
         if age is None:
             refuse("not_ready")  # a escala de relógio ainda não existe: só soltar passa
             return None
@@ -1301,106 +1314,6 @@ class PcDirectService:
         accepted = self._validate("pc.click.v1", session.touch.release_body(), 0.0)
         if accepted is not None:
             self._submit(accepted.command, None)
-
-    def _on_tv_command(  # noqa: PLR0913, PLR0917, PLR0911 - uma recusa por regra, cada uma com código
-        self,
-        session: _Session,
-        data: dict[str, Any],
-        command_id: str,
-        message_type: str,
-        body: dict[str, Any],
-        now: float,
-        refuse: Callable[..., None],
-    ) -> None:
-        """Uma tecla ou um texto da TV: validados aqui (esquema e tetos) e entregues à ponte, que os
-        leva ao MESMO caminho das teclas da nuvem. A resposta (`ack`) volta quando a TV responde."""
-        submit = self._tv
-        if SCOPE_TV not in session.scopes or submit is None:
-            refuse("not_allowed", violation=True)
-            return
-        is_key = message_type in TV_KEY_TYPES
-        text = body.get("text")
-        if is_key and body.get("key") == TV_BLOCKED_KEY:
-            refuse("not_allowed", violation=True)
-            return
-        text_cost = len(text) if isinstance(text, str) else 0
-        if not session.tv_rate.can(now) or (
-            text_cost and not session.text_rate.can(now, text_cost)
-        ):
-            refuse("rate_limited")
-            return
-        age = 0.0
-        if is_key:
-            # A tecla atrasada no caminho (rede, retransmissão) seria uma ação fora de hora.
-            sent_ms = _as_millis(data.get("ts"))
-            if sent_ms is None:
-                refuse("invalid_message", violation=True)
-                return
-            measured = self._age_of(session, sent_ms, release=False)
-            if measured is None:
-                refuse("not_ready")
-                return
-            if measured > KEY_MAX_AGE_SECONDS:
-                refuse("expired")
-                return
-            age = measured
-        accepted = self._validate(message_type, body, age)
-        if accepted is None:
-            refuse("invalid_message", violation=True)
-            return
-        session.tv_rate.charge(now)
-        if text_cost:
-            session.text_rate.charge(now, text_cost)
-        # Mensagem de conteúdo válido: a sequência de recusas recomeça (sem marcar o PC como usado).
-        session.violations = 0
-
-        def answered(result: CommandResult) -> None:
-            ok = result.status.value == "ok"
-            payload: dict[str, Any] = {"k": "ack", "i": command_id, "ok": ok}
-            # A soma da trilha da TV conta só o que a TV confirmou: o recusado (canal fechado, TV
-            # fora, tecla velha) fica em `tv_refused`, que só vai ao registro do agente.
-            if ok and is_key:
-                session.tv_keys += 1
-            elif ok:
-                session.tv_texts += 1
-            else:
-                session.tv_refused += 1
-                payload["c"] = result.code or result.status.value
-            self._send(session, INPUT_CHANNEL, payload)
-
-        # Lido no laço principal antes de a tecla chegar à TV: fechar o canal a invalida de uma vez.
-        submit(accepted.command, now, answered, lambda: not session.closed)
-
-    @staticmethod
-    def _rate_charges(
-        session: _Session, message_type: str, body: dict[str, Any], *, release: bool
-    ) -> list[tuple[Rate | Bucket, int]]:
-        """Os tetos que um pedido paga e quanto: soltar tem balde próprio; o resto paga mensagem,
-        teclas e texto. Quem chama confere todos (`can`) e só cobra (`charge`) o que for aceito."""
-        if release:
-            return [(session.release_rate, 1)]
-        text = body.get("text")
-        charges: list[tuple[Rate | Bucket, int]] = [
-            (session.input_rate, 1),
-            (session.press_rate, _press_cost(message_type, body)),
-        ]
-        if isinstance(text, str):
-            charges.append((session.text_rate, len(text)))
-        return charges
-
-    @staticmethod
-    def _age_of(session: _Session, sent_ms: float, *, release: bool) -> float | None:
-        """Idade do comando pelo relógio do app contra o monotônico daqui (como a nuvem faz).
-
-        `None`: ainda não há escala de relógio (menos de dois sinais de vida que concordam), e
-        o comando não é de soltar. Soltar sempre passa, com idade zero.
-        """
-        if release:
-            return 0.0
-        try:
-            return session.clock.age(_iso(sent_ms))
-        except OverflowError, OSError, ValueError:
-            return None
 
     def _on_pointer(self, session: _Session, data: dict[str, Any], now: float) -> None:
         if not session.authenticated:
