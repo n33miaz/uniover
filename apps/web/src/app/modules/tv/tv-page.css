@@ -28,6 +28,8 @@
  */
 .tv[data-pills='row'] {
   --tv-pills-min: 600px;
+  /* O bloco de baixo neste arranjo (`bottom-keys.css`): a fileira do mudo, as pílulas e dois andares de redondos. */
+  --strip-keys: calc(118px + 2 * clamp(64px, 10.8dvh, 84px));
 }
 
 /*
@@ -43,12 +45,14 @@
 }
 
 /*
- * O lugar da linha de aviso (`tv-page.notice.css`): a altura dela com o mesmo respiro em cima e embaixo, descontado o vão
- * que a coluna já põe dos dois lados. Fica guardado sempre, e as formas de espera (`boot-skeleton.css`) guardam o mesmo.
+ * O vão entre o cabeçalho e os atalhos: o mesmo que sobra entre eles e o direcional (a conta é a de `--strip-room`, em
+ * `boot-skeleton.css`, que as formas de espera também usam). O vão da coluna já está de um lado; a margem tira o do outro.
+ * O aviso não ocupa lugar: fica por cima do cabeçalho (`tv-page.notice.css`).
  */
 .notice-room {
   flex: none;
-  height: calc(var(--tap) + var(--space-1) + 2 * var(--space-2) - 2 * var(--tv-gap));
+  height: var(--strip-room);
+  margin-top: calc(-1 * var(--tv-gap));
 }
 
 /*
@@ -145,15 +149,15 @@
   .tv[data-pills='row'] {
     --tv-pills-min: 0px;
   }
+  /* Os atalhos ficam no meio da coluna da direita: não há vão a dividir. */
+  .notice-room {
+    display: none;
+  }
 }
 
 /* Celular deitado: pouca altura, então o controle cede um pouco do mínimo (o cabeçalho segue numa linha só). */
 @media (min-aspect-ratio: 6/5) and (max-height: 500px) {
   :host {
     --tv-min: 300px;
-  }
-  /* O aviso fica por cima do nome da TV, no cabeçalho. */
-  .notice-room {
-    display: none;
   }
 }

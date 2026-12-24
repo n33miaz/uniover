@@ -81,7 +81,7 @@ const CASES: readonly {
 
 for (const width of [320, 390]) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`cada aviso cabe em uma linha, com respiro, sem mexer no controle (${width} px, ${scheme})`, async ({
+    test(`cada aviso cabe inteiro por cima do cabeçalho, sem mexer no controle (${width} px, ${scheme})`, async ({
       page,
     }, info) => {
       await page.setViewportSize({ width, height: 664 });
@@ -90,6 +90,8 @@ for (const width of [320, 390]) {
       const control = page.locator('app-tv-control');
       const quiet = (await control.boundingBox())!;
       const head = (await page.locator('.head').boundingBox())!;
+      const back = (await page.locator('.head .back').boundingBox())!;
+      const power = (await page.locator('.head .power').boundingBox())!;
 
       for (const { label, button, raise } of CASES) {
         await raise(page);
@@ -99,15 +101,21 @@ for (const width of [320, 390]) {
           .evaluate((el) => {
             const range = document.createRange();
             range.selectNodeContents(el);
-            return { lines: range.getClientRects().length, cut: el.scrollWidth - el.clientWidth };
+            const { height } = range.getBoundingClientRect();
+            return {
+              lines: Math.round(height / parseFloat(getComputedStyle(el).lineHeight)),
+              cut: Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight),
+            };
           });
-        expect(text, label).toEqual({ lines: 1, cut: 0 });
+        expect(text.lines, label).toBeLessThanOrEqual(2);
+        expect(text.cut, label).toBeLessThanOrEqual(0);
 
         const box = (await line(page).boundingBox())!;
-        expect(box.y - (head.y + head.height), label).toBeCloseTo(8, 0);
-        expect(quiet.y - (box.y + box.height), label).toBeCloseTo(8, 0);
-        expect(box.x, label).toBeGreaterThanOrEqual(16);
-        expect(box.x + box.width, label).toBeLessThanOrEqual(width - 16);
+        // Na altura do cabeçalho, entre o voltar e o desligar, e sem tocar nos atalhos.
+        expect(box.y + box.height / 2, label).toBeCloseTo(head.y + head.height / 2, 0);
+        expect(box.y + box.height, label).toBeLessThanOrEqual(quiet.y);
+        expect(box.x, label).toBeGreaterThanOrEqual(back.x + back.width);
+        expect(box.x + box.width, label).toBeLessThanOrEqual(power.x);
         expect(await control.boundingBox(), label).toEqual(quiet);
 
         const buttons = line(page).getByRole('button');
@@ -131,7 +139,7 @@ for (const width of [320, 390]) {
           page,
           `test-results/tv-notice-line/${width}-${scheme}-${CASES.findIndex((c) => c.label === label)}-${info.project.name}.png`,
         );
-        // De volta ao começo: o aviso sai e o lugar dele fica.
+        // De volta ao começo: o aviso sai e nada se mexe.
         await send(page, { adbPermission: 'granted' });
         await expect(line(page), label).toHaveCount(0);
         expect(await control.boundingBox(), label).toEqual(quiet);
@@ -162,8 +170,8 @@ test('"Falha ao Conectar" com dois botões também cabe em 320 px', async ({ pag
   await raiseFailureWithTwoButtons(page);
   const cut = await line(page)
     .locator('.label')
-    .evaluate((el) => el.scrollWidth - el.clientWidth);
-  expect(cut).toBe(0);
+    .evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight));
+  expect(cut).toBeLessThanOrEqual(0);
 });
 
 /** Um pouco acima da largura de "Falha ao Conectar" em DejaVu Sans Bold, uma letra de sistema larga, a 15,2 px. */
@@ -178,13 +186,17 @@ test('com uma letra de sistema larga os dois botões ainda deixam o texto inteir
     const label = notice.querySelector<HTMLElement>('.label')!;
     const range = document.createRange();
     range.selectNodeContents(label);
-    const missing = wide - range.getBoundingClientRect().width;
+    // A largura numa linha só, e a da letra larga no tamanho que o aviso usa aqui (a medida é a de 15,2 px).
+    label.style.whiteSpace = 'nowrap';
+    const size = parseFloat(getComputedStyle(label).fontSize);
+    const missing = (wide * size) / 15.2 - range.getBoundingClientRect().width;
+    label.style.whiteSpace = '';
     const spacing = `${Math.max(0, missing / label.textContent!.length)}px`;
     label.style.letterSpacing = spacing;
     notice.querySelector<HTMLElement>('.act')!.style.letterSpacing = spacing;
-    return label.scrollWidth - label.clientWidth;
+    return Math.max(label.scrollWidth - label.clientWidth, label.scrollHeight - label.clientHeight);
   }, WIDE_LABEL_PX);
-  expect(cut).toBe(0);
+  expect(cut).toBeLessThanOrEqual(0);
   for (const button of await line(page).getByRole('button').all()) {
     const target = (await button.boundingBox())!;
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);

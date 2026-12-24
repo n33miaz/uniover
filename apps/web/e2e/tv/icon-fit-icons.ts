@@ -140,6 +140,12 @@ export function tealBannerIcon(width = 320, height = 180): Buffer {
   });
 }
 
+/** Banner 16:9 azul chapado com um disco branco perto da borda direita, fora do quadrado do meio. */
+export const sideDrawingBanner = (width = 320, height = 180): Buffer =>
+  encodePng(width, height, (x, y) =>
+    over([30, 90, 220, 255], [255, 255, 255], cover(Math.hypot(x - 250, y - height / 2) - 40)),
+  );
+
 /** Cada ícone sintético, com o que se espera do ajuste: `trimmed` (a margem própria é aparada) e `own` (cor própria até a borda). */
 export interface FitCase {
   readonly name: string;

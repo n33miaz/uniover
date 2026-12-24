@@ -280,6 +280,21 @@ describe('AppIcon', () => {
       expect(image()!.style.transform).toBe('scale(1.333) translate(-12.5%, -12.5%)');
     });
 
+    it('shows a long image in full when its drawing does not fit the middle square', () => {
+      const data = new Uint8ClampedArray(114 * 64 * 4);
+      for (let i = 0; i < 114 * 64; i++) data.set([30, 120, 200, 255], i * 4);
+      for (let y = 24; y < 40; y++) {
+        for (let x = 8; x < 106; x++) data.set([255, 255, 255, 255], (y * 114 + x) * 4);
+      }
+      withReader(() => ({ data, width: 114, height: 64 }));
+      show(makeShortcut(1, { iconDataUri: pngIcon(114, 64) }));
+      expect(host.classList.contains('whole')).toBe(false);
+      loaded();
+      expect(host.classList.contains('whole')).toBe(true);
+      expect(host.style.getPropertyValue('--tile-pad')).toBe('0px');
+      expect(image()!.style.transform).toBe('');
+    });
+
     it('with `whole`, the letter tile and the system app stay as they are', () => {
       show(makeShortcut(1, { customLabel: 'Sala', iconDataUri: null }));
       fixture.componentRef.setInput('whole', true);
