@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.ClientEvents;
 
 namespace UniOver.Modules.Devices.Tests.ClientEvents;
@@ -57,7 +58,24 @@ public sealed class ClientEventValidatorTests
     }
 
     [Theory]
+    [InlineData("client-error", "TypeError:chunk-AB12CD34.js:1:20345")]
+    [InlineData("csp-violation", "script-src-elem")]
+    [InlineData("csp-violation", "require-trusted-types-for:nk-AB12CD34.js:1:20345")]
+    public void AKindWithThePlaceInTheCodeIsAccepted_AndFitsTheColumns(string kind, string code)
+    {
+        var valid = ClientEventValidator.Validate(Item(kind: kind, module: "app", code: code));
+
+        valid.Should().NotBeNull();
+        valid!.Kind.Should().Be(kind);
+        valid.Code.Should().Be(code);
+        kind.Length.Should().BeLessThanOrEqualTo(ClientEvent.KindMax);
+        code.Length.Should().BeLessThanOrEqualTo(ClientEvent.CodeMax);
+    }
+
+    [Theory]
     [InlineData("kind", "outro")]
+    [InlineData("kind", "csp-report")]
+    [InlineData("kind", "CSP-VIOLATION")]
     [InlineData("kind", null)]
     [InlineData("module", "financeiro")]
     [InlineData("module", null)]

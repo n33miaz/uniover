@@ -69,7 +69,7 @@ internal sealed record ClientEventsBody(IReadOnlyList<ClientEventItem>? Events);
 /// </summary>
 internal static partial class ClientEventValidator
 {
-    private static readonly HashSet<string> Kinds = new(StringComparer.Ordinal) { "client-error", "http-failure", "command-failure", "command-slow" };
+    private static readonly HashSet<string> Kinds = new(StringComparer.Ordinal) { "client-error", "http-failure", "command-failure", "command-slow", "csp-violation" };
     private static readonly HashSet<string> Modules = new(StringComparer.Ordinal) { "tv", "pc", "training", "app" };
     private static readonly HashSet<string> Transports = new(StringComparer.Ordinal) { "cloud", "direct" };
     private static readonly HashSet<string> Visibilities = new(StringComparer.Ordinal) { "visible", "hidden" };

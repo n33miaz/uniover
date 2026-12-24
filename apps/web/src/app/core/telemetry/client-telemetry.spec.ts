@@ -28,6 +28,31 @@ function jwtOf(sub: string): string {
   return `${part({ alg: 'none' })}.${part({ sub })}.assinatura`;
 }
 
+/** Um erro cuja pilha aponta para um arquivo do próprio app. */
+function errorAt(file: string, name = 'TypeError', position = '1:20345'): Error {
+  const error = new Error('senha=1234');
+  error.name = name;
+  error.stack = `${name}: senha=1234\n    at x (${window.location.origin}/${file}:${position})`;
+  return error;
+}
+
+/** O evento do navegador; o ambiente de teste não tem `SecurityPolicyViolationEvent`. */
+function violate(fields: Partial<SecurityPolicyViolationEvent> = {}): void {
+  const event = new Event('securitypolicyviolation', { bubbles: true });
+  document.dispatchEvent(
+    Object.assign(event, {
+      effectiveDirective: 'script-src-elem',
+      disposition: 'enforce',
+      blockedURI: 'https://bloqueado.exemplo/segredo.js?token=abc',
+      sample: 'amostra-do-codigo',
+      sourceFile: `${window.location.origin}/chunk-AB12CD34.js`,
+      lineNumber: 1,
+      columnNumber: 20345,
+      ...fields,
+    }),
+  );
+}
+
 function signIn(account: string, expiresInSeconds = 600) {
   const session = TestBed.inject(SessionState);
   session.setToken(jwtOf(account), expiresInSeconds);
@@ -53,11 +78,20 @@ const baseConfig: TelemetryConfig = {
   retryMs: 60_000,
   dedupeMs: 30_000,
   sessionMax: 100,
-  sampling: { 'client-error': 1, 'http-failure': 1, 'command-failure': 1, 'command-slow': 1 },
+  earlyMax: 5,
+  cspMax: 5,
+  sampling: {
+    'client-error': 1,
+    'http-failure': 1,
+    'command-failure': 1,
+    'command-slow': 1,
+    'csp-violation': 1,
+  },
   random: () => 0,
 };
 
-function setup(overrides: Partial<TelemetryConfig> = {}, account = A) {
+/** `null` abre o app sem conta conhecida (a tela de entrada). */
+function setup(overrides: Partial<TelemetryConfig> = {}, account: string | null = A) {
   TestBed.configureTestingModule({
     providers: [
       provideHttpClient(),
@@ -65,7 +99,9 @@ function setup(overrides: Partial<TelemetryConfig> = {}, account = A) {
       { provide: TELEMETRY_CONFIG, useValue: { ...baseConfig, ...overrides } },
     ],
   });
-  signIn(account);
+  // Sem a dica da última sessão, que daria uma conta conhecida desde a partida.
+  if (account === null) window.localStorage.removeItem('uniover.account-id');
+  else signIn(account);
   return {
     telemetry: TestBed.inject(ClientTelemetry),
     backend: TestBed.inject(HttpTestingController),
@@ -133,7 +169,7 @@ describe('ClientTelemetry', () => {
 
   it('samples by kind', () => {
     const { telemetry } = setup({
-      sampling: { 'client-error': 1, 'http-failure': 0.5, 'command-failure': 1, 'command-slow': 1 },
+      sampling: { ...baseConfig.sampling, 'http-failure': 0.5 },
       random: () => 0.7,
     });
     telemetry.record({ kind: 'http-failure', module: 'tv', code: 'network', status: 0 });
@@ -305,11 +341,12 @@ describe('ClientTelemetry', () => {
       request.flush(null, { status: 204, statusText: 'ok' });
     });
 
-    it('without a known account nothing is stored (there is nobody to attribute it to)', () => {
+    it('without a known account nothing is stored on the device nor waits to be sent', () => {
       const { telemetry } = setup();
       TestBed.inject(SessionState).clear('anonymous');
       telemetry.record({ kind: 'client-error', code: 'Error' });
       expect(telemetry.pending).toBe(0);
+      expect(stored(A)).toEqual([]);
     });
 
     it('does not send while the session in use is not the account that owns the queue', async () => {
@@ -386,6 +423,167 @@ describe('ClientTelemetry', () => {
       setup();
       expect(window.localStorage.getItem(LEGACY_KEY)).toBeNull();
     });
+  });
+
+  describe('before an account is known', () => {
+    const codesOf = (body: unknown) =>
+      (body as { events: { code: string }[] }).events.map((event) => event.code);
+
+    it('sends an early error once someone signs in on the same page', async () => {
+      const { telemetry, backend } = setup({}, null);
+      telemetry.recordError(errorAt('chunk-AB12CD34.js'));
+      await vi.advanceTimersByTimeAsync(70_000);
+      backend.expectNone(CLIENT_EVENTS_PATH);
+
+      signIn(A);
+      TestBed.tick();
+      expect(stored(A).map((item) => item.account)).toEqual([A]);
+      await vi.advanceTimersByTimeAsync(8_100);
+
+      const request = backend.expectOne(CLIENT_EVENTS_PATH);
+      expect(request.request.headers.get('Authorization')).toBe(`Bearer ${jwtOf(A)}`);
+      expect(codesOf(request.request.body)).toEqual(['TypeError:chunk-AB12CD34.js:1:20345']);
+      request.flush(null, { status: 204, statusText: 'ok' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(telemetry.pending).toBe(0);
+    });
+
+    it('keeps the early records only in memory', () => {
+      const { telemetry } = setup({}, null);
+      const local = JSON.stringify(window.localStorage);
+      const session = JSON.stringify(window.sessionStorage);
+      telemetry.recordError(errorAt('chunk-AB12CD34.js'));
+      violate();
+      expect(JSON.stringify(window.localStorage)).toBe(local);
+      expect(JSON.stringify(window.sessionStorage)).toBe(session);
+    });
+
+    it('a reload before the sign-in leaves nothing to send', async () => {
+      const { telemetry } = setup({}, null);
+      telemetry.recordError(errorAt('chunk-AB12CD34.js'));
+
+      TestBed.resetTestingModule();
+      const { telemetry: reloaded, backend } = setup({}, A);
+      await vi.advanceTimersByTimeAsync(70_000);
+
+      expect(reloaded.pending).toBe(0);
+      backend.expectNone(CLIENT_EVENTS_PATH);
+    });
+
+    it('an account change discards the early records the first account took', async () => {
+      const { telemetry, backend } = setup({}, null);
+      telemetry.recordError(errorAt('chunk-AB12CD34.js'));
+      signIn(A);
+      TestBed.tick();
+      expect(telemetry.pending).toBe(1);
+
+      TestBed.inject(SessionState).clear('anonymous');
+      TestBed.tick();
+      signIn(B);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(70_000);
+
+      expect(telemetry.pending).toBe(0);
+      expect(stored(B)).toEqual([]);
+      backend.expectNone(CLIENT_EVENTS_PATH);
+    });
+
+    it('keeps the newest five, after what the account already had waiting', () => {
+      const event = { id: 'a', at: '2026-11-10T10:00:00Z', kind: 'client-error', code: 'antes' };
+      window.localStorage.setItem(keyOf(A), JSON.stringify([{ account: A, event }]));
+      const { telemetry } = setup({}, null);
+      for (let i = 0; i < 7; i++) telemetry.record({ kind: 'client-error', code: `c${i}` });
+
+      signIn(A);
+      expect(telemetry.pending).toBe(6);
+      expect(stored(A).map((item) => item.event['code'])).toEqual([
+        'antes',
+        'c2',
+        'c3',
+        'c4',
+        'c5',
+        'c6',
+      ]);
+    });
+  });
+
+  describe('content security policy reports', () => {
+    it('becomes one record with the directive and the place, never the address nor the sample', async () => {
+      const { backend } = setup();
+      violate();
+      await vi.advanceTimersByTimeAsync(8_100);
+      const request = backend.expectOne(CLIENT_EVENTS_PATH);
+      const { events } = request.request.body as { events: Record<string, unknown>[] };
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        kind: 'csp-violation',
+        module: 'app',
+        code: 'script-src-elem:chunk-AB12CD34.js:1:20345',
+      });
+      const raw = JSON.stringify(events);
+      for (const secret of ['bloqueado', 'segredo', 'token', 'amostra']) {
+        expect(raw).not.toContain(secret);
+      }
+      request.flush(null, { status: 204, statusText: 'ok' });
+    });
+
+    it('treats a report-only policy the same way, and fits the longest directive', () => {
+      setup();
+      violate({ disposition: 'report', effectiveDirective: 'require-trusted-types-for' });
+      expect(stored().map((item) => item.event['code'])).toEqual([
+        'require-trusted-types-for:nk-AB12CD34.js:1:20345',
+      ]);
+    });
+
+    it('sends only the directive when the place is not a file of the app', () => {
+      setup();
+      violate({ sourceFile: 'chrome-extension://abcdef/content.js' });
+      violate({ effectiveDirective: 'img-src', sourceFile: null as unknown as string });
+      expect(stored().map((item) => item.event['code'])).toEqual(['script-src-elem', 'img-src']);
+    });
+
+    it('counts each directive once in the window, wherever it came from', async () => {
+      const { telemetry } = setup();
+      violate();
+      violate({ lineNumber: 7 });
+      expect(telemetry.pending).toBe(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      violate({ effectiveDirective: 'img-src' });
+      expect(telemetry.pending).toBe(2);
+    });
+
+    it('stops at the cap of the visit, and other kinds still count', () => {
+      const { telemetry } = setup({ dedupeMs: 0, cspMax: 2 });
+      for (let i = 0; i < 6; i++) violate();
+      expect(telemetry.pending).toBe(2);
+      telemetry.record({ kind: 'client-error', code: 'Error' });
+      expect(telemetry.pending).toBe(3);
+    });
+
+    it('stops listening when the app goes away', () => {
+      const { telemetry } = setup();
+      const record = vi.spyOn(telemetry, 'record');
+      TestBed.resetTestingModule();
+      violate();
+      expect(record).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a 400 drops only the refused batch, once, and the next one still goes out', async () => {
+    const { telemetry, backend } = setup({ batchMax: 1 });
+    violate();
+    telemetry.record({ kind: 'client-error', code: 'depois' });
+    await vi.advanceTimersByTimeAsync(8_100);
+    backend.expectOne(CLIENT_EVENTS_PATH).flush('x', { status: 400, statusText: 'inválido' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(telemetry.pending).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(60_100);
+    const next = backend.expectOne(CLIENT_EVENTS_PATH);
+    expect((next.request.body as { events: { code: string }[] }).events[0].code).toBe('depois');
+    next.flush(null, { status: 204, statusText: 'ok' });
+    await vi.advanceTimersByTimeAsync(120_000);
+    backend.expectNone(CLIENT_EVENTS_PATH);
   });
 
   it('never leaves a message, a stack or a query string in what is sent', async () => {
