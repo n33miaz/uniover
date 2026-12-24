@@ -1,12 +1,14 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, TimeoutError, catchError, firstValueFrom, throwError, timeout } from 'rxjs';
-import { networkProblem, problemOf } from '../../core/auth/api-problem';
+import { ApiProblem, networkProblem, problemOf } from '../../core/auth/api-problem';
+import { AUTH_CONFIG, AuthService } from '../../core/auth/auth.service';
 import { APP_CONFIG } from '../../core/config/app-config';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { ResumeGrace } from '../../core/connectivity/resume-grace';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
 import { AccountScope } from '../../core/session/account-scope';
+import { SessionState } from '../../core/session/session-state';
 import { SHOPPING_DB_FACTORY } from './shopping-db';
 import type { PendingOperation } from './shopping-model';
 import {
@@ -106,31 +108,66 @@ function withDeadline<T>(request: Observable<T>): Promise<T> {
   );
 }
 
-/** A conversa com a API: o lote de operações, o feed e o preço da última vez. */
-export function httpShoppingTransport(http: HttpClient): ShoppingTransport {
+/**
+ * O token da conta dona do banco, ou `null` se não há um dela (outra conta entrou noutra aba, a sessão acabou). `fresh`:
+ * o servidor recusou o token que foi, e vale pedir outro.
+ */
+export type AccountBearer = (fresh: boolean) => Promise<string | null>;
+
+/**
+ * O pedido com o token da conta dona do banco, como a fila do Treino (`HttpClientQueueTransport`): o `Authorization` é
+ * posto aqui, e o interceptador de autenticação só o deixa passar. Sem token desta conta nada sai, e o envio conta como
+ * sessão a confirmar (a fila espera). Um 401 tem uma renovação e uma repetição, como no interceptador, só com esta conta.
+ */
+async function asAccount<T>(
+  bearer: AccountBearer,
+  request: (headers: { readonly Authorization: string }) => Observable<T>,
+): Promise<T> {
+  const token = await bearer(false);
+  if (token === null) throw new ApiProblem(401, 'unauthenticated', 'Sessão inválida ou expirada.');
+  try {
+    return await withDeadline(request({ Authorization: `Bearer ${token}` }));
+  } catch (error) {
+    if (!(error instanceof HttpErrorResponse) || error.status !== 401) throw error;
+    const fresh = await bearer(true);
+    if (fresh === null) throw error;
+    return withDeadline(request({ Authorization: `Bearer ${fresh}` }));
+  }
+}
+
+/** A conversa com a API: o lote de operações, o feed e o preço da última vez, sempre com o token da conta do banco. */
+export function httpShoppingTransport(http: HttpClient, bearer: AccountBearer): ShoppingTransport {
   return {
     send: (operations: readonly PendingOperation[]) =>
-      withDeadline(
-        http.post<OperationResult[]>(`${BASE}/operations`, {
-          // A hora do envio, no mesmo relógio de `at`: o servidor desconta a diferença entre os dois relógios, então um
-          // aparelho com a hora errada não perde (nem ganha) a disputa entre dois preços.
-          sentAt: new Date().toISOString(),
-          operations: operations.map((operation) => ({
-            operationId: operation.id,
-            kind: operation.kind,
-            id: operation.entityId,
-            purchaseId: operation.purchaseId ?? null,
-            body: operation.body,
-            // Quando a pessoa fez a mudança: entre dois preços digitados sem sinal, o servidor fica com o mais recente.
-            at: new Date(operation.createdAt).toISOString(),
-          })),
-        }),
+      asAccount(bearer, (headers) =>
+        http.post<OperationResult[]>(
+          `${BASE}/operations`,
+          {
+            // A hora do envio, no mesmo relógio de `at`: o servidor desconta a diferença entre os dois relógios, então um
+            // aparelho com a hora errada não perde (nem ganha) a disputa entre dois preços.
+            sentAt: new Date().toISOString(),
+            operations: operations.map((operation) => ({
+              operationId: operation.id,
+              kind: operation.kind,
+              id: operation.entityId,
+              purchaseId: operation.purchaseId ?? null,
+              body: operation.body,
+              // Quando a pessoa fez a mudança: entre dois preços digitados sem sinal, o servidor fica com o mais recente.
+              at: new Date(operation.createdAt).toISOString(),
+            })),
+          },
+          { headers },
+        ),
       ),
     changes: (after: number) =>
-      withDeadline(http.get<ChangesPage>(`${BASE}/changes`, { params: { after } })),
+      asAccount(bearer, (headers) =>
+        http.get<ChangesPage>(`${BASE}/changes`, { params: { after }, headers }),
+      ),
     lastPrice: async (productId: string) => {
-      const found = await withDeadline(
-        http.get<{ unitPrice: number } | null>(`${BASE}/products/${productId}/last-price`),
+      const found = await asAccount(bearer, (headers) =>
+        http.get<{ unitPrice: number } | null>(`${BASE}/products/${productId}/last-price`, {
+          headers,
+        }),
       );
       return found?.unitPrice ?? null;
     },
@@ -148,6 +185,9 @@ export function httpShoppingTransport(http: HttpClient): ShoppingTransport {
 export class ShoppingSession {
   private readonly http = inject(HttpClient);
   private readonly account = inject(AccountScope);
+  private readonly session = inject(SessionState);
+  private readonly auth = inject(AuthService);
+  private readonly minLeadMs = inject(AUTH_CONFIG).minLeadMs;
   private readonly openDb = inject(SHOPPING_DB_FACTORY);
   /** O "tem rede" do app, que não cai pelo "offline" de um instante que o navegador diz logo ao voltar. */
   private readonly connectivity = inject(ConnectivityService);
@@ -248,6 +288,17 @@ export class ShoppingSession {
     return true;
   }
 
+  /** O token da conta, renovado se preciso; `null` se o que há é de outra conta (ver `HttpClientQueueTransport`). */
+  private async bearer(accountId: string, fresh: boolean): Promise<string | null> {
+    if (fresh) await this.auth.renew();
+    else {
+      const token = this.session.bearerOf(accountId, Date.now() + this.minLeadMs);
+      if (token !== null) return token;
+      await this.auth.accessToken();
+    }
+    return this.session.bearerOf(accountId);
+  }
+
   /** Tenta abrir de novo o banco da conta em uso, depois de uma falha. */
   retry(): void {
     if (this.accountId !== null) void this.open(this.accountId);
@@ -268,7 +319,8 @@ export class ShoppingSession {
 
     let store: ShoppingStore | null = null;
     try {
-      store = new ShoppingStore(this.openDb(accountId), httpShoppingTransport(this.http), {
+      const transport = httpShoppingTransport(this.http, (fresh) => this.bearer(accountId, fresh));
+      store = new ShoppingStore(this.openDb(accountId), transport, {
         online: () => this.connectivity.online(),
         canSend: () => this.account.isSessionOf(accountId),
         now: () => Date.now(),
