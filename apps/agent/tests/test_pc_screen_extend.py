@@ -98,7 +98,9 @@ class Room:
 
 @pytest.fixture
 async def room() -> AsyncIterator[Room]:
-    made = Room(DirectSettings(tick_seconds=0.001, api_grace_seconds=0.3, reconcile_seconds=0.3))
+    # A carência da API corre em tempo real e os prazos da tela no relógio do teste: ela não pode
+    # acabar dentro de um teste.
+    made = Room(DirectSettings(tick_seconds=0.001, api_grace_seconds=30, reconcile_seconds=0.3))
     await made.start()
     try:
         yield made
@@ -235,11 +237,15 @@ async def test_an_api_drop_does_not_stretch_the_limit(room: Room) -> None:
     assert room.lab.service.authenticated
 
 
-async def test_an_api_that_does_not_come_back_ends_the_screen_with_the_channel(room: Room) -> None:
-    room.lab.service.api_disconnected()
-    await asyncio.sleep(0.5)
-    assert room.screens[0].stopped.is_set()
-    assert not room.lab.service.authenticated
+async def test_an_api_that_does_not_come_back_ends_the_screen_with_the_channel() -> None:
+    room = Room(DirectSettings(tick_seconds=0.001, api_grace_seconds=0.3))
+    await room.start()
+    try:
+        room.lab.service.api_disconnected()
+        await asyncio.wait_for(room.screens[0].stopped.wait(), 5)
+        assert not room.lab.service.authenticated
+    finally:
+        await room.lab.aclose()
 
 
 async def test_the_offer_of_a_previous_page_still_replaces_the_session(room: Room) -> None:
