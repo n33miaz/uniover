@@ -230,6 +230,8 @@ describe('describeTarget', () => {
     'pc_clipboard_read_failed',
     'pc_clipboard_write_failed',
     'pc_app_launch_failed',
+    'pc_wake',
+    'pc_wake_failed',
     'presence_token_issued',
     'presence_token_revoked',
     'pc_direct_opened',

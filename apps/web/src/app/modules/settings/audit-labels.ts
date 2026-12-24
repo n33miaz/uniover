@@ -113,6 +113,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pc-clipboard-write:Texto enviado à área de transferência do PC`;
     case 'pc_app_launch':
       return $localize`:@@settings.audit.action.pc-app-launch:App aberto no PC`;
+    case 'pc_wake':
+      return $localize`:@@settings.audit.action.pc-wake:Pedido para ligar o PC enviado`;
     case 'pc_lock_failed':
       return $localize`:@@settings.audit.action.pc-lock-failed:Bloqueio do PC falhou`;
     case 'pc_sleep_failed':
@@ -135,6 +137,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pc-clipboard-write-failed:Envio à área de transferência do PC falhou`;
     case 'pc_app_launch_failed':
       return $localize`:@@settings.audit.action.pc-app-launch-failed:Abertura de app no PC falhou`;
+    case 'pc_wake_failed':
+      return $localize`:@@settings.audit.action.pc-wake-failed:Pedido para ligar o PC falhou`;
     case 'presence_token_issued':
       return $localize`:@@settings.audit.action.presence-token-issued:Serviço de presença do PC ativado`;
     case 'presence_token_revoked':
@@ -460,6 +464,7 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pc_shutdown':
     case 'pc_shutdown_cancelled':
     case 'pc_app_launch':
+    case 'pc_wake':
     case 'pc_restart':
     case 'pc_logoff':
     case 'pc_hibernate':
@@ -477,6 +482,7 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pc_clipboard_read_failed':
     case 'pc_clipboard_write_failed':
     case 'pc_app_launch_failed':
+    case 'pc_wake_failed':
     case 'presence_token_issued':
     case 'presence_token_revoked':
     case 'pc_direct_opened':

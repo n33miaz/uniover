@@ -86,6 +86,9 @@ public static class RateLimitPolicies
     /// <summary>Energia e favoritos do PC (bloquear, suspender, desligar, abrir programa): por conta e baixo, pois cada pedido age no PC de alguém.</summary>
     public const string PcPower = "pc-power";
 
+    /// <summary>Waking a PC through another one: per account and per hour (ADR 0027), since each request makes someone's PC send a packet.</summary>
+    public const string PcWake = "pc-wake";
+
     /// <summary>
     /// Baliza de partida do agente (anônima, grava uma linha no banco): por IP. O teto cobre uma partida (umas cinco etapas) mais a fila
     /// em disco que o agente descarrega depois, e dois PCs atrás do mesmo IP; o limite por agente fica no módulo.
@@ -98,7 +101,7 @@ public static class RateLimitPolicies
     /// </summary>
     public const string ClientEvents = "client-events";
 
-    internal static readonly string[] All = [Login, Refresh, Pairing, Connect, AgentToken, Commands, GuestInvite, HouseholdInvite, Profile, QrStart, QrPoll, QrDecide, Maintenance, HealthReady, Capacity, Siri, PcPointer, PcInput, PcKeyRelease, PcPower, PcRtc, Beacon, ClientEvents];
+    internal static readonly string[] All = [Login, Refresh, Pairing, Connect, AgentToken, Commands, GuestInvite, HouseholdInvite, Profile, QrStart, QrPoll, QrDecide, Maintenance, HealthReady, Capacity, Siri, PcPointer, PcInput, PcKeyRelease, PcPower, PcWake, PcRtc, Beacon, ClientEvents];
 }
 
 /// <summary>Uma política configurável em <c>RateLimiting:&lt;política&gt;</c>.</summary>
@@ -138,6 +141,7 @@ public static class RateLimitingExtensions
         [RateLimitPolicies.PcInput] = new() { Permitted = 600, WindowSeconds = 60, Partition = "user" },
         [RateLimitPolicies.PcKeyRelease] = new() { Permitted = 120, WindowSeconds = 60, Partition = "user" },
         [RateLimitPolicies.PcPower] = new() { Permitted = 20, WindowSeconds = 60, Partition = "user" },
+        [RateLimitPolicies.PcWake] = new() { Permitted = 10, WindowSeconds = 3600, Partition = "user" },
         [RateLimitPolicies.PcRtc] = new() { Permitted = 20, WindowSeconds = 60, Partition = "user" },
         [RateLimitPolicies.Beacon] = new() { Permitted = 30, WindowSeconds = 60, Partition = "ip" },
         [RateLimitPolicies.ClientEvents] = new() { Permitted = 12, WindowSeconds = 60, Partition = "user" },

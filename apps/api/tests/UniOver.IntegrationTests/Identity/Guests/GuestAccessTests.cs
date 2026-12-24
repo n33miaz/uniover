@@ -407,6 +407,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             (HttpMethod.Post, $"/api/v1/devices/agents/{Guid.NewGuid()}/revoke", null),
             (HttpMethod.Post, $"/api/v1/devices/agents/{Guid.NewGuid()}/logs", new { lines = 10 }),
             (HttpMethod.Post, $"/api/v1/devices/agents/{Guid.NewGuid()}/maintenance", new { action = "restart" }),
+            (HttpMethod.Post, $"/api/v1/devices/agents/{Guid.NewGuid()}/wake", new { helperId = Guid.NewGuid() }),
             (HttpMethod.Post, "/api/v1/devices/pairing/approve", new { userCode = "ABCD-EFGH" }),
             (HttpMethod.Get, "/api/v1/pc/status", null),
             (HttpMethod.Post, "/api/v1/pc/power", new { action = "LOCK" }),

@@ -125,6 +125,7 @@ public static class DevicesModule
         services.AddScoped<RemoteCareResolver>();
         services.AddScoped<AgentLogsHandler>();
         services.AddScoped<AgentMaintenanceHandler>();
+        services.AddScoped<AgentWakeHandler>();
 
         // Aprovação para agir na tela de bloqueio (ADR 0041), desligada por padrão.
         services.AddSingleton<UnlockSigningKeys>();
@@ -211,6 +212,7 @@ public static class DevicesModule
         group.MapClientEventsList();
         group.MapAgentLogs();
         group.MapAgentMaintenance();
+        group.MapAgentWake();
         var unlockKeys = endpoints.ServiceProvider.GetRequiredService<UnlockSigningKeys>();
         group.MapUnlockApproval(unlockKeys);
         group.MapUnlockTrust(unlockKeys);
