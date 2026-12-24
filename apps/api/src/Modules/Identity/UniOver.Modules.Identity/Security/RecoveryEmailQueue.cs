@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace UniOver.Modules.Identity.Security;
 
@@ -17,7 +18,8 @@ internal sealed class RecoveryEmailQueue
 }
 
 /// <summary>Entrega o link fora da requisição. Uma queda perde só o envio pendente; o link nunca é persistido em claro.</summary>
-internal sealed class RecoveryEmailWorker(RecoveryEmailQueue queue, IServiceScopeFactory scopes) : BackgroundService
+internal sealed partial class RecoveryEmailWorker(
+    RecoveryEmailQueue queue, IServiceScopeFactory scopes, ILogger<RecoveryEmailWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -27,16 +29,23 @@ internal sealed class RecoveryEmailWorker(RecoveryEmailQueue queue, IServiceScop
             {
                 using var scope = scopes.CreateScope();
                 var sender = scope.ServiceProvider.GetRequiredService<IRecoveryEmailSender>();
-                await sender.TrySendAsync(email, token, stoppingToken);
+                if (!await sender.TrySendAsync(email, token, stoppingToken)) LogNotDelivered();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // Um provedor indisponível não derruba o host. Nada do item (e-mail, token) vai para o log.
+                // Um provedor indisponível não derruba o host. Só o tipo vai para o log: a mensagem pode citar o e-mail ou o token.
+                LogFailed(error.GetType().Name);
             }
         }
     }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Recovery e-mail was not delivered.")]
+    private partial void LogNotDelivered();
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Recovery e-mail worker failed: {ErrorType}.")]
+    private partial void LogFailed(string errorType);
 }
