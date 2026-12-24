@@ -1,21 +1,17 @@
 package br.uniover.app.tv.androidtv;
 
-import br.uniover.app.tv.core.Deadline;
 import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.PinnedHandshake;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import java.io.IOException;
 import java.net.Socket;
 import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Locale;
 import javax.net.ssl.KeyManager;
-import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
 
 /**
  * TLS with a TV, whose certificate is its own. While pairing, the code of the screen covers both certificates; after that
@@ -30,47 +26,15 @@ final class PinnedTls {
 
     /** {@code pin}: the fingerprint this TV must show, or {@code null} while pairing, when the code proves it. */
     static SSLSocket over(Socket plain, TlsIdentity.Source identity, String pin, TvLimits limits) throws TvError {
-        boolean[] refused = new boolean[1];
         try {
             plain.setSoTimeout(limits.connectMs);
-            SSLContext context = SSLContext.getInstance("TLS");
-            context.init(
-                new KeyManager[] { identity.get().keyManager() },
-                new TrustManager[] {
-                    new X509TrustManager() {
-                        @Override
-                        public void checkClientTrusted(X509Certificate[] chain, String type) throws CertificateException {
-                            throw new CertificateException("not a server");
-                        }
-
-                        @Override
-                        public void checkServerTrusted(X509Certificate[] chain, String type) throws CertificateException {
-                            if (pin != null && !pin.equals(fingerprint(chain[0]))) {
-                                refused[0] = true;
-                                throw new CertificateException("not the paired TV");
-                            }
-                        }
-
-                        @Override
-                        public X509Certificate[] getAcceptedIssuers() {
-                            return new X509Certificate[0];
-                        }
-                    },
-                },
-                null
-            );
-            SSLSocket socket = (SSLSocket) context
-                .getSocketFactory()
-                .createSocket(plain, plain.getInetAddress().getHostAddress(), plain.getPort(), true);
-            try (Deadline whole = new Deadline(plain, limits.exchangeMs)) {
-                socket.startHandshake();
-            }
-            return socket;
+            KeyManager[] keys = { identity.get().keyManager() };
+            return PinnedHandshake.over(plain, keys, pin, limits.exchangeMs).socket();
+        } catch (PinnedHandshake.OtherCertificate e) {
+            Dialer.closeQuietly(plain);
+            throw new TvError(TvError.NOT_PAIRED);
         } catch (IOException e) {
             Dialer.closeQuietly(plain);
-            if (refused[0]) {
-                throw new TvError(TvError.NOT_PAIRED);
-            }
             throw new TvError(refusedByPeer(e) ? CERTIFICATE_REFUSED : TvError.UNREACHABLE);
         } catch (GeneralSecurityException | RuntimeException e) {
             Dialer.closeQuietly(plain);
@@ -101,14 +65,6 @@ final class PinnedTls {
     }
 
     static String fingerprint(X509Certificate certificate) throws CertificateException {
-        try {
-            StringBuilder text = new StringBuilder();
-            for (byte part : MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded())) {
-                text.append(String.format(Locale.ROOT, "%02x", part));
-            }
-            return text.toString();
-        } catch (GeneralSecurityException e) {
-            throw new CertificateException(e);
-        }
+        return PinnedHandshake.fingerprint(certificate);
     }
 }
