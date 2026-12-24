@@ -15,12 +15,9 @@ Regras que moldam este adaptador:
 
 import asyncio
 import logging
-import os
 import re
-import shutil
-import sys
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Final, cast
@@ -34,7 +31,6 @@ from uniover_agent.adapters.adb_authorization import (
     VERIFIED,
     AdbAuthorization,
 )
-from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.adapters.tv_adb_parsing import (
     SETTINGS_ACTIONS,
     WAKE_SETTINGS_COMMAND,
@@ -64,6 +60,7 @@ from uniover_agent.adapters.tv_adb_parsing import (
     parse_wake_settings,
     quote_for_device_shell,
 )
+from uniover_agent.adapters.tv_adb_process import Runner, locate_adb, run_process
 from uniover_agent.core.priority_lock import PriorityLock
 from uniover_agent.core.tv.prompt_lease import PromptLeases
 from uniover_agent.ports import (
@@ -86,6 +83,24 @@ from uniover_agent.ports import (
 )
 from uniover_agent.ports.tv_livre import ShellResult
 
+__all__ = [
+    "DEFAULT_CLOSE_WAIT_SECONDS",
+    "DEFAULT_KILL_SERVER_COOLDOWN_SECONDS",
+    "DEFAULT_PAIRING_POLL_SECONDS",
+    "DEFAULT_PAIRING_WATCH_SECONDS",
+    "DEFAULT_PORT",
+    "DEFAULT_PULL_TIMEOUT_SECONDS",
+    "DEFAULT_RETRY_AFTER_SECONDS",
+    "DEFAULT_SETTLE_SECONDS",
+    "DEFAULT_TIMEOUT_SECONDS",
+    "KILL_SERVER_AFTER_TIMEOUTS",
+    "LIVRE_SHELL_TIMEOUT_SECONDS",
+    "AdbTv",
+    "Runner",
+    "locate_adb",
+    "run_process",
+]
+
 _log = logging.getLogger(__name__)
 
 DEFAULT_PORT: Final = 5555
@@ -102,7 +117,6 @@ KILL_SERVER_AFTER_TIMEOUTS: Final = 3
 # Copiar um APK leva segundos (o do CineVS, 52 MB, levou ~10 s): bem mais que um comando curto.
 DEFAULT_PULL_TIMEOUT_SECONDS: Final = 120.0
 
-_ADB_EXECUTABLE: Final = "adb.exe" if sys.platform == "win32" else "adb"
 _LEANBACK: Final = "android.intent.category.LEANBACK_LAUNCHER"
 _LAUNCHER: Final = "android.intent.category.LAUNCHER"
 _HOME: Final = "android.intent.category.HOME"
@@ -165,80 +179,6 @@ _IDLE_MESSAGE: Final = "o ADB só abre conexão nova enquanto alguém usa a TV p
 _NOT_CONNECTED_MESSAGE: Final = "o ADB não está conectado, e a leitura automática não abre conexão"
 _IDENTITY_MESSAGE: Final = "não deu para confirmar qual aparelho responde aqui; peça pelo app"
 _DEVICE_MESSAGE: Final = "outro aparelho responde no endereço da TV; o ADB não se conecta a ele"
-
-Runner = Callable[[Sequence[str], float], Awaitable[AdbOutput]]
-
-
-def locate_adb(configured: str | None, base: Path | None = None) -> Path | None:
-    """Acha o `adb`: o caminho configurado, senão o `PATH`, senão os lugares conhecidos.
-
-    Os lugares conhecidos, nesta ordem: o `platform-tools` que o instalador do UniOver baixa para
-    a pasta de instalação (`tools/platform-tools`), o do Android SDK e o pacote do winget. Caminho
-    configurado que não existe **não** cai nos outros: foi uma escolha explícita errada.
-    """
-    if configured:
-        path = Path(configured)
-        return path if path.is_file() else None
-    on_path = shutil.which("adb")
-    if on_path:
-        return Path(on_path)
-    for candidate in _known_adb_places(base):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def _known_adb_places(base: Path | None) -> list[Path]:
-    places: list[Path] = []
-    root = base if base is not None else _installation_base()
-    if root is not None:
-        places.append(root / "tools" / "platform-tools" / _ADB_EXECUTABLE)
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        places.append(Path(local) / "Android" / "Sdk" / "platform-tools" / _ADB_EXECUTABLE)
-        packages = Path(local) / "Microsoft" / "WinGet" / "Packages"
-        try:
-            found = sorted(packages.glob("Google.PlatformTools_*"), reverse=True)
-        except OSError:
-            found = []
-        places.extend(folder / "platform-tools" / _ADB_EXECUTABLE for folder in found)
-    return places
-
-
-def _installation_base() -> Path | None:
-    from uniover_agent.adapters.installation import installation_base  # noqa: PLC0415
-
-    try:
-        return installation_base()
-    except OSError:
-        return None
-
-
-async def run_process(argv: Sequence[str], seconds: float) -> AdbOutput:
-    """Roda o processo sem shell e devolve a saída; tempo estourado mata e levanta `TimeoutError`.
-
-    O `adb` pode ter de subir o servidor dele na primeira chamada; o tempo vale para tudo isso.
-    """
-    # Sem janela: o `adb` não pode piscar um console a cada comando.
-    process = await exec_hidden(
-        *argv,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), seconds)
-    except BaseException:
-        # Tempo estourado ou cancelamento: não deixa o processo (nem o servidor que ele subiu)
-        # segurando os canos.
-        if process.returncode is None:
-            process.kill()
-        await asyncio.shield(process.wait())
-        raise
-    text = (
-        stdout.decode("utf-8", errors="replace") + "\n" + stderr.decode("utf-8", errors="replace")
-    )
-    return AdbOutput(process.returncode if process.returncode is not None else -1, text)
 
 
 def _is_empty_or_missing(path: Path) -> bool:
