@@ -1,0 +1,194 @@
+import { Signal, computed, inject } from '@angular/core';
+import { FULL_WIDTH_NOTICES } from '../../core/connectivity/full-width-notices';
+import { SlowCommandWatch } from '../../core/connectivity/slow-command';
+import { TvAccess } from './data/tv-access';
+import { tvShortName } from './data/tv-name';
+import { NoticeContent, TvNoticeBoard } from './data/tv-notice-board';
+import {
+  noticeButton,
+  noticeLabel,
+  otherTvButtonName,
+  otherTvDetail,
+  pairingDetail,
+  permissionOwnerDetail,
+  slowDetail,
+  toastLabel,
+} from './data/tv-notice-texts';
+import { TvPrefs } from './data/tv-prefs';
+import { TvRetry } from './data/tv-retry';
+import { TvStore } from './data/tv-store';
+
+/** What the notices need to know about the page. */
+export interface TvPageView {
+  /** O estado que apaga o controle (PC desligado, sem rede, TV ligando) em uma frase; `null` nos outros. */
+  readonly strip: Signal<string | null>;
+  readonly noPcEver: Signal<boolean>;
+  readonly unconfigured: Signal<boolean>;
+  readonly notPaired: Signal<boolean>;
+  readonly canPair: Signal<boolean>;
+  /** No panel is open: the result of an action is for the page to tell. */
+  readonly showToast: Signal<boolean>;
+  readonly openPairing: () => void;
+}
+
+/**
+ * What the TV page itself has to say on the notice line: the state of the TV, another TV that answers, the missing
+ * pairing, an action that failed and a command without an answer. `TvNoticeBoard` chooses which one shows.
+ *
+ * Created by the page, in its injection context.
+ */
+export class TvPageClaims {
+  private readonly store = inject(TvStore);
+  private readonly prefs = inject(TvPrefs);
+  private readonly access = inject(TvAccess);
+  /** A chave do aviso com o motivo dos botões apagados (TV sem resposta, falta a permissão…). */
+  private readonly notices = inject(FULL_WIDTH_NOTICES);
+  /** O "Tentar de Novo" (do aviso e das teclas com o PC desligado). */
+  private readonly tries = inject(TvRetry);
+  private readonly board = inject(TvNoticeBoard);
+  private readonly slowWatch = inject(SlowCommandWatch);
+
+  constructor(private readonly page: TvPageView) {}
+
+  /**
+   * "Tentar de Novo" para o agente fora do ar e para a leitura sem resposta: sem rede ou com o servidor acordando a tela já
+   * volta sozinha.
+   */
+  private readonly canRetry = computed(() => {
+    const status = this.store.status();
+    return (
+      status === 'agent-off' ||
+      status === 'pc-off' ||
+      status === 'unresponsive' ||
+      status === 'tv-unreachable'
+    );
+  });
+
+  /** O que falta é o "Permitir" na TV: a ação é fazer a TV mostrar o pedido, de quem controla. */
+  private readonly canAskPermission = computed(
+    () => this.store.status() === 'permission-needed' && this.access.control(),
+  );
+
+  /** O nome da TV que responde enquanto a em uso está fora, como aparece na folha de trocar de TV. */
+  private readonly otherTvName = computed(() => {
+    const tv = this.store.otherTv();
+    return tv && (this.prefs.nameOf(tv) || tvShortName(tv, this.store.tvs() ?? []));
+  });
+
+  /** What there is to say about the TV as it is now: a state that dims the remote, the reason of the dimmed buttons or nothing. */
+  private readonly stateNotice = computed<'strip' | 'reason' | null>(() => {
+    if (!this.access.view() || this.page.noPcEver() || this.page.unconfigured()) {
+      // Both need a TV to talk about.
+      return null;
+    }
+    if (this.page.strip()) return 'strip';
+    const some = this.access.control() || this.access.power() || this.access.launch();
+    return this.notices.tvReasonRow && !this.page.notPaired() && some && this.store.disabledReason()
+      ? 'reason'
+      : null;
+  });
+  /** Another TV answers while the one in use is out of reach. */
+  private readonly offeredTv = computed(() =>
+    this.access.view() && !this.page.noPcEver() && !this.page.unconfigured()
+      ? this.store.otherTv()
+      : null,
+  );
+  private stateContent(): NoticeContent | null {
+    const kind = this.stateNotice();
+    if (kind === null) return null;
+    const detail = this.store.disabledReason() ?? this.page.strip() ?? '';
+    if (kind === 'reason') return this.reasonContent(detail);
+    if (this.store.pcOff()) {
+      return {
+        level: 'action',
+        label: noticeLabel('failed'),
+        detail,
+        busy: this.tries.retrying(),
+        button: { text: noticeButton('retry'), run: () => this.tries.press() },
+      };
+    }
+    return this.store.status() === 'offline'
+      ? { level: 'error', label: noticeLabel('offline'), detail }
+      : { level: 'progress', label: noticeLabel('starting'), detail, busy: true };
+  }
+
+  private reasonContent(detail: string): NoticeContent {
+    const status = this.store.status();
+    if (status === 'permission-needed') {
+      return this.canAskPermission()
+        ? {
+            level: 'action',
+            label: noticeLabel('accept'),
+            detail,
+            button: { text: noticeButton('ask'), run: () => this.store.askPermission() },
+          }
+        : { level: 'error', label: noticeLabel('owner'), detail: permissionOwnerDetail() };
+    }
+    const silent = status === 'unresponsive' || status === 'tv-unreachable';
+    const label = noticeLabel(silent ? 'silent' : 'failed');
+    if (!this.canRetry()) return { level: 'error', label, detail };
+    const retrying = this.tries.retrying();
+    return {
+      level: 'action',
+      label,
+      detail,
+      busy: retrying,
+      button: {
+        text: noticeButton('retry'),
+        disabled: retrying,
+        run: () => void this.tries.run(),
+      },
+    };
+  }
+
+  /** Takes the page's places on the board while the page lives (call it where `inject` works). */
+  claim(): void {
+    this.board.host();
+    this.board.claim('tv-state', () => this.stateContent());
+    this.board.claim('other-tv', () => {
+      const other = this.offeredTv();
+      const name = this.otherTvName();
+      if (!other || !name) return null;
+      return {
+        level: 'action',
+        label: noticeLabel('other-tv'),
+        detail: otherTvDetail(name),
+        button: {
+          text: noticeButton('use'),
+          name: otherTvButtonName(name),
+          run: () => this.store.selectTv(other.id),
+        },
+      };
+    });
+    this.board.claim('pairing', () => {
+      if (
+        !this.access.view() ||
+        this.page.noPcEver() ||
+        this.page.unconfigured() ||
+        !this.page.notPaired()
+      ) {
+        return null;
+      }
+      const canPair = this.page.canPair();
+      return {
+        level: 'action',
+        label: noticeLabel(canPair ? 'pair' : 'owner'),
+        detail: pairingDetail(canPair),
+        button: canPair
+          ? { text: noticeButton('pair'), run: () => this.page.openPairing() }
+          : undefined,
+      };
+    });
+    this.board.claim('toast', () => {
+      const notice = this.page.showToast() ? this.store.notice() : null;
+      // What worked is already in front of the person: it is only spoken (`spoken` of the page).
+      if (notice?.kind !== 'error') return null;
+      return { level: 'error', label: noticeLabel(toastLabel(notice.text)), detail: notice.text };
+    });
+    this.board.claim('slow', () =>
+      this.slowWatch.isSlow('tv')
+        ? { level: 'error', label: noticeLabel('silent'), detail: slowDetail() }
+        : null,
+    );
+  }
+}
