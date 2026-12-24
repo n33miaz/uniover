@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import websocket
 
-from uniover_agent.adapters import tv_samsung
+from uniover_agent.adapters import tv_samsung, tv_samsung_channel
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_CLIENT_NAME,
@@ -69,7 +69,7 @@ class Tv:
             return socket
 
         monkeypatch.setattr(websocket, "create_connection", connect)
-        monkeypatch.setattr(tv_samsung, "SAMSUNG_PERMISSION_SLICE_SECONDS", 0.02, raising=False)
+        monkeypatch.setattr(tv_samsung_channel, "SAMSUNG_PERMISSION_SLICE_SECONDS", 0.02)
 
     def accept(self) -> None:
         self.granted = True

@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from uniover_agent.adapters import tv_samsung
+from uniover_agent.adapters import tv_samsung, tv_samsung_channel
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport
 from uniover_agent.adapters.tv_samsung import SamsungTvDriver
 from uniover_agent.adapters.tv_samsung_pin import SamsungPin, open_samsung_tls, same_certificate
@@ -172,7 +172,7 @@ def network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Network
     async def no_info(_host: str) -> None:
         return None
 
-    monkeypatch.setattr(tv_samsung, "open_samsung_tls", net.open)
+    monkeypatch.setattr(tv_samsung_channel, "open_samsung_tls", net.open)
     monkeypatch.setattr(tv_samsung, "fetch_samsung_info", no_info)
     yield net
     net.tv.close()
