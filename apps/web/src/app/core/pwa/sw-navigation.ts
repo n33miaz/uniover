@@ -14,9 +14,9 @@
 export const NAVIGATION_NETWORK_TIMEOUT_MS = 1_500;
 
 /** Quanto uma página que chegou depois do prazo vale para a próxima abertura do mesmo endereço. */
-export const LATE_PAGE_MAX_AGE_MS = 30_000;
+const LATE_PAGE_MAX_AGE_MS = 30_000;
 /** Quanto o worker fica de pé à espera de uma página atrasada. */
-export const LATE_PAGE_WAIT_MS = 10_000;
+const LATE_PAGE_WAIT_MS = 10_000;
 
 /** O que o handler usa do worker (o de verdade e um substituto nos testes). */
 export interface NavigationDeps {

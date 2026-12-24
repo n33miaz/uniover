@@ -5,7 +5,7 @@
  */
 
 /** Not in the precache (which holds `/`), so the worker never answers it: it always comes from the server. */
-export const FRESH_PAGE_URL = '/index.html';
+const FRESH_PAGE_URL = '/index.html';
 
 /** A `<script type="module" src>` in the HTML: without one the answer is not an app page and says nothing. */
 const MODULE_SCRIPT = /<script\b[^>]*\btype="module"/i;

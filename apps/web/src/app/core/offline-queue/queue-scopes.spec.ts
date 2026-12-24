@@ -219,7 +219,6 @@ describe('the queue of each account', () => {
       expect(await kit.queue().items()).toEqual([]);
       expect(await kit.queue().discard('x')).toBe(false);
       expect(await kit.queue().retry('x')).toBe(false);
-      expect(await kit.queue().update('x', {})).toBe(false);
       await expect(kit.queue().start()).resolves.toBeUndefined();
       await expect(kit.queue().syncNow()).resolves.toBeUndefined();
       expect(kit.queue().pendingCount()).toBe(0);

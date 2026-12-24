@@ -37,7 +37,7 @@ export const UPDATE_ACTIVATE_TIMEOUT_MS = 8_000;
 export const UPDATE_CACHE_CLEAR_TIMEOUT_MS = 3_000;
 export const UPDATE_CHECK_THROTTLE_MS = 60_000;
 /** Quanto a comparação da página aberta com a do servidor espera na entrada (o servidor pode estar acordando). */
-export const OLD_PAGE_CHECK_TIMEOUT_MS = 8_000;
+const OLD_PAGE_CHECK_TIMEOUT_MS = 8_000;
 /** Uma busca que falhou (a rede ainda não voltou quando o app é reaberto) se repete depois deste tempo, com a aba à vista. */
 export const UPDATE_CHECK_RETRY_MS = 5_000;
 /** Com a aba à vista, a busca de versão nova se repete neste intervalo (a resposta é um 304 sem corpo quando nada mudou). */
@@ -146,7 +146,7 @@ export const UPDATE_WRITES_WAIT_MS = 5_000;
 const WRITES_POLL_MS = 100;
 
 /** Por que o diálogo do toque abre: trabalho não salvo nesta aba, ou em outra aba aberta. */
-export type UpdateConfirmation = 'mine' | 'other-tab';
+type UpdateConfirmation = 'mine' | 'other-tab';
 
 /** Chaves do `sessionStorage` (por aba): a marca de atualização em curso e as guardas contra laço. */
 export const UPDATE_REFRESHING_KEY = 'uniover.update.refreshing';

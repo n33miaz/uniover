@@ -3,8 +3,8 @@ import { InstallEnvInput, isAndroid, isIos, isStandalone, readInstallEnv } from 
 /** Cabeçalho com que o app diz à API em que aparelho roda e se está aberto como app instalado. */
 export const CLIENT_ENV_HEADER = 'X-UniOver-Client-Env';
 
-export type ClientPlatform = 'iphone' | 'ipad' | 'android' | 'pc';
-export type ClientMode = 'standalone' | 'browser';
+type ClientPlatform = 'iphone' | 'ipad' | 'android' | 'pc';
+type ClientMode = 'standalone' | 'browser';
 
 /** O aparelho: o iPad (inclusive o que se apresenta como Mac) separado do iPhone, o Android e, no resto, o computador. */
 export function clientPlatform(env: InstallEnvInput): ClientPlatform {

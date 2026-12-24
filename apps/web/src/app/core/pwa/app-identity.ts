@@ -4,7 +4,7 @@ import { ScopedModuleSlug } from '../modules/module-slugs';
 /** Os apps instaláveis: o principal (`root`) e um por módulo com escopo. É o valor de `uniover_app` no `start_url`. */
 export type AppKey = 'root' | ScopedModuleSlug;
 
-export interface AppIdentity {
+interface AppIdentity {
   /** Caminho do manifest do app. */
   readonly manifest: string;
   /** O apple-touch-icon com a versão do conteúdo (`?v=`): é o endereço que o iOS grava ao adicionar à tela de início. */

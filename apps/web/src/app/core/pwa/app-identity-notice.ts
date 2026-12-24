@@ -23,7 +23,7 @@ const LAUNCH_PARAM = 'uniover_app';
 
 export type IdentityNoticePlatform = 'android' | 'ios';
 
-export interface IdentityNoticeInput {
+interface IdentityNoticeInput {
   readonly standalone: boolean;
   readonly platform: IdentityNoticePlatform | 'other';
   /** Versão principal do Chrome no Android (`null`: outro navegador). */

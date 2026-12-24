@@ -101,15 +101,6 @@ export class OfflineQueue {
     return queue.store.list();
   }
 
-  /** Edita o corpo de um item que ainda não chegou ao servidor. */
-  async update(id: string, body: unknown): Promise<boolean> {
-    const queue = this.current();
-    if (!queue) return false;
-    const updated = await queue.store.update(id, { body });
-    if (updated) void queue.engine.drain();
-    return updated !== undefined;
-  }
-
   /** Reenvia um item que o servidor recusou, com uma chave nova (o id do item muda). */
   async retry(id: string): Promise<boolean> {
     const queue = this.current();

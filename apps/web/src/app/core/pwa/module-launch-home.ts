@@ -40,7 +40,7 @@ export const MODULE_FILE_PICK_WINDOW_MS = new InjectionToken<number>('MODULE_FIL
  * conta. Ali a pessoa costuma sair para um gerenciador de senhas, um autenticador ou um bloco de notas e voltar para a mesma
  * tela (e o que ela guarda só na memória não volta).
  */
-export const MODULE_HOME_EXEMPT_ROUTES: readonly string[] = [
+const MODULE_HOME_EXEMPT_ROUTES: readonly string[] = [
   '/entrar',
   '/recuperar-senha',
   '/redefinir-senha',
@@ -51,7 +51,7 @@ export const MODULE_HOME_EXEMPT_ROUTES: readonly string[] = [
 ];
 
 /** O parâmetro que o `start_url` de cada manifest de módulo leva (`/tv/?uniover_app=tv`). */
-export const MODULE_LAUNCH_PARAM = 'uniover_app';
+const MODULE_LAUNCH_PARAM = 'uniover_app';
 /** Chave do `sessionStorage` (por janela, atravessa recargas): de qual módulo é o app instalado desta janela. */
 export const LAUNCHED_MODULE_KEY = 'uniover.launch.module';
 

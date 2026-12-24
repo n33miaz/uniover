@@ -22,7 +22,7 @@ export interface ClientsReply {
 }
 
 /** O que o worker usa para responder (o escopo do worker de verdade e um substituto nos testes). */
-export interface ClientsScope {
+interface ClientsScope {
   readonly clients: {
     matchAll(options: {
       type: 'window';
