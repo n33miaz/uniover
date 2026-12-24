@@ -156,6 +156,34 @@ def test_a_refused_task_rename_leaves_the_working_task(
     assert task["opens"].endswith('launcher.vbs"')
 
 
+@windows_only
+@pytest.mark.parametrize("spare_refused", [False, True])
+def test_a_case_rename_never_loses_the_autostart_task(
+    scheduler_tasks: SchedulerTasks,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    spare_refused: bool,
+) -> None:
+    old, root = _old_task(scheduler_tasks, tmp_path)
+    new = old.lower()
+    refused = [new, old, *([f"{new}-spare"] if spare_refused else [])]
+    monkeypatch.setenv("UNIOVER_FAKE_REFUSE_NAME", ";".join(refused))
+
+    powershell(installation.launcher_task_script(root, new, old))
+
+    # Whatever Windows refuses, one complete task still opens the launcher.
+    (task,) = _tasks_named(old) + _tasks_named(f"{new}-spare")
+    assert (task["triggers"], task["restarts"]) == (2, 999)
+    assert task["opens"].endswith('launcher.vbs"')
+
+    # The next attempt ends with the one task and no spare.
+    monkeypatch.delenv("UNIOVER_FAKE_REFUSE_NAME")
+    done = powershell(installation.launcher_task_script(root, new, old))
+    assert done.returncode == 0, done.stderr or done.stdout
+    assert [found["name"] for found in _tasks_named(old)] == [new]
+    assert _tasks_named(f"{new}-spare") == []
+
+
 def test_every_place_that_shows_the_program_uses_the_same_name() -> None:
     runner = RUNNER.read_text(encoding="utf-8")
     assert f"[string]$ProductName = '{NAME}'" in runner

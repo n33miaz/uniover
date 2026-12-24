@@ -101,8 +101,8 @@ function Register-ScheduledTask {
         throw "task already exists: $TaskName"
     }
     Assert-FakePriority $Settings
-    # Lets a test refuse one spelling of a name, with the letters compared exactly.
-    if ($env:UNIOVER_FAKE_REFUSE_NAME -and $TaskName -ceq $env:UNIOVER_FAKE_REFUSE_NAME) { throw 'refused name' }
+    # Lets a test refuse spellings of a name (split by `;`), with the letters compared exactly.
+    if ($env:UNIOVER_FAKE_REFUSE_NAME -and $TaskName -cin ($env:UNIOVER_FAKE_REFUSE_NAME -split ';')) { throw 'refused name' }
     # A name is one task whatever its letters: registering over it keeps the letters already stored.
     $stored = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($stored) { $TaskName = $stored.TaskName }
