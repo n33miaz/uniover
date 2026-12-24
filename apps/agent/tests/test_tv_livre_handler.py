@@ -16,6 +16,7 @@ from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.composition.connection import declarable_capabilities
 from uniover_agent.core import Command, EnvelopeFactory, EnvelopeGate, Handler, ResultStatus
 from uniover_agent.core.tv import livre as livre_module
+from uniover_agent.core.tv import livre_photo as photo_module
 from uniover_agent.core.tv.livre import (
     CAPABILITY,
     EXTENDED_CAPABILITY,
@@ -462,13 +463,13 @@ async def test_only_the_final_check_of_the_photo_leaves_the_event_loop(
 ) -> None:
     loop_thread = threading.get_ident()
     checked_on: list[int] = []
-    original = livre_module.is_decodable_jpeg
+    original = photo_module.is_decodable_jpeg
 
     def spy(photo: bytes) -> bool:
         checked_on.append(threading.get_ident())
         return original(photo)
 
-    monkeypatch.setattr(livre_module, "is_decodable_jpeg", spy)
+    monkeypatch.setattr(photo_module, "is_decodable_jpeg", spy)
     staging = PhotoStaging(FakeClock())
     handler = tv_livre_photo_handler(staging)
     photo = jpeg_bytes()
