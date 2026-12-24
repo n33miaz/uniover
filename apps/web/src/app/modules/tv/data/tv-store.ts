@@ -36,6 +36,7 @@ import { TvStateCache } from './tv-state-cache';
 import { TvStorePhone } from './tv-store-phone';
 import { TvStorePowerSchedule } from './tv-store-power-schedule';
 import { TvStoreShortcuts } from './tv-store-shortcuts';
+import { TvStoreStatus } from './tv-store-status';
 import { TvTransport } from './transport/tv-transport';
 import {
   TV_STREAM_EVENTS,
@@ -47,7 +48,6 @@ import {
   TvSummary,
   TvWatchdog,
   clockText,
-  dayClockText,
   parseShortcuts,
   parseState,
   parseWatchdog,
@@ -60,32 +60,7 @@ export {
   tvIconsStamp,
   tvStateCacheKey,
 } from './tv-state-cache';
-
-/**
- * Chip de estado do cabeçalho. `hibernating` é "controle dormindo": a TV não está desligada, só a sessão dorme. `loading`
- * é "ainda não sei" (sem leitura, reconectando, servidor acordando): a tela o mostra verde, como o controle pronto.
- * `unresponsive` é a leitura que passou do prazo sem resposta; `pc-off` é o computador do agente CONFIRMADO desligado
- * (fora da graça de presença da API, com o "desde quando" conhecido); `agent-off`, o agente fora sem esse detalhe.
- * `permission-needed` é o PC no ar e a TV achada, sem o "Permitir" de ninguém na tela dela.
- * `app-unpaired` e `app-only` são de uma TV da conta sem PC, que só o app alcança: este celular ainda pode parear com ela, ou
- * a página não está num app que a controle.
- * `tv-waking` é a TV ligando: o agente abre a sessão e ela ainda não respondeu (não é erro: o comando espera).
- */
-export type TvStatus =
-  | 'unconfigured'
-  | 'not-paired'
-  | 'offline'
-  | 'loading'
-  | 'unresponsive'
-  | 'pc-off'
-  | 'agent-off'
-  | 'tv-unreachable'
-  | 'permission-needed'
-  | 'hot'
-  | 'hibernating'
-  | 'tv-waking'
-  | 'app-unpaired'
-  | 'app-only';
+export { type TvStatus, appOnlyText } from './tv-store-status';
 
 export type TvLink = 'ok' | 'waking' | 'offline';
 export type TvStreamStatus = 'connecting' | 'live' | 'reconnecting';
@@ -143,11 +118,6 @@ function isUnsupportedKey(error: unknown): boolean {
   if (!(error instanceof HttpErrorResponse) || !error.error || typeof error.error !== 'object')
     return false;
   return (error.error as { agentError?: unknown }).agentError === UNSUPPORTED_KEY_CODE;
-}
-
-/** Where a TV without a PC works, for who is not there. */
-export function appOnlyText(): string {
-  return $localize`:@@tv.reason.app-only:Esta TV funciona só pelo app Android, num celular na mesma rede que ela.`;
 }
 
 /** O aviso curto da tecla que a TV não tem: diz o que fazer, nunca o código. */
@@ -286,6 +256,19 @@ export class TvStore {
       void this.fail(error, asked, undefined, retry, () => this.canEditShortcuts()),
     reorderFailed: (error, ids) => this.reportReorderFailure(error, ids),
   });
+  /** Status, whether a command can leave and why it cannot. */
+  private readonly screen = new TvStoreStatus({
+    currentAccount: this.currentAccount,
+    identified: () => this.account !== null,
+    listFirst: () => this.listFirst(),
+    link: () => this.link(),
+    state: () => this._state(),
+    notConfigured: () => this._notConfigured(),
+    agentUnavailable: () => this._agentUnavailable(),
+    readTimedOut: () => this.stateWatch.timedOut(),
+    seenAtText: () => this.seenAtText(),
+    phone: this.phone,
+  });
   readonly state = computed(() => (this.currentAccount() ? this.phone.state(this._state()) : null));
   readonly shortcuts = this.shortcutList.list;
   readonly watchdog = computed(() => (this.currentAccount() ? this._watchdog() : null));
@@ -355,11 +338,7 @@ export class TvStore {
       : null;
   });
 
-  /** "PC Desligado desde 28/10 19:24" (horário local); `null` se o servidor não sabe desde quando. */
-  readonly agentOffText = computed<string | null>(() => {
-    const since = dayClockText(this._state()?.offlineSince ?? null);
-    return since ? $localize`:@@tv.status.pc-off-since:PC Desligado desde ${since}:since:` : null;
-  });
+  readonly agentOffText = this.screen.agentOffText;
 
   readonly link = computed<TvLink>(() => {
     if (!this.connectivity.online() || this.connectivity.serverState() === 'offline')
@@ -367,124 +346,12 @@ export class TvStore {
     return this.connectivity.serverState() === 'waking' ? 'waking' : 'ok';
   });
 
-  /** A TV em uso está entre as que a API diz que ainda precisam do "Permitir". */
-  private readonly permissionMissing = computed(() => {
-    const id = this.selection.selected()?.id;
-    return id !== undefined && this.permission.pending().some((tv) => tv.tvId === id);
-  });
-
-  /** O que o último estado recebido diz (`null` se nunca chegou um); vale também sem rede, como "visto às". */
-  readonly lastKnownStatus = computed<TvStatus | null>(() => {
-    if (!this.currentAccount()) return null;
-    const state = this._state();
-    if (!state) return null;
-    if (!state.agentOnline) return 'agent-off';
-    // O agente está no ar e disse que não tem sessão com a TV: quem não alcança a TV é o PC (TV desligada, fora da rede
-    // dele ou em outra rede). Não é "computador desligado".
-    // Se a TV só espera o "Permitir" na tela dela, o que falta é isso, e não a rede.
-    if (state.connection === 'disconnected') {
-      return this.permissionMissing() ? 'permission-needed' : 'tv-unreachable';
-    }
-    if (state.connection === 'not_paired') return 'not-paired';
-    if (state.connection === 'waking') return 'tv-waking';
-    if (state.connection === 'unknown') return 'loading';
-    return state.connection === 'hibernating' ? 'hibernating' : 'hot';
-  });
-
-  /**
-   * O que a tela mostra. É otimista de propósito: o que ainda não é falha CONFIRMADA conta como pronto (`loading` e a
-   * sessão acordando saem verdes). Só viram outra coisa a falta de rede, a falta de agente configurado, o agente que a
-   * API deu como fora (`pc-off`, com o "desde quando"; `agent-off`, sem ele) e a primeira leitura que passou do prazo
-   * (`unresponsive`). O servidor acordando não prova falha nenhuma: fica verde até a resposta.
-   */
-  readonly status = computed<TvStatus>(() => {
-    if (this.phone.carries()) return 'hot';
-    if (this.link() === 'offline') return this.phone.unreachedStatus(false, true) ?? 'offline';
-    const unreached = this.phone.unreachedStatus(this._state()?.agentOnline === true);
-    if (unreached) return unreached;
-    if (this.currentAccount() && this._notConfigured()) return 'unconfigured';
-    if (this.link() === 'waking') return 'loading';
-    if (this.pcOffConfirmed()) return 'pc-off';
-    const known = this.lastKnownStatus();
-    if (known === 'agent-off' || this._agentUnavailable()) return 'agent-off';
-    if (known === null) {
-      return this.currentAccount() && this.stateWatch.timedOut() ? 'unresponsive' : 'loading';
-    }
-    // Sessão dormindo é só o controle poupando a TV: o primeiro toque acorda. Pedido do dono: verde, como ligado.
-    return known === 'hibernating' ? 'hot' : known;
-  });
-
-  /** O PC do agente está confirmado desligado: a API deu o agente como fora da graça e disse desde quando. */
-  private readonly pcOffConfirmed = computed(() => {
-    const state = this._state();
-    return this.currentAccount() && state !== null && !state.agentOnline && !!state.offlineSince;
-  });
-  /** A tela é a do PC desligado: teclas cinza e tracejadas, que só tentam de novo, e a faixa no alto. */
-  readonly pcOff = computed(() => this.status() === 'pc-off');
-
-  /**
-   * Dá para mandar comando: há rede, há agente configurado e ele não foi dado como desligado. O servidor acordando e a
-   * primeira leitura em curso NÃO bloqueiam: o toque sai e espera (a API espera o agente até 25 s).
-   */
-  readonly canSend = computed(() => {
-    if (!this.currentAccount() || this.account === null || this.listFirst()) return false;
-    if (this.phone.carries()) return true;
-    if (this.phone.only()) return this.phone.accepts();
-    if (this.link() === 'offline') return false;
-    return (
-      !this._notConfigured() &&
-      !this._agentUnavailable() &&
-      this._state()?.connection !== 'not_paired' &&
-      this._state()?.agentOnline !== false
-    );
-  });
-
-  /** Os botões respondem ao toque: mandam o comando ou, com o PC desligado, pedem para tentar de novo. */
-  readonly keysLive = computed(() => this.canSend() || this.pcOff());
-
-  /**
-   * Por que os botões estão desabilitados (sem falsa promessa); `null` quando estão ativos. A leitura sem resposta é a
-   * exceção: os botões seguem ativos, mas a linha de aviso oferece tentar de novo.
-   */
-  readonly disabledReason = computed<string | null>(() => {
-    if (this.canSend()) {
-      switch (this.status()) {
-        case 'unresponsive':
-          return $localize`:@@tv.reason.unresponsive:O controle não recebeu resposta. Tente de novo.`;
-        case 'tv-waking':
-          return $localize`:@@tv.reason.waking:TV ligando… Os botões já funcionam e esperam a TV responder.`;
-        case 'tv-unreachable':
-          return $localize`:@@tv.reason.tv-unreachable:Não alcançamos a TV`;
-        case 'permission-needed':
-          return $localize`:@@tv.reason.permission-needed:Falta escolher Permitir na tela da TV.`;
-        default:
-          return null;
-      }
-    }
-    if (this.link() === 'offline') {
-      const seen = this.seenAtText();
-      return seen
-        ? $localize`:@@tv.reason.offline-seen:Sem rede: o controle precisa de internet. Estado visto às ${seen}:time:.`
-        : $localize`:@@tv.reason.offline:Sem rede: o controle precisa de internet.`;
-    }
-    if (this.status() === 'app-only') return appOnlyText();
-    if (this.status() === 'app-unpaired') {
-      return $localize`:@@tv.reason.app-unpaired:Este celular ainda não foi pareado com esta TV.`;
-    }
-    if (this.phone.needsPermission()) {
-      return $localize`:@@tv.reason.local-network:Permita que o uniover acesse os dispositivos da rede nas configurações do celular.`;
-    }
-    if (this.phone.unread()) {
-      return $localize`:@@tv.reason.unresponsive:O controle não recebeu resposta. Tente de novo.`;
-    }
-    if (this.lastKnownStatus() === 'not-paired' || this.status() === 'not-paired') {
-      return $localize`:@@tv.reason.not-paired:A TV não está pareada.`;
-    }
-    return this.currentAccount() && this._notConfigured()
-      ? $localize`:@@tv.reason.not-configured:Nenhum computador foi configurado para controlar a TV.`
-      : (this.agentOffText() ??
-          $localize`:@@tv.reason.agent-off:O computador que controla a TV está desligado, então os botões não funcionam agora.`);
-  });
+  readonly lastKnownStatus = this.screen.lastKnownStatus;
+  readonly status = this.screen.status;
+  readonly pcOff = this.screen.pcOff;
+  readonly canSend = this.screen.canSend;
+  readonly keysLive = this.screen.keysLive;
+  readonly disabledReason = this.screen.disabledReason;
 
   /** "controle religado às HH:MM" quando o vigia consertou o serviço; `null` sem evento recente. */
   readonly watchdogNote = computed<string | null>(() => {
