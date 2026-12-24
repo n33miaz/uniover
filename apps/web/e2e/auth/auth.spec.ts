@@ -190,7 +190,7 @@ test.describe('entrada e sessão', () => {
     await expect(page).toHaveURL(/\/entrar$/);
   });
 
-  test('mensagem genérica para senha errada e contagem regressiva quando a conta bloqueia', async ({
+  test('mensagem genérica para senha errada e contagem regressiva no limite de tentativas', async ({
     page,
   }) => {
     await page.goto('/entrar');
@@ -200,8 +200,8 @@ test.describe('entrada e sessão', () => {
     await expect(alert).toBeFocused();
     await expect(page).toHaveURL(/\/entrar$/);
 
-    await signIn(page, 'bloqueado@exemplo.com', 'qualquer');
-    await expect(alert).toContainText('Conta bloqueada');
+    await signIn(page, 'limitado@exemplo.com', 'qualquer');
+    await expect(alert).toContainText('Muitas tentativas seguidas');
     // O número que anda não é lido: o que vale aqui é o formato m:ss e o botão trancado até a espera acabar.
     await expect(page.locator('.wait-time')).toHaveText(/^0:0[1-3]$/);
     await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeDisabled();

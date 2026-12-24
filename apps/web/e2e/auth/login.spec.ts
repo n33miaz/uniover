@@ -277,13 +277,15 @@ test.describe('tela de entrada: erros por tipo', () => {
     await expect(alert).toHaveText(same!);
   });
 
-  test('conta bloqueada: explica, conta a espera em m:ss e tranca o botão', async ({ page }) => {
-    await failWith(page, '/auth/login', 429, 'login-locked', { 'retry-after': '125' });
+  test('limite de tentativas: explica, conta a espera em m:ss e tranca o botão', async ({
+    page,
+  }) => {
+    await failWith(page, '/auth/login', 429, 'rate-limited', { 'retry-after': '125' });
     await openLogin(page);
     await fill(page);
     await submit(page).click();
     const alert = page.getByRole('alert');
-    await expect(alert).toContainText('Conta bloqueada');
+    await expect(alert).toContainText('Muitas tentativas seguidas');
     await expect(page.locator('.wait-time')).toHaveText(/^\d:\d{2}$/);
     // O leitor de tela ouve a espera uma vez, em palavras, e não o número andando.
     await expect(page.locator('.wait')).toHaveAttribute('aria-hidden', 'true');
@@ -291,14 +293,27 @@ test.describe('tela de entrada: erros por tipo', () => {
     await expect(submit(page)).toBeDisabled();
   });
 
-  test('limite de tentativas: mensagem própria, com contagem', async ({ page }) => {
-    await failWith(page, '/auth/login', 429, 'rate-limited', { 'retry-after': '30' });
+  test('a partir da terceira recusa seguida aconselha a esperar, sem contagem e com o botão livre', async ({
+    page,
+  }) => {
+    const advice = 'espere alguns minutos antes de tentar de novo';
     await openLogin(page);
-    await fill(page);
-    await submit(page).click();
-    await expect(page.getByRole('alert')).toContainText('Muitas tentativas seguidas');
-    await expect(page.locator('.wait-time')).toHaveText(/^\d:\d{2}$/);
-    await expect(submit(page)).toBeDisabled();
+    const alert = page.getByRole('alert');
+    for (const [address, hinted] of [
+      [OWNER.email, false],
+      ['ninguem@exemplo.com', false],
+      [OWNER.email, true],
+      ['ninguem@exemplo.com', true],
+    ] as const) {
+      await fill(page, address, 'errada');
+      const answered = page.waitForResponse('**/api/v1/identity/auth/login');
+      await submit(page).click();
+      await answered;
+      await expect(alert).toContainText('E-mail ou senha incorretos.');
+      await expect(alert).toContainText(hinted ? advice : /incorretos\.\s*$/);
+    }
+    await expect(page.locator('.wait')).toHaveCount(0);
+    await expect(submit(page)).toBeEnabled();
   });
 
   test('sem rede: avisa e deixa tentar de novo', async ({ page }) => {
@@ -405,9 +420,9 @@ test.describe('tela de entrada: acessibilidade (axe, qualquer gravidade)', () =>
       await expect(page.getByRole('alert')).toContainText('incorretos');
       await expectNoA11yViolations(page);
 
-      await failWith(page, '/auth/login', 429, 'login-locked', { 'retry-after': '40' });
+      await failWith(page, '/auth/login', 429, 'rate-limited', { 'retry-after': '40' });
       await submit(page).click();
-      await expect(page.getByRole('alert')).toContainText('Conta bloqueada');
+      await expect(page.getByRole('alert')).toContainText('Muitas tentativas seguidas');
       await expectNoA11yViolations(page);
     });
   }

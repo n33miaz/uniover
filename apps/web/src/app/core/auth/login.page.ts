@@ -2,6 +2,7 @@ import { DOCUMENT } from '@angular/common';
 import {
   Component,
   DestroyRef,
+  InjectionToken,
   Injector,
   afterNextRender,
   computed,
@@ -33,20 +34,25 @@ type LoginError =
   | 'bad-request'
   | 'network'
   | 'failed'
-  | 'locked'
   | 'rate-limited'
   | 'paused'
   | 'sign-out-pending'
   | 'factor-required'
   | 'factor-invalid';
 
+/** A partir de quantas entradas recusadas seguidas, nesta tela, o aviso também aconselha esperar. */
+export const REFUSALS_BEFORE_WAIT_HINT = new InjectionToken<number>('REFUSALS_BEFORE_WAIT_HINT', {
+  providedIn: 'root',
+  factory: () => 3,
+});
+
 /**
- * Tela de entrada. A mensagem de erro é a mesma para e-mail inexistente e senha errada (a API também não
+ * Tela de entrada. A mensagem de erro é a mesma para toda entrada recusada, com ou sem conta (a API também não
  * distingue). Depois de entrar, volta para o `next` da URL só se for um caminho relativo da própria origem.
  *
  * Validação gentil: o aviso de um campo só aparece depois de ele perder o foco ou de um envio, nunca a cada tecla,
  * e o botão nunca fica desabilitado por campo vazio (ele leva ao aviso). Só desabilita enquanto envia e durante a
- * espera de um bloqueio, que termina sozinha.
+ * espera do limite de tentativas, que termina sozinha.
  */
 @Component({
   selector: 'app-login-page',
@@ -91,7 +97,11 @@ export class LoginPage {
   protected readonly busy = signal(false);
   protected readonly error = signal<LoginError | null>(null);
 
-  /** Espera de um bloqueio da conta ou do limite de tentativas. */
+  /** Entradas recusadas em sequência nesta tela, com qualquer e-mail: a tela conta sozinha, a API não informa nada. */
+  private readonly refusals = signal(0);
+  private readonly refusalsBeforeHint = inject(REFUSALS_BEFORE_WAIT_HINT);
+
+  /** Espera do limite de tentativas por endereço. */
   private readonly wait = createCountdown();
   /** Quanto durou a espera que está correndo: dá a largura da barra e a frase para o leitor de tela. */
   protected readonly waitTotal = signal(0);
@@ -143,7 +153,9 @@ export class LoginPage {
           'bad',
           'alert-circle',
           $localize`:@@auth.login.error.invalid:E-mail ou senha incorretos.`,
-          $localize`:@@auth.login.error.invalid-detail:Confira os dados e tente de novo.`,
+          this.refusals() >= this.refusalsBeforeHint
+            ? $localize`:@@auth.login.error.invalid-wait:Depois de várias tentativas, espere alguns minutos antes de tentar de novo.`
+            : null,
         );
       case 'factor-required':
         return this.plain(
@@ -170,9 +182,8 @@ export class LoginPage {
           $localize`:@@auth.login.error.network:Sem conexão com o servidor.`,
           $localize`:@@auth.login.error.network-detail:Verifique a sua internet e tente de novo.`,
         );
-      case 'locked':
       case 'rate-limited':
-        return this.waitBanner(error);
+        return this.waitBanner();
       default:
         return this.plain(
           'warn',
@@ -238,19 +249,22 @@ export class LoginPage {
   private fail(error: unknown): void {
     const problem = error instanceof ApiProblem ? error : null;
     if (problem?.status === 429) {
-      const locked = problem.kind === 'login-locked';
-      this.error.set(locked ? 'locked' : 'rate-limited');
+      this.error.set('rate-limited');
       this.waitTotal.set(Math.max(0, Math.ceil(problem.retryAfterSeconds ?? 0)));
       this.wait.start(this.waitTotal());
     } else if (problem && isGuestPaused(problem)) {
+      this.refusals.set(0);
       this.error.set('paused');
     } else if (problem?.kind === 'second-factor-required') {
+      this.refusals.set(0);
       this.factorRequired.set(true);
       this.error.set('factor-required');
     } else if (problem?.kind === 'second-factor-invalid') {
+      this.refusals.update((count) => count + 1);
       this.factorRequired.set(true);
       this.error.set('factor-invalid');
     } else if (problem?.status === 401) {
+      this.refusals.update((count) => count + 1);
       this.error.set('invalid');
     } else if (problem?.status === 400) {
       this.error.set('bad-request');
@@ -273,10 +287,10 @@ export class LoginPage {
   }
 
   /**
-   * Bloqueio da conta e limite de tentativas: enquanto a espera corre, a faixa avisa e conta; quando ela acaba, a
+   * Limite de tentativas por endereço: enquanto a espera corre, a faixa avisa e conta; quando ela acaba, a
    * mesma faixa vira "pronto" sozinha. Sem tempo informado pelo servidor não há contagem nem "pronto".
    */
-  private waitBanner(error: 'locked' | 'rate-limited'): AuthBanner {
+  private waitBanner(): AuthBanner {
     if (this.waitTotal() > 0 && !this.blocked()) {
       return {
         tone: 'ok',
@@ -287,24 +301,14 @@ export class LoginPage {
         waiting: false,
       };
     }
-    const waiting = this.blocked();
-    return error === 'locked'
-      ? {
-          tone: 'warn',
-          role: 'alert',
-          icon: 'lock',
-          heading: $localize`:@@auth.login.error.locked:Conta bloqueada por um tempo.`,
-          detail: $localize`:@@auth.login.error.locked-detail:Foram muitas tentativas erradas. Por segurança, espere um pouco antes de tentar de novo.`,
-          waiting,
-        }
-      : {
-          tone: 'warn',
-          role: 'alert',
-          icon: 'clock',
-          heading: $localize`:@@auth.login.error.rate-limited:Muitas tentativas seguidas.`,
-          detail: $localize`:@@auth.login.error.rate-limited-detail:Espere um pouco antes de tentar de novo.`,
-          waiting,
-        };
+    return {
+      tone: 'warn',
+      role: 'alert',
+      icon: 'clock',
+      heading: $localize`:@@auth.login.error.rate-limited:Muitas tentativas seguidas.`,
+      detail: $localize`:@@auth.login.error.rate-limited-detail:Espere um pouco antes de tentar de novo.`,
+      waiting: this.blocked(),
+    };
   }
 
   /** Uma navegação só, venha de onde vier o aviso (senha, QR ou sessão que se confirmou). */

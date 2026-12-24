@@ -12,6 +12,8 @@ internal enum LoginStatus
 {
     Succeeded,
     InvalidCredentials,
+
+    /// <summary>Conta em bloqueio por falhas seguidas: a rota responde igual a <see cref="InvalidCredentials"/>.</summary>
     Locked,
 
     /// <summary>Senha certa, mas o dono pausou a conta: o app mostra só "Acesso pausado".</summary>
@@ -26,8 +28,7 @@ internal sealed record LoginResult(
     string? AccessToken = null,
     int ExpiresInSeconds = 0,
     string? RefreshSecret = null,
-    TimeSpan RefreshMaxAge = default,
-    TimeSpan RetryAfter = default);
+    TimeSpan RefreshMaxAge = default);
 
 internal sealed class LoginHandler(
     IdentityDbContext db,
@@ -53,16 +54,18 @@ internal sealed class LoginHandler(
         // quem é; gravar a conta como autora faria o ataque aparecer como "a conta tentou entrar e errou". A conta vai
         // como ALVO (no detalhe) e o IP e o aparelho seguem gravados.
 
-        // Em bloqueio nem se confere a senha: assim quem chuta não prolonga o bloqueio e o dono, ao errar, não o piora.
+        // A senha é sempre conferida, com ou sem conta (hash fictício) e em bloqueio ou não: o tempo de resposta é um só.
+        var check = passwords.Verify(user, command.Password);
+
+        // Em bloqueio o resultado da conferência não é usado, certo ou errado: a tentativa não entra no contador, então não
+        // prolonga o bloqueio, e a resposta é a da senha errada. O bloqueio em si aparece no histórico de acessos.
         if (user is not null && user.IsLockedOut(now))
         {
             audit.Add(null, AuditEvents.LoginLocked, command.Client, AuditAboutAccount.Detail(user.Id));
             await db.SaveChangesAsync(cancellationToken);
-            return new LoginResult(LoginStatus.Locked, RetryAfter: user.RemainingLockout(now));
+            return new LoginResult(LoginStatus.Locked);
         }
 
-        // Com e-mail inexistente o hash fictício iguala o tempo de resposta.
-        var check = passwords.Verify(user, command.Password);
         if (user is null || check == PasswordCheck.Failed)
         {
             if (user is not null)

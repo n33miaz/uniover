@@ -43,8 +43,6 @@ internal static class LoginEndpoint
             case LoginStatus.Succeeded:
                 cookies.AppendRefresh(http.Response, result.RefreshSecret!, result.RefreshMaxAge);
                 return TypedResults.Ok(new LoginResponse(result.AccessToken!, result.ExpiresInSeconds));
-            case LoginStatus.Locked:
-                return IdentityProblems.Locked(http.Response, result.RetryAfter);
             case LoginStatus.Paused:
                 return IdentityProblems.GuestPausedUnauthenticated();
             case LoginStatus.SecondFactorRequired:
@@ -58,7 +56,10 @@ internal static class LoginEndpoint
             case LoginStatus.SecondFactorUnavailable:
                 return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                     title: "Não foi possível conferir o segundo fator agora.");
+            case LoginStatus.InvalidCredentials:
+            case LoginStatus.Locked:
             default:
+                // Uma resposta só para toda entrada recusada: o 429 desta rota é apenas o do limite por endereço.
                 return IdentityProblems.InvalidCredentials();
         }
     }

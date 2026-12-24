@@ -119,4 +119,52 @@ public class RateLimitTests
         (await GetLoginAsync(client, "203.0.113.11")).Should().Be(HttpStatusCode.TooManyRequests,
             "sem o recurso ligado o cabeçalho forjado não pode escolher a partição");
     }
+
+    [Theory]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff", null, true)]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:3::1", null, false)]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:3::1", "48", true)]
+    [InlineData("2001:db8:1:200::1", "2001:db8:1:20f::1", "60", true)]
+    [InlineData("2001:db8:1:200::1", "2001:db8:1:210::1", "60", false)]
+    public async Task AnIpv6Client_IsLimitedByItsNetworkPrefix(string first, string second, string? prefixLength, bool shared)
+    {
+        var settings = new Dictionary<string, string?> { ["ForwardedHeaders:Enabled"] = "true", ["RateLimiting:login:Permitted"] = "1" };
+        if (prefixLength is not null)
+        {
+            settings["RateLimiting:Ipv6PrefixLength"] = prefixLength;
+        }
+
+        await using var factory = new EdgeFactory(settings: settings, withTestEndpoints: true);
+        using var client = factory.CreateClient();
+
+        (await GetLoginAsync(client, first)).Should().Be(HttpStatusCode.OK);
+        (await GetLoginAsync(client, first)).Should().Be(HttpStatusCode.TooManyRequests);
+        (await GetLoginAsync(client, second)).Should().Be(shared ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task AnIpv4AddressMappedInIpv6_SharesThePartitionOfTheIpv4Address()
+    {
+        // Direto na chave: com os cabeçalhos encaminhados ligados o endereço já chega aqui convertido.
+        await using var factory = new EdgeFactory(
+            settings: new Dictionary<string, string?> { ["RateLimiting:login:Permitted"] = "1" }, withTestEndpoints: true);
+
+        (await StatusFromAsync(factory, "203.0.113.10")).Should().Be(200);
+        (await StatusFromAsync(factory, "::ffff:203.0.113.10")).Should().Be(429);
+        (await StatusFromAsync(factory, "::ffff:203.0.113.11")).Should().Be(200, "outro IPv4 tem o seu próprio limite");
+        (await StatusFromAsync(factory, "203.0.113.11")).Should().Be(429);
+    }
+
+    private static async Task<int> StatusFromAsync(EdgeFactory factory, string peer)
+    {
+        var context = await factory.Server.SendAsync(
+            http =>
+            {
+                http.Request.Method = "GET";
+                http.Request.Path = "/api/test/login";
+                http.Connection.RemoteIpAddress = IPAddress.Parse(peer);
+            },
+            TestContext.Current.CancellationToken);
+        return context.Response.StatusCode;
+    }
 }
