@@ -28,7 +28,8 @@ from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS as LIMIT
 
 
 def req(**changes: Any) -> FrameRequest:
-    return FrameRequest(**{"width": 1280, "fps": 5, "marker": 0, "reset": False} | changes)
+    base: dict[str, Any] = {"width": 1280, "fps": 5, "marker": 0, "reset": False}
+    return FrameRequest(**base | changes)
 
 
 def line(**changes: Any) -> bytes:
