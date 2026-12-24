@@ -18,20 +18,13 @@ from typing import Any, Literal, NoReturn, Protocol
 
 import httpx
 import websocket
-from samsungtvws import SamsungTVWS
 from samsungtvws import exceptions as samsung_exceptions
 from samsungtvws import helper as samsung_helper
 from samsungtvws.event import (
-    ED_INSTALLED_APP_EVENT,
     IGNORE_EVENTS_AT_STARTUP,
-    MS_CHANNEL_CLIENT_CONNECT_EVENT,
-    MS_CHANNEL_CLIENT_DISCONNECT_EVENT,
     MS_CHANNEL_CONNECT_EVENT,
     MS_CHANNEL_UNAUTHORIZED,
-    MS_ERROR_EVENT,
-    parse_installed_app,
 )
-from samsungtvws.remote import ChannelEmitCommand
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
 from uniover_agent.adapters.tv_discovery import (
@@ -45,6 +38,7 @@ from uniover_agent.adapters.tv_samsung_catalog import (
     SAMSUNG_KEYS,
     SAMSUNG_OPTIONAL_KEYS,
 )
+from uniover_agent.adapters.tv_samsung_messages import SamsungMessages
 from uniover_agent.adapters.tv_samsung_pin import (
     SamsungCertificateMismatch,
     SamsungPin,
@@ -101,25 +95,8 @@ MS_CHANNEL_TIMEOUT = "ms.channel.timeOut"
 SAMSUNG_PERMISSION_SLICE_SECONDS = 1.0
 # Por quanto tempo a conexão que a TV acabou de aceitar espera a sessão usá-la.
 SAMSUNG_ACCEPTED_KEEP_SECONDS = 15.0
-# O teclado da própria TV: ela avisa quem está conectado quando ele abre, muda e fecha.
-MS_IME_START = "ms.remote.imeStart"
-MS_IME_UPDATE = "ms.remote.imeUpdate"
-MS_IME_END = "ms.remote.imeEnd"
-# Avisos que podem chegar no meio de uma resposta esperada e não são ela.
-PASSING_EVENTS = frozenset(
-    {
-        *IGNORE_EVENTS_AT_STARTUP,
-        MS_CHANNEL_CLIENT_CONNECT_EVENT,
-        MS_CHANNEL_CLIENT_DISCONNECT_EVENT,
-        MS_IME_START,
-        MS_IME_UPDATE,
-        MS_IME_END,
-    }
-)
-PASSING_EVENTS_MAX = 20
 # Quanto se espera a TV dar sinal do campo quando não se sabe se o teclado dela está aberto.
 SAMSUNG_TEXT_ANSWER_SECONDS = 1.0
-SAMSUNG_TEXT_SLICE_SECONDS = 0.05
 # Depois de abrir o controle: quando conferir se o volume já chegou. A TV que reabriu sozinha não
 # passa pela leitura da sessão.
 SAMSUNG_VOLUME_FOLLOW_UP_SECONDS = 5.0
@@ -209,7 +186,7 @@ def permission_reason(exc: BaseException) -> PermissionReason | None:
     return "ms.channel.timeOut"
 
 
-class _SamsungTvWs(SamsungTVWS):
+class _SamsungTvWs(SamsungMessages):
     """Extensão da biblioteca: o evento EDEN de ícones e a abertura que separa o aviso pendente."""
 
     # Só o driver da sessão guarda a conexão do aviso; o pareamento já espera o tempo inteiro.
@@ -222,9 +199,6 @@ class _SamsungTvWs(SamsungTVWS):
     _opening: websocket.WebSocket | None = None
     _pending: websocket.WebSocket | None = None
     _abandoned = False
-    # O teclado da TV nesta conexão: aberto, fechado ou (`None`) a TV ainda não disse.
-    _ime_open: bool | None = None
-    _refused = False
     # O aperto de mão do WebSocket passou: a partir daqui a TV pode ter mostrado o aviso.
     reached = False
     _text_announced = False
@@ -341,41 +315,6 @@ class _SamsungTvWs(SamsungTVWS):
             self.pin.accepted = self._certificate
         self._check_for_token(response)
 
-    def app_icon(self, icon_path: str) -> str | None:
-        # A resposta vem no mesmo socket síncrono usado pelo `app_list`; não iniciamos o loop de
-        # eventos porque o driver mantém a conexão quente e faz as chamadas numa thread.
-        self._ws_send(
-            {
-                "method": "ms.channel.emit",
-                "params": {
-                    "event": "ed.apps.icon",
-                    "to": "host",
-                    "data": {"iconPath": icon_path},
-                },
-            }
-        )
-        if self.connection is None:
-            return None
-        try:
-            response = self._answer()
-        except Exception:
-            return None
-        if response.get("event") != "ed.apps.icon":
-            return None
-        data = response.get("data")
-        if not isinstance(data, dict):
-            return None
-        image = data.get("imageBase64")
-        return image if isinstance(image, str) and image else None
-
-    def app_list(self) -> list[dict[str, Any]] | None:
-        """Igual à da biblioteca, mas um aviso do teclado da TV na fila não vira "sem lista"."""
-        self._ws_send(ChannelEmitCommand.get_installed_app())
-        response = self._answer()
-        if response.get("event") != ED_INSTALLED_APP_EVENT:
-            return None
-        return parse_installed_app(response)
-
     def send_text(self, text: str) -> TextOutcome:
         """O campo aberto no teclado da TV passa a ter este texto (vazio o limpa)."""
         if self.connection is None:
@@ -413,47 +352,6 @@ class _SamsungTvWs(SamsungTVWS):
         # Direto no soquete: o registro de depuração da biblioteca escreveria o que se digita.
         assert self.connection is not None  # noqa: S101 - conferido por `send_text`
         self.connection.send(json.dumps({"method": method, "params": params}))
-
-    def _answer(self) -> dict[str, Any]:
-        """A próxima mensagem da TV que não é só um aviso de passagem."""
-        assert self.connection is not None  # noqa: S101 - quem chama acabou de enviar por ela
-        response: dict[str, Any] = {}
-        for _ in range(PASSING_EVENTS_MAX):
-            response = samsung_helper.process_api_response(self.connection.recv())
-            self._note_event(response)
-            if response.get("event") not in PASSING_EVENTS:
-                break
-        return response
-
-    def _listen(self, seconds: float) -> None:
-        """Lê o que a TV já mandou e espera até `seconds` por notícia do teclado dela."""
-        connection = self.connection
-        assert connection is not None  # noqa: S101 - conferido por `send_text`
-        deadline = time.monotonic() + seconds
-        connection.settimeout(SAMSUNG_TEXT_SLICE_SECONDS)
-        try:
-            for _ in range(PASSING_EVENTS_MAX + int(seconds / SAMSUNG_TEXT_SLICE_SECONDS)):
-                try:
-                    data = connection.recv()
-                except websocket.WebSocketTimeoutException:
-                    if time.monotonic() >= deadline:
-                        return
-                    continue
-                self._note_event(samsung_helper.process_api_response(data))
-                if seconds and (self._ime_open is not None or self._refused):
-                    return
-        finally:
-            connection.settimeout(self.timeout)
-
-    def _note_event(self, response: dict[str, Any]) -> None:
-        # O conteúdo do `imeUpdate` é o que está no campo: nunca é guardado nem registrado.
-        event = response.get("event")
-        if event in {MS_IME_START, MS_IME_UPDATE}:
-            self._ime_open = True
-        elif event == MS_IME_END:
-            self._ime_open = False
-        elif event == MS_ERROR_EVENT:
-            self._refused = True
 
 
 def _default_factory(host: str, token: str | None, name: str) -> SamsungClient:
