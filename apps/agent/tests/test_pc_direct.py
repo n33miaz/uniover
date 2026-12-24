@@ -2538,6 +2538,15 @@ class _Approvals:
         self.checked.append((device_id, device_name))
         return self.decision
 
+    def check_peer(
+        self,
+        device_id: str | None,
+        device_name: str | None,
+        scope: ApprovalScope,
+        peer: str | None,
+    ) -> DeviceDecision:
+        return self.check(device_id, device_name, scope)
+
     def approved_name(self, device_id: str | None) -> str | None:
         return self.names.get(device_id or "")
 

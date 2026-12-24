@@ -578,7 +578,9 @@ mídia, zoom, volume e o canal direto dividiam o laço com a TV, a rede, o diagn
   aparelho (`deviceId`: a família da sessão do app; `deviceName`: "iPhone (Safari)", tirado do navegador). Por padrão a
   permissão vem da instalação: o aparelho é aprovado no primeiro pedido, sem janela. Com `pc_device_prompt` ligado, a janela do Windows
   mostra o aparelho, um código curto da sessão (6 letras do resumo do identificador, para diferenciar dois aparelhos com o
-  mesmo nome), a conta local do Windows e a permissão pedida; a de controle inclui a área de transferência. "Recusar" é o
+  mesmo nome), a conta local do Windows e a permissão pedida. No canal direto a resposta vale para a chave do aparelho que
+  assinou a oferta (`core/pc/peer_proof.py`): outra chave é perguntada de novo, e uma oferta sem assinatura válida volta
+  `device_unknown` e segue pela nuvem; a de controle inclui a área de transferência. "Recusar" é o
   botão padrão, e a janela vencida se fecha sozinha. O comando volta
   `device_pending` (403 `pc-device-pending`) até o dono responder. As permissões para controlar, ver a tela e usar ações de
   energia são independentes. Uma aprovação antiga continua valendo para controle. Cancelar uma contagem de energia usa a

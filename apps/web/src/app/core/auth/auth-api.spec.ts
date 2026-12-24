@@ -460,7 +460,7 @@ describe('AuthApi', () => {
   describe('device key and recovery', () => {
     const commit = vi.fn();
     const create = vi.fn();
-    const keys: DeviceKeys = { create, hasKey: vi.fn(), sign: vi.fn() };
+    const keys: DeviceKeys = { create, hasKey: vi.fn(), sign: vi.fn(), prove: vi.fn() };
     const pending = (publicKey: string): PendingDeviceKey => ({ publicKey, commit });
     const tokens = { accessToken: 't', expiresIn: 600 };
 
