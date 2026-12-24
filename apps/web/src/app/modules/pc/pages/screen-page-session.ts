@@ -3,7 +3,6 @@ import type { TelemetryTransport } from '../../../core/telemetry/client-telemetr
 import {
   MAX_WIDTH,
   MIN_WIDTH,
-  RENEW_MS,
   START_TIMEOUT_MS,
   type ScreenConnectionState,
   type ScreenFrameView,
@@ -44,8 +43,8 @@ export interface ScreenSessionSources {
     cause: ScreenFailureCause,
     transport?: TelemetryTransport,
   ) => void;
-  /** The session is close to its time limit on the PC. */
-  readonly renew: (link: ScreenLink) => void;
+  /** The PC took the offer: the time of the session is running. */
+  readonly accepted: (link: ScreenLink) => void;
   /** The owner stopped the view on the PC. */
   readonly stopped: () => void;
 }
@@ -135,7 +134,7 @@ export class ScreenPageSession {
       step = 'scope-missing';
       if (!answer.scopes.includes('screen')) throw new Error('escopo de tela ausente');
       // O PC conta os 90 s da sessão a partir da oferta aceita, não do primeiro `s.mon`: a margem vale desde já.
-      active.renew = setTimeout(() => this.sources.renew(active), RENEW_MS);
+      this.sources.accepted(active);
       channel.addEventListener(
         'open',
         () => {
@@ -202,6 +201,7 @@ export class ScreenPageSession {
   private dispose(link: ScreenLink): void {
     clearTimeout(link.watchdog);
     clearTimeout(link.renew);
+    clearTimeout(link.limit);
     link.loop.stop();
     link.channel.close();
     link.connection.close();

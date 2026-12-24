@@ -110,6 +110,7 @@ internal static class AgentMessageDirections
         AgentMessageTypes.PcPowerV2,
         AgentMessageTypes.PcRtcCandidateV1,
         AgentMessageTypes.PcRtcCloseV1,
+        AgentMessageTypes.PcRtcExtendV1,
         AgentMessageTypes.PcRtcOfferV1,
         AgentMessageTypes.PcRtcReconciledV1,
         AgentMessageTypes.PcPowerOutcomeAckV1,

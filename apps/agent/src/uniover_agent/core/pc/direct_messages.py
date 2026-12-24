@@ -21,12 +21,14 @@ KNOWN_SCOPES: Final = frozenset({SCOPE_PC, SCOPE_TV})
 OFFER_TYPE: Final = "pc.rtc.offer.v1"
 CANDIDATE_TYPE: Final = "pc.rtc.candidate.v1"
 CLOSE_TYPE: Final = "pc.rtc.close.v1"
+# A tela aberta segue por mais um período, depois de a API conferir de novo a permissão.
+EXTEND_TYPE: Final = "pc.rtc.extend.v1"
 # A API confirma o canal que o agente declarou ao reconectar (resposta a `pc.rtc.reconcile.v1`).
 RECONCILED_TYPE: Final = "pc.rtc.reconciled.v1"
 # Os `pc.rtc.*` não entram na faixa do PC: a oferta espera a biblioteca carregar e não pode segurar
 # o mouse da nuvem.
-RTC_TYPES: Final = frozenset({OFFER_TYPE, CANDIDATE_TYPE, CLOSE_TYPE, RECONCILED_TYPE})
-# Sem resposta ao comando (a API os manda sem esperar): só a oferta é respondida.
+RTC_TYPES: Final = frozenset({OFFER_TYPE, CANDIDATE_TYPE, CLOSE_TYPE, EXTEND_TYPE, RECONCILED_TYPE})
+# Sem resposta ao comando (a API os manda sem esperar): só a oferta e a extensão são respondidas.
 RTC_SILENT_TYPES: Final = frozenset({CANDIDATE_TYPE, CLOSE_TYPE, RECONCILED_TYPE})
 
 # O que o canal de entrada aceita. Energia e abrir favorito (com confirmação e trilha na API) só

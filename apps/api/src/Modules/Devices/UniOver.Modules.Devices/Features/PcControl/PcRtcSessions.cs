@@ -6,6 +6,7 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// <param name="SessionFamily">A sessão (família do refresh) que abriu o canal: ela acabando, o canal fecha junto.</param>
 /// <param name="RevokePending">A revogação não alcançou o agente (ele estava fora): refeita assim que ele volta.</param>
 /// <param name="Scopes">O que o canal pode levar: o que a pessoa podia no instante da oferta (o PC e/ou a TV).</param>
+/// <param name="Restored">Reconstruída depois de a API reiniciar: o PC pode ter uma tela ligada a este canal que o registro ainda não conhece.</param>
 /// <param name="TvId">A TV do escopo <c>tv</c> (a trilha e a revogação da TV a usam); nula sem o escopo.</param>
 internal sealed record PcRtcSession(
     Guid Id,
@@ -18,7 +19,8 @@ internal sealed record PcRtcSession(
     PcRtcScopes Scopes = PcRtcScopes.Pc,
     Guid? TvId = null,
     Guid? ParentSessionId = null,
-    DateTimeOffset? NegotiatedUntil = null);
+    DateTimeOffset? NegotiatedUntil = null,
+    bool Restored = false);
 
 /// <summary>O que o registro fez com a sessão que o agente disse ter aberto.</summary>
 internal enum PcRtcRestoreOutcome
@@ -145,6 +147,45 @@ internal sealed class PcRtcSessions(TimeProvider time)
 
             previous = Visible.Where(s => s.Scopes == PcRtcScopes.Screen && s.AgentId == agentId).ToList();
             return OpenLocked(userId, agentId, agentSlug, family, PcRtcScopes.Screen, null, now, parentId);
+        }
+    }
+
+    /// <summary>
+    /// A sessão de tela que pode ter o prazo renovado: aberta, desta pessoa, deste PC, da mesma sessão de login e ligada ao canal de
+    /// controle ainda vivo. Se a API reiniciou com a tela aberta, ela não está no registro: o canal de controle reconstruído
+    /// (<see cref="PcRtcSession.Restored"/>) a deixa voltar com o id que o app declara (<paramref name="adopted"/>), e quem chama a tira se o
+    /// agente não confirmar que é a dele. Uma sessão já fechada nunca volta.
+    /// </summary>
+    public PcRtcSession? ScreenToExtend(
+        Guid sessionId, Guid userId, Guid agentId, string agentSlug, Guid? family, Guid parentId, out bool adopted)
+    {
+        var now = time.GetUtcNow();
+        lock (_gate)
+        {
+            adopted = false;
+            if (!HasScreenParentLocked(parentId, userId, agentId, family, now))
+            {
+                return null;
+            }
+
+            if (_sessions.TryGetValue(sessionId, out var known))
+            {
+                return !_closing.Contains(sessionId) && known.Scopes == PcRtcScopes.Screen && known.UserId == userId
+                    && known.AgentId == agentId && known.SessionFamily == family && known.ParentSessionId == parentId && !known.RevokePending
+                        ? known
+                        : null;
+            }
+
+            if (!_sessions[parentId].Restored
+                || _tombstones.TryGetValue(sessionId, out var until) && until > now
+                || Visible.Any(s => s.Scopes == PcRtcScopes.Screen && s.AgentId == agentId))
+            {
+                return null;
+            }
+
+            adopted = true;
+            return _sessions[sessionId] = new PcRtcSession(
+                sessionId, userId, agentId, agentSlug, now, family, Scopes: PcRtcScopes.Screen, ParentSessionId: parentId);
         }
     }
 
@@ -292,8 +333,9 @@ internal sealed class PcRtcSessions(TimeProvider time)
                 return new PcRtcRestore(PcRtcRestoreOutcome.Replaced, null);
             }
 
-            _sessions[claimed.Id] = claimed;
-            return new PcRtcRestore(PcRtcRestoreOutcome.Restored, claimed);
+            var restored = claimed with { Restored = true };
+            _sessions[claimed.Id] = restored;
+            return new PcRtcRestore(PcRtcRestoreOutcome.Restored, restored);
         }
     }
 

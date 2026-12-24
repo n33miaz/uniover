@@ -335,6 +335,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.rtc.close.v1.schema.json'
+      pcRtcExtend:
+        name: pc.rtc.extend.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.rtc.extend.v1.schema.json'
       pcRtcReconciled:
         name: pc.rtc.reconciled.v1
         contentType: application/json

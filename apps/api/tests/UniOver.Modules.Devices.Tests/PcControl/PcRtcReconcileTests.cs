@@ -44,8 +44,8 @@ public sealed class PcRtcReconcileTests
         var restored = sessions.Restore(claimed);
 
         restored.Outcome.Should().Be(PcRtcRestoreOutcome.Restored);
-        restored.Session.Should().Be(claimed);
-        sessions.Get(claimed.Id, Alice, negotiating: false).Should().Be(claimed, "a revogação agora a acha");
+        restored.Session.Should().Be(claimed with { Restored = true });
+        sessions.Get(claimed.Id, Alice, negotiating: false).Should().Be(restored.Session, "a revogação agora a acha");
         sessions.FindWhere(Alice, s => s.Scopes.HasFlag(PcRtcScopes.Tv)).Should().ContainSingle();
         sessions.Get(claimed.Id, Bruno, negotiating: false).Should().BeNull("segue sendo só de quem a abriu");
     }

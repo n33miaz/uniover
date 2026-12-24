@@ -278,14 +278,23 @@ internal sealed class PcRtcAccessListener(PcRtcSessions sessions, PcRtcRevoker r
             AccessPermissions.TvModule => PcRtcScopes.Tv,
             _ => PcRtcScopes.None,
         }),
+        UserAccessChangeKind.PermissionRemoved when change.Permission == AccessPermissions.PcScreen => ReasonForLostScreen(session),
         UserAccessChangeKind.PermissionRemoved => ReasonForLost(session, change.Permission switch
         {
             AccessPermissions.TvControl => PcRtcScopes.Tv,
-            AccessPermissions.PcScreen => PcRtcScopes.Screen,
             _ => PcRtcScopes.None,
         }),
         _ => null,
     };
+
+    /// <summary>
+    /// O canal de controle reconstruído depois de a API reiniciar pode ter uma tela que o registro não conhece. Perder a permissão da tela
+    /// o reabre: a tela termina com ele na hora, e o controle volta.
+    /// </summary>
+    private static PcRtcCloseV1BodyReason? ReasonForLostScreen(PcRtcSession session) =>
+        session.Restored && session.Scopes.HasFlag(PcRtcScopes.Pc)
+            ? PcRtcCloseV1BodyReason.Rescoped
+            : ReasonForLost(session, PcRtcScopes.Screen);
 
     /// <summary>Sem nada do que se perdeu, a sessão fica; sem nada do que sobrou, fecha; com algo, reabre com o que sobrou.</summary>
     private static PcRtcCloseV1BodyReason? ReasonForLost(PcRtcSession session, PcRtcScopes lost)

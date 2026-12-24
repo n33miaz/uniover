@@ -44,6 +44,7 @@ function setup() {
     },
     background: { pauseIfHidden: vi.fn(() => false) },
     lockedRetry: { cancel: vi.fn() },
+    requestExtension: vi.fn(async () => 90_000),
     telemetry: { record: vi.fn() },
     factory: vi.fn<() => RTCPeerConnection>(),
     parentSessionId: signal<string | null>('parent-1'),

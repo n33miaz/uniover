@@ -59,7 +59,7 @@ function setup() {
     paint: vi.fn<ScreenSessionSources['paint']>(async () => undefined),
     lost: vi.fn<ScreenSessionSources['lost']>(),
     fail: vi.fn<ScreenSessionSources['fail']>(),
-    renew: vi.fn<ScreenSessionSources['renew']>(),
+    accepted: vi.fn<ScreenSessionSources['accepted']>(),
     stopped: vi.fn<ScreenSessionSources['stopped']>(),
   };
   const session = new ScreenPageSession({
@@ -166,10 +166,9 @@ describe('ScreenPageSession', () => {
     expect(peer.close).toHaveBeenCalledTimes(1);
     expect(signaling.close).toHaveBeenCalledExactlyOnceWith('screen-1', true);
     expect(page.lost).not.toHaveBeenCalled();
-    expect(page.renew).not.toHaveBeenCalled();
   });
 
-  it('goes live with the monitor list, asks for a frame and renews before the limit', async () => {
+  it('goes live with the monitor list, asks for a frame and tells the time of the session runs', async () => {
     const { state, page, open, link, peer, sent } = setup();
     await open();
     peer.channel.receive(MONITORS);
@@ -180,7 +179,7 @@ describe('ScreenPageSession', () => {
 
     page.lost.mockClear();
     vi.advanceTimersByTime(RENEW_MS);
-    expect(page.renew).toHaveBeenCalledExactlyOnceWith(link());
+    expect(page.accepted).toHaveBeenCalledExactlyOnceWith(link());
     expect(page.lost).not.toHaveBeenCalledWith(link(), 'start-timeout');
   });
 

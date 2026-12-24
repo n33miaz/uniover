@@ -60,7 +60,7 @@ from uniover_agent.adapters.pc_windows import USER_DESKTOP
 from uniover_agent.core.pc.absolute import layout_print
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 from uniover_agent.core.pc.unlock_exchange import UNLOCK_CODES, UNLOCK_KINDS
-from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
+from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS, SCREEN_PROCESS_MAX_SECONDS
 
 __all__ = [
     "CHUNK_BYTES",
@@ -150,7 +150,7 @@ class Offer:
             sdp,
             token,
             _integer(data.get("tokenTtlSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
-            _integer(data.get("maxLifetimeSeconds"), 1, SCREEN_MAX_LIFETIME_SECONDS),
+            _integer(data.get("maxLifetimeSeconds"), 1, SCREEN_PROCESS_MAX_SECONDS),
             tuple(raw_ranges),
             viewing,
             device_name if isinstance(device_name, str) else None,

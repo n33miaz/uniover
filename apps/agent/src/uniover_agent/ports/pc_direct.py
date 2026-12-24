@@ -13,7 +13,11 @@ from typing import Final, Protocol
 # cliques, teclas, texto e mídia, mais o `auth` e as respostas).
 POINTER_CHANNEL = "pointer"
 INPUT_CHANNEL = "input"
+# Quanto uma sessão de tela vale sem outra confirmação da API. Quem conta é o agente.
 SCREEN_MAX_LIFETIME_SECONDS: Final = 90
+# O teto do processo da tela: o do canal de controle, que nunca vive mais que isto. Cada período da
+# sessão termina antes, no prazo que o agente conta, e ele encerra o processo.
+SCREEN_PROCESS_MAX_SECONDS: Final = 900
 
 
 class DirectUnavailable(Exception):  # noqa: N818 - o nome diz o que aconteceu

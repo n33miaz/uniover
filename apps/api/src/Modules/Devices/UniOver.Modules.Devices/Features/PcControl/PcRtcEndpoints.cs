@@ -172,6 +172,20 @@ internal static class PcRtcEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
+        // A tela aberta segue por mais um período, com as conferências da oferta e sem oferta nova.
+        group.MapPost("/{sessionId:guid}/extend", ExtendAsync)
+            .RequireAuthorization(ModulePolicy)
+            .RequireRateLimiting(RateLimitPolicies.PcRtc)
+            .Produces<PcRtcExtendResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status410Gone)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .ProducesProblem(StatusCodes.Status504GatewayTimeout);
+
         group.MapPost("/{sessionId:guid}/close", CloseAsync)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcRtc)
@@ -232,6 +246,32 @@ internal static class PcRtcEndpoints
         return errors.Count > 0
             ? ProblemDetailsExtensions.ValidationProblem(errors)
             : await handler.CandidateAsync(userId, sessionId, request!, cancellationToken, current.SessionId);
+    }
+
+    private static async Task<IResult> ExtendAsync(
+        Guid sessionId,
+        PcRtcExtendRequest? request,
+        ICurrentUser current,
+        HttpContext http,
+        PcRtcHandler handler,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } userId)
+        {
+            return RemoteCareProblems.Unauthenticated();
+        }
+
+        if (request?.ParentSessionId is not { } parentId || parentId == Guid.Empty)
+        {
+            return ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["parentSessionId"] = ["Informe a sessão de controle do PC da tela."],
+            });
+        }
+
+        return await handler.ExtendAsync(
+            userId, current.SessionId, RemainingAccess(http.User, time), sessionId, parentId, ClientInfo.From(http), cancellationToken);
     }
 
     private static async Task<IResult> CloseAsync(

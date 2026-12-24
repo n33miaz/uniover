@@ -24,7 +24,7 @@ from uniover_agent.adapters.pc_screen_worker import (
     encode_frame,
     frame_header,
 )
-from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS as LIMIT
+from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS, SCREEN_PROCESS_MAX_SECONDS
 
 
 def req(**changes: Any) -> FrameRequest:
@@ -48,12 +48,18 @@ def test_integer_refuses_out_of_range_and_non_integers(value: Any) -> None:
         _integer(value, 3, 5)
 
 
-@pytest.mark.parametrize("field", ["tokenTtlSeconds", "maxLifetimeSeconds"])
-def test_offer_lifetimes_are_inclusive_from_one_to_the_maximum(field: str) -> None:
+@pytest.mark.parametrize(
+    ("field", "limit"),
+    [
+        ("tokenTtlSeconds", SCREEN_MAX_LIFETIME_SECONDS),
+        ("maxLifetimeSeconds", SCREEN_PROCESS_MAX_SECONDS),
+    ],
+)
+def test_offer_lifetimes_are_inclusive_from_one_to_the_maximum(field: str, limit: int) -> None:
     attr = "token_ttl" if field == "tokenTtlSeconds" else "lifetime"
     assert getattr(Offer.parse(line(**{field: 1})), attr) == 1
-    assert getattr(Offer.parse(line(**{field: LIMIT})), attr) == LIMIT
-    for bad in (0, LIMIT + 1):
+    assert getattr(Offer.parse(line(**{field: limit})), attr) == limit
+    for bad in (0, limit + 1):
         with pytest.raises(ValueError):
             Offer.parse(line(**{field: bad}))
 

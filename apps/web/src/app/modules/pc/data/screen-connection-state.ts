@@ -9,7 +9,17 @@ import type {
 } from './screen-viewer';
 
 export const START_TIMEOUT_MS = 20_000;
+/** How long a session is good on the PC without another confirmation by the server. */
+export const SESSION_LIMIT_MS = 90_000;
+/** When the page asks for more time: early enough for a drop of the server of 30 s to end before the limit. */
+export const EXTEND_MS = 45_000;
+/** Wait before asking again when the server or the PC did not answer. */
+export const EXTEND_RETRY_MS = 5_000;
+/** Answers in a row that the session cannot be extended before the page counts on a new offer: one that just restarted learns of it in a moment. */
+export const EXTEND_TRIES = 3;
+/** Renewal with a new offer, for a server or a PC that cannot extend the session. */
 export const RENEW_MS = 75_000;
+export const LIMIT_MARGIN_MS = SESSION_LIMIT_MS - RENEW_MS;
 /** Wait before another renewal: after one that failed with the session in use still alive, or with a finger on the image. */
 export const RENEW_RETRY_MS = 3_000;
 export const RENEW_TOUCH_WAIT_MS = 1_000;
@@ -67,6 +77,14 @@ export interface ScreenLink {
   /** Renewals postponed by a touch in progress. */
   touchWaits?: number;
   requested?: { readonly view: ScreenFrameView; readonly width: number };
+  /** The server or the PC cannot extend this session: it is renewed with a new offer. */
+  offerOnly?: boolean;
+  /** Answers in a row that the session cannot be extended. */
+  notExtended?: number;
+  /** Less than `LIMIT_MARGIN_MS` is left of the time the server confirmed. */
+  nearLimit?: boolean;
+  /** Runs along the time the server confirmed. */
+  limit?: ReturnType<typeof setTimeout>;
   watchdog?: ReturnType<typeof setTimeout>;
   renew?: ReturnType<typeof setTimeout>;
 }

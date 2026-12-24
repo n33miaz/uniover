@@ -105,6 +105,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/pc/rtc/offer",
         "/api/v1/pc/rtc/{sessionId:guid}/candidates",
         "/api/v1/pc/rtc/{sessionId:guid}/close",
+        "/api/v1/pc/rtc/{sessionId:guid}/extend",
         PcRtcUsageRoute,
     ];
 
