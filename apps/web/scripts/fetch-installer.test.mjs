@@ -4,45 +4,100 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { fetchInstaller } from './fetch-installer.mjs';
 import { writeVersionFiles } from './fetch-installer-release.mjs';
 
-const SOURCE = 'https://github.com/n33miaz/uniover/releases/download/v0.89.0/uniover.exe';
-const BYTES = Buffer.from('MZ fake installer');
+const RELEASES = 'https://github.com/n33miaz/uniover/releases/download';
+const BYTES = Buffer.from('fake file');
 const SHA = createHash('sha256').update(BYTES).digest('hex');
+const SOURCE = `${RELEASES}/v0.89.0/uniover.exe`;
+const base = { file: 'uniover.exe', url: '/conectar/uniover.exe', sha256: SHA, source: SOURCE };
+const APP_SOURCE = `${RELEASES}/app-android-0123abcde/uniover-app.apk`;
+const app = { file: 'uniover.apk', url: '/instalar/uniover.apk', sha256: SHA, source: APP_SOURCE };
 
-async function offer(windows) {
+async function offer(content) {
   const dir = await mkdtemp(join(tmpdir(), 'fetch-installer-'));
-  const path = join(dir, 'instalador.json');
-  await writeFile(path, JSON.stringify({ windows }));
-  return { dir, path };
+  const path = join(dir, 'offer.json');
+  await writeFile(path, JSON.stringify(content));
+  return { path, out: join(dir, 'out') };
 }
 const get = async () => new Response(BYTES);
-const base = { file: 'uniover.exe', url: '/conectar/uniover.exe', sha256: SHA, source: SOURCE };
+/** A refused offer is refused before anything is downloaded. */
+const never = async () => assert.fail('nothing should be downloaded');
 
-test('writes the release file under the served name when the hash matches', async () => {
-  const { dir, path } = await offer(base);
-  const { target, size } = await fetchInstaller(path, join(dir, 'out'), get);
-  assert.equal(size, BYTES.length);
-  assert.deepEqual(await readFile(target), BYTES);
-});
-
-test('stops on a hash mismatch', async () => {
-  const { dir, path } = await offer({ ...base, sha256: '0'.repeat(64) });
-  await assert.rejects(fetchInstaller(path, join(dir, 'out'), get), /sha256 mismatch/);
-});
-
-test('refuses the moving latest release and urls outside the site', async () => {
-  const latest = await offer({
-    ...base,
-    source: SOURCE.replace('download/v0.89.0', 'latest/download'),
+for (const [key, good] of Object.entries({ windows: base, android: app })) {
+  test(`${key}: writes the release file where the site serves it when the hash matches`, async () => {
+    const { path, out } = await offer({ [key]: good });
+    const { target, size } = await fetchInstaller(path, out, get);
+    assert.equal(target, join(out, ...good.url.split('/')));
+    assert.equal(size, BYTES.length);
+    assert.deepEqual(await readFile(target), BYTES);
   });
-  await assert.rejects(
-    fetchInstaller(latest.path, join(latest.dir, 'out'), get),
-    /versioned release/,
-  );
-  const away = await offer({ ...base, url: SOURCE });
-  await assert.rejects(fetchInstaller(away.path, join(away.dir, 'out'), get), /served by the site/);
+
+  test(`${key}: stops on a hash mismatch and writes nothing`, async () => {
+    const { path, out } = await offer({ [key]: { ...good, sha256: '0'.repeat(64) } });
+    await assert.rejects(fetchInstaller(path, out, get), /sha256 mismatch/);
+    await assert.rejects(readFile(join(out, ...good.url.split('/'))), /ENOENT/);
+  });
+
+  test(`${key}: stops when the release does not answer with the file`, async () => {
+    const { path, out } = await offer({ [key]: good });
+    const missing = async () => new Response(null, { status: 404 });
+    await assert.rejects(fetchInstaller(path, out, missing), /HTTP 404/);
+  });
+
+  test(`${key}: refuses a url outside its own folder`, async () => {
+    for (const url of [good.source, `/${good.file}`, `/outra/${good.file}`]) {
+      const { path, out } = await offer({ [key]: { ...good, url } });
+      await assert.rejects(fetchInstaller(path, out, never), /served by the site/);
+    }
+  });
+}
+
+test('refuses moving tags, other hosts and the source of the other offer', async () => {
+  const refused = {
+    windows: [
+      `${RELEASES.replace('download', 'latest/download')}/uniover.exe`,
+      SOURCE.replace('github.com', 'example.test'),
+      SOURCE.replace('n33miaz', 'other'),
+      SOURCE.replace('uniover.exe', 'other.exe'),
+      APP_SOURCE,
+      undefined,
+    ],
+    android: [
+      APP_SOURCE.replace('0123abcde', 'preview'),
+      APP_SOURCE.replace('0123abcde', '0123abcd'),
+      APP_SOURCE.replace('github.com', 'example.test'),
+      `${APP_SOURCE}?other`,
+      SOURCE,
+      undefined,
+    ],
+  };
+  for (const [key, sources] of Object.entries(refused)) {
+    for (const source of sources) {
+      const { path, out } = await offer({
+        [key]: { ...{ windows: base, android: app }[key], source },
+      });
+      await assert.rejects(fetchInstaller(path, out, never), /fixed release/, `${key}: ${source}`);
+    }
+  }
+});
+
+test('refuses a file that describes no known offer', async () => {
+  for (const content of [{}, { mac: app }, { windows: base, android: app }]) {
+    const { path, out } = await offer(content);
+    await assert.rejects(fetchInstaller(path, out, never), /one offer/);
+  }
+});
+
+test('the files published by the site describe offers it accepts', async () => {
+  for (const file of ['conectar/instalador.json', 'instalar/app.json']) {
+    const path = fileURLToPath(new URL(`../public/${file}`, import.meta.url));
+    const { out } = await offer({});
+    // The fake bytes never have the published hash: reaching that check means the description was accepted.
+    await assert.rejects(fetchInstaller(path, out, get), /sha256 mismatch/, file);
+  }
 });
 
 const SHELL = {

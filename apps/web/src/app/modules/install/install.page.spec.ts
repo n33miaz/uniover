@@ -2,7 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import published from '../../../../public/instalar/app.json';
 import { routes } from '../../app.routes';
+import { BRAND_MARK } from '../../core/brand/brand-mark';
 import { InstallEnvInput } from '../../core/pwa/install-env';
 import { INSTALL_ENV } from '../../core/pwa/install-hint.service';
 import { InstallPage } from './install.page';
@@ -39,8 +41,10 @@ async function open(userAgent: string, setup: Setup = {}): Promise<ComponentFixt
 }
 
 const root = (fixture: ComponentFixture<unknown>) => fixture.nativeElement as HTMLElement;
-const hero = (fixture: ComponentFixture<unknown>) =>
-  root(fixture).querySelector<HTMLElement>('.hero')!;
+const here = (fixture: ComponentFixture<unknown>) =>
+  root(fixture).querySelector<HTMLElement>('.here')!;
+const card = (fixture: ComponentFixture<unknown>, system: string) =>
+  root(fixture).querySelector<HTMLElement>(`[data-system=${system}]`)!;
 const text = (element: Element | null | undefined) =>
   (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
 const button = (host: HTMLElement, name: string) =>
@@ -74,54 +78,125 @@ describe('install page', () => {
   });
 
   it.each([
-    ['android', UA.android, 'Android', ['iPhone', 'Windows', 'Mac']],
-    ['iphone', UA.safari, 'iPhone', ['Android', 'Windows', 'Mac']],
-    ['windows', UA.windows, 'Windows', ['Android', 'iPhone', 'Mac']],
-    ['mac', UA.mac, 'Mac', ['Android', 'iPhone', 'Windows']],
-  ])('opens on the %s in use and keeps the other systems below', async (_, ua, name, others) => {
+    ['Android', UA.android, ['Celular', 'Android', 'iPhone', 'Computador', 'Windows', 'Mac']],
+    ['iPhone', UA.safari, ['Celular', 'iPhone', 'Android', 'Computador', 'Windows', 'Mac']],
+    ['Windows', UA.windows, ['Computador', 'Windows', 'Mac', 'Celular', 'Android', 'iPhone']],
+    ['Mac', UA.mac, ['Computador', 'Mac', 'Windows', 'Celular', 'Android', 'iPhone']],
+  ])('puts the group and the card of the %s in use first', async (name, ua, order) => {
     const fixture = await open(ua);
     expect(text(root(fixture).querySelector('h1'))).toBe('Instale o UniOver');
-    expect(hero(fixture).dataset['system']).toBe(name);
-    expect(text(root(fixture).querySelector('.others h2'))).toBe('Outros aparelhos');
-    expect([...root(fixture).querySelectorAll('.others h3')].map(text)).toEqual(others);
-    expect(root(fixture).querySelectorAll('.primary').length).toBeLessThanOrEqual(1);
+    expect([...root(fixture).querySelectorAll('.group h2, .group h3')].map(text)).toEqual(order);
+    expect(here(fixture).dataset['system']).toBe(name);
+    const primary = [...root(fixture).querySelectorAll('.primary')];
+    expect(primary.length).toBeLessThanOrEqual(1);
+    expect(primary.every((action) => here(fixture).contains(action))).toBe(true);
+  });
+
+  it('shows both downloads with the same icon and the same name', async () => {
+    const fixture = await open(UA.android);
+    const apps = ['Android', 'Windows'].map((system) =>
+      card(fixture, system).querySelector('.app')!,
+    );
+    expect(apps.map(text)).toEqual(['uniover', 'uniover']);
+    expect(apps[0].innerHTML).toBe(apps[1].innerHTML);
+    expect(apps[0].innerHTML).toContain(BRAND_MARK.rightWave);
+    expect(root(fixture).querySelectorAll('.app')).toHaveLength(2);
+  });
+
+  it.each(Object.values(UA))('names and links no other site (%s)', async (ua) => {
+    const fixture = await open(ua);
+    expect(root(fixture).innerHTML).not.toMatch(/https?:|github|\.com\b/i);
   });
 
   it('takes an iPad that calls itself a Mac for what it is', async () => {
     const fixture = await open(UA.mac, { env: { maxTouchPoints: 5 } });
-    expect(hero(fixture).dataset['system']).toBe('iPhone');
+    expect(here(fixture).dataset['system']).toBe('iPhone');
   });
 
   it('never asks anyone to turn a protection off', async () => {
     const fixture = await open(UA.windows);
-    expect(text(root(fixture))).not.toMatch(/desativ|deslig|desabilit/i);
+    expect(text(root(fixture))).not.toMatch(/desativ|deslig|desabilit|sempre permit/i);
   });
 });
 
 describe('install page on Android', () => {
-  it('opens the system dialog with one button and says when it is done', async () => {
+  const download = (fixture: ComponentFixture<unknown>) => link(here(fixture), 'Baixar o app');
+  const shortcut = 'Criar um atalho';
+  const menu = 'no menu do navegador, escolha instalar ou adicionar à tela inicial';
+
+  it('downloads the app from the site itself and explains the three steps', async () => {
     const fixture = await open(UA.android);
-    const prompt = await offerInstall(fixture, 'accepted');
-    button(hero(fixture), 'Instalar')!.click();
-    await fixture.whenStable();
-    expect(prompt).toHaveBeenCalledOnce();
-    expect(text(hero(fixture).querySelector('[role=status]'))).toContain(
-      'Pronto. O UniOver já está na sua tela inicial.',
-    );
-    expect(button(hero(fixture), 'Instalar')).toBeUndefined();
-    expect(link(hero(fixture), 'Abrir')?.getAttribute('href')).toBe('/');
+    expect(download(fixture)?.getAttribute('href')).toBe('/instalar/uniover.apk');
+    expect(download(fixture)?.getAttribute('download')).toBe('uniover.apk');
+    expect(download(fixture)?.classList).toContain('primary');
+    expect([...here(fixture).querySelectorAll('.steps li')].map(text)).toEqual([
+      'Abra o arquivo baixado',
+      'O Android pede para liberar instalações por este navegador: permita para ele',
+      'Toque em Instalar',
+    ]);
+    expect(text(here(fixture))).toContain('É o aviso de sempre para apps de fora da loja.');
   });
 
-  it('shows the steps of the browser menu without the request, and after a refusal', async () => {
+  it('keeps the code of the file closed until someone wants to check it', async () => {
     const fixture = await open(UA.android);
-    const steps = () => [...hero(fixture).querySelectorAll('.steps li')].map(text);
-    const menu = ['Abra o menu do navegador', 'Escolha instalar ou adicionar à tela inicial'];
-    expect(steps()).toEqual(menu);
-    await offerInstall(fixture, 'dismissed');
-    expect(steps()).toEqual([]);
-    button(hero(fixture), 'Instalar')!.click();
+    const check = here(fixture).querySelector('details')!;
+    expect(check.open).toBe(false);
+    expect(text(check.querySelector('summary'))).toBe('Conferir o arquivo');
+    expect(text(check.querySelector('code'))).toBe(published.android.sha256);
+  });
+
+  it('teaches the browser shortcut as the second way', async () => {
+    const fixture = await open(UA.android);
+    expect(text(here(fixture))).toContain(menu);
+    expect(button(here(fixture), shortcut)).toBeUndefined();
+  });
+
+  it('opens the dialog of the shortcut with a quiet button and says when it is done', async () => {
+    const fixture = await open(UA.android);
+    const prompt = await offerInstall(fixture, 'accepted');
+    expect(button(here(fixture), shortcut)!.classList).not.toContain('primary');
+    button(here(fixture), shortcut)!.click();
     await fixture.whenStable();
-    expect(steps()).toEqual(menu);
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(text(here(fixture).querySelector('[role=status]'))).toBe(
+      'Pronto. O UniOver já está na sua tela inicial.',
+    );
+    expect(button(here(fixture), shortcut)).toBeUndefined();
+    expect(link(here(fixture), 'Abrir')?.getAttribute('href')).toBe('/');
+    expect(download(fixture)).toBeDefined();
+  });
+
+  it('goes back to the menu of the browser after a refusal', async () => {
+    const fixture = await open(UA.android);
+    await offerInstall(fixture, 'dismissed');
+    button(here(fixture), shortcut)!.click();
+    await fixture.whenStable();
+    expect(text(here(fixture))).toContain(menu);
+  });
+
+  it('still offers the app to who opened the page from the browser shortcut', async () => {
+    const matchMedia = (query: string) => ({ matches: query === '(display-mode: standalone)' });
+    const fixture = await open(UA.android, { env: { matchMedia } });
+    expect(download(fixture)).toBeDefined();
+    expect(text(root(fixture))).not.toContain('Já está instalado');
+    expect(text(here(fixture))).not.toContain(menu);
+  });
+
+  it('is already installed only inside the native app', async () => {
+    const fixture = await open(`${UA.android} UniOverApp/0.89.3`);
+    expect(text(here(fixture).querySelector('[role=status]'))).toBe('Já está instalado');
+    expect(link(here(fixture), 'Abrir')?.classList).toContain('primary');
+    expect(download(fixture)).toBeUndefined();
+    expect(here(fixture).querySelector('.steps, details')).toBeNull();
+    expect(link(card(fixture, 'Windows'), 'Baixar para Windows')).toBeDefined();
+  });
+
+  it('is offered as a download on the other devices too', async () => {
+    const fixture = await open(UA.windows);
+    const offered = link(card(fixture, 'Android'), 'Baixar o app')!;
+    expect(offered.getAttribute('href')).toBe('/instalar/uniover.apk');
+    expect(offered.classList).not.toContain('primary');
+    expect(text(card(fixture, 'Android'))).toContain(menu);
   });
 });
 
@@ -130,8 +205,10 @@ describe('install page on iPhone', () => {
 
   it('teaches the three taps in Safari', async () => {
     const fixture = await open(UA.safari);
-    expect(text(hero(fixture))).toContain('No iPhone a instalação é pelo Safari, em três toques.');
-    expect([...hero(fixture).querySelectorAll('.steps li')].map(text)).toEqual([
+    expect(text(here(fixture))).toContain(
+      'No iPhone não há app para baixar: o Safari cria um atalho, em três toques.',
+    );
+    expect([...here(fixture).querySelectorAll('.steps li')].map(text)).toEqual([
       'Toque em Compartilhar',
       'Escolha Adicionar à Tela de Início',
       'Toque em Adicionar',
@@ -143,24 +220,24 @@ describe('install page on iPhone', () => {
     ['another browser', UA.chromeIos],
     ['a browser inside another app', UA.instagram],
   ])('sends %s to Safari', async (_, ua) => {
-    expect(text(hero(await open(ua)))).toContain(notice);
+    expect(text(here(await open(ua)))).toContain(notice);
   });
 
   it('recognizes the installed app, only for the device in use', async () => {
     const fixture = await open(UA.safari, { env: { standalone: true } });
-    expect(text(hero(fixture))).toContain('Já está instalado');
-    expect(link(hero(fixture), 'Abrir')?.getAttribute('href')).toBe('/');
-    expect(hero(fixture).querySelector('.steps')).toBeNull();
-    expect(text(root(fixture).querySelector('.others'))).not.toContain('Já está instalado');
+    expect(text(here(fixture))).toContain('Já está instalado');
+    expect(link(here(fixture), 'Abrir')?.getAttribute('href')).toBe('/');
+    expect(here(fixture).querySelector('.steps')).toBeNull();
+    expect(text(card(fixture, 'Android'))).not.toContain('Já está instalado');
   });
 });
 
 describe('install page on a computer', () => {
   it('leads to the signed-in download on Windows and explains the unknown publisher', async () => {
     const fixture = await open(UA.windows);
-    expect(link(hero(fixture), 'Baixar para Windows')?.getAttribute('href')).toBe('/conectar');
-    expect(text(hero(fixture))).toContain('O programa deixa você controlar este PC pelo celular.');
-    expect(text(hero(fixture))).toContain(
+    expect(link(here(fixture), 'Baixar para Windows')?.getAttribute('href')).toBe('/conectar');
+    expect(text(here(fixture))).toContain('O programa deixa você controlar este PC pelo celular.');
+    expect(text(here(fixture))).toContain(
       'O Windows pode mostrar um aviso de editor desconhecido. Toque em Mais informações e depois em Executar assim mesmo.',
     );
     expect(root(fixture).querySelector('a[href$=".exe"]')).toBeNull();
@@ -169,20 +246,20 @@ describe('install page on a computer', () => {
   it('keeps the download of the PC program next to the installed web app', async () => {
     const matchMedia = (query: string) => ({ matches: query === '(display-mode: standalone)' });
     const fixture = await open(UA.windows, { env: { matchMedia } });
-    expect(link(hero(fixture), 'Baixar para Windows')).toBeDefined();
-    expect(text(hero(fixture))).toContain('Já está instalado');
+    expect(link(here(fixture), 'Baixar para Windows')).toBeDefined();
+    expect(text(here(fixture))).toContain('Já está instalado');
   });
 
   it('installs by button on the Mac only when the browser allows it', async () => {
     const fixture = await open(UA.mac);
-    expect(text(hero(fixture))).toContain('Use o UniOver no Mac pelo navegador.');
-    expect(text(hero(fixture))).toContain('No Safari: Arquivo > Adicionar ao Dock.');
-    expect(text(hero(fixture))).toContain('Ainda não há programa para controlar o Mac.');
-    expect(button(hero(fixture), 'Instalar pelo Chrome ou Edge')).toBeUndefined();
+    expect(text(here(fixture))).toContain('Use o UniOver no Mac pelo navegador.');
+    expect(text(here(fixture))).toContain('No Safari: Arquivo > Adicionar ao Dock.');
+    expect(text(here(fixture))).toContain('Ainda não há programa para controlar o Mac.');
+    expect(button(here(fixture), 'Instalar pelo Chrome ou Edge')).toBeUndefined();
     const prompt = await offerInstall(fixture, 'accepted');
-    button(hero(fixture), 'Instalar pelo Chrome ou Edge')!.click();
+    button(here(fixture), 'Instalar pelo Chrome ou Edge')!.click();
     await fixture.whenStable();
     expect(prompt).toHaveBeenCalledOnce();
-    expect(text(hero(fixture))).toContain('Já está instalado');
+    expect(text(here(fixture))).toContain('Já está instalado');
   });
 });

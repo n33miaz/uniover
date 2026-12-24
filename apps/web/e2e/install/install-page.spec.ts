@@ -1,6 +1,13 @@
 import { Page } from '@playwright/test';
+import app from '../../public/instalar/app.json';
 import { mockIdentityApi } from '../auth/identity-mock';
-import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
+import {
+  expect,
+  expectNoHorizontalScroll,
+  screenshot,
+  test,
+  waitForServiceWorkerControl,
+} from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 
 // The service worker would hide the requests of the page from the test.
@@ -16,7 +23,7 @@ const SYSTEMS = [
   {
     name: 'Android',
     ua: `Mozilla/5.0 (Linux; Android 14; SM-S711B) ${CHROME} Mobile Safari/537.36`,
-    says: 'Escolha instalar ou adicionar à tela inicial',
+    says: 'Baixar o app',
   },
   {
     name: 'iPhone',
@@ -62,13 +69,15 @@ for (const system of SYSTEMS) {
       await noTouch(page);
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await open(page);
-      const hero = page.locator('.hero');
-      await expect(hero).toHaveAttribute('data-system', system.name);
-      await expect(hero).toContainText(system.says);
-      await expect(page.locator('.others h3')).toHaveCount(3);
+      const first = page.locator('.group li[data-system]').first();
+      await expect(first).toHaveAttribute('data-system', system.name);
+      await expect(first).toContainText(system.says);
+      await expect(page.locator('.group h3')).toHaveCount(4);
       await expectNoHorizontalScroll(page);
       await expectNoA11yViolations(page);
       expect(await smallTargets(page)).toEqual([]);
+      await page.setViewportSize({ width: 320, height: 568 });
+      await expectNoHorizontalScroll(page);
     });
 
     for (const [width, height] of [
@@ -98,10 +107,39 @@ test('the presentation leads here without an account', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Instale o UniOver' })).toBeVisible();
 });
 
-test.describe('the install request', () => {
+test.describe('the Android app', () => {
   test.use({ userAgent: SYSTEMS[0].ua });
 
-  test('opens the dialog of the system and says when it is done', async ({ page }) => {
+  test('is downloaded from the site itself with its own name', async ({ page }) => {
+    // The file is only in the published image: the answer of the server is simulated here.
+    await page.context().route(`**${app.android.url}`, (route) =>
+      route.fulfill({
+        contentType: 'application/vnd.android.package-archive',
+        body: 'the app',
+      }),
+    );
+    await open(page);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('link', { name: 'Baixar o app' }).click(),
+    ]);
+    expect(new URL(download.url()).pathname).toBe('/instalar/uniover.apk');
+    expect(download.suggestedFilename()).toBe('uniover.apk');
+    await expect(page).toHaveURL(/\/instalar$/);
+  });
+
+  test('has its code to check, opened with the keyboard', async ({ page }) => {
+    await open(page);
+    const check = page.getByText('Conferir o arquivo');
+    const code = page.getByText(app.android.sha256);
+    await expect(code).toBeHidden();
+    await check.focus();
+    await page.keyboard.press('Enter');
+    await expect(code).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('comes before the browser shortcut, which has its own dialog', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await open(page);
     await page.evaluate(() => {
@@ -111,11 +149,34 @@ test.describe('the install request', () => {
       });
       window.dispatchEvent(event);
     });
-    await page.getByRole('button', { name: 'Instalar', exact: true }).click();
-    await expect(page.locator('.hero').getByRole('status')).toContainText(
+    await page.getByRole('button', { name: 'Criar um atalho' }).click();
+    await expect(page.locator('.here').getByRole('status')).toContainText(
       'Pronto. O UniOver já está na sua tela inicial.',
     );
+    await expect(page.getByRole('link', { name: 'Baixar o app' })).toBeVisible();
     await settle(page);
     await expectNoA11yViolations(page);
+  });
+});
+
+test.describe('with the service worker in charge', () => {
+  test.use({ serviceWorkers: 'allow' });
+
+  test('the file goes to the network and the page stays the app', async ({ page }) => {
+    await page.goto('/entrar');
+    await waitForServiceWorkerControl(page);
+    for (const path of ['/instalar', '/instalar/']) {
+      expect((await page.goto(path))?.status()).toBe(200);
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Instale o UniOver' }),
+      ).toBeVisible();
+    }
+    // The test server has no app file: what matters is its 404, not the saved page of the worker.
+    // Chromium rejects a navigation to an empty 404, so the status comes from the response.
+    const [response] = await Promise.all([
+      page.waitForResponse(`**${app.android.url}`),
+      page.goto(app.android.url).catch(() => undefined),
+    ]);
+    expect(response.status()).toBe(404);
   });
 });
