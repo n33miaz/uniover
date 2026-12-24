@@ -1,0 +1,41 @@
+using UniOver.Modules.Tv.Domain;
+
+namespace UniOver.Modules.Tv.Features.Tvs;
+
+/// <summary>
+/// <c>IsDefault</c> is the default of the whole installation, the same for everybody. <c>IsAccountDefault</c> marks the one TV this
+/// account opens on: the one it chose or, until it chooses, the one it falls back to.
+/// </summary>
+internal sealed record TvSummary(
+    Guid Id, string Name, bool IsDefault, string? AgentSlug, string? Kind, bool Online, IReadOnlyList<string> Capabilities,
+    bool AllowBackgroundAppClosing = false, bool FocusModeEnabled = false, bool ShortAnimationsEnabled = false,
+    IReadOnlyList<string>? RestrictedBackgroundPackages = null, bool FocusClosesBackground = false,
+    bool PermissionNeeded = false, bool AutoMaintenanceEnabled = true,
+    string? Brand = null, string? Model = null, string? StandardName = null, string? Nickname = null, TvLink? Link = null,
+    bool IsAccountDefault = false);
+internal sealed record TvListResponse(IReadOnlyList<TvSummary> Items);
+internal sealed record CreateTvRequest(string? AgentSlug, string? Name);
+internal sealed record UpdateTvRequest(string? AgentSlug, string? Name, bool? AllowBackgroundAppClosing = null,
+    bool? FocusModeEnabled = null, bool? ShortAnimationsEnabled = null, IReadOnlyList<string?>? RestrictedBackgroundPackages = null,
+    bool? FocusClosesBackground = null, IReadOnlyList<string?>? FocusPackages = null,
+    bool? AutoMaintenanceEnabled = null);
+internal sealed record TvMemberName(Guid UserId, string DisplayName);
+
+/// <summary>The people this TV was given to, and nobody else. An account that no longer exists has an id and no name.</summary>
+internal sealed record TvMembersResponse(IReadOnlyList<Guid> UserIds, IReadOnlyList<TvMemberName> Members);
+internal sealed record UpdateTvMembersRequest(IReadOnlyList<Guid>? UserIds);
+
+/// <summary>Uma limpeza como o administrador a vê em Sistema: o que fez, o que pulou e por quê (<c>Reason</c> é um código).</summary>
+internal sealed record TvCleanupReportItem(
+    string Kind, string Trigger, DateTimeOffset StartedAt, int DurationMs, int? MemoryBeforeMb, int? MemoryAfterMb,
+    int ClosedApps, IReadOnlyList<string> ClosedPackages, int? BackgroundProcesses, int? SessionOpenMs, string Result,
+    string? Reason);
+
+internal sealed record TvCleanupReportsResponse(IReadOnlyList<TvCleanupReportItem> Items);
+/// <summary>
+/// O catálogo do Modo Foco de uma TV: os apps que o ligam sozinhos (<c>Packages</c>), a lista de fábrica (<c>Defaults</c>, para
+/// "voltar ao padrão") e se o administrador já mudou a lista (<c>IsCustom</c>). Só a conta dona da TV a lê.
+/// </summary>
+internal sealed record TvFocusCatalogResponse(IReadOnlyList<string> Packages, IReadOnlyList<string> Defaults, bool IsCustom);
+internal sealed record TvAppOption(string Package, string Label);
+internal sealed record TvAppsResponse(IReadOnlyList<TvAppOption> Items);
