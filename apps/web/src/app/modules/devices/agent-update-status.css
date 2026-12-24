@@ -1,0 +1,18 @@
+/* Sem caixa própria: o bloco segue como item do cartão, e sem estado não sobra espaço vazio. */
+:host {
+  display: contents;
+}
+
+.update {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  margin-block: 0.25rem;
+}
+
+.meta {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
