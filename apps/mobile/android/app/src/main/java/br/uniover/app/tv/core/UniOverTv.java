@@ -91,7 +91,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
                 ),
                 new AdbFamily(),
                 new SamsungFamily(),
-                new RokuFamily()
+                RokuFamily.create(dialer, limits, this::getActivity)
             )
         );
         TvSessions made = new TvSessions(

@@ -1,12 +1,150 @@
 package br.uniover.app.tv.roku;
 
+import android.app.Activity;
+import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.Feature;
+import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.PortSweep;
+import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
+import br.uniover.app.tv.core.TvLimits;
+import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvPairing;
+import br.uniover.app.tv.core.TvSearch;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
-/** Roku TVs. Known, not offered: every method answers {@code unsupported}. */
+/** Roku by its External Control Protocol: short HTTP requests, without a pairing. The serial number says which one it is. */
 public final class RokuFamily implements TvFamily {
+
+    static final String ID = "roku";
+    /** The entry that identifies a TV: the app joins two pairings with the same one. */
+    private static final String SERIAL = PairedTv.CERTIFICATE;
+
+    private final Dialer dialer;
+    private final TvLimits limits;
+    private final RokuOptions options;
+    private final Runnable help;
+    /** Outlives a session: the field on the TV still has what was typed. */
+    private final Map<String, RokuText> texts = new ConcurrentHashMap<>();
+    /** The TVs whose refusal was already explained. The page opens a session by itself, so it is not said each time. */
+    private final Set<String> explained = ConcurrentHashMap.newKeySet();
+
+    public static RokuFamily create(Dialer dialer, TvLimits limits, Supplier<? extends Activity> screen) {
+        return new RokuFamily(dialer, limits, RokuOptions.DEFAULT, new RokuHelp(screen));
+    }
+
+    /** {@code help} shows where the Roku enables the control by apps. */
+    RokuFamily(Dialer dialer, TvLimits limits, RokuOptions options, Runnable help) {
+        this.dialer = dialer;
+        this.limits = limits;
+        this.options = options;
+        this.help = help;
+    }
 
     @Override
     public String id() {
-        return "roku";
+        return ID;
+    }
+
+    @Override
+    public Set<Feature> features() {
+        return Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS);
+    }
+
+    @Override
+    public void discover(TvSearch search) {
+        PortSweep.run(dialer, options.port(), limits, named(search));
+    }
+
+    /** Passes on only what says that it is a Roku, with the name it has. */
+    TvSearch named(TvSearch search) {
+        return new TvSearch() {
+            @Override
+            public boolean stopped() {
+                return search.stopped();
+            }
+
+            @Override
+            public void found(String name, InetAddress address) {
+                try {
+                    search.found(RokuInfo.read(http(address)).name(), address);
+                } catch (TvError e) {
+                    // Another service on the same port.
+                }
+            }
+        };
+    }
+
+    @Override
+    public TvPairing pair(InetAddress address) throws TvError {
+        RokuInfo info = RokuInfo.read(http(address));
+        if (info.blocked()) {
+            help.run();
+            throw new TvError(TvError.NOT_PAIRED);
+        }
+        if (info.serial() == null) {
+            throw new TvError(TvError.FAILED);
+        }
+        PairedTv tv = new PairedTv(null, ID, info.name(), address.getHostAddress(), null, Map.of(SERIAL, info.serial()));
+        return new TvPairing() {
+            @Override
+            public Method method() {
+                return Method.NONE;
+            }
+
+            @Override
+            public PairedTv finish(String code) {
+                return tv;
+            }
+
+            @Override
+            public void close() {}
+        };
+    }
+
+    @Override
+    public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        String serial = tv.data().get(SERIAL);
+        if (serial == null) {
+            throw new TvError(TvError.NOT_PAIRED);
+        }
+        RokuHttp http;
+        try {
+            http = http(InetAddress.getByName(tv.address()));
+        } catch (UnknownHostException e) {
+            throw new TvError(TvError.FAILED);
+        }
+        RokuInfo info = RokuInfo.read(http);
+        boolean another = info.serial() != null && !info.serial().equals(serial);
+        if (info.blocked() && !another) {
+            explain(tv);
+        }
+        if (info.blocked() || !serial.equals(info.serial())) {
+            throw new TvError(TvError.NOT_PAIRED);
+        }
+        explained.remove(tv.id());
+        RokuText text = texts.computeIfAbsent(tv.id(), id -> new RokuText(limits.textIdleMs, System::currentTimeMillis));
+        return new RokuLink(http, tv, info.reachesVolume(), limits.appMax, text, () -> explain(tv), listener);
+    }
+
+    @Override
+    public void forget(PairedTv tv) {
+        texts.remove(tv.id());
+        explained.remove(tv.id());
+    }
+
+    private void explain(PairedTv tv) {
+        if (explained.add(tv.id())) {
+            help.run();
+        }
+    }
+
+    private RokuHttp http(InetAddress address) {
+        return new RokuHttp(dialer, address, options);
     }
 }
