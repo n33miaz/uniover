@@ -106,7 +106,8 @@ describe('ShellUpdateBanner', () => {
     vi.restoreAllMocks();
   });
 
-  async function mount(shell: string) {
+  async function mount(shell: string, info: object = { version: 2 }) {
+    vi.stubGlobal('Capacitor', { Plugins: { UniOverTv: { info: async () => info } } });
     const update = start(shell, answer(release('1.2.0', '1.1.0')));
     const fixture = TestBed.createComponent(ShellUpdateBanner);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
@@ -120,8 +121,16 @@ describe('ShellUpdateBanner', () => {
     expect(el.textContent?.trim()).toBe('');
   });
 
-  it('offers only the download below the minimum', async () => {
+  it('gives the address to open in the browser to an app that does not download', async () => {
     const { update, fixture, el } = await mount('1.0.0');
+    await vi.waitFor(() => expect(update.notice()).not.toBeNull());
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Abra uniover.onrender.com/instalar no navegador do celular');
+    expect(el.querySelector('a')).toBeNull();
+  });
+
+  it('offers only the download below the minimum', async () => {
+    const { update, fixture, el } = await mount('1.0.0', { version: 2, build: 17_806_106 });
     await vi.waitFor(() => expect(update.notice()).not.toBeNull());
     await fixture.whenStable();
     expect(el.querySelector('a')?.getAttribute('href')).toBe(URL);
@@ -154,6 +163,8 @@ describe('parseShellRelease', () => {
 
   it('accepts the published file', async () => {
     const file = await import('../../../../../public/app-shell.json');
-    expect(parseShellRelease(file.default)).not.toBeNull();
+    expect(parseShellRelease(file.default)?.url).toBe(
+      'https://uniover.onrender.com/instalar/uniover.apk',
+    );
   });
 });

@@ -1,8 +1,8 @@
 <main [attr.data-screen-ready]="'devices-connect'">
   <header>
     <h1 i18n="@@install.page.title">Instale o UniOver</h1>
-    <p class="intro" i18n="@@install.page.intro">
-      No celular e no computador, sempre na última versão, sem você fazer nada.
+    <p class="intro" i18n="@@install.page.intro-devices">
+      No celular e no computador, com as telas sempre atualizadas.
     </p>
   </header>
 
@@ -13,12 +13,13 @@
         @for (item of group.guides; track item.name) {
           @let here = item.name === current;
           @let done = here && (installed() || justInstalled());
+          @let guide = !here || !installed() || item.name === 'Windows';
           <li class="ui-card" [class.here]="here" [attr.data-system]="item.name">
             <h3>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
               {{ item.name }}
             </h3>
-            @if (!here || !installed() || item.name === 'Windows') {
+            @if (guide) {
               @if (item.lead) {
                 <p>{{ item.lead }}</p>
               }
@@ -27,30 +28,37 @@
                   Abra esta página no Safari para instalar.
                 </p>
               }
-              @if (item.download; as download) {
-                <p class="app">
-                  <svg viewBox="0 0 512 512" aria-hidden="true">
-                    <rect width="512" height="512" [attr.rx]="mark.corner" />
-                    <circle cx="256" cy="256" [attr.r]="mark.dot" />
-                    <path [attr.d]="mark.rightWave" [attr.stroke-width]="mark.stroke" />
-                    <path [attr.d]="mark.leftWave" [attr.stroke-width]="mark.stroke" />
-                  </svg>
-                  <span i18n="@@install.page.app-name">uniover</span>
+            }
+            @if ((guide || newer()) && item.download; as download) {
+              <p class="app">
+                <svg viewBox="0 0 512 512" aria-hidden="true">
+                  <rect width="512" height="512" [attr.rx]="mark.corner" />
+                  <circle cx="256" cy="256" [attr.r]="mark.dot" />
+                  <path [attr.d]="mark.rightWave" [attr.stroke-width]="mark.stroke" />
+                  <path [attr.d]="mark.leftWave" [attr.stroke-width]="mark.stroke" />
+                </svg>
+                <span i18n="@@install.page.app-name">uniover</span>
+              </p>
+              @if ('route' in download) {
+                <a class="ui-btn" [class.primary]="here" [routerLink]="download.route">{{
+                  download.label
+                }}</a>
+              } @else if (guide || build.downloads()) {
+                <a
+                  class="ui-btn"
+                  [class.primary]="here && guide"
+                  [href]="download.url"
+                  [attr.download]="guide ? download.file : null"
+                  >{{ download.label }}</a
+                >
+              } @else {
+                <p class="note" i18n="@@install.page.android.newer">
+                  Para baixar a versão nova, abra uniover.onrender.com/instalar no navegador do
+                  celular.
                 </p>
-                @if ('route' in download) {
-                  <a class="ui-btn" [class.primary]="here" [routerLink]="download.route">{{
-                    download.label
-                  }}</a>
-                } @else {
-                  <a
-                    class="ui-btn"
-                    [class.primary]="here"
-                    [href]="download.url"
-                    [download]="download.file"
-                    >{{ download.label }}</a
-                  >
-                }
               }
+            }
+            @if (guide) {
               @if (item.steps) {
                 <ol class="steps ui-plain" role="list">
                   @for (step of item.steps; track step.text) {
@@ -127,7 +135,13 @@
     <svg class="turn" viewBox="0 0 24 24" aria-hidden="true">
       <path [attr.d]="turn" />
     </svg>
-    <h2 i18n="@@install.page.updates">Atualiza sozinho</h2>
-    <p i18n="@@install.page.updates-text">Você nunca vai ver um aviso de atualização.</p>
+    <h2 i18n="@@install.page.updates-title">Atualizações</h2>
+    <p i18n="@@install.page.updates-screens">
+      As telas se atualizam sozinhas. O programa do Windows também se atualiza sozinho.
+    </p>
+    <p i18n="@@install.page.updates-android">
+      No app do Android, funções novas pedem baixar de novo e instalar por cima: sua conta e seus
+      ajustes continuam.
+    </p>
   </section>
 </main>

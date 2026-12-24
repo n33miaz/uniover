@@ -105,6 +105,14 @@ test('the App Links filter targets the site host', () => {
   assert.match(gradle, /siteHost:\s*new URI\(appConfig\.siteOrigin\)\.host/);
 });
 
+test('the browser of the phone gets the app file that the site serves', () => {
+  const site = '../web/public';
+  const { url } = JSON.parse(read(`${site}/instalar/app.json`)).android;
+  const file = read(`${main}/java/br/uniover/app/MainActivity.java`).match(/APP_FILE = "([^"]+)"/)?.[1];
+  assert.equal(file, url);
+  assert.equal(JSON.parse(read(`${site}/app-shell.json`)).android.url, origin().origin + url);
+});
+
 test('versionCode grows with the version and with the build number', () => {
   const gradle = read('android/app/build.gradle');
   assert.match(gradle, /\.\.\/\.\.\/\.\.\/VERSION/);

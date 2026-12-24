@@ -100,6 +100,8 @@ export interface UniOverTvLivreState {
 export interface UniOverTvPlugin {
   info(): Promise<{
     readonly version: number;
+    /** The build (`versionCode`) of the app. An older app does not tell it. */
+    readonly build?: number;
     readonly needsPermission: boolean;
     readonly families: readonly { readonly id: string; readonly features: readonly string[] }[];
   }>;

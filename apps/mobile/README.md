@@ -29,6 +29,20 @@ reviewing that.
   serves the offline page's files, which Capacitor does not serve when `server.url` is set, and tells that page where to
   go back to.
 
+## Updating the app
+
+The screens come from the site and are always current. What the app does with the phone itself changes only when a new APK is
+installed over the old one. That keeps the account and the settings: the app id and the signing certificate are the same, and
+`versionCode` never goes down.
+
+- **When it is offered.** Inside the app, the install page (`/instalar`) compares `build` of `UniOverTv.info()` with `build` of
+  `apps/web/public/instalar/app.json`, and shows the download only when the one of the site is higher. An app that does not
+  tell its build counts as older.
+- **How it is downloaded.** `MainActivity` hands `/instalar/uniover.apk` of the site origin, and nothing else of it, to the
+  browser of the phone. The browser downloads the file and opens the installer, as in the first installation, so the app asks
+  no permission to install.
+- **An app without `build`** does not open that link. The page gives it the address to open in the browser instead.
+
 ## Saving files
 
 A WebView ignores blob downloads, so `FilesPlugin` (`UniOverFiles.save`) writes the files the site builds. Capacitor
@@ -121,7 +135,7 @@ refusal is one of the codes in `TvError`, and nothing is logged.
 
 | Method | What it does |
 |---|---|
-| `info` | `version`, `families` with their `features`, `needsPermission`, `commandsToday` |
+| `info` | `version`, `build` (the `versionCode` of the app), `families` with their `features`, `needsPermission`, `commandsToday` |
 | `list` | The paired TVs, each with its state |
 | `accountHash` | The `hash` of a paired TV in an `account`; `no_identity` when the TV did not tell which one it is |
 | `discover` | Searches one `family`, or all of them |
@@ -286,6 +300,9 @@ The site serves one fixed build at `/instalar/uniover.apk`, not the rolling `app
    `uniover-app.apk.sha256`.
 2. In `apps/web/public/instalar/app.json`, change `source` to the address of that `uniover-app.apk` and `sha256` to the hash in
    `uniover-app.apk.sha256`. The image build downloads the file and stops when the hash differs.
+3. In the same file, change `build` to the `versionCode` of that APK, which `aapt2 dump badging uniover-app.apk` shows. It is the
+   version times 2,000 plus the run number of the workflow. The installed apps with a lower one are offered the new app, so a
+   number higher than the real one would offer it for ever.
 
 Never run the workflow again with a tag that `app.json` already names: it replaces the file, and the next image build stops.
 

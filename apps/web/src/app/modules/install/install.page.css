@@ -211,6 +211,10 @@ code {
   text-align: center;
 }
 
+.updates p {
+  max-width: 30rem;
+}
+
 .turn {
   width: 64px;
   color: var(--a-accent);
