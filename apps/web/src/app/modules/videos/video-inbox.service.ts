@@ -11,7 +11,12 @@ import {
 } from './video-inbox.model';
 import { extractVideoUrl } from './video-url-extractor';
 import { clampShareParam, clampSharePayload, MAX_SHARE_PARAM_LENGTH } from './share-input-limits';
-import { isHttpUrl, normalizeVideoUrl, videoSourceKey } from './video-url-normalizer';
+import {
+  type NormalizedVideoUrl,
+  isHttpUrl,
+  normalizeVideoUrl,
+  videoSourceKey,
+} from './video-url-normalizer';
 import { clearPendingShare, peekPendingShare } from './pending-share-storage';
 import type { ExportedLink } from './instagram-export-import';
 import { isClipRange, restoreTriageText } from './video-triage';
@@ -206,6 +211,15 @@ export class VideoInboxService {
     await db.items.delete(id);
   }
 
+  /** The link a capture of this content would save, or `null` when it has no http/https link. */
+  sharedLink(payload: RawSharePayload): NormalizedVideoUrl | null {
+    const extractedUrl = extractVideoUrl(clampSharePayload(payload));
+    if (!extractedUrl) return null;
+    const normalized = normalizeVideoUrl(extractedUrl);
+    // Só persiste links http/https; javascript:, data:, blob:, file: e afins são descartados.
+    return isHttpUrl(normalized.canonical_url) ? normalized : null;
+  }
+
   /**
    * Extrai a URL do payload compartilhado, normaliza, identifica plataforma e salva o item.
    */
@@ -215,12 +229,8 @@ export class VideoInboxService {
     id: string = crypto.randomUUID(),
   ): Promise<TriagedVideoInboxItem | null> {
     payload = clampSharePayload(payload);
-    const extractedUrl = extractVideoUrl(payload);
-    if (!extractedUrl) return null;
-
-    const normalized = normalizeVideoUrl(extractedUrl);
-    // Só persiste links http/https; javascript:, data:, blob:, file: e afins são descartados.
-    if (!isHttpUrl(normalized.canonical_url)) return null;
+    const normalized = this.sharedLink(payload);
+    if (!normalized) return null;
 
     const originalText = payload.text?.trim() || payload.url?.trim() || payload.title?.trim() || '';
 

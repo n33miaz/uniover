@@ -4,7 +4,7 @@ import { exportZip } from '../src/app/modules/videos/testing/instagram-export.fi
 
 test.use({ serviceWorkers: 'block' });
 
-test('keeps a text-only share through sign-in and lists it once after reload', async ({
+test('keeps a text-only share through sign-in and lists it once after the confirmation', async ({
   context,
   page,
   request,
@@ -30,6 +30,15 @@ test('keeps a text-only share through sign-in and lists it once after reload', a
 
   await expect(page).toHaveURL(/\/videos$/);
   const item = page.locator('.item-card');
+  const question = page.getByRole('region', { name: 'Salvar este link?' });
+  await expect(question).toContainText('https://www.youtube.com/watch?v=video123&t=20');
+  await expect(page.locator('.empty-state')).toBeVisible();
+  await page.reload();
+  await expect(question).toBeVisible();
+  await expect(item).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+  await question.getByRole('button', { name: 'Salvar link' }).click();
+  await expect(question).toHaveCount(0);
   await expect(item).toHaveCount(1);
   await expect(item.getByRole('link', { name: 'Abrir' })).toHaveAttribute(
     'href',
@@ -129,6 +138,7 @@ test('previews an Instagram reel through an external link without loading Instag
     return route.abort();
   });
   await page.goto('/videos?url=https://www.instagram.com/reel/AbCdE12345x/?igsh=tracking');
+  await page.getByRole('button', { name: 'Salvar link' }).click();
   const card = page.locator('.item-card');
   const preview = card.getByRole('button', { name: 'Pré-visualizar' });
   await expect(preview).toHaveAttribute('aria-expanded', 'false');
@@ -211,6 +221,7 @@ test('restores pasted decision text with use flags and clip ranges', async ({ co
   const identity = await mockIdentityApi(context);
   identity.loggedIn = true;
   await page.goto('/videos?url=https://youtu.be/clip-example');
+  await page.getByRole('button', { name: 'Salvar link' }).click();
   const card = page.locator('.item-card');
   const decision = card.getByLabel('Decisão do item');
   const clips = card.getByLabel('Trechos em segundos');

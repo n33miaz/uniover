@@ -42,6 +42,7 @@ async function visit(page: Page, links = 0) {
 /** Arrives as a share does, with the notice about the link that was just saved. */
 async function shareLink(page: Page) {
   await page.goto('/videos?url=https://youtu.be/video123');
+  await page.getByRole('button', { name: 'Salvar link' }).click();
   await expect(card(page)).toHaveCount(1);
 }
 

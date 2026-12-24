@@ -16,7 +16,13 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
 import { TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
 import { TourService } from '../../shared/ui/tour/tour.service';
-import { SHARE_WITHOUT_LINK, clearPendingShare, interruptedShareId } from './pending-share-storage';
+import {
+  SHARE_WITHOUT_LINK,
+  clearPendingShare,
+  interruptedShareId,
+  markInterruptedShare,
+  peekPendingShare,
+} from './pending-share-storage';
 import { type ImportSummary, VideoInboxService } from './video-inbox.service';
 import { IMPORT_ACCEPT, InstagramImportError, MAX_IMPORT_LINKS } from './instagram-export-import';
 import { readInstagramExportFile } from './instagram-export-zip';
@@ -24,6 +30,7 @@ import { ZipFormatError } from './zip-reader';
 import { isHttpUrl } from './video-url-normalizer';
 import { VideoPlayerComponent } from './video-player.component';
 import {
+  type RawSharePayload,
   TRIAGE_DECISIONS,
   type TriagedVideoInboxItem,
   type TriageDecision,
@@ -50,6 +57,14 @@ const DECISION_KEYS: Readonly<Record<string, TriageDecision | undefined>> = {
   l: 'trash',
   '0': 'pending',
 };
+
+/** A link received from another app, waiting for the person to save it or not. */
+interface SharedLink {
+  /** The pending record it came from, or `null` when it came in the address. */
+  readonly id: string | null;
+  readonly payload: RawSharePayload;
+  readonly url: string;
+}
 
 @Component({
   selector: 'app-video-inbox-page',
@@ -141,6 +156,8 @@ export class VideoInboxPage implements OnInit {
   protected readonly feedback = signal<string | null>(null);
   protected readonly inputUrl = signal('');
   protected readonly adding = signal(false);
+  protected readonly sharedLink = signal<SharedLink | null>(null);
+  protected readonly savingShare = signal(false);
   protected readonly copiedId = signal<string | null>(null);
   protected readonly importing = signal(false);
   protected readonly importAccept = IMPORT_ACCEPT;
@@ -166,6 +183,8 @@ export class VideoInboxPage implements OnInit {
       this.copiedId.set(null);
       this.inputUrl.set('');
       this.adding.set(false);
+      this.sharedLink.set(null);
+      this.savingShare.set(false);
       this.importing.set(false);
       if (accountId) untracked(() => void this.loadItems());
       else this.loading.set(false);
@@ -178,56 +197,83 @@ export class VideoInboxPage implements OnInit {
       this.loading.set(false);
       return;
     }
+    this.receiveShare(accountId);
+    await this.loadItems();
+  }
+
+  /** Any app can send a link here, so it is only shown: `confirmShare` saves it. */
+  private receiveShare(accountId: string): void {
+    const query = this.route.snapshot.queryParamMap;
+    const share = query.get('share');
+    const payload = { url: query.get('url'), text: query.get('text'), title: query.get('title') };
+
+    if (!share && !Object.values(payload).some((value) => value?.trim())) {
+      // Em uma visita sem conteúdo novo, retoma o compartilhamento que ficou sem resposta nesta aba.
+      const interrupted = interruptedShareId(accountId);
+      // O registro já não existe: descarta também a marca que apontava para ele.
+      if (interrupted && !this.askAboutPending(interrupted, accountId)) {
+        clearPendingShare(interrupted);
+      }
+      return;
+    }
+
+    const asking = share ? this.askAboutPending(share, accountId) : this.askAbout(payload, null);
+    if (!asking && (!share || share === SHARE_WITHOUT_LINK)) {
+      // An id without a record (already saved or expired) says nothing about the link: no notice.
+      this.showFeedback(this.noLinkMessage());
+    }
+    // A reload asks again: about a record through its mark, about a link in the address through the address.
+    if (share || !asking) this.clearQuery();
+  }
+
+  private askAboutPending(id: string, accountId: string): boolean {
+    const pending = peekPendingShare(id);
+    if (!pending) return false;
+    markInterruptedShare(id, accountId);
+    return this.askAbout(pending, id);
+  }
+
+  private askAbout(payload: RawSharePayload, id: string | null): boolean {
+    const link = this.inboxService.sharedLink(payload);
+    if (!link) return false;
+    this.sharedLink.set({ id, payload, url: link.canonical_url });
+    return true;
+  }
+
+  protected async confirmShare(): Promise<void> {
+    const accountId = this.activeAccountId();
+    const shared = this.sharedLink();
+    if (!accountId || !shared || this.savingShare()) return;
+
+    this.savingShare.set(true);
     try {
-      await this.processIncomingOrPending(accountId);
+      const pending = shared.id ? await this.inboxService.processPendingShare(shared.id) : null;
+      if (this.activeAccountId() !== accountId) return;
+      // The record can expire while the question is open: the link on the screen is still the one saved.
+      const item = pending ?? (await this.inboxService.captureShare(shared.payload));
+      if (this.activeAccountId() !== accountId) return;
+      this.closeShare(shared);
+      this.showFeedback(item ? this.savedMessage(item) : this.noLinkMessage());
+      await this.loadItems();
     } catch {
       if (this.activeAccountId() !== accountId) return;
       this.showFeedback(
         $localize`:@@videos.inbox.save-error:Não foi possível salvar o link. Tente novamente.`,
       );
+    } finally {
+      if (this.activeAccountId() === accountId) this.savingShare.set(false);
     }
-    if (this.activeAccountId() === accountId) await this.loadItems();
   }
 
-  private async processIncomingOrPending(accountId: string): Promise<void> {
-    const query = this.route.snapshot.queryParamMap;
-    const share = query.get('share');
-    const url = query.get('url');
-    const text = query.get('text');
-    const title = query.get('title');
-    const hasIncomingShare = !!(share || url?.trim() || text?.trim() || title?.trim());
+  protected closeShare({ id }: SharedLink): void {
+    this.sharedLink.set(null);
+    if (id) clearPendingShare(id);
+    else this.clearQuery();
+  }
 
-    // Em uma visita sem conteúdo novo, retoma o compartilhamento que o guard desviou nesta aba.
-    const interrupted = hasIncomingShare ? null : interruptedShareId(accountId);
-    if (interrupted) {
-      const resumed = await this.inboxService.processPendingShare(interrupted);
-      if (this.activeAccountId() !== accountId) return;
-      if (resumed) {
-        this.showFeedback(this.savedMessage(resumed));
-      } else {
-        // O registro já não existe: descarta também a marca que apontava para ele.
-        clearPendingShare(interrupted);
-      }
-    }
-
-    if (hasIncomingShare) {
-      const captured = share
-        ? await this.inboxService.processPendingShare(share)
-        : await this.inboxService.captureShare({ url, text, title });
-      if (this.activeAccountId() !== accountId) return;
-      if (captured) {
-        this.showFeedback(this.savedMessage(captured));
-      } else if (!share || share === SHARE_WITHOUT_LINK) {
-        // An id without a record (already saved or expired) says nothing about the link: no notice.
-        this.showFeedback(this.noLinkMessage());
-      }
-      // Limpa a query string para não duplicar se recarregar
-      void this.router.navigate([], {
-        relativeTo: this.route,
-        queryParams: {},
-        replaceUrl: true,
-      });
-    }
+  /** Limpa a query string para não repetir o compartilhamento ao recarregar. */
+  private clearQuery(): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
   }
 
   private savedMessage(item: { triage?: VideoTriage['triage'] }): string {

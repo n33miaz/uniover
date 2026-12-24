@@ -78,6 +78,19 @@ describe('VideoInboxPage', () => {
     return { harness, el };
   }
 
+  const saveButton = (el: HTMLElement) =>
+    el.querySelector<HTMLButtonElement>('[data-action="save-share"]');
+
+  /** Answers the question about the shared link and waits for the list that follows. */
+  async function saveShare({ harness, el }: { harness: RouterTestingHarness; el: HTMLElement }) {
+    saveButton(el)!.click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(saveButton(el)).toBeNull();
+      expect(el.querySelector('.loading-state')).toBeNull();
+    });
+  }
+
   afterEach(() => {
     session.clear();
     clearPendingShare();
@@ -132,6 +145,7 @@ describe('VideoInboxPage', () => {
   it('clears the previous account links and feedback on silent token replacement', async () => {
     const share = stashPendingShare({ url: 'https://youtu.be/previous' })!;
     const { harness, el } = await open(`/videos?share=${share}`);
+    await saveShare({ harness, el });
     expect(el.querySelector('.item-url')?.textContent).toContain('previous');
     expect(el.querySelector('.notice')).not.toBeNull();
 
@@ -234,13 +248,109 @@ describe('VideoInboxPage', () => {
     }
   });
 
-  it('processes the pending share named by the route when page initializes', async () => {
+  it('asks before saving a link shared by another app', async () => {
+    const share = stashPendingShare({ url: 'https://youtu.be/dQw4w9WgXcQ?si=abc' })!;
+
+    const { harness, el } = await open(`/videos?share=${share}`);
+
+    expect(await inboxService.list()).toEqual([]);
+    expect(el.querySelector('.share-link')?.textContent?.trim()).toBe(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    );
+    expect(el.querySelector('.notice')).toBeNull();
+
+    await saveShare({ harness, el });
+    expect(el.querySelector('.notice')?.textContent?.trim()).toBe('Link salvo com sucesso!');
+    expect(el.querySelectorAll('.item-card')).toHaveLength(1);
+    expect(peekPendingShare(share)).toBeNull();
+    expect((await inboxService.list()).map((item) => item.captured_via)).toEqual(['share_target']);
+  });
+
+  it('drops a shared link on "Cancelar"', async () => {
+    const share = stashPendingShare({ url: 'https://youtu.be/abc' })!;
+    const { harness, el } = await open(`/videos?share=${share}`);
+
+    el.querySelector<HTMLButtonElement>('[data-action="cancel-share"]')!.click();
+    harness.detectChanges();
+
+    expect(saveButton(el)).toBeNull();
+    expect(peekPendingShare(share)).toBeNull();
+    expect(await inboxService.list()).toEqual([]);
+    await harness.navigateByUrl('/');
+    await harness.navigateByUrl('/videos');
+    harness.detectChanges();
+    expect(saveButton(el)).toBeNull();
+  });
+
+  it('asks again on the next visit about a shared link left without an answer', async () => {
+    const share = stashPendingShare({ url: 'https://youtu.be/abc' })!;
+    const { harness, el } = await open(`/videos?share=${share}`);
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/videos'));
+
+    await harness.navigateByUrl('/');
+    await harness.navigateByUrl('/videos');
+    harness.detectChanges();
+
+    expect(saveButton(el)).not.toBeNull();
+    expect(await inboxService.list()).toEqual([]);
+  });
+
+  it('keeps a link received in the address there until the answer', async () => {
+    const url = '/videos?url=https:%2F%2Fyoutu.be%2Fabc';
+    const { harness, el } = await open(url);
+    expect(TestBed.inject(Router).url).toContain('youtu.be');
+
+    await saveShare({ harness, el });
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/videos'));
+  });
+
+  it('does not ask another account about the shared link', async () => {
+    const share = stashPendingShare({ url: 'https://youtu.be/abc' })!;
+    const { harness, el } = await open(`/videos?share=${share}`);
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/videos'));
+
+    session.setUser({ ...user, id: 'next-account' });
+    harness.detectChanges();
+    expect(saveButton(el)).toBeNull();
+    await harness.navigateByUrl('/');
+    await harness.navigateByUrl('/videos');
+    harness.detectChanges();
+    expect(saveButton(el)).toBeNull();
+  });
+
+  it('keeps the question open when the shared link cannot be saved', async () => {
+    const share = stashPendingShare({ url: 'https://youtu.be/abc' })!;
+    const { harness, el } = await open(`/videos?share=${share}`);
+    vi.spyOn(inboxService, 'add').mockRejectedValueOnce(new Error('disk full'));
+
+    saveButton(el)!.click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelector('.notice')?.textContent).toContain('Não foi possível salvar o link');
+      expect(saveButton(el)?.disabled).toBe(false);
+    });
+
+    await saveShare({ harness, el });
+    expect(await inboxService.list()).toHaveLength(1);
+  });
+
+  it('saves the link on the screen when its record expired before the answer', async () => {
+    const share = stashPendingShare({ url: 'https://youtu.be/abc' })!;
+    const { harness, el } = await open(`/videos?share=${share}`);
+    clearPendingShare(share);
+
+    await saveShare({ harness, el });
+    expect(await inboxService.list()).toHaveLength(1);
+  });
+
+  it('saves the pending share named by the route', async () => {
     const share = stashPendingShare({
       url: 'https://www.instagram.com/reel/C3abc123/',
       text: 'Reel pendente',
     })!;
 
-    const { el } = await open(`/videos?share=${share}`);
+    const { harness, el } = await open(`/videos?share=${share}`);
+    await saveShare({ harness, el });
     expect(el.querySelector('.notice')?.textContent?.trim()).toBe('Link salvo com sucesso!');
 
     const items = await inboxService.list();
@@ -266,22 +376,26 @@ describe('VideoInboxPage', () => {
       markInterruptedShare(share, user.id);
 
       const { harness, el } = await open(`/videos?${field}=${encodeURIComponent(incomingUrl)}`);
+      await saveShare({ harness, el });
 
       expect((await inboxService.list()).map((item) => item.canonical_url)).toEqual([incomingUrl]);
       expect(peekPendingShare(share)?.url).toBe(interruptedUrl);
 
       await harness.navigateByUrl('/');
       await harness.navigateByUrl('/videos');
-      await vi.waitFor(() => {
-        harness.detectChanges();
-        expect(el.querySelector(`.item-url[href="${interruptedUrl}"]`)).not.toBeNull();
-      });
+      harness.detectChanges();
+      await saveShare({ harness, el });
+      expect(el.querySelector(`.item-url[href="${interruptedUrl}"]`)).not.toBeNull();
       expect(peekPendingShare(share)).toBeNull();
     },
   );
 
-  it('processes query parameters passed directly to /videos', async () => {
-    const { el } = await open('/videos?url=https%3A%2F%2Fvm.tiktok.com%2FZM8abc%2F&text=TikTok');
+  it('asks about query parameters passed directly to /videos', async () => {
+    const { harness, el } = await open(
+      '/videos?url=https%3A%2F%2Fvm.tiktok.com%2FZM8abc%2F&text=TikTok',
+    );
+    expect(await inboxService.list()).toEqual([]);
+    await saveShare({ harness, el });
 
     expect(el.querySelector('.notice')?.textContent?.trim()).toBe('Link salvo com sucesso!');
     const items = await inboxService.list();
@@ -563,7 +677,8 @@ describe('VideoInboxPage', () => {
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
     await inboxService.updateTriage('a', () => ({ triage: 'trash' }));
     const share = stashPendingShare({ url: 'https://youtu.be/a' })!;
-    const { el } = await open(`/videos?share=${share}`);
+    const { harness, el } = await open(`/videos?share=${share}`);
+    await saveShare({ harness, el });
     expect(el.querySelector('.notice')?.textContent).toContain('descartado');
   });
 
