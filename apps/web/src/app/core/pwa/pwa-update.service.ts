@@ -15,6 +15,16 @@ import { askWorkerForOtherWindows } from './ask-worker-windows';
 import { askWorkerServesShell } from './ask-worker-shell';
 import { serverHasNewerPage } from './page-freshness';
 import {
+  type UpdateConfirmation,
+  differsOnlyInFragment,
+  guardActive,
+  isProtectedCache,
+  readStamp,
+  removeKey,
+  tapNoticeRequested,
+  writeStamp,
+} from './pwa-update-helpers';
+import {
   OTHER_TABS_ANSWER_TIMEOUT_MS,
   answerTabBusyQueries,
   askOtherTabs,
@@ -24,6 +34,7 @@ import {
 import { UnsavedWork } from './unsaved-work';
 import { takeOverNewWorker } from './worker-takeover';
 
+export { UPDATE_TAP_NOTICE_KEY } from './pwa-update-helpers';
 export { UPDATE_ACTIVATE_TIMEOUT_MS, UPDATE_INSTALL_TIMEOUT_MS } from './worker-takeover';
 
 /** Liga o service worker só fora do modo de desenvolvimento; os testes trocam este valor. */
@@ -74,21 +85,6 @@ export const AUTO_APPLY_HOME_ONLY = new InjectionToken<boolean>('AUTO_APPLY_HOME
   providedIn: 'root',
   factory: () => false,
 });
-/**
- * Chave do `localStorage` que devolve, neste aparelho, a regra antiga do aviso: a faixa "Nova versão disponível" com o botão,
- * a troca automática só com uma janela e sem trocar na chegada. Serve para diagnóstico e para os testes do caminho do toque;
- * ninguém a liga pelo app.
- */
-export const UPDATE_TAP_NOTICE_KEY = 'uniover.update.tap-notice';
-
-function tapNoticeRequested(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(UPDATE_TAP_NOTICE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Ligada, a troca automática só acontece com o app aberto numa janela só (a regra antiga). Desligada por padrão: no celular
  * cada app instalado do UniOver (o principal, o da TV, o do Treino) é uma janela que fica viva em segundo plano, e a regra
@@ -144,9 +140,6 @@ export const LEAVING_GRACE_MS = 5000;
 export const UPDATE_WRITES_WAIT_MS = 5_000;
 const WRITES_POLL_MS = 100;
 
-/** Por que o diálogo do toque abre: trabalho não salvo nesta aba, ou em outra aba aberta. */
-type UpdateConfirmation = 'mine' | 'other-tab';
-
 /** Chaves do `sessionStorage` (por aba): a marca de atualização em curso e as guardas contra laço. */
 export const UPDATE_REFRESHING_KEY = 'uniover.update.refreshing';
 export const UPDATE_WATCHDOG_KEY = 'uniover.update.watchdog';
@@ -165,42 +158,6 @@ export const AUTO_APPLY_KEY = 'uniover.update.auto-apply';
 /** Bloqueio compartilhado que cada aba segura enquanto vive: é como se sabe se há outra aba aberta. */
 export const TAB_LOCK_NAME = 'uniover.tab';
 
-/** Caches que a limpeza nunca apaga: o precache (a casca atual, para funcionar offline) e a arte dos exercícios. */
-function isProtectedCache(name: string): boolean {
-  return name.startsWith('workbox-precache') || name === 'exercise-art';
-}
-
-// O `sessionStorage` pode faltar ou lançar (modo privado, armazenamento bloqueado): tudo aqui degrada para "sem marca".
-function readStamp(win: Window, key: string): number | null {
-  try {
-    const value = Number(win.sessionStorage.getItem(key));
-    return Number.isFinite(value) && value > 0 ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeStamp(win: Window, key: string): void {
-  try {
-    win.sessionStorage.setItem(key, String(Date.now()));
-  } catch {
-    // Sem armazenamento a guarda não se lembra; o prazo e o `reloading` ainda limitam a recarga da própria página.
-  }
-}
-
-function removeKey(win: Window, key: string): void {
-  try {
-    win.sessionStorage.removeItem(key);
-  } catch {
-    // Nada a limpar.
-  }
-}
-
-function guardActive(win: Window, key: string, windowMs: number): boolean {
-  const at = readStamp(win, key);
-  return at !== null && Date.now() - at < windowMs;
-}
-
 /**
  * Cuida do ciclo de vida do service worker: registra, avisa quando há versão nova esperando e, quando o
  * usuário aceita, troca de verdade: espera o worker novo assumir a página, limpa os caches de execução que podem ter
@@ -218,16 +175,6 @@ function guardActive(win: Window, key: string, windowMs: number): boolean {
  * página com a tela limpa; havendo trabalho, adiam e deixam o aviso à vista até um momento seguro. Eles nunca ativam um worker
  * que espera, e o último recurso (desfazer registro e precache) só roda com uma única aba aberta.
  */
-/** `target` tem fragmento e, fora dele, é o mesmo endereço de `current`. */
-function differsOnlyInFragment(current: string, target: string): boolean {
-  if (!target.includes('#')) return false;
-  const page = (address: string): string => {
-    const url = new URL(address, 'http://page.invalid');
-    return `${url.pathname}${url.search}`;
-  };
-  return page(current) === page(target);
-}
-
 @Injectable({ providedIn: 'root' })
 export class PwaUpdateService {
   private readonly win = inject(DOCUMENT).defaultView;
