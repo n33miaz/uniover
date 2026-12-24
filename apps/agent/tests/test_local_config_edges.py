@@ -2,6 +2,7 @@
 
 import os
 import tomllib
+from math import inf, nan
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -272,21 +273,26 @@ def test_a_bool_is_not_written_as_a_number(tmp_path: Path) -> None:
     assert data["off"] is False
 
 
-# --- defeitos reais (xfail estrito) ------------------------------------------------------------
+# --- o que o TOML aceita e o que recusa --------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="float nan/inf sai como NaN/Infinity (json.dumps), que o TOML não aceita: a gravação é "
-    "recusada e o arquivo anterior fica (#2084)",
-)
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_non_finite_floats_leave_a_readable_file(tmp_path: Path, value: float) -> None:
     path = tmp_path / "agent.toml"
 
     update_config(path, {"k": value})
 
-    assert "k" in _load(path)
+    assert repr(_load(path)["k"]) == repr(value)
+
+
+def test_non_finite_floats_already_in_the_file_survive_a_rewrite(tmp_path: Path) -> None:
+    path = tmp_path / "agent.toml"
+    path.write_bytes(b"a = nan\nb = [inf, -inf]\nc = {d = [nan]}\n")
+
+    update_config(path, {"tv_host": "tv.local"})
+
+    expected = {"a": nan, "b": [inf, -inf], "c": {"d": [nan]}, "tv_host": "tv.local"}
+    assert repr(_load(path)) == repr(expected)
 
 
 def test_a_character_outside_the_basic_plane_leaves_a_readable_file(tmp_path: Path) -> None:
@@ -297,7 +303,11 @@ def test_a_character_outside_the_basic_plane_leaves_a_readable_file(tmp_path: Pa
     assert _load(path) == {"k": "tv 😀"}
 
 
-@pytest.mark.parametrize("value", ["\ud800", float("nan")], ids=["surrogate", "nan"])
+@pytest.mark.parametrize(
+    "value",
+    ["\ud800", "\udfff", ["\ud800"]],
+    ids=["high-surrogate", "low-surrogate", "surrogate-in-list"],
+)
 def test_a_value_toml_cannot_hold_fails_and_keeps_the_old_file(
     tmp_path: Path, value: ConfigValue
 ) -> None:

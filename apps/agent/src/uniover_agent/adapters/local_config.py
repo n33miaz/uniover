@@ -11,6 +11,7 @@ import threading
 import tomllib
 from contextlib import suppress
 from datetime import date, time
+from math import isnan
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
@@ -28,6 +29,7 @@ _REPLACE_ATTEMPTS = 6
 _REPLACE_DELAY = 0.05
 _REPLACE_TIMEOUT = 0.3
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+_NAN = object()
 
 
 def _toml_string(value: str) -> str:
@@ -46,7 +48,8 @@ def _toml_value(value: Any) -> str:
     if isinstance(value, bool):
         return str(value).lower()
     if isinstance(value, int | float):
-        return json.dumps(value)
+        # TOML spells nan, inf and -inf as Python does; JSON does not.
+        return float.__repr__(value) if isinstance(value, float) else json.dumps(value)
     if isinstance(value, str):
         return _toml_string(value)
     if isinstance(value, date | time):  # a datetime is a date
@@ -59,12 +62,23 @@ def _toml_value(value: Any) -> str:
     raise ValueError(f"{type(value).__name__} has no TOML form")
 
 
+def _comparable(value: Any) -> Any:
+    """NaN is unequal to itself: a shared marker takes its place so the read-back can match it."""
+    if isinstance(value, float) and isnan(value):
+        return _NAN
+    if isinstance(value, list):
+        return [_comparable(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _comparable(item) for key, item in value.items()}
+    return value
+
+
 def _toml_text(data: dict[str, Any]) -> str:
     """The whole file, proven to read back as what was asked; `ValueError` when it does not."""
     lines = (f"{_toml_key(key)} = {_toml_value(value)}" for key, value in data.items())
     text = "\n".join(lines) + "\n"
     # Through UTF-8, as on disk: a lone surrogate has no encoding and fails here.
-    if tomllib.loads(text.encode("utf-8").decode("utf-8")) != data:
+    if _comparable(tomllib.loads(text.encode("utf-8").decode("utf-8"))) != _comparable(data):
         raise ValueError("the configuration would not read back as written")
     return text
 
