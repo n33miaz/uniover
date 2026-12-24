@@ -356,6 +356,72 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Joining_KeepsOutWhoWasTakenOutOfTheTvOfThePhone_EvenWithAnOlderLink()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var owner = await app.NewGuestAsync("Sogro", Person, 218);
+        var removed = await app.NewGuestAsync("Vizinho", Person, 219);
+        var another = await app.NewGuestAsync("Primo", Person, 220);
+        var fromPhone = await RegisterAsync(app, owner, "Sala", "android", Hash('a'));
+        var fromPc = await TvRouteOwnership.TvOfAsync(app, owner.UserId, "TV do PC");
+        await TvRouteOwnership.ConfirmWithPasswordAsync(app, owner);
+        await ShareAsync(app, owner, removed, fromPhone);
+        var secret = await CreateLinkAsync(app, owner, fromPhone);
+        app.Time.Advance(TimeSpan.FromSeconds(1));
+        using (var remove = await app.SendAsync(
+            HttpMethod.Put, $"{TvsUrl}/{fromPhone}/members", new { userIds = Array.Empty<Guid>() }, owner.Login.AccessToken))
+        {
+            remove.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        await JoinAsync(app, owner, fromPhone, fromPc);
+
+        using (var refused = await AcceptAsync(app, removed, secret))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Gone, "the removal is newer than the link");
+        }
+
+        (await ListAsync(app, removed)).Should().BeEmpty();
+        using var accepted = await AcceptAsync(app, another, secret);
+        accepted.StatusCode.Should().Be(HttpStatusCode.OK, "the link moved with the TV and stays valid for anybody else");
+    }
+
+    [Fact]
+    public async Task Joining_KeepsTheLatestRemovalOfEachAccount_AndNoneOfACurrentMember()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var owner = await app.NewGuestAsync("Sogro", Person, 221);
+        var member = await app.NewGuestAsync("Primo", Person, 222);
+        var fromPhone = await RegisterAsync(app, owner, "Sala", "android", Hash('a'));
+        var fromPc = await TvRouteOwnership.TvOfAsync(app, owner.UserId, "TV do PC");
+        await TvRouteOwnership.ShareAsync(app, fromPc, member.UserId);
+        var (onlyOnPhone, laterOnPhone, laterOnPc) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var earlier = app.Time.GetUtcNow();
+        var later = earlier.AddMinutes(1);
+        await using (var db = app.Db())
+        {
+            db.TvMemberRemovals.AddRange(
+                TvMemberRemoval.Create(fromPhone, onlyOnPhone, earlier),
+                TvMemberRemoval.Create(fromPhone, laterOnPhone, later),
+                TvMemberRemoval.Create(fromPc, laterOnPhone, earlier),
+                TvMemberRemoval.Create(fromPhone, laterOnPc, earlier),
+                TvMemberRemoval.Create(fromPc, laterOnPc, later),
+                TvMemberRemoval.Create(fromPhone, member.UserId, later));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        app.Time.Advance(TimeSpan.FromMinutes(2));
+        await TvRouteOwnership.ConfirmWithPasswordAsync(app, owner);
+        await JoinAsync(app, owner, fromPhone, fromPc);
+
+        await using var after = app.Db();
+        var kept = await after.TvMemberRemovals.AsNoTracking().ToListAsync(Ct);
+        kept.Select(r => (r.TvId, r.UserId, r.RemovedAt)).Should().BeEquivalentTo(
+            [(fromPc, onlyOnPhone, earlier), (fromPc, laterOnPhone, later), (fromPc, laterOnPc, later)]);
+        (await ListAsync(app, member)).Should().ContainSingle().Which.GetProperty("id").GetGuid().Should().Be(fromPc);
+    }
+
+    [Fact]
     public async Task Joining_OnlyTakesTwoOwnTvs_AndOnlyFromThePhoneToThePc()
     {
         await using var app = await TvApp.StartAsync(postgres);
@@ -439,10 +505,23 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
 
     private static async Task ShareAsync(TvApp app, GuestSession owner, GuestSession person, Guid tv)
     {
+        using var accept = await AcceptAsync(app, person, await CreateLinkAsync(app, owner, tv));
+        accept.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private static async Task<string> CreateLinkAsync(TvApp app, GuestSession owner, Guid tv)
+    {
         using var create = await app.PostAsync($"{TvsUrl}/{tv}/share-links", bearer: owner.Login.AccessToken);
         create.StatusCode.Should().Be(HttpStatusCode.OK);
-        var secret = (await TvApp.JsonAsync(create)).GetProperty("secret").GetString();
-        using var accept = await app.PostAsync("/api/v1/tv/share-links/accept", new { secret }, person.Login.AccessToken);
-        accept.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await TvApp.JsonAsync(create)).GetProperty("secret").GetString()!;
+    }
+
+    private static Task<HttpResponseMessage> AcceptAsync(TvApp app, GuestSession person, string secret) =>
+        app.PostAsync("/api/v1/tv/share-links/accept", new { secret }, person.Login.AccessToken);
+
+    private static async Task JoinAsync(TvApp app, GuestSession owner, Guid from, Guid into)
+    {
+        using var merged = await app.SendAsync(HttpMethod.Patch, $"{TvsUrl}/{from}", new { sameAs = into }, owner.Login.AccessToken);
+        merged.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }
