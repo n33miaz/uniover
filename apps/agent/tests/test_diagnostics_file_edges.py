@@ -545,12 +545,7 @@ def test_many_appends_and_takes_in_a_row_lose_and_repeat_nothing(tmp_path: Path)
     assert len(delivered) == len(set(delivered))
 
 
-# --- linhas que travam a fila (defeitos conhecidos) --------------------------------------------
-
-POISON_REASON = (
-    "{exc}: a linha é lida a cada take e a exceção, que não é ValueError nem OSError, escapa; "
-    "fica em diagnostics.incoming.jsonl e trava a fila para sempre"
-)
+# --- linhas que travam a fila -----------------------------------------------------------------
 
 
 def assert_the_queue_survives(tmp_path: Path, poison: str) -> None:
@@ -563,32 +558,26 @@ def assert_the_queue_survives(tmp_path: Path, poison: str) -> None:
     assert [e.detail for e in store.take(10)] == ["falha 1"]
 
 
-@pytest.mark.xfail(
-    strict=True, raises=TypeError, reason=POISON_REASON.format(exc="severity não hashável")
-)
 @pytest.mark.parametrize("severity", [["warn"], {"nivel": "warn"}])
 def test_an_unhashable_severity_does_not_stall_the_queue(tmp_path: Path, severity: object) -> None:
     assert_the_queue_survives(tmp_path, raw_line(severity=severity))
 
 
-@pytest.mark.xfail(
-    strict=True, raises=RecursionError, reason=POISON_REASON.format(exc="JSON aninhado demais")
-)
 def test_a_deeply_nested_line_does_not_stall_the_queue(tmp_path: Path) -> None:
     assert_the_queue_survives(tmp_path, "[" * 10**6)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=UnicodeEncodeError,
-    reason=(
-        "surrogate isolado (\\ud800): _line (ensure_ascii=False) e _write (UTF-8) levantam "
-        "UnicodeEncodeError em _absorb, fora do except ValueError de _read; take só pega "
-        "OSError, a linha fica em diagnostics.incoming.jsonl (com um .tmp pela metade) e trava "
-        "a fila para sempre"
-    ),
-)
 def test_a_lone_surrogate_escape_does_not_stall_the_queue(tmp_path: Path) -> None:
     assert_the_queue_survives(
         tmp_path, r'{"kind":"check.failed","severity":"warn","detail":"a\ud800b"}'
     )
+
+
+def test_a_lone_surrogate_in_the_id_does_not_stall_the_queue(tmp_path: Path) -> None:
+    identifier = chr(0xD800) * 36
+    (tmp_path / "diagnostics.jsonl").write_text(raw_line(id=identifier) + "\n", encoding="utf-8")
+
+    [event] = FileDiagnosticStore(tmp_path).take(10)
+
+    assert event.id.isascii()
+    assert len(event.id) == 36

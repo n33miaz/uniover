@@ -156,7 +156,7 @@ def test_a_non_numeric_time_counts_from_now(tmp_path: Path, at: object) -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="sem a hora a lista não é regravada: a entrada recomeça a contar a cada leitura",
+    reason="sem a hora a lista não é regravada: a entrada recomeça a contar a cada leitura (#2084)",
 )
 def test_defect_a_missing_time_never_expires_while_the_list_is_not_rewritten(
     tmp_path: Path,
@@ -210,14 +210,16 @@ def test_a_mark_with_a_negative_or_boolean_pid_is_another_process(tmp_path: Path
 
 
 @pytest.mark.xfail(
-    strict=True, raises=OverflowError, reason="float(inteiro gigante) estoura e não é capturado"
+    strict=True,
+    raises=OverflowError,
+    reason="float(inteiro gigante) estoura e não é capturado (#2084)",
 )
 def test_defect_an_integer_time_beyond_float_range_raises(tmp_path: Path) -> None:
     _write_lost(tmp_path, [{"action": "SHUTDOWN", "id": "cid-1", "at": 10**400}])
     assert _marker(tmp_path).take_lost() == []
 
 
-@pytest.mark.xfail(strict=True, reason="hora infinita nunca expira: now - inf é negativo")
+@pytest.mark.xfail(strict=True, reason="hora infinita nunca expira: now - inf é negativo (#2084)")
 def test_defect_an_infinite_time_never_expires(tmp_path: Path) -> None:
     _lost_file(tmp_path).write_text(
         '[{"action": "SHUTDOWN", "id": "cid-1", "at": Infinity}]', encoding="utf-8"
@@ -270,7 +272,8 @@ def test_the_entry_is_kept_with_its_original_time_when_the_clock_goes_back(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="hora no futuro (relógio voltou ao gravar) não expira: now - since fica negativo",
+    reason="hora no futuro (relógio voltou ao gravar) não expira: now - since fica negativo"
+    " (#2084)",
 )
 def test_defect_an_entry_stamped_in_the_future_outlives_the_one_day_limit(
     tmp_path: Path,

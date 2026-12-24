@@ -123,7 +123,7 @@ def test_budget_recording_many_times_in_a_row_is_deterministic() -> None:
     assert not budget.allows(5.0, "d", 0)  # perguntar de novo não muda a resposta
 
 
-@pytest.mark.xfail(strict=True, reason="no primeiro dia a cota diária de zero não vale")
+@pytest.mark.xfail(strict=True, reason="no primeiro dia a cota diária de zero não vale (#2084)")
 def test_budget_with_zero_per_day_never_allows_a_dump() -> None:
     budget = DumpBudget(per_day=0)
 
@@ -396,7 +396,9 @@ def test_close_before_any_tick_is_a_noop(tmp_path: Path) -> None:
     assert not (tmp_path / STALL_FILE).exists()
 
 
-@pytest.mark.xfail(strict=True, reason="um tick depois do close reabre o arquivo e re-arma o cão")
+@pytest.mark.xfail(
+    strict=True, reason="um tick depois do close reabre o arquivo e re-arma o cão (#2084)"
+)
 def test_a_tick_after_close_does_not_rearm(tmp_path: Path) -> None:
     harness = Harness(tmp_path)
     harness.tick()

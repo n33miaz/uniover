@@ -99,14 +99,14 @@ def test_save_agent_config_accepts_empty_strings(tmp_path: Path) -> None:
     assert _load(path) == {"api_url": "", "agent_id": ""}
 
 
-def test_a_list_with_something_other_than_text_is_not_written(tmp_path: Path) -> None:
+def test_a_list_with_something_other_than_text_is_written_as_given(tmp_path: Path) -> None:
     path = tmp_path / "agent.toml"
     path.write_bytes(b'api_url = "https://a.test"\n')
     mixed: Any = ["a", 1]
 
     update_config(path, {"tv_cleanup_keep": mixed})
 
-    assert _load(path) == {"api_url": "https://a.test"}
+    assert _load(path) == {"api_url": "https://a.test", "tv_cleanup_keep": ["a", 1]}
 
 
 # --- arquivo com quebra de linha final, CRLF, sem quebra ---------------------------------------
@@ -278,7 +278,7 @@ def test_a_bool_is_not_written_as_a_number(tmp_path: Path) -> None:
 @pytest.mark.xfail(
     strict=True,
     reason="float nan/inf sai como NaN/Infinity (json.dumps), que o TOML não aceita: a gravação é "
-    "recusada e o arquivo anterior fica",
+    "recusada e o arquivo anterior fica (#2084)",
 )
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_non_finite_floats_leave_a_readable_file(tmp_path: Path, value: float) -> None:
@@ -351,15 +351,18 @@ def test_a_dotted_key_comes_back_as_the_same_key(tmp_path: Path) -> None:
     assert _load(path) == {"a.b": "x"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="tabelas e datas do arquivo existente são descartadas em silêncio na regravação, "
-    "contra a promessa de preservar as outras chaves",
-)
 @pytest.mark.parametrize(
     "existing",
-    [b"[secao]\nchave = 1\n", b"data = 2020-01-01\n", b"lista = [1, 2]\n"],
-    ids=["table", "date", "int-list"],
+    [
+        b"[secao]\nchave = 1\n",
+        b"data = 2020-01-01\n",
+        b"lista = [1, 2]\n",
+        b'[a."b c"]\nvazia = {}\nlista = []\n',
+        b"[[item]]\nn = 1.5\n[[item]]\nligado = false\n",
+        b"quando = 2020-01-01T10:30:00.5-03:00\nlocal = 1979-05-27T07:32:00\n",
+        b"hora = 07:32:00\nmisturada = [1, 'a', [true]]\n",
+    ],
+    ids=["table", "date", "int-list", "nested", "table-list", "datetime", "mixed-list"],
 )
 def test_unsupported_existing_values_are_preserved(tmp_path: Path, existing: bytes) -> None:
     path = tmp_path / "agent.toml"

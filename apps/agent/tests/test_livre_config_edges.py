@@ -300,7 +300,7 @@ def test_integer_text_over_the_parser_digit_limit_is_refused() -> None:
 @pytest.mark.xfail(
     strict=True,
     raises=RecursionError,
-    reason="deeply nested input raises RecursionError instead of InvalidConfigError",
+    reason="deeply nested input raises RecursionError instead of InvalidConfigError (#2084)",
 )
 def test_deeply_nested_json_is_refused_with_the_config_error() -> None:
     text = "[" * 1_000_000

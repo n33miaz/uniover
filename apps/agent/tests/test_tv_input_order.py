@@ -266,7 +266,7 @@ class DirectOvertookCloud(AssertionError):  # noqa: N818 - lê-se como o fato ob
     strict=True,
     reason=(
         "a ordem de chegada entre a nuvem e o canal direto não é garantida depois de uma parada "
-        "do laço: a tecla direta entra na cadeia antes de o socket ser lido"
+        "do laço: a tecla direta entra na cadeia antes de o socket ser lido (#2084)"
     ),
 )
 async def test_a_cloud_key_that_arrived_first_during_a_stall_runs_first() -> None:
