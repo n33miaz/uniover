@@ -1,9 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="200" viewBox="0 0 800 200" role="img" aria-label="UniOver: Um app só para a casa e o treino">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2f7d4f" stop-opacity=".20"/><stop offset=".6" stop-color="#2f7d4f" stop-opacity="0"/></linearGradient></defs>
-  <rect x=".5" y=".5" width="799" height="199" rx="16" fill="#ffffff"/>
-  <rect x=".5" y=".5" width="799" height="199" rx="16" fill="url(#g)" stroke="#d0d7de"/>
-  <rect x="40" y="52" width="96" height="96" rx="22" fill="#2f7d4f" fill-opacity=".14" stroke="#2f7d4f" stroke-opacity=".45" stroke-width="2"/>
-  <g transform="translate(59 71) scale(1.2)" fill="#2f7d4f"><circle cx="24" cy="24" r="6.5"/><path d="M34 14a14 14 0 0 1 0 20M14 14a14 14 0 0 0 0 20" fill="none" stroke="#2f7d4f" stroke-width="4.5" stroke-linecap="round"/></g>
-  <text x="166" y="101" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-1" fill="#1f2328">UniOver</text>
-  <text x="168" y="141" font-family="'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="27" fill="#59636e">Um app só para a casa e o treino</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" role="img" aria-labelledby="t d">
+<title id="t">UniOver</title>
+<desc id="d">Um celular envia um sinal para a TV e outro para um halter.</desc>
+<style>.s{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif}.m{font-family:ui-monospace,SFMono-Regular,'Cascadia Mono',Consolas,'Liberation Mono',Menlo,monospace}.b{transform-box:fill-box;transform-origin:50% 50%}.u{transform-box:fill-box;transform-origin:50% 100%}@keyframes a1{0%{transform:none}6%{transform:none}11%{transform:scale(.88)}18%{transform:none}100%{transform:none}}.a1{animation:a1 6s ease-in-out infinite;}@keyframes a2{0%{opacity:1;transform:none}8%{opacity:1;transform:none}22%{opacity:1;transform:translate(110px,-28px)}25%{opacity:0;transform:translate(118px,-28px)}25.1%{opacity:0;transform:none}32%{opacity:0;transform:none}38%{opacity:1;transform:none}100%{opacity:1;transform:none}}.a2{animation:a2 12s ease-in-out infinite;}@keyframes a3{0%{opacity:1;transform:none}8%{opacity:1;transform:none}22%{opacity:1;transform:translate(110px,44px)}25%{opacity:0;transform:translate(118px,44px)}25.1%{opacity:0;transform:none}32%{opacity:0;transform:none}38%{opacity:1;transform:none}100%{opacity:1;transform:none}}.a3{animation:a3 12s ease-in-out 6s infinite;}@keyframes a4{0%{opacity:1}23%{opacity:1}28%{opacity:.3}38%{opacity:1}100%{opacity:1}}.a4{animation:a4 12s ease-in-out infinite;}@keyframes a5{0%{transform:none}22%{transform:none}30%{transform:translateY(-14px)}40%{transform:none}100%{transform:none}}.a5{animation:a5 12s ease-in-out 6s infinite;}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
+<defs><radialGradient id="g" cx="1" cy="0" r="1"><stop offset="0" stop-color="#2f7d4f" stop-opacity=".22"/><stop offset="1" stop-color="#2f7d4f" stop-opacity="0"/></radialGradient></defs>
+<rect x="1" y="1" width="1278" height="318" rx="24" fill="#ffffff"/>
+<rect x="1" y="1" width="1278" height="318" rx="24" fill="url(#g)" stroke="#d0d7de" stroke-width="2"/>
+<rect x="64" y="48" width="76" height="76" rx="18" fill="#2f7d4f" fill-opacity=".14"/>
+<rect x="64" y="48" width="76" height="76" rx="18" fill="none" stroke="#2f7d4f" stroke-width="2" stroke-opacity=".5"/>
+<g transform="translate(78 62)">
+<circle cx="24" cy="24" r="6.500" fill="#2f7d4f"/>
+<path d="M34 14a14 14 0 0 1 0 20M14 14a14 14 0 0 0 0 20" fill="none" stroke="#2f7d4f" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="62" y="208" class="s" font-size="72" font-weight="700" fill="#1f2328" letter-spacing="-1.5">UniOver</text>
+<text x="64" y="260" class="s" font-size="35" fill="#55606b">Um app só para a casa e o treino</text>
+<path d="M900 128C960 128 970 100 1034 100M900 192C960 192 970 236 1034 236" fill="none" stroke="#55606b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 10" stroke-opacity=".6"/>
+<rect x="790" y="52" width="110" height="216" rx="22" fill="#f6f8fa" stroke="#2f7d4f" stroke-width="4"/>
+<path d="M832 70h26" fill="none" stroke="#55606b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<g class="b a1">
+<circle cx="845" cy="160" r="34" fill="none" stroke="#2f7d4f" stroke-width="4"/>
+<circle cx="845" cy="160" r="15" fill="#2f7d4f"/>
+</g>
+<circle cx="908" cy="128" r="9" fill="#2f7d4f" class="a2"/>
+<circle cx="908" cy="192" r="9" fill="#2f7d4f" class="a3"/>
+<rect x="1040" y="48" width="172" height="104" rx="14" fill="#f6f8fa" stroke="#2f7d4f" stroke-width="4"/>
+<path d="M1100 168h52" fill="none" stroke="#2f7d4f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<g class="a4">
+<rect x="1054" y="62" width="144" height="76" rx="6" fill="#2f7d4f" fill-opacity="0.2"/>
+<path d="M1116 84l24 16-24 16z" fill="#2f7d4f" stroke="#2f7d4f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g class="a5">
+<path d="M1086 236h80" fill="none" stroke="#2f7d4f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1044" y="221.0" width="14" height="30" rx="5" fill="#2f7d4f"/>
+<rect x="1064" y="208.0" width="14" height="56" rx="5" fill="#2f7d4f"/>
+<rect x="1172" y="208.0" width="14" height="56" rx="5" fill="#2f7d4f"/>
+<rect x="1194" y="221.0" width="14" height="30" rx="5" fill="#2f7d4f"/>
+</g>
 </svg>
