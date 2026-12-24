@@ -6,6 +6,7 @@ import { withScopeSlash } from './scope-location.strategy';
 import { askWorkerForOtherWindows } from './ask-worker-windows';
 import { askWorkerServesShell } from './ask-worker-shell';
 import { serverHasNewerPage } from './page-freshness';
+import { PageLeaving } from './page-leaving';
 import {
   type UpdateConfirmation,
   differsOnlyInFragment,
@@ -30,7 +31,6 @@ import {
   FIRST_CONTENT_WATCHDOG_MS,
   HELD_NAVIGATION_RESUME_MS,
   LAST_RELOAD_KEY,
-  LEAVING_GRACE_MS,
   PWA_ENABLED,
   RELOAD_OLD_PAGE_ON_ENTRY,
   SHOW_UPDATE_NOTICE,
@@ -130,18 +130,8 @@ export class PwaUpdateService {
   private autoApplying = false;
   /** Navegações concluídas até agora: a primeira é a abertura do app, não um momento para trocar a casca. */
   private navigationsSeen = 0;
-  /** A página já saiu de cena (`pagehide`): a pessoa está indo para outro endereço, então nenhuma recuperação a segura aqui. */
-  private leaving = false;
-  /**
-   * Quando a saída começou (`beforeunload`, que pode ser desistida). Enquanto não vier `pagehide` nem `pageshow`, toda
-   * falha de pedaço passa pela confirmação da casca velha; nos primeiros `LEAVING_GRACE_MS` ela ainda espera pelo `pagehide`.
-   */
-  private leavingSince: number | null = null;
-  /**
-   * A confirmação em andamento (uma só, compartilhada pelas falhas da mesma saída; a rota da última vale). Fica de pé
-   * até o `pagehide`, o `pageshow` ou uma navegação concluída a derrubarem; quem a perdeu não age mais.
-   */
-  private grace: { target: string | undefined; timer: number | undefined } | undefined;
+  /** A saída da página (`beforeunload`, `pagehide`, `pageshow`); sem janela, não há o que observar. */
+  private readonly pageLeaving: PageLeaving | undefined;
   /** Os scripts de módulo que estavam no HTML ao abrir: a casca. Os que entram depois não dizem nada sobre ela. */
   private readonly bootScripts: readonly string[];
   private readonly router = inject(Router);
@@ -187,6 +177,10 @@ export class PwaUpdateService {
   /** A faixa de atualização está à vista: só com o aviso ligado (`SHOW_UPDATE_NOTICE`). No padrão ela nunca aparece. */
   readonly noticeVisible = computed(() => this.showNotice && this.updateReady());
 
+  private get leaving(): boolean {
+    return this.pageLeaving?.gone ?? false;
+  }
+
   constructor() {
     this.destroyRef.onDestroy(() => (this.destroyed = true));
     const win = this.win;
@@ -201,7 +195,13 @@ export class PwaUpdateService {
       if (event instanceof NavigationEnd) this.onNavigated();
     });
     this.destroyRef.onDestroy(() => navigations.unsubscribe());
-    this.watchLeaving(win);
+    this.pageLeaving = new PageLeaving(
+      win,
+      this.bootScripts,
+      this.destroyRef,
+      (promise, ms) => this.withTimeout(promise, ms),
+      (target) => this.recoverNow(target),
+    );
     const at = readStamp(win, UPDATE_REFRESHING_KEY);
     removeKey(win, UPDATE_REFRESHING_KEY);
     if (at !== null && Date.now() - at < UPDATE_FLAG_MAX_AGE_MS) {
@@ -211,96 +211,6 @@ export class PwaUpdateService {
         FIRST_CONTENT_WATCHDOG_MS,
       );
     }
-  }
-
-  /**
-   * Quando a pessoa sai da página (endereço novo, recarga), o navegador aborta os pedaços de código ainda em voo e eles
-   * falham com a mesma mensagem de um arquivo que sumiu, antes mesmo do `pagehide` (o `beforeunload` vem primeiro). Isso
-   * não é casca velha: recuperar nesse momento mandaria a página de volta ao endereço de antes e atropelaria a navegação
-   * da pessoa. Se a página volta do cache de voltar/avançar (`persisted`), ela está viva de novo.
-   */
-  private watchLeaving(win: Window): void {
-    const starting = () => (this.leavingSince = Date.now());
-    const left = () => {
-      this.leaving = true;
-      this.cancelGrace();
-    };
-    const back = (event: Event) => {
-      if (!(event as PageTransitionEvent).persisted) return;
-      this.leaving = false;
-      this.leavingSince = null;
-      this.cancelGrace();
-    };
-    win.addEventListener('beforeunload', starting);
-    win.addEventListener('pagehide', left);
-    win.addEventListener('pageshow', back);
-    this.destroyRef.onDestroy(() => {
-      win.removeEventListener('beforeunload', starting);
-      win.removeEventListener('pagehide', left);
-      win.removeEventListener('pageshow', back);
-      this.cancelGrace();
-    });
-  }
-
-  private cancelGrace(): void {
-    if (this.grace?.timer !== undefined) this.win?.clearTimeout(this.grace.timer);
-    this.grace = undefined;
-  }
-
-  /**
-   * Uma falha de pedaço com uma saída só começada (`beforeunload`): nos primeiros `LEAVING_GRACE_MS` espera o `pagehide`;
-   * passado o prazo (ou se ele já passou), só recupera depois de confirmar com a rede que a casca está mesmo velha, para
-   * uma saída lenta nunca ser atropelada. Várias falhas reaproveitam a mesma confirmação.
-   */
-  private confirmBeforeRecovering(win: Window, target: string | undefined): void {
-    if (this.grace) {
-      this.grace.target = target;
-      return;
-    }
-    const grace = { target, timer: undefined as number | undefined };
-    this.grace = grace;
-    const run = () => {
-      grace.timer = undefined;
-      if (this.grace !== grace) return;
-      const left = this.leavingGraceLeft();
-      if (left > 0) {
-        grace.timer = win.setTimeout(run, left);
-        return;
-      }
-      void this.shellIsStale(win).then((stale) => {
-        if (stale && this.grace === grace && !this.leaving) {
-          this.grace = undefined;
-          this.recoverNow(grace.target);
-        } else if (this.grace === grace) {
-          this.grace = undefined;
-        }
-      });
-    };
-    run();
-  }
-
-  /**
-   * Confirma, com a rede, que a casca aberta é velha: algum script de módulo do HTML original (o nome dele carrega o hash
-   * de todo o resto) já não existe no servidor. Barato (um HEAD por script, com prazo curto); sem resposta (sem rede,
-   * prazo, erro do servidor, método recusado) não há confirmação e a página não recarrega: nunca por palpite.
-   */
-  private async shellIsStale(win: Window): Promise<boolean> {
-    if (typeof win.fetch !== 'function' || this.bootScripts.length === 0) return false;
-    const gone = async (src: string): Promise<boolean> => {
-      try {
-        const response = await win.fetch(src, { method: 'HEAD', cache: 'no-store' });
-        if (response.status === 404 || response.status === 410) return true;
-        // Servidor que devolve a página para qualquer endereço: um script que vira HTML também sumiu.
-        return response.ok && (response.headers.get('content-type') ?? '').startsWith('text/html');
-      } catch {
-        return false;
-      }
-    };
-    const verdict = await this.withTimeout(
-      Promise.all(this.bootScripts.map(gone)).then((all) => all.some(Boolean)),
-      UPDATE_CACHE_CLEAR_TIMEOUT_MS,
-    );
-    return verdict === true;
   }
 
   /** Chamado na inicialização do app; não bloqueia a primeira tela. */
@@ -597,7 +507,7 @@ export class PwaUpdateService {
    * já não vale; é também um momento seguro. Com uma recarga adiada, ela dispara se a tela estiver limpa.
    */
   onNavigated(): void {
-    this.cancelGrace();
+    this.pageLeaving?.cancelGrace();
     this.resumeUrl = undefined;
     this.missedInSwap = undefined;
     this.navigationBlocked.set(false);
@@ -626,8 +536,8 @@ export class PwaUpdateService {
     if (!win) return false;
     // A página está saindo: o pedaço que falhou foi abortado pela navegação da pessoa, não perdido pelo deploy.
     if (this.leaving) return true;
-    if (this.leavingSince !== null) {
-      this.confirmBeforeRecovering(win, target);
+    if (this.pageLeaving?.started) {
+      this.pageLeaving.confirmBeforeRecovering(target);
       return true;
     }
     return this.recoverNow(target);
@@ -686,12 +596,6 @@ export class PwaUpdateService {
     const missed = this.missedInSwap;
     this.missedInSwap = undefined;
     if (missed) this.recoverFromStaleShell(missed.target);
-  }
-
-  /** Quanto falta dos primeiros `LEAVING_GRACE_MS` de uma saída começada (`beforeunload`), em que o `pagehide` ainda é esperado. */
-  private leavingGraceLeft(): number {
-    if (this.leavingSince === null) return 0;
-    return Math.max(0, this.leavingSince + LEAVING_GRACE_MS - Date.now());
   }
 
   /** A primeira página real da casca nova apareceu: o esqueleto pode sair e o vigia da carga é desarmado. */
