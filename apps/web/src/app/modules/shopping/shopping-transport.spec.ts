@@ -4,17 +4,33 @@ import {
   provideHttpClient,
   withInterceptors,
 } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  type TestRequest,
+} from '@angular/common/http/testing';
+import { signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { tap } from 'rxjs';
 import { IDBFactory as FakeIDBFactory, IDBKeyRange as FakeIDBKeyRange } from 'fake-indexeddb';
 import { problemOf } from '../../core/auth/api-problem';
-import { ShoppingDb } from './shopping-db';
-import { SHOPPING_REQUEST_TIMEOUT_MS, httpShoppingTransport } from './shopping-session';
-import { ShoppingStore } from './shopping-store';
+import { authInterceptor } from '../../core/auth/auth.interceptor';
+import { AuthService } from '../../core/auth/auth.service';
+import { ConnectivityService } from '../../core/connectivity/connectivity.service';
+import { ResumeGrace } from '../../core/connectivity/resume-grace';
+import { AccountScope } from '../../core/session/account-scope';
+import { SessionState } from '../../core/session/session-state';
+import { SHOPPING_DB_FACTORY, ShoppingDb } from './shopping-db';
+import {
+  SHOPPING_REQUEST_TIMEOUT_MS,
+  ShoppingSession,
+  httpShoppingTransport,
+} from './shopping-session';
+import { BATCH_SIZE, ShoppingStore } from './shopping-store';
 
 const isOperations = (url: string) => url.endsWith('/v1/shopping/operations');
 const isChanges = (url: string) => url.includes('/v1/shopping/changes');
+const ownToken = async (): Promise<string> => 'token-a';
 
 describe('httpShoppingTransport', () => {
   let http: HttpTestingController;
@@ -51,13 +67,15 @@ describe('httpShoppingTransport', () => {
   });
 
   it('a request left hanging is cancelled at the deadline and counts as no answer', async () => {
-    const transport = httpShoppingTransport(TestBed.inject(HttpClient));
+    const transport = httpShoppingTransport(TestBed.inject(HttpClient), ownToken);
     const sending = transport.send([]);
     const outcome = sending.then(
       () => null,
       (error: unknown) => error,
     );
-    const request = http.expectOne((candidate) => isOperations(candidate.url));
+    const request = await vi.waitFor(() =>
+      http.expectOne((candidate) => isOperations(candidate.url)),
+    );
 
     await vi.advanceTimersByTimeAsync(SHOPPING_REQUEST_TIMEOUT_MS - 100);
     expect(request.cancelled).toBe(false);
@@ -69,9 +87,9 @@ describe('httpShoppingTransport', () => {
   });
 
   it('a request answered early clears the deadline and is not aborted later', async () => {
-    const transport = httpShoppingTransport(TestBed.inject(HttpClient));
+    const transport = httpShoppingTransport(TestBed.inject(HttpClient), ownToken);
     const receiving = transport.changes(0);
-    const request = http.expectOne((candidate) => isChanges(candidate.url));
+    const request = await vi.waitFor(() => http.expectOne((candidate) => isChanges(candidate.url)));
     expect(vi.getTimerCount()).toBe(1);
 
     const page = { groupId: 'group-1', items: [], nextCursor: 0, hasMore: false };
@@ -84,12 +102,14 @@ describe('httpShoppingTransport', () => {
   });
 
   it('a request rejected early clears the deadline and keeps the server error', async () => {
-    const transport = httpShoppingTransport(TestBed.inject(HttpClient));
+    const transport = httpShoppingTransport(TestBed.inject(HttpClient), ownToken);
     const outcome = transport.send([]).then(
       () => null,
       (error: unknown) => error,
     );
-    const request = http.expectOne((candidate) => isOperations(candidate.url));
+    const request = await vi.waitFor(() =>
+      http.expectOne((candidate) => isOperations(candidate.url)),
+    );
     expect(vi.getTimerCount()).toBe(1);
 
     request.flush(null, { status: 422, statusText: 'Unprocessable Entity' });
@@ -106,12 +126,16 @@ describe('httpShoppingTransport', () => {
       IDBKeyRange: FakeIDBKeyRange,
     });
     let ids = 0;
-    const store = new ShoppingStore(db, httpShoppingTransport(TestBed.inject(HttpClient)), {
-      online: () => true,
-      canSend: () => true,
-      now: () => 1_700_000_000_000,
-      newId: () => `op-${++ids}`,
-    });
+    const store = new ShoppingStore(
+      db,
+      httpShoppingTransport(TestBed.inject(HttpClient), ownToken),
+      {
+        online: () => true,
+        canSend: () => true,
+        now: () => 1_700_000_000_000,
+        newId: () => `op-${++ids}`,
+      },
+    );
     await store.load();
     await store.enqueue('product', 'milk', { name: 'Leite', section: '' });
 
@@ -139,5 +163,96 @@ describe('httpShoppingTransport', () => {
     expect(store.pendingCount()).toBe(0);
     expect(store.state()).toBe('synced');
     store.close();
+  });
+});
+
+describe('ShoppingSession: the token a write leaves with', () => {
+  /** A conta que a sessão do navegador tem agora (outra aba pode trocá-la) e o token de cada conta. */
+  let current: string;
+  const tokens: Record<string, string> = { a: 'token-a', b: 'token-b' };
+
+  function start(): {
+    readonly session: ShoppingSession;
+    readonly online: WritableSignal<boolean>;
+  } {
+    const online = signal(false);
+    const indexedDB = new FakeIDBFactory();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        ShoppingSession,
+        {
+          provide: AccountScope,
+          // O motor ainda acha que a sessão é de A: só o transporte pode barrar o token de B.
+          useValue: { id: signal('a'), sessionAccount: signal('a'), isSessionOf: () => true },
+        },
+        {
+          provide: SessionState,
+          useValue: {
+            status: () => 'authenticated',
+            bearerOf: (id: string) => (id === current ? tokens[id] : null),
+          },
+        },
+        {
+          provide: AuthService,
+          useValue: {
+            accessToken: async () => tokens[current],
+            renew: async () => 'renewed',
+            authorized: <T>(call: (token: string) => Promise<T>) => call(tokens[current]),
+          },
+        },
+        { provide: ConnectivityService, useValue: { online } },
+        {
+          provide: ResumeGrace,
+          useValue: {
+            subscribe: () => () => undefined,
+            active: () => false,
+            afterEnd: () => () => undefined,
+          },
+        },
+        {
+          provide: SHOPPING_DB_FACTORY,
+          useValue: (id: string) =>
+            new ShoppingDb(`uniover-shopping-${id}`, { indexedDB, IDBKeyRange: FakeIDBKeyRange }),
+        },
+      ],
+    });
+    const session = TestBed.inject(ShoppingSession);
+    TestBed.tick();
+    return { session, online };
+  }
+
+  beforeEach(() => {
+    current = 'a';
+  });
+
+  it('the account changes between two batches: no request leaves with the token of the other account', async () => {
+    const { session, online } = start();
+    const http = TestBed.inject(HttpTestingController);
+    const store = await vi.waitFor(() => session.store() ?? Promise.reject(new Error('aberto?')));
+    await vi.waitFor(() => expect(store.ready()).toBe(true));
+    for (let i = 0; i < BATCH_SIZE + 10; i++) {
+      await store.enqueue('product', `p${i}`, { name: `p${i}`, section: '' });
+    }
+
+    online.set(true);
+    TestBed.tick();
+    const first = await vi.waitFor(() => http.expectOne((request) => isOperations(request.url)));
+    expect(first.request.headers.get('Authorization')).toBe('Bearer token-a');
+    // Outra aba entra na conta B enquanto o primeiro lote está no ar.
+    current = 'b';
+    const body = first.request.body as { operations: { operationId: string }[] };
+    first.flush(body.operations.map(({ operationId }) => ({ operationId, status: 200 })));
+
+    const later: TestRequest[] = [];
+    await vi.waitFor(() => {
+      later.push(...http.match(() => true));
+      expect(later.length > 0 || store.state() !== 'pending').toBe(true);
+    });
+    expect(later.map((request) => request.request.headers.get('Authorization'))).toEqual([]);
+    expect(store.pendingCount()).toBe(10);
+    expect(store.state()).toBe('attention');
+    TestBed.resetTestingModule();
   });
 });

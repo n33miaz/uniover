@@ -62,7 +62,7 @@ export function parseRetryAfterMs(value: string | undefined, nowMs: number): num
  * O 5xx fala do pedido (o servidor atendeu e falhou), e não da disponibilidade? Ficam de fora 502, 503 e 504 e a faixa
  * 520 a 530, com que a borda da rede avisa que não alcançou o servidor.
  */
-function isServerErrorOfItsOwn(status: number): boolean {
+export function isServerErrorOfItsOwn(status: number): boolean {
   if (status === 502 || status === 503 || status === 504) return false;
   return status >= 500 && !(status >= 520 && status <= 530);
 }
