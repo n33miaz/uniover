@@ -15,11 +15,14 @@ namespace UniOver.Modules.Devices.Features.RemoteCare;
 /// <param name="HelperId">The connected PC that sends the packet on its own local network.</param>
 internal sealed record AgentWakeRequest(Guid? HelperId);
 
+/// <param name="Mac"><c>null</c> while the PC has not told an address that wakes it.</param>
+internal sealed record AgentWakeAddressResponse(string? Mac);
+
 internal sealed record AgentWakeCommand(Guid UserId, Guid AgentId, Guid HelperId, ClientInfo Client);
 
 /// <summary>
 /// Wakes a PC that is off by asking another connected PC of the same account to send it the wake packet (ADR 0027). Administrator
-/// only. The stored address goes to that PC and nowhere else: not to the response, the audit trail or the log.
+/// only. The stored address goes to that PC, never to this response, the audit trail or the log.
 /// </summary>
 internal sealed class AgentWakeHandler(
     RemoteCareResolver resolver,
@@ -112,6 +115,33 @@ internal static class AgentWakeEndpoint
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
+
+    /// <summary>
+    /// The address of one PC, for the app of the administrator who paired it: with it the phone sends the packet on its own network
+    /// when no other PC is connected. The PC of another account answers as one that does not exist.
+    /// </summary>
+    public static void MapAgentWakeAddress(this IEndpointRouteBuilder group) =>
+        group.MapGet("/agents/{id:guid}/wake", ReadAddressAsync)
+            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
+            // Only the app reads it: it is not part of the published contract.
+            .ExcludeFromDescription();
+
+    private static async Task<IResult> ReadAddressAsync(
+        Guid id, ICurrentUser current, HttpContext http, DevicesDbContext db, CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } userId)
+        {
+            return RemoteCareProblems.Unauthenticated();
+        }
+
+        var address = await db.Agents.AsNoTracking()
+            .Where(a => a.Id == id && a.PairedBy == userId && a.RevokedAt == null)
+            .Select(a => new AgentWakeAddressResponse(a.WakeMac))
+            .SingleOrDefaultAsync(cancellationToken);
+        http.Response.Headers.CacheControl = "no-store";
+        return address is null ? TypedResults.NotFound() : TypedResults.Ok(address);
+    }
 
     private static async Task<IResult> HandleAsync(
         Guid id,

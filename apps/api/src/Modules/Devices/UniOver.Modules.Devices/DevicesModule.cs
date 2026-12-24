@@ -213,6 +213,7 @@ public static class DevicesModule
         group.MapAgentLogs();
         group.MapAgentMaintenance();
         group.MapAgentWake();
+        group.MapAgentWakeAddress();
         var unlockKeys = endpoints.ServiceProvider.GetRequiredService<UnlockSigningKeys>();
         group.MapUnlockApproval(unlockKeys);
         group.MapUnlockTrust(unlockKeys);

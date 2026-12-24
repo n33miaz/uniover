@@ -23,6 +23,7 @@ import { PcArmed } from './data/pc-armed';
 import { PcDirect } from './data/pc-direct';
 import { PcLook } from './data/pc-look';
 import { PcStore } from './data/pc-store';
+import { PhoneWake } from './data/phone-wake';
 import { PcSwitcherBar } from './ui/switcher-bar';
 import { PcScreenAccess } from './data/screen-access';
 import { SCREEN_TIPS_CONFIG, screenTips } from './data/screen-tips';
@@ -44,6 +45,7 @@ import { PcListSheet } from './ui/pc-list-sheet';
 import { PcOptions, hasOtherPc } from './ui/pc-options';
 import { PcLoading } from './ui/pc-loading';
 import { PcSheet } from './ui/pc-sheet';
+import { PcPhoneWake } from './ui/pc-phone-wake';
 import { PcWake } from './ui/pc-wake';
 import { PcShortcutSheet } from './ui/shortcut-sheet';
 import { ScreenTipsSheet } from './ui/screen-tips-sheet';
@@ -91,6 +93,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
     StatusDot,
     PressFx,
     PcSheet,
+    PcPhoneWake,
     PcWake,
     PcShortcutSheet,
     ScreenTipsSheet,
@@ -257,6 +260,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <h2 i18n="@@pc.offline.title">PC Desconectado</h2>
               <p i18n="@@pc.offline.text">Ligue o PC e espere ele conectar.</p>
             }
+            <app-pc-phone-wake />
             <button type="button" class="ui-btn" (click)="retry()" i18n="@@pc.retry">
               Tentar de Novo
             </button>
@@ -544,6 +548,8 @@ export class PcPage {
   constructor() {
     const destroy = inject(DestroyRef);
     this.store.watch(destroy);
+    // From here on the app learns how to turn on each PC it sees connected.
+    inject(PhoneWake);
     // As teclas armadas valem só dentro do módulo: sair dele as solta (Win armado não pode esperar, invisível, a próxima tela).
     const armed = inject(PcArmed);
     destroy.onDestroy(() => armed.clear());
