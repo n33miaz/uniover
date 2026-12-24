@@ -208,3 +208,36 @@
   gap: var(--space-3);
   padding: var(--space-4);
 }
+
+/* A escolha de apagar os dados do aparelho, junto do Sair. */
+.erase {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.erase-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#loss-title {
+  margin: 0 0 var(--space-2);
+  outline: none;
+}
+
+#loss-text {
+  margin: 0;
+}
+
+.loss-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-4) calc(var(--space-4) + var(--safe-bottom));
+}
