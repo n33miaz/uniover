@@ -420,15 +420,23 @@ def launcher_task_script(
         "}",
         # `UniOver` e `uniover` são a mesma tarefa, e registrar por cima mantém as letras antigas:
         # ela sai e volta igual com as novas. São só letras: recusadas, a tarefa volta como era.
+        # A spare copy goes in first and leaves last, so the autostart survives a refusal or an
+        # interruption halfway; a spare left behind goes away on the next run.
         "$letters=[string]$read.TaskName",
+        "$spare=$name+'-spare'",
+        "$put={ param($as) Register-ScheduledTask -TaskName $as -Action @($read.Actions)"
+        " -Trigger @($read.Triggers) -Principal $read.Principal -Settings $read.Settings"
+        " -Description $desc -Force -ErrorAction Stop|Out-Null }",
         "if ($letters -cne $name) {",
+        "try { & $put $spare } catch { exit 0 }",
+        "$gone=$true",
         "try { Unregister-ScheduledTask -TaskName $letters -Confirm:$false -ErrorAction Stop }"
-        " catch { exit 0 }",
-        "foreach ($as in @($name,$letters)) { try {",
-        "Register-ScheduledTask -TaskName $as -Action @($read.Actions) -Trigger @($read.Triggers)"
-        " -Principal $read.Principal -Settings $read.Settings -Description $desc -Force"
-        " -ErrorAction Stop|Out-Null",
-        "break } catch { if ($as -ceq $letters) { throw } } }",
+        " catch { $gone=$false }",
+        "if ($gone) { foreach ($as in @($name,$letters)) {"
+        " try { & $put $as; break } catch { if ($as -ceq $letters) { throw } } } }",
+        "}",
+        "if (Get-ScheduledTask -TaskName $spare -ErrorAction SilentlyContinue) {",
+        "Unregister-ScheduledTask -TaskName $spare -Confirm:$false -ErrorAction Stop",
         "}",
         "exit 0",
         "} catch { exit 4 }",
