@@ -36,7 +36,7 @@
                 "output": "/exercise-art"
               }
             ],
-            "styles": ["src/styles.css", "src/boot-skeleton.css"],
+            "styles": ["src/styles.css", "src/boot-skeleton.css", "src/app/shared/ui/sheet.css"],
             "polyfills": ["@angular/localize/init"]
           },
           "configurations": {
