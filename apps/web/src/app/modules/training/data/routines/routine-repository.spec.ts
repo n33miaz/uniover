@@ -379,66 +379,6 @@ describe('RoutineRepository', () => {
     });
   });
 
-  describe('reorder', () => {
-    async function threeRoutines(t: ReturnType<typeof setupRoutines>) {
-      const a = savedRoutine(await t.repository.save({ ...DRAFT, name: 'A' }));
-      const b = savedRoutine(await t.repository.save({ ...DRAFT, name: 'B' }));
-      const c = savedRoutine(await t.repository.save({ ...DRAFT, name: 'C' }));
-      return { a, b, c };
-    }
-
-    it('rewrites only the positions that changed, one PUT each', async () => {
-      const t = setupRoutines();
-      const { a, b, c } = await threeRoutines(t);
-      const before = (await t.outbox()).length;
-
-      const result = await t.repository.reorder([b.id, a.id, c.id]);
-
-      expect(result.status).toBe('saved');
-      expect((await t.repository.list()).map((row) => row.name)).toEqual(['B', 'A', 'C']);
-      const queued = (await t.outbox()).slice(before);
-      expect(queued.map((entry) => entry.url)).toEqual([
-        `/api/v1/training/routines/${b.id}`,
-        `/api/v1/training/routines/${a.id}`,
-      ]);
-      expect(queued.map((entry) => (entry.body as { position: number }).position)).toEqual([0, 1]);
-    });
-
-    it('puts the routines that were not named after the named ones', async () => {
-      const t = setupRoutines();
-      const { a, b, c } = await threeRoutines(t);
-
-      await t.repository.reorder([c.id]);
-
-      expect((await t.repository.list()).map((row) => row.id)).toEqual([c.id, a.id, b.id]);
-    });
-
-    it('ignores unknown and deleted ids, and writes nothing when the order is the same', async () => {
-      const t = setupRoutines();
-      const { a, b, c } = await threeRoutines(t);
-      const before = (await t.outbox()).length;
-
-      expect(await t.repository.reorder([a.id, 'nao-existe', b.id, c.id, a.id])).toEqual({
-        status: 'saved',
-        routines: [],
-      });
-      expect(await t.outbox()).toHaveLength(before);
-    });
-
-    it('is all or nothing when the queue runs out of space midway', async () => {
-      const t = setupRoutines();
-      const { a, b, c } = await threeRoutines(t);
-      const before = await t.outbox();
-      failSecondEnqueue(t);
-
-      const result = await t.repository.reorder([c.id, b.id, a.id]);
-
-      expect(result).toEqual({ status: 'storage-full' });
-      expect((await t.repository.list()).map((row) => row.name)).toEqual(['A', 'B', 'C']);
-      expect((await t.outbox()).map((entry) => entry.id)).toEqual(before.map((entry) => entry.id));
-    });
-  });
-
   describe('addExercise', () => {
     it('appends the exercise with the default goal and queues one PUT', async () => {
       const t = setupRoutines();

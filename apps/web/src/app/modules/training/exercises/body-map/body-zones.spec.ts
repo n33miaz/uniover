@@ -6,7 +6,6 @@ import {
   BODY_OUTLINE,
   BODY_WIDTH,
   BODY_ZONES,
-  MUSCLES_WITHOUT_ZONE,
   facesOf,
   faceFor,
 } from './body-zones';
@@ -15,7 +14,6 @@ describe('body zones', () => {
   it('gives every muscle of the taxonomy a zone on the front or on the back', () => {
     const drawn = new Set(BODY_FACES.flatMap((face) => BODY_ZONES[face].map((z) => z.muscle)));
     expect([...drawn].sort()).toEqual([...MUSCLE_IDS].sort());
-    expect(MUSCLES_WITHOUT_ZONE).toEqual([]);
   });
 
   it('points every zone to a muscle the taxonomy knows, once per face', () => {

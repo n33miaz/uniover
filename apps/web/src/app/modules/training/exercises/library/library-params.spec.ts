@@ -1,12 +1,13 @@
 import { convertToParamMap } from '@angular/router';
 import {
-  EMPTY_LIBRARY_PARAMS,
+  type LibraryParams,
   isFiltered,
-  paramsKey,
   parseLibraryParams,
   toCatalogQuery,
   toQueryParams,
 } from './library-params';
+
+const EMPTY: LibraryParams = { q: '', group: '', muscle: '', equipment: '' };
 
 describe('library params', () => {
   it('reads the filters from the address', () => {
@@ -20,7 +21,7 @@ describe('library params', () => {
     const params = parseLibraryParams(
       convertToParamMap({ group: 'asas', muscle: 'nada', equipment: 'rede' }),
     );
-    expect(params).toEqual(EMPTY_LIBRARY_PARAMS);
+    expect(params).toEqual(EMPTY);
   });
 
   it('lets a muscle (from the body map) stand alone: the group is dropped', () => {
@@ -35,11 +36,11 @@ describe('library params', () => {
       muscle: null,
       equipment: 'barbell',
     });
-    expect(toQueryParams({ ...EMPTY_LIBRARY_PARAMS, q: '   ' })['q']).toBeNull();
+    expect(toQueryParams({ ...EMPTY, q: '   ' })['q']).toBeNull();
   });
 
   it('keeps a standalone muscle and equipment through the address and back', () => {
-    const params = { ...EMPTY_LIBRARY_PARAMS, muscle: 'triceps', equipment: 'barbell' };
+    const params = { ...EMPTY, muscle: 'triceps', equipment: 'barbell' };
 
     const restored = parseLibraryParams(convertToParamMap(toQueryParams(params)));
 
@@ -49,11 +50,11 @@ describe('library params', () => {
       muscle: 'triceps',
       equipment: 'barbell',
     });
-    expect(paramsKey(restored)).toBe(paramsKey(params));
+    expect(restored).toEqual(params);
   });
 
   it('builds the catalog query: empty fields do not filter', () => {
-    expect(toCatalogQuery(EMPTY_LIBRARY_PARAMS)).toEqual({
+    expect(toCatalogQuery(EMPTY)).toEqual({
       text: '',
       group: undefined,
       muscle: undefined,
@@ -64,15 +65,9 @@ describe('library params', () => {
     );
   });
 
-  it('knows when anything is filtering, and keys the filters so an echo can be told from news', () => {
-    expect(isFiltered(EMPTY_LIBRARY_PARAMS)).toBe(false);
-    expect(isFiltered({ ...EMPTY_LIBRARY_PARAMS, q: '  ' })).toBe(false);
-    expect(isFiltered({ ...EMPTY_LIBRARY_PARAMS, muscle: 'chest' })).toBe(true);
-    expect(paramsKey({ ...EMPTY_LIBRARY_PARAMS, q: 'a ' })).toBe(
-      paramsKey({ ...EMPTY_LIBRARY_PARAMS, q: 'a' }),
-    );
-    expect(paramsKey({ ...EMPTY_LIBRARY_PARAMS, q: 'a' })).not.toBe(
-      paramsKey(EMPTY_LIBRARY_PARAMS),
-    );
+  it('knows when anything is filtering', () => {
+    expect(isFiltered(EMPTY)).toBe(false);
+    expect(isFiltered({ ...EMPTY, q: '  ' })).toBe(false);
+    expect(isFiltered({ ...EMPTY, muscle: 'chest' })).toBe(true);
   });
 });

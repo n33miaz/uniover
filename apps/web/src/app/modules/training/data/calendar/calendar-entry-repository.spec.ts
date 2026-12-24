@@ -20,7 +20,10 @@ describe('CalendarEntryRepository', () => {
     const kit = setupTraining();
     kit.pause();
     await closeBeforeQueue(kit.queue(), () =>
-      TestBed.inject(CalendarEntryRepository).save('2026-10-27', { absent: false, note: 'Viagem' }),
+      TestBed.inject(CalendarEntryRepository).update('2026-10-27', {
+        absent: false,
+        note: 'Viagem',
+      }),
     );
 
     TestBed.resetTestingModule();
@@ -40,7 +43,7 @@ describe('CalendarEntryRepository', () => {
     const kit = setupTraining();
     kit.pause();
     const repository = TestBed.inject(CalendarEntryRepository);
-    await repository.save('2026-10-27', { absent: false, note: 'Academia cheia' });
+    await repository.update('2026-10-27', { absent: false, note: 'Academia cheia' });
     expect((await repository.get('2026-10-27'))?.note).toBe('Academia cheia');
     expect((await kit.db.outbox.toArray())[0]).toMatchObject({
       url: expect.stringContaining('2026-10-27'),
@@ -51,9 +54,9 @@ describe('CalendarEntryRepository', () => {
     const kit = setupTraining();
     kit.pause();
     const repository = TestBed.inject(CalendarEntryRepository);
-    await repository.save('2026-10-26', { absent: true, note: '' });
-    await repository.save('2026-10-28', { absent: false, note: 'Ombro doendo' });
-    await repository.save('2026-11-05', { absent: true, note: '' });
+    await repository.update('2026-10-26', { absent: true, note: '' });
+    await repository.update('2026-10-28', { absent: false, note: 'Ombro doendo' });
+    await repository.update('2026-11-05', { absent: true, note: '' });
 
     const range = await repository.between('2026-10-25', '2026-10-31');
     expect(range.map((entry) => entry.dayKey)).toEqual(['2026-10-26', '2026-10-28']);
@@ -63,8 +66,8 @@ describe('CalendarEntryRepository', () => {
     const kit = setupTraining();
     kit.pause();
     const repository = TestBed.inject(CalendarEntryRepository);
-    await repository.save('2026-10-27', { absent: true, note: 'Viagem' });
-    await repository.save('2026-10-27', { absent: false, note: '' });
+    await repository.update('2026-10-27', { absent: true, note: 'Viagem' });
+    await repository.update('2026-10-27', { absent: false, note: '' });
 
     expect(await repository.get('2026-10-27')).toBeUndefined();
     const row = await kit.trainingDb.calendarEntries.get('2026-10-27');
@@ -101,8 +104,8 @@ describe('CalendarEntryRepository', () => {
     const kit = setupTraining();
     kit.pause();
     const repository = TestBed.inject(CalendarEntryRepository);
-    await repository.save('2026-10-27', { absent: true, note: 'Viagem' });
-    await repository.save('2026-10-27', { absent: false, note: 'Viagem' });
+    await repository.update('2026-10-27', { absent: true, note: 'Viagem' });
+    await repository.update('2026-10-27', { absent: false, note: 'Viagem' });
 
     expect(await repository.get('2026-10-27')).toMatchObject({ absent: false, note: 'Viagem' });
   });

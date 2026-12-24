@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import type { TvPhase } from './status-phase';
 import {
-  STATUS_DOT_FOUR_COLORS,
   STATUS_DOT_THREE_COLORS,
   StatusDot,
   StatusDotLook,
@@ -85,14 +84,6 @@ describe('StatusDot', () => {
         offline: 'red',
         attention: 'red',
       });
-    });
-
-    it('the four-colour variant only moves the switched-off PC to gray', () => {
-      useLook({ solid: true, colors: STATUS_DOT_FOUR_COLORS });
-
-      expect(render('pc-off').querySelector('svg.dot')!.getAttribute('data-color')).toBe('gray');
-      expect(render('agent-off').querySelector('svg.dot')!.getAttribute('data-color')).toBe('gray');
-      expect(render('offline').querySelector('svg.dot')!.getAttribute('data-color')).toBe('red');
     });
   });
 

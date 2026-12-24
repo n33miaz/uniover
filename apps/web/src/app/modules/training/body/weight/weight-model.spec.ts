@@ -2,7 +2,6 @@ import type { LocalBodyEntry } from '../../data/body/body-entry';
 import {
   buildWeightChart,
   daySeconds,
-  formatWeightDateRange,
   periodStart,
   rowsInPeriod,
   summarizeWeight,
@@ -64,7 +63,6 @@ describe('body weight view model', () => {
     expect(few?.xRange[0]).toBeLessThan(few?.xs[0] ?? 0);
     expect(few?.xRange[1]).toBeGreaterThan(few?.xs[rows.length - 1] ?? 0);
     expect(few?.xTicks.every((tick) => Number.isInteger(tick / day))).toBe(true);
-    expect(few?.dataRange).toEqual([dates[0], dates[dates.length - 1]]);
   });
 
   it('keeps the minimum data window when the only weight is from today', () => {
@@ -75,11 +73,6 @@ describe('body weight view model', () => {
     expect(spanDays).toBeGreaterThanOrEqual(14);
     expect(chart?.xRange[0]).toBeLessThan(chart?.xs[0] ?? 0);
     expect(chart?.xRange[1]).toBeGreaterThan(chart?.xs[0] ?? 0);
-    expect(chart?.dataRange).toEqual(['2026-10-27', '2026-10-27']);
-  });
-
-  it('formats the short date range that accompanies a fitted fixed period', () => {
-    expect(formatWeightDateRange('2026-03-15', '2026-04-02')).toBe('Mar–Abr');
   });
 
   it('keeps the whole period as the window when there are enough weights', () => {
@@ -97,6 +90,5 @@ describe('body weight view model', () => {
     expect(spanDays).toBeGreaterThan(180);
     expect(many?.xRange[0]).toBeLessThan(daySeconds('2026-04-27'));
     expect(many?.xRange[1]).toBeGreaterThan(daySeconds('2026-10-27'));
-    expect(many?.dataRange).toBeNull();
   });
 });

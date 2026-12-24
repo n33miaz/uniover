@@ -57,9 +57,8 @@ describe('CatalogStore', () => {
 
     store.setQuery({ equipment: 'dumbbell' });
     await eventually(() => expect(store.results()).toEqual([]));
-    expect(store.query()).toEqual({ text: 'supino', equipment: 'dumbbell' });
 
-    store.clearQuery();
+    store.setQuery({ text: undefined, equipment: undefined });
     await eventually(() => expect(store.results()).toHaveLength(3));
   });
 

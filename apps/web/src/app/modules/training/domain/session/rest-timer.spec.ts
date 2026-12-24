@@ -1,21 +1,6 @@
-import {
-  ADD_REST_MS,
-  DEFAULT_REST_SECONDS,
-  extendRest,
-  isOver,
-  remainingMs,
-  restEndsAt,
-  restSecondsFor,
-} from './rest-timer';
+import { ADD_REST_MS, extendRest, isOver, remainingMs, restEndsAt } from './rest-timer';
 
 describe('rest timer (pure)', () => {
-  it('uses the rest of the routine item, or 90 s without a routine', () => {
-    expect(restSecondsFor({ restSeconds: 120 })).toBe(120);
-    expect(restSecondsFor({ restSeconds: 0 })).toBe(0);
-    expect(restSecondsFor(null)).toBe(DEFAULT_REST_SECONDS);
-    expect(restSecondsFor(undefined)).toBe(90);
-  });
-
   it('works with the end instant, never with a counter', () => {
     const endsAt = restEndsAt(1_000, 90);
 

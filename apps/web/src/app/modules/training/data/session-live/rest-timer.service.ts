@@ -34,8 +34,6 @@ export class RestTimerService {
   private readonly _now = signal(this.runtime.now());
   private tick: unknown = null;
 
-  /** Instante (ms) em que o descanso termina, ou `null` sem timer. */
-  readonly endsAt = this._endsAt.asReadonly();
   /** Há um timer (ativo ou já vencido, esperando o dono tocar em pular ou iniciar o próximo). */
   readonly active = computed(() => this._endsAt() !== null);
   /** Quanto falta, em ms; muda a cada tique enquanto a página está visível. */

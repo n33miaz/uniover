@@ -4,7 +4,6 @@ import {
   moveItem,
   normalizeItems,
   normalizeSupersets,
-  supersetGroups,
   supersetLinks,
   toggleSupersetWithNext,
 } from './supersets';
@@ -27,28 +26,6 @@ describe('compactPositions', () => {
 
   it('of an empty list is empty', () => {
     expect(compactPositions([])).toEqual([]);
-  });
-});
-
-describe('supersetGroups', () => {
-  it('returns each run of two or more neighbours with the same group', () => {
-    const groups = supersetGroups(items([null, 1, 1, null, 2, 2, 2, 3]));
-
-    expect(groups.map((run) => run.map((entry) => entry.id))).toEqual([
-      ['b', 'c'],
-      ['e', 'f', 'g'],
-    ]);
-  });
-
-  it('does not treat a group split by another item as a single superset', () => {
-    const groups = supersetGroups(items([1, null, 1]));
-
-    expect(groups).toEqual([]);
-  });
-
-  it('is empty when nothing is joined', () => {
-    expect(supersetGroups(items([null, null, null]))).toEqual([]);
-    expect(supersetGroups([])).toEqual([]);
   });
 });
 
@@ -251,9 +228,13 @@ describe('moveItem', () => {
   it('never leaves a group split in two', () => {
     const result = moveItem(items([1, 1, 1, null, null]), 'a', 4);
 
-    const supersets = supersetGroups(result);
-    expect(supersets).toHaveLength(1);
-    expect(supersets[0].map((entry) => entry.id)).toEqual(['b', 'c']);
+    expect(shape(result)).toEqual([
+      ['b', 1],
+      ['c', 1],
+      ['d', null],
+      ['e', null],
+      ['a', null],
+    ]);
   });
 
   it('does not change its input', () => {

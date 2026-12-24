@@ -28,11 +28,6 @@ export class ScreenWakeLock {
 
   constructor(private readonly doc: Document) {}
 
-  /** O navegador tem a API (a checagem é por recurso, não por navegador). */
-  get supported(): boolean {
-    return this.api() !== null;
-  }
-
   /** Há um bloqueio ativo agora. */
   get held(): boolean {
     return this.sentinel !== null;

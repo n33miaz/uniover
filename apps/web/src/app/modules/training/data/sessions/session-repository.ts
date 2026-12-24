@@ -518,11 +518,6 @@ export class SessionRepository {
     return { skipped: value.ids, finished: value.finishedIds ?? [] };
   }
 
-  async skippedExercises(): Promise<string[]> {
-    const active = await this.activeSession();
-    return active ? (await this.exerciseDispositions(active.id)).skipped : [];
-  }
-
   /** Pula (`true`) ou volta a incluir (`false`) um exercício no plano do treino aberto. */
   async setSkipped(exerciseId: string, skipped: boolean): Promise<void> {
     await this.setExerciseDisposition(exerciseId, skipped ? 'skipped' : 'open');

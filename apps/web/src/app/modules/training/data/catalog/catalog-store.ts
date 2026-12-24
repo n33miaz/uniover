@@ -39,8 +39,6 @@ export class CatalogStore {
   private readonly _ready = signal(false);
   private readonly _failed = signal(false);
 
-  /** Filtros em vigor. */
-  readonly query = this._query.asReadonly();
   /** Exercícios que passam nos filtros, já ordenados. */
   readonly results = this._results.asReadonly();
   /** Quantos exercícios existem no catálogo, sem filtro (distingue "nada achado" de "catálogo ainda vazio"). */
@@ -66,10 +64,6 @@ export class CatalogStore {
   /** Troca os filtros (campos não citados continuam como estavam). Passar `undefined` num campo o limpa. */
   setQuery(patch: Partial<CatalogQuery>): void {
     this._query.update((current) => ({ ...current, ...patch }));
-  }
-
-  clearQuery(): void {
-    this._query.set({});
   }
 
   /** "Tentar de Novo": refaz a leitura do filtro atual, recontando o total. */

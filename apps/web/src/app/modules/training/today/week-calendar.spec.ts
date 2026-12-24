@@ -380,9 +380,9 @@ describe('WeekCalendar agenda', () => {
     // Sexta, sábado e segunda viram ausência: três dias tiram a parte deles da meta de três.
     const start = TestBed.inject(QUEUE_RUNTIME).now();
     const dayKeyOf = (offset: number) => new Date(start + offset * DAY).toISOString().slice(0, 10);
-    await entries.save(dayKeyOf(1), { absent: true, note: '' });
-    await entries.save(dayKeyOf(2), { absent: true, note: '' });
-    await entries.save(dayKeyOf(-3), { absent: true, note: '' });
+    await entries.update(dayKeyOf(1), { absent: true, note: '' });
+    await entries.update(dayKeyOf(2), { absent: true, note: '' });
+    await entries.update(dayKeyOf(-3), { absent: true, note: '' });
 
     await eventually(fixture, () => {
       expect(element.querySelectorAll('.day.absent')).toHaveLength(3);

@@ -2,8 +2,8 @@ import { Component, InjectionToken, computed, inject, input } from '@angular/cor
 import { TvPhase } from './status-phase';
 import { PcOffIcon } from './pc-off-icon';
 
-/** As cores do ponto liso: verde funciona, amarelo ainda não respondeu, vermelho precisa de você, cinza desligado. */
-export type StatusDotColor = 'green' | 'yellow' | 'red' | 'gray';
+/** As cores do ponto liso: verde funciona, amarelo ainda não respondeu, vermelho precisa de você. */
+export type StatusDotColor = 'green' | 'yellow' | 'red';
 
 /**
  * As três cores aprovadas pelo dono: verde = o controle funciona agora (conectada, só o controle
@@ -19,13 +19,6 @@ export const STATUS_DOT_THREE_COLORS: Readonly<Record<TvPhase, StatusDotColor>> 
   'pc-off': 'red',
   offline: 'red',
   attention: 'red',
-};
-
-/** Variante de quatro cores: igual à de três, mas PC e programa do PC desligados ficam cinza (nada quebrou). */
-export const STATUS_DOT_FOUR_COLORS: Readonly<Record<TvPhase, StatusDotColor>> = {
-  ...STATUS_DOT_THREE_COLORS,
-  'agent-off': 'gray',
-  'pc-off': 'gray',
 };
 
 export interface StatusDotLook {

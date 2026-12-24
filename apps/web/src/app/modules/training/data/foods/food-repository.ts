@@ -134,18 +134,6 @@ export class FoodRepository {
     return this.commit(written, previous);
   }
 
-  async softDelete(id: string): Promise<FoodWriteResult> {
-    const previous = await this.db.foods.get(id);
-    if (previous === undefined || previous.source !== 'own' || previous.deletedAt !== null) {
-      return { status: 'not-found' };
-    }
-    const stamp = Math.max(this.runtime.now(), previous.clientUpdatedAt + 1);
-    return this.commit(
-      { ...previous, deletedAt: stamp, updatedAt: stamp, clientUpdatedAt: stamp },
-      previous,
-    );
-  }
-
   async applyRemote(remote: readonly LocalFood[]): Promise<void> {
     if (remote.length === 0) return;
     await this.db.transaction('rw', this.db.foods, async () => {
