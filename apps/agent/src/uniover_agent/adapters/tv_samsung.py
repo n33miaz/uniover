@@ -6,17 +6,13 @@ o token explicitamente.
 """
 
 import asyncio
-import base64
 import contextlib
-import json
 import logging
-import ssl
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, Literal, NoReturn, Protocol
+from typing import Any, NoReturn, Protocol
 
 import httpx
-import websocket
 from samsungtvws import exceptions as samsung_exceptions
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
@@ -31,7 +27,7 @@ from uniover_agent.adapters.tv_samsung_catalog import (
     SAMSUNG_KEYS,
     SAMSUNG_OPTIONAL_KEYS,
 )
-from uniover_agent.adapters.tv_samsung_channel import SamsungAwaitingPermission, SamsungChannel
+from uniover_agent.adapters.tv_samsung_channel import SamsungAwaitingPermission
 from uniover_agent.adapters.tv_samsung_pin import SamsungCertificateMismatch, SamsungPin
 from uniover_agent.adapters.tv_samsung_reopen import (
     PERMISSION_MARKED,
@@ -40,6 +36,7 @@ from uniover_agent.adapters.tv_samsung_reopen import (
     SamsungReopen,
 )
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
+from uniover_agent.adapters.tv_samsung_ws import TextOutcome, _SamsungTvWs
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.locator import TvIdentity
 from uniover_agent.core.tv.prompt_lease import PromptGuard
@@ -82,8 +79,6 @@ SAMSUNG_PERMISSION_TIMEOUT_SECONDS = 60.0
 MS_CHANNEL_TIMEOUT = "ms.channel.timeOut"
 # Por quanto tempo a conexão que a TV acabou de aceitar espera a sessão usá-la.
 SAMSUNG_ACCEPTED_KEEP_SECONDS = 15.0
-# Quanto se espera a TV dar sinal do campo quando não se sabe se o teclado dela está aberto.
-SAMSUNG_TEXT_ANSWER_SECONDS = 1.0
 # Depois de abrir o controle: quando conferir se o volume já chegou. A TV que reabriu sozinha não
 # passa pela leitura da sessão.
 SAMSUNG_VOLUME_FOLLOW_UP_SECONDS = 5.0
@@ -102,10 +97,6 @@ SAMSUNG_APP_ICON_TIMEOUT_SECONDS = 1.0
 SAMSUNG_APP_PROBE_CONCURRENCY = 8
 # Ícones seguidos sem resposta que encerram o pedido de ícones (a TV está sem fôlego).
 SAMSUNG_ICON_MAX_FAILURES = 3
-
-
-# `closed`: o teclado da TV está fechado e nada foi enviado; `unconfirmed`: enviado sem sinal dela.
-TextOutcome = Literal["sent", "closed", "unconfirmed", "refused"]
 
 
 class SamsungClient(Protocol):
@@ -162,92 +153,6 @@ def permission_reason(exc: BaseException) -> PermissionReason | None:
     if isinstance(exc, samsung_exceptions.UnauthorizedError):
         return "refused"
     return "ms.channel.timeOut"
-
-
-class _SamsungTvWs(SamsungChannel):
-    """Extensão da biblioteca: o evento EDEN de ícones e a abertura que separa o aviso pendente."""
-
-    # Só o driver da sessão guarda a conexão do aviso; o pareamento já espera o tempo inteiro.
-    keep_pending = False
-    # O aperto de mão do WebSocket passou: a partir daqui a TV pode ter mostrado o aviso.
-    reached = False
-    _text_announced = False
-
-    def open(self) -> websocket.WebSocket:
-        """Igual à da biblioteca (2.7.2), mas o tempo esgotado **depois** do aperto de mão do
-        WebSocket vira `SamsungAwaitingPermission`: a TV está viva e espera o aceite."""
-        if self.connection:
-            return self.connection
-        # No redirects on a checked connection: they would open another one, which nobody checked.
-        checked: dict[str, Any] = (
-            {"socket": self._checked_socket(self.pin), "redirect_limit": 0} if self.pin else {}
-        )
-        url = self._format_websocket_url(self.endpoint)
-        sslopt = {"cert_reqs": ssl.CERT_NONE} if self._is_ssl_connection() else {}
-        connection = websocket.create_connection(
-            url, self.timeout, sslopt=sslopt, connection="Connection: Upgrade", **checked
-        )
-        if self._abandoned:
-            # Quem abria desistiu antes do aperto de mão: a conexão não pode ficar com a TV.
-            connection.close()
-            raise ConnectionAbortedError("quem abria o canal desistiu")
-        self.reached = True
-        self._opening = connection
-        try:
-            self._await_connect(connection, time.monotonic() + float(self.timeout or 0))
-            if self._abandoned:
-                raise ConnectionAbortedError("quem abria o canal desistiu")
-        except SamsungAwaitingPermission:
-            if not self.keep_pending or self._abandoned:
-                connection.close()
-                raise
-            self._pending = connection
-            raise SamsungAwaitingPermission(self.resume) from None
-        except BaseException:
-            connection.close()
-            raise
-        finally:
-            self._opening = None
-        self.connection = connection
-        return connection
-
-    def send_text(self, text: str) -> TextOutcome:
-        """O campo aberto no teclado da TV passa a ter este texto (vazio o limpa)."""
-        if self.connection is None:
-            raise ConnectionError("o canal da TV Samsung não está aberto")
-        self._refused = False
-        self._listen(0.0)
-        if self._ime_open is False:
-            return "closed"
-        if not self._text_announced:
-            # Alguns modelos só aceitam o texto depois deste aviso.
-            self._send_private(
-                "ms.channel.emit", {"event": "custom.remote.textReceived", "to": "broadcast"}
-            )
-            self._text_announced = True
-        self._send_private(
-            "ms.remote.control",
-            {
-                "Cmd": base64.b64encode(text.encode("utf-8")).decode("ascii"),
-                "DataOfCmd": "base64",
-                "TypeOfRemote": "SendInputString",
-            },
-        )
-        # Teclado aberto antes desta conexão: nem todo modelo o anuncia, então a resposta decide.
-        self._listen(0.0 if self._ime_open else SAMSUNG_TEXT_ANSWER_SECONDS)
-        if self._refused:
-            return "refused"
-        return self._outcome()
-
-    def _outcome(self) -> TextOutcome:
-        if self._ime_open is None:
-            return "unconfirmed"
-        return "sent" if self._ime_open else "closed"
-
-    def _send_private(self, method: str, params: dict[str, Any]) -> None:
-        # Direto no soquete: o registro de depuração da biblioteca escreveria o que se digita.
-        assert self.connection is not None  # noqa: S101 - conferido por `send_text`
-        self.connection.send(json.dumps({"method": method, "params": params}))
 
 
 def _default_factory(host: str, token: str | None, name: str) -> SamsungClient:

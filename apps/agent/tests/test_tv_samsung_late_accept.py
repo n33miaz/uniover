@@ -16,9 +16,9 @@ from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_CLIENT_NAME,
     SamsungAwaitingPermission,
     SamsungTvDriver,
-    _SamsungTvWs,
 )
 from uniover_agent.adapters.tv_samsung_pairing import SamsungPairingError
+from uniover_agent.adapters.tv_samsung_ws import _SamsungTvWs
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.samsung_tokens import samsung_token_name
 from uniover_agent.composition.tv import TvSetup, build_tv, samsung_permission_key, tv_pair

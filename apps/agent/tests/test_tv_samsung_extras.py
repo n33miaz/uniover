@@ -17,9 +17,9 @@ from uniover_agent.adapters.tv_samsung import (
     VOLUME_UNKNOWN,
     SamsungTvDriver,
     TextOutcome,
-    _SamsungTvWs,
 )
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
+from uniover_agent.adapters.tv_samsung_ws import _SamsungTvWs
 from uniover_agent.core import Command, EnvelopeFactory, EnvelopeGate, ResultStatus
 from uniover_agent.core.tv.handlers import tv_text_handler
 from uniover_agent.core.tv.samsung_apps import SamsungTvApps
@@ -375,7 +375,7 @@ def test_a_closed_keyboard_receives_nothing() -> None:
 def test_the_answer_decides_when_the_keyboard_state_is_unknown(
     after: tuple[dict[str, Any], ...], expected: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("uniover_agent.adapters.tv_samsung.SAMSUNG_TEXT_ANSWER_SECONDS", 0.05)
+    monkeypatch.setattr("uniover_agent.adapters.tv_samsung_ws.SAMSUNG_TEXT_ANSWER_SECONDS", 0.05)
     assert channel(Socket(after=after)).send_text("oi") == expected
 
 

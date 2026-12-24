@@ -14,11 +14,11 @@ from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_PORT,
     SamsungClient,
     SamsungFactory,
-    _SamsungTvWs,
     is_permission_failure,
     permission_reason,
 )
 from uniover_agent.adapters.tv_samsung_pin import SamsungPin
+from uniover_agent.adapters.tv_samsung_ws import _SamsungTvWs
 from uniover_agent.core.tv.prompt_lease import PermissionScreenRequired, PromptGuard
 
 SAMSUNG_PAIR_TIMEOUT_SECONDS = SAMSUNG_PERMISSION_TIMEOUT_SECONDS
