@@ -54,7 +54,7 @@ public final class TvSessions implements AutoCloseable {
         T run(TvLink link) throws TvError;
     }
 
-    private record Seen(String family, InetAddress address, String name, long at) {}
+    record Seen(String family, InetAddress address, String name, long at) {}
 
     private static final int NAME_MAX = 60;
     private static final long TURN_POLL_MS = 10;
@@ -64,23 +64,23 @@ public final class TvSessions implements AutoCloseable {
     private final PairedTvs tvs;
     private final NetworkAccess network;
     private final AddressRules.Check rule;
-    private final TvLimits limits;
+    final TvLimits limits;
     private final LongSupplier clock;
-    private final Events events;
+    final Events events;
     private final ThreadFactory threads = work -> {
         Thread thread = new Thread(work, "tv");
         thread.setDaemon(true);
         return thread;
     };
-    private final ExecutorService pool = Executors.newCachedThreadPool(threads);
-    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(threads);
+    final ExecutorService pool = Executors.newCachedThreadPool(threads);
+    final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(threads);
     private final Map<String, Lane> lanes = new ConcurrentHashMap<>();
     private final Map<String, Seen> seen = new HashMap<>();
     private final SlidingLimit pairStarts;
 
     private Search search;
     private Long searchEndedAt;
-    private Pairing pairing;
+    private PairingAttempt pairing;
     private Future<?> hiding;
     private volatile boolean visible = true;
 
@@ -234,7 +234,7 @@ public final class TvSessions implements AutoCloseable {
         }
     }
 
-    private static String cleanName(String name) {
+    static String cleanName(String name) {
         if (name == null) {
             return null;
         }
@@ -262,7 +262,7 @@ public final class TvSessions implements AutoCloseable {
                 throw new TvError(TvError.RATE_LIMITED);
             }
             endPairing(TvError.CANCELLED);
-            Pairing next = new Pairing(foundId, tv, family);
+            PairingAttempt next = new PairingAttempt(this, foundId, tv, family);
             pairing = next;
             pool.execute(next::start);
             return next.started;
@@ -273,7 +273,7 @@ public final class TvSessions implements AutoCloseable {
 
     /** Ends the open pairing with the code of the screen. One try: a refused code needs a new one. */
     public CompletableFuture<PairedTv> pairFinish(String foundId, String code) {
-        Pairing open;
+        PairingAttempt open;
         synchronized (this) {
             open = pairing;
             if (open == null || !open.foundId.equals(foundId) || !open.waitsCode()) {
@@ -293,106 +293,23 @@ public final class TvSessions implements AutoCloseable {
     }
 
     private synchronized void endPairing(String why) {
-        Pairing open = pairing;
+        PairingAttempt open = pairing;
         pairing = null;
         if (open != null) {
             open.giveUp(why);
         }
     }
 
-    private final class Pairing {
-
-        final String foundId;
-        final CompletableFuture<TvPairing.Method> started = new CompletableFuture<>();
-        private final Seen tv;
-        private final TvFamily family;
-        private TvPairing open;
-        private String ended;
-
-        Pairing(String foundId, Seen tv, TvFamily family) {
-            this.foundId = foundId;
-            this.tv = tv;
-            this.family = family;
+    /** The person took too long. An attempt that is not the open one any more stays as it is. */
+    synchronized void expire(PairingAttempt attempt) {
+        if (pairing == attempt) {
+            endPairing(TvError.PAIR_CLOSED);
         }
+    }
 
-        void start() {
-            TvPairing.Method method;
-            try {
-                TvPairing next = family.pair(tv.address());
-                synchronized (this) {
-                    open = next;
-                    if (ended != null) {
-                        next.close();
-                        throw new TvError(ended);
-                    }
-                }
-                method = next.method();
-            } catch (TvError | RuntimeException e) {
-                drop();
-                started.completeExceptionally(asTvError(e));
-                return;
-            }
-            timer.schedule(this::expire, limits.pairWaitMs, TimeUnit.MILLISECONDS);
-            started.complete(method);
-            if (method == TvPairing.Method.CODE) {
-                return;
-            }
-            CompletableFuture<PairedTv> answer = new CompletableFuture<>();
-            finish(null, answer);
-            drop();
-            answer.whenComplete((paired, error) ->
-                events.pairing(foundId, error == null ? "done" : "failed", paired, error == null ? null : asTvError(error).code)
-            );
-        }
-
-        synchronized boolean waitsCode() {
-            return open != null && ended == null && open.method() == TvPairing.Method.CODE;
-        }
-
-        void finish(String code, CompletableFuture<PairedTv> answer) {
-            try {
-                PairedTv accepted = open.finish(code);
-                String name = accepted.name() == null ? tv.name() : cleanName(accepted.name());
-                answer.complete(
-                    remember(
-                        family,
-                        new PairedTv(null, family.id(), name, accepted.address(), accepted.mac(), accepted.data())
-                    )
-                );
-            } catch (TvError | RuntimeException e) {
-                String why;
-                synchronized (this) {
-                    why = ended;
-                }
-                answer.completeExceptionally(why == null ? asTvError(e) : new TvError(why));
-            } finally {
-                open.close();
-            }
-        }
-
-        private void expire() {
-            synchronized (TvSessions.this) {
-                if (pairing == this) {
-                    endPairing(TvError.PAIR_CLOSED);
-                }
-            }
-        }
-
-        private void drop() {
-            synchronized (TvSessions.this) {
-                if (pairing == this) {
-                    pairing = null;
-                }
-            }
-        }
-
-        synchronized void giveUp(String why) {
-            ended = why;
-            if (open != null) {
-                TvPairing closing = open;
-                // It may write to the TV, and this may run on the thread of the page.
-                pool.execute(closing::close);
-            }
+    synchronized void drop(PairingAttempt attempt) {
+        if (pairing == attempt) {
+            pairing = null;
         }
     }
 
@@ -400,7 +317,7 @@ public final class TvSessions implements AutoCloseable {
      * Opens the first session, right after the TV accepted this phone, for what only a session teaches: the certificate,
      * when the pairing of the family does not prove it. The same certificate as a TV already in the list is that TV.
      */
-    private PairedTv remember(TvFamily family, PairedTv accepted) throws TvError {
+    PairedTv remember(TvFamily family, PairedTv accepted) throws TvError {
         PairedTv learned = accepted.withId(UUID.randomUUID().toString());
         try (TvLink first = family.open(learned, new Quiet())) {
             learned = first.tv();
