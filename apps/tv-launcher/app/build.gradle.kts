@@ -107,6 +107,6 @@ dependencies {
     // O org.json do android.jar é só um esqueleto nos testes de JVM; este é o de verdade.
     testImplementation("org.json:json:20261213")
     testImplementation("org.robolectric:robolectric:4.18.1")
-    // A versão é a que o Robolectric 4.16.1 pede para o SDK 35 (robolectric.properties); muda junto com ele.
-    robolectricSdk35("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
+    // A versão é a que o Robolectric 4.18.1 pede para o SDK 35 (robolectric.properties); muda junto com ele.
+    robolectricSdk35("org.robolectric:android-all-instrumented:15-robolectric-14663667-2-i7")
 }
