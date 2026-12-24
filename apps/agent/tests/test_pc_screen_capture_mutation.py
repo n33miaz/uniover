@@ -5,8 +5,9 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image, ImageGrab
 
-from uniover_agent.adapters import pc_screen_worker as worker
-from uniover_agent.adapters.pc_screen_worker import FrameRequest, capture_frame
+from uniover_agent.adapters import pc_screen_capture
+from uniover_agent.adapters.pc_screen_capture import capture_frame
+from uniover_agent.adapters.pc_screen_frame import FrameRequest
 
 
 @pytest.mark.parametrize("area", [None, (-320, -180, 0, 0)])
@@ -15,7 +16,9 @@ def test_local_capture_uses_monitor_bounds_and_suppresses_an_unchanged_frame(
 ) -> None:
     metrics = {0: 640, 1: 360}
     user32 = SimpleNamespace(GetSystemMetrics=metrics.__getitem__)
-    monkeypatch.setattr(worker, "ctypes", SimpleNamespace(windll=SimpleNamespace(user32=user32)))
+    monkeypatch.setattr(
+        pc_screen_capture, "ctypes", SimpleNamespace(windll=SimpleNamespace(user32=user32))
+    )
     monkeypatch.setattr("uniover_agent.adapters.pc_windows._input_desktop_name", lambda: "default")
     calls: list[tuple[tuple[int, int, int, int], bool]] = []
 
