@@ -1,17 +1,21 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
+using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 
 namespace UniOver.IntegrationTests.Devices.RemoteCare;
 
 /// <summary>
-/// The address that wakes a PC (ADR 0027): it comes in the <c>hello</c>, is kept for when the PC is off and is never shown.
+/// The address that wakes a PC (ADR 0027): it comes in the <c>hello</c>, is kept for when the PC is off and is
+/// shown only to the administrator who paired that PC, whose phone sends the packet on the same network.
 /// </summary>
 [Collection(PostgresGroup.Name)]
 public sealed class AgentWakeAddressTests(PostgresFixture postgres)
@@ -80,6 +84,62 @@ public sealed class AgentWakeAddressTests(PostgresFixture postgres)
 
         revoked.StatusCode.Should().Be(HttpStatusCode.OK);
         (await StoredAsync(app, app.Agent.Id)).Should().BeNull();
+    }
+
+    private static Task<HttpResponseMessage> ReadAsync(TransportApp app, Guid id, string? bearer) =>
+        app.App.SendAsync(HttpMethod.Get, $"/api/v1/devices/agents/{id}/wake", bearer: bearer);
+
+    [Fact]
+    public async Task TheAdministrator_ReadsTheAddressOfTheirPc_AndNoOtherAnswerOrLogCarriesIt()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        using (var unknown = await ReadAsync(app, app.Agent.Id, app.Login.AccessToken))
+        {
+            unknown.StatusCode.Should().Be(HttpStatusCode.OK, "a PC that has not told its address is not an error");
+            (await DevicesApp.JsonAsync(unknown)).GetProperty("mac").ValueKind.Should().Be(JsonValueKind.Null);
+        }
+
+        await StoreAsync(app, app.Agent.Id);
+        using var response = await ReadAsync(app, app.Agent.Id, app.Login.AccessToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        (await DevicesApp.JsonAsync(response)).GetProperty("mac").GetString().Should().Be(Mac);
+        foreach (var path in (string[])["/api/v1/devices/agents", "/api/v1/devices/agents/own", "/api/v1/pc/status"])
+        {
+            using var other = await app.App.SendAsync(HttpMethod.Get, path, bearer: app.Login.AccessToken);
+            other.StatusCode.Should().Be(HttpStatusCode.OK, path);
+            (await other.Content.ReadAsStringAsync(Ct)).Should().NotContainEquivalentOf(Mac, path);
+        }
+
+        app.App.Logs.Lines.Should().NotContain(l => l.Contains(Mac, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task TheAddress_IsRefusedToAnyoneButTheAdministratorWhoPairedThePc()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await StoreAsync(app, app.Agent.Id);
+        var guest = await app.App.NewGuestAsync(AccessPermissions.Grantable, "Alice");
+        var started = await app.App.StartAsync("PC de Alice");
+        using var approved = await app.App.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode });
+        var ofTheGuest = (await DevicesApp.JsonAsync(approved)).GetProperty("id").GetGuid();
+        await StoreAsync(app, ofTheGuest);
+
+        using var anonymous = await ReadAsync(app, app.Agent.Id, null);
+        using var asGuest = await ReadAsync(app, app.Agent.Id, guest.Login.AccessToken);
+        using var otherAccount = await ReadAsync(app, ofTheGuest, app.Login.AccessToken);
+        using var unknown = await ReadAsync(app, Guid.NewGuid(), app.Login.AccessToken);
+
+        anonymous.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        asGuest.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        otherAccount.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        using var revoked = await app.App.SendAsync(
+            HttpMethod.Post, $"/api/v1/devices/agents/{app.Agent.Id}/revoke", new { }, app.Login.AccessToken);
+        using var afterwards = await ReadAsync(app, app.Agent.Id, app.Login.AccessToken);
+        afterwards.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]

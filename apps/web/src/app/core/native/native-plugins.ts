@@ -83,8 +83,28 @@ export interface UniOverTvPlugin {
   addListener(eventName: 'tvPairing', listener: (event: UniOverTvPairing) => void): unknown;
 }
 
+export interface UniOverWakeInfo {
+  readonly version: number;
+  /** This phone remembers the PC and can turn it on. */
+  readonly known: boolean;
+  /** The phone is on Wi-Fi or cable now; whether it is the network of the PC, only the person knows. */
+  readonly localNetwork: boolean;
+  /** Android asks the person before an app may talk to the devices of the network. */
+  readonly needsPermission: boolean;
+}
+
+/** The app turns a PC of the current network on. Every method rejects with a closed `code`. */
+export interface UniOverWakePlugin {
+  info(options: { id: string }): Promise<UniOverWakeInfo>;
+  /** Kept encrypted in the app, which never gives the address back. */
+  remember(options: { id: string; mac: string }): Promise<unknown>;
+  /** Resolves when the packets left, which does not mean that the PC woke up. */
+  wake(options: { id: string }): Promise<unknown>;
+}
+
 interface CapacitorGlobal {
   readonly Plugins?: {
+    readonly UniOverWake?: UniOverWakePlugin;
     readonly UniOverTv?: UniOverTvPlugin;
     readonly UniOverFiles?: UniOverFilesPlugin;
     readonly UniOverVolume?: UniOverVolumePlugin;
@@ -110,4 +130,10 @@ export function readUniOverVolume(win: Window): UniOverVolumePlugin | null {
 export function readUniOverTv(win: Window): UniOverTvPlugin | null {
   const plugin = plugins(win)?.UniOverTv;
   return typeof plugin?.info === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not turn PCs on. */
+export function readUniOverWake(win: Window): UniOverWakePlugin | null {
+  const plugin = plugins(win)?.UniOverWake;
+  return typeof plugin?.wake === 'function' ? plugin : null;
 }

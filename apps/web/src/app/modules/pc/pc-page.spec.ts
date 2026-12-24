@@ -69,6 +69,13 @@ describe('PcPage', () => {
     expect(store.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('with the PC disconnected, has the place of the button of the app, empty in a browser', () => {
+    open('offline');
+    const place = root.querySelector<HTMLElement>('.empty app-pc-phone-wake');
+    expect(place?.hidden).toBe(true);
+    expect(place?.querySelector('button')).toBeNull();
+  });
+
   it('follows the state as it changes', () => {
     open('ready');
     store.phase.set('offline');
