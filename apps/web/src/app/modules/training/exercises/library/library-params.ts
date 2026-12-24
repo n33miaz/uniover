@@ -17,8 +17,6 @@ export interface LibraryParams {
   readonly equipment: string;
 }
 
-export const EMPTY_LIBRARY_PARAMS: LibraryParams = { q: '', group: '', muscle: '', equipment: '' };
-
 export function parseLibraryParams(map: ParamMap): LibraryParams {
   const group = map.get('group') ?? '';
   const muscle = map.get('muscle') ?? '';
@@ -40,11 +38,6 @@ export function toQueryParams(params: LibraryParams): Params {
     muscle: params.muscle || null,
     equipment: params.equipment || null,
   };
-}
-
-/** Chave estável dos filtros, para saber se o endereço que chegou é o que a própria tela acabou de escrever. */
-export function paramsKey(params: LibraryParams): string {
-  return JSON.stringify([params.q.trim(), params.group, params.muscle, params.equipment]);
 }
 
 export function toCatalogQuery(params: LibraryParams): CatalogQuery {

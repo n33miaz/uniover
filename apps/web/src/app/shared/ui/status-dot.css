@@ -80,7 +80,7 @@
 
 /*
  * Ponto liso (`TV_STATUS_DOT_LOOK.solid`, o padrão): o mesmo disco em todas as fases, cor sólida da paleta. Cada tom pode ser
- * trocado por quem usa o ponto (`--dot-green`, `--dot-yellow`, `--dot-red`, `--dot-gray`).
+ * trocado por quem usa o ponto (`--dot-green`, `--dot-yellow`, `--dot-red`).
  */
 .dot[data-color='green'] {
   color: var(--dot-green, var(--a-ok));
@@ -90,9 +90,6 @@
 }
 .dot[data-color='red'] {
   color: var(--dot-red, var(--a-bad));
-}
-.dot[data-color='gray'] {
-  color: var(--dot-gray, var(--a-ink3));
 }
 
 /*

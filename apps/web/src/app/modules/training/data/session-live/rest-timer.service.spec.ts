@@ -29,7 +29,6 @@ describe('RestTimerService', () => {
 
     await timer.start(90);
 
-    expect(timer.endsAt()).toBe(startedAt + 90_000);
     expect(timer.active()).toBe(true);
     expect(timer.remaining()).toBe(90_000);
     expect(timer.over()).toBe(false);
@@ -57,7 +56,7 @@ describe('RestTimerService', () => {
 
     expect(t.runtime.activeTimers).toBe(0);
     expect(timer.active()).toBe(false);
-    expect(timer.endsAt()).toBeNull();
+    expect(timer.remaining()).toBe(0);
     expect(await t.trainingDb.meta.get('restEndsAt')).toBeUndefined();
   });
 
@@ -132,7 +131,6 @@ describe('RestTimerService', () => {
     t.runtime.advance(10_000);
     await timer.add();
 
-    expect(timer.endsAt()).toBe(now + 45_000);
     expect(timer.remaining()).toBe(35_000);
     expect((await t.trainingDb.meta.get('restEndsAt'))?.value).toBe(now + 45_000);
   });

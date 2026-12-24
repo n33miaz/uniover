@@ -34,13 +34,6 @@ export class CalendarEntryRepository {
     ).filter((entry) => entry.deletedAt === null);
   }
 
-  async save(
-    dayKey: string,
-    change: { absent: boolean; note: string },
-  ): Promise<CalendarEntryWrite> {
-    return this.serialized(dayKey, () => this.write(dayKey, change));
-  }
-
   /**
    * Muda só os campos informados e preserva os outros, lendo o registro dentro da fila do dia: ausência e nota
    * alteradas quase juntas não se apagam.

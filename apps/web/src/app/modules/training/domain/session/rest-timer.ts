@@ -9,11 +9,6 @@ export const DEFAULT_REST_SECONDS = 90;
 /** Quanto o botão "+15 s" soma. */
 export const ADD_REST_MS = 15_000;
 
-/** Descanso de uma série: o do item da rotina, ou o padrão sem rotina. */
-export function restSecondsFor(item: { readonly restSeconds: number } | null | undefined): number {
-  return item === null || item === undefined ? DEFAULT_REST_SECONDS : item.restSeconds;
-}
-
 /** Instante em que um descanso de `seconds` que começa em `now` termina. */
 export function restEndsAt(now: number, seconds: number): number {
   return now + Math.max(0, seconds) * 1000;

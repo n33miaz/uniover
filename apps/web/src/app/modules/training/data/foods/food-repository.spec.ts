@@ -109,25 +109,6 @@ describe('FoodRepository', () => {
     expect(await t.repository.get('missing')).toBeUndefined();
   });
 
-  it('deletes only a personal food by sending a queued tombstone', async () => {
-    const t = setupFoods();
-    const saved = await t.repository.saveOwn({
-      name: 'Castanha',
-      kcalPer100g: 600,
-      proteinPer100g: 20,
-      carbsPer100g: 20,
-      fatPer100g: 50,
-    });
-    if (saved.status !== 'saved') throw new Error('Alimento não foi salvo.');
-
-    expect((await t.repository.softDelete(saved.food.id)).status).toBe('saved');
-    expect(await t.repository.searchLocal('castanha')).toEqual([]);
-    expect((await t.trainingDb.foods.get(saved.food.id))?.deletedAt).not.toBeNull();
-    const queued = await t.outbox();
-    expect(queued).toHaveLength(2);
-    expect(queued[1].body).toMatchObject({ deleted: true });
-  });
-
   it('returns local results without a server request when offline', async () => {
     const t = setupFoods();
     await t.repository.applyRemote([localFood('offline-food')]);

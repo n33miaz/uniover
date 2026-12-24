@@ -1,5 +1,5 @@
 import { item, items } from '../routines/routine-test-kit';
-import { nextTarget, planProgress, prefillFor, sessionSummary } from './session-plan';
+import { planProgress, prefillFor, sessionSummary } from './session-plan';
 
 const done = (exerciseId: string, count: number, setType = 'work') =>
   Array.from({ length: count }, () => ({ exerciseId, setType }));
@@ -11,7 +11,10 @@ const plain = [
   item('c', 2, { targetSets: 1, restSeconds: 30 }),
 ];
 
-describe('nextTarget', () => {
+/** O próximo alvo do plano. */
+const nextTarget = (...args: Parameters<typeof planProgress>) => planProgress(...args).next;
+
+describe('planProgress: next target', () => {
   it('starts at the first set of the first exercise', () => {
     expect(nextTarget(plain, [])).toMatchObject({
       exerciseId: 'ex-a',

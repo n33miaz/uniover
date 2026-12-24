@@ -597,7 +597,9 @@ describe('SessionRepository', () => {
       expect((await reopened.repository.setsOfSession(session.id)).map((row) => row.id)).toEqual([
         set.id,
       ]);
-      expect(await reopened.repository.skippedExercises()).toEqual(['agacha']);
+      expect((await reopened.repository.exerciseDispositions(session.id)).skipped).toEqual([
+        'agacha',
+      ]);
     });
   });
 
@@ -645,17 +647,17 @@ describe('SessionRepository', () => {
   describe('skipped exercises', () => {
     it('are remembered per active session and forgotten when it ends', async () => {
       const t = setupSessions();
-      await started(t);
+      const session = await started(t);
+      const skipped = async (id: string) => (await t.repository.exerciseDispositions(id)).skipped;
 
       await t.repository.setSkipped('agacha', true);
       await t.repository.setSkipped('supino', true);
       await t.repository.setSkipped('agacha', false);
-      expect(await t.repository.skippedExercises()).toEqual(['supino']);
+      expect(await skipped(session.id)).toEqual(['supino']);
 
       await t.repository.finish();
-      expect(await t.repository.skippedExercises()).toEqual([]);
-      await t.repository.start();
-      expect(await t.repository.skippedExercises()).toEqual([]);
+      const next = await started(t);
+      expect(await skipped(next.id)).toEqual([]);
     });
   });
 

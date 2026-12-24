@@ -41,12 +41,6 @@ export class GoalRepository {
   /** Sobe a cada gravação neste aparelho; quem mostra a tela relê quando muda. */
   readonly revision = this._revision.asReadonly();
 
-  /** As metas vivas, pela ordem do tipo e do exercício. */
-  async list(): Promise<LocalGoal[]> {
-    const rows = await this.db.goals.toArray();
-    return rows.filter((row) => row.deletedAt === null).sort((a, b) => a.id.localeCompare(b.id));
-  }
-
   /** A meta viva do tipo (e do exercício, na meta de 1RM), ou `undefined`. */
   async get(kind: GoalKind, exerciseId: string | null = null): Promise<LocalGoal | undefined> {
     const row = await this.db.goals.get(goalKey(kind, exerciseId));

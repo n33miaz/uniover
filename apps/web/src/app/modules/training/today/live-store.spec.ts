@@ -215,7 +215,7 @@ describe('LiveStore', () => {
       expect(await conclude(t, live)).toBe('saved');
 
       expect(order).toEqual(['saved', 'rest 120']);
-      expect(timer.endsAt()).toBe(t.runtime.now() + 120_000);
+      expect(timer.remaining()).toBe(120_000);
       expect(live.focus()).toMatchObject({ exerciseId: 'supino-reto', setNumber: 2 });
       expect(await sessions.setsOfSession(live.session()!.id)).toHaveLength(1);
     });
@@ -407,15 +407,17 @@ describe('LiveStore', () => {
     it('takes the skipped exercise out of the plan, and brings it back when chosen from the list', async () => {
       const t = await setup();
       const { live } = await begin([A(), B()]);
+      const skippedOnDevice = async () =>
+        (await TestBed.inject(SessionRepository).exerciseDispositions(live.session()!.id)).skipped;
 
       await live.skipCurrent();
       expect(live.focus()?.exerciseId).toBe('agachamento');
-      expect(await TestBed.inject(SessionRepository).skippedExercises()).toEqual(['supino-reto']);
+      expect(await skippedOnDevice()).toEqual(['supino-reto']);
 
       const skipped = live.plan().entries.find((entry) => entry.skipped)!;
       await live.choose(skipped.key);
       expect(live.focus()).toMatchObject({ exerciseId: 'supino-reto', chosen: true });
-      expect(await TestBed.inject(SessionRepository).skippedExercises()).toEqual([]);
+      expect(await skippedOnDevice()).toEqual([]);
       expect(t.runtime.now()).toBeGreaterThan(0);
     });
 
@@ -537,7 +539,7 @@ describe('LiveStore', () => {
       await live.addExercise(catalog().find((exercise) => exercise.id === 'agachamento')!);
       await conclude(t, live, { weightKg: 60, reps: 8 });
 
-      expect(TestBed.inject(RestTimerService).endsAt()).toBe(t.runtime.now() + 90_000);
+      expect(TestBed.inject(RestTimerService).remaining()).toBe(90_000);
       expect(live.focus()).toMatchObject({ exerciseId: 'agachamento', setNumber: 2 });
     });
   });

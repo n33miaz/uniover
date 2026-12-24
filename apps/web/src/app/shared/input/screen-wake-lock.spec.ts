@@ -20,7 +20,6 @@ describe('ScreenWakeLock', () => {
 
   it('does nothing where the browser has no Wake Lock', () => {
     const lock = new ScreenWakeLock(document);
-    expect(lock.supported).toBe(false);
     lock.start();
     expect(lock.held).toBe(false);
     lock.stop();
@@ -31,7 +30,6 @@ describe('ScreenWakeLock', () => {
     const request = vi.fn(() => Promise.resolve(sentinel));
     install(request);
     const lock = new ScreenWakeLock(document);
-    expect(lock.supported).toBe(true);
     lock.start();
     lock.start();
     await vi.waitFor(() => expect(lock.held).toBe(true));

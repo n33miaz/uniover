@@ -75,11 +75,6 @@ export type RoutineWriteResult =
   | { readonly status: 'not-found' }
   | { readonly status: 'routine-full' };
 
-/** Resultado de uma escrita que mexe em várias rotinas de uma vez (reordenar). Tudo ou nada. */
-export type RoutinesWriteResult =
-  | { readonly status: 'saved'; readonly routines: readonly LocalRoutine[] }
-  | { readonly status: 'storage-full' };
-
 /**
  * Resultado de criar rotinas a partir de um modelo pronto. `missing` diz quais exercícios do modelo não existem no
  * catálogo deste aparelho e ficaram de fora: nunca em silêncio. `no-exercises`: nenhum exercício do modelo foi
@@ -238,37 +233,6 @@ export class RoutineRepository {
     };
     const saved = await this.commit([{ written, previous, deleted: true }]);
     return saved ? { status: 'saved', routine: written } : { status: 'storage-full' };
-  }
-
-  /**
-   * Muda a ordem da sequência: `orderedIds` é a ordem desejada. As rotinas vivas que não foram citadas ficam depois,
-   * na ordem em que estavam. Só as que mudaram de posição são escritas (um `PUT` cada); tudo ou nada.
-   */
-  async reorder(orderedIds: readonly string[]): Promise<RoutinesWriteResult> {
-    const alive = await this.listAll();
-    const byId = new Map(alive.map((row) => [row.id, row]));
-    const wanted = [...new Set(orderedIds)].filter((id) => byId.has(id));
-    const order = [
-      ...wanted.map((id) => byId.get(id)!),
-      ...alive.filter((row) => !wanted.includes(row.id)),
-    ];
-
-    const writes: PendingWrite[] = [];
-    order.forEach((previous, position) => {
-      if (previous.position === position) return;
-      const stamp = this.nextStamp(previous.clientUpdatedAt);
-      writes.push({
-        written: { ...previous, position, updatedAt: stamp, clientUpdatedAt: stamp },
-        previous,
-        deleted: false,
-      });
-    });
-    if (writes.length === 0) return { status: 'saved', routines: [] };
-
-    const saved = await this.commit(writes);
-    return saved
-      ? { status: 'saved', routines: writes.map((write) => write.written) }
-      : { status: 'storage-full' };
   }
 
   /**

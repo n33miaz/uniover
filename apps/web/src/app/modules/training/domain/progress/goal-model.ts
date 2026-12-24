@@ -65,11 +65,3 @@ export function validateGoal(
   }
   return issues;
 }
-
-/** A distância até a meta: quanto falta (positivo) ou quanto passou (negativo), e se já foi alcançada. */
-export function distanceToGoal(
-  current: number,
-  goal: number,
-): { remaining: number; reached: boolean } {
-  return { remaining: goal - current, reached: current >= goal };
-}

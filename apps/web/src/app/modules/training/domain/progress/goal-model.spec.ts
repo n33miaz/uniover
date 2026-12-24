@@ -1,7 +1,6 @@
 import {
   GOAL_KINDS,
   GOAL_LIMITS,
-  distanceToGoal,
   goalKey,
   goalRequiresExercise,
   isGoalKind,
@@ -78,11 +77,5 @@ describe('goal model', () => {
     it('reports every problem at once', () => {
       expect(validateGoal('exercise_e1rm', 0, null)).toHaveLength(2);
     });
-  });
-
-  it('measures the distance to the goal: remaining when below, reached when at or above it', () => {
-    expect(distanceToGoal(53.8, 55)).toEqual({ remaining: 55 - 53.8, reached: false });
-    expect(distanceToGoal(55, 55)).toEqual({ remaining: 0, reached: true });
-    expect(distanceToGoal(57, 55)).toEqual({ remaining: -2, reached: true });
   });
 });

@@ -1,5 +1,4 @@
 import type { MuscleId } from '../../domain/taxonomy';
-import { MUSCLE_IDS } from '../../domain/taxonomy';
 import { Rect, mirrorRect } from './body-shapes';
 
 /** Desenho vetorial próprio. As curvas seguem uma silhueta contínua; as zonas são regiões estilizadas, sem precisão clínica. */
@@ -266,7 +265,3 @@ export function faceFor(muscle: string, current: BodyFace): BodyFace {
   const faces = facesOf(muscle);
   return faces.includes(current) || faces.length === 0 ? current : faces[0];
 }
-
-export const MUSCLES_WITHOUT_ZONE: readonly MuscleId[] = MUSCLE_IDS.filter(
-  (muscle) => facesOf(muscle).length === 0,
-);

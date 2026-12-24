@@ -180,15 +180,6 @@ export function planProgress(
   };
 }
 
-/** Atalho: só o próximo alvo (ver `planProgress`). `null` quando a rotina acabou. */
-export function nextTarget(
-  routineItems: readonly RoutineItemModel[],
-  sets: readonly PlanSet[],
-  skipped: readonly string[] = [],
-): PlanTarget | null {
-  return planProgress(routineItems, sets, skipped).next;
-}
-
 /** Série de uma sessão anterior, como serve para pré-preencher. */
 export interface PriorSet {
   readonly weightKg: number | null;

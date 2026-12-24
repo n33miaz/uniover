@@ -15,29 +15,6 @@ export function compactPositions<T extends { readonly position: number }>(
     .map(({ item }, position) => (item.position === position ? item : { ...item, position }));
 }
 
-/**
- * As superséries da lista: cada uma é uma sequência de dois ou mais itens vizinhos com o mesmo grupo. A lista deve
- * estar na ordem de exibição (use `compactPositions`).
- */
-export function supersetGroups(items: readonly RoutineItemModel[]): RoutineItemModel[][] {
-  const groups: RoutineItemModel[][] = [];
-  let run: RoutineItemModel[] = [];
-  for (const item of items) {
-    if (
-      run.length > 0 &&
-      item.supersetGroup !== null &&
-      item.supersetGroup === run[0].supersetGroup
-    )
-      run.push(item);
-    else {
-      if (run.length > 1) groups.push(run);
-      run = item.supersetGroup === null ? [] : [item];
-    }
-  }
-  if (run.length > 1) groups.push(run);
-  return groups;
-}
-
 /** `links[i]` é verdadeiro quando o item `i` está junto com o item seguinte (mesmo grupo, ambos com grupo). */
 export function supersetLinks(items: readonly RoutineItemModel[]): boolean[] {
   return items.map((item, index) => {

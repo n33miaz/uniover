@@ -152,7 +152,6 @@ describe('GoalRepository', () => {
 
       expect(removed).toMatchObject({ value: null, deletedAt: expect.any(Number) });
       expect(await t.repository.get('exercise_e1rm', 'supino')).toBeUndefined();
-      expect(await t.repository.list()).toEqual([]);
       expect(await t.trainingDb.goals.count()).toBe(1);
       const queued = await t.outbox();
       expect(queued).toHaveLength(2);
@@ -195,20 +194,7 @@ describe('GoalRepository', () => {
     });
   });
 
-  describe('list', () => {
-    it('lists only live goals in a stable order', async () => {
-      const t = setupGoals();
-      saved(await t.repository.set('weekly_sessions', 3));
-      saved(await t.repository.set('exercise_e1rm', 55, 'supino'));
-      saved(await t.repository.set('daily_kcal', 2200));
-      saved(await t.repository.clear('daily_kcal'));
-
-      expect((await t.repository.list()).map((row) => row.id)).toEqual([
-        'exercise_e1rm:supino',
-        'weekly_sessions:',
-      ]);
-    });
-
+  describe('revision', () => {
     it('bumps the revision on every local write', async () => {
       const t = setupGoals();
       const before = t.repository.revision();
