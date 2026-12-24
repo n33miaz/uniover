@@ -30,7 +30,7 @@ function isQuotaError(error: unknown): boolean {
 const LAST_SYNC_KEY = 'lastSyncAt';
 const PERSIST_KEY = 'persistRequested';
 
-/** Item editado ou reenviado à mão: a contagem de erros do servidor recomeça. */
+/** Item reenviado à mão: a contagem de erros do servidor recomeça. */
 const NO_SERVER_ERRORS = { serverErrors: undefined, firstServerErrorAt: undefined } as const;
 
 /**
@@ -174,30 +174,6 @@ export class OutboxStore {
   /** Recusa definitiva, ou limite de erros do servidor atingido: o item fica visível como `failed` e deixa de ser tentado. */
   async markFailed(id: string, revision: number, error: string): Promise<void> {
     await this.settle(id, revision, { status: 'failed', lastError: error });
-  }
-
-  /**
-   * Edita o corpo de um item. Se ele ainda não foi enviado, mantém o id; se já foi tentado, ganha um id novo
-   * (a mesma chave com outro corpo seria recusada pelo servidor como reuso) e mantém o lugar na fila. Quem
-   * estava em voo com o id antigo não consegue dar o item por enviado.
-   */
-  update(id: string, patch: { readonly body: unknown }): Promise<OutboxItem | undefined> {
-    return this.mutate(id, async (row) => {
-      const next: OutboxItem = {
-        ...row,
-        id: row.attempts > 0 ? uuidV7() : row.id,
-        body: patch.body,
-        status: 'pending',
-        attempts: 0,
-        nextAttemptAt: 0,
-        lastError: null,
-        ...NO_SERVER_ERRORS,
-        revision: row.revision + 1,
-      };
-      if (next.id !== row.id) await this.db.outbox.delete(row.id);
-      await this.db.outbox.put(next);
-      return next;
-    });
   }
 
   /**

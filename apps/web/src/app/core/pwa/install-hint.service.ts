@@ -38,7 +38,7 @@ export type InstallMode =
  * `reloading`: o pedido guardado é de outro app (o documento abriu com o manifest de outro escopo); a página está
  * sendo recarregada na raiz do módulo certo e a folha reabre lá.
  */
-export type InstallOutcome = 'accepted' | 'dismissed' | 'unavailable' | 'reloading';
+type InstallOutcome = 'accepted' | 'dismissed' | 'unavailable' | 'reloading';
 
 /** Escopo de um app instalável: a raiz (`root`) ou um módulo com manifest próprio. */
 export type InstallScope = 'root' | ScopedModuleSlug;

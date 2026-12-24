@@ -8,7 +8,7 @@
  * - nunca nos outros casos. Um worker que espera ativa sozinho quando nenhuma página dele resta (a próxima abertura a frio) e
  *   as páginas abertas depois já nascem sob ele, sem precisar de `claim`.
  */
-export interface ClaimPolicy {
+interface ClaimPolicy {
   /** No evento `install`: `hasActiveWorker` diz se já havia um worker ativo (o que o novo vai substituir). */
   onInstall(hasActiveWorker: boolean): void;
   /** O app pediu a troca (`SKIP_WAITING`). */

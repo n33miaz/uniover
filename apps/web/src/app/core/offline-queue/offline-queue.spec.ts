@@ -126,33 +126,6 @@ describe('OfflineQueue', () => {
   });
 
   describe('managing items', () => {
-    it('editing an item that was never sent keeps its id and place', async () => {
-      const kit = setupQueue();
-      kit.pause();
-      const id = await kit.queue().enqueue({ ...NEW_ITEM, body: { v: 1 } });
-
-      expect(await kit.queue().update(id, { v: 2 })).toBe(true);
-      expect(await kit.db.outbox.get(id)).toMatchObject({ body: { v: 2 }, revision: 1 });
-    });
-
-    it('editing an item that was already attempted gives it a fresh key, in the same place', async () => {
-      const kit = setupQueue();
-      kit.transport.script = [networkError()];
-      kit.pause();
-      const first = await kit.queue().enqueue({ ...NEW_ITEM, body: { n: 1 } });
-      const second = await kit.queue().enqueue({ ...NEW_ITEM, body: { n: 2 } });
-      kit.resume();
-      await kit.engine().drain({ force: true }); // a 1ª tentativa de `first` falha e para a passagem
-
-      kit.transport.gate = new Promise(() => undefined); // daqui em diante nada mais é enviado
-      expect(await kit.queue().update(first, { n: 10 })).toBe(true);
-      const items = await kit.queue().items();
-      expect(items.map((i) => i.body)).toEqual([{ n: 10 }, { n: 2 }]);
-      expect(items[0].id).not.toBe(first);
-      expect(items[1].id).toBe(second);
-      expect(await kit.db.outbox.get(first)).toBeUndefined();
-    });
-
     it('discards only what the user asks to discard', async () => {
       const kit = setupQueue();
       kit.pause();

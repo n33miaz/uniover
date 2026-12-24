@@ -16,7 +16,7 @@ import { QUIET_REQUEST } from '../connectivity/quiet-request';
  * - `live`: uso ao vivo que a recarga cortaria (comando em voo ou tecla segurada no canal direto, texto ainda no buffer do
  *   teclado remoto, caixa de diálogo aberta ou campo editado pela pessoa).
  */
-export type UnsavedReason = 'form' | 'request' | 'session' | 'sync' | 'secret' | 'live';
+type UnsavedReason = 'form' | 'request' | 'session' | 'sync' | 'secret' | 'live';
 
 /** O toque (`isWriting`) deixa de esperar um pedido sem resposta há mais que isto: um envio que nunca termina não o trava. */
 export const REQUEST_MAX_AGE_MS = 30_000;

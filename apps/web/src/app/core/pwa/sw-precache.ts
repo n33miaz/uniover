@@ -8,7 +8,7 @@ type InstallEvent = Parameters<PrecacheController['install']>[0];
  * Quantos arquivos da casca o worker novo busca ao mesmo tempo na instalação. Seis é o limite de conexões por servidor dos
  * navegadores em HTTP/1.1: a instalação não faz fila consigo mesma nem toma todas as conexões da página.
  */
-export const PRECACHE_CONCURRENCY = 6;
+const PRECACHE_CONCURRENCY = 6;
 
 /**
  * Roda `task` sobre `items` com no máximo `limit` em curso. Rejeita com a primeira falha e não começa mais nada depois dela

@@ -92,36 +92,6 @@ describe('SyncEngine', () => {
     expect(await listOf(kit.db)).toEqual([]);
   });
 
-  it('removes the item on success, and only if it did not change while in flight', async () => {
-    const kit = setupQueue();
-    const gate = deferred();
-    kit.transport.gate = gate.promise;
-    // O 1º envio (corpo velho) é aceito; o do item editado ainda não chega ao servidor.
-    kit.transport.script = [ok(201), networkError()];
-    const id = await kit.queue().enqueue({ ...NEW_ITEM, body: { v: 'velho' } });
-
-    const first = kit.engine().start();
-    await vi.waitFor(() => expect(kit.transport.requests).toHaveLength(1));
-    // Enquanto o envio voa, o usuário edita o corpo do mesmo item.
-    await kit.queue().update(id, { v: 'novo' });
-    gate.open();
-    await first;
-    await kit.engine().whenIdle();
-
-    // O 201 era do corpo velho: o item editado continua na fila, com chave nova.
-    let rows = await listOf(kit.db);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].body).toEqual({ v: 'novo' });
-    expect(rows[0].id).not.toBe(id);
-    expect(rows[0].status).toBe('pending');
-    expect(kit.transport.keys[0]).toBe(id);
-
-    await kit.engine().drain({ force: true });
-    rows = await listOf(kit.db);
-    expect(rows).toEqual([]);
-    expect(kit.transport.keys.at(-1)).not.toBe(id);
-  });
-
   it('grows the backoff after each failure and waits before trying again', async () => {
     const kit = setupQueue();
     kit.transport.script = [networkError(), networkError(), networkError(), ok(201)];
@@ -446,23 +416,6 @@ describe('SyncEngine', () => {
       await kit.engine().whenIdle();
       await attempt(kit, 6, 10 * MINUTE);
       expect(kit.transport.requests).toHaveLength(before + 7);
-      expect(kit.queue().failedCount()).toBe(0);
-
-      await attempt(kit, 1, 10 * MINUTE);
-      expect(kit.queue().failedCount()).toBe(1);
-    });
-
-    it('starts again from zero when the item is edited', async () => {
-      const kit = setupQueue();
-      answerFirstWith(kit, () => ok(500));
-      const [first] = await enqueueTwo(kit);
-      await attempt(kit, 7, 10 * MINUTE);
-
-      kit.pause();
-      expect(await kit.queue().update(first, { n: 1, edited: true })).toBe(true);
-      await kit.engine().whenIdle();
-      kit.resume();
-      await attempt(kit, 7, 10 * MINUTE);
       expect(kit.queue().failedCount()).toBe(0);
 
       await attempt(kit, 1, 10 * MINUTE);

@@ -7,7 +7,7 @@ const DB_NAME = 'uniover-theme';
 const STORE_NAME = 'theme';
 const KEY = 'current';
 
-export type ResolvedTheme = 'light' | 'dark';
+type ResolvedTheme = 'light' | 'dark';
 
 /** Cor da barra do sistema e do fundo do manifest em cada tema (`--a-bg` do styles.css). */
 export const THEME_BAR_COLORS = { light: '#f2f5f1', dark: '#101512' } as const;

@@ -1,5 +1,5 @@
 /** `MessageChannel` mínimo para os testes: o que entra pela `port2` chega em `port1.onmessage` (como o de verdade). */
-export class FakeMessageChannel {
+class FakeMessageChannel {
   readonly port1: {
     onmessage: ((event: { data: unknown }) => void) | null;
     close: () => void;
