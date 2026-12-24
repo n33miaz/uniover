@@ -30,26 +30,8 @@ internal static class AuditKit
     {
         ArgumentNullException.ThrowIfNull(postgres);
 
-        var database = await postgres.CreateDatabaseAsync();
-        await using (var identity = IdentityApp.CreateContext(database.OwnerConnection))
-        {
-            await identity.Database.MigrateAsync(Ct);
-        }
-
-        await using (var devices = DevicesApp.CreateContext(database.OwnerConnection))
-        {
-            await devices.Database.MigrateAsync(Ct);
-        }
-
-        await using (var tv = TvApp.CreateContext(database.OwnerConnection))
-        {
-            await tv.Database.MigrateAsync(Ct);
-        }
-
-        await using (var shopping = TrainingApp.CreateShoppingContext(database.OwnerConnection))
-        {
-            await shopping.Database.MigrateAsync(Ct);
-        }
+        var database = await postgres.CreateMigratedDatabaseAsync(
+            IdentityApp.CreateContext, DevicesApp.CreateContext, TvApp.CreateContext, TrainingApp.CreateShoppingContext);
 
         NpgsqlConnection.ClearAllPools();
         return database;

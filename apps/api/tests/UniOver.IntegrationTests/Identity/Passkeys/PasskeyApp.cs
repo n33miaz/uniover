@@ -118,11 +118,7 @@ internal sealed class PasskeyApp : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(postgres);
         options ??= new PasskeyAppOptions();
 
-        var database = await postgres.CreateDatabaseAsync();
-        await using (var context = IdentityApp.CreateContext(database.OwnerConnection))
-        {
-            await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
+        var database = await postgres.CreateMigratedDatabaseAsync(IdentityApp.CreateContext);
 
         var password = IdentityApp.NewPassword();
         var ownerEmail = "dono@uniover.test";

@@ -120,22 +120,8 @@ internal sealed class DevicesApp : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(postgres);
         options ??= new DevicesAppOptions();
 
-        var database = await postgres.CreateDatabaseAsync();
-        await using (var identity = IdentityApp.CreateContext(database.OwnerConnection))
-        {
-            await identity.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using (var devices = CreateContext(database.OwnerConnection))
-        {
-            await devices.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
-
         // A aprovação com "Para quem" cria a TV no mesmo commit, então o schema do módulo TV precisa existir.
-        await using (var tv = Tv.TvApp.CreateContext(database.OwnerConnection))
-        {
-            await tv.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
+        var database = await postgres.CreateMigratedDatabaseAsync(IdentityApp.CreateContext, CreateContext, Tv.TvApp.CreateContext);
 
         var password = IdentityApp.NewPassword();
         var ownerEmail = "dono@uniover.test";

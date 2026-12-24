@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using UniOver.BuildingBlocks.Persistence;
@@ -195,6 +196,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         try
         {
             await DropDatabasesAsync(_ => true);
+            await DropTemplatesAsync();
             await ReleaseExternalRolesAsync();
         }
         finally
@@ -248,9 +250,109 @@ public sealed class PostgresFixture : IAsyncLifetime
         }
     }
 
+    public Task<TestDatabase> CreateDatabaseAsync() => CreateDatabaseAsync(template: null);
+
+    // Modelos desta fixture, um por conjunto de módulos (na ordem de migração), com o nome do banco modelo. Nomes
+    // gerados por GUID: duas fixtures no mesmo servidor nunca dividem nem apagam o modelo da outra.
+    private readonly Dictionary<string, string> _templates = [];
+
+    // Todos os bancos modelo criados, prontos ou não (uma migration que falhou deixa o seu): saem no fim da fixture.
+    private readonly List<string> _templateDatabases = [];
+    private readonly SemaphoreSlim _templatesLock = new(1, 1);
+
+    /// <summary>
+    /// Um banco isolado e novo, já com as migrations dos módulos aplicadas, na ordem dada, pelo papel dono. Na primeira
+    /// vez de cada conjunto as migrations rodam de verdade, de um banco vazio, num banco modelo desta fixture; os
+    /// pedidos seguintes copiam o modelo (<c>CREATE DATABASE ... TEMPLATE</c>), que sai igual e custa bem menos.
+    /// Quem confere as próprias migrations (uma migration específica, um banco vazio) usa
+    /// <see cref="CreateDatabaseAsync()"/> e migra por conta própria.
+    /// </summary>
+    public async Task<TestDatabase> CreateMigratedDatabaseAsync(params Func<string, DbContext>[] modules)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
+        var cancellation = TestContext.Current.CancellationToken;
+        var key = string.Join('+', modules.Select(module =>
+        {
+            // Montar o contexto não abre conexão: só serve para saber o tipo, que identifica o módulo.
+            using var context = module("Host=localhost");
+            return context.GetType().FullName;
+        }));
+
+        string? template;
+        await _templatesLock.WaitAsync(cancellation);
+        try
+        {
+            if (!_templates.TryGetValue(key, out template))
+            {
+                var source = "m" + Guid.NewGuid().ToString("N");
+                await using (var admin = new NpgsqlConnection(AdminConnection))
+                {
+                    await admin.OpenAsync(cancellation);
+                    await ExecuteAsync(admin, $"CREATE DATABASE {source} OWNER {OwnerRole}");
+                }
+
+                _templateDatabases.Add(source);
+                var owner = ConnectionFor(source, OwnerRole, _ownerPassword);
+                foreach (var module in modules)
+                {
+                    // Sem cache de falha: cada teste roda as migrations de novo e mostra o erro original delas.
+                    await using var context = module(owner);
+                    await context.Database.MigrateAsync(cancellation);
+                }
+
+                // O Postgres recusa copiar um banco com conexão aberta: fecha os pools antes da primeira cópia.
+                NpgsqlConnection.ClearAllPools();
+                _templates[key] = source;
+                template = source;
+            }
+        }
+        finally
+        {
+            _templatesLock.Release();
+        }
+
+        return await CreateDatabaseAsync(template);
+    }
+
+    private async Task DropTemplatesAsync()
+    {
+        List<string> names;
+        await _templatesLock.WaitAsync();
+        try
+        {
+            names = [.. _templateDatabases];
+            _templateDatabases.Clear();
+            _templates.Clear();
+        }
+        finally
+        {
+            _templatesLock.Release();
+        }
+
+        if (names.Count == 0)
+        {
+            return;
+        }
+
+        NpgsqlConnection.ClearAllPools();
+        try
+        {
+            await using var admin = new NpgsqlConnection(AdminConnection);
+            await admin.OpenAsync();
+            foreach (var name in names)
+            {
+                await ExecuteAsync(admin, $"DROP DATABASE IF EXISTS {name} WITH (FORCE)");
+            }
+        }
+        catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
+        {
+            // Como em DropDatabasesAsync: falha ao apagar não derruba a coleção.
+        }
+    }
+
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
         Justification = "Nome do banco gerado a partir de um GUID e senhas geradas aqui; servidor de teste.")]
-    public async Task<TestDatabase> CreateDatabaseAsync()
+    private async Task<TestDatabase> CreateDatabaseAsync(string? template)
     {
         // Os testes da coleção rodam em fila: ao pedir um banco novo, o do teste anterior já acabou e os pools dele (um
         // por string de conexão) só seguram conexões ociosas. Fechá-los aqui vale também para as classes que não fecham
@@ -265,7 +367,11 @@ public sealed class PostgresFixture : IAsyncLifetime
 
         await using var admin = new NpgsqlConnection(AdminConnection);
         await admin.OpenAsync();
-        await ExecuteAsync(admin, $"CREATE DATABASE {name} OWNER {OwnerRole}");
+        await ExecuteAsync(
+            admin,
+            template is null ? $"CREATE DATABASE {name} OWNER {OwnerRole}" : $"CREATE DATABASE {name} TEMPLATE {template} OWNER {OwnerRole}");
+
+        // A cópia não leva as permissões do próprio banco (datacl): valem para cada banco, copiado ou não.
         await ExecuteAsync(admin, $"REVOKE ALL ON DATABASE {name} FROM PUBLIC");
         await ExecuteAsync(admin, $"GRANT CONNECT ON DATABASE {name} TO {RuntimeRole}");
         lock (_createdLock)
