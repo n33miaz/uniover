@@ -111,17 +111,17 @@ for (const size of [
     await expect(notice).toBeVisible();
     expect(await boxes(page)).toEqual(quiet);
 
-    // It lies over the header, clear of the strip, of the way back and of the power key.
+    // It lies over the header, clear of the strip, of the way back, of the state dot and of the power key.
     const line = (await notice.boundingBox())!;
     const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
     const head = await box('.head');
     const back = await box('.head .back');
-    const power = await box('.head .power');
+    const dot = await box('.head app-status-indicator');
     const tile = (await page.locator('.shortcuts .shortcut').first().boundingBox())!;
     expect(line.y).toBeLessThan(head.y + head.height);
     expect(line.y + line.height).toBeLessThanOrEqual(tile.y);
     expect(line.x).toBeGreaterThanOrEqual(back.x + back.width);
-    expect(line.x + line.width).toBeLessThanOrEqual(power.x);
+    expect(line.x + line.width).toBeLessThanOrEqual(dot.x);
 
     await emitSse(page, 'tv.state', HOT_STATE);
     await expect(notice).toHaveCount(0);

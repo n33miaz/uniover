@@ -91,7 +91,9 @@ for (const width of [320, 390]) {
       const quiet = (await control.boundingBox())!;
       const head = (await page.locator('.head').boundingBox())!;
       const back = (await page.locator('.head .back').boundingBox())!;
-      const power = (await page.locator('.head .power').boundingBox())!;
+      const end = (await page
+        .locator(width < 360 ? '.head .power' : '.head app-status-indicator')
+        .boundingBox())!;
 
       for (const { label, button, raise } of CASES) {
         await raise(page);
@@ -111,11 +113,11 @@ for (const width of [320, 390]) {
         expect(text.cut, label).toBeLessThanOrEqual(0);
 
         const box = (await line(page).boundingBox())!;
-        // Na altura do cabeçalho, entre o voltar e o desligar, e sem tocar nos atalhos.
+        // Na altura do cabeçalho, entre o voltar e o ponto de estado (em 320 px, o desligar), e sem tocar nos atalhos.
         expect(box.y + box.height / 2, label).toBeCloseTo(head.y + head.height / 2, 0);
         expect(box.y + box.height, label).toBeLessThanOrEqual(quiet.y);
         expect(box.x, label).toBeGreaterThanOrEqual(back.x + back.width);
-        expect(box.x + box.width, label).toBeLessThanOrEqual(power.x);
+        expect(box.x + box.width, label).toBeLessThanOrEqual(end.x);
         expect(await control.boundingBox(), label).toEqual(quiet);
 
         const buttons = line(page).getByRole('button');

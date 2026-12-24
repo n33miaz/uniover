@@ -1327,7 +1327,15 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
     100dvh - var(--module-top) - var(--gutter) - var(--safe-bottom) - var(--tap) - var(--key-tile) -
       18px - var(--strip-keys) - var(--strip-ring)
   );
-  --strip-room: max(0px, min(var(--strip-free) / 2, (var(--strip-free) + 50px) / 3));
+  --strip-share: max(0px, min(var(--strip-free) / 2, (var(--strip-free) + 50px) / 3));
+  --strip-room: var(--strip-share);
+}
+/* Em pixels inteiros: a borda fina do direcional não muda de brilho por cair no meio de um. */
+@supports (width: round(down, 1.5px, 1px)) {
+  .tv,
+  .bs-tv {
+    --strip-room: round(down, var(--strip-share), 1px);
+  }
 }
 @media (min-width: 640px) {
   .tv,

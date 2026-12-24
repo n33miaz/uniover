@@ -4,16 +4,17 @@
 
 /*
  * One line over the header, between its buttons, so nothing moves when it comes or goes and it takes no room of its own.
- * It never covers the way back nor the power key. It does not take the touch, except on its buttons. The resets undo the
- * browser's own look for a popover. `--from` and `--to` are the header's buttons left clear on each side: back and menu,
- * and power.
+ * It never covers the way back, the state dot nor the power key. It does not take the touch, except on its buttons. The
+ * resets undo the browser's own look for a popover. `--from` is how many of the header's buttons stay clear on the left:
+ * the way back and, with room for it, the menu. Under 360px the text needs the place of the dot (`--to`).
  */
 .tv-notice {
   --from: 2;
-  --to: 1;
+  --to: 2;
   /* The side margin of the page's column (`.tv`, 36rem wide at most). */
   --side: max(var(--gutter), 50% - 18rem);
   position: fixed;
+  /* On the right the dot and the power key, with the 2 px between them (`--head-gap` in remote-header.css). */
   inset: calc(var(--module-top) - var(--space-1) / 2)
     calc(var(--side) + var(--to) * var(--tap) + var(--space-1)) auto
     calc(var(--side) + var(--from) * var(--tap) + var(--space-1));
@@ -135,22 +136,20 @@
     padding: 0 var(--space-1);
   }
 }
-@media (max-width: 359px) {
+@media (max-width: 389px) {
   .tv-notice {
     --from: 1;
+  }
+}
+@media (max-width: 359px) {
+  .tv-notice {
+    --to: 1;
   }
   .tv-notice:has(.later) {
     padding: 0 var(--space-1);
     font-size: 0.8rem;
   }
 }
-/* With room to spare the line sits in the middle of the header. */
-@media (min-width: 520px) {
-  .tv-notice {
-    --to: 2;
-  }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .tv-notice {
     transition:

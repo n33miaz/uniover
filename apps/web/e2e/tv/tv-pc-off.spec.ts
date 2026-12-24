@@ -67,7 +67,7 @@ async function expectNoSeriousViolations(page: Page) {
   ).toEqual([]);
 }
 
-test('PC desligado: o aviso tem respiro em cima e embaixo, e o controle não sai do lugar', async ({
+test('PC desligado: o aviso fica por cima do cabeçalho, e o controle não sai do lugar', async ({
   page,
 }, info) => {
   await openTv(page, HOT_STATE);
@@ -79,10 +79,8 @@ test('PC desligado: o aviso tem respiro em cima e embaixo, e o controle não sai
   const head = (await page.locator('.head').boundingBox())!;
   const band = (await notice(page).boundingBox())!;
   const after = (await control(page).boundingBox())!;
-  const above = band.y - (head.y + head.height);
-  const below = after.y - (band.y + band.height);
-  expect(above).toBeCloseTo(8, 0);
-  expect(below).toBeCloseTo(above, 0);
+  expect(band.y + band.height / 2).toBeCloseTo(head.y + head.height / 2, 0);
+  expect(band.y + band.height).toBeLessThanOrEqual(after.y);
   expect(after).toEqual(before);
 
   await expect(control(page)).toHaveCSS('opacity', '0.62');
