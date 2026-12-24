@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ResumeGrace } from '../../../core/connectivity/resume-grace';
 import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
-import { PcAvailability, type PcVolumeLevel } from '../../../core/modules/pc-availability';
+import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { SessionState } from '../../../core/session/session-state';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
@@ -17,6 +17,7 @@ import { PcApi } from './pc-api';
 import { DIRECT_POINTER_INTERVAL_MS, PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
 import { PcPrefs } from './pc-prefs';
+import { PcStoreVolume } from './pc-store-volume';
 import {
   PC_CLICK_V2_CAPABILITY,
   PC_CLIPBOARD_CAPABILITY,
@@ -30,7 +31,6 @@ import {
   PC_TEXT_V3_CAPABILITY,
   PC_VOLUME_CAPABILITY,
   PC_ZOOM_CAPABILITY,
-  clampVolumeLevel,
   clampZoomSteps,
   isHoldableKey,
   keyNeedsV2,
@@ -48,6 +48,8 @@ import {
   type PcTextEdit,
   type PcVolumeChange,
 } from './pc-types';
+
+export { VOLUME_REFRESH_MS } from './pc-store-volume';
 
 /** De quanto em quanto tempo o estado do PC é relido enquanto a tela está aberta. */
 export const PC_POLL_MS = 15_000;
@@ -91,12 +93,6 @@ export const INPUT_TIMEOUT_MS = 6_000;
  * o zoom que ainda saísse muito depois de os dedos saírem seria zoom a mais.
  */
 export const MAX_PENDING_ZOOM_STEPS = 36;
-
-/**
- * Quanto depois de um comando que muda o volume o estado do PC é relido: o agente avisa o nível novo assim que o Windows aplica a
- * tecla, e a leitura logo depois mostra o número certo. Vários comandos seguidos viram uma leitura só.
- */
-export const VOLUME_REFRESH_MS = 450;
 
 /** Quanto tempo o aviso de toque abandonado fica na tela, mesmo que o movimento seguinte dê certo. */
 export const ABANDONED_NOTICE_MS = 4_000;
@@ -280,31 +276,22 @@ export class PcStore {
   );
   /** O agente entende `pc.volume.v1` (volume absoluto) e avisa o nível de agora. */
   readonly supportsVolume = computed(() => this.capabilities().includes(PC_VOLUME_CAPABILITY));
-  /** O nível que a tela pediu e o PC ainda não confirmou na leitura do estado (o que o dedo deixou na faixa). */
-  private readonly volumeAsked = signal<PcVolumeLevel | null>(null);
-  /** How many status reads had left when the PC accepted `volumeAsked`; `null` while it has not. */
-  private readonly volumeAcceptedAt = signal<number | null>(null);
-  /** `volumeAsked` until a read that left after the PC accepted it arrives, whoever asked for that read. */
-  private readonly volumeExpected = computed<PcVolumeLevel | null>(() => {
-    const accepted = this.volumeAcceptedAt();
-    const confirmed = accepted !== null && this.availability.lastRead() > accepted;
-    return confirmed ? null : this.volumeAsked();
+  /** The level to show, the one waiting to leave and the read that confirms it. */
+  private readonly volumeControl = new PcStoreVolume({
+    supported: this.supportsVolume,
+    canSend: this.canSend,
+    syncAccount: () => this.syncAccount(),
+    queueInput: (call) => this.queueInput(call),
   });
   /**
    * O volume de agora do PC: o que ele avisou (relido com o estado), ou o que a tela acabou de pedir até a leitura confirmar.
    * `null` com um agente que não conhece o volume absoluto, ou sem leitura ainda: a tela não inventa um número.
    */
-  readonly volume = computed<PcVolumeLevel | null>(() =>
-    this.supportsVolume() ? (this.volumeExpected() ?? this.availability.volume()) : null,
-  );
+  readonly volume = this.volumeControl.level;
 
   /** Zoom da pinça esperando para sair (passos com sinal); um pedido por vez, o resto se soma aqui. */
   private zoomPending = 0;
   private zoomRunning = false;
-  /** O volume absoluto esperando para sair (o último nível e o último mudo pedidos): um pedido por vez, o mais novo vence. */
-  private volumePending: PcVolumeChange | null = null;
-  private volumeRunning = false;
-  private volumeRefreshTimer: number | null = null;
 
   constructor() {
     this.choice.onLeave(() => this.releaseLeftPc());
@@ -887,62 +874,7 @@ export class PcStore {
   setVolume(change: PcVolumeChange): Promise<PcFailure | null> {
     this.syncAccount();
     if (!this.canSend() || !this.supportsVolume()) return Promise.resolve(this.blocked());
-    const level = change.level === undefined ? undefined : clampVolumeLevel(change.level);
-    if (level === undefined && change.muted === undefined) return Promise.resolve(null);
-    this.volumePending = {
-      level: level ?? this.volumePending?.level,
-      muted: change.muted ?? this.volumePending?.muted,
-    };
-    const shown = this.volume();
-    this.volumeAcceptedAt.set(null);
-    this.volumeAsked.set({
-      level: level ?? shown?.level ?? 0,
-      muted: change.muted ?? shown?.muted ?? false,
-    });
-    return this.volumeRunning ? Promise.resolve(null) : this.runVolume();
-  }
-
-  private async runVolume(): Promise<PcFailure | null> {
-    this.volumeRunning = true;
-    let failure: PcFailure | null = null;
-    try {
-      while (this.volumePending !== null && this.canSend()) {
-        const asked = this.choice.scope();
-        failure = await this.queueInput(() => {
-          const change = this.volumePending;
-          this.volumePending = null;
-          return change === null ? Promise.resolve() : this.api.volume(change);
-        });
-        this.syncAccount(); // what waited for the previous PC is dropped; what is left was asked on the current one
-        if (failure !== null && this.choice.scope() === asked) {
-          this.volumeAsked.set(null); // o que a tela pediu não chegou: volta ao que o PC disse
-          return failure;
-        }
-      }
-      if (this.volumePending !== null) this.volumeAsked.set(null); // the PC went away before the last level left
-    } finally {
-      this.volumePending = null;
-      this.volumeRunning = false;
-    }
-    if (failure !== null) return failure;
-    this.volumeAcceptedAt.set(this.availability.readsStarted());
-    this.scheduleVolumeRefresh(true);
-    return null;
-  }
-
-  /**
-   * Relê o estado do PC daqui a pouco (o agente avisa o nível novo ao mudar o volume, por qualquer caminho). Com `keepAsked` o que a
-   * tela pediu fica até esta leitura, ou outra feita depois de o PC aceitar o pedido, chegar (`volumeExpected`); sem ele (as teclas de
-   * volume, em que o nível novo não é o que a tela tinha pedido) o pedido antigo é esquecido já.
-   */
-  private scheduleVolumeRefresh(keepAsked = false): void {
-    if (!keepAsked) this.volumeAsked.set(null);
-    if (!this.supportsVolume()) return;
-    if (this.volumeRefreshTimer !== null) window.clearTimeout(this.volumeRefreshTimer);
-    this.volumeRefreshTimer = window.setTimeout(() => {
-      this.volumeRefreshTimer = null;
-      void this.availability.refresh();
-    }, VOLUME_REFRESH_MS);
+    return this.volumeControl.set(change);
   }
 
   /**
@@ -959,7 +891,7 @@ export class PcStore {
     // As teclas de volume e de mudo mexem no nível que o PC avisa: a tela o relê logo depois de elas saírem.
     if (action === 'VOLUME_UP' || action === 'VOLUME_DOWN' || action === 'MUTE') {
       void sent.then((failure) => {
-        if (failure === null) this.scheduleVolumeRefresh();
+        if (failure === null) this.volumeControl.scheduleRefresh();
       });
     }
     return sent;
@@ -1167,8 +1099,7 @@ export class PcStore {
     this.inputGeneration++;
     this.account = current;
     this.zoomPending = 0;
-    this.volumePending = null;
-    this.volumeAsked.set(null);
+    this.volumeControl.discard();
     this.batcher.discard();
     this.accelerator.reset();
     this.scroller.reset();
