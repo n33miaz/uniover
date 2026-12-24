@@ -1,25 +1,45 @@
-import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { ApiProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { QrCode } from '../../core/auth/qr/qr-code';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
+import { TotpDisabled, TotpManage } from './totp-section-manage';
 
 /** O segredo e os códigos ficam apenas nesta tela; a API mostra cada um uma única vez. */
 @Component({
   selector: 'app-totp-section',
-  imports: [QrCode],
+  imports: [QrCode, TotpManage],
   template: `
     <section aria-labelledby="totp-title">
-      <h2 id="totp-title" i18n="@@settings.totp.title">Aplicativo Autenticador</h2>
+      <h2 #title id="totp-title" tabindex="-1" i18n="@@settings.totp.title">
+        Aplicativo Autenticador
+      </h2>
       <p i18n="@@settings.totp.explain">
         Use um código do aplicativo ao entrar. Guarde os códigos de recuperação em lugar seguro.
       </p>
       @if (recoveryCodes().length) {
-        <p role="status" i18n="@@settings.totp.active">
-          Autenticador ativado. Estes códigos aparecem somente agora.
-        </p>
+        @if (renewed()) {
+          <p role="status" i18n="@@settings.totp.renewed">
+            Códigos trocados: os antigos não valem mais. Estes aparecem somente agora.
+          </p>
+        } @else {
+          <p role="status" i18n="@@settings.totp.active">
+            Autenticador ativado. Estes códigos aparecem somente agora.
+          </p>
+        }
         <ul aria-label="Códigos de recuperação" i18n-aria-label="@@settings.totp.codes-label">
           @for (code of recoveryCodes(); track code) {
             <li>
@@ -45,6 +65,11 @@ import { SessionState } from '../../core/session/session-state';
         <p role="status" i18n="@@settings.totp.already-active">
           O autenticador já está ativo nesta conta. Restam {{ remaining() }} códigos de recuperação.
         </p>
+        <app-totp-manage
+          [remaining]="remaining()"
+          (renewed)="showRenewed($event)"
+          (disabled)="afterDisabled($event)"
+        />
       } @else if (loading()) {
         <p role="status" i18n="@@settings.totp.loading">Verificando o autenticador…</p>
       } @else if (!available()) {
@@ -52,9 +77,16 @@ import { SessionState } from '../../core/session/session-state';
           O aplicativo autenticador ainda não está disponível nesta instalação.
         </p>
       } @else if (provisioningUri()) {
-        <p i18n="@@settings.totp.scan">
-          Leia o QR no aplicativo autenticador e informe o código de seis dígitos.
-        </p>
+        @if (changing()) {
+          <p role="status" i18n="@@settings.totp.change-scan">
+            O celular antigo foi desligado. No celular novo, leia o QR no aplicativo autenticador e
+            informe o código de seis dígitos.
+          </p>
+        } @else {
+          <p i18n="@@settings.totp.scan">
+            Leia o QR no aplicativo autenticador e informe o código de seis dígitos.
+          </p>
+        }
         <app-qr-code
           [value]="provisioningUri()!"
           label="QR do aplicativo autenticador"
@@ -92,6 +124,15 @@ import { SessionState } from '../../core/session/session-state';
           </button>
         }
       } @else {
+        @if (changing()) {
+          <p role="status" i18n="@@settings.totp.change-pending">
+            O celular antigo foi desligado. Cadastre o celular novo para terminar.
+          </p>
+        } @else if (turnedOff()) {
+          <p role="status" i18n="@@settings.totp.turned-off">
+            Autenticador desativado. A conta agora entra só com a senha.
+          </p>
+        }
         <form (submit)="start($event)">
           <label for="totp-password" i18n="@@settings.totp.password">Senha atual</label>
           <input
@@ -128,6 +169,9 @@ import { SessionState } from '../../core/session/session-state';
       margin: 0 0 var(--space-3);
       font-size: var(--fs-title);
     }
+    h2:focus {
+      outline: none;
+    }
     p {
       line-height: 1.5;
     }
@@ -150,16 +194,19 @@ import { SessionState } from '../../core/session/session-state';
       margin: var(--space-4) auto;
     }
     ul {
-      columns: 2;
-      padding-inline-start: var(--space-5);
+      padding: 0;
+      list-style: none;
     }
     li {
-      break-inside: avoid;
       margin-block: var(--space-2);
     }
     .recovery-code {
       width: 100%;
+      padding-inline: var(--space-2);
       font-family: monospace;
+      /* Os 32 caracteres cabem inteiros a partir de 320 px. */
+      font-size: clamp(11px, 3.6vw, 15px);
+      text-align: center;
     }
     button {
       min-height: 44px;
@@ -186,6 +233,13 @@ export class TotpSection {
   protected readonly message = signal<string | null>(null);
   /** O cadastro na tela venceu ou teve um código recusado: dá para começar outro. */
   protected readonly stale = signal(false);
+  /** Os códigos na tela substituíram os anteriores (e não vieram de uma ativação). */
+  protected readonly renewed = signal(false);
+  /** Troca de celular em andamento: o antigo já foi desligado e falta ativar o novo. */
+  protected readonly changing = signal(false);
+  protected readonly turnedOff = signal(false);
+  private readonly injector = inject(Injector);
+  private readonly title = viewChild.required<ElementRef<HTMLElement>>('title');
   private expiry: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
@@ -223,12 +277,14 @@ export class TotpSection {
   protected async start(event: Event): Promise<void> {
     event.preventDefault();
     if (this.busy() || !this.password()) return;
+    await this.enroll(this.password());
+  }
+
+  private async enroll(password: string): Promise<void> {
     this.busy.set(true);
     this.message.set(null);
     try {
-      const enrollment = await this.auth.authorized((token) =>
-        this.api.startTotp(token, this.password()),
-      );
+      const enrollment = await this.auth.authorized((token) => this.api.startTotp(token, password));
       this.provisioningUri.set(enrollment.provisioningUri);
       this.password.set('');
       this.expiry = setTimeout(
@@ -258,6 +314,9 @@ export class TotpSection {
       const result = await this.auth.authorized((token) =>
         this.api.confirmTotp(token, this.code()),
       );
+      this.renewed.set(false);
+      this.changing.set(false);
+      this.turnedOff.set(false);
       this.recoveryCodes.set(result.recoveryCodes);
       this.provisioningUri.set(null);
       this.code.set('');
@@ -284,5 +343,32 @@ export class TotpSection {
 
   protected closeCodes(): void {
     this.recoveryCodes.set([]);
+    this.focusTitle();
+  }
+
+  protected showRenewed(codes: readonly string[]): void {
+    this.renewed.set(true);
+    this.recoveryCodes.set(codes);
+    this.remaining.set(codes.length);
+    this.focusTitle();
+  }
+
+  /** Na troca de celular o cadastro segue direto para o QR; se ele não abrir, a pessoa continua pelo formulário de sempre. */
+  protected async afterDisabled({ password }: TotpDisabled): Promise<void> {
+    this.restart();
+    this.active.set(false);
+    this.remaining.set(0);
+    this.changing.set(password !== null);
+    this.turnedOff.set(password === null);
+    this.focusTitle();
+    if (password !== null) await this.enroll(password);
+  }
+
+  /** O botão que tinha o foco saiu da tela: a leitura continua do título da seção. */
+  private focusTitle(): void {
+    afterNextRender(
+      { read: () => this.title().nativeElement.focus() },
+      { injector: this.injector },
+    );
   }
 }

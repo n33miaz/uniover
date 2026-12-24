@@ -83,6 +83,30 @@ describe('AuthApi', () => {
     }
   });
 
+  it('manages the authenticator with the password and one proof, all in the body', async () => {
+    fetchFn.mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(api().disableTotp('jwt', 'senha-atual', '123456')).resolves.toBeUndefined();
+    expect([lastCall().init.method, lastCall().url]).toEqual([
+      'POST',
+      '/api/v1/identity/me/totp/disable',
+    ]);
+    expect(lastCall().headers['Authorization']).toBe('Bearer jwt');
+    expect(JSON.parse(lastCall().init.body as string)).toEqual({
+      password: 'senha-atual',
+      totpCode: '123456',
+    });
+
+    fetchFn.mockResolvedValue(reply(200, { recoveryCodes: ['novo'] }));
+    await expect(api().renewRecoveryCodes('jwt', 'senha-atual', 'abc_DEF')).resolves.toEqual({
+      recoveryCodes: ['novo'],
+    });
+    expect(lastCall().url).toBe('/api/v1/identity/me/totp/recovery-codes');
+    expect(JSON.parse(lastCall().init.body as string)).toEqual({
+      password: 'senha-atual',
+      recoveryCode: 'abc_DEF',
+    });
+  });
+
   it.each([
     ['refresh', () => api().refresh(), '/api/v1/identity/auth/refresh'],
     ['logout', () => api().logout('t'), '/api/v1/identity/auth/logout'],

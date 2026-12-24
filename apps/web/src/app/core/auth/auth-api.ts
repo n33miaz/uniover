@@ -95,7 +95,7 @@ export class AuthApi {
     const body: Schemas['LoginRequest'] = {
       email,
       password,
-      ...(factor ? (/^\d{6}$/.test(factor) ? { totpCode: factor } : { recoveryCode: factor }) : {}),
+      ...(factor ? secondFactorOf(factor) : {}),
     };
     return this.openSession('/auth/login', body);
   }
@@ -115,7 +115,7 @@ export class AuthApi {
     const body: Schemas['CompletePasswordRecoveryRequest'] = {
       token,
       newPassword,
-      ...(factor ? (/^\d{6}$/.test(factor) ? { totpCode: factor } : { recoveryCode: factor }) : {}),
+      ...(factor ? secondFactorOf(factor) : {}),
     };
     return this.send('POST', '/auth/password/reset', { body });
   }
@@ -280,6 +280,18 @@ export class AuthApi {
 
   confirmTotp(token: string, code: string): Promise<TotpCodes> {
     return this.send('POST', '/me/totp/confirm', { token, body: { code } });
+  }
+
+  /** Desliga o autenticador da conta; `factor` é um código do aplicativo ou de recuperação. */
+  disableTotp(token: string, password: string, factor: string): Promise<void> {
+    const body: Schemas['ManageTotpRequest'] = { password, ...secondFactorOf(factor) };
+    return this.send('POST', '/me/totp/disable', { token, body });
+  }
+
+  /** Troca todos os códigos de recuperação; os novos só vêm nesta resposta. */
+  renewRecoveryCodes(token: string, password: string, factor: string): Promise<TotpCodes> {
+    const body: Schemas['ManageTotpRequest'] = { password, ...secondFactorOf(factor) };
+    return this.send('POST', '/me/totp/recovery-codes', { token, body });
   }
 
   info(): Promise<ModuleInfo> {
@@ -454,6 +466,11 @@ export class AuthApi {
     if (response.status === 204) return undefined as T;
     return (await readJson(response)) as T;
   }
+}
+
+/** Seis dígitos são o código do aplicativo; qualquer outro texto é tratado como código de recuperação. */
+function secondFactorOf(factor: string): { totpCode: string } | { recoveryCode: string } {
+  return /^\d{6}$/.test(factor) ? { totpCode: factor } : { recoveryCode: factor };
 }
 
 async function readJson(response: Response): Promise<unknown> {

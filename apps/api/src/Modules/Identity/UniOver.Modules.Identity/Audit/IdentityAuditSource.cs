@@ -19,7 +19,7 @@ internal static class IdentityAuditNormalizer
 
     /// <summary>Eventos em que a ação não se completou.</summary>
     public static IReadOnlyList<string> FailureEvents { get; } =
-        [AuditEvents.LoginFailed, AuditEvents.StepUpFailed, AuditEvents.PasswordChangeFailed];
+        [AuditEvents.LoginFailed, AuditEvents.StepUpFailed, AuditEvents.PasswordChangeFailed, AuditEvents.TotpChangeFailed];
 
     /// <summary>Eventos em que o sistema recusou por regra (conta bloqueada, refresh reutilizado).</summary>
     public static IReadOnlyList<string> DeniedEvents { get; } = [AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected];

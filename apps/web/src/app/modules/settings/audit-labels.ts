@@ -36,6 +36,14 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.passkey-renamed:Passkey renomeada`;
     case 'passkey_removed':
       return $localize`:@@settings.audit.action.passkey-removed:Passkey removida`;
+    case 'totp_activated':
+      return $localize`:@@settings.audit.action.totp-activated:Autenticador ativado`;
+    case 'totp_disabled':
+      return $localize`:@@settings.audit.action.totp-disabled:Autenticador desativado`;
+    case 'totp_recovery_codes_renewed':
+      return $localize`:@@settings.audit.action.totp-codes-renewed:Códigos de recuperação trocados`;
+    case 'totp_change_failed':
+      return $localize`:@@settings.audit.action.totp-change-failed:Mudança no autenticador recusada`;
     case 'step_up_succeeded':
       return $localize`:@@settings.audit.action.step-up-succeeded:Confirmou com a passkey`;
     case 'step_up_failed':
