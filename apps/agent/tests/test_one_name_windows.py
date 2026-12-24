@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import installation
+from uniover_agent.adapters import installation, windows_task_identity
 from uniover_agent.core import tray_model, tray_promotion
 
 from .scheduler_tasks import POWERSHELL, SchedulerTasks, powershell
@@ -187,7 +187,7 @@ def test_a_case_rename_never_loses_the_autostart_task(
 def test_every_place_that_shows_the_program_uses_the_same_name() -> None:
     runner = RUNNER.read_text(encoding="utf-8")
     assert f"[string]$ProductName = '{NAME}'" in runner
-    assert (tray_model.APP_NAME, installation.DEFAULT_WINDOWS_NAME) == (NAME, NAME)
+    assert (tray_model.APP_NAME, windows_task_identity.DEFAULT_WINDOWS_NAME) == (NAME, NAME)
     assert tray_promotion.TOOLTIP_PREFIX == NAME
     assert f"Add-Label 'heading' '{NAME}'" in (TOOLS / "tray-host.ps1").read_text(encoding="utf-8")
     for script in (RUNNER, TOOLS / "install-windows.ps1", TOOLS / "uninstall-windows.ps1"):
