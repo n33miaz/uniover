@@ -11,6 +11,7 @@ import javax.crypto.spec.SecretKeySpec;
 public class MemoryVault extends Vault {
 
     private final SecretKey key;
+    private int failures;
 
     public MemoryVault() {
         byte[] bytes = new byte[32];
@@ -18,8 +19,17 @@ public class MemoryVault extends Vault {
         key = new SecretKeySpec(bytes, "AES");
     }
 
+    /** The next uses of the key fail, as when the Android Keystore is busy; after them it works again. */
+    public synchronized void failNext(int uses) {
+        failures = uses;
+    }
+
     @Override
-    protected SecretKey key() {
+    protected synchronized SecretKey key() throws GeneralSecurityException {
+        if (failures > 0) {
+            failures--;
+            throw new GeneralSecurityException("keystore busy");
+        }
         return key;
     }
 }

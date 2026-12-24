@@ -24,6 +24,7 @@ import java.lang.reflect.Method;
 import java.net.DatagramSocket;
 import java.net.Socket;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -65,6 +66,7 @@ public class UniOverTvTest {
     public final TemporaryFolder folder = new TemporaryFolder();
 
     private final FakeFamily family = new FakeFamily();
+    private final MemoryVault vault = new MemoryVault();
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final UniOverTv.Parts realParts = UniOverTv.parts;
     private boolean asksPermission;
@@ -85,7 +87,7 @@ public class UniOverTvTest {
                 LocalNetwork network = AddressRulesTest.network("192.168.40.23", 24, "192.168.40.1");
                 return new TvSessions(
                     new TvFamilies(List.of(family)),
-                    new PairedTvs(new File(folder.getRoot(), "tvs"), new MemoryVault()),
+                    new PairedTvs(new File(folder.getRoot(), "tvs"), vault),
                     new NetworkAccess() {
                         @Override
                         public LocalNetwork current() {
@@ -172,6 +174,16 @@ public class UniOverTvTest {
         assertEquals(tv, state.getString("id"));
         assertTrue(state.getBoolean("reachable"));
         assertEquals(1, call(plugin::info, "info").done().value.getInt("commandsToday"));
+    }
+
+    @Test
+    public void aListThatCannotBeReadIsAnErrorAndTheNextTryWorks() throws Exception {
+        new PairedTvs(new File(folder.getRoot(), "tvs"), vault).put(
+            new PairedTv("a", "android", "Sala", "192.168.40.50", null, Map.of())
+        );
+        vault.failNext(1);
+        assertEquals(TvError.FAILED, call(plugin::list, "list").outcome());
+        assertEquals(1, call(plugin::list, "list").done().value.getJSONArray("tvs").length());
     }
 
     @Test

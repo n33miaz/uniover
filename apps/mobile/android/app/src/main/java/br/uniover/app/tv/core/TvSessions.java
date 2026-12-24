@@ -103,7 +103,7 @@ public final class TvSessions implements AutoCloseable {
         return families.offered();
     }
 
-    public List<Listed> list() {
+    public List<Listed> list() throws TvError {
         List<Listed> list = new ArrayList<>();
         for (PairedTv tv : tvs.all()) {
             Lane lane = lanes.get(tv.id());

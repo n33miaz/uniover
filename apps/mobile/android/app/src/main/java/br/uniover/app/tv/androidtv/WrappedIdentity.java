@@ -28,7 +28,12 @@ final class WrappedIdentity implements TlsIdentity.Source {
     @Override
     public synchronized TlsIdentity get() throws GeneralSecurityException {
         if (identity == null) {
-            byte[] stored = file.read();
+            byte[] stored;
+            try {
+                stored = file.read();
+            } catch (IOException e) {
+                throw new GeneralSecurityException("not read");
+            }
             identity = stored == null ? create() : decode(stored);
         }
         return identity;

@@ -2,6 +2,7 @@ package br.uniover.app.tv.core;
 
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
+import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
@@ -25,9 +26,10 @@ public abstract class Vault {
         return all;
     }
 
+    /** {@link AEADBadTagException} when these bytes will never open with this key; any other failure may pass. */
     public final byte[] open(byte[] sealed) throws GeneralSecurityException {
         if (sealed.length < IV_BYTES) {
-            throw new GeneralSecurityException("too short");
+            throw new AEADBadTagException("too short");
         }
         Cipher cipher = Cipher.getInstance(CIPHER);
         cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES));

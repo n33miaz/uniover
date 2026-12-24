@@ -448,7 +448,10 @@ export class TvStore {
     const phone = this.phone();
     // Com o PC no ar é ele quem controla: o pareamento do celular só faz falta sem ele.
     if (phone?.status.needsPairing && !this._state()?.agentOnline) return 'not-paired';
-    if (this.onlyPhone()) return phone?.tried ? 'tv-unreachable' : 'loading';
+    if (this.onlyPhone()) {
+      if (phone) return phone.tried ? 'tv-unreachable' : 'loading';
+      return this.phones.unread() ? 'unresponsive' : 'loading';
+    }
     if (this.currentAccount() && this._notConfigured()) return 'unconfigured';
     if (this.link() === 'waking') return 'loading';
     if (this.pcOffConfirmed()) return 'pc-off';
@@ -520,6 +523,9 @@ export class TvStore {
     }
     if (this.onlyPhone() && this.phone()?.status.needsPermission) {
       return $localize`:@@tv.reason.local-network:Permita que o uniover acesse os dispositivos da rede nas configurações do celular.`;
+    }
+    if (this.onlyPhone() && this.phones.unread()) {
+      return $localize`:@@tv.reason.unresponsive:O controle não recebeu resposta. Tente de novo.`;
     }
     if (this.lastKnownStatus() === 'not-paired' || this.status() === 'not-paired') {
       return $localize`:@@tv.reason.not-paired:A TV não está pareada.`;
@@ -1604,6 +1610,8 @@ export class TvStore {
       const list = await this.api.tvs();
       if (!list) return null;
       if (account === this.session.accountId()) this.phones.reconcile(list);
+      // O celular não conseguiu ler as TVs dele: a que está em uso não sumiu, e outra não toma o lugar dela.
+      if (this.phones.unread() && this.onlyPhone() && !this.listFirst()) return null;
       return [...list, ...this.phones.deviceTvs()];
     } catch {
       return this.selection.tvs() === null && this.onlyPhone() && this.phone()
