@@ -223,6 +223,20 @@ public class UniOverTvTest {
         assertEquals(TvError.UNKNOWN_TV, call(plugin::allowAdb, "allowAdb").outcome());
     }
 
+    @Test
+    public void givesOnlyTheHashOfATvInAnAccount() throws Exception {
+        String tv = paired();
+        JSObject answer = call(plugin::accountHash, "accountHash", "id", tv, "account", "u-1").done().value;
+        assertEquals(1, answer.length());
+        assertTrue(answer.getString("hash").matches("[0-9a-f]{64}"));
+        assertEquals(TvError.INVALID, call(plugin::accountHash, "accountHash", "id", tv).outcome());
+        assertEquals(TvError.INVALID, call(plugin::accountHash, "accountHash", "id", tv, "account", "a b").outcome());
+        assertEquals(TvError.INVALID, call(plugin::accountHash, "accountHash", "id", tv, "account", "a".repeat(65)).outcome());
+        assertEquals(TvError.UNKNOWN_TV, call(plugin::accountHash, "accountHash", "id", "outra", "account", "u-1").outcome());
+        originBound = false;
+        assertEquals(TvError.ORIGIN, call(plugin::accountHash, "accountHash", "id", tv, "account", "u-1").outcome());
+    }
+
     /** What reached the tasks of the TV; each one answers with an invented result. */
     private static final class FakeTools implements TvTools {
 

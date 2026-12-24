@@ -166,6 +166,12 @@ public final class AndroidTvFamily implements TvFamily {
         return AdbTvs.allowed(tv) ? "granted" : "missing";
     }
 
+    /** The certificate the TV made for itself and shows to every phone. */
+    @Override
+    public String identity(PairedTv tv) {
+        return tv.data().get(PairedTv.CERTIFICATE);
+    }
+
     @Override
     public boolean isApp(String id) {
         return AdbTvs.isPackage(id);

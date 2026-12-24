@@ -41,7 +41,7 @@ final class AllowPairing implements TvPairing {
             throw new TvError(TvError.FAILED);
         }
         pairAgain.remove(channel.certificate());
-        return new PairedTv(
+        PairedTv paired = new PairedTv(
             null,
             SamsungFamily.ID,
             info.name(),
@@ -49,6 +49,7 @@ final class AllowPairing implements TvPairing {
             info.mac(),
             Map.of(PairedTv.CERTIFICATE, channel.certificate(), SamsungFamily.TOKEN, token)
         );
+        return info.device() == null ? paired : paired.with(SamsungFamily.DEVICE, info.device());
     }
 
     @Override

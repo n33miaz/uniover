@@ -1,6 +1,14 @@
 import { computed, effect, inject, untracked } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
-import { PhoneTvs, isPhoneTv } from './transport/phone-tvs';
+import { PhoneTvAccount } from './transport/phone-tv-account';
+import {
+  type PhoneTvLinks,
+  PhoneTvs,
+  isDeviceTv,
+  isPhoneTv,
+  nativeIdOf,
+  sameContent,
+} from './transport/phone-tvs';
 import { phoneState } from './tv-api';
 import { TvSelection } from './tv-selection';
 import type { TvState, TvSummary } from './tv-types';
@@ -18,7 +26,14 @@ export class TvStorePhone {
   private readonly selection = inject(TvSelection);
   private readonly session = inject(SessionState);
 
-  constructor(private readonly currentAccount: () => boolean) {}
+  /** Puts the TVs only of this phone in the account. */
+  private readonly account = inject(PhoneTvAccount);
+
+  /** `showing`: the remote is in front of the person. */
+  constructor(
+    private readonly currentAccount: () => boolean,
+    private readonly showing: () => boolean,
+  ) {}
 
   /** The TV in use, if this phone paired it. */
   readonly tv = computed(() =>
@@ -26,7 +41,7 @@ export class TvStorePhone {
   );
   /** The phone reaches the TV now: the commands go through it and the state is what the TV tells it. */
   readonly carries = computed(() => this.tv()?.status.reachable === true);
-  /** Only this phone knows the TV: there is no PC and no server behind it. */
+  /** Only a phone reaches the TV: there is no PC behind it, and the server takes no command for it. */
   readonly only = computed(() => isPhoneTv(this.selection.tvId()));
   /** The phone's system still has to let the app reach the devices of the network. */
   readonly needsPermission = computed(
@@ -58,13 +73,25 @@ export class TvStorePhone {
   unreachedStatus(
     agentOnline: boolean,
     alone = false,
-  ): 'not-paired' | 'tv-unreachable' | 'unresponsive' | 'loading' | null {
+  ):
+    | 'not-paired'
+    | 'tv-unreachable'
+    | 'unresponsive'
+    | 'loading'
+    | 'app-unpaired'
+    | 'app-only'
+    | null {
     const tv = this.tv();
     // With the PC on, it is the one in control: the phone's pairing is only missed without it.
     if (tv?.status.needsPairing && !agentOnline) return 'not-paired';
     if (alone ? !tv : !this.only()) return null;
     if (tv) return tv.tried ? 'tv-unreachable' : 'loading';
-    return this.unread() ? 'unresponsive' : 'loading';
+    if (this.unread()) return 'unresponsive';
+    if (isDeviceTv(this.selection.tvId()) || !this.phones.asked()) return 'loading';
+    // A TV of the account that another phone paired: this one may pair too, if it is an app that controls TVs of this kind.
+    const kind = this.selection.selected()?.kind;
+    if (kind === undefined && this.phones.available()) return 'loading';
+    return this.phones.pairs(kind ?? null) ? 'app-unpaired' : 'app-only';
   }
 
   /** A TV only of this phone takes commands: a touch reopens the session, so one that did not answer keeps the buttons. */
@@ -95,7 +122,7 @@ export class TvStorePhone {
     await this.phones.start();
     if (!this.phones.any()) return null;
     const account = this.selection.lastList();
-    const list = [...account, ...this.phones.deviceTvs()];
+    const list = [...this.phones.dress(account), ...this.phones.deviceTvs()];
     const inUse = this.selection.tvId();
     const usable =
       inUse === null
@@ -115,30 +142,52 @@ export class TvStorePhone {
     listFirst: () => boolean,
   ): Promise<TvSummary[] | null> {
     if (this.phones.present) await this.phones.start();
+    const before = this.phones.linked();
     try {
-      const list = await fetch();
-      if (!list) return null;
+      const fetched = await fetch();
+      if (!fetched) return null;
+      const list = [...fetched, ...this.linkedSince(before, fetched)];
       if (account === this.session.accountId()) {
-        this.phones.reconcile(list);
+        this.phones.reconcile(list, before);
         if (this.phones.present) this.selection.keepList(list);
       }
       // The phone could not read its TVs: the one in use is not gone, and no other takes its place.
       if (this.unread() && !listFirst()) return null;
-      return [...list, ...this.phones.deviceTvs()];
+      return [...this.phones.dress(list), ...this.phones.deviceTvs()];
     } catch {
       return this.selection.tvs() === null ? this.knownTvs(true) : null;
     }
   }
 
-  /** A TV paired (or forgotten) on this phone enters (or leaves) the list at once, without waiting for the server. */
+  /** The TVs that entered the account while the list was on its way, which it does not have yet. */
+  private linkedSince(before: PhoneTvLinks, list: readonly TvSummary[]): TvSummary[] {
+    const now = this.phones.linked();
+    const added = Object.keys(now).flatMap((id) => (before[id] === now[id] ? [] : [now[id]]));
+    return (this.selection.tvs() ?? []).filter(
+      (tv) => added.includes(tv.id) && !list.some((item) => item.id === tv.id),
+    );
+  }
+
+  /** The list of the server is on the screen: a TV only of this phone may enter the account now. */
+  listed(): void {
+    if (this.phones.any()) void this.account.register(this.showing);
+  }
+
+  /** Both ids are of the same TV, reached only by this phone, that just entered the account: nothing else changes. */
+  entered(from: string, to: string): boolean {
+    return isDeviceTv(from) && isPhoneTv(to) && this.phones.linkedTo(nativeIdOf(from)) === to;
+  }
+
+  /** What this phone tells of its TVs enters the list at once, without waiting for the server. */
   keepListed(changed: () => void): void {
     effect(() => {
       const own = this.phones.deviceTvs();
+      this.phones.reached();
       untracked(() => {
         const list = this.selection.tvs();
-        const account = list?.filter((tv) => !isPhoneTv(tv.id));
-        if (!list || !account || (own.length === 0 && account.length === list.length)) return;
-        this.selection.setTvs([...account, ...own]);
+        if (!list) return;
+        const next = [...this.phones.dress(list.filter((tv) => !isDeviceTv(tv.id))), ...own];
+        if (!sameContent(next, list)) this.selection.setTvs(next);
         changed();
       });
     });

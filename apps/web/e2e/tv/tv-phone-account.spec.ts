@@ -1,0 +1,205 @@
+import { BrowserContext, Page } from '@playwright/test';
+import { IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
+import { expect, expectNoHorizontalScroll, test } from '../fixtures';
+import { MockTv, TvMock, installFakeEventSource, mockTvApi } from './tv-mock';
+
+// The API is played by routes of Playwright, which do not see what goes through the service worker.
+test.use({ serviceWorkers: 'block' });
+
+const CASA: MockTv = {
+  id: '11111111-1111-4111-8111-111111111111',
+  name: 'Casa',
+  isDefault: true,
+  agentSlug: 'pc-teste',
+  kind: 'android',
+  online: true,
+  capabilities: ['tv.adb', 'tv.text.v1'],
+};
+/** A TV without a PC, as the server lists it. */
+const SALA = {
+  id: '33333333-3333-4333-8333-333333333333',
+  name: 'Sala',
+  isDefault: false,
+  agentSlug: null,
+  kind: 'android',
+  online: false,
+  capabilities: [],
+  isOwner: true,
+  appOnly: true,
+};
+const HASH = 'ab'.repeat(32);
+
+/** The plugin of the app: it finds one TV, pairs by code and keeps every key in `window.tvKeys`. */
+async function installApp(context: BrowserContext, links: Record<string, string | null>) {
+  await context.addInitScript(
+    ({ account, stored, hash }) => {
+      const key = `uniover.tv.phone.${account}`;
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(stored));
+      const status = {
+        reachable: true,
+        needsPairing: false,
+        needsPermission: false,
+        power: 'on',
+        app: null,
+        volume: 22,
+      };
+      const native = { id: 'n1', family: 'android', name: 'Sala' };
+      const paired = new Set(Object.keys(JSON.parse(localStorage.getItem(key)!)));
+      const keys: string[] = [];
+      const UniOverTv = {
+        info: async () => ({
+          version: 2,
+          needsPermission: false,
+          families: [{ id: 'android', features: ['key', 'text', 'launch', 'powerOff', 'wake'] }],
+        }),
+        list: async () => ({
+          tvs: [...paired].map((id) => ({ ...status, reachable: false, ...native, id })),
+        }),
+        accountHash: async () => ({ hash }),
+        discover: async () => ({ tvs: [{ ...native, id: 'f1' }] }),
+        pairStart: async () => ({ method: 'code' }),
+        pairFinish: async () => {
+          paired.add('n1');
+          return { tv: native };
+        },
+        pairCancel: async () => ({}),
+        wake: async () => status,
+        key: async ({ key: name }: { key: string }) => {
+          keys.push(name);
+          return {};
+        },
+        forget: async () => ({}),
+        addListener: () => ({ remove: () => undefined }),
+      };
+      Object.assign(window, { tvKeys: keys, Capacitor: { Plugins: { UniOverTv } } });
+    },
+    { account: OWNER_ID, stored: links, hash: HASH },
+  );
+}
+
+let identity: IdentityMock;
+let tv: TvMock;
+/** The body of each request to put a TV in the account. */
+let registered: unknown[];
+let listed: object[];
+
+test.beforeEach(async ({ context, page }) => {
+  test.skip(test.info().project.name !== 's23-fe', 'the app is an Android WebView');
+  identity = await mockIdentityApi(context);
+  tv = await mockTvApi(context, identity);
+  tv.tvs = [CASA];
+  registered = [];
+  listed = [CASA];
+  await context.route('**/api/v1/tv/tvs', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { items: listed } });
+    const body = route.request().postDataJSON() as { separate?: boolean };
+    registered.push(body);
+    if (listed.includes(SALA) && !body.separate) {
+      return route.fulfill({
+        status: 409,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'https://uniover.app/problems/tv-already-registered',
+          status: 409,
+          tvId: SALA.id,
+        }),
+      });
+    }
+    listed.push(SALA);
+    return route.fulfill({ json: SALA });
+  });
+  await installFakeEventSource(page);
+  identity.loggedIn = true;
+});
+
+const keysOf = (page: Page) =>
+  page.evaluate(() => (window as unknown as { tvKeys: string[] }).tvKeys);
+const okButton = (page: Page) => page.getByRole('button', { name: 'OK', exact: true });
+const linkOf = (page: Page) =>
+  page.evaluate(
+    (account) => JSON.parse(localStorage.getItem(`uniover.tv.phone.${account}`)!) as object,
+    OWNER_ID,
+  );
+/** The TV in use, as an earlier visit left it. */
+const choose = (context: BrowserContext, stored: object) =>
+  context.addInitScript(
+    ({ key, value }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, value);
+    },
+    { key: `uniover.tv.selected.${OWNER_ID}`, value: JSON.stringify(stored) },
+  );
+
+test('a TV only of the phone enters the account once and the remote goes on', async ({
+  context,
+  page,
+}) => {
+  await installApp(context, { n1: null });
+  await choose(context, { id: 'phone:n1', isDefault: false });
+  await page.goto('/tv');
+  await expect.poll(() => linkOf(page)).toEqual({ n1: SALA.id });
+  expect(registered).toEqual([{ name: 'Sala', family: 'android', deviceHash: HASH }]);
+  await expect(okButton(page)).toBeEnabled();
+  await okButton(page).click();
+  await expect.poll(() => keysOf(page)).toEqual(['OK']);
+  expect(tv.keysSent()).toHaveLength(0);
+
+  await page.reload();
+  await expect(okButton(page)).toBeEnabled();
+  await okButton(page).click();
+  await expect.poll(() => keysOf(page)).toEqual(['OK']);
+  expect(registered).toHaveLength(1);
+  expect(tv.keysSent()).toHaveLength(0);
+});
+
+test('a TV the account already has is asked about once, by its name', async ({ context, page }) => {
+  listed.push(SALA);
+  await installApp(context, { n1: null });
+  await choose(context, { id: 'phone:n1', isDefault: false });
+  await page.goto('/tv');
+  const sheet = page.getByRole('dialog', { name: 'É a mesma TV?' });
+  await expect(sheet).toContainText('Sala');
+  await expectNoHorizontalScroll(page);
+  await sheet.getByRole('button', { name: 'Sim, É a Mesma' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => linkOf(page)).toEqual({ n1: SALA.id });
+  expect(registered).toHaveLength(1);
+  await okButton(page).click();
+  await expect.poll(() => keysOf(page)).toEqual(['OK']);
+});
+
+test('another phone of the account pairs with the TV, with no second record', async ({
+  context,
+  page,
+}) => {
+  listed.push(SALA);
+  await installApp(context, {});
+  await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
+  await page.goto('/tv');
+  await expectNoHorizontalScroll(page);
+  await page.getByRole('button', { name: 'Parear este celular' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Parear este celular' });
+  await sheet.getByRole('button', { name: 'Procurar a TV' }).click();
+  await sheet.getByRole('textbox').fill('A3F09C');
+  await sheet.getByRole('button', { name: 'Parear', exact: true }).click();
+  await expect(sheet).toContainText('TV pareada');
+  await sheet.getByRole('button', { name: 'Pronto' }).click();
+  await okButton(page).click();
+  await expect.poll(() => keysOf(page)).toEqual(['OK']);
+  expect(await linkOf(page)).toEqual({ n1: SALA.id });
+  expect(registered).toHaveLength(0);
+  expect(tv.keysSent()).toHaveLength(0);
+});
+
+test('in a browser the TV says where it works and nothing is sent to it', async ({
+  context,
+  page,
+}) => {
+  listed.push(SALA);
+  await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
+  await page.goto('/tv');
+  await expect(page.getByRole('heading', { name: 'Só pelo app Android' })).toBeVisible();
+  await expect(page.locator('.empty')).toContainText('na mesma rede que ela');
+  await expect(okButton(page)).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+  expect(tv.requests.filter((request) => request.method !== 'GET')).toEqual([]);
+});

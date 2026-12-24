@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
-import { Injectable, computed, inject, linkedSignal } from '@angular/core';
+import { Injectable, computed, effect, inject, linkedSignal, untracked } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
+import { noteTvsWithoutPc } from './transport/phone-tvs';
 import { TvSummary, parseTvs } from './tv-types';
 
 /** Onde fica, por conta, a TV em uso neste aparelho. */
@@ -22,13 +23,19 @@ export function tvListStorageKey(accountId: string): string {
 interface StoredSelection {
   readonly id: string;
   readonly isDefault: boolean;
+  /** There is no PC behind it, so nothing about it goes to the server even before the list arrives. */
+  readonly appOnly?: boolean;
 }
 
 function parseStored(raw: unknown): StoredSelection | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
   return typeof value['id'] === 'string' && value['id'] !== ''
-    ? { id: value['id'], isDefault: value['isDefault'] === true }
+    ? {
+        id: value['id'],
+        isDefault: value['isDefault'] === true,
+        ...(value['appOnly'] === true && { appOnly: true }),
+      }
     : null;
 }
 
@@ -96,6 +103,20 @@ export class TvSelection {
     return stored && !stored.isDefault ? stored.id : null;
   });
 
+  constructor() {
+    this.tellWithoutPc();
+    effect(() => {
+      this.session.accountId();
+      untracked(() => this.tellWithoutPc());
+    });
+  }
+
+  /** Which TVs only a phone reaches: those of the list or, before it, the one in use when it was kept. */
+  private tellWithoutPc(): void {
+    const list = this._tvs() ?? [this.stored()];
+    noteTvsWithoutPc(list.flatMap((tv) => (tv?.appOnly ? [tv.id] : [])));
+  }
+
   /**
    * Põe a lista das TVs visíveis e guarda a TV em uso, para uma TV que apareça depois não tomar o lugar dela. Vazia =
    * nenhuma: a guardada não se apaga, a TV pode voltar.
@@ -104,6 +125,23 @@ export class TvSelection {
     this._tvs.set(list);
     const inUse = this.selected();
     if (inUse) this.remember(inUse);
+    this.tellWithoutPc();
+  }
+
+  /** The TV `id` is, from now on, `tv` of the account: in its place in the list, and still in use if it was. */
+  replace(id: string, tv: TvSummary): void {
+    if (this.stored()?.id === id) this.remember(tv);
+    const list = this._tvs();
+    if (list) {
+      const others = list.filter((item) => item.id !== id && item.id !== tv.id);
+      const known = list.find((item) => item.id === tv.id);
+      const at = list.findIndex((item) => item.id === (known ?? { id }).id);
+      others.splice(at < 0 ? others.length : at, 0, known ?? tv);
+      this.setTvs(others);
+    }
+    const last = this.lastList();
+    if (!last.some((item) => item.id === tv.id)) this.keepList([...last, tv]);
+    this.tellWithoutPc();
   }
 
   /** The last list the server gave this account on this device; empty without one. */
@@ -141,8 +179,19 @@ export class TvSelection {
 
   private remember(tv: StoredSelection): void {
     const current = this.stored();
-    if (current?.id === tv.id && current.isDefault === tv.isDefault) return;
-    const next: StoredSelection = { id: tv.id, isDefault: tv.isDefault };
+    const appOnly = tv.appOnly === true;
+    if (
+      current?.id === tv.id &&
+      current.isDefault === tv.isDefault &&
+      (current.appOnly === true) === appOnly
+    ) {
+      return;
+    }
+    const next: StoredSelection = {
+      id: tv.id,
+      isDefault: tv.isDefault,
+      ...(appOnly && { appOnly }),
+    };
     this.stored.set(next);
     this.write(this.session.accountId(), next);
   }

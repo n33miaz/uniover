@@ -104,6 +104,11 @@ export interface UniOverTvPlugin {
     readonly families: readonly { readonly id: string; readonly features: readonly string[] }[];
   }>;
   list(): Promise<{ readonly tvs: readonly UniOverTvListed[] }>;
+  /**
+   * Which TV of `account` this is: a hash that is the same on every phone of the account, and all the app tells about the
+   * device. Rejects with `no_identity` when the TV did not tell it, or not yet. An older app does not have it.
+   */
+  accountHash?(options: { id: string; account: string }): Promise<{ readonly hash: string }>;
   discover(options: { family?: string }): Promise<{ readonly tvs: readonly UniOverTvRef[] }>;
   pairStart(options: { id: string }): Promise<{ readonly method: 'code' | 'allow' | 'none' }>;
   pairFinish(options: { id: string; code: string }): Promise<{ readonly tv: UniOverTvRef }>;

@@ -928,6 +928,43 @@ describe('TvPage', () => {
     });
   });
 
+  describe('a TV without a PC', () => {
+    const show = async (status: 'app-only' | 'app-unpaired') => {
+      store.tvs.set([makeTv('casa'), makeTv('sala', { appOnly: true, agentSlug: null })]);
+      store.selectTv('sala');
+      store.canSend.set(false);
+      store.disabledReason.set('motivo');
+      store.status.set(status);
+      await render();
+    };
+    const empty = () => root.querySelector<HTMLElement>('.empty');
+
+    it('says where it works when this is not the app, and offers nothing that would not', async () => {
+      await show('app-only');
+      expect(empty()?.textContent).toContain('app Android');
+      expect(empty()?.textContent).toContain('mesma rede');
+      expect(empty()?.querySelector('button, a')).toBeNull();
+      expect(root.querySelector('app-tv-control')).toBeNull();
+      expect(line()).toBeNull();
+      // The other TVs are still one tap away.
+      expect(titleButton().getAttribute('aria-label')).toContain('trocar de TV');
+    });
+
+    it('pairs this phone from one button, and the sheet stays to the end', async () => {
+      await show('app-unpaired');
+      const pair = empty()!.querySelector<HTMLButtonElement>('button')!;
+      expect(pair.textContent?.trim()).toBe('Parear este celular');
+      expect(root.querySelector('app-tv-pair-sheet')).toBeNull();
+      pair.click();
+      await render();
+      expect(root.querySelector('app-tv-pair-sheet dialog')).not.toBeNull();
+      store.status.set('hot');
+      await render();
+      expect(root.querySelector('app-tv-pair-sheet dialog')).not.toBeNull();
+      expect(root.querySelector('app-tv-control')).not.toBeNull();
+    });
+  });
+
   describe('PC Desligado', () => {
     const pcOff = async () => {
       store.tvs.set([makeTv('tv1', { online: false })]);

@@ -246,6 +246,11 @@
             </li>
           }
         </ul>
+        @if (flow.savesInAccount()) {
+          <p class="note" i18n="@@tv.add.found.account">
+            A TV fica salva na sua conta. Você pode retirá-la nas Configurações.
+          </p>
+        }
         @if (flow.tv(); as chosen) {
           @if (flow.blocked()) {
             <p class="bad" role="status">{{ flow.permissionText }}</p>

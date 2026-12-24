@@ -65,6 +65,8 @@ export {
  * `unresponsive` é a leitura que passou do prazo sem resposta; `pc-off` é o computador do agente CONFIRMADO desligado
  * (fora da graça de presença da API, com o "desde quando" conhecido); `agent-off`, o agente fora sem esse detalhe.
  * `permission-needed` é o PC no ar e a TV achada, sem o "Permitir" de ninguém na tela dela.
+ * `app-unpaired` e `app-only` são de uma TV da conta sem PC, que só o app alcança: este celular ainda pode parear com ela, ou
+ * a página não está num app que a controle.
  * `tv-waking` é a TV ligando: o agente abre a sessão e ela ainda não respondeu (não é erro: o comando espera).
  */
 export type TvStatus =
@@ -79,7 +81,9 @@ export type TvStatus =
   | 'permission-needed'
   | 'hot'
   | 'hibernating'
-  | 'tv-waking';
+  | 'tv-waking'
+  | 'app-unpaired'
+  | 'app-only';
 
 export type TvLink = 'ok' | 'waking' | 'offline';
 export type TvStreamStatus = 'connecting' | 'live' | 'reconnecting';
@@ -137,6 +141,11 @@ function isUnsupportedKey(error: unknown): boolean {
   if (!(error instanceof HttpErrorResponse) || !error.error || typeof error.error !== 'object')
     return false;
   return (error.error as { agentError?: unknown }).agentError === UNSUPPORTED_KEY_CODE;
+}
+
+/** Where a TV without a PC works, for who is not there. */
+export function appOnlyText(): string {
+  return $localize`:@@tv.reason.app-only:Esta TV funciona só pelo app Android, num celular na mesma rede que ela.`;
 }
 
 /** O aviso curto da tecla que a TV não tem: diz o que fazer, nunca o código. */
@@ -264,7 +273,7 @@ export class TvStore {
     return this.session.accountId() === this.account;
   });
   /** As TVs que o app controla pelo próprio celular, sem o PC. */
-  private readonly phone = new TvStorePhone(this.currentAccount);
+  private readonly phone = new TvStorePhone(this.currentAccount, () => this.started);
   readonly state = computed(() => (this.currentAccount() ? this.phone.state(this._state()) : null));
   readonly shortcuts = computed(() => (this.currentAccount() ? this._shortcuts() : null));
   readonly watchdog = computed(() => (this.currentAccount() ? this._watchdog() : null));
@@ -458,6 +467,10 @@ export class TvStore {
       return seen
         ? $localize`:@@tv.reason.offline-seen:Sem rede: o controle precisa de internet. Estado visto às ${seen}:time:.`
         : $localize`:@@tv.reason.offline:Sem rede: o controle precisa de internet.`;
+    }
+    if (this.status() === 'app-only') return appOnlyText();
+    if (this.status() === 'app-unpaired') {
+      return $localize`:@@tv.reason.app-unpaired:Este celular ainda não foi pareado com esta TV.`;
     }
     if (this.phone.needsPermission()) {
       return $localize`:@@tv.reason.local-network:Permita que o uniover acesse os dispositivos da rede nas configurações do celular.`;
@@ -810,6 +823,7 @@ export class TvStore {
       if (!this.live(epoch) || !tvs) return;
       this.selection.setTvs(tvs);
       this.reconcile();
+      this.phone.listed();
     });
     // Só quem pode limpar a TV lê o relatório (a API recusa os outros com 403).
     const cleanupDone = (
@@ -1570,6 +1584,7 @@ export class TvStore {
     if (list && this.live(epoch)) {
       this.selection.setTvs(list);
       this.reconcile();
+      this.phone.listed();
     }
   }
 
@@ -1588,7 +1603,11 @@ export class TvStore {
       if (this.connected && this.phone.any) void this.wake(false);
       return;
     }
-    if (target !== this.resolvedId) this.switchTo(target);
+    if (target === this.resolvedId) return;
+    if (this.phone.entered(this.resolvedId, target)) {
+      this.resolvedId = target;
+      this.persist();
+    } else this.switchTo(target);
   }
 
   /** Esquece tudo o que era da TV anterior e passa a falar com a nova (fluxo reaberto, estado e atalhos buscados de novo). */

@@ -107,6 +107,12 @@ public class RokuFamilyTest {
         return family.open(pair(), listener);
     }
 
+    @Test
+    public void theSerialSaysWhichOneItIs() throws Exception {
+        assertEquals(FakeRoku.SERIAL, family.identity(pair()));
+        assertEquals(null, family.identity(new PairedTv("tv", "roku", null, "127.0.0.1", null, Map.of())));
+    }
+
     // --- keeping the device ---------------------------------------------------------------------
 
     @Test

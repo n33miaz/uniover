@@ -57,6 +57,41 @@ describe('TvAddApi', () => {
     ]);
   });
 
+  describe('a TV of this phone', () => {
+    const TV = { name: 'Sala', family: 'android', deviceHash: 'a'.repeat(64) } as const;
+    const problem = (kind: string, more: object = {}) => ({
+      type: `https://uniover.app/problems/${kind}`,
+      ...more,
+    });
+
+    it('goes to the account with nothing else about it', async () => {
+      const result = api.register(TV);
+      const request = http.expectOne('/api/v1/tv/tvs');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual(TV);
+      request.flush({ id: 'sala', name: 'Sala', kind: 'android', appOnly: true, capabilities: [] });
+      expect(await result).toMatchObject({
+        outcome: 'added',
+        tv: { id: 'sala', kind: 'android', appOnly: true, agentSlug: null },
+      });
+    });
+
+    it.each([
+      [409, problem('tv-already-registered', { tvId: 'casa' }), { outcome: 'known', tvId: 'casa' }],
+      [409, problem('tv-too-many'), { outcome: 'refused' }],
+      [400, problem('validation'), { outcome: 'refused' }],
+      [401, problem('session'), { outcome: 'later' }],
+      [503, problem('tv-access-not-ready'), { outcome: 'later' }],
+      [0, null, { outcome: 'later' }],
+    ])('says how it ended: %i %o', async (status, body, expected) => {
+      const result = api.register(TV);
+      const request = http.expectOne('/api/v1/tv/tvs');
+      if (status === 0) request.error(new ProgressEvent('error'));
+      else request.flush(body, { status, statusText: 'x' });
+      expect(await result).toEqual(expected);
+    });
+  });
+
   describe('deadlines', () => {
     afterEach(() => vi.useRealTimers());
 

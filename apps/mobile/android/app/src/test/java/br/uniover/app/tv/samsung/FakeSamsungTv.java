@@ -40,6 +40,8 @@ final class FakeSamsungTv implements AutoCloseable {
     }
 
     static final String TOKEN = "10203040";
+    static final String DEVICE = "0a1b2c3d-0000-4000-8000-000000000001";
+    static final String DUID = "\"duid\":\"uuid:" + DEVICE + "\",";
     static final String VOLUME_PATH = "/upnp/control/RenderingControl1";
     private static final char[] PASSWORD = "not-a-secret".toCharArray();
 
@@ -49,6 +51,8 @@ final class FakeSamsungTv implements AutoCloseable {
     /** The token of the next accept. */
     volatile String givenToken = TOKEN;
     volatile String power = "on";
+    /** Fields of the device besides the usual ones, each one ending with a comma. */
+    volatile String identity = DUID;
     volatile boolean powerKeyWorks = true;
     /** An event sent right after the accept, or {@code null}. */
     volatile String firstEvent;
@@ -189,6 +193,7 @@ final class FakeSamsungTv implements AutoCloseable {
     private String about() {
         return (
             "{\"device\":{\"type\":\"Samsung SmartTV\",\"name\":\"[TV] Test\",\"wifiMac\":\"02:00:5e:10:20:30\"," +
+            identity +
             "\"PowerState\":\"" +
             power +
             "\"}}"

@@ -384,6 +384,36 @@ export class TvPrefs {
     }
   }
 
+  /**
+   * The TV `from`, only of this phone, is now `to` of the account: what was chosen for it goes on. `fresh`: the account did
+   * not have it, so the common layout goes too, and to the server; otherwise the one the account has is the one that counts.
+   */
+  move(from: string, to: string, fresh: boolean): void {
+    const { accountId, role } = this.owner();
+    if (!accountId) return;
+    const waiting = this.timers.get(from);
+    if (waiting !== undefined) clearTimeout(waiting);
+    this.timers.delete(from);
+    const base = fresh ? this.readBase(from, role) : null;
+    if (base) {
+      this.writeBase(to, base);
+      if (role === 'owner') this.writeEdits(to, base);
+    }
+    this.edits.delete(from);
+    try {
+      const old = tvPrefsStorageKey(accountId, from);
+      const personal = this.storage?.getItem(old);
+      const own = tvPrefsStorageKey(accountId, to);
+      if (personal && !this.storage?.getItem(own)) this.storage?.setItem(own, personal);
+      for (const key of [old, tvLayoutCacheKey(from), tvLayoutPendingKey(from)]) {
+        this.storage?.removeItem(key);
+      }
+    } catch {
+      // No storage: there was nothing kept to carry.
+    }
+    this.storedVersion.update((version) => version + 1);
+  }
+
   private apply(next: TvPrefsValue, patch: Partial<TvPrefsValue>): void {
     const { accountId, tvId, serverId, role } = this.owner();
     if (!serverId || !accountId || !role) {

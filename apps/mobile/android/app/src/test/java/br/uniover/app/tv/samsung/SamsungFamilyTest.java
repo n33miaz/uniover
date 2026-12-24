@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -190,6 +191,28 @@ public class SamsungFamilyTest {
         }
         String name = Base64.getEncoder().encodeToString("UniOver Phone".getBytes(StandardCharsets.UTF_8));
         assertEquals("GET /api/v2/channels/samsung.remote.control?name=" + name + " HTTP/1.1", next(tv.openings));
+    }
+
+    @Test
+    public void theTvSaysWhichOneItIsWhateverThePairing() throws Exception {
+        PairedTv first = pair();
+        tv.givenToken = "50607080";
+        assertEquals(FakeSamsungTv.DEVICE, family.identity(first));
+        assertEquals(FakeSamsungTv.DEVICE, family.identity(pair()));
+        tv.identity = "\"id\":\"UUID:" + FakeSamsungTv.DEVICE.toUpperCase(Locale.ROOT) + "\",";
+        assertEquals("another field and other letters", FakeSamsungTv.DEVICE, family.identity(pair()));
+    }
+
+    @Test
+    public void aTvPairedBeforeTellsWhichOneItIsInTheNextSession() throws Exception {
+        for (String said : List.of("", "\"duid\":\"\",", "\"duid\":\"<b>\",")) {
+            tv.identity = said;
+            assertNull(family.identity(open().tv()));
+        }
+        PairedTv before = pair();
+        tv.identity = FakeSamsungTv.DUID;
+        assertNull(family.identity(before));
+        assertEquals(FakeSamsungTv.DEVICE, family.identity(open(before).tv()));
     }
 
     @Test

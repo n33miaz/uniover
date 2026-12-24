@@ -1,4 +1,4 @@
-@let needsSetup = unconfigured() || noPcEver();
+@let needsSetup = unconfigured() || noPcEver() || withoutPc() !== null;
 
 <div
   class="tv"
@@ -143,6 +143,31 @@
         >
       } @else {
         <p i18n="@@tv.unconfigured.guest">Peça a quem administra o app para configurar a TV.</p>
+      }
+    </section>
+  } @else if (withoutPc(); as way) {
+    <!-- Uma TV sem PC só responde ao app, num celular na rede dela: aqui nenhum botão chegaria a lugar nenhum. -->
+    <section class="empty" aria-labelledby="tv-app-title">
+      <app-tv-icon name="tv" />
+      @if (way === 'pair') {
+        <h2 id="tv-app-title" i18n="@@tv.app-only.pair-title">Falta parear</h2>
+        <p i18n="@@tv.app-only.pair-text">
+          Esta TV já está na conta. Para controlá-la daqui, pareie este celular, na mesma rede que
+          ela.
+        </p>
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="pairOpen.set(true)"
+          i18n="@@tv.app-only.pair"
+        >
+          Parear este celular
+        </button>
+      } @else {
+        <h2 id="tv-app-title" i18n="@@tv.app-only.title">Só pelo app Android</h2>
+        <p i18n="@@tv.app-only.text">
+          Esta TV funciona só pelo app Android, num celular na mesma rede que ela.
+        </p>
       }
     </section>
   } @else {

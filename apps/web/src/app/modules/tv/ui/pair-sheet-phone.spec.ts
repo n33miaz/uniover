@@ -8,7 +8,7 @@ import {
   nativeError,
 } from '../data/transport/fake-tv-plugin';
 import { PhoneTvs } from '../data/transport/phone-tvs';
-import { TV_LINK_QUESTION } from '../data/transport/tv-link-question';
+import { TV_LINK_QUESTION, TV_SAME_QUESTION } from '../data/transport/tv-link-question';
 import { TvApi } from '../data/tv-api';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
@@ -144,6 +144,127 @@ describe('PairSheet for a TV the phone has to pair again', () => {
     await tap('Cancelar');
     expect(plugin.pairCancel).toHaveBeenCalledWith({ id: 'f1' });
     expect(api.cancelPair).not.toHaveBeenCalled();
+  });
+});
+
+describe('PairSheet for a TV of the account this phone never paired', () => {
+  let plugin: FakeTvPlugin;
+  let phones: PhoneTvs;
+  let store: FakeTvStore;
+  let fixture: ReturnType<typeof TestBed.createComponent<PairSheet>>;
+  let root: HTMLElement;
+
+  const settle = async () => {
+    for (let turn = 0; turn < 30; turn++) await Promise.resolve();
+    fixture.detectChanges();
+    await fixture.whenStable();
+  };
+  const tap = async (name: string) => {
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!.click();
+    await settle();
+  };
+  const text = () => root.querySelector('#pair-text')?.textContent?.trim();
+
+  beforeEach(async () => {
+    localStorage.clear();
+    plugin = createFakeTvPlugin();
+    plugin.tellsAccount();
+    plugin.install();
+    store = createFakeTvStore();
+    TestBed.configureTestingModule({
+      imports: [PairSheet],
+      providers: [
+        { provide: TvApi, useValue: { pair: vi.fn(), cancelPair: vi.fn() } },
+        { provide: TvStore, useValue: store },
+        { provide: WAIT_FOR_PAINT, useValue: () => Promise.resolve() },
+      ],
+    });
+    TestBed.inject(SessionState).setUser({
+      id: '1',
+      email: '1@example.com',
+      displayName: '1',
+      role: 'guest',
+    });
+    phones = TestBed.inject(PhoneTvs);
+    await phones.start();
+    TestBed.inject(TvSelection).setTvs([
+      makeTv('sala', { appOnly: true, agentSlug: null, online: false, capabilities: [] }),
+    ]);
+    fixture = TestBed.createComponent(PairSheet);
+    root = fixture.nativeElement;
+    fixture.detectChanges();
+    await settle();
+  });
+
+  afterEach(() => {
+    plugin.remove();
+    localStorage.clear();
+  });
+
+  const typeCode = async () => {
+    const input = root.querySelector<HTMLInputElement>('input.code')!;
+    input.value = 'A3F09C';
+    input.dispatchEvent(new Event('input'));
+    await settle();
+  };
+
+  it('pairs it and links it to that TV, with no second record', async () => {
+    expect(root.querySelector('h2')?.textContent?.trim()).toBe('Parear este celular');
+    await tap('Procurar a TV');
+    await typeCode();
+    await tap('Parear');
+    expect(text()).toContain('TV pareada');
+    expect(phones.linkedTo('n1')).toBe('sala');
+    expect(phones.deviceTvs()).toEqual([]);
+    expect(store.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take the place of another TV of the account', async () => {
+    plugin.has('n1');
+    await phones.keep({ id: 'n1', family: 'android', name: 'Quarto' }, 'quarto');
+    await tap('Procurar a TV');
+    await typeCode();
+    await tap('Parear');
+    expect(text()).toContain('outra TV da sua conta');
+    expect(phones.linkedTo('n1')).toBe('quarto');
+    expect(plugin.forget).not.toHaveBeenCalled();
+  });
+});
+
+describe('TV_SAME_QUESTION', () => {
+  const sheet = () => document.querySelector('app-tv-pair-same-sheet');
+  const opened = async () => {
+    await vi.waitFor(() => expect(sheet()?.querySelector('dialog[open]')).toBeTruthy());
+    return [...sheet()!.querySelectorAll('button')];
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    const api = { layout: vi.fn().mockResolvedValue(null) };
+    TestBed.configureTestingModule({ providers: [{ provide: TvApi, useValue: api }] });
+  });
+
+  it.each([
+    [0, 'same'],
+    [1, 'other'],
+    [2, null],
+  ])('names the known TV and tells the answer (button %i)', async (index, expected) => {
+    const answer = TestBed.inject(TV_SAME_QUESTION)(makeTv('casa', { nickname: 'Sala' }));
+    const buttons = await opened();
+    expect(sheet()!.querySelector('h2')?.textContent?.trim()).toBe('É a mesma TV?');
+    expect(sheet()!.querySelector('.text')?.textContent).toContain('Sala');
+    buttons[index].click();
+    expect(await answer).toBe(expected);
+    expect(sheet()).toBeNull();
+  });
+
+  it('closing it is no answer', async () => {
+    const answer = TestBed.inject(TV_SAME_QUESTION)(makeTv('casa'));
+    await opened();
+    sheet()!
+      .querySelector('dialog')!
+      .dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(await answer).toBeNull();
   });
 });
 

@@ -99,6 +99,10 @@ export interface TvSummary {
   readonly capabilities: readonly string[];
   /** A limpeza desta TV pode fechar apps em segundo plano; desligado, ela só alivia a memória. */
   readonly allowBackgroundAppClosing?: boolean;
+  /** There is no PC behind it: only the app reaches it, on a phone in the network of the TV. */
+  readonly appOnly?: boolean;
+  /** `false`: somebody shared it with this account. Absent when the API does not say. */
+  readonly isOwner?: boolean;
 }
 
 /** A TV pode ser escolhida agora: o agente dela está ligado e o PC alcança a TV (os nomes curtos só contam estas). */
@@ -179,7 +183,8 @@ export function tvSupports(tv: TvSummary | null, feature: TvFeature): boolean {
   }
 }
 
-function parseTv(value: unknown): TvSummary | null {
+/** Reads one TV of the API; `null` without the minimum. */
+export function parseTv(value: unknown): TvSummary | null {
   if (!value || typeof value !== 'object') return null;
   const dto = value as Record<string, unknown>;
   if (typeof dto['id'] !== 'string' || dto['id'] === '' || typeof dto['name'] !== 'string') {
@@ -204,6 +209,8 @@ function parseTv(value: unknown): TvSummary | null {
     online: dto['online'] === true,
     capabilities,
     allowBackgroundAppClosing: dto['allowBackgroundAppClosing'] === true,
+    ...(dto['appOnly'] === true && { appOnly: true }),
+    ...(typeof dto['isOwner'] === 'boolean' && { isOwner: dto['isOwner'] }),
   };
 }
 

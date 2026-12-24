@@ -28,6 +28,8 @@ public final class SamsungFamily implements TvFamily {
     static final String ID = "samsung";
     /** What the TV gave when it allowed this phone. It goes only to the certificate seen then. */
     static final String TOKEN = "token";
+    /** The id the TV has for itself: the same for every phone, whatever the pairing. */
+    static final String DEVICE = "device";
 
     final Http http;
     final TvLimits limits;
@@ -142,7 +144,18 @@ public final class SamsungFamily implements TvFamily {
         }
         String given = channel.token();
         PairedTv now = given == null || given.equals(token) ? tv : tv.with(TOKEN, given);
-        return new SamsungLink(now, address, channel, this, listener);
+        return new SamsungLink(identified(now, address), address, channel, this, listener);
+    }
+
+    /** A TV paired before the app kept its id tells it here, once. */
+    private PairedTv identified(PairedTv tv, InetAddress address) {
+        SamsungInfo info = tv.data().containsKey(DEVICE) ? null : info(address);
+        return info == null || info.device() == null ? tv : tv.with(DEVICE, info.device());
+    }
+
+    @Override
+    public String identity(PairedTv tv) {
+        return tv.data().get(DEVICE);
     }
 
     /**

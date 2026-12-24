@@ -6,9 +6,10 @@ import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { type FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { type FakeTvPlugin, createFakeTvPlugin, nativeError } from './transport/fake-tv-plugin';
+import { PhoneTvAccount } from './transport/phone-tv-account';
 import { PhoneTvs } from './transport/phone-tvs';
 import { TV_LINK_QUESTION } from './transport/tv-link-question';
-import { PHONE_PC } from './tv-add-api';
+import { PHONE_PC, TvAddApi } from './tv-add-api';
 import { TvAddFlowState } from './tv-add-flow';
 import { TvPrefs } from './tv-prefs';
 import { TvStore } from './tv-store';
@@ -21,7 +22,7 @@ describe('TvAddFlowState in the app', () => {
   let phones: PhoneTvs;
   const question = vi.fn();
   const lease = vi.fn();
-  const prefs = { set: vi.fn() };
+  const prefs = { set: vi.fn(), move: vi.fn() };
 
   const settle = async () => {
     for (let i = 0; i < 40; i++) await Promise.resolve();
@@ -30,6 +31,7 @@ describe('TvAddFlowState in the app', () => {
   const mount = async (permissions = ['module:tv', 'tv:control'], install = true) => {
     localStorage.clear();
     plugin = createFakeTvPlugin();
+    plugin.tellsAccount();
     if (install) plugin.install();
     question.mockReset().mockResolvedValue(null);
     lease.mockReset();
@@ -106,6 +108,13 @@ describe('TvAddFlowState in the app', () => {
     expect(flow.code()).toBe('');
     expect(phones.find('phone:n1')).not.toBeNull();
     expect(lease).not.toHaveBeenCalled();
+  });
+
+  it('says that the TV is saved in the account, when the app can do it', async () => {
+    await mount();
+    expect(flow.savesInAccount()).toBe(true);
+    flow.pc.set({ slug: 'pc-casa', name: 'PC', online: true });
+    expect(flow.savesInAccount()).toBe(false);
   });
 
   it.each([
@@ -211,6 +220,56 @@ describe('TvAddFlowState in the app', () => {
       expect(await flow.finish()).toBe(true);
       expect(store.selectTv).toHaveBeenCalledWith('phone:n1');
       expect(phones.deviceTvs()).toHaveLength(1);
+    });
+
+    it('does not ask about a TV the server tells by its hash', async () => {
+      await paired();
+      const own = { appOnly: true, agentSlug: null, isOwner: true };
+      store.tvs.set([makeTv('sala', own)]);
+      await flow.finish();
+      expect(question).not.toHaveBeenCalled();
+      expect(store.selectTv).toHaveBeenCalledWith('phone:n1');
+    });
+
+    it('asks about a TV shared with the account, which its hash does not tell', async () => {
+      await paired();
+      const shared = { appOnly: true, agentSlug: null, isOwner: false };
+      store.tvs.set([makeTv('sala', shared)]);
+      question.mockResolvedValue('sala');
+      await flow.finish();
+      expect(question).toHaveBeenCalledTimes(1);
+      expect(phones.linkedTo('n1')).toBe('sala');
+    });
+
+    it('enters the account only after the person says which TV it is', async () => {
+      await paired();
+      const account = TestBed.inject(PhoneTvAccount);
+      const register = vi.spyOn(TestBed.inject(TvAddApi), 'register');
+      await account.register();
+      expect(register).not.toHaveBeenCalled();
+      register.mockResolvedValue({
+        outcome: 'added',
+        tv: makeTv('sala', { appOnly: true, agentSlug: null }),
+      });
+      store.refreshTvs.mockImplementation(async () => {
+        await account.register();
+        store.tvs.set([makeTv('sala', { appOnly: true, agentSlug: null })]);
+      });
+      flow.nickname.set('Sala nova');
+      expect(await flow.finish()).toBe(true);
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(store.selectTv).toHaveBeenLastCalledWith('sala');
+      expect(prefs.set).toHaveBeenCalledWith({ name: 'Sala nova' });
+    });
+
+    it('leaving before the end lets it enter the account later', async () => {
+      await paired();
+      const register = vi
+        .spyOn(TestBed.inject(TvAddApi), 'register')
+        .mockResolvedValue({ outcome: 'later' });
+      flow.ngOnDestroy();
+      await TestBed.inject(PhoneTvAccount).register();
+      expect(register).toHaveBeenCalledTimes(1);
     });
 
     it('asks nothing when the account has no TV it could be', async () => {

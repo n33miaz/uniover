@@ -183,10 +183,16 @@ export class TvPage {
   private readonly who = computed(() => `${this.session.accountId()}:${this.session.role()}`);
   /** The account may connect a TV. Where the entry leads may change with the flow open, so that does not close it. */
   protected readonly canAdd = computed(() => this.ownPcs.entry() !== null);
+  /** Only a phone reaches the TV: whoever controls it pairs their own. */
+  private readonly pairsByPhone = computed(
+    () => this.access.control() && this.store.selectedTv()?.appOnly === true,
+  );
   /** Pairing the TV again: the administrator, or the owner of the PC that drives it when the TV may ask it for a code. */
   protected readonly canPair = computed(
     () =>
-      this.isOwner() || (this.access.prompt() && this.ownPcs.drives(this.store.selectedTv()?.id)),
+      this.isOwner() ||
+      this.pairsByPhone() ||
+      (this.access.prompt() && this.ownPcs.drives(this.store.selectedTv()?.id)),
   );
   /** O botão dos três pontos só existe se o menu tem alguma linha para esta conta. */
   protected readonly hasMenu = computed(
@@ -201,6 +207,12 @@ export class TvPage {
       this.store.status() === 'unconfigured' ||
       (this.tvListEmpty() && this.store.status() === 'agent-off'),
   );
+  /** Uma TV sem PC que nada nesta tela alcança: `pair` se este celular pode parear com ela. */
+  protected readonly withoutPc = computed<'pair' | 'elsewhere' | null>(() => {
+    const status = this.store.status();
+    if (status === 'app-unpaired' && this.access.control()) return 'pair';
+    return status === 'app-only' || status === 'app-unpaired' ? 'elsewhere' : null;
+  });
   /** A TV não tem pareamento válido (recusa confirmada ou nunca pareada); quem recomeça o pareamento: `canPair`. */
   protected readonly notPaired = computed(() => this.store.status() === 'not-paired');
   /** Há um desligamento agendado (esperando ou já disparando): o botão de energia ganha o relógio miúdo. */
@@ -303,6 +315,7 @@ export class TvPage {
       this.access.control() &&
       !this.noPcEver() &&
       !this.unconfigured() &&
+      this.withoutPc() === null &&
       this.store.selectedTv() !== null &&
       this.store.status() !== 'loading' &&
       !this.helpOpen() &&
@@ -333,7 +346,7 @@ export class TvPage {
     new TvPageClaims({
       strip: this.strip,
       noPcEver: this.noPcEver,
-      unconfigured: this.unconfigured,
+      unconfigured: computed(() => this.unconfigured() || this.withoutPc() !== null),
       notPaired: this.notPaired,
       canPair: this.canPair,
       showToast: this.showToast,

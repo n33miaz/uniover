@@ -1,12 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, firstValueFrom, timeout } from 'rxjs';
+import { problemOf } from '../../../core/auth/api-problem';
 import type { TvDiscoveryV1BodyTvsItemKind } from '../../../core/api/generated/agent/tv_discovery_v1';
 import { APP_CONFIG } from '../../../core/config/app-config';
 import { SessionState } from '../../../core/session/session-state';
 import { PhonePairing } from './transport/phone-pairing';
 import { PhoneTvs, familyKind } from './transport/phone-tvs';
-import { parseState } from './tv-types';
+import { type TvKind, type TvSummary, parseState, parseTv } from './tv-types';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 
@@ -63,6 +64,36 @@ export interface AddCreated {
   readonly id: string;
 }
 
+/** A TV of this phone, as the account receives it. */
+export interface AddFromPhone {
+  readonly name: string;
+  readonly family: TvKind;
+  /** Which TV it is in this account, from the app. */
+  readonly deviceHash: string;
+  /** The person said that it is not the TV the account already has. */
+  readonly separate?: true;
+}
+
+/**
+ * How registering a TV without a PC ended: in the account, already there (`known`, the person tells if it is the same one),
+ * refused, or with no answer that says anything (`later`: the same request may work another time).
+ */
+export type AddRegistration =
+  | { readonly outcome: 'added'; readonly tv: TvSummary }
+  | { readonly outcome: 'known'; readonly tvId: string }
+  | { readonly outcome: 'refused' | 'later' };
+
+function registrationFailure(error: unknown): AddRegistration {
+  const problem = problemOf(error);
+  if (!problem || problem.isNetwork || problem.status >= 500 || problem.status === 401) {
+    return { outcome: 'later' };
+  }
+  const tvId = (error as { error?: { tvId?: unknown } | null }).error?.tvId;
+  return problem.kind === 'tv-already-registered' && typeof tvId === 'string'
+    ? { outcome: 'known', tvId }
+    : { outcome: 'refused' };
+}
+
 /**
  * As rotas do passo a passo "Conectar nova TV": os PCs, as TVs que um PC acha na rede (`tv.discover.v1`), criar a TV
  * ligada ao PC (só do administrador, pede a passkey) e parear a Android TV (`tv.pair.v1`). As outras contas só alcançam os
@@ -84,6 +115,19 @@ export class TvAddApi {
     if (!this.phones.available()) return this.agents();
     const phone = { slug: PHONE_PC, name: $localize`:@@tv.add.pc.phone:Este celular`, online: true };
     return [phone, ...(await this.agents().catch(() => []))];
+  }
+
+  /** Puts a TV this phone paired in the account, with no PC. Never fails: the outcome says what to do. */
+  async register(tv: AddFromPhone): Promise<AddRegistration> {
+    try {
+      const dto = await firstValueFrom(
+        within(this.http.post<unknown>(`${BASE}/tvs`, tv), TV_ADD_DEADLINES_MS.create),
+      );
+      const added = parseTv(dto);
+      return added ? { outcome: 'added', tv: added } : { outcome: 'refused' };
+    } catch (error) {
+      return registrationFailure(error);
+    }
   }
 
   /** The administrator reads the PCs from the TV settings; the other accounts, only their own, with the TV of each one. */

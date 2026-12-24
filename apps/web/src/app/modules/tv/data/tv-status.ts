@@ -30,6 +30,10 @@ export function statusLabel(status: TvStatus): string {
       return $localize`:@@tv.status.tv-unreachable:PC não alcança a TV`;
     case 'permission-needed':
       return $localize`:@@tv.status.permission-needed:falta a permissão na TV`;
+    case 'app-unpaired':
+      return $localize`:@@tv.status.app-unpaired:celular não pareado`;
+    case 'app-only':
+      return $localize`:@@tv.status.app-only:só pelo app Android`;
     default:
       return $localize`:@@tv.status.loading:reconectando…`;
   }
@@ -124,6 +128,8 @@ export function deriveIndicator(status: TvStatus, watchdogKind: string | null): 
     case 'unconfigured':
       return 'not-configured';
     case 'not-paired':
+    case 'app-unpaired':
+    case 'app-only':
       return 'not-paired';
     case 'agent-off':
       return 'agent-off';

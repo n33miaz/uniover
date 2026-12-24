@@ -14,6 +14,10 @@ import {
 import { TV_CAPABILITY, type TvKind, type TvSummary, tvKind } from '../tv-types';
 import { phoneErrorCode } from './phone-errors';
 
+/** The same text, whoever made the objects. */
+export const sameContent = (a: unknown, b: unknown): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
 const PHONE_PREFIX = 'phone:';
 const LINKS_KEY = 'uniover.tv.phone';
 
@@ -27,8 +31,26 @@ export function phoneTvId(nativeId: string): string {
   return `${PHONE_PREFIX}${nativeId}`;
 }
 
-export function isPhoneTv(tvId: string | null | undefined): boolean {
+/** The id the app has for a TV only of this phone: the way back of `phoneTvId`. */
+export function nativeIdOf(tvId: string): string {
+  return tvId.slice(PHONE_PREFIX.length);
+}
+
+/** The TV is only of this phone: the account does not have it. */
+export function isDeviceTv(tvId: string | null | undefined): boolean {
   return tvId?.startsWith(PHONE_PREFIX) === true;
+}
+
+/** The TVs of the account without a PC, as `TvSelection` knows them. */
+const withoutPc = signal<readonly string[]>([]);
+
+export function noteTvsWithoutPc(ids: readonly string[]): void {
+  if (!sameContent(ids, withoutPc())) withoutPc.set(ids);
+}
+
+/** Only a phone reaches the TV, whether the account has it or not: no command for it goes to the server. */
+export function isPhoneTv(tvId: string | null | undefined): boolean {
+  return isDeviceTv(tvId) || (typeof tvId === 'string' && withoutPc().includes(tvId));
 }
 
 const UNKNOWN: UniOverTvStatus = {
@@ -69,12 +91,13 @@ export function familyKind(family: string): TvKind | null {
 }
 
 /** Native id → TV of the account, or `null` for a TV only of this phone. */
-type Links = Readonly<Record<string, string | null>>;
+export type PhoneTvLinks = Readonly<Record<string, string | null>>;
 
 const without = <T>(all: Readonly<Record<string, T>>, id: string): Record<string, T> =>
   Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
 
-const sameContent = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** SHA-256 in hexadecimal digits, as the API takes it. */
+const HASH = /^[0-9a-f]{64}$/;
 
 /**
  * The TVs the app controls by itself, with no PC. The app keeps the pairing; this keeps, per account and only on this
@@ -89,7 +112,7 @@ export class PhoneTvs {
   private readonly families = signal<ReadonlyMap<string, readonly string[]>>(new Map());
   private readonly natives = signal<readonly UniOverTvRef[]>([]);
   private readonly statuses = signal<Readonly<Record<string, UniOverTvStatus>>>({});
-  private readonly links = linkedSignal<string | null, Links>({
+  private readonly links = linkedSignal<string | null, PhoneTvLinks>({
     source: () => this.session.accountId(),
     computation: (accountId) => this.read(accountId),
   });
@@ -99,10 +122,16 @@ export class PhoneTvs {
   /** The app could not read its TVs, which is not the same as having none: the next `start` asks again. */
   readonly unread = this._unread.asReadonly();
 
+  /** What the app has is known, even if that is nothing. */
+  private readonly _asked = signal(!this.present);
+  readonly asked = this._asked.asReadonly();
+
   /** `null` until `start` finds an app that controls TVs. */
   readonly plugin = signal<UniOverTvPlugin | null>(null);
   /** The app can control some TV by itself. */
   readonly available = computed(() => this.plugin() !== null && this.families().size > 0);
+  /** This version of the app says which TV of the account each one is, so a TV of this phone may enter the account. */
+  readonly savesInAccount = computed(() => typeof this.plugin()?.accountHash === 'function');
 
   private readonly tvs = computed<readonly PhoneTv[]>(() => {
     const links = this.links();
@@ -135,8 +164,19 @@ export class PhoneTvs {
   readonly deviceTvs = computed<TvSummary[]>(
     () =>
       this.tvs()
-        .filter((tv) => isPhoneTv(tv.tvId))
+        .filter((tv) => isDeviceTv(tv.tvId))
         .map(summaryOf),
+    { equal: sameContent },
+  );
+
+  /** What this phone tells of the TVs of the account it paired, by their id. */
+  readonly reached = computed<Readonly<Partial<Record<string, Partial<TvSummary>>>>>(
+    () =>
+      Object.fromEntries(
+        this.tvs()
+          .filter((tv) => !isDeviceTv(tv.tvId))
+          .map((tv) => [tv.tvId, reachOf(tv)]),
+      ),
     { equal: sameContent },
   );
 
@@ -154,6 +194,7 @@ export class PhoneTvs {
   private async load(): Promise<void> {
     if (this.plugin() === null) await this.connect();
     await this.readList();
+    this._asked.set(true);
   }
 
   private async connect(): Promise<void> {
@@ -207,6 +248,62 @@ export class PhoneTvs {
     return this.links()[nativeId] ?? null;
   }
 
+  /** The app of this phone can pair a TV of this kind. */
+  pairs(kind: TvKind | null): boolean {
+    return [...this.families().keys()].some((family) => familyKind(family) === kind);
+  }
+
+  /** Which TV of the account in use the app says this is; `null` when it cannot say. */
+  async accountHash(nativeId: string): Promise<string | null> {
+    const account = this.session.accountId();
+    if (!account || !this.savesInAccount()) return null;
+    try {
+      const { hash } = await this.plugin()!.accountHash!({ id: nativeId, account });
+      return HASH.test(hash) ? hash : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The TVs only of this phone. */
+  onlyHere(): readonly PhoneTv[] {
+    return this.tvs().filter((tv) => isDeviceTv(tv.tvId));
+  }
+
+  /** Which TV of the account each TV of the app is now. */
+  linked(): PhoneTvLinks {
+    return this.links();
+  }
+
+  /** The TV is the same one and its session goes on; from now on it is `tvId` of the account. */
+  move(nativeId: string, tvId: string): void {
+    const links = this.links();
+    const replaced = Object.keys(links).filter((id) => id !== nativeId && links[id] === tvId);
+    this.write({
+      ...Object.fromEntries(Object.entries(links).filter(([id]) => !replaced.includes(id))),
+      [nativeId]: tvId,
+    });
+    for (const id of replaced) void this.drop(id);
+  }
+
+  /** Another page of this device may have changed the links. */
+  reread(): void {
+    const accountId = this.session.accountId();
+    const kept = this.read(accountId);
+    // Nothing kept is a device without storage: what this page knows still counts.
+    if (!sameContent(kept, {}) && !sameContent(kept, this.links())) this.links.set(kept);
+  }
+
+  /** The list of the account with what this phone tells of the TVs that only a phone reaches. */
+  dress(list: readonly TvSummary[]): TvSummary[] {
+    const reached = this.reached();
+    return list.map((tv) => {
+      if (!tv.appOnly || isDeviceTv(tv.id)) return tv;
+      // `null` is a TV this phone tells nothing about: nobody else can.
+      return { ...tv, online: false, link: null, capabilities: [], ...reached[tv.id] };
+    });
+  }
+
   /** Opens the session with the TV. `power` when the person asked to turn it on. Tells if the phone reaches it. */
   async open(tvId: string | null, power = false): Promise<boolean> {
     const tv = this.find(tvId);
@@ -244,7 +341,7 @@ export class PhoneTvs {
 
   /** Takes the place of a TV that needed a new pairing, whatever id the app gave it now. */
   async replace(old: PhoneTv, tv: UniOverTvRef): Promise<string> {
-    const tvId = isPhoneTv(old.tvId) ? null : old.tvId;
+    const tvId = isDeviceTv(old.tvId) ? null : old.tvId;
     await this.keep(tv, tvId);
     if (old.nativeId !== tv.id) {
       this.write(without(this.links(), old.nativeId));
@@ -253,11 +350,14 @@ export class PhoneTvs {
     return tvId ?? phoneTvId(tv.id);
   }
 
-  /** The list of the account just came from the server: a linked TV that left it is forgotten by the app too. */
-  reconcile(account: readonly TvSummary[]): void {
+  /**
+   * The list of the account just came from the server: a linked TV that left it is forgotten by the app too. `before` are the
+   * links of when the list was asked for: it says nothing of a TV linked after that.
+   */
+  reconcile(account: readonly TvSummary[], before: PhoneTvLinks = this.links()): void {
     const links = this.links();
     const gone = Object.entries(links).filter(
-      ([, tvId]) => tvId !== null && !account.some((tv) => tv.id === tvId),
+      ([id, tvId]) => tvId !== null && before[id] === tvId && !account.some((tv) => tv.id === tvId),
     );
     if (gone.length === 0) return;
     this.write(
@@ -277,7 +377,7 @@ export class PhoneTvs {
     }
   }
 
-  private read(accountId: string | null): Links {
+  private read(accountId: string | null): PhoneTvLinks {
     if (!accountId) return {};
     try {
       const raw = this.win?.localStorage.getItem(phoneTvsStorageKey(accountId));
@@ -291,7 +391,7 @@ export class PhoneTvs {
     }
   }
 
-  private write(links: Links): void {
+  private write(links: PhoneTvLinks): void {
     this.links.set(links);
     const accountId = this.session.accountId();
     if (!accountId) return;
@@ -303,14 +403,10 @@ export class PhoneTvs {
   }
 }
 
-function summaryOf(tv: PhoneTv): TvSummary {
+/** How the TV is for this phone, in the shape the list of the account has for a TV with a PC. */
+function reachOf(tv: PhoneTv): Pick<TvSummary, 'online' | 'link' | 'capabilities'> {
   const has = (feature: string) => tv.features.includes(feature);
   return {
-    id: tv.tvId,
-    name: tv.name,
-    isDefault: false,
-    agentSlug: null,
-    kind: tv.kind,
     online: tv.status.reachable,
     link: tv.status.reachable ? 'ready' : 'tv_unresponsive',
     capabilities: [
@@ -319,5 +415,17 @@ function summaryOf(tv: PhoneTv): TvSummary {
       ...(has('cleanup') ? [TV_CAPABILITY.adb] : []),
       ...(has('livre') ? [TV_LIVRE_CAPABILITY, TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY] : []),
     ],
+  };
+}
+
+function summaryOf(tv: PhoneTv): TvSummary {
+  return {
+    id: tv.tvId,
+    name: tv.name,
+    isDefault: false,
+    agentSlug: null,
+    kind: tv.kind,
+    appOnly: true,
+    ...reachOf(tv),
   };
 }
