@@ -91,6 +91,8 @@ export function nativeStandIns() {
     },
     UniOverVolume: { setEnabled: async () => ({}), addListener: listen },
     UniOverFiles: { save: refuse },
+    UniOverPhone: { share: refuse, keepScreenOn: async () => ({}), readText: refuse },
+    UniOverSchedule: { get: async () => ({}), set: refuse, cancel: refuse },
   };
   // The bridge of the app may start before or after this script: what it writes here is accepted and has no effect.
   const sealed = (target) => new Proxy(target, { set: () => true, defineProperty: () => true });

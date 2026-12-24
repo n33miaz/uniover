@@ -55,8 +55,9 @@ They use sample data. There is no account, no secret and no write to the live se
   caches are deleted, and none is installed after that. A worker can fetch by itself, and it serves the files of the
   site from its cache, where the interception does not see them. The `public` setup keeps it.
 - **Native plugins.** The app has them and the browser does not. Both sides get the same stand-ins for `UniOverTv`,
-  `UniOverWake`, `UniOverVolume` and `UniOverFiles`, so what is compared is the screen. A test fails when the site reads a
-  plugin without a stand-in.
+  `UniOverWake`, `UniOverVolume`, `UniOverFiles`, `UniOverPhone` and `UniOverSchedule`, so what is compared is the
+  screen. A test fails, by name, when the site reads a plugin without a stand-in; one that the site does not read yet is
+  accepted.
 - **Time.** Every load starts at the same instant (`FIXED_NOW`), close to the dates of the samples.
 - **Tours** count as already seen.
 
