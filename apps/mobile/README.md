@@ -94,7 +94,7 @@ debug key.
 | Shortest time between two events of a held volume button | 250 ms (100 to 2,000) | `VolumeKeys.DEFAULT_REPEAT_MS`; the page may send `repeatMs`, and the TV remote sends its `repeatIntervalMs` |
 | Volume buttons control the TV | on | switch in the TV page's menu (`HARDWARE_VOLUME_KEY` on the device) |
 | Where the key TVs know the phone by is kept | `keystore` (or `wrapped`, a software key encrypted on disk) | `tv_key_mode` in `android/app/src/main/res/values/strings.xml`; changing it needs a new pairing |
-| Limits of the TV remote: search 8 s and 10 s apart, 5 pairing starts in 10 min, 12 keys per second, queue of 6, key age 1.5 s, close 30 s after hiding | as listed | `TvLimits` |
+| Limits of the TV remote: search 8 s and 10 s apart, 5 pairing starts in 10 min, 15 s for a handshake or for the pairing messages on each side of the code, 20 state changes per second, app name of 255 characters, 12 keys per second, queue of 6, key age 1.5 s, close 30 s after hiding | as listed | `TvLimits` |
 | Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
 
 Changing the origin also means updating the three addresses in `android/app/src/main/res/xml/shortcuts.xml`

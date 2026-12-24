@@ -2,6 +2,7 @@ package br.uniover.app.tv.androidtv;
 
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvLimits;
 import java.io.IOException;
 import java.net.Socket;
 import java.security.GeneralSecurityException;
@@ -24,10 +25,10 @@ final class PinnedTls {
     private PinnedTls() {}
 
     /** {@code pin}: the fingerprint this TV must show, or {@code null} while pairing, when the code proves it. */
-    static SSLSocket over(Socket plain, TlsIdentity.Source identity, String pin, int timeoutMs) throws TvError {
+    static SSLSocket over(Socket plain, TlsIdentity.Source identity, String pin, TvLimits limits) throws TvError {
         boolean[] refused = new boolean[1];
         try {
-            plain.setSoTimeout(timeoutMs);
+            plain.setSoTimeout(limits.connectMs);
             SSLContext context = SSLContext.getInstance("TLS");
             context.init(
                 new KeyManager[] { identity.get().keyManager() },
@@ -57,7 +58,9 @@ final class PinnedTls {
             SSLSocket socket = (SSLSocket) context
                 .getSocketFactory()
                 .createSocket(plain, plain.getInetAddress().getHostAddress(), plain.getPort(), true);
-            socket.startHandshake();
+            try (Deadline whole = new Deadline(plain, limits.exchangeMs)) {
+                socket.startHandshake();
+            }
             return socket;
         } catch (IOException e) {
             Dialer.closeQuietly(plain);

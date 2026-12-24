@@ -107,12 +107,13 @@ final class RemoteLink implements TvLink {
                 change(new TvState(state.power(), state.app(), percent));
             }
         } else if ((part = message.message(20)) != null) {
-            Proto.Message app = part.message(1);
-            if (app != null && !app.text(12).isEmpty() && !app.text(12).equals(state.app())) {
+            Proto.Message about = part.message(1);
+            String app = about == null ? "" : cut(about.text(12));
+            if (!app.isEmpty() && !app.equals(state.app())) {
                 if (state.app() != null) {
                     entry.reset();
                 }
-                change(new TvState(state.power(), app.text(12), state.volume()));
+                change(new TvState(state.power(), app, state.volume()));
             }
             field(part.message(2));
         } else if ((part = message.message(22)) != null) {
@@ -121,6 +122,10 @@ final class RemoteLink implements TvLink {
             imeCounter = part.number(1, 0);
             fieldCounter = part.number(2, 0);
         }
+    }
+
+    private String cut(String app) {
+        return app.length() <= limits.appMax ? app : app.substring(0, limits.appMax);
     }
 
     private void field(Proto.Message field) {

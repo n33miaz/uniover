@@ -8,7 +8,8 @@ import javax.security.auth.x500.X500Principal;
 /** The name and hardware address an Android TV writes in its certificate: {@code atvremote/../../<name>/<address>}. */
 record TvCertificate(String name, String mac) {
 
-    private static final Pattern COMMON_NAME = Pattern.compile("(?:^|,)CN=((?:[^,\\\\]|\\\\.)*)");
+    /** Possessive: a repeated group that can go back uses the stack once per character, and the TV chooses the length. */
+    private static final Pattern COMMON_NAME = Pattern.compile("(?:^|,)CN=((?:[^,\\\\]|\\\\.)*+)");
     private static final Pattern MAC = Pattern.compile("([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}");
 
     static TvCertificate of(X509Certificate certificate) {

@@ -40,6 +40,10 @@ final class FakeAndroidTv implements AutoCloseable {
     final List<SSLSocket> sessions = new CopyOnWriteArrayList<>();
     volatile boolean on = true;
     volatile boolean silent;
+    /** How long the pairing port waits before its side of the handshake. */
+    volatile long handshakeDelayMs;
+    /** The pause after each byte of a pairing answer; 0 sends it whole. */
+    volatile long byteGapMs;
     private final SSLServerSocket pairing;
     private final SSLServerSocket remote;
 
@@ -140,25 +144,38 @@ final class FakeAndroidTv implements AutoCloseable {
         thread.start();
     }
 
+    private void answer(OutputStream out, String hex) throws IOException {
+        byte[] bytes = ProtoTest.bytes(hex);
+        if (byteGapMs == 0) {
+            out.write(bytes);
+            return;
+        }
+        for (byte part : bytes) {
+            out.write(part);
+            pause(byteGapMs);
+        }
+    }
+
     private void pair(SSLSocket socket) throws Exception {
+        pause(handshakeDelayMs);
         socket.startHandshake();
         InputStream in = socket.getInputStream();
         OutputStream out = socket.getOutputStream();
         X509Certificate client = (X509Certificate) socket.getSession().getPeerCertificates()[0];
         received.add("pair:" + Proto.read(in).message(10).text(2));
-        out.write(ProtoTest.bytes("07080210c8015a00"));
+        answer(out, "07080210c8015a00");
         Proto.read(in);
-        out.write(ProtoTest.bytes("08080210c801a20100"));
+        answer(out, "08080210c801a20100");
         Proto.read(in);
         byte[] nonce = new byte[2];
         new SecureRandom().nextBytes(nonce);
         byte[] expected = secret(client, identity.certificate(), nonce);
-        out.write(ProtoTest.bytes("08080210c801fa0100"));
+        answer(out, "08080210c801fa0100");
         codes.add(ProtoTest.hex(new byte[] { expected[0], nonce[0], nonce[1] }).toUpperCase());
         byte[] answer = Proto.read(in).message(40).bytes(1);
         if (MessageDigest.isEqual(expected, answer)) {
             paired.add(PinnedTls.fingerprint(client));
-            out.write(ProtoTest.bytes("0b080210c801ca02030a0101"));
+            answer(out, "0b080210c801ca02030a0101");
         } else {
             out.write(ProtoTest.bytes("050802109203"));
         }
