@@ -43,7 +43,7 @@ final class FakeSamsungTv implements AutoCloseable {
     static final String DEVICE = "0a1b2c3d-0000-4000-8000-000000000001";
     static final String DUID = "\"duid\":\"uuid:" + DEVICE + "\",";
     static final String VOLUME_PATH = "/upnp/control/RenderingControl1";
-    private static final char[] PASSWORD = "not-a-secret".toCharArray();
+    static final char[] PASSWORD = "not-a-secret".toCharArray();
 
     /** What happens when a connection has no token this TV knows. */
     volatile Allow allow = Allow.ACCEPT;
