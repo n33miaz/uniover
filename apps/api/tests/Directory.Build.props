@@ -8,4 +8,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)TestProcessErrorMode.cs" Link="TestProcessErrorMode.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <!-- Relógio falso único, só nos projetos que o usam (em todos geraria código sem uso). -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'UniOver.IntegrationTests' Or '$(MSBuildProjectName)' == 'UniOver.Modules.Devices.Tests' Or '$(MSBuildProjectName)' == 'UniOver.Modules.Training.Tests' Or '$(MSBuildProjectName)' == 'UniOver.Modules.Tv.Tests'">
+    <Compile Include="$(MSBuildThisFileDirectory)FakeTimeProvider.cs" Link="FakeTimeProvider.cs" />
+    <Using Include="UniOver.Tests.Support" />
+  </ItemGroup>
 </Project>

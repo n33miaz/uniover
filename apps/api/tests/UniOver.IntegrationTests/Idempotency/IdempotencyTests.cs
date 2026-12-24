@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.IntegrationTests.Messaging;
 
 namespace UniOver.IntegrationTests.Idempotency;
 

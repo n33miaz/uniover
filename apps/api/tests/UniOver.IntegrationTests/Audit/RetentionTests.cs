@@ -5,7 +5,6 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.IntegrationTests.Messaging;
 using static UniOver.IntegrationTests.Audit.AuditKit;
 
 namespace UniOver.IntegrationTests.Audit;

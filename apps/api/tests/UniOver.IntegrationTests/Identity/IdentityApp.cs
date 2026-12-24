@@ -19,7 +19,6 @@ using Npgsql;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.IntegrationTests.Messaging;
 using UniOver.Modules.Identity.Bootstrap;
 using UniOver.Modules.Identity.Persistence;
 
