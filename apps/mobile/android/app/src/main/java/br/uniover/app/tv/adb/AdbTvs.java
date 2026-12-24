@@ -14,6 +14,7 @@ import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
@@ -30,6 +31,12 @@ public final class AdbTvs {
     /** The serial of the TV that accepted this phone, in {@link PairedTv#data}. */
     static final String SERIAL = "adbSerial";
     private static final int PORT = 5555;
+    /**
+     * A TV lets the connection in as soon as the person accepts, and writes the key on its disk on its own. These are the
+     * times the agent gives to a connection that is still settling.
+     */
+    private static final long KEPT_WAIT_MS = 3_000;
+    private static final long KEPT_PROBE_MS = 500;
     private static final String READ_SERIAL = "getprop ro.serialno";
     private static final String QUERY =
         "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.";
@@ -103,8 +110,24 @@ public final class AdbTvs {
         question.refuseCancelled();
         refuseWithout(session);
         connect(tv, question).close();
+        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(KEPT_WAIT_MS);
+        while (true) {
+            try {
+                prove(tv, question, session);
+                return;
+            } catch (TvError e) {
+                if (!TvError.ADB_UNAUTHORIZED.equals(e.code) || System.nanoTime() > until) {
+                    throw e;
+                }
+            }
+            AdbTools.pause(KEPT_PROBE_MS);
+            question.refuseCancelled();
+        }
+    }
+
+    /** A TV may accept for one time only: a new connection, by the signature alone, proves that it kept the key. */
+    private void prove(PairedTv tv, TvQuestion question, BooleanSupplier session) throws TvError {
         synchronized (turn) {
-            // A TV may accept for one time only: a new connection, by the signature alone, proves that it kept the key.
             try (AdbWire wire = connect(tv, null)) {
                 String serial = AdbText.serial(wire.shell(READ_SERIAL));
                 if (serial == null) {

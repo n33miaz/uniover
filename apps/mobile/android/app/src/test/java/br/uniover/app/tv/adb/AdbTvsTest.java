@@ -123,6 +123,29 @@ public class AdbTvsTest {
     }
 
     @Test
+    public void aTvThatWritesTheKeyALittleLaterIsAskedOnlyOnce() throws Exception {
+        adbd.keepsAfterMs = 700;
+        ask();
+        assertTrue(allowed());
+        assertEquals("the wait never shows the notice again", 1, adbd.notices.get());
+    }
+
+    @Test
+    public void leavingThePageEndsTheWaitForTheKey() throws Exception {
+        adbd.person = FakeAdbd.Person.ALLOWS_ONCE;
+        TvQuestion question = question();
+        CompletableFuture<String> answer = CompletableFuture.supplyAsync(() ->
+            code(() -> adb.ask(tv, question, () -> true))
+        );
+        while (adbd.connections.get() < 2) {
+            Thread.sleep(10);
+        }
+        question.cancel();
+        assertEquals(TvError.CANCELLED, answer.get(5, TimeUnit.SECONDS));
+        assertFalse(allowed());
+    }
+
+    @Test
     public void aKeyRefusedTwiceIsNotOfferedAgain() throws Exception {
         adbd.person = FakeAdbd.Person.REFUSES;
         assertEquals(TvError.ADB_UNAUTHORIZED, code(this::ask));

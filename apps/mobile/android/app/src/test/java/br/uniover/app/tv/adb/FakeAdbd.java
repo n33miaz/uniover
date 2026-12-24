@@ -69,6 +69,8 @@ public final class FakeAdbd implements AutoCloseable {
     /** How many times the notice appeared. */
     public final AtomicInteger notices = new AtomicInteger();
     public volatile Person person = Person.ALLOWS;
+    /** The TV lets the connection in at once and writes the key on its disk this much later. */
+    public volatile long keepsAfterMs;
     /** The bytes of one piece of output. */
     public volatile int piece = 4_096;
     /** This command never ends its output. */
@@ -211,7 +213,14 @@ public final class FakeAdbd implements AutoCloseable {
                 BigInteger key = modulus(answer.data());
                 switch (person) {
                     case ALLOWS -> {
-                        keys.add(key);
+                        if (keepsAfterMs == 0) {
+                            keys.add(key);
+                        } else {
+                            thread(() -> {
+                                Thread.sleep(keepsAfterMs);
+                                keys.add(key);
+                            });
+                        }
                         return true;
                     }
                     case ALLOWS_ONCE -> {
