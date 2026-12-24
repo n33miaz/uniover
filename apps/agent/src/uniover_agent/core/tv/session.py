@@ -41,6 +41,7 @@ from uniover_agent.core.tv.presence import (
     TvProbeResult,
     mode_presence,
 )
+from uniover_agent.core.tv.session_channels import SessionChannels
 from uniover_agent.core.tv.session_types import (
     TV_NOT_PAIRED,
     TV_PERMISSION_NEEDED,
@@ -48,7 +49,6 @@ from uniover_agent.core.tv.session_types import (
     PowerOffResult,
     SessionState,
     TvSessionError,
-    _Registered,
     _SleepScreen,
 )
 from uniover_agent.core.tv.session_wake import NetworkWake
@@ -182,7 +182,6 @@ class TvSessionManager:
         self._certificate_refusals = 0
         self._last_certificate_refusal_at: float | None = None
         self._warm_timeout_seconds = warm_timeout_seconds
-        self._disconnect_timeout_seconds = disconnect_timeout_seconds
         # O aviso de energia só vale na conexão que o recebeu: o contador sobe a cada abertura e
         # um aviso de sessão antiga nunca autoriza uma tecla que pode religar a TV.
         self._connection_generation = 0
@@ -196,7 +195,9 @@ class TvSessionManager:
         self._last_summary: float | None = None
         self._volume_dirty = False
         self._volume_task: asyncio.Task[None] | None = None
-        self._channels: list[_Registered] = [_Registered(remote, required=True)]
+        self._channels = SessionChannels(
+            remote, disconnect_timeout_seconds=disconnect_timeout_seconds
+        )
         self._state = SessionState.HIBERNATING
         # Sem pareamento nenhum não há sessão dormindo: o app já nasce oferecendo parear.
         self._connection: Connection = "hibernating" if paired else "not_paired"
@@ -416,9 +417,7 @@ class TvSessionManager:
         Canal opcional que falha ao abrir só vai para o log: o controle por teclas segue. Um canal
         adiado é fechado junto com a sessão, mas sua própria operação o abre quando precisar.
         """
-        if required and not connect_on_warm:
-            raise ValueError("canal obrigatório precisa abrir junto com a sessão")
-        self._channels.append(_Registered(channel, required, connect_on_warm))
+        self._channels.add(channel, required=required, connect_on_warm=connect_on_warm)
 
     def set_volume_reader(self, reader: Callable[[], Awaitable[int | None]] | None) -> None:
         """Liga a leitura de volume depois da criação (a Android a lê pelo ADB em segundo plano)."""
@@ -805,7 +804,7 @@ class TvSessionManager:
             if self._state is not SessionState.REPAIRING:
                 self._state = SessionState.HIBERNATING
             try:
-                await self._close_channels()
+                await self._channels.close()
             finally:
                 if self._state is not SessionState.REPAIRING:
                     self._set_connection("hibernating")
@@ -856,7 +855,7 @@ class TvSessionManager:
             generation = self._connection_generation
             self._state = SessionState.HIBERNATING
             try:
-                await self._close_channels()
+                await self._channels.close()
             finally:
                 if self._state is not SessionState.REPAIRING:
                     self._kept_mode = self._session_power_mode(generation)
@@ -889,7 +888,7 @@ class TvSessionManager:
             await asyncio.gather(*tasks, return_exceptions=True)
             async with self._lock:
                 try:
-                    await self._close_channels()
+                    await self._channels.close()
                 finally:
                     # Também no cancelamento: um canal meio fechado não pode seguir como quente.
                     if self._state is not SessionState.REPAIRING:
@@ -957,9 +956,7 @@ class TvSessionManager:
         return self._clock.monotonic() - self._last_activity >= self._hibernate_seconds
 
     def _is_hot(self) -> bool:
-        return self._state is SessionState.HOT and all(
-            reg.channel.connected for reg in self._channels if reg.required
-        )
+        return self._state is SessionState.HOT and self._channels.connected
 
     def _raise_if_repairing(self) -> None:
         if self._state is SessionState.REPAIRING:
@@ -1031,7 +1028,7 @@ class TvSessionManager:
             except BaseException:
                 # Cancelamento ou erro inesperado no meio do aquecimento: não deixa `WARMING` preso.
                 if self._state is SessionState.WARMING:
-                    await asyncio.shield(self._close_channels())
+                    await asyncio.shield(self._channels.close())
                     self._state = SessionState.HIBERNATING
                     self._set_connection("disconnected", probed=timed_out)
                 raise
@@ -1105,7 +1102,7 @@ class TvSessionManager:
                 break
         if self._state is SessionState.REPAIRING:
             # O vigia assumiu durante a abertura: não se mantém uma sessão que ele vai refazer.
-            await self._close_channels()
+            await self._channels.close()
             self._raise_if_repairing()
         elapsed = self._clock.monotonic() - started
         self.warmups.append(elapsed)
@@ -1208,23 +1205,10 @@ class TvSessionManager:
                 callback()
             except Exception:
                 _log.exception("falha no aviso de abertura da sessão da TV")
-        opened: list[TvChannel] = []
-        for reg in self._channels:
-            if not reg.connect_on_warm:
-                continue
-            try:
-                await reg.channel.connect()
-            except TvChannelError as exc:
-                if reg.required:
-                    for channel in opened:
-                        await self._safe_disconnect(channel)
-                    raise
-                _log.warning("canal opcional da TV indisponível: %s", exc)
-            else:
-                opened.append(reg.channel)
+        await self._channels.open()
 
     async def _give_up(self, code: str, message: str) -> NoReturn:
-        await self._close_channels()
+        await self._channels.close()
         if self._state is not SessionState.REPAIRING:
             self._state = SessionState.HIBERNATING
             self._set_connection(
@@ -1243,21 +1227,6 @@ class TvSessionManager:
         }
         hint = hints.get(code, "a TV não respondeu ao controle remoto")
         raise TvSessionError(code, hint)
-
-    async def _close_channels(self) -> None:
-        for reg in self._channels:
-            await self._safe_disconnect(reg.channel)
-
-    async def _safe_disconnect(self, channel: TvChannel) -> None:
-        try:
-            await asyncio.wait_for(channel.disconnect(), self._disconnect_timeout_seconds)
-        except TimeoutError:
-            _log.warning("fechar canal da TV passou do tempo maximo")
-        except TvChannelError as exc:
-            _log.warning("falha ao fechar canal da TV: %s", exc)
-        except OSError as exc:
-            # Só o tipo: a mensagem do sistema pode trazer o endereço da TV.
-            _log.warning("falha ao fechar canal da TV: %s", type(exc).__name__)
 
     def _signal_wanted_unreachable(self) -> None:
         for callback in self._wanted_unreachable:
@@ -1293,7 +1262,7 @@ class TvSessionManager:
             # Ninguém usa há tempo demais: dormir sai mais barato do que reabrir para nada.
             async with self._lock:
                 if self._state is SessionState.HIBERNATING:
-                    await self._close_channels()
+                    await self._channels.close()
                     self._set_connection("hibernating")
             return
         if self._reopened_unattended:
@@ -1303,7 +1272,7 @@ class TvSessionManager:
             _log.info("a TV derrubou de novo a sessão reaberta sozinha; espero o próximo uso")
             async with self._lock:
                 if self._state is SessionState.HIBERNATING:
-                    await self._close_channels()
+                    await self._channels.close()
             return
         try:
             await self._ensure_hot(interactive=False)
