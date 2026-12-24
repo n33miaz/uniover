@@ -20,7 +20,7 @@ import secrets
 import shutil
 from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import Any, Final
 
 from uniover_agent.adapters.presence_elevation import is_link
@@ -141,8 +141,8 @@ def _relative(base: Path, text: object) -> Path | None:
     if not isinstance(text, str) or not text or len(text) > _MAX_PATH_CHARS:
         return None
     windows = PureWindowsPath(text)
-    posix = PurePosixPath(text)
-    if windows.is_absolute() or windows.drive or posix.is_absolute() or ".." in windows.parts:
+    # An anchor (drive or leading separator) would replace `base`; no parts (`.`) would name it.
+    if windows.anchor or not windows.parts or ".." in windows.parts:
         return None
     # Sem `..` nem raiz, a junção cai dentro da pasta da instalação por construção.
     return base.joinpath(*windows.parts)
@@ -233,8 +233,12 @@ def write(base: Path, pointer: Pointer) -> None:
 
 
 def switch_to(base: Path, target: Slot) -> Pointer:
-    """A versão em uso passa a ser `target`; a que estava vira a anterior (para voltar atrás)."""
-    pointer = Pointer(target, resolve(base).current, explicit=True)
+    """A versão em uso passa a ser `target`; a que estava vira a anterior (para voltar atrás).
+
+    Switching to the folders already in use keeps the previous one, so the way back survives."""
+    before = resolve(base)
+    in_use = (target.app, target.venv) == (before.current.app, before.current.venv)
+    pointer = Pointer(target, before.previous if in_use else before.current, explicit=True)
     write(base, pointer)
     return pointer
 
