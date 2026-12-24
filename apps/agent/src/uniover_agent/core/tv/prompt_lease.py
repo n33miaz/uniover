@@ -37,6 +37,9 @@ PERMISSION_SCREEN_MESSAGE: Final = (
 # De quanto em quanto o relógio da validade confere (uma concessão nova pode vencer antes).
 EXPIRY_SLICE_SECONDS: Final = 1.0
 CLOSED_IDS_KEPT: Final = 64
+# Quanto se espera a conexão pendente fechar quando a tela de espera acaba. Uma TV que não responde
+# nem ao fechamento não segura o canal: o toque seguinte precisa dele livre.
+STOP_SECONDS: Final = 3.0
 
 
 class PermissionScreenRequired(Exception):  # noqa: N818
@@ -56,6 +59,8 @@ class PromptLeases:
         self._max = max_seconds
         self._sleep = sleep
         self._deadlines: dict[str, float] = {}
+        # Quando cada tela abriu, só para o registro dizer quanto tempo ela ficou.
+        self._opened: dict[str, float] = {}
         # Ids já encerrados: uma renovação que chega depois do fim não reabre a tela.
         self._closed: deque[str] = deque(maxlen=CLOSED_IDS_KEPT)
         self._on_end: list[Callable[[], None]] = []
@@ -71,10 +76,14 @@ class PromptLeases:
         if seconds <= 0:
             self._closed.append(lease_id)
             if self._deadlines.pop(lease_id, None) is not None:
+                self._log_end(lease_id, "fechada")
                 self._ended_if_none()
             return
         if lease_id in self._closed:
             return
+        if lease_id not in self._deadlines:
+            self._opened[lease_id] = self._monotonic()
+            _log.info("pedido de permissão da TV: tela de espera aberta no celular")
         self._deadlines[lease_id] = self._monotonic() + min(seconds, self._max)
         self._wake.set()
 
@@ -83,8 +92,13 @@ class PromptLeases:
         gone = [key for key, deadline in self._deadlines.items() if deadline <= now]
         for key in gone:
             del self._deadlines[key]
+            self._log_end(key, "venceu sem renovação")
         if gone:
             self._ended_if_none()
+
+    def _log_end(self, lease_id: str, how: str) -> None:
+        seconds = self._monotonic() - self._opened.pop(lease_id, self._monotonic())
+        _log.info("pedido de permissão da TV: tela de espera %s depois de %.0f s", how, seconds)
 
     def on_end(self, callback: Callable[[], None]) -> Callable[[], None]:
         """Chama `callback` quando a última concessão acaba (fechada ou vencida); devolve o
@@ -121,7 +135,8 @@ class PromptGuard:
     """A única porta para abrir o que pode fazer a TV mostrar um aviso.
 
     `under_lease` só roda com uma concessão viva e, quando ela acaba, chama `stop` (fecha a
-    conexão pendente) e levanta `PermissionScreenRequired`. `at_terminal` é a exceção declarada:
+    conexão pendente) e levanta `PermissionScreenRequired`, no máximo `STOP_SECONDS` depois, também
+    com uma conexão que não se solta. `at_terminal` é a exceção declarada:
     a pessoa digitando no terminal do PC (`tv-pair` da Android TV sem `--code-on-phone`).
     """
 
@@ -161,8 +176,7 @@ class PromptGuard:
             if task.done():
                 result: _T = task.result()
                 return result
-            await self._stop(stop)
-            await asyncio.gather(task, return_exceptions=True)
+            await self._let_go(task, stop)
             raise PermissionScreenRequired
         except asyncio.CancelledError:
             await self._stop(stop)
@@ -172,6 +186,21 @@ class PromptGuard:
         finally:
             remove()
             ended.cancel()
+
+    async def _let_go(
+        self, task: asyncio.Future[_T], stop: Callable[[], Awaitable[None] | None]
+    ) -> None:
+        """Fecha a conexão pendente e espera quem a usava; o que passar do prazo é cancelado."""
+        stopping = asyncio.ensure_future(self._stop(stop))
+        both: set[asyncio.Future[Any]] = {task, stopping}
+        try:
+            _, late = await asyncio.wait(both, timeout=STOP_SECONDS)
+            if late:
+                _log.warning("a conexão pendente da TV não fechou a tempo; larguei a espera")
+        finally:
+            for pending in both:
+                pending.cancel()  # sem efeito em quem já terminou
+            await asyncio.gather(*both, return_exceptions=True)
 
     @staticmethod
     async def _stop(stop: Callable[[], Awaitable[None] | None]) -> None:
@@ -193,9 +222,12 @@ def tv_permission_lease_handler(
     """`tv.permission.lease.v1`: o celular está (ou saiu) da tela de espera. Sem resposta.
 
     Como a presença, uma concessão entregue com atraso não conta: ela seria o aval de uma tela
-    que talvez já tenha fechado."""
+    que talvez já tenha fechado. O registro diz isso uma vez por tela: sem a concessão a TV não
+    mostra aviso nenhum, e a diferença de tempo aponta o relógio deste PC ou a entrega."""
+    refused: str | None = None
 
     async def handle(command: Command) -> CommandResult:
+        nonlocal refused
         lease_id = command.body.get("leaseId")
         seconds = command.body.get("seconds")
         if not isinstance(lease_id, str) or isinstance(seconds, bool):
@@ -205,6 +237,11 @@ def tv_permission_lease_handler(
         age = _age_seconds(command.sent_at, now())
         if seconds == 0 or age is None or -max_skew_seconds <= age <= max_age_seconds:
             leases.grant(lease_id, seconds)
+        elif lease_id != refused:
+            refused = lease_id
+            _log.warning(
+                "pedido de permissão da TV não aceito: a hora dele difere %.0f s da deste PC", age
+            )
         return CommandResult(command.id, ResultStatus.OK)
 
     return handle

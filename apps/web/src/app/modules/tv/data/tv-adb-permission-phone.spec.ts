@@ -111,6 +111,24 @@ describe('TvAdbPermission with a TV the phone carries', () => {
     expect(plugin.allowAdb).toHaveBeenCalledTimes(1);
   });
 
+  it('a TV that never answers the phone ends the request, and the next tap asks again', async () => {
+    vi.useFakeTimers();
+    try {
+      void permission.askNow();
+      await vi.advanceTimersByTimeAsync(46_000);
+      expect(permission.phase()).toBe('unreachable');
+      expect(permission.sheetOpen()).toBe(true);
+      expect(plugin.cancelAdb).toHaveBeenCalledExactlyOnceWith({ id: 'n1' });
+      expect(permission.heldByPhone('missing')).toBe(false);
+      void permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(plugin.allowAdb).toHaveBeenCalledTimes(2);
+      permission.reset();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('gives the request up when the person leaves, and says nothing after it', async () => {
     const asked = permission.askNow();
     await settle();

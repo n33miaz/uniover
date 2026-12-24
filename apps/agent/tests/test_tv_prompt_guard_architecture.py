@@ -33,7 +33,7 @@ ALLOWED: dict[str, frozenset[tuple[str, str]]] = {
     ADB_CONNECT: frozenset({("adapters/tv_adb.py", "AdbTv._handshake_locked")}),
 }
 
-SAMSUNG_BUILDERS = {"_SamsungTvWs", "SamsungTVWS"}
+SAMSUNG_BUILDERS = {"_PairingWs", "_SamsungTvWs", "SamsungTVWS"}
 
 
 class _Scanner(ast.NodeVisitor):

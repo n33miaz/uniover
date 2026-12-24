@@ -1,11 +1,10 @@
 import { Component, DestroyRef, computed, effect, inject, untracked } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
 import { TvAdbPermission } from '../data/tv-adb-permission';
+import { adbEndDetail, adbEndLabel } from '../data/tv-adb-permission-texts';
 import { NoticeClaim, TvNoticeBoard } from '../data/tv-notice-board';
 import {
-  NoticeLabelId,
   adbClearedDetail,
-  adbDetail,
   adbDoneDetail,
   adbWaitingDetail,
   noticeButton,
@@ -19,7 +18,8 @@ import { TvNoticeLine } from '../tv-page.notice';
  * pedido que mostra a pergunta na TV, e "Marque Sempre permitir" enquanto ela está lá, também quando foi um caminho
  * automático que a abriu. O "x" ("Agora não") cala o aviso por um dia. Nada disso bloqueia o controle nem rouba o foco.
  *
- * Só a dúvida "é a mesma TV?" precisa de uma escolha, e continua uma folha própria (também sem bloquear). A lógica toda é de
+ * A dúvida "é a mesma TV?" precisa de uma escolha, e o que se ajusta no menu da TV (ela não mostrou o pedido, ou o recusou)
+ * precisa ser lido inteiro: esses têm uma folha própria (também sem bloquear). A lógica toda é de
  * `TvAdbPermission`; o que o agente e o celular contam no estado entra aqui, porque só este controle recebe o fluxo da TV.
  * Quando o celular leva a TV e ela ainda não o aceitou, o mesmo aviso oferece o pedido, com ou sem computador. Numa tela que
  * não desenha a linha de aviso (TV Livre), este componente a desenha.
@@ -36,6 +36,7 @@ export class AdbPermissionNotice {
   private readonly access = inject(TvAccess);
   protected readonly board = inject(TvNoticeBoard);
   protected readonly doneText = adbDoneDetail();
+  protected readonly endText = computed(() => adbEndDetail(this.permission.phase()));
   /** A pergunta sobre a mesma TV está aberta e é a vez dela. */
   protected readonly dialogShows = this.board.claim('permission-sheet', () => this.sheetClaim());
   protected readonly dialogOpen = computed(() => this.sheetClaim() === 'dialog');
@@ -46,7 +47,8 @@ export class AdbPermissionNotice {
     if (phase === 'confirmsame' || (phase === 'notfound' && this.permission.canRebind())) {
       return 'dialog';
     }
-    const detail = adbDetail(phase);
+    if (phase === 'noprompt' || phase === 'refused') return 'dialog';
+    const detail = adbEndDetail(phase);
     if (phase === 'asking') {
       return { level: 'action', label: noticeLabel('always'), detail, busy: true };
     }
@@ -54,11 +56,10 @@ export class AdbPermissionNotice {
     if (phase === 'notfound') {
       return { level: 'action', label: noticeLabel('owner'), detail, dismiss };
     }
-    const broken = phase === 'unreachable' || phase === 'failed';
-    const label: NoticeLabelId = broken ? 'failed' : 'accept';
+    const broken = phase === 'noanswer' || phase === 'unreachable' || phase === 'failed';
     return {
       level: 'action',
-      label: noticeLabel(label),
+      label: adbEndLabel(phase),
       detail,
       button: {
         text: noticeButton(broken ? 'retry' : 'ask'),

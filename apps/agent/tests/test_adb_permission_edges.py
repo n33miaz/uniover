@@ -29,7 +29,8 @@ def test_first_report_with_empty_reason_is_logged_without_a_recorder(
     [record] = caplog.records
     assert record.name == LOGGER_NAME
     assert record.levelno == logging.INFO
-    assert record.args == ("pending: ",)
+    assert "Android TV" in record.getMessage()
+    assert "pending" in record.getMessage()
 
 
 def test_report_with_only_a_different_detail_is_suppressed(
@@ -103,3 +104,26 @@ def test_unknown_permission_state_does_not_replace_the_last_valid_report() -> No
     assert tracker.reason == "accepted"
     recorder.assert_not_called()
     listener.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("state", "reason", "expected"),
+    [("granted", "accepted", "aceito"), ("missing", "prompt_expired", "sem aceite")],
+)
+def test_each_step_of_a_request_is_one_line_with_the_make_and_the_time(
+    caplog: pytest.LogCaptureFixture, state: AdbPermissionState, reason: str, expected: str
+) -> None:
+    now = [100.0]
+    tracker = AdbPermissionTracker(monotonic=lambda: now[0])
+    with caplog.at_level(logging.INFO, logger=LOGGER_NAME):
+        tracker.report("pending", "prompt_on_tv")
+        now[0] += 12
+        tracker.report(state, reason)
+        tracker.report("missing", "tv_refused")  # no prompt before it: no time to tell
+
+    sent, answer, later = [record.getMessage() for record in caplog.records]
+    assert "Android TV" in sent
+    assert "aviso enviado" in sent
+    assert expected in answer
+    assert "12 s" in answer
+    assert " s)" not in later

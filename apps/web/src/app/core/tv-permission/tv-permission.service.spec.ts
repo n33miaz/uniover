@@ -127,11 +127,12 @@ describe('TvPermissionService', () => {
   });
 
   it.each([
-    ['agent-offline', 503, {}, 'unreachable'],
-    ['agent-timeout', 504, {}, 'unreachable'],
+    ['agent-offline', 503, {}, 'noanswer'],
+    ['agent-timeout', 504, {}, 'noanswer'],
     ['command-failed', 502, { agentError: 'tv_unreachable' }, 'unreachable'],
-    ['command-failed', 502, { agentError: 'permission_in_progress' }, 'busy'],
     ['permission-unsupported', 409, {}, 'unsupported'],
+    ['command-failed', 502, { agentError: 'permission_in_progress' }, 'busy'],
+    ['command-failed', 502, { agentError: 'permission_screen_required' }, 'noscreen'],
     ['command-failed', 502, { agentError: 'outro' }, 'failed'],
     ['', 500, {}, 'failed'],
   ])('maps %s (%d) to %s', async (kind, status, extra, expected) => {
@@ -146,11 +147,11 @@ describe('TvPermissionService', () => {
     expect(await ask).toBe(expected);
   });
 
-  it('a network failure while asking is a failure, not a thrown error', async () => {
+  it('a network failure while asking means the server did not answer, and is not thrown', async () => {
     create();
     const ask = service.ask('tv-2');
     http.expectOne('/api/v1/tv/permission/request?tvId=tv-2').error(new ProgressEvent('error'));
-    expect(await ask).toBe('failed');
+    expect(await ask).toBe('noanswer');
   });
 
   it('waits for the accept by polling until the TV no longer needs it', async () => {
@@ -183,5 +184,33 @@ describe('TvPermissionService', () => {
     http.expectOne('/api/v1/tv/permission').error(new ProgressEvent('error'));
     // Sem leitura, continua esperando em vez de dar por concedido.
     expect(await failing).toBe(true);
+  });
+
+  it('a request the server never answers ends inside a limit', async () => {
+    vi.useFakeTimers();
+    create();
+    const ended = vi.fn();
+    void service.ask('tv-2').then(ended);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(ended).toHaveBeenCalledExactlyOnceWith('noanswer');
+    http.match(() => true);
+  });
+
+  it('a reading that never answers, or fails, does not hold the wait beyond its limit', async () => {
+    vi.useFakeTimers();
+    create();
+    const ended = vi.fn();
+    void service.waitForGrant(() => new Promise<boolean>(() => undefined)).then(ended);
+    await vi.advanceTimersByTimeAsync(80_000);
+    expect(ended).toHaveBeenCalledExactlyOnceWith(false);
+
+    let calls = 0;
+    const flaky = async () => {
+      if (++calls === 1) throw new Error('sem rede');
+      return false;
+    };
+    const granted = service.waitForGrant(flaky);
+    await vi.advanceTimersByTimeAsync(7000);
+    await expect(granted).resolves.toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, Injector, computed, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { TimeoutError, firstValueFrom, timeout } from 'rxjs';
 import { problemOf } from '../auth/api-problem';
 import { APP_CONFIG } from '../config/app-config';
 
@@ -12,6 +12,10 @@ export const TV_PERMISSION_DISMISSED_KEY = 'uniover.tv-permission.dismissed';
 /** Intervalo e limite da espera pelo aceite na TV (o aviso da TV some depois de ~1 min sem resposta). */
 export const GRANT_POLL_MS = 3000;
 export const GRANT_TIMEOUT_MS = 70_000;
+/** Uma leitura do aceite que não volta neste tempo vale como "ainda não": a próxima confere de novo. */
+export const GRANT_READ_MS = 8000;
+/** O computador da TV confirma o pedido em até 12 s: passado isto, ninguém vai responder. */
+export const ASK_ANSWER_MS = 18_000;
 
 /** Uma TV da conta que ainda precisa do "Permitir" na tela dela. */
 export interface PermissionPending {
@@ -22,12 +26,15 @@ export interface PermissionPending {
 /**
  * Como terminou o pedido do aviso:
  * - `asked`: o agente pediu e o aviso está na TV;
- * - `unreachable`: a TV (ou o computador dela) não respondeu;
+ * - `noanswer`: o servidor ou o computador da TV não respondeu;
+ * - `unreachable`: a TV não respondeu ao computador;
  * - `unsupported`: o computador da TV é antigo demais para pedir;
  * - `busy`: o aviso já está na tela da TV;
+ * - `noscreen`: o aval do celular ainda não chegou ao computador, e nada foi pedido à TV;
  * - `failed`: qualquer outra falha.
  */
-export type PermissionAsk = 'asked' | 'unreachable' | 'unsupported' | 'busy' | 'failed';
+export type PermissionAsk =
+  'asked' | 'noanswer' | 'unreachable' | 'unsupported' | 'busy' | 'noscreen' | 'failed';
 
 function readPending(value: unknown): PermissionPending[] {
   const items = (value as { items?: unknown } | null)?.items;
@@ -137,7 +144,9 @@ export class TvPermissionService {
   async ask(tvId: string): Promise<PermissionAsk> {
     try {
       await firstValueFrom(
-        this.http.post<unknown>(`${BASE}/permission/request`, {}, { params: { tvId } }),
+        this.http
+          .post<unknown>(`${BASE}/permission/request`, {}, { params: { tvId } })
+          .pipe(timeout(ASK_ANSWER_MS)),
       );
       return 'asked';
     } catch (error) {
@@ -148,7 +157,7 @@ export class TvPermissionService {
   /**
    * Espera o aceite: confere de tempos em tempos se a TV deixou de precisar. `true` quando ela passou a reconhecer o
    * UniOver; `false` se o tempo acabou (ninguém aceitou na TV) ou se `stop` passou a valer (o aval do celular acabou).
-   * `stillNeeded` diz de onde ler o estado.
+   * `stillNeeded` diz de onde ler o estado; uma leitura que falha ou não volta não estica o prazo.
    */
   async waitForGrant(
     stillNeeded: () => Promise<boolean>,
@@ -161,7 +170,7 @@ export class TvPermissionService {
       while (Date.now() < deadline) {
         await new Promise<void>((resolve) => setTimeout(resolve, interval));
         if (options.stop?.()) return false;
-        if (!(await stillNeeded())) return true;
+        if (!(await readWithin(stillNeeded, deadline - Date.now()))) return true;
       }
       return false;
     } finally {
@@ -170,16 +179,36 @@ export class TvPermissionService {
   }
 }
 
+/** A leitura do aceite, com prazo: sem resposta (ou com falha) a TV ainda precisa dele. */
+async function readWithin(read: () => Promise<boolean>, leftMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(true), Math.min(GRANT_READ_MS, Math.max(leftMs, 1000)));
+  });
+  try {
+    return await Promise.race([read().catch(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function askFailure(error: unknown): PermissionAsk {
+  if (error instanceof TimeoutError) return 'noanswer';
   const problem = problemOf(error);
   if (problem?.kind === 'permission-unsupported') return 'unsupported';
-  if (problem?.kind === 'agent-offline' || problem?.kind === 'agent-timeout') return 'unreachable';
+  if (
+    problem?.isNetwork ||
+    problem?.kind === 'agent-offline' ||
+    problem?.kind === 'agent-timeout'
+  ) {
+    return 'noanswer';
+  }
   const agentError =
     error instanceof HttpErrorResponse && error.error && typeof error.error === 'object'
       ? (error.error as { agentError?: unknown }).agentError
       : null;
   if (agentError === 'tv_unreachable') return 'unreachable';
   if (agentError === 'permission_in_progress') return 'busy';
-  // `permission_screen_required` (sem aval vivo) e qualquer outro código: a folha oferece tentar de novo.
+  if (agentError === 'permission_screen_required') return 'noscreen';
   return 'failed';
 }

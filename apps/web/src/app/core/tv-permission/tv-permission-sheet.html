@@ -32,6 +32,12 @@
           A TV já reconhece o UniOver.
         </p>
       }
+      @case ('noanswer') {
+        <h2 id="tv-permission-title" i18n="@@tv.permission.noanswer.title">O PC Não Respondeu</h2>
+        <p id="tv-permission-text" class="text" role="alert" i18n="@@tv.permission.noanswer.text">
+          O servidor ou o PC da TV não respondeu. Veja se o PC está ligado e tente de novo.
+        </p>
+      }
       @case ('unreachable') {
         <h2 id="tv-permission-title" i18n="@@tv.permission.unreachable.title">
           A TV Não Respondeu
@@ -42,7 +48,7 @@
           role="alert"
           i18n="@@tv.permission.unreachable.text"
         >
-          Ligue a TV e tente de novo.
+          Ela está desligada ou em outra rede. Ligue a TV e tente de novo.
         </p>
       }
       @case ('unsupported') {
@@ -61,7 +67,8 @@
       @case ('timeout') {
         <h2 id="tv-permission-title" i18n="@@tv.permission.timeout.title">Sem Resposta</h2>
         <p id="tv-permission-text" class="text" role="alert" i18n="@@tv.permission.timeout.text">
-          Ninguém aceitou na TV. Tente de novo quando puder.
+          Ninguém aceitou na TV. Se nada apareceu ou ela recusou, abra no menu dela o Gerenciador de
+          Conexão de Dispositivos, permita o UniOver na Lista de Dispositivos e tente de novo.
         </p>
       }
       @case ('failed') {

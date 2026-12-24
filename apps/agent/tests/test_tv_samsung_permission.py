@@ -5,6 +5,7 @@ Nenhum teste abre o cofre real do Windows (o agente instalado usa o mesmo): todo
 """
 
 import asyncio
+import contextlib
 from typing import Any
 
 import pytest
@@ -22,7 +23,11 @@ from uniover_agent.adapters.tv_samsung import (
     _SamsungTvWs,
     is_permission_failure,
 )
-from uniover_agent.adapters.tv_samsung_pairing import SamsungPairingError, pair_samsung_tv
+from uniover_agent.adapters.tv_samsung_pairing import (
+    SamsungPairingError,
+    _pairing_factory,
+    pair_samsung_tv,
+)
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.samsung_tokens import samsung_token_name
 from uniover_agent.composition.tv import (
@@ -316,6 +321,67 @@ async def test_pairing_reports_a_pending_prompt_without_the_token() -> None:
             factory=CountingFactory(client),
         )
     assert "segredo" not in str(caught.value)
+
+
+PAIRING_LOGGER = "uniover_agent.adapters.tv_samsung_pairing"
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (None, "aceito"),
+        (samsung_exceptions.UnauthorizedError({}), "recusado"),
+        (SamsungAwaitingPermission(), "sem aceite"),
+        (samsung_exceptions.ConnectionFailure({"event": "ms.channel.timeOut"}), "sem aceite"),
+        (ConnectionRefusedError(HOST), "sem conexão"),
+    ],
+)
+async def test_a_request_is_logged_from_the_tap_to_the_answer(
+    caplog: pytest.LogCaptureFixture, error: Exception | None, expected: str
+) -> None:
+    client = FakeSamsungClient("guardado") if error is None else DenyingClient(error)
+    with caplog.at_level("INFO", logger=PAIRING_LOGGER):
+        with contextlib.suppress(SamsungPairingError):
+            await pair_samsung_tv(
+                HOST,
+                "UniOver",
+                token="guardado",
+                guard=PromptGuard.at_terminal(),
+                factory=CountingFactory(client),
+            )
+    lines = [record.getMessage() for record in caplog.records]
+    assert len(lines) == 2
+    assert all("Samsung" in line for line in lines)
+    assert "pedido recebido" in lines[0]
+    assert expected in lines[1]
+    assert " s" in lines[1]
+    assert HOST not in caplog.text
+    assert "guardado" not in caplog.text
+
+
+async def test_a_refusal_says_where_to_allow_it_on_the_tv() -> None:
+    client = DenyingClient(samsung_exceptions.UnauthorizedError({}))
+    with pytest.raises(SamsungPairingError, match="Lista de Dispositivos"):
+        await pair_samsung_tv(
+            HOST, "UniOver", guard=PromptGuard.at_terminal(), factory=CountingFactory(client)
+        )
+
+
+def test_the_prompt_is_logged_when_the_tv_answers_the_connection(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    connection = _Socket([websocket.WebSocketTimeoutException()])
+    monkeypatch.setattr(websocket, "create_connection", lambda *_a, **_k: connection)
+    client = _pairing_factory(HOST, None, "UniOver")
+    with (
+        caplog.at_level("INFO", logger=PAIRING_LOGGER),
+        pytest.raises(SamsungAwaitingPermission),
+    ):
+        client.open()
+    [line] = [record.getMessage() for record in caplog.records]
+    assert "Samsung" in line
+    assert "aviso enviado" in line
+    assert HOST not in line
 
 
 # --- a sessão: o código estável e nenhuma insistência -------------------------------------------
