@@ -212,6 +212,23 @@ public sealed class ShoppingEndpointsTests(PostgresFixture postgres)
         await owner.OpenPurchaseAsync();
     }
 
+    [Fact]
+    public async Task OpeningFromTheList_LeavesOutDeletedProducts()
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var owner = new ShoppingClient(app, (await app.LoginAsync()).AccessToken);
+        var milk = await owner.NewProductAsync("Leite");
+        var bread = await owner.NewProductAsync("Pão");
+        await owner.NewListItemAsync(milk);
+        await owner.NewListItemAsync(bread);
+        await ShoppingClient.OkAsync(owner.WriteAsync(HttpMethod.Put, $"/products/{bread}", new() { ["deleted"] = true }));
+
+        await owner.OpenPurchaseAsync();
+
+        var lines = (await owner.ChangesAsync()).Where(x => x.GetProperty("entityType").GetString() == "purchaseItem");
+        lines.Select(x => x.GetProperty("payload").GetProperty("productId").GetGuid()).Should().Equal(milk);
+    }
+
     private static object Operation(string kind, Guid id, object? body, Guid? operationId = null, Guid? purchaseId = null) =>
         new { operationId = operationId ?? Guid.NewGuid(), kind, id, purchaseId, body };
 

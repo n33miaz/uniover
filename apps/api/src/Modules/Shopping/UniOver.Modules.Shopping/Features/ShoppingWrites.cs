@@ -253,7 +253,8 @@ internal static partial class ShoppingWrites
             }
 
             var needed = await db.ListItems.AsNoTracking()
-                .Where(x => x.GroupId == scope.GroupId && x.Needed && x.DeletedAt == null)
+                .Where(x => x.GroupId == scope.GroupId && x.Needed && x.DeletedAt == null
+                    && db.Products.Any(p => p.Id == x.ProductId && p.DeletedAt == null))
                 .OrderBy(x => x.CreatedAt)
                 .ToListAsync(ct);
             foreach (var listItem in needed)
