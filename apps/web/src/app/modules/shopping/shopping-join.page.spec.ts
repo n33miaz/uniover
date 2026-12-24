@@ -78,6 +78,15 @@ describe('ShoppingJoinPage', () => {
     return harness.fixture.nativeElement as HTMLElement;
   }
 
+  async function signInAfterOpening(secret: string): Promise<void> {
+    status = 'anonymous';
+    await open(`/compras/convite#${secret}`);
+    expect(tokens).toEqual([]);
+    expect(url()).toBe('/entrar?next=%2Fcompras%2Fconvite');
+    expect(stored()).toBe(secret);
+    status = 'authenticated';
+  }
+
   const url = () => TestBed.inject(Router).url;
   const stored = () => sessionStorage.getItem(JOIN_SECRET_KEY);
 
@@ -182,16 +191,18 @@ describe('ShoppingJoinPage', () => {
   });
 
   it('back from the login it reads the secret, erases it and then joins', async () => {
-    sessionStorage.setItem(JOIN_SECRET_KEY, SECRET);
-    await open('/compras/convite');
+    await signInAfterOpening(SECRET);
+    await TestBed.inject(Router).navigateByUrl(JOIN_PATH);
+    await settle();
     expect(tokens).toEqual([SECRET]);
     expect(stored()).toBeNull();
     expect(url()).toBe('/compras');
   });
 
   it('a fresh link wins over a secret left in the tab', async () => {
-    sessionStorage.setItem(JOIN_SECRET_KEY, OTHER);
-    await open(`/compras/convite#${SECRET}`);
+    await signInAfterOpening(OTHER);
+    await TestBed.inject(Router).navigateByUrl(`/compras/convite#${SECRET}`);
+    await settle();
     expect(tokens).toEqual([SECRET]);
   });
 
