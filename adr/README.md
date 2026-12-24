@@ -53,14 +53,14 @@ que o código é como é, sem precisar adivinhar.
 | [0035](0035-deploy-continuo-opcional.md) | Deploy contínuo opcional pela `develop` | Proposto |
 | [0036](0036-controle-e-tela-no-desktop-seguro.md) | Controle e tela do PC no desktop seguro (tela de bloqueio, UAC e Ctrl+Alt+Del) | Proposto |
 | [0037](0037-cadeia-curta-na-recuperacao-do-refresh.md) | Cadeia curta de recuperações do refresh | Aceito |
-| [0038](0038-escopo-raiz-nos-apps-dos-modulos.md) | Escopo `/` nos apps instalados dos módulos | Proposto |
+| [0038](0038-escopo-raiz-nos-apps-dos-modulos.md) | Escopo `/` nos apps instalados dos módulos | Aceito |
 | [0039](0039-instalador-guiado-do-windows.md) | Instalador guiado do Windows num único arquivo | Aceito |
-| [0040](0040-trabalhador-de-midia-no-pc.md) | Trabalhador de mídia no PC do dono | Proposto |
+| [0040](0040-trabalhador-de-midia-no-pc.md) | Trabalhador de mídia no PC do dono | Aceito (núcleo e armazenamento implementados na `develop`; ligação da fila ao agente, download e transcrição ainda pendentes) |
 | [0041](0041-confirmacao-para-agir-na-tela-de-bloqueio.md) | Confirmação por passkey para agir na tela de bloqueio | Proposto |
 | [0042](0042-origem-da-trava-e-passkey-das-contas-convidadas.md) | Origem dos valores da trava de tela e passkey das contas convidadas | Proposto |
 | [0043](0043-de-quem-e-a-tv.md) | De quem é a TV | Proposto |
 | [0044](0044-estado-stopped-no-pc-screen-state-v1.md) | Estado `stopped` no `pc.screen.state.v1` sem nova versão | Aceito |
 | [0045](0045-fronteira-da-aprovacao-no-pc.md) | O que a aprovação de aparelho no PC protege | Aceito |
 | [0046](0046-acesso-antes-do-primeiro-logon.md) | Acesso ao PC antes do primeiro logon | Aceito (opção B, desligada por padrão; implementação pendente) |
-| [0047](0047-tv-pelo-proprio-celular.md) | O app controla a TV pelo próprio celular | Proposto (desligamento agendado tratado em 0048) |
-| [0048](0048-desligamento-agendado-pelo-celular.md) | O celular pode guardar o desligamento agendado da TV | Proposto |
+| [0047](0047-tv-pelo-proprio-celular.md) | O app controla a TV pelo próprio celular | Aceito (desligamento agendado tratado em 0048) |
+| [0048](0048-desligamento-agendado-pelo-celular.md) | O celular pode guardar o desligamento agendado da TV | Aceito |

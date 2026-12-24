@@ -1,6 +1,6 @@
 # 0040. Trabalhador de mídia no PC do dono
 
-- **Status:** Proposto
+- **Status:** Aceito (núcleo e armazenamento implementados na `develop`; ligação da fila ao agente, download e transcrição ainda pendentes)
 - **Data:** 20/12/2026
 
 ## Contexto

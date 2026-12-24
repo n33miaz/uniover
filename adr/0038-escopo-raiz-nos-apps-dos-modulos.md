@@ -1,6 +1,6 @@
 # 0038. Escopo `/` nos apps instalados dos módulos
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 14/12/2026
 
 ## Contexto
