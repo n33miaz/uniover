@@ -87,6 +87,20 @@ describe('ShoppingJoinPage', () => {
     status = 'authenticated';
   }
 
+  /** A aba recarregada: um app novo no endereço limpo, só com o que ficou no armazenamento. */
+  function reload(): Promise<HTMLElement> {
+    TestBed.resetTestingModule();
+    return open(JOIN_PATH);
+  }
+
+  function blockStorage(...methods: ('getItem' | 'setItem' | 'removeItem')[]): void {
+    for (const method of methods) {
+      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+        throw new DOMException('blocked', 'SecurityError');
+      });
+    }
+  }
+
   const url = () => TestBed.inject(Router).url;
   const stored = () => sessionStorage.getItem(JOIN_SECRET_KEY);
 
@@ -204,6 +218,50 @@ describe('ShoppingJoinPage', () => {
     await TestBed.inject(Router).navigateByUrl(`/compras/convite#${SECRET}`);
     await settle();
     expect(tokens).toEqual([SECRET]);
+  });
+
+  it('a reload after a network failure joins with the secret kept in the tab', async () => {
+    outcome = networkProblem();
+    await open(`/compras/convite#${SECRET}`);
+    expect(tokens).toEqual([SECRET]);
+    outcome = null;
+    await reload();
+    expect(tokens).toEqual([SECRET, SECRET]);
+    expect(url()).toBe('/compras');
+    expect(stored()).toBeNull();
+  });
+
+  it('a reload while still signed out asks for the login again and keeps the secret', async () => {
+    status = 'anonymous';
+    await open(`/compras/convite#${SECRET}`);
+    await reload();
+    expect(tokens).toEqual([]);
+    expect(url()).toBe('/entrar?next=%2Fcompras%2Fconvite');
+    expect(stored()).toBe(SECRET);
+  });
+
+  it('ignores a secret left in the tab when the storage is blocked', async () => {
+    sessionStorage.setItem(JOIN_SECRET_KEY, SECRET);
+    blockStorage('getItem', 'setItem', 'removeItem');
+    const el = await open(JOIN_PATH);
+    expect(tokens).toEqual([]);
+    expect(url()).toBe(JOIN_PATH);
+    expect(el.textContent).toContain('não vale mais');
+  });
+
+  it('with the storage blocked a signed-out visitor still gets the login with a clean address', async () => {
+    status = 'anonymous';
+    blockStorage('getItem', 'setItem', 'removeItem');
+    await open(`/compras/convite#${SECRET}`);
+    expect(replaced[0]).toBe(JOIN_PATH);
+    expect(url()).toBe('/entrar?next=%2Fcompras%2Fconvite');
+  });
+
+  it('a secret that cannot be erased does not stop the way into Compras', async () => {
+    blockStorage('removeItem');
+    await open(`/compras/convite#${SECRET}`);
+    expect(tokens).toEqual([SECRET]);
+    expect(url()).toBe('/compras');
   });
 
   it('a fragment that is not a secret is dropped from the address and never stored', async () => {
