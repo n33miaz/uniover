@@ -12,15 +12,13 @@ from typing import Any
 
 from uniover_agent.adapters import windows_scheduling
 from uniover_agent.adapters.local_config import update_config
-from uniover_agent.adapters.loop_lag import LagRecorder, LoopLagMonitor
+from uniover_agent.adapters.loop_lag import LagRecorder
 from uniover_agent.adapters.pc_audio import WindowsPcAudio
 from uniover_agent.adapters.pc_clipboard import WindowsPcClipboard
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed, build_peer
 from uniover_agent.adapters.pc_hotspot_windows import WindowsHotspotProbe
 from uniover_agent.adapters.pc_input_thread import (
     ExceptionHandler,
-    MainLoopCaller,
-    MainLoopSender,
     PcInputThread,
 )
 from uniover_agent.adapters.pc_media_session import WindowsPcMediaSession
@@ -35,8 +33,12 @@ from uniover_agent.adapters.pc_windows import (
     read_mouse_settings,
 )
 from uniover_agent.adapters.secure_desktop_client import UnlockSupport
-from uniover_agent.adapters.stall_dump import StallDumper
 from uniover_agent.adapters.system_clock import SystemClock
+from uniover_agent.composition.pc_input_isolation import (
+    InputIsolation,
+    build_input_isolation,
+    hop_to_main,
+)
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.config import Settings, config_path, require_pc_direct_extra_ranges
 from uniover_agent.core import (
@@ -117,7 +119,6 @@ from uniover_agent.ports import (
     Transport,
     TransportError,
 )
-from uniover_agent.ports.diagnostics import Severity
 from uniover_agent.ports.pc import PcUnsupported, PowerCountdownMarker
 from uniover_agent.ports.pc_hotspot import HotspotProbe
 from uniover_agent.ports.pc_media import PcClipboard, PcMediaSession
@@ -127,19 +128,6 @@ _log = logging.getLogger("uniover_agent")
 
 # Os avisos de aparelho enviados sem espera, vivos até terminarem (ver `_announce_device`).
 _DETACHED: set[asyncio.Future[None]] = set()
-
-
-@dataclass(frozen=True, slots=True)
-class _MainLoopLagRecorder:
-    """Leva o diagnóstico do atraso ao laço do agente, onde vive a escrita da fila dele."""
-
-    recorder: LagRecorder
-    call: Callable[..., None]
-
-    def record(
-        self, kind: str, severity: Severity, detail: str, *, component: str | None = None
-    ) -> None:
-        self.call(partial(self.recorder.record, kind, severity, detail, component=component))
 
 
 @dataclass(slots=True)
@@ -391,86 +379,6 @@ def _reply_handlers(  # noqa: PLR0913 - portas e opção de leitura
     return handlers
 
 
-@dataclass(frozen=True, slots=True)
-class _InputIsolation:
-    """Fiação do laço próprio da entrada quando `isolate_input` está ligado."""
-
-    host: PcInputThread | None
-    main_call: Callable[..., None] | None
-    sender: Sender
-    fire: Callable[[dict[str, Any]], None] | None
-    lane_gate: EnvelopeGate | None
-    lane_envelopes: EnvelopeFactory
-
-
-def _hop_to_main(
-    main_call: Callable[..., None] | None, callback: Callable[..., None] | None
-) -> Callable[..., None] | None:
-    """O aviso de quem roda no laço da entrada, levado ao laço do agente (sem esperar)."""
-    if callback is None or main_call is None:
-        return callback
-
-    def hop(*args: Any) -> None:
-        main_call(callback, *args)
-
-    return hop
-
-
-def _build_input_isolation(  # noqa: PLR0913
-    *,
-    isolate_input: bool,
-    transport: Transport,
-    envelopes: EnvelopeFactory,
-    gate: EnvelopeGate | None,
-    agent_id: str,
-    clock_now: Clock,
-    prioritize: Callable[[], bool] | None,
-    exception_handler: ExceptionHandler | None,
-    lag_recorder: LagRecorder | None,
-    stall_logs: Path | None,
-) -> _InputIsolation:
-    if not isolate_input:
-        return _InputIsolation(
-            host=None,
-            main_call=None,
-            sender=transport,
-            fire=None,
-            lane_gate=gate,
-            lane_envelopes=envelopes,
-        )
-    main_loop = asyncio.get_running_loop()
-    main_call = MainLoopCaller(main_loop)
-    main_sender = MainLoopSender(main_loop, transport)
-    host = PcInputThread(
-        prioritize=prioritize or windows_scheduling.raise_thread_priority,
-        exception_handler=exception_handler,
-        background=[
-            LoopLagMonitor(
-                name="entrada",
-                recorder=(
-                    _MainLoopLagRecorder(lag_recorder, main_call)
-                    if lag_recorder is not None
-                    else None
-                ),
-            ).run,
-            # O cão das paradas só roda onde há pasta de registros (os testes não passam).
-            *([StallDumper(stall_logs).run] if stall_logs is not None else []),
-        ],
-    )
-    # O laço da entrada tem o seu próprio portão e a sua própria fábrica de envelopes: o que os
-    # dois laços compartilham é só o que é imutável.
-    lane_gate = EnvelopeGate(agent_id)
-    lane_envelopes = EnvelopeFactory(agent_id, lane_gate, clock_now)
-    return _InputIsolation(
-        host=host,
-        main_call=main_call,
-        sender=main_sender,
-        fire=main_sender.fire,
-        lane_gate=lane_gate,
-        lane_envelopes=lane_envelopes,
-    )
-
-
 class _LatestScreen:
     """O processo da tela mais novo: cada renovação da tela sobe outro, com outras conexões."""
 
@@ -505,7 +413,7 @@ def _pinned_keys() -> tuple[int, Sequence[str]]:
 
 
 def _attach_unlock(  # noqa: PLR0913 - dependências da montagem
-    iso: _InputIsolation,
+    iso: InputIsolation,
     screen: _LatestScreen,
     *,
     pinned: PinnedKeys,
@@ -535,7 +443,7 @@ def _attach_unlock(  # noqa: PLR0913 - dependências da montagem
 def _attach_direct(  # noqa: PLR0913
     *,
     settings: Settings,
-    iso: _InputIsolation,
+    iso: InputIsolation,
     agent_id: str,
     clock: ClockOffset,
     direct_factory: DirectPeerFactory | None,
@@ -581,7 +489,7 @@ def _build_lane(  # noqa: PLR0913
     handlers: dict[str, Handler],
     clock_now: Clock,
     clock: ClockOffset,
-    iso: _InputIsolation,
+    iso: InputIsolation,
     silent_types: set[str],
     pc_input: PcInput,
     pacer: ClickPacer,
@@ -669,7 +577,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     apps = parse_favorites(settings.pc_apps)
     pc_input = pc_input or _windows_pc_input(settings)
     clock_now = clock_source or SystemClock()
-    iso = _build_input_isolation(
+    iso = build_input_isolation(
         isolate_input=isolate_input,
         transport=transport,
         envelopes=envelopes,
@@ -682,15 +590,15 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         stall_logs=stall_logs,
     )
     clock = ClockOffset(
-        on_skew=_hop_to_main(iso.main_call, on_clock_skew),
-        on_refused=_hop_to_main(iso.main_call, on_expired),
-        on_unstable=_hop_to_main(iso.main_call, on_clock_unstable),
+        on_skew=hop_to_main(iso.main_call, on_clock_skew),
+        on_refused=hop_to_main(iso.main_call, on_expired),
+        on_unstable=hop_to_main(iso.main_call, on_clock_unstable),
     )
     use = PcUseTracker()
     pacer = ClickPacer()
     audio = audio or WindowsPcAudio()
     volume = PcVolumeAnnouncer(audio, transport, envelopes, clock_now, enabled=lambda: False)
-    volume_changed: Callable[[], None] = _hop_to_main(iso.main_call, volume.soon) or volume.soon
+    volume_changed: Callable[[], None] = hop_to_main(iso.main_call, volume.soon) or volume.soon
     outcomes = _power_outcomes(transport, envelopes, clock_now, power_marker)
     # O toque na imagem da tela do PC: o adaptador do Windows sabe; os handlers só são alcançados
     # pelo canal direto com a tela aberta (a faixa recusa os dois tipos pela nuvem).
@@ -731,7 +639,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         clock=clock,
         direct_factory=direct_factory,
         direct_available=direct_available,
-        on_record=_hop_to_main(iso.main_call, record),
+        on_record=hop_to_main(iso.main_call, record),
         devices=devices,
         absolute=absolute is not None,
         handlers=handlers,
