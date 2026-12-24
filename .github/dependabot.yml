@@ -5,6 +5,8 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
@@ -17,6 +19,8 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
@@ -28,15 +32,82 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: npm
+    directory: /apps/mobile
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      # The Capacitor packages share one version, majors included.
+      capacitor:
+        patterns: ["@capacitor/*"]
+      npm-mobile-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /apps/mobile/parity
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      npm-parity-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
     directory: /contracts
     target-branch: develop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
     groups:
       npm-contracts-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gradle
+    directory: /apps/mobile/android
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    # The Android runtime of the tests has the version that Robolectric asks for, so it moves together with Robolectric.
+    ignore:
+      - dependency-name: "org.robolectric:android-all-instrumented"
+    groups:
+      gradle-mobile-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gradle
+    directory: /apps/tv-launcher
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    # The Android runtime of the tests has the version that Robolectric asks for, so it moves together with Robolectric.
+    ignore:
+      - dependency-name: "org.robolectric:android-all-instrumented"
+    groups:
+      gradle-tv-minor-patch:
         update-types: [minor, patch]
 
   - package-ecosystem: uv
@@ -58,6 +129,8 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
@@ -70,6 +143,8 @@ updates:
     target-branch: develop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: chore
       include: scope
