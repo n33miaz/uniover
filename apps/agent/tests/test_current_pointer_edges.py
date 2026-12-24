@@ -138,12 +138,12 @@ def test_the_first_switch_keeps_the_layout_from_before_as_the_previous(tmp_path:
     assert pointer.previous_app(tmp_path) == tmp_path / "app"
 
 
-def test_switching_to_the_same_version_keeps_it_as_its_own_previous(tmp_path: Path) -> None:
+def test_switching_to_the_same_version_keeps_the_previous_one(tmp_path: Path) -> None:
     target = staged(tmp_path, NEW)
     pointer.switch_to(tmp_path, target)
     after = pointer.switch_to(tmp_path, target)
     assert after.current == target
-    assert after.previous == target
+    assert after.previous == pointer.legacy_slot(tmp_path)
 
 
 def test_rolling_back_swaps_current_and_previous(tmp_path: Path) -> None:
