@@ -728,7 +728,10 @@ test.describe('treino ao vivo', () => {
     ).toBeDisabled();
   });
 
-  test('pular e substituir exercício: a troca vale só hoje, mantém o número da série e o exercício pulado volta pela lista', async ({
+  // Swapping and skipping are two tests: every trip to the workout menu opens three sheets, and in WebKit on the CI runner the
+  // three trips together did not fit in the time of one test. A swapped exercise that is skipped and comes back is covered in
+  // live-store.spec.ts.
+  test('substituir exercício: a troca vale só hoje e mantém o número da série', async ({
     page,
     context,
   }) => {
@@ -752,6 +755,17 @@ test.describe('treino ao vivo', () => {
     await expect(fieldValue(page, 'Carga')).toHaveValue('2');
     await concludeSet(page);
     await expect(page.locator('.set-title')).toContainText('Série 2 de 4');
+  });
+
+  test('pular exercício: o pulado volta pela lista, na série em que estava', async ({
+    page,
+    context,
+  }) => {
+    await launch(context, page);
+    await openToday(page);
+    await beginWorkout(page);
+    await concludeSet(page);
+    await expect(page.locator('.set-title')).toContainText('Série 2 de 4');
 
     await menu(page, /Pular Exercício/);
     await expect(
@@ -762,9 +776,9 @@ test.describe('treino ao vivo', () => {
     await menu(page, /Exercícios do Treino/);
     const plan = page.getByRole('dialog', { name: 'Exercícios do Treino' });
     await expect(plan.getByText('pulado · toque para voltar a incluir')).toBeVisible();
-    await plan.getByRole('button', { name: /Supino reto com halteres/ }).click();
+    await plan.getByRole('button', { name: /Supino reto com barra/ }).click();
     await expect(
-      page.getByRole('heading', { level: 2, name: 'Supino reto com halteres' }),
+      page.getByRole('heading', { level: 2, name: 'Supino reto com barra' }),
     ).toBeVisible();
     await expect(page.locator('.set-title')).toContainText('Série 2 de 4');
   });

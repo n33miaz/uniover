@@ -370,7 +370,13 @@ test.describe('atalhos maiores e centralizados', () => {
     expect(scroll.vertical, 'a tela não rola na vertical').toBeLessThanOrEqual(0);
     expect(scroll.horizontal, 'a tela não rola na horizontal').toBeLessThanOrEqual(0);
     if (info.project.name === 'iphone-12') {
-      expect(ring.width, 'anel no 390 x 664').toBeGreaterThanOrEqual(316);
+      // The page always keeps the room of the notice line, and on a short phone the ring gives that height (318 px became
+      // 268). It gives nothing else: with the room added back, the previous floor of 316 px still holds.
+      const room = (await page.locator('.notice-room').boundingBox())!;
+      expect(ring.width, 'anel no 390 x 664').toBeGreaterThanOrEqual(266);
+      expect(ring.width + room.height, 'o anel só cede o lugar do aviso').toBeGreaterThanOrEqual(
+        316,
+      );
     }
     expect(ring.width).toBeGreaterThanOrEqual(0.85 * Math.min(stage.width, stage.height));
     for (const name of ['Aumentar o volume', 'Voltar', 'OK', 'Mais opções', 'Mudo']) {

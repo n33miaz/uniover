@@ -486,6 +486,27 @@ describe('LiveStore', () => {
       });
     });
 
+    it('brings the substitute back, at the same set, when it was skipped and is chosen from the list', async () => {
+      const t = await setup();
+      const { live } = await begin([A(), B()]);
+      const other = catalog().find((exercise) => exercise.id === 'supino-inclinado')!;
+      await live.swapCurrent(other);
+      await conclude(t, live);
+
+      await live.skipCurrent();
+      expect(live.focus()).toMatchObject({ exerciseId: 'agachamento', setNumber: 1 });
+
+      const skipped = live.plan().entries.find((entry) => entry.skipped)!;
+      expect(skipped.exerciseId).toBe('supino-inclinado');
+      await live.choose(skipped.key);
+      expect(live.focus()).toMatchObject({
+        exerciseId: 'supino-inclinado',
+        planExerciseId: 'supino-reto',
+        setNumber: 2,
+        swapped: true,
+      });
+    });
+
     it('refuses an exercise that is already in the routine, and goes back to the original on request', async () => {
       const t = await setup();
       const { live } = await begin([A(), B()]);

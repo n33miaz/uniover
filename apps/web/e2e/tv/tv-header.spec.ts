@@ -732,6 +732,7 @@ async function bottomMetrics(page: Page) {
       bottom: first('.bottom'),
       tv: first('.tv'),
       top: first('.top'),
+      noticeRoom: first('.notice-room'),
       pills,
       pillButtons,
       rounds,
@@ -802,10 +803,15 @@ test.describe('botões de baixo e o tamanho escolhido', () => {
     );
     if (narrow) {
       // Os atalhos de cima passaram de 52 para 60 px (pedido do dono): os 8 px a mais saem da altura do anel, que ficou
-      // com 318 px no 390x664 (eram 326). O piso é 316.
-      expect(comfortable.ring!.width, 'anel de 316 px ou mais no 390x664').toBeGreaterThanOrEqual(
-        316,
+      // com 318 px no 390x664 (eram 326). Then the page began to keep the room of the notice line at all times, and the ring
+      // gave that height too: 268 px. It gives nothing else, so with the room added back the floor of 316 px still holds.
+      expect(comfortable.ring!.width, 'anel de 266 px ou mais no 390x664').toBeGreaterThanOrEqual(
+        266,
       );
+      expect(
+        comfortable.ring!.width + comfortable.noticeRoom!.height,
+        'o anel só cede o lugar do aviso',
+      ).toBeGreaterThanOrEqual(316);
     }
     expect(comfortable.scrollOverflow, 'confortável não rola').toBeLessThanOrEqual(0);
     expect(measured['compacto'].scrollOverflow, 'compacto não rola').toBeLessThanOrEqual(0);
