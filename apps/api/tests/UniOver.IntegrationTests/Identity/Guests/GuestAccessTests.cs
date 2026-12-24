@@ -52,6 +52,8 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/identity/me/totp",
         "/api/v1/identity/me/totp/start",
         "/api/v1/identity/me/totp/confirm",
+        "/api/v1/identity/me/totp/disable",
+        "/api/v1/identity/me/totp/recovery-codes",
         "/api/v1/identity/me/preferences",
         "/api/v1/identity/me/install-hint",
         "/api/v1/identity/auth/logout",
