@@ -95,6 +95,7 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
         (await kit.StatusAsync("POST", "/leave", bia)).Should().Be(204);
         (await kit.AcceptAsync(bia, first.Token)).Should().Be(410, "the invite was spent before leaving");
 
+        kit.App.Time.Advance(TimeSpan.FromSeconds(1));
         var second = await kit.InviteAsync(ana);
         (await kit.AcceptAsync(bia, second.Token)).Should().Be(200);
         (await kit.StatusAsync("POST", $"/members/{bia.UserId}/remove", ana)).Should().Be(204);
@@ -102,6 +103,31 @@ public sealed class HouseholdInviteEdgeTests(PostgresFixture postgres)
         (await kit.AcceptAsync(bia, second.Token)).Should().Be(410, "a removed member needs a new invite");
 
         (await kit.MembersAsync(ana)).Should().Equal(ana.UserId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Accept_AnInviteCreatedBeforeTheMembershipEnded_Returns410_AndANewerOneWorks(bool removedByTheOwner)
+    {
+        await using var kit = await HouseholdKit.StartAsync(postgres);
+        var (ana, bia, caio) = (await kit.PersonAsync("Ana"), await kit.PersonAsync("Bia"), await kit.PersonAsync("Caio"));
+        await kit.CreateAsync(ana);
+        var older = await kit.InviteAsync(ana);
+        await kit.JoinAsync(ana, bia);
+        kit.App.Time.Advance(TimeSpan.FromSeconds(1));
+        var (path, who) = removedByTheOwner ? ($"/members/{bia.UserId}/remove", ana) : ("/leave", bia);
+        (await kit.StatusAsync("POST", path, who)).Should().Be(204);
+
+        (await kit.AcceptAsync(bia, older.Token)).Should().Be(410, "the end of the membership is newer than the invite");
+
+        (await kit.MembersAsync(ana)).Should().Equal(ana.UserId);
+        (await InviteRowAsync(kit, older.Id)).UsedAt.Should().BeNull();
+        (await kit.AcceptAsync(caio, older.Token)).Should().Be(200, "the invite stays valid for anybody else");
+
+        kit.App.Time.Advance(TimeSpan.FromSeconds(1));
+        await kit.JoinAsync(ana, bia);
+        (await kit.MembersAsync(ana)).Should().BeEquivalentTo([ana.UserId, bia.UserId, caio.UserId]);
     }
 
     [Fact]
