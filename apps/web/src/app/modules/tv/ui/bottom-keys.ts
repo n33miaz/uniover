@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
+  DestroyRef,
   InjectionToken,
   computed,
   effect,
@@ -38,6 +39,21 @@ export interface TvVolumeDashes {
 export const TV_VOLUME_DASHES = new InjectionToken<TvVolumeDashes>('TV_VOLUME_DASHES', {
   providedIn: 'root',
   factory: () => ({ byKind: { android: 2, samsung: 2 }, fallback: 2 }),
+});
+
+/**
+ * Com o som saindo por uma soundbar ou pelo HDMI, algumas TVs informam sempre o mesmo número. Depois de `rounds` rodadas de
+ * toques aceitos no mais ou no menos sem que ele mude (cada rodada termina `settleMs` depois do último toque), o número deixa
+ * de aparecer, até a TV informar outro.
+ */
+export interface TvVolumeStill {
+  readonly settleMs: number;
+  readonly rounds: number;
+}
+
+export const TV_VOLUME_STILL = new InjectionToken<TvVolumeStill>('TV_VOLUME_STILL', {
+  providedIn: 'root',
+  factory: () => ({ settleMs: 4_000, rounds: 3 }),
 });
 
 /**
@@ -146,13 +162,19 @@ export class BottomKeys {
   );
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.roundTimer));
     let lastVolume: number | null = null;
     let lastTv: string | null = null;
     effect(() => {
       const volume = this.volumeRead();
       const tvId = this.store.selectedTv()?.id ?? null;
       untracked(() => {
-        if (tvId !== lastTv) lastVolume = null;
+        if (tvId !== lastTv) {
+          lastVolume = null;
+          clearTimeout(this.roundTimer);
+          this.round = null;
+          this.stillRounds = 0;
+        }
         if (volume !== null && lastVolume !== null && volume !== lastVolume) {
           this.volumeMove.set(volume > lastVolume ? 'up' : 'down');
         }
@@ -198,8 +220,31 @@ export class BottomKeys {
     if (ok) this.muted.update((value) => !value);
   }
 
-  protected volumeSent(ok: boolean): void {
-    if (ok) this.muted.set(false);
+  protected volumeSent(ok: boolean, way: 1 | -1): void {
+    if (!ok) return;
+    this.muted.set(false);
+    this.round ??= { from: this.volumeTold(), ways: new Set() };
+    this.round.ways.add(way);
+    clearTimeout(this.roundTimer);
+    this.roundTimer = setTimeout(() => this.endRound(), this.still.settleMs);
+  }
+
+  /** Os toques assentaram: o número que eles não moveram, longe do fim da escala, não é o do som que se ouve. */
+  private endRound(): void {
+    const round = this.round;
+    this.round = null;
+    const level = this.volumeTold();
+    if (!round || level === null) return;
+    if (level !== round.from) {
+      this.stillRounds = 0;
+      return;
+    }
+    // Aumentar e diminuir na mesma rodada se anulam, e no fim da escala não há para onde ir.
+    if (round.ways.size > 1 || level === (round.ways.has(1) ? 100 : 0)) return;
+    this.stillRounds++;
+    if (this.stillRounds >= this.still.rounds) {
+      this.stillAt.set({ tv: this.store.selectedTv()?.id ?? null, level });
+    }
   }
 
   /** A engrenagem: abre as configurações da própria TV (o aviso de aberto ou da falha vem do store). */
@@ -227,7 +272,19 @@ export class BottomKeys {
    * O nível que o agente leu na TV (ou na soundbar). Sem leitura possível o app não inventa um número nem mostra os passos
    * tocados (o "+1" saiu a pedido do dono): ficam os traços, e o toque responde na própria tecla.
    */
-  private readonly volumeRead = computed(() => this.store.state()?.volume ?? null);
+  private readonly volumeRead = computed(() => {
+    const level = this.volumeTold();
+    const still = this.stillAt();
+    const stopped = still?.level === level && still.tv === (this.store.selectedTv()?.id ?? null);
+    return stopped ? null : level;
+  });
+  private readonly volumeTold = computed(() => this.store.state()?.volume ?? null);
+  private readonly still = inject(TV_VOLUME_STILL);
+  /** O número que as teclas não moveram, e de qual TV: ele não aparece enquanto for o mesmo. */
+  private readonly stillAt = signal<{ tv: string | null; level: number } | null>(null);
+  private stillRounds = 0;
+  private round: { readonly from: number | null; readonly ways: Set<1 | -1> } | null = null;
+  private roundTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly volumeKnown = computed(() => this.volumeRead() !== null);
   protected readonly volumeText = computed(() => {
     const volume = this.volumeRead();
@@ -257,6 +314,13 @@ export class BottomKeys {
       ? $localize`:@@tv.volume.level:Volume ${volume}:level:`
       : $localize`:@@tv.volume.unread:Volume sem leitura`;
   });
+
+  /** Por que há traços no lugar do número, em uma frase; nada enquanto o estado ainda carrega. */
+  protected readonly volumeWhy = computed(() =>
+    this.volumeKnown() || this.store.stateLoading()
+      ? null
+      : $localize`:@@tv.volume.untold:A TV não informou o volume.`,
+  );
 
   protected askKeyboard(event: Event): void {
     this.openKeyboard.emit(event.currentTarget as HTMLElement);

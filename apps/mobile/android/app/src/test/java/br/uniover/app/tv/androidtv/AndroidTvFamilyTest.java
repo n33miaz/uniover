@@ -585,6 +585,25 @@ public class AndroidTvFamilyTest {
     }
 
     @Test
+    public void readsTheLevelThatABurstOfKeysLeaves() throws Exception {
+        PairedTv paired = allowed();
+        adbd.answers.put(VOLUME, "volume is 3 in range [0..10]");
+        try (TvLink link = family.open(paired, listener)) {
+            assertEquals(new TvState("on", null, null), listener.states.poll(5, TimeUnit.SECONDS));
+            assertEquals(new TvState("on", null, 30), listener.states.poll(5, TimeUnit.SECONDS));
+            adbd.answers.put(VOLUME, "volume is 4 in range [0..10]");
+            long pressed = System.nanoTime();
+            link.key("VOLUME_UP", TvLink.Direction.SHORT);
+            Thread.sleep(400);
+            link.key("VOLUME_UP", TvLink.Direction.SHORT);
+            assertEquals(new TvState("on", null, 40), listener.states.poll(5, TimeUnit.SECONDS));
+            assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - pressed) < 1_500);
+            adbd.answers.put(VOLUME, "volume is 5 in range [0..10]");
+            assertEquals(new TvState("on", null, 50), listener.states.poll(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
     public void doesNotAskATvThatPushesItsVolume() throws Exception {
         limits.volumeWaitMs = 500;
         PairedTv paired = allowed();

@@ -250,6 +250,11 @@ def _ime_batch(text: str, cursor: int, ime_counter: int, field_counter: int) -> 
     return message
 
 
+# Quanto se espera a TV contar o volume, depois de abrir a conexão, antes de registrar que ela não
+# contou.
+VOLUME_PUSH_WAIT_SECONDS: Final = 5.0
+
+
 def volume_percent(info: VolumeInfo) -> int | None:
     """Converte o nível da TV (`level` de `max`) em porcentagem; `None` se `max` não faz sentido."""
     maximum = info["max"]
@@ -294,6 +299,10 @@ class AndroidTvRemoteV2:
         self._power: list[Callable[[bool], None]] = []
         self._app: list[Callable[[str], None]] = []
         self._volume: list[Callable[[int], None]] = []
+        self._volume_pushed = False
+        self._volume_check: asyncio.TimerHandle | None = None
+        # O que o registro já contou do volume desta TV: uma linha por mudança.
+        self._volume_told: str | None = None
         self._available: list[Callable[[bool], None]] = []
         self._text_field: list[Callable[[TextFieldStatus], None]] = []
         self._ime_counter: int | None = None
@@ -326,6 +335,7 @@ class AndroidTvRemoteV2:
         if not (self._certfile.is_file() and self._keyfile.is_file()):
             raise TvNotPaired("par certificado/chave da TV ausente")
         client = self._client or self._new_client()
+        self._volume_pushed = False
         try:
             await asyncio.wait_for(client.async_connect(), self._connect_timeout)
         except InvalidAuth as exc:
@@ -356,6 +366,9 @@ class AndroidTvRemoteV2:
         ):
             _log.warning("não consegui ligar a leitura do campo de texto da TV; sigo sem ela")
         self._connected = True
+        self._volume_check = asyncio.get_running_loop().call_later(
+            VOLUME_PUSH_WAIT_SECONDS, self._note_silent_volume
+        )
         self._watcher = asyncio.get_running_loop().create_task(self._watch_loss(client))
         if self._on_connected is not None:
             try:
@@ -365,6 +378,9 @@ class AndroidTvRemoteV2:
 
     async def disconnect(self) -> None:
         self._connected = False
+        if self._volume_check is not None:
+            self._volume_check.cancel()
+            self._volume_check = None
         watcher, self._watcher = self._watcher, None
         if watcher is not None:
             watcher.cancel()
@@ -531,8 +547,21 @@ class AndroidTvRemoteV2:
 
     def _on_volume_info(self, info: VolumeInfo) -> None:
         percent = volume_percent(info)
-        if percent is not None:
-            self._fan_out(self._volume, percent)
+        self._volume_pushed = True
+        if percent is None:
+            self._tell_volume("não mostrado: a TV não tem escala de volume (saída externa?)")
+            return
+        self._tell_volume("informado pela própria TV, pelo canal remoto")
+        self._fan_out(self._volume, percent)
+
+    def _note_silent_volume(self) -> None:
+        if self.connected and not self._volume_pushed:
+            self._tell_volume("não informado pelo canal remoto; resta a leitura pelo adb")
+
+    def _tell_volume(self, now: str) -> None:
+        if now != self._volume_told:
+            self._volume_told = now
+            _log.info("volume da Android TV %s", now)
 
     def _is_current_protocol(self, protocol: Any) -> bool:
         return (

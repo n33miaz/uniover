@@ -9,6 +9,7 @@ import httpx
 import pytest
 import websocket
 
+from uniover_agent.adapters import tv_samsung as samsung_module
 from uniover_agent.adapters import tv_samsung_volume as volume_module
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.adapters.tv_samsung import (
@@ -26,7 +27,7 @@ from uniover_agent.core.tv.samsung_text import WholeFieldText
 from uniover_agent.core.tv.session import TvSessionManager
 
 HOST = "192.168.0.11"
-LEVEL = "<s:Envelope xmlns:s='s'><s:Body><CurrentVolume>17</CurrentVolume></s:Body></s:Envelope>"
+LEVEL = "<s:Envelope xmlns:s='s'><s:Body><CurrentVolume>{}</CurrentVolume></s:Body></s:Envelope>"
 
 
 class Client:
@@ -64,6 +65,7 @@ class Tv:
 
     def __init__(self, *, up: bool) -> None:
         self.up = up
+        self.level = 17
         self.up_after = float("inf")
         self.now = 1000.0
         self.asked = 0
@@ -74,7 +76,7 @@ class Tv:
         self.asked += 1
         if not (self.up or self.now >= self.up_after):
             raise httpx.ConnectTimeout(f"sem resposta de {HOST}", request=request)
-        return httpx.Response(200, text=LEVEL)
+        return httpx.Response(200, text=LEVEL.format(self.level))
 
     def volume(self) -> SamsungVolume:
         return SamsungVolume(
@@ -132,10 +134,10 @@ async def test_the_volume_is_read_again_while_the_service_of_a_waking_tv_starts(
     await driver.connect()
     assert await driver.read_volume() is None
     await settled(driver)
-    assert levels == [17]
+    assert set(levels) == {17}
     asked = tv.asked
     await asyncio.sleep(0.02)
-    assert tv.asked == asked  # com o número na tela, nada mais vai à rede
+    assert tv.asked == asked  # passada a janela de uso, nada mais vai à rede
     await driver.disconnect()
 
 
@@ -191,6 +193,100 @@ async def test_an_unknown_volume_leaves_one_event_without_the_address() -> None:
     assert "ConnectTimeout" in unknown[0][2]
     assert HOST not in unknown[0][2]
     await driver.disconnect()
+
+
+async def test_the_number_follows_the_remote_of_the_tv_only_while_ours_is_in_use() -> None:
+    tv = Tv(up=True)
+    driver = tv.driver()
+    levels: list[int] = []
+    driver.on_volume(levels.append)
+    await driver.connect()
+    assert await driver.read_volume() == 17
+    asked, since = tv.asked, tv.now
+    tv.level = 25
+    await settled(driver)
+    assert levels[-1] == 25
+    # Uma leitura a cada poucos segundos, e nenhuma depois da janela de uso.
+    assert 5 <= tv.asked - asked <= (tv.now - since) / samsung_module.SAMSUNG_VOLUME_FOLLOW_SECONDS
+    assert tv.now - since <= samsung_module.SAMSUNG_VOLUME_FOLLOW_WINDOW_SECONDS + 10
+    asked, tv.level = tv.asked, 40
+    await asyncio.sleep(0.02)
+    assert tv.asked == asked
+    # Qualquer tecla do nosso controle retoma o acompanhamento.
+    await driver.send_key("UP")
+    await settled(driver)
+    assert levels[-1] == 40
+    await driver.disconnect()
+
+
+async def test_a_volume_key_asks_again_a_tv_that_was_given_up() -> None:
+    tv = Tv(up=False)
+    driver = tv.driver()
+    await driver.connect()
+    await settled(driver)
+    assert driver._upnp.available is False
+    tv.up = True
+    asked = tv.asked
+    await driver.send_key("VOLUME_UP")
+    assert await driver.read_volume() is None
+    assert tv.asked == asked  # ainda no descanso
+    await settled(driver)
+    tv.now += volume_module.REST_STEPS_SECONDS[0]
+    await driver.send_key("UP")
+    await settled(driver)
+    assert tv.asked == asked  # só a tecla de volume (ou abrir o controle) pergunta
+    await driver.send_key("VOLUME_UP")
+    assert await driver.read_volume() == 17
+    await driver.disconnect()
+
+
+async def test_a_number_the_keys_do_not_move_is_not_shown(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tv = Tv(up=True)
+    driver = tv.driver()
+    levels: list[int] = []
+    driver.on_volume(levels.append)
+    await driver.connect()
+    assert await driver.read_volume() == 17
+    with caplog.at_level("INFO", logger=volume_module.__name__):
+        for _ in range(volume_module.STILL_READINGS - 1):
+            await driver.send_key("VOLUME_UP")
+            assert await driver.read_volume() == 17
+        await driver.send_key("VOLUME_UP")
+        assert await driver.read_volume() is None
+        levels.clear()
+        await settled(driver)
+        assert levels == []
+        lines = [record.getMessage() for record in caplog.records]
+    assert len(lines) == 1
+    assert "não acompanha as teclas" in lines[0]
+    tv.level = 20
+    await driver.send_key("VOLUME_UP")
+    assert await driver.read_volume() == 20
+    await driver.disconnect()
+
+
+async def test_the_log_has_one_line_per_change_of_how_the_volume_is_read(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tv = Tv(up=False)
+    tv.up_after = tv.now + 20
+    driver = tv.driver()
+    with caplog.at_level("INFO", logger=volume_module.__name__):
+        await driver.connect()
+        await driver.read_volume()
+        await settled(driver)
+        await driver.disconnect()
+        await driver.connect()
+        await driver.read_volume()
+        await driver.disconnect()
+        lines = [record.getMessage() for record in caplog.records]
+    assert len(lines) == 2
+    assert "sem leitura" in lines[0]
+    assert "ConnectTimeout" in lines[0]
+    assert "lido pelo caminho" in lines[1]
+    assert all(HOST not in line for line in lines)
 
 
 async def type_on(client: Client, text: str) -> tuple[ResultStatus, str]:

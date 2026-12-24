@@ -11,17 +11,21 @@ leitura tenta alguns caminhos em cascata e guarda o que funcionou nesta TV:
 3. SSDP (unicast e depois multicast), para o que fugir do padrão. Em PC com várias placas de rede,
    VPN ou firewall o multicast costuma falhar: por isso ele é o último, não o primeiro.
 
-Há modelos sem esse serviço. Nesses a cascata roda poucas vezes (a espera entre as tentativas
-cresce) e o resultado negativo fica guardado por bastante tempo, mesmo que a sessão da TV reabra:
-nenhuma tecla de volume gera tráfego extra na rede, porque a TV já travou com excesso de consultas.
-Mas o serviço de uma TV que acabou de ligar pode demorar a subir: uma primeira falha não é veredito,
-uma TV que acordou recomeça a contagem (`woke`) e a que já informou o volume nunca é dada como sem o
-serviço. Quem repete a leitura é o driver, poucas vezes por abertura e só enquanto falta o número.
+Há modelos sem esse serviço. Nesses a cascata roda poucas vezes sozinha (a espera entre as
+tentativas cresce) e para. Depois disso só o uso a repete: abrir o controle ou apertar uma tecla de
+volume, e nunca antes do descanso (`REST_STEPS_SECONDS`), que também cresce, porque a TV já travou
+com excesso de consultas. O serviço de uma TV que acabou de ligar pode demorar a subir: uma primeira
+falha não é veredito, uma TV que acordou recomeça a contagem (`woke`) e a que já informou o volume
+nunca é dada como sem o serviço. Quem repete a leitura é o driver.
+
+Com o som saindo por uma soundbar ou pelo HDMI, algumas TVs respondem sempre o mesmo número, que não
+é o do som que se ouve: `StillLevel` percebe que as teclas não o movem e o número deixa de valer.
 Toda falha aqui (rede, XML estranho, resposta vazia) vira "volume desconhecido"; nada disso pode
 atrapalhar o controle remoto.
 """
 
 import asyncio
+import contextlib
 import logging
 import socket
 import time
@@ -33,6 +37,7 @@ from xml.etree import ElementTree
 import httpx
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
+from uniover_agent.adapters.tv_discovery import local_address_for
 
 _log = logging.getLogger(__name__)
 
@@ -47,8 +52,14 @@ DMR_PORT = 9197
 DMR_DESCRIPTION_PATH = "/dmr"
 DMR_CONTROL_PATH = "/upnp/control/RenderingControl1"
 # Espera antes de tentar a cascata de novo depois de cada falha seguida. Passados estes passos a TV
-# é tratada como "sem o serviço" e só se pergunta de novo depois de `REDISCOVER_SECONDS`.
+# é tratada como "sem o serviço" e nada mais pergunta sozinho.
 RETRY_STEPS_SECONDS = (5.0, 15.0, 45.0, 120.0)
+# Depois disso, o descanso mínimo entre as tentativas que o uso pede (abrir o controle, tecla de
+# volume). Cresce a cada falha e fica no último.
+REST_STEPS_SECONDS = (120.0, 300.0, 900.0, REDISCOVER_SECONDS)
+# Quantas leituras seguidas, cada uma depois de teclas de volume, com o número parado provam que ele
+# não acompanha o som.
+STILL_READINGS = 3
 # Uma TV que liga e desliga sem parar não recomeça a contagem mais vezes do que isto.
 WOKE_GAP_SECONDS = 60.0
 # Nomes estáveis dos caminhos: vão para o registro e para o diagnóstico (nunca o endereço da TV).
@@ -78,6 +89,8 @@ def ssdp_locations(host: str) -> list[str]:
         with _udp_socket() as client:
             client.settimeout(0.25)
             for destination in ((host, SSDP_ADDRESS[1]), SSDP_ADDRESS):
+                if destination == SSDP_ADDRESS:
+                    _multicast_towards(client, host)
                 for target in SSDP_TARGETS:
                     client.sendto(_msearch(target).encode(), destination)
                 _collect(client, host, found)
@@ -86,6 +99,14 @@ def ssdp_locations(host: str) -> list[str]:
     except OSError:
         _log.info("SSDP indisponível neste PC; o volume da TV Samsung fica desconhecido")
     return found
+
+
+def _multicast_towards(client: socket.socket, host: str) -> None:
+    """Com várias placas de rede (cabo, Wi-Fi, VPN), o grupo é perguntado pela que chega à TV."""
+    local = local_address_for(host)
+    if local is not None:
+        with contextlib.suppress(OSError):
+            client.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(local))
 
 
 def _msearch(target: str) -> str:
@@ -191,6 +212,44 @@ class VolumeAttempt:
 Candidates = Callable[[], Awaitable[list[str]]]
 
 
+class StillLevel:
+    """Diz se o número que a TV informa ficou parado apesar das teclas de volume.
+
+    Só vale como prova a leitura feita depois de a tecla assentar, com teclas para um lado só (subir
+    e descer se anulam) e longe do fim da escala. Qualquer mudança do número o torna válido de novo.
+    """
+
+    def __init__(self) -> None:
+        self.still = False
+        self._level: int | None = None
+        self._before: int | None = None
+        self._ways: set[int] = set()
+        self._readings = 0
+
+    def pressed(self, way: int) -> None:
+        """Uma tecla de volume vai sair: `way` é 1 para aumentar e -1 para diminuir."""
+        if not self._ways:
+            self._before = self._level
+        self._ways.add(way)
+
+    def forget_keys(self) -> None:
+        self._ways.clear()
+
+    def seen(self, level: int, *, settled: bool) -> None:
+        """Um nível lido; `settled` é a leitura que segue as teclas, depois de a TV assentar."""
+        moved = self._level is not None and level != self._level
+        self._level = level
+        if settled and self._ways:
+            moved = moved or level != self._before
+            end = 100 if 1 in self._ways else 0
+            if not moved and len(self._ways) == 1 and level != end:
+                self._readings += 1
+            self._ways.clear()
+        if moved:
+            self._readings = 0
+        self.still = self._readings >= STILL_READINGS
+
+
 class SamsungVolume:
     """Lê o nível (0 a 100) pelo UPnP, escolhendo o caminho que funciona nesta TV."""
 
@@ -218,6 +277,10 @@ class SamsungVolume:
         self._woke_at = float("-inf")
         self._answer = ""
         self._reasons: dict[str, str] = {}
+        self._level = StillLevel()
+        self._reading = asyncio.Lock()
+        # O que o registro já contou desta TV: uma linha por mudança, não por leitura.
+        self._told: str | None = None
 
     @property
     def available(self) -> bool | None:
@@ -254,8 +317,9 @@ class SamsungVolume:
         """Nova conexão: o serviço pode ter subido depois do canal remoto, então tenta de novo.
 
         Só vale enquanto ainda não há veredito: uma TV dada como sem o serviço não é perguntada a
-        cada abertura (só depois de `REDISCOVER_SECONDS`). Um caminho que funcionou segue valendo.
+        cada abertura (só depois do descanso). Um caminho que funcionou segue valendo.
         """
+        self._level.forget_keys()
         if self._control is None and self._worked:
             self._failures = 0
         if self._control is None and self._failures < len(RETRY_STEPS_SECONDS):
@@ -270,8 +334,31 @@ class SamsungVolume:
             self._woke_at = now
             self._forget()
 
+    def pressed(self, way: int) -> None:
+        """Uma tecla de volume vai sair: 1 para aumentar, -1 para diminuir."""
+        self._level.pressed(way)
+
+    def follows_keys(self, level: int, *, settled: bool) -> bool:
+        """Se o nível lido é o do som que se ouve (ver `StillLevel`)."""
+        self._level.seen(level, settled=settled)
+        if self._level.still:
+            self._tell("não mostrado: o número da TV não acompanha as teclas (saída externa?)")
+        elif self._method is not None:
+            self._tell(f"lido pelo caminho {self._method}")
+        return not self._level.still
+
+    def _tell(self, now: str) -> None:
+        if now != self._told:
+            self._told = now
+            _log.info("volume da TV Samsung %s", now)
+
     async def read(self) -> int | None:
         """O nível atual, ou `None`. Nunca levanta: qualquer falha deixa o volume desconhecido."""
+        # Uma leitura por vez: a segunda usa o que a primeira descobriu, sem repetir a cascata.
+        async with self._reading:
+            return await self._read()
+
+    async def _read(self) -> int | None:
         try:
             if self._control is not None:
                 level = await self._get_volume(self._control)
@@ -324,12 +411,14 @@ class SamsungVolume:
             found = await self._try_method(method, candidates, attempts)
         if found is None:
             self._failed()
-            _log.info("volume da TV Samsung: nenhum caminho UPnP respondeu")
+            pause = "; espero o próximo uso" if self.exhausted else "; tento de novo"
+            self._tell(f"sem leitura ({self.reason}){pause}")
         else:
             self._failures = 0
             self._worked = True
             self._resolved_at = self._monotonic()
-            _log.info("volume da TV Samsung: caminho %s respondeu", self._method)
+            if not self._level.still:
+                self._tell(f"lido pelo caminho {self._method}")
         return found
 
     async def _try_method(
@@ -363,9 +452,10 @@ class SamsungVolume:
     def _failed(self) -> None:
         self._failures += 1
         self._resolved_at = self._monotonic()
-        if self._failures >= len(RETRY_STEPS_SECONDS):
-            wait = RETRY_STEPS_SECONDS[-1] if self._worked else REDISCOVER_SECONDS
-            self._retry_at = self._monotonic() + wait
+        rested = self._failures - len(RETRY_STEPS_SECONDS)
+        if rested >= 0:
+            step = 0 if self._worked else min(rested, len(REST_STEPS_SECONDS) - 1)
+            self._retry_at = self._monotonic() + REST_STEPS_SECONDS[step]
         else:
             self._retry_at = self._monotonic() + RETRY_STEPS_SECONDS[self._failures - 1]
 
@@ -437,7 +527,10 @@ class SamsungVolume:
         return self._default_client()
 
     async def _default_client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=UPNP_TIMEOUT_SECONDS, verify=await ssl_contexts.verified())
+        # A TV está na rede local: um proxy configurado no PC não chega a ela.
+        return httpx.AsyncClient(
+            timeout=UPNP_TIMEOUT_SECONDS, verify=await ssl_contexts.verified(), trust_env=False
+        )
 
 
 def _answer_of(exc: Exception) -> str:

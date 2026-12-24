@@ -326,9 +326,9 @@ async def test_samsung_volume_without_the_service_backs_off_then_stops_asking() 
         assert await reader.read() is None
     assert reader.available is False
     assert len(searches) == len(volume_module.RETRY_STEPS_SECONDS)
-    # Com o veredito dado, a TV não é perguntada nem em minutos nem na sessão reaberta.
+    # Com o veredito dado, a TV não é perguntada antes do descanso, nem com a sessão reaberta.
     asked = len(requests)
-    now[0] += 600
+    now[0] += volume_module.REST_STEPS_SECONDS[0] - 1
     assert await reader.read() is None
     reader.reset()
     assert await reader.read() is None
@@ -495,7 +495,7 @@ async def test_the_log_never_carries_the_internal_address_of_the_tv(
         assert await reader.read() == 37
         assert await failing.read() is None
     messages = [record.getMessage() for record in caplog.records]
-    assert any("caminho" in message and "respondeu" in message for message in messages)
+    assert any("lido pelo caminho" in message for message in messages)
     for leaked in ("192.168", "9197", "9080", "/dmr", "RenderingControl1", "http"):
         assert not any(leaked in message for message in messages), leaked
 
@@ -531,6 +531,9 @@ def test_ssdp_locations_collects_every_announcement_of_the_tv(
 
         def settimeout(self, seconds: float) -> None:
             del seconds
+
+        def setsockopt(self, level: int, option: int, value: bytes) -> None:
+            del level, option, value
 
         def sendto(self, data: bytes, address: tuple[str, int]) -> None:
             sent.append((data, address))
@@ -568,6 +571,9 @@ def test_ssdp_locations_falls_back_to_multicast_when_the_tv_ignores_the_direct_q
 
         def settimeout(self, seconds: float) -> None:
             del seconds
+
+        def setsockopt(self, level: int, option: int, value: bytes) -> None:
+            del level, option, value
 
         def sendto(self, data: bytes, address: tuple[str, int]) -> None:
             del data
@@ -650,7 +656,7 @@ async def test_samsung_volume_is_published_on_open_and_after_a_volume_key_only()
     await manager.send_key("MUTE")
     await manager.settle()
     assert manager.snapshot().volume == 22
-    # Teclas que não mexem no volume não consultam a TV, e nada consulta sozinho.
+    # Teclas que não mexem no volume não consultam a TV na hora: só o acompanhamento, espaçado.
     reads = reader.reads
     await manager.send_key("UP")
     await manager.settle()
@@ -658,7 +664,7 @@ async def test_samsung_volume_is_published_on_open_and_after_a_volume_key_only()
     await manager.aclose()
 
 
-async def test_samsung_does_not_poll_the_volume() -> None:
+async def test_samsung_reads_the_volume_once_when_the_session_opens() -> None:
     reader = CountingVolume([10])
     manager = samsung_with_volume(FakeSamsungClient(), reader)
     await manager.wake()

@@ -2,6 +2,7 @@
 níveis fora da faixa, XML torto, descrições forjadas, espera entre tentativas, diagnóstico com
 erro inesperado e as respostas estranhas do SSDP. Nada de rede: transporte e soquete são dublês."""
 
+import socket
 import ssl
 from collections.abc import Callable
 
@@ -238,14 +239,17 @@ async def test_each_failed_cascade_waits_the_next_step_before_asking_again() -> 
         assert len(counter) == before + per_cascade, index
 
     assert reader.available is False
-    # Depois do último passo a espera passa a ser a longa.
-    now[0] += volume_module.REDISCOVER_SECONDS - 0.1
-    before = len(counter)
-    assert await reader.read() is None
-    assert len(counter) == before
-    now[0] += 0.1
-    assert await reader.read() is None
-    assert len(counter) == before + per_cascade
+    # Depois do último passo só o uso pergunta, com um descanso que cresce até o mais longo.
+    rests = volume_module.REST_STEPS_SECONDS
+    for rest in (*rests, rests[-1]):
+        assert reader.retry_in is None
+        now[0] += rest - 0.1
+        before = len(counter)
+        assert await reader.read() is None
+        assert len(counter) == before
+        now[0] += 0.1
+        assert await reader.read() is None
+        assert len(counter) == before + per_cascade, rest
 
 
 async def test_reset_forgets_the_verdict_exactly_at_the_rediscover_age() -> None:
@@ -419,6 +423,52 @@ async def test_without_a_transport_the_client_uses_the_verified_ssl_context(
         assert client.timeout.read == volume_module.UPNP_TIMEOUT_SECONDS
 
 
+async def test_the_tv_is_never_asked_through_a_proxy_of_the_pc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    async with await SamsungVolume(HOST)._open_client() as client:
+        assert not client.trust_env
+
+
+# --- número que não acompanha as teclas --------------------------------------------------------
+
+
+def test_a_level_the_keys_do_not_move_stops_counting_until_it_moves() -> None:
+    level = volume_module.StillLevel()
+    level.seen(30, settled=True)
+    for reading in range(1, volume_module.STILL_READINGS + 1):
+        level.pressed(1)
+        # A leitura de acompanhamento, com a TV ainda assentando, não é prova.
+        level.seen(30, settled=False)
+        level.seen(30, settled=True)
+        assert level.still is (reading == volume_module.STILL_READINGS)
+    level.seen(31, settled=False)
+    assert not level.still
+
+
+@pytest.mark.parametrize(("ways", "at"), [((1, -1), 30), ((1,), 100), ((-1,), 0), ((), 30)])
+def test_a_level_that_had_no_reason_to_move_keeps_counting(ways: tuple[int, ...], at: int) -> None:
+    level = volume_module.StillLevel()
+    for _ in range(volume_module.STILL_READINGS * 2):
+        for way in ways:
+            level.pressed(way)
+        level.seen(at, settled=True)
+    assert not level.still
+
+
+def test_a_change_seen_before_the_settled_reading_counts_as_moved() -> None:
+    level = volume_module.StillLevel()
+    level.seen(30, settled=True)
+    for now in range(31, 31 + volume_module.STILL_READINGS * 2):
+        level.pressed(1)
+        level.seen(now, settled=False)
+        level.seen(now, settled=True)
+    assert not level.still
+
+
 # --- SSDP ------------------------------------------------------------------------------------
 
 
@@ -433,6 +483,7 @@ class ScriptedSocket:
     ) -> None:
         self.replies = replies
         self.sent: list[tuple[bytes, tuple[str, int]]] = []
+        self.options: list[tuple[int, int, bytes]] = []
         self.fail_send_at = fail_send_at
 
     def __enter__(self) -> ScriptedSocket:
@@ -443,6 +494,9 @@ class ScriptedSocket:
 
     def settimeout(self, seconds: float) -> None:
         del seconds
+
+    def setsockopt(self, level: int, option: int, value: bytes) -> None:
+        self.options.append((level, option, value))
 
     def sendto(self, data: bytes, address: tuple[str, int]) -> None:
         if self.fail_send_at is not None and len(self.sent) == self.fail_send_at:
@@ -470,6 +524,24 @@ def test_ssdp_returns_nothing_after_asking_the_tv_and_the_multicast_group(
     destinations = [address for _, address in sock.sent]
     targets = len(volume_module.SSDP_TARGETS)
     assert destinations == [(HOST, 1900)] * targets + [volume_module.SSDP_ADDRESS] * targets
+
+
+def test_ssdp_asks_the_group_by_the_network_card_that_reaches_the_tv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sock = ScriptedSocket([])
+    use_socket(monkeypatch, sock)
+    asked: list[str] = []
+
+    def card_of(host: str) -> str:
+        asked.append(host)
+        return "192.168.0.7"
+
+    monkeypatch.setattr(volume_module, "local_address_for", card_of, raising=False)
+    assert real_ssdp_locations(HOST) == []
+    card = socket.inet_aton("192.168.0.7")
+    assert asked == [HOST]
+    assert sock.options == [(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, card)]
 
 
 def test_ssdp_sends_one_search_per_target_with_the_discover_headers(
