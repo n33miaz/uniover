@@ -10,12 +10,6 @@ import base64
 import hashlib
 from typing import Final
 
-from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
-from cryptography.hazmat.primitives.serialization import load_der_public_key
-
 PROOF_ATTRIBUTE: Final = "a=x-uniover-peer:"
 FINGERPRINT_ATTRIBUTE: Final = "a=fingerprint:"
 # The same text as in the app (`peer-proof.ts`): the label keeps the signature from serving another
@@ -35,26 +29,39 @@ def proven_peer(sdp: str) -> str | None:
         return None
     key_text, _, signature_text = proofs.pop().partition(".")
     try:
-        encoded = _decode(key_text)
+        key = _decode(key_text)
         signature = _decode(signature_text)
-        key = load_der_public_key(encoded)
-        if (
-            not isinstance(key, ec.EllipticCurvePublicKey)
-            or not isinstance(key.curve, ec.SECP256R1)
-            or len(signature) != 2 * _INTEGER_BYTES
+        message = f"{MESSAGE_PREFIX}{fingerprints.pop()}".encode()
+    except ValueError:
+        return None
+    return hashlib.sha256(key).hexdigest() if _signed(key, signature, message) else None
+
+
+def _signed(encoded_key: bytes, signature: bytes, message: bytes) -> bool:
+    """Is this an ECDSA P-256 signature of the message by this key?"""
+    # Only when an offer comes with a proof: the tray also imports `core` and must stay light.
+    from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm  # noqa: PLC0415
+    from cryptography.hazmat.primitives import hashes  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric import ec, utils  # noqa: PLC0415
+    from cryptography.hazmat.primitives.serialization import load_der_public_key  # noqa: PLC0415
+
+    if len(signature) != 2 * _INTEGER_BYTES:
+        return False
+    r, s = signature[:_INTEGER_BYTES], signature[_INTEGER_BYTES:]
+    try:
+        key = load_der_public_key(encoded_key)
+        if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(
+            key.curve, ec.SECP256R1
         ):
-            return None
+            return False
         key.verify(
-            encode_dss_signature(
-                int.from_bytes(signature[:_INTEGER_BYTES]),
-                int.from_bytes(signature[_INTEGER_BYTES:]),
-            ),
-            f"{MESSAGE_PREFIX}{fingerprints.pop()}".encode(),
+            utils.encode_dss_signature(int.from_bytes(r), int.from_bytes(s)),
+            message,
             ec.ECDSA(hashes.SHA256()),
         )
     except ValueError, UnsupportedAlgorithm, InvalidSignature:
-        return None
-    return hashlib.sha256(encoded).hexdigest()
+        return False
+    return True
 
 
 def _values(lines: list[str], attribute: str) -> set[str]:
