@@ -397,11 +397,6 @@ class AdbAuthorization:
             and mac_ok
         )
 
-    def endpoint_moved(self) -> bool:
-        """Há um registro de permissão para **outro** endereço (a TV pode ter trocado de IP)?"""
-        self._sync()
-        return bool(self._record.endpoint) and self._record.endpoint != self._endpoint
-
     def can_adopt(self) -> bool:
         """Vale a pena ler o MAC para levar o registro ao endereço de agora?
 

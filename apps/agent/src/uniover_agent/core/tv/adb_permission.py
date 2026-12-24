@@ -18,7 +18,6 @@ from uniover_agent.ports.diagnostics import Severity
 _log = logging.getLogger(__name__)
 
 DIAGNOSTIC_KIND: Final = "adb.permission"
-DIAGNOSTIC_COMPONENT: Final = "tv_adb"
 
 Recorder = Callable[[str, Severity, str], None]
 

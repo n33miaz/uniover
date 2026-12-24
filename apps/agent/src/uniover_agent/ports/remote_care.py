@@ -8,10 +8,6 @@ class LogUnavailable(Exception):  # noqa: N818 - nome do domínio: "o registro n
     """O agente não tem registro em arquivo para entregar (ou não conseguiu lê-lo)."""
 
 
-class MaintenanceUnavailable(Exception):  # noqa: N818 - idem
-    """O pedido não pôde ser entregue ao supervisor."""
-
-
 class LogSource(Protocol):
     """Lê o fim do registro do próprio agente.
 
