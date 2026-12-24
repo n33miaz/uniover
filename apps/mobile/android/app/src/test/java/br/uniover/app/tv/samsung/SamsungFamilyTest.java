@@ -344,6 +344,56 @@ public class SamsungFamilyTest {
     }
 
     @Test
+    public void aTvInStandbyThatGivesUpMayBeOpenedAgain() throws Exception {
+        PairedTv paired = pair();
+        tv.knownToken = null;
+        tv.allow = FakeSamsungTv.Allow.GIVE_UP;
+        tv.power = "standby";
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+        tv.power = "on";
+        tv.knownToken = FakeSamsungTv.TOKEN;
+        assertTrue(open(paired).isOpen());
+    }
+
+    @Test
+    public void aRefusalInStandbyStillNeedsAPairing() throws Exception {
+        PairedTv paired = pair();
+        tv.knownToken = null;
+        tv.allow = FakeSamsungTv.Allow.REFUSE;
+        tv.power = "standby";
+        assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+        tv.knownToken = FakeSamsungTv.TOKEN;
+        assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+    }
+
+    /** Opens on a TV that says nothing and gives up in the middle, as the app does when it closes. */
+    private String cutOpening(PairedTv paired) throws Exception {
+        tv.openings.clear();
+        tv.knownToken = null;
+        tv.allow = FakeSamsungTv.Allow.SILENCE;
+        BlockingQueue<String> ended = new LinkedBlockingQueue<>();
+        Thread opening = new Thread(() -> ended.add(code(() -> family.open(paired, listener))));
+        opening.start();
+        next(tv.openings);
+        opening.interrupt();
+        String code = next(ended);
+        tv.knownToken = FakeSamsungTv.TOKEN;
+        return code;
+    }
+
+    @Test
+    public void anOpeningCutByTheAppKeepsThePairingOnceAfterAGoodOne() throws Exception {
+        PairedTv paired = pair();
+        open(paired).close();
+        assertEquals(TvError.UNREACHABLE, cutOpening(paired));
+        open(paired).close();
+        assertEquals(TvError.UNREACHABLE, cutOpening(paired));
+        // Two in a row: the question may be on the screen, and it is not shown again by itself.
+        assertEquals(TvError.NOT_PAIRED, cutOpening(paired));
+        assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+    }
+
+    @Test
     public void aSlowAcceptBecomesTheSession() throws Exception {
         PairedTv paired = pair();
         tv.knownToken = null;
@@ -479,6 +529,7 @@ public class SamsungFamilyTest {
 
     @Test
     public void turnsOffWithOneKeyOnlyATvThatIsOn() throws Exception {
+        options.powerRepeatMs = 0;
         TvLink link = open();
         assertEquals("off", link.powerOff());
         assertEquals("KEY_POWER", params().getString("DataOfCmd"));
@@ -493,6 +544,29 @@ public class SamsungFamilyTest {
         tv.pages.remove("/api/v2/");
         assertEquals(TvError.UNCERTAIN, code(link::powerOff));
         assertTrue(tv.received.isEmpty());
+    }
+
+    @Test
+    public void aSecondRequestToTurnOffDoesNotPressTheButtonAgain() throws Exception {
+        // A TV that takes long to say that it is turning off.
+        tv.powerKeyWorks = false;
+        limits.powerOffConfirmMs = 100;
+        PairedTv paired = pair();
+        TvLink link = open(paired);
+        assertEquals("sent", link.powerOff());
+        assertEquals("KEY_POWER", params().getString("DataOfCmd"));
+        assertEquals(TvError.UNCERTAIN, code(link::powerOff));
+        // Also in a new session with the same TV.
+        link.close();
+        TvLink again = open(paired);
+        assertEquals(TvError.UNCERTAIN, code(again::powerOff));
+        assertNull(tv.received.poll(100, TimeUnit.MILLISECONDS));
+        tv.power = "standby";
+        assertEquals("already_off", again.powerOff());
+        tv.power = "on";
+        options.powerRepeatMs = 1;
+        assertEquals("sent", again.powerOff());
+        assertEquals("KEY_POWER", params().getString("DataOfCmd"));
     }
 
     // --- apps -------------------------------------------------------------------------------------
@@ -588,6 +662,28 @@ public class SamsungFamilyTest {
         volume.opened();
         assertNull(volume.read());
         assertTrue(tv.requests.isEmpty());
+    }
+
+    @Test
+    public void aTvThatSleptIsAskedForItsVolumeAgain() throws Exception {
+        options.volumeRetryMs = new long[] { 0 };
+        String description = tv.pages.remove("/dmr");
+        String service = tv.pages.remove(FakeSamsungTv.VOLUME_PATH);
+        tv.power = "standby";
+        PairedTv paired = pair();
+        TvLink asleep = open(paired);
+        stateWhere(state -> state.power().equals("off"));
+        asleep.close();
+        // The only try fails, and the TV counts as without the service.
+        SamsungVolume volume = family.volume(here());
+        assertNull(volume.read());
+        assertNull(volume.retryIn());
+        tv.power = "on";
+        tv.pages.put("/dmr", description);
+        tv.pages.put(FakeSamsungTv.VOLUME_PATH, service);
+        assertNull(volume.read());
+        open(paired);
+        assertEquals(17, (int) stateWhere(state -> state.volume() != null).volume());
     }
 
     // --- secrets ----------------------------------------------------------------------------------

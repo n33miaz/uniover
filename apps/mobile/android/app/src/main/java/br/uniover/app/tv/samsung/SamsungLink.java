@@ -70,6 +70,9 @@ final class SamsungLink implements TvLink {
     }
 
     private void power(String power) {
+        if (SamsungInfo.OFF.equals(power)) {
+            volume.slept();
+        }
         change(now -> new TvState(power, now.app(), now.volume()));
     }
 
@@ -144,7 +147,10 @@ final class SamsungLink implements TvLink {
         channel.text(text, options.textAnswerMs);
     }
 
-    /** The button is a toggle: it is pressed once, only on a TV that says it is on, and never again to insist. */
+    /**
+     * The button is a toggle: it is pressed once, only on a TV that says it is on, and never again to insist. A TV may
+     * take some seconds to say that it is off, and another press meanwhile would turn it on again.
+     */
     @Override
     public String powerOff() throws TvError {
         SamsungInfo now = family.info(address);
@@ -155,7 +161,19 @@ final class SamsungLink implements TvLink {
         if (SamsungInfo.OFF.equals(now.power())) {
             return "already_off";
         }
-        channel.key(SamsungKeys.POWER, "Click");
+        Long pressed = family.powerPresses.get(address);
+        if (pressed != null && System.nanoTime() - pressed < options.powerRepeatMs * 1_000_000) {
+            throw new TvError(TvError.UNCERTAIN);
+        }
+        try {
+            channel.key(SamsungKeys.POWER, "Click");
+        } catch (TvError e) {
+            if (TvError.UNCERTAIN.equals(e.code)) {
+                family.powerPresses.put(address, System.nanoTime());
+            }
+            throw e;
+        }
+        family.powerPresses.put(address, System.nanoTime());
         long until = System.nanoTime() + family.limits.powerOffConfirmMs * 1_000_000;
         try {
             while (System.nanoTime() < until) {
