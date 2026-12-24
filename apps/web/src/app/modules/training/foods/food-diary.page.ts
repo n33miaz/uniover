@@ -13,10 +13,9 @@ import { MealRepository, type MealDraft } from '../data/meals/meal-repository';
 import { type LocalMealEntry, type MealType } from '../data/meals/meal';
 import { CurrentDay } from '../shell/current-day';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
+import { FoodSearch } from './food-search';
 
 type EntryMode = 'food' | 'free';
-type SearchState =
-  'idle' | 'loading' | 'ok' | 'offline' | 'rate-limited' | 'not-configured' | 'unavailable';
 
 @Component({
   selector: 'app-food-diary-page',
@@ -199,31 +198,31 @@ type SearchState =
                 id="food-search"
                 type="search"
                 maxlength="80"
-                [value]="query()"
-                (input)="query.set($any($event.target).value)"
-                (keydown.enter)="search()"
+                [value]="foodSearch.query()"
+                (input)="foodSearch.query.set($any($event.target).value)"
+                (keydown.enter)="foodSearch.searchOnline()"
                 placeholder="Ex.: arroz"
                 i18n-placeholder="@@training.food.search-placeholder"
               />
               <button
                 type="button"
                 class="secondary"
-                (click)="search()"
-                [disabled]="searching()"
+                (click)="foodSearch.searchOnline()"
+                [disabled]="foodSearch.searching()"
                 i18n="@@training.food.search-action"
               >
                 Buscar
               </button>
             </div>
-            @if (searchMessage()) {
-              <p class="notice" role="status">{{ searchMessage() }}</p>
+            @if (foodSearch.message()) {
+              <p class="notice" role="status">{{ foodSearch.message() }}</p>
             }
-            @if (searchState() === 'loading') {
+            @if (foodSearch.state() === 'loading') {
               <app-food-search-skeleton />
             }
-            @if (foods().length > 0) {
+            @if (foodSearch.foods().length > 0) {
               <ul class="food-results" aria-label="{{ resultsLabel }}">
-                @for (food of foods(); track food.id) {
+                @for (food of foodSearch.foods(); track food.id) {
                   <li>
                     <button
                       type="button"
@@ -457,6 +456,7 @@ type SearchState =
 export class FoodDiaryPage {
   private readonly meals = inject(MealRepository);
   private readonly foodRepository = inject(FoodRepository);
+  protected readonly foodSearch = new FoodSearch(this.foodRepository);
   protected readonly today = inject(CurrentDay).today;
   protected readonly day = signal(this.today());
   /** O "hoje" que o diário acompanha: só muda de dia sozinho quem estava nele. */
@@ -464,11 +464,9 @@ export class FoodDiaryPage {
   protected readonly loaded = signal(false);
   protected readonly loadError = signal('');
   protected readonly entries = signal<LocalMealEntry[]>([]);
-  protected readonly foods = signal<LocalFood[]>([]);
   protected readonly selectedFood = signal<LocalFood | null>(null);
   protected readonly mode = signal<EntryMode>('food');
   protected readonly mealType = signal<MealType>('breakfast');
-  protected readonly query = signal('');
   protected readonly grams = signal('100');
   protected readonly time = signal('');
   protected readonly note = signal('');
@@ -485,8 +483,6 @@ export class FoodDiaryPage {
   protected readonly ownFat = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly confirmDelete = signal<string | null>(null);
-  protected readonly searchState = signal<SearchState>('idle');
-  protected readonly searching = signal(false);
   protected readonly formError = signal('');
   protected readonly savedMessage = signal('');
   protected readonly groups = [
@@ -517,12 +513,7 @@ export class FoodDiaryPage {
   protected readonly savingFood = signal(false);
   protected readonly deletingId = signal<string | null>(null);
   private dayLoad = 0;
-  private foodResultsRequest = 0;
   private editRequest = 0;
-  private observedQuery = '';
-  private pendingOnlineQuery: string | null = null;
-  private onlineResultsQuery: string | null = null;
-  private savingOwnFoodQuery: string | null = null;
   /** O estado do formulário quando ele estava "limpo": vazio, ou como "Editar" o preencheu. */
   private baseline = '';
 
@@ -546,25 +537,6 @@ export class FoodDiaryPage {
         this.followedToday = today;
         if (following) this.day.set(today);
       });
-    });
-    effect(() => {
-      this.foodRepository.revision();
-      const query = this.query().trim();
-      if (query !== this.observedQuery) {
-        this.observedQuery = query;
-        if (this.pendingOnlineQuery !== query) this.pendingOnlineQuery = null;
-        if (this.onlineResultsQuery !== query) this.onlineResultsQuery = null;
-        this.searching.set(false);
-        if (this.searchState() === 'loading') this.searchState.set('idle');
-      }
-      if (this.savingOwnFoodQuery === query) return;
-      if (!query) {
-        ++this.foodResultsRequest;
-        this.foods.set([]);
-        return;
-      }
-      if (this.pendingOnlineQuery === query || this.onlineResultsQuery === query) return;
-      void this.refreshLocalSearch(query, ++this.foodResultsRequest);
     });
   }
 
@@ -613,7 +585,9 @@ export class FoodDiaryPage {
   /** Há um lançamento sendo digitado, uma busca escrita ou uma refeição aberta para edição. */
   private formInUse(): boolean {
     return (
-      this.editingId() !== null || this.query().trim() !== '' || this.snapshot() !== this.baseline
+      this.editingId() !== null ||
+      this.foodSearch.query().trim() !== '' ||
+      this.snapshot() !== this.baseline
     );
   }
 
@@ -643,58 +617,6 @@ export class FoodDiaryPage {
     return Math.round(total * 100) / 100;
   }
 
-  protected async search(): Promise<void> {
-    const query = this.query().trim();
-    const request = ++this.foodResultsRequest;
-    this.pendingOnlineQuery = query;
-    this.onlineResultsQuery = null;
-    this.searching.set(true);
-    this.searchState.set('loading');
-    try {
-      const result = await this.foodRepository.searchOnline(query);
-      if (request !== this.foodResultsRequest || query !== this.query().trim()) return;
-      this.pendingOnlineQuery = null;
-      this.onlineResultsQuery = query;
-      this.foods.set([...result.foods]);
-      this.searchState.set(result.status === 'invalid-query' ? 'ok' : result.status);
-    } catch {
-      if (request !== this.foodResultsRequest || query !== this.query().trim()) return;
-      this.pendingOnlineQuery = null;
-      this.searchState.set('unavailable');
-      await this.refreshLocalSearch(query, request);
-    } finally {
-      if (request === this.foodResultsRequest) this.searching.set(false);
-    }
-  }
-
-  private async refreshLocalSearch(query: string, request: number): Promise<void> {
-    try {
-      const foods = await this.foodRepository.searchLocal(query);
-      if (request === this.foodResultsRequest && query === this.query().trim())
-        this.foods.set(foods);
-    } catch {
-      if (request === this.foodResultsRequest && query === this.query().trim()) {
-        this.foods.set([]);
-        this.searchState.set('unavailable');
-      }
-    }
-  }
-
-  protected searchMessage(): string {
-    switch (this.searchState()) {
-      case 'offline':
-        return $localize`:@@training.food.offline:Sem conexão. Mostrando alimentos salvos neste aparelho; você ainda pode cadastrar um alimento próprio.`;
-      case 'rate-limited':
-        return $localize`:@@training.food.rate-limited:O catálogo externo recebeu muitas consultas. Os resultados locais continuam disponíveis.`;
-      case 'not-configured':
-        return $localize`:@@training.food.off-not-configured:O catálogo externo não está configurado. Você pode buscar alimentos locais ou cadastrar os seus.`;
-      case 'unavailable':
-        return $localize`:@@training.food.unavailable:Não foi possível consultar o catálogo externo. Os alimentos locais continuam disponíveis.`;
-      default:
-        return '';
-    }
-  }
-
   protected selectFood(food: LocalFood): void {
     this.selectedFood.set(food);
     this.mode.set('food');
@@ -704,10 +626,7 @@ export class FoodDiaryPage {
   protected async saveOwnFood(): Promise<void> {
     this.formError.set('');
     this.savingFood.set(true);
-    const request = ++this.foodResultsRequest;
-    this.pendingOnlineQuery = null;
-    this.onlineResultsQuery = null;
-    this.savingOwnFoodQuery = this.query().trim();
+    const request = this.foodSearch.holdForOwnFood();
     const draft: OwnFoodDraft = {
       name: this.ownName(),
       brand: this.ownBrand(),
@@ -728,19 +647,13 @@ export class FoodDiaryPage {
       this.ownProtein.set('');
       this.ownCarbs.set('');
       this.ownFat.set('');
-      if (request !== this.foodResultsRequest) return;
-      this.observedQuery = result.food.name;
-      this.onlineResultsQuery = result.food.name;
-      this.query.set(result.food.name);
-      this.foods.set([result.food]);
-      this.searching.set(false);
-      this.searchState.set('ok');
+      if (!this.foodSearch.showOwnFood(request, result.food)) return;
       this.selectFood(result.food);
       this.savedMessage.set($localize`:@@training.food.food-saved:Alimento salvo neste aparelho.`);
     } catch {
       this.formError.set(this.foodError('unavailable'));
     } finally {
-      this.savingOwnFoodQuery = null;
+      this.foodSearch.releaseOwnFood();
       this.savingFood.set(false);
     }
   }
@@ -752,7 +665,7 @@ export class FoodDiaryPage {
     this.time.set(entry.eatenAt === null ? '' : new Date(entry.eatenAt).toTimeString().slice(0, 5));
     this.note.set(entry.note);
     this.formError.set('');
-    const food = this.foods().find((item) => item.id === entry.foodId);
+    const food = this.foodSearch.foods().find((item) => item.id === entry.foodId);
     if (entry.foodId) {
       this.mode.set('food');
       this.selectedFood.set(null);
@@ -873,7 +786,7 @@ export class FoodDiaryPage {
     this.selectedFood.set(null);
     this.mode.set('food');
     this.mealType.set('breakfast');
-    this.query.set('');
+    this.foodSearch.query.set('');
     this.grams.set('100');
     this.time.set('');
     this.note.set('');
