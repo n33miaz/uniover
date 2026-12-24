@@ -2,12 +2,17 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { registerUnsavedWork } from '../../../../core/pwa/unsaved-work';
-import type {
-  LocalPhysicalAssessment,
-  PhysicalAssessmentMeasure,
-} from '../../data/physical-assessments/physical-assessment';
+import type { LocalPhysicalAssessment } from '../../data/physical-assessments/physical-assessment';
 import { PhysicalAssessmentRepository } from '../../data/physical-assessments/physical-assessment-repository';
-import { assessmentTitle, KIND_LABELS } from './assessment-format';
+import { assessmentTitle } from './assessment-format';
+import {
+  buildImportCandidates,
+  hasInvalidCandidate,
+  isDateKey,
+  parseOptionalNumber,
+  selectedMeasurements,
+  type ImportCandidate,
+} from './assessment-import-candidates';
 import {
   prepareAssessmentDocuments,
   validateAssessmentExport,
@@ -15,24 +20,6 @@ import {
   type ImportedDocument,
   type PreparedDocument,
 } from './assessment-import-file';
-
-interface ImportCandidate {
-  readonly key: string;
-  readonly label: string;
-  value: string;
-  selected: boolean;
-  measure?: MeasureDraft;
-}
-
-interface MeasureDraft {
-  type: string;
-  reportedValue: string;
-  unit: string;
-  kind: PhysicalAssessmentMeasure['kind'];
-  side: 'left' | 'right' | '';
-  method: string;
-  source: string;
-}
 
 const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
 
@@ -440,7 +427,7 @@ export class PhysicalAssessmentImportPage {
       const value: unknown = JSON.parse(await file.text());
       const row = validateAssessmentExport(value);
       this.assessment.set(row);
-      this.candidates.set(this.buildCandidates(row));
+      this.candidates.set(buildImportCandidates(row));
       this.importedDocuments.set(
         (row.documents ?? []).map((document) => ({ ...document, selected: false })),
       );
@@ -478,39 +465,14 @@ export class PhysicalAssessmentImportPage {
       );
       return;
     }
-    const invalidMeasure = chosen.some(
-      (candidate) =>
-        candidate.measure &&
-        (!candidate.measure.type.trim() || !candidate.measure.reportedValue.trim()),
-    );
-    const invalidNumber = chosen.some(
-      (candidate) =>
-        (candidate.key === 'reportedAgeYears' || candidate.key === 'plannedFrequencyPerWeek') &&
-        candidate.value.trim() !== '' &&
-        parseOptionalNumber(candidate.value.trim()) === null,
-    );
-    if (invalidMeasure || invalidNumber) {
+    if (hasInvalidCandidate(chosen)) {
       this.status.set(
         $localize`:@@training.assessments.import-invalid-field:Corrija ou desmarque os campos inválidos antes de salvar. Nada foi importado.`,
       );
       return;
     }
     const picked = new Map(chosen.map((candidate) => [candidate.key, candidate.value]));
-    const measurements: PhysicalAssessmentMeasure[] = this.candidates().flatMap((candidate) => {
-      const measure = candidate.selected ? candidate.measure : undefined;
-      if (!measure || !measure.type.trim() || !measure.reportedValue.trim()) return [];
-      return [
-        {
-          type: measure.type.trim(),
-          reportedValue: measure.reportedValue,
-          unit: measure.unit.trim(),
-          kind: measure.kind,
-          side: measure.side || null,
-          method: measure.method.trim() || null,
-          source: measure.source.trim() || null,
-        },
-      ];
-    });
+    const measurements = selectedMeasurements(this.candidates());
     let prepared: PreparedDocument[];
     try {
       prepared = prepareAssessmentDocuments(
@@ -567,73 +529,4 @@ export class PhysicalAssessmentImportPage {
     );
     await this.router.navigate(['/treino/corpo/avaliacoes', savedId]);
   }
-
-  private buildCandidates(row: ImportAssessment): ImportCandidate[] {
-    const candidates: ImportCandidate[] = [];
-    const add = (key: string, label: string, value: unknown, selected = false) => {
-      if (value === null || value === undefined || value === '') return;
-      candidates.push({ key, label, value: String(value), selected });
-    };
-    add(
-      'assessedOn',
-      $localize`:@@training.assessments.date:Data da avaliação`,
-      row.assessedOn,
-      true,
-    );
-    add('origin', $localize`:@@training.assessments.origin:Origem / clínica / sistema`, row.origin);
-    add(
-      'professional',
-      $localize`:@@training.assessments.professional:Profissional informado`,
-      row.professional,
-    );
-    add(
-      'reportedAgeYears',
-      $localize`:@@training.assessments.reported-age:Idade na data`,
-      row.reportedAgeYears,
-    );
-    add('statedGoal', $localize`:@@training.assessments.goal:Objetivo informado`, row.statedGoal);
-    add(
-      'activityStatus',
-      $localize`:@@training.assessments.activity:Atividade informada`,
-      row.activityStatus,
-    );
-    add(
-      'plannedFrequencyPerWeek',
-      $localize`:@@training.assessments.frequency:Frequência planejada`,
-      row.plannedFrequencyPerWeek,
-    );
-    add('notes', $localize`:@@training.assessments.notes-title:Observações`, row.notes);
-    for (const [index, measure] of (row.measurements ?? []).entries()) {
-      const provenance = [measure.source, measure.method, KIND_LABELS[measure.kind]]
-        .filter(Boolean)
-        .join(' · ');
-      candidates.push({
-        key: `measurement-${index}`,
-        label: $localize`:@@training.assessments.measure-field:Resultado ${index + 1}:index:`,
-        value:
-          `${measure.reportedValue} ${measure.unit}${provenance ? ` · ${provenance}` : ''}`.trim(),
-        selected: false,
-        measure: {
-          type: measure.type,
-          reportedValue: String(measure.reportedValue),
-          unit: measure.unit,
-          kind: measure.kind,
-          side: measure.side ?? '',
-          method: measure.method ?? '',
-          source: measure.source ?? '',
-        },
-      });
-    }
-    return candidates;
-  }
-}
-
-function parseOptionalNumber(value: string | undefined): number | null {
-  return value !== undefined && /^\d+(\.\d+)?$/.test(value) ? Number(value) : null;
-}
-
-function isDateKey(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
