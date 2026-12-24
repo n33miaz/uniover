@@ -338,7 +338,7 @@ def test_a_closer_failure_is_logged_at_debug(
     failures = [r for r in caplog.records if r.name == pc_approval_prompt.__name__ and r.exc_info]
     assert len(failures) == 1
     exc_info = failures[0].exc_info
-    assert exc_info is not None
+    assert exc_info
     assert isinstance(exc_info[1], OSError)
 
 

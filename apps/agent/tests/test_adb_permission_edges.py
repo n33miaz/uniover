@@ -67,7 +67,7 @@ def test_recorder_can_write_the_next_change_after_an_io_error(
     [failure] = caplog.records
     assert failure.name == LOGGER_NAME
     assert failure.levelno == logging.ERROR
-    assert failure.exc_info is not None
+    assert failure.exc_info
     assert failure.exc_info[1] is write_error
 
     caplog.clear()
