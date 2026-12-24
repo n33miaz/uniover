@@ -5,7 +5,6 @@ import logging
 import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from functools import partial
 from pathlib import Path
 
 from uniover_agent.adapters.adb_authorization import AdbAuthorization, AdbKeys, resolve_tv_mac
@@ -62,13 +61,11 @@ from uniover_agent.adapters.tv_roku import (
     roku_blocked,
 )
 from uniover_agent.adapters.tv_samsung import (
-    SAMSUNG_CLIENT_NAME,
     SAMSUNG_DRAWN_APP_IDS,
     SAMSUNG_OPTIONAL_KEYS,
     SamsungTvDriver,
 )
 from uniover_agent.adapters.tv_samsung_pairing import pair_samsung_tv
-from uniover_agent.adapters.tv_samsung_pin import SamsungPin
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_state_files import (
     claim_shared_light_file,
@@ -77,21 +74,25 @@ from uniover_agent.adapters.tv_state_files import (
 )
 from uniover_agent.adapters.tv_volume_check import check_volume
 from uniover_agent.adapters.wol import send_wake_on_lan
+from uniover_agent.composition.samsung_access import (
+    resolve_samsung_client_name,
+    samsung_cert_check,
+    samsung_client_name_key,
+    samsung_permission_key,
+    samsung_pin,
+    samsung_token_usable,
+)
 from uniover_agent.composition.samsung_tokens import (
     SAMSUNG_FIRST_START_KEY,
     SavedToken,
-    first_use_allowed,
     keep_samsung_token_names,
     kept_samsung_tokens,
     mark_samsung_permission,
     move_samsung_token,
     record_first_start,
     remember_samsung_certificate,
-    samsung_certificate,
     samsung_identity,
     samsung_identity_of,
-    samsung_permission_slot,
-    samsung_token_name,
     save_samsung_token,
     select_samsung_token,
     set_aside_samsung_token,
@@ -490,59 +491,6 @@ def key_capabilities(keys: Sequence[str]) -> list[str]:
     O app usa esta lista para oferecer os botões extras; tecla que a TV não tem não é declarada.
     """
     return ["tv.key.v3", *(f"tv.key.{key}" for key in keys)]
-
-
-def samsung_client_name_key(tv_name: str) -> str:
-    """Onde o cofre guarda o nome com que o UniOver se apresentou à TV (junto do token)."""
-    return f"samsung-name:{tv_name}"
-
-
-def samsung_permission_key(tv_name: str) -> str:
-    """Marca no cofre: a TV pediu a permissão de novo e o agente só confere o token guardado de
-    tempos em tempos (sobrevive a reiniciar e a atualizar o agente; sai quando o token abre)."""
-    return samsung_permission_slot(tv_name)
-
-
-def resolve_samsung_client_name(secrets: SecretStore, tv_name: str, legacy_name: str) -> str:
-    """O nome do cliente na TV, sempre o mesmo depois de escolhido.
-
-    A TV liga a permissão ao nome: trocá-lo faria o aviso "Permitir" voltar. O nome fica no cofre
-    (que atualizar ou reinstalar o agente não apaga). Token já guardado sem nome gravado é de
-    antes desta regra: foi pareado com `legacy_name` (a configuração), que passa a ser o nome
-    gravado. Sem token, vale o nome fixo do UniOver.
-    """
-    key = samsung_client_name_key(tv_name)
-    stored = secrets.get(key)
-    if stored:
-        return stored
-    name = legacy_name if secrets.get(samsung_token_name(tv_name)) else SAMSUNG_CLIENT_NAME
-    secrets.set(key, name)
-    return name
-
-
-def samsung_cert_check(settings: Settings) -> bool:
-    return bool(getattr(settings, "tv_samsung_cert_check", True))
-
-
-def samsung_token_usable(settings: Settings, secrets: SecretStore, tv_name: str, host: str) -> bool:
-    """Is it known which TV the saved token may be sent to (or is this its one first use)?"""
-    return (
-        not samsung_cert_check(settings)
-        or samsung_certificate(secrets, tv_name) is not None
-        or first_use_allowed(secrets, tv_name, host)
-    )
-
-
-def samsung_pin(
-    settings: Settings, secrets: SecretStore, host: str, identity: tuple[str, ...]
-) -> SamsungPin | None:
-    """The certificate the configured TV must show before its token is sent; `None` when off."""
-    if not samsung_cert_check(settings):
-        return None
-    name = settings.tv_name
-    record = partial(remember_samsung_certificate, secrets, name, identity)
-    allowed = first_use_allowed(secrets, name, host)
-    return SamsungPin(samsung_certificate(secrets, name), first_use=record if allowed else None)
 
 
 def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
