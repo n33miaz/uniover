@@ -199,8 +199,19 @@ export interface UniOverSchedulePlugin {
   cancel(options: { id: string }): Promise<unknown>;
 }
 
+/**
+ * The phone tells the end of the rest between two sets with the screen locked: one reminder at a time, at most 30 min
+ * ahead. With the app on the screen it tells nothing. Both methods reject with a closed `code`.
+ */
+export interface UniOverRestPlugin {
+  /** `at` in milliseconds since 1970. Takes the place of the one before. */
+  set(options: { at: number }): Promise<unknown>;
+  cancel(): Promise<unknown>;
+}
+
 interface CapacitorGlobal {
   readonly Plugins?: {
+    readonly UniOverRest?: UniOverRestPlugin;
     readonly UniOverPhone?: UniOverPhonePlugin;
     readonly UniOverSchedule?: UniOverSchedulePlugin;
     readonly UniOverWake?: UniOverWakePlugin;
@@ -246,5 +257,11 @@ export function readUniOverPhone(win: Window): UniOverPhonePlugin | null {
 /** `null` in a browser and in an app version that does not turn a TV off by itself. */
 export function readUniOverSchedule(win: Window): UniOverSchedulePlugin | null {
   const plugin = plugins(win)?.UniOverSchedule;
+  return typeof plugin?.set === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not tell the end of a rest. */
+export function readUniOverRest(win: Window): UniOverRestPlugin | null {
+  const plugin = plugins(win)?.UniOverRest;
   return typeof plugin?.set === 'function' ? plugin : null;
 }

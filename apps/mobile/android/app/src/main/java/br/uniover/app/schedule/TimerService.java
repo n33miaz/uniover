@@ -49,12 +49,12 @@ public final class TimerService extends Service {
         Schedule schedule = Schedule.of(this);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
-                TimerNotices.WORKING,
+                Notices.TIMER_WORKING,
                 schedule.notices.working(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             );
         } else {
-            startForeground(TimerNotices.WORKING, schedule.notices.working());
+            startForeground(Notices.TIMER_WORKING, schedule.notices.working());
         }
         String tv = intent == null ? null : intent.getStringExtra(TV);
         working.incrementAndGet();

@@ -22,6 +22,9 @@ costuma estar fechada. Quem cumpre tem de estar ligado e na rede da TV.
 4. **Antes de enviar, anota.** O que está prestes a sair fica gravado. Se o processo terminar ali, o resultado é incerto
    e nada se repete. A TV fora de alcance é tentada por até 2 minutos, só enquanto nada saiu.
 5. **Nunca atrasado.** Mais de 10 minutos depois da hora, ou com o celular desligado nela, o resultado é "perdido".
+6. **Fim do descanso do treino.** O plugin `UniOverRest` reaproveita o alarme e as notificações para um lembrete por vez, no
+   máximo 30 minutos à frente, com vibração e sem som, só com o app fora da tela. Usa `setExactAndAllowWhileIdle`: não
+   precisa de rede e não aparece como o próximo alarme do celular. Depois de reiniciar, ou com mais de 60 s de atraso, não há aviso.
 
 ## Consequências
 

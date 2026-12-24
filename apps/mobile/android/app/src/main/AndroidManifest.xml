@@ -72,6 +72,11 @@
             android:name=".schedule.TimerService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- The end of a rest of the workout. Only the alarm of the app calls it, and nothing is set again after a restart. -->
+        <receiver
+            android:name=".schedule.RestReceiver"
+            android:exported="false" />
     </application>
 
     <!-- Permissions -->
@@ -94,7 +99,8 @@
         </intent>
     </queries>
 
-    <!-- The timer that turns the TV off: an alarm at the minute the person chose. Android 12 has only the first one. -->
+    <!-- The timer that turns the TV off, at the minute the person chose, and the end of a rest: exact alarms. Android 12 has
+         only the first one. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <!-- The timer: set again after the phone restarts. -->
@@ -103,6 +109,6 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
-    <!-- The timer: how it ended, asked at run time when the person sets one. -->
+    <!-- The timer: how it ended. The rest: that it ended. Asked at run time when the first of them is set. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 </manifest>
