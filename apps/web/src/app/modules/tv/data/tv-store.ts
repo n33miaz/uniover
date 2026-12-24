@@ -1,5 +1,4 @@
 import { DOCUMENT } from '@angular/common';
-import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
@@ -31,6 +30,7 @@ import { powerOffNotice } from './tv-power';
 import { TvSelection } from './tv-selection';
 import { TvStateCache } from './tv-state-cache';
 import { TvStoreFailures } from './tv-store-failures';
+import { TvStoreNotices, isUnsupportedKey } from './tv-store-notices';
 import { TvStorePhone } from './tv-store-phone';
 import { TvStorePowerSchedule } from './tv-store-power-schedule';
 import { TvStoreShortcuts } from './tv-store-shortcuts';
@@ -59,14 +59,10 @@ export {
   tvStateCacheKey,
 } from './tv-state-cache';
 export { type TvStatus, appOnlyText } from './tv-store-status';
+export { type TvNotice, unsupportedKeyMessage } from './tv-store-notices';
 
 export type TvLink = 'ok' | 'waking' | 'offline';
 export type TvStreamStatus = 'connecting' | 'live' | 'reconnecting';
-
-export interface TvNotice {
-  readonly kind: 'error' | 'info';
-  readonly text: string;
-}
 
 /** Resultado mais recente recebido nesta tela; o relatório completo permanece na API para consultas posteriores. */
 export interface TvLastCleanup {
@@ -79,9 +75,6 @@ export interface TvLastCleanup {
 /** Limite do texto digitado, o mesmo da API (caracteres Unicode, não unidades UTF-16). */
 export const TV_TEXT_MAX = 200;
 
-/** Teclas descartadas por chegarem velhas ao PC: tantas, dentro desta janela, viram um aviso. */
-const EXPIRED_KEYS_TO_WARN = 3;
-const EXPIRED_KEYS_WINDOW_MS = 5000;
 // O vigia do agente tem 4 min para religar o controle; o aviso dura um pouco mais que isso.
 const REPAIR_NOTE_MAX_MS = 5 * 60_000;
 /**
@@ -89,31 +82,6 @@ const REPAIR_NOTE_MAX_MS = 5 * 60_000;
  * pede sempre.
  */
 export const QUIET_SHORTCUTS_REFRESH_MS = 5 * 60_000;
-/** O código com que o agente recusa uma tecla que a TV (ou o aparelho ligado a ela) não tem. */
-const UNSUPPORTED_KEY_CODE = 'unsupported';
-const VOLUME_KEYS: ReadonlySet<TvKey> = new Set<TvKey>(['VOLUME_UP', 'VOLUME_DOWN', 'MUTE']);
-const CHANNEL_KEYS: ReadonlySet<TvKey> = new Set<TvKey>(['CHANNEL_UP', 'CHANNEL_DOWN']);
-
-/** A tecla voltou recusada porque a TV não a tem (um Roku sem volume pelo HDMI, por exemplo)?
- * Só o código exato `unsupported`: os `*_unsupported` (tecla de digitação, assinatura do APK)
- * recusam outra operação. */
-function isUnsupportedKey(error: unknown): boolean {
-  if (!(error instanceof HttpErrorResponse) || !error.error || typeof error.error !== 'object')
-    return false;
-  return (error.error as { agentError?: unknown }).agentError === UNSUPPORTED_KEY_CODE;
-}
-
-/** O aviso curto da tecla que a TV não tem: diz o que fazer, nunca o código. */
-export function unsupportedKeyMessage(key: TvKey): string {
-  if (VOLUME_KEYS.has(key)) {
-    return $localize`:@@tv.key.unsupported.volume:Este aparelho não muda o volume da TV. Use o controle da TV.`;
-  }
-  if (CHANNEL_KEYS.has(key)) {
-    return $localize`:@@tv.key.unsupported.channel:Esta TV não troca de canal pelo app.`;
-  }
-  return $localize`:@@tv.key.unsupported:Esta TV não tem essa tecla.`;
-}
-
 const STREAM_EVENTS = [
   TV_STREAM_EVENTS.state,
   TV_STREAM_EVENTS.shortcuts,
@@ -195,7 +163,6 @@ export class TvStore {
     () => this.link() === 'waking',
   );
   private readonly _streamStatus = signal<TvStreamStatus>('connecting');
-  private readonly _notice = signal<TvNotice | null>(null);
   private readonly _inFlightKeys = signal(0);
   private readonly _sent = signal(0);
   private readonly _cleaning = signal(false);
@@ -210,6 +177,8 @@ export class TvStore {
     this.accountEpoch();
     return this.session.accountId() === this.account;
   });
+  /** The short notices of the remote, including those about keys that did not work. */
+  private readonly notices = new TvStoreNotices();
   /** As TVs que o app controla pelo próprio celular, sem o PC. */
   private readonly phone = new TvStorePhone(this.currentAccount, () => this.started);
   /** O agendamento que desliga a TV em uso, guardado no servidor. */
@@ -284,7 +253,7 @@ export class TvStore {
   readonly streamStatus = computed<TvStreamStatus>(() =>
     this.currentAccount() ? this._streamStatus() : 'connecting',
   );
-  readonly notice = computed(() => (this.currentAccount() ? this._notice() : null));
+  readonly notice = computed(() => (this.currentAccount() ? this.notices.current() : null));
   readonly inFlightKeys = computed(() => (this.currentAccount() ? this._inFlightKeys() : 0));
   /**
    * Quantos comandos o controle já despachou (tecla, atalho de app, limpeza, desligar), desde que a página nasceu. Só
@@ -404,10 +373,6 @@ export class TvStore {
   private readonly rereads = new GrowingRetry(() => void this.rereadState());
   /** The stream was cut: only after the quiet time the screen says that it is reconnecting. */
   private cutTimer: ReturnType<typeof setTimeout> | undefined;
-  private noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Quando chegaram as teclas descartadas por idade da rajada de agora, e se a rajada já avisou. */
-  private expiredKeys: number[] = [];
-  private expiredWarned = false;
   private watchdogTimer: ReturnType<typeof setTimeout> | undefined;
   /** Ligado só enquanto o PC está no ar e a TV não: confere se o que falta é a permissão. */
   private permissionTimer: ReturnType<typeof setInterval> | undefined;
@@ -806,12 +771,12 @@ export class TvStore {
     const asked = this.ticket();
     try {
       await this.api.sendKey(key);
-      if (this.live(epoch) && this._notice()?.kind === 'error') this.clearNotice();
+      if (this.live(epoch) && this.notices.current()?.kind === 'error') this.clearNotice();
       return true;
     } catch (error) {
       if (this.live(epoch)) {
-        if (isExpiredInput(error)) this.noteExpiredKey();
-        else if (isUnsupportedKey(error)) this.refuseKey(key);
+        if (isExpiredInput(error)) this.notices.expiredKey();
+        else if (isUnsupportedKey(error)) this.notices.refuseKey(key);
         else this.failures.fail(error, asked, undefined, () => void this.sendKey(key));
       }
       return false;
@@ -888,7 +853,7 @@ export class TvStore {
     const asked = this.ticket();
     try {
       const outcome = await this.api.powerOff(safe);
-      if (this.live(epoch)) this.showNotice('info', powerOffNotice(outcome));
+      if (this.live(epoch)) this.notices.show('info', powerOffNotice(outcome));
       return null;
     } catch (error) {
       const failure = describeFailure(error, safe ? 'power-off' : undefined);
@@ -944,7 +909,7 @@ export class TvStore {
         : this.api.launch(shortcut.id));
       // Sem o nome do app no aviso: ele já está na tela (o atalho que a pessoa tocou).
       if (this.live(epoch)) {
-        this.showNotice('info', $localize`:@@tv.apps.launched:App aberto na TV.`);
+        this.notices.show('info', $localize`:@@tv.apps.launched:App aberto na TV.`);
       }
       return true;
     } catch (error) {
@@ -977,7 +942,7 @@ export class TvStore {
       await this.api.openSettings(screen);
       if (this.live(epoch)) {
         this.adbPermission.confirmed();
-        this.showNotice(
+        this.notices.show(
           'info',
           screen === 'WIFI'
             ? $localize`:@@tv.settings.opened-wifi:Rede aberta na TV.`
@@ -1039,7 +1004,7 @@ export class TvStore {
             retry: this.failures.guardRetry(() => void this.cleanup()),
           });
         } else {
-          this.showNotice('info', $localize`:@@tv.cleanup.done:TV limpa.`);
+          this.notices.show('info', $localize`:@@tv.cleanup.done:TV limpa.`);
         }
       }
       return true;
@@ -1087,7 +1052,7 @@ export class TvStore {
       this.shortcutList.receive(list);
       // `quiet`: a leitura feita ao abrir o modal de apps é de rotina, sem aviso de "atualizada".
       if (!options.quiet) {
-        this.showNotice('info', $localize`:@@tv.apps.refreshed:Lista de apps atualizada.`);
+        this.notices.show('info', $localize`:@@tv.apps.refreshed:Lista de apps atualizada.`);
       }
       return true;
     } catch (error) {
@@ -1139,8 +1104,7 @@ export class TvStore {
   }
 
   clearNotice(): void {
-    clearTimeout(this.noticeTimer);
-    this._notice.set(null);
+    this.notices.clear();
   }
 
   /** Editar um atalho só precisa do servidor e da lista desta TV, não do PC nem da TV ligados. */
@@ -1419,32 +1383,6 @@ export class TvStore {
         ...(state.link && state.link !== 'pc_offline' ? { link: null } : {}),
       });
     }
-  }
-
-  /** A TV não tem a tecla: nada muda no que se sabe do agente, só o aviso do que fazer. */
-  private refuseKey(key: TvKey): void {
-    this.telemetry.record({ kind: 'command-failure', module: 'tv', code: 'unsupported' });
-    this.showNotice('error', unsupportedKeyMessage(key));
-  }
-
-  /**
-   * Uma tecla que o PC recebeu tarde e descartou (`expired`): sozinha não vira aviso (a pessoa já seguiu adiante). Várias em
-   * poucos segundos querem dizer que o PC atrasou: o aviso sai uma vez por rajada (volta a valer depois de um respiro).
-   */
-  private noteExpiredKey(): void {
-    const now = Date.now();
-    this.expiredKeys = this.expiredKeys.filter((at) => now - at <= EXPIRED_KEYS_WINDOW_MS);
-    if (this.expiredKeys.length === 0) this.expiredWarned = false;
-    this.expiredKeys.push(now);
-    if (this.expiredKeys.length < EXPIRED_KEYS_TO_WARN || this.expiredWarned) return;
-    this.expiredWarned = true;
-    this.showNotice('error', $localize`:@@tv.error.keys-expired:Algumas teclas foram ignoradas.`);
-  }
-
-  private showNotice(kind: TvNotice['kind'], text: string): void {
-    clearTimeout(this.noticeTimer);
-    this._notice.set({ kind, text });
-    this.noticeTimer = setTimeout(() => this._notice.set(null), this.config.noticeMs);
   }
 
   private visible(): boolean {
