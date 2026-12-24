@@ -29,6 +29,18 @@ def as_millis(value: object) -> float | None:
     return float(value)
 
 
+def text_of(value: object) -> str | None:
+    """Um campo de texto da oferta (o esquema já o fixou); ausente, `None`."""
+    return value if isinstance(value, str) else None
+
+
+def scopes_of(value: object) -> list[str] | None:
+    """Os escopos da oferta (o esquema já os fixou); sem o campo, `None`: só o PC, como sempre."""
+    if not isinstance(value, list):
+        return None
+    return [item for item in value if isinstance(item, str)]
+
+
 def is_release(message_type: str, body: dict[str, object]) -> bool:
     """Soltar um botao ou modificador: nunca expira e nunca disputa taxa."""
     return message_type in ("pc.click.v1", "pc.key.v2", TAP_TYPE) and body.get("action") == "UP"

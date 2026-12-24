@@ -13,8 +13,6 @@ from uniover_agent.core.pc.direct import (
     REASON_REQUESTED,
     REFUSED_FAILED,
     PcDirectService,
-    _scopes_of,
-    _text_of,
 )
 from uniover_agent.core.pc.direct_messages import (
     CANDIDATE_TYPE,
@@ -23,6 +21,7 @@ from uniover_agent.core.pc.direct_messages import (
     RECONCILED_TYPE,
     SCOPE_SCREEN,
 )
+from uniover_agent.core.pc.direct_protocol import scopes_of, text_of
 from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.ports import Sender, TransportError
 
@@ -57,9 +56,9 @@ async def _open_offer(
             int(body["maxLifetimeSeconds"]),
             device_id=command.device_id,
             device_name=command.device_name,
-            scopes=_scopes_of(body.get("scopes")),
-            ticket=_text_of(body.get("ticket")),
-            parent_session_id=_text_of(body.get("parentSessionId")),
+            scopes=scopes_of(body.get("scopes")),
+            ticket=text_of(body.get("ticket")),
+            parent_session_id=text_of(body.get("parentSessionId")),
             sent_at=command.sent_at,
         )
     except DirectRefused as refused:
@@ -121,7 +120,7 @@ def pc_rtc_handlers(
 
     async def offer(command: Command) -> CommandResult:
         # Cada oferta de tela termina em uma linha no registro: aceita ou o motivo de não ter sido.
-        screen = SCOPE_SCREEN in (_scopes_of(command.body.get("scopes")) or [])
+        screen = SCOPE_SCREEN in (scopes_of(command.body.get("scopes")) or [])
         opened = await _open_offer(service, command, screen)
         if isinstance(opened, CommandResult):
             return opened

@@ -62,7 +62,6 @@ import json
 import logging
 import re
 import secrets
-import statistics
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
@@ -72,7 +71,7 @@ from typing import Any, Final
 
 from uniover_agent.core.domain import Command, CommandResult
 from uniover_agent.core.envelope_gate import Accepted, EnvelopeGate
-from uniover_agent.core.pc import direct_messages, direct_protocol
+from uniover_agent.core.pc import direct_messages, direct_protocol, direct_summary
 from uniover_agent.core.pc.absolute import ABS_POINTER_TYPE, MAX_ABS_SEQ, TAP_TYPE
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import (
@@ -86,6 +85,7 @@ from uniover_agent.core.pc.direct_rate import Bucket, Rate
 from uniover_agent.core.pc.direct_session import Session as _Session
 from uniover_agent.core.pc.direct_session import ViewingState as _ScreenViewing
 from uniover_agent.core.pc.direct_session import keep_nothing as _keep_nothing
+from uniover_agent.core.pc.direct_summary import Record
 from uniover_agent.core.pc.direct_types import (
     DirectRefused,
     DirectSettings,
@@ -116,7 +116,6 @@ MAX_ERASE = direct_protocol.MAX_ERASE
 MAX_KEY_REPEAT = direct_protocol.MAX_KEY_REPEAT
 _as_int = direct_protocol.as_int
 _as_millis = direct_protocol.as_millis
-_bucket = direct_protocol.bucket
 _iso = direct_protocol.iso
 _is_release = direct_protocol.is_release
 _press_cost = direct_protocol.press_cost
@@ -223,7 +222,6 @@ Submit = Callable[[Command, Callable[[CommandResult], None] | None], None]
 TvSubmit = Callable[[Command, float, Callable[[CommandResult], None], Callable[[], bool]], None]
 # O motivo e, de um canal com escopo `tv`, quantas teclas e textos da TV ele levou.
 NotifyClosed = Callable[[str, str, TvCounts | None], Awaitable[None]]
-Record = Callable[[str, str, str], None]
 
 _UNREACHABLE_HINT: Final = (
     "o app negociou o canal direto mas nenhum pacote dele chegou a este PC: confira o Firewall do "
@@ -394,7 +392,7 @@ class PcDirectService:
                 await self._finish(
                     self._current,
                     REASON_REPLACED,
-                    notify=self._has_tv_sum(self._current),
+                    notify=direct_summary.has_tv_sum(self._current),
                 )
             session = self._new_session(
                 session_id,
@@ -412,7 +410,11 @@ class PcDirectService:
                     on_message=lambda channel, text: self._on_message(session, channel, text),
                     on_open=lambda: self._on_peer_open(session),
                     on_closed=lambda: self._spawn(
-                        self._finish(session, REASON_FAILED, detail=self._drop_detail(session))
+                        self._finish(
+                            session,
+                            REASON_FAILED,
+                            detail=direct_summary.drop_detail(session, self._monotonic()),
+                        )
                     ),
                 )
             )
@@ -842,7 +844,7 @@ class PcDirectService:
             await self._finish(
                 session,
                 reason if reason in KNOWN_REASONS else REASON_REQUESTED,
-                notify=self._has_tv_sum(session),
+                notify=direct_summary.has_tv_sum(session),
             )
 
     def api_disconnected(self) -> None:
@@ -1100,15 +1102,6 @@ class PcDirectService:
         )
         if self._halt(session):
             self._spawn(self._dispose(session, REASON_FAILED, notify=True, label=label))
-
-    def _drop_detail(self, session: _Session) -> str:
-        """Por que o par caiu sem `bye`: há quanto tempo calou, o evento e os estados."""
-        silent = max(0.0, self._monotonic() - session.last_rx)
-        info = ""
-        if session.peer is not None:
-            with contextlib.suppress(Exception):
-                info = session.peer.close_info()
-        return f"sem `bye`; último recebido há {silent:.1f} s" + (f"; {info}" if info else "")
 
     @staticmethod
     def _note_cloud_marker(session: _Session, data: dict[str, Any]) -> None:
@@ -1663,71 +1656,14 @@ class PcDirectService:
             # Com prazo: fechamento que não termina não prende a próxima oferta nem o aviso à API.
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(peer.close(), PEER_CLOSE_TIMEOUT_SECONDS)
-        self._summarize(session, label or reason, detail)
+        direct_summary.summarize(
+            session, label or reason, detail, now=self._monotonic(), record=self._record
+        )
         if notify:
             try:
-                await self._notify_closed(session.id, reason, self._tv_counts(session))
+                await self._notify_closed(session.id, reason, direct_summary.tv_counts(session))
             except Exception:
                 _log.debug("aviso de canal fechado não enviado", exc_info=True)
-
-    @classmethod
-    def _has_tv_sum(cls, session: _Session) -> bool:
-        """O canal levou algo da TV: só então a API é avisada de um fechamento que ela pediu."""
-        counts = cls._tv_counts(session)
-        return counts is not None and (counts.keys > 0 or counts.texts > 0)
-
-    @staticmethod
-    def _tv_counts(session: _Session) -> TvCounts | None:
-        """A soma da TV do canal: só de um canal com o escopo `tv` que chegou a autenticar."""
-        if SCOPE_TV not in session.scopes or not session.authenticated:
-            return None
-        return TvCounts(session.tv_keys, session.tv_texts)
-
-    def _summarize(self, session: _Session, reason: str, detail: str = "") -> None:
-        """O ciclo do canal: uma linha no registro (INFO) e, se autenticou, uma no diagnóstico.
-
-        Nenhuma das duas leva endereço, SDP, candidato nem token: só motivo, duração, RTT e perdas
-        (e, se o par caiu sem `bye`, o `detail`: silêncio, evento e estados da conexão).
-        """
-        now = self._monotonic()
-        median = statistics.median(session.rtts) if session.rtts else None
-        if session.authenticated:
-            _log.info(
-                "canal direto fechado (sessão %s): motivo %s; escopos %s; aberto por %.0f s; "
-                "RTT %s; movimentos perdidos %d; mensagens %d%s%s",
-                session.id[:8],
-                reason,
-                "+".join(sorted(session.scopes)),
-                now - (session.ready_at if session.ready_at is not None else session.created),
-                _bucket(median, (10, 30, 100, 300)),
-                session.lost_pointers,
-                session.messages,
-                (
-                    f"; TV pelo canal: {session.tv_keys} teclas, {session.tv_texts} textos, "
-                    f"{session.tv_refused} recusados pela TV"
-                    if SCOPE_TV in session.scopes
-                    else ""
-                ),
-                f"; {detail}" if detail else "",
-            )
-        else:
-            _log.info(
-                "canal direto fechado antes de autenticar (sessão %s): motivo %s; %.1f s depois "
-                "da oferta; os canais de dados %s%s",
-                session.id[:8],
-                reason,
-                now - session.created,
-                "abriram" if session.opened else "não abriram",
-                f"; {detail}" if detail else "",
-            )
-        if self._record is None or not session.authenticated:
-            return
-        lost = "sem perda" if session.lost_pointers == 0 else "com perda de movimentos"
-        self._record(
-            "pc.direct_closed",
-            "info",
-            f"canal direto fechado ({reason}); RTT {_bucket(median, (10, 30, 100, 300))}; {lost}",
-        )
 
     def _send(self, session: _Session, channel: str, payload: dict[str, Any]) -> None:
         peer = session.peer
@@ -1740,18 +1676,6 @@ class PcDirectService:
         task = asyncio.ensure_future(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-
-
-def _text_of(value: object) -> str | None:
-    """Um campo de texto da oferta (o esquema já o fixou); ausente, `None`."""
-    return value if isinstance(value, str) else None
-
-
-def _scopes_of(value: object) -> list[str] | None:
-    """Os escopos da oferta (o esquema já os fixou); sem o campo, `None`: só o PC, como sempre."""
-    if not isinstance(value, list):
-        return None
-    return [item for item in value if isinstance(item, str)]
 
 
 def _peer_failure_reason(unavailable: bool, timed_out: bool) -> str:
