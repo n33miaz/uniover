@@ -34,6 +34,9 @@ export const KIND_LABELS = {
   reference: $localize`:@@training.assessments.kind.reference:Referência sugerida`,
 } as const;
 
+export const METHOD_PREFIX = $localize`:@@training.assessments.method:Método`;
+export const SOURCE_PREFIX = $localize`:@@training.assessments.source:Procedência`;
+
 export function measureLabel(type: string): string {
   return MEASURE_LABELS[type] ?? type;
 }
