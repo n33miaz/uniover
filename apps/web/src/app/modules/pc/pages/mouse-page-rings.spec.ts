@@ -26,6 +26,13 @@ describe('MousePageRings', () => {
     expect(page.rings()).toEqual([{ id: 1, x: 100, y: 200, kind: 'left' }]);
   });
 
+  it('counts from the inner edge of the border, where the ring is placed', () => {
+    const { page, surface } = setup();
+    Object.defineProperties(surface(), { clientLeft: { value: 2 }, clientTop: { value: 2 } });
+    page.showRing('LEFT', { x: 110, y: 220 });
+    expect(page.rings()[0]).toMatchObject({ x: 98, y: 198 });
+  });
+
   it('measures the surface again on each tap', () => {
     const { page, box } = setup();
     page.showRing('LEFT', { x: 110, y: 220 });

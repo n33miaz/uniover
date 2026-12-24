@@ -1,20 +1,18 @@
 /*
  * O campo é invisível e não recebe toque (só o foco vindo do botão do teclado). Tem 44 px para ser um alvo inteiro e
- * 16 px de fonte: abaixo disso o Safari do iPhone dá zoom ao focar.
+ * 16 px de fonte: abaixo disso o Safari do iPhone dá zoom ao focar. O elemento de fora não tem caixa: o campo se posiciona
+ * pela tela onde está, e o eco é mais uma fileira dela.
  */
 :host {
+  display: contents;
+}
+.field {
   position: absolute;
   bottom: 0;
   left: 0;
+  box-sizing: border-box;
   width: var(--tap);
   height: var(--tap);
-  opacity: 0;
-  pointer-events: none;
-}
-.field {
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -22,6 +20,122 @@
   caret-color: transparent;
   font: inherit;
   font-size: 16px;
+  opacity: 0;
   overflow: hidden;
+  pointer-events: none;
   resize: none;
+}
+
+/*
+ * O eco da digitação, logo acima da barra de ações: maior que o texto do app e na cor do texto (é para ler de relance com o
+ * teclado do celular aberto). Fica acima da superfície, abaixo do painel e do aviso.
+ */
+.echo {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--tap);
+  padding-inline-start: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink2);
+  font-size: var(--fs-body);
+  transform: var(--pc-dock-shift, none);
+}
+/*
+ * A linha mostra sempre o fim do que se digitou. A trilha estica para encher a linha (o texto curto começa à esquerda) e
+ * nunca encolhe; a linha a encosta à direita, então o texto longo sai pela esquerda e a última letra digitada fica à vista.
+ */
+.echo-line,
+.echo-hint {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.echo-line {
+  display: flex;
+  flex-direction: row-reverse;
+  overflow: hidden;
+  color: var(--a-ink);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: pre;
+}
+.echo-track {
+  flex: 1 0 auto;
+}
+.echo-key {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-sm);
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+.echo-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  margin-inline-start: auto;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--a-ink3);
+}
+.echo-toggle:focus-visible {
+  outline-offset: -3px;
+}
+.echo-toggle svg {
+  width: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+/* Where the next letter goes. */
+.echo-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.2em;
+  margin-inline: 1px;
+  background: var(--a-accent);
+  vertical-align: text-bottom;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .echo-caret {
+    animation: echo-caret 1s steps(1) infinite;
+  }
+}
+@keyframes echo-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/*
+ * Over the PC screen: the image has no row to give, so the same line floats over its bottom edge for as long as the typing
+ * lasts, above the bottom keys and never behind the phone keyboard (`--covered` is how much of the image is behind it). It
+ * takes no touch and leaves the sides to the keys over the corners of the image.
+ */
+.echo.floating {
+  position: absolute;
+  inset: auto 0 calc(var(--covered, 0px) + var(--space-2));
+  z-index: 3;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(100% - 2 * 48px, 36rem);
+  margin-inline: auto;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--a-line);
+  pointer-events: none;
 }

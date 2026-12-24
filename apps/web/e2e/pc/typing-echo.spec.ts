@@ -4,6 +4,7 @@ import { OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, screenshot, test } from '../fixtures';
 import { afterFrames, settle } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
+import { installFakeKeyboard } from './fake-keyboard';
 import { READY, mockPcApi } from './pc-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -17,33 +18,6 @@ const SHOTS = process.env['PC_SHOTS'] ?? 'test-results';
  * Samsung com a barra de ferramentas.
  */
 const KEYBOARD: Record<string, number> = { 'iphone-12': 336, 's23-fe': 340 };
-
-/**
- * Um `visualViewport` falso (o Playwright não abre teclado). No iPhone a janela não encolhe: o teclado cobre a parte de baixo
- * e o Safari ainda rola a área visível para mostrar o campo focado (`offsetTop`). No Android a página encolhe sozinha
- * (`interactive-widget=resizes-content`): a área visível é a janela inteira, já menor.
- */
-async function installFakeKeyboard(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    let covered = 0;
-    let offset = 0;
-    const target = new EventTarget();
-    Object.defineProperties(target, {
-      height: { get: () => window.innerHeight - covered },
-      offsetTop: { get: () => offset },
-      width: { get: () => window.innerWidth },
-    });
-    Object.defineProperty(window, 'visualViewport', { value: target, configurable: true });
-    // Como no iPhone: primeiro a área visível encolhe (o teclado sobe) e só depois o Safari a rola até o campo.
-    (window as unknown as Record<string, unknown>)['__keyboard'] = (px: number, top: number) => {
-      covered = px;
-      offset = 0;
-      target.dispatchEvent(new Event('resize'));
-      offset = top;
-      target.dispatchEvent(new Event('scroll'));
-    };
-  });
-}
 
 /** Abre o teclado do aparelho do projeto: cobre a janela (iPhone) ou a encolhe (Android). */
 async function openPhoneKeyboard(page: Page, info: TestInfo, reveal: boolean): Promise<void> {

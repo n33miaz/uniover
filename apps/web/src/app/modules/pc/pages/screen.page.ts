@@ -110,7 +110,7 @@ import { ScreenPageSession } from './screen-page-session';
         <!-- The window the image moves in: black around it, and a touch there moves the image instead of going to the PC. -->
         <div
           #frame
-          class="frame"
+          class="frame pc-frame"
           [class.live]="hasFrame()"
           [class.touch]="access.touch() && hasFrame()"
           [style.--ratio]="ratio()"
@@ -260,9 +260,10 @@ import { ScreenPageSession } from './screen-page-session';
         @if (tipsOpen()) {
           <app-pc-screen-tips-sheet [tips]="tips()" (closed)="tipsOpen.set(false)" />
         }
-        <!-- O mesmo campo do Mouse: o que se digita vai ao PC na hora e nada fica guardado. Aqui não há eco: o texto aparece na
-           própria imagem do PC. -->
+        <!-- O mesmo campo do Mouse: o que se digita vai ao PC na hora e nada fica guardado. O eco flutua logo acima do teclado do
+           celular, que cobre a parte da imagem onde o texto costuma aparecer. -->
         <app-pc-live-keyboard
+          [floating]="true"
           [disabled]="!store.canSend()"
           (typing)="typing.set($event)"
           (failed)="touchNotice.set($event)"
@@ -270,7 +271,7 @@ import { ScreenPageSession } from './screen-page-session';
       </div>
     }
   `,
-  styleUrl: './screen.page.css',
+  styleUrls: ['../ui/pc-frame.css', './screen.page.css'],
 })
 export class ScreenPage {
   protected readonly access = inject(PcScreenAccess);

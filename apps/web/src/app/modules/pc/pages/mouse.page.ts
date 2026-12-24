@@ -27,6 +27,7 @@ import { PC_MODIFIERS, type PcClickModifier, type PcKey, type PcModifier } from 
 import { tick } from '../input/haptics';
 import { PadButton, PadGesture, SwipeDirection } from '../input/pad-gesture';
 import { ScrollInertia } from '../input/scroll-inertia';
+import { belowVisibleArea } from '../input/viewport-fit';
 import { PcActionBar } from '../ui/action-bar';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcKeyPanel } from '../ui/key-panel';
@@ -41,7 +42,7 @@ import { MousePageRings } from './mouse-page-rings';
 const ERROR_MS = 4_000;
 
 /** What belongs to typing: with a physical keyboard, the mode lasts while the focus is in any of these. */
-const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel, .echo';
+const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel';
 
 /**
  * A tela principal do controle do PC: a superfície do touchpad enche tudo o que sobra. A barra de ações (Enter, apagar,
@@ -54,6 +55,8 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel,
   selector: 'app-pc-mouse-page',
   host: {
     '[attr.data-typing]': 'typing() ? "" : null',
+    '[attr.data-lifted]': 'lift() > 0 ? "" : null',
+    '[style.--pc-lift.px]': 'lift() || null',
     '[class.screen-probe]': 'screenProbe()',
     '(focusout)': 'onFocusOut($event)',
   },
@@ -73,7 +76,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel,
       }
       <div
         #pad
-        class="pad"
+        class="pad pc-frame"
         role="group"
         aria-labelledby="pad-help"
         [class.active]="active()"
@@ -199,50 +202,6 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel,
       </div>
     }
 
-    @if (typing()) {
-      <!-- O que se digitou no PC nesta sessão, só na memória (pode ser uma senha). Não é região viva: o leitor de tela não
-           lê cada letra em voz alta. Fica à vista o tempo todo no modo teclado (vazio, diz onde as letras vão aparecer;
-           escondido, diz que está escondido). Tocar no botão de esconder não fecha o teclado do celular. -->
-      <div class="echo">
-        @if (prefs.showTyped()) {
-          @if (echo().length > 0) {
-            <!-- A linha mostra sempre o fim: o que não cabe sai pela esquerda, e a última letra fica à vista. -->
-            <p class="echo-line">
-              <span class="echo-track">
-                @for (segment of echo(); track $index) {
-                  @if (segment.kind === 'key') {
-                    <span class="echo-key">{{ segment.value }}</span>
-                  } @else {
-                    <span class="echo-text">{{ segment.value }}</span>
-                  }
-                }
-              </span>
-            </p>
-          } @else {
-            <p class="echo-hint" i18n="@@pc.echo.empty">O que você digitar aparece aqui</p>
-          }
-        } @else {
-          <p class="echo-hint" i18n="@@pc.echo.hidden">Texto escondido</p>
-        }
-        <button
-          type="button"
-          class="echo-toggle"
-          [attr.aria-label]="prefs.showTyped() ? hideTypedLabel : showTypedLabel"
-          [attr.aria-pressed]="prefs.showTyped()"
-          (pointerdown)="holdKeyboard()"
-          (click)="toggleTyped()"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path [attr.d]="'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z'" />
-            <circle cx="12" cy="12" r="3" />
-            @if (prefs.showTyped()) {
-              <path [attr.d]="'M4 4l16 16'" />
-            }
-          </svg>
-        </button>
-      </div>
-    }
-
     <app-pc-live-keyboard
       [disabled]="!store.canSend()"
       (typing)="typing.set($event)"
@@ -277,7 +236,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel,
       <app-pc-pad-settings-sheet [quick]="true" (closed)="settingsOpen.set(false)" />
     }
   `,
-  styleUrl: './mouse.page.css',
+  styleUrls: ['../ui/pc-frame.css', './mouse.page.css'],
 })
 export class MousePage {
   /** A casca do módulo dá a esta tela a altura toda que sobra (as outras abas crescem com o conteúdo). */
@@ -300,6 +259,7 @@ export class MousePage {
   private readonly probe = viewChild(PcScreenProbe);
   private readonly session = inject(SessionState);
   private readonly doc = inject(DOCUMENT);
+  private readonly page = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly padRef = viewChild.required<ElementRef<HTMLElement>>('pad');
   private readonly tapRings = new MousePageRings(() => this.padRef().nativeElement);
   protected readonly rings = this.tapRings.rings;
@@ -321,10 +281,9 @@ export class MousePage {
   private readonly actionBar = viewChild(PcActionBar);
   private readonly keyPanel = viewChild(PcKeyPanel, { read: ElementRef<HTMLElement> });
   private readonly injector = inject(Injector);
-  /** O eco do que se digitou no PC nesta sessão de digitação (vem do campo; nada guardado). */
-  protected readonly echo = computed(() => this.keyboard().echo());
-  protected readonly hideTypedLabel = $localize`:@@pc.echo.hide:Esconder o que digito`;
-  protected readonly showTypedLabel = $localize`:@@pc.echo.show:Mostrar o que digito`;
+  private readonly actionBarBox = viewChild(PcActionBar, { read: ElementRef<HTMLElement> });
+  /** How far (px) the echo and the action bar rise so that the phone keyboard does not cover them; 0 when they fit. */
+  protected readonly lift = signal(0);
   protected readonly error = signal<string | null>(null);
   /**
    * Um aviso por vez: o aviso de falha da casca (`store.notice`) flutua no mesmo lugar, logo acima da barra. Enquanto o
@@ -417,6 +376,10 @@ export class MousePage {
     effect(() => {
       if (this.prefs.keepAwake()) this.wakeLock.start();
       else this.wakeLock.stop();
+    });
+    effect((onCleanup) => {
+      const bar = this.actionBarBox()?.nativeElement;
+      if (bar) onCleanup(this.keepAboveKeyboard(bar));
     });
     // Os ajustes de gesto valem do próximo toque em diante, sem recarregar a tela.
     effect(() =>
@@ -651,12 +614,6 @@ export class MousePage {
     else this.shortcutsOpen.set(true);
   }
 
-  /** Esconde ou mostra o eco do que se digita. Só a escolha fica guardada; o texto nunca. */
-  protected toggleTyped(): void {
-    this.prefs.set({ showTyped: !this.prefs.showTyped() });
-    this.keepKeyboard();
-  }
-
   /** Tocar numa tecla da tela tira o foco do campo: no modo teclado ele volta (o teclado do celular não fecha). */
   protected keepKeyboard(): void {
     this.keyboard().restore();
@@ -692,6 +649,45 @@ export class MousePage {
   private finish(): void {
     this.active.set(false);
     this.store.endGesture();
+  }
+
+  /** Follows the visible part of the window while the action bar is there: its bottom never goes behind the keyboard. */
+  private keepAboveKeyboard(bar: HTMLElement): () => void {
+    const win = this.doc.defaultView;
+    if (!win) return () => undefined;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const now = this.lift();
+      const over =
+        bar.getBoundingClientRect().bottom + now - (win.innerHeight - belowVisibleArea(win));
+      // Too short for both rows (a small phone lying sideways): the text keeps its place in sight, the keys give way.
+      const echo = this.page.nativeElement.querySelector('.echo')?.getBoundingClientRect().top;
+      const room = (echo ?? 0) + now - (win.visualViewport?.offsetTop ?? 0);
+      this.lift.set(Math.max(0, Math.ceil(Math.min(over, room))));
+    };
+    const schedule = () => {
+      if (frame === 0) frame = win.requestAnimationFrame(measure);
+    };
+    // The page above gives this one a new height after the keyboard moves: the size of the pad tells when.
+    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+    sizes?.observe(this.padRef().nativeElement);
+    sizes?.observe(bar);
+    const viewport = win.visualViewport;
+    win.addEventListener('resize', schedule);
+    win.addEventListener('scroll', schedule, { passive: true });
+    viewport?.addEventListener('resize', schedule);
+    viewport?.addEventListener('scroll', schedule);
+    schedule();
+    return () => {
+      sizes?.disconnect();
+      win.removeEventListener('resize', schedule);
+      win.removeEventListener('scroll', schedule);
+      viewport?.removeEventListener('resize', schedule);
+      viewport?.removeEventListener('scroll', schedule);
+      if (frame !== 0) win.cancelAnimationFrame(frame);
+      this.lift.set(0);
+    };
   }
 
   private clearError(): void {
