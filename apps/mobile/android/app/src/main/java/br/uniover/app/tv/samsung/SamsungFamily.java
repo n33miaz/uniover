@@ -1,12 +1,178 @@
 package br.uniover.app.tv.samsung;
 
+import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.Feature;
+import br.uniover.app.tv.core.NetworkAccess;
+import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.PortSweep;
+import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
+import br.uniover.app.tv.core.TvLimits;
+import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvPairing;
+import br.uniover.app.tv.core.TvSearch;
+import br.uniover.app.tv.core.Vault;
+import java.io.File;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
-/** Samsung TVs. Known, not offered: every method answers {@code unsupported}. */
+/**
+ * Samsung TVs with Tizen: a WebSocket for the remote control, after somebody allows this phone on the screen, and plain
+ * HTTP for who the TV is, its power, its apps and its volume.
+ */
 public final class SamsungFamily implements TvFamily {
+
+    static final String ID = "samsung";
+    /** What the TV gave when it allowed this phone. It goes only to the certificate seen then. */
+    static final String TOKEN = "token";
+
+    final Http http;
+    final TvLimits limits;
+    final SamsungOptions options;
+    private final Dialer dialer;
+    private final NetworkAccess network;
+    private final PairAgain pairAgain;
+    /** By address. Outlives a session: what was learned about where the volume is still holds. */
+    private final Map<InetAddress, SamsungVolume> volumes = new ConcurrentHashMap<>();
+
+    /** {@code folder} keeps, encrypted by {@code vault}, which TVs wait for a new pairing. */
+    public static SamsungFamily create(
+        File folder,
+        Vault vault,
+        Dialer dialer,
+        NetworkAccess network,
+        TvLimits limits
+    ) {
+        return new SamsungFamily(folder, vault, dialer, network, limits, new SamsungOptions());
+    }
+
+    SamsungFamily(
+        File folder,
+        Vault vault,
+        Dialer dialer,
+        NetworkAccess network,
+        TvLimits limits,
+        SamsungOptions options
+    ) {
+        this.dialer = dialer;
+        this.network = network;
+        this.limits = limits;
+        this.options = options;
+        http = new Http(dialer, options.httpMs, options.bodyMax);
+        pairAgain = new PairAgain(new File(folder, "tv-samsung-pair-again"), vault);
+    }
 
     @Override
     public String id() {
-        return "samsung";
+        return ID;
+    }
+
+    @Override
+    public Set<Feature> features() {
+        return Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.POWER_OFF, Feature.WAKE);
+    }
+
+    @Override
+    public void discover(TvSearch search) {
+        PortSweep.run(dialer, options.restPort, limits, identified(search));
+    }
+
+    /** Other devices use the same port: only one that says it is a Samsung TV is reported, with the name it gives. */
+    TvSearch identified(TvSearch search) {
+        return new TvSearch() {
+            @Override
+            public boolean stopped() {
+                return search.stopped();
+            }
+
+            @Override
+            public void found(String name, InetAddress address) {
+                SamsungInfo info = info(address);
+                if (info != null) {
+                    search.found(info.name(), address);
+                }
+            }
+        };
+    }
+
+    /** What the TV says now, or {@code null} without an answer. It never puts a question on the screen. */
+    SamsungInfo info(InetAddress address) {
+        return SamsungInfo.parse(http.get(address, options.restPort, SamsungInfo.PATH));
+    }
+
+    SamsungVolume volume(InetAddress address) {
+        return volumes.computeIfAbsent(address, tv ->
+            new SamsungVolume(tv, http, network, options, () -> System.nanoTime() / 1_000_000)
+        );
+    }
+
+    /** The only place that lets the TV ask "Allow": it runs when the person chooses this TV in the app. */
+    @Override
+    public TvPairing pair(InetAddress address) throws TvError {
+        SamsungInfo info = info(address);
+        if (info == null) {
+            throw new TvError(TvError.UNREACHABLE);
+        }
+        RemoteChannel channel = new RemoteChannel(dialer, address, null, null, limits, options);
+        return new AllowPairing(channel, address, info, pairAgain, limits.pairWaitMs);
+    }
+
+    @Override
+    public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        String certificate = tv.data().get(PairedTv.CERTIFICATE);
+        String token = tv.data().get(TOKEN);
+        if (certificate == null || token == null || pairAgain.has(certificate)) {
+            throw new TvError(TvError.NOT_PAIRED);
+        }
+        InetAddress address;
+        try {
+            address = InetAddress.getByName(tv.address());
+        } catch (UnknownHostException e) {
+            throw new TvError(TvError.FAILED);
+        }
+        RemoteChannel channel = new RemoteChannel(dialer, address, certificate, token, limits, options);
+        try {
+            waitAccept(channel, address);
+        } catch (TvError e) {
+            channel.close();
+            throw e;
+        }
+        String given = channel.token();
+        PairedTv now = given == null || given.equals(token) ? tv : tv.with(TOKEN, given);
+        return new SamsungLink(now, address, channel, this, listener);
+    }
+
+    /**
+     * A TV that knows the token accepts at once. One in standby may answer the connection and say nothing, without having
+     * asked anything. Any other that does not accept may have the question on the screen: the same connection waits a
+     * little more and, if nobody accepts, the TV is not opened again before a new pairing.
+     */
+    private void waitAccept(RemoteChannel channel, InetAddress address) throws TvError {
+        RemoteChannel.Answer answer = channel.answer(limits.connectMs);
+        if (answer == RemoteChannel.Answer.SILENT || answer == RemoteChannel.Answer.CUT) {
+            SamsungInfo info = info(address);
+            boolean gone = info == null && answer == RemoteChannel.Answer.CUT;
+            if (gone || (info != null && SamsungInfo.OFF.equals(info.power()))) {
+                throw new TvError(TvError.UNREACHABLE);
+            }
+            answer = channel.answer(options.acceptMs);
+        }
+        if (answer != RemoteChannel.Answer.ACCEPTED) {
+            pairAgain.add(channel.certificate());
+            throw new TvError(TvError.NOT_PAIRED);
+        }
+    }
+
+    @Override
+    public void forget(PairedTv tv) {
+        volumes.keySet().removeIf(address -> address.getHostAddress().equals(tv.address()));
+        try {
+            pairAgain.remove(tv.data().get(PairedTv.CERTIFICATE));
+        } catch (TvError e) {
+            // Only a new pairing brings this TV back, and that removes it too.
+        }
     }
 }
