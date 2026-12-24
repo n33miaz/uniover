@@ -8,7 +8,6 @@ import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvState;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.security.cert.CertificateException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLSocket;
@@ -36,14 +35,14 @@ final class RemoteLink implements TvLink {
 
     RemoteLink(SSLSocket socket, PairedTv tv, TvLimits limits, TextEntry entry, Listener listener) throws TvError {
         this.socket = socket;
+        this.tv = tv;
         this.limits = limits;
         this.entry = entry;
         this.listener = listener;
         try {
-            this.tv = tv.with(PairedTv.CERTIFICATE, PinnedTls.fingerprint(PinnedTls.peer(socket)));
             socket.setSoTimeout(limits.silenceMs);
             out = socket.getOutputStream();
-        } catch (CertificateException | IOException e) {
+        } catch (IOException e) {
             close();
             throw new TvError(TvError.FAILED);
         }

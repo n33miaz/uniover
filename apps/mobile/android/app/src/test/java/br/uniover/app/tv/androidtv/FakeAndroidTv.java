@@ -220,8 +220,9 @@ final class FakeAndroidTv implements AutoCloseable {
         return sessions.get(sessions.size() - 1);
     }
 
-    PairedTv as(String id) {
-        return new PairedTv(id, "android", "TV", InetAddress.getLoopbackAddress().getHostAddress(), null, Map.of());
+    PairedTv as(String id) throws CertificateException {
+        Map<String, String> data = Map.of(PairedTv.CERTIFICATE, PinnedTls.fingerprint(identity.certificate()));
+        return new PairedTv(id, "android", "TV", InetAddress.getLoopbackAddress().getHostAddress(), null, data);
     }
 
     @Override

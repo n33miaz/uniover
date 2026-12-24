@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Arrays;
@@ -16,23 +17,26 @@ import javax.net.ssl.SSLSocket;
 
 /**
  * Pairing with the six characters the TV shows. The first two are a check of the others and of both certificates, so a
- * mistyped code is noticed here, before anything is sent.
+ * mistyped code is noticed here, before anything is sent. The certificate the code proved is the one every session of
+ * this TV must show.
  */
 final class CodePairing implements TvPairing {
 
     private final SSLSocket socket;
     private final X509Certificate own;
     private final X509Certificate peer;
+    private final String fingerprint;
 
     CodePairing(SSLSocket socket, X509Certificate own) throws TvError {
         this.socket = socket;
         this.own = own;
         try {
             peer = PinnedTls.peer(socket);
+            fingerprint = PinnedTls.fingerprint(peer);
             exchange(PairingMessages.request(AndroidTvFamily.CLIENT_NAME), 11);
             exchange(PairingMessages.options(), 20);
             exchange(PairingMessages.configuration(), 31);
-        } catch (IOException | TvError e) {
+        } catch (IOException | CertificateException | TvError e) {
             close();
             throw new TvError(TvError.UNREACHABLE);
         }
@@ -77,7 +81,7 @@ final class CodePairing implements TvPairing {
             about.name(),
             socket.getInetAddress().getHostAddress(),
             about.mac(),
-            Map.of()
+            Map.of(PairedTv.CERTIFICATE, fingerprint)
         );
     }
 

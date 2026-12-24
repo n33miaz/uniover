@@ -94,13 +94,18 @@ public final class AndroidTvFamily implements TvFamily {
 
     @Override
     public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        String certificate = tv.data().get(PairedTv.CERTIFICATE);
+        if (certificate == null) {
+            // Any device at that address would pass for the TV.
+            throw new TvError(TvError.NOT_PAIRED);
+        }
         InetAddress address;
         try {
             address = InetAddress.getByName(tv.address());
         } catch (UnknownHostException e) {
             throw new TvError(TvError.FAILED);
         }
-        SSLSocket socket = connect(address, ports.remote(), tv.data().get(PairedTv.CERTIFICATE));
+        SSLSocket socket = connect(address, ports.remote(), certificate);
         TextEntry entry = entries.computeIfAbsent(tv.id(), id -> new TextEntry(limits.textIdleMs, System::currentTimeMillis));
         return new RemoteLink(socket, tv, limits, entry, listener);
     }

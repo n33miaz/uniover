@@ -381,8 +381,8 @@ public final class TvSessions implements AutoCloseable {
     }
 
     /**
-     * Opens the first session, right after the TV accepted this phone, to learn the certificate that later sessions must
-     * show. The same certificate as a TV already in the list is that TV.
+     * Opens the first session, right after the TV accepted this phone, for what only a session teaches: the certificate,
+     * when the pairing of the family does not prove it. The same certificate as a TV already in the list is that TV.
      */
     private PairedTv remember(TvFamily family, PairedTv accepted) throws TvError {
         PairedTv learned = accepted.withId(UUID.randomUUID().toString());
