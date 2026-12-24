@@ -206,6 +206,14 @@ internal sealed class HouseholdService(
             return HouseholdStatus.InviteInvalid;
         }
 
+        // Read under the household lock: a membership that ended after this invite was created needs a newer one.
+        // The invite stays valid for anybody else.
+        if (await db.HouseholdMembers.AnyAsync(
+            m => m.HouseholdId == household.Id && m.UserId == userId && m.RemovedAt >= invite.CreatedAt, ct))
+        {
+            return HouseholdStatus.InviteInvalid;
+        }
+
         // The conditional update decides, not the read above: of two people with the same link, one finds no row.
         var now = time.GetUtcNow();
         var claimed = await db.HouseholdInvites

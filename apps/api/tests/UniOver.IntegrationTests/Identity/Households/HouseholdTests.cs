@@ -237,6 +237,7 @@ public sealed class HouseholdTests(PostgresFixture postgres)
         (await kit.OkAsync("GET", "", bia)).GetProperty("role").GetString().Should().Be("owner");
         (await kit.StatusAsync("POST", "/leave", ana)).Should().Be(204);
         (await kit.MembersAsync(bia)).Should().Equal(bia.UserId);
+        kit.App.Time.Advance(TimeSpan.FromSeconds(1));
         await kit.JoinAsync(bia, ana);
         (await kit.MembersAsync(bia)).Should().HaveCount(2, "who left may be invited again");
     }
