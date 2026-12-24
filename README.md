@@ -20,6 +20,17 @@ executa os comandos.
 **Estado:** em uso e em desenvolvimento ativo. O código é público só para leitura e avaliação técnica
 ([licença](#licença)).
 
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/demo-dark.svg">
+  <img width="800" alt="Quatro séries de supino são concluídas enquanto o gráfico de progresso cresce até 54 kg" src=".github/assets/demo-light.svg">
+</picture>
+
+<sub>Desenho do treino e do progresso, com dados de teste.</sub>
+
+</div>
+
 ## Telas
 
 <table>
