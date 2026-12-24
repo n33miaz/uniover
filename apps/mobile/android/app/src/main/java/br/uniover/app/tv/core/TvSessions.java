@@ -680,7 +680,7 @@ public final class TvSessions implements AutoCloseable {
     }
 
     /** One TV: its thread, its short queue and its connection. */
-    private final class Lane {
+    final class Lane {
 
         private final String id;
         private final TvFamily family;
@@ -700,7 +700,7 @@ public final class TvSessions implements AutoCloseable {
         /** Goes up when the connections must end, so one that was still opening is not kept. */
         private int round;
         private boolean ended;
-        private Watcher watcher;
+        private LinkWatcher watcher;
         private boolean needsPairing;
         private TvStatus published;
         /** What the person asked the TV to accept and was not answered yet. */
@@ -827,7 +827,7 @@ public final class TvSessions implements AutoCloseable {
             if (network.current() == null) {
                 throw new TvError(TvError.NO_NETWORK);
             }
-            Watcher next = new Watcher(this);
+            LinkWatcher next = new LinkWatcher(this);
             connecting = true;
             TvLink link;
             try {
@@ -901,6 +901,21 @@ public final class TvSessions implements AutoCloseable {
             link.close();
         }
 
+        /** Whether this is the connection in use. One still opening is not. */
+        synchronized boolean uses(LinkWatcher one) {
+            return one.link != null && watcher == one;
+        }
+
+        /** The TV ended this connection. {@code false} when it was not the one in use, so nothing changed. */
+        synchronized boolean lost(LinkWatcher one, TvError why) {
+            if (!uses(one)) {
+                return false;
+            }
+            watcher = null;
+            needsPairing = why != null && TvError.NOT_PAIRED.equals(why.code);
+            return true;
+        }
+
         void end() {
             synchronized (this) {
                 ended = true;
@@ -951,47 +966,6 @@ public final class TvSessions implements AutoCloseable {
                 late = true;
             } catch (RejectedExecutionException e) {
                 // The app is closing: nobody is left to tell.
-            }
-        }
-    }
-
-    /** Follows one connection; what an old one still says is not the state of the TV any more. */
-    private static final class Watcher implements TvLink.Listener {
-
-        private final Lane lane;
-        private volatile TvLink link;
-        private volatile TvState state = TvState.UNKNOWN;
-
-        Watcher(Lane lane) {
-            this.lane = lane;
-        }
-
-        @Override
-        public void onState(TvState now) {
-            state = now;
-            if (current()) {
-                lane.publish();
-            }
-        }
-
-        @Override
-        public void onClosed(TvError why) {
-            boolean mine;
-            synchronized (lane) {
-                mine = current();
-                if (mine) {
-                    lane.watcher = null;
-                    lane.needsPairing = why != null && TvError.NOT_PAIRED.equals(why.code);
-                }
-            }
-            if (mine) {
-                lane.publish();
-            }
-        }
-
-        private boolean current() {
-            synchronized (lane) {
-                return link != null && lane.watcher == this;
             }
         }
     }
