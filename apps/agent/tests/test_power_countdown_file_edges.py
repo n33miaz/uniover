@@ -154,10 +154,6 @@ def test_a_non_numeric_time_counts_from_now(tmp_path: Path, at: object) -> None:
     assert marker.take_lost() == [("SHUTDOWN", "cid-1")]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="sem a hora a lista não é regravada: a entrada recomeça a contar a cada leitura (#2084)",
-)
 def test_defect_a_missing_time_never_expires_while_the_list_is_not_rewritten(
     tmp_path: Path,
 ) -> None:
@@ -169,7 +165,9 @@ def test_defect_a_missing_time_never_expires_while_the_list_is_not_rewritten(
     assert marker.take_lost() == []
 
 
-@pytest.mark.parametrize("at", [-1.0, -1e12, 0, 0.0, NOW - LOST_KEEP_SECONDS - 1, -(10**18)])
+@pytest.mark.parametrize(
+    "at", [-1.0, -1e12, 0, 0.0, NOW - LOST_KEEP_SECONDS - 1, -(10**18), -(10**400)]
+)
 def test_a_time_far_in_the_past_expires_the_entry(tmp_path: Path, at: float) -> None:
     _write_lost(tmp_path, [{"action": "SHUTDOWN", "id": "cid-1", "at": at}])
     assert _marker(tmp_path).take_lost() == []
@@ -206,20 +204,14 @@ def test_a_mark_with_a_negative_or_boolean_pid_is_another_process(tmp_path: Path
         _marker(tmp_path).confirm_lost("cid-1")
 
 
-# --- defeitos reais (descritos na resposta; xfail estrito até a correção) ----------------------
+# --- hora fora do intervalo --------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=OverflowError,
-    reason="float(inteiro gigante) estoura e não é capturado (#2084)",
-)
 def test_defect_an_integer_time_beyond_float_range_raises(tmp_path: Path) -> None:
     _write_lost(tmp_path, [{"action": "SHUTDOWN", "id": "cid-1", "at": 10**400}])
     assert _marker(tmp_path).take_lost() == []
 
 
-@pytest.mark.xfail(strict=True, reason="hora infinita nunca expira: now - inf é negativo (#2084)")
 def test_defect_an_infinite_time_never_expires(tmp_path: Path) -> None:
     _lost_file(tmp_path).write_text(
         '[{"action": "SHUTDOWN", "id": "cid-1", "at": Infinity}]', encoding="utf-8"
@@ -270,11 +262,6 @@ def test_the_entry_is_kept_with_its_original_time_when_the_clock_goes_back(
     assert [(item["id"], item["at"]) for item in stored] == [("cid-1", NOW), ("cid-2", NOW - 5000)]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="hora no futuro (relógio voltou ao gravar) não expira: now - since fica negativo"
-    " (#2084)",
-)
 def test_defect_an_entry_stamped_in_the_future_outlives_the_one_day_limit(
     tmp_path: Path,
 ) -> None:
@@ -282,6 +269,18 @@ def test_defect_an_entry_stamped_in_the_future_outlives_the_one_day_limit(
     _write_lost(tmp_path, [{"action": "SHUTDOWN", "id": "cid-1", "at": NOW + year}])
     # Um dia depois, sem o relógio alcançar a hora gravada, a entrada já passou do limite.
     assert _marker(tmp_path, now=NOW + LOST_KEEP_SECONDS + 1).take_lost() == []
+
+
+def test_an_entry_stamped_days_ahead_expires_one_day_after_it_is_first_read(
+    tmp_path: Path,
+) -> None:
+    clock = [NOW]
+    marker = PowerCountdownFile(tmp_path, pid=lambda: 200, now=lambda: clock[0])
+    ahead = NOW + 10 * LOST_KEEP_SECONDS
+    _write_lost(tmp_path, [{"action": "SHUTDOWN", "id": "cid-1", "at": ahead}])
+    assert marker.take_lost() == [("SHUTDOWN", "cid-1")]
+    clock[0] += LOST_KEEP_SECONDS + 1
+    assert marker.take_lost() == []
 
 
 # --- gravação atômica --------------------------------------------------------------------------
