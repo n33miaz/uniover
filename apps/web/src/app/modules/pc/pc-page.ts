@@ -37,7 +37,6 @@ import {
 import { PcIcon } from './ui/pc-icon';
 import { StatusDot } from '../../shared/ui/status-dot';
 import { TvIcon } from '../../shared/ui/tv-icon';
-import type { TvPhase } from '../../shared/ui/status-phase';
 import { PressFx } from '../../shared/ui/press-fx';
 import { TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
 import { TourService } from '../../shared/ui/tour/tour.service';
@@ -53,6 +52,7 @@ import { MediaPage } from './pages/media.page';
 import { PowerPage } from './pages/power.page';
 import { ScreenPage } from './pages/screen.page';
 import { landscapeWatch } from './pc-landscape';
+import { pcDotPhase, pcStatusHint, pcStatusLabel } from './pc-status';
 import { PC_TOUR } from './tour/pc-tour';
 import type { PcIconName } from './ui/pc-icon';
 
@@ -533,42 +533,13 @@ export class PcPage {
     return true;
   }
 
-  /** The PC state drawn with the TV's dot: connected, connecting, PC off, or no PC set up. */
-  protected readonly dotPhase = computed<TvPhase>(() => {
-    switch (this.store.phase()) {
-      case 'ready':
-        return 'connected';
-      case 'loading':
-        return 'connecting';
-      case 'offline':
-        return 'pc-off';
-      default:
-        return 'agent-off';
-    }
-  });
-
-  protected readonly statusLabel = computed(() => {
-    switch (this.store.phase()) {
-      case 'ready':
-        return this.direct.mode() === 'direct'
-          ? $localize`:@@pc.status.direct:Conectado, direto`
-          : $localize`:@@pc.status.ready:Conectado`;
-      case 'offline':
-        return $localize`:@@pc.status.offline:Sem Conexão`;
-      case 'unavailable':
-        return $localize`:@@pc.status.unavailable:Sem PC`;
-      default:
-        return $localize`:@@pc.status.loading:Conectando`;
-    }
-  });
-
-  /** Pela dica do ponto: o caminho que os comandos fazem agora (o leitor de tela já lê a palavra do estado). */
-  protected readonly statusHint = computed(() => {
-    if (this.store.phase() !== 'ready') return null;
-    return this.direct.mode() === 'direct'
-      ? $localize`:@@pc.status.direct-hint:Conexão direta com o PC`
-      : $localize`:@@pc.status.cloud-hint:Pela nuvem`;
-  });
+  protected readonly dotPhase = computed(() => pcDotPhase(this.store.phase()));
+  protected readonly statusLabel = computed(() =>
+    pcStatusLabel(this.store.phase(), this.direct.mode()),
+  );
+  protected readonly statusHint = computed(() =>
+    pcStatusHint(this.store.phase(), this.direct.mode()),
+  );
 
   constructor() {
     const destroy = inject(DestroyRef);
