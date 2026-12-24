@@ -1,4 +1,4 @@
-import { DOCUMENT, formatDate } from '@angular/common';
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -19,7 +19,6 @@ import {
   PC_RTC_FACTORY,
 } from '../../../core/direct/direct-channel';
 import { BrowserFileDownload } from '../../../core/download/browser-file-download';
-import { readUniOverFiles } from '../../../core/native/native-plugins';
 import { NativeShell } from '../../../core/native/native-shell';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcChoice } from '../../../core/direct/pc-choice';
@@ -65,6 +64,7 @@ import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
 import { ScreenPageReconnect } from './screen-page-reconnect';
+import { ScreenPageSaveFrame, offersFrameSaving } from './screen-page-save-frame';
 import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
 import { ScreenPageSession } from './screen-page-session';
 import { closingPhase } from './screen-page-helpers';
@@ -322,9 +322,10 @@ export class ScreenPage {
   private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly telemetry = inject(ClientTelemetry);
   private readonly download = inject(BrowserFileDownload);
-  /** An older Android app has no file plugin, so a tap would save nothing there: no button. */
-  protected readonly offerSave =
-    !inject(NativeShell).isNativeShell || readUniOverFiles(this.doc.defaultView!) !== null;
+  protected readonly offerSave = offersFrameSaving(
+    inject(NativeShell).isNativeShell,
+    this.doc.defaultView!,
+  );
   protected readonly cursor = this.connectionState.cursor;
   protected readonly state = this.connectionState.viewState;
   protected readonly hasFrame = this.connectionState.hasFrame;
@@ -356,6 +357,13 @@ export class ScreenPage {
   });
   protected readonly mode = this.screenInput.mode;
   protected readonly touchNotice = this.screenInput.notice;
+  private readonly frameSaving = new ScreenPageSaveFrame({
+    phase: this.phase,
+    hasFrame: this.hasFrame,
+    canvas: () => this.surface()?.nativeElement,
+    notice: this.touchNotice,
+    download: (blob, filename) => this.download.save(blob, filename),
+  });
   protected readonly viewTransform = this.screenInput.viewTransform;
   /** The screen is the area on show. Hidden (warm), it keeps the session and asks for frames at the slow pace. */
   readonly active = input(true);
@@ -983,28 +991,8 @@ export class ScreenPage {
     this.openBehind(this.monitorId());
   }
 
-  /** Saves the PC picture as painted on the canvas, at its own size: nothing is asked of the PC or the API. */
   protected saveImage(): void {
-    const canvas = this.surface()?.nativeElement;
-    if (!canvas || this.phase() !== 'live' || !this.hasFrame()) return;
-    this.touchNotice.set(null);
-    const failed = () =>
-      this.touchNotice.set(
-        $localize`:@@pc.screen.save-image.failed:Não foi possível salvar a imagem.`,
-      );
-    const name = `uniover-tela-${formatDate(Date.now(), 'yyyy-MM-dd-HHmmss', 'en-US')}.png`;
-    try {
-      canvas.toBlob((blob) => {
-        if (!blob) return failed();
-        try {
-          this.download.save(blob, name);
-        } catch {
-          failed();
-        }
-      }, 'image/png');
-    } catch {
-      failed();
-    }
+    this.frameSaving.save();
   }
 
   private async paint(
