@@ -258,13 +258,17 @@ def _mtime(path: Path) -> float:
         return 0.0
 
 
-def _stamp(path: Path) -> tuple[int, int]:
-    """Horário de modificação e tamanho do arquivo (`(0, 0)` se não existe)."""
+def _read_state(path: Path) -> bytes | None:
+    """File content (`b""` if it does not exist), or `None` if it cannot be read right now.
+
+    The content is what tells another process wrote: modification time and size can repeat.
+    """
     try:
-        info = path.stat()
+        return path.read_bytes()
+    except FileNotFoundError:
+        return b""
     except OSError:
-        return (0, 0)
-    return (info.st_mtime_ns, info.st_size)
+        return None
 
 
 class AdbAuthorization:
@@ -286,8 +290,9 @@ class AdbAuthorization:
         self._keys = keys
         self._endpoint = endpoint
         self._wall_clock = wall_clock
-        self._record = self._load()
-        self._stamp = _stamp(self._path)
+        # The file content this process last read or wrote.
+        self._content = _read_state(self._path)
+        self._record = self._load(self._content)
         # Uma mudança que não chegou ao disco (gravação falhou): se outro processo gravar depois, a
         # releitura a descarta, e isso precisa aparecer no log.
         self._pending: AdbAuthRecord | None = None
@@ -298,11 +303,11 @@ class AdbAuthorization:
         O agente e a linha de comando guardam cópias em memória e gravam o registro inteiro: sem
         isto, um `needs_user` gravado por um deles seria ignorado e depois sobrescrito pelo outro.
         """
-        stamp = _stamp(self._path)
-        if stamp != self._stamp:
+        content = _read_state(self._path)
+        if content is not None and content != self._content:
             pending, self._pending = self._pending, None
-            self._record = self._load()
-            self._stamp = stamp
+            self._record = self._load(content)
+            self._content = content
             if pending is not None:
                 self._reconcile(pending)
 
@@ -663,10 +668,10 @@ class AdbAuthorization:
         if serial != self._record.serial:
             self._save(_replace(self._record, serial=serial))
 
-    def _load(self) -> AdbAuthRecord:
+    def _load(self, content: bytes | None) -> AdbAuthRecord:
         try:
-            raw: Any = json.loads(self._path.read_text(encoding="utf-8"))
-        except OSError, ValueError:
+            raw: Any = json.loads((content or b"").decode("utf-8"))
+        except ValueError:
             return AdbAuthRecord()
         if not isinstance(raw, dict):
             return AdbAuthRecord()
@@ -699,9 +704,10 @@ class AdbAuthorization:
         )
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(json.dumps(asdict(record)), encoding="utf-8")
+            text = json.dumps(asdict(record))
+            temporary.write_text(text, encoding="utf-8")
             replace_file(temporary, self._path)
-            self._stamp = _stamp(self._path)
+            self._content = text.encode("utf-8")
             self._pending = None
         except OSError as exc:
             self._pending = record
