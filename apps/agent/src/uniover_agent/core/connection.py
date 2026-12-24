@@ -184,6 +184,7 @@ class ConnectionSupervisor:
         tv: tuple[str, str] | None = None,
         pc_mouse: Callable[[], dict[str, Any] | None] | None = None,
         uptime_seconds: Callable[[], int | None] | None = None,
+        wake_mac: Callable[[], str | None] | None = None,
         update_status: Callable[[], dict[str, Any] | None] | None = None,
         on_startup_failure: Callable[[BaseException, bool, int], Awaitable[None]] | None = None,
         handover: bool = False,
@@ -245,6 +246,9 @@ class ConnectionSupervisor:
         # Há quanto tempo o PC está ligado, lido a cada `hello` (`None`: o campo não vai, como numa
         # API que não o aceita). A API transforma em "ligado desde" com o relógio dela.
         self._uptime_seconds = uptime_seconds
+        # O MAC que outro aparelho da rede mira para acordar este PC, lido a cada `hello` (a placa
+        # em uso muda). `None`: o campo não vai.
+        self._wake_mac = wake_mac
         # Lido a cada `hello`: o estado da auto-atualização muda com o tempo.
         self._update_status = update_status
         # Falhas de conexão antes do primeiro `hello` deste processo: a API ainda não ouviu o agente
@@ -445,6 +449,16 @@ class ConnectionSupervisor:
             return None
         return seconds
 
+    def _wake_mac_for_hello(self) -> str | None:
+        """O MAC de acordar este PC; uma leitura que falha só deixa o `hello` sem ele."""
+        if self._wake_mac is None:
+            return None
+        try:
+            return self._wake_mac()
+        except Exception:
+            _log.exception("não consegui ler o MAC para acordar este PC")
+            return None
+
     def _hello(
         self, instance_id: str | None = None, swap_from: str | None = None
     ) -> dict[str, Any]:
@@ -452,6 +466,7 @@ class ConnectionSupervisor:
         declared = self._declared()
         pc_mouse = self._mouse_for(declared)
         uptime_seconds = self._uptime_for_hello()
+        wake_mac = self._wake_mac_for_hello()
         update: dict[str, Any] | None = None
         if self._update_status is not None:
             try:
@@ -470,6 +485,7 @@ class ConnectionSupervisor:
                 swap_from=swap_from,
                 pc_mouse=pc_mouse,
                 uptime_seconds=uptime_seconds,
+                wake_mac=wake_mac,
             )
         except ValueError:
             if update is None:
@@ -486,6 +502,7 @@ class ConnectionSupervisor:
                 swap_from=swap_from,
                 pc_mouse=pc_mouse,
                 uptime_seconds=uptime_seconds,
+                wake_mac=wake_mac,
             )
 
     def _hello_instance_id(self) -> str | None:

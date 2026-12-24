@@ -109,6 +109,16 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("uptimeSeconds")]
         public long? UptimeSeconds { get; set; }
+
+        /// <summary>
+        /// O MAC que outro aparelho da mesma rede mira para acordar este PC (Wake-on-LAN): seis
+        /// pares hexadecimais separados por dois-pontos, da placa de rede real em uso (o cabo tem
+        /// preferência). Sem placa que sirva, o campo não vai. Só vai à API que lista
+        /// `agent.hello.wake_mac` em `features`.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("wakeMac")]
+        public string? WakeMac { get; set; }
     }
 
     /// <summary>

@@ -41,6 +41,9 @@ KEEPALIVE_LOOP_LAG_FEATURE: Final = "agent.keepalive.loop_lag"
 # A API aceita `uptimeSeconds` (o tempo desde que o PC ligou) no corpo do `agent.hello.v1`. Uma
 # anterior recusaria o `hello` inteiro: sem ela o campo não vai.
 HELLO_UPTIME_FEATURE: Final = "agent.hello.uptime"
+# A API aceita `wakeMac` (o MAC que outro aparelho da rede mira para acordar este PC) no corpo do
+# `agent.hello.v1`. A mesma regra: sem ela o campo não vai.
+HELLO_WAKE_MAC_FEATURE: Final = "agent.hello.wake_mac"
 
 
 class LoopLagGate:

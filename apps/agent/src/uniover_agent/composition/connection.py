@@ -21,7 +21,11 @@ from uniover_agent.adapters.crash_trace import loop_exception_handler
 from uniover_agent.adapters.housekeeping import tidy
 from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.local_config import ConfigValue, update_config
-from uniover_agent.adapters.local_networks import network_signature, same_network
+from uniover_agent.adapters.local_networks import (
+    local_wake_target,
+    network_signature,
+    same_network,
+)
 from uniover_agent.adapters.loop_lag import LoopLagMonitor
 from uniover_agent.adapters.loop_watchdog import LoopWatchdog
 from uniover_agent.adapters.maintenance_signals import HandoverExitSignal, RuntimeFlagSignals
@@ -1357,7 +1361,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         # O supervisor nasce logo abaixo e, por sua vez, lê o tempo ligado de `greeting`.
         await supervisor.hello_now()
 
-    greeting = HelloAnnouncer(features, windows_uptime_seconds, resend_hello)
+    greeting = HelloAnnouncer(features, windows_uptime_seconds, local_wake_target, resend_hello)
     supervisor = ConnectionSupervisor(
         transport,
         process_when_owner if handover else process,
@@ -1397,6 +1401,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         os_description=describe_os(),
         pc_mouse=pc.mouse_settings if pc is not None else None,
         uptime_seconds=greeting.hello_uptime_seconds,
+        wake_mac=greeting.hello_wake_mac,
         tv=(settings.tv_kind, settings.tv_host) if tv is not None and settings.tv_host else None,
         update_status=lambda: update_body(update_source.read()),
         on_startup_failure=delivery.connection_failed,
