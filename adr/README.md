@@ -64,3 +64,4 @@ que o código é como é, sem precisar adivinhar.
 | [0046](0046-acesso-antes-do-primeiro-logon.md) | Acesso ao PC antes do primeiro logon | Aceito (opção B, desligada por padrão; implementação pendente) |
 | [0047](0047-tv-pelo-proprio-celular.md) | O app controla a TV pelo próprio celular | Aceito (desligamento agendado tratado em 0048) |
 | [0048](0048-desligamento-agendado-pelo-celular.md) | O celular pode guardar o desligamento agendado da TV | Aceito |
+| [0049](0049-entradas-da-samsung-por-nome.md) | Entradas da TV Samsung por nome: canal local da TV primeiro, SmartThings adiado | Proposto |
