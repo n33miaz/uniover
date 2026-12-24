@@ -1,0 +1,44 @@
+{
+  "signedInScreens": [
+    "home",
+    "tv",
+    "tv-apps",
+    "training-today",
+    "training-progress",
+    "training-session",
+    "shopping-list",
+    "shopping-market",
+    "videos",
+    "pc",
+    "settings",
+    "settings-profile",
+    "settings-appearance",
+    "settings-security",
+    "settings-devices"
+  ],
+  "setups": [
+    {
+      "name": "public",
+      "scheme": "light",
+      "size": "1080x2400",
+      "routes": [
+        "/",
+        "/entrar",
+        "/tv/",
+        "/pc/",
+        "/treino/",
+        "/compras/",
+        "/address-that-does-not-exist"
+      ]
+    },
+    { "name": "signed-in-light", "scheme": "light", "size": "1080x2400", "signedIn": true },
+    { "name": "signed-in-dark", "scheme": "dark", "size": "1080x2400", "signedIn": true },
+    {
+      "name": "signed-in-small",
+      "scheme": "light",
+      "size": "960x1920",
+      "signedIn": true,
+      "except": ["settings-profile", "settings-appearance"]
+    }
+  ]
+}

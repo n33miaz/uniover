@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { compareRecords, digest, formatReport } from './lib/compare.mjs';
 import { readEnvironment, recordPage } from './lib/page-record.mjs';
+import { findSetup, readSetups } from './lib/setups.mjs';
 import { openApp, openBrowser, screenshotDifference } from './lib/sides.mjs';
+import { prepareSignedIn } from './lib/signed-in.mjs';
 
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const { siteOrigin } = readJson('../app.config.json');
@@ -15,6 +17,7 @@ const { values } = parseArgs({
     out: { type: 'string', default: 'results' },
     package: { type: 'string', default: 'br.uniover.app' },
     profile: { type: 'string', default: 'Pixel 7' },
+    setup: { type: 'string' },
     retries: { type: 'string', default: '1' },
     'box-tolerance': { type: 'string', default: '2' },
     'screenshot-threshold': { type: 'string', default: '0.2' },
@@ -40,7 +43,7 @@ const retries = Math.floor(numberOption('retries'));
 const boxTolerance = numberOption('box-tolerance');
 const screenshotThreshold = numberOption('screenshot-threshold');
 const timing = { settleMs: numberOption('settle-ms'), timeoutMs: numberOption('timeout-ms') };
-const routes = readJson('routes.json');
+const setup = findSetup(readSetups(), values.setup);
 
 /**
  * The free host sleeps, and a deploy serves two versions for a while: waits until five answers in a row, three seconds
@@ -67,21 +70,29 @@ async function waitForStableSite(origin) {
   }
 }
 
-async function recordSide(side, page, sideRoutes, out) {
+async function recordSide(side, page, pages, out) {
+  const samples = setup.signedIn ? await prepareSignedIn(page) : null;
   const records = [];
-  for (const [index, route] of sideRoutes.entries()) {
-    const record = await recordPage(page, base, route, timing);
-    let screenshot = null;
+  for (const [index, screen] of pages.entries()) {
     try {
-      screenshot = await page.screenshot({ timeout: 20_000 });
-      writeFileSync(join(out, `${index}-${side}.png`), screenshot);
+      const record = await recordPage(page, base, screen, { ...timing, samples });
+      await samples?.assertAnswered(page);
+      let screenshot = null;
+      try {
+        screenshot = await page.screenshot({ timeout: 20_000 });
+        writeFileSync(join(out, `${index}-${side}.png`), screenshot);
+      } catch (error) {
+        console.warn(`no ${side} screenshot of ${screen.name}: ${error.message.split('\n')[0]}`);
+      }
+      const saved = { ...record, domDigest: digest(record.dom) };
+      writeFileSync(join(out, `${index}-${side}.json`), JSON.stringify(saved, null, 2));
+      console.log(`${side} ${screen.name} -> ${record.path} (${record.dom.length} elements)`);
+      records.push({ record, screenshot });
     } catch (error) {
-      console.warn(`no ${side} screenshot of ${route}: ${error.message.split('\n')[0]}`);
+      const image = await page.screenshot({ timeout: 20_000 }).catch(() => null);
+      if (image) writeFileSync(join(out, `${index}-${side}-failed.png`), image);
+      throw new Error(`${screen.name} in the ${side}: ${error.message}`, { cause: error });
     }
-    const saved = { ...record, domDigest: digest(record.dom) };
-    writeFileSync(join(out, `${index}-${side}.json`), JSON.stringify(saved, null, 2));
-    console.log(`${side} ${route} -> ${record.path} (${record.dom.length} elements)`);
-    records.push({ record, screenshot });
   }
   return records;
 }
@@ -89,7 +100,7 @@ async function recordSide(side, page, sideRoutes, out) {
 async function attempt(out) {
   mkdirSync(out, { recursive: true });
   await Promise.all([...new Set([siteOrigin, base.origin])].map(waitForStableSite));
-  const app = await openApp({ packageName: values.package, siteOrigin, ...timing });
+  const app = await openApp({ packageName: values.package, siteOrigin, setup, ...timing });
   let browser;
   try {
     const { environment, webViewVersion, androidVersion } = app;
@@ -99,17 +110,18 @@ async function attempt(out) {
     writeFileSync(join(out, 'environment.json'), details);
     console.log(details);
 
-    // The sabotage run proves that the check can fail: the browser opens the next route of the list instead.
-    const webRoutes = values.sabotage ? [...routes.slice(1), routes[0]] : routes;
+    // The sabotage run proves that the check can fail: the browser opens the next page of the list instead.
+    const { pages } = setup;
+    const webPages = values.sabotage ? [...pages.slice(1), pages[0]] : pages;
     const [web, inApp] = await Promise.all([
-      recordSide('web', browser.page, webRoutes, out),
-      recordSide('app', app.page, routes, out),
+      recordSide('web', browser.page, webPages, out),
+      recordSide('app', app.page, pages, out),
     ]);
     if (JSON.stringify(await readEnvironment(app.page)) !== JSON.stringify(environment)) {
       throw new Error('the window of the app changed during the comparison');
     }
     const results = [];
-    for (const [index, route] of routes.entries()) {
+    for (const [index, { name }] of pages.entries()) {
       const differences = compareRecords(web[index].record, inApp[index].record, { boxTolerance });
       const notes = [];
       if (web[index].screenshot && inApp[index].screenshot) {
@@ -123,7 +135,7 @@ async function attempt(out) {
       } else {
         notes.push('no screenshot comparison.');
       }
-      results.push({ route, differences, notes });
+      results.push({ route: name, differences, notes });
     }
     return results;
   } catch (error) {
@@ -149,7 +161,7 @@ for (let number = 1; number <= retries + 1 && !passed; number++) {
     console.error(error);
     report = `The check could not run: ${error.message}\n`;
   }
-  report = `# Attempt ${number}: ${passed ? 'equal' : 'FAILED'}\n\n${report}\n`;
+  report = `# ${setup.name}, attempt ${number}: ${passed ? 'equal' : 'FAILED'}\n\n${report}\n`;
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'report.md'), report);
   console.log(report);
