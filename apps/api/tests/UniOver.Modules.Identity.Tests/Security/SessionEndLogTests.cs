@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Security;
 
 namespace UniOver.Modules.Identity.Tests.Security;
@@ -17,4 +19,64 @@ public sealed class SessionEndLogTests
     [InlineData(null, "unknown")]
     public void BrowserFamily_ComesFromAClosedList(string? userAgent, string family) =>
         SessionEndLog.BrowserFamily(userAgent).Should().Be(family);
+
+    [Fact]
+    public void Write_KeepsOnlyTheFourClosedFields_WhateverTheClientSent()
+    {
+        var logger = new EntryLogger();
+        var client = new ClientInfo(
+            "203.0.113.7", "Mozilla/5.0 AppleWebKit/605.1.15 pessoa@uniover.test uo_rt=segredo-do-cookie", "chave-do-aparelho",
+            "id-do-desafio.nonce", "prova-assinada", "iphone", Installed: true);
+
+        new SessionEndLog(logger).Write(RevokeReasons.Logout, client);
+
+        var entry = logger.Entries.Should().ContainSingle().Which;
+        entry.Level.Should().Be(LogLevel.Information);
+        entry.Text.Should().Be("Session ended: reason=logout browser=safari platform=iphone installed=yes");
+
+        // Os campos estruturados também vão para o JSON do log: nada além destes quatro e do modelo da mensagem.
+        entry.Fields.Where(f => f.Key != "{OriginalFormat}").Should().BeEquivalentTo(new Dictionary<string, object?>
+        {
+            ["Reason"] = "logout", ["Browser"] = "safari", ["Platform"] = "iphone", ["Installed"] = "yes",
+        });
+    }
+
+    [Theory]
+    [InlineData(null, null, null, "reason=unknown browser=unknown platform=unknown installed=unknown")]
+    [InlineData("expired", "pc", false, "reason=expired browser=unknown platform=pc installed=no")]
+    public void Write_NamesWhatTheClientDidNotSay(string? reason, string? platform, bool? installed, string expected)
+    {
+        var logger = new EntryLogger();
+
+        new SessionEndLog(logger).Write(reason, new ClientInfo(null, null, Platform: platform, Installed: installed));
+
+        logger.Entries.Should().ContainSingle().Which.Text.Should().Be("Session ended: " + expected);
+    }
+
+    [Fact]
+    public void Write_WithInformationTurnedOff_WritesNothing()
+    {
+        var logger = new EntryLogger { Minimum = LogLevel.Warning };
+
+        new SessionEndLog(logger).Write(RevokeReasons.Logout, new ClientInfo(null, null));
+
+        logger.Entries.Should().BeEmpty();
+    }
+
+    private sealed record Entry(LogLevel Level, string Text, IReadOnlyList<KeyValuePair<string, object?>> Fields);
+
+    private sealed class EntryLogger : ILogger<SessionEndLog>
+    {
+        public LogLevel Minimum { get; init; } = LogLevel.Trace;
+
+        public List<Entry> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= Minimum;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add(new Entry(logLevel, formatter(state, exception), [.. (IEnumerable<KeyValuePair<string, object?>>)state!]));
+    }
 }
