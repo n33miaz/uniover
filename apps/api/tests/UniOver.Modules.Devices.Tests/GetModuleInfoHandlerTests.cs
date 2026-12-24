@@ -35,6 +35,7 @@ public class GetModuleInfoHandlerTests
         info.Features.Should().Contain("agent.handover.v1", "a passagem continua disponível por padrão");
         info.Features.Should().Contain("agent.keepalive.loop_lag", "o agente só manda o atraso do laço no batimento depois de a API aceitar o campo");
         info.Features.Should().Contain("agent.hello.uptime", "o agente só manda o tempo ligado no hello depois de a API aceitar o campo");
+        info.Features.Should().Contain("agent.hello.wake_mac", "the agent only reports its wake address once the API accepts the field");
         info.Features.Should().Contain("pairing.machine_hash", "o agente só manda a identidade do PC no pareamento depois de a API aceitar o campo");
     }
 

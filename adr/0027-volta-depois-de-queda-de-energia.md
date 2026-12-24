@@ -38,8 +38,12 @@ Hoje nenhuma das três está coberta:
 3. **Wake-on-LAN por um vizinho da mesma rede.**
    - O pacote mágico sai de outro aparelho da mesma rede local. Pode ser outro agente do UniOver, com um pedido
      novo da API numa fatia seguinte, ou um ESP32 que não depende do UniOver.
+   - O `hello` do agente leva o MAC do próprio PC (`wakeMac`), só à API que lista `agent.hello.wake_mac` em `features`.
    - Os requisitos de BIOS, placa de rede e Windows e o limite do Wi-Fi ficam no README do agente, com o roteiro
      de teste no hardware.
+4. **O MAC guardado na API.**
+   - O MAC do último `hello` que o trouxe fica em `devices.agents.wake_mac`, porque só serve com o PC desligado. Um
+     `hello` sem ele não o apaga; a revogação apaga. Ele não aparece em resposta, auditoria nem registro.
 
 ## Modelo de ameaças
 
@@ -64,8 +68,7 @@ Hoje nenhuma das três está coberta:
   entre um `hello` e outro.
 - **O que fica para outras fatias:**
   - o serviço de presença (ADR 0025);
-  - o pedido de Wake-on-LAN pelo app, que exige guardar o MAC do alvo para quando ele estiver desligado;
-    o `hello` do agente leva esse MAC (`wakeMac`), só à API que lista `agent.hello.wake_mac` em `features`;
+  - o pedido de Wake-on-LAN: a rota da API e a tela do app;
   - o tempo ligado no resumo persistido.
 
 ## Alternativas consideradas

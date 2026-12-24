@@ -389,6 +389,11 @@ internal sealed partial class AgentHub(
                 if (isCurrent)
                 {
                     await persistedPresence.RecordHelloAsync(agentId, version, host, update, now, cancellationToken);
+                    if (envelope.Body.TryGetProperty("wakeMac", out var wakeMac) && wakeMac.GetString() is { } address)
+                    {
+                        await persistedPresence.RecordWakeAddressAsync(agentId, address, cancellationToken);
+                    }
+
                     await ClearHelloRefusalAsync(agentId, cancellationToken);
                 }
 
