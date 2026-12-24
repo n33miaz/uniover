@@ -40,7 +40,7 @@ async function openTv(page: Page, prefs: Record<string, unknown> = {}) {
   await expect(page.locator('.shortcuts .shortcut').first()).toBeVisible();
 }
 
-/** The clear space over the strip (up to the header) and under it (down to the pad). */
+/** The clear space over the strip (up to the header), under it (down to the pad) and under the pad (down to the row). */
 const gaps = (page: Page) =>
   page.evaluate(() => {
     const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
@@ -48,6 +48,7 @@ const gaps = (page: Page) =>
     return {
       above: tile.top - rect('.head').bottom,
       below: rect('.ring').top - tile.bottom,
+      under: rect('.aux-row').top - rect('.ring').bottom,
       ring: rect('.ring').width,
       scroll: document.documentElement.scrollHeight - window.innerHeight,
     };
@@ -74,13 +75,14 @@ const PHONES = [
 ] as const;
 
 for (const size of PHONES) {
-  test(`the gap over the strip equals the one under it at ${size.width}x${size.height}`, async ({
+  test(`the gaps over and under the strip and under the pad are equal at ${size.width}x${size.height}`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
     await openTv(page);
-    const { above, below, ring, scroll } = await gaps(page);
+    const { above, below, under, ring, scroll } = await gaps(page);
     expect(Math.abs(above - below), `${above} over, ${below} under`).toBeLessThanOrEqual(2);
+    expect(Math.abs(below - under), `${below} over the pad, ${under} under`).toBeLessThanOrEqual(2);
     expect(above).toBeGreaterThanOrEqual(5);
     expect(scroll).toBeLessThanOrEqual(0);
     // The pad takes the free height first: the gaps only share what is left at its full width.
@@ -89,11 +91,12 @@ for (const size of PHONES) {
   });
 }
 
-test('with the pills in a row the two gaps are still the same', async ({ page }) => {
+test('with the pills in a row the three gaps are still the same', async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 915 });
   await openTv(page, { pillLayout: 'row' });
-  const { above, below } = await gaps(page);
+  const { above, below, under } = await gaps(page);
   expect(Math.abs(above - below), `${above} over, ${below} under`).toBeLessThanOrEqual(2);
+  expect(Math.abs(below - under), `${below} over the pad, ${under} under`).toBeLessThanOrEqual(2);
 });
 
 for (const size of [
@@ -136,6 +139,7 @@ for (const size of [
     await openTv(page);
     const tile = (await page.locator('.shortcuts .shortcut').first().boundingBox())!;
     const ring = (await page.locator('.ring').boundingBox())!;
+    const row = (await page.locator('.aux-row').boundingBox())!;
 
     const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
     const drawing = await context.newPage();
@@ -148,9 +152,15 @@ for (const size of [
     await drawing.evaluate(() => document.documentElement.setAttribute('data-boot', 'tv'));
     const drawnTile = (await drawing.locator('.bs-tv .bs-tile').first().boundingBox())!;
     const drawnRing = (await drawing.locator('.bs-tv .bs-ring').boundingBox())!;
+    const drawnButton = (await drawing.locator('.bs-tv .bs-tv-dots .bs-pip').nth(1).boundingBox())!;
     await drawing.close();
     expect(Math.abs(drawnTile.y - tile.y), 'strip').toBeLessThanOrEqual(2);
     expect(Math.abs(drawnRing.y - ring.y), 'top of the pad').toBeLessThanOrEqual(2);
     expect(Math.abs(drawnRing.width - ring.width), 'width of the pad').toBeLessThanOrEqual(2);
+    expect(Math.abs(drawnButton.y - row.y), 'Inputs button').toBeLessThanOrEqual(2);
+    expect(drawnButton.height, 'height of the Inputs button').toBeCloseTo(44, 0);
+    expect(drawnButton.width, 'the button is a pill').toBeGreaterThan(80);
+    const middle = drawnButton.x + drawnButton.width / 2;
+    expect(Math.abs(middle - row.x - row.width / 2), 'middle of the row').toBeLessThanOrEqual(2);
   });
 }

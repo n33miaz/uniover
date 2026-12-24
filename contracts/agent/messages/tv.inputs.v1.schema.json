@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/tv.inputs.v1.schema.json",
+  "title": "tv.inputs.v1",
+  "description": "Agente para API: as entradas que a TV disse ter, nunca uma lista suposta. Sai antes do command.result.v1 de tv.inputs.refresh.v1 (correlationId = id do comando) e repete o requestId. Vazia quando a TV não lista nenhuma. 'current' é a entrada na tela, ou null quando a TV não diz. 'name' é o nome que a TV dá e nunca vai para um registro.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "tv.inputs.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "inputs",
+        "current",
+        "at"
+      ],
+      "properties": {
+        "requestId": {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "inputs": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "kind",
+              "number",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:/$-]{1,255}$"
+              },
+              "kind": {
+                "enum": [
+                  "hdmi",
+                  "av",
+                  "antenna",
+                  "other"
+                ]
+              },
+              "number": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 99
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 60
+              }
+            }
+          }
+        },
+        "current": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9._:/$-]{1,255}$"
+        },
+        "at": {
+          "$ref": "../envelope.schema.json#/$defs/timestamp"
+        }
+      }
+    }
+  }
+}

@@ -112,6 +112,7 @@ ADB (TCP 5555) is not a family: it is never searched or listed as a TV. It adds 
 
 - the list of apps, and opening one of them (without ADB, an app opens by a `market://launch` link);
 - the Wi-Fi and the general settings screens;
+- its HDMI, AV and antenna inputs, read from `dumpsys tv_input`, and the change to one of them;
 - the volume, when the TV does not tell it by the remote service;
 - the start of the remote service, when the TV is on and refuses port 6466.
 
@@ -148,6 +149,8 @@ refusal is one of the codes in `TvError`, and nothing is logged.
 | `launch` | Opens a `link` or an `app` of the TV's list |
 | `apps` | The apps of the TV |
 | `openSettings` | `WIFI` or `SETTINGS`; Android TV with ADB |
+| `inputs` | The inputs the TV says it has (`id`, `kind`, `number`, `name`) and the `current` one when it tells; Roku, and Android TV with ADB |
+| `selectInput` | Changes to an `input` of that list |
 | `allowAdb` | Asks the Android TV to accept this phone by ADB, and ends with the answer |
 | `cancelAdb` | Gives up that request |
 | `powerOff` | Presses the button once at most; answers `off`, `already_off` or `sent` (not confirmed) |

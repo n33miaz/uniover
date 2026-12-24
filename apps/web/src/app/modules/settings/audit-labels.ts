@@ -202,6 +202,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.tv-cleanup:Limpeza da TV`;
     case 'tv.cleanup.setting':
       return $localize`:@@settings.audit.action.tv-cleanup-setting:Fechar apps em segundo plano alterado`;
+    case 'tv.input.select':
+      return $localize`:@@settings.audit.action.tv-input-select:Entrada da TV trocada`;
     case 'tv.settings.open':
       return $localize`:@@settings.audit.action.tv-settings-open:Tela da TV aberta`;
     case 'tv.permission.request':

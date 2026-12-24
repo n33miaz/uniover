@@ -12,7 +12,10 @@ describe('BottomKeys', () => {
   let fixture: ReturnType<typeof TestBed.createComponent<BottomKeys>>;
   let root: HTMLElement;
 
+  const text = signal(false);
+
   beforeEach(() => {
+    text.set(false);
     store = createFakeTvStore();
     store.tvs.set([makeTv('a'), makeTv('b')]);
     store.state.set({ ...store.state()!, app: null });
@@ -21,7 +24,7 @@ describe('BottomKeys', () => {
         { provide: TvStore, useValue: store },
         {
           provide: TvAccess,
-          useValue: { settings: signal(true), text: signal(false), control: signal(true) },
+          useValue: { settings: signal(true), text, inputs: signal(true), control: signal(true) },
         },
       ],
     });
@@ -38,6 +41,15 @@ describe('BottomKeys', () => {
     store.canSend.set(false);
     fixture.detectChanges();
     expect(button('Configurações da TV').disabled).toBe(true);
+  });
+
+  it('keeps the inputs between mute and the keyboard, and with no keyboard too', () => {
+    const row = () =>
+      [...root.querySelectorAll('.aux-row button')].map((el) => el.getAttribute('aria-label'));
+    expect(row()).toEqual(['Mudo', 'Entradas: abrir o menu da TV']);
+    text.set(true);
+    fixture.detectChanges();
+    expect(row()).toEqual(['Mudo', 'Entradas: abrir o menu da TV', 'Teclado']);
   });
 
   it('resets mute when the selected TV changes even if both report no app', async () => {
@@ -81,7 +93,7 @@ describe('BottomKeys', () => {
         { provide: TvStore, useValue: store },
         {
           provide: TvAccess,
-          useValue: { settings: signal(true), text: signal(false), control: signal(true) },
+          useValue: { settings: signal(true), text, inputs: signal(true), control: signal(true) },
         },
         { provide: TV_VOLUME_DASHES, useValue: { byKind: { samsung: 1 }, fallback: 3 } },
       ],
@@ -223,7 +235,12 @@ describe('BottomKeys pill light', () => {
         { provide: TvStore, useValue: store },
         {
           provide: TvAccess,
-          useValue: { settings: signal(true), text: signal(true), control: signal(true) },
+          useValue: {
+            settings: signal(true),
+            text: signal(true),
+            inputs: signal(true),
+            control: signal(true),
+          },
         },
         ...(light ? [{ provide: TV_QUICK_LIGHT, useValue: light }] : []),
       ],
@@ -281,7 +298,12 @@ describe('BottomKeys key look', () => {
         { provide: TvStore, useValue: store },
         {
           provide: TvAccess,
-          useValue: { settings: signal(true), text: signal(false), control: signal(true) },
+          useValue: {
+            settings: signal(true),
+            text: signal(false),
+            inputs: signal(true),
+            control: signal(true),
+          },
         },
         ...(icons ? [{ provide: TV_KEY_ICONS, useValue: icons }] : []),
       ],
@@ -346,7 +368,12 @@ describe('BottomKeys keyboard key', () => {
         { provide: TvStore, useValue: createFakeTvStore() },
         {
           provide: TvAccess,
-          useValue: { settings: signal(true), text: signal(true), control: signal(true) },
+          useValue: {
+            settings: signal(true),
+            text: signal(true),
+            inputs: signal(true),
+            control: signal(true),
+          },
         },
       ],
     });
@@ -408,7 +435,12 @@ describe('BottomKeys settings gear', () => {
         { provide: TvStore, useValue: store },
         {
           provide: TvAccess,
-          useValue: { settings: signal(false), text: signal(false), control: signal(true) },
+          useValue: {
+            settings: signal(false),
+            text: signal(false),
+            inputs: signal(true),
+            control: signal(true),
+          },
         },
       ],
     });

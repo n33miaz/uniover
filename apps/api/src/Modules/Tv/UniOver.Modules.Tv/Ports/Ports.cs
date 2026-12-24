@@ -168,6 +168,23 @@ public interface ITvAgentPresence
 /// </summary>
 public sealed record TvNearby(string Id, string Kind, string? Name, bool Controlled);
 
+/// <summary>Uma entrada que a TV disse ter; o <c>Name</c> é o que ela dá e nunca vai para um registro.</summary>
+public sealed record TvInputInfo(string Id, string Kind, int? Number, string? Name);
+
+/// <summary>O que a TV listou e o id da entrada na tela (nulo quando ela não diz).</summary>
+public sealed record TvInputList(IReadOnlyList<TvInputInfo> Items, string? Current);
+
+/// <summary>Junta a lista de entradas (<c>tv.inputs.v1</c>) ao pedido HTTP que a espera. Em memória, da instância do contêiner.</summary>
+public interface ITvInputReports
+{
+    /// <summary>Espera a lista deste pedido enquanto <paramref name="request"/> o entrega; nula se ela não veio.</summary>
+    Task<(TvSendOutcome Outcome, TvInputList? List)> RequestAsync(
+        string agentId, Func<Guid, Task<TvSendOutcome>> request, TimeSpan grace, CancellationToken cancellationToken);
+
+    /// <summary>Entrega a lista ao pedido do computador e do <paramref name="requestId"/>; ignora o que ninguém espera.</summary>
+    void Complete(string agentId, Guid requestId, TvInputList list);
+}
+
 /// <summary>Uma procura de TVs em andamento: o pedido e a espera pela lista do agente. Descartar libera a vez.</summary>
 public interface ITvDiscoveryTicket : IDisposable
 {

@@ -17,6 +17,7 @@ import { TvAddApi } from './data/tv-add-api';
 import { TvApi } from './data/tv-api';
 import { TvAutoCleanup } from './data/tv-auto-cleanup';
 import { TvPrefs, tvPrefsStorageKey } from './data/tv-prefs';
+import { TvInputs } from './data/tv-inputs';
 import { TvSelection } from './data/tv-selection';
 import { TvStore } from './data/tv-store';
 import { TvPage } from './tv-page';
@@ -1668,6 +1669,52 @@ describe('TvPage', () => {
         await chooseOnTv('Entradas');
         expect(store.sendKey).toHaveBeenCalledWith('INPUT');
         expect(store.openSettings).toHaveBeenCalledTimes(1);
+      });
+
+      it('opens the sheet of the inputs where the agent reads them, from the menu and from the button', async () => {
+        const list = vi.spyOn(TestBed.inject(TvInputs), 'list').mockResolvedValue({
+          inputs: [{ id: 'HW1', kind: 'hdmi', number: 1, name: null }],
+          current: null,
+        });
+        const select = vi.spyOn(TestBed.inject(TvInputs), 'select').mockResolvedValue();
+        TestBed.inject(TvSelection).setTvs([
+          makeTv('tcl', { isDefault: true, capabilities: [...withSettings, 'tv.inputs.v1'] }),
+        ]);
+        await render();
+        await chooseOnTv('Entradas');
+        const sheet = () => root.querySelector('app-tv-input-sheet');
+        expect(sheet()?.textContent).toContain('HDMI 1');
+        expect(root.querySelector('app-tv-panel h2')?.textContent).toBe('Entradas da TV');
+        sheet()!.querySelector<HTMLButtonElement>('.ui-row')!.click();
+        await render();
+        await render();
+        expect(select).toHaveBeenCalledWith('HW1');
+        expect(sheet()).toBeNull();
+
+        const button = root.querySelector<HTMLButtonElement>(
+          '.aux-row app-tv-input-button button',
+        )!;
+        expect(button.textContent?.trim()).toBe('Entradas');
+        button.click();
+        await render();
+        expect(sheet()).not.toBeNull();
+        expect(list).toHaveBeenCalledTimes(2);
+        expect(store.sendKey).not.toHaveBeenCalled();
+      });
+
+      it('keeps the key for an older agent, and the button says that it opens the menu of the TV', async () => {
+        TestBed.inject(TvSelection).setTvs([
+          makeTv('tcl', { isDefault: true, capabilities: withSettings }),
+        ]);
+        await render();
+        const button = root.querySelector<HTMLButtonElement>('app-tv-input-button button')!;
+        expect(button.textContent?.trim()).toBe('Entradas');
+        expect(button.getAttribute('aria-label')).toBe('Entradas: abrir o menu da TV');
+        expect(button.title).toBe('Entradas: abrir o menu da TV');
+        button.click();
+        await render();
+        expect(store.sendKey).toHaveBeenCalledWith('INPUT');
+        expect(root.querySelector('app-tv-input-sheet')).toBeNull();
       });
 
       it('leaves the network and settings rows out for a TV whose agent does not declare them', async () => {

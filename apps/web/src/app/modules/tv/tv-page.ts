@@ -6,6 +6,7 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
   resource,
   signal,
   untracked,
@@ -24,6 +25,7 @@ import { TV_CONFIG } from './data/tv-config';
 import { TvAccess } from './data/tv-access';
 import { TvAutoCleanup } from './data/tv-auto-cleanup';
 import { TvHelpGuides } from './data/tv-help-guides';
+import { TvInputs } from './data/tv-inputs';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
@@ -33,6 +35,8 @@ import { WakeNotice } from './ui/wake-notice';
 import { KeyboardPanel } from './panels/keyboard-panel';
 import { MoreKeysPanel } from './panels/more-keys-panel';
 import { CleanupSheet } from './ui/cleanup-sheet';
+import { InputSheetRequest } from './ui/input-button';
+import { InputSheet } from './ui/input-sheet';
 import { CustomizeSheet } from './ui/customize-sheet';
 import { SuggestionSheet } from './ui/suggestion-sheet';
 import { TvHelp } from './ui/tv-help';
@@ -105,6 +109,7 @@ const HANDOVER_CONTROLS =
     PairSheet,
     CustomizeSheet,
     CleanupSheet,
+    InputSheet,
     TvPanel,
     TvMenu,
     TvHelp,
@@ -137,6 +142,13 @@ export class TvPage {
   protected readonly customizeOpen = signal(false);
   /** A folha "Limpar a TV?" (a limpeza é um item do menu, e a confirmação mora aqui, como a de desligar). */
   protected readonly cleanupOpen = signal(false);
+  private readonly inputs = inject(TvInputs);
+  /** A folha das entradas, só desta TV e desta conta: com outra ela fecha. */
+  protected readonly inputsOpen = linkedSignal({
+    source: () => `${this.who()} ${this.store.selectedTv()?.id}`,
+    computation: () => false,
+  });
+  protected readonly inputsOpener = signal<HTMLElement | null>(null);
   /** A folha de ajuda, com os guias que a conta pode abrir. */
   protected readonly helpOpen = signal(false);
   protected readonly menuOpen = signal(false);
@@ -170,6 +182,7 @@ export class TvPage {
   protected readonly panelOpener = signal<HTMLElement | null>(null);
 
   protected readonly appsTitle = $localize`:@@tv.apps.title:Apps da TV`;
+  protected readonly inputsTitle = $localize`:@@tv.inputs.title:Entradas da TV`;
   protected readonly helpTitle = $localize`:@@tv.help.title:Ajuda`;
   protected readonly keyboardTitle = $localize`:@@tv.keyboard.title:Teclado`;
   protected readonly keysTitle = $localize`:@@tv.keys.title:Mais botões`;
@@ -274,6 +287,7 @@ export class TvPage {
       !this.powerOpen() &&
       !this.customizeOpen() &&
       !this.cleanupOpen() &&
+      !this.inputsOpen() &&
       !this.helpOpen() &&
       !this.menuOpen() &&
       !this.switchOpen() &&
@@ -369,6 +383,10 @@ export class TvPage {
       if (this.takesVolumeKeys()) this.volumeKeys.start();
       else this.volumeKeys.stop();
     });
+
+    inject(InputSheetRequest)
+      .asked.pipe(takeUntilDestroyed())
+      .subscribe((button) => this.openInputs(button));
 
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const requested = panelFromParam(params.get(TV_PANEL_PARAM));
@@ -525,7 +543,8 @@ export class TvPage {
     this.pendingChoice = null;
     // A conta pode ter perdido a permissão (ou a TV, a capacidade) durante a saída do menu: o que não vale mais não roda.
     if (choice && !this.canChoose(choice)) return;
-    if (choice === 'network' || choice === 'settings' || choice === 'inputs') {
+    const onTv = choice === 'inputs' && !this.inputs.listable();
+    if (choice === 'network' || choice === 'settings' || onTv) {
       this.runOnTv(choice);
       return;
     }
@@ -541,7 +560,8 @@ export class TvPage {
         else if (choice === 'add') {
           this.addOpener.set(opener);
           this.addOpen.set(true);
-        } else if (choice === 'cleanup') this.cleanupOpen.set(true);
+        } else if (choice === 'inputs') this.openInputs(opener);
+        else if (choice === 'cleanup') this.cleanupOpen.set(true);
         else if (choice === 'help') this.helpOpen.set(true);
         else this.open(choice, opener);
       },
@@ -573,8 +593,8 @@ export class TvPage {
   }
 
   /**
-   * Uma ação do menu que acontece na própria TV, só por este toque: a tela de rede, as configurações ou a lista de entradas
-   * (a mesma tecla de fonte do controle). O aviso de sucesso ou de erro aparece na tela, já sem o menu.
+   * Uma ação do menu que acontece na própria TV, só por este toque: a tela de rede, as configurações ou, onde o app não lê as
+   * entradas, o menu delas (a mesma tecla de fonte do controle). O aviso de sucesso ou de erro aparece na tela, já sem o menu.
    */
   private runOnTv(choice: 'network' | 'settings' | 'inputs'): void {
     if (choice === 'inputs') {
@@ -582,6 +602,11 @@ export class TvPage {
       return;
     }
     void this.store.openSettings(choice === 'network' ? 'WIFI' : 'SETTINGS');
+  }
+
+  protected openInputs(opener: HTMLElement): void {
+    this.inputsOpener.set(opener);
+    this.inputsOpen.set(true);
   }
 
   protected openSuggestion(request: TvSuggestionRequest): void {

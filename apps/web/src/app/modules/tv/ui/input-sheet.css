@@ -1,0 +1,38 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wait,
+.text {
+  margin: 0;
+  color: var(--a-ink2);
+}
+.wait {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.wait:empty {
+  display: none;
+}
+.ui-row-title {
+  overflow-wrap: anywhere;
+}
+.here {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--a-accent-ink);
+  font-size: var(--fs-small);
+}
+.here app-tv-icon {
+  width: 18px;
+  height: 18px;
+}

@@ -32,6 +32,7 @@ from uniover_agent.adapters.adb_authorization import (
 )
 from uniover_agent.adapters.tv_adb_apps import AdbApps
 from uniover_agent.adapters.tv_adb_cleanup_actions import AdbCleanupActions
+from uniover_agent.adapters.tv_adb_inputs import AdbInputs
 from uniover_agent.adapters.tv_adb_parsing import (
     WAKE_SETTINGS_COMMAND,
     AdbOutput,
@@ -159,7 +160,7 @@ def _is_empty_or_missing(path: Path) -> bool:
         return True
 
 
-class AdbTv(AdbApps, AdbCleanupActions, AdbReadings):
+class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
     """Implementa `TvAdb` com o `adb` do PC."""
 
     def __init__(  # noqa: PLR0913 - todas são configuração independente

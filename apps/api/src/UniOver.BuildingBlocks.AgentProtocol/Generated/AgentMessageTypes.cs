@@ -238,6 +238,15 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>tv.discovery.v1</c>.</summary>
     public const string TvDiscoveryV1 = "tv.discovery.v1";
 
+    /// <summary>Tipo de mensagem <c>tv.input.select.v1</c>.</summary>
+    public const string TvInputSelectV1 = "tv.input.select.v1";
+
+    /// <summary>Tipo de mensagem <c>tv.inputs.refresh.v1</c>.</summary>
+    public const string TvInputsRefreshV1 = "tv.inputs.refresh.v1";
+
+    /// <summary>Tipo de mensagem <c>tv.inputs.v1</c>.</summary>
+    public const string TvInputsV1 = "tv.inputs.v1";
+
     /// <summary>Tipo de mensagem <c>tv.key.v1</c>.</summary>
     public const string TvKeyV1 = "tv.key.v1";
 
@@ -372,6 +381,9 @@ public static class AgentMessageTypes
         TvCleanupV1,
         TvDiscoverV1,
         TvDiscoveryV1,
+        TvInputSelectV1,
+        TvInputsRefreshV1,
+        TvInputsV1,
         TvKeyV1,
         TvKeyV2,
         TvKeyV3,

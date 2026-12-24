@@ -32,6 +32,11 @@ describe('supportedExtras', () => {
     expect(keys(supportedExtras(null))).toEqual(['INPUT']);
   });
 
+  it('leaves the Input out where the app reads the inputs of the TV (the remote has a button for them)', () => {
+    const tv = makeTv('i', { capabilities: ['tv.inputs.v1', 'tv.key.INPUT', 'tv.key.GUIDE'] });
+    expect(keys(supportedExtras(tv))).toEqual(['GUIDE']);
+  });
+
   it('ignores declared keys the app has no button for', () => {
     expect(
       keys(supportedExtras(makeTv('x', { capabilities: ['tv.key.NUM_5', 'tv.key.v3'] }))),

@@ -15,6 +15,7 @@ from uniover_agent.ports import (
     TvUnreachable,
     WakeSettings,
 )
+from uniover_agent.ports.tv_inputs import TvInputs
 
 
 class FakeClock:
@@ -193,6 +194,8 @@ class FakeTvAdb:
         self.apps = list(apps or [])
         self.launched: list[tuple[str, str | None]] = []
         self.settings_opened: list[str] = []
+        self.inputs = TvInputs()
+        self.selected: list[str] = []
         self.rebinds = 0
         self.forgets = 0
         self.typed: list[str] = []
@@ -259,6 +262,16 @@ class FakeTvAdb:
     async def open_settings(self, screen: str) -> None:
         self._fail_if_scripted()
         self.settings_opened.append(screen)
+
+    async def list_inputs(self) -> TvInputs:
+        self._fail_if_scripted()
+        return self.inputs
+
+    async def select_input(self, input_id: str) -> None:
+        self._fail_if_scripted()
+        if all(item.id != input_id for item in self.inputs.items):
+            raise ValueError("a TV não tem essa entrada")
+        self.selected.append(input_id)
 
     async def rebind_registration(self) -> None:
         self._fail_if_scripted()

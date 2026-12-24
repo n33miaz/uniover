@@ -17,6 +17,7 @@ public class GetModuleInfoHandlerTests
         info.Features.Should().Contain(["agent.diagnostics.v1", "tv.pair.v1", "tv.state.not_paired"]);
         info.Features.Should().Contain("tv.presence.v1", "o agente só declara a presença depois de a API a listar");
         info.Features.Should().Contain("tv.permission.lease.v1", "o agente só declara o aviso da tela de espera depois de a API o listar");
+        info.Features.Should().Contain("tv.inputs.v1", "o agente só declara a lista de entradas depois de a API a listar");
         info.Features.Should().Contain("tv.settings.open.v1", "o agente só declara a abertura de telas da TV depois de a API a listar");
         info.Features.Should().Contain("tv.text.v1", "o agente só declara a digitação na Samsung depois de a API a listar");
         info.Features.Should().Contain("tv.livre.v2", "o agente só declara os acréscimos do TV Livre depois de a API os listar");

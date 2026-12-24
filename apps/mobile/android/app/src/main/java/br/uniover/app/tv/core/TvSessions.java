@@ -524,6 +524,17 @@ public final class TvSessions implements AutoCloseable {
         });
     }
 
+    public CompletableFuture<TvInput.Listed> inputs(String id) {
+        return command(id, TvLink::inputs);
+    }
+
+    public CompletableFuture<Void> selectInput(String id, String input) {
+        return command(id, link -> {
+            link.selectInput(input);
+            return null;
+        });
+    }
+
     public CompletableFuture<String> powerOff(String id) {
         return command(id, TvLink::powerOff);
     }

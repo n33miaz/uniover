@@ -105,6 +105,16 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.settings.open.v1.schema.json'
+      tvInputsRefresh:
+        name: tv.inputs.refresh.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.inputs.refresh.v1.schema.json'
+      tvInputSelect:
+        name: tv.input.select.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.input.select.v1.schema.json'
       tvAppLaunch:
         name: tv.app.launch.v1
         contentType: application/json
@@ -429,6 +439,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/tv.discovery.v1.schema.json'
+      tvInputs:
+        name: tv.inputs.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/tv.inputs.v1.schema.json'
       agentDiagnostics:
         name: agent.diagnostics.v1
         contentType: application/json
@@ -766,6 +781,20 @@ operations:
     summary: A API pede ao agente que abra na TV a tela de rede ou as configurações (lista fechada, só por toque da pessoa).
     messages:
       - $ref: '#/channels/agentCommands/messages/tvSettingsOpen'
+  sendTvInputsRefresh:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API pede ao agente as entradas que a TV diz ter (só com a folha de entradas aberta).
+    messages:
+      - $ref: '#/channels/agentCommands/messages/tvInputsRefresh'
+  sendTvInputSelect:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API pede ao agente que troque a TV para uma entrada da lista dela (só por toque da pessoa).
+    messages:
+      - $ref: '#/channels/agentCommands/messages/tvInputSelect'
   sendTvAppsRefresh:
     action: send
     channel:
@@ -941,6 +970,13 @@ operations:
     summary: A API recebe as TVs compatíveis que o agente achou na rede dele (sem endereço).
     messages:
       - $ref: '#/channels/agentEvents/messages/tvDiscovery'
+  receiveTvInputs:
+    action: receive
+    channel:
+      $ref: '#/channels/agentEvents'
+    summary: A API recebe as entradas que a TV disse ter e, quando ela diz, a que está na tela.
+    messages:
+      - $ref: '#/channels/agentEvents/messages/tvInputs'
   receiveAgentDiagnostics:
     action: receive
     channel:

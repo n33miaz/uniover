@@ -39,14 +39,14 @@ interface Gaps {
 }
 
 /**
- * Espaço visível acima e abaixo do anel: de cima, a base da fileira de atalhos; de baixo, o topo dos botões redondos
- * (o mudo e o Teclado ficam nas laterais e não contam). Em paisagem o anel fica sozinho na coluna da esquerda.
+ * Espaço visível acima e abaixo do anel: de cima, a base da fileira de atalhos; de baixo, o topo da fileira do
+ * mudo, das Entradas e do Teclado. Em paisagem o anel fica sozinho na coluna da esquerda.
  */
 async function gaps(page: Page): Promise<Gaps> {
   return page.evaluate(() => {
     const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
     const ring = box('app-directional-ring .ring');
-    const below = box('app-tv-bottom-keys .round-grid');
+    const below = box('app-tv-bottom-keys .aux-row');
     // A base da fileira de atalhos é o topo do palco menos a folga entre os dois blocos do controle.
     const gap = parseFloat(getComputedStyle(document.querySelector('.remote')!).rowGap);
     return {
@@ -57,17 +57,14 @@ async function gaps(page: Page): Promise<Gaps> {
   });
 }
 
-/** Palco e anel: a sobra de altura do palco é o que o anel pode descer sem ser cortado. */
+/** As bordas do palco e do anel. */
 async function stageAndRing(page: Page) {
   return page.evaluate(() => {
     const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
     const stage = box('.stage');
     const ring = box('app-directional-ring .ring');
-    const nudge = parseFloat(
-      getComputedStyle(document.querySelector('.remote')!).getPropertyValue('--ring-nudge'),
-    );
     const edges = (r: DOMRect) => ({ top: r.top, bottom: r.bottom, height: r.height });
-    return { stage: edges(stage), ring: edges(ring), nudge };
+    return { stage: edges(stage), ring: edges(ring) };
   });
 }
 
@@ -115,31 +112,26 @@ test.describe('o anel do controle', () => {
     );
   });
 
-  test('com folga no palco tem o mesmo espaço acima e abaixo; sem folga, fica inteiro no palco', async ({
-    page,
-  }) => {
+  test('tem o mesmo espaço acima e abaixo, inteiro no palco', async ({ page }) => {
     await openTv(page);
     const { above, below, ring } = await gaps(page);
-    const { stage, ring: box, nudge } = await stageAndRing(page);
+    const { stage, ring: box } = await stageAndRing(page);
     test.info().annotations.push({
       type: 'medida',
       description: `acima ${above.toFixed(1)} px, abaixo ${below.toFixed(1)} px, anel ${ring.toFixed(1)} px`,
     });
     expect(box.top, 'o anel não sai por cima do palco').toBeGreaterThanOrEqual(stage.top - 0.5);
     expect(box.bottom, 'o anel não sai por baixo do palco').toBeLessThanOrEqual(stage.bottom + 0.5);
-    if (stage.height - ring >= 2 * nudge) {
-      expect(
-        Math.abs(above - below),
-        `acima ${above.toFixed(1)}, abaixo ${below.toFixed(1)}, anel ${ring.toFixed(1)}`,
-      ).toBeLessThanOrEqual(TOLERANCE);
-    }
+    expect(
+      Math.abs(above - below),
+      `acima ${above.toFixed(1)}, abaixo ${below.toFixed(1)}, anel ${ring.toFixed(1)}`,
+    ).toBeLessThanOrEqual(TOLERANCE);
   });
 
-  test('deitado o anel fica no meio da coluna dele, sem descer', async ({ page }) => {
+  test('deitado o anel fica no meio da coluna dele', async ({ page }) => {
     await page.setViewportSize({ width: 844, height: 390 });
     await openTv(page);
-    const { stage, ring, nudge } = await stageAndRing(page);
-    expect(nudge).toBe(0);
+    const { stage, ring } = await stageAndRing(page);
     expect(Math.abs(ring.top - stage.top - (stage.bottom - ring.bottom))).toBeLessThanOrEqual(
       TOLERANCE,
     );

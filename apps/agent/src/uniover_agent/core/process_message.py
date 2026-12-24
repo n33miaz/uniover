@@ -50,6 +50,7 @@ ORDERED_TYPES: Final = frozenset(
         "tv.power.off.v1",
         "tv.app.launch.v1",
         "tv.settings.open.v1",
+        "tv.input.select.v1",
     }
 )
 # Manutenção pedida pelo app: faixa própria, um por vez, com o teto dos comandos; nem o leitor
@@ -57,6 +58,7 @@ ORDERED_TYPES: Final = frozenset(
 MAINTENANCE_TYPES: Final = frozenset(
     {
         "tv.apps.refresh.v1",
+        "tv.inputs.refresh.v1",
         "tv.adb.rebind.v1",
         "net.wake.v1",
         "tv.cleanup.config.v1",

@@ -1309,9 +1309,9 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
 /* ---- Controle da TV ---- */
 /*
  * O vão acima dos atalhos, uma conta só para a tela pronta (`.notice-room` em tv-page.css) e para o desenho de espera:
- * igual ao que fica entre os atalhos e o direcional. O direcional cresce primeiro, até a largura da coluna; o que ainda
- * sobra de altura (`--strip-free`) é dividido. Em `control.page.css` ele fica no meio do palco e desce mais um pouco (até
- * 25 px), por isso há duas contas: até 100 px de sobra vale a metade, e daí em diante um terço do que ela passa de -50 px.
+ * igual ao que fica entre os atalhos e o direcional e entre ele e a fileira do mudo. O direcional cresce primeiro, até a
+ * largura da coluna; o que ainda sobra de altura (`--strip-free`) é dividido em três partes iguais, e as duas de baixo saem
+ * do palco, que tem o direcional no meio.
  */
 .tv,
 .bs-tv {
@@ -1327,7 +1327,7 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
     100dvh - var(--module-top) - var(--gutter) - var(--safe-bottom) - var(--tap) - var(--key-tile) -
       18px - var(--strip-keys) - var(--strip-ring)
   );
-  --strip-room: max(0px, min(var(--strip-free) / 2, (var(--strip-free) + 50px) / 3));
+  --strip-room: max(0px, var(--strip-free) / 3);
 }
 @media (min-width: 640px) {
   .tv,
@@ -1527,10 +1527,6 @@ html[data-pc-switch='off'] .bs-pc-switch {
       --bs-ring: min(100cqi - 4px, 100cqb, 360px);
     }
   }
-  /* Desce como o direcional pronto (`--ring-nudge` em control.page.css), até o meio do vazio de verdade. */
-  .bs-tv .bs-ring {
-    translate: 0 max(0px, min((var(--tap) + 6px) / 2, (100cqb - var(--bs-ring)) / 2));
-  }
 }
 /* O anel é um círculo com a borda que brilha; por dentro, o disco claro, as quatro setas e o OK no meio. */
 .bs-ring {
@@ -1577,25 +1573,26 @@ html[data-pc-switch='off'] .bs-pc-switch {
   top: calc(50% - 5px);
   right: 14%;
 }
-/* Bolinhas de página: três alvos de 44 px com a bolinha de 8 px no meio. */
+/* A fileira sobre as pílulas (`.aux-row` em bottom-keys.css): o mudo, o botão Entradas no meio e o Teclado. */
 .bs-tv-dots {
-  display: flex;
+  display: grid;
   flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
+  grid-template-columns: 60px minmax(0, 1fr) 60px;
+  align-self: stretch;
   height: var(--tap);
   margin-top: 6px;
 }
 .bs-pip-cell {
   display: grid;
   place-items: center;
-  width: var(--tap);
-  height: var(--tap);
 }
 .bs-pip {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: var(--radius-pill);
+}
+.bs-pip-cell:nth-child(2) .bs-pip {
+  width: 116px;
 }
 /* Embaixo: pílula de volume, oito botões redondos (4x2) e pílula de canal. */
 .bs-tv-bottom {

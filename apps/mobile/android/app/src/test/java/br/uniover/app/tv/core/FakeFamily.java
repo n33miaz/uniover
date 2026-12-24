@@ -28,6 +28,8 @@ public class FakeFamily implements TvFamily {
     public volatile boolean appsAside;
     /** {@code null}: this TV has no app list. */
     public volatile List<TvApp> apps;
+    /** {@code null}: this family does not list them. */
+    volatile TvInput.Listed inputs;
     public volatile String certificate = "c1";
     public volatile int pairings;
     public volatile int pairingsClosed;
@@ -160,6 +162,16 @@ public class FakeFamily implements TvFamily {
                 throw error;
             }
             sent.add(key);
+        }
+
+        @Override
+        public TvInput.Listed inputs() throws TvError {
+            return inputs == null ? TvLink.super.inputs() : inputs;
+        }
+
+        @Override
+        public void selectInput(String input) throws TvError {
+            sent.add("input:" + inputs().find(input).id());
         }
 
         @Override
