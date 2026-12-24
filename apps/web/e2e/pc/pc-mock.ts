@@ -1,6 +1,7 @@
 import type { BrowserContext, Route } from '@playwright/test';
 import type { IdentityMock } from '../auth/identity-mock';
 import { ALL_PERMISSIONS } from '../auth/identity-mock';
+import { missingIdempotencyKey } from '../idempotency-guard';
 
 export interface PcRequest {
   readonly method: string;
@@ -33,6 +34,14 @@ export interface PcFailure {
   readonly extra?: Record<string, unknown>;
 }
 
+/** A request to wake a PC that is off through another one that is connected. */
+export interface PcWakeRequest {
+  /** The PC to wake. */
+  readonly pcId: string;
+  /** The connected PC that sends the packet. */
+  readonly helperId: unknown;
+}
+
 export interface PcMock {
   readonly requests: PcRequest[];
   /** Os pedidos que a API real recusaria com 403 por falta da permissão `module:pc` (a tela nunca deveria fazê-los). */
@@ -48,6 +57,10 @@ export interface PcMock {
   rtcOfferFailure: PcFailure | null;
   /** A falha só da oferta da tela (a que leva `parentSessionId`): o canal direto do PC abre normalmente. */
   screenOfferFailure: PcFailure | null;
+  /** The requests to wake a PC that reached the API with a valid session, refused ones included. */
+  readonly wakes: PcWakeRequest[];
+  /** The refusal of the request to wake a PC; without it the API answers 204 (the packet left). */
+  wakeFailure: PcFailure | null;
   /** Espera, em milissegundos, antes de cada comando responder (a ida e volta real até o PC é de 200 a 460 ms). */
   commandDelayMs: number;
   /**
@@ -104,6 +117,8 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
     commandDelayMs: 0,
     rtcOfferFailure: null,
     screenOfferFailure: null,
+    wakes: [],
+    wakeFailure: null,
     sent: (path) =>
       mock.requests
         .filter((r) => r.method === 'POST' && r.path === path)
@@ -192,6 +207,34 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
     ) {
       if (body?.['confirm'] !== true) return problem(route, { status: 400, kind: 'validation' });
     }
+    return route.fulfill({ status: 204 });
+  });
+
+  // Waking a PC belongs to the devices API: administrator only, and the helper is another PC.
+  await context.route('**/api/v1/devices/agents/*/wake', async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const method = request.method();
+    const headers = request.headers();
+
+    if (identity.offline) return route.abort('internetdisconnected');
+    if (method !== 'POST') return problem(route, { status: 405, kind: 'method-not-allowed' });
+    const bearer = headers['authorization']?.replace(/^Bearer /, '');
+    if (!bearer || !identity.issuedTokens.includes(bearer)) {
+      return problem(route, { status: 401, kind: 'unauthenticated' });
+    }
+    const pcId = decodeURIComponent(pathname.split('/').at(-2) ?? '');
+    const body = request.postDataJSON() as Record<string, unknown> | null;
+    const helperId = body?.['helperId'];
+    mock.wakes.push({ pcId, helperId });
+    if (identity.role !== 'owner') return problem(route, { status: 403, kind: 'forbidden' });
+    if (missingIdempotencyKey(method, pathname, headers)) {
+      return problem(route, { status: 400, kind: 'idempotency-key-required' });
+    }
+    if (typeof helperId !== 'string' || helperId === pcId) {
+      return problem(route, { status: 400, kind: 'validation' });
+    }
+    if (mock.wakeFailure) return problem(route, mock.wakeFailure);
     return route.fulfill({ status: 204 });
   });
 
