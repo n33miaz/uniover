@@ -1,0 +1,627 @@
+package br.uniover.app.tv.samsung;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import br.uniover.app.tv.core.AddressRules;
+import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.LocalNetwork;
+import br.uniover.app.tv.core.MemoryVault;
+import br.uniover.app.tv.core.NetworkAccess;
+import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TvApp;
+import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvLimits;
+import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvPairing;
+import br.uniover.app.tv.core.TvRules;
+import br.uniover.app.tv.core.TvSearch;
+import br.uniover.app.tv.core.TvState;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.ClassRule;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.function.ThrowingRunnable;
+import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.ConscryptMode;
+import org.robolectric.shadows.ShadowLog;
+
+/**
+ * Every connection goes to a fake TV on loopback, which only the rule injected here accepts. Both sides use the TLS of
+ * the JDK: a Conscrypt server needs reflection that the JDK refuses.
+ */
+@RunWith(RobolectricTestRunner.class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+public class SamsungFamilyTest {
+
+    private static final String KEYBOARD_OPEN = "{\"event\":\"ms.remote.imeStart\"}";
+    private static final String KEYBOARD_CLOSED = "{\"event\":\"ms.remote.imeEnd\"}";
+
+    @ClassRule
+    public static final TemporaryFolder keys = new TemporaryFolder();
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
+
+    private static File ownKeys;
+    private static File otherKeys;
+
+    private final TvLimits limits = new TvLimits();
+    private final SamsungOptions options = new SamsungOptions();
+    private final MemoryVault vault = new MemoryVault();
+    private final BlockingQueue<TvState> states = new LinkedBlockingQueue<>();
+    private final BlockingQueue<String> closed = new LinkedBlockingQueue<>();
+    private final List<AutoCloseable> open = new ArrayList<>();
+    private final TvLink.Listener listener = new TvLink.Listener() {
+        @Override
+        public void onState(TvState state) {
+            states.add(state);
+        }
+
+        @Override
+        public void onClosed(TvError why) {
+            closed.add(why == null ? "closed" : why.code);
+        }
+    };
+    private FakeSamsungTv tv;
+    private SamsungFamily family;
+
+    @BeforeClass
+    public static void makeCertificates() throws Exception {
+        ownKeys = FakeSamsungTv.keys(new File(keys.getRoot(), "own"));
+        otherKeys = FakeSamsungTv.keys(new File(keys.getRoot(), "other"));
+    }
+
+    @Before
+    public void setUp() throws Exception {
+        tv = new FakeSamsungTv(ownKeys);
+        tv.ports(options);
+        options.ssdpListenMs = 200;
+        options.volumeSettleMs = 50;
+        options.powerPollMs = 20;
+        family = family(InetAddress::isLoopbackAddress);
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        for (AutoCloseable one : open) {
+            one.close();
+        }
+        tv.close();
+    }
+
+    private SamsungFamily family(AddressRules.Check rule) {
+        NetworkAccess network = new NetworkAccess() {
+            @Override
+            public LocalNetwork current() {
+                return null;
+            }
+
+            @Override
+            public void bind(Socket socket) {}
+
+            @Override
+            public void bind(DatagramSocket socket) {}
+        };
+        return new SamsungFamily(folder.getRoot(), vault, new Dialer(network, rule), network, limits, options);
+    }
+
+    private static InetAddress here() {
+        return InetAddress.getLoopbackAddress();
+    }
+
+    private static String code(ThrowingRunnable work) {
+        return assertThrows(TvError.class, work).code;
+    }
+
+    private static <T> T next(BlockingQueue<T> queue) throws Exception {
+        T value = queue.poll(5, TimeUnit.SECONDS);
+        assertNotNull("nothing arrived", value);
+        return value;
+    }
+
+    private JSONObject params() throws Exception {
+        return new JSONObject(next(tv.received)).getJSONObject("params");
+    }
+
+    private TvState stateWhere(Predicate<TvState> wanted) throws Exception {
+        TvState state = next(states);
+        while (!wanted.test(state)) {
+            state = next(states);
+        }
+        return state;
+    }
+
+    private PairedTv pair() throws Exception {
+        try (TvPairing pairing = family.pair(here())) {
+            PairedTv accepted = pairing.finish(null);
+            next(tv.openings);
+            return new PairedTv("tv", "samsung", accepted.name(), accepted.address(), accepted.mac(), accepted.data());
+        }
+    }
+
+    private TvLink open(PairedTv paired) throws Exception {
+        TvLink link = family.open(paired, listener);
+        open.add(link);
+        return link;
+    }
+
+    private TvLink open() throws Exception {
+        return open(pair());
+    }
+
+    // --- pairing ----------------------------------------------------------------------------------
+
+    @Test
+    public void asksToAllowThisPhoneAndKeepsWhatTheTvGives() throws Exception {
+        try (TvPairing pairing = family.pair(here())) {
+            assertEquals(TvPairing.Method.ALLOW, pairing.method());
+            PairedTv paired = pairing.finish(null);
+            assertEquals("[TV] Test", paired.name());
+            assertEquals("02:00:5e:10:20:30", paired.mac());
+            assertEquals(FakeSamsungTv.TOKEN, paired.data().get(SamsungFamily.TOKEN));
+            assertEquals(64, paired.data().get(PairedTv.CERTIFICATE).length());
+        }
+        String name = Base64.getEncoder().encodeToString("UniOver Phone".getBytes(StandardCharsets.UTF_8));
+        assertEquals("GET /api/v2/channels/samsung.remote.control?name=" + name + " HTTP/1.1", next(tv.openings));
+    }
+
+    @Test
+    public void aRefusalAndAQuestionTheTvGaveUpEndThePairing() throws Exception {
+        for (FakeSamsungTv.Allow answer : List.of(
+            FakeSamsungTv.Allow.REFUSE,
+            FakeSamsungTv.Allow.GIVE_UP,
+            FakeSamsungTv.Allow.CUT
+        )) {
+            tv.allow = answer;
+            try (TvPairing pairing = family.pair(here())) {
+                assertEquals(TvError.PAIR_CLOSED, code(() -> pairing.finish(null)));
+            }
+        }
+    }
+
+    @Test
+    public void silenceEndsThePairingAtItsLimit() throws Exception {
+        tv.allow = FakeSamsungTv.Allow.SILENCE;
+        limits.pairWaitMs = 200;
+        try (TvPairing pairing = family.pair(here())) {
+            assertEquals(TvError.PAIR_CLOSED, code(() -> pairing.finish(null)));
+        }
+    }
+
+    @Test
+    public void givingUpEndsAPairingThatWaits() throws Exception {
+        tv.allow = FakeSamsungTv.Allow.SILENCE;
+        TvPairing pairing = family.pair(here());
+        CompletableFuture<String> ended = CompletableFuture.supplyAsync(() -> code(() -> pairing.finish(null)));
+        Thread.sleep(100);
+        pairing.close();
+        assertEquals(TvError.PAIR_CLOSED, ended.get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    public void anAcceptThatTakesTimeIsWaitedFor() throws Exception {
+        tv.allow = FakeSamsungTv.Allow.SILENCE;
+        try (TvPairing pairing = family.pair(here())) {
+            CompletableFuture<PairedTv> paired = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return pairing.finish(null);
+                } catch (TvError e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            Thread.sleep(300);
+            tv.accept();
+            assertEquals(FakeSamsungTv.TOKEN, paired.get(5, TimeUnit.SECONDS).data().get(SamsungFamily.TOKEN));
+        }
+    }
+
+    @Test
+    public void onlyASamsungTvIsPairedOrFound() throws Exception {
+        List<String> found = new ArrayList<>();
+        TvSearch search = family.identified(
+            new TvSearch() {
+                @Override
+                public boolean stopped() {
+                    return false;
+                }
+
+                @Override
+                public void found(String name, InetAddress address) {
+                    found.add(name);
+                }
+            }
+        );
+        search.found(null, here());
+        tv.page("/api/v2/", "{\"device\":{\"type\":\"Another\",\"name\":\"Speaker\"}}");
+        search.found(null, here());
+        assertEquals(List.of("[TV] Test"), found);
+        assertEquals(TvError.UNREACHABLE, code(() -> family.pair(here())));
+        assertTrue(tv.openings.isEmpty());
+    }
+
+    @Test
+    public void anAddressOutsideTheRulesIsNotReached() throws Exception {
+        family = family(address -> false);
+        assertEquals(TvError.UNREACHABLE, code(() -> family.pair(here())));
+        assertTrue(tv.requests.isEmpty());
+    }
+
+    // --- opening ----------------------------------------------------------------------------------
+
+    @Test
+    public void opensWithTheTokenAndKeepsARenewedOne() throws Exception {
+        PairedTv paired = pair();
+        tv.givenToken = "50607080";
+        TvLink link = open(paired);
+        assertTrue(next(tv.openings).endsWith("&token=" + FakeSamsungTv.TOKEN + " HTTP/1.1"));
+        assertEquals("50607080", link.tv().data().get(SamsungFamily.TOKEN));
+        assertEquals("on", stateWhere(state -> !state.power().equals("unknown")).power());
+        assertTrue(link.isOpen());
+    }
+
+    @Test
+    public void anotherCertificateGetsNoToken() throws Exception {
+        PairedTv paired = pair();
+        try (FakeSamsungTv other = new FakeSamsungTv(otherKeys)) {
+            other.ports(options);
+            assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+            assertNull(other.openings.poll(200, TimeUnit.MILLISECONDS));
+        }
+        // The TV itself is not marked by what happened at its address.
+        tv.ports(options);
+        assertTrue(open(paired).isOpen());
+    }
+
+    @Test
+    public void aTvThatForgotThePhoneIsAskedAgainOnlyByAPairing() throws Exception {
+        for (FakeSamsungTv.Allow answer : List.of(
+            FakeSamsungTv.Allow.REFUSE,
+            FakeSamsungTv.Allow.GIVE_UP,
+            FakeSamsungTv.Allow.SILENCE,
+            FakeSamsungTv.Allow.CUT
+        )) {
+            tv.allow = FakeSamsungTv.Allow.ACCEPT;
+            PairedTv paired = pair();
+            tv.knownToken = null;
+            tv.allow = answer;
+            limits.connectMs = 200;
+            options.acceptMs = 400;
+            assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+            next(tv.openings);
+            assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+            // Also after the app starts again.
+            family = family(InetAddress::isLoopbackAddress);
+            assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
+            assertNull(answer.name(), tv.openings.poll(100, TimeUnit.MILLISECONDS));
+
+            limits.connectMs = 5_000;
+            tv.allow = FakeSamsungTv.Allow.ACCEPT;
+            tv.knownToken = FakeSamsungTv.TOKEN;
+            assertTrue(open(pair()).isOpen());
+            next(tv.openings);
+        }
+    }
+
+    @Test
+    public void aSilentTvInStandbyMayBeOpenedAgain() throws Exception {
+        PairedTv paired = pair();
+        tv.knownToken = null;
+        tv.allow = FakeSamsungTv.Allow.SILENCE;
+        tv.power = "standby";
+        limits.connectMs = 200;
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+        tv.power = "on";
+        tv.knownToken = FakeSamsungTv.TOKEN;
+        limits.connectMs = 5_000;
+        assertTrue(open(paired).isOpen());
+    }
+
+    @Test
+    public void aSlowAcceptBecomesTheSession() throws Exception {
+        PairedTv paired = pair();
+        tv.knownToken = null;
+        tv.allow = FakeSamsungTv.Allow.SILENCE;
+        limits.connectMs = 200;
+        options.acceptMs = 5_000;
+        CompletableFuture<Void> later = CompletableFuture.runAsync(() -> {
+            try {
+                Thread.sleep(600);
+                tv.accept();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertTrue(open(paired).isOpen());
+        later.get(5, TimeUnit.SECONDS);
+        assertEquals(1, tv.openings.size());
+    }
+
+    @Test
+    public void saysWhenTheTvEndsTheSession() throws Exception {
+        TvLink link = open();
+        tv.close();
+        assertEquals("closed", next(closed));
+        assertFalse(link.isOpen());
+        assertEquals(TvError.UNREACHABLE, code(() -> link.key("OK", TvLink.Direction.SHORT)));
+    }
+
+    @Test
+    public void aTvThatStopsAnsweringPingsIsGoneAndOneThatNeverDidIsNot() throws Exception {
+        limits.silenceMs = 200;
+        TvLink link = open();
+        assertNull(closed.poll(700, TimeUnit.MILLISECONDS));
+        assertTrue(link.isOpen());
+        tv.frame(0x8A, "");
+        assertEquals("closed", next(closed));
+        assertFalse(link.isOpen());
+    }
+
+    // --- commands ---------------------------------------------------------------------------------
+
+    @Test
+    public void pressesTheKeysOfTheRemote() throws Exception {
+        TvLink link = open();
+        String[][] wanted = {
+            { "OK", "SHORT", "Click", "KEY_ENTER" },
+            { "VOLUME_UP", "START_LONG", "Press", "KEY_VOLUP" },
+            { "VOLUME_UP", "END_LONG", "Release", "KEY_VOLUP" },
+            { "NUM_7", "SHORT", "Click", "KEY_7" },
+        };
+        for (String[] one : wanted) {
+            link.key(one[0], TvLink.Direction.valueOf(one[1]));
+            JSONObject params = params();
+            assertEquals(one[2], params.getString("Cmd"));
+            assertEquals(one[3], params.getString("DataOfCmd"));
+            assertEquals("SendRemoteKey", params.getString("TypeOfRemote"));
+        }
+        assertEquals(TvError.UNSUPPORTED, code(() -> link.key("POWER", TvLink.Direction.SHORT)));
+    }
+
+    @Test
+    public void everyKeyThePageMayPressExists() {
+        for (String key : TvRules.KEYS) {
+            assertNotNull(key, SamsungKeys.name(key));
+        }
+    }
+
+    @Test
+    public void textGoesToAnOpenKeyboard() throws Exception {
+        tv.firstEvent = KEYBOARD_OPEN;
+        TvLink link = open();
+        link.text("caf\u00e9 7");
+        assertEquals("custom.remote.textReceived", params().getString("event"));
+        JSONObject params = params();
+        assertEquals("SendInputString", params.getString("TypeOfRemote"));
+        assertEquals(
+            "caf\u00e9 7",
+            new String(Base64.getDecoder().decode(params.getString("Cmd")), StandardCharsets.UTF_8)
+        );
+        link.text("");
+        assertEquals("", params().getString("Cmd"));
+    }
+
+    @Test
+    public void textIsNotSentToAClosedKeyboard() throws Exception {
+        tv.firstEvent = KEYBOARD_CLOSED;
+        TvLink link = open();
+        // The pong proves that what came before it was read.
+        tv.frame(0x89, "read");
+        next(tv.pongs);
+        assertEquals(TvError.TEXT_CHANGED, code(() -> link.text("hello")));
+        assertNull(tv.received.poll(100, TimeUnit.MILLISECONDS));
+    }
+
+    @Test
+    public void textToAnUnknownKeyboardGoesByTheAnswerOfTheTv() throws Exception {
+        options.textAnswerMs = 200;
+        TvLink link = open();
+        assertEquals(TvError.UNCERTAIN, code(() -> link.text("hello")));
+        options.textAnswerMs = 5_000;
+        tv.textAnswer = "{\"event\":\"ms.error\",\"data\":{\"message\":\"no\"}}";
+        assertEquals(TvError.UNSUPPORTED, code(() -> link.text("hello")));
+        tv.textAnswer = KEYBOARD_OPEN;
+        link.text("hello");
+    }
+
+    @Test
+    public void anAnswerInPartsIsOneMessage() throws Exception {
+        TvLink link = open();
+        tv.frame(0x01, "{\"event\":\"ms.rem");
+        tv.frame(0x89, "between");
+        assertEquals("between", next(tv.pongs));
+        tv.frame(0x00, "ote.ime");
+        tv.frame(0x80, "End\"}");
+        tv.frame(0x89, "read");
+        next(tv.pongs);
+        assertEquals(TvError.TEXT_CHANGED, code(() -> link.text("hello")));
+    }
+
+    @Test
+    public void aMessageAboveTheLimitEndsTheSession() throws Exception {
+        options.messageMax = 1_000;
+        open();
+        // Only the size: the phone does not wait for the content.
+        tv.raw(new byte[] { (byte) 0x81, 127, 0, 0, 0, 1, 0, 0, 0, 0 });
+        assertEquals("closed", next(closed));
+        open(pair());
+        String part = "x".repeat(600);
+        tv.frame(0x01, part);
+        tv.frame(0x80, part);
+        assertEquals("closed", next(closed));
+    }
+
+    @Test
+    public void turnsOffWithOneKeyOnlyATvThatIsOn() throws Exception {
+        TvLink link = open();
+        assertEquals("off", link.powerOff());
+        assertEquals("KEY_POWER", params().getString("DataOfCmd"));
+        assertEquals("already_off", link.powerOff());
+        tv.power = "on";
+        tv.powerKeyWorks = false;
+        limits.powerOffConfirmMs = 200;
+        assertEquals("sent", link.powerOff());
+        assertEquals("KEY_POWER", params().getString("DataOfCmd"));
+        tv.power = "";
+        assertEquals(TvError.UNCERTAIN, code(link::powerOff));
+        tv.pages.remove("/api/v2/");
+        assertEquals(TvError.UNCERTAIN, code(link::powerOff));
+        assertTrue(tv.received.isEmpty());
+    }
+
+    // --- apps -------------------------------------------------------------------------------------
+
+    @Test
+    public void listsTheAppsTheTvTells() throws Exception {
+        tv.appsAnswer =
+            "{\"event\":\"ed.installedApp.get\",\"data\":{\"data\":[" +
+            "{\"appId\":\"111299001912\",\"name\":\"YouTube\"},{\"appId\":\"../key\",\"name\":\"Odd\"},{\"name\":\"None\"}]}}";
+        assertEquals(List.of(new TvApp("111299001912", "YouTube")), open().apps());
+    }
+
+    @Test
+    public void withoutAListItAsksForTheKnownApps() throws Exception {
+        options.appListMs = 500;
+        tv.page(
+            "/api/v2/applications/3201907018807",
+            "{\"id\":\"3201907018807\",\"name\":\"Netflix\",\"running\":false}"
+        );
+        assertEquals(List.of(new TvApp("3201907018807", "Netflix")), open().apps());
+    }
+
+    @Test
+    public void opensAnAppByRestAndThenByTheChannel() throws Exception {
+        TvLink link = open();
+        tv.page("/api/v2/applications/3201907018807", "{\"ok\":true}");
+        link.launchApp("3201907018807");
+        assertTrue(tv.requests.contains("POST /api/v2/applications/3201907018807"));
+        assertTrue(tv.received.isEmpty());
+        link.launchApp("111299001912");
+        JSONObject params = params();
+        assertEquals("ed.apps.launch", params.getString("event"));
+        assertEquals("111299001912", params.getJSONObject("data").getString("appId"));
+        assertEquals(TvError.UNSUPPORTED, code(() -> link.launch("https://example.com")));
+    }
+
+    // --- volume -----------------------------------------------------------------------------------
+
+    @Test
+    public void readsTheVolumeByTheDescriptionAndAgainAfterAVolumeKey() throws Exception {
+        String control = "/another/control";
+        tv.page("/dmr", FakeSamsungTv.description(control));
+        tv.pages.put(control, FakeSamsungTv.answer("200 OK", "<a><CurrentVolume>23</CurrentVolume></a>"));
+        TvLink link = open();
+        assertEquals(23, (int) stateWhere(state -> state.volume() != null).volume());
+        tv.pages.put(control, FakeSamsungTv.answer("200 OK", "<a><CurrentVolume>24</CurrentVolume></a>"));
+        link.key("VOLUME_UP", TvLink.Direction.SHORT);
+        assertEquals(24, (int) stateWhere(state -> state.volume() != null && state.volume() != 23).volume());
+    }
+
+    @Test
+    public void readsTheVolumeByTheFixedAddress() throws Exception {
+        tv.pages.remove("/dmr");
+        open();
+        assertEquals(17, (int) stateWhere(state -> state.volume() != null).volume());
+        assertFalse(tv.requests.contains("SSDP"));
+    }
+
+    @Test
+    public void readsTheVolumeWhereSsdpSays() throws Exception {
+        tv.pages.remove("/dmr");
+        tv.pages.remove(FakeSamsungTv.VOLUME_PATH);
+        tv.page("/elsewhere", FakeSamsungTv.description("/moved"));
+        tv.pages.put("/moved", FakeSamsungTv.answer("200 OK", "<a><CurrentVolume>31</CurrentVolume></a>"));
+        tv.location = "http://127.0.0.1:" + tv.rendererPort() + "/elsewhere";
+        open();
+        assertEquals(31, (int) stateWhere(state -> state.volume() != null).volume());
+    }
+
+    @Test
+    public void followsNoVolumeServiceOfAnotherDevice() throws Exception {
+        tv.page("/dmr", FakeSamsungTv.description("http://127.0.0.2:" + tv.rendererPort() + "/moved"));
+        tv.pages.remove(FakeSamsungTv.VOLUME_PATH);
+        tv.pages.put("/moved", FakeSamsungTv.answer("200 OK", "<a><CurrentVolume>31</CurrentVolume></a>"));
+        tv.location = "http://127.0.0.2:" + tv.rendererPort() + "/dmr";
+        SamsungVolume volume = family.volume(here());
+        assertNull(volume.read());
+        assertTrue(tv.requests.contains("SSDP"));
+        assertFalse(tv.requests.contains("POST /moved"));
+    }
+
+    @Test
+    public void asksAFewTimesAndThenLeavesATvWithoutTheServiceAlone() throws Exception {
+        tv.pages.remove("/dmr");
+        tv.pages.remove(FakeSamsungTv.VOLUME_PATH);
+        options.volumeRetryMs = new long[] { 0, 0 };
+        SamsungVolume volume = family.volume(here());
+        assertNull(volume.read());
+        assertEquals(0L, (long) volume.retryIn());
+        assertNull(volume.read());
+        assertNull(volume.retryIn());
+        tv.requests.clear();
+        volume.opened();
+        assertNull(volume.read());
+        assertTrue(tv.requests.isEmpty());
+    }
+
+    // --- secrets ----------------------------------------------------------------------------------
+
+    @Test
+    public void theTextAndTheTokenAreInNoLogAndNoError() throws Exception {
+        ByteArrayOutputStream written = new ByteArrayOutputStream();
+        PrintStream stream = new PrintStream(written, true);
+        PrintStream out = System.out;
+        PrintStream err = System.err;
+        StringWriter errors = new StringWriter();
+        System.setOut(stream);
+        System.setErr(stream);
+        ShadowLog.stream = stream;
+        try {
+            options.textAnswerMs = 100;
+            PairedTv paired = pair();
+            TvLink link = open(paired);
+            errors.append(paired.toString()).append(link.toString());
+            assertThrows(TvError.class, () -> link.text("typed words")).printStackTrace(new PrintWriter(errors));
+            tv.say("not json " + FakeSamsungTv.TOKEN);
+            tv.close();
+            next(closed);
+            assertThrows(TvError.class, () -> link.text("typed words")).printStackTrace(new PrintWriter(errors));
+            assertThrows(TvError.class, () -> family.open(paired, listener)).printStackTrace(new PrintWriter(errors));
+        } finally {
+            System.setOut(out);
+            System.setErr(err);
+            ShadowLog.stream = null;
+        }
+        String all = written + errors.toString();
+        String encoded = Base64.getEncoder().encodeToString("typed words".getBytes(StandardCharsets.UTF_8));
+        for (String secret : List.of("typed words", encoded, FakeSamsungTv.TOKEN)) {
+            assertFalse(all.contains(secret));
+        }
+    }
+}

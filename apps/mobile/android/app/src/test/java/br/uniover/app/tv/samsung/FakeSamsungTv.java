@@ -1,0 +1,386 @@
+package br.uniover.app.tv.samsung;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+
+/** A Samsung TV on loopback: the remote control channel, the REST service, the renderer and SSDP. */
+final class FakeSamsungTv implements AutoCloseable {
+
+    enum Allow {
+        ACCEPT,
+        REFUSE,
+        /** The question stays on the screen: see {@link #accept}. */
+        SILENCE,
+        GIVE_UP,
+        CUT,
+    }
+
+    static final String TOKEN = "10203040";
+    static final String VOLUME_PATH = "/upnp/control/RenderingControl1";
+    private static final char[] PASSWORD = "not-a-secret".toCharArray();
+
+    /** What happens when a connection has no token this TV knows. */
+    volatile Allow allow = Allow.ACCEPT;
+    volatile String knownToken = TOKEN;
+    /** The token of the next accept. */
+    volatile String givenToken = TOKEN;
+    volatile String power = "on";
+    volatile boolean powerKeyWorks = true;
+    /** An event sent right after the accept, or {@code null}. */
+    volatile String firstEvent;
+    /** The answer to a text, or {@code null}. */
+    volatile String textAnswer;
+    /** The answer to the list of apps, or {@code null}. */
+    volatile String appsAnswer;
+    volatile int volume = 17;
+    /** Path of the plain HTTP services to the whole answer. */
+    final Map<String, String> pages = new ConcurrentHashMap<>();
+    /** The request line of each opening of the channel. */
+    final BlockingQueue<String> openings = new LinkedBlockingQueue<>();
+    /** The text messages of the phone. */
+    final BlockingQueue<String> received = new LinkedBlockingQueue<>();
+    /** The payload of each pong. */
+    final BlockingQueue<String> pongs = new LinkedBlockingQueue<>();
+    /** Method and path of each plain HTTP request. */
+    final BlockingQueue<String> requests = new LinkedBlockingQueue<>();
+
+    private final List<Socket> sessions = new CopyOnWriteArrayList<>();
+    private final ServerSocket remote;
+    private final ServerSocket rest = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+    private final ServerSocket renderer = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+    private final DatagramSocket ssdp = new DatagramSocket(0, InetAddress.getLoopbackAddress());
+
+    interface Handler {
+        void serve(Socket socket) throws Exception;
+    }
+
+    FakeSamsungTv(File keys) throws Exception {
+        KeyStore store = KeyStore.getInstance("JKS");
+        try (InputStream in = new FileInputStream(keys)) {
+            store.load(in, PASSWORD);
+        }
+        KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        factory.init(store, PASSWORD);
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(factory.getKeyManagers(), null, null);
+        remote = context.getServerSocketFactory().createServerSocket(0, 50, InetAddress.getLoopbackAddress());
+        page("/api/v2/", null);
+        page("/dmr", description(VOLUME_PATH));
+        page(VOLUME_PATH, null);
+        accept(remote, this::channel);
+        accept(rest, this::http);
+        accept(renderer, this::http);
+        start(this::announce);
+    }
+
+    /** A certificate of its own, made by the JDK of the tests. */
+    static File keys(File file) throws Exception {
+        Process process = new ProcessBuilder(
+            System.getProperty("java.home") + "/bin/keytool",
+            "-genkeypair",
+            "-alias",
+            "tv",
+            "-keyalg",
+            "RSA",
+            "-keysize",
+            "2048",
+            "-validity",
+            "30",
+            "-dname",
+            "CN=Test TV",
+            "-storetype",
+            "JKS",
+            "-keystore",
+            file.getPath(),
+            "-storepass",
+            new String(PASSWORD),
+            "-keypass",
+            new String(PASSWORD)
+        )
+            .redirectErrorStream(true)
+            .redirectOutput(new File(file.getPath() + ".log"))
+            .start();
+        if (!process.waitFor(60, TimeUnit.SECONDS) || process.exitValue() != 0) {
+            throw new IOException("keytool failed");
+        }
+        return file;
+    }
+
+    void ports(SamsungOptions options) {
+        options.remotePort = remote.getLocalPort();
+        options.restPort = rest.getLocalPort();
+        options.rendererPort = renderer.getLocalPort();
+        options.ssdpPort = ssdp.getLocalPort();
+        options.ssdpGroup = "127.0.0.1";
+    }
+
+    int rendererPort() {
+        return renderer.getLocalPort();
+    }
+
+    static String description(String control) {
+        return (
+            "<?xml version=\"1.0\"?><root xmlns=\"urn:schemas-upnp-org:device-1-0\"><device><serviceList><service>" +
+            "<serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>" +
+            "<controlURL>" +
+            control +
+            "</controlURL></service></serviceList></device></root>"
+        );
+    }
+
+    /** {@code body} {@code null}: what the TV answers by itself at this path. */
+    void page(String path, String body) {
+        pages.put(path, body == null ? "" : answer("200 OK", body));
+    }
+
+    static String answer(String status, String body) {
+        int length = body.getBytes(StandardCharsets.UTF_8).length;
+        return "HTTP/1.1 " + status + "\r\nContent-Length: " + length + "\r\n\r\n" + body;
+    }
+
+    // --- plain HTTP -------------------------------------------------------------------------------
+
+    private void http(Socket socket) throws Exception {
+        InputStream in = new BufferedInputStream(socket.getInputStream());
+        String[] head = head(in).split("\r\n");
+        int length = 0;
+        for (String line : head) {
+            if (line.toLowerCase().startsWith("content-length:")) {
+                length = Integer.parseInt(line.substring(15).trim());
+            }
+        }
+        new DataInputStream(in).readFully(new byte[length]);
+        String[] request = head[0].split(" ");
+        requests.add(request[0] + " " + request[1]);
+        String page = pages.get(request[1]);
+        if (page == null) {
+            page = answer("404 Not Found", "");
+        } else if (page.isEmpty()) {
+            page = answer("200 OK", request[1].equals(VOLUME_PATH) ? volumeAnswer() : about());
+        }
+        socket.getOutputStream().write(page.getBytes(StandardCharsets.UTF_8));
+        socket.getOutputStream().flush();
+    }
+
+    private String about() {
+        return (
+            "{\"device\":{\"type\":\"Samsung SmartTV\",\"name\":\"[TV] Test\",\"wifiMac\":\"02:00:5e:10:20:30\"," +
+            "\"PowerState\":\"" +
+            power +
+            "\"}}"
+        );
+    }
+
+    private String volumeAnswer() {
+        return (
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:GetVolumeResponse " +
+            "xmlns:u=\"urn:schemas-upnp-org:service:RenderingControl:1\"><CurrentVolume>" +
+            volume +
+            "</CurrentVolume></u:GetVolumeResponse></s:Body></s:Envelope>"
+        );
+    }
+
+    /** Where SSDP says the description is, or {@code null} for a TV that does not answer it. */
+    volatile String location;
+
+    private void announce() {
+        try {
+            while (true) {
+                DatagramPacket question = new DatagramPacket(new byte[2048], 2048);
+                ssdp.receive(question);
+                requests.add("SSDP");
+                if (location != null) {
+                    byte[] answer = ("HTTP/1.1 200 OK\r\nLOCATION: " + location + "\r\n\r\n").getBytes(
+                        StandardCharsets.UTF_8
+                    );
+                    ssdp.send(new DatagramPacket(answer, answer.length, question.getSocketAddress()));
+                }
+            }
+        } catch (IOException e) {
+            // The test ended.
+        }
+    }
+
+    // --- the channel ------------------------------------------------------------------------------
+
+    private void channel(Socket socket) throws Exception {
+        DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+        String head = head(in);
+        String request = head.substring(0, head.indexOf("\r\n"));
+        openings.add(request);
+        String key = head.replaceAll("(?s).*Sec-WebSocket-Key: ([^\r]+)\r.*", "$1");
+        byte[] hash = MessageDigest.getInstance("SHA-1").digest(
+            (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)
+        );
+        write(
+            socket,
+            (
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " +
+                Base64.getEncoder().encodeToString(hash) +
+                "\r\n\r\n"
+            ).getBytes(StandardCharsets.US_ASCII)
+        );
+        sessions.add(socket);
+        if (knownToken != null && request.contains("&token=" + knownToken + " ")) {
+            accept();
+        } else {
+            switch (allow) {
+                case ACCEPT -> accept();
+                case REFUSE -> say("{\"event\":\"ms.channel.unauthorized\"}");
+                case GIVE_UP -> say("{\"event\":\"ms.channel.timeOut\"}");
+                case CUT -> socket.close();
+                case SILENCE -> say("{\"event\":\"ed.edenTV.update\"}");
+            }
+        }
+        while (true) {
+            int first = in.readUnsignedByte();
+            int length = in.readUnsignedByte();
+            if ((length & 0x80) == 0) {
+                throw new IOException("a client masks its frames");
+            }
+            length &= 0x7f;
+            if (length == 126) {
+                length = in.readUnsignedShort();
+            }
+            byte[] mask = new byte[4];
+            in.readFully(mask);
+            byte[] payload = new byte[length];
+            in.readFully(payload);
+            for (int i = 0; i < length; i++) {
+                payload[i] ^= mask[i % 4];
+            }
+            String text = new String(payload, StandardCharsets.UTF_8);
+            if (first == 0x8A) {
+                pongs.add(text);
+            } else if (first == 0x81) {
+                message(text);
+            }
+        }
+    }
+
+    private void message(String text) throws IOException {
+        received.add(text);
+        if (text.contains("KEY_POWER") && powerKeyWorks) {
+            power = "on".equals(power) ? "standby" : "on";
+        }
+        if (text.contains("SendInputString") && textAnswer != null) {
+            say(textAnswer);
+        }
+        if (text.contains("ed.installedApp.get") && appsAnswer != null) {
+            say("{\"event\":\"ms.remote.imeEnd\"}");
+            say(appsAnswer);
+        }
+    }
+
+    /** Somebody chose "Allow" on the screen, or the TV knows the token. */
+    void accept() throws IOException {
+        say("{\"event\":\"ms.channel.connect\",\"data\":{\"token\":\"" + givenToken + "\"}}");
+        if (firstEvent != null) {
+            say(firstEvent);
+        }
+    }
+
+    void say(String text) throws IOException {
+        frame(0x81, text);
+    }
+
+    void frame(int first, String text) throws IOException {
+        byte[] payload = text.getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(first);
+        if (payload.length < 126) {
+            out.write(payload.length);
+        } else {
+            out.write(126);
+            out.write(payload.length >> 8);
+            out.write(payload.length);
+        }
+        out.write(payload);
+        raw(out.toByteArray());
+    }
+
+    void raw(byte[] bytes) throws IOException {
+        write(sessions.get(sessions.size() - 1), bytes);
+    }
+
+    // --- sockets ----------------------------------------------------------------------------------
+
+    private static synchronized void write(Socket socket, byte[] bytes) throws IOException {
+        OutputStream out = socket.getOutputStream();
+        out.write(bytes);
+        out.flush();
+    }
+
+    private static String head(InputStream in) throws IOException {
+        StringBuilder head = new StringBuilder();
+        while (head.indexOf("\r\n\r\n") < 0) {
+            int next = in.read();
+            if (next < 0) {
+                throw new IOException("ended");
+            }
+            head.append((char) next);
+        }
+        return head.toString();
+    }
+
+    private static void start(Runnable work) {
+        Thread thread = new Thread(work, "fake-samsung");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static void accept(ServerSocket server, Handler handler) {
+        start(() -> {
+            while (true) {
+                Socket socket;
+                try {
+                    socket = server.accept();
+                } catch (IOException e) {
+                    return;
+                }
+                start(() -> {
+                    try (socket) {
+                        handler.serve(socket);
+                    } catch (Exception e) {
+                        // The phone closed the connection.
+                    }
+                });
+            }
+        });
+    }
+
+    @Override
+    public void close() throws IOException {
+        remote.close();
+        rest.close();
+        renderer.close();
+        ssdp.close();
+        for (Socket socket : sessions) {
+            socket.close();
+        }
+    }
+}
