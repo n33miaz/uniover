@@ -5,7 +5,10 @@
   "description": "Seu app pessoal único: TV, treino e os avisos de casa em um lugar só.",
   "start_url": "/?uniover_app=root",
   "scope": "/",
-  "related_applications": [{ "platform": "webapp", "url": "/manifest.webmanifest", "id": "/" }],
+  "related_applications": [
+    { "platform": "webapp", "url": "/manifest.webmanifest", "id": "/" },
+    { "platform": "play", "id": "br.uniover.app" }
+  ],
   "display": "standalone",
   "display_override": ["standalone"],
   "orientation": "any",

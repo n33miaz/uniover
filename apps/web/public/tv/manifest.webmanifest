@@ -6,7 +6,8 @@
   "start_url": "/tv/?uniover_app=tv",
   "scope": "/",
   "related_applications": [
-    { "platform": "webapp", "url": "/tv/manifest.webmanifest", "id": "/tv/" }
+    { "platform": "webapp", "url": "/tv/manifest.webmanifest", "id": "/tv/" },
+    { "platform": "play", "id": "br.uniover.app" }
   ],
   "display": "standalone",
   "display_override": ["standalone"],

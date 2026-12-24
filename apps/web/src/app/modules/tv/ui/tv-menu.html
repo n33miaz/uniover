@@ -225,6 +225,21 @@
   </div>
 }
 
+@if (handover.supported) {
+  <div class="ui-group">
+    <button type="button" class="ui-row" (click)="chooseApp(handover.staying())">
+      <span class="ui-tile"><app-tv-icon name="right" /></span>
+      <span class="ui-row-text">
+        @if (handover.staying()) {
+          <span class="ui-row-title" i18n="@@tv.menu.open-app">Abrir no aplicativo</span>
+        } @else {
+          <span class="ui-row-title" i18n="@@tv.menu.stay-in-browser">Continuar no navegador</span>
+        }
+      </span>
+    </button>
+  </div>
+}
+
 @if (shareOpen() && ownedTv(); as tvId) {
   <app-tv-panel heading="Compartilhar TV" i18n-heading="@@tv.menu.share" (closed)="shareClosed()">
     <app-tv-share-sheet [tvId]="tvId" />

@@ -2,6 +2,7 @@
 
 <div
   class="tv"
+  [appHandoverTap]="handoverControls"
   [attr.data-pills]="prefs.pillLayout()"
   [attr.data-screen-skeleton]="store.loading() ? 'tv' : null"
   [attr.data-screen-ready]="store.loading() ? null : 'tv'"

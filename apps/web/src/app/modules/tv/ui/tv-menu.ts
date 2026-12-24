@@ -1,5 +1,6 @@
 import { Component, computed, inject, linkedSignal, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AppHandover } from '../../../core/native/app-handover/app-handover.service';
 import { SessionState } from '../../../core/session/session-state';
 import { TvAccess } from '../data/tv-access';
 import { TvOwnPcs } from '../data/tv-own-pcs';
@@ -44,6 +45,8 @@ export class TvMenu {
   protected readonly store = inject(TvStore);
   protected readonly guides = inject(TvHelpGuides);
   protected readonly hasTour = this.guides.hasTour();
+  /** Continuing in the installed app, where the browser can open it. */
+  protected readonly handover = inject(AppHandover);
   private readonly selection = inject(TvSelection);
   private readonly session = inject(SessionState);
   private readonly ownPcs = inject(TvOwnPcs);
@@ -112,6 +115,13 @@ export class TvMenu {
 
   protected shareClosed(): void {
     this.shareOpen.set(false);
+    this.panel?.close();
+  }
+
+  /** The choice is kept on this device; closing the menu shows it was taken. */
+  protected chooseApp(use: boolean): void {
+    if (use) this.handover.useApp();
+    else this.handover.stayInBrowser();
     this.panel?.close();
   }
 

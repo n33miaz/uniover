@@ -6,7 +6,8 @@
   "start_url": "/treino/?uniover_app=treino",
   "scope": "/",
   "related_applications": [
-    { "platform": "webapp", "url": "/treino/manifest.webmanifest", "id": "/treino/" }
+    { "platform": "webapp", "url": "/treino/manifest.webmanifest", "id": "/treino/" },
+    { "platform": "play", "id": "br.uniover.app" }
   ],
   "display": "standalone",
   "display_override": ["standalone"],
