@@ -7,15 +7,13 @@ import {
   untracked,
 } from '@angular/core';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
-import { FoodRepository, type OwnFoodDraft } from '../data/foods/food-repository';
-import type { LocalFood } from '../data/foods/food';
-import { MealRepository, type MealDraft } from '../data/meals/meal-repository';
+import { FoodRepository } from '../data/foods/food-repository';
+import { MealRepository } from '../data/meals/meal-repository';
 import { type LocalMealEntry, type MealType } from '../data/meals/meal';
 import { CurrentDay } from '../shell/current-day';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
 import { FoodSearch } from './food-search';
-
-type EntryMode = 'food' | 'free';
+import { MealEntryForm } from './meal-entry-form';
 
 @Component({
   selector: 'app-food-diary-page',
@@ -153,8 +151,8 @@ type EntryMode = 'food' | 'free';
               @for (group of groups; track group.type) {
                 <button
                   type="button"
-                  [attr.aria-pressed]="mealType() === group.type"
-                  (click)="mealType.set(group.type)"
+                  [attr.aria-pressed]="form.mealType() === group.type"
+                  (click)="form.mealType.set(group.type)"
                 >
                   {{ group.label }}
                 </button>
@@ -166,31 +164,31 @@ type EntryMode = 'food' | 'free';
             <input
               id="entry-time"
               type="time"
-              [value]="time()"
-              (input)="time.set($any($event.target).value)"
+              [value]="form.time()"
+              (input)="form.time.set($any($event.target).value)"
             />
           </div>
         </div>
         <div class="mode-tabs" role="group" [attr.aria-label]="entryModeLabel">
           <button
             type="button"
-            [attr.aria-pressed]="mode() === 'food'"
-            (click)="mode.set('food')"
+            [attr.aria-pressed]="form.mode() === 'food'"
+            (click)="form.mode.set('food')"
             i18n="@@training.food.mode-food"
           >
             Alimento
           </button>
           <button
             type="button"
-            [attr.aria-pressed]="mode() === 'free'"
-            (click)="mode.set('free')"
+            [attr.aria-pressed]="form.mode() === 'free'"
+            (click)="form.mode.set('free')"
             i18n="@@training.food.mode-free"
           >
             Lançamento Livre
           </button>
         </div>
 
-        @if (mode() === 'food') {
+        @if (form.mode() === 'food') {
           <div class="field search-field">
             <label for="food-search" i18n="@@training.food.search">Buscar alimento</label>
             <div class="search-row">
@@ -227,8 +225,8 @@ type EntryMode = 'food' | 'free';
                     <button
                       type="button"
                       class="food-result"
-                      [class.selected]="selectedFood()?.id === food.id"
-                      (click)="selectFood(food)"
+                      [class.selected]="form.selectedFood()?.id === food.id"
+                      (click)="form.selectFood(food)"
                     >
                       <span>
                         <strong class="food-name" [attr.title]="food.name">{{ food.name }}</strong>
@@ -248,7 +246,7 @@ type EntryMode = 'food' | 'free';
               </ul>
             }
           </div>
-          @if (selectedFood(); as food) {
+          @if (form.selectedFood(); as food) {
             <div class="selected-food">
               <strong class="food-name" [attr.title]="food.name">{{ food.name }}</strong>
               <div class="field">
@@ -261,13 +259,13 @@ type EntryMode = 'food' | 'free';
                   min="0.01"
                   max="10000"
                   step="0.01"
-                  [value]="grams()"
-                  (input)="grams.set($any($event.target).value)"
+                  [value]="form.grams()"
+                  (input)="form.grams.set($any($event.target).value)"
                 />
               </div>
               <p class="nutrition-line" i18n="@@training.food.nutrition-preview">
-                {{ scaledKcal() }} kcal · P {{ scaledProtein() }} g · C {{ scaledCarbs() }} g · G
-                {{ scaledFat() }} g
+                {{ form.scaledKcal() }} kcal · P {{ form.scaledProtein() }} g · C
+                {{ form.scaledCarbs() }} g · G {{ form.scaledFat() }} g
               </p>
             </div>
           }
@@ -279,8 +277,8 @@ type EntryMode = 'food' | 'free';
                 ><input
                   id="own-name"
                   maxlength="160"
-                  [value]="ownName()"
-                  (input)="ownName.set($any($event.target).value)"
+                  [value]="form.ownName()"
+                  (input)="form.ownName.set($any($event.target).value)"
                 />
               </div>
               <div class="field">
@@ -288,8 +286,8 @@ type EntryMode = 'food' | 'free';
                 ><input
                   id="own-brand"
                   maxlength="120"
-                  [value]="ownBrand()"
-                  (input)="ownBrand.set($any($event.target).value)"
+                  [value]="form.ownBrand()"
+                  (input)="form.ownBrand.set($any($event.target).value)"
                 />
               </div>
               <p class="muted" i18n="@@training.food.per-100g">Valores por 100 g</p>
@@ -302,8 +300,8 @@ type EntryMode = 'food' | 'free';
                     min="0"
                     max="99999.99"
                     step="0.01"
-                    [value]="ownKcal()"
-                    (input)="ownKcal.set($any($event.target).value)"
+                    [value]="form.ownKcal()"
+                    (input)="form.ownKcal.set($any($event.target).value)"
                   />
                 </div>
                 <div class="field">
@@ -314,8 +312,8 @@ type EntryMode = 'food' | 'free';
                     min="0"
                     max="99999.99"
                     step="0.01"
-                    [value]="ownProtein()"
-                    (input)="ownProtein.set($any($event.target).value)"
+                    [value]="form.ownProtein()"
+                    (input)="form.ownProtein.set($any($event.target).value)"
                   />
                 </div>
                 <div class="field">
@@ -326,8 +324,8 @@ type EntryMode = 'food' | 'free';
                     min="0"
                     max="99999.99"
                     step="0.01"
-                    [value]="ownCarbs()"
-                    (input)="ownCarbs.set($any($event.target).value)"
+                    [value]="form.ownCarbs()"
+                    (input)="form.ownCarbs.set($any($event.target).value)"
                   />
                 </div>
                 <div class="field">
@@ -338,8 +336,8 @@ type EntryMode = 'food' | 'free';
                     min="0"
                     max="99999.99"
                     step="0.01"
-                    [value]="ownFat()"
-                    (input)="ownFat.set($any($event.target).value)"
+                    [value]="form.ownFat()"
+                    (input)="form.ownFat.set($any($event.target).value)"
                   />
                 </div>
               </div>
@@ -360,8 +358,8 @@ type EntryMode = 'food' | 'free';
             ><input
               id="free-name"
               maxlength="160"
-              [value]="freeName()"
-              (input)="freeName.set($any($event.target).value)"
+              [value]="form.freeName()"
+              (input)="form.freeName.set($any($event.target).value)"
             />
           </div>
           <p class="muted" i18n="@@training.food.explicit-values">
@@ -376,8 +374,8 @@ type EntryMode = 'food' | 'free';
                 min="0"
                 max="99999.99"
                 step="0.01"
-                [value]="freeKcal()"
-                (input)="freeKcal.set($any($event.target).value)"
+                [value]="form.freeKcal()"
+                (input)="form.freeKcal.set($any($event.target).value)"
               />
             </div>
             <div class="field">
@@ -388,8 +386,8 @@ type EntryMode = 'food' | 'free';
                 min="0"
                 max="99999.99"
                 step="0.01"
-                [value]="freeProtein()"
-                (input)="freeProtein.set($any($event.target).value)"
+                [value]="form.freeProtein()"
+                (input)="form.freeProtein.set($any($event.target).value)"
               />
             </div>
             <div class="field">
@@ -400,8 +398,8 @@ type EntryMode = 'food' | 'free';
                 min="0"
                 max="99999.99"
                 step="0.01"
-                [value]="freeCarbs()"
-                (input)="freeCarbs.set($any($event.target).value)"
+                [value]="form.freeCarbs()"
+                (input)="form.freeCarbs.set($any($event.target).value)"
               />
             </div>
             <div class="field">
@@ -412,8 +410,8 @@ type EntryMode = 'food' | 'free';
                 min="0"
                 max="99999.99"
                 step="0.01"
-                [value]="freeFat()"
-                (input)="freeFat.set($any($event.target).value)"
+                [value]="form.freeFat()"
+                (input)="form.freeFat.set($any($event.target).value)"
               />
             </div>
           </div>
@@ -423,8 +421,8 @@ type EntryMode = 'food' | 'free';
           ><input
             id="entry-note"
             maxlength="300"
-            [value]="note()"
-            (input)="note.set($any($event.target).value)"
+            [value]="form.note()"
+            (input)="form.note.set($any($event.target).value)"
           />
         </div>
         @if (formError()) {
@@ -457,6 +455,7 @@ export class FoodDiaryPage {
   private readonly meals = inject(MealRepository);
   private readonly foodRepository = inject(FoodRepository);
   protected readonly foodSearch = new FoodSearch(this.foodRepository);
+  protected readonly form = new MealEntryForm();
   protected readonly today = inject(CurrentDay).today;
   protected readonly day = signal(this.today());
   /** O "hoje" que o diário acompanha: só muda de dia sozinho quem estava nele. */
@@ -464,23 +463,6 @@ export class FoodDiaryPage {
   protected readonly loaded = signal(false);
   protected readonly loadError = signal('');
   protected readonly entries = signal<LocalMealEntry[]>([]);
-  protected readonly selectedFood = signal<LocalFood | null>(null);
-  protected readonly mode = signal<EntryMode>('food');
-  protected readonly mealType = signal<MealType>('breakfast');
-  protected readonly grams = signal('100');
-  protected readonly time = signal('');
-  protected readonly note = signal('');
-  protected readonly freeName = signal('');
-  protected readonly freeKcal = signal('');
-  protected readonly freeProtein = signal('');
-  protected readonly freeCarbs = signal('');
-  protected readonly freeFat = signal('');
-  protected readonly ownName = signal('');
-  protected readonly ownBrand = signal('');
-  protected readonly ownKcal = signal('');
-  protected readonly ownProtein = signal('');
-  protected readonly ownCarbs = signal('');
-  protected readonly ownFat = signal('');
   protected readonly editingId = signal<string | null>(null);
   protected readonly confirmDelete = signal<string | null>(null);
   protected readonly formError = signal('');
@@ -505,23 +487,16 @@ export class FoodDiaryPage {
     $localize`:@@training.food.edit-label:Editar ${name}:name:`;
   protected readonly deleteLabel = (name: string) =>
     $localize`:@@training.food.delete-label:Apagar ${name}:name:`;
-  protected readonly scaledKcal = () => this.scaled('kcal');
-  protected readonly scaledProtein = () => this.scaled('proteinG');
-  protected readonly scaledCarbs = () => this.scaled('carbsPer100g');
-  protected readonly scaledFat = () => this.scaled('fatPer100g');
   protected readonly saving = signal(false);
   protected readonly savingFood = signal(false);
   protected readonly deletingId = signal<string | null>(null);
   private dayLoad = 0;
   private editRequest = 0;
-  /** O estado do formulário quando ele estava "limpo": vazio, ou como "Editar" o preencheu. */
-  private baseline = '';
 
   constructor() {
     // Lançamento com algo digitado ou escolhido que ainda não foi registrado: a recarga automática de atualização espera.
     // O ponto de partida é o formulário vazio, ou os valores que "Editar" carregou (abrir sem mudar nada não é trabalho a perder).
-    this.baseline = this.snapshot();
-    registerUnsavedWork(() => this.snapshot() !== this.baseline);
+    registerUnsavedWork(() => this.form.changed());
     effect(() => {
       this.meals.revision();
       void this.loadDay();
@@ -560,34 +535,10 @@ export class FoodDiaryPage {
     }
   }
 
-  /** Tudo o que a pessoa digita ou escolhe no lançamento, num texto só, para comparar com o ponto de partida. */
-  private snapshot(): string {
-    return JSON.stringify([
-      this.mealType(),
-      this.selectedFood()?.id ?? null,
-      this.grams(),
-      this.time(),
-      this.note(),
-      this.freeName(),
-      this.freeKcal(),
-      this.freeProtein(),
-      this.freeCarbs(),
-      this.freeFat(),
-      this.ownName(),
-      this.ownBrand(),
-      this.ownKcal(),
-      this.ownProtein(),
-      this.ownCarbs(),
-      this.ownFat(),
-    ]);
-  }
-
   /** Há um lançamento sendo digitado, uma busca escrita ou uma refeição aberta para edição. */
   private formInUse(): boolean {
     return (
-      this.editingId() !== null ||
-      this.foodSearch.query().trim() !== '' ||
-      this.snapshot() !== this.baseline
+      this.editingId() !== null || this.foodSearch.query().trim() !== '' || this.form.changed()
     );
   }
 
@@ -617,38 +568,20 @@ export class FoodDiaryPage {
     return Math.round(total * 100) / 100;
   }
 
-  protected selectFood(food: LocalFood): void {
-    this.selectedFood.set(food);
-    this.mode.set('food');
-    this.grams.set(String(food.defaultPortionGrams ?? 100));
-  }
-
   protected async saveOwnFood(): Promise<void> {
     this.formError.set('');
     this.savingFood.set(true);
     const request = this.foodSearch.holdForOwnFood();
-    const draft: OwnFoodDraft = {
-      name: this.ownName(),
-      brand: this.ownBrand(),
-      kcalPer100g: this.num(this.ownKcal()),
-      proteinPer100g: this.num(this.ownProtein()),
-      carbsPer100g: this.num(this.ownCarbs()),
-      fatPer100g: this.num(this.ownFat()),
-    };
+    const draft = this.form.ownFoodDraft();
     try {
       const result = await this.foodRepository.saveOwn(draft);
       if (result.status !== 'saved') {
         this.formError.set(this.foodError(result.status));
         return;
       }
-      this.ownName.set('');
-      this.ownBrand.set('');
-      this.ownKcal.set('');
-      this.ownProtein.set('');
-      this.ownCarbs.set('');
-      this.ownFat.set('');
+      this.form.clearOwnFood();
       if (!this.foodSearch.showOwnFood(request, result.food)) return;
-      this.selectFood(result.food);
+      this.form.selectFood(result.food);
       this.savedMessage.set($localize`:@@training.food.food-saved:Alimento salvo neste aparelho.`);
     } catch {
       this.formError.set(this.foodError('unavailable'));
@@ -661,50 +594,42 @@ export class FoodDiaryPage {
   protected edit(entry: LocalMealEntry): void {
     const request = ++this.editRequest;
     this.editingId.set(entry.id);
-    this.mealType.set(entry.mealType);
-    this.time.set(entry.eatenAt === null ? '' : new Date(entry.eatenAt).toTimeString().slice(0, 5));
-    this.note.set(entry.note);
+    this.form.mealType.set(entry.mealType);
+    this.form.time.set(
+      entry.eatenAt === null ? '' : new Date(entry.eatenAt).toTimeString().slice(0, 5),
+    );
+    this.form.note.set(entry.note);
     this.formError.set('');
     const food = this.foodSearch.foods().find((item) => item.id === entry.foodId);
     if (entry.foodId) {
-      this.mode.set('food');
-      this.selectedFood.set(null);
+      this.form.mode.set('food');
+      this.form.selectedFood.set(null);
       void this.foodRepository
         .get(entry.foodId)
         .then((match) => {
           if (request !== this.editRequest || this.editingId() !== entry.id) return;
           // Só vira o novo ponto de partida se a pessoa ainda não mexeu: o que ela digitou nesse meio-tempo continua a perder.
-          const untouched = this.snapshot() === this.baseline;
+          const untouched = !this.form.changed();
           if (match) {
-            this.selectFood(match);
-            this.grams.set(String(entry.quantityGrams));
-          } else this.useFreeEntry(entry);
-          if (untouched) this.baseline = this.snapshot();
+            this.form.selectFood(match);
+            this.form.grams.set(String(entry.quantityGrams));
+          } else this.form.useFreeEntry(entry);
+          if (untouched) this.form.markClean();
         })
         .catch(() => {
           if (request === this.editRequest && this.editingId() === entry.id) {
-            const untouched = this.snapshot() === this.baseline;
-            this.useFreeEntry(entry);
-            if (untouched) this.baseline = this.snapshot();
+            const untouched = !this.form.changed();
+            this.form.useFreeEntry(entry);
+            if (untouched) this.form.markClean();
           }
         });
       if (food) {
-        this.selectFood(food);
-        this.grams.set(String(entry.quantityGrams));
+        this.form.selectFood(food);
+        this.form.grams.set(String(entry.quantityGrams));
       }
-    } else this.useFreeEntry(entry);
-    this.baseline = this.snapshot();
+    } else this.form.useFreeEntry(entry);
+    this.form.markClean();
     document.getElementById('entry-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  private useFreeEntry(entry: LocalMealEntry): void {
-    this.mode.set('free');
-    this.selectedFood.set(null);
-    this.freeName.set(entry.name);
-    this.freeKcal.set(String(entry.kcal));
-    this.freeProtein.set(String(entry.proteinG));
-    this.freeCarbs.set(String(entry.carbG));
-    this.freeFat.set(String(entry.fatG));
   }
 
   protected async remove(entry: LocalMealEntry): Promise<void> {
@@ -725,38 +650,12 @@ export class FoodDiaryPage {
 
   protected async saveEntry(): Promise<void> {
     this.formError.set('');
-    const eatenAt = this.time() ? this.dateTimeStamp(this.day(), this.time()) : null;
-    let draft: MealDraft;
-    if (this.mode() === 'food') {
-      const food = this.selectedFood();
-      if (!food) {
-        this.formError.set(
-          $localize`:@@training.food.choose-food:Escolha um alimento da lista ou cadastre um alimento próprio.`,
-        );
-        return;
-      }
-      draft = {
-        foodId: food.id,
-        grams: this.num(this.grams()),
-        eatenOn: this.day(),
-        mealType: this.mealType(),
-        eatenAt,
-        note: this.note(),
-      };
-    } else {
-      draft = {
-        name: this.freeName(),
-        nutrition: {
-          kcal: this.num(this.freeKcal()),
-          proteinG: this.num(this.freeProtein()),
-          carbG: this.num(this.freeCarbs()),
-          fatG: this.num(this.freeFat()),
-        },
-        eatenOn: this.day(),
-        mealType: this.mealType(),
-        eatenAt,
-        note: this.note(),
-      };
+    const draft = this.form.mealDraft(this.day());
+    if (!draft) {
+      this.formError.set(
+        $localize`:@@training.food.choose-food:Escolha um alimento da lista ou cadastre um alimento próprio.`,
+      );
+      return;
     }
     this.saving.set(true);
     const id = this.editingId();
@@ -783,51 +682,11 @@ export class FoodDiaryPage {
   protected resetForm(): void {
     this.editRequest++;
     this.editingId.set(null);
-    this.selectedFood.set(null);
-    this.mode.set('food');
-    this.mealType.set('breakfast');
     this.foodSearch.query.set('');
-    this.grams.set('100');
-    this.time.set('');
-    this.note.set('');
-    this.freeName.set('');
-    this.freeKcal.set('');
-    this.freeProtein.set('');
-    this.freeCarbs.set('');
-    this.freeFat.set('');
-    this.ownName.set('');
-    this.ownBrand.set('');
-    this.ownKcal.set('');
-    this.ownProtein.set('');
-    this.ownCarbs.set('');
-    this.ownFat.set('');
+    this.form.reset();
     this.formError.set('');
-    this.baseline = this.snapshot();
   }
 
-  private scaled(field: 'kcal' | 'proteinG' | 'carbsPer100g' | 'fatPer100g'): string {
-    const food = this.selectedFood();
-    const grams = this.num(this.grams());
-    if (!food || !Number.isFinite(grams) || grams <= 0) return '—';
-    const value =
-      field === 'kcal'
-        ? food.kcalPer100g
-        : field === 'proteinG'
-          ? food.proteinPer100g
-          : field === 'carbsPer100g'
-            ? food.carbsPer100g
-            : food.fatPer100g;
-    return (Math.round(value * grams) / 100).toLocaleString(undefined, {
-      maximumFractionDigits: 2,
-    });
-  }
-
-  private num(value: string): number {
-    return value.trim() === '' ? Number.NaN : Number(value.replace(',', '.'));
-  }
-  private dateTimeStamp(day: string, time: string): number {
-    return new Date(`${day}T${time}:00`).getTime();
-  }
   private mealError(status: string): string {
     return status === 'storage-full'
       ? $localize`:@@training.food.storage-full:Sem espaço no aparelho para guardar a alteração. Libere espaço e tente de novo.`
