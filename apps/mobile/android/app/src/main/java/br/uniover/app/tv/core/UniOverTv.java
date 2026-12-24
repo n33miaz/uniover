@@ -159,6 +159,23 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         call.resolve(new JSObject().put("tvs", tvs));
     }
 
+    /**
+     * Only the hash of what tells this TV from the others in {@code account}: the same on every phone of the account.
+     * {@code no_identity}: the TV did not tell it, or not yet.
+     */
+    @PluginMethod
+    public void accountHash(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        String account = call.getString("account");
+        if (!TvRules.isAccount(account)) {
+            reject(call, TvError.INVALID);
+            return;
+        }
+        answer(call, sessions.accountHash(call.getString("id"), account), hash -> new JSObject().put("hash", hash));
+    }
+
     @PluginMethod
     public void discover(PluginCall call) {
         if (refused(call)) {

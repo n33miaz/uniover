@@ -34,6 +34,21 @@ export function controllableTv(tv: TvSummary): boolean {
   }
 }
 
+/** A TV without a PC: the phone that paired it tells how it is, and nobody else can. */
+function withoutPcInfo(tv: TvSummary): TvHiddenInfo {
+  return tv.link
+    ? {
+        reason: 'tv-unreachable',
+        title: $localize`:@@tv.switcher.hidden.phone-silent:A TV não responde ao celular`,
+        fix: $localize`:@@tv.switcher.hidden.phone-silent-fix:Confira se a TV está ligada e na mesma rede do celular.`,
+      }
+    : {
+        reason: 'tv-unreachable',
+        title: $localize`:@@tv.switcher.hidden.app-only:Só pelo app Android`,
+        fix: $localize`:@@tv.switcher.hidden.app-only-fix:Abra esta TV no app, num celular na mesma rede que ela.`,
+      };
+}
+
 /**
  * O motivo de uma TV indisponível, em uma linha, e o que fazer para ela voltar. O `link` da API vale mais que `online`:
  * ele só diz "PC fora" (`pc_offline`) quando o PC realmente calou; os valores que provam que o PC respondeu nunca
@@ -41,6 +56,7 @@ export function controllableTv(tv: TvSummary): boolean {
  * `link` não confirmam nada: aí `online` decide.
  */
 export function hiddenInfo(tv: TvSummary): TvHiddenInfo {
+  if (tv.appOnly) return withoutPcInfo(tv);
   if (tv.link === 'pc_offline') {
     return {
       reason: 'pc-off',

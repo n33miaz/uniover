@@ -133,6 +133,11 @@ public final class RokuFamily implements TvFamily {
     }
 
     @Override
+    public String identity(PairedTv tv) {
+        return tv.data().get(SERIAL);
+    }
+
+    @Override
     public void forget(PairedTv tv) {
         texts.remove(tv.id());
         explained.remove(tv.id());

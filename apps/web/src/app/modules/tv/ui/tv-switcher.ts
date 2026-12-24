@@ -22,6 +22,7 @@ import {
   statusLabel,
   TvPhase,
 } from '../data/tv-status';
+import { PhoneTvAccount } from '../data/transport/phone-tv-account';
 import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TvStatus, TvStore } from '../data/tv-store';
 import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
@@ -98,9 +99,12 @@ export class TvSwitcher {
   readonly add = output<void>();
 
   constructor() {
+    // Antes da lista: é ela que faz a pergunta que a pessoa tinha fechado voltar.
+    const listClosed = inject(PhoneTvAccount).listOpened();
     void this.store.refreshTvs();
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
+      listClosed();
       // A folha fechou com o apelido ainda esperando a digitação parar: ele vai agora.
       this.prefs.flush();
     });
@@ -261,6 +265,7 @@ export class TvSwitcher {
 
   /** O estado em palavras, para o leitor de tela (o ponto é só desenho). */
   protected stateText(tv: TvSummary): string {
+    if (tv.appOnly) return tv.online ? statusLabel('hot') : hiddenInfo(tv).title;
     if (tv.link) return linkLabel(tv.link);
     return statusLabel(tv.online ? 'hot' : 'agent-off');
   }

@@ -8,6 +8,7 @@ import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { linkLabel } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
+import { PhoneTvAccount } from '../data/transport/phone-tv-account';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvSwitcher } from './tv-switcher';
 
@@ -52,6 +53,40 @@ describe('TvSwitcher', () => {
     store.selectTv('amigo');
     fixture.detectChanges();
     expect(rows().map((row) => row.getAttribute('aria-current'))).toEqual([null, 'true']);
+  });
+
+  it('a TV without a PC never blames a PC, and says where it works', () => {
+    mount();
+    const lost = { appOnly: true, agentSlug: null, online: false, capabilities: [] };
+    store.tvs.set([CASA, makeTv('sala', { ...lost, name: 'Sala' })]);
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('.hid-toggle')!.click();
+    fixture.detectChanges();
+    const row = root.querySelector('.hid-list button')!;
+    expect(row.textContent).toContain('Só pelo app Android');
+    expect(row.textContent).toContain('mesma rede');
+    expect(row.textContent).not.toContain('PC');
+    // Paired here and not answering.
+    store.tvs.set([CASA, makeTv('sala', { ...lost, link: 'tv_unresponsive' })]);
+    store.selectTv('sala');
+    fixture.detectChanges();
+    expect(root.querySelector('[aria-current]')?.textContent).toContain('não responde ao celular');
+    expect(root.querySelector('[aria-current]')?.textContent).not.toContain('PC');
+  });
+
+  it('a question the person closed may come back while the list is open', () => {
+    const close = vi.fn();
+    const listOpened = vi.fn(() => close);
+    TestBed.configureTestingModule({
+      providers: [{ provide: PhoneTvAccount, useValue: { listOpened } }],
+    });
+    mount();
+    expect(listOpened).toHaveBeenCalledTimes(1);
+    expect(listOpened.mock.invocationCallOrder[0]).toBeLessThan(
+      store.refreshTvs.mock.invocationCallOrder[0],
+    );
+    fixture.destroy();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it('says the state in words (the dot is only a drawing) and has a dot for each TV', () => {

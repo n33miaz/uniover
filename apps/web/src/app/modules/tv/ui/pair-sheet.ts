@@ -15,7 +15,8 @@ import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
 import type { UniOverTvRef } from '../../../core/native/native-plugins';
 import { PhonePairing } from '../data/transport/phone-pairing';
-import { type PhoneTv, PhoneTvs, familyKind } from '../data/transport/phone-tvs';
+import { type PhoneTv, PhoneTvs, familyKind, isDeviceTv } from '../data/transport/phone-tvs';
+import type { TvKind } from '../data/tv-types';
 import { TvPairFailure, cleanPairCode, isPairCode, pairFailureOf } from '../data/tv-pair';
 import {
   closeDialog,
@@ -42,6 +43,8 @@ export type PairPhase =
   | 'choose'
   | 'allow'
   | 'expired'
+  /** O aparelho achado já é outra TV da conta neste celular. */
+  | 'another'
   | Exclude<TvPairFailure, 'code'>;
 
 /**
@@ -66,7 +69,8 @@ function failurePhase(failure: TvPairFailure): PairPhase {
  * nem o registro, e some quando a folha fecha. O `closed` sai depois da saída suave (a página tira a folha do DOM).
  *
  * Quando quem perdeu o pareamento é este celular (`PhoneTvs`), é ele que procura a TV, pede o código (ou espera o
- * "Permitir") e conclui, sem passar pelo servidor; a TV pareada de novo continua sendo a mesma da lista.
+ * "Permitir") e conclui, sem passar pelo servidor; a TV pareada de novo continua sendo a mesma da lista. O mesmo vale para
+ * uma TV da conta sem PC que outro celular pareou: este é ligado a ela, sem criar outra.
  */
 @Component({
   selector: 'app-tv-pair-sheet',
@@ -96,13 +100,22 @@ export class PairSheet {
   );
   /** As TVs que o celular achou, quando é preciso escolher. */
   protected readonly found = signal<readonly UniOverTvRef[]>([]);
-  /** A TV que o celular está pareando de novo, e a achada com que ele fala. */
-  private lost: PhoneTv | null = null;
+  /** A TV em uso é da conta, sem PC, e este celular nunca foi pareado com ela. */
+  protected readonly firstTime = computed(() => {
+    const tv = this.selection.selected();
+    return tv?.appOnly === true && !isDeviceTv(tv.id) && this.phones.find(tv.id) === null;
+  });
+  /** Dito uma vez, ao abrir: o fim do pareamento não troca o título da folha. */
+  protected readonly first = this.firstTime();
+  /** A TV que o celular está pareando (de novo, com o pareamento de antes em `old`), e a achada com que ele fala. */
+  private lost: { tvId: string; kind: TvKind | null; old: PhoneTv | null } | null = null;
   private target: UniOverTvRef | null = null;
   protected readonly canPair = computed(() => this.phase() === 'entry' && isPairCode(this.code()));
   /** Os problemas em que tentar de novo (do começo) faz sentido. */
   protected readonly canRetry = computed(() =>
-    ['unreachable', 'refused', 'unconfirmed', 'wait', 'failed', 'expired'].includes(this.phase()),
+    ['unreachable', 'refused', 'unconfirmed', 'wait', 'failed', 'expired', 'another'].includes(
+      this.phase(),
+    ),
   );
 
   constructor() {
@@ -155,12 +168,14 @@ export class PairSheet {
   }
 
   /** A TV em uso, quando é o celular que precisa parear com ela. */
-  private phoneToPair(): PhoneTv | null {
-    const tv = this.phones.find(this.selection.tvId());
-    return tv?.status.needsPairing ? tv : null;
+  private phoneToPair(): typeof this.lost {
+    const old = this.phones.find(this.selection.tvId());
+    if (old) return old.status.needsPairing ? { tvId: old.tvId, kind: old.kind, old } : null;
+    const tv = this.selection.selected();
+    return tv && this.firstTime() ? { tvId: tv.id, kind: tv.kind, old: null } : null;
   }
 
-  private async search(lost: PhoneTv): Promise<void> {
+  private async search(lost: { kind: TvKind | null }): Promise<void> {
     this.phase.set('searching');
     try {
       const all = await this.pairing.search();
@@ -211,9 +226,17 @@ export class PairSheet {
   }
 
   private async keep(tv: UniOverTvRef): Promise<void> {
-    const tvId = await this.phones.replace(this.lost!, tv);
+    const { old, tvId: wanted } = this.lost!;
+    const linked = this.phones.linkedTo(tv.id);
+    if (!old && linked && linked !== wanted) {
+      if (!this.leaving) this.phase.set('another');
+      return;
+    }
+    if (!old) await this.phones.keep(tv, wanted);
+    const tvId = old ? await this.phones.replace(old, tv) : wanted;
     this.store.selectTv(tvId);
-    void this.phones.open(tvId);
+    // Os apps de uma TV que o celular nunca viu só existem depois de ele a alcançar.
+    void this.phones.open(tvId).then(() => (old ? undefined : this.store.refresh()));
     if (!this.leaving) this.phase.set('done');
   }
 

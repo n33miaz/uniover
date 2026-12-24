@@ -6,7 +6,7 @@ import { APP_CONFIG } from '../../../core/config/app-config';
 import { TvSelection } from './tv-selection';
 import type { TvLayoutValue } from './tv-prefs';
 import { phoneCommandFailure, phoneErrorCode } from './transport/phone-errors';
-import { type PhoneTv, PhoneTvs, isPhoneTv } from './transport/phone-tvs';
+import { type PhoneTv, PhoneTvs, isDeviceTv, isPhoneTv } from './transport/phone-tvs';
 import { TvTransport } from './transport/tv-transport';
 import {
   TvCleanupResult,
@@ -87,7 +87,7 @@ export function phoneState(tv: PhoneTv | null, base: TvState | null): TvState {
  * que já saiu continua sendo da TV de quando saiu, mesmo que a pessoa troque de TV em seguida.
  *
  * Teclas, texto, abrir app, configurações e desligar saem por quem alcança a TV agora (`TvTransport`): o celular ou o PC dela.
- * Quem chama não sabe por onde o comando foi. Todo o resto só existe pela nuvem, e uma TV que só este celular conhece não a usa.
+ * Quem chama não sabe por onde o comando foi. Todo o resto só existe pela nuvem. Uma TV sem PC não a usa, a não ser pela disposição dela, quando é da conta.
  */
 @Injectable({ providedIn: 'root' })
 export class TvApi {
@@ -96,7 +96,7 @@ export class TvApi {
   private readonly transport = inject(TvTransport);
   private readonly phones = inject(PhoneTvs);
 
-  /** A TV that only this phone knows: the server has no route for it. */
+  /** A TV with no PC: the server sends it no command and knows nothing of its state. */
   private get onlyPhone(): boolean {
     return isPhoneTv(this.selection.tvId());
   }
@@ -130,7 +130,7 @@ export class TvApi {
 
   /** Base comum da TV; 204 indica que o dono ainda não a definiu. */
   async layout(tvId: string): Promise<TvLayoutValue | null> {
-    if (isPhoneTv(tvId)) return null;
+    if (isDeviceTv(tvId)) return null;
     const result = await firstValueFrom(
       this.http.get<TvLayoutValue | null>(`${BASE}/layout`, { params: { tvId } }),
     );
@@ -138,14 +138,14 @@ export class TvApi {
   }
 
   async seedLayout(tvId: string, value: TvLayoutValue): Promise<TvLayoutValue> {
-    if (isPhoneTv(tvId)) return value;
+    if (isDeviceTv(tvId)) return value;
     return firstValueFrom(
       this.http.post<TvLayoutValue>(`${BASE}/layout`, value, { params: { tvId } }),
     );
   }
 
   async saveLayout(tvId: string, value: TvLayoutValue): Promise<TvLayoutValue> {
-    if (isPhoneTv(tvId)) return value;
+    if (isDeviceTv(tvId)) return value;
     return firstValueFrom(
       this.http.put<TvLayoutValue>(`${BASE}/layout`, value, { params: { tvId } }),
     );

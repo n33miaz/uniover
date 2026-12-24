@@ -128,6 +128,23 @@ public final class TvSessions implements AutoCloseable {
         }
     }
 
+    /** Which TV this is for an account: the same in all its phones. Nothing is asked to the TV. */
+    public CompletableFuture<String> accountHash(String id, String account) {
+        Task<String> task = new Task<>(() -> {
+            PairedTv tv = id == null ? null : tvs.get(id);
+            if (tv == null) {
+                throw new TvError(TvError.UNKNOWN_TV);
+            }
+            String identity = families.get(tv.family()).identity(tv);
+            if (identity == null) {
+                throw new TvError(TvError.NO_IDENTITY);
+            }
+            return TvIdentity.hash(account, tv.family(), identity);
+        });
+        pool.execute(task);
+        return task.answer;
+    }
+
     boolean connecting(String id) {
         Lane lane = lanes.get(id);
         return lane != null && lane.connecting;

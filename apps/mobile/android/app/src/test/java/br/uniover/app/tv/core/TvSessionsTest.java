@@ -14,6 +14,7 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -27,6 +28,8 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 public class TvSessionsTest {
+
+    private static final String ACCOUNT = "0199aaaa-0000-7000-8000-000000000001";
 
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
@@ -191,6 +194,27 @@ public class TvSessionsTest {
         assertEquals(first, paired());
         family.certificate = "c2";
         assertFalse(first.equals(paired()));
+    }
+
+    @Test
+    public void theHashOfATvIsTheSameOnEveryPhoneAndAnotherInEachAccount() throws Exception {
+        String hash = ok(sessions.accountHash(paired(), ACCOUNT));
+        assertTrue(hash.matches("[0-9a-f]{64}"));
+        // Another phone: another list, another id of the TV and another address.
+        tvs.put(new PairedTv("other-phone", "android", "Quarto", "192.168.40.99", null, Map.of(PairedTv.CERTIFICATE, "c1")));
+        assertEquals(hash, ok(sessions.accountHash("other-phone", ACCOUNT)));
+        assertFalse(hash.equals(ok(sessions.accountHash("other-phone", "0199aaaa-0000-7000-8000-000000000002"))));
+        tvs.put(new PairedTv("other-tv", "android", "Sala", "192.168.40.50", null, Map.of(PairedTv.CERTIFICATE, "c2")));
+        assertFalse(hash.equals(ok(sessions.accountHash("other-tv", ACCOUNT))));
+    }
+
+    @Test
+    public void aTvThatDidNotTellWhichOneItIsHasNoHash() throws Exception {
+        tvs.put(new PairedTv("silent", "android", "Sala", "192.168.40.50", null, Map.of()));
+        assertEquals(TvError.NO_IDENTITY, code(sessions.accountHash("silent", ACCOUNT)));
+        assertEquals(TvError.UNKNOWN_TV, code(sessions.accountHash("nada", ACCOUNT)));
+        assertEquals(TvError.UNKNOWN_TV, code(sessions.accountHash(null, ACCOUNT)));
+        assertTrue("nothing is asked to the TV", family.links.isEmpty());
     }
 
     @Test

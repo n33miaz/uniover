@@ -32,6 +32,15 @@ public interface TvFamily {
         return null;
     }
 
+    /**
+     * What tells this TV from any other and is the same for every phone: something of the device itself, never of the
+     * pairing, of the network or of this phone. It does not leave the app: see {@link TvIdentity}. {@code null} when the TV
+     * did not tell it.
+     */
+    default String identity(PairedTv tv) {
+        return null;
+    }
+
     /** {@code false}: no TV of this family has an app with this id, so the TV is not even asked. */
     default boolean isApp(String id) {
         return true;

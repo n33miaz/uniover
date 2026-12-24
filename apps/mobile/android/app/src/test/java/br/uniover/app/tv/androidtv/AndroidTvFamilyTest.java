@@ -146,6 +146,15 @@ public class AndroidTvFamilyTest {
     }
 
     @Test
+    public void twoPhonesSeeTheSameIdentityInATv() throws Exception {
+        String identity = family.identity(pair(family));
+        assertEquals(64, identity.length());
+        assertEquals(identity, family.identity(pair(family("another-phone"))));
+        assertEquals(2, tv.paired.size());
+        assertNull(family.identity(new PairedTv("tv", "android", null, "127.0.0.1", null, Map.of())));
+    }
+
+    @Test
     public void aWrongCodeIsRefusedHereAndByTheTv() throws Exception {
         try (TvPairing pairing = family.pair(InetAddress.getLoopbackAddress())) {
             String right = tv.codes.poll(5, TimeUnit.SECONDS);

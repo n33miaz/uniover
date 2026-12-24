@@ -6,14 +6,25 @@
   [attr.aria-busy]="busy() ? 'true' : null"
   (cancel)="cancel($event)"
 >
-  <h2 id="pair-title" i18n="@@tv.pair.title">Parear a TV</h2>
+  @if (first) {
+    <h2 id="pair-title" i18n="@@tv.pair.phone.title">Parear este celular</h2>
+  } @else {
+    <h2 id="pair-title" i18n="@@tv.pair.title">Parear a TV</h2>
+  }
 
   @switch (phase()) {
     @case ('intro') {
-      <p id="pair-text" class="text" i18n="@@tv.pair.intro">
-        A TV vai mostrar um código de 6 caracteres na tela quando você tocar em Mostrar Código.
-        Deixe-a ligada.
-      </p>
+      @if (first) {
+        <p id="pair-text" class="text" i18n="@@tv.pair.phone.intro">
+          Ligue a TV e deixe o celular na mesma rede que ela. Se a TV mostrar um código ou um aviso,
+          siga o que esta tela pedir.
+        </p>
+      } @else {
+        <p id="pair-text" class="text" i18n="@@tv.pair.intro">
+          A TV vai mostrar um código de 6 caracteres na tela quando você tocar em Mostrar Código.
+          Deixe-a ligada.
+        </p>
+      }
     }
     @case ('asking') {
       <p id="pair-text" class="text" role="status" i18n="@@tv.pair.asking">
@@ -79,6 +90,11 @@
         Ninguém aceitou na TV. Tente de novo e escolha Permitir.
       </p>
     }
+    @case ('another') {
+      <p id="pair-text" class="text" role="alert" i18n="@@tv.pair.phone.another">
+        Este aparelho já é outra TV da sua conta. Ligue a TV certa e tente de novo.
+      </p>
+    }
     @case ('unsupported') {
       <p id="pair-text" class="text" role="alert" i18n="@@tv.pair.unsupported">
         O computador da TV precisa ser atualizado para parear pelo app.
@@ -117,9 +133,15 @@
         <button type="button" class="secondary" (click)="cancel()" i18n="@@tv.pair.cancel">
           Cancelar
         </button>
-        <button type="button" class="primary" (click)="ask()" i18n="@@tv.pair.show">
-          Mostrar Código
-        </button>
+        @if (first) {
+          <button type="button" class="primary" (click)="ask()" i18n="@@tv.pair.phone.search">
+            Procurar a TV
+          </button>
+        } @else {
+          <button type="button" class="primary" (click)="ask()" i18n="@@tv.pair.show">
+            Mostrar Código
+          </button>
+        }
       }
       @case ('entry') {
         <button type="button" class="secondary" (click)="cancel()" i18n="@@tv.pair.cancel">

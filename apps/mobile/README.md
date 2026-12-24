@@ -81,6 +81,17 @@ site's; the page decides who carries each command (ADR 0047) and the plugin says
   keys.
 - **Another address.** A TV that changes its address is paired again and stays the same TV.
 
+### A TV of the phone in the account
+
+A TV paired only on this phone enters the account in the background, once, as soon as the server answers, so the other
+phones of the account and the people it is shared with see it. `accountHash` gives the page a SHA-256 of the account id, the
+family and what the TV itself says it is (`TvFamily.identity`: the certificate of an Android TV, the device id of a Samsung,
+the serial number of a Roku). It is the same on every phone of the account and another in each account; the identity itself
+does not leave the app. A Samsung paired before this version tells its id in the next session. When the server already knows
+the hash, the person says once whether it is the same TV. Another phone pairs with the TV of the account and is linked to it.
+Commands never go to the server for these TVs. A TV without an identity, and an app without the method, keep the TV only on
+the phone, as before.
+
 ### ADB, a helper of the paired Android TV
 
 ADB (TCP 5555) is not a family: it is never searched or listed as a TV. It adds to an Android TV already paired by code:
@@ -112,6 +123,7 @@ refusal is one of the codes in `TvError`, and nothing is logged.
 |---|---|
 | `info` | `version`, `families` with their `features`, `needsPermission`, `commandsToday` |
 | `list` | The paired TVs, each with its state |
+| `accountHash` | The `hash` of a paired TV in an `account`; `no_identity` when the TV did not tell which one it is |
 | `discover` | Searches one `family`, or all of them |
 | `pairStart` | Starts the pairing with a TV of the search and answers its `method` |
 | `pairFinish` | Ends a pairing by code |
@@ -218,6 +230,7 @@ Changing the origin also means updating the three addresses in `android/app/src/
   - Android TV: the same certificate on both ports, the TLS handshake and the ADB signature with a Keystore key, the PC and
     the phone paired at the same time;
   - Samsung and Roku: how each model answers the pairing, the text, the apps and the volume;
+  - all: that the identity of `accountHash` is the same on two phones and after the TV restarts;
   - all: the Android 17 permission, the search on real Wi-Fi, the key delay and, where there is `wake`, waking from standby.
 - App Links are verified only in an APK signed with the certificate listed in
   [`assetlinks.json`](../web/public/.well-known/assetlinks.json). One signed with another key, such as the debug key, is not.

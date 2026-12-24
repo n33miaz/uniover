@@ -48,6 +48,9 @@ export function nativeError(code: string): Error {
   return Object.assign(new Error(code), { code });
 }
 
+/** What the app answers for the TV `id` in any account. */
+export const hashOf = (id: string) => id.padEnd(64, '0').replace(/[^0-9a-f]/g, 'e');
+
 /** The plugin of the app without a phone: the test decides what each method answers and which events it sends. */
 export function createFakeTvPlugin(
   features: readonly string[] = ['key', 'text', 'launch', 'powerOff', 'wake'],
@@ -95,8 +98,15 @@ export function createFakeTvPlugin(
   };
   const emit = (name: string, event: unknown) =>
     listeners.get(name)?.forEach((listener) => listener(event as never));
+  const accountHash = vi.fn<(options: { id: string; account: string }) => Promise<unknown>>();
   return {
     ...plugin,
+    accountHash,
+    /** A version of the app that tells which TV of an account each one is. */
+    tellsAccount: () => {
+      accountHash.mockImplementation(async ({ id }) => ({ hash: hashOf(id) }));
+      Object.assign(plugin, { accountHash });
+    },
     /** The app has this TV paired. */
     has: (id: string, name: string | null = 'Sala', family = 'android') =>
       tvs.push({ ...AWAY, id, name, family }),

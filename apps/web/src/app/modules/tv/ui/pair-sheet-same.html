@@ -1,0 +1,25 @@
+<dialog
+  #dialog
+  class="sheet"
+  aria-labelledby="pair-same-title"
+  aria-describedby="pair-same-text"
+  (cancel)="choose(null, $event)"
+>
+  <h2 id="pair-same-title" i18n="@@tv.pair.same.title">É a mesma TV?</h2>
+  <p id="pair-same-text" class="text" i18n="@@tv.pair.same.text">
+    A TV pareada neste celular parece ser {{ name() }}, que já está na sua conta.
+  </p>
+  <div class="choices">
+    <button type="button" class="primary" (click)="choose('same')" i18n="@@tv.pair.same.yes">
+      Sim, É a Mesma
+    </button>
+    <button type="button" class="secondary" (click)="choose('other')" i18n="@@tv.pair.same.no">
+      Não, É Outra TV
+    </button>
+  </div>
+  <div class="footer">
+    <button type="button" class="secondary" (click)="choose(null)" i18n="@@tv.pair.same.later">
+      Agora Não
+    </button>
+  </div>
+</dialog>

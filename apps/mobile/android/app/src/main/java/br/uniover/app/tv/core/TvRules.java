@@ -17,6 +17,7 @@ public final class TvRules {
 
     private static final Pattern CODE = Pattern.compile("[0-9A-F]{6}");
     private static final Pattern LINK = Pattern.compile("([a-zA-Z][a-zA-Z0-9+.-]*):[\\x21-\\x7e]+");
+    private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z0-9-]{1,64}");
     private static final int LINK_MAX = 2048;
 
     private TvRules() {}
@@ -37,6 +38,11 @@ public final class TvRules {
 
     static boolean isCode(String code) {
         return code != null && CODE.matcher(code).matches();
+    }
+
+    /** As the site checks the id of an account. */
+    static boolean isAccount(String account) {
+        return account != null && ACCOUNT.matcher(account).matches();
     }
 
     static boolean isLink(String link) {
