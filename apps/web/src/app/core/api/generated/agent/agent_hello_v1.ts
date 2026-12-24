@@ -112,6 +112,10 @@ export interface AgentHelloV1Body {
    * Segundos inteiros desde que o sistema do PC ligou (no Windows, `GetTickCount64`). A API calcula "ligado desde" com o próprio relógio e guarda só em memória. Só vai à API que lista `agent.hello.uptime` em `features`.
    */
   uptimeSeconds?: number;
+  /**
+   * O MAC que outro aparelho da mesma rede mira para acordar este PC (Wake-on-LAN): seis pares hexadecimais separados por dois-pontos, da placa de rede real em uso (o cabo tem preferência). Sem placa que sirva, o campo não vai. Só vai à API que lista `agent.hello.wake_mac` em `features`.
+   */
+  wakeMac?: string;
   pcMouse?: AgentHelloV1BodyPcMouse;
   tv?: AgentHelloV1BodyTv;
   update?: AgentHelloV1BodyUpdate;

@@ -63,10 +63,11 @@ class EnvelopeFactory:
         swap_from: str | None = None,
         pc_mouse: dict[str, Any] | None = None,
         uptime_seconds: int | None = None,
+        wake_mac: str | None = None,
     ) -> dict[str, Any]:
         """`agent.hello.v1`. `os_description`, `tv` (tipo, endereço), `update` (estado da
-        auto-atualização), `pc_mouse` (ajustes do mouse do Windows) e `uptime_seconds` (segundos
-        desde que o PC ligou) são só informativos."""
+        auto-atualização), `pc_mouse` (ajustes do mouse do Windows), `uptime_seconds` (segundos
+        desde que o PC ligou) e `wake_mac` (o MAC que acorda este PC) são só informativos."""
         body: dict[str, Any] = {"agentVersion": agent_version, "capabilities": list(capabilities)}
         if instance_id is not None:
             body["instanceId"] = instance_id
@@ -84,6 +85,8 @@ class EnvelopeFactory:
             body["pcMouse"] = pc_mouse
         if uptime_seconds is not None:
             body["uptimeSeconds"] = uptime_seconds
+        if wake_mac is not None:
+            body["wakeMac"] = wake_mac
         return self._build("agent.hello.v1", body, None)
 
     def agent_update_status(self, body: dict[str, Any]) -> dict[str, Any]:

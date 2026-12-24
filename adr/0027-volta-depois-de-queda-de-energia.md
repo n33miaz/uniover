@@ -65,6 +65,7 @@ Hoje nenhuma das três está coberta:
 - **O que fica para outras fatias:**
   - o serviço de presença (ADR 0025);
   - o pedido de Wake-on-LAN pelo app, que exige guardar o MAC do alvo para quando ele estiver desligado;
+    o `hello` do agente leva esse MAC (`wakeMac`), só à API que lista `agent.hello.wake_mac` em `features`;
   - o tempo ligado no resumo persistido.
 
 ## Alternativas consideradas

@@ -98,6 +98,13 @@ class AgentHelloV1Body(BaseModel):
             le=315360000,
         ),
     ] = None
+    wakeMac: Annotated[
+        str | None,
+        Field(
+            description='O MAC que outro aparelho da mesma rede mira para acordar este PC (Wake-on-LAN): seis pares hexadecimais separados por dois-pontos, da placa de rede real em uso (o cabo tem preferência). Sem placa que sirva, o campo não vai. Só vai à API que lista `agent.hello.wake_mac` em `features`.',
+            pattern='^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$',
+        ),
+    ] = None
     pcMouse: Annotated[
         AgentHelloV1BodyPcMouse | None,
         Field(
