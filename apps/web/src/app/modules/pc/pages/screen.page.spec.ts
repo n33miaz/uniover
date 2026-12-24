@@ -18,6 +18,7 @@ import { PcStore } from '../data/pc-store';
 import {
   LOCKED_RETRY_DELAYS_MS,
   LOCKED_RETRY_LIMIT_MS,
+  RENEW_MS,
   START_TIMEOUT_MS,
 } from '../data/screen-connection-state';
 import { PcScreenAccess } from '../data/screen-access';
@@ -3477,6 +3478,62 @@ describe('Tela do PC (página)', () => {
       expect(harness.createPeer).toHaveBeenCalledTimes(2);
       expect(harness.canvas().width).toBe(640);
       expect(harness.root.querySelector('.loading')).toBeNull();
+    });
+
+    it.each<[string, (h: Awaited<ReturnType<typeof warmLive>>) => void]>([
+      ['the session drops', (h) => h.peer.channel.dispatchEvent(new Event('close'))],
+      ['the direct channel is renewed', (h) => h.parent.set('sessao-pc-2')],
+      ['the renewal is due', () => vi.advanceTimersByTime(RENEW_MS)],
+    ])(
+      'in the background, when %s the session closes without a failure and reopens on return',
+      async (_name, end) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const harness = await warmLive();
+        harness.fixture.componentRef.setInput('hiddenGraceMs', 10 * RENEW_MS);
+        harness.createPeer.mockReturnValueOnce(new FakeConnection());
+        const visibility = vi.spyOn(document, 'visibilityState', 'get');
+        visibility.mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        expect(harness.peer.close).not.toHaveBeenCalled();
+
+        end(harness);
+        harness.fixture.detectChanges();
+        await flush(60);
+        expect(harness.peer.close).toHaveBeenCalledOnce();
+        expect(harness.createPeer).toHaveBeenCalledOnce();
+        expect(harness.badge()).toBeNull();
+        expect(harness.telemetry.record).not.toHaveBeenCalled();
+
+        visibility.mockReturnValue('visible');
+        document.dispatchEvent(new Event('visibilitychange'));
+        await flush(60);
+        harness.fixture.detectChanges();
+        expect(harness.createPeer).toHaveBeenCalledTimes(2);
+        expect(harness.canvas().width).toBe(640);
+      },
+    );
+
+    it('a reconnect under way stops in the background and opens at once on return', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = await warmLive();
+      harness.createPeer.mockReturnValueOnce(new FakeConnection());
+      harness.peer.channel.dispatchEvent(new Event('close'));
+      harness.fixture.detectChanges();
+      expect(harness.badge()).not.toBeNull();
+
+      const visibility = vi.spyOn(document, 'visibilityState', 'get');
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(60_000);
+      harness.fixture.detectChanges();
+      await flush(60);
+      expect(harness.badge()).toBeNull();
+      expect(harness.createPeer).toHaveBeenCalledOnce();
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await flush(60);
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
     });
 
     it('has no tips button between the switch and the screen controls', async () => {
