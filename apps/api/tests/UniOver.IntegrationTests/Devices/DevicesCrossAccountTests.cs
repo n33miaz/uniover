@@ -240,6 +240,7 @@ public sealed class DevicesCrossAccountTests(PostgresFixture postgres)
             ("agents/{0}/revoke", bruno.AgentId, new { }),
             ("agents/{0}/logs", bruno.AgentId, new { lines = 10 }),
             ("agents/{0}/maintenance", bruno.AgentId, new { action = "restart" }),
+            ("agents/{0}/wake", bruno.AgentId, new { helperId = alice.AgentId }),
             ("agent-alerts/{0}/seen", alert, null),
         ];
         foreach (var (route, id, body) in routes)

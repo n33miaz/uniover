@@ -24,6 +24,9 @@ internal static class RemoteCareDefaults
     /// <summary>Capacidade do <c>hello</c> de quem sabe contar os próprios erros à API (<c>agent.diagnostics.v1</c>).</summary>
     public const string DiagnosticsCapability = "agent.diagnostics.v1";
 
+    /// <summary>Capability of an agent that can send the wake packet to a neighbour on its local network.</summary>
+    public const string WakeCapability = "net.wake.v1";
+
     /// <summary>Ação de confirmação (passkey) das duas ações que mexem no PC do amigo à distância.</summary>
     public const string StepUpAction = "devices.agent-maintenance";
 
@@ -37,6 +40,9 @@ internal static class RemoteCareDefaults
 
     public static JsonElement MaintenanceBody(AgentMaintenanceV1BodyAction action) =>
         BodyOf(new AgentMaintenanceV1Message { Body = new AgentMaintenanceV1Body { Action = action } }.ToJson());
+
+    public static JsonElement WakeBody(string mac) =>
+        BodyOf(new NetWakeV1Message { Body = new NetWakeV1Body { Mac = mac } }.ToJson());
 
     private static JsonElement BodyOf(string messageJson)
     {
@@ -89,6 +95,9 @@ internal static class RemoteCareProblems
     public const string LogsMissingType = "logs-missing";
     public const string BusyType = "logs-in-progress";
     public const string NoPreviousVersionType = "no-previous-version";
+    public const string AlreadyOnlineType = "already-online";
+    public const string WakeAddressMissingType = "wake-address-missing";
+    public const string WakeOtherAccountType = "wake-other-account";
 
     public static IResult Offline() => Problem(StatusCodes.Status503ServiceUnavailable, OfflineType, "O agente não está conectado.");
 
@@ -100,6 +109,16 @@ internal static class RemoteCareProblems
     /// <summary>Não há versão anterior guardada no PC (nunca atualizou, ou já voltou): não há para onde voltar.</summary>
     public static IResult NoPreviousVersion() =>
         Problem(StatusCodes.Status409Conflict, NoPreviousVersionType, "Este computador não guardou uma versão anterior.");
+
+    public static IResult AlreadyOnline() => Problem(StatusCodes.Status409Conflict, AlreadyOnlineType, "Este computador já está ligado.");
+
+    /// <summary>The PC never reported the address: old agent, or no network adapter that can be woken.</summary>
+    public static IResult WakeAddressMissing() =>
+        Problem(StatusCodes.Status409Conflict, WakeAddressMissingType, "Este computador ainda não informou como ser ligado pela rede.");
+
+    /// <summary>The address of a PC only goes to another PC paired by the same account.</summary>
+    public static IResult WakeOtherAccount() =>
+        Problem(StatusCodes.Status409Conflict, WakeOtherAccountType, "Os dois computadores precisam ser da mesma conta.");
 
     public static IResult Busy() => Problem(StatusCodes.Status409Conflict, BusyType, "Já há um pedido de registro em andamento para este agente.");
 

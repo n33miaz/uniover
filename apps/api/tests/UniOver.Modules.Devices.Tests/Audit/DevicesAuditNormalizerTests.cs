@@ -51,6 +51,8 @@ public class DevicesAuditNormalizerTests
     [InlineData(PairingEvents.PcClipboardReadFailed, "pc_clipboard_read_failed", AuditOutcome.Failure)]
     [InlineData(PairingEvents.PcClipboardWriteFailed, "pc_clipboard_write_failed", AuditOutcome.Failure)]
     [InlineData(PairingEvents.PcAppLaunchFailed, "pc_app_launch_failed", AuditOutcome.Failure)]
+    [InlineData(PairingEvents.PcWake, "pc_wake", AuditOutcome.Success)]
+    [InlineData(PairingEvents.PcWakeFailed, "pc_wake_failed", AuditOutcome.Failure)]
     public void EachStoredEvent_BecomesAnUnambiguousActionWithAnOutcome(string stored, string action, AuditOutcome outcome)
     {
         var record = DevicesAuditNormalizer.Normalize(
@@ -118,6 +120,7 @@ public class DevicesAuditNormalizerTests
     [InlineData(PairingEvents.PcClipboardRead, PairingEvents.PcClipboardReadFailed)]
     [InlineData(PairingEvents.PcClipboardWrite, PairingEvents.PcClipboardWriteFailed)]
     [InlineData(PairingEvents.PcAppLaunch, PairingEvents.PcAppLaunchFailed)]
+    [InlineData(PairingEvents.PcWake, PairingEvents.PcWakeFailed)]
     public void EveryAuditedPcAction_HasATryThatFailedCounterpart_ThatFitsTheColumn(string succeeded, string failed)
     {
         PairingEvents.PcFailureOf(succeeded).Should().Be(failed);
@@ -130,6 +133,6 @@ public class DevicesAuditNormalizerTests
     {
         PairingEvents.PcFailureOf(PairingEvents.Approved).Should().BeNull();
         PairingEvents.PcFailureOf("pc_text").Should().BeNull();
-        PairingEvents.PcFailures.Should().HaveCount(11).And.OnlyHaveUniqueItems();
+        PairingEvents.PcFailures.Should().HaveCount(12).And.OnlyHaveUniqueItems();
     }
 }

@@ -50,6 +50,7 @@ public static class PairingEvents
     public const string PcClipboardRead = "pc_clipboard_read";
     public const string PcClipboardWrite = "pc_clipboard_write";
     public const string PcAppLaunch = "pc_app_launch";
+    public const string PcWake = "pc_wake";
 
     // Canal direto (WebRTC) do controle do PC: negociado e entregue ao app, e fechado (por quem pediu ou pelo agente). Sem SDP e sem token.
     public const string PcDirectOpened = "pc_direct_opened";
@@ -73,12 +74,13 @@ public static class PairingEvents
     public const string PcClipboardReadFailed = "pc_clipboard_read_failed";
     public const string PcClipboardWriteFailed = "pc_clipboard_write_failed";
     public const string PcAppLaunchFailed = "pc_app_launch_failed";
+    public const string PcWakeFailed = "pc_wake_failed";
 
     /// <summary>As linhas de tentativa que não deu certo (a falha do controle do PC).</summary>
     public static readonly string[] PcFailures =
         [
             PcLockFailed, PcSleepFailed, PcShutdownFailed, PcShutdownCancelFailed, PcRestartFailed, PcLogoffFailed, PcHibernateFailed,
-            PcMonitorOffFailed, PcClipboardReadFailed, PcClipboardWriteFailed, PcAppLaunchFailed,
+            PcMonitorOffFailed, PcClipboardReadFailed, PcClipboardWriteFailed, PcAppLaunchFailed, PcWakeFailed,
         ];
 
     // Aprovação para agir na tela de bloqueio (ADR 0041): uma linha por aprovação e por recusa, com o motivo no próprio código.
@@ -119,6 +121,7 @@ public static class PairingEvents
         PcClipboardRead => PcClipboardReadFailed,
         PcClipboardWrite => PcClipboardWriteFailed,
         PcAppLaunch => PcAppLaunchFailed,
+        PcWake => PcWakeFailed,
         _ => null,
     };
 }

@@ -19,6 +19,7 @@ describe('requiresIdempotencyKey', () => {
     ['POST', '/api/v1/devices/agents/abc/revoke'],
     ['POST', '/api/v1/devices/agents/abc/revoke-own'],
     ['POST', '/api/v1/devices/agents/abc/rename-own'],
+    ['POST', '/api/v1/devices/agents/abc/wake'],
     ['POST', '/api/v1/training/catalog/imports/wger'],
     ['PUT', '/api/v1/shopping/group/members/abc'],
     ['POST', '/api/v1/shopping/group/leave'],

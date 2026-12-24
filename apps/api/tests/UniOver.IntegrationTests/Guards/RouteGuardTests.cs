@@ -88,6 +88,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         // Manutenção remota de um agente (ver o registro, atualizar, reiniciar): limite por conta, baixo.
         ("POST", "/api/v1/devices/agents/{id:guid}/logs", RateLimitPolicies.Maintenance),
         ("POST", "/api/v1/devices/agents/{id:guid}/maintenance", RateLimitPolicies.Maintenance),
+        ("POST", "/api/v1/devices/agents/{id:guid}/wake", RateLimitPolicies.PcWake),
 
         // Comandos da TV: segurar uma tecla repete várias vezes por segundo, então o limite é por usuário e alto.
         ("POST", "/api/v1/tv/keys", RateLimitPolicies.Commands),

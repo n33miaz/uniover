@@ -41,9 +41,16 @@ Hoje nenhuma das três está coberta:
    - O `hello` do agente leva o MAC do próprio PC (`wakeMac`), só à API que lista `agent.hello.wake_mac` em `features`.
    - Os requisitos de BIOS, placa de rede e Windows e o limite do Wi-Fi ficam no README do agente, com o roteiro
      de teste no hardware.
-4. **O MAC guardado na API.**
+4. **O pedido pela API (`POST /devices/agents/{id}/wake`).**
+   - Só o administrador pede. Ele escolhe o PC conectado que manda o pacote (`helperId`), e os dois PCs precisam ter
+     sido pareados pela mesma conta: o MAC de um PC nunca vai ao computador de outra pessoa.
+   - A API não compara os endereços públicos dos dois PCs: depois de uma queda de energia o roteador costuma voltar
+     com outro, e a comparação recusaria justo o caso que importa. Quem escolhe o PC sabe em que rede ele está.
    - O MAC do último `hello` que o trouxe fica em `devices.agents.wake_mac`, porque só serve com o PC desligado. Um
      `hello` sem ele não o apaga; a revogação apaga. Ele não aparece em resposta, auditoria nem registro.
+   - Limite de 10 pedidos por hora por conta (`RateLimiting:pc-wake`), além do teto de cada agente. A auditoria guarda
+     quem pediu, quando e qual PC (`pc_wake`, `pc_wake_failed`).
+   - "Enviado" não quer dizer "ligou": a prova é o agente do PC conectar.
 
 ## Modelo de ameaças
 
@@ -68,7 +75,7 @@ Hoje nenhuma das três está coberta:
   entre um `hello` e outro.
 - **O que fica para outras fatias:**
   - o serviço de presença (ADR 0025);
-  - o pedido de Wake-on-LAN: a rota da API e a tela do app;
+  - a tela do pedido de Wake-on-LAN no app;
   - o tempo ligado no resumo persistido.
 
 ## Alternativas consideradas
