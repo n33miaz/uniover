@@ -21,9 +21,6 @@ internal static class RemoteCareDefaults
     /// <summary>Capacidade do <c>hello</c> de quem entende atualizar e reiniciar pelo supervisor.</summary>
     public const string MaintenanceCapability = "agent.maintenance.v1";
 
-    /// <summary>Capacidade do <c>hello</c> de quem sabe contar os próprios erros à API (<c>agent.diagnostics.v1</c>).</summary>
-    public const string DiagnosticsCapability = "agent.diagnostics.v1";
-
     /// <summary>Capability of an agent that can send the wake packet to a neighbour on its local network.</summary>
     public const string WakeCapability = "net.wake.v1";
 

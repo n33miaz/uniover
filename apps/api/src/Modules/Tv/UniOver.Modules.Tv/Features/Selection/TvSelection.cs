@@ -76,9 +76,6 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
         return new TvTarget(Guid.Empty, string.Empty, ConfiguredTv.DefaultName, true);
     }
 
-    public Task<ConfiguredTv?> FindByAgentAsync(string agentSlug, CancellationToken cancellationToken) =>
-        db.Tvs.SingleOrDefaultAsync(t => t.AgentSlug == agentSlug, cancellationToken);
-
     private async Task<IQueryable<ConfiguredTv>> VisibleToAsync(Guid userId, CancellationToken cancellationToken)
     {
         gate.EnsureOpen();

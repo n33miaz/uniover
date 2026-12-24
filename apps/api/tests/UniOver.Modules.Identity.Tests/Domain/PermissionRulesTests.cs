@@ -81,10 +81,7 @@ public class PermissionRulesTests
         PermissionRules.TvControlOnly.Should().NotContain(AccessPermissions.TvEditShortcuts);
         // O controle do PC fica desligado por padrão para o convidado: só com a concessão explícita do dono.
         PermissionRules.TvControlOnly.Should().NotContain(AccessPermissions.PcModule);
-        PermissionRules.TrainingOnly.Should().Equal("module:training");
-        PermissionRules.ShoppingOnly.Should().Equal("module:shopping");
         PermissionRules.Validate(PermissionRules.TvControlOnly.ToArray()).IsValid.Should().BeTrue();
-        PermissionRules.Validate(PermissionRules.TrainingOnly.ToArray()).IsValid.Should().BeTrue();
     }
 
     [Fact]

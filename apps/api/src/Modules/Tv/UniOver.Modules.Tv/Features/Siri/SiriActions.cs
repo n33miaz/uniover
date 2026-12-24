@@ -61,8 +61,6 @@ internal static class SiriActions
 
     public static string AppCode(Guid shortcutId) => AppPrefix + shortcutId.ToString("D", CultureInfo.InvariantCulture);
 
-    public static bool IsSimple(string code) => SimpleSet.Contains(code);
-
     public static bool IsKey(string? key) => key is not null && KeySet.Contains(key);
 
     /// <summary>

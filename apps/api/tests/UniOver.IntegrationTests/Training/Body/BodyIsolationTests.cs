@@ -90,12 +90,6 @@ public sealed class BodyIsolationTests(PostgresFixture postgres)
 
     private static string Text(decimal value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private static async Task<string> ShapeOfAsync(Task<HttpResponseMessage> call)
-    {
-        using var response = await call;
-        return await ProblemShape.OfAsync(response);
-    }
-
     private static bool Replayed(HttpResponseMessage response) =>
         response.Headers.TryGetValues("Idempotent-Replayed", out var values) && values.Contains("true");
 

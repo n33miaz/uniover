@@ -177,7 +177,7 @@ internal static class PairEndpoint
         // The administrator pairs any TV it sees (its own or shared). Any other account only pairs a TV driven by a PC it paired itself: one it merely
         // uses (shared with it) gets the answer of a TV it cannot see, and nothing reaches the agent.
         if (!TvLinkedAgents.IsAdministrator(http.User)
-            && !await linked.CanSearchAsync(origin.UserId, isAdministrator: false, selection.Current.AgentSlug, cancellationToken))
+            && !await linked.CanSearchAsync(origin.UserId, selection.Current.AgentSlug, cancellationToken))
         {
             return Results.NotFound();
         }

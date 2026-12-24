@@ -44,6 +44,4 @@ public sealed class AgentOutage
         RecoveredAt = now;
         return true;
     }
-
-    public void MarkSeen(DateTimeOffset now) => SeenAt ??= now;
 }

@@ -9,17 +9,6 @@ internal sealed class PairingSignals
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, List<Listener>> _listeners = [];
 
-    public int Waiting
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _listeners.Count;
-            }
-        }
-    }
-
     /// <summary>Comece a escutar antes de ler o estado: uma mudança entre a leitura e a espera não se perde.</summary>
     public Listener Listen(Guid id)
     {
