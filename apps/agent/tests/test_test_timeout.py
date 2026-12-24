@@ -22,7 +22,7 @@ def test_hung_test_fails_with_its_name(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-    env = {**os.environ, "UNIOVER_TEST_TIMEOUT": "2", "PYTHONPATH": str(AGENT_DIR / "src")}
+    env = {**os.environ, "UNIOVER_TEST_TIMEOUT": "1", "PYTHONPATH": str(AGENT_DIR / "src")}
     result = subprocess.run(  # noqa: S603 - fixed argv, no untrusted input
         [
             sys.executable,
@@ -48,4 +48,4 @@ def test_hung_test_fails_with_its_name(tmp_path: Path) -> None:
     output = result.stdout + result.stderr
     assert result.returncode != 0
     assert "test_sleeps_past_the_limit" in output
-    assert "timed out after 2s" in output
+    assert "timed out after 1s" in output
