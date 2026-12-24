@@ -1,0 +1,122 @@
+import { computed, effect, inject, untracked } from '@angular/core';
+import { SessionState } from '../../../core/session/session-state';
+import { PhoneTvs, isPhoneTv } from './transport/phone-tvs';
+import { phoneState } from './tv-api';
+import { TvSelection } from './tv-selection';
+import type { TvState, TvSummary } from './tv-types';
+
+/**
+ * What `TvStore` needs to know about the TVs the app controls from the phone itself, with no PC: whether the phone carries
+ * the TV in use, what that changes in the state shown, and the TVs only this phone knows in the list of the account.
+ * `currentAccount` tells if what the store holds still belongs to the account of the session.
+ *
+ * Created by the store, in its injection context.
+ */
+export class TvStorePhone {
+  /** Empty in a browser. */
+  private readonly phones = inject(PhoneTvs);
+  private readonly selection = inject(TvSelection);
+  private readonly session = inject(SessionState);
+
+  constructor(private readonly currentAccount: () => boolean) {}
+
+  /** The TV in use, if this phone paired it. */
+  readonly tv = computed(() =>
+    this.currentAccount() ? this.phones.find(this.selection.tvId()) : null,
+  );
+  /** The phone reaches the TV now: the commands go through it and the state is what the TV tells it. */
+  readonly carries = computed(() => this.tv()?.status.reachable === true);
+  /** Only this phone knows the TV: there is no PC and no server behind it. */
+  readonly only = computed(() => isPhoneTv(this.selection.tvId()));
+  /** The phone's system still has to let the app reach the devices of the network. */
+  readonly needsPermission = computed(
+    () => this.only() && this.tv()?.status.needsPermission === true,
+  );
+
+  /** The app could not read its TVs, and the one in use is among them: it is not gone, the next try asks again. */
+  readonly unread = computed(() => this.only() && this.phones.unread());
+
+  /** The app may control TVs: `open` has something to wait for. */
+  get present(): boolean {
+    return this.phones.present;
+  }
+
+  /** This account paired some TV on this phone. */
+  get any(): boolean {
+    return this.phones.any();
+  }
+
+  /** The state to show: the phone's when it carries the TV, otherwise the one the server gave. */
+  state(server: TvState | null): TvState | null {
+    return this.carries() ? phoneState(this.tv(), server) : server;
+  }
+
+  /** The status of a TV the phone does not reach now; `null` when the server is the one to tell. */
+  unreachedStatus(
+    agentOnline: boolean,
+  ): 'not-paired' | 'tv-unreachable' | 'unresponsive' | 'loading' | null {
+    const tv = this.tv();
+    // With the PC on, it is the one in control: the phone's pairing is only missed without it.
+    if (tv?.status.needsPairing && !agentOnline) return 'not-paired';
+    if (!this.only()) return null;
+    if (tv) return tv.tried ? 'tv-unreachable' : 'loading';
+    return this.unread() ? 'unresponsive' : 'loading';
+  }
+
+  /** A TV only of this phone takes commands: a touch reopens the session, so one that did not answer keeps the buttons. */
+  accepts(): boolean {
+    const status = this.tv()?.status;
+    return status !== undefined && !status.needsPairing && !status.needsPermission;
+  }
+
+  /**
+   * Opens the session with the TV in use by the phone. `true` when the agent must not be called: the phone reached the TV,
+   * the request is no longer `live`, or the TV in use is still unknown.
+   */
+  async open(power: boolean, live: () => boolean): Promise<boolean> {
+    await this.phones.start();
+    if (!live()) return true;
+    // Without the TV in use there is no telling who carries it: the store asks again when the list arrives.
+    if (this.selection.tvId() === null && this.phones.any()) return true;
+    return this.phones.open(this.selection.tvId(), power);
+  }
+
+  /**
+   * The list `fetch` brings for `account`, ending with the TVs only this phone knows. Those stand alone when one of them is
+   * the TV in use and the list did not come; otherwise a list that did not come is `null`. `listFirst` tells if the store
+   * still waits for the list to know which TV to open.
+   */
+  async listTvs(
+    account: string | null,
+    fetch: () => Promise<TvSummary[] | null>,
+    listFirst: () => boolean,
+  ): Promise<TvSummary[] | null> {
+    if (this.phones.present) await this.phones.start();
+    try {
+      const list = await fetch();
+      if (!list) return null;
+      if (account === this.session.accountId()) this.phones.reconcile(list);
+      // The phone could not read its TVs: the one in use is not gone, and no other takes its place.
+      if (this.unread() && !listFirst()) return null;
+      return [...list, ...this.phones.deviceTvs()];
+    } catch {
+      return this.selection.tvs() === null && this.only() && this.tv()
+        ? [...this.phones.deviceTvs()]
+        : null;
+    }
+  }
+
+  /** A TV paired (or forgotten) on this phone enters (or leaves) the list at once, without waiting for the server. */
+  keepListed(changed: () => void): void {
+    effect(() => {
+      const own = this.phones.deviceTvs();
+      untracked(() => {
+        const list = this.selection.tvs();
+        const account = list?.filter((tv) => !isPhoneTv(tv.id));
+        if (!list || !account || (own.length === 0 && account.length === list.length)) return;
+        this.selection.setTvs([...account, ...own]);
+        changed();
+      });
+    });
+  }
+}
