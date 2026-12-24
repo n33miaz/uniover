@@ -29,7 +29,6 @@ from typing import Any, Final, Protocol
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.handle_command import Handler
-from uniover_agent.core.tv.cleanup import PROTECTED_PACKAGES, PROTECTED_PREFIXES
 from uniover_agent.core.tv.livre_config import (
     InvalidConfigError,
     build_launcher_config,
@@ -42,6 +41,13 @@ from uniover_agent.core.tv.livre_photo import (
     PhotoStaging,
     is_decodable_jpeg,
     tv_livre_photo_handler,
+)
+from uniover_agent.core.tv.livre_protection import (
+    EXTRA_PROTECTED,
+    PROTECTED_DISABLE_FRAGMENTS,
+    PROTECTED_DISABLE_PREFIXES,
+    TCL_TV_PACKAGE,
+    is_protected_for_disable,
 )
 from uniover_agent.core.tv.livre_types import LivreApp, LivreError, LivreState
 from uniover_agent.core.tv.presence import SleepScreenObserver
@@ -77,9 +83,6 @@ OLD_LAUNCHER_LEVEL: Final = 1
 AUDIT_LIMIT: Final = 50
 SEND_FAILED: Final = "send_failed"
 STARTUP_WAIT_SECONDS: Final = 1.5
-# Na TV TCL, o gerenciador de teclas envia o POWER a este app de TV ao vivo: sem ele (desinstalado
-# para o usuário 0 por um debloat antigo) a TV não desliga pela tecla física nem pelo controle.
-TCL_TV_PACKAGE: Final = "com.tcl.tv"
 TCL_PACKAGE_MISSING: Final = "tcl_tv_package_missing"
 _TCL_BRAND: Final = "tcl"
 _TCL_MISSING_NOTICE: Final = (
@@ -119,23 +122,6 @@ _BROADCAST: Final = (
 _QUERY_LEVEL: Final = f"am broadcast -n {PACKAGE}/.ConfigReceiver -a {PACKAGE}.action.QUERY"
 SLEEP_MINUTES_EXTRA: Final = f"{PACKAGE}.extra.MAX_MINUTES"
 
-# Além dos pacotes que o fechamento de apps já protege: peças sem as quais instalar, conceder
-# permissão ou parear um controle Bluetooth deixa de funcionar.
-EXTRA_PROTECTED: Final = frozenset(
-    {
-        "com.android.shell",
-        "com.android.packageinstaller",
-        "com.google.android.packageinstaller",
-        "com.android.permissioncontroller",
-        "com.google.android.permissioncontroller",
-        "com.android.keychain",
-        "com.android.certinstaller",
-        "com.android.inputdevices",
-    }
-)
-PROTECTED_DISABLE_PREFIXES: Final = (*PROTECTED_PREFIXES, "com.android.bluetooth")
-PROTECTED_DISABLE_FRAGMENTS: Final = ("remote",)
-
 
 def _package_of(component: str) -> str:
     return component.split("/", 1)[0]
@@ -149,25 +135,6 @@ def _components(text: str) -> list[str]:
         if _COMPONENT.fullmatch(candidate) and candidate not in found:
             found.append(candidate)
     return found
-
-
-def is_protected_for_disable(package: str, live: frozenset[str]) -> bool:
-    """Pacote que `pm disable-user` nunca toca. `live` são os lidos da TV agora.
-
-    Regra própria (e não a do fechamento de apps): aquela protege tudo que não é "app de uso",
-    o que recusaria justamente os apps de fábrica que o dono quer desativar.
-    """
-    if (
-        package in live
-        or package in PROTECTED_PACKAGES
-        or package in EXTRA_PROTECTED
-        or package == TCL_TV_PACKAGE
-    ):
-        return True
-    lowered = package.lower()
-    return lowered.startswith(PROTECTED_DISABLE_PREFIXES) or any(
-        fragment in lowered for fragment in PROTECTED_DISABLE_FRAGMENTS
-    )
 
 
 class LivreStateFile:
