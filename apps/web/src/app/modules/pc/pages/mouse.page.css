@@ -43,14 +43,11 @@
   --pad-fill: var(--a-accent-soft);
 }
 /* Botão esquerdo apertado (arrastando): contorno cheio e grosso, fundo de destaque e um pulso curto ao começar. O iOS não
-   vibra, então o aviso tem de ser visto de relance. */
+   vibra, então o aviso tem de ser visto de relance. O pulso é o de `.pc-frame.holding`. */
 .pad.holding {
   --pad-edge: linear-gradient(var(--a-accent) 0 0);
   border-width: 4px;
-  /* Fits in the space around the area on every side, so no neighbour cuts it. */
-  box-shadow: 0 0 0 var(--space-1) var(--a-accent-soft);
   color: var(--a-accent-ink);
-  animation: pad-grab var(--dur-base) var(--ease-out);
 }
 /* Vazia, a região segue na árvore de acessibilidade (o leitor de tela só anuncia o texto novo), mas não ocupa lugar. */
 .holding-label:empty,
@@ -66,12 +63,6 @@
 .holding-label {
   font-size: var(--fs-title);
   font-weight: 700;
-}
-/* The pulse is the outline growing: the area itself keeps its size, so its colour reaches the border from the first frame. */
-@keyframes pad-grab {
-  from {
-    box-shadow: 0 0 0 0 var(--a-accent-soft);
-  }
 }
 .pad:focus-visible {
   outline-offset: 3px;
@@ -244,10 +235,6 @@ svg {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pad.holding {
-    animation: none;
-  }
-
   .ring {
     animation: ring-fade 300ms linear forwards;
   }

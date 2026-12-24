@@ -143,6 +143,10 @@ export class ScreenPage {
     },
   });
   protected readonly mode = this.screenInput.mode;
+  /** The touchpad is on over an image: the whole frame shows its colour. */
+  protected readonly padOn = computed(
+    () => this.access.touch() && this.hasFrame() && this.mode() === 'pad',
+  );
   protected readonly touchNotice = this.screenInput.notice;
   private readonly frameSaving = new ScreenPageSaveFrame({
     phase: this.phase,
@@ -160,7 +164,7 @@ export class ScreenPage {
   readonly fit = input(false);
   /** The bottom keys are put away: the screen area grows down to the bottom edge (animated, none with reduced motion). */
   readonly grow = input(false);
-  private readonly cornerKeys = inject(PC_KEYS_DESIGN) === 'corner';
+  protected readonly cornerKeys = inject(PC_KEYS_DESIGN) === 'corner';
   /** With the corner arrow the area always takes the free height: open, the keys only take their own row from it. */
   protected readonly fills = computed(
     () => this.grow() || (this.cornerKeys && this.warm() && this.active() && !this.fit()),

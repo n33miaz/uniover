@@ -2287,20 +2287,20 @@ describe('Tela do PC (página)', () => {
       expect(root.querySelector('.monitors')).toBeNull();
     });
 
-    it('the mouse key turns the touchpad on, tints the image and turns it off again', async () => {
+    it('the mouse key turns the touchpad on, tints the whole frame and turns it off again', async () => {
       const { fixture, root } = await touching();
       const key = mouseKey(root);
-      const view = root.querySelector('.view')!;
+      const frame = root.querySelector('.frame')!;
       expect(key.getAttribute('aria-pressed')).toBe('false');
-      expect(view.classList).not.toContain('pad');
+      expect(frame.classList).not.toContain('touchpad');
       key.click();
       fixture.detectChanges();
       expect(key.getAttribute('aria-pressed')).toBe('true');
-      expect(view.classList).toContain('pad');
+      expect(frame.classList).toContain('touchpad');
       key.click();
       fixture.detectChanges();
       expect(key.getAttribute('aria-pressed')).toBe('false');
-      expect(view.classList).not.toContain('pad');
+      expect(frame.classList).not.toContain('touchpad');
     });
 
     it('does nothing when the PC does not declare the touch (the screen is only for viewing)', async () => {

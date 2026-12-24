@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, screenshot, test } from '../fixtures';
 import { afterFrames, settle, smallTargets } from '../screens/screen-helpers';
@@ -73,18 +73,71 @@ async function setKeys(page: Page, shown: boolean): Promise<void> {
 const noSideScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-/** What the two tabs have in common: the place and the corner of the area, and the place of the bar under it. */
-const shape = (page: Page, tab: Tab) =>
-  page.evaluate((selector) => {
-    const area = document.querySelector(selector)!;
-    const box = area.getBoundingClientRect();
-    const bar = document.querySelector('app-pc-bottom-keys .pill')!.getBoundingClientRect();
-    return {
-      area: { x: box.x, width: box.width, top: box.top },
-      corner: getComputedStyle(area).borderRadius,
-      bar: { x: bar.x, width: bar.width, top: bar.top, height: bar.height },
-    };
-  }, AREA[tab]);
+/** Every element both tabs have. A new one enters with one line. */
+const COMMON = {
+  header: '.head',
+  back: '.head .back',
+  menu: '.head .bare',
+  name: '.head .title',
+  state: '.head .status',
+  power: '.head .power',
+  switcher: '.seg',
+  'switcher mouse': '.seg a:first-child',
+  'switcher screen': '.seg a:last-child',
+  frame: `${AREA.mouse}, ${AREA.screen}`,
+  'row of keys': 'app-pc-bottom-keys',
+  bar: 'app-pc-bottom-keys .pill',
+  arrow: 'app-pc-bottom-keys .toggle',
+  keyboard: 'app-pc-bottom-keys [data-key="keyboard"]',
+  shortcuts: 'app-pc-bottom-keys [data-key="shortcuts"]',
+  media: 'app-pc-bottom-keys [data-key="media"]',
+  clipboard: 'app-pc-bottom-keys [data-key="clipboard"]',
+  'live text': '.echo',
+} as const;
+type Common = keyof typeof COMMON;
+/** While typing the Mouse trades the row of keys for its action bar, which the Screen does not have. */
+const NOT_WHILE_TYPING: readonly Common[] = [
+  'frame',
+  'row of keys',
+  'bar',
+  'arrow',
+  'keyboard',
+  'shortcuts',
+  'media',
+  'clipboard',
+];
+const SIDES = ['x', 'y', 'width', 'height'] as const;
+type Boxes = Partial<Record<Common, Record<(typeof SIDES)[number], number>>>;
+
+/** The box of every common element on show. */
+const commonBoxes = (page: Page): Promise<Boxes> =>
+  page.evaluate((list) => {
+    const found: Record<string, { x: number; y: number; width: number; height: number }> = {};
+    for (const [name, selector] of Object.entries(list)) {
+      const shown = [...document.querySelectorAll(selector)].filter(
+        (element) => element.getClientRects().length > 0,
+      );
+      if (shown.length > 1) throw new Error(`${name}: ${shown.length} elements on show`);
+      if (shown.length === 0) continue;
+      const { x, y, width, height } = shown[0].getBoundingClientRect();
+      found[name] = { x, y, width, height };
+    }
+    return found;
+  }, COMMON);
+
+/** Fails, naming the element and the side, where the two tabs are more than 1 px apart. */
+function expectSameBoxes(mouse: Boxes, screen: Boxes, names: readonly Common[]): void {
+  const apart: string[] = [];
+  for (const name of names) {
+    const [left, right] = [mouse[name], screen[name]];
+    if (!left || !right) apart.push(`${name}: mouse ${!!left}, screen ${!!right}`);
+    else
+      for (const side of SIDES)
+        if (Math.abs(left[side] - right[side]) > 1)
+          apart.push(`${name} ${side}: mouse ${left[side]}, screen ${right[side]}`);
+  }
+  expect(apart).toEqual([]);
+}
 
 for (const { width, height } of SIZES) {
   for (const colorScheme of SCHEMES) {
@@ -93,25 +146,166 @@ for (const { width, height } of SIZES) {
     }, info) => {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-      const seen: Partial<Record<Tab, unknown>> = {};
+      const corners: string[] = [];
       for (const tab of ['mouse', 'screen'] as const) {
         await open(page, tab);
         await setKeys(page, true);
-        const shown = await shape(page, tab);
+        const { frame, bar } = await commonBoxes(page);
         // The bar is exactly as wide as the area above it.
-        expect(shown.bar.x).toBeCloseTo(shown.area.x, 1);
-        expect(shown.bar.width).toBeCloseTo(shown.area.width, 1);
+        expect(bar!.x).toBeCloseTo(frame!.x, 1);
+        expect(bar!.width).toBeCloseTo(frame!.width, 1);
         await screenshot(
           page,
           join(SHOTS, `frame-${info.project.name}-${width}-${colorScheme}-${tab}.png`),
         );
+        corners.push(
+          await page.locator(AREA[tab]).evaluate((area) => getComputedStyle(area).borderRadius),
+        );
         await setKeys(page, false);
-        seen[tab] = { shown, closed: await shape(page, tab) };
         expect(await noSideScroll(page)).toBe(true);
       }
-      expect(seen.screen).toEqual(seen.mouse);
+      expect(corners[1]).toBe(corners[0]);
     });
   }
+}
+
+for (const { width, height } of SIZES) {
+  for (const state of ['open', 'closed', 'typing'] as const) {
+    test(`every common element has the same box in both tabs at ${width}x${height} (keys ${state})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const seen: Boxes[] = [];
+      for (const tab of ['mouse', 'screen'] as const) {
+        await open(page, tab);
+        await setKeys(page, state !== 'closed');
+        if (state === 'typing') {
+          await page.locator(COMMON.keyboard).click();
+          await page.keyboard.type('Bom dia');
+          await expect(page.locator('.echo-line')).toHaveText('Bom dia');
+          await afterFrames(page, 3);
+        }
+        seen.push(await commonBoxes(page));
+      }
+      const names = (Object.keys(COMMON) as Common[]).filter((name) =>
+        state === 'typing' ? !NOT_WHILE_TYPING.includes(name) : name !== 'live text',
+      );
+      expectSameBoxes(seen[0], seen[1], names);
+    });
+  }
+}
+
+type Spot = [number, number];
+
+/** The green the touchpad puts over black, `strength` in %. */
+const greenOnBlack = (page: Page, strength: number) =>
+  page.evaluate((part) => {
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--a-ok)';
+    document.body.append(probe);
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    canvas.fillStyle = getComputedStyle(probe).color;
+    probe.remove();
+    canvas.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = canvas.getImageData(0, 0, 1, 1).data;
+    return [red, green, blue].map((value) => (value * part) / 100);
+  }, strength);
+
+/** How far the worst of the points is from the colour, in the 0 to 255 of one channel. */
+async function worstOff(page: Page, info: TestInfo, points: Spot[], colour: number[]) {
+  const seen = await sampleColors(page, await shoot(page, info), points);
+  return Math.max(
+    ...seen.map((pixel) => Math.max(...colour.map((want, at) => Math.abs(pixel[at] - want)))),
+  );
+}
+
+/** Spots on the black of the frame: along its sides and as deep in its corners as the rounded border lets, none on the image or a key. */
+const blackSpots = (page: Page): Promise<Spot[]> =>
+  page.evaluate(() => {
+    const box = (selector: string) =>
+      document.querySelector(`app-pc-screen-page ${selector}`)!.getBoundingClientRect();
+    const frame = box('.frame');
+    const taken = ['canvas', '.corner'].map(box);
+    const arrow = document.querySelector('app-pc-bottom-keys .toggle')?.getBoundingClientRect();
+    if (arrow) taken.push(arrow);
+    const deep = 11;
+    const spots: [number, number][] = [];
+    for (let step = 0; step <= 12; step++) {
+      const x = frame.x + deep + ((frame.width - 2 * deep) * step) / 12;
+      const y = frame.y + deep + ((frame.height - 2 * deep) * step) / 12;
+      spots.push([x, frame.y + deep], [x, frame.bottom - deep], [x, frame.y + frame.height / 2]);
+      spots.push([frame.x + deep, y], [frame.right - deep, y], [frame.x + frame.width / 2, y]);
+    }
+    return spots.filter(([x, y]) =>
+      taken.every(
+        (part) =>
+          x < part.left - 3 || x > part.right + 3 || y < part.top - 3 || y > part.bottom + 3,
+      ),
+    );
+  });
+
+for (const { name, width, height, full } of [
+  { name: 'portrait', width: 360, height: 740, full: false },
+  { name: 'sideways', width: 740, height: 360, full: false },
+  { name: 'full screen', width: 412, height: 915, full: true },
+]) {
+  test(`the touchpad colour fills the whole frame of the screen (${name})`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, 'screen');
+    if (full) {
+      await page.getByRole('button', { name: 'Mais opções' }).click();
+      await page.getByRole('button', { name: 'Tela cheia' }).click();
+      await expect(page.locator('app-pc-screen-page .shell')).toHaveClass(/full/);
+      await settle(page);
+    }
+    await afterFrames(page, 3);
+    const mouse = page.locator('app-pc-screen-page .corner .mouse');
+    await mouse.click();
+    await expect(mouse).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.move(1, 1);
+    const green = await greenOnBlack(page, 18);
+
+    const check = async (what: string, colour = green) => {
+      await afterFrames(page, 3);
+      const spots = await blackSpots(page);
+      expect(spots.length, what).toBeGreaterThan(8);
+      expect(await worstOff(page, info, spots, colour), what).toBeLessThanOrEqual(3);
+    };
+    await check('at rest');
+
+    // The small key is over the colour: its own green is whole.
+    const key = (await mouse.boundingBox())!;
+    const own = await greenOnBlack(page, 100);
+    const rim: Spot[] = [[key.x + 4, key.y + key.height / 2]];
+    expect(await worstOff(page, info, rim, own), 'the key').toBeLessThanOrEqual(3);
+
+    // A finger on the empty part still moves the image: the colour takes no touch, and stays where it was.
+    const image = page.locator('app-pc-screen-page canvas');
+    const home = (await image.boundingBox())!;
+    const spots = await blackSpots(page);
+    const [x, y] = spots[Math.floor(spots.length / 2)];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 30, y + 30, { steps: 4 });
+    await page.mouse.up();
+    await afterFrames(page, 3);
+    expect((await image.boundingBox())!.x).toBeGreaterThan(home.x + 20);
+    await check('with the image moved');
+
+    // A held touch on the image: the same area, stronger.
+    const now = (await image.boundingBox())!;
+    await page.mouse.move(now.x + now.width / 2, now.y + now.height / 2);
+    await page.mouse.down();
+    await expect(page.locator(AREA.screen)).toHaveClass(/holding/);
+    await check('held', await greenOnBlack(page, 32));
+    await page.mouse.up();
+    await expect(page.locator(AREA.screen)).not.toHaveClass(/holding/);
+    await check('let go');
+  });
 }
 
 for (const { width, height } of [SIZES[0], SIZES[2]]) {
@@ -236,7 +430,8 @@ for (const { width, height, keyboard } of SIZES) {
         const beside = (await page.locator('app-pc-bottom-keys.side').count()) > 0;
         if (!beside) {
           expect(row.bottom).toBeLessThanOrEqual(bar.y + 0.5);
-          expect(bar.y - row.bottom).toBeLessThanOrEqual(24);
+          // On the screen the text keeps the height it has on the Mouse, whose bar is taller by one row of keys.
+          expect(bar.y - row.bottom).toBeLessThanOrEqual(tab === 'mouse' ? 24 : 64);
         } else expect(row.right).toBeLessThanOrEqual(bar.x);
         expect(bar.bottom).toBeLessThanOrEqual(visibleBottom + 0.5);
         const middle = { x: letter.right - 2, y: (letter.top + letter.bottom) / 2 };

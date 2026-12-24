@@ -1,12 +1,32 @@
 /*
  * The frame Mouse and Screen share: the touch area and the image have the same corner, so nothing moves or changes shape
- * between the two tabs. The sides and the width need no number: the frame and the bottom bar both take the full column.
+ * between the two tabs, and what they share takes its place from here. The sides and the width need no number: the frame
+ * and the bottom bar both take the full column.
  */
 :host {
   --pc-frame-radius: 24px;
   /* The space above the frame, and between the parts under it. */
   --pc-frame-gap: var(--space-2);
+  /* The open row of the bottom keys with the space above it (pc-bottom-keys-corner.css). */
+  --pc-keys-room: calc(62px + var(--space-1));
+  /* Where the typed text ends, from the bottom of the column: one gap above the two rows of the action bar. */
+  --pc-live-room: calc(2 * var(--key) + var(--space-1) + var(--pc-frame-gap));
 }
 .pc-frame {
   border-radius: var(--pc-frame-radius);
+}
+/* A held touch. The outline grows and the area keeps its size, so its colour reaches the border from the first frame. */
+.pc-frame.holding {
+  /* Fits in the space around the area on every side, so no neighbour cuts it. */
+  box-shadow: 0 0 0 var(--space-1) var(--a-accent-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pc-frame.holding {
+    animation: pad-grab var(--dur-base) var(--ease-out);
+  }
+}
+@keyframes pad-grab {
+  from {
+    box-shadow: 0 0 0 0 var(--a-accent-soft);
+  }
 }

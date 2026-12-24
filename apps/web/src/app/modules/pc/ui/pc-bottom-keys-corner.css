@@ -6,26 +6,24 @@
 :host(.corner) {
   --pc-slide-ms: 420ms;
   --pc-glide: cubic-bezier(0.32, 0.72, 0, 1);
-  /* The page takes this and one gap back when the keys are away: here the host itself already has no height. */
-  --pc-arrow-h: 0px;
+  /*
+   * With the keys away the page takes this and one gap back: nothing in all, because here the host has no height and the
+   * area above already runs over the gap in both tabs.
+   */
+  --pc-arrow-h: calc(-1 * var(--space-2));
   --pc-row: 62px;
-  /* The arrow's left side with the row open, and the arrow's room. The row is as wide as the frame above it. */
-  --pc-open-x: 8px;
-  --pc-lead: 39px;
-  display: block;
-  height: var(--pc-row);
-}
-/* Mouse: the keys stand exactly where the loading shapes were, so the arrow stands closer to the side. */
-:host(.corner:not(.collapsible)) {
+  /*
+   * The arrow's left side with the row open, and the arrow's room: the same in both tabs. The keys stand where the loading
+   * shapes were, so the arrow stands close to the side. The row is as wide as the frame above it.
+   */
   --pc-open-x: -10px;
   --pc-lead: 19px;
+  display: block;
+  /* The row and the space between it and the frame (`--pc-keys-room` in pc-frame.css). */
   height: calc(var(--pc-row) + var(--space-1));
 }
 @media (max-width: 380px) {
   :host(.corner) {
-    --pc-lead: 49px;
-  }
-  :host(.corner:not(.collapsible)) {
     --pc-lead: 27px;
   }
 }
