@@ -1,17 +1,24 @@
 import { type Signal, effect, untracked } from '@angular/core';
 import type { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import {
+  EXTEND_MS,
+  EXTEND_RETRY_MS,
+  EXTEND_TRIES,
+  LIMIT_MARGIN_MS,
   RENEW_RETRY_MS,
   RENEW_SWAP_LIMIT_MS,
   RENEW_TOUCH_WAITS,
   RENEW_TOUCH_WAIT_MS,
+  SESSION_LIMIT_MS,
   TAP_RESEND_LIMIT_MS,
   type ScreenConnectionState,
   type ScreenLink,
   type ScreenPhase,
 } from '../data/screen-connection-state';
+import { extensionFailure } from '../data/screen-extension';
 import {
   type ScreenFailureCause,
+  offerFailureCause,
   retryableScreenFailure,
   screenFailureCode,
 } from '../data/screen-failure';
@@ -31,6 +38,8 @@ export interface ScreenLinkSources {
   >;
   readonly background: Pick<ScreenPageBackground, 'pauseIfHidden'>;
   readonly lockedRetry: Pick<ScreenPageLockedRetry, 'cancel'>;
+  /** Asks the server for more time for an open session; resolves with how long it is good for (ms). */
+  readonly requestExtension: (sessionId: string, parentSessionId: string) => Promise<number>;
   readonly telemetry: Pick<ClientTelemetry, 'record'>;
   /** `null` where the browser has no WebRTC. */
   readonly factory: (() => RTCPeerConnection) | null;
@@ -163,7 +172,71 @@ export class ScreenPageLink {
     if (again) reconnection.planQuiet();
   }
 
-  /** Fim normal da sessão de tela (90 s): abre outra por trás desta, que só fecha depois de a nova pintar. */
+  /** The server confirmed the session for `goodFor` ms from now: the page asks for more time well before the end. */
+  confirmed(link: ScreenLink, goodFor = SESSION_LIMIT_MS): void {
+    clearTimeout(link.renew);
+    clearTimeout(link.limit);
+    link.nearLimit = false;
+    link.notExtended = 0;
+    link.renew = setTimeout(() => void this.extend(link), Math.min(EXTEND_MS, goodFor / 2));
+    link.limit = setTimeout(() => this.closeToLimit(link), goodFor - LIMIT_MARGIN_MS);
+  }
+
+  /**
+   * Asks for more time for the session in use: the connection, the image and a finger on it stay as they are. While the server
+   * or the PC is away it asks again inside the time that is left, and nothing is shown.
+   */
+  private async extend(link: ScreenLink): Promise<void> {
+    if (!this.inUse(link) || link.sessionId === null) return;
+    try {
+      const goodFor = await this.sources.requestExtension(link.sessionId, link.parentSessionId);
+      if (this.inUse(link)) this.confirmed(link, goodFor);
+    } catch (error) {
+      if (!this.inUse(link)) return;
+      switch (extensionFailure(error)) {
+        case 'refused': {
+          const cause = offerFailureCause(error);
+          this.fail(link, retryableScreenFailure(cause) ? 'access-lost' : cause, 'cloud');
+          break;
+        }
+        case 'retry':
+          link.notExtended = 0;
+          this.askAgain(link);
+          break;
+        case 'unsupported':
+          link.notExtended = (link.notExtended ?? 0) + 1;
+          if (link.notExtended < EXTEND_TRIES) {
+            this.askAgain(link);
+            break;
+          }
+          link.offerOnly = true;
+          if (link.nearLimit) this.renew(link);
+      }
+    }
+  }
+
+  private askAgain(link: ScreenLink): void {
+    link.renew = setTimeout(() => void this.extend(link), EXTEND_RETRY_MS);
+  }
+
+  private closeToLimit(link: ScreenLink): void {
+    if (!this.inUse(link)) return;
+    link.nearLimit = true;
+    if (link.offerOnly) this.renew(link);
+    // The PC ends a session nobody confirmed again without a word: the page counts the same time.
+    else link.limit = setTimeout(() => this.unconfirmed(link), LIMIT_MARGIN_MS);
+  }
+
+  private unconfirmed(link: ScreenLink): void {
+    if (!link.offerOnly) this.lost(link, 'channel-closed');
+  }
+
+  /** The session on show, not one the PC ended or that another replaced. */
+  private inUse(link: ScreenLink): boolean {
+    return this.sources.state.link === link && !link.ended;
+  }
+
+  /** Fim normal da sessão de tela (90 s) onde ela não pode ser estendida: abre outra por trás desta, que só fecha depois de a nova pintar. */
   renew(link: ScreenLink): void {
     const { state, background, canOpen, renewing, touching } = this.sources;
     if (state.link !== link || link.ended || state.standby) return;

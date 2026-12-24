@@ -402,8 +402,8 @@ public sealed class PcRtcSessionsEdgeTests
 
         var result = sessions.Restore(claimed);
 
-        result.Should().Be(new PcRtcRestore(PcRtcRestoreOutcome.Restored, claimed));
-        sessions.Get(claimed.Id, Alice, negotiating: false).Should().Be(claimed);
+        result.Should().Be(new PcRtcRestore(PcRtcRestoreOutcome.Restored, claimed with { Restored = true }));
+        sessions.Get(claimed.Id, Alice, negotiating: false).Should().Be(claimed with { Restored = true });
     }
 
     [Fact]

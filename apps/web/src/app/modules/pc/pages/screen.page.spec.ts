@@ -22,11 +22,14 @@ import {
   START_TIMEOUT_MS,
 } from '../data/screen-connection-state';
 import { PcScreenAccess } from '../data/screen-access';
+import { ScreenExtension } from '../data/screen-extension';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { LONG_PRESS_MS } from '../input/pad-gesture';
 import { createFakePcStore } from '../pc-test-kit';
 import { SENTINEL } from '../ui/live-keyboard';
 import { ScreenPage } from './screen.page';
+
+const OLD_SERVER = new HttpErrorResponse({ status: 404 });
 
 class FakeChannel extends EventTarget {
   readonly send = vi.fn<(message: string) => void>();
@@ -184,6 +187,8 @@ function setup({
       { provide: DirectChannel, useValue: direct },
       { provide: PcStore, useValue: store },
       { provide: DirectSignaling, useValue: signaling },
+      // A server from before the extension: the session is renewed with a new offer.
+      { provide: ScreenExtension, useValue: { extend: async () => Promise.reject(OLD_SERVER) } },
       { provide: PC_RTC_FACTORY, useValue: createPeer },
       { provide: AccountScope, useValue: { id: accountId } },
       guest
@@ -3480,10 +3485,10 @@ describe('Tela do PC (página)', () => {
       expect(harness.root.querySelector('.loading')).toBeNull();
     });
 
-    it.each<[string, (h: Awaited<ReturnType<typeof warmLive>>) => void]>([
+    it.each<[string, (h: Awaited<ReturnType<typeof warmLive>>) => unknown]>([
       ['the session drops', (h) => h.peer.channel.dispatchEvent(new Event('close'))],
       ['the direct channel is renewed', (h) => h.parent.set('sessao-pc-2')],
-      ['the renewal is due', () => vi.advanceTimersByTime(RENEW_MS)],
+      ['the renewal is due', () => vi.advanceTimersByTimeAsync(RENEW_MS)],
     ])(
       'in the background, when %s the session closes without a failure and reopens on return',
       async (_name, end) => {
@@ -3496,7 +3501,7 @@ describe('Tela do PC (página)', () => {
         document.dispatchEvent(new Event('visibilitychange'));
         expect(harness.peer.close).not.toHaveBeenCalled();
 
-        end(harness);
+        await end(harness);
         harness.fixture.detectChanges();
         await flush(60);
         expect(harness.peer.close).toHaveBeenCalledOnce();

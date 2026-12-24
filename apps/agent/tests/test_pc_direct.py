@@ -49,7 +49,11 @@ from uniover_agent.ports import (
     PeerCallbacks,
 )
 from uniover_agent.ports.pc_devices import ApprovalScope
-from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS, ScreenPeer
+from uniover_agent.ports.pc_direct import (
+    SCREEN_MAX_LIFETIME_SECONDS,
+    SCREEN_PROCESS_MAX_SECONDS,
+    ScreenPeer,
+)
 
 from .support import AGENT_ID, FakeAudio, dump, envelope
 
@@ -2569,7 +2573,8 @@ class FakeScreenPeer:
         viewing: object = None,
     ) -> str:
         assert (sdp, token, ttl_seconds) == (SDP, TOKEN, 30)
-        assert lifetime_seconds == SCREEN_MAX_LIFETIME_SECONDS
+        # O processo vive até o fim do canal de controle; o agente conta cada período.
+        assert SCREEN_MAX_LIFETIME_SECONDS < lifetime_seconds <= SCREEN_PROCESS_MAX_SECONDS
         self.started.set()
         await self.accepted.wait()
         return "SCREEN-ANSWER"

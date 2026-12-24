@@ -100,21 +100,18 @@ async def test_measurement_requires_live_authenticated_parent_and_same_device(
     assert screen.offers == []
 
 
-@pytest.mark.parametrize("close_trigger", ["screen", "parent", "api"])
+@pytest.mark.parametrize("close_trigger", ["screen", "parent"])
 async def test_measurement_is_a_second_peer_and_follows_parent_lifetime(
     measurement: tuple[Lab, FakeScreen], close_trigger: str
 ) -> None:
     lab, screen = measurement
     parent = await lab.open_authenticated(device_id=_DEVICE, clock=False)
     assert await offer(lab) == "ANSWER-SCREEN"
-    assert screen.offers == [("OFFER-SCREEN", "TOKEN-SCREEN", 15, 90)]
+    assert [offered[:3] for offered in screen.offers] == [("OFFER-SCREEN", "TOKEN-SCREEN", 15)]
     assert lab.peer is parent and lab.service.authenticated
     with pytest.raises(DirectRefused):
         await offer(lab)
-    if close_trigger == "api":
-        lab.service.api_disconnected()
-    else:
-        await lab.service.close(SESSION if close_trigger == "parent" else _SCREEN)
+    await lab.service.close(SESSION if close_trigger == "parent" else _SCREEN)
     assert screen.stopped.is_set()
     assert lab.service.authenticated == (close_trigger != "parent")
 

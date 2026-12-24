@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/pc.rtc.extend.v1.schema.json",
+  "title": "pc.rtc.extend.v1",
+  "description": "API para agente: a sessão de tela aberta (`sessionId`, escopo `screen`) segue por mais um período, sem oferta nova. A API só a manda depois de conferir de novo, com as regras da oferta, a permissão da pessoa, a sessão de login, o aparelho e o canal de controle (`parentSessionId`). `maxLifetimeSeconds` conta a partir do envio e substitui o prazo de antes: sem outra confirmação a sessão termina no fim dele. O agente só estende a tela que tem aberta agora, ligada a esse canal de controle e a esse aparelho, ainda aprovado, e que o dono não parou; senão recusa sem mexer nela. Responde com command.result.v1. Um agente anterior a esta mensagem responde `invalid_message`, e o app renova por uma oferta nova.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "deviceId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "pc.rtc.extend.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "oneOf": [
+        {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deviceId": {
+      "$ref": "../envelope.schema.json#/$defs/deviceId"
+    },
+    "deviceName": {
+      "$ref": "../envelope.schema.json#/$defs/deviceName"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sessionId",
+        "parentSessionId",
+        "maxLifetimeSeconds"
+      ],
+      "properties": {
+        "sessionId": {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "parentSessionId": {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        "maxLifetimeSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 90
+        }
+      }
+    }
+  }
+}

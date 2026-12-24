@@ -54,6 +54,7 @@ from .pc_rtc_answer_v1 import PcRtcAnswerV1Message
 from .pc_rtc_candidate_v1 import PcRtcCandidateV1Message
 from .pc_rtc_close_v1 import PcRtcCloseV1Message
 from .pc_rtc_closed_v1 import PcRtcClosedV1Message
+from .pc_rtc_extend_v1 import PcRtcExtendV1Message
 from .pc_rtc_offer_v1 import PcRtcOfferV1Message
 from .pc_rtc_reconcile_v1 import PcRtcReconcileV1Message
 from .pc_rtc_reconciled_v1 import PcRtcReconciledV1Message
@@ -152,6 +153,7 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "pc.rtc.candidate.v1": PcRtcCandidateV1Message,
     "pc.rtc.close.v1": PcRtcCloseV1Message,
     "pc.rtc.closed.v1": PcRtcClosedV1Message,
+    "pc.rtc.extend.v1": PcRtcExtendV1Message,
     "pc.rtc.offer.v1": PcRtcOfferV1Message,
     "pc.rtc.reconcile.v1": PcRtcReconcileV1Message,
     "pc.rtc.reconciled.v1": PcRtcReconciledV1Message,

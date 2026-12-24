@@ -38,6 +38,7 @@ import {
 import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
+import { ScreenExtension } from '../data/screen-extension';
 import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
 import { PcScreenTipsSeen } from '../data/screen-tips-seen';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
@@ -279,6 +280,7 @@ export class ScreenPage {
   private readonly accountId = inject(AccountScope).id;
   private readonly probeLease = inject(PcScreenProbeLease);
   private readonly signaling = inject(DirectSignaling);
+  private readonly extension = inject(ScreenExtension);
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly doc = inject(DOCUMENT);
   private readonly prefs = inject(PcPrefs);
@@ -482,7 +484,7 @@ export class ScreenPage {
     paint: (link, frame, view) => this.picture.paint(link, frame, view),
     lost: (link, cause) => this.linkLife.lost(link, cause),
     fail: (link, cause, transport) => this.linkLife.fail(link, cause, transport),
-    renew: (link) => this.linkLife.renew(link),
+    accepted: (link) => this.linkLife.confirmed(link),
     stopped: () => this.finish('stopped'),
   });
   /** Renews the open session, follows the direct channel under it and decides what each drop means. */
@@ -492,6 +494,7 @@ export class ScreenPage {
     reconnection: this.reconnection,
     background: this.background,
     lockedRetry: this.lockedRetry,
+    requestExtension: (sessionId, parent) => this.extension.extend(sessionId, parent),
     telemetry: this.telemetry,
     factory: this.factory,
     parentSessionId: this.direct.pcSessionId,

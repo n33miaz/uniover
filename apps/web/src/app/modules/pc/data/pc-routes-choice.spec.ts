@@ -9,6 +9,7 @@ import { PcHttp } from '../../../core/direct/pc-http';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { PcApi } from './pc-api';
+import { ScreenExtension } from './screen-extension';
 
 type PcRoute = Extract<keyof paths, `/api/v1/pc/${string}`>;
 
@@ -31,6 +32,8 @@ const CALLERS: Record<PcRoute, () => unknown> = {
   '/api/v1/pc/rtc/offer': () => http().offer({}, true).subscribe(),
   '/api/v1/pc/rtc/{sessionId}/candidates': () => session('candidates'),
   '/api/v1/pc/rtc/{sessionId}/close': () => session('close'),
+  '/api/v1/pc/rtc/{sessionId}/extend': () =>
+    TestBed.inject(ScreenExtension).extend('s1', 'control'),
   '/api/v1/pc/rtc/{sessionId}/usage': () => session('usage'),
   '/api/v1/pc/status': () => TestBed.inject(PcAvailability).refresh(),
   '/api/v1/pc/text': () => api().text('text'),

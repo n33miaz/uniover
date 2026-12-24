@@ -145,6 +145,9 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>pc.rtc.closed.v1</c>.</summary>
     public const string PcRtcClosedV1 = "pc.rtc.closed.v1";
 
+    /// <summary>Tipo de mensagem <c>pc.rtc.extend.v1</c>.</summary>
+    public const string PcRtcExtendV1 = "pc.rtc.extend.v1";
+
     /// <summary>Tipo de mensagem <c>pc.rtc.offer.v1</c>.</summary>
     public const string PcRtcOfferV1 = "pc.rtc.offer.v1";
 
@@ -338,6 +341,7 @@ public static class AgentMessageTypes
         PcRtcCandidateV1,
         PcRtcCloseV1,
         PcRtcClosedV1,
+        PcRtcExtendV1,
         PcRtcOfferV1,
         PcRtcReconcileV1,
         PcRtcReconciledV1,

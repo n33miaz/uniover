@@ -190,6 +190,7 @@ export const API_ROUTES: readonly string[] = [
   'pc/power',
   'pc/rtc/:id/candidates',
   'pc/rtc/:id/close',
+  'pc/rtc/:id/extend',
   'pc/rtc/:id/usage',
   'pc/rtc/offer',
   'pc/status',

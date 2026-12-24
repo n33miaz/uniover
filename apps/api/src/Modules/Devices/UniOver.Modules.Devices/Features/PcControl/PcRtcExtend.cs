@@ -1,0 +1,126 @@
+using Microsoft.AspNetCore.Http;
+using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Features.RemoteCare;
+using UniOver.Modules.Devices.Security;
+
+namespace UniOver.Modules.Devices.Features.PcControl;
+
+/// <summary>O pedido para a tela aberta seguir por mais um período: o canal de controle a que ela está ligada.</summary>
+internal sealed record PcRtcExtendRequest(Guid? ParentSessionId = null);
+
+/// <summary>Por quantos segundos, a contar do pedido, a tela vale sem outra confirmação.</summary>
+internal sealed record PcRtcExtendResponse(int ExpiresInSeconds);
+
+/// <summary>
+/// A tela aberta segue por mais um período sem oferta nova: o par, o processo no PC e a imagem são os mesmos. Cada período pede as MESMAS
+/// conferências da oferta (a flag, a permissão, a sessão de login, o PC, o aparelho e o canal de controle), e só depois delas o agente
+/// recebe o prazo novo. Sem a confirmação a tela termina no prazo que já tinha.
+/// </summary>
+internal sealed partial class PcRtcHandler
+{
+    /// <summary>O agente só confere e troca um prazo: a resposta é imediata, e o app tenta de novo dentro do tempo que resta.</summary>
+    public static readonly TimeSpan ExtendTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>O código com que um agente anterior a <c>pc.rtc.extend.v1</c> recusa a mensagem que não conhece.</summary>
+    public const string UnknownMessageCode = "invalid_message";
+
+    public async Task<IResult> ExtendAsync(
+        Guid userId,
+        Guid? sessionFamily,
+        TimeSpan lifetime,
+        Guid sessionId,
+        Guid parentId,
+        ClientInfo client,
+        CancellationToken cancellationToken)
+    {
+        if (lifetime < MinLifetime)
+        {
+            return RemoteCareProblems.Unauthenticated();
+        }
+
+        if (await ScreenBlockAsync(userId, sessionFamily, PcRtcScopes.Screen, parentId, cancellationToken) is not null
+            || !await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken))
+        {
+            return PcProblems.DirectForbidden();
+        }
+
+        if (await resolver.ResolveAsync(userId, cancellationToken) is not { } target)
+        {
+            return PcProblems.Unavailable();
+        }
+
+        var origin = origins.Read();
+        var check = PcRtcOfferChecks.Check(target, PcRtcScopes.Screen, null, isScreen: true, origin, deviceStates.RefusalFor);
+        if (check.IsRefused)
+        {
+            return check.Problem!;
+        }
+
+        // Já no registro antes de o agente receber o prazo novo: uma revogação que chegue no meio a encontra e a fecha.
+        if (sessions.ScreenToExtend(sessionId, userId, target.AgentId, target.Slug, sessionFamily, parentId, out var adopted) is not { } session)
+        {
+            return PcProblems.DirectExpired();
+        }
+
+        var issuedAt = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+        var maxLifetime = MaxLifetimeSeconds(lifetime, isScreen: true);
+        var message = PcMessages.WithOrigin(
+            PcMessages.RtcExtend(sessionId, parentId, maxLifetime), target.Capabilities, origin, withOperation: false);
+        var confirmed = false;
+        try
+        {
+            var reply = await gateway.RequestAsync(target.Slug, message, ExtendTimeout, cancellationToken);
+            if (reply.IsFailure)
+            {
+                return PcProblems.FromGateway(reply.Error);
+            }
+
+            if (!reply.Value.Ok)
+            {
+                return ExtendRefused(reply.Value.Error?.Code);
+            }
+
+            confirmed = true;
+        }
+        finally
+        {
+            // A sessão que só o app declarou vale quando o agente confirma que é a dele; sem isso ela não fica no registro.
+            if (adopted && !confirmed)
+            {
+                sessions.TakeOwned(sessionId, userId);
+            }
+        }
+
+        // A permissão pode ter caído enquanto o agente respondia: a mesma regra de quando ele aceita uma oferta.
+        if (await PcRtcRights.StillValidAsync(
+                resolver, grants, tv, userId, PcRtcScopes.Screen, null, target.Slug, cancellationToken) != PcRtcScopes.Screen
+            || !sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime)))
+        {
+            await CloseWithoutRequestAsync(target.Slug, sessionId);
+            if (sessions.TakeOwned(sessionId, userId) is { } ended)
+            {
+                // Ainda no registro: a revogação não a tinha fechado, e o fim da visualização é gravado aqui.
+                audit.Add(PcRtcAudit.ClosedEvent(ended), client, agentId: ended.AgentId, userId: ended.UserId);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            return PcProblems.DirectForbidden();
+        }
+
+        return TypedResults.Ok(new PcRtcExtendResponse(maxLifetime));
+    }
+
+    /// <summary>
+    /// O que a recusa do agente diz ao app: ele não conhece a mensagem (409: o app renova por oferta), o aparelho não vale mais (403) ou
+    /// a tela que ele tem já não é esta (410). A tela aberta segue como estava, até o prazo dela.
+    /// </summary>
+    internal static IResult ExtendRefused(string? code)
+    {
+        if (string.Equals(code, UnknownMessageCode, StringComparison.Ordinal))
+        {
+            return PcProblems.DirectUnavailable();
+        }
+
+        return PcProblems.IsDeviceRefusal(code) ? PcProblems.DeviceRefused(code!) : PcProblems.DirectExpired();
+    }
+}

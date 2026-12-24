@@ -41,6 +41,17 @@ class ViewingState:
 
 
 @dataclass(slots=True)
+class ScreenLease:
+    """Até quando a sessão de tela vale: cada período pede uma confirmação nova da API."""
+
+    # No relógio monotônico do serviço.
+    deadline: float
+    # A chave que o aparelho provou ter na oferta (ver `peer_proof`): a aprovação é conferida de
+    # novo a cada período contra ela.
+    peer_key: str | None = None
+
+
+@dataclass(slots=True)
 class Session:
     id: str
     token: str

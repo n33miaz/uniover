@@ -17,6 +17,7 @@ from uniover_agent.core.pc.direct import (
 from uniover_agent.core.pc.direct_messages import (
     CANDIDATE_TYPE,
     CLOSE_TYPE,
+    EXTEND_TYPE,
     OFFER_TYPE,
     RECONCILED_TYPE,
     SCOPE_SCREEN,
@@ -144,6 +145,28 @@ def pc_rtc_handlers(
         )
         return CommandResult(command.id, ResultStatus.OK)
 
+    async def extend(command: Command) -> CommandResult:
+        body = command.body
+        try:
+            service.extend_screen(
+                str(body["sessionId"]),
+                text_of(body.get("parentSessionId")),
+                int(body["maxLifetimeSeconds"]),
+                device_id=command.device_id,
+                sent_at=command.sent_at,
+            )
+        except DirectRefused as refused:
+            _log.info(
+                "tela não estendida (sessão %s): código %s; motivo %s",
+                str(body["sessionId"])[:8],
+                refused.code,
+                refused.reason,
+            )
+            return CommandResult(
+                command.id, ResultStatus.REJECTED, "a tela não foi estendida", refused.code
+            )
+        return CommandResult(command.id, ResultStatus.OK)
+
     async def reconciled(command: Command) -> CommandResult:
         ids = command.body.get("sessionIds")
         for session_id in ids if isinstance(ids, list) else []:
@@ -154,5 +177,6 @@ def pc_rtc_handlers(
         OFFER_TYPE: offer,
         CANDIDATE_TYPE: candidate,
         CLOSE_TYPE: close,
+        EXTEND_TYPE: extend,
         RECONCILED_TYPE: reconciled,
     }

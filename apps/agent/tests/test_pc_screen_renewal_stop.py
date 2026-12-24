@@ -507,14 +507,17 @@ async def test_a_stop_asked_before_a_brief_api_drop_reaches_the_renewal(
     assert keeper.released == []
 
 
-async def test_losing_the_api_releases_the_held_stop_after_the_renewal_window(
+async def test_the_end_of_the_screen_during_an_api_drop_releases_the_held_stop(
     viewing_lab: tuple[Lab, list[FakeScreen], Keeper],
 ) -> None:
     lab, screens, keeper = viewing_lab
     await screen_offer(lab, "tela-1")
     lab.service.api_disconnected()
-    assert keeper.released == []
+    await asyncio.sleep(_RENEWAL + 0.2)
+    assert keeper.released == []  # a tela segue com o canal, e a parada do dono com ela
 
+    screens[0].stop()
+    await settle()
     await asyncio.sleep(_RENEWAL + 0.2)
     assert keeper.released == [viewing_of(screens[0]).id]
 

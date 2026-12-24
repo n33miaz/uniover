@@ -82,6 +82,7 @@ from uniover_agent.core.pc.devices import (
     DeviceDecision,
 )
 from uniover_agent.core.pc.direct_rate import Bucket, Rate
+from uniover_agent.core.pc.direct_session import ScreenLease
 from uniover_agent.core.pc.direct_session import Session as _Session
 from uniover_agent.core.pc.direct_session import ViewingState as _ScreenViewing
 from uniover_agent.core.pc.direct_session import keep_nothing as _keep_nothing
@@ -101,6 +102,7 @@ from uniover_agent.ports.pc_direct import (
     INPUT_CHANNEL,
     POINTER_CHANNEL,
     SCREEN_MAX_LIFETIME_SECONDS,
+    SCREEN_PROCESS_MAX_SECONDS,
     DirectPeerFactory,
     DirectUnavailable,
     PeerCallbacks,
@@ -130,6 +132,7 @@ KNOWN_SCOPES: Final = direct_messages.KNOWN_SCOPES
 OFFER_TYPE: Final = direct_messages.OFFER_TYPE
 CANDIDATE_TYPE: Final = direct_messages.CANDIDATE_TYPE
 CLOSE_TYPE: Final = direct_messages.CLOSE_TYPE
+EXTEND_TYPE: Final = direct_messages.EXTEND_TYPE
 RECONCILED_TYPE: Final = direct_messages.RECONCILED_TYPE
 RTC_TYPES: Final = direct_messages.RTC_TYPES
 RTC_SILENT_TYPES: Final = direct_messages.RTC_SILENT_TYPES
@@ -270,6 +273,8 @@ class PcDirectService:
         # O canal de controle ao qual a tela aberta está ligada; só depois de a tela responder à
         # oferta (antes disso, ou fechada, nenhum toque passa).
         self._screen_parent: str | None = None
+        # Até quando a tela aberta vale sem outra confirmação da API (`extend_screen` o troca).
+        self._screen_lease: ScreenLease | None = None
         self._screen_lifecycle = asyncio.Lock()
         self._screen_exit: asyncio.Task[None] | None = None
         self._screen_disconnects = 0
@@ -576,17 +581,79 @@ class PcDirectService:
             # prazo da renovação e o pedido de parar que guarda.
             peer = factory()
             viewing = self._screen_viewing(parent)
+            started = self._monotonic()
             screen = (session_id, peer)
             self._screen = screen
             lifetime = min(
                 lifetime_seconds or SCREEN_MAX_LIFETIME_SECONDS, SCREEN_MAX_LIFETIME_SECONDS
             )
+            # O processo pode viver o que resta do canal de controle: quem encerra cada período é o
+            # vigia do canal (`_watch`), e a extensão não precisa trocar de processo.
+            remaining = int(parent.lifetime - (started - parent.created))
+            process_lifetime = min(max(lifetime, remaining), SCREEN_PROCESS_MAX_SECONDS)
             answer = await self._negotiate_screen(
-                screen, sdp, token, ttl_seconds, lifetime, disconnects, viewing
+                screen, sdp, token, ttl_seconds, process_lifetime, disconnects, viewing
             )
+            self._screen_lease = ScreenLease(started + lifetime, proven_peer(sdp))
             self._screen_parent = parent_session_id
             self._spawn(self._watch_screen(screen))
             return answer
+
+    def extend_screen(
+        self,
+        session_id: str,
+        parent_session_id: str | None,
+        lifetime_seconds: int,
+        *,
+        device_id: str | None,
+        sent_at: str | None = None,
+    ) -> None:
+        """A API conferiu a permissão de novo: a tela aberta segue por mais um período.
+
+        O processo, o par e o que o PC segura ficam como estão; só o prazo muda, contado do envio da
+        confirmação. Vale para a tela aberta agora, deste canal de controle e deste aparelho, ainda
+        aprovado e que o dono não parou. A recusa não mexe nela, salvo a do aparelho que deixou de
+        ser aprovado, que a encerra."""
+        parent, lease = self._current, self._screen_lease
+        if (
+            self._screen is None
+            or self._screen[0] != session_id
+            or lease is None
+            or parent is None
+            or parent.id != parent_session_id
+            or self._screen_parent != parent_session_id
+            or device_id is None
+            or parent.device_id != device_id
+        ):
+            raise DirectRefused(REFUSED_CLOSED, "screen_mismatch")
+        if not self._screen_open_for(parent):
+            raise DirectRefused(REFUSED_CLOSED, "screen_stopped")
+        try:
+            self._require_approval(
+                parent.device_id, parent.device_name, ApprovalScope.SCREEN, lease.peer_key
+            )
+        except DirectRefused:
+            self._stop_screen(session_id)
+            self._spawn(self._notify_screen_closed(session_id, REASON_REVOKED))
+            raise
+        now = self._monotonic()
+        age = max(0.0, self._api_clock.age(sent_at) or 0.0)
+        period = min(lifetime_seconds, SCREEN_MAX_LIFETIME_SECONDS) - age
+        if period <= 0 or now >= lease.deadline:
+            raise DirectRefused(REFUSED_CLOSED, "extension_expired")
+        lease.deadline = now + period
+
+    def _end_expired_screen(self, now: float) -> None:
+        """O período da tela acabou sem outra confirmação da API: ela termina, o controle segue."""
+        screen, lease = self._screen, self._screen_lease
+        if screen is None or lease is None or now < lease.deadline:
+            return
+        self._stop_screen(screen[0])
+        self._spawn(self._notify_screen_closed(screen[0], REASON_LIFETIME))
+
+    async def _notify_screen_closed(self, session_id: str, reason: str) -> None:
+        with contextlib.suppress(Exception):
+            await self._notify_closed(session_id, reason, None)
 
     async def _negotiate_screen(  # noqa: PLR0913, PLR0917 - a oferta e o contexto da tela
         self,
@@ -758,9 +825,18 @@ class PcDirectService:
         device_name: str | None,
         scope: ApprovalScope = ApprovalScope.CONTROL,
     ) -> None:
+        self._require_approval(device_id, device_name, scope, proven_peer(sdp))
+
+    def _require_approval(
+        self,
+        device_id: str | None,
+        device_name: str | None,
+        scope: ApprovalScope,
+        peer_key: str | None,
+    ) -> None:
         if self._devices is None:
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_approvals_unavailable")
-        decision = self._devices.check_peer(device_id, device_name, scope, proven_peer(sdp))
+        decision = self._devices.check_peer(device_id, device_name, scope, peer_key)
         if decision is not DeviceDecision.APPROVED:
             raise DirectRefused(
                 {
@@ -801,14 +877,14 @@ class PcDirectService:
             reason = REASON_FAILED
         if self._screen is screen:
             self._stop_screen(session_id)
-            with contextlib.suppress(Exception):
-                await self._notify_closed(session_id, reason, None)
+            await self._notify_screen_closed(session_id, reason)
 
     def _stop_screen(self, session_id: str | None = None) -> None:
         screen = self._screen
         if screen is not None and (session_id is None or screen[0] == session_id):
             self._screen = None
             self._screen_parent = None
+            self._screen_lease = None
             session = self._current
             if session is not None and session.touch.held:
                 session.touch.held = False
@@ -860,9 +936,13 @@ class PcDirectService:
         O canal direto existe para não depender da nuvem, e uma queda curta (publicação, troca de
         rede) não deve derrubar um arrasto. A vida máxima do canal (o que resta do token de acesso)
         continua valendo; a revogação chega pela API e fecha na hora quando ela está de volta.
+
+        A tela aberta segue com ele, até o fim do período que a API já confirmou. A que ainda
+        negocia para: a resposta dela não teria como sair.
         """
         self._screen_disconnects += 1
-        self._stop_screen()
+        if self._screen_lease is None:
+            self._stop_screen()
         # Uma reconciliação em curso perdeu a conexão que a confirmaria: a próxima conexão a refaz.
         self._cancel_reconcile()
         session = self._current
@@ -1517,6 +1597,8 @@ class PcDirectService:
         while not session.closed:
             await asyncio.sleep(settings.tick_seconds)
             now = self._monotonic()
+            if self._current is session:
+                self._end_expired_screen(now)
             if now - session.created > session.lifetime:
                 await self._finish(session, REASON_LIFETIME)
                 return

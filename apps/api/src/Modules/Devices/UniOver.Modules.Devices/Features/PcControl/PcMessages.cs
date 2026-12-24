@@ -505,6 +505,18 @@ internal static class PcMessages
             Body = new PcRtcCloseV1Body { SessionId = sessionId, Reason = reason },
         }.ToJson()));
 
+    /// <summary>A tela aberta segue por mais <paramref name="maxLifetimeSeconds"/>, contados do envio, sem oferta nova.</summary>
+    public static OutboundMessage RtcExtend(Guid sessionId, Guid parentSessionId, int maxLifetimeSeconds) =>
+        Live(AgentMessageTypes.PcRtcExtendV1, BodyOf(new PcRtcExtendV1Message
+        {
+            Body = new PcRtcExtendV1Body
+            {
+                SessionId = sessionId,
+                ParentSessionId = parentSessionId,
+                MaxLifetimeSeconds = maxLifetimeSeconds,
+            },
+        }.ToJson()));
+
     /// <summary>A resposta a <c>pc.rtc.reconcile.v1</c>: a sessão foi reconhecida e conferida, e o canal segue aberto.</summary>
     public static OutboundMessage RtcReconciled(Guid sessionId) =>
         Live(AgentMessageTypes.PcRtcReconciledV1, BodyOf(new PcRtcReconciledV1Message

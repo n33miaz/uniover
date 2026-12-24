@@ -500,6 +500,132 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         (await ScreenTrailAsync(app)).Should().Be((1, 1, 1), "o único fechamento do controle é o pedido pelo teste");
     }
 
+    // ---- a tela aberta segue por mais um período ----
+
+    private static Task<HttpResponseMessage> ExtendAsync(TransportApp app, Guid screenId, Guid parentId, string? token = null) =>
+        PostAsync(app, $"{screenId}/extend", new { parentSessionId = parentId }, token);
+
+    private static async Task<JsonElement> AnswerExtendAsync(FakeAgent agent, string? refusal = null)
+    {
+        var command = (await agent.ReceiveAsync())!.Value;
+        command.GetProperty("type").GetString().Should().Be("pc.rtc.extend.v1");
+        var result = refusal is null
+            ? new JsonObject { ["ok"] = true }
+            : new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["code"] = refusal, ["message"] = "texto livre" } };
+        await agent.SendTextAsync(agent.Envelope("command.result.v1", result, command.GetProperty("id").GetGuid()));
+        return command;
+    }
+
+    [Fact]
+    public async Task AnOpenScreen_IsExtendedWithoutAnOffer_AndLeavesNoNewTrail()
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, offer) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+
+        for (var period = 0; period < 3; period++)
+        {
+            var posting = ExtendAsync(app, screenId, parentId);
+            var command = await AnswerExtendAsync(agent);
+            command.GetProperty("deviceId").GetString().Should().Be(offer.GetProperty("deviceId").GetString());
+            var body = command.GetProperty("body");
+            body.GetProperty("sessionId").GetGuid().Should().Be(screenId);
+            body.GetProperty("parentSessionId").GetGuid().Should().Be(parentId);
+            body.GetProperty("maxLifetimeSeconds").GetInt32().Should().Be(90);
+            using var response = await posting.WaitAsync(FakeAgent.Patience, Ct);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await DevicesApp.JsonAsync(response)).GetProperty("expiresInSeconds").GetInt32().Should().Be(90);
+        }
+
+        (await ScreenTrailAsync(app)).Should().Be((1, 0, 0));
+        await ExpectStillOpenAsync(app, agent, screenId);
+    }
+
+    [Theory]
+    [InlineData("invalid_message", HttpStatusCode.Conflict)]
+    [InlineData("rtc_closed", HttpStatusCode.Gone)]
+    [InlineData("device_denied", HttpStatusCode.Forbidden)]
+    public async Task ARefusedExtension_LeavesTheOpenScreenAsItWas(string code, HttpStatusCode status)
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+
+        var posting = ExtendAsync(app, screenId, parentId);
+        await AnswerExtendAsync(agent, code);
+        using var response = await posting.WaitAsync(FakeAgent.Patience, Ct);
+
+        response.StatusCode.Should().Be(status);
+        await ExpectStillOpenAsync(app, agent, screenId);
+    }
+
+    [Fact]
+    public async Task OnlyTheLoginThatOpenedTheScreen_ExtendsIt_AndOnlyOnItsOwnChannel()
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+        var anotherLogin = await app.App.LoginAsync();
+
+        using var other = await ExtendAsync(app, screenId, parentId, anotherLogin.AccessToken);
+        other.StatusCode.Should().Be(HttpStatusCode.Gone);
+        using var unknown = await ExtendAsync(app, Guid.CreateVersion7(), parentId);
+        unknown.StatusCode.Should().Be(HttpStatusCode.Gone);
+        using var elsewhere = await ExtendAsync(app, screenId, Guid.CreateVersion7());
+        elsewhere.StatusCode.Should().Be(HttpStatusCode.Gone);
+        using var invalid = await PostAsync(app, $"{screenId}/extend", new { });
+        invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Nenhum deles chegou ao agente: o próximo aviso é o fechamento pedido agora.
+        await ExpectStillOpenAsync(app, agent, screenId);
+    }
+
+    [Theory]
+    [InlineData("pc:screen")]
+    [InlineData("module:pc")]
+    public async Task WithoutThePermission_TheScreenIsNotExtended(string permission)
+    {
+        var gate = new GrantGate();
+        await using var app = await StartScreenAppAsync(gate);
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+
+        gate.Forced[permission] = false;
+        using var refused = await ExtendAsync(app, screenId, parentId);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task ThePermissionLostWhileTheAgentAnswers_EndsTheScreen()
+    {
+        var gate = new GrantGate();
+        await using var app = await StartScreenAppAsync(gate);
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+
+        var posting = ExtendAsync(app, screenId, parentId);
+        var command = (await agent.ReceiveAsync())!.Value;
+        gate.Forced["pc:screen"] = false;
+        await agent.SendTextAsync(agent.Envelope(
+            "command.result.v1", new JsonObject { ["ok"] = true }, command.GetProperty("id").GetGuid()));
+
+        using var refused = await posting.WaitAsync(FakeAgent.Patience, Ct);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await ExpectRevokedCloseAsync(agent, screenId);
+        (await ScreenTrailAsync(app)).Should().Be((1, 1, 0), "a visualização terminou, e a trilha diz quando");
+        await ExpectStillOpenAsync(app, agent, parentId);
+    }
+
     private static readonly string[] PcWithScreen = ["module:pc", "pc:screen"];
 
     [Fact]
