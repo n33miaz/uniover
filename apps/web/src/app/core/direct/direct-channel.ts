@@ -6,6 +6,7 @@ import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
 import {
+  DirectNotSent,
   directOpenCauseOf,
   failureFor,
   isDirectRevoked,
@@ -17,7 +18,6 @@ import {
 import { LinkCloser, OPEN_TIMEOUT_MS, createLink, opened, sendBye, type Link } from './direct-link';
 import {
   CHANNEL_LISTED_TYPES,
-  MAX_ABS_SEQ,
   PC_RTC_CAPABILITY,
   parse,
   type DirectAbsoluteTarget,
@@ -26,15 +26,17 @@ import {
   type DirectScope,
   type DirectTvTarget,
 } from './direct-messages';
+import { DirectPointerStream } from './direct-pointer';
 import { DirectSignaling, PC_RTC_FACTORY, gatherDirectIce } from './direct-signaling';
 import { DirectUsage } from './direct-usage';
 import { PcChoice } from './pc-choice';
 import { PcReturn } from './pc-return';
 
-export { directOpenCauseOf, offerRefusalOf } from './direct-failure';
+export { DirectNotSent, directOpenCauseOf, offerRefusalOf } from './direct-failure';
 export type { DirectOfferRefusal, DirectOpenCause, DirectOpenStage } from './direct-failure';
 export { BYE_FLUSH_MS, OPEN_TIMEOUT_MS } from './direct-link';
 export { PC_RTC_CAPABILITY, TV_RTC_CAPABILITY } from './direct-messages';
+export { DIRECT_POINTER_INTERVAL_MS, POINTER_TAIL_MS } from './direct-pointer';
 export type {
   DirectAbsoluteTarget,
   DirectCommandType,
@@ -71,13 +73,6 @@ export const STALL_MS = 4_500;
 export const STALL_CONFIRMATIONS = 2;
 /** O comando que não recebe a resposta do agente no canal: resultado incerto (a mesma regra da nuvem). */
 export const ACK_TIMEOUT_MS = 6_500;
-/**
- * Intervalo mínimo entre duas mensagens de movimento no canal direto (a nuvem usa 32 ms): ele não cobra por pedido e o dedo
- * gera 60 a 120 eventos por segundo. O agente aceita 240 por segundo.
- */
-export const DIRECT_POINTER_INTERVAL_MS = 10;
-/** Reenvio do último total do ponteiro depois de uma pausa: cobre a mensagem perdida sem retransmissão. */
-export const POINTER_TAIL_MS = 60;
 /** Quanto antes do fim da vida do canal o app abre outro (a vida vem do agente, no `ready`). */
 export const RENEW_MARGIN_MS = 30_000;
 /** O canal que durou isto (ou mais) antes de cair já provou que funciona: o recuo recomeça do início. */
@@ -92,17 +87,11 @@ export const RENEW_SWAP_LIMIT_MS = 8_000;
 export const CLOCK_TIMEOUT_MS = 4_000;
 /** Teto da espera de silêncio da nuvem antes de o canal assumir (um pedido lento da nuvem não pode adiar o canal sem fim). */
 export const MAX_CLOUD_IDLE_MS = 2_000;
-/** Acima disto no buffer do canal do ponteiro, a mensagem é pulada (a próxima traz a soma). */
-const MAX_BUFFERED_BYTES = 16_384;
-
 /**
  * Acima disto de ida e volta medida no canal, a TV volta para a nuvem: um canal que demora mais que o piso da nuvem (200 a
  * 460 ms medidos) não ajuda, e a nuvem não custa nada. O sinal de vida mede a cada segundo.
  */
 export const DIRECT_TV_MAX_RTT_MS = 250;
-
-/** O comando nem saiu (o canal não está aberto agora): quem chama segue pela nuvem, sem risco de repetir. */
-export class DirectNotSent extends Error {}
 
 /** O agente recusou a tecla da TV antes de entregá-la (fila cheia ou limite). A nuvem pode repetir sem duplicar. */
 export class DirectRetryCloud extends Error {}
@@ -210,7 +199,6 @@ export class DirectChannel {
   private lastRead = 0;
   private backoffTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
-  private tailTimer: ReturnType<typeof setTimeout> | null = null;
   private lastPong = 0;
   /** Verificações seguidas do sinal de vida acima de `STALL_MS` (o canal só cai na segunda). */
   private stallStrikes = 0;
@@ -269,11 +257,7 @@ export class DirectChannel {
   /** Uma amostra por resposta, inclusive quando o RTT é igual ao anterior. */
   readonly pointerRtt = this.pointerSamples.asObservable();
 
-  // Os totais do ponteiro desde que o canal abriu, e o número da última mensagem.
-  private seq = 0;
-  /** A última posição absoluta (toque na imagem da tela do PC) enviada: cresce a cada posição e o toque leva o maior. */
-  private absSeq = 0;
-  private totals = { x: 0, y: 0, w: 0, h: 0 };
+  private readonly pointer = new DirectPointerStream(this.usage);
 
   constructor() {
     effect(() => {
@@ -564,20 +548,7 @@ export class DirectChannel {
   sendPointer(dx: number, dy: number, scrollX: number, scrollY: number): void {
     const link = this.link;
     if (!link || !this.open() || !this.grantedScopes().includes('pc')) throw new DirectNotSent();
-    this.totals.x += dx;
-    this.totals.y += dy;
-    this.totals.w += scrollX;
-    this.totals.h += scrollY;
-    const heartbeat = dx === 0 && dy === 0 && scrollX === 0 && scrollY === 0;
-    this.seq++;
-    this.emitPointer(link, heartbeat);
-    this.usage.note(link.sessionId);
-    // Uma pausa depois do último movimento: o mesmo total outra vez (o agente ignora se a primeira chegou).
-    if (this.tailTimer !== null) clearTimeout(this.tailTimer);
-    this.tailTimer = setTimeout(() => {
-      this.tailTimer = null;
-      if (this.link === link && this.open()) this.emitPointer(link, false);
-    }, POINTER_TAIL_MS);
+    this.pointer.move(link, dx, dy, scrollX, scrollY, () => this.link === link && this.open());
   }
 
   /**
@@ -595,18 +566,7 @@ export class DirectChannel {
     ) {
       throw new DirectNotSent();
     }
-    if (link.pointer.readyState !== 'open' || link.pointer.bufferedAmount > MAX_BUFFERED_BYTES) {
-      return;
-    }
-    const next = this.absSeq + 1;
-    if (next > MAX_ABS_SEQ) throw new DirectNotSent();
-    try {
-      link.pointer.send(JSON.stringify({ k: 'abs', s: next, ...target }));
-      this.absSeq = next;
-      this.usage.note(link.sessionId);
-    } catch {
-      // o canal fechou agora: o `close` já derruba o estado
-    }
+    this.pointer.absolute(link, target);
   }
 
   /**
@@ -634,16 +594,10 @@ export class DirectChannel {
       ce: this.cloudEpoch,
     };
     // O toque na imagem leva o maior número de posição absoluta já enviado: as que ainda estiverem a caminho não o ultrapassam.
-    if (type === 'pc.tap.v1') message['a'] = this.absSeq;
+    if (type === 'pc.tap.v1') message['a'] = this.pointer.lastAbsolute;
     // O total do ponteiro de agora só acompanha o que é do PC (o clique nunca passa na frente do movimento); a TV não tem ponteiro.
     if (type.startsWith('pc.')) {
-      message['p'] = {
-        s: this.seq,
-        x: this.totals.x,
-        y: this.totals.y,
-        w: this.totals.w,
-        h: this.totals.h,
-      };
+      message['p'] = this.pointer.snapshot();
     }
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -1003,8 +957,7 @@ export class DirectChannel {
     this.openedAt = Date.now();
     this.adopted = false;
     this.renewPending = false;
-    this.seq = 0;
-    this.totals = { x: 0, y: 0, w: 0, h: 0 };
+    this.pointer.reset();
     this.lastPong = Date.now();
     this.stallStrikes = 0;
     this.pingSentAt.clear();
@@ -1100,19 +1053,6 @@ export class DirectChannel {
       this.rtt.set(this.lastRtt);
       const sessionId = this.pcSessionId();
       if (sessionId !== null) this.pointerSamples.next({ sessionId, milliseconds: this.lastRtt });
-    }
-  }
-
-  private emitPointer(link: Link, heartbeat: boolean): void {
-    if (link.pointer.readyState !== 'open' || link.pointer.bufferedAmount > MAX_BUFFERED_BYTES)
-      return;
-    const { x, y, w, h } = this.totals;
-    const message: Record<string, unknown> = { k: 'ptr', s: this.seq, x, y, w, h };
-    if (heartbeat) message['hb'] = 1;
-    try {
-      link.pointer.send(JSON.stringify(message));
-    } catch {
-      // o canal fechou agora: o `close` já derruba o estado
     }
   }
 
@@ -1223,8 +1163,7 @@ export class DirectChannel {
     this.renewTimer = null;
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     this.pingTimer = null;
-    if (this.tailTimer !== null) clearTimeout(this.tailTimer);
-    this.tailTimer = null;
+    this.pointer.stop();
     this.pingSentAt.clear();
     for (const [, waiting] of this.pending) {
       clearTimeout(waiting.timer);
