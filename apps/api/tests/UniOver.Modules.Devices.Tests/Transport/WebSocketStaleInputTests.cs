@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Devices.Ports;
 using UniOver.Modules.Devices.Transport.WebSocket;
 
 namespace UniOver.Modules.Devices.Tests.Transport;
@@ -16,6 +17,14 @@ public sealed class WebSocketStaleInputTests
     {
         QueueCapacity = 8,
         StaleInputMilliseconds = 100,
+        CloseGraceSeconds = 1,
+    };
+
+    /// <summary>The age limit is above <see cref="Patience"/>: a slow machine cannot make a move stale before the test ends.</summary>
+    private static readonly DevicesTransportOptions NothingGetsStale = new()
+    {
+        QueueCapacity = 8,
+        StaleInputMilliseconds = 60_000,
         CloseGraceSeconds = 1,
     };
 
@@ -44,13 +53,12 @@ public sealed class WebSocketStaleInputTests
         // O agente volta depois de os movimentos envelhecerem: só o clique e a tecla saem, na ordem.
         await Task.Delay(300, TestContext.Current.CancellationToken);
         socket.ReleaseSend();
-        var deadline = DateTime.UtcNow + Patience;
-        while (socket.Sent.Count < 2 && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
+        await socket.NextSentAsync(TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        await socket.NextSentAsync(TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken);
 
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        // Closing waits for the writer to empty the queue: nothing else can go out afterwards.
+        await session.CloseAsync(AgentCloseReason.Shutdown, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        socket.PeerClosesOutput();
         socket.Sent.Select(System.Text.Encoding.UTF8.GetString).Should().Equal(
             """{"type":"pc.click.v2"}""", """{"type":"pc.key.v2"}""");
     }
@@ -59,14 +67,10 @@ public sealed class WebSocketStaleInputTests
     public async Task FreshPointerMoves_StillGoOut()
     {
         var socket = new FakeWebSocket(sendHangs: false, abortUnblocksSend: true);
-        await using var session = new WebSocketAgentSession("pc-casa", socket, SmallQueue);
+        await using var session = new WebSocketAgentSession("pc-casa", socket, NothingGetsStale);
 
         (await session.SendAsync(Frame("pc.pointer.v1"), droppable: true, CancellationToken.None)).Should().BeTrue();
-        var deadline = DateTime.UtcNow + Patience;
-        while (socket.Sent.Count < 1 && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
+        await socket.NextSentAsync(TestContext.Current.CancellationToken).WaitAsync(Patience, TestContext.Current.CancellationToken);
 
         socket.Sent.Should().ContainSingle();
     }

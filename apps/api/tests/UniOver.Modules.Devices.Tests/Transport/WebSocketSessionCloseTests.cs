@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.WebSockets;
+using System.Threading.Channels;
 using AwesomeAssertions;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Ports;
@@ -17,6 +18,7 @@ internal sealed class FakeWebSocket(bool sendHangs, bool abortUnblocksSend) : Sy
     private readonly TaskCompletionSource _sendGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<WebSocketReceiveResult> _incoming = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<byte[]> _sent = [];
+    private readonly Channel<byte[]> _sentSignal = Channel.CreateUnbounded<byte[]>();
     private readonly List<(WebSocketCloseStatus Status, string? Reason)> _closes = [];
     private WebSocketState _state = WebSocketState.Open;
     private int _abortCalls;
@@ -35,6 +37,9 @@ internal sealed class FakeWebSocket(bool sendHangs, bool abortUnblocksSend) : Sy
     public int AbortCalls => Volatile.Read(ref _abortCalls);
 
     public IReadOnlyList<byte[]> Sent => _sent;
+
+    /// <summary>Completes with the next frame that went out, in order, so tests need not poll <see cref="Sent"/>.</summary>
+    public Task<byte[]> NextSentAsync(CancellationToken cancellationToken) => _sentSignal.Reader.ReadAsync(cancellationToken).AsTask();
 
     public IReadOnlyList<(WebSocketCloseStatus Status, string? Reason)> Closes => _closes;
 
@@ -69,7 +74,9 @@ internal sealed class FakeWebSocket(bool sendHangs, bool abortUnblocksSend) : Sy
             await _sendGate.Task;
         }
 
-        _sent.Add(buffer.ToArray());
+        var frame = buffer.ToArray();
+        _sent.Add(frame);
+        _sentSignal.Writer.TryWrite(frame);
     }
 
     public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
@@ -110,8 +117,14 @@ public sealed class WebSocketSessionCloseTests
 
     private static readonly DevicesTransportOptions OneSecondGrace = new() { CloseGraceSeconds = 1 };
 
-    /// <summary>Folga sobre a graça para o agendamento da máquina de teste; o fechamento preso demoraria para sempre.</summary>
-    private static readonly TimeSpan Slack = TimeSpan.FromMilliseconds(1500);
+    /// <summary>With no grace every bounded wait ends at once: only a wait outside the grace could delay the abort.</summary>
+    private static readonly DevicesTransportOptions NoGrace = new() { CloseGraceSeconds = 0 };
+
+    /// <summary>Longer than <see cref="Patience"/>: a close that waits for the whole grace fails the test.</summary>
+    private static readonly DevicesTransportOptions GraceBeyondPatience = new() { CloseGraceSeconds = 30 };
+
+    /// <summary>Below the 250 ms the session always keeps for the close frame: a close this quick cannot have used them up.</summary>
+    private static readonly TimeSpan WithinTheFrameMinimum = TimeSpan.FromMilliseconds(200);
 
     private static readonly byte[] Frame = "{}"u8.ToArray();
 
@@ -127,16 +140,59 @@ public sealed class WebSocketSessionCloseTests
             (await session.SendAsync(Frame, TestContext.Current.CancellationToken)).Should().BeTrue();
             await socket.SendStarted.WaitAsync(Patience, TestContext.Current.CancellationToken);
 
-            var clock = Stopwatch.StartNew();
             await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
 
-            clock.Elapsed.Should().BeLessThan(OneSecondGrace.CloseGrace + Slack, "o cadeado de escrita também tem prazo");
             socket.AbortCalls.Should().BeGreaterThan(0, "sem conseguir fechar com educação, derruba a conexão");
             socket.State.Should().Be(WebSocketState.Aborted);
 
             // A leitura que ficaria presa num socket derrubado é liberada, e a sessão pode ser descartada e concluída.
             await session.DisposeAsync().AsTask().WaitAsync(Patience, TestContext.Current.CancellationToken);
             await session.Completion.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            socket.ReleaseSend();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Close_WhenTheWriterIsStuckInASend_WaitsForNothingBeyondTheGrace(bool abortUnblocksSend)
+    {
+        var socket = new FakeWebSocket(sendHangs: true, abortUnblocksSend);
+        await using var session = new WebSocketAgentSession("pc-casa", socket, NoGrace);
+        try
+        {
+            (await session.SendAsync(Frame, TestContext.Current.CancellationToken)).Should().BeTrue();
+            await socket.SendStarted.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+            var closing = session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None);
+
+            socket.AbortCalls.Should().BeGreaterThan(0, "o cadeado de escrita também tem prazo, e ele é só a graça");
+            await closing.WaitAsync(Patience, TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            socket.ReleaseSend();
+        }
+    }
+
+    [Fact]
+    public async Task AnswerClose_WhenTheWriterIsStuckInASend_WaitsForNothingBeyondTheGrace()
+    {
+        var socket = new FakeWebSocket(sendHangs: true, abortUnblocksSend: false);
+        await using var session = new WebSocketAgentSession("pc-casa", socket, NoGrace);
+        try
+        {
+            (await session.SendAsync(Frame, TestContext.Current.CancellationToken)).Should().BeTrue();
+            await socket.SendStarted.WaitAsync(Patience, TestContext.Current.CancellationToken);
+
+            socket.PeerClosesOutput();
+            var reading = session.ReceiveAsync(TestContext.Current.CancellationToken).AsTask();
+
+            socket.AbortCalls.Should().BeGreaterThan(0, "o leitor só espera a graça pelo cadeado de escrita");
+            (await reading.WaitAsync(Patience, TestContext.Current.CancellationToken)).Should().BeNull();
         }
         finally
         {
@@ -156,11 +212,9 @@ public sealed class WebSocketSessionCloseTests
 
             // O agente pede o fechamento enquanto o escritor está preso: o leitor responde ao quadro e termina.
             socket.PeerClosesOutput();
-            var clock = Stopwatch.StartNew();
             var read = await session.ReceiveAsync(TestContext.Current.CancellationToken).AsTask().WaitAsync(Patience, TestContext.Current.CancellationToken);
 
             read.Should().BeNull();
-            clock.Elapsed.Should().BeLessThan(OneSecondGrace.CloseGrace + Slack);
             socket.AbortCalls.Should().BeGreaterThan(0);
         }
         finally
@@ -173,7 +227,7 @@ public sealed class WebSocketSessionCloseTests
     public async Task Close_WhenTheWriterIsIdle_DeliversTheQueuedFrameAndClosesWithTheCodeWithoutAborting()
     {
         var socket = new FakeWebSocket(sendHangs: false, abortUnblocksSend: false);
-        await using var session = new WebSocketAgentSession("pc-casa", socket, OneSecondGrace);
+        await using var session = new WebSocketAgentSession("pc-casa", socket, GraceBeyondPatience);
         (await session.SendAsync(Frame, TestContext.Current.CancellationToken)).Should().BeTrue();
 
         await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
@@ -184,32 +238,41 @@ public sealed class WebSocketSessionCloseTests
 
         // O agente responde ao fechamento: o descarte termina sem esperar a graça inteira e sem abortar.
         socket.PeerClosesOutput();
-        var clock = Stopwatch.StartNew();
         await session.DisposeAsync().AsTask().WaitAsync(Patience, TestContext.Current.CancellationToken);
-        clock.Elapsed.Should().BeLessThan(OneSecondGrace.CloseGrace);
     }
 
     [Fact]
     public async Task Close_WithAnAlreadyCancelledToken_StillClosesTheSocket_AndALaterCloseIsSafe()
     {
         var socket = new FakeWebSocket(sendHangs: false, abortUnblocksSend: false);
-        await using var session = new WebSocketAgentSession("pc-casa", socket, OneSecondGrace);
+        await using var session = new WebSocketAgentSession("pc-casa", socket, GraceBeyondPatience);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
 
         await session.CloseAsync(AgentCloseReason.Revoked, cancelled.Token).WaitAsync(Patience, TestContext.Current.CancellationToken);
         await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
 
+        socket.PeerClosesOutput();
         socket.Closes.Should().ContainSingle("a revogação já gravada não pode deixar a conexão aberta por causa de um cancelamento");
     }
 
     [Fact]
     public async Task Close_WithAZeroGrace_StillWritesTheCloseFrame()
     {
-        var socket = new FakeWebSocket(sendHangs: false, abortUnblocksSend: false);
-        await using var session = new WebSocketAgentSession("pc-casa", socket, new DevicesTransportOptions { CloseGraceSeconds = 0 });
-
-        await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+        FakeWebSocket socket;
+        TimeSpan elapsed;
+        do
+        {
+            // A machine that stalls for the whole minimum cancels the frame by itself. That attempt proves nothing, so only a
+            // written frame or a quick close decides: a token that is born cancelled still fails in the quick one.
+            TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
+            socket = new FakeWebSocket(sendHangs: false, abortUnblocksSend: false);
+            await using var session = new WebSocketAgentSession("pc-casa", socket, NoGrace);
+            var clock = Stopwatch.StartNew();
+            await session.CloseAsync(AgentCloseReason.Revoked, CancellationToken.None).WaitAsync(Patience, TestContext.Current.CancellationToken);
+            elapsed = clock.Elapsed;
+        }
+        while (socket.Closes.Count == 0 && elapsed >= WithinTheFrameMinimum);
 
         socket.Closes.Should().ContainSingle("graça zero não pode cancelar o quadro de fechamento antes de sair");
     }
