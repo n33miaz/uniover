@@ -263,11 +263,19 @@ export class AuthApi {
     return this.send('POST', '/sessions/others/revoke', { token });
   }
 
-  changePassword(token: string, currentPassword: string, newPassword: string): Promise<void> {
-    return this.send('POST', '/me/password', {
-      token,
-      body: { currentPassword, newPassword },
-    });
+  /** `factor`: o código do aplicativo ou de recuperação, que a API pede (428) às contas com o autenticador ativo. */
+  changePassword(
+    token: string,
+    currentPassword: string,
+    newPassword: string,
+    factor?: string,
+  ): Promise<void> {
+    const body: Schemas['ChangePasswordRequest'] = {
+      currentPassword,
+      newPassword,
+      ...(factor ? secondFactorOf(factor) : {}),
+    };
+    return this.send('POST', '/me/password', { token, body });
   }
 
   startTotp(token: string, password: string): Promise<TotpEnrollment> {

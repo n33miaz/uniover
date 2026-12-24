@@ -83,6 +83,24 @@ describe('AuthApi', () => {
     }
   });
 
+  it('changes the password with the code of the second factor only when there is one', async () => {
+    fetchFn.mockResolvedValue(new Response(null, { status: 204 }));
+    const bodies: [string | undefined, object][] = [
+      [undefined, {}],
+      ['123456', { totpCode: '123456' }],
+      ['abc_DEF', { recoveryCode: 'abc_DEF' }],
+    ];
+    for (const [factor, extra] of bodies) {
+      await api().changePassword('jwt', 'senha-atual', 'senha-nova', factor);
+      expect(lastCall().url).toBe('/api/v1/identity/me/password');
+      expect(JSON.parse(lastCall().init.body as string)).toEqual({
+        currentPassword: 'senha-atual',
+        newPassword: 'senha-nova',
+        ...extra,
+      });
+    }
+  });
+
   it('manages the authenticator with the password and one proof, all in the body', async () => {
     fetchFn.mockResolvedValue(new Response(null, { status: 204 }));
     await expect(api().disableTotp('jwt', 'senha-atual', '123456')).resolves.toBeUndefined();
