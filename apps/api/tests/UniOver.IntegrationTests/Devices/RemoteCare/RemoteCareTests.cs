@@ -40,6 +40,7 @@ public sealed class RemoteCareTests(PostgresFixture postgres)
 
     private static async Task<FakeAgent> ConnectWithUpdateAsync(TransportApp app, JsonObject? update, params string[] capabilities)
     {
+        var helloArrived = NextHello(app);
         var agent = await app.ConnectAsync();
         var hello = new JsonObject
         {
@@ -54,9 +55,19 @@ public sealed class RemoteCareTests(PostgresFixture postgres)
         }
 
         await agent.SendTextAsync(agent.Envelope("agent.hello.v1", hello));
-        await TransportApp.WaitUntilAsync(
-            () => app.Presence.Get(app.Agent.Slug)?.AgentVersion is not null, "hello processado");
+        await TransportApp.WaitUntilAsync(helloArrived, "hello processado");
         return agent;
+    }
+
+    /// <summary>
+    /// Tells when the hello of the NEXT connection was processed. Presence keeps the version and the capabilities of the
+    /// previous connection until the server attaches the new one, so a version alone does not say whose hello it was.
+    /// Call it before connecting.
+    /// </summary>
+    private static Func<bool> NextHello(TransportApp app)
+    {
+        var previous = app.Presence.Get(app.Agent.Slug)?.SessionId;
+        return () => app.Presence.Get(app.Agent.Slug) is { AgentVersion: not null, SessionId: { } current } && current != previous;
     }
 
     private static JsonObject Ok() => new() { ["ok"] = true };
@@ -448,6 +459,25 @@ public sealed class RemoteCareTests(PostgresFixture postgres)
         (await DevicesApp.JsonAsync(failed)).GetProperty("agentError").GetString().Should().Be("maintenance_unavailable");
         await using var db = app.App.Db();
         (await db.PairingAudit.CountAsync(a => a.Event == "agent_update_requested", Ct)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task NextHello_IgnoresWhatThePreviousConnectionLeftInPresence()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        Func<bool> helloArrived;
+        await using (var old = await ConnectAsync(app, "transport.keepalive.v1"))
+        {
+            helloArrived = NextHello(app);
+            helloArrived().Should().BeFalse("only the previous connection said hello");
+        }
+
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(app.Agent.Slug)?.Connected == false, "agente desconectado");
+        helloArrived().Should().BeFalse("the previous connection left, and its version stays in presence");
+
+        await using var agent = await ConnectAsync(app, Maintenance);
+        helloArrived().Should().BeTrue();
+        app.Presence.Get(app.Agent.Slug)!.Capabilities.Should().Equal(Maintenance);
     }
 
     [Fact]
