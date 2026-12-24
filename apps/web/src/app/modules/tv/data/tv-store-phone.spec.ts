@@ -6,7 +6,12 @@ import { ConnectivityService, ServerState } from '../../../core/connectivity/con
 import { SessionState } from '../../../core/session/session-state';
 import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { makeShortcut, makeTv } from '../tv-test-kit';
-import { type FakeTvPlugin, createFakeTvPlugin, nativeError } from './transport/fake-tv-plugin';
+import {
+  type FakeTvPlugin,
+  REACHABLE,
+  createFakeTvPlugin,
+  nativeError,
+} from './transport/fake-tv-plugin';
 import { PhoneTvs, phoneTvsStorageKey } from './transport/phone-tvs';
 import { TvApi, phoneState } from './tv-api';
 import { TvSelection } from './tv-selection';
@@ -199,6 +204,23 @@ describe('TvStore with a TV the phone carries', () => {
       await start(null);
       expect(store.selectedTv()?.id).toBe('phone:n1');
       expect(store.canSend()).toBe(true);
+    });
+
+    it('offers another try when the app cannot read its TVs, and stays on the same TV', async () => {
+      plugin.list.mockRejectedValue(nativeError('failed'));
+      await start(null);
+      expect(store.status()).toBe('unresponsive');
+      expect(store.canSend()).toBe(false);
+      expect(store.disabledReason()).toBe('O controle não recebeu resposta. Tente de novo.');
+      expect(TestBed.inject(TvSelection).tvId()).toBe('phone:n1');
+      plugin.list.mockResolvedValue({
+        tvs: [{ ...REACHABLE, id: 'n1', family: 'android', name: 'Sala' }],
+      });
+      await store.refresh();
+      await store.wake();
+      await settle();
+      expect(store.selectedTv()?.id).toBe('phone:n1');
+      expect(store.status()).toBe('hot');
     });
 
     it('says when the TV does not answer, and a tap still tries', async () => {

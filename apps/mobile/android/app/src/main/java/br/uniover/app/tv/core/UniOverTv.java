@@ -143,8 +143,13 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
             return;
         }
         JSArray tvs = new JSArray();
-        for (TvSessions.Listed listed : sessions.list()) {
-            tvs.put(shape(listed.status(), shape(listed.tv())));
+        try {
+            for (TvSessions.Listed listed : sessions.list()) {
+                tvs.put(shape(listed.status(), shape(listed.tv())));
+            }
+        } catch (TvError e) {
+            reject(call, e.code);
+            return;
         }
         call.resolve(new JSObject().put("tvs", tvs));
     }

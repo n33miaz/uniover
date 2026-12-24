@@ -24,12 +24,18 @@ final class KeystoreIdentity implements TlsIdentity.Source {
         } catch (IOException e) {
             throw new GeneralSecurityException("no keystore");
         }
-        if (!store.containsAlias(ALIAS)) {
+        // When the keystore fails, containsAlias answers "no" and getKey throws: only a key that is not there is made.
+        if (store.getKey(ALIAS, null) == null) {
             KeyPairGenerator generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, STORE);
             generator.initialize(spec());
             generator.generateKeyPair();
         }
-        return new TlsIdentity((PrivateKey) store.getKey(ALIAS, null), (X509Certificate) store.getCertificate(ALIAS));
+        PrivateKey key = (PrivateKey) store.getKey(ALIAS, null);
+        X509Certificate certificate = (X509Certificate) store.getCertificate(ALIAS);
+        if (key == null || certificate == null) {
+            throw new GeneralSecurityException("not read");
+        }
+        return new TlsIdentity(key, certificate);
     }
 
     /**

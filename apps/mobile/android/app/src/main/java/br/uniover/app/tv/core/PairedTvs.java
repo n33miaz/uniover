@@ -25,11 +25,11 @@ public final class PairedTvs {
         this.file = new SealedFile(file, vault);
     }
 
-    public synchronized List<PairedTv> all() {
+    public synchronized List<PairedTv> all() throws TvError {
         return new ArrayList<>(loaded().values());
     }
 
-    public synchronized PairedTv get(String id) {
+    public synchronized PairedTv get(String id) throws TvError {
         return loaded().get(id);
     }
 
@@ -44,13 +44,14 @@ public final class PairedTvs {
         }
     }
 
-    private Map<String, PairedTv> loaded() {
+    /** A list that could not be read is not an empty one: it fails, and the next call reads it again. */
+    private Map<String, PairedTv> loaded() throws TvError {
         if (tvs == null) {
-            byte[] plain = file.read();
             try {
+                byte[] plain = file.read();
                 tvs = plain == null ? new LinkedHashMap<>() : decode(plain);
-            } catch (IOException e) {
-                tvs = new LinkedHashMap<>();
+            } catch (IOException | GeneralSecurityException e) {
+                throw new TvError(TvError.FAILED);
             }
         }
         return tvs;
@@ -59,7 +60,7 @@ public final class PairedTvs {
     private void save() throws TvError {
         try {
             file.write(encode(tvs.values()));
-        } catch (IOException | GeneralSecurityException e) {
+        } catch (IOException | GeneralSecurityException | RuntimeException e) {
             // What is on disk is unchanged: memory goes back to it.
             tvs = null;
             throw new TvError(TvError.FAILED);
@@ -90,7 +91,7 @@ public final class PairedTvs {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(plain));
         Map<String, PairedTv> tvs = new LinkedHashMap<>();
         if (in.readInt() != FORMAT) {
-            return tvs;
+            throw new IOException("another format");
         }
         while (in.readBoolean()) {
             String[] fields = new String[5];

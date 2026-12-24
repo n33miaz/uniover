@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../../core/session/session-state';
 import { makeTv } from '../../tv-test-kit';
 import { FakeTvPlugin, createFakeTvPlugin, nativeError } from './fake-tv-plugin';
-import { PhoneTvs, isPhoneTv, phoneTvId } from './phone-tvs';
+import { PhoneTvs, isPhoneTv, phoneTvId, phoneTvsStorageKey } from './phone-tvs';
 
 const identify = (id: string) =>
   TestBed.inject(SessionState).setUser({
@@ -45,6 +45,22 @@ describe('PhoneTvs', () => {
   it('is nothing when the app refuses the page', async () => {
     plugin.info.mockRejectedValue(nativeError('origin'));
     expect((await create()).available()).toBe(false);
+  });
+
+  it('asks again for a list the app could not read, without losing the phone', async () => {
+    localStorage.setItem(phoneTvsStorageKey('1'), JSON.stringify({ n1: null }));
+    plugin.has('n1');
+    plugin.list.mockRejectedValueOnce(nativeError('failed'));
+    const phones = await create();
+    expect(phones.available()).toBe(true);
+    expect(phones.unread()).toBe(true);
+    expect(phones.deviceTvs()).toEqual([]);
+    await Promise.all([phones.start(), phones.start()]);
+    expect(phones.unread()).toBe(false);
+    expect(phones.deviceTvs()).toHaveLength(1);
+    await phones.start();
+    expect(plugin.list).toHaveBeenCalledTimes(2);
+    expect(plugin.info).toHaveBeenCalledTimes(1);
   });
 
   it('lists a TV paired only here, for the account that paired it', async () => {

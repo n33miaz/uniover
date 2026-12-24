@@ -1,8 +1,10 @@
 package br.uniover.app.tv.core;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -18,7 +20,7 @@ public class PairedTvsTest {
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
 
-    private final Vault vault = new MemoryVault();
+    private final MemoryVault vault = new MemoryVault();
 
     private static PairedTv tv(String id) {
         return new PairedTv(id, "android", "Sala", "192.168.40.50", "02:00:5E:10:20:30", Map.of(PairedTv.CERTIFICATE, "ab12"));
@@ -50,10 +52,27 @@ public class PairedTvsTest {
     public void startsEmptyWhenTheFileCannotBeOpened() throws Exception {
         File file = new File(folder.getRoot(), "tvs");
         new PairedTvs(file, vault).put(tv("a"));
+        byte[] sealed = Files.readAllBytes(file.toPath());
         PairedTvs other = new PairedTvs(file, new MemoryVault());
         assertTrue(other.all().isEmpty());
+        assertArrayEquals(sealed, Files.readAllBytes(new File(folder.getRoot(), "tvs.unreadable").toPath()));
         other.put(tv("c"));
         assertEquals(1, other.all().size());
+    }
+
+    @Test
+    public void aTemporaryKeystoreFailureNeverReplacesTheList() throws Exception {
+        File file = new File(folder.getRoot(), "tvs");
+        new PairedTvs(file, vault).put(tv("a"));
+        byte[] sealed = Files.readAllBytes(file.toPath());
+        PairedTvs again = new PairedTvs(file, vault);
+        vault.failNext(1);
+        assertEquals(TvError.FAILED, assertThrows(TvError.class, () -> again.put(tv("b"))).code);
+        vault.failNext(1);
+        assertEquals(TvError.FAILED, assertThrows(TvError.class, again::all).code);
+        assertArrayEquals(sealed, Files.readAllBytes(file.toPath()));
+        assertArrayEquals(new String[] { "tvs" }, folder.getRoot().list());
+        assertEquals(tv("a"), again.get("a"));
     }
 
     @Test

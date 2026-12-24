@@ -85,6 +85,10 @@ export class PhoneTvs {
     computation: (accountId) => this.read(accountId),
   });
   private loading: Promise<void> | null = null;
+  private readonly _unread = signal(false);
+
+  /** The app could not read its TVs, which is not the same as having none: the next `start` asks again. */
+  readonly unread = this._unread.asReadonly();
 
   /** `null` until `start` finds an app that controls TVs. */
   readonly plugin = signal<UniOverTvPlugin | null>(null);
@@ -130,13 +134,18 @@ export class PhoneTvs {
     return this.win !== null && readUniOverTv(this.win) !== null;
   }
 
-  /** Asks the app, once, what it can do and which TVs it has. */
+  /** Asks the app, once, what it can do and which TVs it has. Only a list it could not read is asked for again. */
   start(): Promise<void> {
     this.loading ??= this.load();
     return this.loading;
   }
 
   private async load(): Promise<void> {
+    if (this.plugin() === null) await this.connect();
+    await this.readList();
+  }
+
+  private async connect(): Promise<void> {
     const plugin = this.win && readUniOverTv(this.win);
     if (!plugin) return;
     try {
@@ -144,16 +153,25 @@ export class PhoneTvs {
       this.families.set(new Map(info.families.map((family) => [family.id, family.features])));
       plugin.addListener('tvState', (event) => this.put(event.id, event));
       this.plugin.set(plugin);
-      await this.reload();
     } catch {
       // An app that refuses this page is, for the page, an app without the plugin.
       this.plugin.set(null);
     }
   }
 
+  private async readList(): Promise<void> {
+    try {
+      await this.reload();
+    } catch {
+      this._unread.set(true);
+      this.loading = null;
+    }
+  }
+
   private async reload(): Promise<void> {
     const list = await this.plugin()?.list();
     if (!list) return;
+    this._unread.set(false);
     this.natives.set(list.tvs.map(({ id, family, name }) => ({ id, family, name })));
     // Not reachable in the list only means that nobody tried yet.
     for (const tv of list.tvs) if (tv.reachable || tv.needsPairing) this.put(tv.id, tv);
@@ -210,7 +228,7 @@ export class PhoneTvs {
     this.write({ ...Object.fromEntries(kept), [tv.id]: tvId ?? links[tv.id] ?? null });
     this.statuses.update((all) => without(all, tv.id));
     for (const id of replaced) await this.drop(id);
-    await this.reload().catch(() => undefined);
+    await this.readList();
   }
 
   /** Takes the place of a TV that needed a new pairing, whatever id the app gave it now. */
