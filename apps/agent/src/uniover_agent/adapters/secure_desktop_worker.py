@@ -1,0 +1,101 @@
+"""As threads do desktop de entrada no ajudante (ADR 0036): a entrada e a captura."""
+
+import threading
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future
+from queue import Queue
+from typing import Any
+
+from uniover_agent.core.pc.secure_desktop import (
+    SECURE_DESKTOPS,
+    CaptureRequest,
+    DesktopTracker,
+    InputEvent,
+    Ready,
+    UnlockRequiredError,
+    require_secure,
+)
+
+
+class _Lane:
+    """Uma thread sem janelas, presa ao desktop de entrada, que roda um trabalho de cada vez."""
+
+    def __init__(self, tracker: DesktopTracker, name: str, allowed: frozenset[str]) -> None:
+        self.tracker = tracker
+        self.allowed = allowed
+        self._jobs: Queue[tuple[Callable[[], Any], Future[Any]] | None] = Queue()
+        threading.Thread(target=self._run, name=name, daemon=True).start()
+
+    def _run(self) -> None:
+        while (job := self._jobs.get()) is not None:
+            work, future = job
+            try:
+                future.set_result(work())
+            except BaseException as exc:
+                future.set_exception(exc)
+        self.tracker.release()
+
+    def call(self, work: Callable[[], Any]) -> Any:
+        future: Future[Any] = Future()
+        self._jobs.put((work, future))
+        return future.result(timeout=10)
+
+    def follow_secure(self, ready: Ready = None) -> None:
+        # Conferido de novo na própria thread: o desktop, e a trava, podem ter mudado com o pedido
+        # na fila.
+        name = self.tracker.follow()
+        if name is None:
+            raise OSError("desktop de entrada inacessível")
+        require_secure(name, self.allowed)
+        if ready is not None and not ready():
+            raise UnlockRequiredError
+
+    def close(self) -> None:
+        self._jobs.put(None)
+
+
+class DesktopWorker:
+    """O que toca o desktop roda em threads sem janelas, presas ao desktop de entrada. Com
+    `capture_tracker`, a captura tem a thread dela: a entrada (e o `state`) não espera a cópia da
+    tela (dezenas de ms numa tela cheia), que roda sem o GIL. A conversão para RGB ainda o segura
+    por alguns ms. `secure_desktops` é a mesma lista que o `BrokerSession` confere."""
+
+    def __init__(
+        self,
+        tracker: DesktopTracker,
+        send: Callable[[Sequence[InputEvent]], int],
+        grab: Callable[[CaptureRequest], tuple[int, int, bytes]],
+        capture_tracker: DesktopTracker | None = None,
+        secure_desktops: frozenset[str] = SECURE_DESKTOPS,
+    ) -> None:
+        self._send = send
+        self._grab = grab
+        self.secure_desktops = secure_desktops
+        self._input = _Lane(tracker, "desktop-input", secure_desktops)
+        self._capture = (
+            self._input
+            if capture_tracker is None
+            else _Lane(capture_tracker, "desktop-capture", secure_desktops)
+        )
+
+    def current(self) -> str | None:
+        return self._input.call(self._input.tracker.follow)  # type: ignore[no-any-return]
+
+    def send(self, events: Sequence[InputEvent], *, ready: Ready = None) -> int:
+        def work() -> int:
+            self._input.follow_secure(ready)
+            return self._send(events)
+
+        return self._input.call(work)  # type: ignore[no-any-return]
+
+    def grab(self, request: CaptureRequest, *, ready: Ready = None) -> tuple[int, int, bytes]:
+        def work() -> tuple[int, int, bytes]:
+            self._capture.follow_secure(ready)
+            return self._grab(request)
+
+        return self._capture.call(work)  # type: ignore[no-any-return]
+
+    def close(self) -> None:
+        self._input.close()
+        if self._capture is not self._input:
+            self._capture.close()
