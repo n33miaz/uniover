@@ -1,7 +1,8 @@
 import { Component, inject } from '@angular/core';
+import { ShellBuild } from './shell-build';
 import { ShellUpdate } from './shell-update.service';
 
-/** Shown only to an Android app too old to work (`ShellUpdate`). The link opens another host, which the app hands to the phone's browser. */
+/** Shown only to an Android app too old to work (`ShellUpdate`). An app that cannot download gets the address to open. */
 @Component({
   selector: 'app-shell-update-banner',
   template: `
@@ -10,12 +11,19 @@ import { ShellUpdate } from './shell-update.service';
         <div class="ui-collapse" [animate.leave]="'leaving'">
           <div class="ui-collapse-inner">
             <div class="banner">
-              <span class="text" i18n="@@app-shell.update-available"
-                >Nova versão do app disponível</span
-              >
-              <a class="action ui-tap" [href]="notice.url" target="_blank">
-                <span i18n="@@app-shell.update-download">Baixar</span>
-              </a>
+              <div class="text">
+                <span i18n="@@app-shell.update-available">Nova versão do app disponível</span>
+                @if (build.installed() === null) {
+                  <p i18n="@@app-shell.update-address">
+                    Abra uniover.onrender.com/instalar no navegador do celular.
+                  </p>
+                }
+              </div>
+              @if (build.downloads()) {
+                <a class="action ui-tap" [href]="notice.url" target="_blank">
+                  <span i18n="@@app-shell.update-download">Baixar</span>
+                </a>
+              }
             </div>
           </div>
         </div>
@@ -34,6 +42,9 @@ import { ShellUpdate } from './shell-update.service';
     }
     .text {
       flex: 1;
+    }
+    p {
+      margin: 0;
     }
     .action {
       display: inline-flex;
@@ -55,4 +66,5 @@ import { ShellUpdate } from './shell-update.service';
 })
 export class ShellUpdateBanner {
   protected readonly update = inject(ShellUpdate);
+  protected readonly build = inject(ShellBuild);
 }

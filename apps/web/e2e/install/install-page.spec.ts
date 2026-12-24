@@ -159,6 +159,43 @@ test.describe('the Android app', () => {
   });
 });
 
+test.describe('inside the Android app', () => {
+  test.use({ userAgent: `${SYSTEMS[0].ua} UniOverApp/0.89.3` });
+
+  for (const [name, build, offer] of [
+    ['an older build', app.android.build - 1, 'link'],
+    ['the build of the site', app.android.build, 'none'],
+    ['a build it does not tell', undefined, 'address'],
+  ] as const) {
+    test(`${name} is offered: ${offer}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addInitScript((told) => {
+        const info = async () => ({
+          version: 2,
+          needsPermission: false,
+          families: [],
+          build: told,
+        });
+        Object.assign(window, { Capacitor: { Plugins: { UniOverTv: { info } } } });
+      }, build);
+      await open(page);
+      const card = page.locator('.here');
+      await expect(card.getByRole('status')).toContainText('Já está instalado');
+      const link = card.getByRole('link', { name: 'Baixar o app' });
+      await expect(link).toHaveCount(offer === 'link' ? 1 : 0);
+      if (offer === 'link') await expect(link).toHaveAttribute('href', app.android.url);
+      await expect(card.getByText('uniover.onrender.com/instalar')).toHaveCount(
+        offer === 'address' ? 1 : 0,
+      );
+      await expectNoA11yViolations(page);
+      expect(await smallTargets(page)).toEqual([]);
+      await page.setViewportSize({ width: 320, height: 568 });
+      await expectNoHorizontalScroll(page);
+      if (SHOTS) await screenshot(page, `${SHOTS}/app-${offer}.png`, { fullPage: true });
+    });
+  }
+});
+
 test.describe('with the service worker in charge', () => {
   test.use({ serviceWorkers: 'allow' });
 

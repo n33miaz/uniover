@@ -14,7 +14,13 @@ const SHA = createHash('sha256').update(BYTES).digest('hex');
 const SOURCE = `${RELEASES}/v0.89.0/uniover.exe`;
 const base = { file: 'uniover.exe', url: '/conectar/uniover.exe', sha256: SHA, source: SOURCE };
 const APP_SOURCE = `${RELEASES}/app-android-0123abcde/uniover-app.apk`;
-const app = { file: 'uniover.apk', url: '/instalar/uniover.apk', sha256: SHA, source: APP_SOURCE };
+const app = {
+  file: 'uniover.apk',
+  url: '/instalar/uniover.apk',
+  sha256: SHA,
+  build: 17806106,
+  source: APP_SOURCE,
+};
 
 async function offer(content) {
   const dir = await mkdtemp(join(tmpdir(), 'fetch-installer-'));
@@ -98,6 +104,12 @@ test('the files published by the site describe offers it accepts', async () => {
     // The fake bytes never have the published hash: reaching that check means the description was accepted.
     await assert.rejects(fetchInstaller(path, out, get), /sha256 mismatch/, file);
   }
+});
+
+test('the site tells the build of the app it offers', async () => {
+  const path = fileURLToPath(new URL('../public/instalar/app.json', import.meta.url));
+  const { build } = JSON.parse(await readFile(path, 'utf8')).android;
+  assert.ok(Number.isInteger(build) && build > 0 && build <= 2_100_000_000, `build: ${build}`);
 });
 
 const SHELL = {

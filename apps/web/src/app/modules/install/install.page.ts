@@ -1,7 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import app from '../../../../public/instalar/app.json';
 import { BRAND_MARK } from '../../core/brand/brand-mark';
 import { readNativeShell } from '../../core/native/native-shell';
+import { ShellBuild } from '../../core/native/shell-update/shell-build';
 import { isAndroid, isIos, isStandalone } from '../../core/pwa/install-env';
 import { INSTALL_ENV, InstallHintService } from '../../core/pwa/install-hint.service';
 import { InstallPromptCapture } from '../../core/pwa/install-prompt-capture';
@@ -23,6 +25,7 @@ export class InstallPage {
   private readonly hint = inject(InstallHintService);
   private readonly capture = inject(InstallPromptCapture);
   private readonly accepted = signal(false);
+  protected readonly build = inject(ShellBuild);
 
   protected readonly mark = BRAND_MARK;
   protected readonly tick = 'M5 12.5l4.5 4.5L19 7.5';
@@ -47,6 +50,12 @@ export class InstallPage {
     if (this.current === 'Android') return readNativeShell(this.env.userAgent) !== null;
     if (this.hint.mobile) return this.hint.mode() === 'none';
     return this.justInstalled() || (isStandalone(this.env) && !this.hint.foreignAppWindow());
+  });
+  /** This is the Android app and the site offers a newer one. The build tells: `x.y.z` is the same in two builds of a version. */
+  protected readonly newer = computed(() => {
+    const build = this.build.installed();
+    if (this.current !== 'Android' || !this.installed() || build === undefined) return false;
+    return build === null || build < app.android.build;
   });
   /** The browser shortcut is already there, or this is the app: nothing to say about creating one. */
   protected readonly shortcutDone = computed(() => this.hint.mode() === 'none');

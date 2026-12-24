@@ -3,8 +3,10 @@ package br.uniover.app.tv.core;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.SystemClock;
+import androidx.core.content.pm.PackageInfoCompat;
 import androidx.webkit.WebViewFeature;
 import br.uniover.app.R;
 import br.uniover.app.tv.adb.AdbTools;
@@ -125,10 +127,23 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         call.resolve(
             new JSObject()
                 .put("version", VERSION)
+                .put("build", build())
                 .put("families", families)
                 .put("needsPermission", needsPermission())
                 .put("commandsToday", counter.count())
         );
+    }
+
+    /** The {@code versionCode}: two builds of the app may have the same version name. */
+    private long build() {
+        Context context = getContext();
+        try {
+            return PackageInfoCompat.getLongVersionCode(
+                context.getPackageManager().getPackageInfo(context.getPackageName(), 0)
+            );
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @PluginMethod

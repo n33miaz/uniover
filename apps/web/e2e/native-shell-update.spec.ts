@@ -1,10 +1,10 @@
 import { Page } from '@playwright/test';
 import { IdentityMock, mockIdentityApi } from './auth/identity-mock';
-import { expect, test } from './fixtures';
+import { expect, expectNoHorizontalScroll, test } from './fixtures';
 
 const BROWSER_UA =
   'Mozilla/5.0 (Linux; Android 14; SM-S711B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36';
-const APK = 'https://example.com/uniover-app.apk';
+const APK = 'https://uniover.onrender.com/instalar/uniover.apk';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -41,7 +41,23 @@ test.describe('inside the app shell', () => {
     await expect(notice(page)).toHaveCount(0);
   });
 
+  test('sends an app that does not download to the browser of the phone', async ({ page }) => {
+    minimum = '1.5.0';
+    await openHome(page);
+    await expect(notice(page)).toBeVisible();
+    const banner = page.locator('app-shell-update-banner');
+    await expect(banner).toContainText(
+      'Abra uniover.onrender.com/instalar no navegador do celular',
+    );
+    await expect(banner.getByRole('link')).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
+
   test('offers the download to an app too old to work', async ({ page }) => {
+    await page.addInitScript(() => {
+      const info = async () => ({ version: 2, needsPermission: false, families: [], build: 1 });
+      Object.assign(window, { Capacitor: { Plugins: { UniOverTv: { info } } } });
+    });
     minimum = '1.5.0';
     await openHome(page);
     await expect(notice(page)).toBeVisible();

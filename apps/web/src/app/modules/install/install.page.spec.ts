@@ -64,12 +64,32 @@ async function offerInstall(fixture: ComponentFixture<unknown>, outcome: 'accept
   return prompt;
 }
 
+/** The Android app of the phone. `info` is the answer of its plugin; without it, the app is one that has no such plugin. */
+async function openInApp(info?: () => Promise<object>): Promise<ComponentFixture<InstallPage>> {
+  vi.stubGlobal('Capacitor', { Plugins: info ? { UniOverTv: { info } } : {} });
+  const fixture = await open(`${UA.android} UniOverApp/0.89.3`);
+  await fixture.whenStable();
+  return fixture;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
 });
 
 describe('install page', () => {
+  it('says how each system is updated', async () => {
+    const page = text(root(await open(UA.windows)));
+    expect(page).toContain('As telas se atualizam sozinhas.');
+    expect(page).toContain('O programa do Windows também se atualiza sozinho.');
+    expect(page).toContain(
+      'No app do Android, funções novas pedem baixar de novo e instalar por cima: sua conta e seus ajustes continuam.',
+    );
+    expect(page).not.toMatch(/sem você fazer nada|nunca vai ver/);
+  });
+
   it('is a public address: no session and no shell around it', async () => {
     const route = routes.find((item) => item.path === 'instalar');
     expect(route?.canMatch).toBeUndefined();
@@ -121,6 +141,8 @@ describe('install page', () => {
 
 describe('install page on Android', () => {
   const download = (fixture: ComponentFixture<unknown>) => link(here(fixture), 'Baixar o app');
+  const address =
+    'Para baixar a versão nova, abra uniover.onrender.com/instalar no navegador do celular.';
   const shortcut = 'Criar um atalho';
   const menu = 'no menu do navegador, escolha instalar ou adicionar à tela inicial';
 
@@ -183,12 +205,41 @@ describe('install page on Android', () => {
   });
 
   it('is already installed only inside the native app', async () => {
-    const fixture = await open(`${UA.android} UniOverApp/0.89.3`);
+    const fixture = await openInApp(async () => ({ build: published.android.build }));
     expect(text(here(fixture).querySelector('[role=status]'))).toBe('Já está instalado');
+    expect(here(fixture).querySelector('.app')).toBeNull();
+    expect(text(here(fixture))).not.toContain(address);
     expect(link(here(fixture), 'Abrir')?.classList).toContain('primary');
     expect(download(fixture)).toBeUndefined();
     expect(here(fixture).querySelector('.steps, details')).toBeNull();
     expect(link(card(fixture, 'Windows'), 'Baixar para Windows')).toBeDefined();
+  });
+
+  it('offers nothing to an app newer than the one of the site', async () => {
+    const fixture = await openInApp(async () => ({ build: published.android.build + 1 }));
+    expect(here(fixture).querySelector('.app')).toBeNull();
+  });
+
+  it('offers the same download inside an app with an older build', async () => {
+    const fixture = await openInApp(async () => ({ build: published.android.build - 1 }));
+    expect(download(fixture)?.getAttribute('href')).toBe('/instalar/uniover.apk');
+    // The WebView does nothing with this attribute: the app opens a plain link.
+    expect(download(fixture)?.hasAttribute('download')).toBe(false);
+    expect(text(here(fixture))).not.toContain(address);
+    expect(text(here(fixture).querySelector('[role=status]'))).toBe('Já está instalado');
+    expect([...here(fixture).querySelectorAll('.primary')].map(text)).toEqual(['Abrir']);
+    expect(here(fixture).querySelector('.steps, details')).toBeNull();
+  });
+
+  it.each<[string, (() => Promise<object>) | undefined]>([
+    ['has no plugin', undefined],
+    ['does not tell its build', async () => ({ version: 2 })],
+    ['refuses to answer', () => Promise.reject(new Error('origin'))],
+  ])('sends to the browser of the phone who has an app that %s', async (_, info) => {
+    const fixture = await openInApp(info);
+    expect(text(here(fixture))).toContain(address);
+    expect(download(fixture)).toBeUndefined();
+    expect(text(here(fixture).querySelector('[role=status]'))).toBe('Já está instalado');
   });
 
   it('is offered as a download on the other devices too', async () => {

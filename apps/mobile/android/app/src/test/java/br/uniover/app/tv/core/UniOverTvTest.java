@@ -167,6 +167,15 @@ public class UniOverTvTest {
     }
 
     @Test
+    public void tellsTheBuildOfTheApp() throws Exception {
+        String app = plugin.getContext().getPackageName();
+        Shadows.shadowOf(plugin.getContext().getPackageManager())
+            .getInternalMutablePackageInfo(app)
+            .setLongVersionCode(17_806_106);
+        assertEquals(17_806_106, call(plugin::info, "info").done().value.getLong("build"));
+    }
+
+    @Test
     public void findsPairsAndSendsAKey() throws Exception {
         String tv = paired();
         FakeCall states = listen(UniOverTv.STATE_EVENT);

@@ -1,5 +1,6 @@
 package br.uniover.app;
 
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -10,6 +11,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewFeature;
@@ -27,6 +29,9 @@ import java.util.Set;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
+
+    /** The file of a new version of this app, as the site serves it. */
+    private static final String APP_FILE = "/instalar/uniover.apk";
 
     /** Android is rebuilding the activity, and hands it again the intent that first opened it. */
     private boolean restoring;
@@ -111,6 +116,22 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /**
+     * The browser downloads the file and opens the installer, as in the first installation. This app opens the links of the
+     * site, so the intent is resolved by its selector: an address without a host, which only a browser accepts.
+     */
+    private void downloadInBrowser(Uri file) {
+        Intent browser = new Intent(Intent.ACTION_VIEW, Uri.fromParts("https", "", null));
+        browser.addCategory(Intent.CATEGORY_BROWSABLE);
+        Intent open = new Intent(Intent.ACTION_VIEW, file);
+        open.setSelector(browser);
+        try {
+            startActivity(open);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Não há um navegador neste celular.", Toast.LENGTH_LONG).show();
+        }
+    }
+
     /** The phone functions check with the same rules as the other plugins. */
     private static class PhoneChecks implements PhoneGuard {
 
@@ -147,6 +168,17 @@ public class MainActivity extends BridgeActivity {
             super(bridge);
             this.bridge = bridge;
             this.sitePage = bridge.getServerUrl();
+        }
+
+        // The rest of the site stays in the page, and other hosts go to the browser.
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            if (request.isForMainFrame() && url.toString().equals(bridge.getServerUrl() + APP_FILE)) {
+                downloadInBrowser(url);
+                return true;
+            }
+            return super.shouldOverrideUrlLoading(view, request);
         }
 
         // In both, Capacitor opens the offline page when the request is for the main frame.
