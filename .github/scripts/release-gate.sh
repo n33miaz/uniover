@@ -10,7 +10,9 @@
 #                 no modo contínuo todo push publica; no release só o commit de release. Outro valor falha.
 #
 #   SKIP_SUPERSEDED  on (default) or off: whether a continuous push that is no longer the tip of the branch stops here.
-#   GH_TOKEN, GH_REPO, HEAD_SHA, GH_BRANCH, CURRENT_RUN_ID, DEPLOY_WORKFLOW  used only by that check (defaults: the
+#   DEPLOY_GROUP_MINUTES  0 (default) to 60: how long after the last successful publication a continuous push waits, so
+#                 the pushes of that time publish once (see "Grouping"). 0 or empty never waits.
+#   GH_TOKEN, GH_REPO, HEAD_SHA, GH_BRANCH, CURRENT_RUN_ID, DEPLOY_WORKFLOW  used only by these two checks (defaults: the
 #                 GITHUB_* variables of the run and deploy.yml; the token needs contents: read and actions: read).
 #
 # Saída: imprime `publish=true|false` e `release_commit=true|false` e, se GITHUB_OUTPUT existir, grava as
@@ -27,6 +29,16 @@
 #   - a continuous push (never a release, a manual run or the drill) whose commit is no longer the tip of the branch
 #     ends with publish=false, green, so several merges in a row deploy once. Only when the tip has a newer Deploy run of
 #     its own: a tip pushed with [skip ci] has none. An unreadable tip or run list deploys as before.
+#
+# Grouping (DEPLOY_GROUP_MINUTES=N): a continuous push that would publish less than N minutes after the last successful
+# `deploy` job of the branch waits for the rest of that time. Every 30 s, and once more at the end, it looks at the queue:
+#   - a newer push will publish (the superseded rule above): this one stops green and the newer one takes over the wait.
+#     The end of the wait depends only on the last publication, so new pushes never extend it;
+#   - a manual run or a release is pending in the production queue: this push publishes at once and frees the queue. It
+#     does not leave its commit to a manual run, which publishes nothing when VERSION already has a tag on another commit.
+# A release, a manual run and the alert drill never wait. SKIP_SUPERSEDED=off deploys each push, so it never waits either.
+# An unreadable answer or a value outside 0 to 60 warns and publishes.
+#
 # A checagem é só pelo assunto; a validação de VERSION, tags e metadados continua na etapa version do Deploy.
 set -euo pipefail
 
@@ -53,18 +65,100 @@ if [ -z "$event" ]; then
   exit 1
 fi
 
-# Succeeds and prints the tip of the branch when a newer Deploy run will publish it instead of this commit. Any doubt
-# (API error, unexpected answer, no such run) fails, and this run goes on.
+repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
+sha="${HEAD_SHA:-${GITHUB_SHA:-}}"
+branch="${GH_BRANCH:-${GITHUB_REF_NAME:-}}"
+run="${CURRENT_RUN_ID:-${GITHUB_RUN_ID:-}}"
+workflow="${DEPLOY_WORKFLOW:-deploy.yml}"
+
+# Succeeds and prints the tip of the branch when a newer Deploy run will publish it instead of this commit. Otherwise it
+# fails and this run goes on: 1 when there is no such run, 2 when that could not be read (API error, unexpected answer).
 superseded_by() {
-  local repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}" sha="${HEAD_SHA:-${GITHUB_SHA:-}}" branch="${GH_BRANCH:-${GITHUB_REF_NAME:-}}"
-  local run="${CURRENT_RUN_ID:-${GITHUB_RUN_ID:-}}" workflow="${DEPLOY_WORKFLOW:-deploy.yml}" tip newer
-  [ -n "$repo" ] && [ -n "$sha" ] && [ -n "$branch" ] && [[ "$run" =~ ^[0-9]+$ ]] || return 1
-  tip=$(gh api "repos/$repo/git/ref/heads/$branch" | jq -r '.object.sha // empty' | tr -d '\r') || return 1
-  [[ "$tip" =~ ^[0-9a-f]{40}$ ]] && [ "$tip" != "$sha" ] || return 1
+  local tip newer
+  [ -n "$repo" ] && [ -n "$sha" ] && [ -n "$branch" ] && [[ "$run" =~ ^[0-9]+$ ]] || return 2
+  tip=$(gh api "repos/$repo/git/ref/heads/$branch" | jq -r '.object.sha // empty' | tr -d '\r') || return 2
+  [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || return 2
+  [ "$tip" != "$sha" ] || return 1
   newer=$(gh api "repos/$repo/actions/workflows/$workflow/runs?head_sha=$tip&event=push&branch=$branch&per_page=20" |
-    jq -r --argjson run "$run" '[.workflow_runs[] | select(.id > $run)] | length' | tr -d '\r') || return 1
-  [[ "$newer" =~ ^[1-9][0-9]*$ ]] || return 1
+    jq -r --argjson run "$run" '[.workflow_runs[] | select(.id > $run)] | length' | tr -d '\r') || return 2
+  [[ "$newer" =~ ^[0-9]+$ ]] || return 2
+  [ "$newer" -gt 0 ] || return 1
   echo "$tip"
+}
+
+# Prints when (epoch) the last successful `deploy` job of the branch ended, or 0 when none ended after $1. Fails on an
+# unreadable answer. A run is updated after its jobs end, so the newest updates come first and the older ones are skipped.
+last_publication() {
+  local since="$1" last=0 runs id updated ended
+  runs=$(gh api "repos/$repo/actions/workflows/$workflow/runs?branch=$branch&per_page=100" |
+    jq -r --argjson since "$since" --argjson run "${run:-0}" '
+      [.workflow_runs[] | select(.id != $run and .status != "pending" and .status != "queued")
+        | {id, updated: (.updated_at | fromdateiso8601)} | select(.updated > $since)]
+      | sort_by(-.updated)[] | "\(.id) \(.updated)"' | tr -d '\r') || return 1
+  while read -r id updated; do
+    [ -n "$id" ] && [ "$updated" -gt "$last" ] || break
+    ended=$(gh api "repos/$repo/actions/runs/$id/jobs?filter=latest&per_page=100" |
+      jq -r '[.jobs[] | select(.name == "deploy" and .conclusion == "success") | .completed_at | fromdateiso8601] | max // 0' |
+      tr -d '\r') || return 1
+    [[ "$ended" =~ ^[0-9]+$ ]] || return 1
+    [ "$ended" -le "$last" ] || last="$ended"
+  done <<< "$runs"
+  echo "$last"
+}
+
+# Prints `manual run` or `release` when one is pending in the production queue, which this run holds while it waits, or
+# nothing. The branch does not matter: every run of the group is held. Fails on an unreadable answer.
+urgent_pending() {
+  gh api "repos/$repo/actions/workflows/$workflow/runs?status=pending&per_page=100" |
+    jq -r --arg release "$RELEASE_SUBJECT" '
+      [.workflow_runs[]
+        | if .event == "workflow_dispatch" then "manual run"
+          elif .event == "push" and ((.head_commit.message // "") | split("\n")[0] // "" | rtrimstr("\r") | test($release)) then "release"
+          else empty end] | first // ""' | tr -d '\r'
+}
+
+# Waits until this push may publish (see "Grouping"). Sets `superseded` when a newer push takes over instead.
+wait_for_group() {
+  local value="${DEPLOY_GROUP_MINUTES:-0}" window now last deadline pause status urgent
+  if [[ ! "$value" =~ ^0*([0-9]{1,2})$ ]] || [ "$((10#${BASH_REMATCH[1]}))" -gt 60 ]; then
+    echo "::warning::DEPLOY_GROUP_MINUTES must be a whole number from 0 to 60, got '${value}': this push publishes now."
+    return 0
+  fi
+  window=$((10#${BASH_REMATCH[1]} * 60))
+  [ "$window" -gt 0 ] || return 0
+  now=$(date +%s)
+  if ! last=$(last_publication "$((now - window))"); then
+    echo "::warning::the last publication could not be read: this push publishes now."
+    return 0
+  fi
+  # A publication dated ahead of this clock counts as one that ended now.
+  [ "$last" -le "$now" ] || last="$now"
+  deadline=$((last + window))
+  [ "$now" -lt "$deadline" ] || return 0
+  echo "The last publication ended $((now - last)) s ago: this push waits up to $((deadline - now)) s to group the next ones."
+  while :; do
+    status=0
+    superseded=$(superseded_by) || status=$?
+    [ "$status" -ne 0 ] || return 0
+    superseded=""
+    if [ "$status" -ne 1 ]; then
+      echo "::warning::the tip of the branch could not be read: this push publishes now."
+      return 0
+    fi
+    now=$(date +%s)
+    [ "$now" -lt "$deadline" ] || return 0
+    if ! urgent=$(urgent_pending); then
+      echo "::warning::the production queue could not be read: this push publishes now."
+      return 0
+    fi
+    if [ -n "$urgent" ]; then
+      echo "::notice::a ${urgent} is in the production queue: this push publishes now, without the rest of the wait."
+      return 0
+    fi
+    pause=$((deadline - now))
+    [ "$pause" -le 30 ] || pause=30
+    sleep "$pause"
+  done
 }
 
 queue="${PRODUCTION_QUEUE:-}"
@@ -106,6 +200,8 @@ if [ "$event" = push ] && [ "$publish" = true ] && [ "$release_commit" = false ]
         publish=false
       else
         superseded=""
+        wait_for_group
+        [ -z "$superseded" ] || publish=false
       fi
       ;;
     off) ;;
