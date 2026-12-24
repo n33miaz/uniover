@@ -56,6 +56,8 @@ _OPAQUE = re.compile(r"[A-Za-z0-9_+/=-]{24,}")
 _PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
 _STILL_ACTIVE: Final = 259
 _ERROR_ACCESS_DENIED: Final = 5
+# Número de processo é um `DWORD`: acima disto o `ctypes` trunca e consulta outro processo.
+_PID_MAX: Final = 0xFFFFFFFF
 
 
 def sanitize(text: str, keep: Collection[str] = ()) -> str:
@@ -115,7 +117,7 @@ def _windows_process_alive(pid: int) -> bool:
 
 def process_alive(pid: int) -> bool:
     """O processo `pid` ainda existe? Na dúvida (sem permissão para olhar), sim."""
-    if pid <= 0:
+    if not 0 < pid <= _PID_MAX:
         return False
     if sys.platform == "win32":
         return _windows_process_alive(pid)
@@ -232,6 +234,8 @@ def log_once(
     Quem espera outro dono da instalação tenta de novo a cada minuto: sem a janela, a linha
     empurraria para fora do arquivo (que gira em 64 KB) as falhas de partida que importam.
     """
+    if not _REASON.fullmatch(reason):
+        return
     with contextlib.suppress(Exception):
         root = base or installation_base()
         now = clock()
@@ -280,10 +284,13 @@ def _enqueue(runtime: Path, now: float, text: str) -> bool:
 
 def _write_marker(marker: Path, now: float) -> None:
     # Falhar aqui só deixa a janela aberta (a próxima partida tenta de novo): a fila já tem a linha.
-    with contextlib.suppress(OSError):
-        temporary = marker.with_name(marker.name + ".tmp")
+    temporary = marker.with_name(marker.name + ".tmp")
+    try:
         temporary.write_text(str(now), encoding="utf-8")
         os.replace(temporary, marker)
+    except OSError:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
 
 
 def _write_log(logs: Path, now: float, text: str) -> None:
