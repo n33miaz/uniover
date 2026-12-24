@@ -12,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from uniover_agent.adapters import installation
+from uniover_agent.adapters import windows_task_identity
 
 from .test_supervisor_guardrails import wait_for
 from .test_tray_comes_back import HOST, POWERSHELL
@@ -85,9 +85,9 @@ def test_an_unreadable_startup_manifest_falls_back_to_the_product_name(
     def unreadable(_text: str) -> object:
         raise ValueError("truncated manifest")
 
-    monkeypatch.setattr("uniover_agent.adapters.installation.json.loads", unreadable)
+    monkeypatch.setattr("uniover_agent.adapters.windows_task_identity.json.loads", unreadable)
 
-    assert installation._startup_names() == ("uniover", "uniover")
+    assert windows_task_identity._startup_names() == ("uniover", "uniover")
 
 
 @windows_only
