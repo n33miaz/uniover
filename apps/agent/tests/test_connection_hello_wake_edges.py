@@ -6,6 +6,7 @@ Every test reads the messages a real `ConnectionSupervisor` puts on the wire.
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -167,6 +168,17 @@ async def test_a_pc_without_a_usable_adapter_says_hello_without_the_address(
         assert "wakeMac" not in body
         assert body["uptimeSeconds"] == 5400
         assert len(link.transport.sent) == 2
+
+
+async def test_a_wired_adapter_with_a_zeroed_address_does_not_hide_the_wifi(
+    use_adapters: Callable[[ReadAdapters], None],
+) -> None:
+    use_adapters(lambda: [replace(WIRED, mac="00:00:00:00:00:00"), WIFI])
+
+    async with connected() as link:
+        await link.api_answers()
+
+        assert link.wake_macs == [None, "aa:bb:cc:00:00:02"]
 
 
 async def test_an_adapter_that_comes_up_later_reaches_the_next_hello(

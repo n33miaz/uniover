@@ -1,6 +1,7 @@
 """MAC for waking this PC over the network and the recovery lines of `status`."""
 
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -52,6 +53,21 @@ def test_wifi_only_is_reported_as_not_wired() -> None:
 )
 def test_virtual_down_unknown_or_non_physical_cards_are_skipped(row: AdapterRow) -> None:
     assert wake_target([row], "192.168.1.2") is None
+
+
+@pytest.mark.parametrize(
+    "mac",
+    [
+        pytest.param("00:00:00:00:00:00", id="zeroed"),
+        pytest.param("01:00:5E:00:00:01", id="multicast"),
+        pytest.param("FF:FF:FF:FF:FF:FF", id="broadcast"),
+        pytest.param("AA:BB:CC:00:00", id="malformed"),
+    ],
+)
+def test_wired_card_with_an_unusable_mac_does_not_hide_the_wifi(mac: str) -> None:
+    broken = replace(WIRED, mac=mac)
+    assert wake_target([broken, WIFI], broken.address) == WakeTarget(WIFI.mac, wired=False)
+    assert wake_target([broken], broken.address) is None
 
 
 def test_outside_windows_there_is_no_target(monkeypatch: pytest.MonkeyPatch) -> None:

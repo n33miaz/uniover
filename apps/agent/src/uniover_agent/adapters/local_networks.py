@@ -21,6 +21,8 @@ import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from uniover_agent.core.net_wake import device_mac
+
 _log = logging.getLogger(__name__)
 
 # Uma varredura nunca passa disto: as redes das placas (a da rota padrão primeiro) e, por último,
@@ -108,13 +110,14 @@ def wake_target(rows: Iterable[AdapterRow], default_ip: str | None) -> WakeTarge
     """A placa real e ligada que serve ao Wake-on-LAN (separado para testar sem Windows).
 
     Prefere o cabo: com o PC desligado, o Wi-Fi quase nunca escuta o pacote mágico. Entre placas
-    do mesmo tipo, a da rota padrão vem primeiro. `None` sem placa real com MAC.
+    do mesmo tipo, a da rota padrão vem primeiro. Um MAC que ninguém consegue mirar (zerado,
+    multicast ou malformado) descarta a placa antes da escolha. `None` sem placa que sirva.
     """
     candidates = [
         row
         for row in rows
         if row.up
-        and row.mac
+        and device_mac(row.mac) is not None
         and row.if_type in _REAL_ADAPTER_TYPES
         and not is_virtual_adapter(row.description, row.friendly_name)
     ]
