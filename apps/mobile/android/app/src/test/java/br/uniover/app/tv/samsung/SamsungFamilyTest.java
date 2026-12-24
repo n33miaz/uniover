@@ -711,6 +711,75 @@ public class SamsungFamilyTest {
     }
 
     @Test
+    public void aTvThatWasLeftAloneIsAskedAgainByTheUseAfterARest() throws Exception {
+        String description = tv.pages.remove("/dmr");
+        String service = tv.pages.remove(FakeSamsungTv.VOLUME_PATH);
+        options.volumeRetryMs = new long[] { 0 };
+        options.volumeRestMs = new long[] { 0 };
+        SamsungVolume volume = family.volume(here());
+        assertNull(volume.read());
+        assertNull(volume.retryIn());
+        tv.pages.put("/dmr", description);
+        tv.pages.put(FakeSamsungTv.VOLUME_PATH, service);
+        assertEquals(17, (int) volume.read());
+    }
+
+    @Test
+    public void followsTheRemoteOfTheTvOnlyForAWhileAfterTheLastUse() throws Exception {
+        options.volumeFollowMs = 100;
+        options.volumeFollowForMs = 500;
+        TvLink link = open();
+        assertEquals(17, (int) stateWhere(state -> state.volume() != null).volume());
+        tv.volume = 25;
+        assertEquals(25, (int) stateWhere(state -> state.volume() != null && state.volume() != 17).volume());
+        Thread.sleep(1_000);
+        tv.requests.clear();
+        tv.volume = 40;
+        Thread.sleep(400);
+        assertTrue(tv.requests.isEmpty());
+        link.key("UP", TvLink.Direction.SHORT);
+        assertEquals(40, (int) stateWhere(state -> state.volume() != null && state.volume() != 25).volume());
+    }
+
+    @Test
+    public void hidesANumberThatTheVolumeKeysDoNotMove() throws Exception {
+        options.volumeFollowForMs = 0;
+        TvLink link = open();
+        assertEquals(17, (int) stateWhere(state -> state.volume() != null).volume());
+        for (int i = 0; i < options.volumeStillReadings; i++) {
+            states.clear();
+            tv.requests.clear();
+            link.key("VOLUME_UP", TvLink.Direction.SHORT);
+            for (int wait = 0; wait < 100 && !tv.requests.contains("POST " + FakeSamsungTv.VOLUME_PATH); wait++) {
+                Thread.sleep(20);
+            }
+        }
+        assertNull(stateWhere(state -> true).volume());
+        tv.volume = 18;
+        link.key("VOLUME_UP", TvLink.Direction.SHORT);
+        assertEquals(18, (int) stateWhere(state -> state.volume() != null).volume());
+    }
+
+    @Test
+    public void onlyKeysToOneSideAwayFromTheEndProveANumberStill() {
+        StillLevel level = new StillLevel(1);
+        assertTrue(level.good(30, true));
+        level.pressed(true);
+        level.pressed(false);
+        assertTrue(level.good(30, true));
+        level.pressed(true);
+        assertTrue("not settled yet", level.good(30, false));
+        assertTrue("moved", level.good(31, false));
+        assertTrue(level.good(31, true));
+        assertTrue(level.good(100, true));
+        level.pressed(true);
+        assertTrue("the end of the scale", level.good(100, true));
+        level.pressed(false);
+        assertFalse(level.good(100, true));
+        assertTrue(level.good(99, false));
+    }
+
+    @Test
     public void aTvThatSleptIsAskedForItsVolumeAgain() throws Exception {
         options.volumeRetryMs = new long[] { 0 };
         String description = tv.pages.remove("/dmr");

@@ -87,6 +87,12 @@ SAMSUNG_TEXT_ANSWER_SECONDS = 1.0
 # Depois de abrir o controle: quando conferir se o volume já chegou. A TV que reabriu sozinha não
 # passa pela leitura da sessão.
 SAMSUNG_VOLUME_FOLLOW_UP_SECONDS = 5.0
+# Com o número na tela, de quanto em quanto ele é lido para acompanhar o controle da própria TV, e
+# por quanto tempo depois do último uso (abrir o controle, tecla, texto, app). Passado esse tempo
+# nada é perguntado até o próximo uso: a sessão sozinha não prova que há um controle aberto.
+SAMSUNG_VOLUME_FOLLOW_SECONDS = 5.0
+SAMSUNG_VOLUME_FOLLOW_WINDOW_SECONDS = 60.0
+_VOLUME_WAYS = {"VOLUME_UP": 1, "VOLUME_DOWN": -1}
 VOLUME_UNKNOWN = "tv.volume_unknown"
 SAMSUNG_REST_PORT = 8001
 SAMSUNG_TIMEOUT_SECONDS = 5.0
@@ -321,6 +327,9 @@ class SamsungTvDriver:
         self._volume_seen = False
         self._volume_reported = False
         self._volume_task: asyncio.Task[None] | None = None
+        # Quanto resta de acompanhamento, e se a sessão acabou de ler (dispensa a próxima leitura).
+        self._follow_left = 0.0
+        self._volume_fresh = False
         self._reopen = SamsungReopen(monotonic)
         self._mark_reason: PermissionReason = "saved"
         self._record: PermissionRecorder | None = None
@@ -681,6 +690,8 @@ class SamsungTvDriver:
             self._power_mode = power_mode_from_info(info)
             power = power_from_info(info)
         self._slept = self._slept or power is False
+        if power is False:
+            self._follow_left = 0.0
         return power
 
     @property
@@ -691,25 +702,34 @@ class SamsungTvDriver:
     async def read_volume(self) -> int | None:
         """Volume atual pelo serviço UPnP que a própria TV descreve; `None` se ela não o tem.
 
-        A sessão o chama ao abrir e logo depois de uma tecla de volume: não há sondagem. Enquanto o
-        número falta, `_await_volume` repete a leitura poucas vezes, com a espera crescendo.
+        A sessão o chama ao abrir e logo depois de uma tecla de volume. Entre uma e outra,
+        `_await_volume` acompanha o número por pouco tempo ou, enquanto ele falta, repete a leitura
+        poucas vezes, com a espera crescendo.
         """
+        level = await self._read_level(settled=True)
+        self._volume_fresh = True
+        self._volume_used()
+        return level
+
+    async def _read_level(self, *, settled: bool) -> int | None:
         level = await self._upnp.read()
-        if level is not None:
-            self._volume_seen = True
-            self._volume_reported = False
-            return level
-        self._volume_seen = False
-        self._report_unknown_volume()
+        self._volume_seen = level is not None
+        if level is None:
+            self._report_unknown_volume()
+            return None
+        self._volume_reported = False
+        return level if self._upnp.follows_keys(level, settled=settled) else None
+
+    def _volume_used(self) -> None:
+        """Alguém usa o controle: acompanha o volume por mais um tempo."""
+        self._follow_left = SAMSUNG_VOLUME_FOLLOW_WINDOW_SECONDS
         self._follow_volume()
-        return None
 
     def _report_unknown_volume(self) -> None:
         """Um evento por sumiço do número, com o que cada caminho respondeu e sem endereço."""
         if not self._upnp.exhausted or self._volume_reported:
             return
         self._volume_reported = True
-        _log.info("volume da TV Samsung desconhecido: %s", self._upnp.reason)
         if self._record is not None:
             self._record(VOLUME_UNKNOWN, "info", self._upnp.reason)
 
@@ -718,18 +738,27 @@ class SamsungTvDriver:
             self._volume_task = asyncio.get_running_loop().create_task(self._await_volume())
 
     async def _await_volume(self) -> None:
-        """Repete a leitura até o número chegar, as tentativas acabarem ou o canal fechar."""
+        """Sem o número, repete a leitura até as tentativas acabarem; com ele, o acompanha enquanto
+        durar o uso. O canal fechado encerra as duas coisas."""
         wait: float | None = SAMSUNG_VOLUME_FOLLOW_UP_SECONDS
         while wait is not None:
             await self._sleep(wait)
-            if self._volume_seen or not self._connected:
+            if not self._connected:
                 return
-            level = await self.read_volume()
-            if level is not None:
-                for callback in self._volume:
-                    callback(level)
+            if self._volume_seen:
+                if self._follow_left <= 0:
+                    return
+                self._follow_left -= wait
+            elif self._upnp.exhausted:
+                # Só o uso (abrir o controle, tecla de volume) pergunta de novo.
                 return
-            wait = self._upnp.retry_in
+            fresh, self._volume_fresh = self._volume_fresh, False
+            if not (fresh and self._volume_seen):
+                level = await self._read_level(settled=False)
+                if level is not None:
+                    for callback in self._volume:
+                        callback(level)
+            wait = SAMSUNG_VOLUME_FOLLOW_SECONDS if self._volume_seen else self._upnp.retry_in
 
     async def disconnect(self) -> None:
         task, self._volume_task = self._volume_task, None
@@ -756,11 +785,15 @@ class SamsungTvDriver:
         if command is None:
             raise ValueError("direção desconhecida")
         client = self._require_client()
+        if key in _VOLUME_WAYS and direction != "END_LONG":
+            self._upnp.pressed(_VOLUME_WAYS[key])
         try:
             await self._call_client(client.send_key, mapped, 1, 0, command)
         except Exception:
             self._lost()
             raise TvUnreachable("o canal da TV Samsung foi fechado") from None
+        if key != "POWER":
+            self._volume_used()
 
     async def launch_link(self, link: str) -> None:
         # A biblioteca só expõe abertura de app por id; links não têm contrato Samsung confiável.
@@ -780,6 +813,7 @@ class SamsungTvDriver:
             # Repetir é seguro: o mesmo texto de novo não duplica nada.
             self._lost()
             raise TvUnreachable("o canal da TV Samsung foi fechado") from None
+        self._volume_used()
         if outcome == "refused":
             raise TvSessionError("unsupported", "esta TV Samsung não aceita texto pelo controle")
         if outcome == "closed":
@@ -839,6 +873,7 @@ class SamsungTvDriver:
         return enriched
 
     async def run_app(self, app_id: str) -> None:
+        self._volume_used()
         if await self._launch_app_rest(app_id):
             return
         client = self._require_client()

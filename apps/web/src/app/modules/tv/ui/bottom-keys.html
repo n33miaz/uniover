@@ -90,7 +90,7 @@
             [pressFadeMs]="quick.fadeMs"
             [appKey]="'VOLUME_UP'"
             [repeat]="true"
-            (keySent)="volumeSent($event)"
+            (keySent)="volumeSent($event, 1)"
             aria-label="Aumentar o volume"
             i18n-aria-label="@@tv.key.volume-up"
           >
@@ -103,6 +103,7 @@
             role="img"
             [class.known]="volumeKnown()"
             [attr.aria-label]="volumeLabel()"
+            [attr.title]="volumeWhy()"
           >
             @if (volumeText() !== '') {
               <!-- Cada número novo é um elemento novo: a entrada (de baixo ao subir, de cima ao descer) toca a cada troca. -->
@@ -130,7 +131,7 @@
             [pressFadeMs]="quick.fadeMs"
             [appKey]="'VOLUME_DOWN'"
             [repeat]="true"
-            (keySent)="volumeSent($event)"
+            (keySent)="volumeSent($event, -1)"
             aria-label="Diminuir o volume"
             i18n-aria-label="@@tv.key.volume-down"
           >

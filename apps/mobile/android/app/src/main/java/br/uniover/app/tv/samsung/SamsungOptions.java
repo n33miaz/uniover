@@ -27,7 +27,14 @@ final class SamsungOptions {
     long volumeSettleMs = 800;
     /** The wait after each reading of the volume that failed. After the last one the TV counts as without the service. */
     long[] volumeRetryMs = { 5_000, 15_000, 45_000, 120_000 };
-    long volumeRediscoverMs = 30 * 60_000;
+    /** After that only the use asks again (opening the remote or a volume key), never sooner than this growing rest. */
+    long[] volumeRestMs = { 120_000, 300_000, 900_000, 30 * 60_000 };
+    /** With a known volume it is read this often, to follow the TV's own remote. */
+    long volumeFollowMs = 5_000;
+    /** How long it is followed after the last use. An open session alone does not prove that somebody has the remote open. */
+    long volumeFollowForMs = 60_000;
+    /** Readings in a row that the volume keys do not move, before the number stops being shown. */
+    int volumeStillReadings = 3;
     /** A TV that keeps turning on and off gets new readings no more often than this. */
     long volumeWokeGapMs = 60_000;
     long ssdpListenMs = 1_500;

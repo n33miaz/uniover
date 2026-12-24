@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSocket;
 
@@ -26,6 +27,9 @@ import javax.net.ssl.SSLSocket;
 final class RemoteLink implements TvLink {
 
     private static final Set<String> VOLUME_KEYS = Set.of("VOLUME_UP", "VOLUME_DOWN", "MUTE");
+
+    /** How long a TV that does not push its volume takes to settle after a key. */
+    private static final long VOLUME_SETTLE_MS = 800;
 
     private final SSLSocket socket;
     /** Guarded by {@link #writing}. */
@@ -42,6 +46,7 @@ final class RemoteLink implements TvLink {
     /** The listener hears the states in order: each one is read under this lock. */
     private final Object telling = new Object();
     private final AtomicBoolean volumeAsked = new AtomicBoolean();
+    private final AtomicInteger volumeKeys = new AtomicInteger();
     /** The TV pushes its volume, so nobody has to ask for it. */
     private volatile boolean volumePushed;
     private volatile boolean open = true;
@@ -78,7 +83,7 @@ final class RemoteLink implements TvLink {
         reader.start();
         try {
             if (started.await(limits.connectMs, TimeUnit.MILLISECONDS) && open) {
-                askVolume();
+                askVolume(limits.volumeWaitMs);
                 return;
             }
         } catch (InterruptedException e) {
@@ -216,19 +221,24 @@ final class RemoteLink implements TvLink {
     }
 
     /** Some TVs never push their volume: a little after the session opens, and after the volume keys, it is read by ADB. */
-    private void askVolume() {
+    private void askVolume(long waitMs) {
         if (volumePushed || !adb.isAllowed(tv) || !volumeAsked.compareAndSet(false, true)) {
             return;
         }
-        Thread reader = new Thread(this::readVolume, "tv-volume");
+        Thread reader = new Thread(() -> readVolume(waitMs), "tv-volume");
         reader.setDaemon(true);
         reader.start();
     }
 
-    private void readVolume() {
+    private void readVolume(long waitMs) {
+        int keys = volumeKeys.get();
         try {
-            Thread.sleep(limits.volumeWaitMs);
+            Thread.sleep(waitMs);
             volumeAsked.set(false);
+            if (volumeKeys.get() != keys) {
+                // More keys came during the wait: the level they leave is read too.
+                askVolume(settleMs());
+            }
             Integer percent = open && !volumePushed ? adb.volume(tv) : null;
             if (percent != null && open && !volumePushed) {
                 change(now -> new TvState(now.power(), now.app(), percent));
@@ -236,6 +246,10 @@ final class RemoteLink implements TvLink {
         } catch (InterruptedException | TvError e) {
             // The volume stays unknown until the next key.
         }
+    }
+
+    private long settleMs() {
+        return Math.min(limits.volumeWaitMs, VOLUME_SETTLE_MS);
     }
 
     // --- what the phone sends ---------------------------------------------------------------------
@@ -273,7 +287,8 @@ final class RemoteLink implements TvLink {
         }
         write(RemoteMessages.key(code, direction));
         if (volume) {
-            askVolume();
+            volumeKeys.incrementAndGet();
+            askVolume(settleMs());
         }
     }
 
@@ -348,7 +363,7 @@ final class RemoteLink implements TvLink {
     @Override
     public void askAdb(TvQuestion question) throws TvError {
         adb.ask(tv, question, this::isOpen);
-        askVolume();
+        askVolume(limits.volumeWaitMs);
     }
 
     /**

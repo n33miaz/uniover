@@ -104,6 +104,69 @@ describe('BottomKeys', () => {
     expect(level().getAttribute('aria-label')).toBe('Volume sem leitura');
   });
 
+  it('says in one sentence why there is no number, and only then', () => {
+    expect(level().getAttribute('title')).toBeNull();
+    store.state.set({ ...store.state()!, volume: null });
+    fixture.detectChanges();
+    expect(level().getAttribute('title')).toBe('A TV não informou o volume.');
+  });
+
+  describe('a number the keys do not move', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const shown = () => level().textContent!.trim();
+    const told = (volume: number) => {
+      store.state.set({ ...store.state()!, volume });
+      fixture.detectChanges();
+    };
+    /** One round: the taps, and the time the TV takes to tell what they did. */
+    const tap = async (...labels: string[]) => {
+      for (const label of labels) {
+        button(label).click();
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      await vi.advanceTimersByTimeAsync(4_000);
+      fixture.detectChanges();
+    };
+    const UP = 'Aumentar o volume';
+    const DOWN = 'Diminuir o volume';
+
+    it('gives its place to the dashes, and comes back when the TV tells another one', async () => {
+      told(30);
+      await tap(UP);
+      await tap(UP);
+      expect(shown()).toBe('30');
+      await tap(UP);
+      expect(shown()).toBe('––');
+      told(31);
+      expect(shown()).toBe('31');
+    });
+
+    it('stays while it moves, at the ends of the scale and when the taps cancel each other', async () => {
+      told(30);
+      await tap(UP, DOWN);
+      await tap(UP, DOWN);
+      await tap(UP, DOWN);
+      expect(shown()).toBe('30');
+      told(100);
+      for (let i = 0; i < 4; i++) await tap(UP);
+      expect(shown()).toBe('100');
+      told(0);
+      for (let i = 0; i < 4; i++) await tap(DOWN);
+      expect(shown()).toBe('0');
+    });
+
+    it('is of one TV only', async () => {
+      told(30);
+      for (let i = 0; i < 3; i++) await tap(UP);
+      expect(shown()).toBe('––');
+      store.selectTv('b');
+      told(30);
+      expect(shown()).toBe('30');
+    });
+  });
+
   it('gives the volume plus the same press animation as the minus', () => {
     const plus = button('Aumentar o volume').getAttribute('data-fx');
     expect(plus).toBe(button('Diminuir o volume').getAttribute('data-fx'));

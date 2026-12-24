@@ -36,6 +36,10 @@ final class SamsungLink implements TvLink {
     );
     private TvState state = TvState.UNKNOWN;
     private ScheduledFuture<?> reading;
+    /** The reading that waits is the one after the keys, and more keys came since it was asked. */
+    private boolean settling;
+    private boolean pressedAgain;
+    private long followLeftMs;
 
     SamsungLink(PairedTv tv, InetAddress address, RemoteChannel channel, SamsungFamily family, Listener listener) {
         this.tv = tv;
@@ -52,7 +56,8 @@ final class SamsungLink implements TvLink {
                 power(now.power());
             }
         });
-        readVolumeIn(0);
+        followLeftMs = options.volumeFollowForMs;
+        readVolumeIn(0, true);
         channel.whenClosed(() -> {
             side.shutdownNow();
             listener.onClosed(null);
@@ -72,6 +77,9 @@ final class SamsungLink implements TvLink {
     private void power(String power) {
         if (SamsungInfo.OFF.equals(power)) {
             volume.slept();
+            synchronized (this) {
+                followLeftMs = 0;
+            }
         }
         change(now -> new TvState(power, now.app(), now.volume()));
     }
@@ -90,14 +98,22 @@ final class SamsungLink implements TvLink {
 
     // --- volume -----------------------------------------------------------------------------------
 
-    /** One reading at a time: a burst of keys shares it, and the sooner of two waits counts. */
-    private synchronized void readVolumeIn(long ms) {
-        if (reading != null && !reading.isDone() && reading.getDelay(TimeUnit.MILLISECONDS) <= ms) {
-            return;
-        }
-        if (reading != null) {
+    /**
+     * One reading at a time. The one after a key ({@code settled}) goes before any other; a burst of keys shares it and
+     * gets one more at the end. Of two others, the sooner counts.
+     */
+    private synchronized void readVolumeIn(long ms, boolean settled) {
+        if (reading != null && !reading.isDone()) {
+            if (settling) {
+                pressedAgain |= settled;
+                return;
+            }
+            if (!settled && reading.getDelay(TimeUnit.MILLISECONDS) <= ms) {
+                return;
+            }
             reading.cancel(false);
         }
+        settling = settled;
         try {
             reading = side.schedule(this::readVolume, ms, TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException e) {
@@ -106,18 +122,45 @@ final class SamsungLink implements TvLink {
     }
 
     private void readVolume() {
+        boolean settled;
         synchronized (this) {
             // From here on a key asks for another reading.
             reading = null;
+            settled = settling && !pressedAgain;
+            if (pressedAgain) {
+                pressedAgain = false;
+                settling = false;
+                readVolumeIn(options.volumeSettleMs, true);
+            }
         }
         Integer level = volume.read();
         if (level != null) {
-            change(now -> new TvState(now.power(), now.app(), level));
+            Integer shown = volume.level.good(level, settled) ? level : null;
+            change(now -> new TvState(now.power(), now.app(), shown));
+            followVolume();
             return;
         }
         Long wait = volume.retryIn();
         if (wait != null) {
-            readVolumeIn(wait);
+            readVolumeIn(wait, false);
+        } else {
+            // Nothing else is asked before the next use: an old number would be a guess.
+            change(now -> new TvState(now.power(), now.app(), null));
+        }
+    }
+
+    /** The volume may also change by the TV's own remote. */
+    private synchronized void followVolume() {
+        if (followLeftMs > 0) {
+            followLeftMs -= options.volumeFollowMs;
+            readVolumeIn(options.volumeFollowMs, false);
+        }
+    }
+
+    private synchronized void used() {
+        followLeftMs = options.volumeFollowForMs;
+        if (volume.known() && (reading == null || reading.isDone())) {
+            followVolume();
         }
     }
 
@@ -129,6 +172,10 @@ final class SamsungLink implements TvLink {
         if (name == null) {
             throw new TvError(TvError.UNSUPPORTED);
         }
+        boolean isVolume = SamsungKeys.VOLUME.contains(key);
+        if (isVolume && !"MUTE".equals(key) && direction != Direction.END_LONG) {
+            volume.level.pressed("VOLUME_UP".equals(key));
+        }
         channel.key(
             name,
             switch (direction) {
@@ -137,14 +184,18 @@ final class SamsungLink implements TvLink {
                 case END_LONG -> "Release";
             }
         );
-        if (SamsungKeys.VOLUME.contains(key)) {
-            readVolumeIn(options.volumeSettleMs);
+        if (isVolume) {
+            readVolumeIn(options.volumeSettleMs, true);
+        }
+        if (!SamsungKeys.POWER.equals(name)) {
+            used();
         }
     }
 
     @Override
     public void text(String text) throws TvError {
         channel.text(text, options.textAnswerMs);
+        used();
     }
 
     /**
@@ -233,6 +284,7 @@ final class SamsungLink implements TvLink {
     /** By REST and, when the TV refuses it there or was not reached, by the channel. An uncertain request is not repeated. */
     @Override
     public void launchApp(String app) throws TvError {
+        used();
         try {
             if (family.http.send(address, options.restPort, "POST", SamsungApps.PATH + app, Map.of(), "").ok()) {
                 return;

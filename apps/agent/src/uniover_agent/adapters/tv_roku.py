@@ -238,7 +238,9 @@ class RokuDriver:
         reach = roku_reach(info)
         if reach != self.tv_reach:
             _log.info(
-                "Roku: é a TV %s, energia por CEC %s, volume por CEC %s, volume %s", *reach.values()
+                "Roku: é a TV %s, energia por CEC %s, volume por CEC %s, volume %s; o nível do "
+                "volume não é mostrado porque o Roku não o informa",
+                *reach.values(),
             )
         self.tv_reach = reach
         identity = roku_identity(info)

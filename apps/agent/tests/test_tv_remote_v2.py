@@ -26,6 +26,7 @@ from androidtvremote2 import (
 from androidtvremote2.base import ProtobufProtocol
 from androidtvremote2.remotemessage_pb2 import RemoteDirection, RemoteKeyCode, RemoteMessage
 
+from uniover_agent.adapters import tv_remote_v2 as remote_module
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.adapters.tv_remote_v2 import (
     DIRECTIONS,
@@ -1209,6 +1210,32 @@ async def test_volume_without_a_valid_scale_is_not_reported(tmp_path: Path) -> N
     library._volume[0]({"level": 3, "max": 0, "muted": False})
     library._volume[0]({"level": 3, "max": 10, "muted": False})
     assert seen == [30]
+    await adapter.disconnect()
+
+
+async def test_the_log_says_once_how_the_android_tv_tells_its_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(remote_module, "VOLUME_PUSH_WAIT_SECONDS", 0.01, raising=False)
+    library = FakeLibrary()
+    adapter = duplo_adapter(tmp_path, library)
+
+    def lines() -> list[str]:
+        return [r.getMessage() for r in caplog.records if "volume" in r.getMessage()]
+
+    with caplog.at_level("INFO", logger=remote_module.__name__):
+        for _ in range(2):  # reabrir a conexão sem novidade não repete a linha
+            await adapter.connect()
+            await asyncio.sleep(0.05)
+        assert len(lines()) == 1
+        assert "não informado pelo canal remoto" in lines()[0]
+        library._volume[0]({"level": 3, "max": 10, "muted": False})
+        library._volume[0]({"level": 4, "max": 10, "muted": False})
+        assert len(lines()) == 2
+        assert "informado pela própria TV" in lines()[1]
+        library._volume[0]({"level": 0, "max": 0, "muted": False})
+        assert len(lines()) == 3
+        assert "não mostrado" in lines()[2]
     await adapter.disconnect()
 
 

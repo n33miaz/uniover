@@ -445,3 +445,16 @@ async def test_a_long_power_press_releases_the_key_it_pressed() -> None:
     mode["power"] = b"DisplayOff"
     await driver.send_key("POWER", "END_LONG")
     assert posts == ["/keydown/PowerOff", "/keyup/PowerOff"]
+
+
+async def test_the_log_says_once_why_the_level_of_the_volume_is_not_shown(
+    ecp: FakeEcp, caplog: pytest.LogCaptureFixture
+) -> None:
+    roku = ecp.driver()
+    with caplog.at_level("INFO", logger="uniover_agent.adapters.tv_roku"):
+        await roku.connect()
+        await roku.disconnect()
+        await roku.connect()
+    lines = [r.getMessage() for r in caplog.records if "nível do volume" in r.getMessage()]
+    assert len(lines) == 1
+    assert "127.0.0.1" not in lines[0]

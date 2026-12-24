@@ -22,7 +22,8 @@ import org.xml.sax.helpers.DefaultHandler;
  * The volume of one TV, which the remote control channel does not tell: it comes from the renderer (UPnP). Where that
  * service is depends on the model, so three ways are tried and the one that works is kept: the description at the usual
  * port, the usual address without a description, and what the TV announces by SSDP. A TV without the service is asked a
- * few times, with a growing pause, and then left alone for long. Any failure is only an unknown volume.
+ * few times, with a growing pause, and then only when the remote is used, with a growing rest. Any failure is only an
+ * unknown volume.
  */
 final class SamsungVolume {
 
@@ -49,8 +50,9 @@ final class SamsungVolume {
     private final NetworkAccess network;
     private final SamsungOptions options;
     private final LongSupplier clock;
+    final StillLevel level;
     /** Where the volume was read last. */
-    private URI control;
+    private volatile URI control;
     private boolean worked;
     private int failures;
     private long retryAt = Long.MIN_VALUE;
@@ -64,6 +66,12 @@ final class SamsungVolume {
         this.network = network;
         this.options = options;
         this.clock = clock;
+        level = new StillLevel(options.volumeStillReadings);
+    }
+
+    /** The last reading worked. */
+    boolean known() {
+        return control != null;
     }
 
     /** The TV is off or in standby, where the service may not answer: the next session starts the readings over. */
@@ -73,6 +81,7 @@ final class SamsungVolume {
 
     /** A new session: the service may be up by now, except on a TV already known, while on, not to have it. */
     synchronized void opened() {
+        level.forgetKeys();
         long now = clock.getAsLong();
         boolean woke = slept && (wokeAt == null || now - wokeAt >= options.volumeWokeGapMs);
         slept = false;
@@ -124,11 +133,12 @@ final class SamsungVolume {
             return level;
         }
         long[] waits = options.volumeRetryMs;
+        long[] rests = options.volumeRestMs;
         failures++;
-        boolean last = failures >= waits.length;
+        int rested = failures - waits.length;
         retryAt =
             clock.getAsLong() +
-            (last && !worked ? options.volumeRediscoverMs : waits[Math.min(failures, waits.length) - 1]);
+            (rested < 0 ? waits[failures - 1] : rests[worked ? 0 : Math.min(rested, rests.length - 1)]);
         return null;
     }
 
