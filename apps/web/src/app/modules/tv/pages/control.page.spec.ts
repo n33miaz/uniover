@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
+import { TvNoticeBoard } from '../data/tv-notice-board';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
@@ -41,6 +42,26 @@ describe('ControlPage', () => {
     fixture = TestBed.createComponent(ControlPage);
     render();
     root = fixture.nativeElement;
+  });
+
+  describe('with the server out of reach', () => {
+    const notice = () => TestBed.inject(TvNoticeBoard).current();
+
+    it.each(['offline', 'waking'] as const)('says it in one quiet line (server %s)', (link) => {
+      expect(notice()).toBeNull();
+      store.link.set(link);
+      expect(notice()).toMatchObject({ level: 'info', label: 'Sem Conexão' });
+      expect(notice()?.detail).toContain('mesma rede');
+      expect(notice()?.button).toBeUndefined();
+      store.link.set('ok');
+      expect(notice()).toBeNull();
+    });
+
+    it('leaves the line to the state of the TV when the remote does not work', () => {
+      store.link.set('offline');
+      store.status.set('offline');
+      expect(notice()).toBeNull();
+    });
   });
 
   describe('top row', () => {

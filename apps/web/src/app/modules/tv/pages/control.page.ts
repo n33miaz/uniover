@@ -13,6 +13,8 @@ import {
   viewChild,
 } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
+import { TvNoticeBoard } from '../data/tv-notice-board';
+import { noticeLabel, phoneAloneDetail } from '../data/tv-notice-texts';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { TvShortcut } from '../data/tv-types';
@@ -145,6 +147,13 @@ export class ControlPage {
   }
 
   constructor() {
+    // Without the server the remote is only ready when the phone itself reaches the TV.
+    inject(TvNoticeBoard).claim('phone-alone', () =>
+      this.store.link() !== 'ok' && this.store.status() === 'hot'
+        ? { level: 'info', label: noticeLabel('offline'), detail: phoneAloneDetail() }
+        : null,
+    );
+
     const restored = this.startPage();
     effect(() => writeSavedPage(this.pages()[this.page()] ?? 'directions'));
 

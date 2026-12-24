@@ -96,6 +96,10 @@ export function slowDetail(): string {
   return $localize`:@@tv.notice.slow.detail:A TV não está respondendo.`;
 }
 
+export function phoneAloneDetail(): string {
+  return $localize`:@@tv.notice.phone-alone:O controle funciona pela mesma rede da TV. O resto volta com a conexão.`;
+}
+
 export function adbWaitingDetail(): string {
   return $localize`:@@tv.notice.adb.waiting:Aceite na TV e marque Sempre permitir.`;
 }

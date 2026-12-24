@@ -37,6 +37,7 @@ export const NOTICE_ORDER = [
   'wake',
   'slow',
   'permission-note',
+  'phone-alone',
 ] as const;
 
 export type NoticeId = (typeof NOTICE_ORDER)[number];

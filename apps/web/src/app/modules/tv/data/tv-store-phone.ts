@@ -51,14 +51,18 @@ export class TvStorePhone {
     return this.carries() ? phoneState(this.tv(), server) : server;
   }
 
-  /** The status of a TV the phone does not reach now; `null` when the server is the one to tell. */
+  /**
+   * The status of a TV the phone does not reach now; `null` when the server is the one to tell. With no server (`alone`) the
+   * phone tells it for every TV it paired.
+   */
   unreachedStatus(
     agentOnline: boolean,
+    alone = false,
   ): 'not-paired' | 'tv-unreachable' | 'unresponsive' | 'loading' | null {
     const tv = this.tv();
     // With the PC on, it is the one in control: the phone's pairing is only missed without it.
     if (tv?.status.needsPairing && !agentOnline) return 'not-paired';
-    if (!this.only()) return null;
+    if (alone ? !tv : !this.only()) return null;
     if (tv) return tv.tried ? 'tv-unreachable' : 'loading';
     return this.unread() ? 'unresponsive' : 'loading';
   }
@@ -82,8 +86,27 @@ export class TvStorePhone {
   }
 
   /**
-   * The list `fetch` brings for `account`, ending with the TVs only this phone knows. Those stand alone when one of them is
-   * the TV in use and the list did not come; otherwise a list that did not come is `null`. `listFirst` tells if the store
+   * The list this device knows without the server: the last one the account had, ending with the TVs only this phone knows.
+   * `null` when the account paired no TV here, and when the TV in use is not in it: only the server can tell about that one.
+   * While the server may still answer (`alone` is false), a TV only of this phone is not chosen before the account's own.
+   */
+  async knownTvs(alone: boolean): Promise<TvSummary[] | null> {
+    if (!this.phones.present) return null;
+    await this.phones.start();
+    if (!this.phones.any()) return null;
+    const account = this.selection.lastList();
+    const list = [...account, ...this.phones.deviceTvs()];
+    const inUse = this.selection.tvId();
+    const usable =
+      inUse === null
+        ? account.length > 0 || (alone && list.length > 0)
+        : list.some((tv) => tv.id === inUse);
+    return usable ? list : null;
+  }
+
+  /**
+   * The list `fetch` brings for `account`, ending with the TVs only this phone knows. When it does not come, the first list is
+   * the one this device knows (`knownTvs`), and after that it is `null`. `listFirst` tells if the store
    * still waits for the list to know which TV to open.
    */
   async listTvs(
@@ -95,14 +118,15 @@ export class TvStorePhone {
     try {
       const list = await fetch();
       if (!list) return null;
-      if (account === this.session.accountId()) this.phones.reconcile(list);
+      if (account === this.session.accountId()) {
+        this.phones.reconcile(list);
+        if (this.phones.present) this.selection.keepList(list);
+      }
       // The phone could not read its TVs: the one in use is not gone, and no other takes its place.
       if (this.unread() && !listFirst()) return null;
       return [...list, ...this.phones.deviceTvs()];
     } catch {
-      return this.selection.tvs() === null && this.only() && this.tv()
-        ? [...this.phones.deviceTvs()]
-        : null;
+      return this.selection.tvs() === null ? this.knownTvs(true) : null;
     }
   }
 

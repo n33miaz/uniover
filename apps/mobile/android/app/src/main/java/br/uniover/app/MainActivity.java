@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.KeyEvent;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -17,6 +18,7 @@ import com.getcapacitor.BridgeWebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
@@ -82,15 +84,46 @@ public class MainActivity extends BridgeActivity {
 
     /**
      * With server.url set, Capacitor serves the error page itself from the APK but not the files it links to.
-     * This serves them, plus the site origin the page retries.
+     * This serves them, plus the page of the site to go back to.
+     *
+     * The page shows only for the site page itself, and only when it had no usable answer: one that the service worker of
+     * the site answers does not fail here. An image, a script or a call that fails is for the site to handle.
      */
     private class OfflinePageClient extends BridgeWebViewClient {
 
         private final Bridge bridge;
+        /** The page of the site that did not open. Written on the main thread, read on the one that serves the files. */
+        private volatile String sitePage;
 
         OfflinePageClient(Bridge bridge) {
             super(bridge);
             this.bridge = bridge;
+            this.sitePage = bridge.getServerUrl();
+        }
+
+        // In both, Capacitor opens the offline page when the request is for the main frame.
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            rememberPage(request);
+            super.onReceivedError(view, request, error);
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+            rememberPage(request);
+            super.onReceivedHttpError(view, request, response);
+        }
+
+        private void rememberPage(WebResourceRequest request) {
+            Uri url = request.getUrl();
+            Uri site = Uri.parse(bridge.getServerUrl());
+            if (
+                request.isForMainFrame() &&
+                site.getScheme().equals(url.getScheme()) &&
+                site.getAuthority().equals(url.getAuthority())
+            ) {
+                sitePage = url.toString();
+            }
         }
 
         @Override
@@ -101,12 +134,17 @@ public class MainActivity extends BridgeActivity {
                 String path = String.valueOf(url.getPath());
                 switch (path) {
                     case "/offline-config.js":
-                        String script = "window.SITE_ORIGIN = " + JSONObject.quote(bridge.getServerUrl()) + ";";
-                        return new WebResourceResponse(
+                        String script =
+                            "window.SITE_ORIGIN = " + JSONObject.quote(bridge.getServerUrl()) + ";" +
+                            "window.SITE_PAGE = " + JSONObject.quote(sitePage) + ";";
+                        WebResourceResponse config = new WebResourceResponse(
                             "application/javascript",
                             "UTF-8",
                             new ByteArrayInputStream(script.getBytes(StandardCharsets.UTF_8))
                         );
+                        // The page to go back to changes from one failure to the next.
+                        config.setResponseHeaders(Collections.singletonMap("Cache-Control", "no-store"));
+                        return config;
                     case "/offline.css":
                         return asset("text/css", path);
                     case "/offline.js":

@@ -14,9 +14,10 @@ import {
 } from './transport/fake-tv-plugin';
 import { PhoneTvs, phoneTvsStorageKey } from './transport/phone-tvs';
 import { TvApi, phoneState } from './tv-api';
-import { TvSelection } from './tv-selection';
+import { TvSelection, tvListStorageKey, tvSelectedStorageKey } from './tv-selection';
+import { TvStateCache } from './tv-state-cache';
 import { TvStore } from './tv-store';
-import type { TvState } from './tv-types';
+import type { TvState, TvSummary } from './tv-types';
 
 const AGENT_OFF: TvState = {
   power: 'unknown',
@@ -243,6 +244,161 @@ describe('TvStore with a TV the phone carries', () => {
       await start(null);
       expect(store.canSend()).toBe(false);
       expect(store.disabledReason()).toContain('dispositivos da rede');
+    });
+  });
+
+  describe('with no answer from the server', () => {
+    const USER = { id: '1', email: '1@example.com', displayName: '1', role: 'owner' };
+    const casa = makeTv('casa', { isDefault: true });
+    const quarto = makeTv('quarto');
+
+    /** What an earlier visit of `account` left on this device. */
+    const seen = (account: string, list: TvSummary[], tvId?: string) => {
+      localStorage.setItem(tvListStorageKey(account), JSON.stringify({ items: list }));
+      if (tvId) {
+        const stored = { id: tvId, isDefault: tvId === 'casa' };
+        localStorage.setItem(tvSelectedStorageKey(account), JSON.stringify(stored));
+      }
+      new TvStateCache(document).save(account, tvId === 'casa' ? null : (tvId ?? null), {
+        state: AGENT_HOT,
+        seenAt: 1,
+        shortcuts: [makeShortcut(1), makeShortcut(2)],
+      });
+    };
+    const fail = () => {
+      const error = new HttpErrorResponse({ status: 0 });
+      for (const fn of Object.values(api)) fn.mockRejectedValue(error);
+    };
+
+    beforeEach(fail);
+
+    it('turns the controls on for the only TV of the phone, with nothing else known', async () => {
+      await start(null);
+      expect(store.selectedTv()?.id).toBe('phone:n1');
+      expect(store.canSend()).toBe(true);
+      expect(store.status()).toBe('hot');
+    });
+
+    it.each(['ok', 'offline'] as const)(
+      'shows the last list and shortcuts before any answer (server %s)',
+      async (server) => {
+        serverState.set(server);
+        seen('1', [casa, quarto], 'casa');
+        // No answer at all: neither a value nor a failure.
+        for (const fn of Object.values(api)) fn.mockReturnValue(new Promise(() => undefined));
+        localStorage.setItem(phoneTvsStorageKey('1'), JSON.stringify({ n1: 'casa' }));
+        store = TestBed.inject(TvStore);
+        store.start();
+        await settle();
+        expect(store.tvs()?.map((tv) => tv.id)).toEqual(['casa', 'quarto']);
+        expect(store.shortcuts()).toHaveLength(2);
+        expect(store.canSend()).toBe(true);
+        expect(await Promise.race([store.sendKey('OK'), 'sent'])).toBe('sent');
+        expect(api.sendKey).toHaveBeenCalledWith('OK');
+      },
+    );
+
+    it('stays on the same TV, with the same shortcuts, when the server answers', async () => {
+      serverState.set('offline');
+      seen('1', [casa, quarto], 'casa');
+      await start('casa');
+      const shown = store.shortcuts();
+      const opened = open.mock.calls.length;
+      api.tvs.mockResolvedValue([casa, quarto]);
+      api.shortcuts.mockResolvedValue([makeShortcut(1), makeShortcut(2)]);
+      api.state.mockResolvedValue(AGENT_HOT);
+      serverState.set('ok');
+      await store.refresh();
+      await settle();
+      expect(store.selectedTv()?.id).toBe('casa');
+      expect(store.shortcuts()).toEqual(shown);
+      expect(store.status()).toBe('hot');
+      expect(open).toHaveBeenCalledTimes(opened);
+    });
+
+    it('does not choose a TV only of the phone while the server may still give the list', async () => {
+      let answer!: (list: TvSummary[]) => void;
+      api.tvs.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      await start(null);
+      expect(store.tvs()).toBeNull();
+      answer([casa]);
+      await settle();
+      expect(store.selectedTv()?.id).toBe('casa');
+      expect(store.tvs()?.map((tv) => tv.id)).toEqual(['casa', 'phone:n1']);
+    });
+
+    it('keeps the list the server gave for the next time', async () => {
+      api.tvs.mockResolvedValue([casa, quarto]);
+      await start(null);
+      const kept = JSON.parse(localStorage.getItem(tvListStorageKey('1'))!) as {
+        items: TvSummary[];
+      };
+      expect(kept.items.map((tv) => tv.id)).toEqual(['casa', 'quarto']);
+    });
+
+    it('waits for the server when the TV in use is not in the last list', async () => {
+      seen('1', [casa], 'nova');
+      await start('casa');
+      expect(store.tvs()).toBeNull();
+      expect(TestBed.inject(TvSelection).tvId()).toBe('nova');
+    });
+
+    it('shows only the TVs of the account of the session', async () => {
+      seen('1', [casa, quarto], 'casa');
+      seen('2', [makeTv('praia', { isDefault: true })], 'praia');
+      await start('casa');
+      expect(store.tvs()).toHaveLength(2);
+      TestBed.inject(SessionState).setUser({ ...USER, id: '2' });
+      TestBed.tick();
+      expect(store.tvs()).toBeNull();
+      expect(store.shortcuts()).toBeNull();
+      expect(store.canSend()).toBe(false);
+      await settle();
+      expect(store.tvs()).toBeNull();
+      expect(store.canSend()).toBe(false);
+    });
+
+    it('opens the TV another account paired on this phone, with its own list', async () => {
+      serverState.set('offline');
+      seen('1', [casa, quarto], 'casa');
+      seen('2', [makeTv('praia', { isDefault: true })], 'praia');
+      localStorage.setItem(phoneTvsStorageKey('2'), JSON.stringify({ n1: 'praia' }));
+      await start('casa');
+      TestBed.inject(SessionState).setUser({ ...USER, id: '2' });
+      TestBed.tick();
+      await settle();
+      expect(store.tvs()?.map((tv) => tv.id)).toEqual(['praia']);
+      expect(store.canSend()).toBe(true);
+    });
+
+    it('has no controls signed out, nor before any TV is paired', async () => {
+      serverState.set('offline');
+      await start('casa');
+      TestBed.inject(SessionState).clear();
+      await settle();
+      expect(store.canSend()).toBe(false);
+      expect(store.tvs()).toBeNull();
+      localStorage.removeItem(phoneTvsStorageKey('1'));
+      TestBed.inject(SessionState).setUser(USER);
+      await settle();
+      expect(store.canSend()).toBe(false);
+      expect(store.status()).toBe('offline');
+    });
+
+    it('waits for the TV before saying there is no network, and offers another try without it', async () => {
+      serverState.set('offline');
+      seen('1', [casa], 'casa');
+      let answer!: (error: Error) => void;
+      plugin.wake.mockReturnValue(new Promise((_, reject) => (answer = reject)));
+      await start('casa');
+      expect(store.status()).toBe('loading');
+      answer(nativeError('unreachable'));
+      await settle();
+      expect(store.status()).toBe('tv-unreachable');
+      expect(store.canSend()).toBe(false);
+      plugin.wake.mockResolvedValue(REACHABLE);
+      await store.wake();
+      expect(store.canSend()).toBe(true);
     });
   });
 
