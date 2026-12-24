@@ -14,7 +14,7 @@ import { TvAccess } from './tv-access';
 import { TvApi, tvEventsPath } from './tv-api';
 import { TvDirect } from './tv-direct';
 import { TvPresence } from './tv-presence';
-import type { TvCleanupReport, TvPowerSchedule } from './tv-api';
+import type { TvCleanupReport } from './tv-api';
 import { TV_CONFIG } from './tv-config';
 import { TvAdbPermission } from './tv-adb-permission';
 import {
@@ -34,6 +34,7 @@ import { powerOffNotice } from './tv-power';
 import { TvSelection } from './tv-selection';
 import { TvStateCache } from './tv-state-cache';
 import { TvStorePhone } from './tv-store-phone';
+import { TvStorePowerSchedule } from './tv-store-power-schedule';
 import { TvTransport } from './transport/tv-transport';
 import {
   TV_STREAM_EVENTS,
@@ -251,9 +252,6 @@ export class TvStore {
   private readonly _sent = signal(0);
   private readonly _cleaning = signal(false);
   private readonly _lastCleanup = signal<TvLastCleanup | null>(null);
-  private readonly _powerSchedule = signal<TvPowerSchedule | null>(null);
-  private readonly _lastPowerSchedule = signal<TvPowerSchedule | null>(null);
-  private readonly _powerScheduleLoaded = signal(false);
   /** O último estado visto e os ícones dos apps, guardados no aparelho para abrir a tela sem rede. */
   private readonly cache = new TvStateCache(this.doc);
   /** A última lista que o servidor confirmou, guardada enquanto a ordem nova não é confirmada (volta para ela se for recusada). */
@@ -274,6 +272,18 @@ export class TvStore {
   });
   /** As TVs que o app controla pelo próprio celular, sem o PC. */
   private readonly phone = new TvStorePhone(this.currentAccount, () => this.started);
+  /** O agendamento que desliga a TV em uso, guardado no servidor. */
+  private readonly schedule = new TvStorePowerSchedule({
+    currentAccount: this.currentAccount,
+    identified: () => this.account !== null,
+    linked: () => this.link() === 'ok',
+    safePowerOff: () => this.safePowerOff(),
+    disabledReason: () => this.disabledReason(),
+    forbidden,
+    begin: () => this.begin(),
+    live: (epoch) => this.live(epoch),
+    ticket: () => this.ticket(),
+  });
   readonly state = computed(() => (this.currentAccount() ? this.phone.state(this._state()) : null));
   readonly shortcuts = computed(() => (this.currentAccount() ? this._shortcuts() : null));
   readonly watchdog = computed(() => (this.currentAccount() ? this._watchdog() : null));
@@ -306,10 +316,8 @@ export class TvStore {
   /** Há uma limpeza da TV em andamento (leva alguns segundos): um pedido por vez, e o resto do controle segue. */
   readonly cleaning = computed(() => this.currentAccount() && this._cleaning());
   readonly lastCleanup = computed(() => (this.currentAccount() ? this._lastCleanup() : null));
-  readonly powerSchedule = computed(() => (this.currentAccount() ? this._powerSchedule() : null));
-  readonly lastPowerSchedule = computed(() =>
-    this.currentAccount() ? this._lastPowerSchedule() : null,
-  );
+  readonly powerSchedule = this.schedule.active;
+  readonly lastPowerSchedule = this.schedule.last;
 
   readonly hibernateMinutes = this.config.hibernateMinutes;
 
@@ -318,14 +326,7 @@ export class TvStore {
   readonly selectedTv = this.selection.selected;
   /** O agente desta TV desliga com leitura: só aperta `POWER` com a TV lida como ligada e confirma o resultado. */
   readonly safePowerOff = computed(() => tvCanPowerOffSafely(this.selection.selected()));
-  readonly canSchedulePowerOff = computed(
-    () =>
-      this._powerScheduleLoaded() &&
-      this.access.power() &&
-      this.safePowerOff() &&
-      this.selection.selected()?.online === true &&
-      this.link() === 'ok',
-  );
+  readonly canSchedulePowerOff = this.schedule.available;
   /** Há mais de uma TV: só então o título vira seletor. */
   readonly multiple = this.selection.multiple;
 
@@ -519,8 +520,6 @@ export class TvStore {
    * ele continua o mesmo: uma resposta da TV anterior nunca cai na atual.
    */
   private epoch = 0;
-  /** Número da leitura ou da mudança do agendamento que vale agora: uma leitura pedida antes dela já é antiga. */
-  private scheduleStamp = 0;
   /** Quando a lista de apps foi pedida à TV pela última vez, por TV (limita a leitura de rotina ao abrir o modal). */
   private readonly shortcutsAskedAt = new Map<string, number>();
   /** Numera, na ordem em que acontecem, os pedidos ao servidor e os estados que chegam pelo fluxo. */
@@ -1013,77 +1012,16 @@ export class TvStore {
     }
   }
 
-  async refreshPowerSchedule(): Promise<void> {
-    const epoch = this.begin();
-    if (!this.access.power() || this.account === null || this.link() !== 'ok') return;
-    const asked = this.ticket();
-    try {
-      const response = await this.api.powerSchedule();
-      if (this.live(epoch) && asked > this.scheduleStamp) {
-        this.scheduleStamp = asked;
-        this._powerSchedule.set(response.active);
-        this._lastPowerSchedule.set(response.last);
-        this._powerScheduleLoaded.set(true);
-      }
-    } catch {
-      // A folha ainda permite desligar agora; a próxima abertura tenta ler de novo.
-    }
+  refreshPowerSchedule(): Promise<void> {
+    return this.schedule.refresh();
   }
 
-  async savePowerSchedule(dueAtUtc: string, timeZone: string): Promise<TvFailure | null> {
-    const epoch = this.begin();
-    if (!this.access.power()) return forbidden();
-    if (!this.canSchedulePowerOff() || this.account === null)
-      return {
-        kind: 'agent-offline',
-        message: this.disabledReason() ?? '',
-        retryAfterSeconds: null,
-        help: 'pc-off',
-      };
-    const done = this.slow.begin('tv');
-    try {
-      const saved = await this.api.savePowerSchedule(
-        dueAtUtc,
-        timeZone,
-        this._powerSchedule()?.version ?? null,
-      );
-      if (this.live(epoch)) this.changeSchedule(saved);
-      return null;
-    } catch (error) {
-      return await this.scheduleFailure(error, epoch);
-    } finally {
-      done();
-    }
+  savePowerSchedule(dueAtUtc: string, timeZone: string): Promise<TvFailure | null> {
+    return this.schedule.save(dueAtUtc, timeZone);
   }
 
-  async cancelPowerSchedule(): Promise<TvFailure | null> {
-    const epoch = this.begin();
-    if (!this.access.power()) return forbidden();
-    const active = this._powerSchedule();
-    if (!active) return null;
-    const done = this.slow.begin('tv');
-    try {
-      await this.api.cancelPowerSchedule(active.version);
-      if (this.live(epoch)) this.changeSchedule(null);
-      return null;
-    } catch (error) {
-      return await this.scheduleFailure(error, epoch);
-    } finally {
-      done();
-    }
-  }
-
-  /** O agendamento mudou no servidor: lê de novo antes de responder, para a próxima tentativa valer sobre o que está na tela. */
-  private async scheduleFailure(error: unknown, epoch: number): Promise<TvFailure> {
-    const failure = describeFailure(error);
-    if (failure.kind === 'schedule-changed' && this.live(epoch)) await this.refreshPowerSchedule();
-    return failure;
-  }
-
-  /** O servidor confirmou a mudança: nenhuma leitura pedida antes desta resposta a desfaz. */
-  private changeSchedule(active: TvPowerSchedule | null): void {
-    this.scheduleStamp = this.ticket();
-    this._powerSchedule.set(active);
+  cancelPowerSchedule(): Promise<TvFailure | null> {
+    return this.schedule.cancel();
   }
 
   /**
@@ -1638,9 +1576,7 @@ export class TvStore {
     this.shortcutsWatch.timedOut.set(false);
     this._cleaning.set(false);
     this._lastCleanup.set(null);
-    this._powerSchedule.set(null);
-    this._lastPowerSchedule.set(null);
-    this._powerScheduleLoaded.set(false);
+    this.schedule.forget();
     this._inFlightKeys.set(0);
     this.reorderBase = null;
     this.reorderWanted = null;
