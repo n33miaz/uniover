@@ -6,20 +6,13 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcReturn } from '../../../core/direct/pc-return';
 import { SessionState } from '../../../core/session/session-state';
-import { GrowingRetry, QUIET_DROP_MS } from '../../../core/status/quiet-drop';
+import { GrowingRetry } from '../../../core/status/quiet-drop';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
-import {
-  PointerAccelerator,
-  ScrollAccelerator,
-  accelerationFor,
-  scrollGainFor,
-} from '../input/pc-acceleration';
-import { DEFAULT_BATCHER, PointerBatch, PointerBatcher } from '../input/pointer-batcher';
 import { PcApi } from './pc-api';
-import { DIRECT_POINTER_INTERVAL_MS, PcDirect } from './pc-direct';
+import { PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
-import { PcPrefs } from './pc-prefs';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
+import { MOVE_SETTLE_MS, PcStorePointer } from './pc-store-pointer';
 import { PcStoreVolume } from './pc-store-volume';
 import {
   PC_CLICK_V2_CAPABILITY,
@@ -34,7 +27,6 @@ import {
   PC_TEXT_V3_CAPABILITY,
   PC_VOLUME_CAPABILITY,
   PC_ZOOM_CAPABILITY,
-  clampZoomSteps,
   isHoldableKey,
   keyNeedsV2,
   type PcClickButton,
@@ -53,6 +45,7 @@ import {
 } from './pc-types';
 
 export { UP_RETRY_BACKOFF_MS } from './pc-store-held-keys';
+export { MAX_PENDING_ZOOM_STEPS, MOVE_SETTLE_MS } from './pc-store-pointer';
 export { VOLUME_REFRESH_MS } from './pc-store-volume';
 
 /** De quanto em quanto tempo o estado do PC é relido enquanto a tela está aberta. */
@@ -75,22 +68,10 @@ export const HOLD_HEARTBEAT_MS = 10_000;
 export const UP_DRAIN_MS = 1_500;
 
 /**
- * O clique e o aperto do botão esperam os movimentos que já saíram por até isto. Passou, o clique (ou o aperto) é abandonado
- * com um aviso: mandá-lo tarde cairia no alvo errado, ou viraria um clique duplo se a pessoa tocou de novo.
- */
-export const MOVE_SETTLE_MS = 1_500;
-
-/**
  * Quanto um texto ou uma tecla da fila de entrada espera a resposta. A API desiste em 5 s; passou disto sem resposta, o
  * resultado é incerto (pode ter sido digitado) e a fila segue, sem o que estava atrás dele.
  */
 export const INPUT_TIMEOUT_MS = 6_000;
-
-/**
- * Quanto zoom de pinça espera para sair (a rede lenta): o que passa disto é cortado. Uma pinça de ponta a ponta dá uns 8 passos, e
- * o zoom que ainda saísse muito depois de os dedos saírem seria zoom a mais.
- */
-export const MAX_PENDING_ZOOM_STEPS = 36;
 
 /** Quanto tempo o aviso de toque abandonado fica na tela, mesmo que o movimento seguinte dê certo. */
 export const ABANDONED_NOTICE_MS = 4_000;
@@ -132,13 +113,6 @@ export type PcPhase = 'loading' | 'unavailable' | 'offline' | 'ready';
 export type PcRead<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: PcFailure };
 
-/** What a moving finger meets while the server is being replaced: the next move tries again by itself. */
-const PASSING_FAILURES: ReadonlySet<PcFailure['kind']> = new Set([
-  'network',
-  'reconnecting',
-  'unavailable',
-]);
-
 /** O computador espera o dono liberar este aparelho (a pergunta está aberta, ou ainda não o reconhece). */
 function waitsForApproval(failure: PcFailure | null): boolean {
   return failure?.kind === 'device-pending' || failure?.kind === 'device-unknown';
@@ -159,7 +133,6 @@ export class PcStore {
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
   private readonly choice = inject(PcChoice);
-  private readonly prefs = inject(PcPrefs);
   /** O comando sem resposta ganha o aviso "O PC não está respondendo"; a falha vai para a telemetria privada. */
   private readonly slow = inject(SlowCommandWatch);
   private readonly resumeGrace = inject(ResumeGrace);
@@ -168,23 +141,20 @@ export class PcStore {
   /** While the page is open and the state has no answer yet, it is asked again with growing pauses, not only at each poll. */
   private readonly rereads = new GrowingRetry(() => void this.reread());
   private watching = false;
-  /** The moves in a row that did not get through: when the first and the last one failed. */
-  private moveDrop: { readonly since: number; last: number } | null = null;
   /** A conta e o PC (`PcChoice.scope`) de quem é o estado guardado aqui: o store vive a aba toda, eles não. */
   private account = this.choice.scope();
-  private readonly accelerator = new PointerAccelerator();
-  private readonly scroller = new ScrollAccelerator();
-  /**
-   * O agrupador do movimento. Pela nuvem cada pedido custa uma ida e volta e tem teto de taxa, então ele agrupa a ~30 por
-   * segundo; pelo canal direto não há custo por pedido, e um quadro do dedo (60 a 120 por segundo) não precisa esperar 32 ms:
-   * o intervalo cai para {@link DIRECT_POINTER_INTERVAL_MS}.
-   */
-  private readonly batcher = new PointerBatcher(
-    (batch) => this.sendPointer(batch),
-    DEFAULT_BATCHER,
-    undefined,
-    () => (this.direct.canUse() ? DIRECT_POINTER_INTERVAL_MS : DEFAULT_BATCHER.minIntervalMs),
-  );
+  /** The movement of the finger, the scroll and the pinch zoom. */
+  private readonly pointer = new PcStorePointer({
+    canSend: () => this.canSend(),
+    supportsZoom: () => this.supportsZoom(),
+    account: () => this.account,
+    syncAccount: () => this.syncAccount(),
+    queueInput: (call) => this.queueInput(call),
+    moved: () => {
+      if (this.stickyNotice === null) this.notice.set(null);
+    },
+    failed: (failure, quiet) => this.noteFailure(failure, quiet),
+  });
   /**
    * Os pedidos do botão (`DOWN` e `UP`) saem em fila: um `UP` só parte depois que o `DOWN` anterior terminou (resposta,
    * erro ou tempo esgotado). São pedidos HTTP independentes, e um `UP` que passasse na frente do `DOWN` o deixaria apertado.
@@ -307,10 +277,6 @@ export class PcStore {
    * `null` com um agente que não conhece o volume absoluto, ou sem leitura ainda: a tela não inventa um número.
    */
   readonly volume = this.volumeControl.level;
-
-  /** Zoom da pinça esperando para sair (passos com sinal); um pedido por vez, o resto se soma aqui. */
-  private zoomPending = 0;
-  private zoomRunning = false;
 
   constructor() {
     this.choice.onLeave(() => this.releaseLeftPc());
@@ -478,27 +444,17 @@ export class PcStore {
 
   /** Um dedo novo pousou: ele não herda a fração de pixel do anterior. */
   beginGesture(): void {
-    this.syncAccount();
-    this.accelerator.reset();
-    this.scroller.reset();
+    this.pointer.beginGesture();
   }
 
   /** O dedo saiu: manda o que ainda esperava, para o ponteiro parar onde o dedo parou. */
   endGesture(): void {
-    void this.batcher.drain();
+    this.pointer.endGesture();
   }
 
   /** Passo do dedo em pixels; a sensibilidade escolhida, a aceleração e o agrupamento são daqui. */
   movePointer(dx: number, dy: number, elapsedMs: number): void {
-    this.syncAccount();
-    if (!this.canSend()) return;
-    const step = this.accelerator.apply(
-      dx,
-      dy,
-      elapsedMs,
-      accelerationFor(this.prefs.sensitivity(), this.prefs.pointerAcceleration()),
-    );
-    if (step.dx !== 0 || step.dy !== 0) this.batcher.addMove(step.dx, step.dy);
+    this.pointer.move(dx, dy, elapsedMs);
   }
 
   /**
@@ -506,18 +462,7 @@ export class PcStore {
    * O sentido segue a escolha "inverter rolagem" e o quanto rende, a "sensibilidade da rolagem".
    */
   scrollPointer(dx: number, dy: number, elapsedMs = 16): void {
-    this.syncAccount();
-    if (!this.canSend()) return;
-    const wheel = this.scroller.apply(
-      dx,
-      dy,
-      elapsedMs,
-      this.prefs.invertScroll(),
-      scrollGainFor(this.prefs.scrollSensitivity()),
-    );
-    if (wheel.scrollX !== 0 || wheel.scrollY !== 0) {
-      this.batcher.addScroll(wheel.scrollX, wheel.scrollY);
-    }
+    this.pointer.scroll(dx, dy, elapsedMs);
   }
 
   /**
@@ -559,16 +504,16 @@ export class PcStore {
     const extras = this.supportsClickV2() ? options : undefined;
     // O movimento feito depois do toque fica retido até o clique sair: do contrário um pedido de movimento mais novo
     // poderia ultrapassá-lo e o clique cairia no alvo novo.
-    this.batcher.hold();
+    this.pointer.hold();
     let resumed = false;
     const resume = () => {
       if (resumed) return;
       resumed = true;
-      this.batcher.resume();
+      this.pointer.resume();
     };
     try {
       // Só os movimentos feitos ANTES do clique: o que o dedo andar depois não o atrasa nem muda o alvo dele.
-      if (!(await this.settleMoves())) return this.abandoned();
+      if (!(await this.pointer.settle())) return this.abandoned();
       // A conta ou o PC trocou enquanto o movimento saía: o clique não era para o PC de agora.
       if (this.choice.scope() !== asked) {
         return this.session.accountId() === person ? CANCELLED : this.blocked();
@@ -617,8 +562,8 @@ export class PcStore {
       // terminou): o botão nunca é apertado antes de o ponteiro chegar onde o dedo parou. Se o movimento não termina no
       // prazo, o aperto é abandonado com um aviso (nada foi apertado).
       // O movimento feito depois fica retido já daqui (e até o aperto confirmar): o ponteiro só anda com o botão apertado.
-      this.batcher.hold();
-      if (!(await this.settleMoves())) return this.abandoned();
+      this.pointer.hold();
+      if (!(await this.pointer.settle())) return this.abandoned();
       // Os cliques que já saíram terminam antes do aperto (por até o mesmo prazo): o botão nunca é apertado por trás deles.
       if (!(await this.settleClicks())) {
         return this.abandoned(
@@ -656,7 +601,7 @@ export class PcStore {
       this.releaseKeepalive = false;
       this.starting = false;
       this.dragBusy = false;
-      this.batcher.resume();
+      this.pointer.resume();
     }
   }
 
@@ -677,7 +622,7 @@ export class PcStore {
     try {
       // O `UP` só sai depois de o último movimento chegar: o botão é solto onde o dedo terminou, não onde o ponteiro estava
       // quando o `UP` partiu. A espera tem teto para um pedido de movimento preso nunca deixar o botão apertado.
-      await this.drainBeforeUp();
+      await this.pointer.settle(UP_DRAIN_MS);
       if (this.choice.scope() !== asked) return CANCELLED;
       const failure = options.persistent
         ? await this.upWithRetry(asked, UP_RETRY_BACKOFF_MS.length + 1)
@@ -756,36 +701,7 @@ export class PcStore {
    * `MAX_PENDING_ZOOM_STEPS`) e o próximo leva a soma, de até 12 passos. Uma falha para o resto e some com o aviso na tela.
    */
   zoomPointer(steps: number): void {
-    this.syncAccount();
-    if (!this.canSend() || !this.supportsZoom() || !Number.isFinite(steps)) return;
-    const whole = Math.trunc(steps);
-    if (whole === 0) return;
-    this.zoomPending = Math.max(
-      -MAX_PENDING_ZOOM_STEPS,
-      Math.min(MAX_PENDING_ZOOM_STEPS, this.zoomPending + whole),
-    );
-    if (!this.zoomRunning) void this.runZoom();
-  }
-
-  private async runZoom(): Promise<void> {
-    this.zoomRunning = true;
-    try {
-      while (this.zoomPending !== 0 && this.canSend()) {
-        const asked = this.choice.scope();
-        const failure = await this.queueInput(() => {
-          // Os passos são tomados na hora de sair (e não ao entrar na fila): o que se juntou na espera vai junto.
-          const steps = clampZoomSteps(this.zoomPending);
-          this.zoomPending -= steps;
-          return steps === 0 ? Promise.resolve() : this.api.zoom(steps);
-        });
-        this.syncAccount(); // what waited for the previous PC is dropped; what is left was asked on the current one
-        // Falhou (ou foi cancelado): o resto não vai; zoom tardio seria zoom às cegas.
-        if (failure !== null && this.choice.scope() === asked) return;
-      }
-    } finally {
-      this.zoomPending = 0;
-      this.zoomRunning = false;
-    }
+    this.pointer.zoom(steps);
   }
 
   /**
@@ -906,33 +822,6 @@ export class PcStore {
     return run;
   }
 
-  /** Espera os movimentos feitos até agora terminarem, por no máximo `UP_DRAIN_MS` (passou, solta mesmo assim). */
-  private async drainBeforeUp(): Promise<void> {
-    await this.settleMoves(UP_DRAIN_MS);
-  }
-
-  /**
-   * Manda o que esperava e espera só os pedidos de movimento existentes agora, por até `limit`. Devolve `false` se o prazo
-   * acabou antes (um pedido de movimento preso).
-   */
-  private async settleMoves(limit = MOVE_SETTLE_MS): Promise<boolean> {
-    // Com o canal direto em uso o movimento não tem HTTP para esperar: o clique leva o total do ponteiro e o que o dedo andou
-    // sai agora. Esperar aqui só atrasaria o toque (e o abandonaria sem motivo se o laço do celular engasgasse).
-    if (this.direct.canUse()) {
-      this.batcher.flush();
-      return true;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const giveUp = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), limit);
-    });
-    try {
-      return await Promise.race([this.batcher.settleNow().then(() => true), giveUp]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   /**
    * Espera os cliques que existem agora terminarem, por no máximo `MOVE_SETTLE_MS`. Devolve `false` se o prazo acabou antes
    * (um clique preso): o aperto é abandonado, como no movimento que não termina, em vez de sair por trás dele.
@@ -1021,15 +910,11 @@ export class PcStore {
     this.releaseKeepalive = false;
     this.inputGeneration++;
     this.account = current;
-    this.zoomPending = 0;
     this.volumeControl.discard();
-    this.batcher.discard();
-    this.accelerator.reset();
-    this.scroller.reset();
+    this.pointer.discard();
     this.setDragging(false);
     this.keys.discard();
     this.notice.set(null);
-    this.moveDrop = null;
     this.approvalScope = 'control';
   }
 
@@ -1108,7 +993,7 @@ export class PcStore {
 
   /** Movimento zerado: não mexe o ponteiro, só mostra ao agente que o botão apertado é de propósito. */
   private async beat(): Promise<void> {
-    if (!this.heartbeatAllowed || !this.holding() || this.batcher.busy) return;
+    if (!this.heartbeatAllowed || !this.holding() || this.pointer.busy) return;
     // O botão apertado é de uma conta; o sinal de vida de outra sessão iria para o PC errado.
     if (this.choice.scope() !== this.account) return;
     try {
@@ -1229,37 +1114,6 @@ export class PcStore {
       this.maybeHeld = false;
       this.setDragging(false);
     });
-  }
-
-  private async sendPointer(batch: PointerBatch): Promise<boolean> {
-    // Um movimento agendado por uma conta não sai depois que a aba virou outra.
-    if (this.choice.scope() !== this.account) {
-      this.syncAccount();
-      return false;
-    }
-    const asked = this.account;
-    try {
-      await this.api.pointer(batch.dx, batch.dy, batch.scrollX, batch.scrollY, batch.seq);
-      this.moveDrop = null;
-      if (this.choice.scope() === asked && this.stickyNotice === null) this.notice.set(null);
-      return true;
-    } catch (error) {
-      if (this.choice.scope() !== asked) return false;
-      const failure = pcFailureOf(error);
-      this.noteFailure(failure, this.isQuietDrop(failure));
-      return false;
-    }
-  }
-
-  /** A move that failed for a passing reason says nothing for {@link QUIET_DROP_MS}: nothing the person asked for was lost. */
-  private isQuietDrop(failure: PcFailure): boolean {
-    if (!PASSING_FAILURES.has(failure.kind)) return false;
-    const now = Date.now();
-    if (this.moveDrop === null || now - this.moveDrop.last >= QUIET_DROP_MS) {
-      this.moveDrop = { since: now, last: now };
-    }
-    this.moveDrop.last = now;
-    return now - this.moveDrop.since < QUIET_DROP_MS;
   }
 
   /** Um PC que sumiu (ou deixou de ter o controle) muda a tela na hora, sem esperar a próxima leitura. */
