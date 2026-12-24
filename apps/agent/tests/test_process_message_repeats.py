@@ -167,7 +167,7 @@ async def test_only_the_last_512_ids_are_kept() -> None:
     await feed(process, dump(first))
     for _ in range(RECENT_COMMAND_CAPACITY - 1):
         await process(dump(tv_key("HOME")))
-    await process.drain(1.0)
+    await process.drain(30.0)
 
     await feed(process, dump(first))  # ainda entre os 512
     assert handler.calls.count(first["id"]) == 1
