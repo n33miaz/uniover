@@ -72,9 +72,15 @@ class TvDirectBridge:
             on_result(CommandResult(command.id, ResultStatus.REJECTED, "ocupado", BUSY))
             return
         self._pending += 1
+        replied = False
 
         def finish(result: CommandResult) -> None:
             # Roda no laço principal: o resultado volta ao laço do canal, onde o `ack` sai.
+            # Only the first reply counts: `deliver` may reply and then raise.
+            nonlocal replied
+            if replied:
+                return
+            replied = True
             self._to_lane(lambda: self._done(on_result, result))
 
         try:
