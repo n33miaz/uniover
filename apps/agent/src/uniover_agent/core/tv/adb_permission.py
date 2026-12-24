@@ -11,7 +11,7 @@ Nada aqui fala com a TV nem abre aviso nenhum: só repassa o que o adaptador já
 import logging
 import time
 from collections.abc import Callable
-from typing import Final
+from typing import Final, get_args
 
 from uniover_agent.ports import AdbPermissionState
 from uniover_agent.ports.diagnostics import Severity
@@ -21,6 +21,7 @@ _log = logging.getLogger(__name__)
 DIAGNOSTIC_KIND: Final = "adb.permission"
 # O motivo com que o adaptador conta que a espera do aceite acabou.
 PROMPT_EXPIRED: Final = "prompt_expired"
+_STATES: Final = frozenset(get_args(AdbPermissionState))
 
 Recorder = Callable[[str, Severity, str], None]
 
@@ -55,6 +56,9 @@ class AdbPermissionTracker:
 
     def report(self, state: AdbPermissionState, reason: str, detail: str = "") -> None:
         """Implementa `AdbPermissionSink`: estado ou motivo novos vão aos ouvintes."""
+        if state not in _STATES:
+            _log.warning("estado desconhecido da permissão da Android TV; ignorado")
+            return
         changed = state != self._state
         if not changed and reason == self._reason:
             return

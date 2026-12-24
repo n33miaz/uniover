@@ -82,11 +82,6 @@ def test_recorder_can_write_the_next_change_after_an_io_error(
     assert caplog.records == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="The tracker stores an unknown state and notifies listeners with it. (#2084)",
-)
 def test_unknown_permission_state_does_not_replace_the_last_valid_report() -> None:
     tracker = AdbPermissionTracker()
     tracker.report("granted", "accepted")
