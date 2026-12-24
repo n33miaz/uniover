@@ -12,8 +12,8 @@ from uniover_agent.core.pc.direct import (
     RTC_TYPES,
     TV_RTC_CAPABILITY,
     PcDirectService,
-    pc_rtc_handlers,
 )
+from uniover_agent.core.pc.direct_offers import pc_rtc_handlers
 from uniover_agent.core.pc.direct_types import DirectSettings, TvCounts
 from uniover_agent.core.pc.handlers import (
     PC_CLICK_V2_CAPABILITY,
