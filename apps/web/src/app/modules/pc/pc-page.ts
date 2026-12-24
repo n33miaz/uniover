@@ -45,6 +45,7 @@ import { PcListSheet } from './ui/pc-list-sheet';
 import { PcOptions, hasOtherPc } from './ui/pc-options';
 import { PcLoading } from './ui/pc-loading';
 import { PcSheet } from './ui/pc-sheet';
+import { PcWake } from './ui/pc-wake';
 import { PcShortcutSheet } from './ui/shortcut-sheet';
 import { ScreenTipsSheet } from './ui/screen-tips-sheet';
 import { ClipboardPage } from './pages/clipboard.page';
@@ -90,6 +91,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
     StatusDot,
     PressFx,
     PcSheet,
+    PcWake,
     PcShortcutSheet,
     ScreenTipsSheet,
     PowerPage,
@@ -250,6 +252,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <h2 i18n="@@pc.offline.title-named">{{ title() }} Está Desconectado</h2>
               <p i18n="@@pc.offline.text-other">Ligue o PC ou escolha outro.</p>
               <app-pc-options class="others" />
+              <app-pc-wake />
             } @else {
               <h2 i18n="@@pc.offline.title">PC Desconectado</h2>
               <p i18n="@@pc.offline.text">Ligue o PC e espere ele conectar.</p>

@@ -87,7 +87,7 @@ function isStalled(error: unknown): boolean {
 }
 
 /** O código do agente (`failed`, `unknown_app`...) vem numa extensão do problema que o leitor comum do app descarta. */
-function agentErrorOf(error: unknown): string | null {
+export function agentErrorOf(error: unknown): string | null {
   if (error instanceof HttpErrorResponse && error.error && typeof error.error === 'object') {
     const code = (error.error as { agentError?: unknown }).agentError;
     return typeof code === 'string' && code.length > 0 ? code : null;
