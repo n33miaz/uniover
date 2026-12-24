@@ -118,6 +118,22 @@ describe('PcPage with more than one PC', () => {
     fixture.destroy();
   });
 
+  it('offers to wake the PC in use through the connected one', () => {
+    setup(
+      {
+        online: false,
+        pcs: [
+          { ...DESK, online: false, current: true },
+          { ...NOTEBOOK, online: true, current: false },
+        ],
+      },
+      'offline',
+    );
+    vi.spyOn(TestBed.inject(SessionState), 'isAuthenticated').mockReturnValue(true);
+    const { root } = render(PcPage);
+    expect(byText(root, 'Ligar Usando Notebook')).toBeDefined();
+  });
+
   it('says the chosen PC was removed until the person dismisses it', () => {
     const { choice } = setup();
     choice.choose(NOTEBOOK);
