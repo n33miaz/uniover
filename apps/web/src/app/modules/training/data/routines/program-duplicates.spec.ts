@@ -122,10 +122,19 @@ describe('the same program chosen on two devices', () => {
 
   it('keeps both when the pass stops before the workouts arrive', async () => {
     const t = await device(BOTH);
-    t.pull.script[3] = new Error('offline');
+    // Puts itself back in the script: every read from here on fails, however many passes run.
+    const offline = () => {
+      t.pull.script.unshift(offline);
+      return Promise.reject(new Error('offline'));
+    };
+    t.pull.script[3] = offline;
 
-    await TestBed.inject(TrainingSync).start();
+    const sync = TestBed.inject(TrainingSync);
+    await sync.start();
+    const firstPassReads = t.pull.calls.length;
+    await sync.pullNow();
 
+    expect(t.pull.calls.length).toBeGreaterThan(firstPassReads);
     expect(await t.repository.listAll()).toHaveLength(4);
     expect(await t.outbox()).toEqual([]);
   });
