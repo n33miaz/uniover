@@ -11,12 +11,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from tests.test_secure_desktop_client import RAWS, LoopChannel, _refuse
 from tests.test_unlock_broker import SECRET, Clock, FakeDesktop, _gate, _sign
 from uniover_agent.adapters import secure_desktop_client as bridge
-from uniover_agent.adapters.pc_screen_worker import (
+from uniover_agent.adapters.pc_screen_capture import (
     DesktopLockedError,
     DesktopUnlockRequiredError,
-    FrameRequest,
     _capture_secure,
 )
+from uniover_agent.adapters.pc_screen_worker import FrameRequest
 from uniover_agent.adapters.pc_windows import PartialSendError
 from uniover_agent.core.pc.secure_desktop import (
     AuditCounters,

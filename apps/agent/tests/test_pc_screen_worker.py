@@ -1504,7 +1504,7 @@ def test_capture_uses_the_virtual_rectangle_and_the_width_limit_applies_to_it(
         grabbed.append(kwargs)
         return Image.new("RGB", (1280, 1024), "#112233")
 
-    monkeypatch.setattr(f"{WORKER}.ImageGrab.grab", grab)
+    monkeypatch.setattr("uniover_agent.adapters.pc_screen_capture.ImageGrab.grab", grab)
     monkeypatch.setattr(
         "uniover_agent.adapters.pc_windows._input_desktop_name",
         lambda: "default",

@@ -273,11 +273,11 @@ def test_client_capture_reports_an_unreadable_desktop_as_busy() -> None:
 
 
 def test_capture_secure_encodes_helper_frame() -> None:
-    from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
+    from uniover_agent.adapters.pc_screen_capture import (  # noqa: PLC0415
         DesktopLockedError,
-        FrameRequest,
         _capture_secure,
     )
+    from uniover_agent.adapters.pc_screen_worker import FrameRequest  # noqa: PLC0415
 
     request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
     shot = _capture_secure(request, None, lambda: _client(FakeDesktop("Winlogon")))
@@ -376,7 +376,8 @@ class FlakyDesktop(FakeDesktop):
 
 
 def test_capture_secure_retries_a_transient_rejection_instead_of_locking() -> None:
-    from uniover_agent.adapters.pc_screen_worker import FrameRequest, _capture_secure  # noqa: PLC0415
+    from uniover_agent.adapters.pc_screen_capture import _capture_secure  # noqa: PLC0415
+    from uniover_agent.adapters.pc_screen_worker import FrameRequest  # noqa: PLC0415
 
     request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
     client = _client(FlakyDesktop(1))
@@ -387,11 +388,11 @@ def test_capture_secure_retries_a_transient_rejection_instead_of_locking() -> No
 
 
 def test_capture_secure_locks_when_rejections_outlast_the_patience() -> None:
-    from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
+    from uniover_agent.adapters.pc_screen_capture import (  # noqa: PLC0415
         DesktopLockedError,
-        FrameRequest,
         _capture_secure,
     )
+    from uniover_agent.adapters.pc_screen_worker import FrameRequest  # noqa: PLC0415
 
     request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
     client = _client(FlakyDesktop(1000))
@@ -406,11 +407,11 @@ def test_capture_secure_locks_when_rejections_outlast_the_patience() -> None:
 
 
 def test_capture_secure_keeps_the_local_failure_as_the_cause() -> None:
-    from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
+    from uniover_agent.adapters.pc_screen_capture import (  # noqa: PLC0415
         DesktopLockedError,
-        FrameRequest,
         _capture_secure,
     )
+    from uniover_agent.adapters.pc_screen_worker import FrameRequest  # noqa: PLC0415
 
     request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
     client = _client(FakeDesktop("Default"))  # the helper keeps pointing at the user desktop
@@ -432,7 +433,8 @@ def test_capture_secure_keeps_the_local_failure_as_the_cause() -> None:
 
 def test_capture_secure_rides_out_a_lock_screen_transition() -> None:
     # Clock to password box: the helper refused several grabs in a row; 3 x 50 ms closed the screen.
-    from uniover_agent.adapters.pc_screen_worker import FrameRequest, _capture_secure  # noqa: PLC0415
+    from uniover_agent.adapters.pc_screen_capture import _capture_secure  # noqa: PLC0415
+    from uniover_agent.adapters.pc_screen_worker import FrameRequest  # noqa: PLC0415
 
     request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
     client = _client(FlakyDesktop(6))
@@ -476,11 +478,8 @@ def test_client_capture_reports_rate_limit_as_busy() -> None:
 
 
 def test_capture_secure_uses_local_grab_when_the_pc_was_just_unlocked() -> None:
-    from uniover_agent.adapters.pc_screen_worker import (  # noqa: PLC0415
-        Capture,
-        FrameRequest,
-        _capture_secure,
-    )
+    from uniover_agent.adapters.pc_screen_capture import _capture_secure  # noqa: PLC0415
+    from uniover_agent.adapters.pc_screen_worker import Capture, FrameRequest  # noqa: PLC0415
 
     request = FrameRequest(width=64, fps=5, marker=0, reset=True, area=(0, 0, 8, 4))
     local = Capture(1, 8, 4, b"jpeg")
