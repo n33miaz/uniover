@@ -118,22 +118,17 @@ for (const scheme of SCHEMES) {
         release();
         await expect(page.getByRole('alert')).toContainText('E-mail ou senha incorretos.');
         await shoot(page, info, 'entrar-erro-credenciais', scheme, orient);
+
+        for (let i = 0; i < 2; i++) await submitLogin(page).click();
+        await expect(page.getByRole('alert')).toContainText('espere alguns minutos');
+        await shoot(page, info, 'entrar-erro-repetido', scheme, orient);
       });
 
-      test('entrar: bloqueio, limite, sem rede e falha do servidor', async ({ page }, info) => {
+      test('entrar: limite, sem rede e falha do servidor', async ({ page }, info) => {
         await openLogin(page);
         await page.getByLabel('E-mail').fill(OWNER.email);
         await page.getByLabel('Senha', { exact: true }).fill('qualquer-coisa');
 
-        await failWith(page, '/auth/login', 429, 'login-locked', { 'retry-after': '125' });
-        await submitLogin(page).click();
-        await expect(page.getByRole('alert')).toContainText('Conta bloqueada');
-        await shoot(page, info, 'entrar-bloqueada', scheme, orient);
-
-        await page.unroute('**/api/v1/identity/auth/login');
-        await page.reload();
-        await page.getByLabel('E-mail').fill(OWNER.email);
-        await page.getByLabel('Senha', { exact: true }).fill('qualquer-coisa');
         await failWith(page, '/auth/login', 429, 'rate-limited', { 'retry-after': '30' });
         await submitLogin(page).click();
         await expect(page.getByRole('alert')).toContainText('Muitas tentativas');
@@ -157,7 +152,7 @@ for (const scheme of SCHEMES) {
 
       test('entrar: a espera acaba e a faixa vira "pronto"', async ({ page }, info) => {
         await openLogin(page);
-        await page.getByLabel('E-mail').fill('bloqueado@exemplo.com');
+        await page.getByLabel('E-mail').fill('limitado@exemplo.com');
         await page.getByLabel('Senha', { exact: true }).fill('qualquer-coisa');
         await submitLogin(page).click();
         await expect(page.getByRole('status').filter({ hasText: 'Pronto' })).toBeVisible({

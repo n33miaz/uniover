@@ -442,8 +442,15 @@ export async function mockIdentityApi(
 
     if (method === 'POST' && path === '/auth/login') {
       if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
-      if (body?.['email'] === 'bloqueado@exemplo.com') {
-        return problem(route, 429, 'login-locked', 'Conta bloqueada.', {}, { 'retry-after': '3' });
+      if (body?.['email'] === 'limitado@exemplo.com') {
+        return problem(
+          route,
+          429,
+          'rate-limited',
+          'Muitas requisições.',
+          {},
+          { 'retry-after': '3' },
+        );
       }
       const guest = mock.guests.find(
         (g) => g.email === body?.['email'] && g.password === body?.['password'] && !g.disabledAt,

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
@@ -115,6 +117,13 @@ public sealed class RateLimitPolicyOptions
     public string Partition { get; set; } = "ip";
 }
 
+/// <summary>Como o endereço do cliente vira a chave das políticas por IP, em <c>RateLimiting:Ipv6PrefixLength</c>.</summary>
+public sealed class RateLimitAddressOptions
+{
+    /// <summary>Quantos bits do IPv6 identificam a rede: todos os endereços do mesmo prefixo dividem o limite.</summary>
+    public int Ipv6PrefixLength { get; set; } = 64;
+}
+
 public static class RateLimitingExtensions
 {
     // Padrões ajustáveis por configuração. Comandos é alto de propósito: segurar "volume +" no PWA repete
@@ -170,9 +179,15 @@ public static class RateLimitingExtensions
                 .Bind(configuration.GetSection($"RateLimiting:{name}"));
         }
 
+        services.AddOptions<RateLimitAddressOptions>()
+            .Bind(configuration.GetSection("RateLimiting"))
+            .Validate(o => o.Ipv6PrefixLength is >= 1 and <= 128, "RateLimiting:Ipv6PrefixLength vai de 1 a 128.")
+            .ValidateOnStart();
+
         services.AddRateLimiter();
-        services.AddOptions<RateLimiterOptions>().Configure<IOptionsMonitor<RateLimitPolicyOptions>>((limiter, monitor) =>
+        services.AddOptions<RateLimiterOptions>().Configure<IOptionsMonitor<RateLimitPolicyOptions>, IOptions<RateLimitAddressOptions>>((limiter, monitor, address) =>
         {
+            var ipv6PrefixLength = address.Value.Ipv6PrefixLength;
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
             foreach (var name in RateLimitPolicies.All)
@@ -180,7 +195,7 @@ public static class RateLimitingExtensions
                 var policy = monitor.Get(name);
                 var byUser = string.Equals(policy.Partition, "user", StringComparison.OrdinalIgnoreCase);
                 limiter.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(
-                    PartitionKey(context, byUser),
+                    PartitionKey(context, byUser, ipv6PrefixLength),
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = policy.Permitted,
@@ -201,15 +216,42 @@ public static class RateLimitingExtensions
         return app.UseRateLimiter();
     }
 
-    private static string PartitionKey(HttpContext context, bool byUser)
+    private static string PartitionKey(HttpContext context, bool byUser, int ipv6PrefixLength)
     {
-        var ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         if (byUser && context.User.FindFirstValue("sub") is { Length: > 0 } sub)
         {
             return "user:" + sub;
         }
 
-        return "ip:" + ip;
+        return "ip:" + AddressKey(context.Connection.RemoteIpAddress, ipv6PrefixLength);
+    }
+
+    /// <summary>IPv4 inteiro (também quando vem mapeado em IPv6); no IPv6, só o prefixo da rede.</summary>
+    private static string AddressKey(IPAddress? address, int ipv6PrefixLength)
+    {
+        if (address is null)
+        {
+            return "unknown";
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            return address.MapToIPv4().ToString();
+        }
+
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+        {
+            return address.ToString();
+        }
+
+        var bytes = address.GetAddressBytes();
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            var kept = Math.Clamp(ipv6PrefixLength - (i * 8), 0, 8);
+            bytes[i] &= (byte)(0xFF << (8 - kept));
+        }
+
+        return $"{new IPAddress(bytes)}/{ipv6PrefixLength}";
     }
 
     private static async ValueTask WriteRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken)

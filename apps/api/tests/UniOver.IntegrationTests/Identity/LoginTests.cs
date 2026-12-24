@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -144,39 +145,86 @@ public sealed class LoginTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Lockout_AfterFiveFailures_Returns429WithGrowingRetryAfter_AndNeverChecksThePasswordWhileLocked()
+    public async Task Login_SixRefusedAttempts_AnswerTheSameForAnExistingAndForAnUnknownEmail()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+
+        for (var attempt = 1; attempt <= 6; attempt++)
+        {
+            using var existing = await app.LoginRawAsync(app.OwnerEmail, "errada-errada");
+            using var unknown = await app.LoginRawAsync("ninguem@uniover.test", "errada-errada");
+
+            existing.StatusCode.Should().Be(HttpStatusCode.Unauthorized, $"a tentativa {attempt} é recusada como as outras");
+            (await AnswerAsync(existing)).Should().Be(await AnswerAsync(unknown), $"tentativa {attempt}");
+        }
+
+        await using var db = app.Db();
+        (await db.LoginAudit.CountAsync(a => a.Event == AuditEvents.LoginLocked, Ct)).Should().Be(1, "a sexta tentativa encontra o bloqueio");
+    }
+
+    [Fact]
+    public async Task Lockout_TheRightPasswordGetsTheSameAnswerAsAWrongOne_AndSignsInOnceItEnds()
+    {
+        await using var app = await IdentityApp.StartAsync(postgres);
+        string? refused = null;
+        for (var i = 0; i < 5; i++)
+        {
+            using var failed = await app.LoginRawAsync(app.OwnerEmail, "errada-errada");
+            refused = await AnswerAsync(failed);
+        }
+
+        using var right = await app.LoginRawAsync(app.OwnerEmail, app.OwnerPassword);
+        using var wrong = await app.LoginRawAsync(app.OwnerEmail, "errada-errada");
+
+        right.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        right.Headers.RetryAfter.Should().BeNull();
+        IdentityApp.Cookies(right).Should().BeEmpty();
+        (await AnswerAsync(right)).Should().Be(refused);
+        (await AnswerAsync(wrong)).Should().Be(refused);
+
+        app.Time.Advance(TimeSpan.FromSeconds(60));
+        using var released = await app.LoginRawAsync(app.OwnerEmail, app.OwnerPassword);
+        released.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Lockout_GrowsAfterEachRound_IsNotExtendedByAttemptsDuringIt_AndIsAudited()
     {
         await using var app = await IdentityApp.StartAsync(postgres);
 
         for (var i = 0; i < 5; i++)
         {
-            using var failed = await app.LoginRawAsync(app.OwnerEmail, "errada-errada");
-            failed.StatusCode.Should().Be(HttpStatusCode.Unauthorized, $"a falha {i + 1} ainda não bloqueia");
+            (await app.LoginRawAsync(app.OwnerEmail, "errada-errada")).Dispose();
         }
 
-        // Cada rodada: bloqueado (mesmo com a senha certa), espera acabar, erra de novo e o bloqueio dobra, até 15 min.
+        // Cada rodada: tentar em bloqueio não muda nada na conta, a espera acaba, outra falha dobra o bloqueio, até 15 min.
         var expected = new[] { 60, 120, 240, 480, 900, 900 };
+        var audited = 0;
         foreach (var seconds in expected)
         {
-            using var locked = await app.LoginRawAsync(app.OwnerEmail, app.OwnerPassword);
-            locked.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-            var problem = await IdentityApp.JsonAsync(locked);
-            problem.GetProperty("type").GetString().Should().Be("https://uniover.app/problems/login-locked");
-            locked.Headers.RetryAfter!.Delta!.Value.TotalSeconds.Should().Be(seconds);
+            var before = await OwnerAsync(app);
+            before.LockoutUntil.Should().Be(app.Time.GetUtcNow() + TimeSpan.FromSeconds(seconds));
 
             app.Time.Advance(TimeSpan.FromSeconds(seconds - 1));
-            using var stillLocked = await app.LoginRawAsync(app.OwnerEmail, app.OwnerPassword);
-            stillLocked.StatusCode.Should().Be(HttpStatusCode.TooManyRequests, "falta 1 segundo");
+            foreach (var password in new[] { app.OwnerPassword, "errada-errada" })
+            {
+                using var locked = await app.LoginRawAsync(app.OwnerEmail, password);
+                locked.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "falta 1 segundo");
+                audited++;
+            }
+
+            var after = await OwnerAsync(app);
+            after.LockoutUntil.Should().Be(before.LockoutUntil);
+            after.FailedLoginCount.Should().Be(before.FailedLoginCount);
 
             app.Time.Advance(TimeSpan.FromSeconds(1));
-            using var failedAgain = await app.LoginRawAsync(app.OwnerEmail, "errada-errada");
-            failedAgain.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            (await app.LoginRawAsync(app.OwnerEmail, "errada-errada")).Dispose();
         }
 
         await using var db = app.Db();
         var ownerId = (await db.Users.SingleAsync(Ct)).Id;
         (await db.LoginAudit.CountAsync(a => a.Event == AuditEvents.LoginLocked && a.UserId == null && a.Detail == AuditAboutAccount.Detail(ownerId), Ct))
-            .Should().BeGreaterThan(0, "o bloqueio registra a conta como alvo, com o ator nulo");
+            .Should().Be(audited, "o bloqueio registra a conta como alvo, com o ator nulo");
         (await db.LoginAudit.CountAsync(a => (a.Event == AuditEvents.LoginLocked || a.Event == AuditEvents.LoginFailed) && a.UserId != null, Ct))
             .Should().Be(0, "a conta atacada nunca aparece como autora do ataque");
     }
@@ -201,8 +249,7 @@ public sealed class LoginTests(PostgresFixture postgres)
 
         using var locked = await second.LoginRawAsync(first.OwnerEmail, first.OwnerPassword);
 
-        locked.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        locked.Headers.RetryAfter!.Delta!.Value.TotalSeconds.Should().Be(30);
+        locked.StatusCode.Should().Be(HttpStatusCode.Unauthorized, "o bloqueio ainda vale por 30 segundos");
 
         second.Time.Advance(TimeSpan.FromSeconds(31));
         using var released = await second.LoginRawAsync(first.OwnerEmail, first.OwnerPassword);
@@ -246,5 +293,24 @@ public sealed class LoginTests(PostgresFixture postgres)
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await IdentityApp.JsonAsync(response);
         body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["accessToken", "expiresIn"]);
+    }
+
+    /// <summary>Tudo o que a resposta diz a quem pediu: status, cabeçalhos e corpo, sem o que é sorteado por pedido (rastreio e nonce da CSP).</summary>
+    private static async Task<string> AnswerAsync(HttpResponseMessage response)
+    {
+        var headers = response.Headers.Concat(response.Content.Headers)
+            .Where(h => h.Key is not ("Date" or "X-Trace-Id"))
+            .OrderBy(h => h.Key, StringComparer.Ordinal)
+            .Select(h => $"{h.Key}: {Regex.Replace(string.Join(", ", h.Value), "'nonce-[^']+'", "'nonce'")}");
+        var body = (await IdentityApp.JsonAsync(response)).EnumerateObject()
+            .Where(p => p.Name != "traceId")
+            .Select(p => $"{p.Name}={p.Value.GetRawText()}");
+        return string.Join('\n', [((int)response.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture), .. headers, .. body]);
+    }
+
+    private static async Task<User> OwnerAsync(IdentityApp app)
+    {
+        await using var db = app.Db();
+        return await db.Users.AsNoTracking().SingleAsync(Ct);
     }
 }

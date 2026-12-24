@@ -7,7 +7,7 @@ import { SessionState } from '../session/session-state';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi } from './auth-api';
 import { AuthService } from './auth.service';
-import { LoginPage } from './login.page';
+import { LoginPage, REFUSALS_BEFORE_WAIT_HINT } from './login.page';
 import { QR_PANEL_CONFIG } from './qr/qr-login-panel';
 
 @Component({ template: '' })
@@ -306,6 +306,64 @@ describe('LoginPage', () => {
       expect(field(el, 'login-password').hasAttribute('aria-invalid')).toBe(false);
     });
 
+    const WAIT_HINT = 'Depois de várias tentativas, espere alguns minutos antes de tentar de novo.';
+
+    it('adds the advice to wait from the third refusal in a row, whatever the e-mail', async () => {
+      api.login.mockRejectedValue(new ApiProblem(401, '', 'x'));
+      const el = await render();
+      for (const email of ['dono@exemplo.com', 'ninguem@exemplo.com']) {
+        await fillAndSubmit(el, email);
+        expect(text(el)).toBe('E-mail ou senha incorretos.');
+      }
+      for (const email of ['dono@exemplo.com', 'ninguem@exemplo.com']) {
+        await fillAndSubmit(el, email);
+        expect(text(el, '.messages .heading')).toBe('E-mail ou senha incorretos.');
+        expect(text(el, '.messages .detail')).toBe(WAIT_HINT);
+        // Só um conselho: nada de contagem nem de botão trancado.
+        expect(el.querySelector('.wait')).toBeNull();
+        expect(submitButton(el).disabled).toBe(false);
+      }
+    });
+
+    it('takes the number of refusals before the advice from its parameter', async () => {
+      TestBed.overrideProvider(REFUSALS_BEFORE_WAIT_HINT, { useValue: 1 });
+      api.login.mockRejectedValue(new ApiProblem(401, '', 'x'));
+      const el = await render();
+      await fillAndSubmit(el);
+      expect(text(el)).toContain(WAIT_HINT);
+    });
+
+    it('starts the count again when the password is accepted, and a lost connection does not count', async () => {
+      const refused = new ApiProblem(401, '', 'x');
+      api.login
+        .mockRejectedValueOnce(refused)
+        .mockRejectedValueOnce(refused)
+        .mockRejectedValueOnce(networkProblem())
+        .mockRejectedValueOnce(new ApiProblem(428, 'second-factor-required', 'x'))
+        .mockRejectedValueOnce(refused)
+        .mockRejectedValueOnce(refused)
+        .mockRejectedValueOnce(networkProblem())
+        .mockRejectedValueOnce(refused);
+      const el = await render();
+      const hinted: boolean[] = [];
+      for (let i = 0; i < 8; i++) {
+        await fillAndSubmit(el);
+        hinted.push(text(el)!.includes(WAIT_HINT));
+      }
+      expect(hinted).toEqual([false, false, false, false, false, false, false, true]);
+    });
+
+    it('counts a refused confirmation code as a refused sign-in', async () => {
+      api.login
+        .mockRejectedValueOnce(new ApiProblem(428, 'second-factor-required', 'x'))
+        .mockRejectedValueOnce(new ApiProblem(401, 'second-factor-invalid', 'x'))
+        .mockRejectedValueOnce(new ApiProblem(401, 'second-factor-invalid', 'x'))
+        .mockRejectedValueOnce(new ApiProblem(401, '', 'x'));
+      const el = await render();
+      for (let i = 0; i < 4; i++) await fillAndSubmit(el);
+      expect(text(el)).toContain(WAIT_HINT);
+    });
+
     it('says only "Acesso Pausado" when the owner paused the account, with no other detail', async () => {
       api.login.mockRejectedValue(new ApiProblem(401, 'guest-paused', 'x'));
       const el = await render();
@@ -340,7 +398,7 @@ describe('LoginPage', () => {
       expect(notice(el)?.getAttribute('role')).toBe('alert');
     });
 
-    it('explains the generic rate limit (429 without the lock type) without a countdown when the server gives no time', async () => {
+    it('explains the limit per address without a countdown when the server gives no time', async () => {
       api.login.mockRejectedValue(new ApiProblem(429, 'rate-limited', 'x'));
       const el = await render();
       await fillAndSubmit(el);
@@ -373,16 +431,16 @@ describe('LoginPage', () => {
     });
   });
 
-  describe('lockout', () => {
+  describe('limit per address', () => {
     // Só o relógio e o intervalo são falsos: o resto (promessas, renderização) segue real.
     const fakeClock = () => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
 
-    it('explains a locked account, counts down and blocks new attempts', async () => {
+    it('explains the limit, counts down and blocks new attempts', async () => {
       fakeClock();
-      api.login.mockRejectedValue(new ApiProblem(429, 'login-locked', 'x', null, null, 3));
+      api.login.mockRejectedValue(new ApiProblem(429, 'rate-limited', 'x', null, null, 3));
       const el = await render();
       await fillAndSubmit(el);
-      expect(text(el)).toContain('Conta bloqueada');
+      expect(text(el)).toContain('Muitas tentativas seguidas');
       expect(text(el, '.wait-time')).toBe('0:03');
       // O leitor de tela ouve a espera uma vez, em palavras; o número que anda fica fora da leitura.
       expect(el.querySelector('.wait')?.getAttribute('aria-hidden')).toBe('true');
@@ -399,9 +457,9 @@ describe('LoginPage', () => {
       expect(text(el, 'app-auth-notice .ui-visually-hidden')).toBe('Tente de novo em 3 segundos.');
     });
 
-    it('turns the lock message into a calm "ready" status by itself when the wait is over', async () => {
+    it('turns the limit message into a calm "ready" status by itself when the wait is over', async () => {
       fakeClock();
-      api.login.mockRejectedValue(new ApiProblem(429, 'login-locked', 'x', null, null, 2));
+      api.login.mockRejectedValue(new ApiProblem(429, 'rate-limited', 'x', null, null, 2));
       const el = await render();
       await fillAndSubmit(el);
       expect(notice(el)?.getAttribute('role')).toBe('alert');
@@ -412,13 +470,13 @@ describe('LoginPage', () => {
       expect(notice(el)?.getAttribute('role')).toBe('status');
       expect(notice(el)?.dataset['tone']).toBe('ok');
       expect(text(el)).toContain('Pronto, você já pode tentar de novo.');
-      expect(text(el)).not.toContain('Conta bloqueada');
+      expect(text(el)).not.toContain('Muitas tentativas seguidas');
       expect(el.querySelector('.wait')).toBeNull();
     });
 
     it('lets the user try again after the wait and clears the old message on the next attempt', async () => {
       fakeClock();
-      api.login.mockRejectedValueOnce(new ApiProblem(429, 'login-locked', 'x', null, null, 1));
+      api.login.mockRejectedValueOnce(new ApiProblem(429, 'rate-limited', 'x', null, null, 1));
       api.login.mockResolvedValueOnce({ accessToken: 't', expiresIn: 600 });
       const el = await render();
       await fillAndSubmit(el);
@@ -511,14 +569,12 @@ describe('LoginPage', () => {
       });
       try {
         const el = await render('/entrar?next=%2Ftv');
-        const confirm = await vi.waitFor(
-          () => {
-            harness.fixture.detectChanges();
-            const button = el.querySelector<HTMLButtonElement>('app-qr-login button.primary');
-            expect(button).not.toBeNull();
-            return button!;
-          },
-        );
+        const confirm = await vi.waitFor(() => {
+          harness.fixture.detectChanges();
+          const button = el.querySelector<HTMLButtonElement>('app-qr-login button.primary');
+          expect(button).not.toBeNull();
+          return button!;
+        });
         expect(asked).toEqual([]);
 
         connected = true;
