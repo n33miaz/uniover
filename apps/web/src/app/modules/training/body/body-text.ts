@@ -36,9 +36,6 @@ export const formatCm = (value: number): string => `${oneDecimal.format(value)}$
 /** "8,0 mm" (dobra cutânea). */
 export const formatMm = (value: number): string => `${oneDecimal.format(value)}${NBSP}mm`;
 
-/** "2.400 kcal". */
-export const formatKcal = (value: number): string => `${integer.format(value)}${NBSP}kcal`;
-
 /** Só o número de quilocalorias ("2.400"). */
 export const formatKcalNumber = (value: number): string => integer.format(value);
 

@@ -107,12 +107,6 @@ export class FoodRepository {
     return food?.deletedAt === null ? food : undefined;
   }
 
-  /** Lê um alimento escolhido da cópia local, incluindo os que chegaram pela busca online. */
-  async useOnline(foodId: string): Promise<LocalFood | undefined> {
-    const food = await this.db.foods.get(foodId);
-    return food?.source !== 'own' && food?.deletedAt === null ? food : undefined;
-  }
-
   async saveOwn(draft: OwnFoodDraft): Promise<FoodWriteResult> {
     if (!validOwnFood(draft)) return { status: 'invalid' };
     const id = draft.id ?? uuidV7();

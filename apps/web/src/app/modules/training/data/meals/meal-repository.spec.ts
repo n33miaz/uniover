@@ -84,7 +84,6 @@ describe('MealRepository', () => {
     expect((await t.repository.entriesOf('2026-10-02')).map((entry) => entry.name)).toEqual([
       'Arroz',
     ]);
-    expect((await t.repository.recentFoods()).map((food) => food.id)).toEqual(['food-a']);
     if (saved.status !== 'saved') throw new Error('Lançamento não salvo.');
 
     const edited = await t.repository.editEntry(saved.entry.id, {

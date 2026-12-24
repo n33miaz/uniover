@@ -135,7 +135,6 @@ export class ExerciseFormPage {
     const shown = this.muscleShown();
     return $localize`:@@training.form.muscle-button:Músculo principal: ${shown}:shown:`;
   });
-  protected readonly stepsCount = computed(() => parseSteps(this.form().steps).length);
 
   private duplicateTicket = 0;
 

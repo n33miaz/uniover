@@ -134,8 +134,6 @@ export class ProgressFrequency {
 
   protected readonly label = computed(() => monthLabel(this.month().year, this.month().month));
 
-  protected readonly trainedCount = computed(() => this.viewed()?.days.length ?? 0);
-
   /** A linha fechada: sempre o mês de hoje. */
   protected readonly summary = computed(() => {
     const read = this.read();

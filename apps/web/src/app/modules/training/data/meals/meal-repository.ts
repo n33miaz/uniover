@@ -168,17 +168,6 @@ export class MealRepository {
     );
   }
 
-  async recentFoods(limit = 12): Promise<LocalFood[]> {
-    const entries = (await this.db.meals.toArray())
-      .filter((entry) => entry.deletedAt === null && entry.foodId !== null)
-      .sort((a, b) => (b.eatenAt ?? b.updatedAt) - (a.eatenAt ?? a.updatedAt));
-    const ids: string[] = [];
-    for (const entry of entries)
-      if (entry.foodId && !ids.includes(entry.foodId)) ids.push(entry.foodId);
-    const rows = await this.db.foods.bulkGet(ids.slice(0, limit));
-    return rows.filter((food): food is LocalFood => Boolean(food && food.deletedAt === null));
-  }
-
   async applyRemote(remote: readonly LocalMealEntry[]): Promise<void> {
     if (remote.length === 0) return;
     await this.db.transaction('rw', this.db.meals, async () => {

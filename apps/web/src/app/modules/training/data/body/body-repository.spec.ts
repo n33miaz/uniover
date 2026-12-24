@@ -1,6 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../../core/session/session-state';
-import { trendDelta, weightTrend } from '../../domain/body/weight-trend';
 import { TrainingSync } from '../sync/training-sync';
 import { closeBeforeQueue } from '../sync/training-test-kit';
 import { bodyEntryDto, setupBody } from './body-data-test-kit';
@@ -380,26 +379,6 @@ describe('BodyRepository', () => {
       saved(await t.repository.saveEntry({ measuredOn: '2025-10-05', weightKg: 79 }));
 
       expect((await t.repository.entries()).map((row) => row.weightKg)).toEqual([80, 79]);
-    });
-  });
-
-  describe('weight samples and trend', () => {
-    it('feeds the trend with the weight of each entry, the last written one winning the day', async () => {
-      const t = setupBody();
-      saved(await t.repository.saveEntry({ measuredOn: '2025-10-01', weightKg: 80 }));
-      saved(await t.repository.saveEntry({ measuredOn: '2025-10-02', weightKg: 82 }));
-      saved(await t.repository.saveEntry({ measuredOn: '2025-10-02', weightKg: 79 }));
-      saved(await t.repository.saveEntry({ measuredOn: '2025-10-03', waistCm: 84 }));
-
-      const samples = await t.repository.weightSamples();
-      const points = weightTrend(samples);
-
-      expect(samples).toHaveLength(4);
-      expect(points.map((p) => [p.date, p.weightKg])).toEqual([
-        ['2025-10-01', 80],
-        ['2025-10-02', 79],
-      ]);
-      expect(trendDelta(samples, 14)).toMatchObject({ fullWindow: false, spanDays: 1 });
     });
   });
 

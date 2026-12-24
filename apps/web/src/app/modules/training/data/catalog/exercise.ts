@@ -4,9 +4,6 @@ import { normalizeText } from '../../domain/text-search';
 /** O exercício como a API o entrega (tipo gerado do OpenAPI). */
 export type ExerciseDto = components['schemas']['ExerciseResponse'];
 
-/** De onde veio o exercício: as duas fontes do catálogo ou o próprio dono. */
-export const EXERCISE_SOURCES = ['free_exercise_db', 'uniover', 'wger', 'own'] as const;
-
 /**
  * Linha do banco local. Os instantes ficam em milissegundos (comparação direta, sem texto) e os números anuláveis
  * já convertidos: o gerador de tipos escreve `null | number | string` e a conversão acontece só em

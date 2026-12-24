@@ -11,7 +11,6 @@ import {
   validateBodyEntry,
 } from '../../domain/body/body-limits';
 import { addDaysToKey } from '../../domain/body/date-key';
-import type { WeightSample } from '../../domain/body/weight-trend';
 import { dateKey, deviceTimeZone } from '../../domain/progress/calendar';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
@@ -181,15 +180,6 @@ export class BodyRepository {
           // Mesmo dia e mesmo instante (relógio parado): o id v7 ordena pela criação.
           a.id.localeCompare(b.id),
       );
-  }
-
-  /** O que a tendência de peso precisa: o peso de cada medição que tem peso, com a ordem de gravação. */
-  async weightSamples(period: BodyPeriod = {}): Promise<WeightSample[]> {
-    return (await this.entries(period)).map((row) => ({
-      date: row.measuredOn,
-      weightKg: row.weightKg,
-      order: row.clientUpdatedAt,
-    }));
   }
 
   /**
