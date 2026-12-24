@@ -173,6 +173,18 @@ describe('TvPeoplePage', () => {
     expect(tvsOf('Bia')).toEqual([]);
   });
 
+  it('lists a TV without a computer as controlled only by the phone', async () => {
+    api.tvs.mockResolvedValue([
+      SALA,
+      { ...QUARTO, agentSlug: null, online: false, isOwner: true, appOnly: true },
+    ]);
+    signIn();
+    const { tvsOf } = await render();
+    expect(tvsOf('Bia')).toEqual([
+      { title: 'Quarto', sub: 'Só pelo Celular · Samsung', access: 'Só Vê' },
+    ]);
+  });
+
   it('shows the empty state when there is no TV at all', async () => {
     api.tvs.mockResolvedValue([]);
     api.tvAccess.mockResolvedValue([]);

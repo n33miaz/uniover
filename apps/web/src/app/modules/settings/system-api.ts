@@ -104,6 +104,10 @@ export interface TvItem {
    * o campo só aparece quando está desligada.
    */
   readonly autoMaintenanceEnabled?: boolean;
+  /** The TV is of this account. An API that does not send it only had TVs with a PC, and names the PC to the owner alone. */
+  readonly isOwner?: boolean;
+  /** The TV has no PC: only the app controls it, from the network of the TV. */
+  readonly appOnly?: boolean;
 }
 
 /** Uma TV compatível que o computador achou na rede dele. O `id` é opaco: nunca há endereço nem MAC. */
@@ -296,6 +300,8 @@ function readTv(value: unknown): TvItem | null {
     ...(dto['shortAnimationsEnabled'] === true ? { shortAnimationsEnabled: true } : {}),
     ...(dto['permissionNeeded'] === true ? { permissionNeeded: true } : {}),
     ...(dto['autoMaintenanceEnabled'] === false ? { autoMaintenanceEnabled: false } : {}),
+    ...(dto['isOwner'] === true ? { isOwner: true } : {}),
+    ...(dto['appOnly'] === true ? { appOnly: true } : {}),
     ...(Array.isArray(dto['restrictedBackgroundPackages'])
       ? {
           restrictedBackgroundPackages: dto['restrictedBackgroundPackages'].filter(
@@ -601,6 +607,15 @@ export class SystemApi {
   /** Remove a TV (a padrão não: 409). Exige a passkey. */
   async deleteTv(id: string): Promise<void> {
     await firstValueFrom(this.http.delete(`${BASE}/tvs/${encodeURIComponent(id)}`));
+  }
+
+  /** Joins a TV without a PC to the same TV on a PC, which is the one that stays. It asks for the passkey. */
+  async mergeTv(id: string, intoId: string): Promise<TvItem> {
+    return readTvOrThrow(
+      await firstValueFrom(
+        this.http.patch(`${BASE}/tvs/${encodeURIComponent(id)}`, { sameAs: intoId }),
+      ),
+    );
   }
 
   /** As contas que usam a TV (os ids). */

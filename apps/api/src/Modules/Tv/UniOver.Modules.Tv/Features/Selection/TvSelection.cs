@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,9 @@ namespace UniOver.Modules.Tv.Features.Selection;
 internal sealed record TvTarget(Guid Id, string AgentSlug, string Name, bool IsDefault)
 {
     public bool IsPersisted => Id != Guid.Empty;
+
+    /// <summary>A saved TV without a PC: nothing here reaches it, only the app does, from the network of the TV.</summary>
+    public bool IsAppOnly => IsPersisted && string.IsNullOrEmpty(AgentSlug);
 }
 
 internal interface ITvCurrentSelection
@@ -41,7 +45,7 @@ internal sealed class TvCurrentSelection : ITvCurrentSelection
 
 /// <summary>
 /// The only rule of visibility, so that a new route cannot reach the TV of another account by oversight: an account sees the TVs
-/// it owns (the ones whose PC it paired, removed PCs included) and the ones it is a member of. No role adds anything, and
+/// it owns (the ones whose PC it paired, removed PCs included, and the ones it registered without a PC) and the ones it is a member of. No role adds anything, and
 /// neither does the default TV. It refuses to answer while <see cref="ImplicitAccessGate"/> is closed.
 /// </summary>
 internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents, ImplicitAccessGate gate)
@@ -81,15 +85,22 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
         gate.EnsureOpen();
         var ownSlugs = await agents.ListSlugsPairedByAsync(userId, cancellationToken);
         return db.Tvs.AsNoTracking()
-            .Where(t => ownSlugs.Contains(t.AgentSlug) || db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId));
+            .Where(t => ownSlugs.Contains(t.AgentSlug!) || (t.AgentSlug == null && t.OwnerId == userId)
+                || db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId));
     }
 
     private static readonly System.Linq.Expressions.Expression<Func<ConfiguredTv, TvTarget>> ToTarget =
-        tv => new TvTarget(tv.Id, tv.AgentSlug, tv.Name, tv.IsDefault);
+        tv => new TvTarget(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault);
 }
+
+/// <summary>Marks a route that changes only what the server keeps, and so also serves a TV without a PC.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class ServesTvWithoutPcAttribute : Attribute;
 
 internal static class TvSelectionEndpointFilter
 {
+    public static RouteHandlerBuilder ServeTvWithoutPc(this RouteHandlerBuilder route) => route.WithMetadata(new ServesTvWithoutPcAttribute());
+
     public static async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var path = context.HttpContext.Request.Path.Value;
@@ -136,6 +147,13 @@ internal static class TvSelectionEndpointFilter
         if (selected is null)
         {
             return Results.NotFound();
+        }
+
+        // Decided once, for every route: reading is free, and what changes something goes to the PC unless the route says otherwise.
+        if (selected.IsAppOnly && !HttpMethods.IsGet(context.HttpContext.Request.Method)
+            && context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<ServesTvWithoutPcAttribute>() is null)
+        {
+            return TvProblems.AppOnly();
         }
 
         current.Set(selected);

@@ -102,6 +102,7 @@ internal static class TvRouteOwnership
         ("POST", $"tvs/{tv}/share-links", null),
         ("GET", $"tvs/{tv}/share-links", null),
         ("DELETE", $"tvs/{tv}/share-links/{Guid.NewGuid()}", null),
+        ("PATCH", $"tvs/{tv}", new { sameAs = Guid.NewGuid() }),
         ("GET", $"tvs/{tv}/cleanup-reports", null),
         ("GET", $"tvs/{tv}/apps", null),
         ("GET", $"tvs/{tv}/focus-catalog", null),

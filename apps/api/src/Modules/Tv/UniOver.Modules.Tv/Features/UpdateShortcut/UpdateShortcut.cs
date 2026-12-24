@@ -134,7 +134,7 @@ internal sealed partial class UpdateShortcutHandler(
 internal static class UpdateShortcutEndpoint
 {
     public static void MapUpdateShortcut(this IEndpointRouteBuilder group) =>
-        group.MapPatch("/shortcuts/{id:guid}", HandleAsync).RequireAuthorization(TvAuth.EditShortcuts)
+        group.MapPatch("/shortcuts/{id:guid}", HandleAsync).RequireAuthorization(TvAuth.EditShortcuts).ServeTvWithoutPc()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<TvShortcut>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

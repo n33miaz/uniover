@@ -65,9 +65,28 @@ public sealed class ConfiguredTv
 
     /// <summary>
     /// O <c>agentId</c> do computador que controla esta TV. Sem chave estrangeira: o agente é do Devices e a validação
-    /// contra os pareados (e não revogados) acontece ao salvar, pela porta de contrato.
+    /// contra os pareados (e não revogados) acontece ao salvar, pela porta de contrato. Null when the TV has no PC: only the
+    /// app controls it, from the network of the TV.
     /// </summary>
-    public string AgentSlug { get; private set; } = string.Empty;
+    // Not annotated on purpose: who finds a TV by its PC reads the PC back without a check. Everybody else has to look for null.
+#nullable disable annotations
+    public string AgentSlug { get; private set; }
+#nullable restore annotations
+
+    public const int FamilyMax = 20;
+    public const int DeviceHashLength = 64;
+
+    /// <summary>The account of a TV without a PC. Null on a TV with one: there the owner is who paired the PC (ADR 0043).</summary>
+    public Guid? OwnerId { get; private set; }
+
+    /// <summary>The kind the app declared (<see cref="ShortcutFamily.Kinds"/>). With a PC, its agent is the one that tells.</summary>
+    public string? Family { get; private set; }
+
+    /// <summary>
+    /// Opaque hash of the identity of the device, made by the app with the id of the account as the salt: the same TV gives the same
+    /// hash on every phone of the account, and an unrelated one in another account. It only suggests that two records are the same TV.
+    /// </summary>
+    public string? DeviceHash { get; private set; }
 
     public bool IsDefault { get; private set; }
 
@@ -139,16 +158,52 @@ public sealed class ConfiguredTv
         };
     }
 
+    /// <summary>A TV registered by the app, with no PC. It is never the installation-wide default, which follows a PC.</summary>
+    public static ConfiguredTv CreateWithoutPc(string name, string family, string deviceHash, Guid ownerId, DateTimeOffset now)
+    {
+        var cleanName = NormalizeName(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cleanName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(family);
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceHash);
+
+        return new ConfiguredTv
+        {
+            Id = IdGenerator.NewId(),
+            Name = cleanName,
+            Nickname = cleanName,
+            OwnerId = ownerId,
+            Family = family,
+            DeviceHash = deviceHash,
+            CreatedAt = now,
+            UpdatedAt = now,
+            UpdatedBy = ownerId,
+        };
+    }
+
+    /// <summary>The owner confirmed that the record without a PC is this same TV: the hash of the device now finds this one.</summary>
+    public void TakeDeviceOf(ConfiguredTv withoutPc, Guid updatedBy, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(withoutPc);
+        Family = withoutPc.Family;
+        DeviceHash = withoutPc.DeviceHash;
+        UpdatedAt = now;
+        UpdatedBy = updatedBy;
+    }
+
     /// <summary>Takes over as the installation-wide default when the TV that was it is deleted.</summary>
     public void BecomeDefault() => IsDefault = true;
 
     /// <summary>
     /// Passa o controle desta TV para outro computador. Devolve <c>false</c> (e não muda nada, nem a data) quando o
-    /// computador e o nome já eram esses. Nome nulo mantém o atual.
+    /// computador e o nome já eram esses. Nome nulo mantém o atual. A TV without a PC is only renamed while <paramref name="agentSlug"/>
+    /// is null; a TV never loses the PC it has.
     /// </summary>
-    public bool Rebind(string agentSlug, string? name, Guid updatedBy, DateTimeOffset now)
+    public bool Rebind(string? agentSlug, string? name, Guid updatedBy, DateTimeOffset now)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(agentSlug);
+        if (agentSlug is not null || AgentSlug is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(agentSlug);
+        }
 
         var cleanName = NormalizeName(name);
         var nickname = name is null ? Nickname : cleanName.Length == 0 ? null : cleanName;
@@ -163,6 +218,14 @@ public sealed class ConfiguredTv
             Brand = null;
             Model = null;
             StandardName = DefaultName;
+            if (AgentSlug is not null)
+            {
+                // The same goes for the device. The first PC of a TV is given to the TV the app registered.
+                Family = null;
+                DeviceHash = null;
+            }
+
+            OwnerId = null;
         }
 
         AgentSlug = agentSlug;

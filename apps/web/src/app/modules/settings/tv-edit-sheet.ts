@@ -35,6 +35,7 @@ import {
   TvFocusCatalog,
   TvItem,
 } from './system-api';
+import { isOwnTv } from './tv-ownership';
 
 /** Tamanho máximo do nome da TV, o mesmo da API. */
 const NAME_MAX = 60;
@@ -60,7 +61,7 @@ interface CatalogRow {
 const MAINTENANCE_CAPABILITY = 'tv.maintenance.v1';
 
 /** O que a folha estava fazendo quando deu erro: cada passo tem as suas recusas. */
-type Step = 'create' | 'update' | 'members' | 'delete';
+type Step = 'create' | 'update' | 'members' | 'delete' | 'merge';
 
 /** Uma TV que um computador achou na rede dele, com o computador que a achou. */
 interface NearbyRow {
@@ -112,6 +113,8 @@ export class TvEditSheet implements OnInit {
   protected readonly agent = linkedSignal<string | null>(() => {
     const own = this.tv()?.agentSlug;
     if (own) return own;
+    // A TV without a PC only gets one when the person picks it.
+    if (this.tv()?.appOnly) return null;
     const free = this.computers();
     return free.length === 1 ? free[0].slug : null;
   });
@@ -200,7 +203,9 @@ export class TvEditSheet implements OnInit {
   /** Só a TV Samsung tem permissão a conceder; o resto da folha não muda. */
   protected readonly showPermission = computed(() => {
     const tv = this.current();
-    return tv !== null && (tv.kind === 'samsung' || tv.permissionNeeded === true);
+    return (
+      tv !== null && !this.appOnly() && (tv.kind === 'samsung' || tv.permissionNeeded === true)
+    );
   });
   protected readonly permissionNeeded = computed(() => this.current()?.permissionNeeded === true);
   protected readonly permissionOpen = signal(false);
@@ -213,6 +218,11 @@ export class TvEditSheet implements OnInit {
   private dirty = false;
 
   protected readonly creating = computed(() => this.current() === null);
+  /** A TV without a PC: what the PC does to the TV (settings, cleanup, permission) does not exist for it. */
+  protected readonly appOnly = computed(() => this.current()?.appOnly === true);
+  /** The TVs on a PC of this account that may be this same one: the owner says which, and nothing is joined alone. */
+  protected readonly twins = signal<readonly TvItem[]>([]);
+  protected readonly twin = signal<string | null>(null);
   protected readonly title = computed(() =>
     this.creating()
       ? $localize`:@@settings.system.tv.sheet.title-new:Nova TV`
@@ -304,6 +314,10 @@ export class TvEditSheet implements OnInit {
   /** Só aqui os inputs já chegaram: a TV a editar decide de quem é a lista de pessoas a ler. */
   ngOnInit(): void {
     void this.loadPeople();
+    if (this.appOnly()) {
+      void this.loadTwins();
+      return;
+    }
     void this.loadReports();
     void this.loadApps();
     void this.loadFocusCatalog();
@@ -558,6 +572,35 @@ export class TvEditSheet implements OnInit {
     }
   }
 
+  /** Without the list there is nothing to join; the rest of the sheet goes on. */
+  private async loadTwins(): Promise<void> {
+    const kind = this.current()?.kind;
+    try {
+      const list = await this.api.tvs();
+      this.twins.set(
+        list.filter((tv) => isOwnTv(tv) && !tv.appOnly && (tv.kind === null || tv.kind === kind)),
+      );
+    } catch {
+      this.twins.set([]);
+    }
+  }
+
+  protected async merge(): Promise<void> {
+    const tv = this.current();
+    const into = this.twin();
+    if (!tv || !into || this.busy() || this.leaving()) return;
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await this.api.mergeTv(tv.id, into);
+      this.leave(true);
+    } catch (error) {
+      this.error.set(this.errorText(problemOf(error), 'merge'));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   private async loadReports(): Promise<void> {
     const tv = this.current();
     if (!tv) return;
@@ -644,6 +687,9 @@ export class TvEditSheet implements OnInit {
     // O 409 de "ajuste não suportado" tem tipo próprio: não é o 409 de "computador já em uso".
     if (problem?.kind === 'tv-light-settings-unsupported') {
       return $localize`:@@settings.system.tv.sheet.error.unsupported:Não Suportado Nesta TV.`;
+    }
+    if (problem?.kind === 'tv-merge-refused') {
+      return $localize`:@@settings.system.tv.sheet.error.merge-refused:Essas duas TVs não podem ser a mesma.`;
     }
     switch (problem?.status) {
       case 0:

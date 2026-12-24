@@ -96,6 +96,25 @@ public sealed class SiriTests(PostgresFixture postgres)
     // ---- criar, mostrar uma vez, guardar só o hash ----
 
     [Fact]
+    public async Task AKeyOfATvWithoutPc_SaysItOnlyWorksFromTheApp()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var setup = await SetUpAsync(app);
+        var tv = ConfiguredTv.CreateWithoutPc("Varanda", "roku", new string('a', 64), setup.OwnerId, app.Time.GetUtcNow());
+        await using (var db = app.Db())
+        {
+            db.Tvs.Add(tv);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var token = await NewTokenAsync(app, setup, new { name = "iPhone", tvId = tv.Id, actions = DefaultActions });
+        using var response = await TriggerAsync(app, token, new { action = "power_off" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await TvApp.JsonAsync(response)).GetProperty("type").GetString().Should().EndWith("tv-app-only");
+    }
+
+    [Fact]
     public async Task Create_WithoutThePasskeyConfirmation_Returns403_AndNothingIsStored()
     {
         await using var app = await TvApp.StartAsync(postgres);

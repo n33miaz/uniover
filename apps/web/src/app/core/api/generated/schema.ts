@@ -18104,7 +18104,10 @@ export interface components {
     };
     CreateTvRequest: {
       agentSlug: null | string;
+      deviceHash?: null | string;
+      family?: null | string;
       name: null | string;
+      separate?: null | boolean;
     };
     CredentialPropertiesOutput: {
       authenticatorDisplayName?: null | string;
@@ -19636,6 +19639,8 @@ export interface components {
       agentSlug: null | string;
       /** @default false */
       allowBackgroundAppClosing: boolean;
+      /** @default false */
+      appOnly: boolean;
       /** @default true */
       autoMaintenanceEnabled: boolean;
       brand?: null | string;
@@ -19649,6 +19654,8 @@ export interface components {
       /** @default false */
       isAccountDefault: boolean;
       isDefault: boolean;
+      /** @default false */
+      isOwner: boolean;
       kind: null | string;
       link?: null | components['schemas']['TvLink'];
       model?: null | string;
@@ -19681,6 +19688,8 @@ export interface components {
       focusPackages?: null | string[];
       name: null | string;
       restrictedBackgroundPackages?: null | string[];
+      /** Format: uuid */
+      sameAs?: null | string;
       shortAnimationsEnabled?: null | boolean;
     };
     UpsertBodyEntryRequest: {

@@ -129,7 +129,9 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             e.HasIndex(x => x.StandardName).IsUnique().HasFilter("brand IS NOT NULL");
 
             // Sem FK de propósito: o agente é do Devices e a conta que salvou é do Identity (só os valores).
-            e.Property(x => x.AgentSlug).HasMaxLength(ConfiguredTv.AgentSlugMax).IsRequired();
+            e.Property(x => x.AgentSlug).HasMaxLength(ConfiguredTv.AgentSlugMax);
+            e.Property(x => x.Family).HasMaxLength(ConfiguredTv.FamilyMax);
+            e.Property(x => x.DeviceHash).HasMaxLength(ConfiguredTv.DeviceHashLength);
             e.Property(x => x.AllowBackgroundAppClosing).HasDefaultValue(false);
             e.Property(x => x.FocusModeEnabled).HasDefaultValue(false);
             e.Property(x => x.ShortAnimationsEnabled).HasDefaultValue(false);
@@ -142,7 +144,8 @@ public sealed class TvDbContext(DbContextOptions<TvDbContext> options) : ModuleD
             // Exatamente uma TV padrão por enquanto: o índice único parcial impede uma segunda linha padrão mesmo
             // com dois salvamentos ao mesmo tempo. O mesmo agente pode controlar várias TVs no futuro, então o
             // Uma mensagem de um agente precisa ter um único destino; por isso o mesmo computador não controla duas TVs.
-            e.HasIndex(x => x.AgentSlug).IsUnique();
+            // A TV without a PC has none to repeat.
+            e.HasIndex(x => x.AgentSlug).IsUnique().HasFilter("agent_slug IS NOT NULL");
             e.HasIndex(x => x.IsDefault).IsUnique().HasFilter("is_default");
         });
 

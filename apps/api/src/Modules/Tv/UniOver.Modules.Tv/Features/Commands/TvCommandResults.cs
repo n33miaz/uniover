@@ -23,6 +23,7 @@ internal static class TvProblems
     public const string AgentTimeoutType = "agent-timeout";
     public const string CommandFailedType = "command-failed";
     public const string AgentNotConfiguredType = "agent-not-configured";
+    public const string AppOnlyType = "tv-app-only";
     public const string ShortcutDisabledType = "shortcut-disabled";
     public const string InternalType = "internal-error";
     public const string AccessNotReadyType = "tv-access-not-ready";
@@ -37,6 +38,8 @@ internal static class TvProblems
         TvSendStatus.AgentTimeout => (StatusCodes.Status504GatewayTimeout, AgentTimeoutType, "O agente da TV não respondeu a tempo."),
         TvSendStatus.CommandFailed => (StatusCodes.Status502BadGateway, CommandFailedType, "A TV não executou o comando."),
         TvSendStatus.NotConfigured => (StatusCodes.Status503ServiceUnavailable, AgentNotConfiguredType, "Nenhum agente está configurado para controlar a TV."),
+        // Not a 503: nothing is out of the air, and trying again from here never works.
+        TvSendStatus.AppOnly => (StatusCodes.Status422UnprocessableEntity, AppOnlyType, "Esta TV só responde ao app, no celular que está na mesma rede que ela."),
         _ => (StatusCodes.Status500InternalServerError, InternalType, "Não foi possível montar o comando."),
     };
 
@@ -81,6 +84,9 @@ internal static class TvProblems
         Results.Problem(
             statusCode: StatusCodes.Status503ServiceUnavailable, title: "As TVs ainda não estão disponíveis. Tente de novo em instantes.",
             type: ProblemDetailsExtensions.TypeBase + AccessNotReadyType);
+
+    /// <summary>The answer to every request that needs a PC, on a TV without one.</summary>
+    public static IResult AppOnly() => Fail(TvSendOutcome.Failed(TvSendStatus.AppOnly));
 
     public static IResult Unauthenticated() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sessão inválida ou expirada.");

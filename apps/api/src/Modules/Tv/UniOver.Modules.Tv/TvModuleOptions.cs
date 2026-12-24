@@ -105,6 +105,9 @@ public sealed class TvModuleOptions
     /// <summary>How many days a link that ended (expired, used or revoked) is still kept.</summary>
     public int ShareLinkRetentionDays { get; set; } = 30;
 
+    /// <summary>How many TVs without a PC one account may have.</summary>
+    public int MaxTvsWithoutPcPerAccount { get; set; } = 20;
+
     public SseStreamOptions Sse { get; set; } = new();
 
     public TimeSpan ShareLinkLifetime => TimeSpan.FromHours(ShareLinkHours);
@@ -160,6 +163,7 @@ public sealed class TvModuleOptions
             && options.ShareLinkHours is >= 1 and <= 30 * 24
             && options.MaxShareLinksPerTv is >= 1 and <= 100
             && options.ShareLinkRetentionDays is >= 1 and <= 3650
+            && options.MaxTvsWithoutPcPerAccount is >= 1 and <= 1000
             && options.Sse.IsValid();
     }
 }

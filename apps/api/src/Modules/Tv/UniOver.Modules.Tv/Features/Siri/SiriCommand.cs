@@ -134,6 +134,11 @@ internal sealed class SiriCommandHandler(
             return new SiriResult(SiriStatus.TvNotFound);
         }
 
+        if (target.IsAppOnly)
+        {
+            return new SiriResult(SiriStatus.Ran, null, TvSendOutcome.Failed(TvSendStatus.AppOnly));
+        }
+
         current.Set(target);
         await TouchAsync(token, now, cancellationToken);
 

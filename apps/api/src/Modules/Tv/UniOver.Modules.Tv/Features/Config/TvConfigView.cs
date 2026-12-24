@@ -73,7 +73,7 @@ internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence p
         }
 
         // The PC of a TV is unique, so each PC has at most one TV here.
-        var tvs = (await selection.ListVisibleAsync(userId, cancellationToken))
+        var tvs = (await selection.ListVisibleAsync(userId, cancellationToken)).Where(tv => !tv.IsAppOnly)
             .ToDictionary(tv => tv.AgentSlug, tv => tv.Id, StringComparer.Ordinal);
         return new OwnTvAgentsResponse([.. own.Select(a => new OwnTvAgentChoice(
             a.Slug, a.Name, a.Platform, presence.IsOnline(a.Slug), tvs.TryGetValue(a.Slug, out var tvId) ? tvId : null))]);

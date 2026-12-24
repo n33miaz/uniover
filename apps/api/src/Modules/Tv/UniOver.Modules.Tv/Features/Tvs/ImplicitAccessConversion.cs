@@ -218,7 +218,8 @@ internal sealed partial class ImplicitAccessConversion(
         var now = time.GetUtcNow();
         db.TvImplicitAccessEnds.Add(TvImplicitAccessEnd.At(now));
 
-        var tvs = await db.Tvs.AsNoTracking().Select(t => new { t.Id, t.AgentSlug, t.IsDefault }).ToListAsync(cancellationToken);
+        // A TV without a PC never had implicit access: it was born with an owner.
+        var tvs = await db.Tvs.AsNoTracking().Where(t => t.AgentSlug != null).Select(t => new { t.Id, AgentSlug = t.AgentSlug!, t.IsDefault }).ToListAsync(cancellationToken);
         var accounts = await directory.ListWithModuleAsync(AccessPermissions.TvModule, cancellationToken);
         var members = (await db.TvMembers.AsNoTracking().Select(m => new { m.TvId, m.UserId }).ToListAsync(cancellationToken))
             .Select(m => (m.TvId, m.UserId)).ToHashSet();

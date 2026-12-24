@@ -186,6 +186,7 @@ public static class TvModule
         services.AddScoped<GetConfigHandler>();
         services.AddScoped<BindAgentHandler>();
         services.AddScoped<ManageTvsHandler>();
+        services.AddScoped<TvsWithoutPcHandler>();
         services.AddScoped<PermissionHandler>();
         services.AddScoped<PairHandler>();
         services.AddSingleton<PairThrottle>();

@@ -82,9 +82,9 @@ internal sealed partial class GuestInviteTvsSharedHandler(
         var rows = await db.TvMembers
             .Where(m => m.UserId == userId && !owned.Contains(m.TvId)
                 && db.TvMemberConversions.Any(c => c.TvId == m.TvId && c.UserId == m.UserId && c.CreatedAt == m.AddedAt))
-            .Join(db.Tvs, m => m.TvId, t => t.Id, (m, t) => new { Member = m, t.AgentSlug })
+            .Join(db.Tvs.Where(t => t.AgentSlug != null), m => m.TvId, t => t.Id, (m, t) => new { Member = m, t.AgentSlug })
             .ToListAsync(cancellationToken);
-        return [.. rows.Select(r => (r.Member, r.AgentSlug))];
+        return [.. rows.Select(r => (r.Member, r.AgentSlug!))];
     }
 
     private Task<bool> HasOtherAsync(Guid userId, IReadOnlyCollection<Guid> leaving, CancellationToken cancellationToken) =>

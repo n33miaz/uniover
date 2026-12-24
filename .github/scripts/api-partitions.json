@@ -89,7 +89,7 @@
     {
       "name": "tv",
       "namespaces": ["UniOver.IntegrationTests.Tv*"],
-      "excludeClasses": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests"],
+      "excludeClasses": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests", "UniOver.IntegrationTests.Tv.TvWithoutPcTests"],
       "paths": [
         "apps/api/src/Modules/Tv/**",
         "apps/api/tests/UniOver.Modules.Tv.Tests/**",
@@ -99,7 +99,7 @@
     {
       "name": "tv-b",
       "namespaces": ["UniOver.IntegrationTests.Tv*"],
-      "classes": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests"],
+      "classes": ["UniOver.IntegrationTests.Tv.TvLivreTests", "UniOver.IntegrationTests.Tv.MultipleTvsTests", "UniOver.IntegrationTests.Tv.CommandTests", "UniOver.IntegrationTests.Tv.TvConfigTests", "UniOver.IntegrationTests.Tv.SiriTests", "UniOver.IntegrationTests.Tv.TvWithoutPcTests"],
       "paths": [
         "apps/api/src/Modules/Tv/**",
         "apps/api/tests/UniOver.Modules.Tv.Tests/**",

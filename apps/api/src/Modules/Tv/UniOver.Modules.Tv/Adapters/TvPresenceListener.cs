@@ -136,7 +136,7 @@ internal sealed partial class TvPresenceListener(
                 var tv = await db.Tvs.AsNoTracking().SingleOrDefaultAsync(t => t.AgentSlug == info.AgentId);
                 if (tv is not null)
                 {
-                    Apply(tv.Id, tv.AgentSlug, info);
+                    Apply(tv.Id, info.AgentId, info);
                     return;
                 }
             }

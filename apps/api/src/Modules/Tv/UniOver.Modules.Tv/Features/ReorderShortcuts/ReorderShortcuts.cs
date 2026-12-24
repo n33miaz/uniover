@@ -113,7 +113,7 @@ internal sealed partial class ReorderShortcutsHandler(
 internal static class ReorderShortcutsEndpoint
 {
     public static void MapReorderShortcuts(this IEndpointRouteBuilder group) =>
-        group.MapPut("/shortcuts/order", HandleAsync).RequireAuthorization(TvAuth.EditShortcuts)
+        group.MapPut("/shortcuts/order", HandleAsync).RequireAuthorization(TvAuth.EditShortcuts).ServeTvWithoutPc()
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<IReadOnlyList<TvShortcut>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

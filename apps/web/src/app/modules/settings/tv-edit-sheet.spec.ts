@@ -74,6 +74,7 @@ describe('TvEditSheet', () => {
   const api = {
     createTv: vi.fn(),
     updateTv: vi.fn(),
+    mergeTv: vi.fn(),
     deleteTv: vi.fn(),
     tvMembers: vi.fn(),
     tvCleanupReports: vi.fn(),
@@ -98,6 +99,7 @@ describe('TvEditSheet', () => {
       id,
       ...change,
     }));
+    api.mergeTv.mockReset().mockResolvedValue(DEFAULT_TV);
     api.deleteTv.mockReset().mockResolvedValue(undefined);
     api.tvMembers.mockReset().mockResolvedValue(['g1']);
     api.tvCleanupReports.mockReset().mockResolvedValue([]);
@@ -217,6 +219,65 @@ describe('TvEditSheet', () => {
     expect(closed).toEqual([false]);
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  describe('a TV without a computer', () => {
+    const PHONE_TV: TvItem = {
+      ...TV,
+      id: 'tv-3',
+      name: 'Varanda',
+      agentSlug: null,
+      kind: 'android',
+      online: false,
+      capabilities: [],
+      isOwner: true,
+      appOnly: true,
+    };
+    const SHARED_TV: TvItem = { ...DEFAULT_TV, id: 'tv-4', name: 'Vizinho', agentSlug: null };
+
+    it('says who controls it, hides what only a computer does and picks no computer alone', async () => {
+      const { el, radio, button } = await render(PHONE_TV, [FREE]);
+      expect(el.textContent).toContain('Esta TV não tem computador');
+      expect(el.textContent).not.toContain('TV Mais Leve');
+      expect(el.textContent).not.toContain('Limpeza');
+      expect(radio('Notebook').checked).toBe(false);
+      expect(button('Salvar').disabled).toBe(true);
+      expect(api.tvApps).not.toHaveBeenCalled();
+      expect(api.tvCleanupReports).not.toHaveBeenCalled();
+    });
+
+    it('gives it the computer the person picks', async () => {
+      const { pick, save, closed } = await render(PHONE_TV, [FREE]);
+      await pick('Notebook');
+      await save();
+      expect(api.updateTv).toHaveBeenCalledExactlyOnceWith('tv-3', { agentSlug: 'pc-livre' });
+      expect(closed).toEqual([true]);
+    });
+
+    it('joins it to the TV the owner says is the same, only among the own ones of that family', async () => {
+      api.tvs.mockResolvedValue([DEFAULT_TV, TV, PHONE_TV, SHARED_TV]);
+      const { el, pick, button, settle, closed } = await render(PHONE_TV, []);
+      const twins = Array.from(el.querySelectorAll<HTMLInputElement>('[name="tv-edit-twin"]'));
+      expect(twins.map((input) => input.value)).toEqual(['tv-1']);
+      expect(button('Juntar as Duas').disabled).toBe(true);
+
+      await pick('Sala');
+      button('Juntar as Duas').click();
+      await settle();
+      expect(api.mergeTv).toHaveBeenCalledExactlyOnceWith('tv-3', 'tv-1');
+      expect(closed).toEqual([true]);
+    });
+
+    it('stays open and explains when the two cannot be the same TV', async () => {
+      api.tvs.mockResolvedValue([DEFAULT_TV]);
+      api.mergeTv.mockRejectedValue(problem(409, 'tv-merge-refused'));
+      const { pick, button, settle, error, closed } = await render(PHONE_TV, []);
+      await pick('Sala');
+      button('Juntar as Duas').click();
+      await settle();
+      expect(error()).toBe('Essas duas TVs não podem ser a mesma.');
+      expect(closed).toEqual([]);
+    });
   });
 
   describe('creating', () => {

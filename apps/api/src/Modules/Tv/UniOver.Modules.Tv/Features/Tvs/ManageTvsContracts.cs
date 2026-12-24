@@ -1,10 +1,12 @@
+using System.Text.Json.Serialization;
 using UniOver.Modules.Tv.Domain;
 
 namespace UniOver.Modules.Tv.Features.Tvs;
 
 /// <summary>
 /// <c>IsDefault</c> is the default of the whole installation, the same for everybody. <c>IsAccountDefault</c> marks the one TV this
-/// account opens on: the one it chose or, until it chooses, the one it falls back to.
+/// account opens on: the one it chose or, until it chooses, the one it falls back to. <c>IsOwner</c> tells a TV of the account from
+/// one shared with it, and <c>AppOnly</c> marks a TV without a PC, which only the app controls, from the network of the TV.
 /// </summary>
 internal sealed record TvSummary(
     Guid Id, string Name, bool IsDefault, string? AgentSlug, string? Kind, bool Online, IReadOnlyList<string> Capabilities,
@@ -12,13 +14,27 @@ internal sealed record TvSummary(
     IReadOnlyList<string>? RestrictedBackgroundPackages = null, bool FocusClosesBackground = false,
     bool PermissionNeeded = false, bool AutoMaintenanceEnabled = true,
     string? Brand = null, string? Model = null, string? StandardName = null, string? Nickname = null, TvLink? Link = null,
-    bool IsAccountDefault = false);
+    bool IsAccountDefault = false, bool IsOwner = false, bool AppOnly = false);
 internal sealed record TvListResponse(IReadOnlyList<TvSummary> Items);
-internal sealed record CreateTvRequest(string? AgentSlug, string? Name);
+
+/// <summary>
+/// A TV on a PC, by <c>AgentSlug</c>, or one the app controls with no PC: then the name, the <c>Family</c> and the
+/// <c>DeviceHash</c>, which is the SHA-256, in lowercase hexadecimal, of the id of the account and the identity of the device.
+/// Nothing else is told about the TV, and a body with any other field is refused. <c>Separate</c> is the answer of the person to the
+/// suggestion that the account already has this TV: it is another one.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record CreateTvRequest(
+    string? AgentSlug, string? Name, string? Family = null, string? DeviceHash = null, bool? Separate = null);
+
+/// <summary>
+/// <c>SameAs</c> goes alone: the owner says that this TV, which has no PC, is the same as that one, which has. That one stays, and
+/// is the answer.
+/// </summary>
 internal sealed record UpdateTvRequest(string? AgentSlug, string? Name, bool? AllowBackgroundAppClosing = null,
     bool? FocusModeEnabled = null, bool? ShortAnimationsEnabled = null, IReadOnlyList<string?>? RestrictedBackgroundPackages = null,
     bool? FocusClosesBackground = null, IReadOnlyList<string?>? FocusPackages = null,
-    bool? AutoMaintenanceEnabled = null);
+    bool? AutoMaintenanceEnabled = null, Guid? SameAs = null);
 internal sealed record TvMemberName(Guid UserId, string DisplayName);
 
 /// <summary>The people this TV was given to, and nobody else. An account that no longer exists has an id and no name.</summary>
