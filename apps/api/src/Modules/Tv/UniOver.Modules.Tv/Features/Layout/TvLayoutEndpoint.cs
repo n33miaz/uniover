@@ -89,11 +89,11 @@ internal static class TvLayoutEndpoint
         group.MapGet("/layout", GetAsync).RequireAuthorization(TvAuth.Module)
             .Produces<TvLayoutDocument>().Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
-        group.MapPost("/layout", SeedAsync).RequireTvOwner()
+        group.MapPost("/layout", SeedAsync).RequireTvOwner().ServeTvWithoutPc()
             .Accepts<TvLayoutDocument>("application/json")
             .Produces<TvLayoutDocument>().ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapPut("/layout", PutAsync).RequireTvOwner()
+        group.MapPut("/layout", PutAsync).RequireTvOwner().ServeTvWithoutPc()
             .Accepts<TvLayoutDocument>("application/json")
             .Produces<TvLayoutDocument>().ProducesProblem(StatusCodes.Status400BadRequest);
     }

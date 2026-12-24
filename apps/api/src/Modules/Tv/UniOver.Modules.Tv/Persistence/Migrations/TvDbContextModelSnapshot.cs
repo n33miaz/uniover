@@ -291,7 +291,6 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnName("id");
 
                     b.Property<string>("AgentSlug")
-                        .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("agent_slug");
@@ -311,6 +310,16 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("DeviceHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_hash");
+
+                    b.Property<string>("Family")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("family");
 
                     b.Property<bool>("FocusClosesBackground")
                         .ValueGeneratedOnAdd()
@@ -362,6 +371,10 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("character varying(60)")
                         .HasColumnName("name");
 
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
                     b.Property<DateTimeOffset?>("PermissionChangedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("permission_changed_at");
@@ -399,7 +412,8 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
 
                     b.HasIndex("AgentSlug")
                         .IsUnique()
-                        .HasDatabaseName("ix_tvs_agent_slug");
+                        .HasDatabaseName("ix_tvs_agent_slug")
+                        .HasFilter("agent_slug IS NOT NULL");
 
                     b.HasIndex("StandardName")
                         .IsUnique()

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Tv.Domain;
 
 namespace UniOver.Modules.Tv.Features.Config;
 
@@ -18,11 +19,13 @@ internal sealed class TvLinkedAgents(IAgentDirectory directory)
 
     /// <summary>
     /// A TV belongs to the account that paired its PC, so it only moves between PCs of that account. The current PC may
-    /// already be removed: its account still takes the TV to a new one.
+    /// already be removed: its account still takes the TV to a new one. A TV without a PC goes to a PC of its own account.
     /// </summary>
-    public async Task<bool> CanMoveAsync(Guid userId, string currentSlug, string newSlug, CancellationToken cancellationToken) =>
+    public async Task<bool> CanMoveAsync(Guid userId, ConfiguredTv tv, string newSlug, CancellationToken cancellationToken) =>
         await IsLinkedAsync(userId, newSlug, cancellationToken)
-        && await directory.WasPairedByAsync(userId, currentSlug, cancellationToken);
+        && (tv.AgentSlug is { } currentSlug
+            ? await directory.WasPairedByAsync(userId, currentSlug, cancellationToken)
+            : tv.OwnerId == userId);
 
     /// <summary>What <c>POST /pair</c> asks; the role makes no difference to the answer.</summary>
     public Task<bool> CanSearchAsync(Guid userId, string agentSlug, CancellationToken cancellationToken) =>

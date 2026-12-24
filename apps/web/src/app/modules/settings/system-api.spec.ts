@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { SystemApi, TvConfig } from './system-api';
+import { isOwnTv } from './tv-ownership';
 
 const CONFIG: TvConfig = {
   name: 'TV',
@@ -35,6 +36,26 @@ describe('SystemApi', () => {
   });
 
   afterEach(() => http.verify());
+
+  it('tells the own TV without a computer from a shared one, and joins it to the one of the computer', async () => {
+    const read = api.tvs();
+    http.expectOne('/api/v1/tv/tvs').flush({
+      items: [
+        { ...TV, id: 'tv-2', agentSlug: null, isOwner: true, appOnly: true },
+        { ...TV, id: 'tv-3', agentSlug: null },
+      ],
+    });
+    const [own, shared] = await read;
+    expect([isOwnTv(own), own.appOnly]).toEqual([true, true]);
+    expect([isOwnTv(shared), shared.appOnly]).toEqual([false, undefined]);
+
+    const merge = api.mergeTv('tv-2', 'tv-1');
+    const request = http.expectOne('/api/v1/tv/tvs/tv-2');
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({ sameAs: 'tv-1' });
+    request.flush(TV);
+    expect((await merge).id).toBe('tv-1');
+  });
 
   it('posts the displayed capacity alert IDs', async () => {
     const alertIds = Array.from({ length: 50 }, (_, index) => `a${index}`);

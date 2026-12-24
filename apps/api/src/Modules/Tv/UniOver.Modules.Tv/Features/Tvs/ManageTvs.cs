@@ -39,6 +39,7 @@ internal sealed class ManageTvsHandler(
         return new TvListResponse([.. tvs.Select(ToSummary).Select(tv => tv with
         {
             AgentSlug = owned.Contains(tv.Id) ? tv.AgentSlug : null,
+            IsOwner = owned.Contains(tv.Id),
             IsAccountDefault = tv.Id == accountDefault,
         })]);
     }
@@ -69,7 +70,7 @@ internal sealed class ManageTvsHandler(
         {
             // A TV e a trilha usam o mesmo contexto, portanto nenhum dos dois fica sem o outro se a gravação falhar.
             await audit.RecordAsync(CommandAuditEntry.Create(
-                origin.UserId, tv.AgentSlug, TvCommandNames.Add, AuditDetail(KindFromPresence(tv.AgentSlug) ?? "unknown", tv.AgentSlug), ok: true, errorCode: null,
+                origin.UserId, tv.AgentSlug, TvCommandNames.Add, AuditDetail(KindFromPresence(listing.Slug) ?? "unknown", listing.Slug), ok: true, errorCode: null,
                 latencyMs: null, origin.Client, now, tv.Id), cancellationToken);
             // O RecordAsync já grava; o salvamento explícito garante a TV mesmo que o adaptador de trilha mude.
             await db.SaveChangesAsync(cancellationToken);
@@ -134,7 +135,7 @@ internal sealed class ManageTvsHandler(
             var listing = await agents.FindAsync(request.AgentSlug, cancellationToken);
             // It only moves between PCs this account paired. Keeping its PC is not a move.
             if (listing is null || listing.Revoked
-                || (listing.Slug != tv.AgentSlug && !await linked.CanMoveAsync(userId, tv.AgentSlug, listing.Slug, cancellationToken)))
+                || (listing.Slug != tv.AgentSlug && !await linked.CanMoveAsync(userId, tv, listing.Slug, cancellationToken)))
             {
                 return (null, "invalid");
             }
@@ -152,20 +153,28 @@ internal sealed class ManageTvsHandler(
             agentSlug = listing.Slug;
         }
 
+        // Every setting is something the PC does to the TV.
+        if (agentSlug is null && WantsSettings(request))
+        {
+            return (null, "unsupported");
+        }
+
+        var agent = agentSlug is null ? null : presence.Get(agentSlug);
+
         // Samsung (Tizen) e Roku não têm esses ajustes: ligar algum é recusado de forma explícita; desligar é sempre aceito.
-        if (WantsLightSettings(request) && ShortcutFamily.KindOf(presence.Get(agentSlug)?.Capabilities) is "samsung" or "roku")
+        if (WantsLightSettings(request) && ShortcutFamily.KindOf(agent?.Capabilities) is "samsung" or "roku")
         {
             return (null, "unsupported");
         }
 
         // Agente presente que não entende o fechamento no Modo Foco: ligar a opção seria um interruptor que não faz nada.
-        if (IsFocusClosesUnsupported(request, presence.Get(agentSlug)))
+        if (IsFocusClosesUnsupported(request, agent))
         {
             return (null, "unsupported");
         }
 
         // Mesma razão: o agente presente que não recebe o catálogo o ignoraria, e a tela mostraria um catálogo que não vale.
-        if (IsFocusCatalogUnsupported(request, presence.Get(agentSlug)))
+        if (IsFocusCatalogUnsupported(request, agent))
         {
             return (null, "unsupported");
         }
@@ -223,7 +232,7 @@ internal sealed class ManageTvsHandler(
 
         if (request.AgentSlug is not null)
         {
-            await watcher.SynchronizeBindingAsync(db, tv, resolver, current => watcher.Rebind(current.Id, current.AgentSlug));
+            await watcher.SynchronizeBindingAsync(db, tv, resolver, current => watcher.Rebind(current.Id, current.AgentSlug!));
         }
 
         if (agentChanged)
@@ -261,29 +270,21 @@ internal sealed class ManageTvsHandler(
         var members = await db.TvMembers.Where(m => m.TvId == id).ToListAsync(cancellationToken);
         // O tipo vem antes de os atalhos (a última pista com o agente fora do ar) serem apagados.
         var kind = await ResolveKindAsync(tv, cancellationToken);
-        await db.TvLayouts.Where(layout => layout.TvId == id).ExecuteDeleteAsync(cancellationToken);
-        await db.Shortcuts.Where(shortcut => shortcut.TvId == id).ExecuteDeleteAsync(cancellationToken);
-        await db.PowerSchedules.Where(schedule => schedule.TvId == id).ExecuteDeleteAsync(cancellationToken);
-        await db.SiriTokens.Where(token => token.TvId == id).ExecuteDeleteAsync(cancellationToken);
-        await db.TvLivre.Where(entry => entry.TvId == id).ExecuteDeleteAsync(cancellationToken);
-        await db.CleanupReports.Where(report => report.TvId == id).ExecuteDeleteAsync(cancellationToken);
-        await db.TvMemberConversions.Where(conversion => conversion.TvId == id).ExecuteDeleteAsync(cancellationToken);
-        await db.TvMemberRemovals.Where(removal => removal.TvId == id).ExecuteDeleteAsync(cancellationToken);
-        await db.TvShareLinks.Where(link => link.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await DeleteDataAsync(db, id, cancellationToken);
         db.TvMembers.RemoveRange(members);
         db.Tvs.Remove(tv);
         await PublishAccessRemovedAsync(tv.AgentSlug, null, cancellationToken);
         await TvMembershipLedger.ReconcileAsync(db, id, [.. members.Select(m => m.UserId)], [], time.GetUtcNow(), cancellationToken);
         var now = time.GetUtcNow();
         TvMembershipLedger.Record(db, TvCommandNames.MemberRemove, members, origin.UserId, origin.Client, now);
-        db.TvRemovalAudit.Add(TvRemovalAuditEntry.Create(id, origin.UserId, tv.AgentSlug, kind, origin.Client, now));
+        db.TvRemovalAudit.Add(TvRemovalAuditEntry.Create(id, origin.UserId, tv.AgentSlug ?? string.Empty, kind, origin.Client, now));
         // A trilha não tem FK para a TV: fica como evidência mesmo depois de os dados operacionais serem removidos.
         await audit.RecordAsync(CommandAuditEntry.Create(
             origin.UserId, tv.AgentSlug, TvCommandNames.Remove, AuditDetail(kind, tv.AgentSlug), ok: true, errorCode: null,
             latencyMs: null, origin.Client, now, tv.Id), cancellationToken);
         // Explícito: a remoção, a trilha permanente e a limpeza dos dados da TV só valem juntas, no commit abaixo.
         await db.SaveChangesAsync(cancellationToken);
-        if (tv.IsDefault && await db.Tvs.OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).FirstOrDefaultAsync(cancellationToken) is { } oldest)
+        if (tv.IsDefault && await db.Tvs.Where(t => t.AgentSlug != null).OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).FirstOrDefaultAsync(cancellationToken) is { } oldest)
         {
             // Only after the row of the former default is gone: the unique index accepts a single one.
             oldest.BecomeDefault();
@@ -299,6 +300,20 @@ internal sealed class ManageTvsHandler(
 
         await ReconcileCleanupAsync(tv.AgentSlug, cancellationToken);
         return true;
+    }
+
+    /// <summary>What a TV leaves in the tables without a foreign key to it, memberships aside.</summary>
+    internal static async Task DeleteDataAsync(TvDbContext db, Guid id, CancellationToken cancellationToken)
+    {
+        await db.TvLayouts.Where(layout => layout.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.Shortcuts.Where(shortcut => shortcut.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.PowerSchedules.Where(schedule => schedule.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.SiriTokens.Where(token => token.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.TvLivre.Where(entry => entry.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.CleanupReports.Where(report => report.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.TvMemberConversions.Where(conversion => conversion.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.TvMemberRemovals.Where(removal => removal.TvId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.TvShareLinks.Where(link => link.TvId == id).ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>As últimas limpezas desta TV, da mais nova para a mais antiga; <c>null</c> se a TV não existe.</summary>
@@ -331,6 +346,9 @@ internal sealed class ManageTvsHandler(
     internal static bool IsFocusCatalogUnsupported(UpdateTvRequest request, AgentPresenceInfo? info) =>
         request.FocusPackages is not null && info is not null
         && !info.Capabilities.Contains(Cleanup.CleanupSettingsPublisher.FocusCatalogCapability, StringComparer.Ordinal);
+
+    private static bool WantsSettings(UpdateTvRequest request) =>
+        WantsLightSettings(request) || request.AllowBackgroundAppClosing == true || request.AutoMaintenanceEnabled is not null;
 
     private static bool WantsLightSettings(UpdateTvRequest request) =>
         request.FocusModeEnabled == true || request.ShortAnimationsEnabled == true || request.RestrictedBackgroundPackages is { Count: > 0 }
@@ -450,7 +468,7 @@ internal sealed class ManageTvsHandler(
         var blind = new List<Guid>(removed.Count);
         foreach (var userId in removed.Select(m => m.UserId))
         {
-            if (!await agents.WasPairedByAsync(userId, tv.AgentSlug, cancellationToken))
+            if (tv.AgentSlug is null ? tv.OwnerId != userId : !await agents.WasPairedByAsync(userId, tv.AgentSlug, cancellationToken))
             {
                 blind.Add(userId);
             }
@@ -463,9 +481,10 @@ internal sealed class ManageTvsHandler(
     }
 
     /// <summary>Publica na outbox (sem salvar: o commit é o da mudança) que pessoas perderam a TV deste computador no canal direto.</summary>
-    private async Task PublishAccessRemovedAsync(string agentSlug, IReadOnlyList<Guid>? userIds, CancellationToken cancellationToken)
+    private async Task PublishAccessRemovedAsync(string? agentSlug, IReadOnlyList<Guid>? userIds, CancellationToken cancellationToken)
     {
-        if (events is not null)
+        // The direct channel is the one of a PC.
+        if (events is not null && agentSlug is not null)
         {
             await events.PublishAsync(new TvDirectAccessRemoved(IdGenerator.NewId(), time.GetUtcNow(), agentSlug, userIds), cancellationToken);
         }
@@ -476,8 +495,13 @@ internal sealed class ManageTvsHandler(
     /// computador ao vínculo confirmado na hora do envio (com TV, as preferências dela; sem TV, a manutenção desligada),
     /// então uma requisição que terminou depois de outra troca não reverte o que a troca mais nova entregou.
     /// </summary>
-    private async Task ReconcileCleanupAsync(string agentSlug, CancellationToken cancellationToken)
+    private async Task ReconcileCleanupAsync(string? agentSlug, CancellationToken cancellationToken)
     {
+        if (agentSlug is null)
+        {
+            return;
+        }
+
         try
         {
             await cleanupPublisher.ReconcileAsync(agentSlug, cancellationToken);
@@ -488,8 +512,14 @@ internal sealed class ManageTvsHandler(
         }
     }
 
-    private TvSummary ToSummary(ConfiguredTv tv)
+    internal TvSummary ToSummary(ConfiguredTv tv)
     {
+        if (tv.AgentSlug is null)
+        {
+            return new TvSummary(tv.Id, tv.Name, tv.IsDefault, null, tv.Family, Online: false, [],
+                StandardName: tv.StandardName, Nickname: tv.Nickname, AppOnly: true);
+        }
+
         var info = presence.Get(tv.AgentSlug);
         var capabilities = info?.Capabilities ?? [];
         var kind = ShortcutFamily.KindOf(capabilities);
@@ -499,7 +529,7 @@ internal sealed class ManageTvsHandler(
             watcher.ReadState(tv.AgentSlug).Link);
     }
 
-    private static string AuditDetail(string kind, string agentSlug) => $"kind={kind} agent={agentSlug}";
+    private static string AuditDetail(string kind, string? agentSlug) => agentSlug is null ? $"kind={kind}" : $"kind={kind} agent={agentSlug}";
 
     private string? KindFromPresence(string agentSlug)
     {
@@ -518,7 +548,7 @@ internal sealed class ManageTvsHandler(
     /// </summary>
     private async Task<string> ResolveKindAsync(ConfiguredTv tv, CancellationToken cancellationToken)
     {
-        if (KindFromPresence(tv.AgentSlug) is { } declared)
+        if ((tv.AgentSlug is null ? tv.Family : KindFromPresence(tv.AgentSlug)) is { } declared)
         {
             return declared;
         }
@@ -569,29 +599,60 @@ internal static class ManageTvsEndpoint
         return TypedResults.Ok(await handler.ListAsync(visible, owned, accountDefault?.Id, ct));
     }
 
-    /// <summary>The answer to a change describes the TV as the list does.</summary>
+    /// <summary>The answer to a change describes the TV as the list does. Only its owner changes it.</summary>
     private static async Task<TvSummary?> ForAccountAsync(TvSummary? tv, Guid userId, TvSelectionService selection, CancellationToken ct) =>
-        tv is null ? null : tv with { IsAccountDefault = (await selection.ResolveAsync(userId, requestedId: null, ct))?.Id == tv.Id };
+        tv is null ? null : tv with { IsOwner = true, IsAccountDefault = (await selection.ResolveAsync(userId, requestedId: null, ct))?.Id == tv.Id };
 
     private static async Task<IResult> CreateAsync(
-        CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvLinkedAgents linked,
+        CreateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvsWithoutPcHandler withoutPc, TvLinkedAgents linked,
         TvSelectionService selection, CancellationToken ct)
     {
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
+        if (request.AgentSlug is null) return await RegisterWithoutPcAsync(request, origin, withoutPc, selection, ct);
+        if (request.Family is not null || request.DeviceHash is not null || request.Separate is not null) return Result(null, "invalid");
         // A new TV only goes on a PC this account paired; another person's PC gets the same answer as an unknown one.
-        if (request.AgentSlug is { } slug && !await linked.IsLinkedAsync(origin.UserId, slug, ct)) return Result(null, "invalid");
+        if (!await linked.IsLinkedAsync(origin.UserId, request.AgentSlug, ct)) return Result(null, "invalid");
         if (await TvOwnerAccess.MissingConfirmationAsync(http) is { } missing) return missing;
         var (tv, error) = await handler.CreateAsync(request, origin, ct);
         return Result(await ForAccountAsync(tv, origin.UserId, selection, ct), error);
     }
 
+    /// <summary>Asks for no confirmation: it only creates a record of the account, and reaches no PC and no TV.</summary>
+    private static async Task<IResult> RegisterWithoutPcAsync(
+        CreateTvRequest request, TvCommandOrigin origin, TvsWithoutPcHandler handler, TvSelectionService selection, CancellationToken ct)
+    {
+        var errors = TvWithoutPcValidator.Validate(request, out var name);
+        if (errors.Count > 0) return ProblemDetailsExtensions.ValidationProblem(errors);
+        var (tv, known) = await handler.RegisterAsync(
+            name!, request.Family!, request.DeviceHash!, request.Separate == true, origin, ct);
+        if (known is { } tvId)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Esta TV parece já estar na sua conta.",
+                type: ProblemDetailsExtensions.TypeBase + "tv-already-registered",
+                extensions: new Dictionary<string, object?> { ["tvId"] = tvId });
+        }
+
+        return Result(await ForAccountAsync(tv, origin.UserId, selection, ct), tv is null ? "too-many" : null);
+    }
+
     private static async Task<IResult> UpdateAsync(
-        Guid id, UpdateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvSelectionService selection, CancellationToken ct)
+        Guid id, UpdateTvRequest? request, ICurrentUser current, HttpContext http, ManageTvsHandler handler, TvsWithoutPcHandler withoutPc,
+        TvSelectionService selection, CancellationToken ct)
     {
         if (request is null || TvHttp.OriginOf(current, http) is not { } origin) return TvProblems.Unauthenticated();
         var missing = await TvOwnerAccess.MissingConfirmationAsync(http);
         // The administrator confirms every change of the TV; the other owners, only a change of PC.
         if (missing is not null && TvLinkedAgents.IsAdministrator(http.User)) return missing;
+        if (request.SameAs is { } sameAs)
+        {
+            if (request != new UpdateTvRequest(null, null, SameAs: sameAs)) return Result(null, "invalid");
+            if (missing is not null) return missing;
+            var (joined, refusal) = await withoutPc.MergeAsync(id, sameAs, origin, ct);
+            return Result(await ForAccountAsync(joined, origin.UserId, selection, ct), refusal);
+        }
+
         var (tv, error) = await handler.UpdateAsync(id, request, origin, moveConfirmed: missing is null, ct);
         return missing is not null && error == ManageTvsHandler.ConfirmationMissing
             ? missing
@@ -641,6 +702,12 @@ internal static class ManageTvsEndpoint
         null => TypedResults.Ok(tv!),
         "agent-in-use" => TvProblems.AgentInUse(),
         "missing" => TypedResults.NotFound(),
+        "too-many" => Results.Problem(
+            statusCode: StatusCodes.Status409Conflict, title: "Sua conta já tem TVs demais sem computador. Remova alguma antes.",
+            type: ProblemDetailsExtensions.TypeBase + "tv-too-many"),
+        "not-the-same" => Results.Problem(
+            statusCode: StatusCodes.Status409Conflict, title: "Só dá para juntar uma TV sem computador com a mesma TV em um computador.",
+            type: ProblemDetailsExtensions.TypeBase + "tv-merge-refused"),
         // Tipo próprio: a tela não pode confundir esta recusa com o 409 de "computador já em uso".
         "unsupported" => Results.Problem(
             statusCode: StatusCodes.Status409Conflict, title: "Esta TV não suporta esses ajustes.",

@@ -16,8 +16,8 @@ internal sealed class EfSavedTvReader(IServiceScopeFactory scopes) : ISavedTvRea
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TvDbContext>();
         return await db.Tvs.AsNoTracking()
-            .Where(t => t.IsDefault)
-            .Select(t => new SavedTv(t.AgentSlug, t.Name))
+            .Where(t => t.IsDefault && t.AgentSlug != null)
+            .Select(t => new SavedTv(t.AgentSlug!, t.Name))
             .FirstOrDefaultAsync(cancellationToken);
     }
 }

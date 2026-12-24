@@ -84,7 +84,7 @@ internal static class TvAuditNormalizer
             Module,
             TvCommandNames.Remove,
             entry.UserId,
-            $"kind={entry.Kind} agent={entry.AgentId}",
+            entry.AgentId.Length == 0 ? $"kind={entry.Kind}" : $"kind={entry.Kind} agent={entry.AgentId}",
             null,
             AuditOutcome.Success,
             null,

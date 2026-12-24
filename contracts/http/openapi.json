@@ -3009,8 +3009,21 @@
         "type": "object"
       },
       "CreateTvRequest": {
+        "additionalProperties": false,
         "properties": {
           "agentSlug": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deviceHash": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "family": {
             "type": [
               "null",
               "string"
@@ -3020,6 +3033,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "separate": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         },
@@ -9291,6 +9310,10 @@
             "default": false,
             "type": "boolean"
           },
+          "appOnly": {
+            "default": false,
+            "type": "boolean"
+          },
           "autoMaintenanceEnabled": {
             "default": true,
             "type": "boolean"
@@ -9324,6 +9347,10 @@
             "type": "boolean"
           },
           "isDefault": {
+            "type": "boolean"
+          },
+          "isOwner": {
+            "default": false,
             "type": "boolean"
           },
           "kind": {
@@ -9502,6 +9529,13 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "sameAs": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "shortAnimationsEnabled": {

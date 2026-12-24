@@ -184,17 +184,17 @@ internal sealed class BindAgentHandler(
         {
             if (changed && string.Equals(current.AgentSlug, tv.AgentSlug, StringComparison.Ordinal))
             {
-                AnnounceNewAgent(current.Id, current.AgentSlug);
+                AnnounceNewAgent(current.Id, listing.Slug);
             }
             else
             {
-                watcher.Rebind(current.Id, current.AgentSlug);
+                watcher.Rebind(current.Id, current.AgentSlug!);
             }
         });
 
         if (changed)
         {
-            await ReconcileCleanupAsync(previousSlug, tv.AgentSlug, cancellationToken);
+            await ReconcileCleanupAsync(previousSlug, listing.Slug, cancellationToken);
         }
 
         return (await view.ReadAsync(binding, command.Origin.UserId, cancellationToken), false);
@@ -214,7 +214,7 @@ internal sealed class BindAgentHandler(
 
         return string.Equals(current.AgentSlug, newSlug, StringComparison.Ordinal)
             ? await ownership.OwnsAsync(userId, current.Id, cancellationToken)
-            : await linked.CanMoveAsync(userId, current.AgentSlug, newSlug, cancellationToken);
+            : await linked.CanMoveAsync(userId, current, newSlug, cancellationToken);
     }
 
     /// <summary>

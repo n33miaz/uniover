@@ -315,7 +315,8 @@ internal sealed partial class TvLinkWatcher(
                         return;
                     }
 
-                    var slug = current.AgentSlug;
+                    // A TV that had a PC never goes back to having none.
+                    var slug = current.AgentSlug!;
                     if (current.IsDefault)
                     {
                         stream.CloseUnidentifiedStreams();

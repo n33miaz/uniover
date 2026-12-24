@@ -67,7 +67,7 @@ internal sealed class CleanupSettingsPublisher(
         await using (var scope = scopes.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<TvDbContext>();
-            slugs = await db.Tvs.AsNoTracking().Select(tv => tv.AgentSlug).ToListAsync(cancellationToken);
+            slugs = await db.Tvs.AsNoTracking().Where(tv => tv.AgentSlug != null).Select(tv => tv.AgentSlug!).ToListAsync(cancellationToken);
         }
 
         foreach (var slug in slugs.Where(CanReceive))

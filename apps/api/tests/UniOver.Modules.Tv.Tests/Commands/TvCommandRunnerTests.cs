@@ -307,6 +307,7 @@ public class TvCommandRunnerTests
     [InlineData(TvSendStatus.AgentTimeout, 504, "agent-timeout")]
     [InlineData(TvSendStatus.CommandFailed, 502, "command-failed")]
     [InlineData(TvSendStatus.NotConfigured, 503, "agent-not-configured")]
+    [InlineData(TvSendStatus.AppOnly, 422, "tv-app-only")]
     [InlineData(TvSendStatus.InvalidMessage, 500, "internal-error")]
     public void Problems_MapEachFailureToItsStatusAndType(TvSendStatus status, int expectedStatus, string expectedType)
     {

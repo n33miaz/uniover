@@ -4,7 +4,9 @@
     <h2 id="tv-edit-title" tabindex="-1" autofocus>{{ title() }}</h2>
 
     <div class="ui-field">
-      <label for="tv-edit-name" i18n="@@settings.system.tv.sheet.nickname">Apelido (opcional)</label>
+      <label for="tv-edit-name" i18n="@@settings.system.tv.sheet.nickname"
+        >Apelido (opcional)</label
+      >
       <input
         class="ui-input"
         id="tv-edit-name"
@@ -51,6 +53,50 @@
             <span i18n="@@settings.system.tv.sheet.nearby-searching">Procurando TVs…</span>
           </p>
         }
+      </fieldset>
+    }
+
+    @if (appOnly()) {
+      <p class="cleanup-hint" i18n="@@settings.system.tv.sheet.app-only">
+        Esta TV não tem computador: só o app a controla, no celular que está na mesma rede que ela.
+      </p>
+    }
+
+    @if (twins().length > 0) {
+      <fieldset class="group">
+        <legend class="ui-section-label" i18n="@@settings.system.tv.sheet.merge">
+          É a Mesma TV Que
+        </legend>
+        <p class="hint" i18n="@@settings.system.tv.sheet.merge-hint">
+          As duas viram uma só, com as pessoas de ambas. Fica a que já tem computador.
+        </p>
+        <ul class="ui-group">
+          @for (item of twins(); track item.id) {
+            <li>
+              <label class="choice ui-row">
+                <input
+                  type="radio"
+                  name="tv-edit-twin"
+                  [value]="item.id"
+                  [checked]="twin() === item.id"
+                  (change)="twin.set(item.id)"
+                />
+                <span class="ui-row-text">
+                  <span class="ui-row-title">{{ item.name }}</span>
+                </span>
+              </label>
+            </li>
+          }
+        </ul>
+        <button
+          type="button"
+          class="merge secondary ui-btn"
+          [disabled]="twin() === null || busy() || leaving()"
+          (click)="merge()"
+          i18n="@@settings.system.tv.sheet.merge-confirm"
+        >
+          Juntar as Duas
+        </button>
       </fieldset>
     }
 
@@ -156,7 +202,7 @@
       }
     </fieldset>
 
-    @if (!creating()) {
+    @if (!creating() && !appOnly()) {
       <fieldset class="group">
         <legend class="ui-section-label" i18n="@@settings.system.tv.sheet.light-settings">
           TV Mais Leve

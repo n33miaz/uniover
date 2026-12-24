@@ -17,6 +17,9 @@ public enum TvSendStatus
     /// <summary>Nenhum agente configurado para controlar a TV.</summary>
     NotConfigured,
 
+    /// <summary>The TV has no PC: only the app controls it, from the network of the TV.</summary>
+    AppOnly,
+
     AgentOffline,
     AgentTimeout,
 
