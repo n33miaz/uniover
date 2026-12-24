@@ -550,6 +550,43 @@ public sealed class PcRtcTvTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnOfferCancelledWhileItIsRepeatedForTheTvOnly_ClosesAndRecordsOnlyTheRepeatedOne()
+    {
+        await using var app = await TransportApp.StartAsync(postgres);
+        await using var agent = await ConnectWithTvAsync(app);
+        var tvId = await SeedTvAsync(app);
+        var userId = OwnerIdOf(app);
+        var registry = app.App.Services.GetRequiredService<PcRtcSessions>();
+        await using var scope = app.App.Services.CreateAsyncScope();
+        var handler = scope.ServiceProvider.GetRequiredService<PcRtcHandler>();
+        using var cancelled = new CancellationTokenSource();
+
+        var offering = handler.OfferAsync(
+            userId, true, null, TimeSpan.FromMinutes(10), new PcRtcOfferRequest(FakeSdp, PcAndTv, tvId),
+            new UniOver.Modules.Devices.Security.ClientInfo(null, null), cancelled.Token);
+        var first = (await agent.ReceiveAsync())!.Value;
+        var firstId = first.GetProperty("body").GetProperty("sessionId").GetGuid();
+        await agent.SendTextAsync(agent.Envelope("command.result.v1", new JsonObject
+        {
+            ["ok"] = false,
+            ["error"] = new JsonObject { ["code"] = "device_pending", ["message"] = "texto livre do agente" },
+        }, first.GetProperty("id").GetGuid()));
+        var second = (await agent.ReceiveAsync())!.Value;
+        var secondId = second.GetProperty("body").GetProperty("sessionId").GetGuid();
+        second.GetProperty("body").GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("tv");
+
+        // A requisição cai com a oferta repetida ainda sem resposta: a primeira já saiu na recusa e não é fechada outra vez.
+        cancelled.Cancel();
+
+        await FluentActions.Awaiting(() => offering).Should().ThrowAsync<OperationCanceledException>();
+        registry.Get(firstId, userId, negotiating: false).Should().BeNull("a recusa do agente já a tirou do registro");
+        registry.Get(secondId, userId, negotiating: false).Should().BeNull("o cancelamento limpa a oferta repetida");
+        await ExpectCloseAsync(agent, secondId, "revoked");
+        (await ChannelTrailAsync(app, PairingEvents.PcDirectClosed)).Should().Be(1, "só a oferta repetida deixa o fechamento na trilha");
+        (await ChannelTrailAsync(app, PairingEvents.PcDirectOpened)).Should().Be(0, "o canal nunca chegou ao app");
+    }
+
+    [Fact]
     public async Task TheOpening_GoesToTheDevicesOutbox_WithTheChannelTrail_AndTheConsumerWritesItToTheTvTrail()
     {
         await using var app = await TransportApp.StartAsync(postgres);
