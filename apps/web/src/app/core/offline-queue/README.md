@@ -15,23 +15,24 @@ const key = await queue.enqueue({
 ```
 
 A promessa de `enqueue` significa **guardado**, nunca **enviado**. Estar sem rede não é erro. Ela só rejeita se o
-pedido for inválido (método que não é de escrita, URL fora de `/api/`) ou se o aparelho não tiver espaço
-(`QueueStorageFullError`: nada foi guardado, e quem chamou precisa avisar o usuário).
+pedido for inválido (método que não é de escrita, URL fora de `/api/`), se o aparelho não tiver espaço
+(`QueueStorageFullError`) ou se não houver conta conhecida ou a fila for de outra conta (`QueueAccountError`): nada foi
+guardado, e quem chamou precisa avisar o usuário.
 
 ## Peças
 
-| Arquivo               | Papel                                                                                                                                                                                                       |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `offline-queue.ts`    | Fachada: `start`, `enqueue`, `syncNow`, `update`, `retry`, `discard`, `items` e os signals `pendingCount`, `failedCount`, `lastSyncAt`, `syncing`. Sempre da conta em uso (ou da conta a que foi amarrada). |
-| `queue-scopes.ts`     | A fila de cada conta: abre a da conta em uso, tira a anterior de cena (sem apagar nada do disco) e adota o banco antigo.                                                                                    |
-| `queue-account.ts`    | Tokens e tipos do escopo da conta (`QUEUE_ACCOUNT`, `QUEUE_BOUND_ACCOUNT`, `AccountQueue`, `QueueAccountError`).                                                                                            |
-| `sync-engine.ts`      | Motor de envio de uma conta: um item por vez, FIFO, só com a sessão dela, trava entre abas por conta, gatilhos e temporizadores.                                                                            |
-| `outbox-store.ts`     | Tudo que toca o IndexedDB de uma conta; mudanças dependentes do estado anterior em transação de leitura e escrita.                                                                                          |
-| `classify-result.ts`  | Função pura que decide o que fazer com o resultado de um envio.                                                                                                                                             |
-| `queue-transport.ts`  | Porta de saída (`HttpClient` por padrão, então os interceptadores de conexão e de autenticação valem).                                                                                                      |
-| `queue-ports.ts`      | Relógio, temporizadores e bloqueio entre abas, injetáveis (o teste troca por versões falsas).                                                                                                               |
-| `sync-status-line.ts` | Componente só apresentacional: "N ainda não sincronizados", "sincronizado às HH:MM", "N com erro".                                                                                                          |
-| `uuid-v7.ts`          | Gerador de UUID v7 (ordem estrita, mesmo no mesmo milissegundo).                                                                                                                                            |
+| Arquivo               | Papel                                                                                                                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `offline-queue.ts`    | Fachada: `start`, `enqueue`, `syncNow`, `retry`, `discard`, `items` e os signals `pendingCount`, `failedCount`, `lastSyncAt`, `syncing`. Sempre da conta em uso (ou da conta a que foi amarrada). |
+| `queue-scopes.ts`     | A fila de cada conta: abre a da conta em uso, tira a anterior de cena (sem apagar nada do disco) e adota o banco antigo.                                                                          |
+| `queue-account.ts`    | Tokens e tipos do escopo da conta (`QUEUE_ACCOUNT`, `QUEUE_BOUND_ACCOUNT`, `AccountQueue`, `QueueAccountError`).                                                                                  |
+| `sync-engine.ts`      | Motor de envio de uma conta: um item por vez, FIFO, só com a sessão dela, trava entre abas por conta, gatilhos e temporizadores.                                                                  |
+| `outbox-store.ts`     | Tudo que toca o IndexedDB de uma conta; mudanças dependentes do estado anterior em transação de leitura e escrita.                                                                                |
+| `classify-result.ts`  | Função pura que decide o que fazer com o resultado de um envio.                                                                                                                                   |
+| `queue-transport.ts`  | Porta de saída (`HttpClient` por padrão, então os interceptadores de conexão e de autenticação valem).                                                                                            |
+| `queue-ports.ts`      | Relógio, temporizadores e bloqueio entre abas, injetáveis (o teste troca por versões falsas).                                                                                                     |
+| `sync-status-line.ts` | Componente só apresentacional: "N ainda não sincronizados", "sincronizado às HH:MM", "N com erro".                                                                                                |
+| `uuid-v7.ts`          | Gerador de UUID v7 (ordem estrita, mesmo no mesmo milissegundo).                                                                                                                                  |
 
 A fila precisa ser ligada na partida do app (`QueueScopes.follow()` num inicializador): é ela que abre o banco da conta,
 hidrata os contadores e reenvia o que ficou pendente de antes, e que segue a conta quando ela muda. `enqueue` também
@@ -78,9 +79,6 @@ O navegador é um só, mas as contas são várias (o dono testando como convidad
    relógio recue); conflito real se resolve no servidor.
 5. **Nada de segredo na fila.** O corpo é dado do usuário, nunca credencial ou token. O token é posto pelo
    interceptador de autenticação na hora do envio.
-6. **Edição de item pendente** (`update`): se o item ainda não foi tentado, mantém o id; se já foi tentado,
-   ganha id novo (a mesma chave com outro corpo seria recusada pelo servidor como reuso) e mantém o lugar na
-   fila. Quem estava em voo com o id antigo não consegue dar o item por enviado.
 
 ## Regras do motor
 
@@ -95,7 +93,7 @@ O navegador é um só, mas as contas são várias (o dono testando como convidad
   `failed` com o motivo `http-<status>` e a fila segue, com a mesma regra de uma recusa. Não contam nem zeram a
   contagem: rede, 408, 429, 401, `idempotency-in-progress`, 502, 503, 504 e 520 a 530 (a borda não alcançou o servidor).
   A contagem fica no item (`serverErrors`, `firstServerErrorAt`), sobrevive ao recarregamento e recomeça do zero ao
-  editar ou ao tentar de novo à mão. Se o primeiro instante estiver no futuro (o relógio recuou), o intervalo recomeça.
+  tentar de novo à mão. Se o primeiro instante estiver no futuro (o relógio recuou), o intervalo recomeça.
 - **401** mantém o item (pendente, sem contar como falha) e espera sessão: a renovação é do interceptador.
 - **Recusa de negócio** (400, 404, 422 e outros 4xx) marca o item `failed`: continua visível para o usuário
   (`retry`, com chave nova, ou `discard`) e **não** trava os demais.
