@@ -1,7 +1,5 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
 import { TimeoutError } from 'rxjs';
-import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
 import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
@@ -20,9 +18,12 @@ import {
   PHONE_PC,
   TvAddApi,
 } from './tv-add-api';
+import { AddFailure, addFailureText, addPermissionText, createFailureOf } from './tv-add-failure';
 import { cleanPairCode, isPairCode, pairFailureOf } from './tv-pair';
 import { TV_NAME_MAX, TvPrefs } from './tv-prefs';
 import { TvStore } from './tv-store';
+
+export type { AddFailure } from './tv-add-failure';
 
 export type AddStep = 'intro' | 'pc' | 'scan' | 'found' | 'accept' | 'done';
 
@@ -45,19 +46,6 @@ export type AcceptPhase =
   | 'confirm'
   | 'show-code'
   | 'code'
-  | 'failed';
-export type AddFailure =
-  | 'taken'
-  | 'unreachable'
-  | 'unsupported'
-  | 'code'
-  | 'wait'
-  | 'stepup'
-  | 'timeout'
-  | 'offline'
-  | 'gone'
-  | 'switch'
-  | 'permission'
   | 'failed';
 /** Como a procura acabou: o que a API disse ou `timeout` (a resposta não veio a tempo). */
 export type AddScanOutcome = AddScanStatus | 'timeout';
@@ -364,7 +352,7 @@ export class TvAddFlowState implements OnDestroy {
         this.created = { slug: pc.slug, id: made.id };
       } catch (error) {
         if (run !== this.run) return;
-        this.fail(this.createFailure(error));
+        this.fail(createFailureOf(error));
         return;
       }
     }
@@ -690,35 +678,10 @@ export class TvAddFlowState implements OnDestroy {
     return true;
   }
 
-  readonly permissionText = $localize`:@@tv.add.fail.permission:Sua conta não pode controlar a TV, e esta TV precisa disso para aceitar o UniOver. Peça a quem administra o app para liberar o controle.`;
+  readonly permissionText = addPermissionText();
 
   failureText(): string {
-    switch (this.failure()) {
-      case 'taken':
-        return $localize`:@@tv.add.fail.taken:Este PC já tem uma TV. Escolha outro PC.`;
-      case 'unreachable':
-        return $localize`:@@tv.add.fail.unreachable:A TV não respondeu ao PC. Confira se ela está ligada e na mesma rede.`;
-      case 'unsupported':
-        return $localize`:@@tv.add.fail.unsupported:O conector deste PC é antigo. Atualize-o e tente de novo.`;
-      case 'offline':
-        return $localize`:@@tv.add.fail.offline:O PC ficou sem conexão. Confira se ele está ligado e tente de novo.`;
-      case 'gone':
-        return $localize`:@@tv.add.fail.gone:A TV não apareceu mais na rede do PC. Ligue a TV e procure de novo.`;
-      case 'switch':
-        return $localize`:@@tv.add.fail.switch:O PC não confirmou a troca de TV. Confira se o PC e a TV estão ligados e tente de novo.`;
-      case 'permission':
-        return this.permissionText;
-      case 'code':
-        return $localize`:@@tv.add.fail.code:O código não serviu ou venceu. Peça outro.`;
-      case 'stepup':
-        return $localize`:@@tv.add.fail.stepup:A passkey não foi confirmada. Nada foi conectado.`;
-      case 'wait':
-        return $localize`:@@tv.add.fail.wait:Espere alguns segundos e tente de novo.`;
-      case 'timeout':
-        return $localize`:@@tv.add.fail.timeout:A TV não respondeu a tempo. Confira se a TV e o PC estão ligados e na mesma rede, e tente de novo.`;
-      default:
-        return $localize`:@@tv.add.fail.generic:Não deu para conectar agora. Tente de novo.`;
-    }
+    return addFailureText(this.failure());
   }
 
   private createOnce(slug: string, name: string): Promise<{ id: string }> {
@@ -729,7 +692,7 @@ export class TvAddFlowState implements OnDestroy {
       // Runs even when the step that asked was left: a refusal that answers late still counts.
       request.catch((error: unknown) => {
         this.creations.delete(slug);
-        if (this.createFailure(error) === 'taken' && !this.taken().has(slug)) this.refuse(slug);
+        if (createFailureOf(error) === 'taken' && !this.taken().has(slug)) this.refuse(slug);
       });
     }
     return request;
@@ -748,12 +711,6 @@ export class TvAddFlowState implements OnDestroy {
     this.run++;
     this.busy = false;
     this.step.set('pc');
-  }
-
-  private createFailure(error: unknown): AddFailure {
-    const problem = problemOf(error);
-    if (problem && isStepUpRequired(problem)) return 'stepup';
-    return error instanceof HttpErrorResponse && error.status === 409 ? 'taken' : 'failed';
   }
 
   /**
