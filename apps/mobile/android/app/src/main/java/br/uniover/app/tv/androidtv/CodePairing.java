@@ -3,9 +3,11 @@ package br.uniover.app.tv.androidtv;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvPairing;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.net.Socket;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.cert.CertificateException;
@@ -23,14 +25,19 @@ import javax.net.ssl.SSLSocket;
 final class CodePairing implements TvPairing {
 
     private final SSLSocket socket;
+    /** The connection under {@link #socket}: closing it ends a read at once and writes nothing. */
+    private final Socket plain;
+    private final TvLimits limits;
     private final X509Certificate own;
     private final X509Certificate peer;
     private final String fingerprint;
 
-    CodePairing(SSLSocket socket, X509Certificate own) throws TvError {
+    CodePairing(SSLSocket socket, Socket plain, X509Certificate own, TvLimits limits) throws TvError {
         this.socket = socket;
+        this.plain = plain;
+        this.limits = limits;
         this.own = own;
-        try {
+        try (Deadline whole = new Deadline(plain, limits.exchangeMs)) {
             peer = PinnedTls.peer(socket);
             fingerprint = PinnedTls.fingerprint(peer);
             exchange(PairingMessages.request(AndroidTvFamily.CLIENT_NAME), 11);
@@ -69,7 +76,7 @@ final class CodePairing implements TvPairing {
         if ((secret[0] & 0xff) != check) {
             throw new TvError(TvError.WRONG_CODE);
         }
-        try {
+        try (Deadline whole = new Deadline(plain, limits.exchangeMs)) {
             exchange(PairingMessages.secret(secret), 41);
         } catch (IOException e) {
             throw new TvError(TvError.PAIR_CLOSED);

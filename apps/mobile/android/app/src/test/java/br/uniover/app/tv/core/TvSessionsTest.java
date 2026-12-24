@@ -34,6 +34,8 @@ public class TvSessionsTest {
     private final FakeFamily family = new FakeFamily();
     private final TvLimits limits = new TvLimits();
     private final List<String> events = Collections.synchronizedList(new ArrayList<>());
+    /** The last state the page was told. */
+    private volatile TvStatus told;
     private LocalNetwork network = AddressRulesTest.network("192.168.40.23", 24, "192.168.40.1");
     private PairedTvs tvs;
     private TvSessions sessions;
@@ -63,6 +65,7 @@ public class TvSessionsTest {
             new TvSessions.Events() {
                 @Override
                 public void state(String id, TvStatus status) {
+                    told = status;
                     events.add("state:" + status.reachable + ":" + status.needsPairing);
                 }
 
@@ -324,6 +327,26 @@ public class TvSessionsTest {
         assertTrue(sessions.list().isEmpty());
         assertFalse(link().open);
         assertEquals(TvError.UNKNOWN_TV, code(key(tv, "OK")));
+    }
+
+    @Test
+    public void forgettingWithoutAnIdIsRefused() throws Exception {
+        String tv = paired();
+        assertEquals(TvError.UNKNOWN_TV, code(sessions.forget(null)));
+        assertNotNull(tvs.get(tv));
+    }
+
+    @Test
+    public void aTvThatChangesTooFastDoesNotFloodThePage() throws Exception {
+        connected();
+        events.clear();
+        for (int i = 1; i <= 500; i++) {
+            link().listener.onState(new TvState("on", "app" + i, null));
+        }
+        assertTrue(events.size() + " events", events.size() <= limits.statesPerSecond);
+        now.addAndGet(1_000);
+        until(() -> "app500".equals(told.state.app()));
+        assertTrue(events.size() + " events", events.size() <= limits.statesPerSecond + 1);
     }
 
     @Test

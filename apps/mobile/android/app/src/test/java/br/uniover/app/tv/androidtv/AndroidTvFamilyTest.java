@@ -153,6 +153,31 @@ public class AndroidTvFamilyTest {
         assertTrue(tv.paired.isEmpty());
     }
 
+    /** Each byte comes well before the silence limit, and the answers are right: only the time in all ends it. */
+    @Test
+    public void aSlowTvCannotHoldThePairingOpen() throws Exception {
+        limits.exchangeMs = 1_000;
+        tv.byteGapMs = 100;
+        assertEquals(TvError.UNREACHABLE, code(() -> family.pair(InetAddress.getLoopbackAddress())));
+    }
+
+    @Test
+    public void aSlowTvCannotHoldTheEndOfThePairing() throws Exception {
+        try (TvPairing pairing = family.pair(InetAddress.getLoopbackAddress())) {
+            String right = tv.codes.poll(5, TimeUnit.SECONDS);
+            limits.exchangeMs = 500;
+            tv.byteGapMs = 200;
+            assertEquals(TvError.PAIR_CLOSED, code(() -> pairing.finish(right)));
+        }
+    }
+
+    @Test
+    public void aSlowTvCannotHoldTheHandshake() {
+        limits.exchangeMs = 500;
+        tv.handshakeDelayMs = 2_000;
+        assertEquals(TvError.UNREACHABLE, code(() -> family.pair(InetAddress.getLoopbackAddress())));
+    }
+
     @Test
     public void opensAgainWithTheSameIdentityAfterTheAppRestarts() throws Exception {
         PairedTv paired = pair(family);
@@ -261,6 +286,17 @@ public class AndroidTvFamilyTest {
     }
 
     @Test
+    public void cutsALongAppName() throws Exception {
+        try (TvLink link = open()) {
+            assertEquals(new TvState("on", null, null), listener.states.poll(5, TimeUnit.SECONDS));
+            Proto.Builder app = new Proto.Builder().text(12, "a".repeat(5_000));
+            Proto.Builder message = new Proto.Builder().message(20, new Proto.Builder().message(1, app));
+            tv.push(ProtoTest.hex(message.framed()));
+            assertEquals(new TvState("on", "a".repeat(255), null), listener.states.poll(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
     public void aConnectionCutBeforeTheKeySendsNothing() throws Exception {
         TvLink link = open();
         tv.cut();
@@ -320,6 +356,12 @@ public class AndroidTvFamilyTest {
         assertEquals(List.of("Caixa", "02:00:5E:00:00:01"), about("atvremote/a/b/Caixa/02:00:5E:00:00:01"));
         assertEquals(List.of("", ""), about("outra coisa"));
         assertNotEquals("", about("atvremote/a/b/Caixa/sem endereco").get(0));
+    }
+
+    @Test
+    public void readsACertificateWithAHugeName() throws Exception {
+        String name = "a".repeat(5_000);
+        assertEquals(List.of(name, "02:00:5E:00:00:01"), about("atvremote/a/b/" + name + "/02:00:5E:00:00:01"));
     }
 
     private static List<String> about(String commonName) throws Exception {

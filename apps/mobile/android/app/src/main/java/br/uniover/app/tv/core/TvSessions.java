@@ -511,6 +511,9 @@ public final class TvSessions implements AutoCloseable {
     }
 
     public CompletableFuture<Void> forget(String id) {
+        if (id == null) {
+            return CompletableFuture.failedFuture(new TvError(TvError.UNKNOWN_TV));
+        }
         CompletableFuture<Void> answer = new CompletableFuture<>();
         pool.execute(() -> {
             try {
@@ -524,8 +527,8 @@ public final class TvSessions implements AutoCloseable {
                     families.get(tv.family()).forget(tv);
                 }
                 answer.complete(null);
-            } catch (TvError e) {
-                answer.completeExceptionally(e);
+            } catch (TvError | RuntimeException e) {
+                answer.completeExceptionally(asTvError(e));
             }
         });
         return answer;
@@ -678,6 +681,9 @@ public final class TvSessions implements AutoCloseable {
         private Watcher watcher;
         private boolean needsPairing;
         private TvStatus published;
+        private final SlidingLimit states = new SlidingLimit(limits.statesPerSecond, 1000, clock);
+        /** A state above the limit waits for its turn: {@link #publishLater} sends the newest one. */
+        private boolean late;
 
         Lane(String id, TvFamily family) {
             this.id = id;
@@ -827,10 +833,10 @@ public final class TvSessions implements AutoCloseable {
             executor.shutdown();
         }
 
+        /** The event goes out under the lock, so an older state never arrives after a newer one. */
         void publish() {
-            TvStatus now;
             synchronized (this) {
-                now = status();
+                TvStatus now = status();
                 if (
                     published != null &&
                     published.reachable == now.reachable &&
@@ -839,9 +845,35 @@ public final class TvSessions implements AutoCloseable {
                 ) {
                     return;
                 }
+                // Only the TV can repeat this one. A connection that opened or ended is always told at once.
+                if (published != null && published.reachable && now.reachable && !states.tryUse()) {
+                    publishLater();
+                    return;
+                }
                 published = now;
+                events.state(id, now);
             }
-            events.state(id, now);
+        }
+
+        private void publishLater() {
+            if (late) {
+                return;
+            }
+            try {
+                timer.schedule(
+                    () -> {
+                        synchronized (this) {
+                            late = false;
+                        }
+                        publish();
+                    },
+                    1000 / limits.statesPerSecond,
+                    TimeUnit.MILLISECONDS
+                );
+                late = true;
+            } catch (RejectedExecutionException e) {
+                // The app is closing: nobody is left to tell.
+            }
         }
     }
 

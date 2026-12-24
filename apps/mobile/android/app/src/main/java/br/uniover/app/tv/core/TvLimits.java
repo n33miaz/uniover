@@ -12,6 +12,8 @@ public final class TvLimits {
     public long pairWindowMs = 10 * 60_000;
     /** How long a pairing waits for the code or for "Allow". */
     public long pairWaitMs = 2 * 60_000;
+    /** How long a TLS handshake, or the messages of a pairing on each side of the code, may take in all. */
+    public long exchangeMs = 15_000;
     public int keysPerSecond = 12;
     /** Commands that may wait behind the one running, per TV. */
     public int queue = 6;
@@ -24,6 +26,10 @@ public final class TvLimits {
     /** Without a command or a wake for this long the connection closes. */
     public long idleCloseMs = 5 * 60_000;
     public int textMax = 200;
+    /** The longest app name taken from a TV: Android package names are shorter. */
+    public int appMax = 255;
+    /** State changes of one TV that reach the page. Above the key rate, so a held volume button is followed. */
+    public int statesPerSecond = 20;
     /** After this pause, a text unrelated to the last one starts a new field. */
     public long textIdleMs = 20_000;
     public int[] wakePorts = { 9, 7 };

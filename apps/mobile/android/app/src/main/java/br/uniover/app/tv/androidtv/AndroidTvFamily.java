@@ -89,7 +89,8 @@ public final class AndroidTvFamily implements TvFamily {
 
     @Override
     public TvPairing pair(InetAddress address) throws TvError {
-        return new CodePairing(connect(address, ports.pairing(), null), own());
+        Socket plain = dialer.open(address, ports.pairing(), limits.connectMs);
+        return new CodePairing(PinnedTls.over(plain, identity, null, limits), plain, own(), limits);
     }
 
     @Override
@@ -105,7 +106,8 @@ public final class AndroidTvFamily implements TvFamily {
         } catch (UnknownHostException e) {
             throw new TvError(TvError.FAILED);
         }
-        SSLSocket socket = connect(address, ports.remote(), certificate);
+        Socket plain = dialer.open(address, ports.remote(), limits.connectMs);
+        SSLSocket socket = PinnedTls.over(plain, identity, certificate, limits);
         TextEntry entry = entries.computeIfAbsent(tv.id(), id -> new TextEntry(limits.textIdleMs, System::currentTimeMillis));
         return new RemoteLink(socket, tv, limits, entry, listener);
     }
@@ -113,11 +115,6 @@ public final class AndroidTvFamily implements TvFamily {
     @Override
     public void forget(PairedTv tv) {
         entries.remove(tv.id());
-    }
-
-    private SSLSocket connect(InetAddress address, int port, String pin) throws TvError {
-        Socket plain = dialer.open(address, port, limits.connectMs);
-        return PinnedTls.over(plain, identity, pin, limits.connectMs);
     }
 
     private X509Certificate own() throws TvError {

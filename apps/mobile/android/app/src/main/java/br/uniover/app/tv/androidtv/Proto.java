@@ -18,7 +18,7 @@ final class Proto {
     private static final int BYTES = 2;
     private static final int FIXED_32 = 5;
     /** Far above any real message: a larger length is a broken stream. */
-    private static final int MAX_LENGTH = 1 << 20;
+    private static final int MAX_LENGTH = 1 << 16;
 
     private Proto() {}
 

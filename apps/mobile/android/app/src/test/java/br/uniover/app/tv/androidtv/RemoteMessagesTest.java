@@ -18,7 +18,7 @@ import org.junit.Test;
 public class RemoteMessagesTest {
 
     /** The largest message the reader accepts, without the length in front. */
-    static final int LARGEST = 1 << 20;
+    static final int LARGEST = 1 << 16;
     /** Fields 100 to 103, one of each type: a number, eight bytes, a text and four bytes. */
     static final String UNKNOWN = "a006ac02" + "a9060102030405060708" + "b20603010203" + "bd0601020304";
     /** Lengths that do not fit in three bytes; the third is 2^32 + 3, which is 3 when cut to 32 bits. */
@@ -149,7 +149,7 @@ public class RemoteMessagesTest {
 
     @Test
     public void refusesAnOversizedMessageBeforeReadingIt() {
-        for (String length : new String[] { "818040", "ffffff7f", "8080808001", "ffffffff0f" }) {
+        for (String length : new String[] { "818004", "ffffff7f", "8080808001", "ffffffff0f" }) {
             ByteArrayInputStream in = new ByteArrayInputStream(ProtoTest.bytes(length + "420308ac02"));
             IOException refused = assertThrows(length, IOException.class, () -> Proto.read(in));
             assertEquals(length, "message too long", refused.getMessage());
