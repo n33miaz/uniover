@@ -1,5 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import {
+  APP_HANDOVER_ENV,
+  APP_HANDOVER_NAVIGATE,
+} from '../../../core/native/app-handover/app-handover.service';
 import { SessionState } from '../../../core/session/session-state';
 import { TvAddApi } from '../data/tv-add-api';
 import { TvOwnPcs } from '../data/tv-own-pcs';
@@ -336,6 +340,47 @@ describe('TvMenu', () => {
     it('is not there for an account that controls nothing and administers nothing', () => {
       mount(['module:tv', 'tv:launch']);
       expect(rows()).toEqual(['Apps da TV', 'Conectar nova TV']);
+    });
+  });
+
+  describe('the installed app', () => {
+    const navigate = vi.fn<(url: string) => void>();
+    const mountOn = (userAgent: string) => {
+      TestBed.configureTestingModule({
+        providers: [
+          {
+            provide: APP_HANDOVER_ENV,
+            useValue: { userAgent, topLevel: true, automated: false },
+          },
+          { provide: APP_HANDOVER_NAVIGATE, useValue: navigate },
+        ],
+      });
+      mount();
+    };
+
+    beforeEach(() => {
+      navigate.mockClear();
+      history.replaceState(null, '', '/tv');
+    });
+    afterEach(() => history.replaceState(null, '', '/'));
+
+    it('offers to stay in the browser and, once chosen, to open the app', () => {
+      mountOn('Mozilla/5.0 (Linux; Android 14; Pixel 7) Chrome/126.0.0.0 Mobile Safari/537.36');
+      expect(control('Abrir no aplicativo')).toBeUndefined();
+      control('Continuar no navegador')!.click();
+      fixture.detectChanges();
+      expect(control('Continuar no navegador')).toBeUndefined();
+      expect(navigate).not.toHaveBeenCalled();
+      control('Abrir no aplicativo')!.click();
+      fixture.detectChanges();
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^intent:/));
+      expect(control('Continuar no navegador')).toBeDefined();
+    });
+
+    it('is not mentioned where the browser cannot open it', () => {
+      mountOn('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Safari/604.1');
+      expect(rows()).not.toContain('Continuar no navegador');
+      expect(rows()).not.toContain('Abrir no aplicativo');
     });
   });
 

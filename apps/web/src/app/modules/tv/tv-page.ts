@@ -17,6 +17,8 @@ import { ControlPage } from './pages/control.page';
 import { ViewOnlyPage } from './pages/view-only.page';
 import { TV_PANEL_PARAM, TvPanelName, panelFromParam } from './data/tv-panels';
 import { FULL_WIDTH_NOTICES } from '../../core/connectivity/full-width-notices';
+import { AppHandover } from '../../core/native/app-handover/app-handover.service';
+import { AppHandoverTap } from '../../core/native/app-handover/app-handover-tap';
 import { SlowCommandWatch } from '../../core/connectivity/slow-command';
 import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
@@ -78,6 +80,10 @@ import { TvNoticeLine } from './tv-page.notice';
 const TITLE_SHORT_MAX = 6;
 const TITLE_MEDIUM_MAX = 12;
 
+/** The controls whose first tap continues in the installed app; the menu stays out, since the choice to not do it is there. */
+const HANDOVER_CONTROLS =
+  'app-tv-control button:enabled, app-tv-control .pad, app-tv-view-only button:enabled, .power:enabled';
+
 /**
  * Tela única do módulo da TV: cabeçalho (à esquerda voltar ao Início e os três pontos do menu, no meio o nome e à direita o
  * ponto de estado e a energia), o controle e, por cima dele, o menu, os painéis flutuantes de Apps, Teclado e da
@@ -97,6 +103,7 @@ const TITLE_MEDIUM_MAX = 12;
   selector: 'app-tv-page',
   imports: [
     RouterLink,
+    AppHandoverTap,
     AppsModal,
     PcOffPress,
     TvNoticeLine,
@@ -135,6 +142,9 @@ export class TvPage {
   /** Quem administra pode escolher o computador da TV; o convidado só sabe que falta configurar. */
   private readonly session = inject(SessionState);
   protected readonly isGuest = this.session.isGuest;
+
+  private readonly handover = inject(AppHandover);
+  protected readonly handoverControls = HANDOVER_CONTROLS;
 
   protected readonly powerOpen = signal(false);
   /** A folha de pareamento: só abre pelo toque em "Parear de novo", nunca sozinha. */
@@ -493,15 +503,17 @@ export class TvPage {
 
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const requested = panelFromParam(params.get(TV_PANEL_PARAM));
-      if (requested === null) return;
+      const cameBack = params.has(this.handover.mark);
+      if (cameBack) this.handover.cameBack();
+      if (requested === null && !cameBack) return;
       // O endereço antigo não abre o que os botões escondem: sem permissão o painel não abre, mas o parâmetro sai igual.
-      if (this.canOpen(requested)) {
+      if (requested !== null && this.canOpen(requested)) {
         this.panelOpener.set(null);
         this.panel.set(requested);
       }
       void this.router.navigate([], {
         relativeTo: this.route,
-        queryParams: { [TV_PANEL_PARAM]: null },
+        queryParams: { [TV_PANEL_PARAM]: null, [this.handover.mark]: null },
         queryParamsHandling: 'merge',
         replaceUrl: true,
       });

@@ -6,7 +6,8 @@
   "start_url": "/pc/?uniover_app=pc",
   "scope": "/",
   "related_applications": [
-    { "platform": "webapp", "url": "/pc/manifest.webmanifest", "id": "/pc/" }
+    { "platform": "webapp", "url": "/pc/manifest.webmanifest", "id": "/pc/" },
+    { "platform": "play", "id": "br.uniover.app" }
   ],
   "display": "standalone",
   "display_override": ["standalone"],
