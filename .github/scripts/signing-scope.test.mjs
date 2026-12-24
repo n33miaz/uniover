@@ -1,6 +1,7 @@
 // Tests for where the workflows read the signing secrets: only in runs that are not pull requests. A job that names one
 // belongs to a workflow without a pull request trigger, has an `if:` that leaves pull requests out, or reads the secret
 // in expressions that never yield it on a pull request (the `sign` job of app-android.yml).
+// Also: a job that reads an Android signing key runs no build tool, so build dependencies never share a job with it.
 // Also: every job of nightly.yml checks out the commit of its own run.
 // Usage: node --test .github/scripts/signing-scope.test.mjs
 import assert from 'node:assert/strict';
@@ -11,6 +12,9 @@ import { fileURLToPath } from 'node:url';
 
 const folder = join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), '.github/workflows');
 const signingSecret = /\bsecrets\b[^}]*(KEYSTORE|KEY_ALIAS|KEY_PASSWORD|SIGNING_KEY)/i;
+const androidKey = /\bsecrets\b[^}]*(KEYSTORE|KEY_ALIAS|KEY_PASSWORD)/i;
+const buildTool = /\b(npm|npx|node|gradle|gradlew|cache)\b/;
+const plainActions = ['actions/checkout', 'actions/download-artifact', 'actions/upload-artifact'];
 const secretValue = '<secret>';
 
 /** The workflow without comment lines, so that a comment is never read as configuration. */
@@ -84,6 +88,17 @@ function signingJobs(source) {
   return { reading, refused };
 }
 
+/** Names of the jobs that read an Android signing key and also run a build tool or any other action. */
+function buildingSigners(source) {
+  const text = clean(source);
+  const shared = entry(text, 0, 'env');
+  const actions = (body) => [...body.matchAll(/\buses:\s*['"]?([^\s@'"]+)/g)].map((match) => match[1]);
+  return entries(entry(text, 0, 'jobs'), 2)
+    .filter(([, body]) => androidKey.test(`${shared}\n${body}`))
+    .filter(([, body]) => buildTool.test(body) || actions(body).some((name) => !plainActions.includes(name)))
+    .map(([name]) => name);
+}
+
 describe('signing secrets stay out of pull request runs', () => {
   const files = readdirSync(folder).filter((name) => /\.ya?ml$/.test(name));
   const results = new Map(files.map((name) => [name, signingJobs(readFileSync(join(folder, name), 'utf8'))]));
@@ -96,6 +111,25 @@ describe('signing secrets stay out of pull request runs', () => {
     assert.deepEqual(results.get('app-android.yml').reading, ['sign']);
     assert.deepEqual(results.get('deploy.yml').reading, ['sign_agent_manifest', 'launcher']);
   });
+});
+
+describe('the Android signing keys stay out of the jobs that build', () => {
+  for (const name of readdirSync(folder).filter((file) => /\.ya?ml$/.test(file))) {
+    test(name, () => assert.deepEqual(buildingSigners(readFileSync(join(folder, name), 'utf8')), []));
+  }
+
+  const job = (step, value = 'secrets.TV_KEY_ALIAS') => `jobs:
+  sample:
+    steps:
+      - ${step}
+        env:
+          KEY: \${{ ${value} }}
+`;
+  for (const step of ['run: ./gradlew help', 'run: npm ci', 'uses: gradle/actions/setup-gradle@0', 'uses: other/action@0']) {
+    test(`refuses '${step}' next to a key`, () => assert.deepEqual(buildingSigners(job(step)), ['sample']));
+  }
+  test('accepts a signing script', () => assert.deepEqual(buildingSigners(job('run: bash sign-apk.sh')), []));
+  test('accepts a build without a key', () => assert.deepEqual(buildingSigners(job('run: ./gradlew help', "''")), []));
 });
 
 test('nightly.yml: every checkout uses the commit of the run', () => {
