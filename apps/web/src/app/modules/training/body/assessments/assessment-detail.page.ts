@@ -1,12 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  DestroyRef,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import {
   AssessmentDocumentInfo,
@@ -15,21 +8,9 @@ import {
 import { PhysicalAssessmentExport } from '../../data/physical-assessments/physical-assessment-export';
 import { PhysicalAssessmentRepository } from '../../data/physical-assessments/physical-assessment-repository';
 import { ExportDelivery } from '../../data/export/export-delivery';
-import { BodyRepository } from '../../data/body/body-repository';
-import { TRAINING_DB } from '../../data/training-db';
 import { assessmentTitle, KIND_LABELS, measureLabel, measurementText } from './assessment-format';
-import {
-  assessmentBodyCandidates,
-  assessmentBodyDraft,
-  assessmentBodyEntryMatchesField,
-  assessmentBodyFingerprint,
-  assessmentBodyNoteTooLong,
-  assessmentBodyProvenance,
-  assessmentBodyTransferKey,
-  assessmentBodyTransferredFields,
-  type AssessmentBodyField,
-  type AssessmentBodyCandidate,
-} from './assessment-body-transfer';
+import type { AssessmentBodyCandidate } from './assessment-body-transfer';
+import { AssessmentBodyTransferFlow } from './assessment-body-transfer-flow';
 import { AssessmentDetailSkeleton } from './assessment-skeletons';
 
 @Component({
@@ -79,8 +60,7 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
           @for (measure of row.measurements ?? []; track $index) {
             <article class="measure">
               <div class="measure-head">
-                <strong>{{ label(measure.type) }}</strong
-                ><span
+                <strong>{{ label(measure.type) }}</strong><span
                   class="kind"
                   [class.calculated]="measure.kind === 'calculated'"
                   [class.reference]="measure.kind === 'reference'"
@@ -138,7 +118,7 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
             </div>
           }
         </section>
-        @if (transferOpen()) {
+        @if (transfer.opened()) {
           <section class="transfer" aria-labelledby="transfer-title">
             <h2 id="transfer-title" i18n="@@training.assessments.transfer.title">
               Escolher Medidas para o Corpo
@@ -148,11 +128,11 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
               sincronizar como os outros dados do Corpo. As imagens do relatório ficam neste
               aparelho e nunca são copiadas.
             </p>
-            @if (transferLoading()) {
+            @if (transfer.loading()) {
               <p role="status" i18n="@@training.assessments.transfer.checking">
                 Conferindo o histórico do Corpo…
               </p>
-            } @else if (transferAlready()) {
+            } @else if (transfer.already()) {
               <p
                 class="transfer-status"
                 role="status"
@@ -161,12 +141,12 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
                 Estas medidas já foram transferidas para o Corpo. Uma nova importação do mesmo
                 registro também será reconhecida neste aparelho.
               </p>
-            } @else if (transferCandidates().length === 0) {
+            } @else if (transfer.candidates().length === 0) {
               <p class="muted" i18n="@@training.assessments.transfer.none">
                 Esta avaliação não tem medidas compatíveis e completas para o Corpo.
               </p>
             } @else {
-              @if ((row.measurements?.length ?? 0) > transferCandidates().length) {
+              @if ((row.measurements?.length ?? 0) > transfer.candidates().length) {
                 <p class="muted" i18n="@@training.assessments.transfer.filtered">
                   Só aparecem valores numéricos com unidade e campo sem ambiguidade que o Corpo
                   representa. Os demais permanecem apenas no histórico local.
@@ -176,20 +156,20 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
                 <legend i18n="@@training.assessments.transfer.choose">
                   Marque cada campo que deseja copiar
                 </legend>
-                @for (candidate of transferCandidates(); track candidate.key) {
+                @for (candidate of transfer.candidates(); track candidate.key) {
                   <label class="transfer-option" [for]="transferInputId(candidate)">
                     <input
                       type="checkbox"
                       [id]="transferInputId(candidate)"
-                      [disabled]="isTransferFieldDone(candidate.field)"
-                      [checked]="isTransferSelected(candidate.key)"
-                      (change)="toggleTransferCandidate(candidate.key, $any($event.target).checked)"
+                      [disabled]="transfer.isDone(candidate.field)"
+                      [checked]="transfer.isSelected(candidate.key)"
+                      (change)="transfer.toggle(candidate.key, $any($event.target).checked)"
                     />
                     <span class="transfer-value">
                       <strong>{{ label(candidate.measure.type) }}</strong>
                       <span>{{ candidateValueText(candidate) }}</span>
                       <small>{{ candidateProvenance(candidate) }}</small>
-                      @if (isTransferFieldDone(candidate.field)) {
+                      @if (transfer.isDone(candidate.field)) {
                         <small i18n="@@training.assessments.transfer.field-done">
                           Este campo já foi registrado
                         </small>
@@ -198,7 +178,7 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
                   </label>
                 }
               </fieldset>
-              @if (transferNoteTooLong()) {
+              @if (transfer.noteTooLong()) {
                 <p
                   class="transfer-error"
                   role="alert"
@@ -208,20 +188,20 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
                   a procedência caber por inteiro.
                 </p>
               }
-              @if (selectedTransferCandidates().length > 0) {
+              @if (transfer.selected().length > 0) {
                 <div class="transfer-note">
                   <strong i18n="@@training.assessments.transfer.note-label">
                     Anotação que será registrada no Corpo
                   </strong>
-                  <p>{{ transferNote() }}</p>
+                  <p>{{ transfer.note() }}</p>
                 </div>
               }
-              @if (transferError()) {
-                <p class="transfer-error" role="alert">{{ transferError() }}</p>
+              @if (transfer.error()) {
+                <p class="transfer-error" role="alert">{{ transfer.error() }}</p>
                 <button
                   type="button"
                   class="secondary"
-                  (click)="openBodyTransfer()"
+                  (click)="transfer.open()"
                   i18n="@@training.assessments.transfer.retry"
                 >
                   Conferir Novamente
@@ -232,12 +212,12 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
                   type="button"
                   class="primary"
                   [disabled]="
-                    !transferCheckComplete() ||
-                    transferSaving() ||
-                    selectedTransferCandidates().length === 0 ||
-                    transferNoteTooLong()
+                    !transfer.checkComplete() ||
+                    transfer.saving() ||
+                    transfer.selected().length === 0 ||
+                    transfer.noteTooLong()
                   "
-                  (click)="saveBodyTransfer()"
+                  (click)="transfer.save()"
                   i18n="@@training.assessments.transfer.confirm"
                 >
                   Registrar Campos Selecionados
@@ -245,8 +225,8 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
                 <button
                   type="button"
                   class="secondary"
-                  [disabled]="transferSaving()"
-                  (click)="closeBodyTransfer()"
+                  [disabled]="transfer.saving()"
+                  (click)="transfer.close()"
                   i18n="@@training.assessments.transfer.cancel"
                 >
                   Cancelar
@@ -262,7 +242,7 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
           <button
             class="secondary"
             type="button"
-            (click)="openBodyTransfer()"
+            (click)="transfer.open()"
             i18n="@@training.assessments.transfer.open"
           >
             Levar medidas ao Corpo…
@@ -566,8 +546,6 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
 })
 export class PhysicalAssessmentDetailPage {
   private readonly repository = inject(PhysicalAssessmentRepository);
-  private readonly bodyRepository = inject(BodyRepository);
-  private readonly db = inject(TRAINING_DB);
   private readonly exports = inject(PhysicalAssessmentExport);
   private readonly delivery = inject(ExportDelivery);
   private readonly route = inject(ActivatedRoute);
@@ -579,28 +557,11 @@ export class PhysicalAssessmentDetailPage {
   protected readonly loading = signal(true);
   protected readonly message = signal('');
   protected readonly exportError = signal('');
-  protected readonly transferOpen = signal(false);
-  protected readonly transferLoading = signal(false);
-  protected readonly transferCheckComplete = signal(false);
-  protected readonly transferAlready = signal(false);
-  protected readonly transferredFields = signal<readonly AssessmentBodyField[]>([]);
-  private readonly transferFingerprint = signal<string | null>(null);
-  protected readonly transferSaving = signal(false);
-  protected readonly transferError = signal('');
-  protected readonly transferCandidates = signal<AssessmentBodyCandidate[]>([]);
-  protected readonly selectedTransferKeys = signal<readonly string[]>([]);
-  protected readonly selectedTransferCandidates = computed(() => {
-    const keys = new Set(this.selectedTransferKeys());
-    return this.transferCandidates().filter((candidate) => keys.has(candidate.key));
-  });
-  protected readonly transferNote = computed(() => {
-    const row = this.assessment();
-    return row ? assessmentBodyProvenance(row, this.selectedTransferCandidates()) : '';
-  });
-  protected readonly transferNoteTooLong = computed(() => {
-    const row = this.assessment();
-    return row !== null && assessmentBodyNoteTooLong(row, this.selectedTransferCandidates());
-  });
+  protected readonly transfer = new AssessmentBodyTransferFlow(this.assessment, () =>
+    this.message.set(
+      $localize`:@@training.assessments.transfer.saved:Os campos selecionados foram registrados no Corpo com a data e a origem da avaliação.`,
+    ),
+  );
   protected readonly previewUrl = signal<string | null>(null);
   protected readonly previewName = signal('');
   protected readonly title = assessmentTitle;
@@ -666,76 +627,8 @@ export class PhysicalAssessmentDetailPage {
     return $localize`:@@training.assessments.remove-document-label:Remover ${name}:name:`;
   }
 
-  protected async openBodyTransfer(): Promise<void> {
-    const row = this.assessment();
-    if (!row) return;
-    this.transferOpen.set(true);
-    this.transferLoading.set(true);
-    this.transferCheckComplete.set(false);
-    this.transferAlready.set(false);
-    this.transferredFields.set([]);
-    this.transferFingerprint.set(null);
-    this.transferError.set('');
-    this.selectedTransferKeys.set([]);
-    const candidates = assessmentBodyCandidates(row);
-    this.transferCandidates.set(candidates);
-    try {
-      const fingerprint = await assessmentBodyFingerprint(row);
-      this.transferFingerprint.set(fingerprint);
-      const entries = await this.bodyRepository.entries();
-      const byId = new Map(entries.map((entry) => [entry.id, entry]));
-      const byNotes = assessmentBodyTransferredFields(row, candidates, entries);
-      const byFingerprint = await Promise.all(
-        candidates.map(async (candidate) => {
-          const marker = await this.db.meta.get(
-            assessmentBodyTransferKey(fingerprint, candidate.field),
-          );
-          if (typeof marker?.value !== 'string') return null;
-          const entry = byId.get(marker.value);
-          if (!entry || !entry.note.includes('[assessment:')) return null;
-          const savedFields = entry.note.match(/\[assessment-fields:([a-zA-Z0-9_,]+)\]/)?.[1];
-          if (savedFields && !savedFields.split(',').includes(candidate.field)) return null;
-          return assessmentBodyEntryMatchesField(row, candidate, entry) ? candidate.field : null;
-        }),
-      );
-      this.transferredFields.set([
-        ...new Set([...byNotes, ...byFingerprint.filter((field) => field !== null)]),
-      ]);
-      this.transferAlready.set(
-        candidates.length > 0 && this.transferredFields().length === candidates.length,
-      );
-      this.transferCheckComplete.set(true);
-    } catch {
-      this.transferError.set(
-        $localize`:@@training.assessments.transfer.check-failed:Não foi possível conferir o histórico local do Corpo. Tente novamente.`,
-      );
-    } finally {
-      this.transferLoading.set(false);
-    }
-  }
-
-  protected closeBodyTransfer(): void {
-    this.transferOpen.set(false);
-    this.selectedTransferKeys.set([]);
-  }
-
   protected transferInputId(candidate: AssessmentBodyCandidate): string {
     return `body-transfer-${candidate.key}`;
-  }
-
-  protected isTransferSelected(key: string): boolean {
-    return this.selectedTransferKeys().includes(key);
-  }
-
-  protected isTransferFieldDone(field: AssessmentBodyField): boolean {
-    return this.transferredFields().includes(field);
-  }
-
-  protected toggleTransferCandidate(key: string, checked: boolean): void {
-    this.selectedTransferKeys.update((keys) =>
-      checked ? [...new Set([...keys, key])] : keys.filter((item) => item !== key),
-    );
-    this.transferError.set('');
   }
 
   protected candidateProvenance(candidate: AssessmentBodyCandidate): string {
@@ -753,63 +646,6 @@ export class PhysicalAssessmentDetailPage {
       candidate.value,
     );
     return `${value} ${candidate.unit}`;
-  }
-
-  protected async saveBodyTransfer(): Promise<void> {
-    const row = this.assessment();
-    const selected = this.selectedTransferCandidates();
-    const fingerprint = this.transferFingerprint();
-    if (
-      !row ||
-      !this.transferCheckComplete() ||
-      !fingerprint ||
-      selected.length === 0 ||
-      selected.some(({ field }) => this.isTransferFieldDone(field)) ||
-      this.transferNoteTooLong()
-    )
-      return;
-    this.transferSaving.set(true);
-    this.transferError.set('');
-    try {
-      const result = await this.bodyRepository.saveEntry(assessmentBodyDraft(row, selected));
-      if (result.status === 'saved') {
-        this.transferredFields.update((fields) => [
-          ...new Set([...fields, ...selected.map(({ field }) => field)]),
-        ]);
-        await this.db.transaction('rw', this.db.meta, async () => {
-          await Promise.all(
-            selected.map(({ field }) =>
-              this.db.meta.put({
-                key: assessmentBodyTransferKey(fingerprint, field),
-                value: result.entry.id,
-              }),
-            ),
-          );
-        });
-        this.message.set(
-          $localize`:@@training.assessments.transfer.saved:Os campos selecionados foram registrados no Corpo com a data e a origem da avaliação.`,
-        );
-        this.closeBodyTransfer();
-      } else if (result.status === 'storage-full') {
-        this.transferError.set(
-          $localize`:@@training.assessments.transfer.storage:Sem espaço no aparelho para guardar as medidas. Libere espaço e tente novamente.`,
-        );
-      } else if (result.status === 'invalid') {
-        this.transferError.set(
-          $localize`:@@training.assessments.transfer.invalid:As medidas ou a data não podem ser registradas no Corpo. Confira o histórico antes de tentar novamente.`,
-        );
-      } else {
-        this.transferError.set(
-          $localize`:@@training.assessments.transfer.failed:Não foi possível registrar as medidas no Corpo. Tente novamente.`,
-        );
-      }
-    } catch {
-      this.transferError.set(
-        $localize`:@@training.assessments.transfer.failed:Não foi possível registrar as medidas no Corpo. Tente novamente.`,
-      );
-    } finally {
-      this.transferSaving.set(false);
-    }
   }
 
   protected async export(): Promise<void> {
