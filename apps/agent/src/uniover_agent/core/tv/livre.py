@@ -25,7 +25,6 @@ import logging
 import re
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Protocol
 
@@ -40,6 +39,7 @@ from uniover_agent.core.tv.livre_config import (
     build_launcher_config,
     is_valid_package_name,
 )
+from uniover_agent.core.tv.livre_types import LivreApp, LivreError, LivreState
 from uniover_agent.core.tv.presence import SleepScreenObserver
 from uniover_agent.core.tv.state_owner import with_mac
 from uniover_agent.ports import AdbError, AdbNotReady, Clock, Transport, TransportError
@@ -134,40 +134,6 @@ EXTRA_PROTECTED: Final = frozenset(
 )
 PROTECTED_DISABLE_PREFIXES: Final = (*PROTECTED_PREFIXES, "com.android.bluetooth")
 PROTECTED_DISABLE_FRAGMENTS: Final = ("remote",)
-
-
-class LivreError(Exception):
-    """Falha do módulo. `code` é estável (vai à API); `message` é seguro para a tela do dono."""
-
-    def __init__(self, code: str, message: str, *, rejected: bool = False) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        # Recusa por regra (pedido que não deve ser repetido igual), em vez de falha do aparelho.
-        self.rejected = rejected
-
-
-@dataclass(frozen=True, slots=True)
-class LivreApp:
-    package: str
-    factory: bool
-    disabled: bool
-
-
-@dataclass(frozen=True, slots=True)
-class LivreState:
-    """Corpo de `tv.livre.state.v1` (sem o `requestId` e o horário, que a mensagem acrescenta)."""
-
-    supported: bool
-    sdk: int | None
-    installed: bool
-    version: str | None
-    is_home: bool
-    factory_launcher: str | None
-    disabled_packages: tuple[str, ...]
-    apps: tuple[LivreApp, ...]
-    # O nível do launcher instalado (o que ele sabe fazer); `None` sem o app ou sem resposta.
-    launcher_level: int | None = None
 
 
 def _package_of(component: str) -> str:
@@ -1192,3 +1158,45 @@ def tv_livre_photo_handler(photos: PhotoStaging) -> Handler:
         return CommandResult(command.id, ResultStatus.OK)
 
     return handle
+
+
+__all__ = [
+    "AUDIT_LIMIT",
+    "CAPABILITY",
+    "EXTENDED_CAPABILITY",
+    "EXTRA_PROTECTED",
+    "FILES_DIR",
+    "HOME_COMPONENT",
+    "MAX_PHOTO_BYTES",
+    "MAX_PHOTO_SIDE",
+    "MAX_SLEEP_MINUTES",
+    "MAX_STATE_APPS",
+    "MIN_SDK",
+    "NOTICE_CAPABILITY",
+    "OLD_LAUNCHER_LEVEL",
+    "PACKAGE",
+    "PHOTO_TTL_SECONDS",
+    "PROTECTED_DISABLE_FRAGMENTS",
+    "PROTECTED_DISABLE_PREFIXES",
+    "PUBLISHED_VERSION_FEATURE",
+    "PUBLISHED_VERSION_RETRY_SECONDS",
+    "PUBLISHED_VERSION_TTL_SECONDS",
+    "SEND_FAILED",
+    "SLEEP_COMPONENT",
+    "SLEEP_MINUTES_EXTRA",
+    "SLEEP_NO_INSTALL_CAPABILITY",
+    "STARTUP_WAIT_SECONDS",
+    "TCL_PACKAGE_MISSING",
+    "TCL_TV_PACKAGE",
+    "LivreApp",
+    "LivreError",
+    "LivreState",
+    "LivreStateFile",
+    "PhotoStaging",
+    "RemoteDropGuard",
+    "TvLivre",
+    "is_decodable_jpeg",
+    "is_protected_for_disable",
+    "tv_livre_handler",
+    "tv_livre_photo_handler",
+]
