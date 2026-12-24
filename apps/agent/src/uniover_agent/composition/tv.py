@@ -4,8 +4,7 @@ import asyncio
 import logging
 import sys
 import time
-import uuid
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 from pathlib import Path
 
@@ -74,7 +73,6 @@ from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_state_files import (
     claim_shared_light_file,
     has_shared_light_file,
-    light_state_path,
     livre_state_path,
 )
 from uniover_agent.adapters.tv_volume_check import check_volume
@@ -105,6 +103,7 @@ from uniover_agent.composition.system import (
     EXIT_TV_PERMISSION_ON_PHONE,
     agent_version,
 )
+from uniover_agent.composition.tv_light_settings import compose_light_settings
 from uniover_agent.composition.tv_setup import TvSetup, attach_leases, new_leases
 from uniover_agent.config import (
     Settings,
@@ -129,7 +128,6 @@ from uniover_agent.core import (
     Command,
     CommandResult,
     EnvelopeFactory,
-    FocusBackgroundCloser,
     IconResolver,
     ResultStatus,
     SamsungMaintenance,
@@ -141,7 +139,6 @@ from uniover_agent.core import (
     TvCleanupScheduler,
     TvIdentity,
     TvKnown,
-    TvLightSettings,
     TvPermission,
     TvSessionManager,
     TvSettings,
@@ -197,7 +194,6 @@ from uniover_agent.ports import (
     Clock,
     SecretStore,
     Transport,
-    TransportError,
 )
 
 __all__ = [
@@ -864,72 +860,6 @@ def remember_tv_identity(known: TvKnown, identity: TvIdentity) -> None:
         _log.warning("não consegui gravar a identidade da TV (%s)", type(exc).__name__)
     else:
         _log.info("identidade da TV guardada para reencontrá-la se o endereço mudar")
-
-
-def compose_focus_closer(
-    setup: TvSetup,
-    adb: AdbTv,
-    clock: Clock,
-    keep: Collection[str],
-    is_busy: Callable[[], bool],
-) -> FocusBackgroundCloser:
-    """Fechamento de apps de fundo do Modo Foco; o relatório entra nas limpezas como `focus`."""
-
-    async def report(packages: tuple[str, ...], duration_ms: int) -> None:
-        request_id = str(uuid.uuid4())
-        try:
-            await setup.transport.send(
-                setup.envelopes.tv_cleanup_result(
-                    request_id,
-                    request_id,
-                    closed_apps=len(packages),
-                    closed_packages=packages,
-                    memory_before_mb=None,
-                    memory_after_mb=None,
-                    freed_mb=None,
-                    failed_steps=(),
-                    kind="light",
-                    trigger="focus",
-                    result="completed",
-                    duration_ms=duration_ms,
-                )
-            )
-        except TransportError:
-            _log.info("não consegui enviar o relatório do Modo Foco")
-
-    return FocusBackgroundCloser(
-        adb, clock, lambda: setup.manager.snapshot().app, report, keep, is_busy
-    )
-
-
-def compose_light_settings(  # noqa: PLR0913, PLR0917 - idem `build_adb`
-    setup: TvSetup,
-    settings: Settings,
-    adb: AdbTv,
-    clock: Clock,
-    keep: Collection[str],
-    is_busy: Callable[[], bool],
-) -> tuple[FocusBackgroundCloser, TvLightSettings]:
-    """Ajustes leves da TV, já ligados ao fechamento de apps de fundo do Modo Foco."""
-    manager = setup.manager
-    closer = compose_focus_closer(setup, adb, clock, keep, is_busy)
-    light_settings = TvLightSettings(
-        adb,
-        clock,
-        manager.set_keep_hot,
-        lambda: manager.snapshot().app,
-        wake=manager.wake,
-        on_focus=closer.on_focus,
-        on_focus_end=closer.reset,
-        locate_state=lambda: light_state_path(
-            installation_base(),
-            tv_cert_dir(settings.tv_name),
-            settings.tv_name,
-            setup.known.macs,
-        ),
-        tv_mac=lambda: next(iter(setup.known.macs), None),
-    )
-    return closer, light_settings
 
 
 def build_adb(  # noqa: PLR0913 - todos são configuração independente
