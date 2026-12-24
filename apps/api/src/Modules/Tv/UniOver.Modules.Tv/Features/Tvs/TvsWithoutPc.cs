@@ -112,6 +112,7 @@ internal sealed class TvsWithoutPcHandler(
 
         var now = time.GetUtcNow();
         await MoveMembersAsync(fromId, intoId, origin, now, cancellationToken);
+        await MoveRemovalsAsync(fromId, intoId, cancellationToken);
         await db.TvAccountDefaults
             .Where(d => d.TvId == fromId && (d.UserId == userId || db.TvMembers.Any(m => m.TvId == intoId && m.UserId == d.UserId)))
             .ExecuteUpdateAsync(set => set.SetProperty(d => d.TvId, intoId), cancellationToken);
@@ -148,6 +149,23 @@ internal sealed class TvsWithoutPcHandler(
         await TvMembershipLedger.ReconcileAsync(
             db, fromId, [.. members.Select(m => m.UserId).Except(entering.Select(m => m.UserId))], [], now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The links that move are still refused to whoever was taken out after they were created. Of two marks of an account the latest
+    /// stays, and a member of the TV that stays gets none.
+    /// </summary>
+    private async Task MoveRemovalsAsync(Guid fromId, Guid intoId, CancellationToken cancellationToken)
+    {
+        await db.TvMemberRemovals
+            .Where(r => r.TvId == intoId
+                && db.TvMemberRemovals.Any(o => o.TvId == fromId && o.UserId == r.UserId && o.RemovedAt > r.RemovedAt))
+            .ExecuteDeleteAsync(cancellationToken);
+        await db.TvMemberRemovals
+            .Where(r => r.TvId == fromId
+                && !db.TvMemberRemovals.Any(o => o.TvId == intoId && o.UserId == r.UserId)
+                && !db.TvMembers.Any(m => m.TvId == intoId && m.UserId == r.UserId))
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.TvId, intoId), cancellationToken);
     }
 
     /// <summary>A TV of the account with this hash, the one of a PC first.</summary>
