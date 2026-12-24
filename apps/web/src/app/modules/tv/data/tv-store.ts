@@ -28,13 +28,13 @@ import {
   isPermissionNeeded,
 } from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
-import { withOrder } from './tv-order';
 import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
 import { TvSelection } from './tv-selection';
 import { TvStateCache } from './tv-state-cache';
 import { TvStorePhone } from './tv-store-phone';
 import { TvStorePowerSchedule } from './tv-store-power-schedule';
+import { TvStoreShortcuts } from './tv-store-shortcuts';
 import { TvTransport } from './transport/tv-transport';
 import {
   TV_STREAM_EVENTS,
@@ -230,18 +230,12 @@ export class TvStore {
 
   private readonly _state = signal<TvState | null>(null);
   private readonly _seenAt = signal<number | null>(null);
-  private readonly _shortcuts = signal<TvShortcut[] | null>(null);
   private readonly _watchdog = signal<TvWatchdog | null>(null);
   private readonly _notConfigured = signal(false);
   /** Um comando ou leitura CONFIRMOU o agente fora do ar antes de qualquer estado chegar (sem estado para marcar). */
   private readonly _agentUnavailable = signal(false);
   /** A primeira leitura do estado e a da lista de atalhos têm cada uma o seu esqueleto e o seu teto de espera. */
   private readonly stateWatch = new ReadWatch(
-    () => this.config.skeletonDelayMs,
-    () => this.config.readTimeoutMs,
-    () => this.link() === 'waking',
-  );
-  private readonly shortcutsWatch = new ReadWatch(
     () => this.config.skeletonDelayMs,
     () => this.config.readTimeoutMs,
     () => this.link() === 'waking',
@@ -254,14 +248,6 @@ export class TvStore {
   private readonly _lastCleanup = signal<TvLastCleanup | null>(null);
   /** O último estado visto e os ícones dos apps, guardados no aparelho para abrir a tela sem rede. */
   private readonly cache = new TvStateCache(this.doc);
-  /** A última lista que o servidor confirmou, guardada enquanto a ordem nova não é confirmada (volta para ela se for recusada). */
-  private reorderBase: TvShortcut[] | null = null;
-  /** A ordem mais nova pedida e ainda não enviada: toques em sequência viram um envio só, sempre com a última. */
-  private reorderWanted: string[] | null = null;
-  /** O envio em andamento; quem pede outra ordem durante ele se junta a ele. */
-  private reorderRun: Promise<boolean> | null = null;
-  /** A lista que chegou do servidor durante o envio, à espera: aplicada por cima, a tela piscaria de volta à ordem de um passo atrás. */
-  private heldShortcuts: TvShortcut[] | null = null;
 
   /** Invalida os sinais públicos quando a referência de conta em memória muda. */
   private readonly accountEpoch = signal(0);
@@ -284,8 +270,23 @@ export class TvStore {
     live: (epoch) => this.live(epoch),
     ticket: () => this.ticket(),
   });
+  /** The shortcuts of the TV in use: the list, the edits and the order. */
+  private readonly shortcutList = new TvStoreShortcuts({
+    currentAccount: this.currentAccount,
+    waking: () => this.link() === 'waking',
+    editable: () => this.canEditShortcuts(),
+    begin: () => this.begin(),
+    live: (epoch) => this.live(epoch),
+    ticket: () => this.ticket(),
+    save: (list) => this.saveShortcuts(list),
+    blocked: (retry) => this.blocked(retry),
+    // Renaming and hiding only talk to the server: a PC that is off does not prevent a new try.
+    failed: (error, asked, retry) =>
+      void this.fail(error, asked, undefined, retry, () => this.canEditShortcuts()),
+    reorderFailed: (error, ids) => this.reportReorderFailure(error, ids),
+  });
   readonly state = computed(() => (this.currentAccount() ? this.phone.state(this._state()) : null));
-  readonly shortcuts = computed(() => (this.currentAccount() ? this._shortcuts() : null));
+  readonly shortcuts = this.shortcutList.list;
   readonly watchdog = computed(() => (this.currentAccount() ? this._watchdog() : null));
   readonly notConfigured = computed(() => this.currentAccount() && this._notConfigured());
   /** A primeira leitura do estado passou da espera curta: só o que depende dele mostra a forma de espera. */
@@ -293,13 +294,9 @@ export class TvStore {
     () => this.currentAccount() && this._state() === null && this.stateWatch.skeleton(),
   );
   /** A lista de apps passou da espera curta: só os atalhos e o painel de Apps mostram a forma de espera. */
-  readonly shortcutsLoading = computed(
-    () => this.currentAccount() && this._shortcuts() === null && this.shortcutsWatch.skeleton(),
-  );
+  readonly shortcutsLoading = this.shortcutList.loading;
   /** A lista de apps não veio no prazo: o painel diz isso e oferece tentar de novo (nunca o brilho em laço). */
-  readonly shortcutsFailed = computed(
-    () => this.currentAccount() && this._shortcuts() === null && this.shortcutsWatch.timedOut(),
-  );
+  readonly shortcutsFailed = this.shortcutList.failed;
   /** Algo ainda é esperado por mais que a espera curta (para o texto único do leitor de tela). */
   readonly loading = computed(() => this.stateLoading() || this.shortcutsLoading());
   readonly streamStatus = computed<TvStreamStatus>(() =>
@@ -646,7 +643,7 @@ export class TvStore {
     this.clearWatchdog();
     // Ao sair, o erro de uma leitura sem resposta não fica para a próxima vez que a tela abrir.
     this.stateWatch.done();
-    this.shortcutsWatch.done();
+    this.shortcutList.settle();
     // A folha de ajuda é da tela que falhou: sair do controle a leva junto (o "Tentar de Novo" dela agiria de fora).
     this.help.close();
   }
@@ -720,9 +717,9 @@ export class TvStore {
       this.selection.setTvs(list);
       this.reconcile();
     }
-    if (this.account === null || !this.phone.tv() || this._shortcuts() !== null) return;
+    if (this.account === null || !this.phone.tv() || this.shortcutList.known() !== null) return;
     const seen = this.cache.load(this.account, this.selection.scope());
-    if (seen?.shortcuts) this._shortcuts.set(seen.shortcuts);
+    if (seen?.shortcuts) this.shortcutList.restore(seen.shortcuts);
   }
 
   /** Abre o fluxo da TV em uso no lugar do que estiver aberto; o que já está na tela fica. */
@@ -792,7 +789,7 @@ export class TvStore {
     // Só a PRIMEIRA leitura de cada coisa tem esqueleto e teto de espera: com dado já conhecido não há o que esconder, e a
     // leitura seguinte só o renova.
     if (this._state() === null) this.stateWatch.begin();
-    if (this._shortcuts() === null) this.shortcutsWatch.begin();
+    this.shortcutList.expect();
     // Cada resposta é aplicada assim que chega, protegida pela `epoch` (se a TV ou a conta mudou no meio, ela é
     // descartada): uma lista de TVs ou um relatório de limpeza lentos não seguram o estado nem os atalhos que já voltaram.
     // Se a lista de TVs mostrar que a TV pedida não é a certa, a troca esquece o que já tinha chegado e busca o da certa.
@@ -814,7 +811,7 @@ export class TvStore {
     );
     const shortcutsDone = this.api.shortcuts().then(
       (value) => {
-        if (this.live(epoch)) this.receiveShortcuts(value);
+        if (this.live(epoch)) this.shortcutList.receive(value);
       },
       () => undefined,
     );
@@ -1195,7 +1192,7 @@ export class TvStore {
       const list = await this.api.shortcuts();
       if (!this.live(epoch)) return true;
       this.adbPermission.confirmed();
-      this.receiveShortcuts(list);
+      this.shortcutList.receive(list);
       // `quiet`: a leitura feita ao abrir o modal de apps é de rotina, sem aviso de "atualizada".
       if (!options.quiet) {
         this.showNotice('info', $localize`:@@tv.apps.refreshed:Lista de apps atualizada.`);
@@ -1231,11 +1228,11 @@ export class TvStore {
 
   /** Dá um nome próprio ao atalho; texto vazio volta ao nome da TV (ou a "Atalho n"). Não mexe na TV, então vale sem agente. */
   async renameShortcut(id: string, label: string): Promise<boolean> {
-    return this.updateShortcut(id, { customLabel: label });
+    return this.shortcutList.update(id, { customLabel: label });
   }
 
   async setShortcutEnabled(id: string, enabled: boolean): Promise<boolean> {
-    return this.updateShortcut(id, { enabled });
+    return this.shortcutList.update(id, { enabled });
   }
 
   /**
@@ -1245,22 +1242,8 @@ export class TvStore {
    * seguinte espera, e só a ordem mais nova é enviada. Devolve `true` se o servidor aceitou. Não mexe na TV, então vale
    * sem agente.
    */
-  async reorder(ids: readonly string[]): Promise<boolean> {
-    this.begin();
-    if (!this.access.editShortcuts()) return false;
-    if (this.link() !== 'ok' || this.account === null || this.listFirst()) {
-      this.blocked(() => void this.reorder(ids));
-      return false;
-    }
-    const current = this._shortcuts();
-    const next = current ? withOrder(current, ids) : null;
-    if (!current || !next) return false;
-
-    this.reorderBase ??= current;
-    this.reorderWanted = [...ids];
-    this.applyShortcuts(next);
-    this.reorderRun ??= this.runReorder();
-    return this.reorderRun;
+  reorder(ids: readonly string[]): Promise<boolean> {
+    return this.shortcutList.reorder(ids);
   }
 
   clearNotice(): void {
@@ -1268,87 +1251,9 @@ export class TvStore {
     this._notice.set(null);
   }
 
-  private async updateShortcut(
-    id: string,
-    change: { customLabel?: string; enabled?: boolean },
-  ): Promise<boolean> {
-    const epoch = this.begin();
-    if (!this.access.editShortcuts()) return false;
-    if (!this.canEditShortcuts()) {
-      this.blocked(() => void this.updateShortcut(id, change));
-      return false;
-    }
-    const done = this.slow.begin('tv');
-    const asked = this.ticket();
-    try {
-      const updated = await this.api.updateShortcut(id, change);
-      if (!this.live(epoch)) return true;
-      this._shortcuts.update(
-        (list) => list?.map((item) => (item.id === id ? updated : item)) ?? list,
-      );
-      return true;
-    } catch (error) {
-      if (this.live(epoch)) {
-        // Renomear e esconder só falam com o servidor: o PC desligado não impede repetir.
-        this.fail(
-          error,
-          asked,
-          undefined,
-          () => void this.updateShortcut(id, change),
-          () => this.canEditShortcuts(),
-        );
-      }
-      return false;
-    } finally {
-      done();
-    }
-  }
-
   /** Editar um atalho só precisa do servidor e da lista desta TV, não do PC nem da TV ligados. */
   private canEditShortcuts(): boolean {
     return this.link() === 'ok' && this.account !== null && !this.listFirst();
-  }
-
-  private async runReorder(): Promise<boolean> {
-    const epoch = this.begin();
-    const done = this.slow.begin('tv');
-    let sent: readonly string[] = [];
-    try {
-      while (this.reorderWanted) {
-        const ids = this.reorderWanted;
-        sent = ids;
-        this.reorderWanted = null;
-        const confirmedNow = await this.api.reorderShortcuts(ids);
-        // Trocou de TV no meio do envio: a ordem confirmada é a da outra, e o estado de ordem já foi zerado na troca.
-        if (!this.live(epoch)) return false;
-        this.reorderBase = confirmedNow;
-      }
-      // Tudo confirmado: vale a lista que o servidor devolveu (renumerada por ele). Nada se espera entre aqui e o fim,
-      // então nenhum pedido novo entra no meio.
-      const confirmed = this.reorderBase;
-      const held = this.heldShortcuts;
-      this.reorderBase = null;
-      this.heldShortcuts = null;
-      if (confirmed) this.applyShortcuts(confirmed);
-      // O que chegou do servidor durante o envio só importa se não é o que acabou de ser confirmado (outra mudança, do
-      // agente ou do próprio dono, se cruzou com o envio): nesse caso a lista certa se busca de novo.
-      if (confirmed && held && !sameShortcuts(held, confirmed)) void this.resyncShortcuts();
-      return true;
-    } catch (error) {
-      if (!this.live(epoch)) return false;
-      const base = this.reorderBase;
-      this.reorderBase = null;
-      this.reorderWanted = null;
-      this.heldShortcuts = null;
-      if (base) this.applyShortcuts(base);
-      this.reportReorderFailure(error, sent);
-      void this.resyncShortcuts();
-      return false;
-    } finally {
-      done();
-      // Depois da troca `reorderRun` já é de outra rodada (ou de nenhuma): só a rodada da TV de agora o limpa.
-      if (this.live(epoch)) this.reorderRun = null;
-    }
   }
 
   /** Falha de rede, de sessão ou de limite diz a causa; qualquer outra diz só o que importa aqui: não foi salvo. */
@@ -1370,27 +1275,6 @@ export class TvStore {
             )
           : undefined,
     });
-  }
-
-  private async resyncShortcuts(): Promise<void> {
-    const epoch = this.begin();
-    if (this.link() !== 'ok' || this.account === null || this.listFirst()) return;
-    try {
-      const list = await this.api.shortcuts();
-      if (this.live(epoch)) this.receiveShortcuts(list);
-    } catch {
-      // sem rede agora: o fluxo ou a próxima busca trazem a lista certa
-    }
-  }
-
-  /** Lista de atalhos vinda do servidor (fluxo ou busca): durante o envio de uma ordem ela espera a vez. */
-  private receiveShortcuts(list: TvShortcut[]): void {
-    this.shortcutsWatch.done();
-    if (this.reorderRun) {
-      this.heldShortcuts = list;
-      return;
-    }
-    this.applyShortcuts(list);
   }
 
   private clearWatchdog(): void {
@@ -1427,7 +1311,7 @@ export class TvStore {
       }
       case TV_STREAM_EVENTS.shortcuts: {
         const list = parseShortcuts(parse(event.data));
-        if (list) this.receiveShortcuts(list);
+        if (list) this.shortcutList.receive(list);
         return;
       }
       case TV_STREAM_EVENTS.watchdog: {
@@ -1468,31 +1352,10 @@ export class TvStore {
     });
   }
 
-  private applyShortcuts(list: TvShortcut[]): void {
-    const next = this.keepKnownIcons(list);
-    this._shortcuts.set(next);
+  private saveShortcuts(list: TvShortcut[]): void {
     // Os ícones antes: o estado leva a marca deles.
-    if (this.account !== null) this.cache.saveIcons(this.account, next);
+    if (this.account !== null) this.cache.saveIcons(this.account, list);
     this.persist();
-  }
-
-  /**
-   * Uma lista que chega sem o ícone de um app que a TV já tinha mandado (TV ocupada, leitura parcial) não apaga o ícone
-   * da tela: o atalho mostraria a inicial no lugar do logo do app instalado. Um ícone novo da TV sempre vale.
-   */
-  private keepKnownIcons(list: TvShortcut[]): TvShortcut[] {
-    const current = this._shortcuts();
-    if (!current) return list;
-    const icons = new Map(
-      current.filter((item) => item.iconDataUri).map((item) => [item.id, item] as const),
-    );
-    if (icons.size === 0) return list;
-    return list.map((item) => {
-      const known = icons.get(item.id);
-      return item.iconDataUri || !known || known.package !== item.package
-        ? item
-        : { ...item, iconDataUri: known.iconDataUri };
-    });
   }
 
   /**
@@ -1566,22 +1429,16 @@ export class TvStore {
     this.epoch++;
     this._state.set(null);
     this._seenAt.set(null);
-    this._shortcuts.set(null);
+    this.shortcutList.forget();
     this.clearWatchdog();
     this._notConfigured.set(false);
     this._agentUnavailable.set(false);
     this.stateWatch.stop();
     this.stateWatch.timedOut.set(false);
-    this.shortcutsWatch.stop();
-    this.shortcutsWatch.timedOut.set(false);
     this._cleaning.set(false);
     this._lastCleanup.set(null);
     this.schedule.forget();
     this._inFlightKeys.set(0);
-    this.reorderBase = null;
-    this.reorderWanted = null;
-    this.reorderRun = null;
-    this.heldShortcuts = null;
     this.clearNotice();
     // Uma falha da TV ou da conta anterior não fica aberta por cima da nova, nem repete o pedido nela.
     this.help.close();
@@ -1842,7 +1699,7 @@ export class TvStore {
     if (!seen) return;
     this._state.set(seen.state);
     this._seenAt.set(seen.seenAt);
-    this._shortcuts.set(seen.shortcuts);
+    this.shortcutList.restore(seen.shortcuts);
   }
 
   private persist(): void {
@@ -1852,7 +1709,7 @@ export class TvStore {
     this.cache.save(this.account, this.selection.scope(), {
       state,
       seenAt,
-      shortcuts: this._shortcuts(),
+      shortcuts: this.shortcutList.known(),
     });
   }
 }
@@ -1865,25 +1722,6 @@ function forbidden(): TvFailure {
     retryAfterSeconds: null,
     help: 'forbidden',
   };
-}
-
-/** As duas listas dizem o mesmo, atalho por atalho e na mesma ordem. */
-function sameShortcuts(a: readonly TvShortcut[], b: readonly TvShortcut[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every((item, index) => {
-      const other = b[index];
-      return (
-        item.id === other.id &&
-        item.position === other.position &&
-        item.enabled === other.enabled &&
-        item.installed === other.installed &&
-        item.customLabel === other.customLabel &&
-        item.tvLabel === other.tvLabel &&
-        item.iconDataUri === other.iconDataUri
-      );
-    })
-  );
 }
 
 function parse(data: string): unknown {
