@@ -59,12 +59,25 @@ test('the user agent carries the shell version', () => {
   assert.equal(appendUserAgent, ` UniOverApp/${version}`);
 });
 
-test('the manifest asks for the network and the vibration only and refuses cleartext', () => {
+test('the manifest asks for the network, the vibration and the TV timer only and refuses cleartext', () => {
   const manifest = read(`${main}/AndroidManifest.xml`);
   const permissions = [...manifest.matchAll(/<uses-permission[^>]*android:name="([^"]+)"/g)];
   assert.deepEqual(
     permissions.map((match) => match[1].replace('android.permission.', '')),
-    ['INTERNET', 'ACCESS_LOCAL_NETWORK', 'ACCESS_NETWORK_STATE', 'CHANGE_WIFI_MULTICAST_STATE', 'VIBRATE'],
+    [
+      'INTERNET',
+      'ACCESS_LOCAL_NETWORK',
+      'ACCESS_NETWORK_STATE',
+      'CHANGE_WIFI_MULTICAST_STATE',
+      'VIBRATE',
+      'SCHEDULE_EXACT_ALARM',
+      'USE_EXACT_ALARM',
+      'RECEIVE_BOOT_COMPLETED',
+      'WAKE_LOCK',
+      'FOREGROUND_SERVICE',
+      'FOREGROUND_SERVICE_CONNECTED_DEVICE',
+      'POST_NOTIFICATIONS',
+    ],
   );
   assert.match(manifest, /android:usesCleartextTraffic="false"/);
 });

@@ -28,7 +28,7 @@
       </button>
     </div>
 
-    @if (store.canSchedulePowerOff() || store.powerSchedule()) {
+    @if (schedules.keeper() || schedules.active() || schedules.missing()) {
       <div class="opt schedule" [class.expanded]="scheduleOpen()">
         <button
           type="button"
@@ -47,7 +47,7 @@
         <div id="power-schedule-body" class="opt-body" [attr.inert]="scheduleOpen() ? null : ''">
           <div>
             <div class="opt-inner">
-              @if (store.powerSchedule(); as active) {
+              @if (schedules.active(); as active) {
                 <p class="schedule-active">
                   <span i18n="@@tv.power.schedule.active">Desliga às {{ activeTime(active) }}</span>
                   @if (remaining(); as left) {
@@ -64,7 +64,7 @@
                   Cancelar agendamento
                 </button>
               }
-              @if (store.canSchedulePowerOff()) {
+              @if (schedules.keeper()) {
                 <div class="chips" role="group" aria-labelledby="power-schedule-title">
                   @for (chip of chips; track chip.minutes) {
                     <button
@@ -113,7 +113,10 @@
                   </button>
                 }
               }
-              @if (store.lastPowerSchedule(); as last) {
+              @if (keeperNote(); as note) {
+                <p class="schedule-keeper">{{ note }}</p>
+              }
+              @if (schedules.last(); as last) {
                 @if (
                   last.status === 'completed' ||
                   (last.status === 'cancelled' && last.reason !== 'requested')
