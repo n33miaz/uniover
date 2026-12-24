@@ -1053,18 +1053,28 @@ def test_a_successful_save_clears_a_pending_change(
     assert "descartada" not in caplog.text
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="defeito: só horário e tamanho identificam uma gravação feita por outro processo"
-    " (#2084)",
-)
 def test_a_write_with_the_same_size_and_timestamp_is_still_read(setup: Setup) -> None:
     auth = granted_record(setup, timeout_attempts=0)
     state_file = setup.state / STATE_FILE
-    auth.note_serial("SER1")
+    auth.note_timeout_attempt()  # the attempt time is already written, so only the count changes
     before = state_file.stat()
     setup.auth().note_timeout_attempt()
     os.utime(state_file, ns=(before.st_atime_ns, before.st_mtime_ns))
-    assert state_file.stat().st_size == before.st_size  # a troca é só de um algarismo
-    assert auth.record.timeout_attempts == 1
+    after = state_file.stat()
+    assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
+    assert auth.record.timeout_attempts == 2
+
+
+def test_a_state_file_that_cannot_be_read_for_a_moment_keeps_the_record(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auth = granted_record(setup, state=VERIFIED)
+
+    def locked(self: Path) -> bytes:
+        raise PermissionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_bytes", locked)
+        assert auth.record.state == VERIFIED
+    setup.auth().mark_needs_permission()
+    assert auth.record.state == NEEDS_USER
