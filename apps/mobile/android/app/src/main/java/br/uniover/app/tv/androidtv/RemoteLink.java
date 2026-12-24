@@ -1,19 +1,28 @@
 package br.uniover.app.tv.androidtv;
 
+import br.uniover.app.tv.adb.AdbTvs;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
+import br.uniover.app.tv.core.TvQuestion;
 import br.uniover.app.tv.core.TvState;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSocket;
 
 /** One session on the remote port. A thread reads what the TV pushes and answers its pings. */
 final class RemoteLink implements TvLink {
+
+    private static final Set<String> VOLUME_KEYS = Set.of("VOLUME_UP", "VOLUME_DOWN", "MUTE");
 
     private final SSLSocket socket;
     /** Guarded by {@link #writing}. */
@@ -22,9 +31,15 @@ final class RemoteLink implements TvLink {
     private final TvLimits limits;
     private final TextEntry entry;
     private final Listener listener;
+    private final AdbTvs adb;
     private final CountDownLatch started = new CountDownLatch(1);
     private final Object stateLock = new Object();
     private final Object writing = new Object();
+    /** The listener hears the states in order: each one is read under this lock. */
+    private final Object telling = new Object();
+    private final AtomicBoolean volumeAsked = new AtomicBoolean();
+    /** The TV pushes its volume, so nobody has to ask for it. */
+    private volatile boolean volumePushed;
     private volatile boolean open = true;
     private volatile TvError why;
     private volatile int imeCounter;
@@ -33,12 +48,14 @@ final class RemoteLink implements TvLink {
     private TvState state = TvState.UNKNOWN;
     private boolean ended;
 
-    RemoteLink(SSLSocket socket, PairedTv tv, TvLimits limits, TextEntry entry, Listener listener) throws TvError {
+    RemoteLink(SSLSocket socket, PairedTv tv, TvLimits limits, TextEntry entry, Listener listener, AdbTvs adb)
+        throws TvError {
         this.socket = socket;
         this.tv = tv;
         this.limits = limits;
         this.entry = entry;
         this.listener = listener;
+        this.adb = adb;
         try {
             socket.setSoTimeout(limits.silenceMs);
             out = socket.getOutputStream();
@@ -51,6 +68,7 @@ final class RemoteLink implements TvLink {
         reader.start();
         try {
             if (started.await(limits.connectMs, TimeUnit.MILLISECONDS) && open) {
+                askVolume();
                 return;
             }
         } catch (InterruptedException e) {
@@ -98,13 +116,14 @@ final class RemoteLink implements TvLink {
             write(RemoteMessages.active(features));
         } else if ((part = message.message(40)) != null) {
             String power = part.number(1, 0) != 0 ? "on" : "off";
-            change(new TvState(power, state.app(), state.volume()));
+            change(now -> new TvState(power, now.app(), now.volume()));
             started.countDown();
         } else if ((part = message.message(50)) != null) {
             int max = part.number(6, 0);
             if (max > 0) {
                 int percent = Math.max(0, Math.min(100, Math.round(part.number(7, 0) * 100f / max)));
-                change(new TvState(state.power(), state.app(), percent));
+                volumePushed = true;
+                change(now -> new TvState(now.power(), now.app(), percent));
             }
         } else if ((part = message.message(20)) != null) {
             Proto.Message about = part.message(1);
@@ -113,7 +132,7 @@ final class RemoteLink implements TvLink {
                 if (state.app() != null) {
                     entry.reset();
                 }
-                change(new TvState(state.power(), app, state.volume()));
+                change(now -> new TvState(now.power(), app, now.volume()));
             }
             field(part.message(2));
         } else if ((part = message.message(22)) != null) {
@@ -134,15 +153,45 @@ final class RemoteLink implements TvLink {
         }
     }
 
-    private void change(TvState next) {
+    private void change(UnaryOperator<TvState> change) {
         synchronized (stateLock) {
+            TvState next = change.apply(state);
             if (next.equals(state)) {
                 return;
             }
             state = next;
             stateLock.notifyAll();
         }
-        listener.onState(next);
+        synchronized (telling) {
+            TvState now;
+            synchronized (stateLock) {
+                now = state;
+            }
+            listener.onState(now);
+        }
+    }
+
+    /** Some TVs never push their volume: a little after the session opens, and after the volume keys, it is read by ADB. */
+    private void askVolume() {
+        if (volumePushed || !adb.isAllowed(tv) || !volumeAsked.compareAndSet(false, true)) {
+            return;
+        }
+        Thread reader = new Thread(this::readVolume, "tv-volume");
+        reader.setDaemon(true);
+        reader.start();
+    }
+
+    private void readVolume() {
+        try {
+            Thread.sleep(limits.volumeWaitMs);
+            volumeAsked.set(false);
+            Integer percent = open && !volumePushed ? adb.volume(tv) : null;
+            if (percent != null && open && !volumePushed) {
+                change(now -> new TvState(now.power(), now.app(), percent));
+            }
+        } catch (InterruptedException | TvError e) {
+            // The volume stays unknown until the next key.
+        }
     }
 
     // --- what the phone sends ---------------------------------------------------------------------
@@ -173,6 +222,9 @@ final class RemoteLink implements TvLink {
             throw new TvError(TvError.UNSUPPORTED);
         }
         write(RemoteMessages.key(code, direction));
+        if (VOLUME_KEYS.contains(key)) {
+            askVolume();
+        }
     }
 
     /**
@@ -219,6 +271,34 @@ final class RemoteLink implements TvLink {
     @Override
     public void launch(String link) throws TvError {
         write(RemoteMessages.link(link));
+    }
+
+    // --- what only the debugging port offers --------------------------------------------------------
+
+    @Override
+    public boolean listsAppsAside() {
+        return true;
+    }
+
+    @Override
+    public List<TvApp> apps() throws TvError {
+        return adb.apps(tv);
+    }
+
+    @Override
+    public void launchApp(String app) throws TvError {
+        adb.launch(tv, app);
+    }
+
+    @Override
+    public void openSettings(String screen) throws TvError {
+        adb.openSettings(tv, screen);
+    }
+
+    @Override
+    public void askAdb(TvQuestion question) throws TvError {
+        adb.ask(tv, question, this::isOpen);
+        askVolume();
     }
 
     /** The button is a toggle: it is pressed once, only with the TV on, and never again to insist. */

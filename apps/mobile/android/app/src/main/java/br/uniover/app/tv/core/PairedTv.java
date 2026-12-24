@@ -15,6 +15,16 @@ public record PairedTv(String id, String family, String name, String address, St
         return new PairedTv(id, family, name, address, mac, next);
     }
 
+    public PairedTv without(String key) {
+        Map<String, String> next = new HashMap<>(data);
+        next.remove(key);
+        return new PairedTv(id, family, name, address, mac, next);
+    }
+
+    public PairedTv withMac(String newMac) {
+        return new PairedTv(id, family, name, address, newMac, data);
+    }
+
     PairedTv withId(String newId) {
         return new PairedTv(newId, family, name, address, mac, data);
     }

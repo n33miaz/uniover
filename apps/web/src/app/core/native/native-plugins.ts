@@ -28,6 +28,8 @@ export interface UniOverTvStatus {
   readonly power: 'on' | 'off' | 'unknown';
   readonly app?: string | null;
   readonly volume?: number | null;
+  /** What the TV lets this phone do by its debugging port; absent when the app or the TV has nothing to ask. */
+  readonly adb?: 'granted' | 'missing' | 'pending' | null;
 }
 
 /** A TV this phone found or paired; `id` is opaque, and the one of a search expires in minutes. */
@@ -68,6 +70,10 @@ export interface UniOverTvPlugin {
     readonly apps: readonly { readonly id: string; readonly name: string }[];
   }>;
   openSettings(options: { id: string; screen: string }): Promise<unknown>;
+  /** The person asks the TV to accept this phone; ends with the answer. An older app does not have it. */
+  allowAdb?(options: { id: string }): Promise<unknown>;
+  /** The person left the page that asked. */
+  cancelAdb?(options: { id: string }): Promise<unknown>;
   powerOff(options: { id: string }): Promise<{ readonly outcome: string }>;
   forget(options: { id: string }): Promise<unknown>;
   addListener(

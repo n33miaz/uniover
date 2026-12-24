@@ -6,7 +6,7 @@ import android.os.Build;
 import android.os.SystemClock;
 import androidx.webkit.WebViewFeature;
 import br.uniover.app.R;
-import br.uniover.app.tv.adb.AdbFamily;
+import br.uniover.app.tv.adb.AdbTvs;
 import br.uniover.app.tv.androidtv.AndroidTvFamily;
 import br.uniover.app.tv.roku.RokuFamily;
 import br.uniover.app.tv.samsung.SamsungFamily;
@@ -44,7 +44,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     static final String LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
     private static final int LOCAL_NETWORK_SDK = 37;
     /** Goes up when the page needs to know that a method changed. */
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
 
     /** What the tests replace: the family and the network. */
     interface Parts {
@@ -79,6 +79,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         network = new AndroidNetwork(context);
         AddressRules.Check rule = address -> AddressRules.allows(address, network.current());
         Dialer dialer = new Dialer(network, rule);
+        PairedTvs tvs = new PairedTvs(new File(folder, "tvs"), vault);
         TvFamilies families = new TvFamilies(
             List.of(
                 AndroidTvFamily.create(
@@ -87,16 +88,16 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
                     vault,
                     dialer,
                     new NsdBrowser(context),
-                    limits
+                    limits,
+                    AdbTvs.create(dialer, tvs, limits, SystemClock::elapsedRealtime)
                 ),
-                new AdbFamily(),
                 SamsungFamily.create(folder, vault, dialer, network, limits),
                 RokuFamily.create(dialer, limits, this::getActivity)
             )
         );
         TvSessions made = new TvSessions(
             families,
-            new PairedTvs(new File(folder, "tvs"), vault),
+            tvs,
             network,
             rule,
             limits,
@@ -304,6 +305,28 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         command(call, sessions.openSettings(call.getString("id"), screen));
     }
 
+    /**
+     * The person asked the TV to accept this phone for apps, settings and the start of its remote service. The TV may show a
+     * notice ({@code adb: pending} in the state); this ends when it is answered, at the latest after its waiting time.
+     */
+    @PluginMethod
+    public void allowAdb(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        answer(call, sessions.allowAdb(call.getString("id")), done -> new JSObject());
+    }
+
+    /** The person left the page that asked. */
+    @PluginMethod
+    public void cancelAdb(PluginCall call) {
+        if (refused(call)) {
+            return;
+        }
+        sessions.cancelAdb(call.getString("id"));
+        call.resolve();
+    }
+
     @PluginMethod
     public void powerOff(PluginCall call) {
         if (refusedOffline(call)) {
@@ -403,7 +426,8 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
             .put("needsPermission", needsPermission())
             .put("power", status.state.power())
             .put("app", status.state.app())
-            .put("volume", status.state.volume());
+            .put("volume", status.state.volume())
+            .put("adb", status.adb);
     }
 
     // --- events -----------------------------------------------------------------------------------

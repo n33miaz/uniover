@@ -1,5 +1,6 @@
 package br.uniover.app.tv.androidtv;
 
+import br.uniover.app.tv.adb.AdbTvs;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.Feature;
 import br.uniover.app.tv.core.PairedTv;
@@ -21,6 +22,7 @@ import java.security.cert.X509Certificate;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLSocket;
 
 /** Android TV and Google TV by their remote service, version 2: TLS on two ports, with a certificate of this phone. */
@@ -38,6 +40,7 @@ public final class AndroidTvFamily implements TvFamily {
     private final ServiceBrowser browser;
     private final TvLimits limits;
     private final Ports ports;
+    private final AdbTvs adb;
     /** Outlives a connection: the field on the TV still has what was typed before it dropped. */
     private final Map<String, TextEntry> entries = new ConcurrentHashMap<>();
 
@@ -48,20 +51,29 @@ public final class AndroidTvFamily implements TvFamily {
         Vault vault,
         Dialer dialer,
         ServiceBrowser browser,
-        TvLimits limits
+        TvLimits limits,
+        AdbTvs adb
     ) {
         TlsIdentity.Source identity = KEY_WRAPPED.equals(keyMode)
             ? new WrappedIdentity(new File(folder, "tv-android-key"), vault)
             : new KeystoreIdentity();
-        return new AndroidTvFamily(dialer, identity, browser, limits, Ports.DEFAULT);
+        return new AndroidTvFamily(dialer, identity, browser, limits, Ports.DEFAULT, adb);
     }
 
-    AndroidTvFamily(Dialer dialer, TlsIdentity.Source identity, ServiceBrowser browser, TvLimits limits, Ports ports) {
+    AndroidTvFamily(
+        Dialer dialer,
+        TlsIdentity.Source identity,
+        ServiceBrowser browser,
+        TvLimits limits,
+        Ports ports,
+        AdbTvs adb
+    ) {
         this.dialer = dialer;
         this.identity = identity;
         this.browser = browser;
         this.limits = limits;
         this.ports = ports;
+        this.adb = adb;
     }
 
     @Override
@@ -106,15 +118,63 @@ public final class AndroidTvFamily implements TvFamily {
         } catch (UnknownHostException e) {
             throw new TvError(TvError.FAILED);
         }
-        Socket plain = dialer.open(address, ports.remote(), limits.connectMs);
+        Socket plain = dial(tv, address);
         SSLSocket socket = PinnedTls.over(plain, identity, certificate, limits);
         TextEntry entry = entries.computeIfAbsent(tv.id(), id -> new TextEntry(limits.textIdleMs, System::currentTimeMillis));
-        return new RemoteLink(socket, tv, limits, entry, listener);
+        RemoteLink link = new RemoteLink(socket, tv, limits, entry, listener, adb);
+        adb.remoteOpened(tv);
+        return link;
+    }
+
+    /** A TV that is on and refuses the remote port has its service stopped: it is started again, once, and waited for. */
+    private Socket dial(PairedTv tv, InetAddress address) throws TvError {
+        long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.restartMs);
+        try {
+            return dialer.open(address, ports.remote(), limits.connectMs);
+        } catch (TvError e) {
+            if (!e.refused || !restarted(tv)) {
+                throw e;
+            }
+        }
+        while (true) {
+            try {
+                return dialer.open(address, ports.remote(), limits.connectMs);
+            } catch (TvError e) {
+                if (System.nanoTime() > until) {
+                    throw e;
+                }
+            }
+            try {
+                Thread.sleep(limits.restartProbeMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new TvError(TvError.UNREACHABLE);
+            }
+        }
+    }
+
+    private boolean restarted(PairedTv tv) {
+        try {
+            return adb.restartRemote(tv);
+        } catch (TvError e) {
+            return false;
+        }
+    }
+
+    @Override
+    public String adb(PairedTv tv) {
+        return AdbTvs.allowed(tv) ? "granted" : "missing";
+    }
+
+    @Override
+    public boolean isApp(String id) {
+        return AdbTvs.isPackage(id);
     }
 
     @Override
     public void forget(PairedTv tv) {
         entries.remove(tv.id());
+        adb.forget(tv);
     }
 
     private X509Certificate own() throws TvError {

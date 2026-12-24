@@ -7,15 +7,18 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import br.uniover.app.tv.adb.FakeAdbd;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.LocalNetwork;
 import br.uniover.app.tv.core.MemoryVault;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvPairing;
+import br.uniover.app.tv.core.TvQuestion;
 import br.uniover.app.tv.core.TvState;
 import java.io.File;
 import java.io.IOException;
@@ -28,6 +31,7 @@ import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -44,7 +48,10 @@ public class AndroidTvFamilyTest {
     private final TvLimits limits = new TvLimits();
     private final Listener listener = new Listener();
     private final MemoryVault vault = new MemoryVault();
+    private final AtomicLong now = new AtomicLong(1_000_000);
     private FakeAndroidTv tv;
+    private FakeAdbd adbd;
+    private PairedTvs tvs;
     private AndroidTvFamily family;
 
     private static final class Listener implements TvLink.Listener {
@@ -66,12 +73,15 @@ public class AndroidTvFamilyTest {
     @Before
     public void setUp() throws Exception {
         tv = new FakeAndroidTv();
+        adbd = new FakeAdbd();
+        tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), vault);
         family = family("identity");
     }
 
     @After
     public void tearDown() throws Exception {
         tv.close();
+        adbd.close();
     }
 
     private AndroidTvFamily family(String identityFile) {
@@ -91,12 +101,14 @@ public class AndroidTvFamilyTest {
             @Override
             public void bind(DatagramSocket socket) {}
         };
+        Dialer dialer = new Dialer(network, InetAddress::isLoopbackAddress);
         return new AndroidTvFamily(
-            new Dialer(network, InetAddress::isLoopbackAddress),
+            dialer,
             new WrappedIdentity(new File(folder.getRoot(), identityFile), vault),
             (type, search) -> {},
             limits,
-            ports
+            ports,
+            adbd.client(dialer, tvs, limits, now::get)
         );
     }
 
@@ -349,6 +361,121 @@ public class AndroidTvFamilyTest {
     public void whatThePortIsNotAllowedToReachIsUnreachable() {
         PairedTv outside = new PairedTv("x", "android", "TV", "192.168.40.50", null, Map.of(PairedTv.CERTIFICATE, "ab12"));
         assertEquals(TvError.UNREACHABLE, code(() -> family.open(outside, listener)));
+    }
+
+    // --- with the debugging port ------------------------------------------------------------------
+
+    private static final String START_SERVICE =
+        "am start-foreground-service -a com.android.athome.START_SERVICE " +
+        "-n com.google.android.tv.remote.service/.RemoteService";
+    private static final String VOLUME = "cmd media_session volume --stream 3 --get";
+
+    /** A paired TV that accepted this phone by its debugging port too. */
+    private PairedTv allowed() throws Exception {
+        tvs.put(pair(family));
+        try (TvLink link = family.open(tvs.get("tv"), new Listener())) {
+            link.askAdb(new TvQuestion(() -> {}));
+        }
+        assertEquals("granted", family.adb(tvs.get("tv")));
+        adbd.commands.clear();
+        return tvs.get("tv");
+    }
+
+    @Test
+    public void theAppsOfATvNeedItsPermission() throws Exception {
+        tvs.put(pair(family));
+        assertEquals("missing", family.adb(tvs.get("tv")));
+        try (TvLink link = family.open(tvs.get("tv"), listener)) {
+            assertEquals(TvError.ADB_UNAUTHORIZED, code(link::apps));
+            assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> link.openSettings("WIFI")));
+            assertTrue(link.isOpen());
+        }
+        assertEquals(0, adbd.connections.get());
+    }
+
+    @Test
+    public void startsTheStoppedServiceAndOpensTheSession() throws Exception {
+        limits.restartProbeMs = 20;
+        PairedTv paired = allowed();
+        tv.stopService();
+        adbd.effects.put(START_SERVICE, tv::startService);
+        try (TvLink link = family.open(paired, listener)) {
+            assertTrue(link.isOpen());
+        }
+        assertEquals(1, adbd.commands.stream().filter(START_SERVICE::equals).count());
+
+        tv.stopService();
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+        assertEquals("a second refusal waits", 1, adbd.commands.stream().filter(START_SERVICE::equals).count());
+        now.addAndGet(limits.restartRestMs[0]);
+        family.open(paired, listener).close();
+    }
+
+    @Test
+    public void aServiceThatDoesNotComeBackEndsInTime() throws Exception {
+        limits.restartProbeMs = 20;
+        limits.restartMs = 300;
+        PairedTv paired = allowed();
+        tv.stopService();
+        long started = System.nanoTime();
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 5_000);
+    }
+
+    @Test
+    public void withoutThePermissionAStoppedServiceIsLeftAlone() throws Exception {
+        PairedTv paired = pair(family);
+        tvs.put(paired);
+        tv.stopService();
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+        assertEquals(0, adbd.connections.get());
+    }
+
+    @Test
+    public void anotherDeviceAtTheAddressIsNotStarted() throws Exception {
+        PairedTv paired = allowed();
+        adbd.answers.put(FakeAdbd.SERIAL_COMMAND, "OTHER00001");
+        tv.stopService();
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+        assertEquals(List.of(), adbd.ran());
+    }
+
+    /** Only a refused port says that the service stopped: a TV that answers otherwise is not touched. */
+    @Test
+    public void aTvThatAnswersTheRemotePortIsNotStarted() throws Exception {
+        limits.connectMs = 300;
+        PairedTv paired = allowed();
+        tv.silent = true;
+        assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+        assertEquals(List.of(), adbd.ran());
+    }
+
+    @Test
+    public void readsTheVolumeOfATvThatDoesNotPushIt() throws Exception {
+        limits.volumeWaitMs = 20;
+        PairedTv paired = allowed();
+        adbd.answers.put(VOLUME, "volume is 3 in range [0..10]");
+        try (TvLink link = family.open(paired, listener)) {
+            assertEquals(new TvState("on", null, null), listener.states.poll(5, TimeUnit.SECONDS));
+            assertEquals(new TvState("on", null, 30), listener.states.poll(5, TimeUnit.SECONDS));
+            adbd.answers.put(VOLUME, "volume is 4 in range [0..10]");
+            link.key("VOLUME_UP", TvLink.Direction.SHORT);
+            assertEquals(new TvState("on", null, 40), listener.states.poll(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    public void doesNotAskATvThatPushesItsVolume() throws Exception {
+        limits.volumeWaitMs = 500;
+        PairedTv paired = allowed();
+        try (TvLink link = family.open(paired, listener)) {
+            tv.push("0c92030908011a015030643816");
+            assertEquals(new TvState("on", null, null), listener.states.poll(5, TimeUnit.SECONDS));
+            assertEquals(new TvState("on", null, 22), listener.states.poll(5, TimeUnit.SECONDS));
+            link.key("VOLUME_UP", TvLink.Direction.SHORT);
+            Thread.sleep(700);
+            assertEquals(List.of(), adbd.commands);
+        }
     }
 
     @Test

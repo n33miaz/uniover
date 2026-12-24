@@ -1,0 +1,460 @@
+package br.uniover.app.tv.adb;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import br.uniover.app.tv.core.Dialer;
+import br.uniover.app.tv.core.LocalNetwork;
+import br.uniover.app.tv.core.MemoryVault;
+import br.uniover.app.tv.core.NetworkAccess;
+import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.PairedTvs;
+import br.uniover.app.tv.core.TvApp;
+import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvLimits;
+import br.uniover.app.tv.core.TvQuestion;
+import java.io.File;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.function.ThrowingRunnable;
+import org.junit.rules.TemporaryFolder;
+
+/** Every connection goes to a fake TV on loopback, which only the rule injected here accepts. */
+public class AdbTvsTest {
+
+    private static final String LEANBACK =
+        "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER";
+    private static final String LAUNCHER =
+        "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER";
+    private static final String VOLUME = "cmd media_session volume --stream 3 --get";
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
+
+    private final AtomicLong now = new AtomicLong(1_000_000);
+    private final TvLimits limits = new TvLimits();
+    private FakeAdbd adbd;
+    private PairedTvs tvs;
+    private AdbTvs adb;
+    private PairedTv tv;
+
+    @Before
+    public void setUp() throws Exception {
+        adbd = new FakeAdbd();
+        tvs = new PairedTvs(new File(folder.getRoot(), "tvs"), new MemoryVault());
+        tv = new PairedTv("tv", "android", "Sala", "127.0.0.1", null, Map.of());
+        tvs.put(tv);
+        adb = adbd.client(new Dialer(new NoNetwork(), InetAddress::isLoopbackAddress), tvs, limits, now::get);
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        adbd.close();
+    }
+
+    private static final class NoNetwork implements NetworkAccess {
+
+        @Override
+        public LocalNetwork current() {
+            return null;
+        }
+
+        @Override
+        public void bind(Socket socket) {}
+
+        @Override
+        public void bind(DatagramSocket socket) {}
+    }
+
+    private static String code(ThrowingRunnable work) {
+        return assertThrows(TvError.class, work).code;
+    }
+
+    private static TvQuestion question() {
+        return new TvQuestion(() -> {});
+    }
+
+    private void ask() throws TvError {
+        adb.ask(tv, question(), () -> true);
+    }
+
+    private boolean allowed() throws TvError {
+        return AdbTvs.allowed(tvs.get("tv"));
+    }
+
+    // --- the permission -------------------------------------------------------------------------
+
+    @Test
+    public void aKeyTheTvKnowsIsAcceptedByItsSignature() throws Exception {
+        adbd.keys.add(SoftwareKey.get().publicKey().getModulus());
+        ask();
+        assertTrue(allowed());
+        assertEquals(0, adbd.notices.get());
+    }
+
+    @Test
+    public void anUnknownKeyIsAcceptedAfterThePersonAllowsIt() throws Exception {
+        int[] shown = new int[1];
+        adb.ask(tv, new TvQuestion(() -> shown[0]++), () -> true);
+        assertEquals(1, shown[0]);
+        assertEquals(1, adbd.notices.get());
+        assertEquals("a new connection proves that the TV kept the key", 2, adbd.connections.get());
+        assertTrue(allowed());
+    }
+
+    @Test
+    public void aPermissionForOneTimeIsNotKept() {
+        adbd.person = FakeAdbd.Person.ALLOWS_ONCE;
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(this::ask));
+        assertEquals(1, adbd.notices.get());
+    }
+
+    @Test
+    public void aKeyRefusedTwiceIsNotOfferedAgain() throws Exception {
+        adbd.person = FakeAdbd.Person.REFUSES;
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(this::ask));
+        assertEquals(1, adbd.notices.get());
+        assertEquals(1, adbd.connections.get());
+        assertFalse(allowed());
+    }
+
+    @Test
+    public void nothingConnectsBeforeThePersonAsks() {
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.apps(tv)));
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.launch(tv, "com.example.app")));
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.openSettings(tv, "WIFI")));
+        assertEquals(0, adbd.connections.get());
+    }
+
+    @Test
+    public void aTvThatForgotTheKeyIsLeftAloneUntilTheNextRequest() throws Exception {
+        ask();
+        adbd.keys.clear();
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.apps(tv)));
+        int before = adbd.connections.get();
+        assertFalse(allowed());
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(() -> adb.apps(tv)));
+        assertEquals(before, adbd.connections.get());
+        assertEquals("only the request of the person shows the notice", 1, adbd.notices.get());
+    }
+
+    @Test
+    public void aNoticeNobodyAnswersEnds() {
+        limits.adbAllowMs = 300;
+        adbd.person = FakeAdbd.Person.IGNORES;
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(this::ask));
+    }
+
+    @Test
+    public void leavingThePageEndsTheRequest() throws Exception {
+        adbd.person = FakeAdbd.Person.IGNORES;
+        CompletableFuture<Void> shown = new CompletableFuture<>();
+        TvQuestion question = new TvQuestion(() -> shown.complete(null));
+        CompletableFuture<String> answer = CompletableFuture.supplyAsync(() ->
+            code(() -> adb.ask(tv, question, () -> true))
+        );
+        shown.get(5, TimeUnit.SECONDS);
+        question.cancel();
+        assertEquals(TvError.CANCELLED, answer.get(5, TimeUnit.SECONDS));
+        assertEquals("a request given up before it starts shows nothing", TvError.CANCELLED, code(() ->
+            adb.ask(tv, question, () -> true)
+        ));
+        assertEquals(1, adbd.connections.get());
+    }
+
+    @Test
+    public void thePermissionIsTiedToTheOpenRemoteSession() throws Exception {
+        assertEquals(TvError.UNREACHABLE, code(() -> adb.ask(tv, question(), () -> false)));
+        assertEquals(0, adbd.connections.get());
+        boolean[] open = { true };
+        adbd.effects.put(FakeAdbd.SERIAL_COMMAND, () -> open[0] = false);
+        assertEquals(TvError.UNREACHABLE, code(() -> adb.ask(tv, question(), () -> open[0])));
+        assertFalse(allowed());
+    }
+
+    @Test
+    public void aTvWithoutASerialCannotBeRecognized() throws Exception {
+        adbd.answers.put(FakeAdbd.SERIAL_COMMAND, "\n");
+        assertEquals(TvError.UNSUPPORTED, code(this::ask));
+        assertFalse(allowed());
+    }
+
+    @Test
+    public void aTvForgottenDuringTheRequestDoesNotComeBack() throws Exception {
+        adbd.effects.put(FakeAdbd.SERIAL_COMMAND, () -> {
+            try {
+                tvs.remove("tv");
+            } catch (TvError e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        assertEquals(TvError.UNKNOWN_TV, code(this::ask));
+        assertNull(tvs.get("tv"));
+    }
+
+    @Test
+    public void learnsTheHardwareAddressOfTheInterfaceOfThisAddress() throws Exception {
+        adbd.answers.put(
+            "ip addr",
+            """
+            2: eth0: <BROADCAST> mtu 1500
+                link/ether 02:00:5e:00:00:01 brd ff:ff:ff:ff:ff:ff
+                inet 127.0.0.11/8 scope global eth0
+            3: wlan0: <BROADCAST> mtu 1500
+                link/ether 02:00:5e:00:00:02 brd ff:ff:ff:ff:ff:ff
+                inet 127.0.0.1/8 brd 127.255.255.255 scope global wlan0
+            """
+        );
+        ask();
+        assertEquals("02:00:5e:00:00:02", tvs.get("tv").mac());
+    }
+
+    // --- another device ---------------------------------------------------------------------------
+
+    @Test
+    public void anotherSerialAtTheAddressRunsNothing() throws Exception {
+        ask();
+        adbd.answers.put(FakeAdbd.SERIAL_COMMAND, "OTHER00001\n");
+        adbd.commands.clear();
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.apps(tv)));
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.launch(tv, "com.example.app")));
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.openSettings(tv, "WIFI")));
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.volume(tv)));
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.restartRemote(tv)));
+        assertEquals(List.of(), adbd.ran());
+    }
+
+    // --- apps -------------------------------------------------------------------------------------
+
+    @Test
+    public void listsTheAppsWithTheirNamesTheOwnOnesFirst() throws Exception {
+        ask();
+        adbd.piece = 7;
+        adbd.answers.put(
+            LEANBACK,
+            "Init wrapper sys mutex successful\r\n3 activities found:\r\n  priority=0\r\n" +
+            "com.netflix.ninja/.MainActivity\r\ncom.example.caf\u00e9/.Main\r\ncom.tcl.factory/.Main\r\n" +
+            "com.example.meu_app/com.example.Main$Inner\r\ncom.netflix.ninja/.Other\r\n"
+        );
+        adbd.answers.put("pm list packages -3", "package:com.example.meu_app\r\n");
+        assertEquals(
+            List.of(new TvApp("com.example.meu_app", "Meu App"), new TvApp("com.netflix.ninja", "Netflix")),
+            adb.apps(tv)
+        );
+    }
+
+    @Test
+    public void aTvWithoutTvAppsListsTheOthers() throws Exception {
+        ask();
+        adbd.answers.put(LEANBACK, "No activities found\n");
+        adbd.answers.put(LAUNCHER, "org.videolan.vlc/.Start\n");
+        assertEquals(List.of(new TvApp("org.videolan.vlc", "VLC")), adb.apps(tv));
+    }
+
+    @Test
+    public void opensAnAppByItsOwnActivity() throws Exception {
+        ask();
+        adbd.answers.put(LEANBACK, "com.example.app/.Main$Tv\n");
+        adbd.answers.put("am start -n 'com.example.app/.Main$Tv'", "Starting: Intent { }\n");
+        adb.launch(tv, "com.example.app");
+        adbd.commands.clear();
+        adb.launch(tv, "com.example.app");
+        assertEquals("the activity is remembered", List.of("am start -n 'com.example.app/.Main$Tv'"), adbd.ran());
+    }
+
+    @Test
+    public void opensAnAppByTheDefaultLauncherWhenItsActivityFails() throws Exception {
+        ask();
+        String monkey = "monkey -p 'com.example.app' -c android.intent.category.LAUNCHER 1";
+        adbd.answers.put(LEANBACK, "com.example.app/.Main;reboot\ncom.example.other/.Main\n");
+        adbd.answers.put(monkey, "Events injected: 1\n");
+        adb.launch(tv, "com.example.app");
+        assertEquals(monkey, adbd.ran().get(adbd.ran().size() - 1));
+        assertFalse(adbd.ran().toString().contains("reboot"));
+        adbd.answers.put(LEANBACK, "com.example.app/.Main\n");
+        adbd.answers.put("am start -n 'com.example.app/.Main'", "Starting: Intent\nError type 3\n");
+        adbd.answers.put(monkey, "** No activities found to run, monkey aborted.\n");
+        assertEquals(TvError.FAILED, code(() -> adb.launch(tv, "com.example.app")));
+    }
+
+    @Test
+    public void aNameThatIsNotAPackageIsRefusedBeforeTheConnection() throws Exception {
+        ask();
+        int before = adbd.connections.get();
+        for (String name : new String[] {
+            "", "app", "com.example.app;reboot", "com.example.$(id)", "com.example.`id`", "com.example.app'", "com.example.\"app\"",
+            "com.example.app\nreboot", "com.example.app\n", "com.example app", "com.example.app/.Main", "../com.example", "com..app",
+            "com.example." + "a".repeat(255),
+        }) {
+            assertFalse(name, AdbText.isPackage(name));
+            assertEquals(name, TvError.INVALID, code(() -> adb.launch(tv, name)));
+        }
+        assertEquals(TvError.INVALID, code(() -> adb.launch(tv, null)));
+        assertEquals(TvError.INVALID, code(() -> adb.openSettings(tv, "WIFI; reboot")));
+        assertEquals(before, adbd.connections.get());
+    }
+
+    @Test
+    public void opensOnlyTheSettingsOfTheList() throws Exception {
+        ask();
+        adbd.answers.put("am start -a android.settings.WIFI_SETTINGS", "Starting: Intent\n");
+        adb.openSettings(tv, "WIFI");
+        assertEquals(TvError.FAILED, code(() -> adb.openSettings(tv, "SETTINGS")));
+    }
+
+    // --- volume -----------------------------------------------------------------------------------
+
+    @Test
+    public void readsTheVolumeByTheFirstCommandThatTellsIt() throws Exception {
+        ask();
+        adbd.answers.put(VOLUME, "[V] volume is 7 in range [0..15]\n");
+        assertEquals(Integer.valueOf(47), adb.volume(tv));
+        adbd.answers.put(VOLUME, "Error: unknown command\n");
+        adbd.answers.put(
+            "dumpsys audio",
+            """
+            - STREAM_VOICE_CALL:
+               Min: 1
+               Max: 5
+               Current: 2 (speaker): 1
+            - STREAM_MUSIC:
+               Muted: false
+               Min: 0
+               Max: 100
+               Current: 2 (speaker): 8, 400 (hdmi_arc): 31, 40000000 (default): 11
+               Devices: hdmi_arc
+            - STREAM_ALARM:
+               Max: 7
+            """
+        );
+        assertEquals(Integer.valueOf(31), adb.volume(tv));
+        adbd.answers.put("dumpsys audio", "nothing here");
+        assertNull(adb.volume(tv));
+    }
+
+    /** The largest output the app reads, made of what makes a pattern try again from every character. */
+    @Test(timeout = 5_000)
+    public void aLongVolumeOutputIsReadInTime() {
+        String fields = "- STREAM_MUSIC:\nMin: 0\nMax: 10\n";
+        int size = limits.adbOutputMax;
+        assertNull(AdbText.musicVolume(fields + "Current: " + "0".repeat(size)));
+        assertNull(AdbText.musicVolume(fields + "Current: " + "0((".repeat(size / 3)));
+        assertEquals(
+            Integer.valueOf(30),
+            AdbText.musicVolume(fields + "Current: 2 (speaker): 3\nDevices: a" + " ".repeat(size) + "b")
+        );
+        assertEquals(Integer.valueOf(30), AdbText.musicVolume(fields + "Current: 2 (speaker): 3" + "\n".repeat(size)));
+    }
+
+    // --- a TV that does not behave ------------------------------------------------------------------
+
+    @Test
+    public void anOutputTooLongIsGivenUp() throws Exception {
+        ask();
+        limits.adbOutputMax = 1_000;
+        adbd.answers.put(LEANBACK, "com.example.app/.Main\n".repeat(100));
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.apps(tv)));
+    }
+
+    @Test
+    public void anOutputThatNeverEndsIsGivenUp() throws Exception {
+        ask();
+        limits.adbCommandMs = 300;
+        limits.adbOutputMax = Integer.MAX_VALUE;
+        adbd.answers.put(LEANBACK, "x");
+        adbd.endless = LEANBACK;
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.apps(tv)));
+    }
+
+    @Test
+    public void aCommandThatSaysNothingIsGivenUpAndIsUncertainWhenItActs() throws Exception {
+        ask();
+        limits.adbCommandMs = 300;
+        adbd.mute = LEANBACK;
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.apps(tv)));
+        adbd.mute = "am start -a android.settings.SETTINGS";
+        assertEquals(TvError.UNCERTAIN, code(() -> adb.openSettings(tv, "SETTINGS")));
+    }
+
+    @Test
+    public void aConnectionLostInTheMiddleIsAFailureAndTheNextOneWorks() throws Exception {
+        ask();
+        adbd.piece = 10;
+        adbd.answers.put(LEANBACK, "com.example.app/.Main\n");
+        adbd.cut = LEANBACK;
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.apps(tv)));
+        assertTrue(allowed());
+        adbd.cut = null;
+        assertEquals(1, adb.apps(tv).size());
+    }
+
+    @Test
+    public void aTvWithoutTheDebuggingPortIsUnreachable() throws Exception {
+        adbd.close();
+        assertEquals(TvError.ADB_UNREACHABLE, code(this::ask));
+    }
+
+    @Test
+    public void anAddressOutsideTheRuleIsNeverCalled() {
+        PairedTv outside = new PairedTv("tv", "android", "Sala", "192.168.40.50", null, Map.of());
+        assertEquals(TvError.ADB_UNREACHABLE, code(() -> adb.ask(outside, question(), () -> true)));
+    }
+
+    // --- the remote service -------------------------------------------------------------------------
+
+    private static final List<String> RESTART = List.of(
+        "dumpsys deviceidle whitelist +com.google.android.tv.remote.service",
+        "cmd appops set com.google.android.tv.remote.service RUN_ANY_IN_BACKGROUND allow",
+        "am set-standby-bucket com.google.android.tv.remote.service active",
+        "am start-foreground-service -a com.android.athome.START_SERVICE " +
+        "-n com.google.android.tv.remote.service/.RemoteService"
+    );
+
+    @Test
+    public void restartsTheServiceOnlyWithThePermission() throws Exception {
+        assertFalse(adb.restartRemote(tv));
+        assertEquals(0, adbd.connections.get());
+        ask();
+        adbd.commands.clear();
+        assertTrue(adb.restartRemote(tv));
+        assertEquals(RESTART, adbd.ran());
+    }
+
+    @Test
+    public void restsLongerAfterEachRestartThatDidNotHelp() throws Exception {
+        ask();
+        for (long rest : new long[] { 60_000, 120_000, 300_000, 600_000, 600_000 }) {
+            assertTrue(adb.restartRemote(tv));
+            now.addAndGet(rest - 1);
+            assertFalse("still resting", adb.restartRemote(tv));
+            now.incrementAndGet();
+        }
+    }
+
+    @Test
+    public void aRestartThatWorkedRestsTheShortestTime() throws Exception {
+        ask();
+        assertTrue(adb.restartRemote(tv));
+        now.addAndGet(60_000);
+        assertTrue(adb.restartRemote(tv));
+        adb.remoteOpened(tv);
+        assertFalse(adb.restartRemote(tv));
+        now.addAndGet(60_000);
+        assertTrue(adb.restartRemote(tv));
+        now.addAndGet(60_000);
+        assertTrue(adb.restartRemote(tv));
+    }
+}

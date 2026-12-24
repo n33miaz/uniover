@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /** The TVs that accepted this phone, encrypted on disk. */
 public final class PairedTvs {
@@ -36,6 +37,16 @@ public final class PairedTvs {
     public synchronized void put(PairedTv tv) throws TvError {
         loaded().put(tv.id(), tv);
         save();
+    }
+
+    /** Changes a TV that is still in the list. {@code false} when it left. */
+    public synchronized boolean change(String id, UnaryOperator<PairedTv> change) throws TvError {
+        PairedTv tv = get(id);
+        if (tv == null) {
+            return false;
+        }
+        put(change.apply(tv));
+        return true;
     }
 
     public synchronized void remove(String id) throws TvError {

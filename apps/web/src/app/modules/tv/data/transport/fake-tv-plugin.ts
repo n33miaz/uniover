@@ -31,7 +31,7 @@ export function createFakeTvPlugin(
   const answer = <T>(value: T) => vi.fn<(options: never) => Promise<T>>().mockResolvedValue(value);
   const plugin = {
     info: vi.fn().mockResolvedValue({
-      version: 1,
+      version: 2,
       needsPermission: false,
       families: [{ id: 'android', features }],
     }),
@@ -50,6 +50,8 @@ export function createFakeTvPlugin(
     launch: answer({}),
     apps: answer({ apps: [{ id: 'com.example.app', name: 'Exemplo' }] }),
     openSettings: answer({}),
+    allowAdb: answer({}),
+    cancelAdb: answer(undefined),
     powerOff: answer({ outcome: 'off' }),
     forget: vi.fn(async ({ id }: { id: string }) => {
       tvs.splice(0, tvs.length, ...tvs.filter((tv) => tv.id !== id));

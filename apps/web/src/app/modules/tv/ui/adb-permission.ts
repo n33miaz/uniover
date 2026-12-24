@@ -1,4 +1,5 @@
 import { Component, DestroyRef, computed, effect, inject, untracked } from '@angular/core';
+import { TvAccess } from '../data/tv-access';
 import { TvAdbPermission } from '../data/tv-adb-permission';
 import { NoticeClaim, TvNoticeBoard } from '../data/tv-notice-board';
 import {
@@ -19,7 +20,8 @@ import { TvNoticeLine } from '../tv-page.notice';
  * automático que a abriu. O "x" ("Agora não") cala o aviso por um dia. Nada disso bloqueia o controle nem rouba o foco.
  *
  * Só a dúvida "é a mesma TV?" precisa de uma escolha, e continua uma folha própria (também sem bloquear). A lógica toda é de
- * `TvAdbPermission`; o que o agente conta no estado entra aqui, porque só este controle recebe o fluxo da TV. Numa tela que
+ * `TvAdbPermission`; o que o agente e o celular contam no estado entra aqui, porque só este controle recebe o fluxo da TV.
+ * Quando o celular leva a TV e ela ainda não o aceitou, o mesmo aviso oferece o pedido, com ou sem computador. Numa tela que
  * não desenha a linha de aviso (TV Livre), este componente a desenha.
  */
 @Component({
@@ -31,6 +33,7 @@ import { TvNoticeLine } from '../tv-page.notice';
 export class AdbPermissionNotice {
   protected readonly permission = inject(TvAdbPermission);
   private readonly store = inject(TvStore);
+  private readonly access = inject(TvAccess);
   protected readonly board = inject(TvNoticeBoard);
   protected readonly doneText = adbDoneDetail();
   /** A pergunta sobre a mesma TV está aberta e é a vez dela. */
@@ -83,7 +86,7 @@ export class AdbPermissionNotice {
             level: 'info',
             label: noticeLabel('accept'),
             detail: adbClearedDetail(),
-            button: { text: noticeButton('ask'), run: () => this.askAfterCleared() },
+            button: { text: noticeButton('ask'), run: () => void this.permission.askNow() },
           }
         : null,
     );
@@ -93,7 +96,20 @@ export class AdbPermissionNotice {
       const live = this.store.link() === 'ok' && state?.agentOnline === true;
       const value = live ? (state?.adbPermission ?? null) : null;
       const reason = live ? (state?.adbPermissionReason ?? null) : null;
-      untracked(() => this.permission.observe(value, reason));
+      const phone = this.permission.phone();
+      const offers = phone === 'missing' && this.access.launch();
+      untracked(() => {
+        if (this.permission.heldByPhone(phone)) return;
+        // A folha aberta é a do celular: a TV já ter aceitado o computador não a fecha.
+        const keep = offers && value === 'granted' && this.permission.sheetOpen();
+        if (!keep) this.permission.observe(live ? value : phone, reason);
+        if (offers) this.permission.offer();
+      });
+    });
+    // Uma TV só deste celular conta os apps dela assim que o aceita, e a cada abertura da tela.
+    effect(() => {
+      if (!this.permission.phoneLists() || this.permission.needs()) return;
+      untracked(() => void this.store.refreshShortcuts({ quiet: true, quietIntervalMs: 0 }));
     });
     // Sem tela que a hospede, a falta de permissão vira só o erro curto (nada aparece sozinho em outra tela).
     this.permission.attach();
@@ -104,10 +120,5 @@ export class AdbPermissionNotice {
       document.removeEventListener('close', onClose, true);
       this.permission.detach();
     });
-  }
-  /** O pedido abre com o resultado à vista: sem isso uma falha dele passaria em silêncio. */
-  private askAfterCleared(): void {
-    this.permission.sheetOpen.set(true);
-    void this.permission.ask();
   }
 }

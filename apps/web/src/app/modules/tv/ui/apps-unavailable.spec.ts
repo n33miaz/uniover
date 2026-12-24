@@ -1,5 +1,7 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
+import { TvAdbPermission } from '../data/tv-adb-permission';
 import { TvStore } from '../data/tv-store';
 import type { TvState } from '../data/tv-types';
 import { FakeTvStore, createFakeTvStore, makeShortcut, makeTv } from '../tv-test-kit';
@@ -106,5 +108,26 @@ describe('AppsUnavailable', () => {
     mount(['module:tv', 'tv:edit-shortcuts']);
     expect(fix()).toBeNull();
     expect(text()).toContain('Peça a quem cuida da TV');
+  });
+
+  it('asks by the phone when it carries the TV, and waits for the TV without a button', async () => {
+    mount();
+    const permission = TestBed.inject(TvAdbPermission);
+    const phone = signal<'missing' | 'pending'>('missing');
+    Object.defineProperty(permission, 'phone', { value: phone });
+    const ask = vi.spyOn(permission, 'askNow').mockResolvedValue(undefined);
+    fixture.destroy();
+    fixture = TestBed.createComponent(AppsUnavailable);
+    fixture.detectChanges();
+    root = fixture.nativeElement;
+    expect(text()).toContain('A TV ainda não liberou o UniOver');
+    fix()!.click();
+    await fixture.whenStable();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(store.refreshShortcuts).not.toHaveBeenCalled();
+    phone.set('pending');
+    fixture.detectChanges();
+    expect(text()).toContain('Sempre permitir');
+    expect(fix()).toBeNull();
   });
 });

@@ -12,6 +12,13 @@ const FEATURES: Readonly<Record<TvCommandKind, string>> = {
   'power-off': 'powerOff',
 };
 
+/** The refusals of an app id that prove that the TV opened nothing. */
+const OPEN_BY_LINK: ReadonlySet<string> = new Set([
+  'adb_unauthorized',
+  'adb_unreachable',
+  'invalid',
+]);
+
 /** The app talks to the TV on the same network. */
 @Injectable({ providedIn: 'root' })
 export class NativeCarrier implements TvCarrier {
@@ -51,11 +58,14 @@ export class NativeCarrier implements TvCarrier {
         return null;
       case 'launch': {
         const app = command.package ?? command.id;
-        await plugin.launch(
-          tv.features.includes('apps')
-            ? { id, app }
-            : { id, link: `market://launch?id=${encodeURIComponent(app)}` },
-        );
+        const link = `market://launch?id=${encodeURIComponent(app)}`;
+        try {
+          await plugin.launch(tv.features.includes('apps') ? { id, app } : { id, link });
+        } catch (error) {
+          // The debugging port did not open it: by link, as in a TV that did not accept this phone.
+          if (tv.status.adb !== 'granted' || !OPEN_BY_LINK.has(phoneErrorCode(error))) throw error;
+          await plugin.launch({ id, link });
+        }
         return null;
       }
       case 'settings':

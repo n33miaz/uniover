@@ -1,5 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
+import { TvAdbPermission } from '../data/tv-adb-permission';
 import { AppsAvailability, appsAvailability } from '../data/tv-apps-availability';
 import { TvStore } from '../data/tv-store';
 
@@ -21,6 +22,7 @@ type Fix = 'ask-permission' | 'accepted' | 'search' | 'wake' | 'recheck';
 export class AppsUnavailable {
   private readonly store = inject(TvStore);
   private readonly access = inject(TvAccess);
+  private readonly permission = inject(TvAdbPermission);
 
   readonly compact = input(false);
 
@@ -31,6 +33,7 @@ export class AppsUnavailable {
       shortcuts: this.store.shortcuts(),
       state: this.store.state(),
       tv: this.store.selectedTv(),
+      phone: this.permission.phone(),
     }),
   );
 
@@ -64,7 +67,8 @@ export class AppsUnavailable {
       case 'adb-permission':
         return launch ? 'ask-permission' : null;
       case 'adb-pending':
-        return launch ? 'accepted' : null;
+        // O celular vê o aceite sozinho: não há o que conferir.
+        return launch && this.permission.phone() !== 'pending' ? 'accepted' : null;
       case 'tv-off':
         return this.access.control() ? 'wake' : null;
       case 'empty':
@@ -90,6 +94,7 @@ export class AppsUnavailable {
     this.busy.set(true);
     try {
       if (fix === 'wake') await this.store.wake();
+      else if (fix === 'ask-permission' && this.permission.phone()) await this.permission.askNow();
       else if (fix === 'recheck') await this.store.refresh();
       else await this.store.refreshShortcuts();
     } finally {

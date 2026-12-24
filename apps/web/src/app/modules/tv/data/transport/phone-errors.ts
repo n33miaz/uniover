@@ -15,6 +15,8 @@ const NOTHING_SENT: ReadonlySet<string> = new Set([
   'permission',
   'unsupported',
   'unknown_tv',
+  'adb_unauthorized',
+  'adb_unreachable',
 ]);
 
 export function nothingSent(code: string): boolean {
@@ -41,7 +43,9 @@ export function phoneCommandFailure(code: string): HttpErrorResponse {
     case 'invalid':
       return refused('unsupported');
     case 'failed':
-      return refused('failed');
+    case 'adb_unauthorized':
+    case 'adb_unreachable':
+      return refused(code);
     default:
       return refused(nothingSent(code) ? 'TV_UNREACHABLE' : 'failed');
   }

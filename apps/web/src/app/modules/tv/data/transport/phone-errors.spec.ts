@@ -29,6 +29,8 @@ const COMMAND_CODES: readonly [string, number, string | undefined, boolean][] = 
   ['unreachable', 502, 'TV_UNREACHABLE', true],
   ['not_paired', 502, 'TV_UNREACHABLE', true],
   ['unsupported', 502, 'unsupported', true],
+  ['adb_unauthorized', 502, 'adb_unauthorized', true],
+  ['adb_unreachable', 502, 'adb_unreachable', true],
   ['invalid', 502, 'unsupported', false],
   ['rate_limited', 429, undefined, false],
   ['busy', 429, undefined, false],

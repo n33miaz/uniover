@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -45,7 +46,8 @@ final class FakeAndroidTv implements AutoCloseable {
     /** The pause after each byte of a pairing answer; 0 sends it whole. */
     volatile long byteGapMs;
     private final SSLServerSocket pairing;
-    private final SSLServerSocket remote;
+    private SSLServerSocket remote;
+    private Socket reserved = new Socket();
 
     FakeAndroidTv() throws Exception {
         this("atvremote/test/test/TV de Teste/02:00:5E:10:20:30");
@@ -53,8 +55,8 @@ final class FakeAndroidTv implements AutoCloseable {
 
     FakeAndroidTv(String commonName) throws Exception {
         identity = newIdentity(commonName);
-        pairing = listen(false);
-        remote = listen(true);
+        pairing = listen(false, 0);
+        remote = listen(true, 0);
         serve(pairing, this::pair);
         serve(remote, this::remote);
     }
@@ -70,7 +72,7 @@ final class FakeAndroidTv implements AutoCloseable {
         return new Ports(remote.getLocalPort(), pairing.getLocalPort());
     }
 
-    private SSLServerSocket listen(boolean onlyPaired) throws Exception {
+    private SSLServerSocket listen(boolean onlyPaired, int port) throws Exception {
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(
             new KeyManager[] { identity.keyManager() },
@@ -98,7 +100,7 @@ final class FakeAndroidTv implements AutoCloseable {
         );
         SSLServerSocket server = (SSLServerSocket) context
             .getServerSocketFactory()
-            .createServerSocket(0, 10, InetAddress.getLoopbackAddress());
+            .createServerSocket(port, 10, InetAddress.getLoopbackAddress());
         server.setNeedClientAuth(true);
         return server;
     }
@@ -220,6 +222,38 @@ final class FakeAndroidTv implements AutoCloseable {
         }
     }
 
+    /** The TV goes on and its remote service stops: the remote port refuses connections. */
+    void stopService() throws IOException {
+        reserved = new Socket();
+        remote.close();
+        for (SSLSocket session : sessions) {
+            session.close();
+        }
+        sessions.clear();
+        // Java closes the port only after the thread that waits for a connection leaves it.
+        for (int i = 0; i < 200; i++) {
+            try (Socket probe = new Socket(InetAddress.getLoopbackAddress(), remote.getLocalPort())) {
+                pause(10);
+            } catch (IOException e) {
+                // Bound and not listening, the port stays closed and no other program takes it.
+                reserved.setReuseAddress(true);
+                reserved.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), remote.getLocalPort()));
+                return;
+            }
+        }
+        throw new IOException("the port is still open");
+    }
+
+    void startService() {
+        try {
+            reserved.close();
+            remote = listen(true, remote.getLocalPort());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        serve(remote, this::remote);
+    }
+
     /** Pushes raw bytes to the newest session. */
     void push(String hex) throws IOException {
         newest().getOutputStream().write(ProtoTest.bytes(hex));
@@ -246,6 +280,7 @@ final class FakeAndroidTv implements AutoCloseable {
     public void close() throws IOException {
         pairing.close();
         remote.close();
+        reserved.close();
         for (SSLSocket socket : sessions) {
             socket.close();
         }
