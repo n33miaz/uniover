@@ -157,8 +157,31 @@ export interface UniOverWakePlugin {
   wake(options: { id: string }): Promise<unknown>;
 }
 
+/** A file on its way to the share sheet. */
+export interface UniOverPhoneFile {
+  readonly name: string;
+  readonly mimeType: string;
+  readonly base64: string;
+}
+
+/** Functions of the phone that a WebView does not give. Every method rejects with a closed `code`. */
+export interface UniOverPhonePlugin {
+  /** Resolves when the person chose where to send it; `cancelled` when they closed the sheet. */
+  share(options: {
+    title?: string;
+    text?: string;
+    url?: string;
+    files: readonly UniOverPhoneFile[];
+  }): Promise<unknown>;
+  /** The app also ends it when another page loads and when it leaves the screen. */
+  keepScreenOn(options: { enabled: boolean }): Promise<unknown>;
+  /** Once per tap, right after it. */
+  readText(): Promise<{ readonly value: string }>;
+}
+
 interface CapacitorGlobal {
   readonly Plugins?: {
+    readonly UniOverPhone?: UniOverPhonePlugin;
     readonly UniOverWake?: UniOverWakePlugin;
     readonly UniOverTv?: UniOverTvPlugin;
     readonly UniOverFiles?: UniOverFilesPlugin;
@@ -191,4 +214,10 @@ export function readUniOverTv(win: Window): UniOverTvPlugin | null {
 export function readUniOverWake(win: Window): UniOverWakePlugin | null {
   const plugin = plugins(win)?.UniOverWake;
   return typeof plugin?.wake === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not complete the functions of the phone. */
+export function readUniOverPhone(win: Window): UniOverPhonePlugin | null {
+  const plugin = plugins(win)?.UniOverPhone;
+  return typeof plugin?.share === 'function' ? plugin : null;
 }
