@@ -17,15 +17,20 @@ import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvLink.Direction;
 import br.uniover.app.tv.core.TvPairing;
 import br.uniover.app.tv.core.TvState;
+import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -312,6 +317,25 @@ public class RokuFamilyTest {
         assertFalse(link.isOpen());
         assertEquals(TvError.UNREACHABLE, code(() -> link.key("UP", Direction.SHORT)));
         assertEquals(List.of("closed"), listener.closed);
+    }
+
+    /** Without the wait, a device that left could still answer the next command. */
+    @Test
+    public void aClosedFakeNoLongerWaitsForConnections() throws Exception {
+        AtomicBoolean left = new AtomicBoolean();
+        ServerSocket slow = new ServerSocket(0, 50, InetAddress.getLoopbackAddress()) {
+            @Override
+            public Socket accept() throws IOException {
+                try {
+                    return super.accept();
+                } finally {
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200));
+                    left.set(true);
+                }
+            }
+        };
+        new FakeRoku(slow).close();
+        assertTrue(left.get());
     }
 
     // --- text ---------------------------------------------------------------------------------------
