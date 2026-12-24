@@ -21,7 +21,6 @@ from uniover_agent.ports.remote_care import UpdateStatus, UpdateStatusSource
 
 _log = logging.getLogger(__name__)
 
-UPDATE_STATUS_TYPE: Final = "agent.update.status.v1"
 OUTCOMES: Final = frozenset(
     {"not_checked", "updating", "updated", "up_to_date", "failed", "blocked", "rolled_back"}
 )

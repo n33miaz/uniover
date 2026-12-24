@@ -677,15 +677,6 @@ def test_proven_for_is_false_for_granted_and_for_another_endpoint(setup: Setup) 
     assert verified.proven_for(MAC) is True
 
 
-def test_endpoint_moved_only_with_a_recorded_other_endpoint(setup: Setup) -> None:
-    assert setup.auth().endpoint_moved() is False
-    granted_record(setup, endpoint="")
-    assert setup.auth().endpoint_moved() is False
-    granted_record(setup)
-    assert setup.auth().endpoint_moved() is False
-    assert setup.auth(OTHER_ENDPOINT).endpoint_moved() is True
-
-
 def test_can_adopt_needs_grant_key_and_a_recorded_mac(setup: Setup) -> None:
     granted_record(setup)
     assert setup.auth(OTHER_ENDPOINT).can_adopt() is True

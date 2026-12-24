@@ -42,9 +42,7 @@ PC_POWER_OUTCOME_FEATURE: Final = "pc.power.outcome.v1"
 PC_POWER_OUTCOME_ACK_FEATURE: Final = "pc.power.outcome.ack.v1"
 # A confirmação que a API manda (sem resposta).
 PC_POWER_OUTCOME_ACK_TYPE: Final = "pc.power.outcome.ack.v1"
-OUTCOME_REFUSED: Final = "refused"
 OUTCOME_LOST: Final = "lost"
-OUTCOME_CANCELLED: Final = "cancelled"
 KEEP_SECONDS: Final = 10 * 60.0
 # Com a confirmação, o desfecho espera por ela até um dia (o agente pode ficar sem a API horas).
 ACKED_KEEP_SECONDS: Final = 24 * 60 * 60.0

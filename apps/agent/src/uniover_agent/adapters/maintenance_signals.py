@@ -65,7 +65,6 @@ class RuntimeFlagSignals:
 # vazio, pela metade, de formato desconhecido ou velho é ignorado (e registrado uma vez). O
 # supervisor apaga o arquivo no fim da passagem e ao subir; o agente apaga o que sobrou ao iniciar.
 HANDOVER_EXIT_FILE: Final = "handover-exit"
-HANDOVER_EXIT_PREFIX: Final = "handover-exit:"
 _EXIT_PATTERN: Final = re.compile(r"handover-exit:([0-9a-f]{32})")
 
 

@@ -25,7 +25,6 @@ class Dialog:
     foreground: bool = False
 
 
-ShowDialog = Callable[[Dialog, str], int]
 WindowCloser = Callable[[str], bool]
 
 

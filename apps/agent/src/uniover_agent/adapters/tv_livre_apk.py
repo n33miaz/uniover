@@ -26,7 +26,6 @@ from uniover_agent.ports.tv_livre import LauncherApk, LauncherApkError
 
 _log = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL: Final = "https://github.com/n33miaz/uniover/releases/latest/download"
 APK_NAME: Final = "uniover-launcher.apk"
 # O APK de release tem dezenas de KB; o teto só existe para não encher o disco com lixo.
 MAX_APK_BYTES: Final = 5 * 1024 * 1024

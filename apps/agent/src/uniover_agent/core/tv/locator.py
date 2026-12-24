@@ -230,13 +230,6 @@ class TvLocator:
             schedule.last_search = None
         self._at_same_place = False
 
-    async def is_at(self, host: str) -> bool:
-        """A TV certa responde neste endereço? (Outro aparelho no mesmo IP não conta.)"""
-        identity = await self._identify(host)
-        if identity is None:
-            return False
-        return not self.known.can_identify or self.known.matches(identity)
-
     async def find(self, current_host: str) -> Located | None:
         """Procura a TV; devolve onde ela está agora, ou `None` (não achou, ou não mudou).
 
