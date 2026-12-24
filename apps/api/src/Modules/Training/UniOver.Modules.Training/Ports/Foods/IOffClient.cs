@@ -17,8 +17,6 @@ public interface IOffClient
     Task<OffFoodData?> LookupAsync(string barcode, CancellationToken cancellationToken);
 }
 
-public enum OffRateDecision { Allowed, Limited }
-
 /// <summary>Budget por processo: mantém margem sob os limites publicados pelo OFF (10 buscas/15 leituras por minuto).</summary>
 public sealed class OffRateLimiter(TimeProvider time)
 {

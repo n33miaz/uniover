@@ -73,9 +73,6 @@ public static class AccessPermissions
 
     private static readonly FrozenSet<string> ModuleSet = Modules.ToFrozenSet(StringComparer.Ordinal);
 
-    /// <summary>O catálogo inteiro como conjunto: o que o dono tem.</summary>
-    public static IReadOnlySet<string> AllSet => KnownSet;
-
     /// <summary>Comparação exata (caixa e espaços contam): "TV:Control" não é permissão.</summary>
     public static bool IsKnown(string? permission) => permission is not null && KnownSet.Contains(permission);
 

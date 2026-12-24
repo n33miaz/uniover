@@ -19,19 +19,4 @@ public static class Equipment
     public static IReadOnlyList<string> All { get; } = [Barbell, Dumbbell, Machine, Cable, Bodyweight, Kettlebell, Band, Cardio, Other];
 
     public static bool IsValid(string? id) => id is not null && All.Contains(id, StringComparer.Ordinal);
-
-    /// <summary>Salto mínimo de carga (kg) quando o exercício não define o seu.</summary>
-    public static decimal DefaultStepKg(string equipment) => equipment switch
-    {
-        Barbell => 2.5m,
-        Dumbbell => 2m,
-        Machine => 5m,
-        Cable => 5m,
-        Bodyweight => 0m,
-        Kettlebell => 4m,
-        Band => 0m,
-        Cardio => 0m,
-        Other => 0m,
-        _ => throw new ArgumentOutOfRangeException(nameof(equipment), equipment, "Equipamento fora da taxonomia."),
-    };
 }

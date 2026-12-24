@@ -25,7 +25,7 @@ internal sealed class TvLinkedAgents(IAgentDirectory directory)
         && await directory.WasPairedByAsync(userId, currentSlug, cancellationToken);
 
     /// <summary>What <c>POST /pair</c> asks; the role makes no difference to the answer.</summary>
-    public Task<bool> CanSearchAsync(Guid userId, bool isAdministrator, string agentSlug, CancellationToken cancellationToken) =>
+    public Task<bool> CanSearchAsync(Guid userId, string agentSlug, CancellationToken cancellationToken) =>
         IsLinkedAsync(userId, agentSlug, cancellationToken);
 
     /// <summary>Only the exact administrator role counts; anything else gets the narrow rule.</summary>

@@ -49,39 +49,4 @@ public class TaxonomyTests
         Muscle.IsValid("lower back").Should().BeFalse();
         Muscle.IsValid(null).Should().BeFalse();
     }
-
-    [Theory]
-    [InlineData(Equipment.Barbell, 2.5)]
-    [InlineData(Equipment.Dumbbell, 2)]
-    [InlineData(Equipment.Machine, 5)]
-    [InlineData(Equipment.Cable, 5)]
-    [InlineData(Equipment.Bodyweight, 0)]
-    [InlineData(Equipment.Kettlebell, 4)]
-    [InlineData(Equipment.Band, 0)]
-    [InlineData(Equipment.Cardio, 0)]
-    [InlineData(Equipment.Other, 0)]
-    public void DefaultStep_FollowsTheOwnersChoice(string equipment, double expected)
-    {
-        Equipment.DefaultStepKg(equipment).Should().Be((decimal)expected);
-    }
-
-    [Fact]
-    public void EveryEquipment_HasADefaultStep()
-    {
-        foreach (var equipment in Equipment.All)
-        {
-            var act = () => Equipment.DefaultStepKg(equipment);
-
-            act.Should().NotThrow($"o equipamento '{equipment}' precisa de salto padrão");
-        }
-    }
-
-    [Fact]
-    public void DefaultStep_RejectsEquipmentOutsideTheClosedSet()
-    {
-        var act = () => Equipment.DefaultStepKg("trampolim");
-
-        act.Should().Throw<ArgumentOutOfRangeException>();
-        Equipment.IsValid("trampolim").Should().BeFalse();
-    }
 }
