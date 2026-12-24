@@ -24,58 +24,87 @@ internal static class EconomizeReasons
     public const string MembershipChanged = "membership_changed";
 }
 
-/// <summary>Quanto está livre até o salário, em centavos, como o Economize calcula. <c>FreeCents</c> nulo: não sabe.</summary>
-internal sealed record EconomizeFreeResponse(
-    bool SalaryKnown,
-    DateOnly? SalaryDate,
-    int? DaysUntilSalary,
-    long? ExpectedSalaryCents,
-    long? CommittedBeforeSalaryCents,
-    long? CommittedAfterSalaryCents,
-    long? FreeCents);
-
 /// <summary>
-/// O conselho do Economize para a ida ao mercado. Sem <c>Available</c>, <c>Reason</c> diz por quê. <c>GeneratedAt</c> é
-/// quando o Economize o calculou (a resposta pode ter até dez minutos).
+/// O conselho guardado em memória. Quem pede recebe na hora o que há (ou "buscando"); se o guardado tem mais de dez minutos,
+/// UMA busca sai em segundo plano, com o ETag da última resposta (o Economize responde 304 quando nada mudou). Não há
+/// laço nem temporizador: sem pedidos, nada é buscado e nenhum banco acorda.
 /// </summary>
-internal sealed record EconomizeAdviceResponse(
-    bool Available,
-    string? Reason,
-    DateTimeOffset? GeneratedAt,
-    string? Status,
-    DateOnly? BestDay,
-    string? BestDayWeekday,
-    EconomizeFreeResponse? Free)
+internal sealed partial class EconomizeAdviceCache(
+    IEconomizeClient client,
+    IOptions<ShoppingModuleOptions> options,
+    TimeProvider time,
+    IHostApplicationLifetime lifetime,
+    ILogger<EconomizeAdviceCache> logger)
 {
-    public static EconomizeAdviceResponse Missing(string reason) => new(false, reason, null, null, null, null, null);
+    public static readonly TimeSpan Refresh = TimeSpan.FromMinutes(10);
 
-    public static EconomizeAdviceResponse From(EconomizeAdvice advice) =>
-        new(
-            true,
-            null,
-            advice.GeneratedAt,
-            advice.Status,
-            advice.BestDay,
-            advice.BestDayWeekday,
-            advice.Free is { } free
-                ? new EconomizeFreeResponse(
-                    free.SalaryKnown,
-                    free.SalaryDate,
-                    free.DaysUntilSalary,
-                    free.ExpectedSalaryCents,
-                    free.CommittedBeforeSalaryCents,
-                    free.CommittedAfterSalaryCents,
-                    free.FreeCents)
-                : null);
-}
+    private readonly Lock _sync = new();
+    private Entry? _entry;
+    private Task? _refresh;
 
-/// <summary>
-/// A importação das compras do Economize no grupo de quem chama. <c>Imported</c>: compras novas; <c>Existing</c>: já
-/// trazidas antes; <c>Ignored</c>: abertas, de outra pessoa da casa ou ilegíveis. <c>Error</c> só quando parou antes do fim.
-/// </summary>
-internal sealed record EconomizeImportStatusResponse(bool Running, bool Finished, int Imported, int Existing, int Ignored, string? Error)
-{
-    public static readonly EconomizeImportStatusResponse Idle = new(false, false, 0, 0, 0, null);
+    public EconomizeAdviceResponse Get()
+    {
+        if (!options.Value.Economize.IsActive)
+        {
+            return EconomizeAdviceResponse.Missing(EconomizeReasons.Disabled);
+        }
+
+        lock (_sync)
+        {
+            var stale = _entry is null || time.GetUtcNow() - _entry.CheckedAt >= Refresh;
+            if (stale && (_refresh is null || _refresh.IsCompleted) && !lifetime.ApplicationStopping.IsCancellationRequested)
+            {
+                var etag = _entry?.Etag;
+                _refresh = Task.Run(() => RefreshAsync(etag, lifetime.ApplicationStopping));
+            }
+
+            return _entry?.Response ?? EconomizeAdviceResponse.Missing(EconomizeReasons.Waking);
+        }
+    }
+
+    private async Task RefreshAsync(string? etag, CancellationToken stopping)
+    {
+        EconomizeAdviceFetch fetched;
+        try
+        {
+            fetched = await client.GetAdviceAsync(etag, stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            LogFailed(logger, ex.GetType().Name);
+            fetched = new EconomizeAdviceFetch(EconomizeFetchStatus.Unavailable);
+        }
+
+        lock (_sync)
+        {
+            // Sempre fica uma entrada, mesmo de falha: é o que segura a próxima busca por dez minutos.
+            var old = _entry;
+            var response = fetched.Status switch
+            {
+                EconomizeFetchStatus.Available when fetched.Advice is { } advice => EconomizeAdviceResponse.From(advice),
+                EconomizeFetchStatus.NotModified when old is { Response.Available: true } => old.Response,
+                EconomizeFetchStatus.Disabled => EconomizeAdviceResponse.Missing(EconomizeReasons.Disabled),
+                EconomizeFetchStatus.Unauthorized => EconomizeAdviceResponse.Missing(EconomizeReasons.Unauthorized),
+                _ => EconomizeAdviceResponse.Missing(EconomizeReasons.Unavailable),
+            };
+            var keptEtag = fetched.Status switch
+            {
+                EconomizeFetchStatus.Available => fetched.Etag,
+                EconomizeFetchStatus.NotModified when old is { Response.Available: true } => old.Etag,
+                _ => null,
+            };
+            _entry = new Entry(time.GetUtcNow(), keptEtag, response);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Leitura do conselho do Economize falhou ({ErrorType}).")]
+    private static partial void LogFailed(ILogger logger, string errorType);
+
+    private sealed record Entry(DateTimeOffset CheckedAt, string? Etag, EconomizeAdviceResponse Response);
 }
 
 /// <summary>
