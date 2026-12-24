@@ -59,6 +59,7 @@ import { PC_KEYS_DESIGN } from '../ui/pc-bottom-keys-state';
 import { PcScreenControls } from '../ui/screen-controls';
 import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageApproval } from './screen-page-approval';
+import { ScreenPageBackground } from './screen-page-background';
 import { ScreenPageChrome } from './screen-page-chrome';
 import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
@@ -316,10 +317,6 @@ export class ScreenPage {
   private readonly failure = this.connectionState.failure;
   private readonly autoResume = this.connectionState.autoResume;
   protected readonly reconnecting = this.connectionState.reconnecting;
-  /** The page is on show (`visibilitychange`). */
-  private readonly visible = signal(true);
-  /** Closes the paused session when the page stays hidden longer than `hiddenGraceMs`. */
-  private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly telemetry = inject(ClientTelemetry);
   private readonly download = inject(BrowserFileDownload);
   protected readonly offerSave = offersFrameSaving(
@@ -406,10 +403,6 @@ export class ScreenPage {
   }
 
   protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
-  /** The page went to the background with the screen open: it reopens when it is back and the channel is ready. */
-  private readonly resumePending = signal(false);
-  /** The document is going away (`pagehide`): the warm screen must not open a session that would outlive it. */
-  private readonly leaving = signal(false);
   protected readonly tipsOpen = signal(false);
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
   private readonly tipsSeen = inject(PcScreenTipsSeen);
@@ -444,12 +437,23 @@ export class ScreenPage {
     stillLocked: () => !this.link && this.phase() === 'locked',
     reopen: (monitorId) => void this.open(monitorId),
   });
+  /** Pauses, closes and reopens the session as the page is hidden, comes back or goes away. */
+  private readonly background = new ScreenPageBackground({
+    doc: this.doc,
+    state: this.connectionState,
+    canOpen: this.canOpen,
+    graceMs: this.hiddenGraceMs,
+    lockedRetry: this.lockedRetry,
+    cancelReconnect: () => this.cancelReconnect(),
+    close: (next, keepView) => this.finish(next, keepView),
+    reopen: (monitorId) => void this.open(monitorId),
+  });
   /** Opens the screen again after a drop, and quietly once that gave up. */
   private readonly reconnection = new ScreenPageReconnect({
     state: this.connectionState,
     canOpen: this.canOpen,
-    visible: this.visible,
-    leaving: this.leaving,
+    visible: this.background.visible,
+    leaving: this.background.leaving,
     probing: this.probeLease.probing,
     warm: this.warm,
     delaysMs: this.reconnectDelaysMs,
@@ -505,7 +509,7 @@ export class ScreenPage {
     state: this.connectionState,
     signaling: this.signaling,
     current: this.current,
-    visible: this.visible,
+    visible: this.background.visible,
     active: () => this.active(),
     resetView: () => {
       this.settleTouch();
@@ -588,16 +592,12 @@ export class ScreenPage {
         this.canOpen() &&
         this.phase() === 'idle' &&
         !this.probeLease.probing() &&
-        !this.leaving()
+        !this.background.leaving()
       )
         untracked(() => void this.open());
     });
     this.reconnection.watch();
-    // Back from the background while the direct channel was still reconnecting: reopen as soon as it is ready.
-    effect(() => {
-      if (this.resumePending() && this.canOpen() && this.doc.visibilityState !== 'hidden')
-        untracked(() => this.resumeNow());
-    });
+    this.background.watch();
     // Shown again: the next frame is asked now instead of at the slow pace.
     effect(() => {
       if (this.active()) untracked(() => this.link?.loop.restart());
@@ -614,66 +614,20 @@ export class ScreenPage {
       else this.wakeLock.stop();
     });
     this.loadingLight.watchPatience();
-    const visibility = () => {
-      const hidden = this.doc.visibilityState === 'hidden';
-      this.visible.set(!hidden);
-      if (hidden) {
-        // Nothing reopens in the background: a locked PC is checked again when the page comes back.
-        this.lockedRetry.cancel();
-        // A short trip away (another app, the notification shade) keeps the session with the frames paused; only a long
-        // one closes it, keeping the last frame for the return.
-        this.link?.loop.stop();
-        clearTimeout(this.hiddenTimer);
-        const grace = this.hiddenGraceMs();
-        if (grace > 0 && this.link !== null) {
-          this.hiddenTimer = setTimeout(() => this.pauseHidden(), grace);
-        } else {
-          this.pauseHidden();
-        }
-      } else if (this.link !== null) {
-        clearTimeout(this.hiddenTimer);
-        if (this.phase() === 'live' && !this.link.ended) this.link.loop.start();
-      } else if (this.resumePending()) {
-        // The reopen waits in `resumePending` until the direct channel is ready (see the effect above).
-        if (this.canOpen()) this.resumeNow();
-      } else if (this.phase() === 'locked') {
-        // A new round, even after the previous one gave up.
-        this.lockedRetry.resume();
-      }
-    };
-    const hide = () => {
-      this.resumePending.set(false);
-      this.lockedRetry.cancel();
-      this.cancelReconnect();
-      clearTimeout(this.hiddenTimer);
-      this.finish('idle');
-    };
     // Esc, o voltar do Android ou o próprio navegador encerram a tela cheia da API: o botão acompanha.
     const fullscreenChange = () => this.chrome.syncFullscreenChange();
-    this.doc.addEventListener('visibilitychange', visibility);
     this.doc.addEventListener('fullscreenchange', fullscreenChange);
     this.doc.addEventListener('webkitfullscreenchange', fullscreenChange);
-    const pageHide = () => {
-      this.leaving.set(true);
-      hide();
-    };
-    // Back from the back-forward cache: the warm screen opens again.
-    const pageShow = () => this.leaving.set(false);
-    this.doc.defaultView?.addEventListener('pagehide', pageHide);
-    this.doc.defaultView?.addEventListener('pageshow', pageShow);
     this.pinchZoom.watchPinch();
     inject(DestroyRef).onDestroy(() => {
       this.wakeLock.stop();
       this.loadingLight.destroy();
       this.pinchZoom.destroy();
-      this.doc.removeEventListener('visibilitychange', visibility);
       this.doc.removeEventListener('fullscreenchange', fullscreenChange);
       this.doc.removeEventListener('webkitfullscreenchange', fullscreenChange);
-      this.doc.defaultView?.removeEventListener('pagehide', pageHide);
-      this.doc.defaultView?.removeEventListener('pageshow', pageShow);
       // Sair da página encerra a tela cheia (a da API ficaria presa a um elemento que deixou de existir).
       this.leaveFullscreen();
-      hide();
+      this.background.destroy();
     });
   }
 
@@ -742,23 +696,8 @@ export class ScreenPage {
     this.chrome.leaveFullscreen();
   }
 
-  private resumeNow(): void {
-    this.resumePending.set(false);
-    if (this.phase() === 'paused') void this.open(this.monitorId());
-  }
-
-  /** The page stayed hidden: the session closes, the last frame stays, and the return opens a new one. */
-  private pauseHidden(): void {
-    this.hiddenTimer = undefined;
-    const resume = this.link !== null || this.reconnecting();
-    this.cancelReconnect();
-    if (this.link !== null) this.finish('paused', true);
-    else if (resume) this.phase.set('paused');
-    this.resumePending.set(resume);
-  }
-
   protected stop(): void {
-    this.resumePending.set(false);
+    this.background.forgetResume();
     this.lockedRetry.cancel();
     this.cancelReconnect();
     this.finish('idle');
@@ -816,11 +755,7 @@ export class ScreenPage {
       this.reconnection.hurryQuiet();
       return;
     }
-    if (!this.visible()) {
-      clearTimeout(this.hiddenTimer);
-      this.pauseHidden();
-      return;
-    }
+    if (this.background.pauseIfHidden()) return;
     this.openBehind(this.monitorId());
     this.holdImage(link);
   }
@@ -865,11 +800,7 @@ export class ScreenPage {
     }
     if (this.link !== link || link.ended) return;
     // Hidden, the browser or the system may cut the session it keeps: nothing failed, the return opens a new one.
-    if (!this.visible()) {
-      clearTimeout(this.hiddenTimer);
-      this.pauseHidden();
-      return;
-    }
+    if (this.background.pauseIfHidden()) return;
     const phase = closingPhase(this.state());
     if (phase === 'failed' && (this.connectionState.standby || this.direct.renewing())) {
       this.holdImage(link);
@@ -972,11 +903,7 @@ export class ScreenPage {
   private renew(link: ScreenLink): void {
     if (this.link !== link || link.ended || this.connectionState.standby) return;
     // Hidden, there is nothing to renew for: the session closes and the return opens a new one.
-    if (!this.visible()) {
-      clearTimeout(this.hiddenTimer);
-      this.pauseHidden();
-      return;
-    }
+    if (this.background.pauseIfHidden()) return;
     if (!this.canOpen()) {
       this.fail(link, this.unavailableCause());
       return;
