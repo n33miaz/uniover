@@ -1,6 +1,9 @@
 import { vi } from 'vitest';
 import type {
+  UniOverTvCleanup,
   UniOverTvListed,
+  UniOverTvLivreRequest,
+  UniOverTvLivreState,
   UniOverTvPairing,
   UniOverTvPlugin,
   UniOverTvStatus,
@@ -16,6 +19,29 @@ export const REACHABLE: UniOverTvStatus = {
 };
 
 const AWAY: UniOverTvStatus = { ...REACHABLE, reachable: false, power: 'unknown', volume: null };
+
+/** What a cleanup reports, as the agent does. */
+export const CLEANED: UniOverTvCleanup = {
+  closedApps: 0,
+  closedPackages: [],
+  memoryBeforeMb: 256,
+  memoryAfterMb: 640,
+  freedMb: 384,
+  failedSteps: [],
+};
+
+/** TV Livre on a TV that has it installed and still opens the factory home screen. */
+export const LIVRE_STATE: UniOverTvLivreState = {
+  supported: true,
+  sdk: 34,
+  installed: true,
+  version: '0.80.0',
+  isHome: false,
+  disabledPackages: [],
+  apps: [{ package: 'com.example.app', factory: false, disabled: false }],
+  launcherLevel: 2,
+  applyDeferred: false,
+};
 
 /** What the plugin rejects with: a closed code, as Capacitor delivers it. */
 export function nativeError(code: string): Error {
@@ -52,6 +78,10 @@ export function createFakeTvPlugin(
     openSettings: answer({}),
     allowAdb: answer({}),
     cancelAdb: answer(undefined),
+    cleanup: answer(CLEANED),
+    livre: vi
+      .fn<(options: { id: string } & UniOverTvLivreRequest) => Promise<UniOverTvLivreState>>()
+      .mockResolvedValue(LIVRE_STATE),
     powerOff: answer({ outcome: 'off' }),
     forget: vi.fn(async ({ id }: { id: string }) => {
       tvs.splice(0, tvs.length, ...tvs.filter((tv) => tv.id !== id));

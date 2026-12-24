@@ -47,4 +47,18 @@ public final class TvLimits {
     /** How long a TV has to tell its volume before it is asked. */
     public long volumeWaitMs = 2_000;
     public int[] wakePorts = { 9, 7 };
+    /** After this a cleanup starts no other step. The values of the cleanup are the ones of the agent. */
+    public long cleanupBudgetMs = 15_000;
+    /** The pause for the app in front to go back, and for the system to give the memory back. */
+    public long cleanupSettleMs = 1_000;
+    /** One step of TV Livre: Android may reorganise the home screen meanwhile. */
+    public long toolCommandMs = 15_000;
+    /** A file on its way to the TV, or its installation. */
+    public long pushMs = 120_000;
+    /** An app that opened and is still there after this pause runs. */
+    public long launcherStartMs = 1_500;
+    public int photoMaxBytes = 400 * 1024;
+    /** Only keeps a wrong file out: the launcher has some tens of KB. */
+    public int launcherMaxBytes = 5 * 1024 * 1024;
+    public long downloadMs = 60_000;
 }

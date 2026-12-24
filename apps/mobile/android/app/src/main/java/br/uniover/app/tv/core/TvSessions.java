@@ -45,6 +45,11 @@ public final class TvSessions implements AutoCloseable {
         T run() throws TvError;
     }
 
+    /** Work with a TV by a connection of its own. */
+    interface OnTv<T> {
+        T run(PairedTv tv) throws TvError;
+    }
+
     private interface OnLink<T> {
         T run(TvLink link) throws TvError;
     }
@@ -553,6 +558,28 @@ public final class TvSessions implements AutoCloseable {
         Lane lane = id == null ? null : lanes.get(id);
         if (lane != null) {
             lane.endQuestion();
+        }
+    }
+
+    /** Runs beside the commands. The state goes out at the end, because the TV may have refused this phone. */
+    <T> CompletableFuture<T> aside(String id, OnTv<T> work) {
+        try {
+            if (!visible) {
+                throw new TvError(TvError.HIDDEN);
+            }
+            Lane lane = lane(id);
+            PairedTv tv = tvs.get(id);
+            Task<T> task = new Task<>(() -> {
+                try {
+                    return work.run(tv);
+                } finally {
+                    lane.publish();
+                }
+            });
+            pool.execute(task);
+            return task.answer;
+        } catch (TvError e) {
+            return CompletableFuture.failedFuture(e);
         }
     }
 

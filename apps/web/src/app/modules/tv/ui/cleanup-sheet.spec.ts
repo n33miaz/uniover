@@ -1,4 +1,13 @@
 import { TestBed } from '@angular/core/testing';
+import type { UniOverTvCleanup } from '../../../core/native/native-plugins';
+import { SessionState } from '../../../core/session/session-state';
+import {
+  CLEANED,
+  type FakeTvPlugin,
+  createFakeTvPlugin,
+  nativeError,
+} from '../data/transport/fake-tv-plugin';
+import { PhoneTvs, phoneTvsStorageKey } from '../data/transport/phone-tvs';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { CleanupSheet } from './cleanup-sheet';
@@ -183,5 +192,106 @@ describe('CleanupSheet', () => {
     expect(store.cleanup).not.toHaveBeenCalled();
     named('Cancelar').click();
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  describe('by the phone', () => {
+    let plugin: FakeTvPlugin;
+    let sheet: HTMLElement;
+    let left: ReturnType<typeof vi.fn<() => void>>;
+    let opened: typeof fixture;
+
+    const button = (name: string) =>
+      [...sheet.querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
+    const status = () => sheet.querySelector('.outcome')?.textContent?.trim();
+    const settle = async () => {
+      await new Promise((resolve) => setTimeout(resolve));
+      opened.detectChanges();
+      await opened.whenStable();
+    };
+
+    const open = async (tvId: string, agentOnline: boolean, closing = false) => {
+      localStorage.setItem(
+        phoneTvsStorageKey('1'),
+        JSON.stringify({ n1: tvId.startsWith('phone:') ? null : tvId }),
+      );
+      plugin.has('n1');
+      plugin.install();
+      TestBed.inject(SessionState).setUser({
+        id: '1',
+        email: '1@example.com',
+        displayName: '1',
+        role: 'owner',
+      });
+      await TestBed.inject(PhoneTvs).start();
+      plugin.state('n1', { adb: 'granted' });
+      store.tvs.set([makeTv(tvId, { allowBackgroundAppClosing: closing })]);
+      store.state.set({ ...store.state()!, agentOnline });
+      opened = TestBed.createComponent(CleanupSheet);
+      left = vi.fn<() => void>();
+      opened.componentInstance.closed.subscribe(left);
+      sheet = opened.nativeElement;
+      await settle();
+    };
+
+    beforeEach(() => {
+      localStorage.clear();
+      plugin = createFakeTvPlugin();
+    });
+
+    afterEach(() => {
+      plugin.remove();
+      localStorage.clear();
+    });
+
+    it('cleans with the PC off, stays open and says how much memory came back', async () => {
+      let finish: (report: UniOverTvCleanup) => void = () => undefined;
+      plugin.cleanup.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      await open('casa', false);
+      button('Limpar')!.click();
+      await settle();
+      expect(status()).toBe('Limpando…');
+      expect(button('Limpar')?.disabled).toBe(true);
+      expect(left).not.toHaveBeenCalled();
+      finish(CLEANED);
+      await settle();
+      expect(status()).toBe('TV limpa. Liberou 380 MB.');
+      expect(plugin.cleanup).toHaveBeenCalledExactlyOnceWith({ id: 'n1', closeApps: false });
+      expect(store.cleanup).not.toHaveBeenCalled();
+      button('Fechar')!.click();
+      expect(left).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes background apps only with the switch of the TV on', async () => {
+      await open('casa', false, true);
+      button('Limpar')!.click();
+      expect(plugin.cleanup).toHaveBeenCalledExactlyOnceWith({ id: 'n1', closeApps: true });
+      await settle();
+    });
+
+    it('leaves a TV of the account to the PC while it is on', async () => {
+      await open('casa', true);
+      button('Limpar')!.click();
+      expect(store.cleanup).toHaveBeenCalledTimes(1);
+      expect(plugin.cleanup).not.toHaveBeenCalled();
+    });
+
+    it('takes a TV only of this phone whatever the PC does', async () => {
+      await open('phone:n1', true);
+      button('Limpar')!.click();
+      expect(plugin.cleanup).toHaveBeenCalledTimes(1);
+      await settle();
+    });
+
+    it('says what did not work and lets the person try again', async () => {
+      plugin.cleanup.mockRejectedValueOnce(nativeError('uncertain'));
+      await open('casa', false);
+      button('Limpar')!.click();
+      await settle();
+      expect(status()).toBe('A limpeza demorou. Confira a TV.');
+      plugin.cleanup.mockResolvedValueOnce({ ...CLEANED, failedSteps: ['go-home'] });
+      button('Limpar')!.click();
+      await settle();
+      expect(status()).toContain('algumas etapas não deram certo');
+    });
   });
 });

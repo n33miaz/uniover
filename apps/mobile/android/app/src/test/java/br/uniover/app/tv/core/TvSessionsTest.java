@@ -406,6 +406,33 @@ public class TvSessionsTest {
     }
 
     @Test
+    public void aLongTaskRunsBesideTheKeysAndTellsTheStateAtTheEnd() throws Exception {
+        String tv = paired();
+        family.adb = "granted";
+        assertEquals("ok", code(sessions.key(tv, "OK", TvLink.Direction.SHORT, 1_500)));
+        CountDownLatch gate = new CountDownLatch(1);
+        CompletableFuture<String> task = sessions.aside(tv, found -> {
+            try {
+                gate.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new TvError(TvError.FAILED);
+            }
+            // The TV refused this phone meanwhile.
+            family.adb = "missing";
+            throw new TvError(TvError.ADB_UNAUTHORIZED);
+        });
+        assertEquals("ok", code(sessions.key(tv, "OK", TvLink.Direction.SHORT, 1_500)));
+        assertFalse(task.isDone());
+        gate.countDown();
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(task));
+        until(() -> "missing".equals(told.adb));
+        assertEquals(tv, ok(sessions.aside(tv, PairedTv::id)));
+        assertEquals(TvError.UNKNOWN_TV, code(sessions.aside("outra", PairedTv::id)));
+        sessions.setVisible(false);
+        assertEquals(TvError.HIDDEN, code(sessions.aside(tv, PairedTv::id)));
+    }
+
+    @Test
     public void aRefusedRequestSaysWhyAndIsMissingAgain() throws Exception {
         String tv = paired();
         family.adb = "missing";

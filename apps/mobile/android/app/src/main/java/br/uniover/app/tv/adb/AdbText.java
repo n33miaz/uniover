@@ -42,7 +42,7 @@ final class AdbText {
         return name.length() <= NAME_MAX && ACTIVITY.matcher(name).matches();
     }
 
-    private static List<String> lines(String output) {
+    static List<String> lines(String output) {
         return Arrays.stream(output.split("\\r?\\n|\\r")).map(String::trim).filter(line -> !line.isEmpty()).collect(Collectors.toList());
     }
 
@@ -104,7 +104,7 @@ final class AdbText {
         return any(output, line -> line.startsWith("Events injected: 1"));
     }
 
-    private static boolean succeeded(String output) {
+    static boolean succeeded(String output) {
         return !any(output, line -> line.startsWith("Error") || line.contains("Exception"));
     }
 

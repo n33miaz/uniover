@@ -5,10 +5,14 @@ import {
   computed,
   inject,
   output,
+  signal,
   viewChild,
 } from '@angular/core';
 import { cleanupReasonText } from '../../../shared/tv-cleanup-text';
+import { PhoneTools } from '../data/transport/phone-tools';
+import { isPhoneTv } from '../data/transport/phone-tvs';
 import { freedMegabytes } from '../data/tv-cleanup';
+import { describeFailure } from '../data/tv-errors';
 import { TvStore } from '../data/tv-store';
 import { clockText } from '../data/tv-types';
 import {
@@ -26,6 +30,9 @@ import { leaveSheet } from './sheet-motion';
  * segue pelo `TvStore` (o botão do painel mostra "Limpando…" e o resultado volta como aviso): uma folha modal aberta
  * por até 25 s deixaria o resto do controle parado. A sheet mostra também a última limpeza, que antes ficava no painel Apps. O `closed` só sai depois da saída suave, para a página não
  * desmontar a folha no meio dela.
+ *
+ * No app, sem o PC da TV, quem limpa é o celular: aí a folha fica aberta e conta ela mesma o andamento e o resultado, que
+ * só este aparelho conhece.
  */
 @Component({
   selector: 'app-tv-cleanup-sheet',
@@ -34,6 +41,7 @@ import { leaveSheet } from './sheet-motion';
 })
 export class CleanupSheet {
   protected readonly store = inject(TvStore);
+  private readonly tools = inject(PhoneTools);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
 
@@ -57,6 +65,17 @@ export class CleanupSheet {
       : $localize`:@@tv.cleanup.last-result:Limpeza feita às ${clockText(result.at)}:time:, liberou ${freed}:mb: MB.`;
   });
 
+  /** The TV, when the phone is the one to clean it. */
+  private readonly phoneTv = computed(() => {
+    const tvId = this.store.selectedTv()?.id;
+    const pcOn = !isPhoneTv(tvId) && this.store.state()?.agentOnline === true;
+    return pcOn ? null : this.tools.find('cleanup', tvId);
+  });
+  protected readonly running = signal(false);
+  /** How the cleanup of the phone ended, in one sentence. */
+  protected readonly outcome = signal<string | null>(null);
+  protected readonly finished = signal(false);
+
   readonly closed = output<void>();
 
   /** A saída já começou: nem um segundo toque nem um segundo pedido valem mais. */
@@ -79,10 +98,35 @@ export class CleanupSheet {
   }
 
   protected confirm(): void {
-    if (this.leaving || !this.store.canSend() || this.store.cleaning()) return;
+    if (this.leaving || this.running() || !this.store.canSend() || this.store.cleaning()) return;
+    if (this.phoneTv()) {
+      void this.cleanByPhone();
+      return;
+    }
     // Sem esperar: o andamento e o resultado são do `TvStore`, que mostra "Limpando…" e o aviso no fim.
     void this.store.cleanup();
     this.leave();
+  }
+
+  private async cleanByPhone(): Promise<void> {
+    this.running.set(true);
+    this.outcome.set(null);
+    try {
+      const report = await this.tools.cleanup(this.phoneTv()!, this.closesBackground());
+      const freed = freedMegabytes({ freedMb: report.freedMb ?? null });
+      this.finished.set(true);
+      this.outcome.set(
+        report.failedSteps.length > 0
+          ? $localize`:@@tv.cleanup.some-failed:A limpeza terminou, mas algumas etapas não deram certo. Confira a TV.`
+          : freed === null
+            ? $localize`:@@tv.cleanup.done:TV limpa.`
+            : $localize`:@@tv.cleanup.done-freed:TV limpa. Liberou ${freed}:mb: MB.`,
+      );
+    } catch (error) {
+      this.outcome.set(describeFailure(error, 'cleanup').message);
+    } finally {
+      this.running.set(false);
+    }
   }
 
   private leave(): void {

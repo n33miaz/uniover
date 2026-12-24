@@ -73,6 +73,16 @@ h2 {
   font-size: var(--fs-small);
 }
 
+.outcome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.outcome[hidden] {
+  display: none;
+}
+
 .footer {
   display: flex;
   gap: 10px;
