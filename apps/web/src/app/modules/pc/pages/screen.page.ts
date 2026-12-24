@@ -23,7 +23,7 @@ import { NativeShell } from '../../../core/native/native-shell';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { AccountScope } from '../../../core/session/account-scope';
-import { ClientTelemetry, TelemetryTransport } from '../../../core/telemetry/client-telemetry';
+import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import {
   HIDDEN_GRACE_MS,
@@ -31,24 +31,14 @@ import {
   RECONNECT_DELAYS_MS,
   RECONNECT_FALLBACK_AFTER,
   RECONNECT_LIMIT_MS,
-  RENEW_RETRY_MS,
-  RENEW_SWAP_LIMIT_MS,
-  RENEW_TOUCH_WAITS,
-  RENEW_TOUCH_WAIT_MS,
   ScreenConnectionState,
   type ScreenFrameView,
   type ScreenLink,
   type ScreenPhase,
-  TAP_RESEND_LIMIT_MS,
 } from '../data/screen-connection-state';
 import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
-import {
-  ScreenFailureCause,
-  retryableScreenFailure,
-  screenFailureCode,
-} from '../data/screen-failure';
 import type { ScreenViewerFrame } from '../data/screen-viewer';
 import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
 import { PcScreenTipsSeen } from '../data/screen-tips-seen';
@@ -61,6 +51,7 @@ import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageApproval } from './screen-page-approval';
 import { ScreenPageBackground } from './screen-page-background';
 import { ScreenPageChrome } from './screen-page-chrome';
+import { ScreenPageLink } from './screen-page-link';
 import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
@@ -68,7 +59,6 @@ import { ScreenPageReconnect } from './screen-page-reconnect';
 import { ScreenPageSaveFrame, offersFrameSaving } from './screen-page-save-frame';
 import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
 import { ScreenPageSession } from './screen-page-session';
-import { closingPhase } from './screen-page-helpers';
 
 /** Where `position` falls along one monitor axis, in percent; `null` outside of it. */
 function axisPercent(position: number, origin: number, extent: number): number | null {
@@ -349,7 +339,7 @@ export class ScreenPage {
     painted: () => this.painted(),
     watchRenewal: () => {
       const before = this.link;
-      return () => this.renewedSince(before);
+      return () => this.linkLife.renewedSince(before);
     },
   });
   protected readonly mode = this.screenInput.mode;
@@ -444,7 +434,7 @@ export class ScreenPage {
     canOpen: this.canOpen,
     graceMs: this.hiddenGraceMs,
     lockedRetry: this.lockedRetry,
-    cancelReconnect: () => this.cancelReconnect(),
+    cancelReconnect: () => this.reconnection.cancel(),
     close: (next, keepView) => this.finish(next, keepView),
     reopen: (monitorId) => void this.open(monitorId),
   });
@@ -461,8 +451,8 @@ export class ScreenPage {
     limitMs: this.reconnectLimitMs,
     quietRetryMs: this.quietRetryMs,
     reopen: (monitorId) => void this.open(monitorId),
-    openBehind: (monitorId) => this.openBehind(monitorId),
-    giveUp: (cause) => this.giveUp(cause),
+    openBehind: (monitorId) => this.linkLife.openBehind(monitorId),
+    giveUp: (cause) => this.linkLife.giveUp(cause),
   });
   protected readonly stillTrying = this.reconnection.stillTrying;
   private readonly loadingLight = new ScreenPageLoading({
@@ -516,10 +506,27 @@ export class ScreenPage {
       this.resetZoom();
     },
     paint: (link, frame, view) => this.paint(link, frame, view),
-    lost: (link, cause) => this.lost(link, cause),
-    fail: (link, cause, transport) => this.fail(link, cause, transport),
-    renew: (link) => this.renew(link),
+    lost: (link, cause) => this.linkLife.lost(link, cause),
+    fail: (link, cause, transport) => this.linkLife.fail(link, cause, transport),
+    renew: (link) => this.linkLife.renew(link),
     stopped: () => this.finish('stopped'),
+  });
+  /** Renews the open session, follows the direct channel under it and decides what each drop means. */
+  private readonly linkLife: ScreenPageLink = new ScreenPageLink({
+    state: this.connectionState,
+    session: this.session,
+    reconnection: this.reconnection,
+    background: this.background,
+    lockedRetry: this.lockedRetry,
+    telemetry: this.telemetry,
+    factory: this.factory,
+    parentSessionId: this.direct.pcSessionId,
+    renewing: this.direct.renewing,
+    canOpen: this.canOpen,
+    allowed: this.access.allowed,
+    touching: () => this.screenInput.touching,
+    finish: (next, keepView) => this.finish(next, keepView),
+    clearView: (next) => this.clearView(next),
   });
   /** A posição do cursor em porcentagem da imagem. */
   protected readonly pointer = computed(() => {
@@ -542,7 +549,7 @@ export class ScreenPage {
       account = current;
       untracked(() => {
         this.lockedRetry.cancel();
-        this.cancelReconnect();
+        this.reconnection.cancel();
         this.finish('idle');
         this.leaveFullscreen();
         this.phase.set('idle');
@@ -563,23 +570,7 @@ export class ScreenPage {
       observer.observe(frame);
       onCleanup(() => observer.disconnect());
     });
-    effect(() => {
-      // Perdeu a permissão, o dono ou o canal direto do PC: a tela fecha.
-      // Os sinais são lidos antes de `link` (que não é sinal) para o efeito sempre registrar a dependência.
-      const open = this.canOpen();
-      const parent = this.direct.pcSessionId();
-      const renewing = this.direct.renewing();
-      const { link, standby } = this.connectionState;
-      const newest = standby ?? link;
-      if (!newest) return;
-      untracked(() => {
-        if (!open) this.fail(link ?? standby, this.unavailableCause());
-        // The channel was renewed (a drop leaves it without a session first): the screen follows it, keeping the image.
-        else if (parent !== newest.parentSessionId) this.followChannel(link);
-        // The renewal of the channel that explained the end of this session did not come to be.
-        else if (link?.ended && !standby && !renewing) this.fail(link, 'channel-closed');
-      });
-    });
+    this.linkLife.watch();
     // The PC keeps one screen session per phone: while the owner's latency probe holds it, this one closes on its own terms
     // (instead of being replaced on the PC and showing a failure) and, warm, opens again when the probe ends.
     effect(() => {
@@ -699,7 +690,7 @@ export class ScreenPage {
   protected stop(): void {
     this.background.forgetResume();
     this.lockedRetry.cancel();
-    this.cancelReconnect();
+    this.reconnection.cancel();
     this.finish('idle');
   }
 
@@ -713,7 +704,7 @@ export class ScreenPage {
     if (this.probeLease.probing()) return;
     // A manual open starts over; an automatic one keeps its count (see `ScreenPageLockedRetry`).
     if (this.lockedRetry.scheduled) this.lockedRetry.cancel();
-    this.stopTrying();
+    this.linkLife.stopTrying();
     await this.session.open(this.factory, parentSessionId, preferredMonitorId);
   }
 
@@ -723,137 +714,10 @@ export class ScreenPage {
       void this.open();
       return;
     }
-    this.stopTrying();
+    this.linkLife.stopTrying();
     this.failure.set(null);
     this.phase.set('idle');
     this.direct.retryNow();
-  }
-
-  /** Opens a session behind what is on show (see `ScreenPageSession.open`). */
-  private openBehind(preferredMonitorId: number | null): void {
-    const parentSessionId = this.direct.pcSessionId();
-    if (!this.factory || !parentSessionId) return;
-    void this.session.open(this.factory, parentSessionId, preferredMonitorId, true);
-  }
-
-  /** The PC ended the session in use because its replacement is opening: the image stays, for a limited time. */
-  private holdImage(link: ScreenLink): void {
-    link.ended = true;
-    link.loop.stop();
-    clearTimeout(link.renew);
-    clearTimeout(link.watchdog);
-    const standby = this.connectionState.standby;
-    if (!standby) return;
-    clearTimeout(standby.watchdog);
-    standby.watchdog = setTimeout(() => this.lost(standby, 'start-timeout'), RENEW_SWAP_LIMIT_MS);
-  }
-
-  /** The channel under the screen was renewed, which ends the screen session on the PC: another one opens on the new channel. */
-  private followChannel(link: ScreenLink | null): void {
-    this.session.dropStandby();
-    if (!link) {
-      this.reconnection.hurryQuiet();
-      return;
-    }
-    if (this.background.pauseIfHidden()) return;
-    this.openBehind(this.monitorId());
-    this.holdImage(link);
-  }
-
-  /** The session opened behind failed: with the one in use alive nobody notices, and it is tried again. */
-  private standbyFailed(cause: ScreenFailureCause): void {
-    this.session.dropStandby();
-    const link = this.link;
-    if (!link) {
-      if (retryableScreenFailure(cause)) this.reconnection.planQuiet();
-      else {
-        this.stopTrying();
-        this.failure.set(cause);
-      }
-      return;
-    }
-    if (link.ended || !retryableScreenFailure(cause)) this.fail(link, cause);
-    else link.renew = setTimeout(() => this.renew(link), RENEW_RETRY_MS);
-  }
-
-  private stopTrying(): void {
-    this.reconnection.stopQuiet();
-    if (!this.link) this.session.dropStandby();
-  }
-
-  /** Whether another session took the place of `before`, waiting a moment for a renewal in progress. */
-  private async renewedSince(before: ScreenLink | null): Promise<boolean> {
-    const replacing = () =>
-      this.connectionState.standby !== null || before?.ended === true || this.direct.renewing();
-    for (let waited = 0; this.link === before && replacing(); waited += 50) {
-      if (waited >= TAP_RESEND_LIMIT_MS) return false;
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
-    }
-    return this.link !== null && this.link !== before;
-  }
-
-  /** A sessão caiu. Bloqueada, o PC avisa e fecha: é um aviso estável, não uma falha. */
-  private lost(link: ScreenLink, cause: ScreenFailureCause): void {
-    if (link === this.connectionState.standby) {
-      this.standbyFailed(cause);
-      return;
-    }
-    if (this.link !== link || link.ended) return;
-    // Hidden, the browser or the system may cut the session it keeps: nothing failed, the return opens a new one.
-    if (this.background.pauseIfHidden()) return;
-    const phase = closingPhase(this.state());
-    if (phase === 'failed' && (this.connectionState.standby || this.direct.renewing())) {
-      this.holdImage(link);
-    } else if (phase === 'failed') this.fail(link, cause);
-    else this.finish(phase);
-  }
-
-  /**
-   * Encerra por falha e registra a causa. Uma sessão que já não é a ativa não registra nada, e `finish` a tira de cena: cada
-   * sessão conta uma falha só. `link` é `null` quando não há sessão aberta (ela não chegou a existir ou acabou de ser fechada).
-   */
-  private fail(
-    link: ScreenLink | null,
-    cause: ScreenFailureCause,
-    transport: TelemetryTransport = 'direct',
-  ): void {
-    if (link && link === this.connectionState.standby) {
-      this.standbyFailed(cause);
-      return;
-    }
-    if (link && this.link !== link) return;
-    this.lockedRetry.cancel();
-    this.telemetry.record({
-      kind: 'command-failure',
-      module: 'pc',
-      code: screenFailureCode(cause),
-      transport,
-    });
-    // Warm, a drop is replaced by itself with the last frame kept, until the attempts run out.
-    if (this.reconnection.schedule(cause)) {
-      if (link) this.finish('connecting', true);
-      else this.phase.set('connecting');
-      return;
-    }
-    this.giveUp(cause);
-  }
-
-  /** Ends in the state with the button; what was being reconnected goes on being tried behind it. */
-  private giveUp(cause: ScreenFailureCause): void {
-    const again = (this.reconnecting() || this.stillTrying()) && retryableScreenFailure(cause);
-    this.cancelReconnect();
-    this.failure.set(cause);
-    if (this.link) this.finish('failed');
-    else this.clearView('failed');
-    if (again) this.reconnection.planQuiet();
-  }
-
-  private cancelReconnect(): void {
-    this.reconnection.cancel();
-  }
-
-  private unavailableCause(): ScreenFailureCause {
-    return this.access.allowed() ? 'direct-lost' : 'access-lost';
   }
 
   protected toggleMode(): void {
@@ -899,25 +763,6 @@ export class ScreenPage {
     link.loop.restart();
   }
 
-  /** Fim normal da sessão de tela (90 s): abre outra por trás desta, que só fecha depois de a nova pintar. */
-  private renew(link: ScreenLink): void {
-    if (this.link !== link || link.ended || this.connectionState.standby) return;
-    // Hidden, there is nothing to renew for: the session closes and the return opens a new one.
-    if (this.background.pauseIfHidden()) return;
-    if (!this.canOpen()) {
-      this.fail(link, this.unavailableCause());
-      return;
-    }
-    // A touch in progress ends first: the PC lets go of a drag when it changes sessions.
-    const waits = link.touchWaits ?? 0;
-    if ((this.screenInput.touching || this.direct.renewing()) && waits < RENEW_TOUCH_WAITS) {
-      link.touchWaits = waits + 1;
-      link.renew = setTimeout(() => this.renew(link), RENEW_TOUCH_WAIT_MS);
-      return;
-    }
-    this.openBehind(this.monitorId());
-  }
-
   protected saveImage(): void {
     this.frameSaving.save();
   }
@@ -952,8 +797,8 @@ export class ScreenPage {
     // The first real frame after a reopen means the normal desktop is back.
     this.lockedRetry.cancel();
     // A frame from the new session: the reconnect is over and the next drop starts counting again.
-    if (this.reconnection.underway) this.cancelReconnect();
-    this.stopTrying();
+    if (this.reconnection.underway) this.reconnection.cancel();
+    this.linkLife.stopTrying();
     this.session.closeRetired();
     link.loop.answered(!this.active());
   }
@@ -965,8 +810,8 @@ export class ScreenPage {
   private finish(next: ScreenPhase, keepView = false): void {
     const preferredMonitorId = this.monitorId();
     if (next !== 'locked' && next !== 'connecting') this.lockedRetry.cancel();
-    if (next !== 'connecting' && next !== 'paused') this.cancelReconnect();
-    this.stopTrying();
+    if (next !== 'connecting' && next !== 'paused') this.reconnection.cancel();
+    this.linkLife.stopTrying();
     const link = this.link;
     if (!link) {
       if (next === 'idle' && this.phase() !== 'failed') this.clearView('idle');
