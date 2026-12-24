@@ -32,14 +32,12 @@ import {
   RECONNECT_FALLBACK_AFTER,
   RECONNECT_LIMIT_MS,
   ScreenConnectionState,
-  type ScreenFrameView,
   type ScreenLink,
   type ScreenPhase,
 } from '../data/screen-connection-state';
 import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
-import type { ScreenViewerFrame } from '../data/screen-viewer';
 import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
 import { PcScreenTipsSeen } from '../data/screen-tips-seen';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
@@ -55,17 +53,11 @@ import { ScreenPageLink } from './screen-page-link';
 import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
 import { ScreenPageNotices } from './screen-page-notices';
+import { ScreenPagePicture } from './screen-page-picture';
 import { ScreenPageReconnect } from './screen-page-reconnect';
 import { ScreenPageSaveFrame, offersFrameSaving } from './screen-page-save-frame';
 import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
 import { ScreenPageSession } from './screen-page-session';
-
-/** Where `position` falls along one monitor axis, in percent; `null` outside of it. */
-function axisPercent(position: number, origin: number, extent: number): number | null {
-  const offset = position - origin;
-  if (offset < 0 || offset >= extent) return null;
-  return Math.min(100, Math.max(0, (offset / extent) * 100));
-}
 
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
@@ -302,7 +294,6 @@ export class ScreenPage {
   protected readonly phase = this.connectionState.phase;
   protected readonly monitors = this.connectionState.monitors;
   protected readonly monitorId = this.connectionState.monitorId;
-  private readonly layout = this.connectionState.layout;
   private readonly painted = this.connectionState.painted;
   private readonly failure = this.connectionState.failure;
   private readonly autoResume = this.connectionState.autoResume;
@@ -313,13 +304,18 @@ export class ScreenPage {
     inject(NativeShell).isNativeShell,
     this.doc.defaultView!,
   );
-  protected readonly cursor = this.connectionState.cursor;
   protected readonly state = this.connectionState.viewState;
   protected readonly hasFrame = this.connectionState.hasFrame;
   /** O teclado do aparelho está aberto (o campo escondido tem o foco). */
   protected readonly typing = signal(false);
-  /** A proporção do quadro pintado: em tela cheia, o palco a segue para a imagem não distorcer. */
-  protected readonly ratio = signal(16 / 9);
+  /** Draws the frames and tells what the image on show is. */
+  private readonly picture = new ScreenPagePicture({
+    state: this.connectionState,
+    canvas: () => this.surface()?.nativeElement,
+    shown: (link) => this.frameShown(link),
+  });
+  protected readonly ratio = this.picture.ratio;
+  protected readonly pointer = this.picture.pointer;
   private readonly keyboard = viewChild(PcLiveKeyboard);
   private readonly shell = viewChild<ElementRef<HTMLElement>>('shell');
   private readonly chrome = new ScreenPageChrome(
@@ -335,7 +331,7 @@ export class ScreenPage {
     stage: () => this.stage()?.nativeElement,
     frame: () => this.frame()?.nativeElement,
     hasFrame: () => this.hasFrame(),
-    touchReady: () => this.touchReady(),
+    touchReady: () => this.picture.touchReady(),
     painted: () => this.painted(),
     watchRenewal: () => {
       const before = this.link;
@@ -472,40 +468,17 @@ export class ScreenPage {
   protected sweepLap(event: AnimationEvent): void {
     this.loadingLight.sweepLap(event);
   }
-  protected readonly current = computed(
-    () => this.monitors().find((item) => item.id === this.monitorId()) ?? null,
-  );
-  /**
-   * O toque direto só vale quando o quadro na tela é o do monitor selecionado, no arranjo do último `s.mon`: logo depois de trocar
-   * de monitor (ou de o arranjo mudar) a imagem ainda é a anterior, e um toque nela cairia no lugar errado. Um quadro antigo que
-   * chegue depois da troca é do pedido antigo e não reabilita.
-   */
-  private readonly touchReady = computed(() => {
-    const painted = this.painted();
-    const monitor = this.current();
-    const layout = this.layout();
-    return (
-      !this.reconnecting() &&
-      painted !== null &&
-      monitor !== null &&
-      layout !== null &&
-      painted.layout === layout &&
-      painted.monitor.id === monitor.id &&
-      painted.monitor.width === monitor.width &&
-      painted.monitor.height === monitor.height
-    );
-  });
   private readonly session = new ScreenPageSession({
     state: this.connectionState,
     signaling: this.signaling,
-    current: this.current,
+    current: this.picture.current,
     visible: this.background.visible,
     active: () => this.active(),
     resetView: () => {
       this.settleTouch();
       this.resetZoom();
     },
-    paint: (link, frame, view) => this.paint(link, frame, view),
+    paint: (link, frame, view) => this.picture.paint(link, frame, view),
     lost: (link, cause) => this.linkLife.lost(link, cause),
     fail: (link, cause, transport) => this.linkLife.fail(link, cause, transport),
     renew: (link) => this.linkLife.renew(link),
@@ -527,15 +500,6 @@ export class ScreenPage {
     touching: () => this.screenInput.touching,
     finish: (next, keepView) => this.finish(next, keepView),
     clearView: (next) => this.clearView(next),
-  });
-  /** A posição do cursor em porcentagem da imagem. */
-  protected readonly pointer = computed(() => {
-    const monitor = this.current();
-    const cursor = this.cursor();
-    if (!monitor || !cursor) return null;
-    const left = axisPercent(cursor.x, monitor.x ?? 0, monitor.width);
-    const top = axisPercent(cursor.y, monitor.y ?? 0, monitor.height);
-    return left === null || top === null ? null : { left, top };
   });
   constructor() {
     // The picture on show is a session in use: an app update waits until it stops (hiding the page pauses it).
@@ -767,32 +731,8 @@ export class ScreenPage {
     this.frameSaving.save();
   }
 
-  private async paint(
-    link: ScreenLink,
-    frame: ScreenViewerFrame,
-    view: ScreenFrameView,
-  ): Promise<void> {
-    const bitmap = await createImageBitmap(new Blob(frame.chunks, { type: 'image/jpeg' }));
-    try {
-      const canvas = this.surface()?.nativeElement;
-      if (this.link !== link || !canvas) return;
-      // Confere também o tamanho que o decodificador devolveu.
-      if (bitmap.width !== frame.width || bitmap.height !== frame.height) {
-        throw new Error('imagem diverge do cabeçalho');
-      }
-      if (canvas.width !== bitmap.width) canvas.width = bitmap.width;
-      if (canvas.height !== bitmap.height) canvas.height = bitmap.height;
-      const context = canvas.getContext('2d');
-      if (!context) throw new Error('canvas indisponível');
-      context.drawImage(bitmap, 0, 0);
-      this.ratio.set(bitmap.width / bitmap.height);
-      this.painted.set(view);
-      this.hasFrame.set(true);
-    } finally {
-      bitmap.close();
-    }
-    if (this.link !== link) return;
-    link.painting = false;
+  /** A frame of the session in use is on show: what waited for it ends, and the next one is asked. */
+  private frameShown(link: ScreenLink): void {
     if (this.state() === 'locked') this.state.set('ok');
     // The first real frame after a reopen means the normal desktop is back.
     this.lockedRetry.cancel();
@@ -828,17 +768,7 @@ export class ScreenPage {
     this.settleTouch();
     this.resetZoom();
     this.touchNotice.set(null);
-    const canvas = this.surface()?.nativeElement;
-    if (canvas && this.hasFrame()) {
-      canvas.width = 1;
-      canvas.height = 1;
-    }
-    this.hasFrame.set(false);
-    this.cursor.set(null);
-    this.monitors.set([]);
-    this.monitorId.set(null);
-    this.layout.set(null);
-    this.painted.set(null);
+    this.picture.clear();
     this.phase.set(next);
   }
 }
