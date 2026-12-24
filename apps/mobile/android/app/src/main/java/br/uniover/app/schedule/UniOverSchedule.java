@@ -3,31 +3,23 @@ package br.uniover.app.schedule;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import androidx.webkit.WebViewFeature;
 import br.uniover.app.tv.core.TvError;
 import com.getcapacitor.JSObject;
-import com.getcapacitor.PermissionState;
-import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
-import com.getcapacitor.annotation.PermissionCallback;
 
 /**
- * Lets the site choose when this phone turns off a TV it paired. The TVs are the opaque ids of {@code UniOverTv}. Every
- * refusal is a code of {@link TvError}, or {@link Timers#NO_ALARM}.
+ * Lets the site choose when this phone turns off a TV it paired. The TVs are the opaque ids of {@code UniOverTv}.
  */
 @CapacitorPlugin(
     name = UniOverSchedule.NAME,
-    permissions = @Permission(alias = UniOverSchedule.NOTICES, strings = { UniOverSchedule.NOTICES_PERMISSION })
+    permissions = @Permission(alias = SchedulePlugin.NOTICES, strings = { SchedulePlugin.NOTICES_PERMISSION })
 )
-public class UniOverSchedule extends Plugin {
+public class UniOverSchedule extends SchedulePlugin {
 
     static final String NAME = "UniOverSchedule";
-    static final String NOTICES = "notifications";
-    /** By name: the constant only exists from Android 13 on. */
-    static final String NOTICES_PERMISSION = "android.permission.POST_NOTIFICATIONS";
     private static final String LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
     private static final int LOCAL_NETWORK_SDK = 37;
 
@@ -103,17 +95,7 @@ public class UniOverSchedule extends Plugin {
             reject(call, e.code);
             return;
         }
-        if (parts.sdk() >= Build.VERSION_CODES.TIRAMISU && getPermissionState(NOTICES) == PermissionState.PROMPT) {
-            requestPermissionForAlias(NOTICES, call, "noticesAnswered");
-            return;
-        }
-        call.resolve();
-    }
-
-    /** Whatever the answer is, the timer stays. */
-    @PermissionCallback
-    private void noticesAnswered(PluginCall call) {
-        call.resolve();
+        resolveAskingForNotices(call, parts.sdk());
     }
 
     @PluginMethod
@@ -133,51 +115,8 @@ public class UniOverSchedule extends Plugin {
         return timer == null ? null : new JSObject().put("dueAt", timer.dueAt()).put("state", timer.state());
     }
 
-    // --- what every plugin inherits ---------------------------------------------------------------
-
-    @Override
-    @PluginMethod(returnType = PluginMethod.RETURN_NONE)
-    public void addListener(PluginCall call) {
-        if (!refused(call)) {
-            super.addListener(call);
-        }
-    }
-
-    @Override
-    @PluginMethod
-    public void checkPermissions(PluginCall call) {
-        if (!refused(call)) {
-            super.checkPermissions(call);
-        }
-    }
-
-    /** The permission is only asked when the person sets a timer. */
-    @Override
-    @PluginMethod
-    public void requestPermissions(PluginCall call) {
-        reject(call, TvError.UNSUPPORTED);
-    }
-
-    // --- checks -----------------------------------------------------------------------------------
-
-    /** The same rule as the other plugins of the app: only when the bridge is bound to the origin of the site. */
-    private boolean refused(PluginCall call) {
-        if (
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-            !getBridge().getConfig().isUsingLegacyBridge()
-        ) {
-            return false;
-        }
-        reject(call, TvError.ORIGIN);
-        return true;
-    }
-
     private boolean isGranted(String permission) {
         return getContext().checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private static void reject(PluginCall call, String code) {
-        call.reject(code, code);
     }
 
     // --- life of the app --------------------------------------------------------------------------

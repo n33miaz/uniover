@@ -59,7 +59,7 @@ test('the user agent carries the shell version', () => {
   assert.equal(appendUserAgent, ` UniOverApp/${version}`);
 });
 
-test('the manifest asks for the network, the vibration and the TV timer only and refuses cleartext', () => {
+test('the manifest asks for the network, the vibration, the TV timer and the rest only and refuses cleartext', () => {
   const manifest = read(`${main}/AndroidManifest.xml`);
   const permissions = [...manifest.matchAll(/<uses-permission[^>]*android:name="([^"]+)"/g)];
   assert.deepEqual(

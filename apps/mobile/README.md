@@ -183,6 +183,30 @@ Refusals are the codes of `TvError`, or `no_alarm` when Android does not let the
 Not verified on a device: hours of deep sleep, the battery savers of each maker and the local network permission of
 Android 17 with the app closed. A Samsung TV in standby may not accept the session, and then ends as `failed`.
 
+## The end of a rest
+
+In a workout the page vibrates when the rest between two sets ends. With the screen locked, or another app in front,
+`UniOverRest` (package `schedule`) tells it: a notification that vibrates with the pattern of the page, makes no sound and
+opens the workout when touched. With the app on the screen only the page tells it.
+
+- **One at a time.** `set` takes `at` (ms since 1970) in place of the one before; `cancel` also takes the notification away.
+  The site calls them when a rest starts, gets more time, is skipped or ends, and when the workout ends.
+- **The alarm.** `setExactAndAllowWhileIdle`: it also rings while the phone saves battery, and Android does not show it as the
+  next alarm. In deep sleep Android gives an app one of these every nine minutes at most; the screen used between two sets
+  keeps the phone out of it.
+- **Nothing is kept.** After a restart of the phone nothing is set again.
+- **The permission.** The one for notifications is asked once in all, at the first rest or timer. A refusal changes nothing
+  in the page.
+
+Refusals are `origin`, `invalid` and `no_alarm`. Limits, in `RestLimits`:
+
+| Limit | Default | Field |
+|---|---|---|
+| Farthest end of a rest | 30 min | `maxAheadMs` |
+| Latest notification after the end | 60 s | `maxLateMs` |
+
+Not verified on a device: the notification after minutes with the screen off.
+
 ## Sharing into the app
 
 The app is in the Android share sheet for plain text. `MainActivity` opens the site's own share page, the one the web

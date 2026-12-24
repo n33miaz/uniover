@@ -15,6 +15,7 @@ import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewFeature;
 import br.uniover.app.phone.PhoneGuard;
 import br.uniover.app.phone.UniOverPhone;
+import br.uniover.app.schedule.UniOverRest;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
@@ -40,6 +41,7 @@ public class MainActivity extends BridgeActivity {
         UniOverPhone.use(new PhoneChecks());
         registerPlugin(UniOverPhone.class);
         registerPlugin(br.uniover.app.schedule.UniOverSchedule.class);
+        registerPlugin(UniOverRest.class);
         restoring = savedInstanceState != null;
         super.onCreate(savedInstanceState);
         restoring = false;
@@ -85,6 +87,10 @@ public class MainActivity extends BridgeActivity {
             bridge.getWebView().loadUrl(shareUrl);
             return;
         }
+        if (UniOverRest.OPEN.equals(intent.getAction()) && !restoring) {
+            openWorkout(bridge);
+            return;
+        }
         if (!Intent.ACTION_VIEW.equals(intent.getAction())) {
             return;
         }
@@ -93,6 +99,15 @@ public class MainActivity extends BridgeActivity {
         Uri site = Uri.parse(bridge.getServerUrl());
         if (link != null && "https".equals(link.getScheme()) && site.getHost().equalsIgnoreCase(link.getHost())) {
             bridge.getWebView().loadUrl(link.toString());
+        }
+    }
+
+    /** A workout already open stays as it is, with what the person typed and did not save yet. */
+    private void openWorkout(Bridge bridge) {
+        String workout = bridge.getServerUrl() + UniOverRest.WORKOUT;
+        String page = String.valueOf(bridge.getWebView().getUrl());
+        if (!page.equals(workout) && !page.startsWith(workout + "/") && !page.startsWith(workout + "?")) {
+            bridge.getWebView().loadUrl(workout);
         }
     }
 

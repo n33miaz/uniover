@@ -5,8 +5,6 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
-import br.uniover.app.MainActivity;
 import br.uniover.app.tv.core.TvError;
 
 /**
@@ -19,46 +17,28 @@ final class SystemAlarm implements Timers.Alarm {
     private static final String SCHEME = "uniover-timer";
 
     private final Context context;
-    private final AlarmManager manager;
+    private final ExactAlarms alarms;
 
     SystemAlarm(Context context) {
         this.context = context;
-        manager = context.getSystemService(AlarmManager.class);
+        alarms = new ExactAlarms(context);
     }
 
     @Override
     public void set(String tv, long at) throws TvError {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) {
-            throw new TvError(Timers.NO_ALARM);
-        }
-        PendingIntent show = PendingIntent.getActivity(
-            context,
-            0,
-            new Intent(context, MainActivity.class),
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
+        alarms.set(ringing(tv), (manager, ringing) ->
+            manager.setAlarmClock(new AlarmManager.AlarmClockInfo(at, Notices.opening(context, new Intent())), ringing)
         );
-        try {
-            manager.setAlarmClock(new AlarmManager.AlarmClockInfo(at, show), ringing(tv));
-        } catch (SecurityException e) {
-            // Taken back between the question and the alarm.
-            throw new TvError(Timers.NO_ALARM);
-        }
     }
 
     @Override
     public void cancel(String tv) {
-        manager.cancel(ringing(tv));
+        alarms.cancel(ringing(tv));
     }
 
     /** The address tells the alarm of one TV from another's. */
     private PendingIntent ringing(String tv) {
-        Intent intent = new Intent(RING, Uri.fromParts(SCHEME, tv, null), context, TimerReceiver.class);
-        return PendingIntent.getBroadcast(
-            context,
-            0,
-            intent,
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
-        );
+        return alarms.ringing(TimerReceiver.class, new Intent(RING, Uri.fromParts(SCHEME, tv, null)));
     }
 
     /** The TV of an alarm that rang. */
