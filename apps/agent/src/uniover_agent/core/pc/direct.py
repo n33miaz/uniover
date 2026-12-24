@@ -71,8 +71,8 @@ from typing import Any, Final
 
 from uniover_agent.core.domain import Command, CommandResult
 from uniover_agent.core.envelope_gate import Accepted, EnvelopeGate
-from uniover_agent.core.pc import direct_messages, direct_protocol, direct_summary
-from uniover_agent.core.pc.absolute import ABS_POINTER_TYPE, MAX_ABS_SEQ, TAP_TYPE
+from uniover_agent.core.pc import direct_messages, direct_pointer, direct_protocol, direct_summary
+from uniover_agent.core.pc.absolute import MAX_ABS_SEQ, TAP_TYPE
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import (
     DEVICE_DENIED,
@@ -93,7 +93,6 @@ from uniover_agent.core.pc.direct_types import (
     TvCounts,
 )
 from uniover_agent.core.pc.freshness import MAX_COMMAND_AGE_SECONDS
-from uniover_agent.core.pc.handlers import MAX_POINTER_DELTA, MAX_SCROLL_DELTA, POINTER_TYPE
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
 from uniover_agent.core.pc.peer_proof import proven_peer
 from uniover_agent.core.tv.handlers import KEY_MAX_AGE_SECONDS
@@ -148,7 +147,7 @@ MAX_MESSAGE_CHARS: Final = 4096
 # Mensagens inválidas (JSON ruim ou JSON bom com conteúdo recusado) sem nenhuma aceita no meio.
 MAX_VIOLATIONS: Final = 30
 # Peças em que um deslocamento acumulado grande é dividido (os limites do contrato são por comando).
-MAX_POINTER_CHUNKS: Final = 8
+MAX_POINTER_CHUNKS: Final = direct_pointer.MAX_POINTER_CHUNKS
 # Quanto o fechamento do par pode levar antes de ser abandonado.
 PEER_CLOSE_TIMEOUT_SECONDS: Final = 5.0
 # Tempo para o `bye` (o aviso do motivo) sair antes de o par ser fechado.
@@ -301,6 +300,14 @@ class PcDirectService:
         # disso roda.
         self._announce_reconcile = announce_reconcile
         self._reconcile: asyncio.Task[None] | None = None
+        self._moves = direct_pointer.PointerMoves(
+            validate=self._validate,
+            # `bind` troca a faixa depois: ela é lida a cada comando.
+            submit=lambda command: self._submit(command, None),
+            accepted=self._accepted,
+            violation=self._violation,
+            screen_open_for=self._screen_open_for,
+        )
 
     def bind(self, submit: Submit, direct_lost: Callable[[], None]) -> None:
         """Liga à faixa do PC: `submit` põe um comando nela; `direct_lost` solta o preso."""
@@ -1233,7 +1240,7 @@ class PcDirectService:
         # O movimento que antecedeu o comando entra antes dele, mesmo se o ponteiro atrasou.
         snapshot = data.get("p")
         if isinstance(snapshot, dict):
-            self._apply_snapshot(session, snapshot, heartbeat=False)
+            self._moves.apply_snapshot(session, snapshot, heartbeat=False)
         accepted = self._validate(message_type, body, age)
         if accepted is None:
             refuse("invalid_message", violation=True)
@@ -1417,7 +1424,7 @@ class PcDirectService:
             self._on_ping(session, data)
             return
         if kind == "abs" and self._absolute and SCOPE_PC in session.scopes:
-            self._on_absolute(session, data, now)
+            self._moves.on_absolute(session, data, now)
             return
         if kind != "ptr" or SCOPE_PC not in session.scopes:
             self._violation(session)
@@ -1425,7 +1432,7 @@ class PcDirectService:
         if not session.pointer_rate.allow(now):
             session.dropped += 1
             return  # o total acumulado da próxima mensagem cobre o que ficou de fora
-        self._apply_snapshot(session, data, heartbeat=data.get("hb") == 1)
+        self._moves.apply_snapshot(session, data, heartbeat=data.get("hb") == 1)
 
     def _screen_open_for(self, session: _Session) -> bool:
         """A tela ao vivo está aberta e ligada a este canal de controle (o autenticado de agora)."""
@@ -1449,40 +1456,6 @@ class PcDirectService:
         except Exception:
             return True  # estado ilegível: tratar como parado, nunca liberar o toque
 
-    def _on_absolute(self, session: _Session, data: dict[str, Any], now: float) -> None:
-        """Uma posição absoluta do dedo sobre a imagem da tela (`s` crescente, sem resposta)."""
-        if not self._screen_open_for(session):
-            session.dropped += 1  # a tela fechou: o app para de mandar assim que souber
-            return
-        seq = _as_int(data.get("s"))
-        if seq is None or not 0 < seq <= MAX_ABS_SEQ:
-            self._violation(session)
-            return
-        if seq <= session.abs_seq:
-            session.dropped += 1  # chegou depois de uma mais nova (ou de um toque): já não vale
-            return
-        if not session.pointer_rate.allow(now):
-            session.dropped += 1  # a próxima posição corrige: absoluta não acumula erro
-            return
-        self._apply_drag_position(session, data, seq)
-
-    def _apply_drag_position(self, session: _Session, data: dict[str, Any], seq: int) -> None:
-        body: dict[str, Any] = {key: data.get(key) for key in ("m", "l", "u", "v", "w", "h")}
-        body["seq"] = seq
-        accepted = self._validate(ABS_POINTER_TYPE, body, 0.0)
-        if accepted is None:
-            self._violation(session)
-            return
-        if not session.touch.held:
-            # Fora de um arrasto, ou antes de o `DOWN` que o abre ter executado: mover o ponteiro
-            # agora o tiraria do ponto onde o botão vai ser apertado. A próxima posição (ou o `UP`,
-            # que leva o ponto) corrige.
-            session.dropped += 1
-            return
-        session.abs_seq = seq
-        self._accepted(session)
-        self._submit(accepted.command, None)
-
     def _on_ping(self, session: _Session, data: dict[str, Any]) -> None:
         sent = _as_millis(data.get("t"))
         if sent is not None:
@@ -1498,54 +1471,6 @@ class PcDirectService:
             POINTER_CHANNEL,
             {"k": "pong", "n": data.get("n"), "c": session.clock.offset is not None},
         )
-
-    def _apply_snapshot(self, session: _Session, data: dict[str, Any], *, heartbeat: bool) -> None:
-        """Aplica o que falta para chegar ao total do app (`s` número, `x y w h` totais)."""
-        seq = _as_int(data.get("s"))
-        values = [_as_int(data.get(key)) for key in ("x", "y", "w", "h")]
-        totals = [value for value in values if value is not None]
-        if seq is None or len(totals) != len(values):
-            self._violation(session)
-            return
-        if seq <= session.pointer_seq:
-            return  # repetida, ou chegou depois de uma mais nova: o total dela já foi aplicado
-        if session.pointer_seq > 0:
-            session.lost_pointers += seq - session.pointer_seq - 1
-        session.pointer_seq = seq
-        delta = [new - old for new, old in zip(totals, session.totals, strict=True)]
-        session.totals = totals
-        self._accepted(session)
-        self._emit_pointer(session, delta, heartbeat=heartbeat)
-
-    def _emit_pointer(self, session: _Session, delta: list[int], *, heartbeat: bool) -> None:
-        limits = (MAX_POINTER_DELTA, MAX_POINTER_DELTA, MAX_SCROLL_DELTA, MAX_SCROLL_DELTA)
-        if not any(delta):
-            if heartbeat:
-                self._submit_pointer(session, [0, 0, 0, 0])
-            return
-        remaining = list(delta)
-        for _ in range(MAX_POINTER_CHUNKS):
-            chunk = [
-                max(-limit, min(limit, value))
-                for value, limit in zip(remaining, limits, strict=True)
-            ]
-            remaining = [value - part for value, part in zip(remaining, chunk, strict=True)]
-            self._submit_pointer(session, chunk)
-            if not any(remaining):
-                return
-        session.dropped += 1  # um salto absurdo (acima de 8 comandos): o resto não é aplicado
-
-    def _submit_pointer(self, session: _Session, chunk: list[int]) -> None:
-        body: dict[str, Any] = {"dx": chunk[0], "dy": chunk[1]}
-        if chunk[2]:
-            body["scrollX"] = chunk[2]
-        if chunk[3]:
-            body["scrollY"] = chunk[3]
-        accepted = self._validate(POINTER_TYPE, body, 0.0)
-        if accepted is None:
-            session.dropped += 1
-            return
-        self._submit(accepted.command, None)
 
     # ---- comandos -----------------------------------------------------------------------------
 
