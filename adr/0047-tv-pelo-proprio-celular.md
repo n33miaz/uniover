@@ -47,3 +47,15 @@ página principal: a mesma versão atende o navegador, o app novo e o app que ai
 - **Telas nativas para a TV:** duas interfaces para manter e um APK novo a cada ajuste.
 - **Expor à página um socket genérico:** menos código nativo, mas o site passaria a lidar com endereços e protocolos.
 - **Perguntar à pessoa por onde mandar:** ela não tem como saber qual caminho está de pé, e o app sabe.
+
+## Atualização (24/12/2026)
+
+- **Famílias:** o app controla Android TV (código na tela), Samsung (a pessoa escolhe "Permitir" na TV) e Roku (sem nada a
+  aceitar), cada uma no próprio pacote.
+- **ADB:** é um acréscimo da Android TV já pareada, não uma família nem uma segunda TV. Traz a lista de apps, as telas de
+  configuração, o volume que a TV não conta e a volta do serviço de controle parado. A pessoa pede primeiro, a TV mostra o
+  aviso dela, e só saem comandos fixos.
+- **Lista no aparelho:** o site guarda, por conta, a última lista de TVs do servidor. Depois da primeira abertura, com a
+  conta conectada, o controle abre sem internet e comanda a TV pareada no celular.
+- **Ainda do agente:** limpeza, TV Livre, desligamento agendado e a lista de apps de uma TV ligada à conta. Numa TV só do
+  celular, os apps vêm dela mesma; na Android TV, com o ADB aceito.

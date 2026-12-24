@@ -1,22 +1,33 @@
 # UniOver Android shell
 
 A Capacitor app whose WebView opens the production site as its top-level page. Every web deploy is already the
-new app: **the web build is never bundled in the APK**. The only page inside it is `www/offline.html`, shown when
-the site cannot be loaded (no network, host asleep). It retries every few seconds and leaves as soon as the site
-answers.
+new app: **the web build is never bundled in the APK**. The only page inside it is `www/offline.html`.
 
 Because the page's origin is the site itself, cookies, the content security policy and the service worker behave
 as they do in the browser. Capacitor documents `server.url` as a development option (live reload); here it is the
-product design. What follows from that: the app needs the site to be reachable on first launch, and whatever the
-site serves runs inside the app, so no Capacitor plugin should be added without reviewing that.
+product design. Whatever the site serves runs inside the app, so no Capacitor plugin should be added without
+reviewing that.
+
+## Opening without network
+
+- **The first opening needs the internet.** It installs the service worker of the site, which keeps the pages.
+- **Later openings do not.** Without an answer from the server, the service worker opens the saved page. For an account that
+  is signed in, the remote uses the last list of TVs the device kept, and a TV paired on this phone takes commands over the
+  local network.
+- **The offline page** shows when the page of the site has no usable answer: no network with nothing saved, or a server error
+  the service worker did not cover. An image, a script or a call that fails does not open it.
+- **The way back** is the page that failed, with its path and query, not the start of the site. "Tentar de novo" opens it at
+  once, whoever answers, so the service worker can serve it without network. By itself the offline page asks the site for an
+  icon every 5 s, and goes back to that page when the icon loads.
 
 ## Layout
 
 - `app.config.json`: the site origin.
 - `capacitor.config.js`: app id, name, server settings and user agent token.
 - `www/`: the offline page. Do not copy anything else here (a test fails).
-- `android/`: the native project. `MainActivity` opens App Links and shortcuts (TV, PC, Treino) inside the app and
-  serves the offline page's files, which Capacitor does not serve when `server.url` is set.
+- `android/`: the native project. `MainActivity` opens App Links and shortcuts (TV, PC, Treino) inside the app. It also
+  serves the offline page's files, which Capacitor does not serve when `server.url` is set, and tells that page where to
+  go back to.
 
 ## Saving files
 
@@ -39,21 +50,90 @@ the choice stays on the device. An app or a site without its half of the bridge 
 `UniOverTv` (package `tv`) lets the TV page control a TV of the current network from the phone. The screens are the
 site's; the page decides who carries each command (ADR 0047) and the plugin says with `info()` what this app version can do.
 
-- **Families.** `TvFamily` is the interface of one protocol: search, pairing, session, commands. `tv/androidtv` is complete
-  (Remote v2, ports 6466 and 6467). `tv/adb`, `tv/samsung` and `tv/roku` answer `unsupported` and are not offered.
-- **What the page can ask.** `info`, `list`, `discover`, `pairStart`, `pairFinish`, `pairCancel`, `wake`, `key`, `text`,
-  `launch`, `apps`, `openSettings`, `powerOff`, `forget`, and the events `tvState` and `tvPairing`. TVs are opaque ids; the
-  one of a search expires. Keys, link schemes and settings screens are closed lists, compared with the agent's by
-  `tests/tv-rules.test.mjs`. Every refusal is one of the codes in `TvError`, and nothing is logged.
 - **Which devices.** Only another device of the private IPv4 network of the current Wi-Fi or cable connection, checked when
   each connection is made. Under a VPN there is no TV control.
-- **Pairing.** The phone has its own key and shows up on the TV as `UniOver Phone`. The code of the screen proves
-  the certificate of the TV, and every session has to show that same one. A TV that changes its address is paired again
-  and stays the same TV.
 - **Sending.** One thread per TV. A key that waited too long is dropped, a connection found closed is opened again before
   the first byte, and a command that may have reached the TV is never repeated. Hidden, the app sends nothing.
 - **Permission.** From Android 17 on, `ACCESS_LOCAL_NETWORK` is asked by "add TV" and by the first remote opened, after one
   line that says why.
+- **On the device.** The paired TVs are in an encrypted file whose key is in the Android Keystore. The site keeps, per
+  account, which of them the account paired and the last list of TVs the server gave.
+
+### Families
+
+`TvFamily` is the interface of one protocol: search, pairing, session, commands.
+
+| Family (`id`) | Ports | Pairing (`method`) | Features |
+|---|---|---|---|
+| Android TV and Google TV (`android`), Remote v2 | TCP 6466 (remote), 6467 (pairing) | The person types the 6-character code of the TV (`code`) | `key`, `text`, `launch` (links), `powerOff`, `wake`; more with ADB |
+| Samsung with Tizen (`samsung`) | TCP 8002 (remote), 8001 (information, power, apps), 9197 (volume, the usual port); UDP 1900 (finds the volume service) | The person chooses "Allow" on the TV (`allow`) | `key`, `text`, `launch` (apps), `apps`, `powerOff`, `wake` |
+| Roku (`roku`), External Control Protocol | TCP 8060 | Nothing to accept (`none`) | `key`, `text`, `launch` (apps), `apps` |
+
+- **Search.** Each family tries its port on the /24 around the phone; Android TV is also found by the
+  `_androidtvremote2._tcp` service. Samsung and Roku are listed only after they say what they are.
+- **Android TV.** The phone has its own key and shows up on the TV as `UniOver Phone`. The code proves the certificate of
+  the TV, and every session has to show that same one.
+- **Samsung.** The TV shows the same name, `UniOver Phone`. It gives a token, which goes only to the certificate seen at the
+  "Allow". A TV that stops accepting the token is not opened again until somebody pairs it, so the question does not come
+  back by itself.
+- **Roku.** The serial number says which one it is. When the Roku does not accept control by apps, the app shows where to
+  enable it. It does not tell its power or its volume, and a player that says it cannot change the TV volume gets no volume
+  keys.
+- **Another address.** A TV that changes its address is paired again and stays the same TV.
+
+### ADB, a helper of the paired Android TV
+
+ADB (TCP 5555) is not a family: it is never searched or listed as a TV. It adds to an Android TV already paired by code:
+
+- the list of apps, and opening one of them (without ADB, an app opens by a `market://launch` link);
+- the Wi-Fi and the general settings screens;
+- the volume, when the TV does not tell it by the remote service;
+- the start of the remote service, when the TV is on and refuses port 6466.
+
+How it is allowed:
+
+- **The person asks first.** Only `allowAdb` makes the TV show its notice, which waits up to 90 s. `cancelAdb`, hiding the
+  app or leaving the page ends the request. The remote session has to be open, which ties the permission to the paired TV.
+- **It has to last.** After the notice is accepted, a second connection proves that the TV kept the key. If the TV refuses
+  the key later, the permission is dropped and nothing connects to the port until the person asks again.
+- **The same TV.** The serial number read at the permission is compared on every connection, before any other command.
+- **Fixed commands only.** The page sends an app id or the name of a screen, never a command. An app has to be a valid
+  package name of the list the TV gave.
+- **Own key.** An RSA key of 2048 bits, made in the Android Keystore and separate from the pairing key. The TV shows it as
+  `UniOver-Phone`.
+
+### Bridge
+
+The bridge is at version 2 (`version` in `info`). TVs are opaque ids, and the one of a search expires. Keys, link schemes and
+settings screens are closed lists; `tests/tv-rules.test.mjs` compares the keys and the link schemes with the agent's. Every
+refusal is one of the codes in `TvError`, and nothing is logged.
+
+| Method | What it does |
+|---|---|
+| `info` | `version`, `families` with their `features`, `needsPermission`, `commandsToday` |
+| `list` | The paired TVs, each with its state |
+| `discover` | Searches one `family`, or all of them |
+| `pairStart` | Starts the pairing with a TV of the search and answers its `method` |
+| `pairFinish` | Ends a pairing by code |
+| `pairCancel` | Gives up a pairing |
+| `wake` | Opens the session; with `power`, also sends the wake packet to a TV without one |
+| `key` | One key, with `direction` (`SHORT`, `START_LONG`, `END_LONG`) and `maxAgeMs`, which only shortens the limit |
+| `text` | The whole text of the field in focus |
+| `launch` | Opens a `link` or an `app` of the TV's list |
+| `apps` | The apps of the TV |
+| `openSettings` | `WIFI` or `SETTINGS`; Android TV with ADB |
+| `allowAdb` | Asks the Android TV to accept this phone by ADB, and ends with the answer |
+| `cancelAdb` | Gives up that request |
+| `powerOff` | Presses the button once at most; answers `off`, `already_off` or `sent` (not confirmed) |
+| `forget` | Removes the TV from this phone |
+| `addListener` | Listens to one of the events below |
+| `checkPermissions` | The state of the local network permission |
+| `requestPermissions` | Always refused (`unsupported`): `discover` and `wake` ask, after the explanation |
+
+| Event | What it carries |
+|---|---|
+| `tvState` | `id`, `reachable`, `needsPairing`, `needsPermission`, `power`, `app`, `volume` and `adb` (`granted`, `missing`, `pending`; empty in the other families) |
+| `tvPairing` | How a pairing without a code ended: `id`, `phase` (`done` or `failed`), `tv`, `error` |
 
 ## Sharing into the app
 
@@ -94,8 +174,37 @@ debug key.
 | Shortest time between two events of a held volume button | 250 ms (100 to 2,000) | `VolumeKeys.DEFAULT_REPEAT_MS`; the page may send `repeatMs`, and the TV remote sends its `repeatIntervalMs` |
 | Volume buttons control the TV | on | switch in the TV page's menu (`HARDWARE_VOLUME_KEY` on the device) |
 | Where the key TVs know the phone by is kept | `keystore` (or `wrapped`, a software key encrypted on disk) | `tv_key_mode` in `android/app/src/main/res/values/strings.xml`; changing it needs a new pairing |
-| Limits of the TV remote: search 8 s and 10 s apart, 5 pairing starts in 10 min, 15 s for a handshake or for the pairing messages on each side of the code, 20 state changes per second, app name of 255 characters, 12 keys per second, queue of 6, key age 1.5 s, close 30 s after hiding | as listed | `TvLimits` |
+| Time between two automatic tries of the offline page | 5 s | `RETRY_MS` in `www/offline.js` |
 | Build number | `0` | `-PappBuildNumber=<n>` (Gradle property) |
+
+Limits of the TV remote, in `TvLimits`. The page cannot change them:
+
+| Limit | Default | Field |
+|---|---|---|
+| Search, and rest before the next one | 8 s, 10 s | `searchMs`, `searchGapMs` |
+| Life of the id of a found TV | 5 min | `foundTtlMs` |
+| Search by port: connections at once in each family, wait for each | 32, 500 ms | `sweepThreads`, `sweepTimeoutMs` |
+| Pairing starts | 5 in 10 min | `pairStarts`, `pairWindowMs` |
+| Wait for the code or for "Allow" | 2 min | `pairWaitMs` |
+| TLS handshake, or pairing messages on each side of the code | 15 s | `exchangeMs` |
+| Keys per second, commands waiting per TV | 12, 6 | `keysPerSecond`, `queue` |
+| Oldest key still sent | 1.5 s | `keyMaxAgeMs` |
+| Connection to a TV | 5 s | `connectMs` |
+| Silence that ends an Android TV session; a Samsung TV is checked after half of it | 16 s | `silenceMs` |
+| Wait to confirm that the TV turned off | 4 s | `powerOffConfirmMs` |
+| Session closes after hiding the app, after no use | 30 s, 5 min | `hiddenCloseMs`, `idleCloseMs` |
+| Longest text, longest app name | 200, 255 characters | `textMax`, `appMax` |
+| State changes sent to the page | 20 per second | `statesPerSecond` |
+| Pause after which an unrelated text starts a new field | 20 s | `textIdleMs` |
+| ADB: connection, one command | 3 s, 5 s | `adbConnectMs`, `adbCommandMs` |
+| ADB: longest output of a command | 512 KB | `adbOutputMax` |
+| ADB: wait for the notice of the TV | 90 s | `adbAllowMs` |
+| Start of the remote service: whole wait, time between tries | 20 s, 1 s | `restartMs`, `restartProbeMs` |
+| Rest after each start that did not help; the last one repeats | 1, 2, 5, 10 min | `restartRestMs` |
+| Wait for the TV to tell its volume before ADB asks | 2 s | `volumeWaitMs` |
+| UDP ports of the wake packet | 9, 7 | `wakePorts` |
+
+The ports, times and sizes of one family are in `Ports` (Android TV), `SamsungOptions` and `RokuOptions`.
 
 Changing the origin also means updating the three addresses in `android/app/src/main/res/xml/shortcuts.xml`
 (Android accepts only literals there; the tests point out the mismatch). Changing the app id also means updating
@@ -103,10 +212,16 @@ Changing the origin also means updating the three addresses in `android/app/src/
 
 ## Not covered yet
 
-- The TV remote was not tried on a phone with a real TV: the same certificate on the pairing port and on the remote
-  port, the TLS handshake with a Keystore key, the PC and the phone paired at the same time, the Android 17 permission, the search on real Wi-Fi, the key delay and waking from standby.
-- App Links are only verified once the site publishes `/.well-known/assetlinks.json` for the signing certificate.
-- Passkeys inside the app need that same file, plus a WebView version with web authentication support.
+- **No family was tried with a real TV.** Android TV, ADB, Samsung and Roku were tested only with simulated TVs
+  (`FakeAndroidTv`, `FakeAdbd`, `FakeSamsungTv`, `FakeRoku`), and the opening without network only in a browser with a
+  simulated plugin and in JVM tests of the offline page. Still to see on a phone:
+  - Android TV: the same certificate on both ports, the TLS handshake and the ADB signature with a Keystore key, the PC and
+    the phone paired at the same time;
+  - Samsung and Roku: how each model answers the pairing, the text, the apps and the volume;
+  - all: the Android 17 permission, the search on real Wi-Fi, the key delay and, where there is `wake`, waking from standby.
+- App Links are verified only in an APK signed with the certificate listed in
+  [`assetlinks.json`](../web/public/.well-known/assetlinks.json). One signed with another key, such as the debug key, is not.
+- Passkeys inside the app need that same certificate, plus a WebView version with web authentication support.
   Android identifies an app to the server by its signing certificate (`android:apk-key-hash:<hash>`), not by the site
   address: if a passkey is refused only inside the app, add that origin to the API's
   `Modules:Identity:Passkeys:Origins`.
