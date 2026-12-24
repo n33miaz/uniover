@@ -196,6 +196,8 @@ jobs:
         run: bash .github/scripts/plan-api-parts.test.sh
       - name: Testar os caminhos da rodada noturna
         run: bash .github/scripts/nightly-paths.test.sh
+      - name: Test the Dependabot coauthor step
+        run: bash .github/scripts/dependabot-coauthor.test.sh
       - name: Test the browser install retry
         run: bash .github/scripts/install-playwright-browser.test.sh
       - name: Testar a conferência de termos
