@@ -22,13 +22,24 @@ public final class TvError extends Exception {
     public static final String EXPIRED = "expired";
     /** Some bytes may have reached the TV: nobody may repeat the command. */
     public static final String UNCERTAIN = "uncertain";
+    /** The TV did not let this phone use its debugging port. Nothing was sent. */
+    public static final String ADB_UNAUTHORIZED = "adb_unauthorized";
+    /** The debugging port of the TV did not answer. Nothing was changed on the TV. */
+    public static final String ADB_UNREACHABLE = "adb_unreachable";
     public static final String TEXT_CHANGED = "text_changed";
     public static final String FAILED = "failed";
 
     public final String code;
+    /** The device is on the network and nothing listens on that port. */
+    public final boolean refused;
 
     public TvError(String code) {
+        this(code, false);
+    }
+
+    TvError(String code, boolean refused) {
         super(code, null, false, false);
         this.code = code;
+        this.refused = refused;
     }
 }

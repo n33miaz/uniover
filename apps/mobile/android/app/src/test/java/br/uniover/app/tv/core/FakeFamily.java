@@ -19,6 +19,13 @@ public class FakeFamily implements TvFamily {
     public volatile TvError keyError;
     public volatile CountDownLatch gate = new CountDownLatch(0);
     public volatile CountDownLatch openGate = new CountDownLatch(0);
+    /** {@code null}: this family has nothing to ask the TV. */
+    public volatile String adb;
+    /** The person answers the notice of the TV; until then the request waits. */
+    public volatile CountDownLatch adbGate = new CountDownLatch(0);
+    public volatile TvError adbError;
+    /** The app list has a way of its own and waits for {@link #gate}. */
+    public volatile boolean appsAside;
     /** {@code null}: this TV has no app list. */
     public volatile List<TvApp> apps;
     public volatile String certificate = "c1";
@@ -29,6 +36,16 @@ public class FakeFamily implements TvFamily {
     @Override
     public String id() {
         return "android";
+    }
+
+    @Override
+    public String adb(PairedTv tv) {
+        return adb;
+    }
+
+    @Override
+    public boolean isApp(String id) {
+        return !id.contains(";");
     }
 
     @Override
@@ -47,7 +64,7 @@ public class FakeFamily implements TvFamily {
     private static void await(CountDownLatch latch, TvSearch search) {
         try {
             while (!latch.await(5, TimeUnit.MILLISECONDS)) {
-                if (search.stopped()) {
+                if (search != null && search.stopped()) {
                     return;
                 }
             }
@@ -155,7 +172,31 @@ public class FakeFamily implements TvFamily {
             if (apps == null) {
                 throw new TvError(TvError.UNSUPPORTED);
             }
+            if (appsAside) {
+                await(gate, null);
+            }
             return apps;
+        }
+
+        @Override
+        public boolean listsAppsAside() {
+            return appsAside;
+        }
+
+        @Override
+        public void askAdb(TvQuestion question) throws TvError {
+            question.show();
+            try {
+                while (!adbGate.await(5, TimeUnit.MILLISECONDS)) {
+                    question.refuseCancelled();
+                }
+            } catch (InterruptedException e) {
+                throw new TvError(TvError.CANCELLED);
+            }
+            if (adbError != null) {
+                throw adbError;
+            }
+            adb = "granted";
         }
 
         @Override

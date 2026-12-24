@@ -182,4 +182,45 @@ describe('NativeCarrier', () => {
       link: 'market://launch?id=com.example%26id%3Dother%23x',
     });
   });
+
+  describe('with the debugging port of the TV', () => {
+    const LAUNCH: TvCommand = { kind: 'launch', id: 's1', package: 'com.example.app' };
+    const LINK = { id: 'n1', link: 'market://launch?id=com.example.app' };
+    const APP = { id: 'n1', app: 'com.example.app' };
+
+    it('opens apps by link and leaves the settings to the PC until the TV accepts the phone', async () => {
+      await setUp(['launch']);
+      plugin.state('n1', { adb: 'missing' });
+      expect(carrier.carries('settings', 'casa')).toBe(false);
+      await carrier.send(LAUNCH, 'casa');
+      expect(plugin.launch).toHaveBeenCalledExactlyOnceWith(LINK);
+    });
+
+    it('opens apps by their package and the settings after it', async () => {
+      await setUp(['launch']);
+      plugin.state('n1', { adb: 'granted' });
+      expect(carrier.carries('settings', 'casa')).toBe(true);
+      await carrier.send(LAUNCH, 'casa');
+      expect(plugin.launch).toHaveBeenCalledExactlyOnceWith(APP);
+    });
+
+    it.each(['adb_unauthorized', 'adb_unreachable', 'invalid'])(
+      'opens by link when the port answers "%s"',
+      async (code) => {
+        await setUp(['launch']);
+        plugin.state('n1', { adb: 'granted' });
+        plugin.launch.mockRejectedValueOnce(nativeError(code));
+        await carrier.send(LAUNCH, 'casa');
+        expect(plugin.launch.mock.calls).toEqual([[APP], [LINK]]);
+      },
+    );
+
+    it.each(['uncertain', 'failed'])('does not open twice after "%s"', async (code) => {
+      await setUp(['launch']);
+      plugin.state('n1', { adb: 'granted' });
+      plugin.launch.mockRejectedValueOnce(nativeError(code));
+      expect(await rejection(carrier.send(LAUNCH, 'casa'))).toBeInstanceOf(HttpErrorResponse);
+      expect(plugin.launch).toHaveBeenCalledTimes(1);
+    });
+  });
 });

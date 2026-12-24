@@ -27,5 +27,15 @@ public interface TvFamily {
         throw new TvError(TvError.UNSUPPORTED);
     }
 
+    /** {@code granted} or {@code missing}, as in {@link TvStatus#adb}; {@code null} when there is nothing to ask. */
+    default String adb(PairedTv tv) {
+        return null;
+    }
+
+    /** {@code false}: no TV of this family has an app with this id, so the TV is not even asked. */
+    default boolean isApp(String id) {
+        return true;
+    }
+
     default void forget(PairedTv tv) {}
 }

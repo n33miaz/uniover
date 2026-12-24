@@ -1,4 +1,11 @@
-import { TV_CAPABILITY, type TvShortcut, type TvState, type TvSummary } from './tv-types';
+import { isPhoneTv } from './transport/phone-tvs';
+import {
+  type AdbPermission,
+  TV_CAPABILITY,
+  type TvShortcut,
+  type TvState,
+  type TvSummary,
+} from './tv-types';
 
 /**
  * Por que a lista de apps da TV não está à vista, do jeito que a tela consegue saber:
@@ -18,6 +25,8 @@ export interface AppsAvailabilityInput {
   readonly shortcuts: readonly TvShortcut[] | null;
   readonly state: TvState | null;
   readonly tv: TvSummary | null;
+  /** O que a TV liberou a este celular, quando é ele que leva a TV; `null` quando não há o que pedir. */
+  readonly phone?: AdbPermission | null;
 }
 
 /**
@@ -29,8 +38,16 @@ export function appsAvailability({
   shortcuts,
   state,
   tv,
+  phone = null,
 }: AppsAvailabilityInput): AppsAvailability {
   if (shortcuts?.some((item) => item.installed)) return 'ready';
+  if (phone) {
+    // O celular leva a TV: a permissão que falta é a dele, com ou sem computador.
+    if (shortcuts === null) return 'loading';
+    if (phone === 'pending') return 'adb-pending';
+    if (phone === 'missing') return 'adb-permission';
+    if (isPhoneTv(tv?.id)) return 'empty';
+  }
   if (state && !state.agentOnline) return 'pc-off';
   if (shortcuts === null) return 'loading';
   // Só a Android TV lista apps pelo ADB; sem a lista de capacidades (agente fora, servidor antigo) não se presume falta.

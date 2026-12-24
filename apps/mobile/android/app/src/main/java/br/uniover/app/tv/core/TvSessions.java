@@ -7,10 +7,12 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -107,9 +109,18 @@ public final class TvSessions implements AutoCloseable {
         List<Listed> list = new ArrayList<>();
         for (PairedTv tv : tvs.all()) {
             Lane lane = lanes.get(tv.id());
-            list.add(new Listed(tv, lane == null ? new TvStatus(false, false, TvState.UNKNOWN) : lane.status()));
+            TvStatus idle = new TvStatus(false, false, TvState.UNKNOWN, adb(tv));
+            list.add(new Listed(tv, lane == null ? idle : lane.status()));
         }
         return list;
+    }
+
+    private String adb(PairedTv tv) {
+        try {
+            return tv == null ? null : families.get(tv.family()).adb(tv);
+        } catch (TvError e) {
+            return null;
+        }
     }
 
     boolean connecting(String id) {
@@ -425,6 +436,7 @@ public final class TvSessions implements AutoCloseable {
             running = search;
             endPairing(TvError.CANCELLED);
         }
+        lanes.values().forEach(Lane::endQuestion);
         if (running != null) {
             running.end(new TvError(TvError.CANCELLED));
         }
@@ -484,6 +496,9 @@ public final class TvSessions implements AutoCloseable {
     /** Only an app of the TV's own list. */
     public CompletableFuture<Void> launchApp(String id, String app) {
         return submit(id, lane -> lane.on(link -> {
+            if (!lane.family.isApp(app)) {
+                throw new TvError(TvError.INVALID);
+            }
             if (!lane.apps.contains(app)) {
                 lane.readApps(link);
             }
@@ -496,7 +511,49 @@ public final class TvSessions implements AutoCloseable {
     }
 
     public CompletableFuture<List<TvApp>> apps(String id) {
-        return submit(id, lane -> lane.on(lane::readApps));
+        return submit(id, lane -> {
+            TvLink link = lane.ensureOpen();
+            if (!link.listsAppsAside()) {
+                return CompletableFuture.completedFuture(lane.on(lane::readApps));
+            }
+            Task<List<TvApp>> aside = new Task<>(() -> lane.readApps(link));
+            pool.execute(aside);
+            return aside.answer;
+        }).thenCompose(list -> list);
+    }
+
+    /**
+     * Asks the TV to accept this phone by its debugging port. Only the person starts it, with the page open: hiding the app,
+     * leaving the page or {@link #cancelAdb} ends it.
+     */
+    public CompletableFuture<Void> allowAdb(String id) {
+        Lane lane;
+        TvQuestion question;
+        try {
+            lane = lane(id);
+            question = lane.newQuestion();
+        } catch (TvError e) {
+            return CompletableFuture.failedFuture(e);
+        }
+        return submit(id, same -> {
+            TvLink link = lane.ensureOpen();
+            // The person may take a minute: the keys do not wait for it.
+            Task<Void> aside = new Task<>(() -> {
+                link.askAdb(question);
+                return null;
+            });
+            pool.execute(aside);
+            return aside.answer;
+        })
+            .thenCompose(asked -> asked)
+            .whenComplete((done, error) -> lane.closeQuestion(question));
+    }
+
+    public void cancelAdb(String id) {
+        Lane lane = id == null ? null : lanes.get(id);
+        if (lane != null) {
+            lane.endQuestion();
+        }
     }
 
     public CompletableFuture<Void> openSettings(String id, String screen) {
@@ -593,6 +650,9 @@ public final class TvSessions implements AutoCloseable {
     }
 
     static TvError asTvError(Throwable error) {
+        if (error instanceof CompletionException && error.getCause() != null) {
+            return asTvError(error.getCause());
+        }
         return error instanceof TvError ? (TvError) error : new TvError(TvError.FAILED);
     }
 
@@ -610,6 +670,7 @@ public final class TvSessions implements AutoCloseable {
         }
         for (Lane lane : lanes.values()) {
             lane.empty();
+            lane.endQuestion();
         }
         hiding = timer.schedule(
             () -> {
@@ -681,6 +742,8 @@ public final class TvSessions implements AutoCloseable {
         private Watcher watcher;
         private boolean needsPairing;
         private TvStatus published;
+        /** What the person asked the TV to accept and was not answered yet. */
+        private TvQuestion question;
         private final SlidingLimit states = new SlidingLimit(limits.statesPerSecond, 1000, clock);
         /** A state above the limit waits for its turn: {@link #publishLater} sends the newest one. */
         private boolean late;
@@ -691,9 +754,46 @@ public final class TvSessions implements AutoCloseable {
         }
 
         List<TvApp> readApps(TvLink link) throws TvError {
-            List<TvApp> list = link.apps();
-            apps = list.stream().map(TvApp::id).collect(Collectors.toSet());
-            return list;
+            try {
+                List<TvApp> list = link.apps();
+                apps = list.stream().map(TvApp::id).collect(Collectors.toSet());
+                return list;
+            } finally {
+                // The TV may have refused this phone now.
+                publish();
+            }
+        }
+
+        synchronized TvQuestion newQuestion() throws TvError {
+            if (!visible) {
+                throw new TvError(TvError.HIDDEN);
+            }
+            if (question != null) {
+                throw new TvError(TvError.BUSY);
+            }
+            question = new TvQuestion(this::publish);
+            return question;
+        }
+
+        void closeQuestion(TvQuestion ended) {
+            synchronized (this) {
+                if (question == ended) {
+                    question = null;
+                }
+            }
+            publish();
+        }
+
+        void endQuestion() {
+            TvQuestion open;
+            synchronized (this) {
+                open = question;
+                question = null;
+            }
+            if (open != null) {
+                open.cancel();
+                publish();
+            }
         }
 
         void execute(Task<?> task) throws TvError {
@@ -743,7 +843,11 @@ public final class TvSessions implements AutoCloseable {
             if (!visible) {
                 throw new TvError(TvError.HIDDEN);
             }
-            return work.run(link);
+            try {
+                return work.run(link);
+            } finally {
+                publish();
+            }
         }
 
         TvLink ensureOpen() throws TvError {
@@ -798,8 +902,19 @@ public final class TvSessions implements AutoCloseable {
 
         synchronized TvStatus status() {
             return isOpen()
-                ? new TvStatus(true, false, watcher.state)
-                : new TvStatus(false, needsPairing, TvState.UNKNOWN);
+                ? new TvStatus(true, false, watcher.state, adb())
+                : new TvStatus(false, needsPairing, TvState.UNKNOWN, adb());
+        }
+
+        private String adb() {
+            if (question != null && question.shown()) {
+                return "pending";
+            }
+            try {
+                return TvSessions.this.adb(tvs.get(id));
+            } catch (TvError e) {
+                return null;
+            }
         }
 
         void closeLink() {
@@ -809,6 +924,7 @@ public final class TvSessions implements AutoCloseable {
                 link = watcher == null ? null : watcher.link;
                 watcher = null;
             }
+            endQuestion();
             if (link != null) {
                 link.close();
             }
@@ -841,6 +957,7 @@ public final class TvSessions implements AutoCloseable {
                     published != null &&
                     published.reachable == now.reachable &&
                     published.needsPairing == now.needsPairing &&
+                    Objects.equals(published.adb, now.adb) &&
                     published.state.equals(now.state)
                 ) {
                     return;

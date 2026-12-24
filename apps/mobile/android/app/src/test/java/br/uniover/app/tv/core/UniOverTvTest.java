@@ -157,7 +157,7 @@ public class UniOverTvTest {
     @Test
     public void saysWhatTheAppCanDo() throws Exception {
         JSObject info = call(plugin::info, "info").done().value;
-        assertEquals(1, info.getInt("version"));
+        assertEquals(2, info.getInt("version"));
         assertEquals(1, info.getJSONArray("families").length());
         assertEquals("android", info.getJSONArray("families").getJSONObject(0).getString("id"));
         assertFalse(info.getBoolean("needsPermission"));
@@ -204,6 +204,23 @@ public class UniOverTvTest {
     }
 
     @Test
+    public void tellsAndAsksWhatTheTvLetsThePhoneDo() throws Exception {
+        String tv = paired();
+        assertFalse(call(plugin::list, "list").done().value.getJSONArray("tvs").getJSONObject(0).has("adb"));
+        family.adb = "missing";
+        assertEquals("missing", call(plugin::wake, "wake", "id", tv).done().value.getString("adb"));
+        assertEquals("ok", call(plugin::allowAdb, "allowAdb", "id", tv).outcome());
+        JSObject listed = call(plugin::list, "list").done().value;
+        assertEquals(1, listed.getJSONArray("tvs").length());
+        assertEquals("granted", listed.getJSONArray("tvs").getJSONObject(0).getString("adb"));
+        assertEquals(1, call(plugin::info, "info").done().value.getJSONArray("families").length());
+        assertEquals("ok", call(plugin::cancelAdb, "cancelAdb", "id", tv).outcome());
+        assertEquals("ok", call(plugin::cancelAdb, "cancelAdb").outcome());
+        assertEquals(TvError.UNKNOWN_TV, call(plugin::allowAdb, "allowAdb", "id", "outra").outcome());
+        assertEquals(TvError.UNKNOWN_TV, call(plugin::allowAdb, "allowAdb").outcome());
+    }
+
+    @Test
     public void refusesAnExpiredSearchId() throws Exception {
         String id = found();
         now.addAndGet(new TvLimits().foundTtlMs + 1);
@@ -226,7 +243,7 @@ public class UniOverTvTest {
             assertEquals(method.getName(), expected, call.outcome());
         }
         assertTrue(family.sent.isEmpty());
-        plugin.state(tv, new TvStatus(true, false, TvState.UNKNOWN));
+        plugin.state(tv, new TvStatus(true, false, TvState.UNKNOWN, null));
         idle();
         assertNull(states.answers.poll());
     }

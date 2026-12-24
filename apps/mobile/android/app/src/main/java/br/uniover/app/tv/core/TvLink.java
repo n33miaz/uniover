@@ -46,6 +46,16 @@ public interface TvLink extends AutoCloseable {
         throw new TvError(TvError.UNSUPPORTED);
     }
 
+    /** The app list has a way of its own, so reading it does not hold the commands of this session. */
+    default boolean listsAppsAside() {
+        return false;
+    }
+
+    /** Asks the TV, by its debugging port, to accept this phone. Runs beside the commands until the person answers. */
+    default void askAdb(TvQuestion question) throws TvError {
+        throw new TvError(TvError.UNSUPPORTED);
+    }
+
     default void openSettings(String screen) throws TvError {
         throw new TvError(TvError.UNSUPPORTED);
     }

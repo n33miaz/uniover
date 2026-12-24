@@ -3,6 +3,7 @@ package br.uniover.app.tv.core;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -376,5 +377,88 @@ public class TvSessionsTest {
             assertEquals(102, packet.getLength());
         }
         assertNotNull(sessions.list());
+    }
+
+    // --- the debugging port of a TV ---------------------------------------------------------------
+
+    @Test
+    public void tellsThePermissionOfEachTvAlsoBeforeItsSession() throws Exception {
+        String tv = paired();
+        assertNull(sessions.list().get(0).status().adb);
+        family.adb = "missing";
+        assertEquals("missing", sessions.list().get(0).status().adb);
+        assertEquals("missing", ok(sessions.wake(tv, false)).adb);
+        assertEquals("missing", told.adb);
+    }
+
+    @Test
+    public void theKeysGoOnWhileTheTvWaitsForThePerson() throws Exception {
+        String tv = paired();
+        family.adb = "missing";
+        family.adbGate = new CountDownLatch(1);
+        CompletableFuture<Void> asked = sessions.allowAdb(tv);
+        until(() -> told != null && "pending".equals(told.adb));
+        assertEquals("ok", code(sessions.key(tv, "OK", TvLink.Direction.SHORT, 1_500)));
+        assertEquals("one notice at a time", TvError.BUSY, code(sessions.allowAdb(tv)));
+        family.adbGate.countDown();
+        assertEquals("ok", code(asked));
+        until(() -> "granted".equals(told.adb));
+    }
+
+    @Test
+    public void aRefusedRequestSaysWhyAndIsMissingAgain() throws Exception {
+        String tv = paired();
+        family.adb = "missing";
+        family.adbError = new TvError(TvError.ADB_UNAUTHORIZED);
+        assertEquals(TvError.ADB_UNAUTHORIZED, code(sessions.allowAdb(tv)));
+        until(() -> "missing".equals(told.adb));
+        assertEquals(TvError.UNKNOWN_TV, code(sessions.allowAdb("outra")));
+    }
+
+    @Test
+    public void leavingThePageOrTheAppEndsTheNotice() throws Exception {
+        String tv = paired();
+        family.adb = "missing";
+        family.adbGate = new CountDownLatch(1);
+        for (Runnable leave : List.<Runnable>of(
+            () -> sessions.cancelAdb(tv),
+            () -> sessions.cancelPending(),
+            () -> sessions.setVisible(false),
+            // Last: it also closes the sessions, a little later.
+            () -> sessions.networkChanged()
+        )) {
+            sessions.setVisible(true);
+            CompletableFuture<Void> asked = sessions.allowAdb(tv);
+            until(() -> told != null && "pending".equals(told.adb));
+            leave.run();
+            assertEquals(TvError.CANCELLED, code(asked));
+            until(() -> "missing".equals(told.adb));
+        }
+        sessions.setVisible(false);
+        assertEquals("nothing is asked with the app hidden", TvError.HIDDEN, code(sessions.allowAdb(tv)));
+        sessions.cancelAdb("outra");
+        sessions.cancelAdb(null);
+    }
+
+    @Test
+    public void theKeysDoNotWaitForAnAppListWithAWayOfItsOwn() throws Exception {
+        String tv = paired();
+        family.appsAside = true;
+        family.apps = List.of(new TvApp("com.example.app", "Exemplo"));
+        family.gate = new CountDownLatch(1);
+        CompletableFuture<List<TvApp>> apps = sessions.apps(tv);
+        assertEquals("ok", code(sessions.key(tv, "OK", TvLink.Direction.SHORT, 1_500)));
+        assertFalse(apps.isDone());
+        family.gate.countDown();
+        assertEquals(family.apps, ok(apps));
+        family.apps = null;
+        assertEquals(TvError.UNSUPPORTED, code(sessions.apps(tv)));
+    }
+
+    @Test
+    public void anIdNoTvOfTheFamilyHasIsRefusedBeforeTheTvIsAsked() throws Exception {
+        String tv = paired();
+        // Without a list the TV would answer "unsupported".
+        assertEquals(TvError.INVALID, code(sessions.launchApp(tv, "com.example.app;reboot")));
     }
 }

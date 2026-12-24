@@ -1,5 +1,6 @@
 package br.uniover.app.tv.androidtv;
 
+import br.uniover.app.tv.core.Deadline;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;

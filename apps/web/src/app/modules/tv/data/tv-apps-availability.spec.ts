@@ -83,4 +83,19 @@ describe('appsAvailability', () => {
       }),
     ).toBe('empty');
   });
+
+  it('follows the phone when it carries the TV, with the computer on or off', () => {
+    for (const agentOnline of [true, false]) {
+      const now = { shortcuts: [], state: state({ agentOnline }), tv: noAdb };
+      expect(appsAvailability({ ...now, phone: 'missing' })).toBe('adb-permission');
+      expect(appsAvailability({ ...now, phone: 'pending' })).toBe('adb-pending');
+      expect(appsAvailability({ ...now, shortcuts: null, phone: 'missing' })).toBe('loading');
+    }
+  });
+
+  it('goes back to the computer, which has the list of the account, once the phone is accepted', () => {
+    const off = { shortcuts: [], state: state({ agentOnline: false }), phone: 'granted' as const };
+    expect(appsAvailability({ ...off, tv: android })).toBe('pc-off');
+    expect(appsAvailability({ ...off, tv: makeTv('phone:n1') })).toBe('empty');
+  });
 });

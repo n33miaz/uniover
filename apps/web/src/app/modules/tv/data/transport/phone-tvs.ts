@@ -36,6 +36,9 @@ const UNKNOWN: UniOverTvStatus = {
   volume: null,
 };
 
+/** What a TV that accepted this phone by its debugging port also does. */
+const ADB_FEATURES = ['apps', 'settings'];
+
 const KIND_NAMES: Readonly<Record<TvKind, string>> = {
   android: 'Android TV',
   samsung: 'Samsung',
@@ -109,7 +112,7 @@ export class PhoneTvs {
           tvId: link ?? phoneTvId(tv.id),
           name: tv.name || KIND_NAMES[kind],
           kind,
-          features,
+          features: status?.adb === 'granted' ? [...features, ...ADB_FEATURES] : features,
           status: status ?? UNKNOWN,
           tried: status !== undefined,
         },
@@ -179,10 +182,10 @@ export class PhoneTvs {
 
   private put(nativeId: string, status: UniOverTvStatus): void {
     const { reachable, needsPairing, needsPermission, power } = status;
-    const { app = null, volume = null } = status;
+    const { app = null, volume = null, adb = null } = status;
     this.statuses.update((all) => ({
       ...all,
-      [nativeId]: { reachable, needsPairing, needsPermission, power, app, volume },
+      [nativeId]: { reachable, needsPairing, needsPermission, power, app, volume, adb },
     }));
   }
 

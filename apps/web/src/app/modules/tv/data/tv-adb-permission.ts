@@ -3,6 +3,8 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { SessionState } from '../../../core/session/session-state';
+import { phoneErrorCode } from './transport/phone-errors';
+import { type PhoneTv, PhoneTvs, isPhoneTv } from './transport/phone-tvs';
 import { TvApi } from './tv-api';
 import { TvSelection } from './tv-selection';
 import { describeFailure } from './tv-errors';
@@ -38,6 +40,16 @@ export type AdbSheetPhase =
   | 'notfound'
   | 'confirmsame';
 
+/** What each refusal of the phone's request says; any other is `failed`. */
+const PHONE_PHASES: ReadonlyMap<string, AdbSheetPhase> = new Map([
+  ['adb_unauthorized', 'expired'],
+  ['cancelled', 'expired'],
+  ['hidden', 'expired'],
+  ['adb_unreachable', 'noprompt'],
+  ['unreachable', 'unreachable'],
+  ['no_network', 'unreachable'],
+]);
+
 /**
  * A permissão do ADB na TV vista da tela do controle (e do TV Livre). O agente nunca abre o aviso do ADB sozinho: só um
  * toque da pessoa o faz aparecer na TV. Quando algo que precisa do ADB falha por falta de permissão, ou o agente conta
@@ -54,6 +66,9 @@ export type AdbSheetPhase =
  * Quem aceita o aviso na TV deixa a permissão como `granted`, mas só um toque da pessoa a prova (o agente não conecta
  * sozinho antes disso). Por isso, ao ver o aceite, esta classe faz **um** pedido de lista a mais, a continuação do mesmo
  * toque de "Pedir na TV": é ele que prova a permissão e libera os atalhos.
+ *
+ * Quando é o celular que leva a TV e ela ainda não o aceitou, o pedido sai dele, sem servidor: o app faz a prova, conta o
+ * aviso no estado da TV e larga o pedido quando a pessoa sai da tela.
  */
 @Injectable({ providedIn: 'root' })
 export class TvAdbPermission {
@@ -63,6 +78,21 @@ export class TvAdbPermission {
   private readonly session = inject(SessionState);
   private readonly leases = inject(TvPromptLease);
   private readonly paint = inject(WAIT_FOR_PAINT);
+  private readonly phones = inject(PhoneTvs);
+
+  /** A TV em uso, enquanto o celular a alcança e o app dele sabe pedir a permissão. */
+  private readonly phoneTv = computed(() => {
+    const tv = this.phones.find(this.selection.tvId());
+    return tv?.status.reachable && tv.status.adb && this.phones.plugin()?.allowAdb ? tv : null;
+  });
+  /** O que a TV liberou a este celular; `null` quando ele não a leva ou não há o que pedir. */
+  readonly phone = computed<AdbPermission | null>(() => this.phoneTv()?.status.adb ?? null);
+  /** A TV é só deste celular e já lhe conta os apps. */
+  readonly phoneLists = computed(
+    () => this.phone() === 'granted' && isPhoneTv(this.selection.tvId()),
+  );
+  /** O pedido em curso é do celular: o que o agente conta espera por ele. */
+  private phoneAsks = false;
 
   /** O ADB da TV está pedindo permissão: os atalhos mostram um sinal discreto. */
   readonly needs = signal(false);
@@ -145,6 +175,10 @@ export class TvAdbPermission {
     this.follow();
     this.needs.set(true);
     if (this.hosts === 0) return false;
+    if (this.phone() === 'missing') {
+      void this.askNow();
+      return true;
+    }
     this.proofsLeft = 1;
     if (this.waiting()) return true;
     this.confirmPrompt(onUnconfirmed);
@@ -220,6 +254,18 @@ export class TvAdbPermission {
     }
   }
 
+  /** O celular está pedindo (ou o aviso dele está na TV): `true` enquanto só ele fala. */
+  heldByPhone(value: AdbPermission | null): boolean {
+    if (value === 'pending') this.observe('pending');
+    return value === 'pending' || this.phoneAsks;
+  }
+
+  /** O celular leva a TV e ela ainda não o aceitou: oferece o pedido uma vez, sem marcar falta nos atalhos. */
+  offer(): void {
+    const busy = this.hosts === 0 || this.waiting() || this.sheetOpen();
+    if (!busy && !this.isDismissed() && !this.blockedByModal()) this.open('intro');
+  }
+
   /**
    * Outro aparelho responde no endereço da TV (o agente se recusa a falar com ele): a folha diz isso e oferece "É a
    * mesma TV". Como `denied`, devolve `false` se quem chamou deve mostrar o erro curto.
@@ -276,13 +322,53 @@ export class TvAdbPermission {
     await this.request();
   }
 
+  /** O pedido de fora da folha: ela abre junto, para o resultado nunca passar em silêncio. */
+  askNow(): Promise<void> {
+    this.sheetOpen.set(true);
+    return this.ask();
+  }
+
   private failurePhase(kind: string): AdbSheetPhase {
     if (kind === 'adb-device-changed') return 'notfound';
     if (kind === 'agent-offline' || kind === 'agent-reconnecting') return 'unreachable';
     return 'failed';
   }
 
+  private async requestByPhone(tv: PhoneTv): Promise<void> {
+    const plugin = this.phones.plugin();
+    if (!plugin?.allowAdb) return;
+    const id = tv.nativeId;
+    const lease: PromptLeaseHandle = {
+      lost: signal(false),
+      release: () => void plugin.cancelAdb?.({ id }).catch(() => undefined),
+    };
+    this.releaseLease();
+    this.lease = lease;
+    this.phoneAsks = true;
+    let phase: AdbSheetPhase | null = null;
+    try {
+      // O texto do que vai aparecer na TV já está à vista quando o pedido sai.
+      await this.paint();
+      if (this.lease !== lease) return;
+      await plugin.allowAdb({ id });
+    } catch (error) {
+      phase = PHONE_PHASES.get(phoneErrorCode(error)) ?? 'failed';
+    } finally {
+      if (this.lease === null || this.lease === lease) this.phoneAsks = false;
+    }
+    if (this.lease !== lease) return; // saiu da tela, trocou de TV ou disse "Agora não"
+    this.lease = null;
+    if (phase === null) {
+      this.granted(false);
+      return;
+    }
+    this.endWaiting();
+    this.open(phase);
+  }
+
   private async request(): Promise<void> {
+    const tv = this.phoneTv();
+    if (tv && tv.status.adb !== 'granted') return this.requestByPhone(tv);
     this.arm();
     const generation = this.generation;
     // O texto do que vai aparecer na TV já está à vista (fase `asking`) quando o aval abre e o pedido sai.
@@ -445,6 +531,7 @@ export class TvAdbPermission {
 
   /** Com o fluxo de eventos parado (TV Livre, aba em segundo plano) o estado se confere por conta própria. */
   private async poll(): Promise<void> {
+    if (this.phoneAsks) return; // o app conta o aviso dele no estado da TV
     const generation = this.generation;
     try {
       const state = await this.api.state();

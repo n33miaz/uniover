@@ -32,5 +32,19 @@ public final class TvLimits {
     public int statesPerSecond = 20;
     /** After this pause, a text unrelated to the last one starts a new field. */
     public long textIdleMs = 20_000;
+    public int adbConnectMs = 3_000;
+    /** How long one command, or the greeting with a key the TV knows, may take in all. */
+    public long adbCommandMs = 5_000;
+    /** The longest output of a command, in bytes. */
+    public int adbOutputMax = 512 * 1024;
+    /** How long the notice of the TV waits for the person. */
+    public long adbAllowMs = 90_000;
+    /** How long opening a session may take when the remote service has to be started again. */
+    public long restartMs = 20_000;
+    public long restartProbeMs = 1_000;
+    /** The rest after each start of the service that did not help; the last one repeats. */
+    public long[] restartRestMs = { 60_000, 120_000, 300_000, 600_000 };
+    /** How long a TV has to tell its volume before it is asked. */
+    public long volumeWaitMs = 2_000;
     public int[] wakePorts = { 9, 7 };
 }
