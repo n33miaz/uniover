@@ -14,7 +14,7 @@ from uniover_agent.ports.tv_livre import LauncherApkError
 if TYPE_CHECKING:
     from uniover_agent.core.tv.livre import TvLivre
 
-_log = logging.getLogger(__name__)
+_log = logging.getLogger("uniover_agent.core.tv.livre")
 
 SEND_FAILED: Final = "send_failed"
 TCL_PACKAGE_MISSING: Final = "tcl_tv_package_missing"

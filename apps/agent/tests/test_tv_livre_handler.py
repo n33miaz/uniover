@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from uniover_agent.adapters.diagnostics_file import component_of
 from uniover_agent.adapters.fakes import FakeClock, FakeTransport
 from uniover_agent.composition.connection import declarable_capabilities
 from uniover_agent.core import Command, EnvelopeFactory, EnvelopeGate, Handler, ResultStatus
@@ -649,3 +650,20 @@ async def test_sleep_auto_install_failure_keeps_the_tcl_notice_with_the_error(
     assert (result.status, result.code) == (ResultStatus.FAILED, "sleep_failed")
     assert "Modo Dormir" in result.detail
     assert "com.tcl.tv" in result.detail
+
+
+async def test_an_unexpected_failure_is_logged_under_the_tv_livre_component(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    handler, _, _, livre = build(tmp_path)
+
+    async def explode(body: dict[str, object]) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(livre, "run", explode)
+
+    result = await handler(command({"action": "status"}))
+
+    assert result.code == "livre_failed"
+    (record,) = [r for r in caplog.records if r.exc_info]
+    assert component_of(record.name) == "tv.livre"
