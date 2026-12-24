@@ -17,14 +17,18 @@ import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvLimits;
 import br.uniover.app.tv.core.TvQuestion;
 import java.io.File;
+import java.io.IOException;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -428,6 +432,25 @@ public class AdbTvsTest {
     public void aTvWithoutTheDebuggingPortIsUnreachable() throws Exception {
         adbd.close();
         assertEquals(TvError.ADB_UNREACHABLE, code(this::ask));
+    }
+
+    /** Without the wait, a TV that left could still take the next connection. */
+    @Test
+    public void aClosedFakeNoLongerWaitsForConnections() throws Exception {
+        AtomicBoolean left = new AtomicBoolean();
+        ServerSocket slow = new ServerSocket(0, 50, InetAddress.getLoopbackAddress()) {
+            @Override
+            public Socket accept() throws IOException {
+                try {
+                    return super.accept();
+                } finally {
+                    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(200));
+                    left.set(true);
+                }
+            }
+        };
+        new FakeAdbd(slow).close();
+        assertTrue(left.get());
     }
 
     @Test

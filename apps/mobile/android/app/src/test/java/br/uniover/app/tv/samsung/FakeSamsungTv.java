@@ -74,8 +74,9 @@ final class FakeSamsungTv implements AutoCloseable {
 
     private final List<Socket> sessions = new CopyOnWriteArrayList<>();
     private final ServerSocket remote;
-    private final ServerSocket rest = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+    private final ServerSocket rest;
     private final ServerSocket renderer = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+    private final List<Thread> accepting;
     private final DatagramSocket ssdp = new DatagramSocket(0, InetAddress.getLoopbackAddress());
 
     interface Handler {
@@ -83,6 +84,11 @@ final class FakeSamsungTv implements AutoCloseable {
     }
 
     FakeSamsungTv(File keys) throws Exception {
+        this(keys, new ServerSocket(0, 50, InetAddress.getLoopbackAddress()));
+    }
+
+    FakeSamsungTv(File keys, ServerSocket rest) throws Exception {
+        this.rest = rest;
         KeyStore store = KeyStore.getInstance("JKS");
         try (InputStream in = new FileInputStream(keys)) {
             store.load(in, PASSWORD);
@@ -95,9 +101,7 @@ final class FakeSamsungTv implements AutoCloseable {
         page("/api/v2/", null);
         page("/dmr", description(VOLUME_PATH));
         page(VOLUME_PATH, null);
-        accept(remote, this::channel);
-        accept(rest, this::http);
-        accept(renderer, this::http);
+        accepting = List.of(accept(remote, this::channel), accept(rest, this::http), accept(renderer, this::http));
         start(this::announce);
     }
 
@@ -352,14 +356,15 @@ final class FakeSamsungTv implements AutoCloseable {
         return head.toString();
     }
 
-    private static void start(Runnable work) {
+    private static Thread start(Runnable work) {
         Thread thread = new Thread(work, "fake-samsung");
         thread.setDaemon(true);
         thread.start();
+        return thread;
     }
 
-    private static void accept(ServerSocket server, Handler handler) {
-        start(() -> {
+    private static Thread accept(ServerSocket server, Handler handler) {
+        return start(() -> {
             while (true) {
                 Socket socket;
                 try {
@@ -378,12 +383,16 @@ final class FakeSamsungTv implements AutoCloseable {
         });
     }
 
+    /** On Linux a closed port may still take a connection until the thread that waits for one leaves it. */
     @Override
-    public void close() throws IOException {
+    public void close() throws IOException, InterruptedException {
         remote.close();
         rest.close();
         renderer.close();
         ssdp.close();
+        for (Thread thread : accepting) {
+            thread.join();
+        }
         for (Socket socket : sessions) {
             socket.close();
         }
