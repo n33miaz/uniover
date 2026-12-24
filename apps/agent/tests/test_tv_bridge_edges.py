@@ -268,9 +268,6 @@ def test_valid_exception_frees_slot() -> None:
     assert rig.bridge.pending == 0
 
 
-@pytest.mark.xfail(
-    strict=True, reason="result is reported twice when deliver replies then raises (#2084)"
-)
 def test_deliver_replying_then_raising_reports_once() -> None:
     rig = Rig()
 
