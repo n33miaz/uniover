@@ -72,14 +72,12 @@ describe('ConnectSheet', () => {
   });
 
   it('offers the guided installer, its steps and its name in Installed Apps once the release has it', async () => {
-    const url =
-      'https://github.com/n33miaz/uniover/releases/latest/download/UniOver-Instalador.exe';
+    const url = '/conectar/UniOver-Instalador.exe';
     TestBed.inject(InstallerOffers).windows.set({
       kind: 'exe',
       file: 'UniOver-Instalador.exe',
       url,
       sha256: null,
-      checksumUrl: null,
     });
     const { el } = await render();
     expect(el.querySelector('a.primary')?.getAttribute('href')).toBe(url);

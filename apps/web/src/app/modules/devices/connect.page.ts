@@ -36,9 +36,6 @@ const HAVE_FILE_PARAM = 'tenho-arquivo';
 /** O leitor de tela precisa deste instante para conhecer a região dos avisos antes do primeiro texto. */
 const REGION_MS = 100;
 
-/** Onde conferir o código do release e ler o conector antes de abrir. */
-const REPO = 'https://github.com/n33miaz/uniover';
-
 const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] = [
   { id: 'windows', name: 'Windows' },
   { id: 'mac', name: 'Mac' },
@@ -116,8 +113,6 @@ export class ConnectPage {
   protected readonly hashCommand = computed(
     () => `Get-FileHash $HOME\\Downloads\\${this.offer().file}`,
   );
-  protected readonly releasesUrl = `${REPO}/releases/latest`;
-  protected readonly cmdSourceUrl = `${REPO}/blob/main/apps/web/public/conectar/conectar-uniover.cmd`;
 
   /** O endereço mostrado (sem o esquema, mais curto de digitar) e o copiado (completo). */
   protected readonly address = `${location.host}${PAGE_PATH}`;

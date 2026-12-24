@@ -145,16 +145,6 @@ a.ui-btn {
   overflow-wrap: anywhere;
 }
 
-.checksum {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
-  margin-bottom: var(--space-2);
-  color: var(--a-accent-ink);
-  font-size: var(--fs-small);
-  font-weight: 650;
-}
-
 .more ul {
   display: flex;
   flex-direction: column;

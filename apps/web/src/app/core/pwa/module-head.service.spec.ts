@@ -29,8 +29,6 @@ function head() {
   return {
     manifest: attrs('link[rel="manifest"]', 'href'),
     touchIcon: attrs('link[rel="apple-touch-icon"]', 'href'),
-    title: document.title,
-    appTitle: attrs('meta[name="apple-mobile-web-app-title"]', 'content'),
   };
 }
 
@@ -64,26 +62,22 @@ function tabIcons() {
 }
 
 // O ícone da tela de início leva a versão do conteúdo (scripts/app-icons.mjs): é a URL que o iOS grava ao adicionar.
-function expected(prefix: string, title: string, installedName = title) {
+function expected(prefix: string) {
   const key = (prefix.slice(1) || 'root') as keyof typeof identity;
   expect(identity[key].appleTouchIcon).toMatch(/^\/(\w+\/)?apple-touch-icon\.png\?v=[0-9a-f]{10}$/);
   return {
     manifest: [`${prefix}/manifest.webmanifest`],
     touchIcon: [identity[key].appleTouchIcon],
-    title,
-    appTitle: [installedName],
   };
 }
 
-// O app instalado da raiz tem nome próprio; o título da página segue a marca.
-const ROOT = expected('', 'UniOver', 'uniover');
-const TV = expected('/tv', 'UniOver TV');
-const TRAINING = expected('/treino', 'UniOver Treino');
-const PC = expected('/pc', 'UniOver PC');
+const ROOT = expected('');
+const TV = expected('/tv');
+const TRAINING = expected('/treino');
+const PC = expected('/pc');
 
-/** O que o servidor entrega no lugar do marcador do index.html (e o título fixo do arquivo). */
+/** O que o servidor entrega no lugar do marcador do index.html. */
 function seedServerHead(prefix: string) {
-  document.title = 'UniOver';
   for (const [rel, href] of [
     ['manifest', `${prefix}/manifest.webmanifest`],
     ['apple-touch-icon', `${prefix}/apple-touch-icon.png`],
@@ -171,21 +165,9 @@ describe('ModuleHeadService', () => {
     window.history.replaceState(null, '', '/');
     document.head
       .querySelectorAll(
-        'link[rel="manifest"], link[rel="apple-touch-icon"], link[rel="icon"], meta[name="apple-mobile-web-app-title"], meta[name="theme-color"]',
+        'link[rel="manifest"], link[rel="apple-touch-icon"], link[rel="icon"], meta[name="theme-color"]',
       )
       .forEach((element) => element.remove());
-    document.title = '';
-  });
-
-  it('the root installs as uniover while the page title keeps the brand', async () => {
-    seedServerHead('');
-    const { router } = setup('/');
-    expect(head().appTitle).toEqual(['uniover']);
-    expect(head().title).toBe('UniOver');
-    await router.navigateByUrl('/tv');
-    await router.navigateByUrl('/entrar');
-    expect(head().appTitle).toEqual(['uniover']);
-    expect(head().title).toBe('UniOver');
   });
 
   it('the tab icon follows the module, each link keeping its own format', async () => {
@@ -205,7 +187,7 @@ describe('ModuleHeadService', () => {
     expect(tabIcons()).toEqual(['/favicon.svg', '/favicon-32.png']);
   });
 
-  it('the PC is an app of its own: manifest, home screen icon, tab icon and name', async () => {
+  it('the PC is an app of its own: manifest, home screen icon and tab icon', async () => {
     seedServerHead('');
     seedTabIcons();
     const { router } = setup('/');
@@ -231,7 +213,7 @@ describe('ModuleHeadService', () => {
     expect(tabIcons()).toEqual([]);
   });
 
-  it('fixes the title and the app name on a cold load of a module, keeping the server links', () => {
+  it('keeps the server links on a cold load of a module', () => {
     seedServerHead('/tv');
     const manifest = document.head.querySelector('link[rel="manifest"]');
     const { service } = setup('/tv/');

@@ -188,17 +188,3 @@ test('os manifests e o app-identity.json do repositório estão em dia com os í
   >;
   expect(Object.keys(identity).sort()).toEqual(['pc', 'root', 'treino', 'tv']);
 });
-
-test('o app da raiz se instala como uniover e os módulos mantêm o próprio nome', () => {
-  const publicDir = join(__dirname, '..', '..', 'public');
-  const namesOf = (folder: string) => {
-    const { id, name, short_name } = JSON.parse(
-      readFileSync(join(publicDir, folder, 'manifest.webmanifest'), 'utf8'),
-    ) as { id: string; name: string; short_name: string };
-    return { id, name, short_name };
-  };
-  expect(namesOf('')).toEqual({ id: '/', name: 'uniover', short_name: 'uniover' });
-  expect(namesOf('pc').name).toBe('UniOver PC');
-  expect(namesOf('tv').name).toBe('UniOver TV');
-  expect(namesOf('treino').name).toBe('UniOver Treino');
-});

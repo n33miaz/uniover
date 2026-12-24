@@ -193,19 +193,19 @@ h2 {
   gap: var(--space-3);
 }
 
+/* Os dois botões são cheios: "Instalar" tem de saltar à vista tanto quanto "Entrar". */
 .actions .ui-btn {
   min-height: 50px;
   padding: 0 var(--space-6);
-  border-color: var(--a-ink3);
+  border-color: var(--land-ink);
   border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--land-ink);
+  background: var(--land-ink);
+  color: var(--land-night);
 }
 
 .actions .primary {
   border-color: var(--land-mint);
   background: var(--land-mint);
-  color: var(--land-night);
 }
 
 .depth {
@@ -313,7 +313,7 @@ h2 {
 }
 
 .steps,
-.proofs,
+.protections,
 .facts {
   display: grid;
   gap: var(--space-4);
@@ -378,14 +378,14 @@ li p {
   border-inline-start-style: dashed;
 }
 
-.proofs li {
+.protections li {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--space-5) var(--space-4) var(--space-2);
+  padding: var(--space-5) var(--space-4);
 }
 
-.proofs svg {
+.protections svg {
   width: 44px;
   margin-bottom: var(--space-2);
   fill: none;
@@ -395,31 +395,9 @@ li p {
   stroke-width: 1.8;
 }
 
-.proofs a,
-.links a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-small);
-  font-weight: 700;
-  text-underline-offset: 0.2em;
-}
-
 /* O anel do app é o verde de destaque, o mesmo do fundo deste painel no tema claro. */
 .final .ui-btn:focus-visible {
   outline-color: var(--land-mint);
-}
-
-.proofs a {
-  margin-top: auto;
-}
-
-.links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0 var(--space-6);
 }
 
 .final {
@@ -464,8 +442,7 @@ li p {
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   }
 
-  /* Four cards in two columns: a narrower card cannot hold the longest link in a wider system font. */
-  .proofs {
+  .protections {
     grid-template-columns: repeat(2, 1fr);
   }
 }

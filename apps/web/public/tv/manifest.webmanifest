@@ -1,7 +1,7 @@
 {
   "id": "/tv/",
-  "name": "UniOver TV",
-  "short_name": "UniOver TV",
+  "name": "uniover",
+  "short_name": "uniover",
   "description": "Controle da TV de casa pelo UniOver.",
   "start_url": "/tv/?uniover_app=tv",
   "scope": "/",
@@ -18,31 +18,31 @@
   "background_color": "#F2F5F1",
   "icons": [
     {
-      "src": "/tv/icons/icon-192.png?v=9974a25f30",
+      "src": "/icons/icon-192.png?v=54e5972a79",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/tv/icons/icon-512.png?v=bea7a3fd04",
+      "src": "/icons/icon-512.png?v=67d0d46e4a",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/tv/icons/maskable-192.png?v=34a20d8e20",
+      "src": "/icons/maskable-192.png?v=54e5972a79",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/tv/icons/maskable-512.png?v=9ab65f3d5c",
+      "src": "/icons/maskable-512.png?v=67d0d46e4a",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/tv/icons/monochrome-512.png?v=3ea01f1d4a",
+      "src": "/icons/monochrome-512.png?v=d667a09890",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "monochrome"

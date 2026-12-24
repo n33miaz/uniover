@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 describe('landing page', () => {
-  it('tells the security story after the device demos and links every detail to the code', async () => {
+  it('tells the security story after the device demos, with every technical detail on the page', async () => {
     const fixture = TestBed.createComponent(LandingPage);
     await fixture.whenStable();
     const scene = host(fixture).querySelector('app-landing-security-scene')!;
@@ -55,34 +55,30 @@ describe('landing page', () => {
       'Atualização',
       'Remover',
     ]);
-    const links = [...scene.querySelectorAll<HTMLAnchorElement>('.tech details a')];
-    expect(links).toHaveLength(8);
-    for (const link of links) {
-      expect(link.href).toMatch(/^https:\/\/github\.com\/n33miaz\/uniover\/blob\/develop\/apps\//);
-    }
+    expect(scene.querySelectorAll('.tech details li')).toHaveLength(8);
   });
 
-  it('opens with the way to install the app and closes with the one for the PC', async () => {
+  it('opens and closes with the same way to install', async () => {
     const fixture = TestBed.createComponent(LandingPage);
     await fixture.whenStable();
     const ways = [...host(fixture).querySelectorAll('.actions a:not(.primary)')];
     expect(ways.map((a) => [a.textContent!.trim(), a.getAttribute('href')])).toEqual([
       ['Instalar', '/instalar'],
-      ['Instalar no PC', '/conectar'],
+      ['Instalar', '/instalar'],
     ]);
   });
 
-  it('shows only the three modules and links every proof to the public repository', async () => {
+  it('shows only the three modules, explains each protection and never leaves the site', async () => {
     const fixture = TestBed.createComponent(LandingPage);
     await fixture.whenStable();
     const names = [...host(fixture).querySelectorAll('nav a')].map((a) => a.textContent!.trim());
     expect(names).toEqual(['TV', 'PC', 'Treino']);
     expect(host(fixture).textContent).not.toMatch(/Compras|Vídeos/);
-    const proofs = [...host(fixture).querySelectorAll<HTMLAnchorElement>('.proofs a')];
-    expect(proofs).toHaveLength(4);
-    for (const proof of proofs) {
-      expect(proof.href).toMatch(/^https:\/\/github\.com\/n33miaz\/uniover\/blob\/develop\/apps\//);
-    }
+    const protections = [...host(fixture).querySelectorAll('.protections li')];
+    expect(protections).toHaveLength(4);
+    expect(protections[3].textContent).toContain('a aba Rede mostra');
+    const links = [...host(fixture).querySelectorAll<HTMLAnchorElement>('a')];
+    expect(links.filter((link) => link.origin !== location.origin)).toEqual([]);
   });
 
   it('describes the infrastructure and the quantum position without naming any provider', async () => {
@@ -103,12 +99,6 @@ describe('landing page', () => {
       /única exceção, ligada à mão para desenvolvimento, é uma API rodando no próprio PC/,
     );
     expect(text).not.toMatch(/Render|Neon|Cloudflare|AWS|Azure|Google|Vercel|Heroku/i);
-    const overview = [...host(fixture).querySelectorAll<HTMLAnchorElement>('.links a')].map(
-      (a) => a.href,
-    );
-    expect(overview).toContain(
-      'https://github.com/n33miaz/uniover/blob/develop/docs/security/overview.md',
-    );
   });
 });
 
@@ -263,7 +253,7 @@ describe('landing security scene', () => {
     expect(status(fixture)).toBe(
       'Atualização só entra se cada arquivo for igual ao código publicado.',
     );
-    expect(tech(fixture)).toContain('árvore do commit');
+    expect(tech(fixture)).toContain('código publicado');
     expect(host(fixture).querySelectorAll('.files .ok')).toHaveLength(3);
     buttons[1].click();
     fixture.detectChanges();

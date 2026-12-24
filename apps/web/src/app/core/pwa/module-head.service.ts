@@ -1,28 +1,14 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Meta, Title } from '@angular/platform-browser';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 import { SCOPED_MODULE_SLUGS, ScopedModuleSlug } from '../modules/module-slugs';
 import { APP_IDENTITIES } from './app-identity';
 
-// Nomes de produto, não texto de tela: não passam pelo i18n. Têm de ser os `name` dos manifests em
-// `public/<módulo>/manifest.webmanifest` (o e2e confere), porque é o que o iOS grava ao "Adicionar à Tela de Início".
-const ROOT_INSTALLED_NAME = 'uniover';
-// O título da página da raiz segue a marca do site, não o nome do app instalado.
-const ROOT_PAGE_TITLE = 'UniOver';
-const MODULE_PRODUCT_NAMES: Record<ScopedModuleSlug, string> = {
-  tv: 'UniOver TV',
-  treino: 'UniOver Treino',
-  pc: 'UniOver PC',
-};
-
-const APPLE_TITLE_META = 'apple-mobile-web-app-title';
-
 /**
  * Módulos que moram dentro do app principal (sem manifest nem escopo) mas têm o próprio ícone da aba: o resto do head
- * (manifest, nome, ícone da tela de início) segue o da raiz. O arquivo fica em `public/<pasta>/favicon*`.
+ * (manifest, ícone da tela de início) segue o da raiz. O arquivo fica em `public/<pasta>/favicon*`.
  */
 const TAB_ICON_ROUTES: readonly string[] = ['compras'];
 
@@ -51,23 +37,21 @@ export function moduleScopeOf(path: string): ScopedModuleSlug | null {
 }
 
 /**
- * Mantém o `<head>` coerente com a tela aberta: manifest, ícone da tela de início, ícone da aba e nome do app.
+ * Mantém o `<head>` coerente com a tela aberta: manifest, ícone da tela de início e ícone da aba. O nome é um só, fixo no index.html.
  *
  * O servidor só escolhe isso ao entregar o HTML. Quem entra por `/convite` ou `/entrar` recebe o manifest da raiz e,
- * depois, o roteador leva para `/tv` sem recarregar a página: o documento seguiria com o ícone e o nome do UniOver, e
+ * depois, o roteador leva para `/tv` sem recarregar a página: o documento seguiria com o manifest da raiz, e
  * o "Adicionar à Tela de Início" feito ali gravaria o app errado. Por isso o escopo é recalculado a cada navegação.
  *
  * A troca do `<link rel="manifest">` serve ao iOS, que lê o link, o ícone e o título no momento do "Adicionar à Tela de
  * Início". No Chromium ela NÃO basta: a instalabilidade e o `beforeinstallprompt` valem para o manifest da carga da página,
  * então a instalação nativa de outro módulo exige carga completa (`InstallHintService` cuida disso, com um marcador no
- * endereço). Por isso o link continua sendo trocado: no iOS é o que faz o atalho sair com o nome e o ícone certos.
+ * endereço). Por isso o link continua sendo trocado: no iOS é o que faz o atalho abrir no módulo certo.
  */
 @Injectable({ providedIn: 'root' })
 export class ModuleHeadService {
   private readonly doc = inject(DOCUMENT);
   private readonly router = inject(Router);
-  private readonly title = inject(Title);
-  private readonly meta = inject(Meta);
   private readonly destroyRef = inject(DestroyRef);
   private started = false;
 
@@ -75,8 +59,7 @@ export class ModuleHeadService {
   start(): void {
     if (this.started) return;
     this.started = true;
-    // O servidor já trocou os links, mas o `<title>` do index.html é fixo: sem isto uma carga direta em /tv/ mostraria
-    // "UniOver" até a primeira navegação terminar.
+    // O servidor já trocou os links; o ícone da aba, não.
     const path = this.doc.defaultView?.location.pathname;
     if (path !== undefined) this.apply(path);
     this.router.events
@@ -93,8 +76,6 @@ export class ModuleHeadService {
     try {
       const slug = moduleScopeOf(path);
       const prefix = slug ? `/${slug}` : '';
-      const installedName = slug ? MODULE_PRODUCT_NAMES[slug] : ROOT_INSTALLED_NAME;
-      const title = slug ? MODULE_PRODUCT_NAMES[slug] : ROOT_PAGE_TITLE;
       this.setLink('manifest', `${prefix}/manifest.webmanifest`);
       // Com a versão do conteúdo, como o servidor escreve: um ícone novo é uma URL nova.
       this.setLink('apple-touch-icon', APP_IDENTITIES[slug ?? 'root'].appleTouchIcon);
@@ -103,10 +84,6 @@ export class ModuleHeadService {
       const tab = own ? `/${own}` : prefix;
       this.setLink('icon', `${tab}/favicon.svg`, '[type="image/svg+xml"]');
       this.setLink('icon', `${tab}/favicon-32.png`, '[type="image/png"]');
-      if (this.doc.title !== title) this.title.setTitle(title);
-      if (this.meta.getTag(`name="${APPLE_TITLE_META}"`)?.content !== installedName) {
-        this.meta.updateTag({ name: APPLE_TITLE_META, content: installedName });
-      }
     } catch {
       // Sem documento utilizável (teste, ambiente sem DOM): não há head para acertar.
     }

@@ -6,7 +6,6 @@ interface PublishedInstaller {
   readonly file: string;
   readonly url: string;
   readonly sha256: string;
-  readonly checksumUrl: string;
 }
 
 /** O instalador que o site publica em `/conectar/instalador.json`. */
