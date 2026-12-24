@@ -168,6 +168,9 @@ class TvCleanupScheduler:
                 self._wake.clear()
                 # Deixa a abertura da sessão e o comando que a causou terminarem.
                 await asyncio.sleep(0)
+                # `aclose` também acorda a espera: encerrar não é um gatilho de limpeza.
+                if self._closed:
+                    break
                 try:
                     await self.run_pending()
                 except Exception:
@@ -327,9 +330,9 @@ class TvCleanupScheduler:
             available = await self._adb.memory_available_mb()
         except AdbError:
             return None
-        if self._slow_session:
-            return True
-        return available is not None and available < self._configuration.deep_threshold_mb
+        if available is None:
+            return None
+        return self._slow_session or available < self._configuration.deep_threshold_mb
 
     async def _deep_blocker(self) -> str | None:
         """O motivo de a TV poder estar em uso (ou de não dar para saber); `None` se está ociosa."""
