@@ -277,6 +277,18 @@ Release signing uses `UNIOVER_APP_STORE_FILE`, `UNIOVER_APP_STORE_PASSWORD`, `UN
 `UNIOVER_APP_KEY_PASSWORD` (Gradle properties or environment variables). Without them the APK is signed with the
 debug key.
 
+### A new app on the site
+
+The site serves one fixed build at `/instalar/uniover.apk`, not the rolling `app-android-preview`. To publish a new one:
+
+1. Run the workflow "Android app" (`app-android.yml`) on the commit to publish, with
+   `channel_tag=app-android-<first 9 digits of the commit>`. It creates the pre-release with `uniover-app.apk` and
+   `uniover-app.apk.sha256`.
+2. In `apps/web/public/instalar/app.json`, change `source` to the address of that `uniover-app.apk` and `sha256` to the hash in
+   `uniover-app.apk.sha256`. The image build downloads the file and stops when the hash differs.
+
+Never run the workflow again with a tag that `app.json` already names: it replaces the file, and the next image build stops.
+
 ## Parameters
 
 | Parameter | Default | Where |
