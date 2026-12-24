@@ -3,7 +3,7 @@
 The TV mixes the answer to a request with notices nobody asked for (somebody else connected, its
 keyboard opened). `SamsungMessages` reads both from the same synchronous socket: it returns the
 answer and remembers what the notices said about the keyboard. The steps of opening the channel are
-in `tv_samsung_channel`; typing stays in `tv_samsung`.
+in `tv_samsung_channel`; typing stays in `tv_samsung_ws`.
 """
 
 import time

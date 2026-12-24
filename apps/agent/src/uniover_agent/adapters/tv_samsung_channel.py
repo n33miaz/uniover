@@ -2,7 +2,7 @@
 
 `SamsungChannel` checks the certificate before the token goes out, waits for the "Allow" on the TV
 and lets go of the connection when whoever was opening it gave up. `open` itself, which calls these
-steps, and typing stay in `tv_samsung`; what the TV says on the open channel is in
+steps, and typing stay in `tv_samsung_ws`; what the TV says on the open channel is in
 `tv_samsung_messages`.
 """
 
