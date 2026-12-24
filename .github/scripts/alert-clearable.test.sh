@@ -16,8 +16,8 @@ eval "$block"
 failures=0
 total=0
 
-continuous=(version:success migrate:success deploy:success dast:success release:skipped sign-agent-manifest:skipped publish:skipped launcher:skipped web-assets:skipped)
-full=(version:success migrate:success deploy:success dast:success release:success sign-agent-manifest:success publish:success launcher:success web-assets:success)
+continuous=(version:success migrate:success deploy:success dast:success release:skipped sign-agent-manifest:skipped publish:skipped launcher-build:skipped launcher:skipped web-assets:skipped)
+full=(version:success migrate:success deploy:success dast:success release:success sign-agent-manifest:success publish:success launcher-build:success launcher:success web-assets:success)
 
 # expect <descrição> <esperado 0|1> <texto da issue> <pares...>
 expect() {
@@ -96,13 +96,13 @@ expect_required() {
   fi
 }
 
-expect_required 'a release counts the ten jobs' 10 release success
-expect_required 'a release never closes the alert without the scan' 10 release skipped
+expect_required 'a release counts the eleven jobs' 11 release success
+expect_required 'a release never closes the alert without the scan' 11 release skipped
 expect_required 'a continuous deploy with the scan counts four jobs' 4 continuous success
 expect_required 'a continuous deploy that skipped the scan (DEPLOY_DAST=release) counts three' 3 continuous skipped
 expect_required 'a failed scan still counts in a continuous deploy' 4 continuous failure
 
-no_scan=(version:success migrate:success deploy:success dast:skipped release:skipped sign-agent-manifest:skipped publish:skipped launcher:skipped web-assets:skipped)
+no_scan=(version:success migrate:success deploy:success dast:skipped release:skipped sign-agent-manifest:skipped publish:skipped launcher-build:skipped launcher:skipped web-assets:skipped)
 scan='@owner the deploy of commit abc123 on branch develop failed in job(s): dast. Run: https://x/runs/3'
 expect 'a continuous deploy without the scan closes an alert opened by migrate' 0 "$migrate" "${no_scan[@]}"
 expect 'a continuous deploy without the scan keeps an alert opened by the scan' 1 "$scan" "${no_scan[@]}"

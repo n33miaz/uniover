@@ -95,9 +95,10 @@ atualização por cima do app instalado, sem desinstalar.
   `.secrets/tv-launcher/` na raiz do repositório principal (também numa worktree), monta o release, confere com o
   `apksigner` que o certificado é o da chave do projeto e falha se não for. `-Destino <pasta>` copia o APK como
   `uniover-launcher.apk`.
-- **Release publicado (job `launcher` do `deploy.yml`):** lê os segredos do repositório `UNIOVER_TV_KEYSTORE_BASE64`,
+- **Release publicado (`deploy.yml`):** o job `launcher_build` monta o APK sem ler segredo, com a chave de depuração do
+  runner; o job `launcher` não roda o Gradle, lê os segredos do repositório `UNIOVER_TV_KEYSTORE_BASE64`,
   `UNIOVER_TV_KEYSTORE_PASSWORD`, `UNIOVER_TV_KEY_ALIAS` e `UNIOVER_TV_KEY_PASSWORD`, decodifica o keystore num arquivo
-  temporário do runner, assina o release, confere o certificado contra `signing-cert.sha256` e apaga o arquivo ao
+  temporário do runner, assina de novo o APK, confere o certificado contra `signing-cert.sha256` e apaga o arquivo ao
   sair do passo.
 - **Rodada noturna (job `tv-launcher` do `nightly.yml`):** não lê segredo de assinatura. Monta o release com a chave de
   depuração do runner e confere que a assinatura do APK é válida: serve para provar que o build monta, mas esse APK não
