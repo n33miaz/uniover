@@ -191,6 +191,15 @@ describe('boot skeleton', () => {
     expect(attributes['data-boot']).toBe('tv');
   });
 
+  it('keeps the words the security scan flags as suspicious out of the comments of the page', () => {
+    // As palavras da regra 10027 do ZAP, que não diferencia maiúsculas: o "todo" do português também conta.
+    const flagged =
+      /\b(todo|fixme|bugs?|xxx|query|db|admin|administrator|user|username|select|where|from|later|debug)\b/i;
+    const comments = INDEX.match(/<!--[\s\S]*?-->/g) ?? [];
+    expect(comments.length).toBeGreaterThan(0);
+    expect(comments.filter((comment) => flagged.test(comment))).toEqual([]);
+  });
+
   it('sits beside app-root with the nonce-protected first-paint styles', () => {
     const doc = new DOMParser().parseFromString(INDEX, 'text/html');
     const boot = doc.getElementById('boot-skeleton');
