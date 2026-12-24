@@ -15,6 +15,7 @@ isso, deixa o ambiente virtual **fora** dela (`UV_PROJECT_ENVIRONMENT`) e roda o
 """
 
 import base64
+import contextlib
 import functools
 import hashlib
 import json
@@ -1106,6 +1107,14 @@ def candidate_env(source: Path) -> Path:
     return source.with_name(source.name + ".venv")
 
 
+def _discard(source: Path) -> None:
+    """Removes a candidate that failed and its environment; a folder that is now a link is skipped,
+    so the error that led here is the one reported."""
+    for folder in (source, candidate_env(source)):
+        with contextlib.suppress(OSError):
+            current_pointer.remove_tree(base_of(source), folder)
+
+
 def _find_uv() -> str:
     uv = os.environ.get("UV") or shutil.which("uv")
     if uv is None:
@@ -1188,7 +1197,7 @@ def run_uv_sync(source: Path, *, pause: float = SYNC_PAUSE_SECONDS) -> None:
     Tenta de novo uma vez (arquivo preso por antivírus, cache do `uv` em uso, rede) e, se ainda
     falhar, a mensagem leva o motivo (final do erro do `uv`, sem segredos)."""
     environment = candidate_env(source)
-    shutil.rmtree(environment, ignore_errors=True)
+    current_pointer.remove_tree(base_of(source), environment)
     _run_uv(
         # `--compile-bytecode`: a versão nova sobe sem compilar as dependências na primeira partida
         # (o supervisor também liga `UV_COMPILE_BYTECODE`; isto vale para o `self-update` à mão).
@@ -1577,6 +1586,10 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
                     latest=sha,
                 )
             )
+        if staged:
+            # Checked before the download, and again right before each removal.
+            for folder in (current_pointer.STAGING_DIR, "runtime"):
+                current_pointer.refuse_link(base / folder, "não preparei a versão nova")
         workspace = Path(tempfile.mkdtemp(prefix="uniover-update-", dir=base))
         try:
             archive = workspace / "main.zip"
@@ -1602,9 +1615,9 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
                 new.parent.mkdir(parents=True, exist_ok=True)
             else:
                 new = source.with_name(source.name + ".new")
-            shutil.rmtree(new, ignore_errors=True)
+            current_pointer.remove_tree(base, new)
             if staged:
-                shutil.rmtree(candidate_env(new), ignore_errors=True)
+                current_pointer.remove_tree(base, candidate_env(new))
             try:
                 new.mkdir()
                 extract_agent(archive, new)
@@ -1626,9 +1639,7 @@ def self_update(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915 - dependências inj
                     promote(source, new, sha, record_trial)
                     _clear_tv_wait(source)
             except BaseException:
-                shutil.rmtree(new, ignore_errors=True)
-                if staged:
-                    shutil.rmtree(candidate_env(new), ignore_errors=True)
+                _discard(new)
                 raise
             finally:
                 if not staged:

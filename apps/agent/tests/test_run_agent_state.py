@@ -17,6 +17,7 @@ import pytest
 
 from uniover_agent.adapters.update_status import STATUS_FILE, FileUpdateStatus
 
+from .test_current_pointer import link_folder
 from .test_supervisor_guardrails import wait_for
 
 RUNNER = Path(__file__).parents[1] / "tools" / "run-agent.ps1"
@@ -48,6 +49,7 @@ FUNCTIONS = (
     "Set-UpdateWindow",
     "Test-FreshFlag",
     "Move-Folder",
+    "Remove-InstallFolder",
     "Invoke-Rollback",
     "Invoke-Update",
     "Schedule-NextUpdate",
@@ -432,6 +434,45 @@ def test_rolling_back_swaps_the_folders_blocks_the_bad_version_and_says_so(pc: P
     )
     read = FileUpdateStatus(pc.runtime / STATUS_FILE, pc.source).read()
     assert (read.installed_sha, read.blocked_sha, read.rolled_back) == (OLD, BAD, True)
+
+
+def test_rolling_back_never_removes_anything_behind_a_linked_folder(pc: Pc) -> None:
+    pc.version(pc.source, BAD)
+    pc.version(pc.previous, OLD)
+    outside = pc.base.parent / "outside"
+    pc.runtime.rename(outside)
+    kept = outside / f"app.rejected-{BAD[:12]}" / "keep.txt"
+    kept.parent.mkdir()
+    kept.write_text("keep", encoding="ascii")
+    link_folder(pc.runtime, outside)
+
+    done = pc.run("Invoke-Rollback")
+
+    assert kept.is_file()
+    assert done.stdout.split() == ["False"], done.stderr
+    assert (pc.source / ".version").read_text(encoding="ascii").strip() == BAD
+
+
+@pytest.mark.parametrize("linked", ["runtime", "base", None])
+def test_only_a_folder_of_the_installation_is_removed(pc: Pc, linked: str | None) -> None:
+    outside = pc.base.parent / "outside"
+    if linked is not None:
+        folder = pc.runtime if linked == "runtime" else pc.base
+        folder.rename(outside)
+        link_folder(folder, outside)
+    environment = pc.runtime / "venv"
+    (environment / "Scripts").mkdir(parents=True)
+
+    done = pc.run("Remove-InstallFolder (Join-Path $runtime 'venv')")
+
+    assert done.stderr == ""
+    # The installation folder may be a link, as when it was moved to another disk.
+    assert environment.exists() is (linked == "runtime")
+
+
+def test_the_supervisor_removes_whole_folders_in_one_place_only() -> None:
+    lines = RUNNER.read_text(encoding="ascii").splitlines()
+    assert len([line for line in lines if re.search(r"Remove-Item\b.*-Recurse", line)]) == 1
 
 
 def test_there_is_no_rolling_back_without_a_previous_version(pc: Pc) -> None:

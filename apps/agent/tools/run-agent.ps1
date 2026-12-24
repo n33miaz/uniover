@@ -821,7 +821,7 @@ function Sync-Agent([string]$Uv, [bool]$KeepEnvironment = $false) {
         Write-SupLog 'WARNING' 'pouco espaco em disco e sem ambiente Python; espero haver espaco'
         return $false
     }
-    if (Test-Path -LiteralPath $venv) { Remove-Item -LiteralPath $venv -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $venv) { Remove-InstallFolder $venv }
     $run = Invoke-Bounded $Uv $arguments $syncTimeoutSeconds
     if ($run.TimedOut -or $run.ExitCode -ne 0) {
         Write-SupLog 'WARNING' ('uv sync falhou de novo depois de refazer o ambiente (' + (Get-RunDescription $run $syncTimeoutSeconds) + '): ' + (Get-Tail $run.Output))
@@ -1036,6 +1036,23 @@ function Invoke-Update([string]$Uv, [bool]$Forced = $false) {
     return $false
 }
 
+function Remove-InstallFolder([string]$Path) {
+    # Removes a folder of the installation, never through a link: what is behind it is not ours. The installation folder
+    # itself may be a link, as when it was moved to another disk. A level that cannot be read counts as a link.
+    $top = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath((Join-Path $base 'x')))
+    $level = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($Path))
+    while ($level -ine $top) {
+        $linked = $true
+        try { $linked = [bool]([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) } catch { }
+        if ($linked) {
+            Write-SupLog 'WARNING' ('nao apaguei ' + $Path + ': a pasta ' + $level + ' e um link ou nao pode ser lida')
+            return
+        }
+        $level = [System.IO.Path]::GetDirectoryName($level)
+    }
+    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 function Move-Folder([string]$From, [string]$To) {
     # Renomeacao de verdade (Directory.Move): ou troca o nome inteiro ou falha sem tocar em nada. O Move-Item, quando ha um
     # arquivo aberto dentro da pasta, cai para copiar-e-apagar e deixa metade dos arquivos em cada lugar.
@@ -1061,7 +1078,7 @@ function Note-Run([double]$Seconds) {
         return
     }
     $bad = Join-Path $runtime ('app.rejected-' + $parts[0].Substring(0, 12))
-    Remove-Item -LiteralPath $bad -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-InstallFolder $bad
     try {
         Move-Folder $source $bad
         Move-Folder $previous $source
@@ -1553,7 +1570,7 @@ function Invoke-Rollback([string]$Reason = 'voltei para a versao anterior a pedi
         $tag = 'manual'
         if ($bad -and $bad.Length -ge 12) { $tag = $bad.Substring(0, 12) }
         $rejected = Join-Path $runtime ('app.rejected-' + $tag)
-        Remove-Item -LiteralPath $rejected -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $rejected
         Move-Folder $source $rejected
         try { Move-Folder $previous $source }
         catch {
