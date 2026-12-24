@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // A versão vem do arquivo VERSION da raiz do repositório (a mesma fonte do web, da API e do agente): o
