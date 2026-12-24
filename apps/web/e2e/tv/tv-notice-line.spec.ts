@@ -140,7 +140,8 @@ for (const width of [320, 390]) {
   }
 }
 
-test('"Falha ao Conectar" com dois botões também cabe em 320 px', async ({ page }) => {
+/** O aviso mais comprido com a ação e o "Agora não" ao lado: o que deixa menos lugar para o texto. */
+async function raiseFailureWithTwoButtons(page: Page): Promise<void> {
   await page.setViewportSize({ width: 320, height: 664 });
   await openTv(page);
   tv.commandFailure = {
@@ -150,15 +151,44 @@ test('"Falha ao Conectar" com dois botões também cabe em 320 px', async ({ pag
   };
   await page.getByRole('button', { name: 'Atalho 1', exact: true }).click();
   await expect(line(page).locator('.label')).toHaveText('Aceite na TV');
-  // O pedido falha por outro motivo: o aviso mais comprido com a ação e o "Agora não" ao lado.
+  // O pedido falha por outro motivo.
   tv.commandFailure = { status: 500, kind: 'unexpected' };
   await line(page).getByRole('button', { name: 'Pedir', exact: true }).click();
   await expect(line(page).locator('.label')).toHaveText('Falha ao Conectar');
   await expect(line(page).getByRole('button')).toHaveCount(2);
+}
+
+test('"Falha ao Conectar" com dois botões também cabe em 320 px', async ({ page }) => {
+  await raiseFailureWithTwoButtons(page);
   const cut = await line(page)
     .locator('.label')
     .evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(cut).toBe(0);
+});
+
+/** Um pouco acima da largura de "Falha ao Conectar" em DejaVu Sans Bold, uma letra de sistema larga, a 15,2 px. */
+const WIDE_LABEL_PX = 156;
+
+test('com uma letra de sistema larga os dois botões ainda deixam o texto inteiro em 320 px', async ({
+  page,
+}) => {
+  await raiseFailureWithTwoButtons(page);
+  // A letra depende da máquina: o espaço entre as letras leva o texto e o botão à largura da letra larga em qualquer uma.
+  const cut = await line(page).evaluate((notice, wide) => {
+    const label = notice.querySelector<HTMLElement>('.label')!;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const missing = wide - range.getBoundingClientRect().width;
+    const spacing = `${Math.max(0, missing / label.textContent!.length)}px`;
+    label.style.letterSpacing = spacing;
+    notice.querySelector<HTMLElement>('.act')!.style.letterSpacing = spacing;
+    return label.scrollWidth - label.clientWidth;
+  }, WIDE_LABEL_PX);
+  expect(cut).toBe(0);
+  for (const button of await line(page).getByRole('button').all()) {
+    const target = (await button.boundingBox())!;
+    expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+  }
 });
 
 test('"Ver" abre a instrução inteira, e "Ok" cala o aviso', async ({ page }) => {

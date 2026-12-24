@@ -112,9 +112,17 @@
   height: 2px;
   background: var(--level, var(--a-accent));
 }
+/* A second button takes the most room from the label: the spaces give way, so a wide system font still fits. */
 @media (max-width: 359px) {
   .optional {
     display: none;
+  }
+  .tv-notice:has(.later) {
+    gap: var(--space-1);
+    padding: 0 var(--space-2);
+  }
+  .tv-notice:has(.later) .act {
+    padding: 0 var(--space-1);
   }
 }
 
