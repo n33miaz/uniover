@@ -13,6 +13,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 
 /**
  * One connection to the debugging port of a TV (AOSP, {@code protocol.txt}): the greeting, then one command at a time. The
@@ -33,6 +35,11 @@ final class AdbWire implements AutoCloseable {
     private static final int VERSION = 0x01000000;
     private static final int HEADER_BYTES = 24;
     private static final int PAYLOAD_MAX = 16 * 1024;
+    /** The longest piece of a file (AOSP, {@code SYNC.TXT}). */
+    private static final int PIECE_MAX = 64 * 1024;
+    /** A regular file that everyone reads and only its owner changes. */
+    private static final int FILE_MODE = 0100644;
+    private static final int ANSWER_BYTES = 8;
     private static final byte[] NOTHING = new byte[0];
 
     private record Packet(int command, int arg0, int arg1, byte[] data) {}
@@ -40,6 +47,8 @@ final class AdbWire implements AutoCloseable {
     private final Socket socket;
     private final TvLimits limits;
     private int lastStream;
+    /** The longest packet both sides accept. */
+    private int packetMax = PAYLOAD_MAX;
 
     private AdbWire(Socket socket, TvLimits limits) {
         this.socket = socket;
@@ -100,14 +109,21 @@ final class AdbWire implements AutoCloseable {
         if (packet.command() != CNXN && !token) {
             throw new IOException("not a greeting");
         }
+        if (packet.command() == CNXN && packet.arg1() > 0) {
+            packetMax = Math.min(PAYLOAD_MAX, packet.arg1());
+        }
         return packet;
     }
 
     /** Runs a command of this package and gives what it wrote. After a failure the connection is of no more use. */
     String shell(String command) throws TvError {
+        return shell(command, limits.adbCommandMs);
+    }
+
+    String shell(String command, long ms) throws TvError {
         int stream = ++lastStream;
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        try (Deadline whole = new Deadline(socket, limits.adbCommandMs)) {
+        try (Deadline whole = new Deadline(socket, ms)) {
             write(OPEN, stream, 0, text("shell:" + command));
             while (true) {
                 Packet packet = read();
@@ -132,6 +148,79 @@ final class AdbWire implements AutoCloseable {
         } catch (IOException e) {
             close();
             throw new TvError(TvError.ADB_UNREACHABLE);
+        }
+    }
+
+    /**
+     * Writes a file by the sync service (AOSP, {@code SYNC.TXT}). {@code false} when the TV refused it: the connection still
+     * serves. After a failure it does not.
+     */
+    boolean push(byte[] content, String path, long ms) throws TvError {
+        int stream = ++lastStream;
+        ByteArrayOutputStream answer = new ByteArrayOutputStream();
+        try (Deadline whole = new Deadline(socket, ms)) {
+            write(OPEN, stream, 0, text("sync:"));
+            int remote = accepted(stream, answer);
+            byte[] target = (path + "," + FILE_MODE).getBytes(StandardCharsets.UTF_8);
+            send(stream, remote, sync("SEND", target.length, target, 0, target.length), answer);
+            // A TV that refuses says it at once: the rest of the file has no use.
+            for (int at = 0; at < content.length && answer.size() == 0; at += PIECE_MAX) {
+                int length = Math.min(PIECE_MAX, content.length - at);
+                send(stream, remote, sync("DATA", length, content, at, length), answer);
+            }
+            if (answer.size() == 0) {
+                send(stream, remote, sync("DONE", (int) TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis()), NOTHING, 0, 0), answer);
+            }
+            while (answer.size() < ANSWER_BYTES) {
+                Packet packet = read();
+                if (packet.arg1() == stream) {
+                    take(packet, stream, answer);
+                }
+            }
+            write(CLSE, stream, remote, NOTHING);
+            return new String(answer.toByteArray(), 0, 4, StandardCharsets.US_ASCII).equals("OKAY");
+        } catch (IOException e) {
+            close();
+            throw new TvError(TvError.ADB_UNREACHABLE);
+        }
+    }
+
+    private static byte[] sync(String kind, int number, byte[] data, int from, int length) {
+        return ByteBuffer.allocate(ANSWER_BYTES + length)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .put(kind.getBytes(StandardCharsets.US_ASCII))
+            .putInt(number)
+            .put(data, from, length)
+            .array();
+    }
+
+    private void send(int stream, int remote, byte[] message, ByteArrayOutputStream answer) throws IOException {
+        for (int at = 0; at < message.length; at += packetMax) {
+            write(WRTE, stream, remote, Arrays.copyOfRange(message, at, Math.min(message.length, at + packetMax)));
+            accepted(stream, answer);
+        }
+    }
+
+    /** Waits for the TV to take the last packet, and gives its number of the stream. */
+    private int accepted(int stream, ByteArrayOutputStream answer) throws IOException {
+        while (true) {
+            Packet packet = read();
+            if (packet.arg1() == stream && packet.command() == OKAY) {
+                return packet.arg0();
+            }
+            if (packet.arg1() == stream) {
+                take(packet, stream, answer);
+            }
+        }
+    }
+
+    private void take(Packet packet, int stream, ByteArrayOutputStream answer) throws IOException {
+        if (packet.command() == CLSE || answer.size() + packet.data().length > limits.adbOutputMax) {
+            throw new IOException("not an answer");
+        }
+        if (packet.command() == WRTE) {
+            answer.write(packet.data());
+            write(OKAY, stream, packet.arg0(), NOTHING);
         }
     }
 

@@ -7,6 +7,10 @@ import {
   readUniOverTv,
 } from '../../../../core/native/native-plugins';
 import { SessionState } from '../../../../core/session/session-state';
+import {
+  TV_LIVRE_CAPABILITY,
+  TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY,
+} from '../../livre/data/livre-types';
 import { TV_CAPABILITY, type TvKind, type TvSummary, tvKind } from '../tv-types';
 import { phoneErrorCode } from './phone-errors';
 
@@ -38,6 +42,8 @@ const UNKNOWN: UniOverTvStatus = {
 
 /** What a TV that accepted this phone by its debugging port also does. */
 const ADB_FEATURES = ['apps', 'settings'];
+/** The same, when the version of the app has them. */
+const ADB_TOOLS = ['cleanup', 'livre'] as const;
 
 const KIND_NAMES: Readonly<Record<TvKind, string>> = {
   android: 'Android TV',
@@ -100,6 +106,8 @@ export class PhoneTvs {
 
   private readonly tvs = computed<readonly PhoneTv[]>(() => {
     const links = this.links();
+    const plugin = this.plugin();
+    const byAdb = [...ADB_FEATURES, ...ADB_TOOLS.filter((tool) => plugin?.[tool])];
     return this.natives().flatMap((tv): PhoneTv[] => {
       const kind = familyKind(tv.family);
       const features = this.families().get(tv.family);
@@ -112,7 +120,7 @@ export class PhoneTvs {
           tvId: link ?? phoneTvId(tv.id),
           name: tv.name || KIND_NAMES[kind],
           kind,
-          features: status?.adb === 'granted' ? [...features, ...ADB_FEATURES] : features,
+          features: status?.adb === 'granted' ? [...features, ...byAdb] : features,
           status: status ?? UNKNOWN,
           tried: status !== undefined,
         },
@@ -308,6 +316,8 @@ function summaryOf(tv: PhoneTv): TvSummary {
     capabilities: [
       ...(has('text') ? [TV_CAPABILITY.text] : []),
       ...(has('settings') ? [TV_CAPABILITY.settingsOpen] : []),
+      ...(has('cleanup') ? [TV_CAPABILITY.adb] : []),
+      ...(has('livre') ? [TV_LIVRE_CAPABILITY, TV_LIVRE_SLEEP_NO_INSTALL_CAPABILITY] : []),
     ],
   };
 }

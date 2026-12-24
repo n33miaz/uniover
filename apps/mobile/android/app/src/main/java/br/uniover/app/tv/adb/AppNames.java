@@ -78,7 +78,7 @@ final class AppNames {
             .collect(Collectors.toList());
     }
 
-    private static boolean isShown(String name) {
+    static boolean isShown(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         return HIDDEN_STARTS.stream().noneMatch(lower::startsWith) && HIDDEN_PARTS.stream().noneMatch(lower::contains);
     }

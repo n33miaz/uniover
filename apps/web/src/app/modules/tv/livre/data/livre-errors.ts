@@ -40,6 +40,14 @@ export const LIVRE_AGENT_CODES: readonly string[] = [
   'sleep_failed',
   'unknown_action',
   'livre_failed',
+  'factory_priority',
+];
+
+/** The ones only the phone returns: it brings the installation file itself. */
+export const LIVRE_PHONE_CODES: readonly string[] = [
+  'apk_download',
+  'apk_signer_mismatch',
+  'apk_older',
 ];
 
 /** O que cada código do agente quer dizer, em uma frase curta; `null` para um código que a tela não conhece. */
@@ -93,6 +101,14 @@ export function livreCodeMessage(code: string): string | null {
       return $localize`:@@tv-livre.error.unknown-action:O computador que controla a TV precisa de uma atualização para fazer isso.`;
     case 'livre_failed':
       return $localize`:@@tv-livre.error.livre-failed:O TV Livre não respondeu como esperado.`;
+    case 'factory_priority':
+      return $localize`:@@tv-livre.error.factory-priority:A tela de fábrica continua em primeiro. Ligue Desativar a Tela Inicial de Fábrica e tente de novo.`;
+    case 'apk_download':
+      return $localize`:@@tv-livre.error.apk-download:Não deu para baixar o arquivo de instalação. Confira a internet.`;
+    case 'apk_signer_mismatch':
+      return $localize`:@@tv-livre.error.apk-signer-mismatch:O arquivo de instalação não é do UniOver. Nada foi enviado à TV.`;
+    case 'apk_older':
+      return $localize`:@@tv-livre.error.apk-older:A TV já tem uma versão mais nova do TV Livre.`;
     case 'adb_unauthorized':
       return $localize`:@@tv-livre.error.adb-unauthorized:Apareceu um aviso na tela da TV: marque Sempre permitir neste computador, aceite e tente de novo.`;
     case 'adb_device_changed':

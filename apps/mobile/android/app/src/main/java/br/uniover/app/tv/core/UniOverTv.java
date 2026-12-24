@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.SystemClock;
 import androidx.webkit.WebViewFeature;
 import br.uniover.app.R;
+import br.uniover.app.tv.adb.AdbTools;
 import br.uniover.app.tv.adb.AdbTvs;
 import br.uniover.app.tv.androidtv.AndroidTvFamily;
 import br.uniover.app.tv.roku.RokuFamily;
@@ -69,6 +70,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
     private AndroidNetwork network;
     private TvSessions sessions;
     private CommandCounter counter;
+    TvTools tools;
     /** The remote asks for the permission once per run of the app; "Add TV" asks each time. */
     private boolean askedOnWake;
 
@@ -80,6 +82,8 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         AddressRules.Check rule = address -> AddressRules.allows(address, network.current());
         Dialer dialer = new Dialer(network, rule);
         PairedTvs tvs = new PairedTvs(new File(folder, "tvs"), vault);
+        AdbTvs adb = AdbTvs.create(dialer, tvs, limits, SystemClock::elapsedRealtime);
+        tools = AdbTools.create(context, adb, folder, vault, limits, SystemClock::elapsedRealtime);
         TvFamilies families = new TvFamilies(
             List.of(
                 AndroidTvFamily.create(
@@ -89,7 +93,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
                     dialer,
                     new NsdBrowser(context),
                     limits,
-                    AdbTvs.create(dialer, tvs, limits, SystemClock::elapsedRealtime)
+                    adb
                 ),
                 SamsungFamily.create(folder, vault, dialer, network, limits),
                 RokuFamily.create(dialer, limits, this::getActivity)
@@ -325,6 +329,34 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         }
         sessions.cancelAdb(call.getString("id"));
         call.resolve();
+    }
+
+    /** {@code closeApps} (default false): the person lets this TV have its background apps closed. */
+    @PluginMethod
+    public void cleanup(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        counter.add();
+        boolean closeApps = Boolean.TRUE.equals(call.getBoolean("closeApps", false));
+        answer(call, sessions.aside(call.getString("id"), tv -> tools.cleanup(tv, closeApps)), ToolCalls::shape);
+    }
+
+    /** One {@code action} of {@link LivreRequest.Action} and its options; answers with the state of the TV after it. */
+    @PluginMethod
+    public void livre(PluginCall call) {
+        if (refusedOffline(call)) {
+            return;
+        }
+        LivreRequest request;
+        try {
+            request = ToolCalls.livre(call);
+        } catch (TvError e) {
+            reject(call, e.code);
+            return;
+        }
+        counter.add();
+        answer(call, sessions.aside(call.getString("id"), tv -> tools.livre(tv, request)), ToolCalls::shape);
     }
 
     @PluginMethod

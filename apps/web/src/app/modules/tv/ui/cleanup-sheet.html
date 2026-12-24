@@ -21,18 +21,33 @@
     <p class="text last" role="status">{{ last }}</p>
   }
 
+  <p class="text outcome" role="status" [hidden]="!running() && !outcome()">
+    @if (running()) {
+      <span class="ui-spinner" aria-hidden="true"></span>
+      <span i18n="@@tv.cleanup.running">Limpando…</span>
+    } @else {
+      {{ outcome() }}
+    }
+  </p>
+
   <div class="footer">
-    <button type="button" class="secondary" (click)="cancel()" i18n="@@tv.cleanup.cancel">
-      Cancelar
-    </button>
-    <button
-      type="button"
-      class="primary"
-      [disabled]="!store.canSend()"
-      (click)="confirm()"
-      i18n="@@tv.cleanup.confirm"
-    >
-      Limpar
-    </button>
+    @if (finished()) {
+      <button type="button" class="primary" (click)="cancel()" i18n="@@tv.cleanup.close">
+        Fechar
+      </button>
+    } @else {
+      <button type="button" class="secondary" (click)="cancel()" i18n="@@tv.cleanup.cancel">
+        Cancelar
+      </button>
+      <button
+        type="button"
+        class="primary"
+        [disabled]="!store.canSend() || running()"
+        (click)="confirm()"
+        i18n="@@tv.cleanup.confirm"
+      >
+        Limpar
+      </button>
+    }
   </div>
 </dialog>

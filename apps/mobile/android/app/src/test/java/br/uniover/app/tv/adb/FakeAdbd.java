@@ -3,6 +3,7 @@ package br.uniover.app.tv.adb;
 import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.TvLimits;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -37,7 +38,16 @@ public final class FakeAdbd implements AutoCloseable {
         IGNORES,
     }
 
+    /** A TV that answers by what was done to it, and not from a fixed table. */
+    public interface Machine {
+        Answer shell(String command);
+    }
+
+    public record Answer(boolean ok, String text) {}
+
     public static final String SERIAL_COMMAND = "getprop ro.serialno";
+    /** What the app adds to a command to learn how it ended. The lists of this class do not show it. */
+    private static final String STATUS = "; echo uniover_exit=$?";
     private static final int CNXN = 0x4e584e43;
     private static final int AUTH = 0x48545541;
     private static final int OPEN = 0x4e45504f;
@@ -67,6 +77,16 @@ public final class FakeAdbd implements AutoCloseable {
     public volatile String mute;
     /** The connection ends after the first piece of this command. */
     public volatile String cut;
+    /** The commands that end with an error status. */
+    public final Set<String> failing = ConcurrentHashMap.newKeySet();
+    public volatile Machine machine;
+    /** What was pushed, by path. */
+    public final Map<String, byte[]> files = new ConcurrentHashMap<>();
+    /** Every file that began to arrive, in order. */
+    public final List<String> pushes = new CopyOnWriteArrayList<>();
+    public volatile boolean refusesPush;
+    /** The connection ends when this many bytes of a file arrived; 0: never. */
+    public volatile int cutPushAt;
     private final List<Socket> open = new CopyOnWriteArrayList<>();
     private final ServerSocket server;
 
@@ -76,6 +96,8 @@ public final class FakeAdbd implements AutoCloseable {
         thread(() -> {
             while (true) {
                 Socket socket = server.accept();
+                // Every message goes out in two parts, which would wait for each other.
+                socket.setTcpNoDelay(true);
                 connections.incrementAndGet();
                 open.add(socket);
                 thread(() -> {
@@ -164,7 +186,9 @@ public final class FakeAdbd implements AutoCloseable {
         write(socket, CNXN, 0x01000000, 4_096, "device::ro.product.name=test;\0".getBytes(StandardCharsets.UTF_8));
         while (true) {
             Packet packet = read(socket);
-            if (packet.command() == OPEN) {
+            if (packet.command() == OPEN && text(packet.data()).equals("sync:")) {
+                sync(socket, packet);
+            } else if (packet.command() == OPEN) {
                 shell(socket, packet);
             }
         }
@@ -250,8 +274,87 @@ public final class FakeAdbd implements AutoCloseable {
         return text.endsWith("\0") ? text.substring(0, text.length() - 1) : text;
     }
 
+    /** The sync service (AOSP, {@code SYNC.TXT}): {@code SEND}, {@code DATA} and {@code DONE}, cut anywhere in packets. */
+    private void sync(Socket socket, Packet opened) throws IOException {
+        int id = 40 + commands.size();
+        write(socket, OKAY, id, opened.arg0(), new byte[0]);
+        ByteArrayOutputStream left = new ByteArrayOutputStream();
+        ByteArrayOutputStream file = new ByteArrayOutputStream();
+        String path = null;
+        while (true) {
+            Packet packet = read(socket);
+            if (packet.command() == CLSE) {
+                return;
+            }
+            if (packet.command() != WRTE) {
+                continue;
+            }
+            if (packet.data().length > 4_096) {
+                throw new IOException("longer than this TV accepts");
+            }
+            write(socket, OKAY, id, opened.arg0(), new byte[0]);
+            left.write(packet.data());
+            ByteBuffer bytes = ByteBuffer.wrap(left.toByteArray()).order(ByteOrder.LITTLE_ENDIAN);
+            while (bytes.remaining() >= 8) {
+                bytes.mark();
+                byte[] kind = new byte[4];
+                bytes.get(kind);
+                int length = bytes.getInt();
+                String name = new String(kind, StandardCharsets.US_ASCII);
+                boolean carries = name.equals("SEND") || name.equals("DATA");
+                if (carries && bytes.remaining() < length) {
+                    bytes.reset();
+                    break;
+                }
+                byte[] data = new byte[carries ? length : 0];
+                bytes.get(data);
+                switch (name) {
+                    case "SEND" -> {
+                        path = new String(data, StandardCharsets.UTF_8).split(",")[0];
+                        pushes.add(path);
+                        if (refusesPush) {
+                            write(socket, WRTE, id, opened.arg0(), message("FAIL", "no space"));
+                        }
+                    }
+                    case "DATA" -> {
+                        file.write(data);
+                        if (cutPushAt > 0 && file.size() >= cutPushAt) {
+                            socket.close();
+                            return;
+                        }
+                    }
+                    case "DONE" -> {
+                        if (!refusesPush) {
+                            files.put(path, file.toByteArray());
+                            write(socket, WRTE, id, opened.arg0(), message("OKAY", ""));
+                        }
+                    }
+                    default -> {
+                        // QUIT.
+                    }
+                }
+            }
+            byte[] rest = new byte[bytes.remaining()];
+            bytes.get(rest);
+            left.reset();
+            left.write(rest);
+        }
+    }
+
+    private static byte[] message(String kind, String text) {
+        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        return ByteBuffer.allocate(8 + data.length)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .put(kind.getBytes(StandardCharsets.US_ASCII))
+            .putInt(data.length)
+            .put(data)
+            .array();
+    }
+
     private void shell(Socket socket, Packet opened) throws IOException {
-        String command = text(opened.data()).substring("shell:".length());
+        String whole = text(opened.data()).substring("shell:".length());
+        boolean asksStatus = whole.endsWith(STATUS);
+        String command = asksStatus ? whole.substring(0, whole.length() - STATUS.length()) : whole;
         commands.add(command);
         int id = 40 + commands.size();
         write(socket, OKAY, id, opened.arg0(), new byte[0]);
@@ -259,7 +362,11 @@ public final class FakeAdbd implements AutoCloseable {
             return;
         }
         effects.getOrDefault(command, () -> {}).run();
-        byte[] output = answers.getOrDefault(command, "").getBytes(StandardCharsets.UTF_8);
+        Answer answer = machine == null || answers.containsKey(command)
+            ? new Answer(!failing.contains(command), answers.getOrDefault(command, ""))
+            : machine.shell(command);
+        String status = asksStatus ? "uniover_exit=" + (answer.ok() ? 0 : 1) + "\n" : "";
+        byte[] output = (answer.text() + status).getBytes(StandardCharsets.UTF_8);
         for (int at = 0; at < output.length || command.equals(endless); at += piece) {
             int from = command.equals(endless) ? 0 : at;
             write(socket, WRTE, id, opened.arg0(), Arrays.copyOfRange(output, from, Math.min(output.length, from + piece)));

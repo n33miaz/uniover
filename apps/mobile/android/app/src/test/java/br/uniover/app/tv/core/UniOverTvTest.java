@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -66,6 +67,7 @@ public class UniOverTvTest {
     public final TemporaryFolder folder = new TemporaryFolder();
 
     private final FakeFamily family = new FakeFamily();
+    private final FakeTools tools = new FakeTools();
     private final MemoryVault vault = new MemoryVault();
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final UniOverTv.Parts realParts = UniOverTv.parts;
@@ -84,6 +86,7 @@ public class UniOverTvTest {
         UniOverTv.parts = new UniOverTv.Parts() {
             @Override
             public TvSessions sessions(UniOverTv plugin) {
+                plugin.tools = tools;
                 LocalNetwork network = AddressRulesTest.network("192.168.40.23", 24, "192.168.40.1");
                 return new TvSessions(
                     new TvFamilies(List.of(family)),
@@ -218,6 +221,84 @@ public class UniOverTvTest {
         assertEquals("ok", call(plugin::cancelAdb, "cancelAdb").outcome());
         assertEquals(TvError.UNKNOWN_TV, call(plugin::allowAdb, "allowAdb", "id", "outra").outcome());
         assertEquals(TvError.UNKNOWN_TV, call(plugin::allowAdb, "allowAdb").outcome());
+    }
+
+    /** What reached the tasks of the TV; each one answers with an invented result. */
+    private static final class FakeTools implements TvTools {
+
+        final List<Boolean> cleanups = new CopyOnWriteArrayList<>();
+        final List<LivreRequest> requests = new CopyOnWriteArrayList<>();
+        volatile TvError error;
+
+        @Override
+        public CleanupReport cleanup(PairedTv tv, boolean closeApps) throws TvError {
+            cleanups.add(closeApps);
+            if (error != null) {
+                throw error;
+            }
+            return new CleanupReport(List.of("com.example.app"), 256, 640, List.of("go-home"));
+        }
+
+        @Override
+        public LivreState livre(PairedTv tv, LivreRequest request) {
+            requests.add(request);
+            List<LivreState.App> apps = List.of(new LivreState.App("com.example.app", true, false));
+            return new LivreState(true, 34, true, "0.80.0", null, false, "a.b/.C", List.of(), apps, 2, true, "tcl_restored");
+        }
+    }
+
+    @Test
+    public void cleansTheTvAndReportsAsTheAgent() throws Exception {
+        String tv = paired();
+        JSObject report = call(plugin::cleanup, "cleanup", "id", tv).done().value;
+        assertEquals(1, report.getInt("closedApps"));
+        assertEquals("com.example.app", report.getJSONArray("closedPackages").getString(0));
+        assertEquals(256, report.getInt("memoryBeforeMb"));
+        assertEquals(640, report.getInt("memoryAfterMb"));
+        assertEquals(384, report.getInt("freedMb"));
+        assertEquals("go-home", report.getJSONArray("failedSteps").getString(0));
+        assertEquals("ok", call(plugin::cleanup, "cleanup", "id", tv, "closeApps", true).outcome());
+        assertEquals("closing apps is only for who asks for it", List.of(false, true), tools.cleanups);
+        tools.error = new TvError(TvError.ADB_UNREACHABLE);
+        assertEquals(TvError.ADB_UNREACHABLE, call(plugin::cleanup, "cleanup", "id", tv).outcome());
+        assertEquals(TvError.UNKNOWN_TV, call(plugin::cleanup, "cleanup", "id", "outra").outcome());
+        assertTrue("the remote is not involved", family.sent.isEmpty());
+    }
+
+    @Test
+    public void tvLivreTakesAnActionOfTheListAndCheckedSettings() throws Exception {
+        String tv = paired();
+        JSObject state = call(plugin::livre, "livre", "id", tv, "action", "status").done().value;
+        assertTrue(state.getBoolean("supported") && state.getBoolean("installed") && state.getBoolean("applyDeferred"));
+        assertEquals("com.example.app", state.getJSONArray("apps").getJSONObject(0).getString("package"));
+        assertEquals("tcl_restored", state.getString("notice"));
+        assertFalse(state.has("publishedVersion"));
+        JSObject config = new JSObject("{\"sleep\":{\"maxMinutes\":30}}");
+        call(plugin::livre, "livre", "id", tv, "action", "apply", "config", config, "revision", 4, "photo", "AQID").done();
+        LivreRequest apply = tools.requests.get(1);
+        assertEquals(4, apply.revision());
+        assertEquals(3, apply.photo().length);
+        assertEquals(30, new JSObject(apply.config().apply(9)).getJSONObject("sleep").getInt("maxMinutes"));
+        call(plugin::livre, "livre", "id", tv, "action", "restore").done();
+        assertTrue(tools.requests.get(2).uninstall());
+        assertFalse(tools.requests.get(2).disableFactory() || tools.requests.get(2).install());
+    }
+
+    @Test
+    public void tvLivreRefusesWhatIsNotOnTheList() throws Exception {
+        String tv = paired();
+        JSObject config = new JSObject("{\"command\":\"reboot\"}");
+        assertEquals(TvError.INVALID, call(plugin::livre, "livre", "id", tv).outcome());
+        assertEquals(TvError.INVALID, call(plugin::livre, "livre", "id", tv, "action", "shell").outcome());
+        assertEquals(TvError.INVALID, call(plugin::livre, "livre", "id", tv, "action", "apply").outcome());
+        assertEquals(TvError.INVALID, call(plugin::livre, "livre", "id", tv, "action", "apply", "config", config).outcome());
+        assertEquals(TvError.INVALID, call(plugin::livre, "livre", "id", tv, "action", "sleep", "minutes", 721).outcome());
+        JSObject good = new JSObject();
+        assertEquals(TvError.INVALID, call(plugin::livre, "livre", "id", tv, "action", "apply", "config", good, "photo", "*").outcome());
+        assertTrue(tools.requests.isEmpty());
+        controller.pause().stop();
+        assertEquals(TvError.HIDDEN, call(plugin::livre, "livre", "id", tv, "action", "install").outcome());
+        assertTrue(tools.requests.isEmpty());
     }
 
     @Test

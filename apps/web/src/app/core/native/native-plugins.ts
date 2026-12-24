@@ -49,6 +49,53 @@ export interface UniOverTvPairing {
   readonly error?: string;
 }
 
+/** What a cleanup did, as the agent reports it. */
+export interface UniOverTvCleanup {
+  readonly closedApps: number;
+  readonly closedPackages: readonly string[];
+  readonly memoryBeforeMb?: number | null;
+  readonly memoryAfterMb?: number | null;
+  readonly freedMb?: number | null;
+  readonly failedSteps: readonly string[];
+}
+
+/** What the page may ask of TV Livre: an action of the list and the settings model, never a command. */
+export type UniOverTvLivreRequest =
+  | { readonly action: 'status' | 'install' }
+  | { readonly action: 'set-home'; readonly disableFactory: boolean }
+  | { readonly action: 'restore'; readonly uninstall: boolean }
+  | {
+      readonly action: 'apply';
+      readonly config: object;
+      /** The last one the page knows: the app sends a higher one. */
+      readonly revision: number;
+      /** A JPEG in base 64. */
+      readonly photo?: string;
+    }
+  /** `install`: the app may put TV Livre on the TV first. */
+  | { readonly action: 'sleep'; readonly minutes?: number; readonly install: boolean };
+
+/** TV Livre on the TV after the request. */
+export interface UniOverTvLivreState {
+  readonly supported: boolean;
+  readonly sdk: number;
+  readonly installed: boolean;
+  readonly version?: string | null;
+  readonly publishedVersion?: string | null;
+  readonly isHome: boolean;
+  /** The home screen this phone knows how to give back. */
+  readonly factoryLauncher?: string | null;
+  readonly disabledPackages: readonly string[];
+  readonly apps: readonly {
+    readonly package: string;
+    readonly factory: boolean;
+    readonly disabled: boolean;
+  }[];
+  readonly launcherLevel?: number | null;
+  readonly applyDeferred: boolean;
+  readonly notice?: string | null;
+}
+
 /** The app controls TVs of the current network. Every method rejects with a closed `code`. */
 export interface UniOverTvPlugin {
   info(): Promise<{
@@ -74,6 +121,9 @@ export interface UniOverTvPlugin {
   allowAdb?(options: { id: string }): Promise<unknown>;
   /** The person left the page that asked. */
   cancelAdb?(options: { id: string }): Promise<unknown>;
+  /** The long tasks of a TV that accepted this phone by its debugging port. An older app does not have them. */
+  cleanup?(options: { id: string; closeApps?: boolean }): Promise<UniOverTvCleanup>;
+  livre?(options: { id: string } & UniOverTvLivreRequest): Promise<UniOverTvLivreState>;
   powerOff(options: { id: string }): Promise<{ readonly outcome: string }>;
   forget(options: { id: string }): Promise<unknown>;
   addListener(

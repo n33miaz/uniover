@@ -57,7 +57,7 @@ public final class AdbTvs {
     private final LongSupplier clock;
     private final int port;
     /** One command at a time: a TV has little memory. */
-    private final Object turn = new Object();
+    final Object turn = new Object();
     /** By TV, the activity that opens each app of its last list. */
     private final Map<String, Map<String, String>> activities = new ConcurrentHashMap<>();
     private final Map<String, Rest> rests = new ConcurrentHashMap<>();
@@ -151,7 +151,7 @@ public final class AdbTvs {
     }
 
     /** A connection to the TV that gave the permission, and to no other. */
-    private AdbWire enter(PairedTv tv) throws TvError {
+    AdbWire enter(PairedTv tv) throws TvError {
         PairedTv now = tvs.get(tv.id());
         if (!allowed(now)) {
             throw new TvError(TvError.ADB_UNAUTHORIZED);
@@ -170,6 +170,11 @@ public final class AdbTvs {
         }
         wire.close();
         throw new TvError(TvError.ADB_UNREACHABLE);
+    }
+
+    /** For a task of several commands: one connection for all of them, and the turn only during each one. */
+    AdbShell shell(PairedTv tv) {
+        return new AdbShell(this, tv, limits);
     }
 
     // --- commands -------------------------------------------------------------------------------
