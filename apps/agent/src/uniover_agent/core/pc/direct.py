@@ -61,7 +61,6 @@ import hmac
 import json
 import logging
 import re
-import secrets
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
@@ -84,7 +83,6 @@ from uniover_agent.core.pc.devices import (
 from uniover_agent.core.pc.direct_rate import Bucket, Rate
 from uniover_agent.core.pc.direct_session import ScreenLease
 from uniover_agent.core.pc.direct_session import Session as _Session
-from uniover_agent.core.pc.direct_session import ViewingState as _ScreenViewing
 from uniover_agent.core.pc.direct_session import keep_nothing as _keep_nothing
 from uniover_agent.core.pc.direct_summary import Record
 from uniover_agent.core.pc.direct_types import (
@@ -93,6 +91,7 @@ from uniover_agent.core.pc.direct_types import (
     ReconcileClaim,
     TvCounts,
 )
+from uniover_agent.core.pc.direct_viewing import ScreenViewings
 from uniover_agent.core.pc.freshness import MAX_COMMAND_AGE_SECONDS
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
 from uniover_agent.core.pc.peer_proof import proven_peer
@@ -264,8 +263,6 @@ class PcDirectService:
         self._factory = factory
         self._screen_factory = screen_factory
         self._keep_screen_stop = screen_stop_keeper or _keep_nothing
-        # A visualização em curso (ou que acabou há pouco e ainda pode ser renovada).
-        self._viewing: _ScreenViewing | None = None
         self._extra_ranges = extra_ranges
         # O toque na tela (`pc.tap.v1`, `pc.pointer.abs.v1`): só com a tela ao vivo neste agente.
         self._absolute = absolute and screen_factory is not None
@@ -288,6 +285,12 @@ class PcDirectService:
         self._record = record
         self._settings = settings or DirectSettings()
         self._monotonic = monotonic
+        self._viewings = ScreenViewings(
+            # Lidos a cada uso, do que o serviço tem no momento.
+            keeper=lambda viewing: self._keep_screen_stop(viewing),  # noqa: PLW0108
+            renewal_seconds=lambda: self._settings.screen_renewal_seconds,
+            monotonic=lambda: self._monotonic(),  # noqa: PLW0108
+        )
         self._devices = devices
         # A ponte para a TV (ligada por `bind_tv`): sem ela o escopo `tv` é recusado na oferta.
         self._tv: TvSubmit | None = None
@@ -580,7 +583,7 @@ class PcDirectService:
             # O processo nasce antes de a visualização ser retomada: se ele falhar, ela segue com o
             # prazo da renovação e o pedido de parar que guarda.
             peer = factory()
-            viewing = self._screen_viewing(parent)
+            viewing = self._viewings.begin(parent.id, parent.device_id, self._viewer_name(parent))
             started = self._monotonic()
             screen = (session_id, peer)
             self._screen = screen
@@ -703,34 +706,6 @@ class PcDirectService:
             reason = _peer_failure_reason(unavailable, timed_out)
         return DirectRefused(REFUSED_UNAVAILABLE if unavailable else REFUSED_FAILED, reason)
 
-    def _screen_viewing(self, parent: _Session) -> ScreenViewing:
-        """A visualização desta oferta: a mesma da sessão anterior quando é a renovação dela (mesmo
-        canal e aparelho, logo depois do fim), senão uma nova."""
-        current = self._viewing
-        if (
-            current is not None
-            and current.parent == parent.id
-            and current.device == parent.device_id
-            and current.ended is not None
-            and self._monotonic() <= self._renewal_deadline(current)
-        ):
-            if current.expiry is not None:
-                current.expiry.cancel()
-                current.expiry = None
-            current.ended = None
-        else:
-            self._release_viewing()
-            viewing_id = secrets.token_hex(16)
-            try:
-                hold = self._keep_screen_stop(viewing_id)
-            except Exception:
-                # Sem o pedido guardado, a parada ainda vale para o processo da tela em curso.
-                _log.warning("não foi possível guardar o pedido de parar a tela", exc_info=True)
-                hold = _keep_nothing(viewing_id)
-            current = _ScreenViewing(viewing_id, parent.id, parent.device_id, hold)
-            self._viewing = current
-        return ScreenViewing(current.id, device_name=self._viewer_name(parent))
-
     def _viewer_name(self, parent: _Session) -> str | None:
         """O nome que o dono aprovou; o da oferta só vale sem registro de aprovação."""
         if self._devices is not None:
@@ -738,74 +713,6 @@ class PcDirectService:
             if approved:
                 return approved
         return parent.device_name
-
-    def _renewal_deadline(self, viewing: _ScreenViewing) -> float:
-        start = viewing.stop_reported_at
-        if start is None:
-            start = viewing.ended if viewing.ended is not None else self._monotonic()
-        return start + self._settings.screen_renewal_seconds
-
-    def _end_viewing(self, *, stop_reported: bool) -> None:
-        """A sessão de tela acabou: a visualização espera a renovação por um instante e se solta."""
-        current = self._viewing
-        if current is None or current.ended is not None:
-            return
-        current.ended = self._monotonic()
-        if stop_reported:
-            self._count_stop_report(current)
-        self._schedule_expiry(current)
-
-    def _count_stop_report(self, current: _ScreenViewing) -> None:
-        """O processo da tela entregou ao canal o aviso da parada do dono: o prazo da visualização
-        passa a contar do fim desta sessão. O app pode não tê-lo ouvido, então o pedido fica."""
-        try:
-            if current.stop_reported_at is None and current.hold.asked():
-                current.stop_reported_at = current.ended
-        except Exception as error:
-            _log.debug(
-                "não foi possível consultar o pedido de parar a tela (%s)", type(error).__name__
-            )
-
-    def _schedule_expiry(self, current: _ScreenViewing) -> None:
-        if current.expiry is not None:
-            current.expiry.cancel()
-            current.expiry = None
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        delay = max(0.0, self._renewal_deadline(current) - self._monotonic())
-        current.expiry = loop.call_later(delay, self._expire_viewing, current)
-
-    async def _reap_screen(
-        self, peer: ScreenPeer, viewing: _ScreenViewing | None, *, counted: bool
-    ) -> None:
-        """Espera o processo da tela sair. O aviso `stopped` que só foi lido depois da parada (a API
-        fechou antes da leitura) ainda conta, se a visualização segue à espera da renovação."""
-        await peer.wait()
-        if (
-            not counted
-            and peer.stop_reported()
-            and viewing is not None
-            and viewing is self._viewing
-            and viewing.ended is not None
-        ):
-            self._count_stop_report(viewing)
-
-    def _expire_viewing(self, viewing: _ScreenViewing) -> None:
-        if self._viewing is viewing and viewing.ended is not None:
-            self._release_viewing()
-
-    def _release_viewing(self) -> None:
-        current, self._viewing = self._viewing, None
-        if current is None:
-            return
-        if current.expiry is not None:
-            current.expiry.cancel()
-        try:
-            current.hold.release()
-        except Exception:
-            _log.warning("não foi possível soltar o pedido de parar a tela", exc_info=True)
 
     def _record_screen_timeout(self) -> None:
         """Anota no diagnóstico que a tela não abriu no prazo."""
@@ -892,11 +799,11 @@ class PcDirectService:
                 if not session.closed:
                     self._release_drag(session)
             self._remember_closed(screen[0])
-            reported, viewing = screen[1].stop_reported(), self._viewing
-            self._end_viewing(stop_reported=reported)
+            reported, viewing = screen[1].stop_reported(), self._viewings.current
+            self._viewings.end(stop_reported=reported)
             screen[1].stop()
             self._screen_exit = asyncio.create_task(
-                self._reap_screen(screen[1], viewing, counted=reported)
+                self._viewings.reap(screen[1], viewing, counted=reported)
             )
 
     async def add_candidate(
@@ -948,7 +855,7 @@ class PcDirectService:
         session = self._current
         # Um canal que ainda negocia não tem como renovar a tela: a parada não espera por ele.
         if session is None or session.closed or not session.opened:
-            self._release_viewing()
+            self._viewings.release()
         if session is None or session.closed:
             return
         # O canal segue: a visualização espera a renovação dele como num fim comum, com a parada
@@ -1077,7 +984,7 @@ class PcDirectService:
             await self._finish(session, REASON_SHUTDOWN, notify=False)
         if self._screen_exit is not None:
             await asyncio.shield(self._screen_exit)
-        self._release_viewing()
+        self._viewings.release()
         for task in list(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -1523,18 +1430,8 @@ class PcDirectService:
             and self._current is session
             and session.authenticated
             and not session.closed
-            and not self._viewing_stop_asked()
+            and not self._viewings.stop_asked()
         )
-
-    def _viewing_stop_asked(self) -> bool:
-        """O dono já parou a visualização: a sessão em curso só entrega `stopped`, sem quadro."""
-        current = self._viewing
-        if current is None:
-            return False
-        try:
-            return bool(current.hold.asked())
-        except Exception:
-            return True  # estado ilegível: tratar como parado, nunca liberar o toque
 
     def _on_ping(self, session: _Session, data: dict[str, Any]) -> None:
         sent = _as_millis(data.get("t"))
