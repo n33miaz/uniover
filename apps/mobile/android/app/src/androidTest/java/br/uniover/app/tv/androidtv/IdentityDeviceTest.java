@@ -80,7 +80,7 @@ public class IdentityDeviceTest {
         assertTrue(
             String.valueOf(refusal),
             refusal instanceof TvError error
-                ? TvError.NOT_PAIRED.equals(error.code)
+                ? PinnedTls.CERTIFICATE_REFUSED.equals(error.code)
                 : refusal instanceof IOException && PinnedTls.refusedByPeer(refusal)
         );
         tv.paired.add(PinnedTls.fingerprint(identity.get().certificate()));

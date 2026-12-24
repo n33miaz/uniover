@@ -38,7 +38,8 @@ public class AndroidTvDeviceTest {
                 (type, search) -> {},
                 limits,
                 tv.ports(),
-                AdbTvs.create(dialer, tvs, limits, SystemClock::elapsedRealtime)
+                AdbTvs.create(dialer, tvs, limits, SystemClock::elapsedRealtime),
+                SystemClock::elapsedRealtime
             );
             PairedTv paired;
             try (TvPairing pairing = family.pair(InetAddress.getLoopbackAddress())) {
