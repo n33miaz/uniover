@@ -51,6 +51,7 @@ from uniover_agent.core.tv.session_types import (
     _Registered,
     _SleepScreen,
 )
+from uniover_agent.core.tv.session_wake import NetworkWake
 from uniover_agent.ports import (
     Clock,
     TvCertificateRefused,
@@ -90,14 +91,6 @@ COMMAND_RETRY_FLOOR_SECONDS: Final = 5.0
 # driver pede o contrário (`retry_uncertain_keys=False`, o Roku).
 KEY_RETRY_UNCERTAIN: Final = True
 OFFLINE_SUMMARY_SECONDS: Final = 600.0
-# Depois do pacote de Wake-on-LAN, quanto esperar a TV atender e de quanto em quanto tempo olhar.
-WAKE_ON_LAN_WAIT_SECONDS: Final = 25.0
-WAKE_ON_LAN_POLL_SECONDS: Final = 2.5
-# Depois do pacote mágico a TV está ligando: nesta janela `POWER` é recusado (ele a desligaria).
-WAKE_ON_LAN_GUARD_SECONDS: Final = 60.0
-# Antes de concluir que a TV está fora da rede, o teste de vida é repetido (rede lenta não conta).
-WAKE_ON_LAN_LIVENESS_CHECKS: Final = 3
-WAKE_ON_LAN_LIVENESS_PAUSE_SECONDS: Final = 1.0
 # Tempo para o volume assentar na TV antes de lê-lo (teclas em sequência viram uma leitura só).
 VOLUME_SETTLE_SECONDS: Final = 0.8
 VOLUME_KEYS: Final = frozenset({"VOLUME_UP", "VOLUME_DOWN", "MUTE"})
@@ -234,9 +227,7 @@ class TvSessionManager:
         self._closing = False
         # Quando o último `POWER` chegou à TV (relógio monotônico) e a fila de quem o repete.
         self._power_sent_at: float | None = None
-        # Até quando a TV está ligando por Wake-on-LAN (relógio monotônico) e a tarefa que a segue.
-        self._wol_guard_until: float | None = None
-        self._wol_task: asyncio.Task[None] | None = None
+        self._network_wake = NetworkWake(clock)
         # Mandei `POWER` com a TV ligada: a próxima queda de rede é ela desligada, não rede lenta.
         self._expect_off = False
         self._power_lock = asyncio.Lock()
@@ -256,7 +247,6 @@ class TvSessionManager:
         self._listeners: list[Callable[[TvState], None]] = []
         self._session_opening: list[Callable[[], None]] = []
         self._session_opened: list[Callable[[float], None]] = []
-        self._wake_failed: list[Callable[[], None]] = []
         self._wanted_unreachable: list[Callable[[], None]] = []
         self._repair_callbacks: list[tuple[Callable[[], None], Callable[[], None]]] = []
         self._last_emitted: TvState | None = None
@@ -404,7 +394,7 @@ class TvSessionManager:
 
     def on_wake_failed(self, callback: Callable[[], None]) -> None:
         """Avisa quando o Wake-on-LAN saiu e a TV não respondeu dentro da espera."""
-        self._wake_failed.append(callback)
+        self._network_wake.on_failed(callback)
 
     def on_needs_repair(
         self, callback: Callable[[], None], *, on_command: Callable[[], None] | None = None
@@ -556,8 +546,7 @@ class TvSessionManager:
         """O que impede desligar antes de qualquer leitura; `None` quando a sessão está pronta."""
         if self._state is SessionState.REPAIRING or self._closing:
             return PowerOffResult.UNCERTAIN
-        guard = self._wol_guard_until
-        if guard is not None and now < guard:
+        if self._network_wake.guarding(now):
             _log.info("a TV está ligando (Wake-on-LAN); desligar não enviou tecla nenhuma")
             return PowerOffResult.UNCERTAIN
         try:
@@ -696,8 +685,7 @@ class TvSessionManager:
             if sent_at is not None and now - sent_at < POWER_REPEAT_SECONDS:
                 _log.info("POWER repetido logo após o anterior; não enviado para não religar a TV")
                 return False
-            guard = self._wol_guard_until
-            if guard is not None and now < guard:
+            if self._network_wake.guarding(now):
                 _log.info("a TV está ligando (Wake-on-LAN); POWER não enviado para não desligá-la")
                 return False
             if await self._should_wake_on_lan():
@@ -726,12 +714,7 @@ class TvSessionManager:
             return False
         if not self._may_be_off():
             return False
-        for check in range(WAKE_ON_LAN_LIVENESS_CHECKS):
-            if await self._liveness():
-                return False
-            if check < WAKE_ON_LAN_LIVENESS_CHECKS - 1:
-                await self._clock.sleep(WAKE_ON_LAN_LIVENESS_PAUSE_SECONDS)
-        return True
+        return await self._network_wake.off_the_network(self._liveness)
 
     async def _power_by_wake_on_lan(self) -> None:
         """Manda o pacote mágico e devolve na hora; a TV é acompanhada em segundo plano.
@@ -740,38 +723,15 @@ class TvSessionManager:
         `WAKE_ON_LAN_WAIT_SECONDS`. A tecla `POWER` nunca é enviada depois: ela é um interruptor.
         """
         assert self._wake_on_lan is not None  # noqa: S101 - garantido por `_should_wake_on_lan`
-        self.touch()
-        if not await self._wake_on_lan():
-            raise TvSessionError(TV_UNREACHABLE, "não consegui enviar o sinal de ligar à TV")
-        _log.info("TV fora da rede: enviei o Wake-on-LAN em vez da tecla POWER")
-        self._wol_guard_until = self._clock.monotonic() + WAKE_ON_LAN_GUARD_SECONDS
-        self._expect_off = False
-        self._wol_task = self._spawn(self._follow_wake_on_lan())
-
-    async def _follow_wake_on_lan(self) -> None:
-        """Acompanha a TV acordando: quando ela atende, abre a sessão (sem tecla nenhuma)."""
         assert self._liveness is not None  # noqa: S101 - garantido por `_should_wake_on_lan`
-        waited = 0.0
-        while waited < WAKE_ON_LAN_WAIT_SECONDS:
-            await self._clock.sleep(WAKE_ON_LAN_POLL_SECONDS)
-            waited += WAKE_ON_LAN_POLL_SECONDS
-            if await self._liveness():
-                self._reset_backoff()
-                try:
-                    await self._ensure_hot(interactive=False)
-                except TvSessionError:
-                    # A TV ligou; abrir a sessão fica para o próximo comando.
-                    _log.debug("a TV ligou, mas a sessão ainda não abriu")
-                return
-        _log.warning(
-            "enviei o Wake-on-LAN, mas a TV não respondeu; "
-            "confira se ela aceita ligar pela rede (ligar com celular)"
-        )
-        for callback in self._wake_failed:
-            try:
-                callback()
-            except Exception:
-                _log.exception("falha ao avisar que a TV não ligou pela rede")
+        self.touch()
+        await self._network_wake.send(self._wake_on_lan)
+        self._expect_off = False
+        self._spawn(self._network_wake.follow(self._liveness, self._open_after_wake))
+
+    async def _open_after_wake(self) -> None:
+        self._reset_backoff()
+        await self._ensure_hot(interactive=False)
 
     async def launch_link(self, link: str) -> None:
         await self._run(lambda remote: remote.launch_link(link))
