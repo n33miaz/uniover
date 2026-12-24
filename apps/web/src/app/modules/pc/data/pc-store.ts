@@ -1,17 +1,16 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ResumeGrace } from '../../../core/connectivity/resume-grace';
-import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcReturn } from '../../../core/direct/pc-return';
 import { SessionState } from '../../../core/session/session-state';
 import { GrowingRetry } from '../../../core/status/quiet-drop';
-import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
+import { PcStoreNotices } from './pc-store-notices';
 import { MOVE_SETTLE_MS, PcStorePointer } from './pc-store-pointer';
 import { PcStoreVolume } from './pc-store-volume';
 import {
@@ -45,6 +44,7 @@ import {
 } from './pc-types';
 
 export { UP_RETRY_BACKOFF_MS } from './pc-store-held-keys';
+export { ABANDONED_NOTICE_MS, APPROVAL_ECHO_MS } from './pc-store-notices';
 export { MAX_PENDING_ZOOM_STEPS, MOVE_SETTLE_MS } from './pc-store-pointer';
 export { VOLUME_REFRESH_MS } from './pc-store-volume';
 
@@ -72,12 +72,6 @@ export const UP_DRAIN_MS = 1_500;
  * resultado é incerto (pode ter sido digitado) e a fila segue, sem o que estava atrás dele.
  */
 export const INPUT_TIMEOUT_MS = 6_000;
-
-/** Quanto tempo o aviso de toque abandonado fica na tela, mesmo que o movimento seguinte dê certo. */
-export const ABANDONED_NOTICE_MS = 4_000;
-
-/** Quanto esperar o computador contar à nuvem o estado deste celular antes de ler de novo (ver `requestApproval`). */
-export const APPROVAL_ECHO_MS = 1_500;
 
 const ignore = () => undefined;
 
@@ -113,11 +107,6 @@ export type PcPhase = 'loading' | 'unavailable' | 'offline' | 'ready';
 export type PcRead<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: PcFailure };
 
-/** O computador espera o dono liberar este aparelho (a pergunta está aberta, ou ainda não o reconhece). */
-function waitsForApproval(failure: PcFailure | null): boolean {
-  return failure?.kind === 'device-pending' || failure?.kind === 'device-unknown';
-}
-
 /**
  * O estado e os comandos do controle do PC. O estado vem da API (`PcAvailability`, o mesmo que decide o cartão da Início);
  * o movimento do dedo passa pela aceleração e pelo `PointerBatcher` (vários pedidos numerados em voo ao mesmo tempo); os demais comandos são um
@@ -133,16 +122,19 @@ export class PcStore {
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
   private readonly choice = inject(PcChoice);
-  /** O comando sem resposta ganha o aviso "O PC não está respondendo"; a falha vai para a telemetria privada. */
-  private readonly slow = inject(SlowCommandWatch);
   private readonly resumeGrace = inject(ResumeGrace);
-  private readonly telemetry = inject(ClientTelemetry);
   private readonly comeback = inject(PcReturn);
   /** While the page is open and the state has no answer yet, it is asked again with growing pauses, not only at each poll. */
   private readonly rereads = new GrowingRetry(() => void this.reread());
   private watching = false;
   /** A conta e o PC (`PcChoice.scope`) de quem é o estado guardado aqui: o store vive a aba toda, eles não. */
   private account = this.choice.scope();
+  /** The commands that answer with a failure, the notice on the screen and the approval the PC waits for. */
+  private readonly notices = new PcStoreNotices({
+    canSend: () => this.canSend(),
+    offline: () => this.phase() === 'offline',
+    reread: () => void this.reread(),
+  });
   /** The movement of the finger, the scroll and the pinch zoom. */
   private readonly pointer = new PcStorePointer({
     canSend: () => this.canSend(),
@@ -150,10 +142,8 @@ export class PcStore {
     account: () => this.account,
     syncAccount: () => this.syncAccount(),
     queueInput: (call) => this.queueInput(call),
-    moved: () => {
-      if (this.stickyNotice === null) this.notice.set(null);
-    },
-    failed: (failure, quiet) => this.noteFailure(failure, quiet),
+    moved: () => this.notices.moved(),
+    failed: (failure, quiet) => this.notices.noteFailure(failure, quiet),
   });
   /**
    * Os pedidos do botão (`DOWN` e `UP`) saem em fila: um `UP` só parte depois que o `DOWN` anterior terminou (resposta,
@@ -189,27 +179,19 @@ export class PcStore {
   /** Os cliques pedidos e ainda sem resposta (o aperto do botão não passa na frente deles). */
   private readonly clicks = new Set<Promise<unknown>>();
 
-  /** Aviso de toque abandonado ainda na tela: um movimento que dá certo não o apaga (só o tempo ou uma falha mais nova). */
-  private stickyNotice: PcFailure | null = null;
-  /** A permissão que o computador espera o dono liberar: o "Tentar de Novo" refaz um pedido dessa mesma permissão. */
-  private approvalScope: 'control' | 'power' = 'control';
-
-  /**
-   * A última falha de um comando ou movimento. Some ao próximo sucesso; o de um comando não apaga o toque abandonado nem o
-   * aviso de que o computador espera liberar este aparelho.
-   */
-  readonly notice = signal<PcFailure | null>(null);
+  /** A última falha de um comando ou movimento (ver `PcStoreNotices.notice`). */
+  readonly notice = this.notices.notice;
   /** O botão esquerdo está apertado (arrastar). */
   readonly dragging = signal(false);
   /** The press of the modifiers, their release and its retries. */
   private readonly keys = new PcStoreHeldKeys({
     canSend: () => this.canSend(),
-    blocked: () => this.blocked(),
+    blocked: () => this.notices.blocked(),
     account: () => this.account,
     syncAccount: () => this.syncAccount(),
     assertAccount: (owner) => this.assertAccount(owner),
     attended: () => this.heartbeatAllowed,
-    run: (call) => this.run(call),
+    run: (call) => this.notices.run(call),
     queueInput: (call) => this.queueInput(call),
     drainInput: () => raceTimeout(this.inputTail.then(ignore, ignore), UP_DRAIN_MS),
     lateRelease: (up) => this.lateRelease(up),
@@ -386,47 +368,9 @@ export class PcStore {
     else this.rereads.plan();
   }
 
-  /**
-   * Refaz, sem mover o ponteiro, o pedido de confirmação deste celular no computador. Um movimento nulo não mexe em nada,
-   * e ao recebê-lo o computador abre a pergunta de novo (se a anterior sumiu há mais de 30 s). Se o que espera é a permissão
-   * de energia, o pedido é de energia (ver `approvalScope`): o movimento só perguntaria pelo controle.
-   *
-   * O computador não responde ao movimento de um celular sem confirmação: ele conta o estado à nuvem logo em seguida, e a
-   * nuvem passa a recusar na hora. Por isso um pedido aceito ainda não quer dizer "liberado": um segundo, pouco depois, lê o
-   * estado que o computador acabou de contar. Só quando esse também passa o aviso sai da tela.
-   */
-  async requestApproval(): Promise<PcFailure | null> {
-    const account = this.choice.scope();
-    // Energia: o cancelamento de uma contagem que não existe pede a mesma permissão e não mexe em nada. Com a energia
-    // liberada ele volta "a contagem já acabou", o que aqui conta como liberado.
-    const power = this.approvalScope === 'power';
-    const send = (): Promise<unknown> =>
-      power
-        ? this.api.power('CANCEL_SHUTDOWN', false, crypto.randomUUID())
-        : this.api.pointer(0, 0);
-    const probe = async () => {
-      const failure = await this.command(async () => {
-        await send().catch((error: unknown) => {
-          if (this.choice.scope() !== account) return;
-          if (power && pcFailureOf(error).kind === 'countdown-gone') return;
-          throw error;
-        });
-        if (this.choice.scope() !== account) throw new AccountChanged();
-      });
-      if (power && waitsForApproval(failure)) this.approvalScope = 'power';
-      return failure;
-    };
-    const first = await probe();
-    if (first !== null) return first;
-    await new Promise<void>((resolve) => setTimeout(resolve, APPROVAL_ECHO_MS));
-    if (this.choice.scope() !== account) return CANCELLED;
-    const second = await probe();
-    if (second === null && this.choice.scope() === account) {
-      this.approvalScope = 'control';
-      if (this.stickyNotice === null) this.notice.set(null);
-      this.direct.retryNow();
-    }
-    return second;
+  /** Refaz o pedido de confirmação deste celular no computador (ver `PcStoreNotices.requestApproval`). */
+  requestApproval(): Promise<PcFailure | null> {
+    return this.notices.requestApproval();
   }
 
   /**
@@ -496,7 +440,7 @@ export class PcStore {
     options?: PcClickOptions,
   ): Promise<PcFailure | null> {
     this.syncAccount();
-    if (!this.canSend()) return this.blocked();
+    if (!this.canSend()) return this.notices.blocked();
     const asked = this.account;
     const person = this.session.accountId();
     // Modificador e intervalo são da `pc.click.v2`: um agente que não a declarou nem os recebe (nem pelo canal direto, que
@@ -513,13 +457,13 @@ export class PcStore {
     };
     try {
       // Só os movimentos feitos ANTES do clique: o que o dedo andar depois não o atrasa nem muda o alvo dele.
-      if (!(await this.pointer.settle())) return this.abandoned();
+      if (!(await this.pointer.settle())) return this.notices.abandoned();
       // A conta ou o PC trocou enquanto o movimento saía: o clique não era para o PC de agora.
       if (this.choice.scope() !== asked) {
-        return this.session.accountId() === person ? CANCELLED : this.blocked();
+        return this.session.accountId() === person ? CANCELLED : this.notices.blocked();
       }
       // O pedido do clique também tem prazo: sem resposta, vira `timeout` (resultado incerto) e o aviso de falha aparece.
-      const sending = this.run(async () => {
+      const sending = this.notices.run(async () => {
         const call = extras
           ? this.api.click(button, action, extras)
           : this.api.click(button, action);
@@ -549,7 +493,7 @@ export class PcStore {
   startDrag(): Promise<PcFailure | null> {
     this.syncAccount();
     if (this.dragging() || this.dragBusy) return Promise.resolve(null);
-    if (!this.canSend()) return Promise.resolve(this.blocked());
+    if (!this.canSend()) return Promise.resolve(this.notices.blocked());
     this.dragBusy = true;
     this.starting = true;
     return this.runStart(this.account);
@@ -563,10 +507,10 @@ export class PcStore {
       // prazo, o aperto é abandonado com um aviso (nada foi apertado).
       // O movimento feito depois fica retido já daqui (e até o aperto confirmar): o ponteiro só anda com o botão apertado.
       this.pointer.hold();
-      if (!(await this.pointer.settle())) return this.abandoned();
+      if (!(await this.pointer.settle())) return this.notices.abandoned();
       // Os cliques que já saíram terminam antes do aperto (por até o mesmo prazo): o botão nunca é apertado por trás deles.
       if (!(await this.settleClicks())) {
-        return this.abandoned(
+        return this.notices.abandoned(
           $localize`:@@pc.error.click-stuck:O PC não respondeu ao clique; o arrasto não foi enviado.`,
         );
       }
@@ -575,7 +519,7 @@ export class PcStore {
       // Pediram para soltar enquanto o movimento saía: apertar agora só para soltar é desperdício, e arriscado.
       if (this.releaseWanted) return null;
       this.maybeHeld = true;
-      const failure = await this.run(async () => {
+      const failure = await this.notices.run(async () => {
         const timedOut = await this.queueButton(() => this.downRequest(epoch, asked));
         if (timedOut) throw new HttpErrorResponse({ status: 504 });
       });
@@ -626,7 +570,7 @@ export class PcStore {
       if (this.choice.scope() !== asked) return CANCELLED;
       const failure = options.persistent
         ? await this.upWithRetry(asked, UP_RETRY_BACKOFF_MS.length + 1)
-        : await this.run(() => this.queueButton(() => this.upRequest(asked)));
+        : await this.notices.run(() => this.queueButton(() => this.upRequest(asked)));
       if (!failure && this.choice.scope() === asked) {
         this.maybeHeld = false;
         this.setDragging(false);
@@ -712,7 +656,7 @@ export class PcStore {
    */
   setVolume(change: PcVolumeChange): Promise<PcFailure | null> {
     this.syncAccount();
-    if (!this.canSend() || !this.supportsVolume()) return Promise.resolve(this.blocked());
+    if (!this.canSend() || !this.supportsVolume()) return Promise.resolve(this.notices.blocked());
     return this.volumeControl.set(change);
   }
 
@@ -722,7 +666,7 @@ export class PcStore {
    * (energia, abrir favorito) seguem sem esse prazo.
    */
   sendMedia(action: PcMediaAction, steps = 1): Promise<PcFailure | null> {
-    const sent = this.command(async () => {
+    const sent = this.notices.command(async () => {
       if (await raceTimeout(this.api.media(action, steps), INPUT_TIMEOUT_MS)) {
         throw new HttpErrorResponse({ status: 504 });
       }
@@ -738,7 +682,7 @@ export class PcStore {
 
   /** Suspender e desligar levam `confirm`: quem chama só o passa depois de a pessoa confirmar na folha. */
   power(action: PcPowerAction, confirm = false, countdownId?: string): Promise<PcFailure | null> {
-    return this.powerCommand(async () => {
+    return this.notices.powerCommand(async () => {
       await (countdownId === undefined
         ? this.api.power(action, confirm)
         : this.api.power(action, confirm, countdownId));
@@ -748,24 +692,14 @@ export class PcStore {
   /** Desligar ou reiniciar (já confirmado na folha): devolve também a contagem aceita, para a tela cancelar só ela. */
   async startCountdown(action: 'SHUTDOWN' | 'RESTART'): Promise<PcCountdownStart> {
     let countdownId: string | null = null;
-    const failure = await this.powerCommand(async () => {
+    const failure = await this.notices.powerCommand(async () => {
       countdownId = await this.api.power(action, true);
     });
     return { failure, countdownId };
   }
 
-  /** Um comando de energia: se o computador espera o dono liberar, o "Tentar de Novo" pede a energia, não o controle. */
-  private async powerCommand(call: () => Promise<void>): Promise<PcFailure | null> {
-    const account = this.choice.scope();
-    const failure = await this.command(call);
-    if (this.choice.scope() === account) {
-      this.approvalScope = waitsForApproval(failure) ? 'power' : 'control';
-    }
-    return failure;
-  }
-
   launch(appId: string): Promise<PcFailure | null> {
-    return this.command(() => this.api.launch(appId));
+    return this.notices.command(() => this.api.launch(appId));
   }
 
   /**
@@ -787,7 +721,7 @@ export class PcStore {
   async readClipboard(): Promise<PcRead<string>> {
     const asked = this.choice.scope();
     let text = '';
-    const failure = await this.command(async () => {
+    const failure = await this.notices.command(async () => {
       text = await this.api.readClipboard();
     });
     if (this.choice.scope() !== asked) return { ok: false, failure: CANCELLED };
@@ -796,7 +730,7 @@ export class PcStore {
 
   /** Troca o texto da área de transferência do PC (quem chama já conferiu com `clipboardTextFits`). */
   writeClipboard(text: string): Promise<PcFailure | null> {
-    return this.command(() => this.api.writeClipboard(text));
+    return this.notices.command(() => this.api.writeClipboard(text));
   }
 
   /**
@@ -804,13 +738,13 @@ export class PcStore {
    * falha anterior da fila (ou a troca de conta) o cancelou antes de sair: nesse caso nada foi enviado.
    */
   private queueInput(call: () => Promise<void>): Promise<PcFailure | null> {
-    if (!this.canSend()) return Promise.resolve(this.blocked());
+    if (!this.canSend()) return Promise.resolve(this.notices.blocked());
     const generation = this.inputGeneration;
     const asked = this.choice.scope();
     const run = this.inputTail.then(async (): Promise<PcFailure | null> => {
       if (generation !== this.inputGeneration || this.choice.scope() !== asked) return CANCELLED;
       // O pedido que não responde no prazo vira `timeout` (resultado incerto) e a fila segue sem o que esperava atrás.
-      const failure = await this.run(async () => {
+      const failure = await this.notices.run(async () => {
         if (await raceTimeout(call(), INPUT_TIMEOUT_MS))
           throw new HttpErrorResponse({ status: 504 });
       });
@@ -839,61 +773,6 @@ export class PcStore {
     }
   }
 
-  /** O clique (ou o aperto) desistiu por um movimento que não terminou: nada foi enviado, e a tela avisa. */
-  private abandoned(
-    message = $localize`:@@pc.error.move-stuck:O PC não acompanhou o movimento; o toque não foi enviado.`,
-  ): PcFailure {
-    const failure: PcFailure = { kind: 'timeout', message };
-    this.noteFailure(failure);
-    // Ele fica na tela por alguns segundos: os movimentos que vêm logo depois (e dão certo) não o apagam antes de ser lido.
-    this.stickyNotice = failure;
-    setTimeout(() => {
-      if (this.stickyNotice !== failure) return;
-      this.stickyNotice = null;
-      if (this.notice() === failure) this.notice.set(null);
-    }, ABANDONED_NOTICE_MS);
-    return failure;
-  }
-
-  private async command(call: () => Promise<void>): Promise<PcFailure | null> {
-    if (!this.canSend()) return this.blocked();
-    return this.run(call);
-  }
-
-  private async run(call: () => Promise<void>): Promise<PcFailure | null> {
-    const done = this.slow.begin('pc');
-    const asked = this.choice.scope();
-    const shown = this.notice();
-    try {
-      await call();
-      if (this.choice.scope() === asked) this.clearNotice(shown);
-      return null;
-    } catch (error) {
-      // A conta ou o PC mudou: nada de aviso nem de releitura do estado para quem está agora.
-      if (error instanceof AccountChanged || this.choice.scope() !== asked) return CANCELLED;
-      const failure = pcFailureOf(error);
-      this.noteFailure(failure);
-      return failure;
-    } finally {
-      done();
-    }
-  }
-
-  /** A command worked: the failure shown when it left is over. A newer one, a sticky one or a pending approval stays. */
-  private clearNotice(shown: PcFailure | null): void {
-    if (shown === null || this.notice() !== shown) return;
-    if (this.stickyNotice === null && !waitsForApproval(shown)) this.notice.set(null);
-  }
-
-  private blocked(): PcFailure {
-    return this.phase() === 'offline'
-      ? { kind: 'offline', message: $localize`:@@pc.error.offline:O PC está desconectado.` }
-      : {
-          kind: 'unavailable',
-          message: $localize`:@@pc.error.unavailable:Nenhum PC com o controle ligado.`,
-        };
-  }
-
   /**
    * Se a conta ou o PC mudou desde que o estado daqui foi guardado, joga fora a fila e o aguardo da taxa do movimento, a fração
    * do acelerador, o aviso e o "Arrastar" ligado. O botão apertado era no PC da conta anterior, que daqui já não se alcança
@@ -914,8 +793,7 @@ export class PcStore {
     this.pointer.discard();
     this.setDragging(false);
     this.keys.discard();
-    this.notice.set(null);
-    this.approvalScope = 'control';
+    this.notices.discard();
   }
 
   /**
@@ -1114,31 +992,5 @@ export class PcStore {
       this.maybeHeld = false;
       this.setDragging(false);
     });
-  }
-
-  /** Um PC que sumiu (ou deixou de ter o controle) muda a tela na hora, sem esperar a próxima leitura. */
-  private noteFailure(failure: PcFailure, quiet = false): void {
-    if (!quiet) {
-      this.stickyNotice = null; // uma falha mais nova substitui o aviso que estava preso
-      if (waitsForApproval(failure)) this.approvalScope = 'control'; // quem pediu energia volta a marcar depois
-      this.notice.set(failure);
-    }
-    if (failure.kind !== 'cancelled') {
-      this.telemetry.record({
-        kind: 'command-failure',
-        module: 'pc',
-        code: failure.kind,
-        transport: this.direct.canUse() ? 'direct' : 'cloud',
-      });
-    }
-    // Também quando o agente foi atualizado (ou trocado) depois da última leitura: as capacidades que a tela mostra vêm dela.
-    if (
-      failure.kind === 'offline' ||
-      failure.kind === 'unavailable' ||
-      failure.kind === 'key-unsupported' ||
-      // The chosen PC may have been removed from the account: the reading confirms it.
-      (failure.kind === 'not-found' && this.choice.id() !== null)
-    )
-      void this.reread();
   }
 }
