@@ -21,6 +21,32 @@
     <p class="text last" role="status">{{ last }}</p>
   }
 
+  @if (auto.available()) {
+    <label class="ui-row">
+      <span class="ui-row-text">
+        <span id="cleanup-auto" class="ui-row-title" i18n="@@tv.cleanup.auto"
+          >Limpeza automática</span
+        >
+        <span id="cleanup-auto-text" class="ui-row-sub" i18n="@@tv.cleanup.auto-text">
+          Até uma vez por dia, com este controle aberto e a TV sem uso, se faltar memória. Não fecha
+          nenhum app.
+        </span>
+        @if (autoText(); as last) {
+          <span class="ui-row-sub auto-last">{{ last }}</span>
+        }
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        class="ui-switch"
+        aria-labelledby="cleanup-auto"
+        aria-describedby="cleanup-auto-text"
+        [checked]="auto.enabled()"
+        (change)="auto.setEnabled($any($event.target).checked)"
+      />
+    </label>
+  }
+
   <p class="text outcome" role="status" [hidden]="!running() && !outcome()">
     @if (running()) {
       <span class="ui-spinner" aria-hidden="true"></span>

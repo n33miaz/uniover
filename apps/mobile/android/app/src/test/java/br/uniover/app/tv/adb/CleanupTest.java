@@ -88,6 +88,12 @@ public class CleanupTest {
         }
     }
 
+    private CleanupReport ease(int belowMb, String front) throws Exception {
+        try (AdbShell shell = bench.adb.shell(bench.tv())) {
+            return new Cleanup(shell, bench.limits, bench.now::get).light(belowMb, front);
+        }
+    }
+
     private static String stop(String name) {
         return "am force-stop '" + name + "'";
     }
@@ -115,6 +121,33 @@ public class CleanupTest {
         assertEquals(new CleanupReport(List.of(), 256, 640, List.of()), report);
         assertEquals(Integer.valueOf(384), report.freedMb());
         assertRan(trim(YOUTUBE), trim(CINEMA), trim(MUSIC));
+    }
+
+    @Test
+    public void theLightOneSparesTheAppInFrontAndClosesNothing() throws Exception {
+        assertEquals(new CleanupReport(List.of(), 256, 640, List.of()), ease(257, YOUTUBE));
+        assertRan(trim(CINEMA), trim(MUSIC));
+    }
+
+    @Test
+    public void theLightOneOnlyReadsTheMemoryOfATvThatIsNotShortOfIt() throws Exception {
+        assertEquals(new CleanupReport(List.of(), 256, null, List.of()), ease(256, YOUTUBE));
+        assertEquals(List.of(MEMORY), bench.adbd.ran());
+    }
+
+    @Test
+    public void theLightOneNeedsTheMemoryAndTheAppInFront() throws Exception {
+        assertEquals(new CleanupReport(List.of(), 256, null, List.of("read-front")), ease(257, null));
+        answer(MEMORY, "");
+        assertEquals(new CleanupReport(List.of(), null, null, List.of()), ease(257, YOUTUBE));
+        assertEquals(List.of(MEMORY, MEMORY), bench.adbd.ran());
+    }
+
+    @Test
+    public void theLightOneTellsNoMemoryAfterWhenNothingWasAsked() throws Exception {
+        bench.adbd.failing.add(KEYBOARD);
+        assertEquals(new CleanupReport(List.of(), 256, null, List.of("read-protected")), ease(257, YOUTUBE));
+        assertEquals(READS, bench.adbd.ran());
     }
 
     @Test

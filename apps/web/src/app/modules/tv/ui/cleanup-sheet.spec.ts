@@ -7,6 +7,8 @@ import {
   createFakeTvPlugin,
   nativeError,
 } from '../data/transport/fake-tv-plugin';
+import { autoCleanupStorageKey } from '../data/tv-auto-cleanup';
+import { TvSelection } from '../data/tv-selection';
 import { PhoneTvs, phoneTvsStorageKey } from '../data/transport/phone-tvs';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
@@ -209,13 +211,19 @@ describe('CleanupSheet', () => {
       await opened.whenStable();
     };
 
-    const open = async (tvId: string, agentOnline: boolean, closing = false) => {
+    const open = async (tvId: string, agentOnline: boolean, closing = false, lightToo = false) => {
       localStorage.setItem(
         phoneTvsStorageKey('1'),
         JSON.stringify({ n1: tvId.startsWith('phone:') ? null : tvId }),
       );
       plugin.has('n1');
       plugin.install();
+      if (lightToo) {
+        const { Capacitor } = window as unknown as {
+          Capacitor: { Plugins: { UniOverTv: object } };
+        };
+        Object.assign(Capacitor.Plugins.UniOverTv, { cleanupLight: vi.fn() });
+      }
       TestBed.inject(SessionState).setUser({
         id: '1',
         email: '1@example.com',
@@ -225,6 +233,7 @@ describe('CleanupSheet', () => {
       await TestBed.inject(PhoneTvs).start();
       plugin.state('n1', { adb: 'granted' });
       store.tvs.set([makeTv(tvId, { allowBackgroundAppClosing: closing })]);
+      TestBed.inject(TvSelection).setTvs(store.tvs()!);
       store.state.set({ ...store.state()!, agentOnline });
       opened = TestBed.createComponent(CleanupSheet);
       left = vi.fn<() => void>();
@@ -292,6 +301,42 @@ describe('CleanupSheet', () => {
       button('Limpar')!.click();
       await settle();
       expect(status()).toContain('algumas etapas não deram certo');
+    });
+
+    describe('the automatic cleaning', () => {
+      const toggle = () => sheet.querySelector<HTMLInputElement>('input[role="switch"]');
+      const key = autoCleanupStorageKey('1');
+
+      it('is on, and the choice of the person stays on this phone', async () => {
+        await open('phone:n1', false, false, true);
+        expect(toggle()?.checked).toBe(true);
+        expect(sheet.querySelector('.auto-last')).toBeNull();
+        toggle()!.click();
+        await settle();
+        expect(toggle()?.checked).toBe(false);
+        expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ off: true });
+        expect(plugin.cleanup).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [180, 'Última: 27/10 16:05, liberou 180 MB.'],
+        [4, 'Última: 27/10 16:05.'],
+      ])('says in one line when the last one ran (%s MB)', async (freedMb, line) => {
+        const at = new Date(2026, 9, 27, 16, 5).getTime();
+        localStorage.setItem(key, JSON.stringify({ tvs: { n1: { last: { at, freedMb } } } }));
+        await open('phone:n1', false, false, true);
+        expect(sheet.querySelector('.auto-last')?.textContent?.trim()).toBe(line);
+      });
+
+      it('is not offered for a TV with its PC on', async () => {
+        await open('casa', true, false, true);
+        expect(toggle()).toBeNull();
+      });
+
+      it('is not offered by an app without it', async () => {
+        await open('phone:n1', false);
+        expect(toggle()).toBeNull();
+      });
     });
   });
 });
