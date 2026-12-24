@@ -8,39 +8,24 @@ import type { LocalRoutine } from '../data/routines/routine';
 import { RoutineRepository } from '../data/routines/routine-repository';
 import { RestTimerService } from '../data/session-live/rest-timer.service';
 import type { LocalSession, LocalSet } from '../data/sessions/session';
-import { type LastPerformance, SessionRepository } from '../data/sessions/session-repository';
+import { SessionRepository } from '../data/sessions/session-repository';
 import { type LiveRecords, detectLiveRecords } from '../domain/progress/records';
-import type { LoadSuggestion } from '../domain/progress/suggest-load';
-import {
-  type PriorSet,
-  type SessionSummary,
-  prefillFor,
-  sessionSummary,
-} from '../domain/session/session-plan';
+import { type SessionSummary, sessionSummary } from '../domain/session/session-plan';
 import { isWorkingSet } from '../domain/session/session-model';
 import { coalesced, quiet } from './coalesce';
 import { ExerciseHistory } from './exercise-history';
 import { type LiveFocus, type LivePlan, buildLivePlan, extraKey } from './live-plan';
 import { type SessionRecord, type SessionSet, recordsBySet, sessionRecords } from './records-view';
+import { type FocusInfo, type SetCardDefaults, setCardDefaults } from './set-card-defaults';
 import { type SetFields, toRepositoryDraft } from './set-draft';
 import { SwapStore } from './swap-store';
 import { liveRoutineName, setIssueText } from './today-text';
-
-/** Duração com que a série de um exercício de tempo começa, sem histórico (a pessoa ajusta de 5 em 5 s). */
-const DEFAULT_DURATION_S = 30;
 
 /** Quanto tempo um recado da tela fica visível. */
 const NOTICE_MS = 4000;
 
 /** Um segundo toque em "Concluir série" antes disto é tido como acidente (valor nosso: nenhuma série leva menos). */
 export const DOUBLE_TAP_MS = 600;
-
-/** O que se sabe do exercício em foco antes de a série ser concluída: a última vez e a sugestão do dia. */
-export interface FocusInfo {
-  readonly exerciseId: string;
-  readonly last: LastPerformance | null;
-  readonly suggestion: LoadSuggestion;
-}
 
 /** O resultado de "Concluir série" para a tela: o foco só volta ao botão quando é `saved`. */
 export type CompleteOutcome = 'saved' | 'ignored' | 'invalid' | 'failed';
@@ -164,52 +149,12 @@ export class LiveStore {
     () => this.sets().filter((set) => isWorkingSet(set.setType)).length,
   );
 
-  /**
-   * O que o cartão da série começa preenchido: a mesma série da última vez e, a partir da segunda série do exercício no
-   * treino, a série anterior (quem mudou a carga na primeira não quer voltar para a de antes). A `key` muda quando o
-   * cartão precisa recomeçar: outro exercício, outra série, ou uma série acabou de ser gravada.
-   */
-  readonly defaults = computed<{
-    readonly key: string;
-    readonly fill: string;
-    readonly exerciseId: string;
-    readonly setCount: number;
-    readonly fields: SetFields;
-  } | null>(() => {
+  /** O que o cartão da série começa preenchido (`setCardDefaults`); `null` enquanto não há exercício em foco. */
+  readonly defaults = computed<SetCardDefaults | null>(() => {
     const focus = this.focus();
     const exercise = this.focusExercise();
     if (focus === null || exercise === undefined) return null;
-    const info = this.info();
-    const infoReady = info?.exerciseId === focus.exerciseId;
-
-    const mine = this.focusSets().filter((set) => isWorkingSet(set.setType));
-    const own = mine.length > 0 ? mine[mine.length - 1] : null;
-    let source: PriorSet | null = null;
-    if (own !== null) source = own;
-    else if (infoReady && info.last !== null) source = prefillFor(info.last.sets, focus.setNumber);
-
-    return {
-      key: `${focus.exerciseId}#${focus.setNumber}#${this.sets().length}`,
-      // De onde vem o preenchimento: muda quando o histórico chega ou a série copiada é corrigida (o cartão intocado
-      // se preenche de novo) sem recomeçar um cartão em uso.
-      fill: [
-        infoReady ? (info.last?.sessionId ?? 'none') : 'wait',
-        source?.weightKg,
-        source?.reps,
-        source?.durationS,
-      ].join('|'),
-      exerciseId: focus.exerciseId,
-      setCount: this.sets().length,
-      fields: {
-        weightKg: source?.weightKg ?? null,
-        reps: source?.reps ?? (exercise.recordType === 'time' ? null : focus.repMin),
-        durationS:
-          source?.durationS ?? (exercise.recordType === 'time' ? DEFAULT_DURATION_S : null),
-        rpe: null,
-        warmup: false,
-        note: '',
-      },
-    };
+    return setCardDefaults(focus, exercise, this.info(), this.focusSets(), this.sets().length);
   });
 
   /** O que se sabe do exercício em foco já foi lido (antes disso o cartão ainda não tem a última vez). */
