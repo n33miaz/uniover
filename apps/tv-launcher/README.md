@@ -58,7 +58,7 @@ cd apps/tv-launcher
 ./gradlew assembleRelease        # app/build/outputs/apk/release/app-release.apk
 ```
 
-O wrapper fixa o Gradle 8.13. A versão do app é a do arquivo `VERSION` da raiz do repositório (`versionName`), e o
+O wrapper fixa o Gradle 9.9.4. A versão do app é a do arquivo `VERSION` da raiz do repositório (`versionName`), e o
 `versionCode` é `maior*10000 + menor*100 + correção`: o release da plataforma já a mantém em dia.
 
 ### Hashes das dependências
