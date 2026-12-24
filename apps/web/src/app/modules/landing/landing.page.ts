@@ -101,13 +101,13 @@ export class LandingPage {
       state: 'classic',
       label: $localize`:@@landing.quantum.classic-label:Ainda é clássica`,
       title: $localize`:@@landing.quantum.classic:Abertura da Conexão`,
-      text: $localize`:@@landing.quantum.classic-text:A conexão com o site, o canal direto do PC e a assinatura das atualizações usam chave pública clássica, a que os EUA mandam trocar até 2035. Hoje ninguém a quebra; a troca é preventiva.`,
+      text: $localize`:@@landing.quantum.classic-text:A conexão com o site e o canal direto do PC usam chave pública clássica, a que os EUA mandam trocar até 2035. Hoje ninguém a quebra; a troca é preventiva. As atualizações do programa do PC ainda não exigem assinatura: os arquivos são conferidos com o código publicado.`,
     },
     {
       state: 'plan',
       label: $localize`:@@landing.quantum.plan-label:Plano`,
       title: $localize`:@@landing.quantum.plan:O Que Vem a Seguir`,
-      text: $localize`:@@landing.quantum.plan-text:Medir a conexão pública, ligar a troca de chaves pós-quântica onde o servidor oferecer e migrar a assinatura das atualizações. Ainda não está feito.`,
+      text: $localize`:@@landing.quantum.plan-text:Medir a conexão pública, ligar a troca de chaves pós-quântica onde o servidor oferecer e ativar a assinatura das atualizações. Ainda não está feito.`,
     },
   ];
   /** A inclinação do palco de abertura, de -1 a 1 em cada eixo, conforme o mouse. */
