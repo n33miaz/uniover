@@ -24,6 +24,8 @@ final class RemoteChannel implements AutoCloseable {
     enum Answer {
         ACCEPTED,
         REFUSED,
+        /** The TV ended the question, or failed, without anybody refusing. */
+        GAVE_UP,
         /** The connection ended without a word. */
         CUT,
         /** Nothing yet: the question may be on the screen. */
@@ -137,7 +139,8 @@ final class RemoteChannel implements AutoCloseable {
                     token = given.isEmpty() || given.length() > TOKEN_MAX ? null : given;
                     answer = Answer.ACCEPTED;
                 }
-                case "ms.channel.unauthorized", "ms.channel.timeOut", "ms.error" -> answer = Answer.REFUSED;
+                case "ms.channel.unauthorized" -> answer = Answer.REFUSED;
+                case "ms.channel.timeOut", "ms.error" -> answer = Answer.GAVE_UP;
                 default -> {
                 }
             }

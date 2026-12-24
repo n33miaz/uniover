@@ -54,6 +54,9 @@ final class SamsungVolume {
     private boolean worked;
     private int failures;
     private long retryAt = Long.MIN_VALUE;
+    /** Not under the lock, which a reading holds while it waits for the TV. */
+    private volatile boolean slept;
+    private Long wokeAt;
 
     SamsungVolume(InetAddress address, Http http, NetworkAccess network, SamsungOptions options, LongSupplier clock) {
         this.address = address;
@@ -63,9 +66,20 @@ final class SamsungVolume {
         this.clock = clock;
     }
 
-    /** A new session: the service may be up by now, except on a TV already known not to have it. */
+    /** The TV is off or in standby, where the service may not answer: the next session starts the readings over. */
+    void slept() {
+        slept = true;
+    }
+
+    /** A new session: the service may be up by now, except on a TV already known, while on, not to have it. */
     synchronized void opened() {
-        if (worked) {
+        long now = clock.getAsLong();
+        boolean woke = slept && (wokeAt == null || now - wokeAt >= options.volumeWokeGapMs);
+        slept = false;
+        if (woke) {
+            wokeAt = now;
+        }
+        if (worked || woke) {
             failures = 0;
         }
         if (failures < options.volumeRetryMs.length) {

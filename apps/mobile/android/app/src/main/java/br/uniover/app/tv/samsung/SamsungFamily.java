@@ -39,6 +39,10 @@ public final class SamsungFamily implements TvFamily {
     private final PairAgain pairAgain;
     /** By address. Outlives a session: what was learned about where the volume is still holds. */
     private final Map<InetAddress, SamsungVolume> volumes = new ConcurrentHashMap<>();
+    /** When the button that turns each TV off was pressed last, in {@link System#nanoTime}. */
+    final Map<InetAddress, Long> powerPresses = new ConcurrentHashMap<>();
+    /** The certificates that accepted the token since the last opening that the app itself cut. */
+    private final Set<String> proven = ConcurrentHashMap.newKeySet();
 
     /** {@code folder} keeps, encrypted by {@code vault}, which TVs wait for a new pairing. */
     public static SamsungFamily create(
@@ -159,24 +163,34 @@ public final class SamsungFamily implements TvFamily {
     }
 
     /**
-     * A TV that knows the token accepts at once. One in standby may answer the connection and say nothing, without having
-     * asked anything. Any other that does not accept may have the question on the screen: the same connection waits a
-     * little more and, if nobody accepts, the TV is not opened again before a new pairing.
+     * A TV that knows the token accepts at once. One in standby may answer the connection and say nothing, or give up,
+     * without having asked anything. Any other that does not accept may have the question on the screen: the same
+     * connection waits a little more and, if nobody accepts, the TV is not opened again before a new pairing. When the
+     * app is the one that stops waiting (it is closing), a TV that accepted the token before gets one more opening.
      */
     private void waitAccept(RemoteChannel channel, InetAddress address) throws TvError {
         RemoteChannel.Answer answer = channel.answer(limits.connectMs);
-        if (answer == RemoteChannel.Answer.SILENT || answer == RemoteChannel.Answer.CUT) {
+        if (answer != RemoteChannel.Answer.ACCEPTED && answer != RemoteChannel.Answer.REFUSED) {
             SamsungInfo info = info(address);
-            boolean gone = info == null && answer == RemoteChannel.Answer.CUT;
-            if (gone || (info != null && SamsungInfo.OFF.equals(info.power()))) {
+            boolean asleep = info != null && SamsungInfo.OFF.equals(info.power());
+            if (asleep) {
+                volume(address).slept();
+            }
+            if (asleep || (info == null && answer == RemoteChannel.Answer.CUT)) {
                 throw new TvError(TvError.UNREACHABLE);
             }
             answer = channel.answer(options.acceptMs);
         }
-        if (answer != RemoteChannel.Answer.ACCEPTED) {
-            pairAgain.add(channel.certificate());
-            throw new TvError(TvError.NOT_PAIRED);
+        if (answer == RemoteChannel.Answer.ACCEPTED) {
+            proven.add(channel.certificate());
+            return;
         }
+        boolean wasProven = proven.remove(channel.certificate());
+        if (wasProven && answer == RemoteChannel.Answer.SILENT && Thread.currentThread().isInterrupted()) {
+            throw new TvError(TvError.UNREACHABLE);
+        }
+        pairAgain.add(channel.certificate());
+        throw new TvError(TvError.NOT_PAIRED);
     }
 
     @Override
