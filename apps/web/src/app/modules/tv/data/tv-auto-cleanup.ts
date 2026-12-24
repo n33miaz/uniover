@@ -10,7 +10,6 @@ import {
   linkedSignal,
   untracked,
 } from '@angular/core';
-import type { UniOverTvCleanup, UniOverTvPlugin } from '../../../core/native/native-plugins';
 import { SessionState } from '../../../core/session/session-state';
 import { TvAccess } from './tv-access';
 import { TvStore } from './tv-store';
@@ -31,12 +30,6 @@ export const TV_AUTO_CLEANUP_CLOCK = new InjectionToken<() => number>('TV_AUTO_C
   providedIn: 'root',
   factory: () => () => Date.now(),
 });
-
-/** The part of the app this needs. A version without it does nothing by itself. */
-interface LightCleanup {
-  /** Asks the open apps but `front` for memory back when less than `belowMb` is free. No memory after: it asked none. */
-  cleanupLight?(options: { id: string; belowMb: number; front: string }): Promise<UniOverTvCleanup>;
-}
 
 export interface TvLastAutoCleanup {
   readonly at: number;
@@ -88,15 +81,11 @@ export class TvAutoCleanup {
     source: () => this.session.accountId(),
     computation: (accountId) => this.read(accountId),
   });
-  private readonly plugin = computed<LightCleanup | null>(() => {
-    const plugin: (UniOverTvPlugin & LightCleanup) | null = this.phones.plugin();
-    return typeof plugin?.cleanupLight === 'function' ? plugin : null;
-  });
-  /** The TV in use, when this phone looks after it: no agent is online for it. */
+  /** The TV in use, when this phone looks after it: no agent is online for it, and the app has the light cleaning. */
   private readonly tv = computed<PhoneTv | null>(() => {
     const tvId = this.store.selectedTv()?.id;
     const alone = isPhoneTv(tvId) || this.store.state()?.agentOnline === false;
-    if (!alone || !this.plugin() || !this.access.cleanup()) return null;
+    if (!alone || !this.phones.plugin()?.cleanupLight || !this.access.cleanup()) return null;
     return this.tools.find('cleanup', tvId);
   });
 
@@ -185,7 +174,7 @@ export class TvAutoCleanup {
   private async clean(id: string, front: string): Promise<void> {
     const account = this.session.accountId();
     try {
-      const report = await this.plugin()!.cleanupLight!({
+      const report = await this.phones.plugin()!.cleanupLight!({
         id,
         belowMb: AUTO_CLEANUP_LOW_MEMORY_MB,
         front,

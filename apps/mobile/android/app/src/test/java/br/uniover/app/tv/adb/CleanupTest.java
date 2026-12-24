@@ -6,8 +6,11 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import br.uniover.app.tv.core.CleanupReport;
+import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvError;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.After;
@@ -148,6 +151,21 @@ public class CleanupTest {
         bench.adbd.failing.add(KEYBOARD);
         assertEquals(new CleanupReport(List.of(), 256, null, List.of("read-protected")), ease(257, YOUTUBE));
         assertEquals(READS, bench.adbd.ran());
+    }
+
+    @Test
+    public void theLightOneNeedsATvThatAcceptedThisPhoneAndRunsAlone() throws Exception {
+        AdbTools tools = new AdbTools(bench.adb, null, null, null, bench.limits, bench.now::get);
+        PairedTv stranger = new PairedTv("other", "android", "Sala", "127.0.0.1", null, Map.of());
+        assertEquals(TvError.ADB_UNAUTHORIZED, assertThrows(TvError.class, () -> tools.cleanupLight(stranger, 257, YOUTUBE)).code);
+        List<String> meanwhile = new CopyOnWriteArrayList<>();
+        PairedTv tv = bench.tv();
+        bench.adbd.effects.put(KEYBOARD, () ->
+            meanwhile.add(assertThrows(TvError.class, () -> tools.cleanupLight(tv, 257, YOUTUBE)).code)
+        );
+        assertEquals(new CleanupReport(List.of(), 256, 640, List.of()), tools.cleanupLight(tv, 257, YOUTUBE));
+        assertEquals(List.of(TvError.BUSY), meanwhile);
+        assertRan(trim(CINEMA), trim(MUSIC));
     }
 
     @Test

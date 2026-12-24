@@ -22,6 +22,7 @@ import { SessionState } from '../../core/session/session-state';
 import { TvApi } from './data/tv-api';
 import { TV_CONFIG } from './data/tv-config';
 import { TvAccess } from './data/tv-access';
+import { TvAutoCleanup } from './data/tv-auto-cleanup';
 import { TvHelpGuides } from './data/tv-help-guides';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
@@ -354,6 +355,7 @@ export class TvPage {
     }).claim();
     // O store só abre o fluxo e começa a "aquecer" quando a tela nasce e para quando ela é destruída.
     this.store.start();
+    inject(TvAutoCleanup).start(inject(DestroyRef));
     inject(DestroyRef).onDestroy(() => {
       this.store.stop();
       this.wakeLock.stop();

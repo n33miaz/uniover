@@ -128,6 +128,11 @@ export interface UniOverTvPlugin {
   cancelAdb?(options: { id: string }): Promise<unknown>;
   /** The long tasks of a TV that accepted this phone by its debugging port. An older app does not have them. */
   cleanup?(options: { id: string; closeApps?: boolean }): Promise<UniOverTvCleanup>;
+  /**
+   * Asks the open apps but `front` for memory back when less than `belowMb` (64 to 512) is free. Without a memory after, it
+   * asked none. An older app does not have it.
+   */
+  cleanupLight?(options: { id: string; belowMb: number; front: string }): Promise<UniOverTvCleanup>;
   livre?(options: { id: string } & UniOverTvLivreRequest): Promise<UniOverTvLivreState>;
   powerOff(options: { id: string }): Promise<{ readonly outcome: string }>;
   forget(options: { id: string }): Promise<unknown>;
