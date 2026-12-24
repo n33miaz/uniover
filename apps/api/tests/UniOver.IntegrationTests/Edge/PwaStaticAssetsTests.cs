@@ -48,6 +48,12 @@ public sealed class PwaStaticAssetsTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(_webRoot, "pc", "manifest.webmanifest"), "{}");
         File.WriteAllText(Path.Combine(_webRoot, "chunk-ZZ99zz99.js.map"), "{}");
         File.WriteAllText(Path.Combine(_webRoot, "favicon.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        foreach (var file in new[] { "conectar/uniover.exe", "instalar/uniover.apk", "instalar/app.json" })
+        {
+            Directory.CreateDirectory(Path.Combine(_webRoot, Path.GetDirectoryName(file)!));
+            File.WriteAllText(Path.Combine(_webRoot, file), "{}");
+        }
+
         _factory = new EdgeFactory("Production", Production, webRoot: _webRoot);
         return ValueTask.CompletedTask;
     }
@@ -106,6 +112,40 @@ public sealed class PwaStaticAssetsTests : IAsyncLifetime
         var cacheControl = response.Headers.CacheControl!;
         cacheControl.MaxAge.Should().Be(TimeSpan.FromDays(365));
         cacheControl.Extensions.Select(extension => extension.Name).Should().Contain("immutable");
+    }
+
+    [Theory]
+    [InlineData("/conectar/uniover.exe", "application/octet-stream", null)]
+    [InlineData("/instalar/uniover.apk", "application/vnd.android.package-archive", "uniover.apk")]
+    public async Task Downloads_AreServedWithTheirType_AndTheSameCacheRule(string path, string type, string? downloadName)
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be(type);
+        response.Headers.CacheControl.Should().BeNull();
+        var disposition = response.Content.Headers.ContentDisposition;
+        disposition?.DispositionType.Should().Be("attachment");
+        disposition?.FileName.Should().Be(downloadName);
+        (disposition is null).Should().Be(downloadName is null);
+    }
+
+    [Theory]
+    [InlineData("/instalar")]
+    [InlineData("/instalar/")]
+    [InlineData("/conectar")]
+    [InlineData("/conectar/")]
+    public async Task APageWithARealFolderOfTheSameName_StillAnswersWithTheApp(string path)
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Should().Contain("csp-nonce");
     }
 
     [Fact]
