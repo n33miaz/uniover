@@ -116,116 +116,66 @@ internal sealed partial class PcRtcHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var requested = PcRtcScopeNames.Parse(request.Scopes);
-        var isScreen = requested == PcRtcScopes.Screen;
-        var asksScreen = requested.HasFlag(PcRtcScopes.Screen);
-        Guid? openedId = null;
-
-        void Note(string reason) => LogScreenRefusal(asksScreen, reason, openedId, request.ParentSessionId);
-
-        IResult Refuse(string reason, IResult problem)
+        var offer = new OfferContext(
+            userId, isOwner, sessionFamily, lifetime, request, client, PcRtcScopeNames.Parse(request.Scopes));
+        if (await RefuseBeforeTargetAsync(offer, cancellationToken) is { } refused)
         {
-            Note(reason);
-            return problem;
+            return refused;
         }
 
-        // Falta menos que o piso do token de acesso: um canal de 60 s que sobrevive ao token que o autorizou não existe. O app
-        // renova o token (o 401 faz isso) e oferece de novo.
-        if (lifetime < MinLifetime)
-        {
-            return Refuse("token_expiring", RemoteCareProblems.Unauthenticated());
-        }
-
-        // A tela só abre com a flag ligada e com a permissão própria (pc:screen, além de module:pc, conferida mais abaixo), do dono ou
-        // do convidado que a recebeu; o computador continua sendo só o que a própria conta pareou.
-        if (asksScreen
-            && await ScreenBlockAsync(userId, sessionFamily, requested, request.ParentSessionId, cancellationToken) is { } blocked)
-        {
-            return Refuse(blocked, PcProblems.DirectForbidden());
-        }
-
-        var resolution = await ResolveOfferTargetAsync(
-            userId, requested, isScreen, asksScreen, request.TvId, request.ParentSessionId, cancellationToken);
+        var resolution = await ResolveOfferTargetAsync(offer, cancellationToken);
         if (resolution.Error is not null)
         {
             return resolution.Error;
         }
 
-        var target = resolution.Target!;
-        var granted = resolution.Granted;
-        var tvId = resolution.TvId;
-
         // Presença, canal direto, capacidades e a aprovação do aparelho: as conferências do agente escolhido.
+        var target = resolution.Target!;
         var origin = origins.Read();
-        var check = PcRtcOfferChecks.Check(target, granted, tvId, isScreen, origin, deviceStates.RefusalFor);
+        var check = PcRtcOfferChecks.Check(
+            target, resolution.Granted, resolution.TvId, offer.IsScreen, origin, deviceStates.RefusalFor);
         if (check.IsRefused)
         {
-            return check.Reason is null ? check.Problem! : Refuse(check.Reason, check.Problem!);
+            return check.Reason is null ? check.Problem! : RefuseOffer(offer, check.Reason, check.Problem!);
         }
 
-        (granted, tvId) = (check.Granted, check.TvId);
-        var withPc = check.WithPc;
-
-        // No máximo um canal por PC: a oferta nova substitui a anterior (o agente também troca o par e solta o que segurava). As anteriores
-        // só são fechadas e tiradas daqui DEPOIS de o agente aceitar a oferta nova: uma oferta recusada (aparelho pendente ou recusado, canal
-        // indisponível) nunca derruba o canal de quem já está usando. O canal de OUTRA pessoa só é tomado pelo administrador: um convidado
-        // com a TV de um computador que não é dele nunca derruba o canal de quem usa o PC.
-        // A decisão "há canal vivo de outra pessoa?", a captura das sessões a substituir e a abertura são UMA operação no registro: duas
-        // ofertas ao mesmo tempo não passam as duas, e a lista a fechar depois é exatamente a que estava lá no instante da abertura.
-        // Para a tela, a API confere a sessão de login e o agente confirma que o controle pai foi autenticado por este aparelho.
-        var session = isScreen
-            ? sessions.TryOpenScreen(userId, target.AgentId, target.Slug, sessionFamily, request.ParentSessionId!.Value, out var previous)
-            : sessions.TryOpen(userId, isOwner, target.AgentId, target.Slug, sessionFamily, granted, tvId, out previous);
-        if (session is null)
+        if (OpenOfferSession(offer, target, origin, check) is not { } opened)
         {
-            return isScreen ? Refuse("parent_not_open", PcProblems.DirectForbidden()) : PcProblems.DirectBusy();
+            return offer.IsScreen
+                ? RefuseOffer(offer, "parent_not_open", PcProblems.DirectForbidden())
+                : PcProblems.DirectBusy();
         }
 
-        openedId = session.Id;
-        try
-        {
-            var token = NewToken();
-            using var pending = answers.Expect(target.Slug, session.Id);
-            var maxLifetime = MaxLifetimeSeconds(lifetime, isScreen);
-            var issuedAt = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
-            var message = BuildOfferMessage(
-                session, request.Sdp!, token, maxLifetime, issuedAt,
-                userId, sessionFamily, granted, tvId, target, origin, withPc, isScreen);
-
-            var reply = await gateway.RequestAsync(target.Slug, message, OfferTimeout, cancellationToken);
-            if (reply.IsFailure)
-            {
-                sessions.TakeOwned(session.Id, userId);
-                return Refuse($"gateway:{reply.Error.Code}", PcProblems.FromGateway(reply.Error));
-            }
-
-            if (!reply.Value.Ok)
-            {
-                return await HandleAgentRejectionAsync(
-                    reply.Value.Error?.Code, session.Id, userId, isOwner, sessionFamily,
-                    lifetime, request, client, granted, isScreen, asksScreen, target.Slug, previous, cancellationToken);
-            }
-
-            return await CompleteAcceptedOfferAsync(
-                pending, session, previous, target, token, issuedAt, maxLifetime, client, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // A requisição caiu (a página fechou) com a sessão registrada e a negociação ainda não entregue: o app nunca recebeu o
-            // identificador e não tem como pedir o fechamento. A limpeza é idempotente (se a sessão já saiu, nada é refeito) e o aviso
-            // ao agente tem prazo próprio, porque não há mais quem espere esta requisição. O motivo não leva SDP nem token.
-            if (sessions.TakeOwned(session.Id, userId) is { } removed)
-            {
-                Note("cancelled");
-                await CloseWithoutRequestAsync(target.Slug, session.Id);
-                await AuditCancelledCloseAsync(removed, client);
-            }
-
-            throw;
-        }
+        return await NegotiateOfferAsync(offer, opened, cancellationToken);
     }
 
+    /// <summary>O pedido de oferta e quem o fez, iguais do começo ao fim da oferta.</summary>
+    private readonly record struct OfferContext(
+        Guid UserId,
+        bool IsOwner,
+        Guid? SessionFamily,
+        TimeSpan Lifetime,
+        PcRtcOfferRequest Request,
+        ClientInfo Client,
+        PcRtcScopes Requested)
+    {
+        public bool IsScreen => Requested == PcRtcScopes.Screen;
+
+        /// <summary>Pede a tela, sozinha ou (o que é recusado) com outros escopos.</summary>
+        public bool AsksScreen => Requested.HasFlag(PcRtcScopes.Screen);
+    }
+
+    /// <summary>A sessão aberta para a oferta, as que ela substitui e o que as conferências do agente deixaram passar.</summary>
+    private readonly record struct OpenedOffer(
+        PcRtcSession Session, IReadOnlyList<PcRtcSession> Previous, PcTarget Target, PcOrigin Origin, PcRtcOfferCheck Check);
+
     private readonly record struct OfferTargetResolution(PcTarget? Target, PcRtcScopes Granted, Guid? TvId, IResult? Error);
+
+    private IResult RefuseOffer(OfferContext offer, string reason, IResult problem, Guid? openedId = null)
+    {
+        LogScreenRefusal(offer.AsksScreen, reason, openedId, offer.Request.ParentSessionId);
+        return problem;
+    }
 
     private void LogScreenRefusal(bool asksScreen, string reason, Guid? openedId, Guid? parentSessionId)
     {
@@ -236,23 +186,41 @@ internal sealed partial class PcRtcHandler(
         }
     }
 
-    private async Task<OfferTargetResolution> ResolveOfferTargetAsync(
-        Guid userId,
-        PcRtcScopes requested,
-        bool isScreen,
-        bool asksScreen,
-        Guid? requestedTvId,
-        Guid? parentSessionId,
-        CancellationToken cancellationToken)
+    /// <summary>O que recusa a oferta antes de procurar o agente; <c>null</c> se nada a recusa.</summary>
+    private async Task<IResult?> RefuseBeforeTargetAsync(OfferContext offer, CancellationToken cancellationToken)
+    {
+        // Falta menos que o piso do token de acesso: um canal de 60 s que sobrevive ao token que o autorizou não existe. O app
+        // renova o token (o 401 faz isso) e oferece de novo.
+        if (offer.Lifetime < MinLifetime)
+        {
+            return RefuseOffer(offer, "token_expiring", RemoteCareProblems.Unauthenticated());
+        }
+
+        // A tela só abre com a flag ligada e com a permissão própria (pc:screen, além de module:pc, conferida mais abaixo), do dono ou
+        // do convidado que a recebeu; o computador continua sendo só o que a própria conta pareou.
+        if (offer.AsksScreen
+            && await ScreenBlockAsync(
+                offer.UserId, offer.SessionFamily, offer.Requested, offer.Request.ParentSessionId, cancellationToken) is { } blocked)
+        {
+            return RefuseOffer(offer, blocked, PcProblems.DirectForbidden());
+        }
+
+        return null;
+    }
+
+    private async Task<OfferTargetResolution> ResolveOfferTargetAsync(OfferContext offer, CancellationToken cancellationToken)
     {
         var granted = PcRtcScopes.None;
         PcTarget? target = null;
         Guid? tvId = null;
         var allowed = false;
 
+        OfferTargetResolution Refused(string reason, IResult problem) =>
+            new(null, PcRtcScopes.None, null, RefuseOffer(offer, reason, problem));
+
         // A TV: quem decide a permissão e a filiação é o módulo TV, agora; o agente do canal é o da TV.
-        if (requested.HasFlag(PcRtcScopes.Tv) && tv is not null
-            && await tv.ResolveAsync(userId, requestedTvId, cancellationToken) is { } tvTarget)
+        if (offer.Requested.HasFlag(PcRtcScopes.Tv) && tv is not null
+            && await tv.ResolveAsync(offer.UserId, offer.Request.TvId, cancellationToken) is { } tvTarget)
         {
             allowed = true;
             if (await resolver.ResolveBySlugAsync(tvTarget.AgentSlug, cancellationToken) is { } tvAgent)
@@ -264,73 +232,132 @@ internal sealed partial class PcRtcHandler(
         }
 
         // O PC: a permissão do módulo e o computador da própria pessoa. Se o canal já é do agente da TV, o PC só entra se for o mesmo.
-        if ((requested.HasFlag(PcRtcScopes.Pc) || isScreen) && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken))
+        if ((offer.Requested.HasFlag(PcRtcScopes.Pc) || offer.IsScreen)
+            && await grants.HasAsync(offer.UserId, AccessPermissions.PcModule, cancellationToken))
         {
             allowed = true;
-            var pc = await resolver.ResolveAsync(userId, cancellationToken);
+            var pc = await resolver.ResolveAsync(offer.UserId, cancellationToken);
             if (pc is not null && PcRtcOfferScopes.PcJoinsTarget(target?.Slug, pc.Slug))
             {
                 target = pc;
-                granted |= PcRtcOfferScopes.PcGrant(isScreen);
+                granted |= PcRtcOfferScopes.PcGrant(offer.IsScreen);
             }
             else if (pc is null && target is null)
             {
-                LogScreenRefusal(asksScreen, "pc_unavailable", null, parentSessionId);
-                return new OfferTargetResolution(null, PcRtcScopes.None, null, PcProblems.Unavailable());
+                return Refused("pc_unavailable", PcProblems.Unavailable());
             }
         }
 
         if (!allowed)
         {
-            LogScreenRefusal(asksScreen, "pc_permission_missing", null, parentSessionId);
-            return new OfferTargetResolution(null, PcRtcScopes.None, null, PcProblems.DirectForbidden());
+            return Refused("pc_permission_missing", PcProblems.DirectForbidden());
         }
 
         if (target is null || granted == PcRtcScopes.None)
         {
             // A TV é dela mas o computador não existe mais (ou nunca conectou): é o mesmo "fora do ar" das outras rotas.
-            LogScreenRefusal(asksScreen, "pc_unavailable", null, parentSessionId);
-            return new OfferTargetResolution(null, PcRtcScopes.None, null, RemoteCareProblems.Offline());
+            return Refused("pc_unavailable", RemoteCareProblems.Offline());
         }
 
         return new OfferTargetResolution(target, granted, tvId, null);
     }
 
-    private OutboundMessage BuildOfferMessage(
-        PcRtcSession session,
-        string sdp,
-        string token,
-        int maxLifetime,
-        DateTimeOffset issuedAt,
-        Guid userId,
-        Guid? sessionFamily,
-        PcRtcScopes granted,
-        Guid? tvId,
-        PcTarget target,
-        PcOrigin origin,
-        bool withPc,
-        bool isScreen)
+    /// <summary>Registra a sessão da oferta; <c>null</c> se o PC está com outra pessoa ou se a tela não tem o canal pai aberto.</summary>
+    private OpenedOffer? OpenOfferSession(OfferContext offer, PcTarget target, PcOrigin origin, PcRtcOfferCheck check)
     {
-        var scopes = PcRtcOfferScopes.OfferWireScopes(granted);
+        // No máximo um canal por PC: a oferta nova substitui a anterior (o agente também troca o par e solta o que segurava). As anteriores
+        // só são fechadas e tiradas daqui DEPOIS de o agente aceitar a oferta nova: uma oferta recusada (aparelho pendente ou recusado, canal
+        // indisponível) nunca derruba o canal de quem já está usando. O canal de OUTRA pessoa só é tomado pelo administrador: um convidado
+        // com a TV de um computador que não é dele nunca derruba o canal de quem usa o PC.
+        // A decisão "há canal vivo de outra pessoa?", a captura das sessões a substituir e a abertura são UMA operação no registro: duas
+        // ofertas ao mesmo tempo não passam as duas, e a lista a fechar depois é exatamente a que estava lá no instante da abertura.
+        // Para a tela, a API confere a sessão de login e o agente confirma que o controle pai foi autenticado por este aparelho.
+        var session = offer.IsScreen
+            ? sessions.TryOpenScreen(
+                offer.UserId, target.AgentId, target.Slug, offer.SessionFamily, offer.Request.ParentSessionId!.Value, out var previous)
+            : sessions.TryOpen(
+                offer.UserId, offer.IsOwner, target.AgentId, target.Slug, offer.SessionFamily, check.Granted, check.TvId, out previous);
+        return session is null ? null : new OpenedOffer(session, previous, target, origin, check);
+    }
+
+    /// <summary>Leva a oferta da sessão aberta até a resposta; se a requisição cair antes da entrega, a sessão é limpa aqui.</summary>
+    private async Task<IResult> NegotiateOfferAsync(OfferContext offer, OpenedOffer opened, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await SendOfferAsync(offer, opened, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await CleanUpCancelledOfferAsync(offer, opened);
+            throw;
+        }
+    }
+
+    private async Task<IResult> SendOfferAsync(OfferContext offer, OpenedOffer opened, CancellationToken cancellationToken)
+    {
+        var (session, target) = (opened.Session, opened.Target);
+        var token = NewToken();
+        using var pending = answers.Expect(target.Slug, session.Id);
+        var maxLifetime = MaxLifetimeSeconds(offer.Lifetime, offer.IsScreen);
+        var issuedAt = time?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+        var message = BuildOfferMessage(offer, opened, token, maxLifetime, issuedAt);
+
+        var reply = await gateway.RequestAsync(target.Slug, message, OfferTimeout, cancellationToken);
+        if (reply.IsFailure)
+        {
+            sessions.TakeOwned(session.Id, offer.UserId);
+            return RefuseOffer(offer, $"gateway:{reply.Error.Code}", PcProblems.FromGateway(reply.Error), session.Id);
+        }
+
+        if (!reply.Value.Ok)
+        {
+            return await HandleAgentRejectionAsync(offer, opened, reply.Value.Error?.Code, cancellationToken);
+        }
+
+        return await CompleteAcceptedOfferAsync(
+            pending, session, opened.Previous, target, token, issuedAt, maxLifetime, offer.Client, cancellationToken);
+    }
+
+    private async Task CleanUpCancelledOfferAsync(OfferContext offer, OpenedOffer opened)
+    {
+        // A requisição caiu (a página fechou) com a sessão registrada e a negociação ainda não entregue: o app nunca recebeu o
+        // identificador e não tem como pedir o fechamento. A limpeza é idempotente (se a sessão já saiu, nada é refeito) e o aviso
+        // ao agente tem prazo próprio, porque não há mais quem espere esta requisição. O motivo não leva SDP nem token.
+        var sessionId = opened.Session.Id;
+        if (sessions.TakeOwned(sessionId, offer.UserId) is { } removed)
+        {
+            LogScreenRefusal(offer.AsksScreen, "cancelled", sessionId, offer.Request.ParentSessionId);
+            await CloseWithoutRequestAsync(opened.Target.Slug, sessionId);
+            await AuditCancelledCloseAsync(removed, offer.Client);
+        }
+    }
+
+    private OutboundMessage BuildOfferMessage(
+        OfferContext offer, OpenedOffer opened, string token, int maxLifetime, DateTimeOffset issuedAt)
+    {
+        var (session, _, target, origin, check) = opened;
+        var scopes = PcRtcOfferScopes.OfferWireScopes(check.Granted);
         // Quem sabe reconciliar (reconectar depois de a API reiniciar) leva um bilhete assinado pela API, que o agente só guarda e devolve; o
         // esquema da oferta de um agente anterior é fechado, então o campo nem sai para ele. Sem a sessão de login não há bilhete (a API
         // não teria como saber se ela ainda vale): o canal, se sobreviver a uma reinicialização, é reaberto pelo app.
-        var reconcilable = PcRtcOfferScopes.IsReconcilable(isScreen, tickets is not null, sessionFamily, target.Capabilities);
+        var reconcilable = PcRtcOfferScopes.IsReconcilable(
+            offer.IsScreen, tickets is not null, offer.SessionFamily, target.Capabilities);
         var ticket = reconcilable
             ? tickets!.Issue(new PcRtcTicketClaims(
                 session.Id,
-                userId,
-                sessionFamily,
-                withPc ? origin.DeviceId : null,
-                granted,
-                granted.HasFlag(PcRtcScopes.Tv) ? tvId : null,
+                offer.UserId,
+                offer.SessionFamily,
+                check.WithPc ? origin.DeviceId : null,
+                check.Granted,
+                check.Granted.HasFlag(PcRtcScopes.Tv) ? check.TvId : null,
                 target.Slug,
                 issuedAt,
                 issuedAt + TimeSpan.FromSeconds(maxLifetime) + PcRtcSessions.TokenLifetime))
             : null;
         var message = PcMessages.RtcOffer(
             session.Id,
-            sdp,
+            offer.Request.Sdp!,
             token,
             (int)PcRtcSessions.TokenLifetime.TotalSeconds,
             maxLifetime,
@@ -339,29 +366,16 @@ internal sealed partial class PcRtcHandler(
             session.ParentSessionId);
 
         // A oferta leva o aparelho (a aprovação no PC); o canal herda a decisão. Sem a capacidade, ou sem o escopo do PC, o campo nem sai.
-        return withPc
+        return check.WithPc
             ? PcMessages.WithOrigin(message, target.Capabilities, origin, withOperation: false)
             : message;
     }
 
     private async Task<IResult> HandleAgentRejectionAsync(
-        string? errorCode,
-        Guid sessionId,
-        Guid userId,
-        bool isOwner,
-        Guid? sessionFamily,
-        TimeSpan lifetime,
-        PcRtcOfferRequest request,
-        ClientInfo client,
-        PcRtcScopes granted,
-        bool isScreen,
-        bool asksScreen,
-        string targetSlug,
-        IReadOnlyList<PcRtcSession> previous,
-        CancellationToken cancellationToken)
+        OfferContext offer, OpenedOffer opened, string? errorCode, CancellationToken cancellationToken)
     {
-        sessions.TakeOwned(sessionId, userId);
-        LogScreenRefusal(asksScreen, AgentReason(errorCode), sessionId, request.ParentSessionId);
+        sessions.TakeOwned(opened.Session.Id, offer.UserId);
+        LogScreenRefusal(offer.AsksScreen, AgentReason(errorCode), opened.Session.Id, offer.Request.ParentSessionId);
 
         // O agente já tinha o fechamento desta sessão (a revogação passou na frente da oferta): é a mesma resposta de quando a
         // revogação é descoberta depois, e o app não insiste.
@@ -371,11 +385,11 @@ internal sealed partial class PcRtcHandler(
             // não o sabia); refazemos a oferta apenas para a TV. O mesmo SDP serve: o agente recusa pelo aparelho ANTES de criar o par,
             // então nada ficou negociado. Só quando a oferta tinha o PC E a TV: a oferta só da TV não passa pela aprovação do aparelho,
             // e um código desses vindo dela é do agente, não de algo a refazer (e não pode entrar em laço).
-            if (PcRtcOfferScopes.RetriesAsTvOnly(granted))
+            if (PcRtcOfferScopes.RetriesAsTvOnly(opened.Check.Granted))
             {
                 return await OfferAsync(
-                    userId, isOwner, sessionFamily, lifetime,
-                    request with { Scopes = [PcRtcScopeNames.Tv] }, client, cancellationToken);
+                    offer.UserId, offer.IsOwner, offer.SessionFamily, offer.Lifetime,
+                    offer.Request with { Scopes = [PcRtcScopeNames.Tv] }, offer.Client, cancellationToken);
             }
 
             return PcProblems.DeviceRefused(errorCode!);
@@ -383,9 +397,9 @@ internal sealed partial class PcRtcHandler(
 
         // `rtc_closed` é a recusa de antes da troca do par (a sessão já tinha sido fechada): as anteriores seguem. Só `rtc_failed` e
         // `rtc_unavailable` vêm depois de o agente ter lido a oferta e podido trocar o par: aí o registro acompanha (como sempre foi).
-        if (!isScreen && errorCode != RtcClosedCode)
+        if (!offer.IsScreen && errorCode != RtcClosedCode)
         {
-            await ReplacePreviousAsync(previous, targetSlug, client, cancellationToken);
+            await ReplacePreviousAsync(opened.Previous, opened.Target.Slug, offer.Client, cancellationToken);
         }
 
         return errorCode == RtcClosedCode
