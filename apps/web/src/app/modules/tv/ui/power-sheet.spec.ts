@@ -3,6 +3,8 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
 import { TvAccess } from '../data/tv-access';
+import { createFakeTvPlugin } from '../data/transport/fake-tv-plugin';
+import { PhoneTvs, phoneTvsStorageKey } from '../data/transport/phone-tvs';
 import { TvStore } from '../data/tv-store';
 import { TvLivreApi } from '../livre/data/livre-api';
 import {
@@ -24,6 +26,8 @@ function clickBackdrop(dialog: HTMLDialogElement): void {
   );
   dialog.dispatchEvent(new MouseEvent('click', { clientX: 0, clientY: 0 }));
 }
+
+const OWNER = { id: '1', email: '1@example.com', displayName: '1', role: 'owner' as const };
 
 describe('PowerSheet', () => {
   let store: FakeTvStore;
@@ -292,6 +296,101 @@ describe('PowerSheet', () => {
       const text = root.querySelector('.schedule-result')?.textContent;
       expect(text).toContain('Horário perdido');
       expect(text).not.toContain('cancelado');
+    });
+
+    const note = () => root.querySelector('.schedule-keeper')?.textContent?.trim();
+
+    it('says that the computer turns the TV off when its agent is online', () => {
+      store.canSchedulePowerOff.set(true);
+      fixture.detectChanges();
+      expect(note()).toBe('O computador desliga a TV: deixe-o ligado');
+    });
+
+    it('says that the computer is needed when it is off and this phone cannot take its place', () => {
+      TestBed.inject(SessionState).setUser(OWNER);
+      store.tvs.set([makeTv('sala', { online: false })]);
+      fixture.detectChanges();
+      expect(titles()).toContain('Agendar desligamento');
+      expect(row().querySelector('.chips')).toBeNull();
+      expect(note()).toBe('Ligue o computador da TV para agendar');
+    });
+
+    describe('kept by this phone', () => {
+      const due = Date.now() + 65 * 60_000;
+      let plugin: ReturnType<typeof createFakeTvPlugin>;
+      const native = { get: vi.fn(), set: vi.fn(), cancel: vi.fn() };
+
+      const open = async (withTimers: boolean) => {
+        localStorage.setItem(phoneTvsStorageKey('1'), JSON.stringify({ n1: null }));
+        plugin = createFakeTvPlugin();
+        plugin.has('n1');
+        plugin.install();
+        if (withTimers) {
+          const app = window as unknown as { Capacitor: { Plugins: object } };
+          Object.assign(app.Capacitor.Plugins, { UniOverSchedule: native });
+        }
+        TestBed.inject(SessionState).setUser(OWNER);
+        store.tvs.set([makeTv('phone:n1', { online: true, appOnly: true, agentSlug: null })]);
+        await TestBed.inject(PhoneTvs).start();
+        plugin.state('n1');
+        fixture = TestBed.createComponent(PowerSheet);
+        root = fixture.nativeElement;
+        fixture.detectChanges();
+        // The answer of the app takes some turns.
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+        fixture.detectChanges();
+      };
+
+      beforeEach(() => {
+        native.get.mockReset().mockResolvedValue({});
+        native.set.mockReset().mockResolvedValue(undefined);
+        native.cancel.mockReset().mockResolvedValue(undefined);
+      });
+      afterEach(() => {
+        plugin.remove();
+        localStorage.clear();
+      });
+
+      it('says what the phone needs and sets the timer in the app', async () => {
+        await open(true);
+        expect(note()).toBe('Este celular desliga a TV: deixe-o ligado e nesta rede');
+        chip('30 min').click();
+        fixture.detectChanges();
+        confirm().click();
+        await fixture.whenStable();
+        expect(native.set).toHaveBeenCalledOnce();
+        expect(native.set.mock.calls[0][0].id).toBe('n1');
+        expect(store.savePowerSchedule).not.toHaveBeenCalled();
+      });
+
+      it('shows the timer of the phone and cancels it there', async () => {
+        native.get.mockResolvedValue({ active: { dueAt: due, state: 'pending' } });
+        await open(true);
+        expect(row().querySelector('.schedule-active')?.textContent).toContain('Desliga às');
+        expect(note()).toBe('Este celular desliga a TV: deixe-o ligado e nesta rede');
+        named('Cancelar agendamento').click();
+        await fixture.whenStable();
+        expect(native.cancel).toHaveBeenCalledWith({ id: 'n1' });
+        expect(store.cancelPowerSchedule).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['off', 'TV desligada'],
+        ['already_off', 'TV já desligada'],
+        ['uncertain', 'Estado incerto'],
+        ['missed', 'Horário perdido: a TV não foi desligada'],
+        ['failed', 'Falha ao desligar'],
+      ])('tells how the last one ended: %s', async (state, text) => {
+        native.get.mockResolvedValue({ last: { dueAt: due, state } });
+        await open(true);
+        expect(root.querySelector('.schedule-result')?.textContent).toContain(text);
+      });
+
+      it('an app without timers says that it has an update', async () => {
+        await open(false);
+        expect(row().querySelector('.chips')).toBeNull();
+        expect(note()).toBe('Atualize o app para este celular desligar a TV');
+      });
     });
 
     it('sits between Desligar and Modo dormir, so the main action stays the first thing the eye reaches', () => {

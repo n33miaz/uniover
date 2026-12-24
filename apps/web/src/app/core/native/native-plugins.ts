@@ -179,9 +179,30 @@ export interface UniOverPhonePlugin {
   readText(): Promise<{ readonly value: string }>;
 }
 
+/** A timer of the phone: one that waits, or how the last one ended. */
+export interface UniOverScheduleTimer {
+  /** Milliseconds since 1970. */
+  readonly dueAt: number;
+  readonly state: 'pending' | 'sending' | 'off' | 'already_off' | 'uncertain' | 'missed' | 'failed';
+}
+
+/**
+ * The phone turns off a TV it paired, at a chosen time and with the app closed. `id` is the one of `UniOverTv`. Every
+ * method rejects with a closed `code`: those of `UniOverTv`, or `no_alarm` when Android does not let the app set one.
+ */
+export interface UniOverSchedulePlugin {
+  get(options: {
+    id: string;
+  }): Promise<{ readonly active?: UniOverScheduleTimer; readonly last?: UniOverScheduleTimer }>;
+  /** One timer per TV, at most 24 h ahead: a new one takes the place of the one it had. */
+  set(options: { id: string; dueAt: number }): Promise<unknown>;
+  cancel(options: { id: string }): Promise<unknown>;
+}
+
 interface CapacitorGlobal {
   readonly Plugins?: {
     readonly UniOverPhone?: UniOverPhonePlugin;
+    readonly UniOverSchedule?: UniOverSchedulePlugin;
     readonly UniOverWake?: UniOverWakePlugin;
     readonly UniOverTv?: UniOverTvPlugin;
     readonly UniOverFiles?: UniOverFilesPlugin;
@@ -220,4 +241,10 @@ export function readUniOverWake(win: Window): UniOverWakePlugin | null {
 export function readUniOverPhone(win: Window): UniOverPhonePlugin | null {
   const plugin = plugins(win)?.UniOverPhone;
   return typeof plugin?.share === 'function' ? plugin : null;
+}
+
+/** `null` in a browser and in an app version that does not turn a TV off by itself. */
+export function readUniOverSchedule(win: Window): UniOverSchedulePlugin | null {
+  const plugin = plugins(win)?.UniOverSchedule;
+  return typeof plugin?.set === 'function' ? plugin : null;
 }

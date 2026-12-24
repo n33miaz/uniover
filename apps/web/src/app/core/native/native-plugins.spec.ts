@@ -1,6 +1,7 @@
 import {
   readUniOverFiles,
   readUniOverPhone,
+  readUniOverSchedule,
   readUniOverTv,
   readUniOverVolume,
   readUniOverWake,
@@ -75,5 +76,18 @@ describe('readUniOverPhone', () => {
     ['the app', { Capacitor: { Plugins: { UniOverPhone: plugin } } }, plugin],
   ])('reads the global: %s', (_name, win, expected) => {
     expect(readUniOverPhone(win as Window)).toBe(expected);
+  });
+});
+
+describe('readUniOverSchedule', () => {
+  const plugin = { set: () => Promise.resolve() };
+
+  it.each<[string, object, unknown]>([
+    ['a browser', {}, null],
+    ['an app without the plugin', { Capacitor: { Plugins: {} } }, null],
+    ['a plugin without the method', { Capacitor: { Plugins: { UniOverSchedule: {} } } }, null],
+    ['the app', { Capacitor: { Plugins: { UniOverSchedule: plugin } } }, plugin],
+  ])('reads the global: %s', (_name, win, expected) => {
+    expect(readUniOverSchedule(win as Window)).toBe(expected);
   });
 });

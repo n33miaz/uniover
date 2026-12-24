@@ -53,7 +53,7 @@ site's; the page decides who carries each command (ADR 0047) and the plugin says
 - **Which devices.** Only another device of the private IPv4 network of the current Wi-Fi or cable connection, checked when
   each connection is made. Under a VPN there is no TV control.
 - **Sending.** One thread per TV. A key that waited too long is dropped, a connection found closed is opened again before
-  the first byte, and a command that may have reached the TV is never repeated. Hidden, the app sends nothing.
+  the first byte, and a command that may have reached the TV is never repeated. Hidden, the remote sends nothing.
 - **Permission.** From Android 17 on, `ACCESS_LOCAL_NETWORK` is asked by "add TV" and by the first remote opened, after one
   line that says why.
 - **On the device.** The paired TVs are in an encrypted file whose key is in the Android Keystore. The site keeps, per
@@ -146,6 +146,42 @@ refusal is one of the codes in `TvError`, and nothing is logged.
 |---|---|
 | `tvState` | `id`, `reachable`, `needsPairing`, `needsPermission`, `power`, `app`, `volume` and `adb` (`granted`, `missing`, `pending`; empty in the other families) |
 | `tvPairing` | How a pairing without a code ended: `id`, `phase` (`done` or `failed`), `tv`, `error` |
+
+## Turning the TV off at a time
+
+`UniOverSchedule` (package `schedule`) turns off a TV this phone paired, at the time chosen in the power sheet of the site,
+with the app closed and no PC (ADR 0048). One side keeps the timer: the server and the agent while the agent is online,
+otherwise the phone, if it reaches the TV. The sheet says which. The phone has to be on and in the network of the TV at that
+time and, after a restart, unlocked once.
+
+- **The alarm.** `setAlarmClock`, with `USE_EXACT_ALARM` (`SCHEDULE_EXACT_ALARM` on Android 12). Android leaves deep sleep for
+  it, and shows it as the next alarm of the phone. Alarms are set again after a restart, an update and at each opening.
+- **When it rings.** `TimerReceiver` starts `TimerService`, a foreground service of the type `connectedDevice`, without the
+  page. It uses the families of the remote, reads the power and presses the button once at most. A Roku has no turning off.
+- **Never repeated.** What is about to be sent is written down first. A TV out of reach is tried again only while nothing
+  was sent; a send without a certain end stays `uncertain`.
+- **Never late.** Past the limit, or with the phone off at the time, it ends as `missed`.
+- **The result.** The sheet shows it, and a notification does when the app is not on the screen. The permission for
+  notifications is asked once, after a timer is set; a refusal changes nothing else.
+
+| Method | What it does |
+|---|---|
+| `get` | `active` (`pending` or `sending`) and `last` (`off`, `already_off`, `uncertain`, `missed`, `failed`) of the TV `id`, each with `dueAt` in ms |
+| `set` | Sets the timer of the TV `id` to `dueAt`, in place of the one it had |
+| `cancel` | Removes it; `busy` when it is already being sent |
+
+Refusals are the codes of `TvError`, or `no_alarm` when Android does not let the app set one. Limits, in `ScheduleLimits`:
+
+| Limit | Default | Field |
+|---|---|---|
+| Farthest time | 24 h | `maxAheadMs` |
+| Latest turning off after the time | 10 min | `maxLateMs` |
+| Alarm accepted before its time | 5 s | `earlyMs` |
+| TV out of reach: whole time, between tries | 2 min, 10 s | `tryForMs`, `tryEveryMs` |
+| Phone kept awake: by one alarm, until the service starts | 4 min, 10 s | `awakeMs`, `handoverMs` |
+
+Not verified on a device: hours of deep sleep, the battery savers of each maker and the local network permission of
+Android 17 with the app closed. A Samsung TV in standby may not accept the session, and then ends as `failed`.
 
 ## Sharing into the app
 

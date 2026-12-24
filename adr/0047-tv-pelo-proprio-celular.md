@@ -57,7 +57,7 @@ página principal: a mesma versão atende o navegador, o app novo e o app que ai
   aviso dela, e só saem comandos fixos.
 - **Lista no aparelho:** o site guarda, por conta, a última lista de TVs do servidor. Depois da primeira abertura, com a
   conta conectada, o controle abre sem internet e comanda a TV pareada no celular.
-- **Ainda do agente:** limpeza, TV Livre, desligamento agendado e a lista de apps de uma TV ligada à conta. Numa TV só do
+- **Ainda do agente:** limpeza, TV Livre e a lista de apps de uma TV ligada à conta. Numa TV só do
   celular, os apps vêm dela mesma; na Android TV, com o ADB aceito.
 - **TV do celular na conta:** com internet, a TV pareada só no celular entra na conta em segundo plano, para os outros
   celulares e as pessoas com acesso a verem. O app entrega só um hash do id da conta e da identidade que a própria TV tem
@@ -65,3 +65,4 @@ página principal: a mesma versão atende o navegador, o app novo e o app que ai
   diferente em cada conta. Quando a conta já tem a TV, a pessoa responde uma vez se é a mesma. Outro celular pareia com a
   TV que já está na conta, sem criar outra; num navegador ela só diz onde funciona. Os comandos continuam indo do celular à
   TV, nunca pelo servidor. Sem identidade, ou num app anterior, a TV segue só no celular.
+- **Desligamento agendado:** com o agente offline, ou numa TV sem computador, quem o guarda é o celular (ADR 0048).

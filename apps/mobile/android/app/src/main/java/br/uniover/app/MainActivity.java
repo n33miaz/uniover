@@ -39,6 +39,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(br.uniover.app.wake.UniOverWake.class);
         UniOverPhone.use(new PhoneChecks());
         registerPlugin(UniOverPhone.class);
+        registerPlugin(br.uniover.app.schedule.UniOverSchedule.class);
         restoring = savedInstanceState != null;
         super.onCreate(savedInstanceState);
         restoring = false;

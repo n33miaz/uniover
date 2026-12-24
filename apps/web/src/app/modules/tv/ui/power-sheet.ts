@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import type { TvPowerSchedule } from '../data/tv-api';
 import { TvAccess } from '../data/tv-access';
+import { TvPowerSchedules } from '../data/tv-power-schedule';
 import { TvStore } from '../data/tv-store';
 import { TvLivreApi } from '../livre/data/livre-api';
 import { describeLivreFailure } from '../livre/data/livre-errors';
@@ -30,7 +31,8 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
  * três opções do mesmo formato. "Desligar" (destaque, no topo) é a única ação perigosa do controle: sem o emissor
  * infravermelho a TV só volta com o controle original. Por decisão do dono a confirmação é só esta janela (sem
  * passkey). "Agendar desligamento" abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e "Escolher horário"; com um
- * agendamento valendo mostra "Desliga às HH:MM", o tempo que falta, e permite cancelá-lo. "Modo dormir" segue as regras
+ * agendamento valendo mostra "Desliga às HH:MM", o tempo que falta, e permite cancelá-lo; uma linha diz quem desliga a
+ * TV na hora, o computador ou este celular. "Modo dormir" segue as regras
  * de sempre (não na Samsung; o convidado precisa do agente atualizado). O foco começa na própria janela, nunca na ação
  * destrutiva. Se um pedido falhar, o motivo aparece aqui dentro e a janela continua aberta; se der certo, ela fecha e o
  * aviso fica na tela. A entrada e a saída são suaves (CSS); o `closed` só sai depois da saída, para a página não
@@ -44,6 +46,8 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
 })
 export class PowerSheet {
   protected readonly store = inject(TvStore);
+  /** O agendamento da TV, esteja ele no servidor ou neste celular. */
+  protected readonly schedules = inject(TvPowerSchedules);
   /** Desligar e agendar são de quem tem a permissão de desligar; quem só controla a TV vê apenas "Apagar a Tela". */
   protected readonly canPower = inject(TvAccess).power;
   private readonly livre = inject(TvLivreApi);
@@ -107,11 +111,11 @@ export class PowerSheet {
       dialog.focus({ preventScroll: true });
       // O fundo escurecido é o próprio <dialog>; só fecha se o toque começou e terminou fora da folha.
       onDialogBackdropClick(dialog, () => this.cancel());
-      void this.store.refreshPowerSchedule();
+      void this.schedules.refresh();
       // A folha pode ficar aberta no disparo; a leitura periódica traz o desfecho sem reenviar comando.
       const poll = window.setInterval(() => {
         this.now.set(Date.now());
-        if (this.store.powerSchedule()) void this.store.refreshPowerSchedule();
+        if (this.schedules.active()) void this.schedules.refresh();
       }, 15_000);
       this.destroy.onDestroy(() => window.clearInterval(poll));
     });
@@ -190,7 +194,7 @@ export class PowerSheet {
 
   /** O tempo que falta para o desligamento agendado ("em 25 min", "em 1 h 5 min"); vazio se já passou. */
   protected readonly remaining = computed<string | null>(() => {
-    const active = this.store.powerSchedule();
+    const active = this.schedules.active();
     if (!active) return null;
     const minutes = Math.round((new Date(active.dueAtUtc).getTime() - this.now()) / 60_000);
     if (minutes <= 0) return null;
@@ -200,6 +204,24 @@ export class PowerSheet {
     return rest === 0
       ? $localize`:@@tv.power.schedule.in-hours:em ${hours}:hours: h`
       : $localize`:@@tv.power.schedule.in-hours-minutes:em ${hours}:hours: h ${rest}:minutes: min`;
+  });
+
+  /** Quem desliga a TV na hora: o do agendamento que vale ou, com outro horário escolhido, o do próximo. */
+  protected readonly keeperNote = computed<string | null>(() => {
+    const next = this.schedules.keeper();
+    const keeper = this.chosen() ? next : (this.schedules.activeKeeper() ?? next);
+    if (keeper === 'phone')
+      return $localize`:@@tv.power.schedule.by-phone:Este celular desliga a TV: deixe-o ligado e nesta rede`;
+    if (keeper === 'computer')
+      return $localize`:@@tv.power.schedule.by-computer:O computador desliga a TV: deixe-o ligado`;
+    switch (this.schedules.missing()) {
+      case 'update':
+        return $localize`:@@tv.power.schedule.needs-update:Atualize o app para este celular desligar a TV`;
+      case 'computer':
+        return $localize`:@@tv.power.schedule.needs-computer:Ligue o computador da TV para agendar`;
+      default:
+        return null;
+    }
   });
 
   /** Só a hora (HH:MM) de um instante, no fuso do aparelho. */
@@ -262,7 +284,7 @@ export class PowerSheet {
     this.busy.set(true);
     this.error.set(null);
     try {
-      const failure = await this.store.savePowerSchedule(chosen.toISOString(), this.zone);
+      const failure = await this.schedules.save(chosen.toISOString(), this.zone);
       if (failure) this.error.set(failure.message);
       else {
         this.chosen.set(null);
@@ -278,7 +300,7 @@ export class PowerSheet {
     this.busy.set(true);
     this.error.set(null);
     try {
-      const failure = await this.store.cancelPowerSchedule();
+      const failure = await this.schedules.cancel();
       if (failure) this.error.set(failure.message);
     } finally {
       this.busy.set(false);
