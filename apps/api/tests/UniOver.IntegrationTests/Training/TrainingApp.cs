@@ -120,29 +120,12 @@ internal sealed class TrainingApp : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(postgres);
         options ??= new TrainingAppOptions();
 
-        var database = await postgres.CreateDatabaseAsync();
-        await using (var identity = IdentityApp.CreateContext(database.OwnerConnection))
-        {
-            await identity.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
-
         // O despachante da outbox do Devices varre o schema dele na partida; migrado, a partida fica sem ruído de erro.
-        await using (var devices = DevicesApp.CreateContext(database.OwnerConnection))
-        {
-            await devices.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
-
         // O Host compõe Compras; migrá-lo aqui mantém esta fábrica fiel ao banco real sem iniciar serviço algum.
-        await using (var shopping = CreateShoppingContext(database.OwnerConnection))
-        {
-            await shopping.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
-
-        if (options.MigrateTraining)
-        {
-            await using var training = CreateContext(database.OwnerConnection);
-            await training.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
+        Func<string, DbContext>[] modules = options.MigrateTraining
+            ? [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext, CreateContext]
+            : [IdentityApp.CreateContext, DevicesApp.CreateContext, CreateShoppingContext];
+        var database = await postgres.CreateMigratedDatabaseAsync(modules);
 
         var password = IdentityApp.NewPassword();
         var ownerEmail = "dono@uniover.test";

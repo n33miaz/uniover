@@ -172,26 +172,28 @@ internal sealed class TvApp : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(postgres);
         options ??= new TvAppOptions();
 
-        var database = await postgres.CreateDatabaseAsync();
-        await using (var identity = IdentityApp.CreateContext(database.OwnerConnection))
+        // Quem semeia entre migrations confere a própria sequência: esse caminho migra de verdade, do banco vazio.
+        var database = options.SeedBeforeGrants is null
+            ? await postgres.CreateMigratedDatabaseAsync(IdentityApp.CreateContext, DevicesApp.CreateContext, CreateContext)
+            : await postgres.CreateDatabaseAsync();
+        if (options.SeedBeforeGrants is { } seed)
         {
-            if (options.SeedBeforeGrants is { } seed)
+            await using (var identity = IdentityApp.CreateContext(database.OwnerConnection))
             {
                 await identity.GetService<IMigrator>().MigrateAsync(MigrationBeforeGrants, TestContext.Current.CancellationToken);
                 await seed(identity);
+                await identity.Database.MigrateAsync(TestContext.Current.CancellationToken);
             }
 
-            await identity.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
+            await using (var devices = DevicesApp.CreateContext(database.OwnerConnection))
+            {
+                await devices.Database.MigrateAsync(TestContext.Current.CancellationToken);
+            }
 
-        await using (var devices = DevicesApp.CreateContext(database.OwnerConnection))
-        {
-            await devices.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
-
-        await using (var tv = CreateContext(database.OwnerConnection))
-        {
-            await tv.Database.MigrateAsync(TestContext.Current.CancellationToken);
+            await using (var tv = CreateContext(database.OwnerConnection))
+            {
+                await tv.Database.MigrateAsync(TestContext.Current.CancellationToken);
+            }
         }
 
         var password = IdentityApp.NewPassword();

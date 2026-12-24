@@ -122,12 +122,8 @@ internal sealed class IdentityApp : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(postgres);
         options ??= new IdentityAppOptions();
 
-        var database = options.Database ?? await postgres.CreateDatabaseAsync();
-        if (options.Migrate && options.Database is null)
-        {
-            await using var context = CreateContext(database.OwnerConnection);
-            await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
-        }
+        var database = options.Database
+            ?? (options.Migrate ? await postgres.CreateMigratedDatabaseAsync(CreateContext) : await postgres.CreateDatabaseAsync());
 
         var key = options.SigningKey ?? NewKey();
         var password = options.OwnerPassword ?? NewPassword();
