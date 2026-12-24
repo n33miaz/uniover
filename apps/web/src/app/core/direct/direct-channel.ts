@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { Subject, firstValueFrom } from 'rxjs';
 import { problemOf } from '../auth/api-problem';
+import { DEVICE_KEYS } from '../auth/device-keys';
 import { PcAvailability, type PcStatus } from '../modules/pc-availability';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
@@ -18,6 +19,7 @@ import { ClientTelemetry } from '../telemetry/client-telemetry';
 import { DirectUsage } from './direct-usage';
 import { PcChoice } from './pc-choice';
 import { PcHttp } from './pc-http';
+import { namesPeer, withPeerProof } from './peer-proof';
 
 /** A capacidade que o agente do PC declara quando oferece o canal direto (WebRTC). */
 export const PC_RTC_CAPABILITY = 'pc.rtc.v1';
@@ -195,11 +197,13 @@ export const PC_RTC_FACTORY = new InjectionToken<(() => RTCPeerConnection) | nul
 @Injectable({ providedIn: 'root' })
 export class DirectSignaling {
   private readonly http = inject(PcHttp);
+  private readonly deviceKeys = inject(DEVICE_KEYS);
 
   async offer(
-    sdp: string,
+    localSdp: string,
     request: DirectOfferRequest = { scopes: ['pc'], tvId: null },
   ): Promise<DirectAnswer> {
+    const sdp = namesPeer(localSdp) ? await withPeerProof(localSdp, this.deviceKeys) : localSdp;
     // O pedido só do PC sai como sempre saiu (uma API anterior ao escopo o aceita); com a TV, leva os escopos e a TV.
     const payload: Record<string, unknown> =
       request.scopes.length === 1 && request.scopes[0] === 'pc'

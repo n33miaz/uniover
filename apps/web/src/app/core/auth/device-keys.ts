@@ -45,6 +45,15 @@ export interface DeviceKeys {
    * assina. Rejeita se o armazenamento falhou ou não respondeu.
    */
   sign(message: string): Promise<string | null>;
+  /** As `sign`, with the public key next to the signature, for who checks it without knowing the key beforehand. */
+  prove(message: string): Promise<DeviceProof | null>;
+}
+
+export interface DeviceProof {
+  /** SPKI, base64url. */
+  readonly publicKey: string;
+  /** ECDSA P-256 over SHA-256, as r||s, base64url. */
+  readonly signature: string;
 }
 
 export interface StoredDeviceKey {
@@ -156,6 +165,10 @@ export class WebCryptoDeviceKeys implements DeviceKeys {
   }
 
   async sign(message: string): Promise<string | null> {
+    return (await this.prove(message))?.signature ?? null;
+  }
+
+  async prove(message: string): Promise<DeviceProof | null> {
     const stored = await withDeadline(this.store.read());
     if (!stored) return null;
     try {
@@ -165,7 +178,7 @@ export class WebCryptoDeviceKeys implements DeviceKeys {
         stored.privateKey,
         new TextEncoder().encode(message),
       );
-      return base64Url(signature);
+      return { publicKey: stored.spki, signature: base64Url(signature) };
     } catch {
       return null;
     }

@@ -95,6 +95,7 @@ from uniover_agent.core.pc.direct_types import (
 from uniover_agent.core.pc.freshness import MAX_COMMAND_AGE_SECONDS
 from uniover_agent.core.pc.handlers import MAX_POINTER_DELTA, MAX_SCROLL_DELTA, POINTER_TYPE
 from uniover_agent.core.pc.lan import ExtraRanges, candidate_is_lan
+from uniover_agent.core.pc.peer_proof import proven_peer
 from uniover_agent.core.tv.handlers import KEY_MAX_AGE_SECONDS
 from uniover_agent.ports import Sender, TransportError
 from uniover_agent.ports.pc_devices import ApprovalScope
@@ -511,7 +512,7 @@ class PcDirectService:
                 device_id,
                 parent_session_id,
             )
-        self._check_offer_scopes(granted, device_id, device_name)
+        self._check_offer_scopes(granted, sdp, device_id, device_name)
         lifetime = self._offer_lifetime(max_lifetime_seconds)
         async with self._lifecycle:
             if self._was_closed(session_id):
@@ -587,7 +588,11 @@ class PcDirectService:
         await self.close(session_id, REASON_FAILED)
 
     def _check_offer_scopes(
-        self, granted: frozenset[str], device_id: str | None, device_name: str | None
+        self,
+        granted: frozenset[str],
+        sdp: str,
+        device_id: str | None,
+        device_name: str | None,
     ) -> None:
         """Recusa a oferta cujos escopos o agente não atende, ou o aparelho não aprovado."""
         if not granted or not granted <= KNOWN_SCOPES:
@@ -597,7 +602,7 @@ class PcDirectService:
             # que mudou no meio: a TV segue pela nuvem.
             raise DirectRefused(REFUSED_UNAVAILABLE)
         if SCOPE_PC in granted and self._devices is not None:
-            self._check_device(device_id, device_name)
+            self._check_device(sdp, device_id, device_name)
 
     def _offer_lifetime(self, max_lifetime_seconds: int | None) -> float:
         """A vida do canal: o teto do agente, ou o prazo menor que a API pediu."""
@@ -679,7 +684,7 @@ class PcDirectService:
         async with self._screen_lifecycle:
             if disconnects != self._screen_disconnects:
                 raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
-            parent = self._check_screen_offer(session_id, device_id, parent_session_id)
+            parent = self._check_screen_offer(session_id, sdp, device_id, parent_session_id)
             if self._screen is not None and self._screen[0] == session_id:
                 raise DirectRefused(REFUSED_UNAVAILABLE, "duplicate_session")
             self._stop_screen()
@@ -688,7 +693,7 @@ class PcDirectService:
                 self._screen_exit = None
                 if disconnects != self._screen_disconnects:
                     raise DirectRefused(REFUSED_CLOSED, "api_disconnected")
-                parent = self._check_screen_offer(session_id, device_id, parent_session_id)
+                parent = self._check_screen_offer(session_id, sdp, device_id, parent_session_id)
             # O processo nasce antes de a visualização ser retomada: se ele falhar, ela segue com o
             # prazo da renovação e o pedido de parar que guarda.
             peer = factory()
@@ -870,13 +875,14 @@ class PcDirectService:
 
     def _check_device(
         self,
+        sdp: str,
         device_id: str | None,
         device_name: str | None,
         scope: ApprovalScope = ApprovalScope.CONTROL,
     ) -> None:
         if self._devices is None:
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_approvals_unavailable")
-        decision = self._devices.check(device_id, device_name, scope)
+        decision = self._devices.check_peer(device_id, device_name, scope, proven_peer(sdp))
         if decision is not DeviceDecision.APPROVED:
             raise DirectRefused(
                 {
@@ -886,7 +892,7 @@ class PcDirectService:
             )
 
     def _check_screen_offer(
-        self, session_id: str, device_id: str | None, parent_session_id: str | None
+        self, session_id: str, sdp: str, device_id: str | None, parent_session_id: str | None
     ) -> _Session:
         if self._was_closed(session_id):
             raise DirectRefused(REFUSED_CLOSED, "session_closed")
@@ -903,7 +909,7 @@ class PcDirectService:
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_missing")
         if parent.device_id != device_id:
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_mismatch")
-        self._check_device(device_id, parent.device_name, ApprovalScope.SCREEN)
+        self._check_device(sdp, device_id, parent.device_name, ApprovalScope.SCREEN)
         return parent
 
     async def _watch_screen(self, screen: tuple[str, ScreenPeer]) -> None:

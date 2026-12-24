@@ -52,6 +52,8 @@ MAX_RECORDS: Final = 200
 # Perguntar no PC a cada aparelho novo. Desligado: a permissão veio da instalação (issue #1044).
 ASK_ON_PC: Final = False
 MAX_NAME: Final = 60
+# Between the device (and scope) and the key of a direct channel, in the name of a record.
+_PEER_MARK: Final = "@"
 _SPACES = re.compile(r"\s+")
 
 
@@ -217,8 +219,42 @@ class DeviceApprovals:
         self.note_api()
         return self._check(device_id, device_name, scope)
 
+    def check_peer(
+        self,
+        device_id: str | None,
+        device_name: str | None,
+        scope: ApprovalScope,
+        peer: str | None,
+    ) -> DeviceDecision:
+        """The decision about the other end of a direct channel; `peer` is the key it proved to hold
+        (see `peer_proof`), `None` without a valid proof.
+
+        With the question on, the owner's answer belongs to that key, not to the `device_id` that
+        came with the offer: another key is asked about as a new device, and an offer that proves
+        nothing is refused. With it off, the installation's permission decides, as in `check`.
+        """
+        if not self._ask_on_pc or device_id is None:
+            return self.check(device_id, device_name, scope)
+        self.note_api()
+        if peer is None:
+            return DeviceDecision.UNKNOWN
+        return self._check(device_id, device_name, scope, peer)
+
+    def _recorded(self, key: str) -> DeviceDecision | None:
+        """The decision that still holds for this record, if any."""
+        record = self._records.get(key)
+        if record is None:
+            return None
+        if record.state == APPROVED:
+            return DeviceDecision.APPROVED
+        return DeviceDecision.DENIED if self._now() - record.at < self._denied_ttl else None
+
     def _check(
-        self, device_id: str | None, device_name: str | None, scope: ApprovalScope
+        self,
+        device_id: str | None,
+        device_name: str | None,
+        scope: ApprovalScope,
+        peer: str | None = None,
     ) -> DeviceDecision:
         """A decisão sobre o aparelho; a primeira vez (ou após a recusa vencida) abre a pergunta.
 
@@ -238,14 +274,14 @@ class DeviceApprovals:
             return DeviceDecision.UNKNOWN
         device = device_key(device_id)
         key = device if control else f"{device}:{scope}"
-        record = self._records.get(key)
-        if record is not None:
-            if record.state == APPROVED:
-                return DeviceDecision.APPROVED
-            if self._now() - record.at < self._denied_ttl:
-                if control:
-                    self._announce(device_id, key, DENIED, force=False)
-                return DeviceDecision.DENIED
+        known = self._recorded(key)
+        if peer is not None and known is not DeviceDecision.DENIED:
+            key = f"{key}{_PEER_MARK}{peer}"
+            known = self._recorded(key)
+        if known is DeviceDecision.DENIED and control:
+            self._announce(device_id, key, DENIED, force=False)
+        if known is not None:
+            return known
         if not self._ask_on_pc:
             self._decide(key, clean_name(device_name), device_id, scope, approved=True)
             return DeviceDecision.APPROVED
@@ -255,7 +291,10 @@ class DeviceApprovals:
         self, device: str, key: str, device_id: str, device_name: str | None, scope: ApprovalScope
     ) -> DeviceDecision:
         """Abre a pergunta no PC, uma por aparelho; com ela aberta, o pedido fica pendente."""
-        control = scope is ApprovalScope.CONTROL
+        # A device already approved keeps its commands through the API while its key is asked about.
+        control = (
+            scope is ApprovalScope.CONTROL and self._recorded(device) is not DeviceDecision.APPROVED
+        )
         asking = self._asking.get(device)
         if asking is not None or self._now() < self._retry_at.get(key, 0.0):
             if control and (asking is None or asking[0] is scope):
@@ -297,7 +336,8 @@ class DeviceApprovals:
     async def _ask(self, key: str, name: str, device_id: str, scope: ApprovalScope) -> None:
         async with self._one_at_a_time:
             try:
-                answer = await self._prompt.ask(name, scope, session_code(device_id))
+                peer = key.partition(_PEER_MARK)[2]
+                answer = await self._prompt.ask(name, scope, session_code(peer or device_id))
             except Exception:
                 _log.warning("a pergunta ao dono falhou", exc_info=True)
                 answer = None
@@ -311,7 +351,10 @@ class DeviceApprovals:
         self, key: str, name: str, device_id: str, scope: ApprovalScope, *, approved: bool
     ) -> None:
         """Registra, grava e anuncia a decisão (da janela ou da permissão dada na instalação)."""
-        self._records[key] = DeviceRecord(APPROVED if approved else DENIED, name, self._now())
+        record = DeviceRecord(APPROVED if approved else DENIED, name, self._now())
+        self._records[key] = record
+        # The answer about a key also answers for what the same device sends through the API.
+        self._records[key.partition(_PEER_MARK)[0]] = record
         self._retry_at.pop(key, None)
         self._trim()
         try:
