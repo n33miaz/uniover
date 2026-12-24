@@ -130,7 +130,7 @@ def build_launcher_config(config_json: str, revision: int, *, photo: bool) -> di
     """
     try:
         document = json.loads(config_json)
-    except ValueError:
+    except ValueError, RecursionError:
         raise InvalidConfigError("configJson: não é JSON") from None
     if not isinstance(document, dict):
         raise InvalidConfigError("configJson: objeto esperado")
