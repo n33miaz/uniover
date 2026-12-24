@@ -28,8 +28,6 @@ import logging
 import random
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine
-from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any, Final, NoReturn, TypeVar
 
 from uniover_agent.core.domain import Connection, Power, TvMode, TvState
@@ -42,6 +40,16 @@ from uniover_agent.core.tv.presence import (
     TvPresence,
     TvProbeResult,
     mode_presence,
+)
+from uniover_agent.core.tv.session_types import (
+    TV_NOT_PAIRED,
+    TV_PERMISSION_NEEDED,
+    TV_UNREACHABLE,
+    PowerOffResult,
+    SessionState,
+    TvSessionError,
+    _Registered,
+    _SleepScreen,
 )
 from uniover_agent.ports import (
     Clock,
@@ -56,14 +64,19 @@ from uniover_agent.ports import (
     TvUnreachable,
 )
 
+# Reexportados para manter a superfície pública do módulo.
+__all__ = [
+    "TV_NOT_PAIRED",
+    "TV_PERMISSION_NEEDED",
+    "TV_UNREACHABLE",
+    "PowerOffResult",
+    "SessionState",
+    "TvSessionError",
+]
+
 _log = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
-
-TV_UNREACHABLE: Final = "tv_unreachable"
-TV_NOT_PAIRED: Final = "tv_not_paired"
-# A TV não reconhece mais o UniOver (permissão revogada): o agente não insiste, a pessoa a pede.
-TV_PERMISSION_NEEDED: Final = "tv_permission_needed"
 
 DEFAULT_HIBERNATE_SECONDS: Final = 300.0
 # Espera entre as tentativas de abrir a sessão (1, 2 e 4 s) e depois desiste: sem laço infinito.
@@ -118,54 +131,6 @@ DEFAULT_CERTIFICATE_REFUSALS_NEEDED: Final = 3
 DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS: Final = 30.0
 DEFAULT_WARM_TIMEOUT_SECONDS: Final = 20.0
 DEFAULT_DISCONNECT_TIMEOUT_SECONDS: Final = 5.0
-
-
-class SessionState(StrEnum):
-    HIBERNATING = "hibernating"
-    WARMING = "warming"
-    HOT = "hot"
-    # Reservado ao vigia: ele entra e sai por `mark_repairing` e `clear_repairing`.
-    REPAIRING = "repairing"
-
-
-class PowerOffResult(StrEnum):
-    """Desfecho de `power_off`. O valor viaja como código de erro no `command.result.v1`."""
-
-    OFF = "off"
-    ALREADY_OFF = "already_off"
-    # Não deu para ler ou confirmar o estado. Nada de novo é enviado: repetir pode ligar a TV.
-    UNCERTAIN = "uncertain"
-    OFFLINE = "offline"
-    FAILED = "failed"
-
-
-class TvSessionError(Exception):
-    """A TV não pôde executar o comando; `code` vai para a API e `message` para o dono.
-
-    `may_have_sent`: alguma tentativa caiu já dentro do envio (`TvSendUncertain`), então o efeito
-    pode ter chegado à TV. Falso: toda tentativa falhou antes de enviar."""
-
-    def __init__(self, code: str, message: str, *, may_have_sent: bool = False) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.may_have_sent = may_have_sent
-
-
-@dataclass(frozen=True, slots=True)
-class _SleepScreen:
-    """O Modo Dormir que o agente abriu e as condições para continuar valendo."""
-
-    package: str
-    power_sent_at: float | None
-    until: float | None
-
-
-@dataclass(slots=True)
-class _Registered:
-    channel: TvChannel
-    required: bool
-    connect_on_warm: bool = True
 
 
 class TvSessionManager:
