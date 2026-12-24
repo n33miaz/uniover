@@ -50,16 +50,3 @@ de ameaças explícito. As ameaças analisadas:
 ## Atualização (22/12/2026)
 
 Toda conta com sessão usa os Vídeos, sem permissão do administrador: os dados ficam só no aparelho e separados por conta.
-
-## Atualização (24/12/2026)
-
-Regra para todos os módulos: os dados que uma conta guarda no aparelho **ficam por padrão para o dono** e **são apagados
-por escolha, ou por padrão para o convidado**, quando a pessoa toca em "Sair". A escolha aparece ao lado do botão.
-
-- Vale para os bancos locais com o id da conta no nome (fila de envio, Treino, Compras e Vídeos) e para as chaves do
-  `localStorage` com esse id. Um banco novo por conta entra no registro de `core/session/device-data.ts`; um teste cobra.
-- Ficam de fora: dados de outras contas, bancos antigos sem conta no nome, tema e arquivos do app.
-- Só o "Sair" apaga. Sessão vencida, revogada ou pausada nunca apaga nada.
-- Alterações ainda não enviadas são contadas e avisadas antes; a pessoa pode cancelar ou sair sem apagar.
-- Funciona sem rede. Se outra aba segura um banco, a saída termina assim mesmo e o nome dele fica anotado para a próxima
-  abertura do app. Entrar de novo na mesma conta cancela essa anotação.

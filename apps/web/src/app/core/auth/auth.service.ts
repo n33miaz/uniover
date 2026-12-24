@@ -1,7 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, InjectionToken, Injector, inject } from '@angular/core';
 import { Router, UrlTree } from '@angular/router';
-import { DeviceData } from '../session/device-data';
 import { SessionState } from '../session/session-state';
 import {
   ApiProblem,
@@ -52,13 +51,11 @@ export interface AuthConfig {
 
 /**
  * Canal entre as abas do mesmo navegador: quem entra avisa as outras, que dividem o cookie de refresh e o conferem; quem
- * sai sem o servidor confirmar também avisa, e elas largam a sessão; quem sai apagando os dados do aparelho avisa as que
- * estão na mesma conta. Só o aviso viaja, nunca o token.
+ * sai sem o servidor confirmar também avisa, e elas largam a sessão. Só o aviso viaja, nunca o token.
  */
 export const SESSION_CHANNEL = 'uniover-session';
 const SIGNED_IN = 'signed-in';
 const SIGNED_OUT = 'signed-out';
-const DATA_ERASED = 'data-erased';
 
 export const AUTH_CONFIG = new InjectionToken<AuthConfig>('AUTH_CONFIG', {
   providedIn: 'root',
@@ -86,11 +83,6 @@ interface AuthorizedOptions {
   readonly rereadOnForbidden?: boolean;
 }
 
-interface LogoutOptions {
-  /** Apagar também o que este aparelho guarda da conta. Só a escolha da pessoa no "Sair" liga isto. */
-  readonly eraseDeviceData?: boolean;
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -116,7 +108,6 @@ export class AuthService {
   private readonly deviceKeys = inject(DEVICE_KEYS);
   private readonly marker = inject(REFRESH_MARKER);
   private readonly signOutMark = inject(SignOutMark);
-  private readonly deviceData = inject(DeviceData);
   private readonly win = this.doc.defaultView;
 
   readonly status = this.session.status;
@@ -169,7 +160,6 @@ export class AuthService {
       if (event.data === SIGNED_IN) this.followSignIn();
       // Conferida na hora: um aviso atrasado não derruba quem já entrou de novo (a entrada apaga a marca).
       else if (event.data === SIGNED_OUT && this.signOutMark.isSet()) this.leaveMarked();
-      else if (event.data === DATA_ERASED) this.leaveErased();
     });
     inject(DestroyRef).onDestroy(() => {
       this.channel?.close();
@@ -214,20 +204,15 @@ export class AuthService {
     this.scheduleRenewal(tokens.expiresIn);
     this.stopPendingRetry();
     this.channel?.postMessage(SIGNED_IN);
-    // A conta que entrou volta a usar os dados dela: o que ela tinha por apagar deixa de valer.
-    if (this.session.accountId() !== null) void this.deviceData.resume();
     await this.loadUser(tokens.accessToken);
   }
 
   /**
-   * Encerra a sessão neste aparelho. Zera só a memória: IndexedDB e filas locais ficam como estão, a não ser que a pessoa
-   * tenha escolhido apagá-los (`eraseDeviceData`), o que acontece por último e não depende do servidor. Devolve
+   * Encerra a sessão neste aparelho. Zera só a memória: IndexedDB e filas locais ficam como estão. Devolve
    * `false` se o servidor não confirmou (sem rede): o cookie de refresh ainda vale, então a marca fica e o aparelho não
    * renova mais nada até `finishSignOut` conseguir ou alguém entrar com uma credencial.
    */
-  async logout(options: LogoutOptions = {}): Promise<boolean> {
-    const erasing = options.eraseDeviceData === true ? this.session.accountId() : null;
-    if (erasing !== null) await this.deviceData.prepare(erasing);
+  async logout(): Promise<boolean> {
     let confirmed = true;
     if (this.session.status() !== 'anonymous') {
       // Antes do pedido: se a página fechar no meio dele, a próxima abertura já sabe que a pessoa saiu.
@@ -238,13 +223,7 @@ export class AuthService {
     // Sem confirmação, a marca de uma renovação perdida fica: é ela que faz a próxima tentativa ir pela recuperação.
     if (confirmed) this.marker.clear();
     else this.channel?.postMessage(SIGNED_OUT);
-    if (erasing !== null) this.channel?.postMessage(DATA_ERASED);
-    try {
-      await this.router.navigate(['/entrar'], { replaceUrl: true });
-    } finally {
-      // Com as telas da conta já fechadas, cada uma largou o banco que usava.
-      if (erasing !== null) await this.deviceData.erase(erasing);
-    }
+    await this.router.navigate(['/entrar'], { replaceUrl: true });
     return confirmed;
   }
 
@@ -453,10 +432,7 @@ export class AuthService {
   }
 
   private async runInit(): Promise<void> {
-    const leaving = this.signOutMark.isSet();
-    if (leaving) this.leaveMarked();
-    void this.deviceData.resume();
-    if (leaving) return;
+    if (this.signOutMark.isSet()) return this.leaveMarked();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), this.config.initTimeoutMs);
@@ -486,14 +462,6 @@ export class AuthService {
     if (status !== 'unknown') this.redirectToLogin();
     // Sem esperar: quem chama pode estar com o bloqueio entre abas, que esta tentativa também pede.
     void this.finishSignOut();
-  }
-
-  /** Outra aba saiu apagando os dados do aparelho: só larga a sessão quem está na mesma conta, para não os recriar. */
-  private leaveErased(): void {
-    const accountId = this.session.accountId();
-    if (accountId === null || !this.deviceData.isErasing(accountId)) return;
-    this.endLocally();
-    this.redirectToLogin();
   }
 
   /** Esquece a sessão na memória desta aba; o que ainda estiver em voo por ela não vale mais. */
