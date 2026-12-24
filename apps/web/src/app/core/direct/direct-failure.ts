@@ -1,6 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { problemOf } from '../auth/api-problem';
 
+/** O comando nem saiu (o canal não está aberto agora): quem chama segue pela nuvem, sem risco de repetir. */
+export class DirectNotSent extends Error {}
+
 /** O 409 `pc-direct-revoked`: a pessoa perdeu o acesso enquanto o canal abria. */
 export function isDirectRevoked(error: unknown): boolean {
   if (!(error instanceof HttpErrorResponse) || error.status !== 409) return false;
