@@ -17,6 +17,7 @@ import { PcApi } from './pc-api';
 import { DIRECT_POINTER_INTERVAL_MS, PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
 import { PcPrefs } from './pc-prefs';
+import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
 import { PcStoreVolume } from './pc-store-volume';
 import {
   PC_CLICK_V2_CAPABILITY,
@@ -49,6 +50,7 @@ import {
   type PcVolumeChange,
 } from './pc-types';
 
+export { UP_RETRY_BACKOFF_MS } from './pc-store-held-keys';
 export { VOLUME_REFRESH_MS } from './pc-store-volume';
 
 /** De quanto em quanto tempo o estado do PC é relido enquanto a tela está aberta. */
@@ -66,12 +68,6 @@ export const DOWN_TIMEOUT_MS = 6_000;
  * como abandono.
  */
 export const HOLD_HEARTBEAT_MS = 10_000;
-
-/**
- * Esperas entre as tentativas de soltar o botão quando soltar era o que se queria (sair da tela, esconder a página) e o
- * `UP` não passou: a primeira tentativa é imediata, e há mais uma por item daqui.
- */
-export const UP_RETRY_BACKOFF_MS: readonly number[] = [300, 1_000];
 
 /** O `UP` normal espera os movimentos em voo por até isto; passou, solta mesmo assim (botão preso é pior que um passo curto). */
 export const UP_DRAIN_MS = 1_500;
@@ -100,10 +96,6 @@ export const ABANDONED_NOTICE_MS = 4_000;
 /** Quanto esperar o computador contar à nuvem o estado deste celular antes de ler de novo (ver `requestApproval`). */
 export const APPROVAL_ECHO_MS = 1_500;
 
-/** Um pedido do botão que desistiu porque a conta ou o PC mudou: não é falha do PC e não aparece para ninguém. */
-class AccountChanged extends Error {}
-
-const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const ignore = () => undefined;
 
 /**
@@ -195,8 +187,6 @@ export class PcStore {
   private inputGeneration = 0;
   /** Cada aperto tem o seu número: um `DOWN` atrasado só pede mais um `UP` se ainda é o último. */
   private downEpoch = 0;
-  /** Havia modificador segurado quando a conta trocou: o próximo `UP` pedido era dele, e não vai ao PC da conta nova. */
-  private keysOfOtherAccount = false;
   /** Depois de sair da tela ou esconder a página o sinal de vida não volta (só a próxima visita o liga). */
   private heartbeatAllowed = true;
   /** Um `DOWN` foi pedido e o `UP` ainda não foi confirmado: o botão pode estar apertado no PC. */
@@ -226,11 +216,25 @@ export class PcStore {
   readonly notice = signal<PcFailure | null>(null);
   /** O botão esquerdo está apertado (arrastar). */
   readonly dragging = signal(false);
+  /** The press of the modifiers, their release and its retries. */
+  private readonly keys = new PcStoreHeldKeys({
+    canSend: () => this.canSend(),
+    blocked: () => this.blocked(),
+    account: () => this.account,
+    syncAccount: () => this.syncAccount(),
+    assertAccount: (owner) => this.assertAccount(owner),
+    attended: () => this.heartbeatAllowed,
+    run: (call) => this.run(call),
+    queueInput: (call) => this.queueInput(call),
+    drainInput: () => raceTimeout(this.inputTail.then(ignore, ignore), UP_DRAIN_MS),
+    lateRelease: (up) => this.lateRelease(up),
+    changed: () => this.syncHeartbeat(),
+  });
   /**
    * Os modificadores que a tela segurou (`holdKey`) e ainda não soltou, ou que podem estar apertados no PC (o `DOWN` pode ter
    * chegado mesmo sem resposta). O sinal de vida e a soltura automática valem para eles como para o botão do mouse.
    */
-  readonly heldKeys = signal<readonly PcHoldableKey[]>([]);
+  readonly heldKeys = this.keys.held;
 
   readonly phase = computed<PcPhase>(() => {
     const status = this.availability.status();
@@ -304,7 +308,7 @@ export class PcStore {
     // soltar. O estado é zerado (sem ele, o sinal de vida seguiria para um PC que não está).
     effect(() => {
       const phase = this.phase();
-      if (phase === 'offline' || phase === 'unavailable') untracked(() => this.dropHeldKeys());
+      if (phase === 'offline' || phase === 'unavailable') untracked(() => this.keys.drop());
     });
   }
 
@@ -680,136 +684,22 @@ export class PcStore {
     return this.queueInput(() => this.api.key(key, modifiers, options));
   }
 
-  /**
-   * Segura um modificador (o Alt do Alt+Tab) até `releaseKey`. Entra na fila de entrada, na ordem dos toques. A tecla conta
-   * como segurada já daqui: se a resposta se perde, o `DOWN` pode ter chegado, e a saída segura é soltar. Se o pedido nem
-   * saiu (a fila foi cancelada), ela volta a não estar segurada.
-   */
-  async holdKey(key: PcHoldableKey): Promise<PcFailure | null> {
-    this.syncAccount();
-    if (!this.canSend()) return this.blocked();
-    if (this.heldKeys().includes(key)) return null;
-    // Sem a tela (saiu do módulo ou escondeu a página) ninguém solta o que for segurado agora.
-    if (!this.heartbeatAllowed) return CANCELLED;
-    this.keysOfOtherAccount = false;
-    const asked = this.account;
-    this.setKeyHeld(key, true);
-    let skipped = false;
-    const failure = await this.queueInput(() => {
-      // O `DOWN` esperou na fila: se nesse meio tempo a tela saiu, a página se escondeu, a conta mudou ou a tecla já foi solta
-      // (a soltura de sair e de esconder passou na frente dele), ele não vai mais, para o Alt nunca ficar preso no PC.
-      if (
-        !this.heartbeatAllowed ||
-        this.choice.scope() !== asked ||
-        !this.heldKeys().includes(key)
-      ) {
-        skipped = true;
-        return Promise.resolve();
-      }
-      const down = this.api.key(key, [], { action: 'DOWN' });
-      // A espera do `DOWN` tem prazo (e a soltura só espera `UP_DRAIN_MS`), mas o pedido de verdade segue no ar: quando ele
-      // termina, se a tecla já foi solta (o `UP` pode ter passado na frente dele) ou o resultado ficou incerto, solta de novo.
-      const releaseLeft = this.lateRelease((pc) => this.api.keyRelease(key, { pc }));
-      const settled = () => {
-        this.afterDown(key, asked);
-        releaseLeft();
-      };
-      down.then(settled, settled);
-      return down;
-    });
-    if (skipped) return CANCELLED;
-    if (this.choice.scope() !== asked) return failure;
-    if (failure === CANCELLED) this.setKeyHeld(key, false);
-    else if (failure !== null) void this.releaseKey(key, { persistent: true });
-    return failure;
+  /** Holds a modifier (the Alt of Alt+Tab) until `releaseKey`, in the order of the touches. */
+  holdKey(key: PcHoldableKey): Promise<PcFailure | null> {
+    return this.keys.hold(key);
   }
 
-  /**
-   * O `DOWN` de verdade terminou (bem ou mal). Se a tecla já não consta como segurada, o `UP` que a soltou pode ter chegado ao
-   * PC antes dele, e o Alt ficaria preso: um `UP` a mais, que é inofensivo, resolve. Se ela ainda consta, quem a solta virá
-   * depois deste pedido, na ordem certa.
-   */
-  private afterDown(key: PcHoldableKey, owner: string | null): void {
-    if (this.choice.scope() !== owner || this.heldKeys().includes(key)) return;
-    void this.keyUpWithRetry(key, owner, UP_RETRY_BACKOFF_MS.length + 1);
-  }
-
-  /**
-   * Solta um modificador. O `UP` sempre sai, mesmo sem a tecla constar como segurada (um `UP` a mais é inofensivo, e o estado
-   * daqui pode estar errado); só a troca de conta o dispensa (a tecla era do PC da outra conta). Rota e caminho próprios: nunca
-   * passa pela fila de entrada (uma falha dela não o cancela) e funciona mesmo com o PC marcado como desconectado. Espera
-   * o que já saiu por até `UP_DRAIN_MS` (para não passar na frente do próprio `DOWN`) e sai de qualquer jeito. Com
-   * `persistent` (ninguém mais vai tentar: saiu da tela) repete se falhar e, se nada passar, desiste do estado: o agente solta
-   * o que ficar 30 s sem comandos.
-   */
-  async releaseKey(
+  /** Releases a modifier; with `persistent` (nobody else will try: the screen was left) it repeats on failure. */
+  releaseKey(
     key: PcHoldableKey,
     options: { readonly persistent?: boolean } = {},
   ): Promise<PcFailure | null> {
-    this.syncAccount();
-    if (this.keysOfOtherAccount) {
-      // A tecla era do PC da conta anterior: o `UP` não vai ao desta (e o agente de lá solta sozinho).
-      this.keysOfOtherAccount = false;
-      return null;
-    }
-    const asked = this.account;
-    await raceTimeout(this.inputTail.then(ignore, ignore), UP_DRAIN_MS);
-    if (this.choice.scope() !== asked) return CANCELLED;
-    const failure = options.persistent
-      ? await this.keyUpWithRetry(key, asked, UP_RETRY_BACKOFF_MS.length + 1)
-      : await this.run(() => this.keyUpRequest(key, asked));
-    if (this.choice.scope() === asked && (failure === null || options.persistent)) {
-      this.setKeyHeld(key, false);
-    }
-    return failure;
+    return this.keys.release(key, options);
   }
 
   /** Solta tudo o que está segurado (sair da tela, o dedo saiu). */
-  async releaseHeldKeys(options: { readonly persistent?: boolean } = {}): Promise<void> {
-    await Promise.all(this.heldKeys().map((key) => this.releaseKey(key, options)));
-  }
-
-  /** O `UP` de um modificador, só se a conta que o segurou ainda é a da sessão (senão iria ao PC de outra pessoa). */
-  private keyUpRequest(key: PcHoldableKey, owner: string | null, keepalive = false): Promise<void> {
-    this.assertAccount(owner);
-    return keepalive ? this.api.keyRelease(key, { keepalive: true }) : this.api.keyRelease(key);
-  }
-
-  /** Tenta o `UP` do modificador até `attempts` vezes, sem aviso na tela; devolve a última falha ou `null`. Nunca lança. */
-  private async keyUpWithRetry(
-    key: PcHoldableKey,
-    owner: string | null,
-    attempts: number,
-  ): Promise<PcFailure | null> {
-    let failure: PcFailure | null = null;
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      if (attempt > 0) {
-        await pause(UP_RETRY_BACKOFF_MS[attempt - 1] ?? 0);
-        if (this.choice.scope() !== owner) return failure;
-      }
-      try {
-        await this.keyUpRequest(key, owner);
-        return null;
-      } catch (error) {
-        if (error instanceof AccountChanged) return CANCELLED;
-        failure = pcFailureOf(error);
-      }
-    }
-    return failure;
-  }
-
-  private setKeyHeld(key: PcHoldableKey, held: boolean): void {
-    const current = this.heldKeys();
-    if (held === current.includes(key)) return;
-    this.heldKeys.set(held ? [...current, key] : current.filter((item) => item !== key));
-    this.syncHeartbeat();
-  }
-
-  /** Esquece o que estava segurado, sem enviar nada (o PC se foi, a conta mudou, ou ninguém mais vai soltar). */
-  private dropHeldKeys(): void {
-    if (this.heldKeys().length === 0) return;
-    this.heldKeys.set([]);
-    this.syncHeartbeat();
+  releaseHeldKeys(options: { readonly persistent?: boolean } = {}): Promise<void> {
+    return this.keys.releaseAll(options);
   }
 
   /** `target`: só digita com este programa na frente (só para um PC que declarou `pc.target.v1`). */
@@ -1104,9 +994,7 @@ export class PcStore {
     this.accelerator.reset();
     this.scroller.reset();
     this.setDragging(false);
-    // O modificador segurado era no PC da conta anterior: nada é enviado para o desta; o agente o solta sozinho.
-    if (this.heldKeys().length > 0) this.keysOfOtherAccount = true;
-    this.dropHeldKeys();
+    this.keys.discard();
     this.notice.set(null);
     this.approvalScope = 'control';
   }
@@ -1269,16 +1157,6 @@ export class PcStore {
     return failure;
   }
 
-  /** `UP` de um modificador com `keepalive`, fora de qualquer fila (a página está sumindo); devolve se passou. Nunca lança. */
-  private async keyUpNowKeepalive(key: PcHoldableKey): Promise<boolean> {
-    try {
-      await this.api.keyRelease(key, { keepalive: true });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   /** `UP` imediato com `keepalive`, fora da fila (a página está morrendo); devolve se passou. Nunca lança. */
   private async quietUpNow(): Promise<boolean> {
     try {
@@ -1298,12 +1176,7 @@ export class PcStore {
     this.syncAccount();
     this.heartbeatAllowed = false;
     this.stopHeartbeat();
-    // Os modificadores segurados saem já, cada um com o seu `keepalive` (nada espera a fila de entrada).
-    for (const key of this.heldKeys()) {
-      void this.keyUpNowKeepalive(key).then((ok) => {
-        if (ok) this.setKeyHeld(key, false);
-      });
-    }
+    this.keys.releaseOnHide();
     if (this.starting) {
       // O `DOWN` ainda está saindo: um `UP` agora poderia passar na frente dele. O `UP` (com `keepalive`) é o próximo da
       // fila, assim que o `DOWN` terminar.
