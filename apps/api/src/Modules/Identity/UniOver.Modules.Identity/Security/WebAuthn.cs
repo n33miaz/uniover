@@ -30,6 +30,9 @@ internal sealed partial class WebAuthn
     [LoggerMessage(Level = LogLevel.Error, Message = "Modules:Identity:Passkeys:RpId e Origins ausentes: as passkeys não funcionam sem o host e a origem do app.")]
     private static partial void LogMissingConfiguration(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Modules:Identity:Passkeys:AndroidCertSha256:{Index} ignorado: use o SHA-256 do certificado como no assetlinks.json (32 bytes em hexadecimal, separados por dois-pontos).")]
+    private static partial void LogInvalidAndroidCertificate(ILogger logger, int index);
+
     private static Fido2 Build(PasskeyOptions options, IHostEnvironment environment, ILogger logger)
     {
         var rpId = options.RpId?.Trim();
@@ -49,6 +52,25 @@ internal sealed partial class WebAuthn
         {
             LogMissingConfiguration(logger);
             throw new InvalidOperationException("Modules:Identity:Passkeys:RpId e Origins ausentes.");
+        }
+
+        // Depois da conferência acima: o app se soma à origem do site, nunca a substitui.
+        for (var i = 0; i < options.AndroidCertSha256.Length; i++)
+        {
+            var fingerprint = options.AndroidCertSha256[i]?.Trim();
+            if (string.IsNullOrEmpty(fingerprint))
+            {
+                continue;
+            }
+
+            if (PasskeyOptions.TryGetAndroidOrigin(fingerprint, out var origin))
+            {
+                origins.Add(origin);
+            }
+            else
+            {
+                LogInvalidAndroidCertificate(logger, i);
+            }
         }
 
         return new Fido2(

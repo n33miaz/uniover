@@ -258,5 +258,7 @@ Changing the origin also means updating the three addresses in `android/app/src/
   [`assetlinks.json`](../web/public/.well-known/assetlinks.json). One signed with another key, such as the debug key, is not.
 - Passkeys inside the app need that same certificate, plus a WebView version with web authentication support.
   Android identifies an app to the server by its signing certificate (`android:apk-key-hash:<hash>`), not by the site
-  address: if a passkey is refused only inside the app, add that origin to the API's
-  `Modules:Identity:Passkeys:Origins`.
+  address. The API accepts that origin for the certificates in `Modules:Identity:Passkeys:AndroidCertSha256`, written as
+  in `assetlinks.json`; the default is the certificate of the official app, and a test keeps both equal. An app signed
+  with another key needs its fingerprint in both places. Setting `Modules__Identity__Passkeys__AndroidCertSha256__0` to
+  an empty value turns the app's origin off.
