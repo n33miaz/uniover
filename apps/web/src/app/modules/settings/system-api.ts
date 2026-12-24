@@ -75,12 +75,6 @@ export type CapacityBand = 'neutral' | 'green' | 'amber' | 'red';
 /** Um computador pareado que pode controlar a TV. */
 export type TvComputer = components['schemas']['TvAgentChoice'];
 
-/** Como está o computador escolhido (os valores que a API usa em `agentStatus`). */
-export type TvComputerStatus = 'online' | 'offline' | 'revoked' | 'unknown';
-
-/** De onde vem o computador escolhido (os valores que a API usa em `source`). */
-export type TvConfigSource = 'saved' | 'none';
-
 /**
  * Uma TV como o administrador a vê em `GET /api/v1/tv/tvs`. O tipo é local enquanto os tipos HTTP gerados não incluem
  * estas rotas (e um módulo de tela não importa de outro): `agentSlug` é o computador que a controla, `kind` o tipo
@@ -435,12 +429,6 @@ export class SystemApi {
 
   tvConfig(): Promise<TvConfig> {
     return firstValueFrom(this.http.get<TvConfig>(`${BASE}/config`));
-  }
-
-  /** Passa o controle da TV para outro computador. Exige a confirmação com a passkey. Devolve a configuração nova. */
-  bindTvComputer(agentSlug: string): Promise<TvConfig> {
-    const body: components['schemas']['BindAgentRequest'] = { agentSlug, name: null };
-    return firstValueFrom(this.http.put<TvConfig>(`${BASE}/config/agent`, body));
   }
 
   /** As TVs que a conta vê (as dos computadores que ela pareou e as compartilhadas com ela), a padrão primeiro. */

@@ -173,7 +173,6 @@ export class ExerciseDetailPage {
   protected readonly visibleSteps = computed(() =>
     this.stepsOpen() ? this.steps() : this.steps().slice(0, STEPS_PREVIEW),
   );
-  protected readonly stepsHidden = computed(() => this.steps().length - this.visibleSteps().length);
 
   protected readonly stepText = computed(() => {
     const exercise = this.exercise();

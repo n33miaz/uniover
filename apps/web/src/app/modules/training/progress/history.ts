@@ -15,8 +15,6 @@ export interface TrainingHistory {
   readonly sessions: readonly { readonly startedAt: number }[];
 }
 
-export const EMPTY_HISTORY: TrainingHistory = { exercises: [], sessions: [] };
-
 /** Quantos treinos se leem de uma vez do banco local. */
 const BATCH = 40;
 

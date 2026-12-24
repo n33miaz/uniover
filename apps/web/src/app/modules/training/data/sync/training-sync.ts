@@ -138,12 +138,6 @@ export class TrainingSync {
    * começa, vale o teto `FIRST_PULL_BOOT_MAX_MS`.
    */
   readonly firstPullWaitExpired = this._firstPullWaitExpired.asReadonly();
-  /**
-   * Os recursos que já foram puxados do servidor até o fim, nesta abertura do app (o conjunto é trocado a cada um novo, e
-   * nunca perde nome). Quem depende só de alguns recursos para decidir um vazio (Rotinas, Corpo...) espera por eles em
-   * vez de esperar a passada inteira: ver `resourcesPulled`.
-   */
-  readonly pulledResources = this._pulledResources.asReadonly();
   private readonly _lastPullKnown = signal(false);
   /**
    * O instante do último puxar já foi lido do banco (mesmo que seja "nunca"). Antes disso `lastPullAt` vale `null` para

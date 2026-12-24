@@ -274,11 +274,6 @@ export class ShoppingActions {
     return write;
   }
 
-  /** Espera as escritas de linha em curso (o fechamento vai depois delas). */
-  settledLines(): Promise<void> {
-    return this.lineWrites;
-  }
-
   async saveBudget(budget: number | null): Promise<void> {
     const purchase = this.purchase();
     if (!purchase || budget === (purchase.budget ?? null)) return;

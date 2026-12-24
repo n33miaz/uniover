@@ -8,11 +8,7 @@ import {
   type RoutineItemModel,
   type RoutineModel,
 } from '../../domain/routines/routine-model';
-import {
-  moveItem as moveItemInList,
-  normalizeItems,
-  toggleSupersetWithNext,
-} from '../../domain/routines/supersets';
+import { normalizeItems } from '../../domain/routines/supersets';
 import { validateRoutine } from '../../domain/routines/validate-routine';
 import { existingRowsById } from '../sync/existing-rows';
 import { mergeById } from '../sync/merge';
@@ -291,21 +287,6 @@ export class RoutineRepository {
         note: '',
       };
       return normalizeItems([...items, item]);
-    });
-  }
-
-  /** Move um item para o índice `toIndex` (Subir e Descer são `índice - 1` e `índice + 1`). */
-  moveItem(routineId: string, itemId: string, toIndex: number): Promise<RoutineWriteResult> {
-    return this.changeItems(routineId, (items) =>
-      items.some((item) => item.id === itemId) ? moveItemInList(items, itemId, toIndex) : 'missing',
-    );
-  }
-
-  /** "Juntar com o próximo": liga ou desliga o item ao seguinte. No último item não muda nada (e nada é enviado). */
-  toggleSuperset(routineId: string, itemId: string): Promise<RoutineWriteResult> {
-    return this.changeItems(routineId, (items) => {
-      const index = items.findIndex((item) => item.id === itemId);
-      return index < 0 ? 'missing' : toggleSupersetWithNext(items, index);
     });
   }
 
