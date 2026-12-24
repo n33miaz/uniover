@@ -18,7 +18,6 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 from pathlib import Path
 from typing import Final, cast
 
@@ -31,29 +30,20 @@ from uniover_agent.adapters.adb_authorization import (
     VERIFIED,
     AdbAuthorization,
 )
+from uniover_agent.adapters.tv_adb_apps import AdbApps
 from uniover_agent.adapters.tv_adb_cleanup_actions import AdbCleanupActions
 from uniover_agent.adapters.tv_adb_parsing import (
-    SETTINGS_ACTIONS,
     WAKE_SETTINGS_COMMAND,
     AdbOutput,
     DeviceState,
-    am_start_succeeded,
     command_succeeded,
     connect_was_refused_for_auth,
     input_text_command,
-    is_valid_activity,
-    is_valid_package,
     is_valid_remote_apk_path,
-    monkey_succeeded,
     parse_connect,
     parse_device_state,
-    parse_launchable,
-    parse_package_list,
-    parse_package_paths,
-    parse_package_versions,
     parse_setting_value,
     parse_wake_settings,
-    quote_for_device_shell,
 )
 from uniover_agent.adapters.tv_adb_process import Runner, locate_adb, run_process
 from uniover_agent.adapters.tv_adb_readings import AdbReadings
@@ -71,7 +61,6 @@ from uniover_agent.ports import (
     AdbUnauthorized,
     AdbUnavailable,
     AdbUnreachable,
-    LaunchableApp,
     UserRequest,
     WakeSettings,
     current_user_request,
@@ -113,8 +102,6 @@ KILL_SERVER_AFTER_TIMEOUTS: Final = 3
 # Copiar um APK leva segundos (o do CineVS, 52 MB, levou ~10 s): bem mais que um comando curto.
 DEFAULT_PULL_TIMEOUT_SECONDS: Final = 120.0
 
-_LEANBACK: Final = "android.intent.category.LEANBACK_LAUNCHER"
-_LAUNCHER: Final = "android.intent.category.LAUNCHER"
 _MAX_TEXT_LENGTH: Final = 200
 # Serviço do controle remoto da Android TV (portas 6466 e 6467). Os comandos de religar são os do
 # `reparar` do projeto da TV do dono (`ESP32/01-controle-tv/tv.ps1`): proteger o serviço do
@@ -172,7 +159,7 @@ def _is_empty_or_missing(path: Path) -> bool:
         return True
 
 
-class AdbTv(AdbCleanupActions, AdbReadings):
+class AdbTv(AdbApps, AdbCleanupActions, AdbReadings):
     """Implementa `TvAdb` com o `adb` do PC."""
 
     def __init__(  # noqa: PLR0913 - todas são configuração independente
@@ -1043,47 +1030,6 @@ class AdbTv(AdbCleanupActions, AdbReadings):
 
     # --- operações ----------------------------------------------------------------------------
 
-    async def list_apps(self) -> list[LaunchableApp]:
-        async with self._lock:
-            await self._ensure_connected_locked()
-            return await self._launchable_locked()
-
-    async def launch_package(self, package: str, activity: str | None = None) -> None:
-        if not is_valid_package(package):
-            raise ValueError("nome de pacote inválido")
-        if activity is not None and not is_valid_activity(activity):
-            raise ValueError("nome de atividade inválido")
-        async with self._lock.urgent():
-            await self._ensure_connected_locked()
-            if activity is None:
-                for app in await self._launchable_locked():
-                    if app.package == package and is_valid_activity(app.activity):
-                        activity = app.activity
-                        break
-            if activity is not None:
-                component = quote_for_device_shell(f"{package}/{activity}")
-                started = await self._shell(f"am start -n {component}")
-                if am_start_succeeded(started.text):
-                    return
-                _log.info("`am start` não abriu o app; tentando o lançador padrão")
-            # Sem atividade conhecida (ou ela falhou): o lançador padrão do pacote.
-            monkey = await self._shell(
-                f"monkey -p {quote_for_device_shell(package)} -c {_LAUNCHER} 1"
-            )
-            if not monkey_succeeded(monkey.text):
-                raise AdbCommandFailed("a TV não conseguiu abrir o app")
-
-    async def open_settings(self, screen: str) -> None:
-        # Lista fechada: a ação do Android sai da tabela, nunca do texto recebido.
-        action = SETTINGS_ACTIONS.get(screen)
-        if action is None:
-            raise ValueError("tela de configurações desconhecida")
-        async with self._lock.urgent():
-            await self._ensure_connected_locked()
-            started = await self._shell(f"am start -a {action}")
-            if not am_start_succeeded(started.text):
-                raise AdbCommandFailed("a TV não conseguiu abrir a tela")
-
     async def input_text(self, text: str, *, before_send: Callable[[], None] | None = None) -> None:
         if len(text) > _MAX_TEXT_LENGTH:
             raise ValueError("texto longo demais para o ADB")
@@ -1151,21 +1097,6 @@ class AdbTv(AdbCleanupActions, AdbReadings):
 
     # --- APKs (para os ícones) ----------------------------------------------------------------
 
-    async def package_versions(self) -> dict[str, int]:
-        """`versionCode` de todos os pacotes numa só consulta curta (com a trava)."""
-        async with self._lock:
-            await self._ensure_connected_locked()
-            output = await self._shell("pm list packages --show-versioncode")
-        return parse_package_versions(output.text)
-
-    async def apk_paths(self, package: str) -> list[str]:
-        if not is_valid_package(package):
-            raise ValueError("nome de pacote inválido")
-        async with self._lock:
-            await self._ensure_connected_locked()
-            output = await self._shell(f"pm path {quote_for_device_shell(package)}")
-        return parse_package_paths(output.text)
-
     async def pull_apk(self, remote_path: str, local_path: Path) -> None:
         """Copia o APK **sem a trava**: o servidor do `adb` atende um `pull` junto com os `shell`.
 
@@ -1224,25 +1155,6 @@ class AdbTv(AdbCleanupActions, AdbReadings):
         return ShellResult(output.returncode == 0, output.text)
 
     # --- execução -----------------------------------------------------------------------------
-
-    async def _launchable_locked(self) -> list[LaunchableApp]:
-        for category in (_LEANBACK, _LAUNCHER):
-            output = await self._shell(
-                f"cmd package query-activities --brief -a android.intent.action.MAIN -c {category}"
-            )
-            apps = parse_launchable(output.text)
-            if apps:
-                return await self._mark_user_installed(apps)
-        return []
-
-    async def _mark_user_installed(self, apps: list[LaunchableApp]) -> list[LaunchableApp]:
-        """Marca os apps que o dono instalou. Sem a resposta, a lista segue sem a marca."""
-        try:
-            output = await self._shell("pm list packages -3")
-        except AdbTimeout:
-            return apps
-        user = parse_package_list(output.text)
-        return [replace(app, user_installed=app.package in user) for app in apps]
 
     async def _locked_shell(self, command: str) -> AdbOutput:
         async with self._lock:
