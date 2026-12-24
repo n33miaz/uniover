@@ -90,9 +90,9 @@ dependencies {
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     testImplementation 'org.robolectric:robolectric:4.18.1'
-    // The versions that Robolectric 4.16.1 asks for: SDK 34 (@Config of a test) and SDK 35 (robolectric.properties).
+    // The versions that Robolectric 4.18.1 asks for: SDK 34 (@Config of a test) and SDK 35 (robolectric.properties).
     robolectricSdk34 'org.robolectric:android-all-instrumented:14-robolectric-10818077-i7'
-    robolectricSdk35 'org.robolectric:android-all-instrumented:15-robolectric-13954326-i7'
+    robolectricSdk35 'org.robolectric:android-all-instrumented:15-robolectric-14663667-2-i7'
 }
 
 apply from: 'capacitor.build.gradle'
