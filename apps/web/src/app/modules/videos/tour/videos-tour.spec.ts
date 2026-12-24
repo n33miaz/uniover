@@ -104,8 +104,15 @@ describe('Videos tour', () => {
     expect(steps(root)).toEqual(['add', 'find']);
   });
 
-  it('waits for the notice about a link that has just been shared', async () => {
+  it('waits for the question and the notice about a shared link', async () => {
     const { harness, root } = await open({ url: '/videos?url=https://youtu.be/video123' });
+    expect(root.querySelector('.share-confirm')).not.toBeNull();
+    expect(ready(root)).toBeNull();
+    root.querySelector<HTMLButtonElement>('[data-action="save-share"]')!.click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(root.querySelector('.share-confirm')).toBeNull();
+    });
     expect(root.querySelector('.notice')).not.toBeNull();
     expect(ready(root)).toBeNull();
     await vi.waitFor(

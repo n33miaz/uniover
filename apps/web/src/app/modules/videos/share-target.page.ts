@@ -52,7 +52,7 @@ import { SHARE_WITHOUT_LINK, stashPendingPcText, stashPendingShare } from './pen
     } @else {
       <div class="share-landing" role="status" [attr.data-screen-ready]="'videos'">
         <div class="spinner" aria-hidden="true"></div>
-        <p i18n="@@videos.share.saving">Salvando link compartilhado…</p>
+        <p i18n="@@videos.share.saving">Abrindo link compartilhado…</p>
       </div>
     }
   `,

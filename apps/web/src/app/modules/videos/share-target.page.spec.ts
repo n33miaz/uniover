@@ -94,6 +94,25 @@ describe('ShareTargetPage', () => {
     });
   }
 
+  const saveButton = () =>
+    (harness.fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '[data-action="save-share"]',
+    );
+
+  /** Waits for the inbox to ask about the link, checks that nothing was saved yet and confirms. */
+  async function saveShare(): Promise<void> {
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(saveButton()).not.toBeNull();
+    });
+    expect(await TestBed.inject(VideoInboxService).list()).toEqual([]);
+    saveButton()!.click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(saveButton()).toBeNull();
+    });
+  }
+
   beforeEach(() => {
     fakeIdb = new FakeIDBFactory();
     authStatus = 'authenticated';
@@ -126,15 +145,16 @@ describe('ShareTargetPage', () => {
     expect(next).toBe(`/videos?share=${pending!.id}`);
     authStatus = 'authenticated';
     await router.navigateByUrl(next);
+    await saveShare();
     const service = TestBed.inject(VideoInboxService);
-    await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+    expect(await service.list()).toHaveLength(1);
     expect((await service.list())[0].canonical_url).toBe(
       'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     );
     expect(peekPendingShare()).toBeNull();
   });
 
-  it('captures share immediately and navigates to /videos when authenticated and authorized', async () => {
+  it('navigates to /videos and saves the share after the confirmation when authorized', async () => {
     authStatus = 'authenticated';
     accountRole = 'owner';
 
@@ -144,6 +164,7 @@ describe('ShareTargetPage', () => {
 
     const router = TestBed.inject(Router);
     expect(router.url).toBe('/videos');
+    await saveShare();
 
     const inboxService = TestBed.inject(VideoInboxService);
     const items = await inboxService.list();
@@ -242,8 +263,8 @@ describe('ShareTargetPage', () => {
     accountRole = 'guest';
     accountPermissions = ['module:tv'];
     await router.navigateByUrl(`/videos?share=${pending!.id}`);
-    const service = TestBed.inject(VideoInboxService);
-    await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+    await saveShare();
+    expect(await TestBed.inject(VideoInboxService).list()).toHaveLength(1);
     expect(peekPendingShare()).toBeNull();
   });
 
@@ -251,7 +272,7 @@ describe('ShareTargetPage', () => {
     ['permissions', 'test-account'],
     ['account', null],
   ])(
-    'saves a share interrupted by unknown %s on a later plain inbox visit',
+    'asks about a share interrupted by unknown %s on a later plain inbox visit',
     async (_, initialAccountId) => {
       accountRole = null;
       currentAccountId = initialAccountId;
@@ -262,9 +283,9 @@ describe('ShareTargetPage', () => {
       accountRole = 'owner';
       currentAccountId = 'test-account';
       await router.navigateByUrl('/videos');
-      const service = TestBed.inject(VideoInboxService);
-      await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
-      await vi.waitFor(() => expect(sessionStorage.length).toBe(0));
+      await saveShare();
+      expect(await TestBed.inject(VideoInboxService).list()).toHaveLength(1);
+      expect(sessionStorage.length).toBe(0);
       expect(peekPendingShare()).toBeNull();
     },
   );
@@ -294,8 +315,9 @@ describe('ShareTargetPage', () => {
 
     accountRole = 'owner';
     await TestBed.inject(Router).navigateByUrl('/videos');
+    await saveShare();
     const service = TestBed.inject(VideoInboxService);
-    await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+    expect(await service.list()).toHaveLength(1);
     expect((await service.list())[0].raw_text).toBe('https://youtu.be/mine');
     expect(peekPendingShare(other.id)).not.toBeNull();
   });
@@ -307,8 +329,9 @@ describe('ShareTargetPage', () => {
     await open('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fabc');
 
     expect(TestBed.inject(Router).url).toBe('/videos');
+    await saveShare();
     const db = TestBed.inject(VIDEO_INBOX_DB_FACTORY)('test-account');
-    await vi.waitFor(async () => expect(await db.items.count()).toBe(1));
+    expect(await db.items.count()).toBe(1);
     db.close();
     expect(peekPendingShare()).toBeNull();
   });
@@ -317,13 +340,15 @@ describe('ShareTargetPage', () => {
     accountRole = 'guest';
     accountPermissions = ['module:tv'];
     await open('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Ffirst');
+    await saveShare();
     const service = TestBed.inject(VideoInboxService);
-    await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+    expect(await service.list()).toHaveLength(1);
 
     currentAccountId = 'other-account';
     expect(await service.list()).toEqual([]);
     await harness.navigateByUrl('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fsecond');
-    await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+    await saveShare();
+    expect(await service.list()).toHaveLength(1);
     expect((await service.list())[0].raw_text).toBe('https://youtu.be/second');
 
     currentAccountId = 'test-account';
@@ -349,8 +374,7 @@ describe('ShareTargetPage', () => {
     await open(`/videos/compartilhar?text=${urlSafe}&title=${urlSafe}`);
 
     const pending = peekPendingShare();
-    // The authenticated flow processes (consumes) the pending share
-    // immediately, so it must be null after navigation completes.
+    // The cut text has no link, so there is nothing to keep.
     expect(pending).toBeNull();
     const { clampShareParam } = await import('./share-input-limits');
     const truncated = clampShareParam(oversized)!;
@@ -452,8 +476,8 @@ describe('ShareTargetPage', () => {
     it('takes a link shared while the question is open to Videos', async () => {
       await ask();
       await harness.navigateByUrl('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fabc');
-      const service = TestBed.inject(VideoInboxService);
-      await vi.waitFor(async () => expect(await service.list()).toHaveLength(1));
+      await saveShare();
+      expect(await TestBed.inject(VideoInboxService).list()).toHaveLength(1);
       expect(TestBed.inject(Router).url).toBe('/videos');
     });
 

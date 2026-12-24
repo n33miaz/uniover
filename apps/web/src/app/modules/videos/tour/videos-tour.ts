@@ -5,11 +5,11 @@ const EMPTY = `${INBOX}:has(.empty-title)`;
 
 /**
  * The tour of the video links. An empty box explains how links get in; one with links, what to do with them. It waits while
- * the links are read or imported, while the person writes, and for the notice about a link that has just been shared.
+ * the links are read or imported, while the person writes, and for the question and the notice about a shared link.
  */
 export const VIDEOS_TOUR: Tour = {
   id: 'videos',
-  ready: `${INBOX}:not(:has(.loading-state, .notice, .import-btn--busy, input:focus, textarea:focus))`,
+  ready: `${INBOX}:not(:has(.loading-state, .notice, .share-confirm, .import-btn--busy, input:focus, textarea:focus))`,
   steps: [
     {
       id: 'add',

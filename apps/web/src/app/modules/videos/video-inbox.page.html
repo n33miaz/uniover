@@ -5,6 +5,40 @@
     </div>
   }
 
+  @if (sharedLink(); as shared) {
+    <section class="share-confirm" aria-labelledby="share-heading">
+      <h2 id="share-heading" class="section-title" i18n="@@videos.inbox.share.title">
+        Salvar este link?
+      </h2>
+      <p class="share-link">{{ shared.url }}</p>
+      <p class="share-hint" i18n="@@videos.inbox.share.hint">
+        Ele veio de outro app e só entra na caixa se você salvar.
+      </p>
+      <div class="share-actions">
+        <button
+          type="button"
+          class="add-btn"
+          [attr.data-action]="'save-share'"
+          [disabled]="savingShare()"
+          (click)="confirmShare()"
+          i18n="@@videos.inbox.share.save"
+        >
+          Salvar link
+        </button>
+        <button
+          type="button"
+          class="btn-action"
+          [attr.data-action]="'cancel-share'"
+          [disabled]="savingShare()"
+          (click)="closeShare(shared)"
+          i18n="@@videos.inbox.share.cancel"
+        >
+          Cancelar
+        </button>
+      </div>
+    </section>
+  }
+
   <section class="add-section" aria-labelledby="add-heading">
     <h2 id="add-heading" class="section-title" i18n="@@videos.inbox.add.title">Adicionar link</h2>
     <form class="add-form" (submit)="$event.preventDefault(); addManual()">
