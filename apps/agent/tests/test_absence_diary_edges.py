@@ -126,9 +126,6 @@ def test_repeated_reconnects_report_once_per_outage_at_the_exact_threshold(
         assert len(diary.reasons) == count
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="Failed retries reset the outage start (#2084)"
-)
 def test_repeated_disconnects_preserve_the_start_of_the_outage(
     tmp_path: Path, clock: FakeClock
 ) -> None:
@@ -144,11 +141,6 @@ def test_repeated_disconnects_preserve_the_start_of_the_outage(
 
 
 @pytest.mark.parametrize("contents", ["nan", "inf"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="NaN and positive infinity mask a valid file date (#2084)",
-)
 def test_nonfinite_mark_uses_the_file_date(tmp_path: Path, clock: FakeClock, contents: str) -> None:
     path = tmp_path / "last-alive"
     path.write_text(contents, encoding="ascii")

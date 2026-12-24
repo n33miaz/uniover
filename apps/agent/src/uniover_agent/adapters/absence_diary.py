@@ -7,6 +7,7 @@ contrato novo); a linha entra no `agent.log`, que o dono já consulta pelo envio
 """
 
 import logging
+import math
 import os
 import sys
 from collections.abc import Callable
@@ -88,9 +89,13 @@ class AbsenceDiary:
         avança (o texto fica velho), e ler só o texto relataria uma ausência que não houve."""
         marks: list[float] = []
         try:
-            marks.append(float(self._path.read_text(encoding="ascii").strip()))
+            written = float(self._path.read_text(encoding="ascii").strip())
         except OSError, ValueError:
             pass
+        else:
+            # `float` aceita "nan" e "inf", que venceriam o `max` e esconderiam a ausência.
+            if math.isfinite(written):
+                marks.append(written)
         try:
             marks.append(self._path.stat().st_mtime)
         except OSError:
@@ -110,7 +115,9 @@ class AbsenceDiary:
                 return
 
     def disconnected(self) -> None:
-        self._lost_at = self._clock.monotonic()
+        # Cada tentativa de reconexão que falha passa por aqui: a queda conta desde a primeira.
+        if self._lost_at is None:
+            self._lost_at = self._clock.monotonic()
 
     def connected(self) -> None:
         if self._lost_at is None:
