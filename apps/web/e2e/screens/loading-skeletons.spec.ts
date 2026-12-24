@@ -324,23 +324,28 @@ test.describe('esqueleto de espera: Início', () => {
     page,
   }) => {
     await mockTvApi(context, identity);
-    // O guarda de entrada espera a sessão: a abertura demora mais que o limite em que o esqueleto cobre a tela.
-    identity.refreshDelayMs = 1500;
     await watchScreen(page);
+    // O guarda de entrada espera a sessão: a abertura demora mais que o limite em que o esqueleto cobre a tela.
+    const openSession = await hold(page, '**/api/v1/identity/auth/refresh');
     const release = await hold(page, '**/api/v1/tv/state');
     try {
       await page.goto('/');
-      await expect(
-        page.locator('#boot-skeleton, app-update-skeleton .bs-root').first(),
-      ).toBeVisible();
+      // São dois desenhos iguais: o estático do `index.html` e o do Angular, que entra por cima e o esconde. Passado o
+      // limite, só o do Angular pinta, e a tela continua coberta.
+      const boot = page.locator('#boot-skeleton, app-update-skeleton .bs-root');
+      await expect(page.locator('#boot-skeleton')).toHaveClass(/\bbs-covered\b/);
+      await expect(boot.filter({ visible: true })).toHaveCount(1);
+      await expect(page.locator('app-update-skeleton .bs-root')).toBeVisible();
+      openSession();
       // A seção de módulos já aparece na Início enquanto o topo ainda espera pelo agente.
       await expect(
         page.getByRole('heading', { name: 'Módulos', level: 2, exact: true }),
       ).toBeVisible();
-      await expect(page.locator('#boot-skeleton, app-update-skeleton .bs-root')).toHaveCount(0);
+      await expect(boot).toHaveCount(0);
       await expect.poll(async () => (await watched(page)).seen, { timeout: 10_000 }).toBe(true);
       await expect(page.locator('.hero .greeting-skeleton')).toBeVisible();
     } finally {
+      openSession();
       release();
     }
 
