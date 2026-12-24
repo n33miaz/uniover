@@ -13,6 +13,10 @@ public static class AuditEvents
     public const string PasswordRecoveryFailed = "password_recovery_failed";
     public const string TotpActivated = "totp_activated";
     public const string TotpDisabled = "totp_disabled";
+    public const string TotpRecoveryCodesRenewed = "totp_recovery_codes_renewed";
+
+    /// <summary>A change of an active authenticator was refused. The detail says which proof: <c>password</c> or <c>second-factor</c>.</summary>
+    public const string TotpChangeFailed = "totp_change_failed";
     public const string RefreshSucceeded = "refresh_succeeded";
     public const string RefreshReuseDetected = "refresh_reuse_detected";
 
@@ -84,6 +88,8 @@ public static class AuditEvents
         PasswordRecoveryFailed,
         TotpActivated,
         TotpDisabled,
+        TotpRecoveryCodesRenewed,
+        TotpChangeFailed,
         RefreshSucceeded,
         RefreshReuseDetected,
         RefreshRecovered,

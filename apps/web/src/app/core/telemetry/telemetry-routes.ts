@@ -162,6 +162,8 @@ export const API_ROUTES: readonly string[] = [
   'identity/me/preferences',
   'identity/me/totp',
   'identity/me/totp/confirm',
+  'identity/me/totp/disable',
+  'identity/me/totp/recovery-codes',
   'identity/me/totp/start',
   'identity/passkeys',
   'identity/passkeys/:id',

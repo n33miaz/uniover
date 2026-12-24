@@ -19,18 +19,20 @@ internal sealed record TotpStatusResponse(bool Available, bool Active, int Recov
 
 internal enum TotpEnrollmentStatus { Succeeded, Unauthenticated, InvalidPassword, Locked, StepUpRequired, AlreadyActive, InvalidCode, Unavailable }
 
-internal sealed class TotpEnrollmentHandler(
+internal sealed partial class TotpEnrollmentHandler(
     IdentityDbContext db, PasswordService passwords, FailedLoginCounter failures,
-    TotpKeyProvider key, LoginAuditWriter audit, TimeProvider time, IOptions<IdentityModuleOptions> options)
+    TotpKeyProvider key, SecondFactorVerifier secondFactor, LoginAuditWriter audit, TimeProvider time,
+    IOptions<IdentityModuleOptions> options)
 {
+    private const int RecoveryCodeCount = 10;
+
     public async Task<(TotpEnrollmentStatus Status, StartTotpResponse? Response)> StartAsync(
         Guid userId, Guid sessionId, string password, ClientInfo client, CancellationToken cancellationToken)
     {
         if (!key.Available) return (TotpEnrollmentStatus.Unavailable, null);
         var now = time.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({userId.ToString("N")}, 44))", cancellationToken);
+        await LockFactorAsync(userId, cancellationToken);
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
         if (user is null || user.IsBlocked || !await db.RefreshTokens.AnyAsync(
             t => t.UserId == userId && t.FamilyId == sessionId && t.RevokedAt == null, cancellationToken))
@@ -44,9 +46,7 @@ internal sealed class TotpEnrollmentHandler(
             await tx.CommitAsync(cancellationToken);
             return (TotpEnrollmentStatus.InvalidPassword, null);
         }
-        if (user.Role == AccountRoles.Owner && !await db.StepUpConfirmations.AnyAsync(
-            c => c.UserId == userId && c.SessionFamilyId == sessionId &&
-                c.Action == StepUpActions.FactorManage && c.ExpiresAt > now, cancellationToken))
+        if (await NeedsStepUpAsync(user, sessionId, now, cancellationToken))
             return (TotpEnrollmentStatus.StepUpRequired, null);
 
         var secret = TotpCodes.NewSecret();
@@ -67,8 +67,7 @@ internal sealed class TotpEnrollmentHandler(
         if (!key.Available) return (TotpEnrollmentStatus.Unavailable, null);
         var now = time.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({userId.ToString("N")}, 44))", cancellationToken);
+        await LockFactorAsync(userId, cancellationToken);
         if (!await db.RefreshTokens.AnyAsync(t => t.UserId == userId && t.FamilyId == sessionId &&
                 t.RevokedAt == null, cancellationToken))
             return (TotpEnrollmentStatus.Unauthenticated, null);
@@ -82,17 +81,37 @@ internal sealed class TotpEnrollmentHandler(
         if (step is null) return (TotpEnrollmentStatus.InvalidCode, null);
 
         factor.Activate(step.Value, now);
-        var plain = new List<string>(10);
-        for (var i = 0; i < 10; i++)
+        var plain = AddRecoveryCodes(userId, now);
+        audit.Add(userId, AuditEvents.TotpActivated, client);
+        await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+        return (TotpEnrollmentStatus.Succeeded, new ConfirmTotpResponse(plain));
+    }
+
+    /// <summary>One change of the authenticator of the account at a time, until the transaction ends.</summary>
+    private Task<int> LockFactorAsync(Guid userId, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({userId.ToString("N")}, 44))", cancellationToken);
+
+    /// <summary>The owner confirms with the passkey, in this session, before any change of the authenticator.</summary>
+    private async Task<bool> NeedsStepUpAsync(
+        User user, Guid sessionId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        user.Role == AccountRoles.Owner && !await db.StepUpConfirmations.AnyAsync(
+            c => c.UserId == user.Id && c.SessionFamilyId == sessionId &&
+                c.Action == StepUpActions.FactorManage && c.ExpiresAt > now, cancellationToken);
+
+    /// <summary>Adds a full set of recovery codes and returns the plain text, which only this answer carries.</summary>
+    private List<string> AddRecoveryCodes(Guid userId, DateTimeOffset now)
+    {
+        var plain = new List<string>(RecoveryCodeCount);
+        for (var i = 0; i < RecoveryCodeCount; i++)
         {
             var (value, hash) = RecoveryCodes.Generate();
             plain.Add(value);
             db.AccountRecoveryCodes.Add(AccountRecoveryCode.Create(userId, hash, now));
         }
-        audit.Add(userId, AuditEvents.TotpActivated, client);
-        await db.SaveChangesAsync(cancellationToken);
-        await tx.CommitAsync(cancellationToken);
-        return (TotpEnrollmentStatus.Succeeded, new ConfirmTotpResponse(plain));
+
+        return plain;
     }
 }
 
@@ -111,6 +130,7 @@ internal static class TotpEnrollmentEndpoint
             .RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
             .RequireRateLimiting(RateLimitPolicies.Login)
             .Produces<ConfirmTotpResponse>();
+        group.MapTotpManagement();
     }
 
     private static async Task<IResult> StatusAsync(
