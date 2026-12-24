@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Subject } from 'rxjs';
-import { PcAvailability, type PcStatus } from '../modules/pc-availability';
+import { PcAvailability } from '../modules/pc-availability';
 import { registerUnsavedWork } from '../pwa/unsaved-work';
 import { SessionState } from '../session/session-state';
 import { ClientTelemetry } from '../telemetry/client-telemetry';
@@ -14,6 +14,7 @@ import {
   type DirectOpenCause,
   type DirectOpenStage,
 } from './direct-failure';
+import { LinkCloser, OPEN_TIMEOUT_MS, createLink, opened, sendBye, type Link } from './direct-link';
 import {
   CHANNEL_LISTED_TYPES,
   MAX_ABS_SEQ,
@@ -32,6 +33,7 @@ import { PcReturn } from './pc-return';
 
 export { directOpenCauseOf, offerRefusalOf } from './direct-failure';
 export type { DirectOfferRefusal, DirectOpenCause, DirectOpenStage } from './direct-failure';
+export { BYE_FLUSH_MS, OPEN_TIMEOUT_MS } from './direct-link';
 export { PC_RTC_CAPABILITY, TV_RTC_CAPABILITY } from './direct-messages';
 export type {
   DirectAbsoluteTarget,
@@ -57,8 +59,6 @@ export const DIRECT_BACKOFF_MS: readonly number[] = [5_000, 15_000, 60_000];
  * {@link STABLE_MS} (um canal que para toda hora volta ao recuo de sempre, e cresce).
  */
 export const STALLED_FIRST_RETRY_MS = 1_500;
-/** Prazo para os dois canais abrirem e o agente aceitar o token (o agente fecha em 15 s). */
-export const OPEN_TIMEOUT_MS = 12_000;
 /** De quanto em quanto tempo o sinal de vida vai ao agente (e dá o RTT). */
 export const PING_MS = 1_000;
 /**
@@ -88,11 +88,6 @@ export const DIRECT_HIDDEN_GRACE_MS = 30_000;
 export const RENEW_RETRY_MS = 5_000;
 /** How long the new channel may take to serve once the one in use ended: past it, this is a drop like any other. */
 export const RENEW_SWAP_LIMIT_MS = 8_000;
-/**
- * Quanto o par fica aberto depois do `bye` (o aviso do motivo ao agente): fechar a conexão na mesma hora costuma levar a
- * mensagem junto, e o agente ficaria sem saber por que o canal caiu.
- */
-export const BYE_FLUSH_MS = 100;
 /** Prazo para o agente firmar a escala de relógio (dois sinais de vida): sem ela, nenhum comando é aceito. */
 export const CLOCK_TIMEOUT_MS = 4_000;
 /** Teto da espera de silêncio da nuvem antes de o canal assumir (um pedido lento da nuvem não pode adiar o canal sem fim). */
@@ -122,29 +117,6 @@ interface Pending {
    * comando de entrada pela nuvem fecharia o canal.
    */
   readonly retryByCloud: boolean;
-}
-
-interface Link {
-  readonly connection: RTCPeerConnection;
-  readonly pointer: RTCDataChannel;
-  readonly input: RTCDataChannel;
-  sessionId: string | null;
-  /** O que este canal pediu na oferta: quem passa a querer algo que ele não pediu o refaz (o que a API recusou não se repete). */
-  readonly requested: ReadonlySet<DirectScope>;
-  /** A TV que este canal pediu (`null`: a única que a conta vê). Trocar de TV refaz o canal: o agente é o da TV. */
-  readonly tvId: string | null;
-  /** O PC da pessoa em que o canal abriu, como a oferta respondeu (`null`: só a TV, ou uma API de antes). */
-  agentId: string | null;
-  /** O estado do PC que a tela tinha quando a oferta respondeu: é mais velho que ela, então não diz que o PC mudou. */
-  statusAtAnswer: PcStatus | null;
-  /** O `auth` já saiu no canal de entrada: o agente tem um canal a que o `bye` se refere (e nunca o recebe como primeira mensagem). */
-  authSent: boolean;
-  /** The v2 messages the agent listed in the `ready` of this channel, and the life it gave (seconds). */
-  types: ReadonlySet<string>;
-  life: number;
-  /** Rejects when this side lets the link go, so the opening does not wait for its deadlines. */
-  readonly dropped: Promise<never>;
-  readonly drop: () => void;
 }
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -269,8 +241,7 @@ export class DirectChannel {
   private cloudRtt = 0;
   private readonly lostListeners = new Set<() => void>();
   private cleanup: (() => void) | null = null;
-  /** Fechamentos que esperam o `bye` sair (ver {@link BYE_FLUSH_MS}): a destruição do serviço os executa na hora. */
-  private readonly delayedCloses = new Map<ReturnType<typeof setTimeout>, () => void>();
+  private readonly closer = new LinkCloser();
   private account = this.session.accountId();
   /** The close request of the last channel, so a change of PC can wait for it. */
   private closing: Promise<void> = Promise.resolve();
@@ -568,11 +539,7 @@ export class DirectChannel {
   private destroy(): void {
     this.owners.clear();
     this.release();
-    for (const [timer, close] of this.delayedCloses) {
-      clearTimeout(timer);
-      close();
-    }
-    this.delayedCloses.clear();
+    this.closer.flush();
   }
 
   /** Pede uma nova tentativa imediata (por exemplo, logo depois que este aparelho foi aprovado no PC). */
@@ -781,31 +748,11 @@ export class DirectChannel {
     let stage: DirectOpenStage = 'setup';
     try {
       const connection = factory();
-      const pointer = connection.createDataChannel('pointer', {
-        ordered: false,
-        maxRetransmits: 0,
-      });
-      const input = connection.createDataChannel('input', { ordered: true });
-      let drop: () => void = () => undefined;
-      const dropped = new Promise<never>((_, reject) => {
-        drop = () => reject(new Error('link dropped'));
-      });
-      dropped.catch(() => undefined);
-      link = {
+      link = createLink(
         connection,
-        pointer,
-        input,
-        sessionId: null,
-        requested: desired,
-        tvId: desired.has('tv') ? (this.tvTarget()?.tvId ?? null) : null,
-        agentId: null,
-        statusAtAnswer: null,
-        authSent: false,
-        types: new Set(),
-        life: 0,
-        dropped,
-        drop,
-      };
+        desired,
+        desired.has('tv') ? (this.tvTarget()?.tvId ?? null) : null,
+      );
       if (renewal) this.standby = link;
       else this.link = link;
       this.listen(link);
@@ -851,7 +798,7 @@ export class DirectChannel {
       stage = 'remote-answer';
       await connection.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
       stage = 'channels';
-      await Promise.race([this.opened(link), link.dropped]);
+      await Promise.race([opened(link), link.dropped]);
       if (!mine()) return;
       const ready = new Promise<void>((resolve) => {
         this.readyWaiter = resolve;
@@ -983,7 +930,7 @@ export class DirectChannel {
     this.stopServing();
     if (old === null) return;
     this.usage.flush({ ended: old.sessionId, keepalive: false });
-    this.discard(old, false, this.sendBye(old, 'renew'));
+    this.discard(old, false, sendBye(old, 'renew'));
   }
 
   private dropStandby(reason: string): void {
@@ -992,7 +939,7 @@ export class DirectChannel {
     this.endRenewal();
     if (standby === null) return;
     standby.drop();
-    this.discard(standby, false, standby.authSent && this.sendBye(standby, reason));
+    this.discard(standby, false, standby.authSent && sendBye(standby, reason));
   }
 
   private endRenewal(): void {
@@ -1000,21 +947,6 @@ export class DirectChannel {
     this.swapTimer = null;
     this.linkEnded = false;
     this.swapping.set(false);
-  }
-
-  private opened(link: Link): Promise<void> {
-    const channels = [link.pointer, link.input];
-    return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('canais não abriram')), OPEN_TIMEOUT_MS);
-      const check = () => {
-        if (channels.every((channel) => channel.readyState === 'open')) {
-          clearTimeout(timer);
-          resolve();
-        }
-      };
-      for (const channel of channels) channel.addEventListener('open', check);
-      check();
-    });
   }
 
   private listen(link: Link): void {
@@ -1264,7 +1196,7 @@ export class DirectChannel {
     // O uso do canal que ainda não foi contado à API sai agora, com a sessão que fecha.
     this.usage.flush({ ended: link.sessionId, keepalive: options.keepalive === true });
     // O agente rotula como "falha" o canal que o par fecha: o motivo daqui (`hidden`, `stopped`, `stalled`...) vai antes.
-    const said = link.authSent && options.peer !== true && this.sendBye(link, reason);
+    const said = link.authSent && options.peer !== true && sendBye(link, reason);
     this.discard(link, options.keepalive === true, said);
     if (options.unexpected === true && wasOpen) {
       for (const listener of [...this.lostListeners]) listener();
@@ -1301,44 +1233,8 @@ export class DirectChannel {
     this.pending.clear();
   }
 
-  /**
-   * Diz ao agente por que este lado fecha o canal (`{"k":"bye","r":motivo}`), só com o canal de entrada aberto. Melhor esforço:
-   * ao sair da página pode não chegar. Um agente anterior conta a mensagem como uma recusa qualquer e segue (o canal fecha
-   * logo depois), então não depende de capacidade. Leva só o motivo, nunca dado da pessoa nem tecla.
-   */
-  private sendBye(link: Link, reason: string): boolean {
-    if (link.input.readyState !== 'open') return false;
-    try {
-      link.input.send(JSON.stringify({ k: 'bye', r: reason }));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   private discard(link: Link, keepalive = false, said = false): void {
-    // Com o `bye` enviado, o canal do ponteiro e a conexão esperam um instante (o `bye` vai no canal de entrada, que fecha já: o
-    // agente leria o fim do ponteiro antes dele e daria o canal por caído); sem ele, tudo fecha na hora.
-    const closeRest = () => {
-      try {
-        link.pointer.close();
-        link.connection.close();
-      } catch {
-        // já estava fechado
-      }
-    };
-    try {
-      link.input.close();
-    } catch {
-      // já estava fechado
-    }
-    if (said) {
-      const timer = setTimeout(() => {
-        this.delayedCloses.delete(timer);
-        closeRest();
-      }, BYE_FLUSH_MS);
-      this.delayedCloses.set(timer, closeRest);
-    } else closeRest();
+    this.closer.close(link, said);
     if (link.sessionId !== null) {
       this.closing = this.signaling.close(link.sessionId, keepalive).catch(() => undefined);
       link.sessionId = null;
