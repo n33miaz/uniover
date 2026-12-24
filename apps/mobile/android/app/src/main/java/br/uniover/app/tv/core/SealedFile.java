@@ -6,6 +6,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import javax.crypto.AEADBadTagException;
 
@@ -38,9 +40,7 @@ public final class SealedFile {
         try {
             return vault.open(bytes.toByteArray());
         } catch (AEADBadTagException e) {
-            if (!file.renameTo(new File(file.getPath() + ".unreadable"))) {
-                throw new IOException("not set aside");
-            }
+            replace(file, new File(file.getPath() + ".unreadable"));
             return null;
         } catch (RuntimeException e) {
             // The Android Keystore also reports its failures this way.
@@ -54,8 +54,11 @@ public final class SealedFile {
             out.write(vault.seal(plain));
             out.getFD().sync();
         }
-        if (!next.renameTo(file)) {
-            throw new IOException("not replaced");
-        }
+        replace(next, file);
+    }
+
+    /** In one step, over an existing file too: {@link File#renameTo} refuses that on Windows. */
+    private static void replace(File from, File to) throws IOException {
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 }

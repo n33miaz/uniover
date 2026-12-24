@@ -78,6 +78,25 @@ public class SealedFileTest {
         assertArrayEquals(PLAIN, sealed.read());
     }
 
+    @Test
+    public void replacesAnExistingFile() throws Exception {
+        sealed.write(PLAIN);
+        byte[] later = "another list of TVs".getBytes(StandardCharsets.UTF_8);
+        sealed.write(later);
+        assertArrayEquals(later, sealed.read());
+        assertFalse(new File(folder.getRoot(), "sealed.new").exists());
+    }
+
+    @Test
+    public void setsAsideOverAnEarlierUnreadableFile() throws Exception {
+        byte[] damaged = { 1, 2, 3 };
+        Files.write(aside.toPath(), new byte[] { 9 });
+        Files.write(file.toPath(), damaged);
+        assertNull(sealed.read());
+        assertFalse(file.exists());
+        assertArrayEquals(damaged, Files.readAllBytes(aside.toPath()));
+    }
+
     private void setsAsideAFileCutTo(int length) throws Exception {
         sealed.write(PLAIN);
         byte[] cut = Arrays.copyOf(Files.readAllBytes(file.toPath()), length);
