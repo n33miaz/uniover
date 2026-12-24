@@ -145,10 +145,6 @@ class _HeaderRefused:
         self.closed = True
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defeito: se a escrita do cabeçalho falha, o arquivo aberto não é fechado (#2084)",
-)
 def test_a_refused_header_write_does_not_leak_the_open_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -558,10 +554,6 @@ def test_a_marker_that_cannot_be_written_does_not_undo_the_queued_event(tmp_path
     assert not record_startup_failure("cofre", "b", base=tmp_path, clock=lambda: 1001.0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defeito: se a troca do marcador falha, o arquivo .tmp fica para trás (#2084)",
-)
 def test_a_marker_swap_that_fails_leaves_no_temporary_file(tmp_path: Path) -> None:
     runtime = tmp_path / "runtime"
     (runtime / "startup-failure.cofre.txt").mkdir(parents=True)
@@ -725,11 +717,6 @@ def test_a_process_that_already_exited_is_not_alive() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="o truncamento é da chamada do Windows")
-@pytest.mark.xfail(
-    strict=True,
-    reason="defeito: no Windows um número acima de 32 bits é truncado e vira o de outro processo"
-    " (#2084)",
-)
 def test_a_process_number_beyond_32_bits_is_not_mistaken_for_a_live_one() -> None:
     assert process_alive(2**32 + os.getpid()) is False
 
@@ -806,11 +793,6 @@ def test_log_once_with_an_unwritable_marker_writes_the_line_each_time(tmp_path: 
     assert len(log_lines(tmp_path)) == 2
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="defeito: log_once não valida o motivo (record_startup_failure valida) e monta caminho"
-    " (#2084)",
-)
 def test_log_once_refuses_a_reason_that_would_build_a_path(tmp_path: Path) -> None:
     log_once("a/b", "x", base=tmp_path, clock=lambda: 1000.0)
 

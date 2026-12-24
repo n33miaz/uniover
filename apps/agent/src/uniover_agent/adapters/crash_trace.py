@@ -15,6 +15,7 @@ O supervisor do Windows deixou de jogar fora a saída dele: o que ele diz vai pa
 """
 
 import asyncio
+import contextlib
 import errno
 import faulthandler
 import logging
@@ -43,8 +44,13 @@ def _open_crash_file(logs: Path) -> TextIO | None:
         if path.exists() and path.stat().st_size > _CRASH_LIMIT_BYTES:
             path.replace(path.with_name(CRASH_FILE + ".1"))
         handle = path.open("a", encoding="utf-8", buffering=1)
+    except OSError:
+        return None
+    try:
         handle.write(f"--- execução iniciada {time.strftime('%Y-%m-%d %H:%M:%S')} ---\n")
     except OSError:
+        with contextlib.suppress(OSError):  # fechar descarrega o que sobrou e pode falhar de novo
+            handle.close()
         return None
     return handle
 
