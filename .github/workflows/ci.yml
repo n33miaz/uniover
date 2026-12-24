@@ -301,10 +301,14 @@ jobs:
       - name: Lint
         run: npm run lint
       # O Angular roda o Vitest sem isolamento entre arquivos (`--isolate` desligado, igual ao Karma): os arquivos de teste de um
-      # mesmo trabalhador dividem o estado do módulo. No executor de 2 núcleos o agrupamento muda a cada rodada e testes que
-      # passam sozinhos (e no notebook) falham em ordem diferente a cada vez. Com `--isolate` cada arquivo roda limpo.
+      # mesmo trabalhador dividem o estado do módulo. O agrupamento muda a cada rodada e testes que passam sozinhos (e no
+      # notebook) falham em ordem diferente a cada vez. Com `--isolate` cada arquivo roda limpo.
+      # Cada arquivo isolado carrega de novo o jsdom e o Angular: o cache de compilação do Node poupa recompilar esses
+      # módulos, sem dividir estado entre arquivos. O padrão do Vitest deixa um processador livre; aqui todos trabalham.
       - name: Testes unitários (isolados)
-        run: npm run test:ci
+        run: VITEST_MAX_WORKERS="$(nproc)" npm run test:ci
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
       - name: Testes do script de retenção dos arquivos com hash
         run: node --test scripts/retained-assets.test.mjs
       # O build aplica o orçamento do pacote inicial (angular.json: aviso a 500 kB, erro a 1 MB) e o dos estilos por componente.
@@ -314,7 +318,7 @@ jobs:
 
   # E2E de fumaça: um projeto só e só as telas críticas (.github/scripts/e2e-smoke.json: abertura e esqueletos, shell e
   # Início, entrada e renovação da sessão, atualização do shell, Treino e controle da TV). Roda o iphone-12 (WebKit), o
-  # aparelho do dono, onde o defeito aparece primeiro; custa mais por teste que o Chromium, mas são ~110 dos ~1440
+  # aparelho do dono, onde o defeito aparece primeiro; custa mais por teste que o Chromium, mas são ~120 dos ~4100
   # testes. O E2E completo nos dois projetos, em partes, é da rodada noturna (nightly.yml). O build de produção vem do
   # webServer do próprio Playwright. Fica de fora o PR de versão do release-please: ele só muda número de versão.
   e2e-smoke:
