@@ -47,9 +47,12 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
+import org.robolectric.annotation.RealObject;
+import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowLog;
 import org.robolectric.shadows.ShadowWebView;
+import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
 /** The page side is played by calls made straight to the plugin; the share sheet and the WebView are not real ones. */
 @RunWith(RobolectricTestRunner.class)
@@ -57,6 +60,7 @@ import org.robolectric.shadows.ShadowWebView;
     instrumentedPackages = "androidx.webkit",
     shadows = {
         UniOverPhoneTest.FakeFeature.class,
+        UniOverPhoneTest.AndroidPaths.class,
         UniOverTvTest.FakeWebViewCompat.class,
         MainActivityPasskeysTest.FakeServiceWorkers.class
     }
@@ -439,6 +443,32 @@ public class UniOverPhoneTest {
         @Implementation
         protected static boolean isFeatureSupported(String feature) {
             return WebViewFeature.WEB_MESSAGE_LISTENER.equals(feature) && originBound;
+        }
+    }
+
+    /** The provider expects the "/" of Android in a path, but files here have the separator of the computer. */
+    @Implements(className = AndroidPaths.PROVIDER)
+    public static class AndroidPaths {
+
+        static final String PROVIDER = "androidx.core.content.FileProvider$SimplePathStrategy";
+
+        @RealObject
+        private Object provider;
+
+        @Implementation
+        protected Uri getUriForFile(File file) {
+            Uri uri = Shadow.directlyOn(provider, PROVIDER, "getUriForFile", ClassParameter.from(File.class, file));
+            return Uri.parse(uri.toString().replace(Uri.encode(File.separator), "/"));
+        }
+
+        /** The check is still the one of the provider. */
+        @Implementation
+        protected boolean belongsToRoot(String file, String root) {
+            return Shadow.directlyOn(provider, PROVIDER, "belongsToRoot", path(file), path(root));
+        }
+
+        private static ClassParameter<String> path(String path) {
+            return ClassParameter.from(String.class, path.replace(File.separatorChar, '/'));
         }
     }
 }
