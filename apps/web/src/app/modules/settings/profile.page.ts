@@ -1,6 +1,5 @@
 import {
   Component,
-  afterRenderEffect,
   computed,
   inject,
   linkedSignal,
@@ -21,9 +20,7 @@ import {
   normalizeDisplayName,
 } from '../../core/auth/display-name';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
-import { DeviceData, ERASE_BY_DEFAULT } from '../../core/session/device-data';
 import { SessionState } from '../../core/session/session-state';
-import { closeDialog, leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
 import { SettingsGlyph } from './settings-glyph';
 import { SessionsSection } from './sessions-section';
 import { permissionLabels, roleLabel } from './settings-titles';
@@ -32,8 +29,7 @@ import { SettingsPageSkeleton } from './settings-page-skeleton';
 /**
  * Perfil: quem a pessoa é para o app. O nome pode ser trocado a qualquer hora (campo, "Salvar" e o resultado ali mesmo,
  * sem navegar); o e-mail é só leitura; o papel aparece como "Administrador" ou "Convidado" e, para o convidado, a lista do
- * que ele pode fazer, lida das permissões que a API devolveu. Aqui também está o estado da sessão e o "Sair", com a escolha de apagar o que este aparelho guarda da
- * conta; se isso perderia alterações ainda não enviadas, uma folha diz quantas antes.
+ * que ele pode fazer, lida das permissões que a API devolveu. Aqui também está o estado da sessão e o "Sair".
  *
  * Serve a todos os papéis e só usa a conta da própria pessoa (`/me`): nenhuma chamada a rota de administrador.
  */
@@ -46,11 +42,8 @@ import { SettingsPageSkeleton } from './settings-page-skeleton';
 export class ProfilePage {
   private readonly auth = inject(AuthService);
   private readonly session = inject(SessionState);
-  private readonly deviceData = inject(DeviceData);
 
   private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
-  private readonly leaveButton = viewChild<ElementRef<HTMLButtonElement>>('leaveButton');
-  private readonly lossSheet = viewChild<ElementRef<HTMLDialogElement>>('lossSheet');
 
   protected readonly user = this.session.user;
   protected readonly status = this.session.status;
@@ -72,13 +65,6 @@ export class ProfilePage {
   protected readonly touched = signal(false);
 
   protected readonly loggingOut = signal(false);
-  /** Apagar também os dados do aparelho: começa pelo papel da conta e a pessoa muda antes de sair. */
-  protected readonly erase = linkedSignal(() => {
-    const role = this.role();
-    return role !== null && ERASE_BY_DEFAULT[role];
-  });
-  /** O que a pessoa perderia ao apagar; enquanto há texto, a folha está aberta. */
-  protected readonly lossText = signal<string | null>(null);
 
   protected readonly counter = computed(() => displayNameCounterText(this.name()));
   protected readonly overLimit = computed(() => displayNameLength(this.name()) > MAX_DISPLAY_NAME);
@@ -87,12 +73,6 @@ export class ProfilePage {
   constructor() {
     // Nome mudado e ainda não salvo: a recarga automática de atualização espera, e o toque no aviso pergunta.
     registerUnsavedWork(() => this.dirty());
-    afterRenderEffect(() => {
-      const dialog = this.lossSheet()?.nativeElement;
-      if (!dialog || dialog.open) return;
-      dialog.showModal();
-      onDialogBackdropClick(dialog, () => this.stay());
-    });
   }
 
   protected readonly nameError = computed(() => {
@@ -161,48 +141,11 @@ export class ProfilePage {
   }
 
   protected async logout(): Promise<void> {
-    const accountId = this.session.accountId();
-    if (!this.erase() || accountId === null) return this.leave(false);
     this.loggingOut.set(true);
-    const unsent = await this.deviceData.unsentCount(accountId);
-    this.loggingOut.set(false);
-    if (unsent === 0) return this.leave(true);
-    this.lossText.set(lossTextOf(unsent));
-  }
-
-  protected async leave(eraseDeviceData: boolean): Promise<void> {
-    if (this.loggingOut()) return;
-    this.loggingOut.set(true);
-    this.closeSheet();
     try {
-      await this.auth.logout({ eraseDeviceData });
+      await this.auth.logout();
     } finally {
       this.loggingOut.set(false);
     }
   }
-
-  /** Desistiu de sair: a folha desce e o foco volta para o "Sair". */
-  protected stay(event?: Event): void {
-    event?.preventDefault(); // quem tira a folha do DOM é a página; evita o fechamento duplo do navegador
-    this.closeSheet(() => this.leaveButton()?.nativeElement.focus());
-  }
-
-  private closeSheet(then?: () => void): void {
-    const dialog = this.lossSheet()?.nativeElement;
-    if (!dialog) return;
-    leaveDialog(dialog, () => {
-      closeDialog(dialog);
-      this.lossText.set(null);
-      then?.();
-    });
-  }
-}
-
-function lossTextOf(unsent: number | null): string {
-  if (unsent === null) {
-    return $localize`:@@settings.profile.loss-unknown:Pode haver alterações que ainda não foram enviadas. Se você apagar, elas serão perdidas.`;
-  }
-  return unsent === 1
-    ? $localize`:@@settings.profile.loss-one:Há 1 alteração que ainda não foi enviada. Se você apagar, ela será perdida.`
-    : $localize`:@@settings.profile.loss-many:Há ${unsent}:count: alterações que ainda não foram enviadas. Se você apagar, elas serão perdidas.`;
 }

@@ -150,28 +150,7 @@
           <app-settings-glyph [name]="status() === 'pending' ? 'clock' : 'checkCircle'" />
           <span>{{ sessionText() }}</span>
         </p>
-        <div class="erase">
-          <label class="erase-choice" for="erase-device-data">
-            <span i18n="@@settings.profile.erase"
-              >Apagar também os dados guardados neste aparelho</span
-            >
-            <input
-              id="erase-device-data"
-              type="checkbox"
-              role="switch"
-              class="ui-switch"
-              aria-describedby="erase-hint"
-              [disabled]="loggingOut()"
-              [checked]="erase()"
-              (change)="erase.set($any($event.target).checked)"
-            />
-          </label>
-          <p id="erase-hint" class="hint" i18n="@@settings.profile.erase-hint">
-            Fotos de progresso, avaliações físicas e vídeos salvos existem só aqui.
-          </p>
-        </div>
         <button
-          #leaveButton
           type="button"
           class="secondary ui-btn block"
           [disabled]="loggingOut()"
@@ -186,31 +165,4 @@
       <app-sessions-section class="ui-rise" />
     }
   </div>
-}
-
-@if (lossText(); as text) {
-  <dialog
-    #lossSheet
-    class="sheet ui-dialog"
-    aria-labelledby="loss-title"
-    aria-describedby="loss-text"
-    (cancel)="stay($event)"
-  >
-    <span class="grabber" aria-hidden="true"></span>
-    <h2 id="loss-title" tabindex="-1" autofocus i18n="@@settings.profile.loss-title">
-      Apagar Alterações Não Enviadas?
-    </h2>
-    <p id="loss-text">{{ text }}</p>
-    <div class="loss-actions">
-      <button type="button" class="danger ui-btn block" (click)="leave(true)">
-        <span i18n="@@settings.profile.loss-erase">Apagar e Sair</span>
-      </button>
-      <button type="button" class="secondary ui-btn block" (click)="leave(false)">
-        <span i18n="@@settings.profile.loss-keep">Sair sem Apagar</span>
-      </button>
-      <button type="button" class="secondary ui-btn block" (click)="stay()">
-        <span i18n="@@settings.profile.loss-cancel">Cancelar</span>
-      </button>
-    </div>
-  </dialog>
 }
