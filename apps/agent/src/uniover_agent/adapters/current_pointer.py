@@ -204,19 +204,28 @@ def previous_app(base: Path) -> Path:
     return pointer.previous.app if pointer.previous is not None else base / "app.previous"
 
 
-def _refuse_linked_runtime(path: Path) -> None:
-    """`OSError` when the `runtime` folder of `path` is a link; the installation folder may be one,
-    as when it was moved to another disk."""
-    linked = linked_level(path.parent, path.parent)
+def refuse_link(folder: Path, skipped: str) -> None:
+    """`OSError` when `folder`, a direct child of the installation folder, is a link; the
+    installation folder may be one, as when it was moved to another disk. `skipped` says in the
+    log what was not done."""
+    linked = linked_level(folder, folder)
     if linked is not None:
-        _log.warning("não gravei %s: a pasta %s é um link", path.name, linked)
+        _log.warning("%s: a pasta %s é um link", skipped, linked)
         raise OSError(f"folder is a link: {linked}")
+
+
+def remove_tree(base: Path, folder: Path) -> None:
+    """Removes what it can of `folder`, in `base` or in a direct child of it; `OSError`, with
+    nothing removed, when that child is a link."""
+    if folder.parent != base:
+        refuse_link(folder.parent, f"não apaguei {folder.name}")
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def write(base: Path, pointer: Pointer) -> None:
     """Grava o ponteiro de uma vez (arquivo temporário e `os.replace`: nunca meio arquivo)."""
     path = pointer_path(base)
-    _refuse_linked_runtime(path)
+    refuse_link(path.parent, f"não gravei {path.name}")
     body: dict[str, Any] = {"v": 1, "current": _slot_json(base, pointer.current)}
     if pointer.previous is not None:
         body["previous"] = _slot_json(base, pointer.previous)
@@ -299,7 +308,7 @@ def prepared_path(base: Path) -> Path:
 def write_prepared(base: Path, sha: str) -> None:
     """Marca `sha` como preparada: o supervisor troca para ela assim que puder."""
     path = prepared_path(base)
-    _refuse_linked_runtime(path)
+    refuse_link(path.parent, f"não gravei {path.name}")
     slot = Slot(sha, staged_app(base, sha), staged_venv(base, sha))
     replace_text(path, json.dumps(_slot_json(base, slot), sort_keys=True))
 

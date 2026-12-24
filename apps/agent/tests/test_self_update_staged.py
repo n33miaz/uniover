@@ -20,6 +20,8 @@ from uniover_agent.adapters.self_update import (
 )
 from uniover_agent.adapters.update_basics import UpdateResult, read_version
 
+from .test_current_pointer import link_folder
+
 OLD = "a" * 40
 NEW = "b" * 40
 NEXT = "c" * 40
@@ -335,3 +337,55 @@ def test_a_version_that_got_blocked_or_deferred_stops_waiting_for_the_switch(pc:
     (runtime / ".deferred-versions").write_text(f"{NEW}|{int(time.time())}\n", encoding="ascii")
     assert pc.prepare(NEW).outcome == "deferred"
     assert pointer.read_prepared(pc.base) is None
+
+
+# ---- links ----
+
+
+def outside_folder(pc: Pc, linked: str) -> list[Path]:
+    """Turns `linked` into a link to a folder outside the installation; returns the files there."""
+    inside, outside = pc.base / linked, pc.base.parent / "outside"
+    if inside.exists():
+        inside.rename(outside)
+    kept = [outside / name / "keep.txt" for name in (NEW, f"venv-{NEW}")]
+    for file in kept:
+        file.parent.mkdir(parents=True)
+        file.write_text("keep", encoding="utf-8")
+    link_folder(inside, outside)
+    return kept
+
+
+@pytest.mark.parametrize("linked", ["app.staging", "runtime"])
+def test_an_update_never_removes_anything_behind_a_linked_folder(pc: Pc, linked: str) -> None:
+    kept = outside_folder(pc, linked)
+
+    result = pc.prepare(NEW)
+
+    assert [file.is_file() for file in kept] == [True, True]
+    assert (result.outcome, result.updated) == ("failed", False)
+    assert pc.downloads == []
+    assert pc.installed() == OLD
+
+
+@pytest.mark.parametrize("linked", ["app.staging", "runtime"])
+def test_a_folder_linked_during_the_download_is_left_alone(pc: Pc, linked: str) -> None:
+    kept: list[Path] = []
+
+    def download(sha: str, destination: Path) -> None:
+        make_zip(destination, sha)
+        kept.extend(outside_folder(pc, linked))
+
+    assert pc.prepare(NEW, download=download).outcome == "failed"
+    assert [file.is_file() for file in kept] == [True, True]
+
+
+def test_an_installation_that_is_itself_a_link_still_updates(pc: Pc) -> None:
+    moved = pc.base.parent / "moved"
+    pc.base.rename(moved)
+    link_folder(pc.base, moved)
+    leftover = moved / "app.staging" / NEW / "leftover.txt"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text("old", encoding="utf-8")
+
+    assert pc.prepare(NEW).outcome == "prepared"
+    assert not leftover.exists()
