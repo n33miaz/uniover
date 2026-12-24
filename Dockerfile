@@ -8,13 +8,19 @@ COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 COPY apps/web/ ./
 RUN npm run build
-# O instalador guiado sai do próprio site (/conectar/uniover.exe): o anexo do release fixado em instalador.json, conferido
-# pelo SHA-256 dele; qualquer diferença para o build. Fica fora do dist (não entra no precache nem no web-assets).
-RUN node scripts/fetch-installer.mjs public/conectar/instalador.json /installer
-# O commit (build arg do Render) entra só daqui em diante: o build do Angular e o instalador seguem no cache; o que se refaz
+# O commit (build arg do Render) entra só daqui em diante: o build do Angular segue no cache; o que se refaz
 # é o carimbo no index.html e o sw.js, cuja revisão das páginas vem dele. Uma tag anterior ao script (web-assets.yml) passa direto.
 ARG RENDER_GIT_COMMIT
 RUN if [ -n "$RENDER_GIT_COMMIT" ] && [ -f scripts/stamp-commit.mjs ]; then node scripts/stamp-commit.mjs && node scripts/build-sw.mjs; fi
+
+# --- Etapa 1a: o que o site oferece para baixar ---
+# O instalador guiado do PC (/conectar/uniover.exe) e o app do Android (/instalar/uniover.apk) saem do próprio site: os
+# anexos dos releases fixados em instalador.json e app.json, conferidos pelo SHA-256; qualquer diferença para o build. Ficam
+# fora do dist (não entram no precache nem no web-assets), e a etapa só se refaz quando um destes três arquivos muda.
+FROM node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS downloads
+WORKDIR /work
+COPY apps/web/scripts/fetch-installer.mjs apps/web/public/conectar/instalador.json apps/web/public/instalar/app.json ./
+RUN node fetch-installer.mjs /downloads instalador.json app.json
 
 # --- Etapa 1b: os arquivos com hash das últimas versões ---
 # Uma página aberta (ou um aparelho sem service worker ativo) ainda pede os pedaços de código da versão que carregou; sem eles
@@ -71,7 +77,7 @@ COPY --from=api /out ./
 # precache são só os da versão atual: os retidos servem a quem ainda carrega uma casca antiga, não entram no precache.
 COPY --from=retained /retained ./wwwroot
 COPY --from=web /src/apps/web/dist/web/browser ./wwwroot
-COPY --from=web /installer/ ./wwwroot/conectar/
+COPY --from=downloads /downloads ./wwwroot
 ENV PORT=10000
 EXPOSE 10000
 USER $APP_UID

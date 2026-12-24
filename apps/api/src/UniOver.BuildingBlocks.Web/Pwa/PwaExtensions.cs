@@ -143,7 +143,7 @@ internal sealed partial class PwaIndexRenderer(IWebHostEnvironment environment, 
 /// (<c>immutable</c>). Os arquivos de nome fixo que decidem qual versão a pessoa roda (service worker, manifestos e o
 /// esqueleto de abertura) precisam ser conferidos a cada uso: <c>no-cache</c> não proíbe guardar, obriga a revalidar
 /// (ETag, resposta 304 sem corpo), e é o que deixa a atualização do service worker chegar logo depois de um deploy.
-/// Os demais arquivos (ícones, artes, o conector do PC) ficam sem cabeçalho, como antes.
+/// Os demais arquivos (ícones, artes, os instaladores) ficam sem cabeçalho, como antes.
 /// </summary>
 internal static partial class PwaCachePolicy
 {
@@ -190,7 +190,9 @@ public static class PwaExtensions
 
     /// <summary>
     /// Arquivos estáticos do PWA, exceto o <c>index.html</c>, que só sai pelo endpoint de fallback. O conector do PC
-    /// (<c>/conectar/*.cmd</c>) e o instalador (<c>/conectar/uniover.exe</c>) têm tipo que o servidor não conhece e daria 404: sai como download.
+    /// (<c>/conectar/*.cmd</c>), o instalador (<c>/conectar/uniover.exe</c>) e o app do Android (<c>/instalar/uniover.apk</c>)
+    /// têm tipo que o servidor não conhece e daria 404: saem como download. O do Android leva o nome no cabeçalho, porque com o
+    /// tipo próprio dele nem todo navegador tira o nome do endereço.
     /// </summary>
     public static IApplicationBuilder UseUniOverStaticFiles(this WebApplication app)
     {
@@ -198,6 +200,7 @@ public static class PwaExtensions
         var types = new FileExtensionContentTypeProvider();
         types.Mappings[".cmd"] = "application/octet-stream";
         types.Mappings[".exe"] = "application/octet-stream";
+        types.Mappings[".apk"] = "application/vnd.android.package-archive";
         return app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new IndexHidingFileProvider(app.Environment.WebRootFileProvider),
@@ -207,6 +210,11 @@ public static class PwaExtensions
                 if (PwaCachePolicy.For(context.Context.Request.Path) is { } cacheControl)
                 {
                     context.Context.Response.Headers.CacheControl = cacheControl;
+                }
+
+                if (context.File.Name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Context.Response.Headers.ContentDisposition = "attachment; filename=\"uniover.apk\"";
                 }
             },
         });
