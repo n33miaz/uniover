@@ -33,7 +33,7 @@ const choice = (page: Page) =>
   page.getByRole('switch', { name: 'Apagar também os dados guardados neste aparelho' });
 const leaveButton = (page: Page) => page.getByRole('button', { name: 'Sair', exact: true });
 const lossSheet = (page: Page) =>
-  page.getByRole('dialog', { name: 'Apagar Alterações Não Enviadas?' });
+  page.getByRole('dialog', { name: 'Apagar o Que Só Existe Aqui?' });
 
 async function signIn(page: Page, who: { email: string; password: string }) {
   await expect(page).toHaveURL(/\/entrar/);
@@ -64,6 +64,28 @@ async function saveMeasure(page: Page, account: string) {
   await sheet.getByRole('button', { name: 'Salvar Medidas' }).click();
   await expect(sheet).toBeHidden();
   await expect.poll(() => countRows(page, 'bodyEntries', account)).toBeGreaterThan(0);
+}
+
+/** Guarda uma foto de progresso pela tela do Corpo; ela nunca vai para o servidor. */
+async function savePhoto(page: Page, account: string) {
+  await goInApp(page, '/treino/corpo');
+  const intro = page.getByRole('button', { name: 'Entendi' });
+  const tab = page.getByRole('button', { name: 'Fotos' });
+  await expect(intro.or(tab).first()).toBeVisible();
+  if (await intro.isVisible()) await intro.click();
+  await tab.click();
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 2;
+    canvas.getContext('2d')!.fillRect(0, 0, 2, 2);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('app-body-photo-panel input[type="file"]').setInputFiles({
+    name: 'progresso.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(image, 'base64'),
+  });
+  await expect.poll(() => countRows(page, 'photos', account)).toBe(1);
 }
 
 async function openProfile(page: Page) {
@@ -153,7 +175,7 @@ test('unsent changes are announced first: cancel, then leave without erasing', a
   const before = await stored(page, GUEST_ID);
   await leaveButton(page).click();
   await expect(lossSheet(page)).toContainText(
-    'Há 1 alteração que ainda não foi enviada. Se você apagar, ela será perdida.',
+    'Só neste aparelho: 1 alteração não enviada. Se você apagar, não dá para recuperar.',
   );
   await lossSheet(page).getByRole('button', { name: 'Cancelar' }).click();
   await expect(lossSheet(page)).toHaveCount(0);
@@ -166,6 +188,31 @@ test('unsent changes are announced first: cancel, then leave without erasing', a
   expect((await stored(page, GUEST_ID)).databases).toEqual(before.databases);
   expect(await queued(page, GUEST_ID)).toBe(1);
   expect(await mark(page)).toBeNull();
+});
+
+test('a photo that exists only here is announced first: leaving keeps it, erasing removes it', async ({
+  page,
+}) => {
+  await page.goto('/entrar');
+  await signIn(page, GUEST);
+  await savePhoto(page, GUEST_ID);
+  await openProfile(page);
+  await expect(choice(page)).toBeChecked();
+  await leaveButton(page).click();
+  await expect(lossSheet(page)).toContainText('Só neste aparelho: 1 foto.');
+  const keep = lossSheet(page).getByRole('button', { name: 'Sair sem Apagar' });
+  await expect(keep).toBeFocused();
+  await keep.click();
+  await expect(page).toHaveURL(/\/entrar$/);
+  expect(await countRows(page, 'photos', GUEST_ID)).toBe(1);
+  expect(await mark(page)).toBeNull();
+
+  await signIn(page, GUEST);
+  await openProfile(page);
+  await leaveButton(page).click();
+  await lossSheet(page).getByRole('button', { name: 'Apagar e Sair' }).click();
+  await expect(page).toHaveURL(/\/entrar$/);
+  await expect.poll(() => stored(page, GUEST_ID)).toEqual(NOTHING);
 });
 
 test('without a connection it still erases, and the next account opens normally', async ({

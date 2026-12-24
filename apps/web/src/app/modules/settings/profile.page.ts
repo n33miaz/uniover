@@ -21,7 +21,7 @@ import {
   normalizeDisplayName,
 } from '../../core/auth/display-name';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
-import { DeviceData, ERASE_BY_DEFAULT } from '../../core/session/device-data';
+import { DeviceData, ERASE_BY_DEFAULT, type LossCounts } from '../../core/session/device-data';
 import { SessionState } from '../../core/session/session-state';
 import { closeDialog, leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
 import { SettingsGlyph } from './settings-glyph';
@@ -33,7 +33,7 @@ import { SettingsPageSkeleton } from './settings-page-skeleton';
  * Perfil: quem a pessoa é para o app. O nome pode ser trocado a qualquer hora (campo, "Salvar" e o resultado ali mesmo,
  * sem navegar); o e-mail é só leitura; o papel aparece como "Administrador" ou "Convidado" e, para o convidado, a lista do
  * que ele pode fazer, lida das permissões que a API devolveu. Aqui também está o estado da sessão e o "Sair", com a escolha de apagar o que este aparelho guarda da
- * conta; se isso perderia alterações ainda não enviadas, uma folha diz quantas antes.
+ * conta; se isso perderia algo que só existe aqui (fotos, avaliações, vídeos ou alterações não enviadas), uma folha diz o quê antes.
  *
  * Serve a todos os papéis e só usa a conta da própria pessoa (`/me`): nenhuma chamada a rota de administrador.
  */
@@ -164,10 +164,10 @@ export class ProfilePage {
     const accountId = this.session.accountId();
     if (!this.erase() || accountId === null) return this.leave(false);
     this.loggingOut.set(true);
-    const unsent = await this.deviceData.unsentCount(accountId);
+    const losses = await this.deviceData.lossCounts(accountId);
     this.loggingOut.set(false);
-    if (unsent === 0) return this.leave(true);
-    this.lossText.set(lossTextOf(unsent));
+    if (losses && Object.values(losses).every((count) => count === 0)) return this.leave(true);
+    this.lossText.set(lossTextOf(losses));
   }
 
   protected async leave(eraseDeviceData: boolean): Promise<void> {
@@ -198,11 +198,28 @@ export class ProfilePage {
   }
 }
 
-function lossTextOf(unsent: number | null): string {
-  if (unsent === null) {
-    return $localize`:@@settings.profile.loss-unknown:Pode haver alterações que ainda não foram enviadas. Se você apagar, elas serão perdidas.`;
+function lossTextOf(losses: LossCounts | null): string {
+  if (losses === null) {
+    return $localize`:@@settings.profile.loss-unknown:Não deu para conferir o que existe só neste aparelho. Pode haver fotos, avaliações, vídeos salvos ou alterações não enviadas. Se você apagar, não dá para recuperar.`;
   }
-  return unsent === 1
-    ? $localize`:@@settings.profile.loss-one:Há 1 alteração que ainda não foi enviada. Se você apagar, ela será perdida.`
-    : $localize`:@@settings.profile.loss-many:Há ${unsent}:count: alterações que ainda não foram enviadas. Se você apagar, elas serão perdidas.`;
+  const { photos, assessments, videos, unsent } = losses;
+  const parts = [
+    photos === 1
+      ? $localize`:@@settings.profile.loss-photos-one:1 foto`
+      : photos > 1 && $localize`:@@settings.profile.loss-photos-many:${photos}:count: fotos`,
+    assessments === 1
+      ? $localize`:@@settings.profile.loss-assessments-one:1 avaliação`
+      : assessments > 1 &&
+        $localize`:@@settings.profile.loss-assessments-many:${assessments}:count: avaliações`,
+    videos === 1
+      ? $localize`:@@settings.profile.loss-videos-one:1 vídeo salvo`
+      : videos > 1 &&
+        $localize`:@@settings.profile.loss-videos-many:${videos}:count: vídeos salvos`,
+    unsent === 1
+      ? $localize`:@@settings.profile.loss-unsent-one:1 alteração não enviada`
+      : unsent > 1 &&
+        $localize`:@@settings.profile.loss-unsent-many:${unsent}:count: alterações não enviadas`,
+  ].filter((part) => part !== false);
+  const list = new Intl.ListFormat('pt-BR').format(parts);
+  return $localize`:@@settings.profile.loss-text:Só neste aparelho: ${list}:list:. Se você apagar, não dá para recuperar.`;
 }

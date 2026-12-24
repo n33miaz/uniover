@@ -4,11 +4,19 @@ import { THEME_PREFERENCE_KEY } from './appearance.service';
 import { DB_CLOSE_GRACE_MS } from './db-close';
 import { AccountRole, SessionState } from './session-state';
 
+/** O que existe só neste aparelho, sem cópia no servidor. */
+type OnlyHereKind = 'photos' | 'assessments' | 'videos';
+
+/** Quanto se perderia ao apagar, por tipo. */
+export type LossCounts = Readonly<Record<OnlyHereKind | 'unsent', number>>;
+
 interface AccountDatabase {
   /** O nome sem a conta: o banco de uma conta é `<base>-<id>` (ver `accountDatabaseName`). */
   readonly base: string;
   /** A tabela em que cada linha é uma alteração que o servidor ainda não recebeu, nos bancos que têm fila de envio. */
   readonly unsentTable?: string;
+  /** As tabelas que nunca vão para o servidor. As imagens de uma avaliação saem com ela e não contam à parte. */
+  readonly onlyHere?: Readonly<Partial<Record<OnlyHereKind, string>>>;
 }
 
 /**
@@ -17,9 +25,12 @@ interface AccountDatabase {
  */
 export const ACCOUNT_DATABASES: readonly AccountDatabase[] = [
   { base: 'uniover-offline', unsentTable: 'outbox' },
-  { base: 'uniover-training' },
+  {
+    base: 'uniover-training',
+    onlyHere: { photos: 'photos', assessments: 'physicalAssessments' },
+  },
   { base: 'uniover-shopping', unsentTable: 'operations' },
-  { base: 'uniover-videos' },
+  { base: 'uniover-videos', onlyHere: { videos: 'items' } },
 ];
 
 /** Como a escolha "apagar os dados deste aparelho" começa em cada papel. */
@@ -68,25 +79,39 @@ export class DeviceData {
     inject(DestroyRef).onDestroy(() => this.timers.forEach((timer) => clearTimeout(timer)));
   }
 
-  /** Quantas alterações da conta o servidor ainda não recebeu; `null` se não deu para ler. */
-  async unsentCount(accountId: string): Promise<number | null> {
+  /**
+   * O que se perderia ao apagar: as alterações que o servidor ainda não recebeu e o que nunca vai para ele. `null` se algum
+   * banco não deu para ler: pode haver dados.
+   */
+  async lossCounts(accountId: string): Promise<LossCounts | null> {
+    const total = { photos: 0, assessments: 0, videos: 0, unsent: 0 };
     try {
       const { default: Dexie } = await import('dexie');
-      const counts = ACCOUNT_DATABASES.map(async ({ base, unsentTable }) => {
-        if (unsentTable === undefined) return 0;
+      const reads = ACCOUNT_DATABASES.map(async ({ base, unsentTable, onlyHere = {} }) => {
         // Sem esquema declarado: lê o banco como ele está e não cria o que não existe.
         const db = new Dexie(`${base}-${accountId}`);
         try {
           await db.open();
-          return await db.table(unsentTable).count();
+          if (unsentTable !== undefined) {
+            const unsent = await db.table(unsentTable).count();
+            total.unsent += unsent;
+          }
+          for (const [kind, table] of Object.entries(onlyHere) as [OnlyHereKind, string][]) {
+            // Banco de uma versão anterior à tabela: não há nada dela para perder.
+            if (!db.tables.some(({ name }) => name === table)) continue;
+            total[kind] = await db
+              .table<{ hidden?: boolean }>(table)
+              .filter((row) => row.hidden !== true) // foto que a pessoa já apagou (ver `LocalPhoto`)
+              .count();
+          }
         } catch (error) {
-          if (error instanceof Error && error.name === 'NoSuchDatabaseError') return 0;
-          throw error;
+          if (!(error instanceof Error && error.name === 'NoSuchDatabaseError')) throw error;
         } finally {
           db.close();
         }
       });
-      return (await Promise.all(counts)).reduce((sum, count) => sum + count, 0);
+      await Promise.all(reads);
+      return total;
     } catch {
       return null;
     }

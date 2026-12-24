@@ -60,6 +60,8 @@ por escolha, ou por padrão para o convidado**, quando a pessoa toca em "Sair". 
   `localStorage` com esse id. Um banco novo por conta entra no registro de `core/session/device-data.ts`; um teste cobra.
 - Ficam de fora: dados de outras contas, bancos antigos sem conta no nome, tema e arquivos do app.
 - Só o "Sair" apaga. Sessão vencida, revogada ou pausada nunca apaga nada.
-- Alterações ainda não enviadas são contadas e avisadas antes; a pessoa pode cancelar ou sair sem apagar.
+- O que só existe no aparelho (fotos de progresso, avaliações físicas, vídeos salvos e alterações ainda não enviadas) é
+  contado e avisado antes; a pessoa pode sair sem apagar, que é a opção em destaque, ou cancelar. Contagem que não dá para
+  ler também avisa. Uma tabela nova sem cópia no servidor entra no mesmo registro.
 - Funciona sem rede. Se outra aba segura um banco, a saída termina assim mesmo e o nome dele fica anotado para a próxima
   abertura do app. Entrar de novo na mesma conta cancela essa anotação.

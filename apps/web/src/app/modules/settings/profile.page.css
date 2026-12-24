@@ -228,11 +228,15 @@
 
 #loss-title {
   margin: 0 0 var(--space-2);
-  outline: none;
 }
 
 #loss-text {
   margin: 0;
+}
+
+/* O destaque é de sair sem apagar; apagar só avisa pela cor do texto. */
+.loss-erase {
+  color: var(--a-bad-ink);
 }
 
 .loss-actions {

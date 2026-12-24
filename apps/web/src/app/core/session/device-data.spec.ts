@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import Dexie from 'dexie';
 import 'fake-indexeddb/auto';
 import { pcPrefsStorageKey } from '../../modules/pc/data/pc-prefs';
+import { RESOURCE_NAMES } from '../../modules/training/data/sync/resource-names';
 import { ShoppingDb, shoppingDbName } from '../../modules/shopping/shopping-db';
 import { TrainingDb, trainingDbName } from '../../modules/training/data/training-db';
 import { swapsKey } from '../../modules/training/today/swap-store';
@@ -114,6 +115,20 @@ describe('DeviceData', () => {
         'uniover-shopping',
       ]);
       for (const item of counted) expect(tables.get(item.base)).toContain(item.unsentTable);
+    });
+
+    it('lists every training and video table that has no copy on the server', () => {
+      const onlyHere = (base: string) =>
+        Object.values(ACCOUNT_DATABASES.find((item) => item.base === base)?.onlyHere ?? {});
+      const synced = [...Object.values(RESOURCE_NAMES), 'foods', 'meals'];
+      // Bookkeeping, a retired queue, and the images that live and die with their assessment.
+      const notCounted = ['meta', 'syncState', 'photoSync', 'assessmentDocuments'];
+      expect([...onlyHere('uniover-training'), ...synced, ...notCounted].sort()).toEqual(
+        new TrainingDb('uniover-training').tables.map((table) => table.name).sort(),
+      );
+      expect(onlyHere('uniover-videos')).toEqual(
+        new VideoInboxDb('uniover-videos').tables.map((table) => table.name),
+      );
     });
 
     it('erases by default for a guest and keeps for the owner', () => {
@@ -251,22 +266,76 @@ describe('DeviceData', () => {
     });
   });
 
-  describe('unsentCount', () => {
+  describe('lossCounts', () => {
+    const NOTHING = { photos: 0, assessments: 0, videos: 0, unsent: 0 };
+    const fill = async (db: Dexie, rows: Record<string, object[]>) => {
+      await db.open();
+      for (const [table, items] of Object.entries(rows)) await db.table(table).bulkAdd(items);
+      db.close();
+    };
+    const ids = (count: number) => Array.from({ length: count }, (_, id) => ({ id: `${id}` }));
+
     it('adds the write queue and the shopping queue of the account', async () => {
       await plant(offlineDbName(A), 'outbox', 2);
       await plant(shoppingDbName(A), 'operations', 3);
       await plant(offlineDbName(B), 'outbox', 5);
-      expect(await data().unsentCount(A)).toBe(5);
+      expect(await data().lossCounts(A)).toEqual({ ...NOTHING, unsent: 5 });
+    });
+
+    it('counts what exists only on this device, never what another account has', async () => {
+      const only = (photos: number, assessments: number) => ({
+        photos: ids(photos),
+        physicalAssessments: ids(assessments),
+        sessions: ids(4),
+      });
+      await fill(new TrainingDb(trainingDbName(A)), only(3, 1));
+      await fill(new VideoInboxDb(videoInboxDbName(A)), { items: ids(2) });
+      await fill(new TrainingDb(trainingDbName(B)), only(7, 7));
+      await fill(new VideoInboxDb(videoInboxDbName(B)), { items: ids(7) });
+      expect(await data().lossCounts(A)).toEqual({
+        photos: 3,
+        assessments: 1,
+        videos: 2,
+        unsent: 0,
+      });
+    });
+
+    it('leaves out a photo the person has already deleted', async () => {
+      await fill(new TrainingDb(trainingDbName(A)), {
+        photos: [{ id: 'seen' }, { id: 'deleted', hidden: true }],
+      });
+      expect(await data().lossCounts(A)).toEqual({ ...NOTHING, photos: 1 });
+    });
+
+    it('is zero for a database from before those tables existed', async () => {
+      await plant(trainingDbName(A), 'exercises');
+      expect(await data().lossCounts(A)).toEqual(NOTHING);
     });
 
     it('is zero, and creates no database, for an account that never wrote here', async () => {
-      expect(await data().unsentCount(A)).toBe(0);
+      expect(await data().lossCounts(A)).toEqual(NOTHING);
       expect(await names()).toEqual([]);
     });
 
     it('is unknown when a queue cannot be read', async () => {
       await plant(offlineDbName(A), 'something-else');
-      expect(await data().unsentCount(A)).toBeNull();
+      expect(await data().lossCounts(A)).toBeNull();
     });
+
+    it.each([trainingDbName, videoInboxDbName])(
+      'is unknown when a database with the only copy cannot be opened (%o)',
+      async (nameOf) => {
+        const open = indexedDB.open.bind(indexedDB);
+        const spy = vi.spyOn(indexedDB, 'open').mockImplementation((name, version) => {
+          if (name === nameOf(A)) throw new DOMException('unreadable', 'UnknownError');
+          return open(name, version);
+        });
+        try {
+          expect(await data().lossCounts(A)).toBeNull();
+        } finally {
+          spy.mockRestore();
+        }
+      },
+    );
   });
 });

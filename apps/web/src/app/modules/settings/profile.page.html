@@ -197,16 +197,14 @@
     (cancel)="stay($event)"
   >
     <span class="grabber" aria-hidden="true"></span>
-    <h2 id="loss-title" tabindex="-1" autofocus i18n="@@settings.profile.loss-title">
-      Apagar Alterações Não Enviadas?
-    </h2>
+    <h2 id="loss-title" i18n="@@settings.profile.loss-title">Apagar o Que Só Existe Aqui?</h2>
     <p id="loss-text">{{ text }}</p>
     <div class="loss-actions">
-      <button type="button" class="danger ui-btn block" (click)="leave(true)">
-        <span i18n="@@settings.profile.loss-erase">Apagar e Sair</span>
-      </button>
-      <button type="button" class="secondary ui-btn block" (click)="leave(false)">
+      <button type="button" class="primary ui-btn block" autofocus (click)="leave(false)">
         <span i18n="@@settings.profile.loss-keep">Sair sem Apagar</span>
+      </button>
+      <button type="button" class="secondary loss-erase ui-btn block" (click)="leave(true)">
+        <span i18n="@@settings.profile.loss-erase">Apagar e Sair</span>
       </button>
       <button type="button" class="secondary ui-btn block" (click)="stay()">
         <span i18n="@@settings.profile.loss-cancel">Cancelar</span>
