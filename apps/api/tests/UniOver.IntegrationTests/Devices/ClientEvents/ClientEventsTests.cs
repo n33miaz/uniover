@@ -117,6 +117,25 @@ public sealed class ClientEventsTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APolicyReportWithTheLongestCodeIsStored_AndTheOwnerReadsIt()
+    {
+        const string code = "require-trusted-types-for:nk-AB12CD34.js:1:20345";
+        await using var app = await DevicesApp.StartAsync(postgres);
+        var owner = await app.LoginAsync();
+
+        using var post = await app.SendAsync(HttpMethod.Post, Url, Batch(
+            Event(Guid.NewGuid(), app.Time.GetUtcNow(), "csp-violation", "app", code)), bearer: owner.AccessToken);
+
+        post.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        code.Should().HaveLength(ClientEvent.CodeMax);
+        using var list = await app.SendAsync(HttpMethod.Get, Url, bearer: owner.AccessToken);
+        var items = (await list.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("items").EnumerateArray().ToList();
+        var item = items.Should().ContainSingle().Which;
+        item.GetProperty("kind").GetString().Should().Be("csp-violation");
+        item.GetProperty("code").GetString().Should().Be(code);
+    }
+
+    [Fact]
     public async Task ResendingTheSameBatchStoresNothingTwice()
     {
         await using var app = await DevicesApp.StartAsync(postgres);

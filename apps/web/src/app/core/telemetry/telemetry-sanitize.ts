@@ -1,8 +1,9 @@
 /**
  * Higiene da telemetria de erros do cliente. Nada que chega ao servidor passa por aqui sem virar uma de poucas formas fixas:
- * a rota vira um MODELO de rota da lista permitida (`telemetry-routes.ts`), sem query, fragmento nem identificador; o código é um nome curto (nunca a mensagem do erro); o rastro do servidor
- * só entra se tiver o formato de um identificador. Texto livre, pilha de erro, endereço com dado da pessoa e o que ela digitou
- * nunca saem do aparelho. O que o servidor aceita é conferido de novo lá (mesmos limites).
+ * a rota vira um MODELO de rota da lista permitida (`telemetry-routes.ts`), sem query, fragmento nem identificador; o código é
+ * um nome curto (nunca a mensagem do erro), com o lugar no pacote do app quando há um (arquivo, linha e coluna); o rastro do
+ * servidor só entra se tiver o formato de um identificador. Texto livre, pilha de erro, endereço com dado da pessoa e o que ela
+ * digitou nunca saem do aparelho. O que o servidor aceita é conferido de novo lá (mesmos limites).
  */
 
 import { API_ROUTES, PAGE_ROUTES } from './telemetry-routes';
@@ -117,4 +118,93 @@ export function safeVersion(value: unknown): string | null {
 export function errorName(error: unknown): string {
   if (error instanceof Error) return safeCode(error.name) ?? 'Error';
   return 'unknown';
+}
+
+/** Um arquivo do pacote do app: fica na raiz da origem e termina em `.js`. Endereço de tela nunca tem esta forma. */
+const BUNDLE_PATH = /^\/([A-Za-z0-9][A-Za-z0-9_.-]*\.m?js)$/;
+/** Uma linha de pilha com endereço: `at f (URL:1:2)` no Chromium, `f@URL:1:2` no Firefox e no WebKit, ou só a URL. */
+const CHROMIUM_FRAME = /^\s*at (?:.*\()?([a-z][a-z0-9+.-]*:[^\s()]+):(\d+):(\d+)\)?$/i;
+const GECKO_WEBKIT_FRAME = /^(?:[^@]*@)?([a-z][a-z0-9+.-]*:[^\s()]+):(\d+):(\d+)$/i;
+/** Quanto da pilha é lido: o que interessa está no começo, e uma pilha enorme não pode custar tempo. */
+const STACK_LINES = 20;
+const STACK_LINE_MAX = 500;
+
+/** `URL.canParse` falta em navegadores que o app ainda atende. */
+function parseUrl(url: string): URL | null {
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * O lugar no código do app, como `chunk-AB12CD34.js:1:20345`, ou `null` se o endereço não é de um arquivo do próprio pacote
+ * (outra origem, extensão do navegador, página) ou se a posição não é legível. Query e caminho nunca entram.
+ */
+export function placeFrom(
+  url: unknown,
+  line: unknown,
+  column: unknown,
+  origin: string | undefined,
+): string | null {
+  const address = typeof url === 'string' && origin ? parseUrl(url) : null;
+  if (!address) return null;
+  const { protocol, origin: from, pathname } = address;
+  // `blob:` devolve a origem de quem o criou: só vale o que veio mesmo do servidor.
+  if (!/^https?:$/.test(protocol) || from !== origin) return null;
+  const file = BUNDLE_PATH.exec(pathname)?.[1];
+  const [row, col] = [Number(line), Number(column)];
+  if (!file || !Number.isSafeInteger(row) || !Number.isSafeInteger(col)) return null;
+  return row > 0 && col >= 0 ? `${file}:${row}:${col}` : null;
+}
+
+/**
+ * As linhas de código da pilha. O Chromium a abre com `Nome: mensagem`, e a mensagem pode ter qualquer texto: sai inteira. No
+ * Firefox e no WebKit não há esse começo.
+ */
+function framesOf(error: Error): string[] {
+  const stack = typeof error.stack === 'string' ? error.stack : '';
+  const at = error.message ? stack.indexOf(error.message) : -1;
+  const headed = at >= 0 && /^(?:[^@\n]*: )?$/.test(stack.slice(0, at));
+  return stack.slice(headed ? at + error.message.length : 0).split('\n', STACK_LINES);
+}
+
+/**
+ * O lugar de onde o erro saiu, lido da primeira linha da pilha que aponta para um arquivo. Se esse arquivo não é do app, não há
+ * lugar: a linha seguinte diria outra coisa. As linhas do próprio navegador (`<anonymous>`, `[native code]`) são puladas.
+ */
+export function errorPlace(error: unknown, origin: string | undefined): string | null {
+  try {
+    if (!(error instanceof Error)) return null;
+    // O navegador às vezes avisa do erro sem o valor lançado; a pilha seria a de quem escuta, e o lugar vem no aviso.
+    const { cause } = error;
+    if (typeof ErrorEvent === 'function' && cause instanceof ErrorEvent) {
+      return placeFrom(cause.filename, cause.lineno, cause.colno, origin);
+    }
+    for (const line of framesOf(error)) {
+      if (line.length > STACK_LINE_MAX) continue;
+      const frame = CHROMIUM_FRAME.exec(line) ?? GECKO_WEBKIT_FRAME.exec(line);
+      if (frame) return placeFrom(frame[1], frame[2], frame[3], origin);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * O nome e o lugar num código só (`TypeError:chunk-AB12CD34.js:1:20345`). Se não couber, sai o começo do nome do arquivo: o fim
+ * tem o hash, que diz qual é. Sem lugar, ou sem espaço para ele, fica só o nome.
+ */
+export function codeWithPlace(name: string, place: string | null): string {
+  const parts = place === null ? null : /^(.+)(:\d+:\d+)$/.exec(place);
+  if (!parts) return name;
+  const room = CODE_MAX - name.length - 1 - parts[2].length;
+  return room > 0 ? `${name}:${parts[1].slice(-room)}${parts[2]}` : name;
+}
+
+/** O nome da diretiva de uma política de segurança de conteúdo (`script-src-elem`); qualquer outra coisa vira `unknown`. */
+export function directiveName(value: unknown): string {
+  return typeof value === 'string' && /^[a-z][a-z-]{0,31}$/.test(value) ? value : 'unknown';
 }

@@ -21,16 +21,24 @@ import { ResumeGrace } from '../connectivity/resume-grace';
 import { uuidV7 } from '../offline-queue/uuid-v7';
 import { SessionState } from '../session/session-state';
 import {
+  codeWithPlace,
+  directiveName,
   errorName,
+  errorPlace,
   normalizeApiPath,
   normalizeRoute,
+  placeFrom,
   safeCode,
   safeTrace,
   safeVersion,
 } from './telemetry-sanitize';
 
-/** O que aconteceu: erro do app, falha de requisição, falha de um comando, ou comando que ficou sem resposta. */
-export type TelemetryKind = 'client-error' | 'http-failure' | 'command-failure' | 'command-slow';
+/**
+ * O que aconteceu: erro do app, falha de requisição, falha de um comando, comando que ficou sem resposta, ou relato do
+ * navegador sobre a política de segurança de conteúdo.
+ */
+export type TelemetryKind =
+  'client-error' | 'http-failure' | 'command-failure' | 'command-slow' | 'csp-violation';
 export type TelemetryModule = 'tv' | 'pc' | 'training' | 'app';
 /** Por onde o comando foi: a nuvem (API) ou o canal direto do PC. */
 export type TelemetryTransport = 'cloud' | 'direct';
@@ -39,7 +47,7 @@ export type TelemetryTransport = 'cloud' | 'direct';
 export interface TelemetryInput {
   readonly kind: TelemetryKind;
   readonly module?: TelemetryModule;
-  /** Código curto: nome do erro (`TypeError`), tipo da falha (`network`), código HTTP (`http_503`). */
+  /** Código curto: nome do erro com o lugar (`TypeError:main.js:1:20`), tipo da falha (`network`), código HTTP (`http_503`). */
   readonly code?: string;
   readonly status?: number;
   /** O `X-Trace-Id` da resposta, para achar a linha da API. */
@@ -80,6 +88,10 @@ export interface TelemetryConfig {
   readonly dedupeMs: number;
   /** Teto de registros aceitos por abertura do app (uma falha em laço não enche a fila nem o banco). */
   readonly sessionMax: number;
+  /** Quantos registros esperam na memória enquanto não há conta conhecida; passou disso, o mais antigo sai. */
+  readonly earlyMax: number;
+  /** Quantos relatos da política de segurança de conteúdo valem por abertura do app. */
+  readonly cspMax: number;
   /** Amostragem por tipo (0 a 1). */
   readonly sampling: Readonly<Record<TelemetryKind, number>>;
   readonly random: () => number;
@@ -94,8 +106,16 @@ export const TELEMETRY_CONFIG = new InjectionToken<TelemetryConfig>('TELEMETRY_C
     retryMs: 60_000,
     dedupeMs: 30_000,
     sessionMax: 100,
+    earlyMax: 5,
+    cspMax: 5,
     // Falha de requisição é o tipo mais barulhento (rede ruim gera muitas): metade basta para ver o padrão.
-    sampling: { 'client-error': 1, 'http-failure': 0.5, 'command-failure': 1, 'command-slow': 1 },
+    sampling: {
+      'client-error': 1,
+      'http-failure': 0.5,
+      'command-failure': 1,
+      'command-slow': 1,
+      'csp-violation': 1,
+    },
     random: () => Math.random(),
   }),
 });
@@ -137,7 +157,8 @@ export function moduleOfApiPath(path: string): TelemetryModule {
  *
  * A fila é por conta: cada registro leva a conta que o criou, e só sai com a sessão dessa mesma conta. Quem sai e quem entra
  * noutra conta no mesmo navegador não herda nem envia os registros da anterior: eles são descartados. Sem conta conhecida
- * (tela de entrada) não há a quem atribuir, e o registro não é guardado.
+ * (abertura, tela de entrada, convite) os últimos registros esperam só na memória: passam a ser de quem entrar nesta mesma
+ * página, e somem se ela recarregar.
  */
 @Injectable({ providedIn: 'root' })
 export class ClientTelemetry {
@@ -151,13 +172,21 @@ export class ClientTelemetry {
   /** A conta de quem é a fila de agora (`null` = nenhuma). */
   private owner: string | null = null;
   private queue: QueuedEvent[] = [];
+  /** O que aconteceu antes de haver conta conhecida. Nunca vai para o armazenamento do aparelho. */
+  private early: TelemetryEvent[] = [];
   private readonly recent = new Map<string, number>();
   private accepted = 0;
+  private cspAccepted = 0;
   private sending = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+    const onViolation = (event: SecurityPolicyViolationEvent) => this.recordViolation(event);
+    this.doc.addEventListener('securitypolicyviolation', onViolation);
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.timer);
+      this.doc.removeEventListener('securitypolicyviolation', onViolation);
+    });
     this.removeLegacyQueue();
     this.syncOwner();
     // A troca de conta não pode esperar um novo erro, um envio ou uma leitura de `pending`: a fila anterior é privada.
@@ -183,9 +212,27 @@ export class ClientTelemetry {
     }
   }
 
-  /** Um erro lançado dentro do app (o `ErrorHandler`): só o NOME da classe do erro, nunca a mensagem nem a pilha. */
+  /**
+   * Um erro lançado dentro do app (o `ErrorHandler`): o NOME da classe do erro e o lugar dele no pacote do app (arquivo, linha
+   * e coluna), nunca a mensagem nem a pilha.
+   */
   recordError(error: unknown): void {
-    this.record({ kind: 'client-error', module: 'app', code: errorName(error) });
+    const code = codeWithPlace(errorName(error), errorPlace(error, this.origin()));
+    this.record({ kind: 'client-error', module: 'app', code });
+  }
+
+  /**
+   * O navegador relatou algo fora da política de segurança de conteúdo, barrado ou só relatado: ficam a diretiva e o lugar no
+   * pacote do app, nunca o endereço barrado nem a amostra do conteúdo.
+   */
+  private recordViolation(event: SecurityPolicyViolationEvent): void {
+    const directive = directiveName(event.effectiveDirective);
+    const place = placeFrom(event.sourceFile, event.lineNumber, event.columnNumber, this.origin());
+    this.record({ kind: 'csp-violation', module: 'app', code: codeWithPlace(directive, place) });
+  }
+
+  private origin(): string | undefined {
+    return this.doc.defaultView?.location.origin;
   }
 
   /** Uma requisição que falhou; só falha que importa vira registro (ver `worthRecording`). */
@@ -211,21 +258,32 @@ export class ClientTelemetry {
 
   private add(input: TelemetryInput): void {
     this.syncOwner();
-    // Sem conta conhecida não há a quem atribuir o registro: nada é guardado.
-    if (this.owner === null) return;
     if (this.accepted >= this.config.sessionMax) return;
+    const violation = input.kind === 'csp-violation';
+    if (violation && this.cspAccepted >= this.config.cspMax) return;
     if (this.config.random() >= this.config.sampling[input.kind]) return;
     const event = this.build(input);
-    const key = [event.kind, event.module, event.code, event.status, event.route, event.api].join(
-      '|',
-    );
+    // Um relato da política conta uma vez por diretiva, venha de que lugar ou tela vier.
+    const key = violation
+      ? `${event.kind}|${event.code?.split(':', 1)[0]}`
+      : [event.kind, event.module, event.code, event.status, event.route, event.api].join('|');
     const now = Date.now();
     const last = this.recent.get(key);
     if (last !== undefined && now - last < this.config.dedupeMs) return;
     if (this.recent.size >= 100) this.recent.clear();
     this.recent.set(key, now);
     this.accepted++;
-    this.queue.push({ account: this.owner, event });
+    if (violation) this.cspAccepted++;
+    if (this.owner === null) {
+      this.early.push(event);
+      while (this.early.length > this.config.earlyMax) this.early.shift();
+      return;
+    }
+    this.enqueue(this.owner, [event]);
+  }
+
+  private enqueue(account: string, events: readonly TelemetryEvent[]): void {
+    this.queue.push(...events.map((event) => ({ account, event })));
     while (this.queue.length > this.config.queueMax) this.queue.shift();
     this.save();
     this.schedule(this.config.flushDelayMs);
@@ -333,13 +391,15 @@ export class ClientTelemetry {
 
   /**
    * A fila acompanha a conta em uso. Se ela mudou (saiu e entrou outra, ou saiu), o que era da anterior é descartado, da memória
-   * e do aparelho: nunca é enviado com a sessão de outra conta.
+   * e do aparelho: nunca é enviado com a sessão de outra conta. O que esperava por uma conta passa a ser da primeira que entrar.
    */
   private syncOwner(current = this.session.accountId()): void {
     if (current === this.owner) return;
     const previous = this.owner;
+    const early = this.early;
     this.owner = current;
     this.queue = [];
+    this.early = [];
     if (current === null) return;
     // Depois de um reload, a instância anterior pode não ter visto o logout. A marca conserva a decisão de descarte para
     // a próxima instância. Se a conta mudou, nenhuma fila anterior (nem uma sobra dela) atravessa essa fronteira.
@@ -348,6 +408,7 @@ export class ClientTelemetry {
     if (accountChanged) this.forgetQueues();
     this.rememberAccount(current);
     if (!accountChanged) this.queue = this.load(current);
+    if (early.length > 0) this.enqueue(current, early);
   }
 
   private forgetQueues(): void {
