@@ -24,9 +24,10 @@ const WEBKIT_SELECT_CONSOLE =
 
 /**
  * O WebKit avisa, uma vez por página, que a política de Trusted Types só relata e não diz para onde. É um aviso sobre o
- * cabeçalho (`TRUSTED_TYPES` em `server/app-server.mjs`), não uma violação. Só este texto exato, com esta política, passa.
+ * cabeçalho (`TRUSTED_TYPES` em `server/app-server.mjs`), não uma violação: sem `report-to` o WebKit continua disparando o
+ * evento de cada violação, que é o que a telemetria do app escuta. Só este texto exato, com esta política, passa.
  */
-const WEBKIT_REPORT_ONLY_NOTICE =
+export const WEBKIT_REPORT_ONLY_NOTICE =
   /^The Content Security Policy 'require-trusted-types-for 'script'; trusted-types angular uniover#sw' was delivered in report-only mode, but does not specify a 'report-to'; the policy will have no effect\. Please either add a 'report-to' directive, or deliver the policy via the 'Content-Security-Policy' header\.$/;
 
 function lateToolStyle(page: Page, pattern: RegExp, detail: string): boolean {

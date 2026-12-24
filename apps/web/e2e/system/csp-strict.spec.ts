@@ -3,9 +3,11 @@
 // página nunca é fotografada: no WebKit, cada `page.screenshot` faz o próprio Playwright injetar um `<style>` sem nonce,
 // e a CSP o barra com "Refused to apply a stylesheet ..." (`style-src-elem inline`, sem alvo nem arquivo). Medido contra
 // o build de produção: sem print, zero violações em todas as telas abaixo; com print, exatamente uma por print.
+// O aviso do WebKit sobre o cabeçalho que só relata (WEBKIT_REPORT_ONLY_NOTICE) não é violação e fica fora da conta.
 import { Page } from '@playwright/test';
 import { test as base, expect } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
+import { WEBKIT_REPORT_ONLY_NOTICE } from '../fixtures';
 import { mockTvApi, installFakeEventSource } from '../tv/tv-mock';
 import { mockAuditApi } from '../settings/audit-mock';
 import { mockPcApi } from '../pc/pc-mock';
@@ -13,7 +15,7 @@ import { openTraining, startTraining } from '../training/support/training-pages'
 
 const test = base.extend<{ violations: string[] }>({
   violations: [
-    async ({ page }, use) => {
+    async ({ page, browserName }, use) => {
       const found: string[] = [];
       await page.exposeFunction('__reportStrictCsp', (detail: string) => found.push(detail));
       await page.addInitScript(() => {
@@ -25,8 +27,10 @@ const test = base.extend<{ violations: string[] }>({
         });
       });
       page.on('console', (message) => {
-        if (/Content Security Policy|Refused to (apply|execute|load)/i.test(message.text())) {
-          found.push(`console: ${message.text()}`);
+        const text = message.text();
+        if (browserName === 'webkit' && WEBKIT_REPORT_ONLY_NOTICE.test(text)) return;
+        if (/Content Security Policy|Refused to (apply|execute|load)/i.test(text)) {
+          found.push(`console: ${text}`);
         }
       });
       await use(found);
@@ -48,6 +52,24 @@ async function expectEveryStylesheetApplied(page: Page): Promise<void> {
 }
 
 const TRAINING_ROUTES = ['/treino/rotinas', '/treino/progresso', '/treino/corpo'];
+
+test('CSP estrita: uma violação de verdade conta, inclusive a da política que só relata', async ({
+  page,
+  violations,
+}) => {
+  await page.goto('/entrar');
+  await page.waitForLoadState('networkidle');
+  expect(violations, 'violações de CSP').toEqual([]);
+
+  await page.evaluate(() => {
+    const style = document.createElement('style');
+    style.textContent = 'body { outline: 0 }';
+    document.head.append(style);
+    document.createElement('div').innerHTML = '<b>texto</b>';
+  });
+  await expect.poll(() => violations.join('\n')).toMatch(/^style-src-elem inline/m);
+  await expect.poll(() => violations.join('\n')).toMatch(/^require-trusted-types-for /m);
+});
 
 test.describe('CSP estrita: nenhuma violação de estilo nas telas lazy', () => {
   for (const route of TRAINING_ROUTES) {
