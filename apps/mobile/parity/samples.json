@@ -1,0 +1,8 @@
+{
+  "/api/v1/devices/info": { "features": [] },
+  "/api/v1/identity/me/totp": {
+    "available": true,
+    "active": false,
+    "recoveryCodesRemaining": 0
+  }
+}

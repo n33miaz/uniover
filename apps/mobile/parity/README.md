@@ -6,7 +6,7 @@ published APK and on demand (`.github/workflows/app-parity.yml`).
 
 ## What is compared
 
-For each address in `routes.json`:
+For each page of a setup:
 
 | What | Rule |
 |---|---|
@@ -17,15 +17,56 @@ For each address in `routes.json`:
 | Screenshots | reported and uploaded, never the verdict |
 
 The browser copies the viewport, pixel ratio, system bar insets, language, time zone, color scheme and motion
-preference that the app reports, uses the emulator's own Roboto font and adds the same ` UniOverApp/<version>` token
-to its user agent. A difference is therefore a difference in what is shown, not in the device.
+preference that the app reports, uses the emulator's own Roboto font in the weights Android has, and adds the same
+` UniOverApp/<version>` token to its user agent. A difference is therefore a difference in what is shown, not in the
+device.
+
+A page is read when it is still: no animation that ends is running and two readings are the same.
 
 The run fails too when the app opens anything other than the site (its offline page, for example).
+
+## Setups
+
+`setups.json` has the setups, and the workflow runs one job for each:
+
+| Setup | Pages | Color scheme | Width |
+|---|---|---|---|
+| `public` (default) | 7 addresses, signed out | light | 360 CSS px |
+| `signed-in-light` | the 15 signed-in screens | light | 360 CSS px |
+| `signed-in-dark` | the 15 signed-in screens | dark | 360 CSS px |
+| `signed-in-small` | the same, without the profile and the appearance | light | 320 CSS px |
+
+`size` is the screen of the emulator in px; at the density of `emulator.sh`, 3 px are 1 CSS px. The run fails when the app
+does not report the color scheme of the setup.
+
+`lib/screens.mjs` says, for each signed-in screen, its address, what a person does there (start the workout, save a video)
+and what has to be visible for the screen to count as open. To add one, put it there and in `signedInScreens`.
+
+## Signed-in screens
+
+They use sample data. There is no account, no secret and no write to the live service (`lib/signed-in.mjs`):
+
+- **Answers.** Both sides get the page and its files from the live site, and every call to `/api/` from the same samples:
+  the ones of `apps/web/e2e`, imported and never copied, plus the few reads of `samples.json`.
+- **A call without a sample** fails the run and names the method and the path. So does an error answer, a call the
+  interception did not see, or a write to any other address. Only `/health/version` is read from the live site, to compare
+  the versions.
+- **Service worker.** These setups run without it, on both sides: the one the first opening installed is unregistered, its
+  caches are deleted, and none is installed after that. A worker can fetch by itself, and it serves the files of the
+  site from its cache, where the interception does not see them. The `public` setup keeps it.
+- **Native plugins.** The app has them and the browser does not. Both sides get the same stand-ins for `UniOverTv`,
+  `UniOverWake`, `UniOverVolume` and `UniOverFiles`, so what is compared is the screen. A test fails when the site reads a
+  plugin without a stand-in.
+- **Time.** Every load starts at the same instant (`FIXED_NOW`), close to the dates of the samples.
+- **Tours** count as already seen.
+
+The first opening of the app comes before all this and is the signed-out start page, as in `public`.
 
 ## Parameters
 
 | `run.mjs` | Default | Workflow input |
 |---|---|---|
+| `--setup` (name in `setups.json`) | the first one, `public` | all of them, one job each |
 | `--base` | `siteOrigin` of `../app.config.json` | `base` |
 | `--retries` (extra attempts, each from a clean app) | `1` | `retries` |
 | `--box-tolerance` (px) | `2` | `box_tolerance` |
@@ -35,14 +76,15 @@ The run fails too when the app opens anything other than the site (its offline p
 | `--settle-ms`, `--timeout-ms` | `1500`, `60000` | |
 | `--package`, `--out` | `br.uniover.app`, `results` | |
 
-`emulator.sh` also reads `DENSITY` (default 480, so that the width in CSS pixels is a whole number).
+`emulator.sh` also reads `DENSITY` (default 480, so that the widths in CSS pixels are whole numbers).
 The workflow also takes `apk_tag` and `api_level` (the app's target; a test keeps them together).
 
 ## Test
 
 ```sh
 npm ci
-npm test                          # comparison rules
+npx playwright install --only-shell chromium
+npm test                          # comparison rules, setups and sample answers
 APK=path/to/uniover-app.apk npm test   # also checks that the APK carries no web build
 ```
 
@@ -50,4 +92,4 @@ The emulator runs in CI only. Each attempt uploads both page records, the screen
 
 ## Not covered
 
-Signed-in screens, the live PC screen, and native parts outside the page (splash screen, shortcuts, App Links).
+The live PC screen, what the native plugins do, and native parts outside the page (splash screen, shortcuts, App Links).

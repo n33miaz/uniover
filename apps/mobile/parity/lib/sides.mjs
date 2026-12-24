@@ -13,19 +13,23 @@ const closeWithin = (closing) =>
 export const SHELL_TOKEN = / UniOverApp\/\d+\.\d+\.\d+$/;
 
 /** The installed app, started from a clean state. `page` is the page that the app itself opened. */
-export async function openApp({ packageName, siteOrigin, settleMs, timeoutMs }) {
+export async function openApp({ packageName, siteOrigin, setup, settleMs, timeoutMs }) {
   const [device] = await _android.devices();
   if (!device) throw new Error('no Android device is connected');
   device.setDefaultTimeout(timeoutMs);
   const shell = async (command) => (await device.shell(command)).toString().trim();
 
   await shell(`pm clear ${packageName}`);
+  await shell(`wm size ${setup.size}`);
+  await shell(`cmd uimode night ${setup.scheme === 'dark' ? 'yes' : 'no'}`);
   await shell('input keyevent KEYCODE_WAKEUP');
   await shell('wm dismiss-keyguard');
   console.log(await shell(`am start -W -n ${packageName}/.MainActivity`));
   const webView = await device.webView({ pkg: packageName }, { timeout: timeoutMs });
   const page = await webView.page();
   page.setDefaultTimeout(timeoutMs);
+  // Playwright gives every page it opens a light color scheme and full motion: here the phone decides.
+  await page.emulateMedia({ colorScheme: null, reducedMotion: null });
   // The offline page or any other address here means that the app did not open the site.
   await page.waitForURL((url) => url.origin === siteOrigin, { waitUntil: 'load' });
   // The first launch is slow enough for the site to give up waiting for the session: let it finish, record later.
@@ -33,6 +37,11 @@ export async function openApp({ packageName, siteOrigin, settleMs, timeoutMs }) 
   const environment = await readStableEnvironment(page, timeoutMs);
   if (!SHELL_TOKEN.test(environment.userAgent)) {
     throw new Error(`the app does not declare its version: ${environment.userAgent}`);
+  }
+  if (environment.colorScheme !== setup.scheme) {
+    throw new Error(
+      `the app is ${environment.colorScheme}, and the setup asks for ${setup.scheme}`,
+    );
   }
   return {
     page,
