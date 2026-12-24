@@ -15,7 +15,10 @@ antes de a marca sair: uma contagem nova regrava a marca, e o aviso da perdida n
 isso. Ela sai da lista só quando a API confirma que gravou o aviso (`confirm_lost`); até lá, cada
 partida (e cada remontagem) a avisa de novo, e a API descarta a repetição. A lista guarda quando a
 contagem foi dada por perdida e a esquece depois de `LOST_KEEP_SECONDS` (um dia): a API lembra do
-que gravou por um pouco mais que isso, e um aviso mais velho já não serve ao app.
+que gravou por um pouco mais que isso, e um aviso mais velho já não serve ao app. A hora que a
+lista não traz, ou que está mais de um dia à frente do relógio, é trocada pela de agora e regravada;
+a que está fora do alcance (mais de `LOST_MAX_AHEAD_SECONDS` à frente, infinita ou NaN) descarta a
+contagem.
 
 Gravada de forma atômica (arquivo temporário e `os.replace`); nada aqui levanta erro. Falha de
 disco só perde o aviso do reinício: a contagem segue igual.
@@ -42,6 +45,8 @@ LOST_CAPACITY: Final = 4
 # Por quanto tempo a contagem perdida espera a confirmação da API (a API lembra do que gravou por um
 # pouco mais: o reenvio dentro desta janela nunca vira outra linha na auditoria).
 LOST_KEEP_SECONDS: Final = 24 * 60 * 60.0
+# Quanto a hora guardada pode estar à frente (relógio que voltou) sem ser tida por inválida.
+LOST_MAX_AHEAD_SECONDS: Final = 30 * LOST_KEEP_SECONDS
 # Uma trava por processo: cada remontagem cria o seu objeto, e a confirmação chega de outra thread.
 _LOST_LOCK: Final = threading.Lock()
 
@@ -52,11 +57,13 @@ class PowerCountdownFile:
         runtime: Path,
         pid: Callable[[], int] = os.getpid,
         now: Callable[[], float] = time.time,
+        max_ahead: float = LOST_MAX_AHEAD_SECONDS,
     ) -> None:
         self._path = runtime / POWER_COUNTDOWN_FILE
         self._lost = runtime / POWER_COUNTDOWN_LOST_FILE
         self._pid = pid
         self._now = now
+        self._max_ahead = max_ahead
 
     def save(self, action: str, countdown_id: str) -> None:
         with _LOST_LOCK:
@@ -134,7 +141,8 @@ class PowerCountdownFile:
         return entry
 
     def _read_lost(self) -> list[tuple[tuple[str, str], float]]:
-        """As contagens perdidas e quando foram dadas por perdidas; as de mais de um dia saem."""
+        """As contagens perdidas e quando foram dadas por perdidas; as de mais de um dia saem.
+        A hora atribuída aqui é regravada, para o dia contar a partir dela."""
         try:
             data = self._load(self._lost)
         except FileNotFoundError:
@@ -146,16 +154,25 @@ class PowerCountdownFile:
             return []
         now = self._now()
         entries: list[tuple[tuple[str, str], float]] = []
+        restamped = False
         for item in data:
             entry = _entry(item)
             if entry is None:
                 continue
             at = item.get("at") if isinstance(item, dict) else None
             # Sem a hora (lista de uma versão anterior), conta a partir de agora.
-            since = float(at) if isinstance(at, int | float) and not isinstance(at, bool) else now
-            if now - since <= LOST_KEEP_SECONDS:
-                entries.append((entry, since))
-        return entries[-LOST_CAPACITY:]
+            if isinstance(at, bool) or not isinstance(at, int | float):
+                at, restamped = now, True
+            # Comparar sem converter: um inteiro gigante não cabe num float. NaN fica fora.
+            if not now - LOST_KEEP_SECONDS <= at <= now + self._max_ahead:
+                continue
+            if at > now + LOST_KEEP_SECONDS:
+                at, restamped = now, True
+            entries.append((entry, float(at)))
+        entries = entries[-LOST_CAPACITY:]
+        if restamped:
+            self._write(self._lost, _dump(entries))
+        return entries
 
     @staticmethod
     def _load(path: Path) -> object:
