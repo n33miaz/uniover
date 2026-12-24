@@ -1,5 +1,6 @@
 import {
   ANALYSIS_SIDE,
+  IconFit,
   MAX_CLEAR_TRIM,
   MAX_TRIM,
   analyzeIconEdges,
@@ -305,18 +306,25 @@ describe('reading the pixels of an image', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('draws the middle square of a banner onto a small canvas, the same cut that cover makes', () => {
+  it('draws the whole image in its own proportion, with no source rectangle', () => {
+    // Um SVG sem largura nem altura tem um tamanho natural inventado: um recorte de origem nele lê o lugar errado.
     const drawImage = vi.fn();
-    const getImageData = vi.fn(() => ({ data: new Uint8ClampedArray(ANALYSIS_SIDE ** 2 * 4) }));
+    const getImageData = vi.fn((_x: number, _y: number, width: number, height: number) => ({
+      data: new Uint8ClampedArray(width * height * 4),
+    }));
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       drawImage,
       getImageData,
       imageSmoothingQuality: 'low',
     } as unknown as CanvasRenderingContext2D);
-    const read = readIconPixels(image(320, 180));
-    expect(read).toMatchObject({ width: ANALYSIS_SIDE, height: ANALYSIS_SIDE });
-    const args = drawImage.mock.calls[0];
-    expect(args.slice(1)).toEqual([70, 0, 180, 180, 0, 0, ANALYSIS_SIDE, ANALYSIS_SIDE]);
+    expect(readIconPixels(image(150, 150))).toMatchObject({ width: 64, height: 64 });
+    expect(readIconPixels(image(320, 180))).toMatchObject({ width: 114, height: 64 });
+    expect(readIconPixels(image(90, 180))).toMatchObject({ width: 64, height: 128 });
+    expect(drawImage.mock.calls.map((args) => args.slice(1))).toEqual([
+      [0, 0, ANALYSIS_SIDE, ANALYSIS_SIDE],
+      [0, 0, 114, ANALYSIS_SIDE],
+      [0, 0, ANALYSIS_SIDE, 128],
+    ]);
   });
 
   it('gives up quietly: no canvas, an empty image or a refused read', () => {
@@ -366,4 +374,162 @@ describe('the in-memory cache', () => {
     expect(cachedIconFit('icon-44')).toBeNull();
     expect(cachedIconFit('icon-299')).toBeNull();
   });
+});
+
+/** Uma placa arredondada de uma cor, de ponta a ponta, com um desenho por cima (`null` onde ele não pinta). */
+const plateWith =
+  (plate: Rgba, draw: (x: number, y: number) => Rgba | null, width = 64, height = 64) =>
+  (x: number, y: number): Rgba => {
+    const radius = Math.min(width, height) * 0.19;
+    const dx = Math.max(radius - x, x - (width - 1 - radius), 0);
+    const dy = Math.max(radius - y, y - (height - 1 - radius), 0);
+    return Math.hypot(dx, dy) > radius ? CLEAR : (draw(x, y) ?? plate);
+  };
+
+const globe = (cx: number, cy: number, radius: number) => (x: number, y: number) => {
+  const d = Math.hypot(x - cx, y - cy);
+  const line = d > radius - 3 || Math.abs(x - cx) < 1.5 || Math.abs(y - cy) < 1.5;
+  return d < radius && line ? WHITE : null;
+};
+
+/** Um logotipo preto com miolo branco, um canto cortado e uma ponta embaixo: quase um quadrado, mas não uma placa. */
+const badge = (x0: number, y0: number, side: number) => (x: number, y: number) => {
+  const u = (x - x0) / side;
+  const v = (y - y0) / side;
+  if (u < 0 || u >= 1 || v < 0 || v >= 1 || u + v < 0.2) return null;
+  if (v > 0.8 && (u < 0.25 || u > 0.5)) return null;
+  return u > 0.15 && u < 0.88 && v > 0.12 && v < 0.6 ? WHITE : BLACK;
+};
+
+const blocks = (x0: number, y0: number, width: number, height: number) => (x: number, y: number) =>
+  inside(x, x0, x0 + width) && inside(y, y0, y0 + height)
+    ? (Math.floor((x - x0) / 6) + Math.floor((y - y0) / 6)) % 2
+      ? BLACK
+      : WHITE
+    : null;
+
+const disc = (cx: number, cy: number, radius: number) => (x: number, y: number) =>
+  Math.hypot(x - cx, y - cy) < radius ? WHITE : null;
+
+const fitOf = (width: number, height: number, paint: (x: number, y: number) => Rgba) =>
+  fitFromImage({} as HTMLImageElement, () => ({
+    data: pixels(width, paint, height),
+    width,
+    height,
+  }))!;
+
+/** A janela que o azulejo mostra, em pixels da imagem: em `cover` ela parte do quadrado do meio; em `contain`, do todo. */
+function shownWindow(fit: IconFit, width: number, height: number) {
+  const base = fit.contain ? Math.max(width, height) : Math.min(width, height);
+  const x = (width - base) / 2 + fit.crop.x * base;
+  const y = (height - base) / 2 + fit.crop.y * base;
+  const side = fit.crop.size * base;
+  return { x0: x, y0: y, x1: x + side, y1: y + side, side };
+}
+
+describe('the drawing is never cropped by the tile', () => {
+  const PURPLE: Rgba = [145, 70, 255, 255];
+
+  for (const [name, draw] of [
+    ['a globe in the middle', globe(32, 32, 18)],
+    ['a globe off centre', globe(42, 40, 14)],
+    ['a globe near one edge', globe(20, 32, 16)],
+    ['a small drawing', globe(32, 32, 6)],
+    ['a badge that is almost a square', badge(11, 11, 42)],
+    ['a badge off centre', badge(8, 14, 42)],
+    ['a badge of blocks of two colors', blocks(11, 11, 42, 42)],
+    ['a wide wordmark', blocks(6, 22, 52, 20)],
+    ['a tall mark', blocks(24, 7, 18, 50)],
+  ] as const) {
+    it(`shows a flat plate whole: ${name}`, () => {
+      for (const plate of [BLUE, PURPLE]) {
+        expect(fitOf(64, 64, plateWith(plate, draw)).transform).toBeNull();
+      }
+    });
+  }
+
+  it('takes away only the transparent margin around a plate with a badge', () => {
+    const inner = plateWith(PURPLE, badge(8, 8, 28), 44, 44);
+    const fit = fitOf(64, 64, (x, y) =>
+      inside(x, 10, 54) && inside(y, 10, 54) ? inner(x - 10, y - 10) : CLEAR,
+    );
+    expect(shownWindow(fit, 64, 64)).toMatchObject({ x0: 10, y0: 10, x1: 54, y1: 54 });
+  });
+
+  it('still trims an even frame around a real tile, even one with a gradient', () => {
+    const fit = fitOf(64, 64, (x, y) =>
+      inside(x, 6, 58) && inside(y, 6, 58) ? [40 + x, 60 + y, 140, 255] : WHITE,
+    );
+    expect(fit.crop.x).toBeCloseTo(7 / 64, 5);
+    expect(fit.crop.size).toBeCloseTo(50 / 64, 5);
+  });
+
+  it('keeps a thin tip that sticks out of a free-form drawing', () => {
+    const fit = fitOf(64, 64, (x, y) =>
+      Math.hypot(x - 32, y - 40) < 14 || (x === 32 && inside(y, 10, 30)) ? BLUE : CLEAR,
+    );
+    expect(shownWindow(fit, 64, 64).y0).toBeLessThanOrEqual(10);
+  });
+
+  it('keeps a pale translucent part of the drawing, which is not a shadow', () => {
+    const fit = fitOf(64, 64, (x, y) => {
+      const d = Math.hypot(x - 32, y - 32);
+      return d < 10 ? BLUE : d < 28 ? [200, 220, 255, 100] : CLEAR;
+    });
+    expect(shownWindow(fit, 64, 64).x0).toBeLessThanOrEqual(5);
+  });
+
+  for (const [width, height] of [
+    [114, 64],
+    [64, 114],
+  ] as const) {
+    const wide = width > height;
+    const along = (x: number, y: number) => (wide ? x : y);
+    const size = `${width}x${height}`;
+
+    it(`fills the tile when the sides hold only the plate (${size})`, () => {
+      const fit = fitOf(
+        width,
+        height,
+        plateWith(BLUE, globe(width / 2, height / 2, 18), width, height),
+      );
+      expect(fit.contain).toBe(false);
+      expect(fit.transform).toBeNull();
+    });
+
+    it(`moves the window to a drawing that is off centre (${size})`, () => {
+      const [cx, cy] = wide ? [88, 32] : [32, 88];
+      const fit = fitOf(width, height, plateWith(BLUE, globe(cx, cy, 16), width, height));
+      const view = shownWindow(fit, width, height);
+      expect(fit.contain).toBe(true);
+      expect(view.side).toBeCloseTo(64, 5);
+      expect(along(view.x0, view.y0)).toBeLessThanOrEqual(88 - 16 - 2);
+      expect(along(view.x1, view.y1)).toBeGreaterThanOrEqual(88 + 16 + 2);
+      expect(along(view.x1, view.y1)).toBeLessThanOrEqual(114 + 1e-9);
+    });
+
+    it(`shows the image whole when the drawing is longer than the tile (${size})`, () => {
+      const long = (x: number, y: number) =>
+        inside(along(x, y), 8, 106) && inside(wide ? y : x, 24, 40) ? WHITE : null;
+      const view = shownWindow(
+        fitOf(width, height, plateWith(BLUE, long, width, height)),
+        width,
+        height,
+      );
+      expect(along(view.x0, view.y0)).toBeLessThanOrEqual(0);
+      expect(along(view.x1, view.y1)).toBeGreaterThanOrEqual(114);
+    });
+
+    it(`keeps a loose drawing whole, with a wide transparent margin (${size})`, () => {
+      const draw = wide ? disc(92, 32, 12) : disc(32, 92, 12);
+      const view = shownWindow(
+        fitOf(width, height, (x, y) => draw(x, y) ?? CLEAR),
+        width,
+        height,
+      );
+      expect(along(view.x0, view.y0)).toBeLessThan(80);
+      expect(along(view.x1, view.y1)).toBeGreaterThan(104);
+      expect(view.side).toBeLessThan(114);
+    });
+  }
 });

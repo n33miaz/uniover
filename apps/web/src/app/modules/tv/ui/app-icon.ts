@@ -37,7 +37,7 @@ export const BLANK_RECHECKS = 3;
  * imagem). A imagem não ganha fundo nem fio: onde o ícone é transparente aparece o que está atrás, igual nos atalhos da
  * TV e no TV Livre. Se a medida não é possível (sem canvas, imagem estranha), o ícone aparece em `cover` simples, sem
  * erro. O que não é quadrado (um banner 16:9 antigo) é centralizado e cortado
- * pelos lados, nunca ganha faixas. Sem ícone (ou se a imagem falhar), mostra a inicial do app sobre uma cor estável do
+ * pelos lados quando neles só há placa; senão a janela vai até o desenho, ou a imagem aparece inteira. Sem ícone (ou se a imagem falhar), mostra a inicial do app sobre uma cor estável do
  * pacote ou, com `showName`, o nome do app (ver o input). Um app do sistema da TV (Configurações) mostra o desenho do
  * UniOver sobre a placa dos círculos do sistema, o mesmo da TV. A borda é a mesma para todo app e não depende do que o
  * azulejo mostra: o azulejo não desenha fio nem contorno (`--tile-edge` só existe para quem o coloca pedir um), então um
@@ -51,7 +51,8 @@ export const BLANK_RECHECKS = 3;
   imports: [TvIcon],
   host: {
     '[class.system]': 'systemGlyph() !== null',
-    '[class.whole]': 'showsWhole()',
+    '[class.whole]': 'showsWhole() || fitsWhole()',
+    '[style.--tile-pad]': "fitsWhole() ? '0px' : null",
   },
 })
 export class AppIcon {
@@ -105,6 +106,9 @@ export class AppIcon {
   protected readonly fit = computed(() =>
     this.source() && !this.whole() ? this.measuredFit() : null,
   );
+
+  /** O recorte foi medido na imagem inteira (uma imagem comprida): ela entra toda no azulejo, sem a folga de `whole`. */
+  protected readonly fitsWhole = computed(() => this.fit()?.contain === true);
 
   /**
    * Marca conhecida sem ícone: a reserva usa uma cor parecida com a da marca (e a tinta que contrasta com ela), nunca

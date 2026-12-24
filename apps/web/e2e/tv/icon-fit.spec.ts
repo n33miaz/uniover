@@ -1,8 +1,10 @@
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Locator, Page, TestInfo } from '@playwright/test';
 import { GUEST, IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
-import { FIT_CASES, FitCase } from './icon-fit-icons';
+import { FIT_CASES, FitCase, sideDrawingBanner } from './icon-fit-icons';
+import { toDataUri } from './synthetic-icons';
 import { sampleColors, shoot } from './pixels';
 import {
   MockShortcut,
@@ -276,6 +278,73 @@ test.describe('ícone sem borda: o desenho do app enche o azulejo', () => {
   });
 });
 
+/**
+ * The icons the app ships, and the scale each one had before the image was read whole and a logo was told from a tile. Only
+ * the five that were cropped change; the others keep their look.
+ */
+const SHIPPED: readonly { name: string; package: string; before: number }[] = [
+  { name: 'apple-music.svg', package: 'samsung.app.id3201908019041', before: 1.667 },
+  { name: 'apple-tv.png', package: 'samsung.app.id3201807016597', before: 1 },
+  { name: 'deezer.png', package: 'samsung.app.id3201608010191', before: 1 },
+  { name: 'disney-plus.png', package: 'samsung.app.id3201901017640', before: 1 },
+  { name: 'globoplay.png', package: 'samsung.app.id3201908019022', before: 1 },
+  { name: 'internet.svg', package: 'samsung.app.id3202010022079', before: 1.667 },
+  { name: 'max.png', package: 'samsung.app.id3202301029760', before: 1 },
+  { name: 'netflix.png', package: 'samsung.app.id3201907018807', before: 1 },
+  { name: 'paramount-plus.png', package: 'samsung.app.id3201710014981', before: 1 },
+  { name: 'pluto-tv.png', package: 'samsung.app.id3201808016802', before: 1 },
+  { name: 'prime-video.png', package: 'samsung.app.id3201910019365', before: 1 },
+  { name: 'samsung-tv-plus.svg', package: 'com.samsung.tv.tvPlusDeeplinker', before: 1.975 },
+  { name: 'spotify.png', package: 'samsung.app.id3201606009684', before: 1 },
+  { name: 'twitch.png', package: 'samsung.app.id3202203026841', before: 1.472 },
+  { name: 'youtube-kids.svg', package: 'samsung.app.id3201611010983', before: 1.667 },
+  { name: 'youtube.png', package: 'samsung.app.id111299001912', before: 1 },
+];
+
+test.describe('the drawing is never cropped by the tile', () => {
+  test('every icon the app ships is shown whole', async ({ page }) => {
+    const shipped = readdirSync(join(process.cwd(), 'public/tv/app-icons')).sort();
+    expect(SHIPPED.map((icon) => icon.name)).toEqual(shipped);
+    tv.shortcuts = shortcutsFor(
+      SHIPPED.map(({ name }) => ({ name, uri: '', trimmed: false, own: true })),
+    ).map((shortcut, index) => ({
+      ...shortcut,
+      package: SHIPPED[index].package,
+      iconDataUri: null,
+    }));
+    await openTv(page);
+    const tiles = page.locator('.shortcuts .shortcut app-tv-app-icon');
+    await expect(tiles).toHaveCount(SHIPPED.length);
+    const after: Record<string, number> = {};
+    for (const [index, { name }] of SHIPPED.entries()) {
+      await expect(tiles.nth(index).locator('img')).toHaveAttribute('src', new RegExp(name));
+      await expectMeasured(tiles.nth(index), { name, uri: '', trimmed: false, own: true });
+      after[name] = await imageScale(tiles.nth(index));
+    }
+    expect(after).toEqual(Object.fromEntries(SHIPPED.map(({ name }) => [name, 1])));
+    expect(SHIPPED.filter(({ before }) => before !== 1)).toHaveLength(5);
+  });
+
+  test('a banner with the drawing on one side shows all of it, on its own plate', async ({
+    page,
+  }, info) => {
+    tv.shortcuts = shortcutsFor([
+      { name: 'Banner', uri: toDataUri(sideDrawingBanner()), trimmed: true, own: true },
+    ]);
+    await openTv(page);
+    const tile = page.locator('.shortcuts .shortcut app-tv-app-icon').first();
+    await expectMeasured(tile, FIT_CASES[0]);
+    const box = (await tile.boundingBox())!;
+    // The window is the right 180 px of the banner: the disc goes from 23 to 50 px of the 60 px tile.
+    const colors = await sampleColors(
+      page,
+      await shoot(page, info),
+      [20, 27, 37, 46, 54].map((x) => [box.x + x, box.y + 30] as const),
+    );
+    expect(colors.map(isLight)).toEqual([false, true, true, true, false]);
+  });
+});
+
 /** Quanto sobra (em px) entre a borda da fileira e o primeiro e o último azulejo. */
 async function rowGaps(page: Page) {
   const top = (await page.locator('.top').boundingBox())!;
@@ -370,13 +439,8 @@ test.describe('atalhos maiores e centralizados', () => {
     expect(scroll.vertical, 'a tela não rola na vertical').toBeLessThanOrEqual(0);
     expect(scroll.horizontal, 'a tela não rola na horizontal').toBeLessThanOrEqual(0);
     if (info.project.name === 'iphone-12') {
-      // The page always keeps the room of the notice line, and on a short phone the ring gives that height (318 px became
-      // 268). It gives nothing else: with the room added back, the previous floor of 316 px still holds.
-      const room = (await page.locator('.notice-room').boundingBox())!;
-      expect(ring.width, 'anel no 390 x 664').toBeGreaterThanOrEqual(266);
-      expect(ring.width + room.height, 'o anel só cede o lugar do aviso').toBeGreaterThanOrEqual(
-        316,
-      );
+      // On a short phone nothing but the strip and the keys takes height from the ring.
+      expect(ring.width, 'anel no 390 x 664').toBeGreaterThanOrEqual(316);
     }
     expect(ring.width).toBeGreaterThanOrEqual(0.85 * Math.min(stage.width, stage.height));
     for (const name of ['Aumentar o volume', 'Voltar', 'OK', 'Mais opções', 'Mudo']) {

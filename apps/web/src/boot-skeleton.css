@@ -1307,6 +1307,34 @@ html[data-boot='settings-devices'] .bs-settings-data-content .bs-chip,
 }
 
 /* ---- Controle da TV ---- */
+/*
+ * O vão acima dos atalhos, uma conta só para a tela pronta (`.notice-room` em tv-page.css) e para o desenho de espera:
+ * igual ao que fica entre os atalhos e o direcional. O direcional cresce primeiro, até a largura da coluna; o que ainda
+ * sobra de altura (`--strip-free`) é dividido. Em `control.page.css` ele fica no meio do palco e desce mais um pouco (até
+ * 25 px), por isso há duas contas: até 100 px de sobra vale a metade, e daí em diante um terço do que ela passa de -50 px.
+ */
+.tv,
+.bs-tv {
+  --strip-col: min(36rem, 100vw - var(--module-left) - var(--module-right));
+  --strip-ring: min(var(--strip-col) - 4px, 480px);
+  /* O bloco de baixo no tamanho confortável: a fileira do mudo e dois andares de botões redondos. */
+  --strip-keys: max(
+    184px,
+    56px + 2 * min((var(--strip-col) - 144px) / 3, clamp(64px, 8.6dvh, 84px))
+  );
+  /* 18 px: os três vãos de 6 px da coluna, do cabeçalho até o bloco de baixo. */
+  --strip-free: calc(
+    100dvh - var(--module-top) - var(--gutter) - var(--safe-bottom) - var(--tap) - var(--key-tile) -
+      18px - var(--strip-keys) - var(--strip-ring)
+  );
+  --strip-room: max(0px, min(var(--strip-free) / 2, (var(--strip-free) + 50px) / 3));
+}
+@media (min-width: 640px) {
+  .tv,
+  .bs-tv {
+    --strip-ring: min(var(--strip-col) - 4px, 360px);
+  }
+}
 .bs-tv {
   --tv-top: 60px;
   --tv-pill: 52px;
@@ -1457,10 +1485,10 @@ html[data-pc-switch='off'] .bs-pc-switch {
   justify-content: center;
   gap: 8px;
   min-height: var(--tv-top);
-  /* O lugar da linha de aviso do controle (`.notice-room` em tv-page.css), para nada pular ao carregar. */
-  margin-top: calc(var(--tap) + var(--space-1) + 2 * var(--space-2) - 6px);
+  /* O mesmo vão do controle pronto (`.notice-room` em tv-page.css), para nada pular ao carregar. */
+  margin-top: var(--strip-room);
 }
-@media (min-aspect-ratio: 6/5) and (max-height: 500px) {
+@media (min-aspect-ratio: 6/5) {
   .bs-tv-shortcuts {
     margin-top: 0;
   }
@@ -1493,6 +1521,15 @@ html[data-pc-switch='off'] .bs-pc-switch {
 @supports (width: 1cqi) {
   .bs-tv-viewport {
     --bs-ring: min(100cqi - 4px, 100cqb, 480px);
+  }
+  @media (min-width: 640px) {
+    .bs-tv-viewport {
+      --bs-ring: min(100cqi - 4px, 100cqb, 360px);
+    }
+  }
+  /* Desce como o direcional pronto (`--ring-nudge` em control.page.css), até o meio do vazio de verdade. */
+  .bs-tv .bs-ring {
+    translate: 0 max(0px, min((var(--tap) + 6px) / 2, (100cqb - var(--bs-ring)) / 2));
   }
 }
 /* O anel é um círculo com a borda que brilha; por dentro, o disco claro, as quatro setas e o OK no meio. */
@@ -1547,6 +1584,7 @@ html[data-pc-switch='off'] .bs-pc-switch {
   align-items: center;
   justify-content: center;
   height: var(--tap);
+  margin-top: 6px;
 }
 .bs-pip-cell {
   display: grid;
@@ -1566,6 +1604,8 @@ html[data-pc-switch='off'] .bs-pc-switch {
   grid-template-columns: var(--tv-pill) minmax(0, 1fr) var(--tv-pill);
   gap: 4px;
   align-items: stretch;
+  /* A altura das pílulas prontas: o bloco de baixo sem a fileira do mudo (44 px e o vão de 6 px). */
+  min-height: calc(var(--strip-keys) - 50px);
 }
 .bs-vpill {
   display: flex;
