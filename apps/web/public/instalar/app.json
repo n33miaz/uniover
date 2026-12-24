@@ -2,7 +2,7 @@
   "android": {
     "file": "uniover.apk",
     "url": "/instalar/uniover.apk",
-    "sha256": "6500b09a8d58f9f39caa8497122f3b6cd0ddd9804844dc33e8f7831058a8861a",
-    "source": "https://github.com/n33miaz/uniover/releases/download/app-android-ef6433780/uniover-app.apk"
+    "sha256": "d08cecaa214e0e88a2b1efa8f2463722a176f0a84f62ad2464400293d8bf788a",
+    "source": "https://github.com/n33miaz/uniover/releases/download/app-android-ddeb48b4f/uniover-app.apk"
   }
 }
