@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.IntegrationTests.Messaging;
 using UniOver.Modules.Devices.Contracts.PcControl;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Persistence;

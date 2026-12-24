@@ -4,7 +4,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.IntegrationTests.Messaging;
 
 namespace UniOver.IntegrationTests.Edge;
 

@@ -2,7 +2,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.IntegrationTests.Messaging;
 using UniOver.Modules.Tv;
 using UniOver.Modules.Tv.Features.Retention;
 using UniOver.SharedKernel;

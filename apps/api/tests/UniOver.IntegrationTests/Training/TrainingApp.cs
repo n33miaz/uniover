@@ -18,7 +18,6 @@ using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.IntegrationTests.Messaging;
 using UniOver.Modules.Identity.Bootstrap;
 using UniOver.Modules.Training.Persistence;
 using UniOver.Modules.Training.Ports;
