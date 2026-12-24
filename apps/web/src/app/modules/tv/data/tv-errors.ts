@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { problemOf } from '../../../core/auth/api-problem';
+import { isUnanswered, problemOf } from '../../../core/auth/api-problem';
 import type { FailureHelpKind } from '../../../shared/ui/help-sheet/failure-help';
 
 export type TvFailureKind =
@@ -223,7 +223,7 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
     help,
   });
 
-  if (problem.isNetwork) {
+  if (isUnanswered(error)) {
     return make(
       'network',
       $localize`:@@tv.error.network:Sem conexão com o servidor.`,

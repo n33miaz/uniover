@@ -5,6 +5,7 @@ import { Subscription } from 'rxjs';
 import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
 import { ResumeGrace } from '../../../core/connectivity/resume-grace';
 import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
+import { DropWatch, GrowingRetry, QUIET_DROP_MS } from '../../../core/status/quiet-drop';
 import { SessionState } from '../../../core/session/session-state';
 import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
@@ -533,6 +534,11 @@ export class TvStore {
   private hadControl = false;
   private streamSub: Subscription | null = null;
   private wakeTimer: ReturnType<typeof setInterval> | undefined;
+  private readonly drop = new DropWatch();
+  /** The state is asked again with growing pauses while a drop lasts, without waiting for the stream or the next round. */
+  private readonly rereads = new GrowingRetry(() => void this.rereadState());
+  /** The stream was cut: only after the quiet time the screen says that it is reconnecting. */
+  private cutTimer: ReturnType<typeof setTimeout> | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** Quando chegaram as teclas descartadas por idade da rajada de agora, e se a rajada já avisou. */
   private expiredKeys: number[] = [];
@@ -741,6 +747,8 @@ export class TvStore {
     this.streamSub = null;
     this.disarmWake();
     this.stopPermissionWatch();
+    this.rereads.stop();
+    this.forgetCut();
   }
 
   /**
@@ -793,22 +801,7 @@ export class TvStore {
     // Cada resposta é aplicada assim que chega, protegida pela `epoch` (se a TV ou a conta mudou no meio, ela é
     // descartada): uma lista de TVs ou um relatório de limpeza lentos não seguram o estado nem os atalhos que já voltaram.
     // Se a lista de TVs mostrar que a TV pedida não é a certa, a troca esquece o que já tinha chegado e busca o da certa.
-    const asked = this.ticket();
-    const stateDone = this.api.state().then(
-      (value) => {
-        // O fluxo, ou uma leitura pedida depois desta, pode ter chegado antes: esta resposta já é antiga.
-        if (this.live(epoch) && asked > this.stateStamp) this.applyState(value, asked);
-      },
-      (error: unknown) => {
-        if (!this.live(epoch)) return;
-        // Só a falha CONFIRMADA pelo servidor vira estado (agente fora, nenhum agente configurado); "reconectando", rede
-        // e tempo esgotado seguem como "ainda não sei" e o teto da leitura decide.
-        const failure = describeFailure(error);
-        if (failure.kind === 'agent-offline' || failure.kind === 'not-configured') {
-          this.absorb(failure, asked);
-        }
-      },
-    );
+    const stateDone = this.readState(epoch);
     const shortcutsDone = this.api.shortcuts().then(
       (value) => {
         if (this.live(epoch)) this.shortcutList.receive(value);
@@ -833,6 +826,39 @@ export class TvStore {
     // O agendamento de desligar mora no botão de energia do cabeçalho (o indicador de agendado): lê-se com o resto.
     const scheduleDone = this.refreshPowerSchedule();
     await Promise.all([stateDone, shortcutsDone, tvsDone, cleanupDone, scheduleDone]);
+  }
+
+  private readState(epoch: number): Promise<void> {
+    const asked = this.ticket();
+    return this.api.state().then(
+      (value) => {
+        // O fluxo, ou uma leitura pedida depois desta, pode ter chegado antes: esta resposta já é antiga.
+        if (!this.live(epoch) || asked <= this.stateStamp) return;
+        this.drop.back();
+        this.applyState(value, asked);
+      },
+      (error: unknown) => {
+        if (!this.live(epoch)) return;
+        // Só a falha CONFIRMADA pelo servidor vira estado (agente fora, nenhum agente configurado); "reconectando", rede
+        // e tempo esgotado seguem como "ainda não sei" e o teto da leitura decide.
+        const failure = describeFailure(error);
+        if (failure.kind === 'agent-offline' || failure.kind === 'not-configured') {
+          this.absorb(failure, asked);
+        } else if (failure.kind === 'network' || failure.kind === 'timeout') {
+          this.drop.trouble();
+          this.planReread();
+        }
+      },
+    );
+  }
+
+  private planReread(): void {
+    if (this.started && this.connected) this.rereads.plan();
+  }
+
+  private async rereadState(): Promise<void> {
+    if (!this.started || !this.connected || !this.visible() || this.phone.only()) return;
+    await this.readState(this.begin());
   }
 
   /**
@@ -1298,15 +1324,17 @@ export class TvStore {
     if (this.syncAccount()) return;
     switch (event.type) {
       case 'open':
-        this._streamStatus.set('live');
+        this.drop.back();
+        this.streamLive();
         return;
       case 'error':
-        this._streamStatus.set('reconnecting');
+        this.drop.trouble();
+        this.cutTimer ??= setTimeout(() => this._streamStatus.set('reconnecting'), QUIET_DROP_MS);
         return;
       case TV_STREAM_EVENTS.state: {
         const state = parseState(parse(event.data));
         if (state) this.applyState(state, this.ticket());
-        this._streamStatus.set('live');
+        this.streamLive();
         return;
       }
       case TV_STREAM_EVENTS.shortcuts: {
@@ -1325,8 +1353,31 @@ export class TvStore {
     }
   }
 
+  private streamLive(): void {
+    this.forgetCut();
+    this._streamStatus.set('live');
+  }
+
+  private forgetCut(): void {
+    clearTimeout(this.cutTimer);
+    this.cutTimer = undefined;
+  }
+
+  /**
+   * Right after a drop the server may have just started, and it says that the PC is off until the PC reaches it: a PC that
+   * was connected stays so, and the state is asked again soon.
+   */
+  private waitsForPc(): boolean {
+    if (this._state()?.agentOnline !== true || !this.drop.returning) return false;
+    this.planReread();
+    return true;
+  }
+
   private applyState(state: TvState, stamp: number): void {
     this.stateStamp = stamp;
+    if (!state.agentOnline && this.waitsForPc()) return;
+    this.drop.settled();
+    this.rereads.stop();
     this.stateWatch.done();
     if (state.agentOnline) this._agentUnavailable.set(false);
     // O agente voltou: o que a TV oferece (as capacidades) só chega depois do `hello` dele, então a lista se renova.
@@ -1502,6 +1553,7 @@ export class TvStore {
   private absorb(failure: TvFailure, asked: number): void {
     if (asked <= this.stateStamp) return;
     if (failure.kind !== 'not-configured' && failure.kind !== 'agent-offline') return;
+    if (failure.kind === 'agent-offline' && this.waitsForPc()) return;
     // Falha aceita é o que se sabe de mais novo, com ou sem estado lido: uma leitura pedida antes dela não a desfaz.
     this.stateStamp = asked;
     // Ela também responde à primeira leitura: sem isto o esqueleto ficaria à espera de uma resposta que será descartada.

@@ -8,6 +8,7 @@ import { ResumeGrace } from '../connectivity/resume-grace';
 import { SessionState } from '../session/session-state';
 import { StreamEvent, StreamService } from '../sse/stream.service';
 import { HOME_STATUS_CONFIG, HomeStatusConfig, LiveHomeStatus } from './live-home-status';
+import { QUIET_DROP_MS } from './quiet-drop';
 
 const STATE = '/api/v1/tv/state';
 
@@ -215,14 +216,14 @@ describe('LiveHomeStatus', () => {
       expect(live.status().agent).toBe('unknown');
     });
 
-    it('opens the stream on the plain events path, for the state and the watchdog only', () => {
+    it('opens the stream on the plain events path, for the state, the watchdog and the cuts only', () => {
       watch();
       answer();
       expect(open).toHaveBeenCalledTimes(1);
       const [path, types] = open.mock.calls[0];
       expect(path).toBe('/api/v1/tv/events');
       expect(path).not.toMatch(/token|\?/);
-      expect(types).toEqual(['tv.state', 'tv.watchdog']);
+      expect(types).toEqual(['tv.state', 'tv.watchdog', 'error']);
     });
 
     it('follows the agent in real time from the stream', () => {
@@ -345,6 +346,15 @@ describe('LiveHomeStatus', () => {
       http.expectOne(STATE).flush({ agentOnline: true });
     });
 
+    it('gives up on a read that never answers, so the state is never stuck behind it', () => {
+      advance(30_000);
+      const stuck = http.expectOne(STATE);
+      advance(120_000);
+      expect(stuck.cancelled).toBe(true);
+      answer({ agentOnline: false });
+      expect(live.status().agent).toBe('offline');
+    });
+
     it('stops while the tab is hidden and asks again on coming back', () => {
       setVisibility('hidden');
       expect(events.observed).toBe(false);
@@ -392,7 +402,78 @@ describe('LiveHomeStatus', () => {
     });
   });
 
+  describe('while the server is replaced', () => {
+    const fail = () =>
+      http
+        .match(STATE)
+        .forEach((request) => request.flush('<html>', { status: 503, statusText: 'x' }));
+
+    beforeEach(() => {
+      signIn();
+      watch();
+      answer({ agentOnline: true });
+      advance(30_000);
+    });
+
+    it('keeps the last state for the quiet time and asks again with growing pauses', () => {
+      fail();
+      for (const pause of [1_000, 2_000, 4_000, 8_000]) {
+        expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
+        advance(pause - 1);
+        http.expectNone(STATE);
+        advance(1);
+        fail();
+      }
+      advance(8_000);
+      fail();
+      expect(live.status()).toMatchObject({ agent: 'unknown', serviceDown: true });
+      advance(8_000);
+      answer({ agentOnline: true });
+      expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
+    });
+
+    it('a server that has just started and does not know the PC yet is waited for', () => {
+      answer({ agentOnline: true });
+      emit('error', '');
+      emit('tv.state', { agentOnline: false });
+      expect(live.status().agent).toBe('online');
+      advance(1_000);
+      answer({ agentOnline: true });
+      expect(live.status().agent).toBe('online');
+    });
+
+    it('a PC that does not come back is shown as off after the quiet time', () => {
+      answer({ agentOnline: true });
+      emit('error', '');
+      emit('tv.state', { agentOnline: false });
+      for (let passed = 0; passed < QUIET_DROP_MS * 2; passed += 1_000) {
+        advance(1_000);
+        http.match(STATE).forEach((request) => request.flush({ agentOnline: false }));
+      }
+      // Each answer of the server that is back restarts nothing: the time is counted from the cut.
+      expect(live.status().agent).toBe('offline');
+    });
+
+    it('without a drop the PC that goes off is shown at once', () => {
+      answer({ agentOnline: true });
+      emit('tv.state', { agentOnline: false });
+      expect(live.status().agent).toBe('offline');
+    });
+  });
+
   describe('service down', () => {
+    /** The API does not answer for longer than the quiet time of a drop. */
+    const outage = (fail: () => void) => {
+      for (let passed = 0; passed <= QUIET_DROP_MS + 8_000; passed += 1_000) {
+        fail();
+        advance(1_000);
+      }
+    };
+    const cut = () =>
+      http
+        .match(STATE)
+        .forEach((request) => request.error(new ProgressEvent('error'), { status: 0 }));
+
     beforeEach(() => {
       signIn();
       watch();
@@ -401,9 +482,10 @@ describe('LiveHomeStatus', () => {
 
     it('is reported only when the API did not answer, and clears when it does', () => {
       advance(30_000);
-      http.expectOne(STATE).error(new ProgressEvent('error'), { status: 0 });
+      outage(cut);
       expect(live.status()).toMatchObject({ agent: 'unknown', serviceDown: true });
-      advance(30_000);
+      cut();
+      advance(8_000);
       answer({ agentOnline: true });
       expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });
     });
@@ -420,13 +502,17 @@ describe('LiveHomeStatus', () => {
       TestBed.inject(ResumeGrace).begin();
       advance(4_100);
       advance(30_000);
-      http.expectOne(STATE).error(new ProgressEvent('error'), { status: 0 });
+      outage(cut);
       expect(live.status()).toMatchObject({ agent: 'unknown', serviceDown: true });
     });
 
     it.each([502, 503, 504])('is reported for the %i of the proxy', (status) => {
       advance(30_000);
-      http.expectOne(STATE).flush('', { status, statusText: 'Gateway' });
+      outage(() =>
+        http
+          .match(STATE)
+          .forEach((request) => request.flush('', { status, statusText: 'Gateway' })),
+      );
       expect(live.status().serviceDown).toBe(true);
     });
 
@@ -460,7 +546,7 @@ describe('LiveHomeStatus', () => {
 
     it('clears on any stream event too', () => {
       advance(30_000);
-      http.expectOne(STATE).error(new ProgressEvent('error'), { status: 0 });
+      outage(cut);
       expect(live.status().serviceDown).toBe(true);
       emit('tv.state', { agentOnline: true });
       expect(live.status()).toMatchObject({ agent: 'online', serviceDown: false });

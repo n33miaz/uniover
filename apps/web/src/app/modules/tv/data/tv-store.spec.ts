@@ -5,6 +5,7 @@ import { Subject } from 'rxjs';
 import { ConnectivityService, ServerState } from '../../../core/connectivity/connectivity.service';
 import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { SessionState } from '../../../core/session/session-state';
+import { QUIET_DROP_MS } from '../../../core/status/quiet-drop';
 import { StreamEvent, StreamService } from '../../../core/sse/stream.service';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
@@ -799,12 +800,64 @@ describe('TvStore', () => {
       expect(store.state()?.volume).toBe(22);
     });
 
-    it('shows "reconectando" on a stream error and "live" when it opens again', async () => {
+    it('shows "reconectando" only when the stream stays cut, and "live" when it opens again', async () => {
       await started();
+      emit('open');
       emit('error');
+      expect(store.streamStatus()).toBe('live');
+      await vi.advanceTimersByTimeAsync(QUIET_DROP_MS);
       expect(store.streamStatus()).toBe('reconnecting');
       emit('open');
       expect(store.streamStatus()).toBe('live');
+    });
+
+    describe('while the server is replaced', () => {
+      const off = { ...hot, agentOnline: false, connection: 'disconnected', volume: null };
+
+      it('a PC the new server does not know yet is waited for: the state stays and is asked again soon', async () => {
+        await started();
+        emit('tv.state', hot);
+        emit('error');
+        emit('open');
+        api.state.mockClear().mockResolvedValue(parseState(hot));
+        emit('tv.state', off);
+        expect(store.status()).toBe('hot');
+        expect(store.canSend()).toBe(true);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(api.state).toHaveBeenCalledTimes(1);
+        expect(store.status()).toBe('hot');
+      });
+
+      it('a PC that does not come back in the quiet time is off', async () => {
+        await started();
+        emit('tv.state', hot);
+        emit('error');
+        emit('open');
+        api.state.mockResolvedValue(parseState(off));
+        emit('tv.state', off);
+        await vi.advanceTimersByTimeAsync(QUIET_DROP_MS - 1_000);
+        expect(store.status()).toBe('hot');
+        await vi.advanceTimersByTimeAsync(9_000);
+        expect(store.status()).toBe('agent-off');
+      });
+
+      it('an error page of the proxy says nothing about the PC, and the read goes on by itself', async () => {
+        api.state.mockRejectedValue(new HttpErrorResponse({ status: 503, error: '<html></html>' }));
+        api.wake.mockRejectedValue(new HttpErrorResponse({ status: 503, error: '<html></html>' }));
+        await started();
+        expect(store.status()).toBe('loading');
+        expect(store.canSend()).toBe(true);
+        api.state.mockResolvedValue(parseState(hot));
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(store.status()).toBe('hot');
+      });
+
+      it('without a drop the PC that goes off is shown at once', async () => {
+        await started();
+        emit('tv.state', hot);
+        emit('tv.state', off);
+        expect(store.status()).toBe('agent-off');
+      });
     });
 
     it('turns the watchdog event into a note with the time', async () => {

@@ -4,7 +4,9 @@ import { ResumeGrace } from '../../../core/connectivity/resume-grace';
 import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcChoice } from '../../../core/direct/pc-choice';
+import { PcReturn } from '../../../core/direct/pc-return';
 import { SessionState } from '../../../core/session/session-state';
+import { GrowingRetry, QUIET_DROP_MS } from '../../../core/status/quiet-drop';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import {
   PointerAccelerator,
@@ -130,6 +132,13 @@ export type PcPhase = 'loading' | 'unavailable' | 'offline' | 'ready';
 export type PcRead<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: PcFailure };
 
+/** What a moving finger meets while the server is being replaced: the next move tries again by itself. */
+const PASSING_FAILURES: ReadonlySet<PcFailure['kind']> = new Set([
+  'network',
+  'reconnecting',
+  'unavailable',
+]);
+
 /** O computador espera o dono liberar este aparelho (a pergunta está aberta, ou ainda não o reconhece). */
 function waitsForApproval(failure: PcFailure | null): boolean {
   return failure?.kind === 'device-pending' || failure?.kind === 'device-unknown';
@@ -155,6 +164,12 @@ export class PcStore {
   private readonly slow = inject(SlowCommandWatch);
   private readonly resumeGrace = inject(ResumeGrace);
   private readonly telemetry = inject(ClientTelemetry);
+  private readonly comeback = inject(PcReturn);
+  /** While the page is open and the state has no answer yet, it is asked again with growing pauses, not only at each poll. */
+  private readonly rereads = new GrowingRetry(() => void this.reread());
+  private watching = false;
+  /** The moves in a row that did not get through: when the first and the last one failed. */
+  private moveDrop: { readonly since: number; last: number } | null = null;
   /** A conta e o PC (`PcChoice.scope`) de quem é o estado guardado aqui: o store vive a aba toda, eles não. */
   private account = this.choice.scope();
   private readonly accelerator = new PointerAccelerator();
@@ -330,13 +345,18 @@ export class PcStore {
    * encerra o acompanhamento.
    */
   watch(destroy?: DestroyRef): () => void {
-    void this.availability.refresh();
+    this.watching = true;
+    void this.reread();
     this.heartbeatAllowed = true;
     // O botão continua apertado de uma visita anterior (o soltar não passou): o sinal de vida volta com a tela.
     if (this.holding()) this.startHeartbeat();
     const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') void this.availability.refresh();
+      if (document.visibilityState !== 'hidden') void this.reread();
     }, PC_POLL_MS);
+    const onOnline = () => {
+      this.rereads.stop();
+      void this.reread();
+    };
     // Fechar o PWA ou ir para o segundo plano não pode deixar o botão apertado no PC (o iOS nem avisa o componente).
     const onHide = () => this.releaseOnHide(false);
     // `pagehide` com `persisted === false`: a página morre de verdade (não vai para o cache de volta e avance).
@@ -355,11 +375,13 @@ export class PcStore {
     // junta numa volta só os dois avisos que alguns navegadores dão: uma leitura do estado por volta, não duas.
     const offResume = this.resumeGrace.subscribe((event) => {
       if (event !== 'begin') return;
-      void this.availability.refresh();
+      this.rereads.stop();
+      void this.reread();
       resumeHeartbeat();
     });
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('online', onOnline);
     // O canal direto é um acelerador opcional: tenta abrir com a tela e, se cair, a tela solta o que o PC segurava.
     const offLost = this.direct.onLost(() => this.onDirectLost());
     this.direct.setBusyProbe(() => this.holding() || this.heldKeys().length > 0);
@@ -368,6 +390,9 @@ export class PcStore {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('online', onOnline);
+      this.watching = false;
+      this.rereads.stop();
       offResume();
       offLost();
       this.direct.setBusyProbe(null);
@@ -385,6 +410,14 @@ export class PcStore {
 
   refresh(): Promise<boolean> {
     return this.availability.refresh();
+  }
+
+  /** Reads the state; without an answer, or with one that waits for the PC to come back, asks again soon. */
+  private async reread(): Promise<void> {
+    const answered = await this.availability.refresh();
+    if (!this.watching || document.visibilityState === 'hidden') return;
+    if (answered && !this.comeback.waiting) this.rereads.stop();
+    else this.rereads.plan();
   }
 
   /**
@@ -996,6 +1029,7 @@ export class PcStore {
     this.setDragging(false);
     this.keys.discard();
     this.notice.set(null);
+    this.moveDrop = null;
     this.approvalScope = 'control';
   }
 
@@ -1206,20 +1240,35 @@ export class PcStore {
     const asked = this.account;
     try {
       await this.api.pointer(batch.dx, batch.dy, batch.scrollX, batch.scrollY, batch.seq);
+      this.moveDrop = null;
       if (this.choice.scope() === asked && this.stickyNotice === null) this.notice.set(null);
       return true;
     } catch (error) {
       if (this.choice.scope() !== asked) return false;
-      this.noteFailure(pcFailureOf(error));
+      const failure = pcFailureOf(error);
+      this.noteFailure(failure, this.isQuietDrop(failure));
       return false;
     }
   }
 
+  /** A move that failed for a passing reason says nothing for {@link QUIET_DROP_MS}: nothing the person asked for was lost. */
+  private isQuietDrop(failure: PcFailure): boolean {
+    if (!PASSING_FAILURES.has(failure.kind)) return false;
+    const now = Date.now();
+    if (this.moveDrop === null || now - this.moveDrop.last >= QUIET_DROP_MS) {
+      this.moveDrop = { since: now, last: now };
+    }
+    this.moveDrop.last = now;
+    return now - this.moveDrop.since < QUIET_DROP_MS;
+  }
+
   /** Um PC que sumiu (ou deixou de ter o controle) muda a tela na hora, sem esperar a próxima leitura. */
-  private noteFailure(failure: PcFailure): void {
-    this.stickyNotice = null; // uma falha mais nova substitui o aviso que estava preso
-    if (waitsForApproval(failure)) this.approvalScope = 'control'; // quem pediu energia volta a marcar depois
-    this.notice.set(failure);
+  private noteFailure(failure: PcFailure, quiet = false): void {
+    if (!quiet) {
+      this.stickyNotice = null; // uma falha mais nova substitui o aviso que estava preso
+      if (waitsForApproval(failure)) this.approvalScope = 'control'; // quem pediu energia volta a marcar depois
+      this.notice.set(failure);
+    }
     if (failure.kind !== 'cancelled') {
       this.telemetry.record({
         kind: 'command-failure',
@@ -1236,6 +1285,6 @@ export class PcStore {
       // The chosen PC may have been removed from the account: the reading confirms it.
       (failure.kind === 'not-found' && this.choice.id() !== null)
     )
-      void this.availability.refresh();
+      void this.reread();
   }
 }

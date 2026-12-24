@@ -28,6 +28,7 @@ import {
 import { DirectSignaling, PC_RTC_FACTORY, gatherDirectIce } from './direct-signaling';
 import { DirectUsage } from './direct-usage';
 import { PcChoice } from './pc-choice';
+import { PcReturn } from './pc-return';
 
 export { directOpenCauseOf, offerRefusalOf } from './direct-failure';
 export type { DirectOfferRefusal, DirectOpenCause, DirectOpenStage } from './direct-failure';
@@ -185,6 +186,7 @@ export class DirectChannel {
   private readonly session = inject(SessionState);
   private readonly choice = inject(PcChoice);
   private readonly signaling = inject(DirectSignaling);
+  private readonly comeback = inject(PcReturn);
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly usage = inject(DirectUsage);
   private readonly telemetry = inject(ClientTelemetry);
@@ -231,6 +233,9 @@ export class DirectChannel {
   /** Closes the channel when the page stays hidden longer than {@link DIRECT_HIDDEN_GRACE_MS}. */
   private hiddenTimer: ReturnType<typeof setTimeout> | null = null;
   private attempts = 0;
+  /** The last offer got no answer from the server: the first state read after it opens the channel without the wait. */
+  private serverAway = false;
+  private lastRead = 0;
   private backoffTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private tailTimer: ReturnType<typeof setTimeout> | null = null;
@@ -302,6 +307,7 @@ export class DirectChannel {
   constructor() {
     effect(() => {
       this.availability.status();
+      const read = this.availability.lastRead?.() ?? 0;
       this.session.accountId();
       this.session.expiresAt();
       this.choice.id();
@@ -313,6 +319,14 @@ export class DirectChannel {
         if (this.session.accountId() !== this.account) {
           this.account = this.session.accountId();
           this.startOver('account');
+        }
+        if (read !== this.lastRead) {
+          this.lastRead = read;
+          if (this.serverAway) {
+            this.serverAway = false;
+            this.attempts = 0;
+            this.clearBackoff();
+          }
         }
         this.evaluate();
       });
@@ -868,7 +882,11 @@ export class DirectChannel {
     } catch (error) {
       if ((link !== null && !mine()) || this.session.accountId() !== account) return;
       const refusal = offerRefusalOf(error);
-      if (renewal && !this.linkEnded && refusal === null && !isDirectRevoked(error)) {
+      const cause = directOpenCauseOf(error, stage);
+      this.serverAway = cause === 'offer-network' || cause === 'offer-unavailable';
+      // `device-unknown`: the server has just started and the PC has not told it about this phone yet. It is no refusal.
+      const refused = refusal !== null && refusal !== 'device-unknown';
+      if (renewal && !this.linkEnded && !refused && !isDirectRevoked(error)) {
         // The channel in use still serves: it stays, and the renewal tries again before its life ends.
         this.dropStandby('failed');
         this.renewTimer = setTimeout(() => {
@@ -882,7 +900,6 @@ export class DirectChannel {
         const missing = error instanceof HttpErrorResponse && error.status === 404;
         if (missing && this.choice.id() !== null) void this.availability.refresh();
         this.offerRefusal.set(refusal);
-        const cause = directOpenCauseOf(error, stage);
         this.openFailure.set(cause);
         this.telemetry.record({
           kind: 'command-failure',
@@ -895,13 +912,13 @@ export class DirectChannel {
         this.markRevoked();
       }
       const pcForbidden = refusal === 'forbidden' && desired.has('pc');
-      const refused = pcForbidden && this.owners.has('pc');
+      const barred = pcForbidden && this.owners.has('pc');
       // O teardown zera o pedido de nova tentativa; uma aprovação que chegou durante a negociação não pode se perder.
       // Numa renovação cai também o canal de antes: para a tela é uma queda.
       if (renewal || mine()) this.teardown('failed', { keepRetry: true, unexpected: renewal });
       // Um `forbidden` do PC cuja tela fechou durante a oferta não arma o recuo: a recusa era do PC, não da TV que sobrou, e
       // o `finally` reavalia na hora só o escopo que ainda resta.
-      if (refused) {
+      if (barred) {
         this.refused = true;
       } else if (!pcForbidden) {
         this.scheduleRetry();
@@ -1330,6 +1347,8 @@ export class DirectChannel {
 
   private markRevoked(): void {
     this.takePendingRetry(this.account, this.link);
+    // The access is gone: the state the pages show does not wait for this PC.
+    this.comeback.giveUp();
     this.revoked = true;
     this.revokedAtExpiry = this.session.expiresAt();
   }

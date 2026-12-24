@@ -1,8 +1,10 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, Injector, inject } from '@angular/core';
-import { Observable, tap } from 'rxjs';
+import { Observable, map, tap } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
+import { SessionState } from '../session/session-state';
 import { PcChoice } from './pc-choice';
+import { PcReturn } from './pc-return';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/pc`;
 
@@ -26,10 +28,29 @@ export interface PcRequestOptions {
 export class PcHttp {
   private readonly injector = inject(Injector);
   private readonly choice = inject(PcChoice);
+  private readonly state = inject(SessionState);
+  private readonly comeback = inject(PcReturn);
   private readonly sessions = new Map<string, string>();
 
   get<T>(path: string, options: PcRequestOptions = {}): Observable<T> {
+    if (path === 'status') return this.status<T>(options);
     return this.injector.get(HttpClient).get<T>(pcUrl(path), this.optionsOf(options));
+  }
+
+  /** The state of the PC in use, as {@link PcReturn} settles it. */
+  private status<T>(options: PcRequestOptions): Observable<T> {
+    const pc = options.pc === undefined ? this.choice.id() : options.pc;
+    const key = `${this.state.accountId() ?? ''}:${pc ?? ''}`;
+    const read = this.injector.get(HttpClient).get<T>(pcUrl('status'), this.optionsOf(options));
+    return read.pipe(
+      tap({
+        error: (error: unknown) => {
+          // The account no longer has the PC it named.
+          if (error instanceof HttpErrorResponse && error.status === 404) this.comeback.giveUp();
+        },
+      }),
+      map((body) => this.comeback.settle(key, body) as T),
+    );
   }
 
   post<T>(path: string, body: unknown, options: PcRequestOptions = {}): Observable<T> {

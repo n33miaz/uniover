@@ -239,4 +239,11 @@ describe('describeFailure and the cause shown on the help sheet', () => {
     );
     expect(missing.message).toContain('Confira a TV.');
   });
+
+  it('an error page written on the way is no answer: it says nothing about the PC or the TV', () => {
+    for (const status of [502, 503]) {
+      const page = new HttpErrorResponse({ status, error: '<html>Bad Gateway</html>' });
+      expect(describeFailure(page).kind).toBe('network');
+    }
+  });
 });

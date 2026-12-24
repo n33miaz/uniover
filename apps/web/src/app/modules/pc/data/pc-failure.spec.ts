@@ -168,4 +168,11 @@ describe('pcFailureOf', () => {
     expect(pcFailureOf(new ApiProblem(503, 'agent-reconnecting', 'x')).kind).toBe('reconnecting');
     expect(pcFailureOf(new Error('boom')).kind).toBe('unknown');
   });
+
+  it('an error page written on the way is no answer: it says nothing about the PC', () => {
+    for (const status of [502, 503]) {
+      const page = new HttpErrorResponse({ status, error: '<html>Bad Gateway</html>' });
+      expect(pcFailureOf(page).kind).toBe('network');
+    }
+  });
 });

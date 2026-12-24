@@ -12,7 +12,9 @@ namespace UniOver.Modules.Devices.Features.Agents;
 /// de desligamento; o serviço só termina quando todas terminaram, para o desligamento não deixar conexão solta.
 /// <para>
 /// Antes disso, no <c>ApplicationStopping</c> (o SIGTERM que o Render manda à instância antiga na troca), os agentes que
-/// entendem o 4411 são avisados para reconectar já, na instância nova (ver <see cref="AgentHub.NotifyServerRestartAsync"/>).
+/// entendem o 4411 são avisados para reconectar já, na instância nova (ver <see cref="AgentHub.NotifyServerRestartAsync"/>), e
+/// os demais são fechados com o 1012 logo depois. O aviso não espera o <c>StopAsync</c> deste serviço: o servidor web para antes
+/// dele e aguarda as conexões abertas, que são justamente as dos agentes.
 /// </para>
 /// </summary>
 internal sealed partial class AgentTransportListener(
@@ -22,13 +24,16 @@ internal sealed partial class AgentTransportListener(
     ILogger<AgentTransportListener> logger) : BackgroundService
 {
     private readonly ConcurrentDictionary<Task, byte> _sessions = new();
+    private readonly CancellationTokenSource _noticed = new();
     private volatile Task _restartNotice = Task.CompletedTask;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // O aviso começa no mesmo instante do SIGTERM, antes de os serviços pararem (e antes de o cancelamento fechar as sessões).
         using var stopping = lifetime.ApplicationStopping.Register(() => _restartNotice = NotifyRestartAsync());
-        var pumps = transports.Select(t => PumpAsync(t, stoppingToken)).ToArray();
+        // As sessões terminam quando o serviço para ou, antes disso, quando o aviso de reinício já saiu para todas.
+        using var sessions = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, _noticed.Token);
+        var pumps = transports.Select(t => PumpAsync(t, sessions.Token, stoppingToken)).ToArray();
         try
         {
             await Task.WhenAll(pumps);
@@ -73,15 +78,23 @@ internal sealed partial class AgentTransportListener(
         {
             LogRestartNoticeFailed(ex.GetType().Name);
         }
+
+        await _noticed.CancelAsync();
     }
 
-    private async Task PumpAsync(IAgentTransport transport, CancellationToken stoppingToken)
+    public override void Dispose()
+    {
+        _noticed.Dispose();
+        base.Dispose();
+    }
+
+    private async Task PumpAsync(IAgentTransport transport, CancellationToken sessionsToken, CancellationToken stoppingToken)
     {
         try
         {
             await foreach (var session in transport.AcceptSessionsAsync(stoppingToken))
             {
-                var task = RunSessionAsync(session, stoppingToken);
+                var task = RunSessionAsync(session, sessionsToken);
                 _sessions.TryAdd(task, 0);
                 _ = task.ContinueWith(t => _sessions.TryRemove(t, out _), TaskScheduler.Default);
             }

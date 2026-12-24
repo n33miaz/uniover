@@ -8,6 +8,9 @@ import { SessionState } from './session-state';
  * dormindo). A casca segue disponível e nada local é apagado. Fica na raiz do app; a tela de Ajustes mostra
  * o mesmo estado. A faixa abre e fecha empurrando a tela (ver `ui-collapse` em styles.css), sem salto.
  *
+ * Uma sessão que valia nesta página e perdeu o servidor só chega a "a confirmar" depois do silêncio de uma queda
+ * (`QUIET_DROP_MS`, no `AuthService`): a troca do servidor não mostra faixa nenhuma.
+ *
  * Logo ao voltar ao app a renovação da sessão pode sair numa conexão já derrubada e falhar sem que nada esteja errado: se a
  * sessão ficou pendente na carência da volta (`ResumeGrace`), a faixa espera a carência e a repetição rápida da renovação
  * (`lostResponseRetryMs`) antes de aparecer; se a renovação deu certo nesse meio tempo, ela nunca chega a aparecer.

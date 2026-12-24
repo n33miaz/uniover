@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Subscription } from 'rxjs';
 import { AuthApi } from '../auth/auth-api';
 import { AuthService } from '../auth/auth.service';
+import { ConnectivityService } from '../connectivity/connectivity.service';
 import { SessionStatus } from '../session/session-state';
 import { EVENT_SOURCE_FACTORY, StreamEvent, StreamService } from './stream.service';
 
@@ -107,7 +108,7 @@ describe('StreamService', () => {
     ]);
   });
 
-  it('on error closes and retries with a fresh ticket after 1, 2, 4 ... up to 30 s', async () => {
+  it('on error closes and retries with a fresh ticket after 1, 2, 4 ... up to 15 s', async () => {
     await open();
     const waits: number[] = [];
     let previous = Date.now();
@@ -121,8 +122,33 @@ describe('StreamService', () => {
       waits.push(Math.round((Date.now() - previous) / 500) * 500);
       previous = Date.now();
     }
-    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000]);
     expect(sources().length).toBe(8);
+  });
+
+  it('a ticket that never answers counts as a failure: the stream is never left without a next try', async () => {
+    streamTicket.mockReturnValueOnce(new Promise(() => undefined));
+    await open();
+    expect(sources()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(streamTicket).toHaveBeenCalledTimes(2);
+    expect(sources()).toHaveLength(1);
+  });
+
+  it('opens at once when the server answers someone again, without waiting for the pause', async () => {
+    const connectivity = TestBed.inject(ConnectivityService);
+    await open();
+    connectivity.serverState.set('waking');
+    TestBed.tick();
+    for (let i = 0; i < 4; i++) {
+      latest().emit('error');
+      if (i < 3) await vi.advanceTimersByTimeAsync(1_000 * 2 ** i);
+    }
+    const before = sources().length;
+    connectivity.serverState.set('ok');
+    TestBed.tick();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sources()).toHaveLength(before + 1);
   });
 
   it('a successful open resets the backoff', async () => {

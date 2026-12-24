@@ -2,9 +2,11 @@ import { Component, EnvironmentInjector, createEnvironmentInjector } from '@angu
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import 'fake-indexeddb/auto';
+import { ConnectivityService } from '../connectivity/connectivity.service';
 import { MODULE_PREFS_KEY } from '../modules/module-prefs';
 import { ERASE_MARK_KEY } from '../session/device-data';
 import { SessionState } from '../session/session-state';
+import { QUIET_DROP_MS } from '../status/quiet-drop';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi, TokenResponse } from './auth-api';
 import { AuthService, SESSION_CHANNEL } from './auth.service';
@@ -255,10 +257,13 @@ describe('AuthService', () => {
 
       await vi.advanceTimersByTimeAsync(6_000);
       expect(api.refreshChallenge).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(23_999);
-      expect(api.refreshChallenge).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(api.refreshChallenge).toHaveBeenCalledTimes(2);
+      // The pauses grow with each failure, up to the ceiling.
+      for (const [index, pause] of [2_000, 4_000, 8_000, 15_000, 15_000].entries()) {
+        await vi.advanceTimersByTimeAsync(pause - 1);
+        expect(api.refreshChallenge).toHaveBeenCalledTimes(index + 1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(api.refreshChallenge).toHaveBeenCalledTimes(index + 2);
+      }
     });
 
     it('a page the browser discarded and reloaded still recovers: the mark survives the reload', async () => {
@@ -484,6 +489,65 @@ describe('AuthService', () => {
 
       expect(api.refreshChallenge).toHaveBeenCalledTimes(1);
       expect(service().status()).toBe('authenticated');
+    });
+  });
+
+  describe('while the server is replaced', () => {
+    const connectivity = () => TestBed.inject(ConnectivityService);
+
+    beforeEach(async () => {
+      api.refresh.mockResolvedValueOnce(tokens('jwt-1', 100));
+      await service().init();
+      api.refresh.mockRejectedValue(problem(503));
+      // The renewal leaves at 80 s, with 20 s of token left.
+      await vi.advanceTimersByTimeAsync(80_000);
+      expect(api.refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it('a failed renewal is tried again by itself while the token is still good', async () => {
+      api.refreshChallenge.mockResolvedValue({ challenge: null, familyId: null, expiresIn: 0 });
+      api.refresh.mockResolvedValue(tokens('jwt-2'));
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(session().bearer()).toBe('jwt-2');
+    });
+
+    it('the session stays confirmed for the quiet time, and only then waits for confirmation', async () => {
+      session().setToken('jwt-1', 0);
+      await vi.advanceTimersByTimeAsync(QUIET_DROP_MS - 1);
+      expect(service().status()).toBe('authenticated');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(service().status()).toBe('pending');
+      expect(TestBed.inject(Router).url).not.toContain('entrar');
+      api.refresh.mockResolvedValue(tokens('jwt-2'));
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(service().status()).toBe('authenticated');
+    });
+
+    it('renews at once when the server answers someone again', async () => {
+      connectivity().serverState.set('waking');
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(15_000);
+      const before = api.refresh.mock.calls.length;
+      api.refresh.mockResolvedValue(tokens('jwt-2'));
+      connectivity().serverState.set('ok');
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.refresh).toHaveBeenCalledTimes(before + 1);
+      expect(session().bearer()).toBe('jwt-2');
+    });
+
+    it('a 401 with the renewal unanswered is "no answer", never "sign in again"', async () => {
+      const call = vi.fn().mockRejectedValue(problem(401));
+      session().setToken('jwt-1', 600);
+      await expect(service().authorized(call)).rejects.toMatchObject({ status: 0 });
+      expect(service().status()).toBe('authenticated');
+    });
+
+    it('a refused renewal still ends the session at once', async () => {
+      api.refresh.mockRejectedValue(problem(401));
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(service().status()).toBe('anonymous');
+      expect(session().bearer()).toBeNull();
     });
   });
 
