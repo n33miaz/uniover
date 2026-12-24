@@ -11,7 +11,8 @@ using UniOver.Modules.Identity.Security;
 
 namespace UniOver.Modules.Identity.Features.ChangePassword;
 
-internal sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
+internal sealed record ChangePasswordRequest(
+    string? CurrentPassword, string? NewPassword, string? TotpCode = null, string? RecoveryCode = null);
 
 internal enum ChangePasswordStatus
 {
@@ -20,26 +21,31 @@ internal enum ChangePasswordStatus
     InvalidCurrentPassword,
     SamePassword,
     Locked,
+    SecondFactorRequired,
+    SecondFactorInvalid,
+    SecondFactorUnavailable,
 }
 
 internal sealed record ChangePasswordResult(ChangePasswordStatus Status, TimeSpan RetryAfter = default);
 
 /// <summary>
 /// A própria pessoa confirma a senha atual antes de escolher outra. A sessão em uso continua aberta; todas as outras
-/// famílias de refresh são revogadas na mesma transação. Quando houver TOTP, este é o ponto para exigir o segundo fator.
+/// famílias de refresh são revogadas na mesma transação. Com o autenticador ativo, a troca pede também um código do
+/// aplicativo ou de recuperação, com as mesmas respostas da entrada; o código só é consumido junto com a troca.
 /// </summary>
 internal sealed class ChangePasswordHandler(
     IdentityDbContext db,
     PasswordService passwords,
     LoginAuditWriter audit,
     FailedLoginCounter failures,
+    SecondFactorVerifier secondFactor,
     TimeProvider time,
     IOptions<IdentityModuleOptions> options,
     UserAccessNotifier? access = null)
 {
     public async Task<ChangePasswordResult> HandleAsync(
         Guid userId, Guid sessionId, string currentPassword, string newPassword,
-        ClientInfo client, CancellationToken cancellationToken = default)
+        string? totpCode, string? recoveryCode, ClientInfo client, CancellationToken cancellationToken = default)
     {
         var now = time.GetUtcNow();
         var before = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == userId, cancellationToken);
@@ -85,6 +91,19 @@ internal sealed class ChangePasswordHandler(
             return new ChangePasswordResult(ChangePasswordStatus.SamePassword);
         }
 
+        // Última conferência: tudo o que recusa a troca vem antes, para a recusa não gastar o código.
+        var factor = await secondFactor.VerifyAsync(userId, totpCode, recoveryCode, now, cancellationToken);
+        if (factor == SecondFactorStatus.Required) return new ChangePasswordResult(ChangePasswordStatus.SecondFactorRequired);
+        if (factor == SecondFactorStatus.Unavailable) return new ChangePasswordResult(ChangePasswordStatus.SecondFactorUnavailable);
+        if (factor == SecondFactorStatus.Invalid)
+        {
+            await failures.RegisterAsync(userId, now, options.Value.Lockout, cancellationToken);
+            audit.Add(userId, AuditEvents.PasswordChangeFailed, client, "second-factor");
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new ChangePasswordResult(ChangePasswordStatus.SecondFactorInvalid);
+        }
+
         user.RegisterSuccess();
         user.ReplacePasswordHash(newHash);
 
@@ -114,7 +133,9 @@ internal static class ChangePasswordEndpoint
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
     private static async Task<IResult> HandleAsync(
         HttpContext http, ICurrentUser current, ChangePasswordRequest? request,
@@ -146,7 +167,7 @@ internal static class ChangePasswordEndpoint
         if (errors.Count > 0) return ProblemDetailsExtensions.ValidationProblem(errors);
 
         var result = await handler.HandleAsync(userId, sessionId, request!.CurrentPassword!, request.NewPassword!,
-            ClientInfo.From(http), cancellationToken);
+            request.TotpCode, request.RecoveryCode, ClientInfo.From(http), cancellationToken);
         return result.Status switch
         {
             ChangePasswordStatus.Changed => TypedResults.NoContent(),
@@ -155,6 +176,17 @@ internal static class ChangePasswordEndpoint
             ChangePasswordStatus.Locked => IdentityProblems.Locked(http.Response, result.RetryAfter),
             ChangePasswordStatus.SamePassword => ProblemDetailsExtensions.ValidationProblem(
                 new Dictionary<string, string[]> { ["newPassword"] = ["Escolha uma senha diferente da atual."] }),
+            ChangePasswordStatus.SecondFactorRequired => Results.Problem(
+                statusCode: StatusCodes.Status428PreconditionRequired,
+                title: "Informe o código do autenticador ou um código de recuperação.",
+                type: ProblemDetailsExtensions.TypeBase + "second-factor-required"),
+            ChangePasswordStatus.SecondFactorInvalid => Results.Problem(
+                statusCode: StatusCodes.Status401Unauthorized,
+                title: "Código de confirmação inválido.",
+                type: ProblemDetailsExtensions.TypeBase + "second-factor-invalid"),
+            ChangePasswordStatus.SecondFactorUnavailable => Results.Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Não foi possível conferir o segundo fator agora."),
             _ => throw new InvalidOperationException("Resultado de troca de senha desconhecido."),
         };
     }
