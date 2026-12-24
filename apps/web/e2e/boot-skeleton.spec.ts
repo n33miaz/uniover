@@ -217,12 +217,18 @@ test.describe('abertura da página de verdade', () => {
       await expect(tile).toBeVisible();
       const loaded = (await tile.boundingBox())!;
 
-      await page.goto('about:blank');
-      await page.setContent(html);
-      await page.addStyleTag({ content: styles });
-      await page.addStyleTag({ content: skeletonStyles });
-      await page.evaluate(() => document.documentElement.setAttribute('data-boot', 'tv'));
-      const drawn = (await page.locator('#boot-skeleton .bs-tv .bs-tile').first().boundingBox())!;
+      // Em outra aba: no WebKit, o about:blank desta herda a CSP do site, que recusa as folhas em linha do teste.
+      const drawing = await context.newPage();
+      await drawing.setViewportSize(size);
+      await drawing.setContent(html);
+      await drawing.addStyleTag({ content: styles });
+      await drawing.addStyleTag({ content: skeletonStyles });
+      await drawing.evaluate(() => document.documentElement.setAttribute('data-boot', 'tv'));
+      const drawn = (await drawing
+        .locator('#boot-skeleton .bs-tv .bs-tile')
+        .first()
+        .boundingBox())!;
+      await drawing.close();
       expect(Math.abs(drawn.y - loaded.y)).toBeLessThanOrEqual(2);
     });
   }
