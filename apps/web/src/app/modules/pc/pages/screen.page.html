@@ -1,0 +1,196 @@
+@if (!access.allowed()) {
+  @if (!access.accountCanView()) {
+    <p class="note" i18n="@@pc.screen.permission-needed">
+      A visualização da tela não foi liberada para esta conta neste PC.
+    </p>
+  } @else {
+    <p class="note" i18n="@@pc.screen.unavailable">A tela do PC não está disponível aqui.</p>
+  }
+} @else {
+  <!-- O que entra na tela cheia: os controles, a imagem, os avisos e o campo escondido do teclado (o que fica fora do
+       elemento em tela cheia não aparece, e o teclado não abriria). -->
+  <div
+    #shell
+    class="shell"
+    [class.full]="fullscreen() !== 'off'"
+    [class.fit]="fit()"
+    [class.pseudo]="fullscreen() === 'css'"
+    [class.grow]="fills()"
+    [class.under-arrow]="grow()"
+  >
+    @if ((hasFrame() && !warm()) || fullscreen() !== 'off') {
+      <app-pc-screen-controls
+        [hasFrame]="hasFrame()"
+        [canSend]="store.canSend()"
+        [offerSave]="offerSave"
+        [canSave]="phase() === 'live' && hasFrame()"
+        [typing]="typing()"
+        [fullscreen]="fullscreen()"
+        (holdKeyboard)="holdKeyboard()"
+        (keepKeyboard)="keepKeyboard()"
+        (toggleKeyboard)="toggleKeyboard()"
+        (toggleFullscreen)="toggleFullscreen()"
+        (saveImage)="saveImage()"
+      />
+    }
+    <!-- The window the image moves in: black around it, and a touch there moves the image instead of going to the PC. -->
+    <div
+      #frame
+      class="frame pc-frame"
+      [class.live]="hasFrame()"
+      [class.touch]="access.touch() && hasFrame()"
+      [style.--ratio]="ratio()"
+      (pointerdown)="onDown($event)"
+      (pointermove)="onMove($event)"
+      (pointerup)="onUp($event)"
+      (pointercancel)="onCancel()"
+    >
+      @if (loading()) {
+        <!-- The TV ring's light (shared border sweep) laps the border of the screen area until the first image. -->
+        <div class="loading" role="status">
+          <span class="edge" aria-hidden="true"
+            ><span
+              class="ui-sweep sweep-still"
+              [class.sweep]="!sweepResting()"
+              (animationend)="sweepLap($event)"
+            ></span
+          ></span>
+          <span class="loading-text" i18n="@@pc.screen.loading">Abrindo a tela do PC</span>
+        </div>
+      }
+      <div #stage class="stage" [hidden]="!hasFrame()">
+        <div
+          class="view"
+          [class.pad]="access.touch() && mode() === 'pad'"
+          [style.transform]="viewTransform()"
+        >
+          <canvas
+            #surface
+            width="1"
+            height="1"
+            aria-label="Tela do PC"
+            i18n-aria-label="@@pc.screen.canvas"
+          ></canvas>
+          @if (pointer(); as spot) {
+            <svg
+              class="cursor"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              [style.left.%]="spot.left"
+              [style.top.%]="spot.top"
+            >
+              <path [attr.d]="'M5 3l14 8-6 2-3 6z'" />
+            </svg>
+          }
+        </div>
+        @if (zoomBadge(); as zoom) {
+          <!-- The zoom value, at the top centre of the image only while the fingers pinch. -->
+          <span class="zoom-badge" aria-hidden="true">{{ zoom }}</span>
+        }
+        @if (reconnecting()) {
+          <!-- The last frame stays; this small status says a new session is on its way. Touch waits for it. -->
+          <span class="reconnecting" role="status" i18n="@@pc.screen.reconnecting"
+            >Reconectando</span
+          >
+        }
+      </div>
+      <!-- The only keys over the screen: the mouse (touchpad on or off) and the numbered dots of the other monitors. -->
+      <div class="corner" (pointerdown)="holdKeyboard(); $event.stopPropagation()">
+        @if (access.touch() && hasFrame()) {
+          <button
+            type="button"
+            class="mouse"
+            aria-label="Touchpad"
+            i18n-aria-label="@@pc.screen.mode.pad"
+            [attr.aria-pressed]="mode() === 'pad'"
+            (click)="toggleMode(); keepKeyboard()"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="'M12 3a6 6 0 0 1 6 6v6a6 6 0 0 1-12 0V9a6 6 0 0 1 6-6zM12 7v4'" />
+            </svg>
+          </button>
+        }
+        @if (monitors().length > 1 && (hasFrame() || loading())) {
+          <div
+            class="monitors"
+            role="group"
+            aria-label="Monitores"
+            i18n-aria-label="@@pc.screen.monitors"
+          >
+            @for (item of monitors(); track item.id; let index = $index) {
+              <button
+                type="button"
+                [attr.aria-pressed]="item.id === monitorId()"
+                [attr.aria-label]="monitorLabel(index + 1)"
+                (click)="selectMonitor(item.id); keepKeyboard()"
+              >
+                {{ index + 1 }}
+              </button>
+            }
+          </div>
+        }
+      </div>
+    </div>
+    @if (notice(); as text) {
+      <p class="note notice" role="status">{{ text }}</p>
+    }
+    @if (touchNotice(); as text) {
+      <p class="note notice" role="status">{{ text }}</p>
+    }
+    <!-- O aviso de falha do módulo (uma tecla que não chegou, o PC que caiu) fica fora da tela cheia: aqui ele aparece. -->
+    @if (fullscreen() !== 'off' && store.notice(); as failure) {
+      <p class="note notice fullscreen-notice" role="alert">{{ failure.message }}</p>
+    }
+    @if (idleNotice(); as text) {
+      <p
+        class="note"
+        [class.notice]="directBlock() === 'device-denied' || directBlock() === 'forbidden'"
+        role="status"
+      >
+        {{ text }}
+      </p>
+    }
+    @if (slowOpen()) {
+      <p class="note slow-open" role="status" i18n="@@pc.screen.slow-open">
+        A tela do PC está demorando para abrir. Confira se o PC está ligado; a página continua
+        tentando.
+      </p>
+    }
+    @if (showApprovalRetry() && (idleNotice() || reopenBlock())) {
+      <button
+        type="button"
+        class="secondary ui-btn retry"
+        [disabled]="retryingApproval()"
+        (click)="retryApproval()"
+      >
+        <span i18n="@@pc.screen.approval-retry">Tentar de Novo</span>
+      </button>
+    }
+    @if (phase() === 'live' || phase() === 'connecting') {
+      @if (!warm()) {
+        <button type="button" class="action" (click)="stop()" i18n="@@pc.screen.stop">Parar</button>
+      }
+    } @else if (!loading() && !slowOpen()) {
+      <button
+        type="button"
+        class="action"
+        [disabled]="!canOpen() && !stillTrying()"
+        (click)="openByHand()"
+        i18n="@@pc.screen.open"
+      >
+        Ver a tela
+      </button>
+    }
+    @if (tipsOpen()) {
+      <app-pc-screen-tips-sheet [tips]="tips()" (closed)="tipsOpen.set(false)" />
+    }
+    <!-- O mesmo campo do Mouse: o que se digita vai ao PC na hora e nada fica guardado. O eco flutua logo acima do teclado do
+       celular, que cobre a parte da imagem onde o texto costuma aparecer. -->
+    <app-pc-live-keyboard
+      [floating]="true"
+      [disabled]="!store.canSend()"
+      (typing)="typing.set($event)"
+      (failed)="touchNotice.set($event)"
+    />
+  </div>
+}
