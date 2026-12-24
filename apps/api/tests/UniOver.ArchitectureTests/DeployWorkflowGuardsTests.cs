@@ -82,7 +82,7 @@ public partial class DeployWorkflowTests
         notify.Should().NotContain("uses:", "só o gh que já vem no runner: nenhuma ação de terceiros no job que escreve em issues");
         notify.Should().NotContain("secrets.", "o token do próprio workflow basta");
         notify.Should().NotContain("persist-credentials").And.NotContain("checkout");
-        foreach (var job in new[] { "gate", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher", "web-assets", "windows-installer" })
+        foreach (var job in new[] { "gate", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher_build", "launcher", "web-assets", "windows-installer" })
         {
             Regex.IsMatch(notify, @"needs: \[[^\]]*\b" + job + @"\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().BeTrue($"o aviso precisa esperar o job {job}");
         }
@@ -265,7 +265,7 @@ public partial class DeployWorkflowTests
         var text = Workflow();
 
         Regex.Matches(text, "issues: write", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().ContainSingle();
-        foreach (var job in new[] { "gate", "migrate", "deploy", "dast", "launcher", "notify" })
+        foreach (var job in new[] { "gate", "migrate", "deploy", "dast", "launcher_build", "launcher", "notify" })
         {
             Job(job).Should().NotContain("contents: write", $"o job {job} não escreve no repositório");
         }
@@ -281,9 +281,13 @@ public partial class DeployWorkflowTests
     public void TheRelease_StaysDraftUntilBothLauncherAssetsAreUploadedAndVerified()
     {
         var release = Job("release");
+        var build = Job("launcher_build");
         var launcher = Job("launcher");
 
-        launcher.Should().Contain("needs: [deploy, gate]").And.Contain("needs.deploy.outputs.deployed == 'true'")
+        build.Should().Contain("needs: [deploy, gate]").And.Contain("needs.deploy.outputs.deployed == 'true'")
+            .And.Contain("needs.gate.outputs.kind == 'release'", "the launcher is built only when a release is published");
+        build.Should().NotContain("secrets.", "the build runs third-party code, so only the job that signs may read the key");
+        launcher.Should().Contain("needs: [deploy, gate, launcher_build]").And.Contain("needs.deploy.outputs.deployed == 'true'")
             .And.Contain("needs.gate.outputs.kind == 'release'", "o launcher só existe em publicação de release");
         launcher.Should().Contain("actions/upload-artifact@").And.Contain("name: launcher-assets");
         release.Should().Contain("needs: [deploy, launcher, gate]").And.Contain("actions/download-artifact@")
@@ -358,7 +362,7 @@ public partial class DeployWorkflowTests
         var line = notify[start..notify.IndexOf(")\n", start, StringComparison.Ordinal)]["pairs=(".Length..];
 
         // Cada item é "job:$RESULTADO" entre aspas, separado por espaço: dois itens colados viram um só no shell.
-        string[] jobs = ["version", "migrate", "deploy", "dast", "release", "sign-agent-manifest", "publish", "launcher", "web-assets", "windows-installer"];
+        string[] jobs = ["version", "migrate", "deploy", "dast", "release", "sign-agent-manifest", "publish", "launcher-build", "launcher", "web-assets", "windows-installer"];
         var expected = jobs.Select(job => $"\"{job}:${job.Replace('-', '_').ToUpperInvariant()}_RESULT\"");
         line.Split(' ').Should().Equal(expected);
         notify.Should().Contain($"required={jobs.Length}");
