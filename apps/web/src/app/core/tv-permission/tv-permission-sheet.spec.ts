@@ -112,13 +112,63 @@ describe('TvPermissionSheet', () => {
     expect(el.querySelector('h2')?.textContent?.trim()).toBe('Pronto');
   });
 
-  it('keeps waiting when the notice is already on the TV screen', async () => {
-    service.ask.mockResolvedValue('busy');
-    const { el, button, settle } = await render();
-    button('Pedir Agora').click();
-    await settle();
-    expect(service.waitForGrant).toHaveBeenCalledOnce();
-    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Pronto');
+  describe('when the PC still holds the previous request', () => {
+    async function askBusy(answers: PermissionAsk[]) {
+      vi.useRealTimers();
+      const view = await render();
+      for (const answer of answers) service.ask.mockResolvedValueOnce(answer);
+      vi.useFakeTimers();
+      view.button('Pedir Agora').click();
+      await vi.advanceTimersByTimeAsync(300);
+      return view;
+    }
+    const title = (view: { fixture: { detectChanges(): void }; el: HTMLElement }) => {
+      view.fixture.detectChanges();
+      return view.el.querySelector('h2')?.textContent?.trim();
+    };
+
+    afterEach(() => vi.useRealTimers());
+
+    it('asks again until the PC takes the new request, under the same lease', async () => {
+      const view = await askBusy(['busy', 'busy', 'asked']);
+      expect(service.waitForGrant).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(service.ask).toHaveBeenCalledTimes(3);
+      expect(leases.hold).toHaveBeenCalledOnce();
+      expect(title(view)).toBe('Pronto');
+    });
+
+    it('asks again while the lease is on its way to the PC, and ends when it never gets there', async () => {
+      const view = await askBusy(['noscreen', 'asked']);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(service.ask).toHaveBeenCalledTimes(2);
+      expect(title(view)).toBe('Pronto');
+      view.fixture.destroy();
+
+      service.ask.mockReset().mockResolvedValue('noscreen');
+      service.waitForGrant.mockClear();
+      const other = await askBusy([]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(service.waitForGrant).not.toHaveBeenCalled();
+      expect(title(other)).toBe('O PC Não Respondeu');
+    });
+
+    it('keeps waiting when the notice stays on the TV screen: its accept counts', async () => {
+      service.ask.mockResolvedValue('busy');
+      const view = await askBusy([]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(service.ask.mock.calls.length).toBeLessThan(8);
+      expect(service.waitForGrant).toHaveBeenCalledOnce();
+      expect(title(view)).toBe('Pronto');
+    });
+
+    it('asks no more once the person left', async () => {
+      service.ask.mockResolvedValue('busy');
+      const view = await askBusy([]);
+      view.fixture.destroy();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(service.ask).toHaveBeenCalledOnce();
+    });
   });
 
   it('uses the reader it was given to follow the accept', async () => {
@@ -135,7 +185,18 @@ describe('TvPermissionSheet', () => {
   });
 
   it.each([
-    ['unreachable', 'A TV Não Respondeu', 'Ligue a TV e tente de novo.', 'Tentar de Novo'],
+    [
+      'unreachable',
+      'A TV Não Respondeu',
+      'Ela está desligada ou em outra rede. Ligue a TV e tente de novo.',
+      'Tentar de Novo',
+    ],
+    [
+      'noanswer',
+      'O PC Não Respondeu',
+      'O servidor ou o PC da TV não respondeu. Veja se o PC está ligado e tente de novo.',
+      'Tentar de Novo',
+    ],
     [
       'unsupported',
       'Computador Desatualizado',
@@ -329,5 +390,71 @@ describe('TvPermissionSheet', () => {
     await render();
     expect(leases.hold).not.toHaveBeenCalled();
     expect(service.ask).not.toHaveBeenCalled();
+  });
+
+  it('says where to allow it on the TV when nobody accepted', async () => {
+    service.waitForGrant.mockResolvedValueOnce(false);
+    const { el, button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    expect(el.querySelector('#tv-permission-text')?.textContent).toContain('Lista de Dispositivos');
+  });
+
+  describe('a step that never answers', () => {
+    /** The sheet is drawn with the real clock; only the request runs on the fake one. */
+    async function askAndWait(stuck: ReturnType<typeof vi.fn>) {
+      const view = await render();
+      stuck.mockReturnValueOnce(new Promise(() => undefined));
+      vi.useFakeTimers();
+      try {
+        view.button('Pedir Agora').click();
+        await vi.advanceTimersByTimeAsync(44_000);
+        view.fixture.detectChanges();
+        expect(view.el.querySelector('h2')?.textContent?.trim()).toBe('Olhe a TV');
+        await vi.advanceTimersByTimeAsync(2_000);
+        view.fixture.detectChanges();
+      } finally {
+        vi.useRealTimers();
+      }
+      return view;
+    }
+
+    it.each([
+      ['the lease', leases.hold],
+      ['the request', service.ask],
+    ])('ends in the right text inside the limit, and the next try works: %s', async (_, stuck) => {
+      const { el, button, settle } = await askAndWait(stuck);
+      expect(el.querySelector('h2')?.textContent?.trim()).toBe('O PC Não Respondeu');
+      const asked = service.ask.mock.calls.length;
+      button('Tentar de Novo').click();
+      await settle();
+      expect(service.ask).toHaveBeenCalledTimes(asked + 1);
+      expect(el.querySelector('h2')?.textContent?.trim()).toBe('Pronto');
+    });
+  });
+
+  it('a lease that opens after the end is let go and does not touch the new try', async () => {
+    let open!: () => void;
+    const late = vi.fn();
+    leases.hold.mockReturnValueOnce(
+      new Promise((resolve) => (open = () => resolve({ lost: lost.asReadonly(), release: late }))),
+    );
+    service.waitForGrant.mockReturnValue(new Promise<boolean>(() => undefined));
+    const { button, settle } = await render();
+    button('Pedir Agora').click();
+    await settle();
+    const cancelled = leases.hold.mock.calls[0][1] as () => void;
+    cancelled();
+    await settle();
+    button('Tentar de Novo').click();
+    await settle();
+    open();
+    await settle();
+    expect(late).toHaveBeenCalledOnce();
+    expect(release).not.toHaveBeenCalled();
+    button('Depois').click();
+    await settle();
+    expect(release).toHaveBeenCalled();
+    expect(service.ask).toHaveBeenCalledOnce();
   });
 });

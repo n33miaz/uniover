@@ -7,13 +7,19 @@ import { phoneErrorCode } from './transport/phone-errors';
 import { type PhoneTv, PhoneTvs, isPhoneTv } from './transport/phone-tvs';
 import { TvApi } from './tv-api';
 import { TvSelection } from './tv-selection';
-import { describeFailure } from './tv-errors';
-import type { AdbPermission } from './tv-types';
+import { type TvFailure, describeFailure } from './tv-errors';
+import type { AdbPermission, TvState } from './tv-types';
 
 /** De quanto em quanto tempo se confere o estado enquanto o aviso está na TV, e por quanto tempo no máximo. */
 export const ADB_WAIT_POLL_MS = 3000;
 /** O agente espera o aceite por 90 s: a espera aqui passa um pouco disso, para o fim vir dele e não do relógio. */
 export const ADB_WAIT_MS = 100_000;
+/** Do toque até o aviso estar na TV, qualquer que seja o passo parado (aval, servidor, PC, TV). Depois dele vale `ADB_WAIT_MS`. */
+export const ADB_ASK_MS = 45_000;
+/** Uma leitura do estado que não volta neste tempo conta como falha: a próxima confere de novo. */
+export const ADB_READ_MS = 5000;
+/** O agente larga em até este tempo o aviso de um pedido cortado (ir para o fundo, sair da tela): o seguinte espera por isso. */
+export const ADB_LET_GO_MS = 4000;
 /** Quanto tempo o "Pronto" fica à vista, e o recado de que o registro foi apagado. */
 export const ADB_DONE_MS = 4000;
 export const ADB_CLEARED_MS = 8000;
@@ -28,15 +34,19 @@ export const ADB_DISMISS_MS = 24 * 60 * 60 * 1000;
 export const ADB_DISMISSED_KEY = 'uniover.tv.adb-permission.dismissed';
 /** O único motivo do agente que abre a folha sozinha: a TV recusou uma chave que já tinha aceitado. */
 export const ADB_FORGOT_REASON = 'tv_forgot';
+/** O motivo do agente quando a TV guarda uma recusa e nem mostra o aviso. */
+export const ADB_REFUSED_REASON = 'tv_refused';
 
 /** Em que ponto a folha "Liberar na TV" está. */
 export type AdbSheetPhase =
   | 'intro'
   | 'asking'
+  | 'noanswer'
   | 'unreachable'
   | 'expired'
   | 'failed'
   | 'noprompt'
+  | 'refused'
   | 'notfound'
   | 'confirmsame';
 
@@ -66,6 +76,9 @@ const PHONE_PHASES: ReadonlyMap<string, AdbSheetPhase> = new Map([
  * Quem aceita o aviso na TV deixa a permissão como `granted`, mas só um toque da pessoa a prova (o agente não conecta
  * sozinho antes disso). Por isso, ao ver o aceite, esta classe faz **um** pedido de lista a mais, a continuação do mesmo
  * toque de "Pedir na TV": é ele que prova a permissão e libera os atalhos.
+ *
+ * Todo pedido termina: do toque até o aviso há um prazo só (`ADB_ASK_MS`), e com o aviso na TV corre o do aceite. Cada fim
+ * tem a sua fase, e o que um passo atrasado responder depois não mexe no pedido seguinte.
  *
  * Quando é o celular que leva a TV e ela ainda não o aceitou, o pedido sai dele, sem servidor: o app faz a prova, conta o
  * aviso no estado da TV e larga o pedido quando a pessoa sai da tela.
@@ -111,6 +124,8 @@ export class TvAdbPermission {
   /** Um pedido da pessoa foi recusado e se confere se o aviso chegou à TV: um `missing` antigo não vale nesse intervalo. */
   private confirming = false;
   private confirmTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Muda a cada conferência: a leitura de uma anterior não fala pela nova. */
+  private confirmation = 0;
   /** Uma ação foi recusada enquanto um painel bloqueava a tela: a folha abre quando ele fechar. */
   private deferred = false;
   private deferredPhase: AdbSheetPhase = 'intro';
@@ -135,6 +150,11 @@ export class TvAdbPermission {
   private owner: string | null = null;
   /** Muda a cada `reset`: a resposta de um pedido que saiu antes não vale mais. */
   private generation = 0;
+  /** O número do pedido em curso: o que chega de um anterior (aval, resposta) é largado. */
+  private run = 0;
+  private askTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Até quando o agente pode estar largando o aviso de um pedido cortado. */
+  private lettingGoUntil = 0;
 
   constructor() {
     effect(() => {
@@ -218,11 +238,14 @@ export class TvAdbPermission {
 
   /** Algo que usa o ADB deu certo: a permissão está valendo. */
   confirmed(): void {
+    this.run += 1;
     this.proofsLeft = 0;
+    this.stopConfirming();
     this.releaseLease();
     this.needs.set(false);
     if (this.waiting()) this.endWaiting();
     this.sheetOpen.set(false);
+    this.phase.set('intro');
   }
 
   /**
@@ -246,8 +269,15 @@ export class TvAdbPermission {
       case 'missing':
         this.needs.set(true);
         // Só o fim do aviso (visto como `pending` antes) é o "ninguém aceitou"; um `missing` anterior ao pedido não é.
-        if (this.waiting() && this.sawPending) this.expire();
-        else if (!this.waiting() && !this.confirming && reason === ADB_FORGOT_REASON) this.denied();
+        if (this.waiting() && this.sawPending) {
+          this.expire(reason === ADB_REFUSED_REASON ? 'refused' : 'expired');
+        } else if (
+          !this.waiting() &&
+          !this.confirming &&
+          !this.asking() &&
+          reason === ADB_FORGOT_REASON
+        )
+          this.denied();
         return;
       default:
         return;
@@ -302,24 +332,44 @@ export class TvAdbPermission {
    */
   async confirmSameTv(): Promise<void> {
     if (this.asking() || !this.canRebind()) return;
-    this.phase.set('asking');
-    const generation = this.generation;
+    const run = this.begin();
     try {
       await this.api.rebindAdb();
-      if (generation !== this.generation) return;
+      if (run !== this.run) return;
     } catch (error) {
-      if (generation !== this.generation) return;
-      this.phase.set(this.failurePhase(describeFailure(error).kind));
+      if (run !== this.run) return;
+      this.phase.set(this.failurePhase(describeFailure(error)));
       return;
     }
-    await this.request();
+    await this.request(run);
   }
 
   /** "Pedir na TV": faz o pedido da pessoa que mostra o aviso na TV (o mesmo de Atualizar lista). */
   async ask(): Promise<void> {
     if (this.asking()) return;
+    await this.request(this.begin());
+  }
+
+  /** O começo de todo pedido: um número novo, nada do anterior e o prazo até o aviso correndo. */
+  private begin(): number {
+    const run = ++this.run;
+    this.stopConfirming();
     this.phase.set('asking');
-    await this.request();
+    clearTimeout(this.askTimer);
+    this.askTimer = setTimeout(() => this.unanswered(run), ADB_ASK_MS);
+    return run;
+  }
+
+  /** O prazo acabou com um passo parado e nenhum aviso na TV: a folha diz quem não respondeu. */
+  private unanswered(run: number): void {
+    if (run !== this.run || !this.asking() || this.waiting()) return;
+    const phase = this.phoneAsks ? 'unreachable' : 'noanswer';
+    this.run += 1;
+    this.proofsLeft = 0;
+    this.stopConfirming();
+    this.releaseLease();
+    this.needs.set(true);
+    this.open(phase);
   }
 
   /** O pedido de fora da folha: ela abre junto, para o resultado nunca passar em silêncio. */
@@ -328,10 +378,18 @@ export class TvAdbPermission {
     return this.ask();
   }
 
-  private failurePhase(kind: string): AdbSheetPhase {
-    if (kind === 'adb-device-changed') return 'notfound';
-    if (kind === 'agent-offline' || kind === 'agent-reconnecting') return 'unreachable';
-    return 'failed';
+  private failurePhase(failure: TvFailure): AdbSheetPhase {
+    switch (failure.kind) {
+      case 'adb-device-changed':
+        return 'notfound';
+      case 'network':
+      case 'agent-offline':
+      case 'agent-reconnecting':
+      case 'timeout':
+        return 'noanswer';
+      default:
+        return failure.help === 'tv-off' ? 'unreachable' : 'failed';
+    }
   }
 
   private async requestByPhone(tv: PhoneTv): Promise<void> {
@@ -366,54 +424,75 @@ export class TvAdbPermission {
     this.open(phase);
   }
 
-  private async request(): Promise<void> {
+  private async request(run: number): Promise<void> {
     const tv = this.phoneTv();
     if (tv && tv.status.adb !== 'granted') return this.requestByPhone(tv);
     this.arm();
-    const generation = this.generation;
+    const lettingGo = this.lettingGoUntil - Date.now();
+    // Um aval novo antes disso manteria o aviso cortado, e a TV não mostraria outro.
+    if (lettingGo > 0) await new Promise<void>((resolve) => setTimeout(resolve, lettingGo));
     // O texto do que vai aparecer na TV já está à vista (fase `asking`) quando o aval abre e o pedido sai.
     await this.paint();
-    if (generation !== this.generation) return;
+    if (run !== this.run) return;
     this.releaseLease();
-    const lease = await this.leases.hold(this.selection.tvId() ?? undefined, () =>
-      this.lostLease(),
-    );
-    if (generation !== this.generation) {
+    const lease = await this.leases.hold(this.selection.tvId() ?? undefined, () => {
+      if (run === this.run) this.lostLease();
+    });
+    if (run !== this.run) {
       lease.release();
       return;
     }
     this.lease = lease;
     if (lease.lost() || this.phase() !== 'asking') {
-      if (!lease.lost()) this.releaseLease(); // a folha mudou enquanto o aval abria ("Agora não", sair da tela)
+      if (!lease.lost()) this.releaseLease(); // a folha mudou enquanto o aval abria (o estado já deu a permissão)
+      return;
+    }
+    const ready = (await lease.ready) ?? true;
+    if (lease.lost() || run !== this.run || !this.asking()) return;
+    if (!ready) {
+      this.disarm();
+      this.releaseLease();
+      this.phase.set('noanswer');
       return;
     }
     try {
       await this.api.refreshShortcuts();
-      if (lease.lost() || generation !== this.generation) return;
+      if (lease.lost() || run !== this.run) return;
       // A TV já guardava a permissão: não houve aviso, e o pedido já a provou.
       this.granted(false);
     } catch (error) {
-      if (lease.lost() || generation !== this.generation) return;
+      if (lease.lost() || run !== this.run) return;
       const failure = describeFailure(error);
       if (failure.kind === 'adb-permission') {
         // A folha segue "pedindo" até o agente contar o aviso (`pending`) ou o intervalo acabar.
         this.prompted();
+      } else if (failure.kind === 'timeout') {
+        // O PC segue com o pedido depois de a API desistir de esperar: o aval fica, e o aviso ainda pode aparecer.
+        if (!this.waiting()) this.confirmPrompt(undefined, true);
       } else {
         this.disarm();
         this.releaseLease();
-        this.phase.set(this.failurePhase(failure.kind));
+        this.phase.set(this.failurePhase(failure));
       }
     }
   }
 
   private releaseLease(): void {
     this.proving = false;
+    this.phoneAsks = false;
     this.lease?.release();
     this.lease = null;
   }
 
+  /** O aviso ficou na TV sem o fim dele: o agente o larga na próxima conferência, e só então cabe outro. */
+  private noteCutPrompt(): void {
+    if (this.sawPending && !this.phoneAsks) this.lettingGoUntil = Date.now() + ADB_LET_GO_MS;
+  }
+
   /** A tela foi para o fundo (ou a página fechou): o aval acabou e a espera para; a folha oferece pedir de novo. */
   private lostLease(): void {
+    this.noteCutPrompt();
+    this.run += 1;
     this.lease = null;
     this.proving = false;
     this.proofsLeft = 0;
@@ -426,6 +505,7 @@ export class TvAdbPermission {
   /** "Agora não": cala a folha por 24 h nesta TV, neste aparelho. */
   dismiss(): void {
     this.rememberDismissal();
+    this.run += 1;
     this.releaseLease();
     this.proofsLeft = 0;
     this.stopConfirming();
@@ -435,7 +515,10 @@ export class TvAdbPermission {
 
   /** O que sobrou ao sair da tela: tempos e recado. */
   reset(): void {
+    this.noteCutPrompt();
     this.generation += 1;
+    this.run += 1;
+    clearTimeout(this.askTimer);
     this.deferred = false;
     this.releaseLease();
     this.proofsLeft = 0;
@@ -526,7 +609,11 @@ export class TvAdbPermission {
     this.waiting.set(true);
     this.done.set(false);
     this.pollTimer = setInterval(() => void this.poll(), ADB_WAIT_POLL_MS);
-    this.expireTimer = setTimeout(() => this.expire(), ADB_WAIT_MS);
+    this.expireTimer = setTimeout(() => {
+      this.noteCutPrompt();
+      // A TV aceitou e foi a prova que não voltou: quem não respondeu foi o PC.
+      this.expire(this.proving ? 'noanswer' : 'expired');
+    }, ADB_WAIT_MS);
   }
 
   /** Com o fluxo de eventos parado (TV Livre, aba em segundo plano) o estado se confere por conta própria. */
@@ -534,11 +621,24 @@ export class TvAdbPermission {
     if (this.phoneAsks) return; // o app conta o aviso dele no estado da TV
     const generation = this.generation;
     try {
-      const state = await this.api.state();
+      const state = await this.readState();
       if (generation !== this.generation) return;
       this.observe(state.adbPermission, state.adbPermissionReason);
     } catch {
       // sem rede agora: a próxima conferência (ou o fim do prazo) resolve
+    }
+  }
+
+  /** O estado, com prazo: uma leitura muda vale como falha. */
+  private async readState(): Promise<TvState> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('sem resposta do estado')), ADB_READ_MS);
+    });
+    try {
+      return await Promise.race([this.api.state(), late]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -554,31 +654,38 @@ export class TvAdbPermission {
     this.sawPending = false;
   }
 
-  /** O prazo do aceite acabou sem a TV aceitar: a folha volta, agora dizendo isso (foi um pedido da pessoa). */
-  private expire(): void {
+  /** A espera do aceite acabou sem ele: a folha volta, agora dizendo isso (foi um pedido da pessoa). */
+  private expire(phase: AdbSheetPhase): void {
     if (!this.waiting()) return;
+    this.run += 1;
     this.releaseLease();
     this.proofsLeft = 0; // sem aceite não há o que provar
     this.endWaiting();
     this.needs.set(true);
-    this.open('expired');
+    this.open(phase);
   }
 
-  /** Confere, algumas vezes, se o agente conta o aviso na TV (`pending`); sem contar, a folha fala e nada de recado. */
-  private confirmPrompt(onUnconfirmed?: () => void): void {
+  /**
+   * Confere, algumas vezes, se o agente conta o aviso na TV (`pending`); sem contar, a folha fala e nada de recado.
+   * `patient`: o PC ainda trabalha no pedido, e a conferência segue até ele contar ou o prazo do pedido acabar.
+   */
+  private confirmPrompt(onUnconfirmed?: () => void, patient = false): void {
     this.stopConfirming();
     this.confirming = true;
     const generation = this.generation;
+    const confirmation = this.confirmation;
     const attempt = async (left: number): Promise<void> => {
       let value: AdbPermission | null | undefined;
+      let reason: string | null | undefined;
       let read = true;
       try {
-        const state = await this.api.state();
-        if (generation !== this.generation) return;
+        const state = await this.readState();
+        if (generation !== this.generation || confirmation !== this.confirmation) return;
         value = state.adbPermission;
+        reason = state.adbPermissionReason;
         this.observe(value, state.adbPermissionReason);
       } catch {
-        if (generation !== this.generation) return;
+        if (generation !== this.generation || confirmation !== this.confirmation) return;
         read = false; // sem leitura agora: tenta de novo até acabarem as vezes
       }
       if (!this.confirming) return; // `pending`, `granted` ou outra saída já resolveu
@@ -589,28 +696,32 @@ export class TvAdbPermission {
         if (!this.waiting()) this.startWaiting();
         return;
       }
-      if (left > 1) {
+      if (patient || left > 1) {
         this.confirmTimer = setTimeout(() => void attempt(left - 1), ADB_CONFIRM_POLL_MS);
         return;
       }
       this.stopConfirming();
-      this.unconfirmed(onUnconfirmed);
+      // Só um pedido com aval chega à TV: sem ele a recusa anotada é a de antes, e o toque em "Pedir" ainda pode resolver.
+      const refused = this.lease !== null && reason === ADB_REFUSED_REASON;
+      this.unconfirmed(refused ? 'refused' : 'noprompt', onUnconfirmed);
     };
     void attempt(ADB_CONFIRM_TRIES);
   }
 
   private stopConfirming(): void {
     this.confirming = false;
+    this.confirmation += 1;
     clearTimeout(this.confirmTimer);
     this.confirmTimer = undefined;
   }
 
   /** O pedido não mostrou aviso na TV: a folha diz isso, ou, se ela não pode abrir agora, quem chamou mostra o erro. */
-  private unconfirmed(onUnconfirmed?: () => void): void {
+  private unconfirmed(phase: 'noprompt' | 'refused', onUnconfirmed?: () => void): void {
+    this.run += 1;
     this.releaseLease();
     this.needs.set(true);
     if (this.hosts > 0 && !this.blockedByModal()) {
-      this.open('noprompt');
+      this.open(phase);
       return;
     }
     this.sheetOpen.set(false);

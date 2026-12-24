@@ -181,11 +181,61 @@ test.describe('a TV ainda não liberou o ADB', () => {
     tv.commandFailure = UNAUTHORIZED;
     await shortcut(page, 'Atalho 1').click();
     // O pedido volta recusado, mas o agente conta que nada foi pedido à TV (por exemplo, outro aparelho no endereço).
+    await saysAgent(page, 'missing', 'never', false);
+    await button(notice(page), 'Pedir').click();
+    await expect(sheet(page)).toContainText('A TV não mostrou o pedido', { timeout: 10_000 });
+    await expect(sheet(page)).toContainText('ligue a Depuração USB');
+    await expect(notice(page)).toHaveCount(0); // a instrução inteira ocupa o lugar da linha
+    await settle(page);
+    await expectNoHorizontalScroll(page);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoA11yViolations(page);
+
+    // "Tentar de Novo" faz um pedido novo, e desta vez o aviso aparece.
+    await saysAgent(page, 'pending', null, false);
+    await button(sheet(page), 'Tentar de Novo').click();
+    await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(2);
+    await expect(label(page)).toHaveText('Marque Sempre permitir');
+  });
+
+  test('uma TV que guarda uma recusa antiga: a folha diz como apagá-la', async ({ page }, info) => {
+    await openTv(page);
+    tv.commandFailure = UNAUTHORIZED;
+    await shortcut(page, 'Atalho 1').click();
     await saysAgent(page, 'missing', 'tv_refused', false);
     await button(notice(page), 'Pedir').click();
-    await expect(notice(page)).toContainText('A TV não mostrou o pedido', { timeout: 10_000 });
-    await expect(label(page)).toHaveText('Aceite na TV');
-    await expect(button(notice(page), 'Pedir')).toBeVisible();
+    await expect(sheet(page)).toContainText('Revogar autorizações de depuração USB', {
+      timeout: 10_000,
+    });
+    if (info.project.name === 'iphone-12') {
+      await settle(page);
+      await screenshot(page, join(SHOTS, 'tv-adb-permission-refused-iphone-12-light.png'));
+    }
+    await button(sheet(page), 'Agora não').click();
+    await expect(sheet(page)).toBeHidden();
+  });
+
+  test('um PC que não responde acaba o pedido com o motivo, e "Tentar" recomeça', async ({
+    page,
+    context,
+  }) => {
+    await openTv(page);
+    tv.commandFailure = UNAUTHORIZED;
+    await shortcut(page, 'Atalho 1').click();
+    await expect(notice(page)).toBeVisible();
+    // O pedido chega à API e nunca volta.
+    let held = 0;
+    await context.route('**/api/v1/tv/shortcuts/refresh*', () => void (held += 1));
+    await page.clock.install();
+    await button(notice(page), 'Pedir').click();
+    await expect.poll(() => held).toBe(1);
+    await expect(label(page)).toHaveText('Marque Sempre permitir');
+    await page.clock.runFor(46_000);
+    await expect(label(page)).toHaveText('PC sem Resposta');
+    await expect(notice(page)).toContainText('O servidor ou o PC não respondeu');
+    await button(notice(page), 'Tentar').click();
+    await expect.poll(() => held).toBe(2);
+    await expect(label(page)).toHaveText('Marque Sempre permitir');
   });
 
   test('se ninguém aceita na TV, a folha volta dizendo isso', async ({ page }) => {
@@ -196,7 +246,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     await button(notice(page), 'Pedir').click();
     await expect(label(page)).toHaveText('Marque Sempre permitir');
     await saysAgent(page, 'missing', 'prompt_expired');
-    await expect(label(page)).toHaveText('Aceite na TV');
+    await expect(label(page)).toHaveText('Ninguém Aceitou');
     await expect(notice(page)).toContainText('Ninguém aceitou na TV');
     await expect(button(notice(page), 'Pedir')).toBeVisible();
   });

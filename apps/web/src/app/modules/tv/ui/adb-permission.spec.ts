@@ -173,7 +173,7 @@ describe('AdbPermissionNotice', () => {
       api.state.mockResolvedValue({
         ...HOT,
         adbPermission: 'missing',
-        adbPermissionReason: 'tv_refused',
+        adbPermissionReason: 'never',
       });
       permission.denied();
       fixture.detectChanges();
@@ -181,8 +181,13 @@ describe('AdbPermissionNotice', () => {
       void permission.ask();
       await vi.advanceTimersByTimeAsync(3000);
       fixture.detectChanges();
-      expect(label()).toBe('Aceite na TV');
-      expect(line()?.textContent).toContain('A TV não mostrou o pedido');
+      expect(line()).toBeNull();
+      expect(sheet()?.textContent).toContain('A TV não mostrou o pedido');
+      expect(sheet()?.textContent).toContain('Depuração USB');
+      // A saída fica à vista: pedir de novo ou deixar para depois.
+      button('Tentar de Novo')!.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
@@ -199,6 +204,7 @@ describe('AdbPermissionNotice', () => {
     fixture.detectChanges();
     store.state.set({ ...HOT, adbPermission: 'missing', adbPermissionReason: 'prompt_expired' });
     fixture.detectChanges();
+    expect(label()).toBe('Ninguém Aceitou');
     expect(line()?.textContent).toContain('Ninguém aceitou na TV');
     expect(button('Pedir')).toBeDefined();
   });
@@ -258,18 +264,33 @@ describe('AdbPermissionNotice', () => {
     );
   });
 
-  it.each(['unreachable', 'failed'] as const)(
-    'says "Falha ao Conectar" with "Tentar" when the request ends as %s',
-    async (phase) => {
+  it.each([
+    ['noanswer', 'PC sem Resposta', 'O servidor ou o PC não respondeu'],
+    ['unreachable', 'TV sem Resposta', 'desligada ou em outra rede'],
+    ['failed', 'Falha ao Conectar', 'Tente de novo'],
+  ] as const)(
+    'says how the request ended (%s) and offers "Tentar"',
+    async (phase, text, detail) => {
       permission.denied();
       permission.phase.set(phase);
       fixture.detectChanges();
-      expect(label()).toBe('Falha ao Conectar');
+      expect(label()).toBe(text);
+      expect(line()?.textContent).toContain(detail);
       button('Tentar')!.click();
       await fixture.whenStable();
       expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('says how to clear an old refusal on the TV, and "Agora não" closes it', () => {
+    permission.denied();
+    permission.phase.set('refused');
+    fixture.detectChanges();
+    expect(sheet()?.textContent).toContain('Revogar autorizações de depuração USB');
+    button('Agora não')!.click();
+    fixture.detectChanges();
+    expect(permission.sheetOpen()).toBe(false);
+  });
 
   it('a request made from the deleted registration notice shows its own failure', async () => {
     store.state.set({

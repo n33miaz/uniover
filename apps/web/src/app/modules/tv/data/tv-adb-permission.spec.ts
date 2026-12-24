@@ -199,7 +199,7 @@ describe('TvAdbPermission', () => {
     it('without "pending" there is no notice: the sheet says the TV showed nothing', async () => {
       permission.denied();
       api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
-      agentSays('missing', 'tv_refused');
+      agentSays('missing', 'never');
       await permission.ask();
       // Enquanto confere, a folha segue "pedindo", sem recado.
       expect(permission.waiting()).toBe(false);
@@ -332,12 +332,20 @@ describe('TvAdbPermission', () => {
       expect(permission.done()).toBe(true);
     });
 
-    it('tells an unreachable TV, another device at the address and any other failure apart', async () => {
+    it('tells a silent PC, an unreachable TV, another device at the address and any other failure apart', async () => {
       permission.denied();
       api.refreshShortcuts.mockRejectedValueOnce(failure(503, 'agent-offline'));
       await permission.ask();
-      expect(permission.phase()).toBe('unreachable');
+      expect(permission.phase()).toBe('noanswer');
       expect(permission.sheetOpen()).toBe(true);
+      api.refreshShortcuts.mockRejectedValueOnce(new HttpErrorResponse({ status: 0 }));
+      await permission.ask();
+      expect(permission.phase()).toBe('noanswer');
+      api.refreshShortcuts.mockRejectedValueOnce(
+        failure(502, 'command-failed', { agentError: 'adb_unreachable' }),
+      );
+      await permission.ask();
+      expect(permission.phase()).toBe('unreachable');
       api.refreshShortcuts.mockRejectedValueOnce(
         failure(502, 'command-failed', { agentError: 'adb_device_changed' }),
       );
@@ -465,7 +473,7 @@ describe('TvAdbPermission', () => {
       // `granted` já fecha tudo: a TV aceitou. O caso de "não mostrou" é o `missing`.
       await vi.advanceTimersByTimeAsync(0);
       expect(permission.needs()).toBe(false);
-      agentSays('missing', 'tv_refused');
+      agentSays('missing', 'never');
       permission.prompted();
       await vi.advanceTimersByTimeAsync(CONFIRM_TOTAL_MS + 10);
       expect(permission.phase()).toBe('noprompt');
@@ -604,7 +612,7 @@ describe('TvAdbPermission', () => {
       expect(api.refreshShortcuts).not.toHaveBeenCalled();
       api.rebindAdb.mockRejectedValueOnce(failure(503, 'agent-offline'));
       await permission.confirmSameTv();
-      expect(permission.phase()).toBe('unreachable');
+      expect(permission.phase()).toBe('noanswer');
       api.rebindAdb.mockRejectedValueOnce(failure(409, 'adb-rebind-unsupported'));
       await permission.confirmSameTv();
       expect(permission.phase()).toBe('failed');
@@ -720,7 +728,7 @@ describe('TvAdbPermission', () => {
       permission.denied();
       api.refreshShortcuts.mockRejectedValueOnce(failure(503, 'agent-offline'));
       await permission.ask();
-      expect(permission.phase()).toBe('unreachable');
+      expect(permission.phase()).toBe('noanswer');
       expect(release).toHaveBeenCalledOnce();
     });
 
@@ -733,7 +741,7 @@ describe('TvAdbPermission', () => {
     it('ends the lease when the sheet says the TV showed nothing', async () => {
       permission.denied();
       api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
-      agentSays('missing', 'tv_refused');
+      agentSays('missing', 'never');
       await permission.ask();
       await vi.advanceTimersByTimeAsync(CONFIRM_TOTAL_MS + 10);
       expect(permission.phase()).toBe('noprompt');
@@ -804,7 +812,7 @@ describe('TvAdbPermission', () => {
       expect(permission.needs()).toBe(false);
     };
 
-    it('switching TV drops the wait and never takes the other TV\'s permission as the answer', async () => {
+    it("switching TV drops the wait and never takes the other TV's permission as the answer", async () => {
       selection.select('b');
       permission.observe('granted');
       expect(permission.done()).toBe(false);
@@ -881,6 +889,167 @@ describe('TvAdbPermission', () => {
       finish();
       await confirmed;
       expect(api.refreshShortcuts).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('every request ends', () => {
+    const never = () => new Promise<never>(() => undefined);
+    /** From the tap to the prompt on the TV, whatever step is stuck. */
+    const ASK_LIMIT_MS = 46_000;
+
+    const steps: [string, () => void][] = [
+      ['the lease', () => leases.hold.mockImplementationOnce(never)],
+      ['the request', () => api.refreshShortcuts.mockImplementationOnce(never)],
+      [
+        'the reading of the state',
+        () => {
+          api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+          api.state.mockImplementation(never);
+        },
+      ],
+    ];
+
+    it.each(steps)(
+      'a step that never answers ends in a text, and the next tap starts clean: %s',
+      async (_, stick) => {
+        permission.denied();
+        stick();
+        void permission.ask();
+        await vi.advanceTimersByTimeAsync(ASK_LIMIT_MS);
+        expect(permission.asking()).toBe(false);
+        expect(permission.waiting()).toBe(false);
+        expect(permission.sheetOpen()).toBe(true);
+        expect(['noanswer', 'noprompt']).toContain(permission.phase());
+
+        const before = api.refreshShortcuts.mock.calls.length;
+        api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+        agentSays('pending');
+        void permission.ask();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(api.refreshShortcuts).toHaveBeenCalledTimes(before + 1);
+        expect(permission.waiting()).toBe(true);
+      },
+    );
+
+    it('says the PC did not answer when the lease or the request is stuck', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockImplementationOnce(never);
+      void permission.ask();
+      await vi.advanceTimersByTimeAsync(ASK_LIMIT_MS);
+      expect(permission.phase()).toBe('noanswer');
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('"É a mesma TV" has the same limit', async () => {
+      permission.deviceChanged();
+      permission.askSameTv();
+      api.rebindAdb.mockImplementationOnce(never);
+      void permission.confirmSameTv();
+      await vi.advanceTimersByTimeAsync(ASK_LIMIT_MS);
+      expect(permission.phase()).toBe('noanswer');
+      expect(api.refreshShortcuts).not.toHaveBeenCalled();
+    });
+
+    it('a lease that opens after the end is let go, without a request to the TV', async () => {
+      let open: (handle: unknown) => void = () => undefined;
+      leases.hold.mockReturnValueOnce(new Promise((resolve) => (open = resolve)));
+      permission.denied();
+      void permission.ask();
+      await vi.advanceTimersByTimeAsync(ASK_LIMIT_MS);
+      const late = vi.fn();
+      open({ lost, release: late });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(late).toHaveBeenCalledOnce();
+      expect(api.refreshShortcuts).not.toHaveBeenCalled();
+      expect(permission.phase()).toBe('noanswer');
+    });
+
+    it('asks nothing without a lease: the TV would show nothing', async () => {
+      permission.denied();
+      leases.hold.mockResolvedValueOnce({ lost, release, ready: Promise.resolve(false) });
+      await permission.ask();
+      expect(api.refreshShortcuts).not.toHaveBeenCalled();
+      expect(permission.phase()).toBe('noanswer');
+    });
+
+    it('a slow PC keeps the lease and the request: the prompt that comes later is followed', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(failure(504, 'agent-timeout'));
+      agentSays('missing', 'never');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(permission.asking()).toBe(true);
+      expect(release).not.toHaveBeenCalled();
+      agentSays('pending');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(permission.waiting()).toBe(true);
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(1);
+      permission.observe('granted');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(permission.done()).toBe(true);
+    });
+
+    it('a slow PC that never puts the prompt on the TV ends too', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(failure(504, 'agent-timeout'));
+      agentSays('missing', 'never');
+      void permission.ask();
+      await vi.advanceTimersByTimeAsync(ASK_LIMIT_MS);
+      expect(permission.phase()).toBe('noanswer');
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('a TV that keeps an old refusal is told apart from one that showed nothing', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      agentSays('missing', 'tv_refused');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(CONFIRM_TOTAL_MS + 10);
+      expect(permission.phase()).toBe('refused');
+      expect(permission.sheetOpen()).toBe(true);
+    });
+
+    it('an accept whose proof never comes back is not told as "nobody accepted"', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
+      agentSays('pending');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      api.refreshShortcuts.mockImplementationOnce(never);
+      permission.observe('granted');
+      await vi.advanceTimersByTimeAsync(ADB_WAIT_MS + 10);
+      expect(permission.waiting()).toBe(false);
+      expect(permission.phase()).toBe('noanswer');
+    });
+
+    it('a tap still asks after another action proved the permission in the middle of a request', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockImplementationOnce(never);
+      void permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      permission.confirmed();
+      expect(permission.asking()).toBe(false);
+      await permission.askNow();
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(2);
+      expect(permission.done()).toBe(true);
+    });
+
+    it('a tap right after the wait was cut leaves the PC time to let the old prompt go', async () => {
+      permission.denied();
+      api.refreshShortcuts.mockRejectedValue(unauthorized());
+      agentSays('pending');
+      await permission.ask();
+      await vi.advanceTimersByTimeAsync(0);
+      lost.set(true);
+      onLost?.();
+      lost.set(false);
+      void permission.ask();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(permission.asking()).toBe(true);
+      expect(leases.hold).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(leases.hold).toHaveBeenCalledTimes(2);
+      expect(api.refreshShortcuts).toHaveBeenCalledTimes(2);
     });
   });
 });

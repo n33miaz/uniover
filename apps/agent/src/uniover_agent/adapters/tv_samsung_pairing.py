@@ -5,6 +5,9 @@ A biblioteca aceita `token=`; não há motivo para criar o `token_file` que ela 
 
 import asyncio
 import logging
+import time
+
+import websocket
 
 from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_PERMISSION_TIMEOUT_SECONDS,
@@ -13,6 +16,7 @@ from uniover_agent.adapters.tv_samsung import (
     SamsungFactory,
     _SamsungTvWs,
     is_permission_failure,
+    permission_reason,
 )
 from uniover_agent.adapters.tv_samsung_pin import SamsungPin
 from uniover_agent.core.tv.prompt_lease import PermissionScreenRequired, PromptGuard
@@ -24,6 +28,11 @@ SAMSUNG_CLOSE_TIMEOUT_SECONDS = 3.0
 # O prazo do aviso conta no soquete, depois de a conexão abrir. O daqui é só uma rede de segurança e
 # precisa ser maior: menor ou igual, o aceite dos últimos instantes chegava e era jogado fora.
 SAMSUNG_PAIR_GUARD_SECONDS = 10.0
+# Onde a pessoa desfaz, na TV, um "Negar" que ela guardou.
+SAMSUNG_REFUSED_MESSAGE = (
+    "a TV recusou o UniOver; no menu dela, abra o Gerenciador de Conexão de Dispositivos, "
+    "na Lista de Dispositivos, e permita o UniOver"
+)
 _log = logging.getLogger(__name__)
 
 
@@ -31,10 +40,18 @@ class SamsungPairingError(Exception):
     """Falha do pareamento Samsung, sem propagar detalhes que podem trazer o token."""
 
 
+class _PairingWs(_SamsungTvWs):
+    """A abertura do pedido da pessoa: registra quando a TV a atendeu e passou a perguntar."""
+
+    def _await_connect(self, connection: websocket.WebSocket, deadline: float) -> None:
+        _log.info("permissão da TV Samsung: aviso enviado; esperando a resposta da TV")
+        super()._await_connect(connection, deadline)
+
+
 def _pairing_factory(host: str, token: str | None, name: str) -> SamsungClient:
     # A TV só responde ao WebSocket depois que alguém aceita o aviso: o tempo do socket precisa
     # cobrir a espera inteira, não os 5 s do controle (que estouravam antes do aceite).
-    return _SamsungTvWs(
+    return _PairingWs(
         host, token=token, port=SAMSUNG_PORT, timeout=SAMSUNG_PAIR_TIMEOUT_SECONDS, name=name
     )
 
@@ -59,6 +76,12 @@ async def pair_samsung_tv(  # noqa: PLR0913 - what the driver injects plus the t
 
     Com `pin`, uma TV que mostra outro certificado não recebe o `token`: é pareada como nova.
     """
+    started = time.monotonic()
+
+    def answered(how: str) -> None:
+        _log.info("permissão da TV Samsung: %s (%.0f s)", how, time.monotonic() - started)
+
+    _log.info("permissão da TV Samsung: pedido recebido")
     client: SamsungClient = factory(host, token, name)
     if isinstance(client, _SamsungTvWs):
         client.pin, client.pair_without_token = pin, True
@@ -70,16 +93,27 @@ async def pair_samsung_tv(  # noqa: PLR0913 - what the driver injects plus the t
 
         await guard.under_lease(wait_for_accept, lambda: asyncio.to_thread(client.close))
         if not client.token:
+            answered("aceito, mas sem o token da TV")
             raise SamsungPairingError("a TV não entregou o token de pareamento")
+        answered("aceito")
         return client.token
     except TimeoutError:
+        answered("sem aceite no prazo")
         raise SamsungPairingError("o aviso na TV não foi aceito em até 60 segundos") from None
-    except SamsungPairingError, PermissionScreenRequired:
+    except PermissionScreenRequired:
+        answered("sem aceite; a tela de espera do celular fechou")
+        raise
+    except SamsungPairingError:
         raise
     except Exception as exc:
+        if permission_reason(exc) == "refused":
+            answered("recusado pela TV")
+            raise SamsungPairingError(SAMSUNG_REFUSED_MESSAGE) from None
         if is_permission_failure(exc):
-            # Tempo esgotado do aviso, recusa ou a TV desistindo: nenhum token chegou.
+            # Tempo esgotado do aviso ou a TV desistindo: nenhum token chegou.
+            answered("sem aceite no prazo")
             raise SamsungPairingError("o aviso na TV não foi aceito em até 60 segundos") from None
+        answered(f"sem conexão com a TV, {type(exc).__name__}")
         raise SamsungPairingError(
             "não consegui parear com a TV Samsung; confira o endereço, se ela está ligada "
             "e aceite o aviso"

@@ -141,4 +141,29 @@ describe('TvPromptLease', () => {
     expect(ends).toHaveLength(1);
     ends.forEach((r) => r.flush({ supported: true, seconds: 0 }));
   });
+
+  it('answers inside a limit when the server never does, and tells that the lease did not open', async () => {
+    const answered = vi.fn();
+    const held = leases.hold('tv-2');
+    void held.then((handle) => handle.ready?.then(answered));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(answered).toHaveBeenCalledExactlyOnceWith(false);
+    (await held).release();
+    http.match((r) => r.url === URL);
+  });
+
+  it('tries a first call that failed once more: a PC that is coming back gets the lease', async () => {
+    const held = leases.hold('tv-2');
+    await vi.advanceTimersByTimeAsync(0);
+    const first = http.expectOne((r) => r.url === URL);
+    first.flush({}, { status: 503, statusText: 'x' });
+    const handle = await held;
+    await vi.advanceTimersByTimeAsync(1000);
+    const second = http.expectOne((r) => r.url === URL);
+    expect(second.request.body).toEqual(first.request.body);
+    second.flush({ supported: true, seconds: 15 });
+    expect(await handle.ready).toBe(true);
+    handle.release();
+    http.expectOne((r) => r.url === URL).flush({ supported: true, seconds: 0 });
+  });
 });

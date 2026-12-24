@@ -43,6 +43,26 @@
           Sim, é a mesma
         </button>
       </div>
+    } @else if (permission.phase() === 'noprompt' || permission.phase() === 'refused') {
+      <p id="adb-permission-text" class="text" role="alert">{{ endText() }}</p>
+      <div class="actions">
+        <button
+          type="button"
+          class="ui-btn secondary"
+          (click)="permission.dismiss()"
+          i18n="@@tv.adb.later"
+        >
+          Agora não
+        </button>
+        <button
+          type="button"
+          class="ui-btn primary"
+          (click)="permission.ask()"
+          i18n="@@tv.adb.retry"
+        >
+          Tentar de Novo
+        </button>
+      </div>
     } @else {
       <p id="adb-permission-text" class="text" role="alert" i18n="@@tv.adb.notfound">
         Outro aparelho respondeu no endereço da TV.

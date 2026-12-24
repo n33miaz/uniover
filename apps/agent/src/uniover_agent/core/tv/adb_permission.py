@@ -9,6 +9,7 @@ Nada aqui fala com a TV nem abre aviso nenhum: só repassa o que o adaptador já
 """
 
 import logging
+import time
 from collections.abc import Callable
 from typing import Final
 
@@ -18,6 +19,8 @@ from uniover_agent.ports.diagnostics import Severity
 _log = logging.getLogger(__name__)
 
 DIAGNOSTIC_KIND: Final = "adb.permission"
+# O motivo com que o adaptador conta que a espera do aceite acabou.
+PROMPT_EXPIRED: Final = "prompt_expired"
 
 Recorder = Callable[[str, Severity, str], None]
 
@@ -25,7 +28,10 @@ Recorder = Callable[[str, Severity, str], None]
 class AdbPermissionTracker:
     """Guarda o estado atual (`None` até o ADB dizer algo) e avisa quem ouve a cada mudança."""
 
-    def __init__(self) -> None:
+    def __init__(self, monotonic: Callable[[], float] = time.monotonic) -> None:
+        self._monotonic = monotonic
+        # Quando o aviso foi à TV; `None` sem aviso à espera.
+        self._prompted_at: float | None = None
         self._state: AdbPermissionState | None = None
         self._reason = ""
         self._listeners: list[Callable[[], None]] = []
@@ -63,7 +69,7 @@ class AdbPermissionTracker:
     def _write(self, state: AdbPermissionState, reason: str, detail: str) -> None:
         text = f"{state}: {reason}" + (f" ({detail})" if detail else "")
         level = _log.warning if state == "missing" else _log.info
-        level("permissão do ADB na TV: %s", text)
+        level("permissão da Android TV: %s%s", text, self._step(state, reason))
         if self._recorder is None:
             return
         severity: Severity = "warn" if state == "missing" else "info"
@@ -71,3 +77,18 @@ class AdbPermissionTracker:
             self._recorder(f"{DIAGNOSTIC_KIND}.{state}", severity, text)
         except Exception:
             _log.exception("falha ao anotar a permissão do ADB no diagnóstico")
+
+    def _step(self, state: AdbPermissionState, reason: str) -> str:
+        """O passo do pedido da pessoa: o aviso foi à TV ou, depois dele, a resposta e o tempo."""
+        if state == "pending":
+            if self._prompted_at is None:
+                self._prompted_at = self._monotonic()
+            return "; aviso enviado"
+        prompted_at, self._prompted_at = self._prompted_at, None
+        if prompted_at is None:
+            return ""
+        if state == "granted":
+            answer = "aceito"
+        else:
+            answer = "sem aceite" if reason == PROMPT_EXPIRED else "encerrado"
+        return f"; {answer} ({self._monotonic() - prompted_at:.0f} s)"

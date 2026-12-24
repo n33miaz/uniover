@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, Injector, Signal, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 
 const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
@@ -10,6 +10,10 @@ const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
 export const LEASE_DEFAULT_SECONDS = 15;
 /** Nunca renova mais rápido que isto, qualquer que seja a duração que a API disse. */
 const LEASE_MIN_TURN_MS = 1000;
+/** Quanto se espera cada resposta da API: quem abre um aval nunca fica preso a um servidor mudo. */
+export const LEASE_ANSWER_MS = 6000;
+/** A primeira chamada sem resposta sai mais uma vez depois disto (o computador da TV pode estar voltando). */
+export const LEASE_RETRY_MS = 1000;
 
 /**
  * Um aval aberto: enquanto está de pé, o computador da TV pode deixar a TV mostrar um pedido (permissão ou pareamento).
@@ -18,6 +22,11 @@ const LEASE_MIN_TURN_MS = 1000;
  */
 export interface PromptLeaseHandle {
   readonly lost: Signal<boolean>;
+  /**
+   * Se o aval chegou a valer. `hold` responde já na primeira falha, e a segunda tentativa segue aqui: `false` quando nem ela
+   * teve resposta. Sem aval a TV não mostra nada.
+   */
+  readonly ready?: Promise<boolean>;
   release(): void;
 }
 
@@ -41,7 +50,7 @@ export class TvPromptLease {
   private readonly injector = inject(Injector);
   private readonly doc = inject(DOCUMENT);
 
-  /** Abre um aval para a TV (`undefined`: a única da conta) e responde depois da primeira resposta da API (ou da falha dela: o pedido decide o resto). */
+  /** Abre um aval para a TV (`undefined`: a única da conta) e responde depois da primeira resposta da API ou da falha dela (veja `ready`). */
   async hold(tvId: string | undefined, onLost?: () => void): Promise<PromptLeaseHandle> {
     const lease = new Lease(this.injector.get(HttpClient), this.doc, tvId, onLost);
     await lease.open();
@@ -54,9 +63,11 @@ class Lease implements PromptLeaseHandle {
   private readonly _lost = signal(false);
   readonly lost = this._lost.asReadonly();
   private held = true;
+  ready: Promise<boolean> = Promise.resolve(false);
   private supported = true;
   private seconds = LEASE_DEFAULT_SECONDS;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private stopWaiting: () => void = () => undefined;
   private sentOpen = false;
   private ended = false;
   private readonly view: Window | null;
@@ -86,7 +97,23 @@ class Lease implements PromptLeaseHandle {
     if (answer) this.apply(answer);
     // Soltou ou foi para o fundo enquanto a primeira resposta vinha: o encerramento sai agora.
     if (!this.held) this.end(false);
-    else this.schedule();
+    else if (answer) {
+      this.ready = Promise.resolve(true);
+      this.schedule();
+    } else this.ready = this.openAgain();
+  }
+
+  private async openAgain(): Promise<boolean> {
+    await new Promise<void>((resolve) => {
+      this.timer = setTimeout(resolve, LEASE_RETRY_MS);
+      this.stopWaiting = resolve;
+    });
+    if (!this.held) return false;
+    const answer = await this.send(true, false);
+    if (!this.held) return false;
+    if (answer) this.apply(answer);
+    this.schedule();
+    return answer !== null;
   }
 
   release(): void {
@@ -116,6 +143,7 @@ class Lease implements PromptLeaseHandle {
   private cleanup(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
+    this.stopWaiting();
     this.doc.removeEventListener('visibilitychange', this.onVisibility);
     this.view?.removeEventListener('pagehide', this.onPageHide);
   }
@@ -144,18 +172,20 @@ class Lease implements PromptLeaseHandle {
     this.schedule();
   }
 
-  /** A API devolve `null` quando falhou (rede, servidor): quem chama segue e o aval expira sozinho no computador. */
+  /** `null` quando ninguém respondeu (rede, servidor, computador fora do ar): o aval expira sozinho no computador. */
   private async send(active: boolean, keepalive: boolean): Promise<LeaseAnswer | null> {
     try {
       const dto = await firstValueFrom(
-        this.http.post<unknown>(
-          `${BASE}/permission/lease`,
-          { leaseId: this.id, active },
-          {
-            ...(this.tvId ? { params: { tvId: this.tvId } } : {}),
-            ...(keepalive ? { keepalive: true } : {}),
-          },
-        ),
+        this.http
+          .post<unknown>(
+            `${BASE}/permission/lease`,
+            { leaseId: this.id, active },
+            {
+              ...(this.tvId ? { params: { tvId: this.tvId } } : {}),
+              ...(keepalive ? { keepalive: true } : {}),
+            },
+          )
+          .pipe(timeout(LEASE_ANSWER_MS)),
       );
       const body = (dto ?? {}) as { supported?: unknown; seconds?: unknown };
       return {
@@ -166,6 +196,10 @@ class Lease implements PromptLeaseHandle {
       // API antiga (sem a rota): o pedido segue como sempre, sem renovar.
       if (error instanceof HttpErrorResponse && error.status === 404) {
         return { supported: false, seconds: 0 };
+      }
+      // A API respondeu e recusou o aval (conta, ritmo): é o pedido que conta o motivo à pessoa.
+      if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500) {
+        return { supported: true, seconds: 0 };
       }
       return null;
     }
