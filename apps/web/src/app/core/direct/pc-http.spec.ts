@@ -2,11 +2,13 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionState } from '../session/session-state';
+import { QUIET_DROP_MS } from '../status/quiet-drop';
 import { DirectSignaling } from './direct-channel';
 import { PcChoice } from './pc-choice';
 import { PcHttp, pcUrl } from './pc-http';
+import { PcReturn } from './pc-return';
 
 const DESK = { id: 'pc-desk', name: 'Desk' };
 const NOTEBOOK = { id: 'pc-notebook', name: 'Notebook' };
@@ -51,6 +53,88 @@ describe('PcHttp', () => {
     expect(sent('key/release').request.params.get('pcId')).toBe(DESK.id);
     pc.get('status', { pc: null }).subscribe();
     expect(sent('status').request.params.has('pcId')).toBe(false);
+  });
+
+  describe('the state of a PC while the server is replaced', () => {
+    const PC = {
+      available: true,
+      online: true,
+      agentId: DESK.id,
+      capabilities: ['pc.rtc.v1', 'pc.screen.v1'],
+      pcs: [{ agentId: DESK.id, name: 'Desk', online: true, current: true }],
+    };
+    /** What a server that has just started says until the PC reaches it. */
+    const UNKNOWN = { available: false, online: false, apps: [], capabilities: [] };
+
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+    afterEach(() => vi.useRealTimers());
+
+    function reader() {
+      const { sent, choice, pc } = setup();
+      const read = (body: object) => {
+        let got: unknown;
+        pc.get('status').subscribe((value) => (got = value));
+        sent('status').flush(body);
+        return got;
+      };
+      return { read, sent, choice, pc, comeback: TestBed.inject(PcReturn) };
+    }
+
+    it.each([
+      ['no PC at all', UNKNOWN],
+      ['the PC with nothing declared', { ...PC, capabilities: [] }],
+      [
+        'another PC, the first to come back',
+        {
+          ...PC,
+          agentId: NOTEBOOK.id,
+          pcs: [{ agentId: NOTEBOOK.id, name: 'Notebook', online: true, current: true }],
+        },
+      ],
+    ])('a new server that answers %s is waited for, up to the quiet time', (_, answer) => {
+      const { read, comeback } = reader();
+      expect(read(PC)).toEqual(PC);
+      expect(read(answer)).toEqual(PC);
+      expect(comeback.waiting).toBe(true);
+      vi.setSystemTime(Date.now() + QUIET_DROP_MS - 1);
+      expect(read(answer)).toEqual(PC);
+      vi.setSystemTime(Date.now() + 1);
+      expect(read(answer)).toEqual(answer);
+      expect(comeback.waiting).toBe(false);
+    });
+
+    it('the PC that comes back ends the wait', () => {
+      const { read, comeback } = reader();
+      read(PC);
+      read(UNKNOWN);
+      const back = { ...PC, name: 'Desk' };
+      expect(read(back)).toEqual(back);
+      expect(comeback.waiting).toBe(false);
+    });
+
+    it('a PC the server knew and saw leave is off at once', () => {
+      const { read } = reader();
+      read(PC);
+      const off = { ...PC, online: false, capabilities: [] };
+      expect(read(off)).toEqual(off);
+      expect(read(UNKNOWN)).toEqual(UNKNOWN);
+    });
+
+    it('a PC never seen connected here, or an access that is gone, is never held', () => {
+      const { read, comeback } = reader();
+      expect(read(UNKNOWN)).toEqual(UNKNOWN);
+      read(PC);
+      comeback.giveUp();
+      expect(read(UNKNOWN)).toEqual(UNKNOWN);
+    });
+
+    it('a PC the account no longer has (404) is never held', () => {
+      const { read, sent, pc } = reader();
+      read(PC);
+      pc.get('status').subscribe({ error: () => undefined });
+      sent('status').flush({}, { status: 404, statusText: 'Not Found' });
+      expect(read(UNKNOWN)).toEqual(UNKNOWN);
+    });
   });
 
   it('keeps an open session on the PC it was opened on', async () => {

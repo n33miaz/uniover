@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { isPermissionDenied, problemOf } from '../../../core/auth/api-problem';
+import { isPermissionDenied, isUnanswered, problemOf } from '../../../core/auth/api-problem';
 
 export type PcFailureKind =
   | 'network'
@@ -104,7 +104,7 @@ export function pcFailureOf(error: unknown): PcFailure {
       message: $localize`:@@pc.error.unknown:Não deu certo. Tente de novo.`,
     };
   }
-  if (problem.isNetwork) {
+  if (isUnanswered(error)) {
     return {
       kind: 'network',
       message: $localize`:@@pc.error.network:Sem conexão com o servidor.`,

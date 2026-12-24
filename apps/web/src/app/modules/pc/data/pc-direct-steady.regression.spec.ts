@@ -1,6 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DIRECT_HIDDEN_GRACE_MS } from '../../../core/direct/direct-channel';
+import { PcReturn } from '../../../core/direct/pc-return';
 import { PcAvailability, type PcStatus } from '../../../core/modules/pc-availability';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { status } from '../pc-test-kit';
@@ -50,6 +52,7 @@ class FakeConnection extends EventTarget {
 
 describe('PC direct channel stays up while the remote is in use', () => {
   let direct: PcDirect;
+  const lastRead = signal(1);
   let connections: FakeConnection[];
   let offer: ReturnType<typeof vi.fn>;
   let visibility: { mockReturnValue(value: DocumentVisibilityState): unknown };
@@ -73,6 +76,7 @@ describe('PC direct channel stays up while the remote is in use', () => {
     });
     visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     connections = [];
+    lastRead.set(1);
     let sessions = 0;
     offer = vi.fn(async () => ({
       sessionId: `s${++sessions}`,
@@ -83,7 +87,10 @@ describe('PC direct channel stays up while the remote is in use', () => {
       providers: [
         {
           provide: PcAvailability,
-          useValue: { status: signal<PcStatus>(status({ capabilities: [PC_RTC_CAPABILITY] })) },
+          useValue: {
+            status: signal<PcStatus>(status({ capabilities: [PC_RTC_CAPABILITY] })),
+            lastRead,
+          },
         },
         {
           provide: PcDirectSignaling,
@@ -217,5 +224,51 @@ describe('PC direct channel stays up while the remote is in use', () => {
     direct.setBusyProbe(() => true);
     show('hidden');
     expect(direct.mode()).toBe('cloud');
+  });
+
+  it('a server that does not know this phone yet is no refusal: the channel in use stays', async () => {
+    offer.mockRejectedValueOnce(
+      new HttpErrorResponse({
+        status: 403,
+        error: { type: 'https://uniover.app/problems/pc-device-unknown' },
+      }),
+    );
+    await untilRenewal();
+    expect(direct.mode()).toBe('direct');
+    expect(direct.canUse()).toBe(true);
+  });
+
+  it('a refused renewal still closes the channel at once', async () => {
+    offer.mockRejectedValueOnce(
+      new HttpErrorResponse({
+        status: 403,
+        error: { type: 'https://uniover.app/problems/pc-direct-forbidden' },
+      }),
+    );
+    await untilRenewal();
+    expect(direct.mode()).toBe('cloud');
+  });
+
+  it('after offers without an answer, the first state read opens the channel without the long wait', async () => {
+    offer.mockRejectedValue(new HttpErrorResponse({ status: 503, error: '<html></html>' }));
+    connections[0]!.input.close();
+    await vi.advanceTimersByTimeAsync(25_000);
+    const tried = connections.length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(connections).toHaveLength(tried);
+    offer.mockResolvedValue({ sessionId: 's9', sdp: 'ANSWER', token: 'test-token' });
+    lastRead.set(2);
+    TestBed.tick();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(connections).toHaveLength(tried + 1);
+    await accept(connections.at(-1)!);
+    expect(direct.mode()).toBe('direct');
+  });
+
+  it('an access that was revoked stops the wait for the PC to come back', async () => {
+    const giveUp = vi.spyOn(TestBed.inject(PcReturn), 'giveUp');
+    connections[0]!.input.receive({ k: 'bye', r: 'revoked' });
+    expect(direct.mode()).toBe('cloud');
+    expect(giveUp).toHaveBeenCalled();
   });
 });

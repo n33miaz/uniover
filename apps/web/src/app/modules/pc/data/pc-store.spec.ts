@@ -2,8 +2,10 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { SlowCommandWatch } from '../../../core/connectivity/slow-command';
+import { PcReturn } from '../../../core/direct/pc-return';
 import { PcAvailability, type PcStatus } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
+import { QUIET_DROP_MS } from '../../../core/status/quiet-drop';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
 import { status } from '../pc-test-kit';
 import { PcApi } from './pc-api';
@@ -2547,5 +2549,67 @@ describe('PcStore commands without an answer', () => {
       code: 'timeout',
       transport: 'cloud',
     });
+  });
+});
+
+describe('PcStore while the server is replaced', () => {
+  beforeEach(() =>
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    }),
+  );
+  afterEach(() => vi.useRealTimers());
+
+  it('without an answer the state is read again with growing pauses, and only at each poll once it came', async () => {
+    const { store, availability } = setup();
+    availability.refresh.mockResolvedValue(false);
+    const stop = store.watch();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const [index, pause] of [1_000, 2_000, 4_000].entries()) {
+      expect(availability.refresh).toHaveBeenCalledTimes(index + 1);
+      await vi.advanceTimersByTimeAsync(pause);
+    }
+    availability.refresh.mockResolvedValue(true);
+    await vi.advanceTimersByTimeAsync(8_000);
+    const settled = availability.refresh.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(PC_POLL_MS);
+    expect(availability.refresh).toHaveBeenCalledTimes(settled + 1);
+    stop();
+  });
+
+  it('an answer that waits for the PC to come back is asked again soon, and leaving stops it', async () => {
+    const { store, availability } = setup();
+    vi.spyOn(TestBed.inject(PcReturn), 'waiting', 'get').mockReturnValue(true);
+    const stop = store.watch();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(availability.refresh).toHaveBeenCalledTimes(2);
+    stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(availability.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('a moving finger says nothing in the quiet time of a drop, and does after it', async () => {
+    const { store, api } = setup();
+    api.pointer.mockRejectedValue(new HttpErrorResponse({ status: 0 }));
+    const move = async () => {
+      store.movePointer(4, 0, 16);
+      await vi.advanceTimersByTimeAsync(1_000);
+    };
+    for (let passed = 0; passed < QUIET_DROP_MS - 1_000; passed += 1_000) {
+      await move();
+      expect(store.notice()).toBeNull();
+    }
+    for (let extra = 0; extra < 3; extra++) await move();
+    expect(store.notice()?.kind).toBe('network');
+    api.pointer.mockResolvedValue(undefined);
+    await move();
+    expect(store.notice()).toBeNull();
+  });
+
+  it('a click that was lost is told at once: the person has to know it did not happen', async () => {
+    const { store, api } = setup();
+    api.click.mockRejectedValue(new HttpErrorResponse({ status: 0 }));
+    expect((await store.click('LEFT'))?.kind).toBe('network');
+    expect(store.notice()?.kind).toBe('network');
   });
 });

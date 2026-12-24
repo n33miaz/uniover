@@ -22,6 +22,7 @@ import { SessionState } from '../session/session-state';
 import { StreamEvent, StreamService } from '../sse/stream.service';
 import { ClockService } from '../time/clock.service';
 import { AgentState, HomeStatus, HomeStatusPort, WatcherState } from './home-status.port';
+import { DropWatch, GrowingRetry } from './quiet-drop';
 
 export interface HomeStatusConfig {
   /** Intervalo entre leituras do estado enquanto a Início está à vista e a aba visível. */
@@ -44,6 +45,10 @@ const STATE_PATH = `${APP_CONFIG.apiBase}/v1/tv/state`;
 const EVENTS_PATH = `${APP_CONFIG.apiBase}/v1/tv/events`;
 const STATE_EVENT = 'tv.state';
 const WATCHDOG_EVENT = 'tv.watchdog';
+/** The stream was cut: usually the server being replaced. */
+const CUT_EVENT = 'error';
+/** A read without an answer for this long is dropped, so the next one can go. */
+const READ_LIMIT_MS = 120_000;
 /**
  * O último estado do agente é lembrado por conta: o estado é o do agente DA TV daquela conta, então uma conta nunca pode
  * pintar a Início da outra no mesmo navegador. "none" lembra que a conta não tem agente (a Início já abre sem ponto).
@@ -142,6 +147,11 @@ export class LiveHomeStatus extends HomeStatusPort {
   /** O que se lembrava do agente desta conta ao adotá-la: com ele a Início não mostra espera. */
   private cachedAgent: CachedAgent | null = null;
 
+  private readonly drop = new DropWatch();
+  /** Asks again sooner than the poll while a drop lasts. */
+  private readonly rereads = new GrowingRetry(() => this.reread?.());
+  private reread: (() => void) | null = null;
+
   private readonly watchers = signal(0);
   private readonly visible = signal(this.doc.visibilityState !== 'hidden');
   private readonly agent = signal<AgentState>('unknown');
@@ -230,7 +240,7 @@ export class LiveHomeStatus extends HomeStatusPort {
   /** Começa a consultar e a ouvir; devolve o que cancela tudo (a leitura em voo, o intervalo e o fluxo). */
   private run(): () => void {
     const work = new Subscription();
-    let pending = false;
+    let read: { readonly request: Subscription; readonly at: number } | null = null;
     let answered = false;
     let giveUp: number | undefined;
     const slowResponse = window.setTimeout(() => {
@@ -251,15 +261,22 @@ export class LiveHomeStatus extends HomeStatusPort {
     };
 
     const refresh = () => {
-      // A leitura anterior ainda não voltou (servidor acordando): não empilha outra por cima.
-      if (pending) return;
-      pending = true;
-      work.add(
+      // A leitura anterior ainda não voltou (servidor acordando): não empilha outra por cima, e nem espera por ela para sempre.
+      if (read !== null) {
+        if (Date.now() - read.at < READ_LIMIT_MS) return;
+        read.request.unsubscribe();
+      }
+      const request = new Subscription();
+      const mine = { request, at: Date.now() };
+      read = mine;
+      work.add(request);
+      request.add(
         this.http
           .get<TvStateDto>(STATE_PATH)
           .pipe(
             finalize(() => {
-              pending = false;
+              if (read === mine) read = null;
+              work.remove(request);
             }),
           )
           .subscribe({
@@ -275,16 +292,19 @@ export class LiveHomeStatus extends HomeStatusPort {
       );
     };
 
+    this.reread = refresh;
     refresh();
     const timer = setInterval(refresh, this.config.pollMs);
     work.add(() => clearInterval(timer));
     work.add(
-      this.stream.open(EVENTS_PATH, [STATE_EVENT, WATCHDOG_EVENT]).subscribe((event) => {
+      this.stream.open(EVENTS_PATH, [STATE_EVENT, WATCHDOG_EVENT, CUT_EVENT]).subscribe((event) => {
         this.onEvent(event);
       }),
     );
     return () => {
       stopWaiting();
+      this.reread = null;
+      this.rereads.stop();
       work.unsubscribe();
     };
   }
@@ -292,7 +312,22 @@ export class LiveHomeStatus extends HomeStatusPort {
   private onState(body: unknown): void {
     // A API respondeu, seja qual for o conteúdo.
     this.serviceDown.set(false);
-    this.applyAgent(agentOf(body), linkedOf(body));
+    this.drop.back();
+    this.takeAgent(agentOf(body), linkedOf(body));
+  }
+
+  /**
+   * A server that has just started says that the PC is off until it reaches it: right after a drop, a PC that was connected
+   * stays so and the state is asked again soon.
+   */
+  private takeAgent(agent: AgentState, linked: boolean): void {
+    if (agent === 'offline' && linked && this.agent() === 'online' && this.drop.returning) {
+      this.rereads.plan();
+      return;
+    }
+    this.drop.settled();
+    this.rereads.stop();
+    this.applyAgent(agent, linked);
   }
 
   /** Aplica o que a API disse do agente da TV desta conta; sem agente vinculado não há estado a mostrar. */
@@ -324,6 +359,10 @@ export class LiveHomeStatus extends HomeStatusPort {
       ? this.connectivity.online()
       : problem.status >= 502 && problem.status <= 504;
     if (unanswered) {
+      this.drop.trouble();
+      this.rereads.plan();
+      // What was known goes on through a short drop.
+      if (this.agent() !== 'unknown' && this.drop.silent) return;
       this.serviceDown.set(true);
       // Sem falar com a API não dá para afirmar nada sobre o agente.
       this.agent.set('unknown');
@@ -343,13 +382,18 @@ export class LiveHomeStatus extends HomeStatusPort {
   }
 
   private onEvent(event: StreamEvent): void {
+    if (event.type === CUT_EVENT) {
+      this.drop.trouble();
+      return;
+    }
     // Um evento chegando prova que a API está de pé.
     this.serviceDown.set(false);
+    this.drop.back();
     const body = parseJson(event.data);
     switch (event.type) {
       case STATE_EVENT: {
         const agent = agentOf(body);
-        if (agent !== 'unknown') this.applyAgent(agent, linkedOf(body));
+        if (agent !== 'unknown') this.takeAgent(agent, linkedOf(body));
         return;
       }
       case WATCHDOG_EVENT: {

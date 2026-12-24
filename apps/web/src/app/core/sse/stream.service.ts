@@ -1,8 +1,9 @@
 import { DOCUMENT } from '@angular/common';
-import { Injectable, InjectionToken, effect, inject } from '@angular/core';
+import { Injectable, InjectionToken, effect, inject, untracked } from '@angular/core';
 import { Observable } from 'rxjs';
 import { AuthApi } from '../auth/auth-api';
 import { AuthService } from '../auth/auth.service';
+import { ConnectivityService } from '../connectivity/connectivity.service';
 
 export interface StreamEvent {
   /** Nome do evento SSE (`message` quando o servidor não nomeia). */
@@ -15,6 +16,8 @@ export interface StreamConfig {
   /** Esperas entre tentativas depois de um erro: dobra a cada falha, de 1 s até o teto. */
   readonly backoffStartMs: number;
   readonly backoffMaxMs: number;
+  /** Quanto o pedido do bilhete pode ficar sem resposta antes de a tentativa valer como falha (nada espera para sempre). */
+  readonly ticketTimeoutMs: number;
   /**
    * Espera da primeira reabertura de um fluxo que já estava aberto e foi cortado (troca da API na publicação): entre o mínimo e o
    * máximo, sorteada para não reabrir tudo junto. Curta de propósito: o painel não deve ficar parado nem mostrar erro.
@@ -31,7 +34,8 @@ export const STREAM_CONFIG = new InjectionToken<StreamConfig>('STREAM_CONFIG', {
   providedIn: 'root',
   factory: () => ({
     backoffStartMs: 1_000,
-    backoffMaxMs: 30_000,
+    backoffMaxMs: 15_000,
+    ticketTimeoutMs: 20_000,
     quickRetryMinMs: 200,
     quickRetryMaxMs: 500,
     reopenAfterMs: 9 * 60_000,
@@ -63,6 +67,7 @@ class StreamConnection {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private reopenTimer: ReturnType<typeof setTimeout> | undefined;
   private hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+  private ticketTimer: ReturnType<typeof setTimeout> | undefined;
   private attempt = 0;
   private generation = 0;
   private closed = false;
@@ -95,6 +100,11 @@ class StreamConnection {
     deps.doc.addEventListener('visibilitychange', this.onVisibility);
     deps.win?.addEventListener('online', this.onOnline);
     void this.connect();
+  }
+
+  /** O servidor voltou a responder a alguém: quem só esperava a próxima tentativa vai já. */
+  onServerBack(): void {
+    if (this.retryTimer !== undefined) this.resume();
   }
 
   /** Sessão encerrada ou voltou a existir. */
@@ -131,7 +141,9 @@ class StreamConnection {
   private stopConnection(): void {
     this.generation++;
     clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     clearTimeout(this.reopenTimer);
+    clearTimeout(this.ticketTimer);
     this.source?.close();
     this.source = null;
   }
@@ -140,14 +152,21 @@ class StreamConnection {
     if (this.closed || this.suspended || this.sessionStopped) return;
     this.stopConnection();
     const generation = this.generation;
+    this.ticketTimer = setTimeout(() => {
+      this.stopConnection();
+      this.scheduleRetry();
+    }, this.deps.config.ticketTimeoutMs);
     try {
       await this.deps.requestTicket();
     } catch {
-      if (generation === this.generation && !this.closed) this.scheduleRetry();
+      if (generation !== this.generation || this.closed) return;
+      clearTimeout(this.ticketTimer);
+      this.scheduleRetry();
       return;
     }
     if (generation !== this.generation || this.closed || this.suspended || this.sessionStopped)
       return;
+    clearTimeout(this.ticketTimer);
 
     const source = this.deps.factory(this.path);
     this.source = source;
@@ -184,7 +203,10 @@ class StreamConnection {
       ? quickRetryMinMs + Math.random() * (quickRetryMaxMs - quickRetryMinMs)
       : Math.min(backoffStartMs * 2 ** this.attempt, backoffMaxMs);
     if (!afterOpenStream) this.attempt++;
-    this.retryTimer = setTimeout(() => void this.connect(), delay);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      void this.connect();
+    }, delay);
   }
 }
 
@@ -198,6 +220,7 @@ class StreamConnection {
 export class StreamService {
   private readonly auth = inject(AuthService);
   private readonly api = inject(AuthApi);
+  private readonly connectivity = inject(ConnectivityService);
   private readonly config = inject(STREAM_CONFIG);
   private readonly factory = inject(EVENT_SOURCE_FACTORY);
   private readonly doc = inject(DOCUMENT);
@@ -207,6 +230,14 @@ export class StreamService {
     effect(() => {
       const authenticated = this.auth.status() !== 'anonymous';
       for (const connection of this.connections) connection.onSession(authenticated);
+    });
+    let answering = true;
+    effect(() => {
+      const ok = this.connectivity.serverState() === 'ok';
+      const back = ok && !answering;
+      answering = ok;
+      if (back)
+        untracked(() => this.connections.forEach((connection) => connection.onServerBack()));
     });
   }
 

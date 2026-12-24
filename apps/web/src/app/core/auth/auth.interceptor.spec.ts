@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { SessionState } from '../session/session-state';
-import { ApiProblem } from './api-problem';
+import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi } from './auth-api';
 import { authInterceptor } from './auth.interceptor';
 import { AuthService } from './auth.service';
@@ -117,6 +117,27 @@ describe('authInterceptor', () => {
     request.flush({}, { status: 401, statusText: 'Unauthorized' });
     await result;
     expect(api.refresh).not.toHaveBeenCalled();
+  });
+
+  it('a 401 of a request that left without a token, with the renewal unanswered, is no answer and never a dead session', async () => {
+    TestBed.inject(SessionState).setToken('jwt-1', -1);
+    api.refresh.mockRejectedValue(networkProblem());
+    const result = firstValueFrom(http.get('/api/v1/pc/status'));
+    const request = await pending('/api/v1/pc/status');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    request.flush({}, { status: 401, statusText: 'Unauthorized' });
+    await expect(result).rejects.toMatchObject({ status: 0 });
+    expect(TestBed.inject(SessionState).status()).not.toBe('anonymous');
+  });
+
+  it('a refused renewal still ends the session at once, and the 401 reaches the caller', async () => {
+    api.refresh.mockRejectedValue(new ApiProblem(401, 'unauthenticated', 'x'));
+    const leave = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const result = firstValueFrom(http.get('/api/v1/pc/status'));
+    (await pending('/api/v1/pc/status')).flush({}, { status: 401, statusText: 'Unauthorized' });
+    await expect(result).rejects.toMatchObject({ status: 401 });
+    expect(TestBed.inject(SessionState).status()).toBe('anonymous');
+    expect(leave).toHaveBeenCalledOnce();
   });
 
   it('renews once on 401 and repeats the request once with the new token', async () => {

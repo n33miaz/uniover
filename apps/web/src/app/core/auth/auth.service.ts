@@ -1,8 +1,18 @@
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, Injectable, InjectionToken, Injector, inject } from '@angular/core';
+import {
+  DestroyRef,
+  Injectable,
+  InjectionToken,
+  Injector,
+  effect,
+  inject,
+  untracked,
+} from '@angular/core';
 import { Router, UrlTree } from '@angular/router';
+import { ConnectivityService } from '../connectivity/connectivity.service';
 import { DeviceData } from '../session/device-data';
 import { SessionState } from '../session/session-state';
+import { QUIET_DROP_MS } from '../status/quiet-drop';
 import {
   ApiProblem,
   isGuestPaused,
@@ -35,7 +45,7 @@ export interface AuthConfig {
    * e a repetição não adianta. A repetição é a recuperação (desafio, prova, refresh), nunca o mesmo cookie de novo.
    */
   readonly lostResponseRetryMs: number;
-  /** Intervalo entre tentativas de confirmar a sessão enquanto ela está pendente. */
+  /** Teto das pausas crescentes entre as tentativas de renovar depois de uma que não teve resposta útil. */
   readonly pendingRetryMs: number;
   /** Fração da validade do token em que o refresh é agendado. */
   readonly renewAtRatio: number;
@@ -56,6 +66,8 @@ export interface AuthConfig {
  * estão na mesma conta. Só o aviso viaja, nunca o token.
  */
 export const SESSION_CHANNEL = 'uniover-session';
+/** Piso entre duas tentativas de terminar uma saída pendente ao voltar para a tela. */
+const FINISH_GAP_MS = 30_000;
 const SIGNED_IN = 'signed-in';
 const SIGNED_OUT = 'signed-out';
 const DATA_ERASED = 'data-erased';
@@ -66,7 +78,7 @@ export const AUTH_CONFIG = new InjectionToken<AuthConfig>('AUTH_CONFIG', {
     initTimeoutMs: 3_000,
     conflictRetryMs: 250,
     lostResponseRetryMs: 6_000,
-    pendingRetryMs: 30_000,
+    pendingRetryMs: 15_000,
     renewAtRatio: 0.8,
     minLeadMs: 60_000,
     userMaxAgeMs: 30_000,
@@ -128,9 +140,12 @@ export class AuthService {
   private finishing: Promise<boolean> | null = null;
   private lastFinishAt = Number.NEGATIVE_INFINITY;
   private renewTimer: ReturnType<typeof setTimeout> | undefined;
-  private pendingTimer: ReturnType<typeof setInterval> | undefined;
-  /** A única repetição rápida depois de um refresh sem resposta (o intervalo de `pendingTimer` segue depois). */
-  private lostResponseTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A próxima tentativa depois de uma renovação sem resposta útil, e quantas já falharam seguidas. */
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private failedRenewals = 0;
+  /** O fim do silêncio de uma queda: só depois dele a sessão que valia passa a "a confirmar". */
+  private quietTimer: ReturnType<typeof setTimeout> | undefined;
+  private quietUntil: number | null = null;
   /** A leitura de `/me` em voo (todo gatilho a divide) e o instante em que a última começou (falha também conta). */
   private userRead: Promise<void> | null = null;
   private lastUserReadAt = Number.NEGATIVE_INFINITY;
@@ -143,7 +158,7 @@ export class AuthService {
   constructor() {
     const onForeground = () => {
       if (this.doc.visibilityState !== 'visible') return;
-      if (this.signOutMark.isSet() && Date.now() - this.lastFinishAt >= this.config.pendingRetryMs)
+      if (this.signOutMark.isSet() && Date.now() - this.lastFinishAt >= FINISH_GAP_MS)
         void this.finishSignOut();
       const status = this.session.status();
       const expiring = this.session.bearer(Date.now() + this.config.minLeadMs) === null;
@@ -157,8 +172,17 @@ export class AuthService {
     };
     const onOnline = () => {
       void this.finishSignOut();
-      if (this.session.status() === 'pending') void this.renew();
+      this.renewIfWaiting();
     };
+    // O servidor voltou a responder a alguém: a renovação que esperava a próxima pausa sai já.
+    const connectivity = this.injector.get(ConnectivityService);
+    let answering = true;
+    effect(() => {
+      const ok = (connectivity.serverState?.() ?? 'ok') === 'ok';
+      const back = ok && !answering;
+      answering = ok;
+      if (back) untracked(() => this.renewIfWaiting());
+    });
     this.doc.addEventListener('visibilitychange', onForeground);
     this.win?.addEventListener('pageshow', onPageShow);
     this.win?.addEventListener('online', onOnline);
@@ -302,6 +326,8 @@ export class AuthService {
         if (current && current !== token) return final(call(current));
         const outcome = await this.renew();
         const fresh = this.session.bearer();
+        // Quem diz se a sessão acabou é a renovação: sem resposta dela, este 401 só quer dizer "ainda não sei".
+        if (outcome === 'unavailable') throw networkProblem();
         if (outcome !== 'renewed' || !fresh) throw error;
         return final(call(fresh));
       }
@@ -465,7 +491,7 @@ export class AuthService {
     clearTimeout(timer);
     if (winner === 'timeout' && this.session.status() === 'unknown') {
       this.session.setPending();
-      this.startPendingRetry();
+      this.scheduleRetry();
     }
   }
 
@@ -574,12 +600,11 @@ export class AuthService {
         return 'unauthenticated';
       }
       // Rede, 404, 5xx, 429, 409 repetido: não dá para confirmar, mas nada se apaga.
-      this.session.setPending();
-      this.startPendingRetry();
+      this.holdSession();
       // Sem resposta, o servidor pode ter girado o token (a página foi suspensa no meio): volta logo depois da
-      // tolerância de giro, pela recuperação, em vez de esperar o intervalo inteiro do estado "a confirmar".
-      if (firstAttempt && error instanceof ApiProblem && error.status === 0)
-        this.scheduleLostResponseRetry();
+      // tolerância de giro, pela recuperação. Nas demais a pausa cresce a cada falha.
+      const lost = firstAttempt && error instanceof ApiProblem && error.status === 0;
+      this.scheduleRetry(lost ? this.config.lostResponseRetryMs : undefined, true);
       return 'unavailable';
     }
   }
@@ -721,27 +746,45 @@ export class AuthService {
     this.renewTimer = setTimeout(() => void this.renew(), delay);
   }
 
-  private startPendingRetry(): void {
-    if (this.pendingTimer !== undefined || this.session.status() !== 'pending') return;
-    this.pendingTimer = setInterval(() => {
-      if (this.session.status() === 'pending') void this.renew();
-      else this.stopPendingRetry();
-    }, this.config.pendingRetryMs);
+  /**
+   * A renovação não teve resposta útil. Uma sessão que valia segue valendo por `QUIET_DROP_MS` (uma troca do servidor cabe
+   * aí, e nenhuma tela muda); passado o prazo, ou sem sessão confirmada antes, fica "a confirmar".
+   */
+  private holdSession(): void {
+    if (this.session.status() !== 'authenticated') {
+      this.session.setPending();
+      return;
+    }
+    if (this.quietUntil !== null) return;
+    this.quietUntil = Date.now() + QUIET_DROP_MS;
+    this.quietTimer = setTimeout(() => this.session.setPending(), QUIET_DROP_MS);
   }
 
-  private scheduleLostResponseRetry(): void {
-    clearTimeout(this.lostResponseTimer);
-    this.lostResponseTimer = setTimeout(() => {
-      this.lostResponseTimer = undefined;
-      if (this.session.status() === 'pending') void this.renew();
-    }, this.config.lostResponseRetryMs);
+  /** Agenda a próxima tentativa, com o token ainda valendo ou não: nenhuma falha passageira deixa a sessão sem renovação. */
+  private scheduleRetry(delay?: number, replace = false): void {
+    if (this.retryTimer !== undefined && !replace) return;
+    clearTimeout(this.retryTimer);
+    const wait = delay ?? Math.min(1_000 * 2 ** ++this.failedRenewals, this.config.pendingRetryMs);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      // O silêncio acabou com o token ainda valendo, e ele venceu depois: agora sim a sessão fica "a confirmar".
+      if (this.quietUntil !== null && Date.now() >= this.quietUntil) this.session.setPending();
+      if (this.session.status() !== 'anonymous') void this.renew();
+    }, wait);
+  }
+
+  /** Uma renovação espera a próxima tentativa (ou a sessão está por confirmar): tenta já. */
+  private renewIfWaiting(): void {
+    if (this.retryTimer !== undefined || this.session.status() === 'pending') void this.renew();
   }
 
   private stopPendingRetry(): void {
-    if (this.pendingTimer !== undefined) clearInterval(this.pendingTimer);
-    this.pendingTimer = undefined;
-    clearTimeout(this.lostResponseTimer);
-    this.lostResponseTimer = undefined;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    this.failedRenewals = 0;
+    clearTimeout(this.quietTimer);
+    this.quietTimer = undefined;
+    this.quietUntil = null;
   }
 
   private stopTimers(): void {

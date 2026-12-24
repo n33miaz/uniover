@@ -120,3 +120,17 @@ export function problemOf(error: unknown): ApiProblem | null {
   }
   return null;
 }
+
+/**
+ * The server did not answer: nothing came back, or a 502 or 503 whose text was written on the way (the proxy, while the
+ * server is replaced). The API always writes JSON, so only what it wrote says something about the PC or the TV.
+ */
+export function isUnanswered(error: unknown): boolean {
+  if (problemOf(error)?.isNetwork) return true;
+  return (
+    error instanceof HttpErrorResponse &&
+    (error.status === 502 || error.status === 503) &&
+    typeof error.error === 'string' &&
+    error.error !== ''
+  );
+}
