@@ -17,7 +17,9 @@ internal interface IRecoveryEmailSender
 }
 
 /// <summary>Envio por API HTTP; o serviço permanece desativado até chave, remetente e domínio verificados.</summary>
-internal sealed class ResendRecoveryEmailSender(HttpClient http, IOptions<PasswordRecoveryEmailOptions> options) : IRecoveryEmailSender
+internal sealed partial class ResendRecoveryEmailSender(
+    HttpClient http, IOptions<PasswordRecoveryEmailOptions> options,
+    ILogger<ResendRecoveryEmailSender> logger) : IRecoveryEmailSender
 {
     private readonly PasswordRecoveryEmailOptions settings = options.Value;
 
@@ -40,17 +42,28 @@ internal sealed class ResendRecoveryEmailSender(HttpClient http, IOptions<Passwo
         try
         {
             using var response = await http.SendAsync(request, cancellationToken);
-            return response.IsSuccessStatusCode;
-        }
-        catch (HttpRequestException)
-        {
+            if (response.IsSuccessStatusCode) return true;
+
+            LogRefused((int)response.StatusCode);
             return false;
         }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (HttpRequestException error)
         {
+            LogFailed(error.GetType().Name);
+            return false;
+        }
+        catch (TaskCanceledException error) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogFailed(error.GetType().Name);
             return false;
         }
     }
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Resend recovery send refused with status {Status}.")]
+    private partial void LogRefused(int status);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Resend recovery send failed: {ErrorType}.")]
+    private partial void LogFailed(string errorType);
 }
 
 /// <summary>Guarda o access token do Gmail até perto do vencimento, para não renovar a cada mensagem.</summary>

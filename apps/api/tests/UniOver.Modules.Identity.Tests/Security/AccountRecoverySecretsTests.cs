@@ -61,7 +61,8 @@ public sealed class AccountRecoverySecretsTests
     [Fact]
     public async Task EmailDeliveryStaysOffWithoutExplicitConfiguration()
     {
-        var sender = new ResendRecoveryEmailSender(new HttpClient(), Options.Create(new PasswordRecoveryEmailOptions()));
+        var sender = new ResendRecoveryEmailSender(new HttpClient(), Options.Create(new PasswordRecoveryEmailOptions()),
+            NullLogger<ResendRecoveryEmailSender>.Instance);
         Assert.False(sender.Available);
         Assert.False(await sender.TrySendAsync("owner@example.test", "token", CancellationToken.None));
         Assert.False(new PasswordRecoveryEmailOptions { Enabled = true }.IsValid());
