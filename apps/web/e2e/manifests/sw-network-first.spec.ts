@@ -75,9 +75,9 @@ test.describe('service worker: manifest e ícones vêm da rede', () => {
       }, url);
 
     // O servidor já tem o desenho novo (aqui, o PNG de 512 no lugar): é ele que chega, não o do precache.
-    const newer = readFileSync(join(publicDir, 'tv', 'icons', 'icon-512.png'));
+    const newer = readFileSync(join(publicDir, 'icons', 'icon-512.png'));
     const versioned = (url: URL) =>
-      url.pathname === '/tv/icons/icon-192.png' && url.searchParams.has('v');
+      url.pathname === '/icons/icon-192.png' && url.searchParams.has('v');
     await context.route(versioned, (route) =>
       route.fulfill({ body: newer, contentType: 'image/png' }),
     );

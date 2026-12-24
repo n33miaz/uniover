@@ -130,9 +130,6 @@
 <div class="tech">
   <p>
     {{ moment().how }}
-    <a [href]="moment().url" target="_blank" [attr.rel]="'noopener'" i18n="@@landing.security.code"
-      >Ver no código</a
-    >
   </p>
   <details>
     <summary i18n="@@landing.security.all">Todos os detalhes técnicos</summary>
@@ -140,25 +137,11 @@
       @for (item of moments; track item.id) {
         <li>
           {{ item.how }}
-          <a
-            [href]="item.url"
-            target="_blank"
-            [attr.rel]="'noopener'"
-            i18n="@@landing.security.code"
-            >Ver no código</a
-          >
         </li>
       }
-      @for (item of always; track item.url) {
+      @for (how of always; track how) {
         <li>
-          {{ item.how }}
-          <a
-            [href]="item.url"
-            target="_blank"
-            [attr.rel]="'noopener'"
-            i18n="@@landing.security.code"
-            >Ver no código</a
-          >
+          {{ how }}
         </li>
       }
     </ul>

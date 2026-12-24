@@ -25,14 +25,11 @@ const LINUX =
 const ANDROID_TV =
   'Mozilla/5.0 (Linux; Android 11; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const EXE_URL = '/conectar/uniover.exe';
-const CHECKSUM_URL =
-  'https://github.com/n33miaz/uniover/releases/download/v0.89.0/uniover.exe.sha256';
 const EXE_OFFER = {
   kind: 'exe',
   file: 'uniover.exe',
   url: EXE_URL,
   sha256: 'ab'.repeat(32),
-  checksumUrl: CHECKSUM_URL,
 } as const;
 
 /** A folha de aprovar sem a tela dela: o teste escolhe a hora em que a API grava e a hora em que a folha termina. */
@@ -152,7 +149,7 @@ describe('ConnectPage', () => {
     expect(installed).toContain('Aplicativos instalados, UniOver Agent.');
     expect(check).toContain('ab'.repeat(32));
     expect(check).toContain('Get-FileHash');
-    expect(el.querySelector<HTMLAnchorElement>('details.more a.checksum')?.href).toBe(CHECKSUM_URL);
+    expect(el.querySelector('details.more a')).toBeNull();
   });
 
   it('says how to remove an install that stopped at the QR step', async () => {

@@ -172,24 +172,14 @@
         <details class="more">
           <summary i18n="@@devices.connect-page.check">Conferir o Arquivo</summary>
           @if (offer().kind === 'exe') {
-            <p i18n="@@devices.connect-page.check-exe">
-              Cada versão sai no GitHub com o código SHA-256 do arquivo.
-            </p>
             @if (offer().sha256; as sha) {
+              <p i18n="@@devices.connect-page.check-exe">Este é o código SHA-256 do arquivo:</p>
               <code class="code sha">{{ sha }}</code>
+              <p i18n="@@devices.connect-page.check-exe-command">
+                Para comparar, rode no PowerShell:
+              </p>
+              <code class="code">{{ hashCommand() }}</code>
             }
-            <p i18n="@@devices.connect-page.check-exe-command">
-              Para comparar, rode no PowerShell:
-            </p>
-            <code class="code">{{ hashCommand() }}</code>
-            <a
-              class="checksum"
-              [href]="offer().checksumUrl ?? releasesUrl"
-              target="_blank"
-              [attr.rel]="'noopener'"
-              i18n="@@devices.connect-page.check-exe-link"
-              >Ver o Código no GitHub</a
-            >
             <p i18n="@@devices.connect-page.check-exe-publisher">
               O Windows mostra “Fornecedor desconhecido” porque o programa ainda não tem assinatura
               paga.
@@ -197,16 +187,8 @@
           } @else {
             <p i18n="@@devices.connect-page.check-cmd">
               É um arquivo de texto: abra com o Bloco de Notas para ler antes de executar. Ele baixa
-              o instalador do repositório público do projeto.
+              o instalador do UniOver.
             </p>
-            <a
-              class="checksum"
-              [href]="cmdSourceUrl"
-              target="_blank"
-              [attr.rel]="'noopener'"
-              i18n="@@devices.connect-page.check-cmd-link"
-              >Ver o Arquivo no GitHub</a
-            >
           }
         </details>
       }

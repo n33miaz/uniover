@@ -9,10 +9,6 @@ import { SecurityScene } from './security-scene';
 import { TrainingScene } from './training-scene';
 import { TvScene } from './tv-scene';
 
-const REPO = 'https://github.com/n33miaz/uniover';
-const FILES = `${REPO}/blob/develop/`;
-const API = `${FILES}apps/api/`;
-
 /**
  * Página pública `/conhecer`, e também a raiz do site para quem não entrou: apresenta a TV, o PC e o Treino com uma cena que
  * a pessoa usa ali mesmo. Fica fora da casca, não pede conta e não fala com a API (em `/conhecer` nem a sessão é conferida;
@@ -28,9 +24,6 @@ export class LandingPage {
   /** O esqueleto de abertura sai quando a página anuncia o desenho do endereço em que está. */
   protected readonly ready = bootVariantFor(inject(Router).url);
   protected readonly mark = BRAND_MARK;
-  protected readonly repo = REPO;
-  protected readonly policy = `${FILES}SECURITY.md`;
-  protected readonly overview = `${REPO}/blob/develop/docs/security/overview.md`;
   protected readonly modules = [
     { id: 'tv', icon: '/tv/favicon.svg', name: $localize`:@@landing.tv.title:TV` },
     { id: 'pc', icon: '/pc/favicon.svg', name: $localize`:@@landing.pc.title:PC` },
@@ -54,35 +47,27 @@ export class LandingPage {
       text: $localize`:@@landing.start.tv-text:Na TV Android, aceite o aviso que aparece na tela.`,
     },
   ];
-  /** Cada proteção e onde conferi-la: só entra aqui o que um arquivo ou um teste do repositório sustenta. */
-  protected readonly proofs = [
+  /** Só entra aqui o que o código ou um teste do projeto sustenta. */
+  protected readonly protections = [
     {
       icon: 'M4 7h16v11H4zM4 7l8 7 8-7',
       title: $localize`:@@landing.safe.invite:Só com Convite`,
       text: $localize`:@@landing.safe.invite-text:O link vale uma vez e expira.`,
-      check: $localize`:@@landing.safe.invite-check:Ver os testes do convite`,
-      url: `${API}tests/UniOver.IntegrationTests/Identity/Guests/GuestInviteFlowTests.cs`,
     },
     {
       icon: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
       title: $localize`:@@landing.safe.password:Senha Embaralhada`,
       text: $localize`:@@landing.safe.password-text:O servidor guarda um resumo (PBKDF2), nunca a senha.`,
-      check: $localize`:@@landing.safe.password-check:Ver como a senha é guardada`,
-      url: `${API}src/Modules/Identity/UniOver.Modules.Identity/Security/PasswordService.cs`,
     },
     {
       icon: 'M3 5h18v11H3zM9 20h6M9 10l2 2 4-4',
       title: $localize`:@@landing.safe.pc:PC Só com Aprovação`,
       text: $localize`:@@landing.safe.pc-text:Um computador novo só entra na conta de quem o instala. O código de outro lugar espera o seu sim.`,
-      check: $localize`:@@landing.safe.pc-check:Ver os testes da ligação`,
-      url: `${API}tests/UniOver.IntegrationTests/Devices/Pairing/PairingFlowTests.cs`,
     },
     {
       icon: 'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M6 6l12 12',
       title: $localize`:@@landing.safe.tracker:Sem Rastreador`,
       text: $localize`:@@landing.safe.tracker-text:O app só pode falar com o próprio UniOver. No navegador, a aba Rede mostra.`,
-      check: $localize`:@@landing.safe.tracker-check:Ver a regra do servidor`,
-      url: `${API}src/UniOver.BuildingBlocks.Web/Security/SecurityHeaders.cs`,
     },
   ];
   /** Onde o serviço roda, em termos gerais: sem nome de fornecedor, e só o que `docs/security/overview.md` sustenta. */
@@ -93,7 +78,7 @@ export class LandingPage {
     },
     {
       title: $localize`:@@landing.infra.edge:Borda da Hospedagem`,
-      text: $localize`:@@landing.infra.edge-text:A conexão cifrada (TLS) termina na borda da hospedagem, configurada no painel do provedor, e não neste repositório.`,
+      text: $localize`:@@landing.infra.edge-text:A conexão cifrada (TLS) termina na borda da hospedagem, configurada no painel do provedor.`,
     },
     {
       title: $localize`:@@landing.infra.tls:Conexão Cifrada`,

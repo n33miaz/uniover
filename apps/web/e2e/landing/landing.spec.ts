@@ -48,10 +48,9 @@ test('abre sem conta, não chama a API e leva a entrar e a instalar', async ({ p
   expect(api).toEqual([]);
 
   const main = page.getByRole('main');
-  await expect(main.getByRole('link', { name: 'Instalar no PC' }).first()).toHaveAttribute(
-    'href',
-    '/conectar',
-  );
+  for (const install of await main.getByRole('link', { name: 'Instalar', exact: true }).all()) {
+    await expect(install).toHaveAttribute('href', '/instalar');
+  }
   await main.getByRole('link', { name: 'Entrar', exact: true }).first().click();
   await expect(page).toHaveURL(/\/entrar$/);
 });
@@ -375,7 +374,7 @@ test('o dedo que rola a página não encerra a apresentação; o toque encerra',
     // Settled: the same scroll position in four samples in a row, 50 ms apart.
     await page.evaluate(async () => {
       let last = scrollY;
-      for (let still = 0; still < 4; ) {
+      for (let still = 0; still < 4;) {
         await new Promise((resolve) => setTimeout(resolve, 50));
         still = scrollY === last ? still + 1 : 0;
         last = scrollY;
@@ -440,47 +439,27 @@ test('movimento reduzido: tudo à vista, nada se mexe sozinho', async ({ page })
     'Como Começar',
     'Onde Roda',
     'O Que Protege os Seus Dados',
-    'Segurança Que Dá para Conferir',
+    'Proteções Que Já Valem',
   ]) {
     await expect(page.getByRole('heading', { level: 2, name, exact: true })).toBeVisible();
   }
 });
 
-for (const width of [360, 390, 820, 1366]) {
-  test(`os links das provas seguem um padrão só em ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
+for (const [width, height] of [
+  [360, 640],
+  [390, 664],
+  [1366, 768],
+]) {
+  test(`Instalar está à vista ao abrir e se destaca do fundo em ${width}x${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await open(page);
-    const links = await page.locator('.proofs a, .links a').evaluateAll((nodes) =>
-      nodes.map((node) => {
-        // The system font differs between machines: a wide one is pinned, then widened, so every machine sees the worst.
-        (node as HTMLElement).style.fontFamily = "Verdana, 'DejaVu Sans', sans-serif";
-        (node as HTMLElement).style.letterSpacing = '0.08em';
-        const style = getComputedStyle(node);
-        const text = document.createRange();
-        text.selectNodeContents(node);
-        const card = node.closest('.ui-card')?.getBoundingClientRect();
-        return {
-          name: node.textContent!.trim(),
-          pattern: [style.fontSize, style.fontWeight, style.textDecorationLine].join(' '),
-          rounded: parseFloat(style.borderTopLeftRadius) > 0,
-          lines: new Set([...text.getClientRects()].map((box) => Math.round(box.top))).size,
-          height: node.getBoundingClientRect().height,
-          inCard:
-            !card ||
-            (text.getBoundingClientRect().left >= card.left &&
-              text.getBoundingClientRect().right <= card.right),
-        };
-      }),
-    );
-    expect(links).toHaveLength(7);
-    for (const link of links) {
-      expect(link.pattern, link.name).toBe('14px 700 underline');
-      expect(link.rounded, link.name).toBe(true);
-      expect(link.lines, link.name).toBe(1);
-      expect(link.inCard, link.name).toBe(true);
-      expect(link.height, link.name).toBeGreaterThanOrEqual(43.5);
-    }
+    const install = page.locator('.hero:not(.final)').getByRole('link', { name: 'Instalar' });
+    await expect(install).toBeInViewport({ ratio: 1 });
+    // Cheio e claro sobre a faixa escura, nos dois temas.
+    await expect(install).toHaveCSS('background-color', 'rgb(233, 239, 234)');
   });
 }
 
@@ -517,7 +496,7 @@ test.describe('contraste sobre a luz', () => {
         await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
         await open(page);
         const texts = page.locator(
-          '.hero :is(h1, h2, .intro), .head :is(h2, .lead), .status, .block :is(h2, .note), .steps :is(h3, p), .links a',
+          '.hero :is(h1, h2, .intro), .head :is(h2, .lead), .status, .block :is(h2, .note), .steps :is(h3, p)',
         );
         const boxes = await texts.evaluateAll((nodes) =>
           nodes.map((node) => {
@@ -606,17 +585,6 @@ async function outside(root: Locator): Promise<string[]> {
       .map((element) => `${element.tagName} ${element.textContent!.trim().slice(0, 30)}`),
   );
 }
-
-test('os links de código das explicações técnicas têm área de toque inteira, também com a lista aberta', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  // Sem movimento: as cenas animadas encolhem os próprios botões no meio da transição 3D.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await open(page);
-  await page.locator('app-landing-security-scene details summary').click();
-  expect(await smallTargets(page)).toEqual([]);
-});
 
 for (const width of [360, 390, 412, 820, 1366]) {
   for (const colorScheme of ['light', 'dark'] as const) {

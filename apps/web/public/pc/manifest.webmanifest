@@ -1,7 +1,7 @@
 {
   "id": "/pc/",
-  "name": "UniOver PC",
-  "short_name": "UniOver PC",
+  "name": "uniover",
+  "short_name": "uniover",
   "description": "Controle do computador pelo UniOver.",
   "start_url": "/pc/?uniover_app=pc",
   "scope": "/",
@@ -18,31 +18,31 @@
   "background_color": "#F2F5F1",
   "icons": [
     {
-      "src": "/pc/icons/icon-192.png?v=7c4165433f",
+      "src": "/icons/icon-192.png?v=54e5972a79",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pc/icons/icon-512.png?v=0786f22be8",
+      "src": "/icons/icon-512.png?v=67d0d46e4a",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/pc/icons/maskable-192.png?v=ab1839e67a",
+      "src": "/icons/maskable-192.png?v=54e5972a79",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/pc/icons/maskable-512.png?v=810405eba3",
+      "src": "/icons/maskable-512.png?v=67d0d46e4a",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/pc/icons/monochrome-512.png?v=72f99a24e9",
+      "src": "/icons/monochrome-512.png?v=d667a09890",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "monochrome"

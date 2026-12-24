@@ -102,7 +102,7 @@ for (const system of SYSTEMS) {
 
 test('the presentation leads here without an account', async ({ page }) => {
   await page.goto('/conhecer');
-  await page.getByRole('link', { name: 'Instalar', exact: true }).click();
+  await page.getByRole('link', { name: 'Instalar', exact: true }).first().click();
   await expect(page).toHaveURL(/\/instalar$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Instale o UniOver' })).toBeVisible();
 });

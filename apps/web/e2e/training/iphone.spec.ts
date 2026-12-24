@@ -163,7 +163,7 @@ test.describe('convidado que só tem o Treino', () => {
       'href',
       TRAINING_TOUCH_ICON,
     );
-    await expect(page).toHaveTitle('UniOver Treino');
+    await expect(page).toHaveTitle('UniOver');
   });
 
   test('na raiz volta à Início, e a tela interna tem um só Voltar, o do topo', async ({

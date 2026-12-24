@@ -16,24 +16,14 @@ const appIdentity = JSON.parse(
 interface Scope {
   manifest: string;
   touchIcon: string;
-  /** O `name` do manifest do escopo: é o que o iOS grava ao "Adicionar à Tela de Início". */
-  name: string;
-  /** O título da página: o nome do módulo, ou a marca na raiz. */
-  title: string;
 }
 
-/** Lê o nome do manifest em disco: se o nome do código e o do manifest se afastarem, o teste falha. */
 function scopeOf(slug?: string): Scope {
   const prefix = slug ? `/${slug}` : '';
-  const manifest = JSON.parse(
-    readFileSync(join(publicDir, slug ?? '', 'manifest.webmanifest'), 'utf8'),
-  ) as { name: string };
   return {
     manifest: `${prefix}/manifest.webmanifest`,
     // Com a versão do conteúdo (scripts/app-icons.mjs), a mesma que o servidor grava no HTML.
     touchIcon: appIdentity[slug ?? 'root'].appleTouchIcon,
-    name: manifest.name,
-    title: slug ? manifest.name : 'UniOver',
   };
 }
 
@@ -52,7 +42,7 @@ test.beforeEach(async ({ context, page }) => {
 
 /** Um único manifest, um único ícone e o nome do app, todos do escopo (repete até o app terminar de navegar). */
 async function expectHead(page: Page, scope: Scope) {
-  await expect(page).toHaveTitle(scope.title);
+  await expect(page).toHaveTitle('UniOver');
   const manifest = page.locator('head link[rel="manifest"]');
   await expect(manifest).toHaveCount(1);
   await expect(manifest).toHaveAttribute('href', scope.manifest);
@@ -61,7 +51,7 @@ async function expectHead(page: Page, scope: Scope) {
   await expect(touchIcon).toHaveAttribute('href', scope.touchIcon);
   const appName = page.locator('head meta[name="apple-mobile-web-app-title"]');
   await expect(appName).toHaveCount(1);
-  await expect(appName).toHaveAttribute('content', scope.name);
+  await expect(appName).toHaveAttribute('content', 'uniover');
 }
 
 /** O que o head aponta tem de existir: manifest e ícone respondem 200 com o tipo certo. */
@@ -126,7 +116,7 @@ test.describe('head por módulo no cliente', () => {
     await expectSameDocument(page);
   });
 
-  test('carga direta de /tv/ já abre com o título e o nome da TV, e um único de cada elemento', async ({
+  test('carga direta de /tv/ já abre com o head da TV, e um único de cada elemento', async ({
     page,
   }) => {
     identity.loggedIn = true;
@@ -151,7 +141,10 @@ test.describe('head por módulo no cliente', () => {
       const inScope = () => new URL(page.url()).pathname.startsWith(`/${slug}/`);
 
       await page.goto(manifest.start_url);
-      await expect(page).toHaveTitle(scopeOf(slug).name);
+      await expect(page.locator('head link[rel="manifest"]')).toHaveAttribute(
+        'href',
+        scopeOf(slug).manifest,
+      );
       // Depois de o roteador assentar (ele reescreve o endereço ao terminar a primeira navegação).
       await page.waitForLoadState('networkidle');
       // A raiz do módulo com a barra final: o `start_url` aponta para ela (o escopo do app instalado é a origem toda).
@@ -166,12 +159,15 @@ test.describe('head por módulo no cliente', () => {
       const link = page.locator(`a.card-link[href^="/${slug}"]`);
       await expect(link).toHaveAttribute('href', `/${slug}/`);
       await link.click();
-      await expect(page).toHaveTitle(scopeOf(slug).name);
+      await expect(page.locator('head link[rel="manifest"]')).toHaveAttribute(
+        'href',
+        scopeOf(slug).manifest,
+      );
       await expect.poll(inScope).toBe(true);
     });
   }
 
-  test('carga direta de /pc/ abre com o manifest, o ícone e o nome do PC; /pcx continua na raiz', async ({
+  test('carga direta de /pc/ abre com o manifest e o ícone do PC; /pcx continua na raiz', async ({
     page,
   }) => {
     identity.loggedIn = true;
