@@ -156,6 +156,27 @@ file. `versionCode` is that version times 2,000 plus the `appBuildNumber` Gradle
 so a later build never has a lower code. `./gradlew testReleaseUnitTest` runs the JVM tests. CI runs them
 before the build and fails when none ran.
 
+### On an emulator
+
+`android/app/src/androidTest` has the tests that need a real Android system: the keys and the encrypted files of the Android
+Keystore, the TLS handshake with those keys, one pairing and one key press per TV family, and the first opening without
+network. The TVs are the fake ones of `src/test`, compiled from the same files, on loopback inside the app. The workflow
+`app-device.yml` runs them on the oldest supported API level and on a recent one; it is a check of its own.
+
+- **The build.** The tests run on the release build, signed with the debug key. The shrinker does not see the tests, so
+  `-PdeviceTests` adds `src/androidTest/keep.pro`, which keeps only the classes they name; one that is missing there fails as
+  a class or method not found. The run ends by opening the APK that ships, built without that file.
+- **By hand**, with an emulator running. Put the APKs in one folder and call the script, which refuses a real phone because it
+  removes the installed app:
+
+```sh
+cd android
+./gradlew assembleRelease                                           # app/build/outputs/apk/release -> app-release.apk
+./gradlew assembleRelease assembleReleaseAndroidTest -PdeviceTests  # the same folder -> app-device.apk
+                                                                    # apk/androidTest/release -> app-tests.apk
+bash app/src/androidTest/run.sh <folder of the APKs> <folder of the report>
+```
+
 Release signing uses `UNIOVER_APP_STORE_FILE`, `UNIOVER_APP_STORE_PASSWORD`, `UNIOVER_APP_KEY_ALIAS` and
 `UNIOVER_APP_KEY_PASSWORD` (Gradle properties or environment variables). Without them the APK is signed with the
 debug key.
@@ -213,10 +234,11 @@ Changing the origin also means updating the three addresses in `android/app/src/
 ## Not covered yet
 
 - **No family was tried with a real TV.** Android TV, ADB, Samsung and Roku were tested only with simulated TVs
-  (`FakeAndroidTv`, `FakeAdbd`, `FakeSamsungTv`, `FakeRoku`), and the opening without network only in a browser with a
-  simulated plugin and in JVM tests of the offline page. Still to see on a phone:
-  - Android TV: the same certificate on both ports, the TLS handshake and the ADB signature with a Keystore key, the PC and
-    the phone paired at the same time;
+  (`FakeAndroidTv`, `FakeAdbd`, `FakeSamsungTv`, `FakeRoku`), in the JVM and, for one pairing and one key press of each
+  family but ADB, on an emulator. The page the site saved for an opening without network was seen only in a browser with a
+  simulated plugin. Still to see on a phone:
+  - Android TV: the answer of a real TV to the handshake and to the ADB signature, which the emulator checks against the
+    protocol, and the PC and the phone paired at the same time;
   - Samsung and Roku: how each model answers the pairing, the text, the apps and the volume;
   - all: the Android 17 permission, the search on real Wi-Fi, the key delay and, where there is `wake`, waking from standby.
 - App Links are verified only in an APK signed with the certificate listed in
