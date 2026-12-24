@@ -47,8 +47,9 @@ site's; the page decides who carries each command (ADR 0047) and the plugin says
   `tests/tv-rules.test.mjs`. Every refusal is one of the codes in `TvError`, and nothing is logged.
 - **Which devices.** Only another device of the private IPv4 network of the current Wi-Fi or cable connection, checked when
   each connection is made. Under a VPN there is no TV control.
-- **Pairing.** The phone has its own key and shows up on the TV as `UniOver Phone`. After the first session the TV has to
-  show the same certificate. A TV that changes its address is paired again and stays the same TV.
+- **Pairing.** The phone has its own key and shows up on the TV as `UniOver Phone`. The code of the screen proves
+  the certificate of the TV, and every session has to show that same one. A TV that changes its address is paired again
+  and stays the same TV.
 - **Sending.** One thread per TV. A key that waited too long is dropped, a connection found closed is opened again before
   the first byte, and a command that may have reached the TV is never repeated. Hidden, the app sends nothing.
 - **Permission.** From Android 17 on, `ACCESS_LOCAL_NETWORK` is asked by "add TV" and by the first remote opened, after one
@@ -102,8 +103,8 @@ Changing the origin also means updating the three addresses in `android/app/src/
 
 ## Not covered yet
 
-- The TV remote was not tried on a phone with a real TV: the TLS handshake with a Keystore key, the PC and the phone paired
-  at the same time, the Android 17 permission, the search on real Wi-Fi, the key delay and waking from standby.
+- The TV remote was not tried on a phone with a real TV: the same certificate on the pairing port and on the remote
+  port, the TLS handshake with a Keystore key, the PC and the phone paired at the same time, the Android 17 permission, the search on real Wi-Fi, the key delay and waking from standby.
 - App Links are only verified once the site publishes `/.well-known/assetlinks.json` for the signing certificate.
 - Passkeys inside the app need that same file, plus a WebView version with web authentication support.
   Android identifies an app to the server by its signing certificate (`android:apk-key-hash:<hash>`), not by the site

@@ -6,7 +6,7 @@ import java.util.Map;
 /** A TV that accepted this phone. {@code data} is what its family needs to find it again (a fingerprint, a token). */
 public record PairedTv(String id, String family, String name, String address, String mac, Map<String, String> data) {
 
-    /** SHA-256 of the certificate the TV showed in the first trusted session. */
+    /** SHA-256 of the certificate the TV must show: the one its pairing proved or, without it, of the first session. */
     public static final String CERTIFICATE = "certificate";
 
     public PairedTv with(String key, String value) {

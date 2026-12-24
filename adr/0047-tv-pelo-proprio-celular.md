@@ -20,7 +20,7 @@ página principal: a mesma versão atende o navegador, o app novo e o app que ai
    configuração). O plugin não recebe nem devolve endereço, porta, chave ou bytes. Ele atende só a origem do site, fala
    só com aparelhos da rede privada em que o celular está e aplica os próprios limites de procura, pareamento e teclas.
 4. **Pareamento novo por aparelho.** O celular tem identidade própria, criada nele e guardada no Android Keystore. O
-   certificado visto na primeira sessão depois do pareamento é o que vale para aquela TV; com outro, a pessoa pareia de
+   certificado que o código da tela confirma no pareamento é o que vale para aquela TV; com outro, a pessoa pareia de
    novo.
 5. **A TV pareada no celular é da conta e do aparelho.** Se ela já existe na conta por um PC, a pessoa faz a ligação ao
    parear. O nome sozinho nunca junta duas TVs. Quando a conta deixa de ver a TV ligada, o app a esquece no próximo

@@ -75,6 +75,10 @@ public class AndroidTvFamilyTest {
     }
 
     private AndroidTvFamily family(String identityFile) {
+        return family(identityFile, tv.ports());
+    }
+
+    private AndroidTvFamily family(String identityFile, Ports ports) {
         NetworkAccess network = new NetworkAccess() {
             @Override
             public LocalNetwork current() {
@@ -92,7 +96,7 @@ public class AndroidTvFamilyTest {
             new WrappedIdentity(new File(folder.getRoot(), identityFile), vault),
             (type, search) -> {},
             limits,
-            tv.ports()
+            ports
         );
     }
 
@@ -199,6 +203,26 @@ public class AndroidTvFamilyTest {
     }
 
     @Test
+    public void theFirstSessionMustShowTheCertificateOfThePairing() throws Exception {
+        PairedTv paired = pair(family);
+        try (FakeAndroidTv another = new FakeAndroidTv()) {
+            another.paired.addAll(tv.paired);
+            Ports diverted = new Ports(another.ports().remote(), tv.ports().pairing());
+            assertEquals(TvError.NOT_PAIRED, code(() -> family("identity", diverted).open(paired, listener)));
+            assertTrue(another.received.isEmpty());
+        }
+        family.open(paired, listener).close();
+    }
+
+    @Test
+    public void aTvKeptWithoutItsCertificateIsPairedAgain() throws Exception {
+        PairedTv paired = pair(family);
+        PairedTv unknown = new PairedTv("tv", "android", "TV", paired.address(), null, Map.of());
+        assertEquals(TvError.NOT_PAIRED, code(() -> family.open(unknown, listener)));
+        assertTrue(tv.sessions.isEmpty());
+    }
+
+    @Test
     public void answersThePing() throws Exception {
         try (TvLink link = open()) {
             tv.push("05420308ac02");
@@ -287,7 +311,7 @@ public class AndroidTvFamilyTest {
 
     @Test
     public void whatThePortIsNotAllowedToReachIsUnreachable() {
-        PairedTv outside = new PairedTv("x", "android", "TV", "192.168.40.50", null, Map.of());
+        PairedTv outside = new PairedTv("x", "android", "TV", "192.168.40.50", null, Map.of(PairedTv.CERTIFICATE, "ab12"));
         assertEquals(TvError.UNREACHABLE, code(() -> family.open(outside, listener)));
     }
 

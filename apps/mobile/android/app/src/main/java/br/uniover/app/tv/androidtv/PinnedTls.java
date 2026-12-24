@@ -17,13 +17,13 @@ import javax.net.ssl.X509TrustManager;
 
 /**
  * TLS with a TV, whose certificate is its own. While pairing, the code of the screen covers both certificates; after that
- * only the certificate remembered for this TV is accepted.
+ * only the certificate proved there is accepted.
  */
 final class PinnedTls {
 
     private PinnedTls() {}
 
-    /** {@code pin}: the fingerprint this TV must show, or {@code null} before it is known. */
+    /** {@code pin}: the fingerprint this TV must show, or {@code null} while pairing, when the code proves it. */
     static SSLSocket over(Socket plain, TlsIdentity.Source identity, String pin, int timeoutMs) throws TvError {
         boolean[] refused = new boolean[1];
         try {
