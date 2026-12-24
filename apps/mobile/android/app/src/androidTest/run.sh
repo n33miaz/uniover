@@ -26,6 +26,33 @@ remove() {
   adb uninstall "$app" >/dev/null 2>&1 || true
 }
 
+airplane() { # on or off
+  local value=1 state=true
+  if [ "$1" = off ]; then value=0 state=false; fi
+  if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -ge 30 ]; then
+    adb shell cmd connectivity airplane-mode "$([ "$1" = on ] && echo enable || echo disable)"
+  else
+    # Before Android 11 only root may tell the system that the setting changed. The emulator images allow it.
+    adb root
+    adb wait-for-device
+    adb shell settings put global airplane_mode_on "$value"
+    adb shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state "$state"
+  fi
+}
+
+# No test needs a network: the TVs are on loopback, and the first opening is the one without internet.
+airplane on
+for _ in $(seq 30); do
+  adb shell dumpsys connectivity > "$report/connectivity.txt"
+  grep -q 'Active default network: none' "$report/connectivity.txt" && offline=yes && break
+  sleep 1
+done
+if [ "${offline:-}" != yes ]; then
+  echo "::error::the emulator still has a network."
+  head -40 "$report/connectivity.txt"
+  exit 1
+fi
+
 remove
 adb install "$apks/app-device.apk"
 adb install -t "$apks/app-tests.apk"
@@ -33,7 +60,9 @@ timeout 600 adb shell am instrument -w -r "$app.test/androidx.test.runner.Androi
   tr -d '\r' > "$report/instrumentation.txt" || echo "the instrumentation did not end by itself"
 
 # "am instrument" succeeds even when a test fails or the app crashes, so the result comes from what it wrote.
-python3 -I - "$report/instrumentation.txt" <<'PY'
+# A failure waits for the end, so one run tells about the tests and about the APK that ships.
+tests=passed
+python3 -I - "$report/instrumentation.txt" <<'PY' || tests=failed
 import os, sys
 
 text = open(sys.argv[1], encoding='utf-8', errors='replace').read()
@@ -76,12 +105,6 @@ PY
 # The APK that ships, shrunk with no exception for the tests, in a process that starts from nothing.
 remove
 adb install "$apks/app-release.apk"
-adb shell svc wifi disable
-adb shell svc data disable
-for _ in $(seq 20); do
-  adb shell dumpsys connectivity | grep -q 'Active default network: none' && break
-  sleep 1
-done
 adb logcat -b crash -c || true
 start=$SECONDS
 adb shell am start -W -n "$app/.MainActivity"
@@ -97,8 +120,7 @@ done
 took=$((SECONDS - start))
 adb shell cat /sdcard/window.xml > "$report/window.xml" 2>/dev/null || true
 adb exec-out screencap -p > "$report/screen.png" || true
-adb shell svc wifi enable
-adb shell svc data enable
+airplane off
 [ "$opened" = true ] || { echo "::error::the packaged page did not appear in $page_seconds s."; exit 1; }
 [ -n "$(adb shell pidof "$app")" ] || { echo "::error::the app is not running."; exit 1; }
 if adb logcat -d -b crash | grep -F "Process: $app"; then
@@ -108,3 +130,4 @@ fi
 line="The APK that ships showed the packaged page without network in $took s."
 echo "$line"
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$line" >> "$GITHUB_STEP_SUMMARY"
+[ "$tests" = passed ]

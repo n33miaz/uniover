@@ -7,15 +7,12 @@ import static org.junit.Assert.assertNull;
 
 import android.app.Activity;
 import android.app.Instrumentation;
-import android.app.UiAutomation;
 import android.content.Context;
 import android.content.Intent;
 import android.net.ConnectivityManager;
-import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.webkit.WebView;
 import androidx.test.platform.app.InstrumentationRegistry;
-import java.io.InputStream;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
@@ -26,7 +23,6 @@ public class MainActivityDeviceTest {
 
     /** Generous: the WebView of an emulator without a graphics card starts slowly. */
     private static final long PAGE_MS = 60_000;
-    private static final long NETWORK_MS = 20_000;
     private static final String TITLE = "\"Sem conexão com o UniOver\"";
 
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
@@ -34,24 +30,15 @@ public class MainActivityDeviceTest {
     private Activity activity;
 
     @Before
-    public void leaveTheNetwork() throws Exception {
-        shell("svc wifi disable");
-        shell("svc data disable");
-        ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
-        long end = SystemClock.elapsedRealtime() + NETWORK_MS;
-        while (manager.getActiveNetwork() != null && SystemClock.elapsedRealtime() < end) {
-            SystemClock.sleep(200);
-        }
-        assertNull("the device still has a network", manager.getActiveNetwork());
+    public void theDeviceHasNoNetwork() {
+        assertNull("run.sh takes the network away", context.getSystemService(ConnectivityManager.class).getActiveNetwork());
     }
 
     @After
-    public void comeBack() throws Exception {
+    public void leave() {
         if (activity != null) {
             instrumentation.runOnMainSync(activity::finish);
         }
-        shell("svc wifi enable");
-        shell("svc data enable");
     }
 
     @Test
@@ -90,14 +77,5 @@ public class MainActivityDeviceTest {
             SystemClock.sleep(20);
         }
         return answer.get();
-    }
-
-    private void shell(String command) throws Exception {
-        UiAutomation automation = instrumentation.getUiAutomation();
-        try (InputStream output = new ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))) {
-            while (output.read() >= 0) {
-                // Read to the end: the command has finished then.
-            }
-        }
     }
 }
