@@ -8,29 +8,36 @@ import json
 import logging
 import ntpath
 import os
-import struct
 import sys
-import zlib
 from collections.abc import Callable
 from concurrent.futures import Future
 from contextlib import AbstractAsyncContextManager
 from ctypes import wintypes
 from dataclasses import dataclass, replace
 from functools import partial
-from io import BytesIO
 from itertools import chain
 from threading import Thread
 from time import monotonic, process_time, sleep
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageGrab
-from pydantic import ValidationError
+from PIL import Image, ImageGrab
 
 from uniover_agent.adapters.pc_direct_aiortc import (
     create_local_answer,
     load_aiortc,
     prepare_offer,
     remote_is_lan,
+)
+from uniover_agent.adapters.pc_screen_frame import (
+    FRAME_HEADER,
+    FRAME_MAGIC,
+    FRAME_VERSION,
+    MARKER_BITS,
+    MARKER_CELL,
+    Capture,
+    FrameRequest,
+    encode_frame,
+    frame_header,
 )
 from uniover_agent.adapters.pc_screen_monitors import Monitor, cap_monitors, list_monitors
 from uniover_agent.adapters.pc_screen_presence import (
@@ -50,11 +57,37 @@ from uniover_agent.adapters.pc_screen_probes import (
     read_state,
 )
 from uniover_agent.adapters.pc_windows import USER_DESKTOP
-from uniover_agent.contracts.pc_screen_get_v1 import PcScreenGetV1Message
 from uniover_agent.core.pc.absolute import layout_print
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 from uniover_agent.core.pc.unlock_exchange import UNLOCK_CODES, UNLOCK_KINDS
 from uniover_agent.ports.pc_direct import SCREEN_MAX_LIFETIME_SECONDS
+
+__all__ = [
+    "CHUNK_BYTES",
+    "FRAME_HEADER",
+    "FRAME_MAGIC",
+    "FRAME_TIMEOUT",
+    "FRAME_VERSION",
+    "MARKER_BITS",
+    "MARKER_CELL",
+    "MAX_OFFER_BYTES",
+    "Capture",
+    "DesktopLockedError",
+    "DesktopUnlockRequiredError",
+    "FrameRequest",
+    "Offer",
+    "Probes",
+    "ScreenSession",
+    "Viewing",
+    "answer_unlock",
+    "capture_frame",
+    "encode_frame",
+    "frame_header",
+    "main",
+    "monitors_message",
+    "private_bytes",
+    "stat_message",
+]
 
 _log = logging.getLogger(__name__)
 
@@ -63,8 +96,6 @@ FRAME_TIMEOUT = 10
 MAX_OFFER_BYTES = 128 * 1024
 MAX_MESSAGE_CHARS = 4096
 MAX_INVALID = 30
-MARKER_BITS = 16
-MARKER_CELL = 8
 MONITOR_RECHECK_FRAMES = 30
 MONITOR_RETRY_INTERVAL = 1.0
 CURSOR_INTERVAL = 1 / 30
@@ -74,10 +105,6 @@ STOP_INTERVAL = 0.2
 CLOSING_STATES = frozenset({STATE_LOCKED, STATE_STOPPED})
 # Identificador SCTP (RFC 8831) das mensagens binárias: neste canal, só os pedaços de quadro.
 BINARY_PROTOCOL = 53
-FRAME_MAGIC = b"UOSF"
-FRAME_VERSION = 1
-# Cabeçalho de 16 bytes: magic, versão, flags (reservado), largura, altura, sequência, tamanho.
-FRAME_HEADER = struct.Struct(">4sBBHHHI")
 
 
 def _integer(value: Any, minimum: int, maximum: int) -> int:
@@ -130,34 +157,6 @@ class Offer:
         )
 
 
-@dataclass(frozen=True)
-class FrameRequest:
-    width: int
-    fps: int
-    marker: int
-    reset: bool
-    # Id anunciado em `s.mon`; `None` é o monitor principal.
-    monitor: int | None = None
-    # Retângulo virtual (esquerda, topo, direita, base) resolvido pela sessão; fora do protocolo.
-    area: tuple[int, int, int, int] | None = None
-
-    @classmethod
-    def parse(cls, message: dict[str, Any]) -> FrameRequest:
-        """Valida o `s.get` contra o modelo gerado do contrato; o erro não carrega o conteúdo."""
-        try:
-            validated = PcScreenGetV1Message.model_validate(message)
-        except ValidationError:
-            raise ValueError("Pedido de quadro inválido.") from None
-        monitor = validated.monitor
-        return cls(
-            validated.width,
-            validated.fps,
-            validated.marker,
-            validated.reset,
-            monitor if isinstance(monitor, int) else None,
-        )
-
-
 SECURE_CAPTURE_RETRY_SECONDS = 0.05
 # Quanto uma recusa passageira do ajudante pode durar antes de a tela fechar como bloqueada. A troca
 # do relógio para a senha na tela de bloqueio passa disso raramente; fechar custa uma reabertura
@@ -177,53 +176,6 @@ class DesktopLockedError(RuntimeError):
 class DesktopUnlockRequiredError(DesktopLockedError):
     """O ajudante responde, mas a trava espera a confirmação do dono. O contrato da tela não tem
     esse estado: o app recebe `locked`."""
-
-
-@dataclass(frozen=True)
-class Capture:
-    """Um recorte já reduzido. `jpeg` é `None` quando o CRC32 é igual ao do quadro anterior."""
-
-    crc: int
-    width: int
-    height: int
-    jpeg: bytes | None
-
-
-def frame_header(capture: Capture, sequence: int) -> bytes:
-    if capture.jpeg is None:
-        raise ValueError("Quadro sem imagem.")
-    return FRAME_HEADER.pack(
-        FRAME_MAGIC,
-        FRAME_VERSION,
-        0,
-        capture.width,
-        capture.height,
-        sequence & 0xFFFF,
-        len(capture.jpeg),
-    )
-
-
-def encode_frame(
-    image: Image.Image, request: FrameRequest, previous_crc: int | None = None
-) -> Capture:
-    image = image.convert("RGB")
-    if image.width > request.width:
-        height = max(1, round(image.height * request.width / image.width))
-        image = image.resize((request.width, height), Image.Resampling.BOX)
-    # O CRC cobre só o recorte, antes da marca de medição, que muda a cada pedido.
-    # As dimensões entram na semente: os mesmos bytes em 1920x1080 e 1080x1920 diferem.
-    crc = zlib.crc32(image.tobytes(), zlib.crc32(struct.pack(">HH", image.width, image.height)))
-    if request.marker == 0 and not request.reset and crc == previous_crc:
-        return Capture(crc, image.width, image.height, None)
-    if request.marker:
-        marker = ImageDraw.Draw(image)
-        for bit in range(MARKER_BITS):
-            x = bit * MARKER_CELL
-            tone = 255 if request.marker & (1 << bit) else 0
-            marker.rectangle((x, 0, x + MARKER_CELL - 1, MARKER_CELL - 1), fill=(tone, tone, tone))
-    with BytesIO() as output:
-        image.save(output, format="JPEG", quality=60)
-        return Capture(crc, image.width, image.height, output.getvalue())
 
 
 def capture_frame(request: FrameRequest, previous_crc: int | None = None) -> Capture:
