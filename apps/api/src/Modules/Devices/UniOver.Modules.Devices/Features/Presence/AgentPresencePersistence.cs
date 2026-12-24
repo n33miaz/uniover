@@ -22,6 +22,8 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
     private readonly ConcurrentDictionary<string, HelloDetails> _hellos = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, AgentUpdateInfo> _updates = new(StringComparer.Ordinal);
 
+    private readonly ConcurrentDictionary<string, string> _wakeAddresses = new(StringComparer.Ordinal);
+
     private sealed record HelloDetails(string AgentVersion, AgentHostInfo? Host);
 
     public Task RecordConnectedAsync(string agentId, DateTimeOffset now, CancellationToken cancellationToken) =>
@@ -88,6 +90,36 @@ internal sealed partial class AgentPresencePersistence(IServiceScopeFactory scop
         DateTimeOffset now,
         CancellationToken cancellationToken) =>
         SaveAsync(agentId, now, forceLastSeen: false, agentVersion: null, host: null, update, cancellationToken);
+
+    /// <summary>
+    /// Keeps the address that wakes this PC. A <c>hello</c> without it does not erase the known one: the first of every connection
+    /// goes out before the agent has confirmed the API accepts the field. A repeated address costs no query, and a failure is
+    /// logged by type only, never with the address.
+    /// </summary>
+    public async Task RecordWakeAddressAsync(string agentId, string address, CancellationToken cancellationToken)
+    {
+        var mac = address.ToLowerInvariant();
+        if (_wakeAddresses.TryGetValue(agentId, out var known) && known == mac)
+        {
+            return;
+        }
+
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DevicesDbContext>();
+            await db.Agents
+                .Where(agent => agent.Slug == agentId && agent.RevokedAt == null && (agent.WakeMac == null || agent.WakeMac != mac))
+                .ExecuteUpdateAsync(set => set.SetProperty(agent => agent.WakeMac, mac), cancellationToken);
+            _wakeAddresses[agentId] = mac;
+        }
+#pragma warning disable CA1031 // The address is optional: a database failure must not drop the agent connection.
+        catch (Exception exception) when (exception is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            LogWriteFailed(agentId, exception.GetType().Name);
+        }
+    }
 
     private async Task SaveAsync(
         string agentId,

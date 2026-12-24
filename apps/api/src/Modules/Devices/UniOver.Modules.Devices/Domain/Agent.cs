@@ -7,6 +7,7 @@ namespace UniOver.Modules.Devices.Domain;
 public sealed class Agent
 {
     public const int ReasonMax = 100;
+    public const int WakeMacLength = 17;
 
     // Para o EF Core materializar a linha.
     private Agent()
@@ -33,6 +34,12 @@ public sealed class Agent
     /// a achar o agente antigo do mesmo PC quando o dono aprova a reinstalação.
     /// </summary>
     public string? MachineHash { get; private set; }
+
+    /// <summary>
+    /// The network address another PC of the house targets to wake this one (ADR 0027), as the last <c>hello</c> that carried it
+    /// said. Kept because it is only useful while this PC is off. Never logged, never returned by any route, erased on revocation.
+    /// </summary>
+    public string? WakeMac { get; private set; }
 
     public DateTimeOffset? RevokedAt { get; private set; }
 
@@ -149,6 +156,7 @@ public sealed class Agent
         RevokedAt = now;
         RevokedBy = revokedBy;
         RevokeReason = AuditText.Truncate(reason, ReasonMax);
+        WakeMac = null;
         return true;
     }
 }

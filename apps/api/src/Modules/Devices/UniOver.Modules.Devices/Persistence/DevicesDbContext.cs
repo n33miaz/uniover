@@ -95,6 +95,8 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             // Sem índice: a busca da substituição já filtra pela conta, que tem poucos agentes (ADR 0030).
             e.Property(x => x.MachineHash).HasMaxLength(AgentTakeover.MachineHashLength);
 
+            e.Property(x => x.WakeMac).HasMaxLength(Agent.WakeMacLength);
+
             // Nulo até a entrega do token; o Postgres aceita vários nulos num índice único.
             e.Property(x => x.TokenHash).HasColumnType("bytea");
             e.HasIndex(x => x.TokenHash).IsUnique();

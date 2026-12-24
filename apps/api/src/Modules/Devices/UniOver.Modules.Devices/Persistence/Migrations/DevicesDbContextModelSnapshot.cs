@@ -255,6 +255,11 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("token_hash");
 
+                    b.Property<string>("WakeMac")
+                        .HasMaxLength(17)
+                        .HasColumnType("character varying(17)")
+                        .HasColumnName("wake_mac");
+
                     b.HasKey("Id")
                         .HasName("pk_agents");
 
