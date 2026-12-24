@@ -19,6 +19,8 @@ record TvCertificate(String name, String mac) {
             return new TvCertificate(null, null);
         }
         String last = parts[parts.length - 1];
-        return new TvCertificate(parts[parts.length - 2], MAC.matcher(last).matches() ? last : null);
+        // Some TVs write only the service and the address: the name is the one of the search.
+        String name = parts.length == 2 ? null : parts[parts.length - 2];
+        return new TvCertificate(name, MAC.matcher(last).matches() ? last : null);
     }
 }

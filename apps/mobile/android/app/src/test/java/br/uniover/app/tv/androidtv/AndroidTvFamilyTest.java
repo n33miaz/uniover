@@ -3,6 +3,7 @@ package br.uniover.app.tv.androidtv;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -108,7 +109,8 @@ public class AndroidTvFamilyTest {
             (type, search) -> {},
             limits,
             ports,
-            adbd.client(dialer, tvs, limits, now::get)
+            adbd.client(dialer, tvs, limits, now::get),
+            now::get
         );
     }
 
@@ -223,8 +225,26 @@ public class AndroidTvFamilyTest {
     }
 
     @Test
-    public void aPhoneThatIsNotPairedIsToldSo() {
+    public void aPhoneThatIsNotPairedIsToldSoWhenTheTvInsists() {
+        for (int refusal = 1; refusal < TvMemory.REFUSALS; refusal++) {
+            assertEquals(TvError.UNREACHABLE, code(() -> family.open(tv.as("x"), listener)));
+            assertEquals("too soon to count", TvError.UNREACHABLE, code(() -> family.open(tv.as("x"), listener)));
+            now.addAndGet(TvMemory.REFUSAL_GAP_MS);
+        }
         assertEquals(TvError.NOT_PAIRED, code(() -> family.open(tv.as("x"), listener)));
+    }
+
+    @Test
+    public void aTvThatRefusesWhileItStartsIsStillPaired() throws Exception {
+        PairedTv paired = pair(family);
+        for (int start = 0; start < 2; start++) {
+            tv.refusals.set(TvMemory.REFUSALS - 1);
+            for (int refusal = 1; refusal < TvMemory.REFUSALS; refusal++) {
+                assertEquals(TvError.UNREACHABLE, code(() -> family.open(paired, listener)));
+                now.addAndGet(TvMemory.REFUSAL_GAP_MS);
+            }
+            family.open(paired, listener).close();
+        }
     }
 
     @Test
@@ -295,6 +315,56 @@ public class AndroidTvFamilyTest {
         }
     }
 
+    /** The TV tells the counters with the field in focus; only a TV that does not gets the ones of its last edit. */
+    @Test
+    public void sendsTextWithTheCountersOfTheFieldInFocus() throws Exception {
+        try (TvLink link = open()) {
+            push(field(20, 5, 11, ""));
+            push(field(22, 0, 12, ""));
+            push("07aa010408071009");
+            assertEquals(List.of(5, 12), countersOf(link, "Olá"));
+            push(field(20, 6, 13, "Olá"));
+            assertEquals(List.of(6, 13), countersOf(link, "Olá é"));
+        }
+    }
+
+    private void push(String hex) throws Exception {
+        tv.push(hex);
+        tv.push("05420308ac02");
+        assertEquals("pong:300", received());
+    }
+
+    /** What a TV says of a field: message 20 with the app in focus, or 22 when it opens the keyboard. */
+    private static String field(int message, int imeCounter, int fieldCounter, String value) {
+        Proto.Builder status = new Proto.Builder().number(1, fieldCounter).text(2, value);
+        Proto.Builder part = new Proto.Builder();
+        if (message == 20) {
+            part.message(1, new Proto.Builder().number(1, imeCounter).text(12, "com.example.app"));
+        }
+        return ProtoTest.hex(new Proto.Builder().message(message, part.message(2, status)).framed());
+    }
+
+    private List<Integer> countersOf(TvLink link, String text) throws Exception {
+        link.text(text);
+        Proto.Message sent = RemoteMessagesTest.read(RemoteMessagesTest.sized(received())).message(21);
+        return List.of(sent.number(1, 0), sent.number(2, 0));
+    }
+
+    @Test
+    public void typesFastOnATvThatEchoesLate() throws Exception {
+        try (TvLink link = open()) {
+            push(field(20, 5, 11, ""));
+            for (String text : new String[] { "o", "ol", "ola" }) {
+                link.text(text);
+                assertNotNull(received());
+            }
+            push(field(20, 6, 11, "o"));
+            link.text("olas");
+            assertEquals("5204082f1003", received());
+            assertNull(tv.received.poll(50, TimeUnit.MILLISECONDS));
+        }
+    }
+
     @Test
     public void tellsWhatTheTvPushes() throws Exception {
         try (TvLink link = open()) {
@@ -350,6 +420,33 @@ public class AndroidTvFamilyTest {
         }
     }
 
+    /** The button is a toggle: a second press while the TV is still going off would turn it on again. */
+    @Test
+    public void doesNotRepeatThePowerButtonOnATvThatLeftWithoutTelling() throws Exception {
+        tv.cutsOnPower = true;
+        PairedTv paired = pair(family);
+        try (TvLink link = family.open(paired, listener)) {
+            assertEquals("sent", link.powerOff());
+        }
+        try (TvLink link = family.open(paired, listener)) {
+            assertEquals("sent", link.powerOff());
+            assertEquals(1, presses());
+            now.addAndGet(TvMemory.POWER_REPEAT_MS);
+            assertEquals("sent", link.powerOff());
+            assertEquals(1, presses());
+        }
+    }
+
+    /** The presses of the button since the last call. */
+    private int presses() throws Exception {
+        int presses = 0;
+        for (String one = tv.received.poll(1, TimeUnit.SECONDS); one != null; ) {
+            presses += "5204081a1003".equals(one) ? 1 : 0;
+            one = tv.received.poll(200, TimeUnit.MILLISECONDS);
+        }
+        return presses;
+    }
+
     @Test
     public void givesUpOnATvThatAcceptsAndSaysNothing() throws Exception {
         limits.connectMs = 300;
@@ -364,6 +461,20 @@ public class AndroidTvFamilyTest {
         TvLink link = open();
         assertEquals("closed", listener.closed.poll(5, TimeUnit.SECONDS));
         assertFalse(link.isOpen());
+    }
+
+    /** A TV pings only while no command arrives, so the silence counts from what the phone sent last too. */
+    @Test
+    public void aTvBusyWithKeysIsNotSilent() throws Exception {
+        limits.silenceMs = 500;
+        TvLink link = open();
+        for (int i = 0; i < 12; i++) {
+            Thread.sleep(100);
+            link.key("DOWN", TvLink.Direction.SHORT);
+        }
+        assertTrue(link.isOpen());
+        assertTrue(listener.closed.isEmpty());
+        assertEquals("closed", listener.closed.poll(5, TimeUnit.SECONDS));
     }
 
     @Test
@@ -482,9 +593,30 @@ public class AndroidTvFamilyTest {
             assertEquals(new TvState("on", null, null), listener.states.poll(5, TimeUnit.SECONDS));
             assertEquals(new TvState("on", null, 22), listener.states.poll(5, TimeUnit.SECONDS));
             link.key("VOLUME_UP", TvLink.Direction.SHORT);
+            tv.push("0c92030908011a015030643817");
+            assertEquals(new TvState("on", null, 23), listener.states.poll(5, TimeUnit.SECONDS));
             Thread.sleep(700);
             assertEquals(List.of(), adbd.commands);
         }
+    }
+
+    @Test
+    public void asksATvThatTellsItsVolumeOnlyWhenTheSessionOpens() throws Exception {
+        limits.volumeWaitMs = 300;
+        PairedTv paired = allowed();
+        adbd.answers.put(VOLUME, "volume is 3 in range [0..10]");
+        try (TvLink link = family.open(paired, listener)) {
+            assertEquals(new TvState("on", null, null), listener.states.poll(5, TimeUnit.SECONDS));
+            tv.push("0c92030908011a015030643816");
+            assertEquals(new TvState("on", null, 22), listener.states.poll(5, TimeUnit.SECONDS));
+            link.key("VOLUME_UP", TvLink.Direction.SHORT);
+            assertEquals(new TvState("on", null, 30), listener.states.poll(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    public void aCertificateWithoutTheNameOfTheTvDoesNotNameIt() throws Exception {
+        assertEquals(List.of("", "02:00:5E:00:00:01"), about("atvremote/02:00:5E:00:00:01"));
     }
 
     @Test
