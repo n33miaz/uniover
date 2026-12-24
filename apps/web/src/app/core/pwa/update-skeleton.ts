@@ -12,29 +12,16 @@ import {
 import { STYLES_READY_EVENT, adoptBootStyles } from './boot-styles';
 import { BootVariant, bootVariantFor, openingVariantFor } from './boot-variant';
 import { PwaUpdateService } from './pwa-update.service';
+import {
+  BOOT_LEAVE_MS,
+  BOOT_SKELETON_ID,
+  PAGE_READY_TIMEOUT_MS,
+  ROUTE_WAIT_MS,
+  SLOW_BOOT_MS,
+} from './update-skeleton-constants';
+import { tvScreenMarker } from './update-skeleton-marker';
 
-/** Quanto a primeira tela pode demorar na abertura antes de o esqueleto cobri-la (abaixo disso, a troca é imperceptível). */
-export const SLOW_BOOT_MS = 300;
-/** Quanto uma navegação dentro do app (download do pedaço da tela, guarda) pode demorar antes de o esqueleto da tela de destino aparecer. */
-export const ROUTE_WAIT_MS = 200;
-/** Identificador do esqueleto estático do `index.html`, que cobre a tela antes de o Angular subir. */
-export const BOOT_SKELETON_ID = 'boot-skeleton';
-/** Tempo da saída do esqueleto estático (a animação `leaving` dura `--dur-exit`); passado isso ele é tirado do documento. */
-const BOOT_LEAVE_MS = 260;
-export { STYLES_READY_EVENT };
-
-/** Subpáginas da TV que não são o controle publicam o próprio marcador (a "tv" é só do controle e do TV Livre). */
-const TV_SUBPAGE_MARKERS: Record<string, string> = {
-  internet: 'tv-offline-guide',
-  configurar: 'tv-setup-guide',
-};
-
-function tvScreenMarker(pathname: string): string {
-  const sub = pathname.replace(/\/+$/, '').split('/')[2] ?? '';
-  return TV_SUBPAGE_MARKERS[sub] ?? 'tv';
-}
-/** Teto para registrar a demora sem expor a página incompleta por baixo da cobertura. */
-export const PAGE_READY_TIMEOUT_MS = 8_000;
+export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, STYLES_READY_EVENT };
 
 /**
  * Cobre a tela inteira com um esqueleto que brilha nos momentos em que, sem ele, só haveria o fundo vazio: do toque em
