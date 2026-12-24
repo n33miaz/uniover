@@ -40,7 +40,8 @@ def test_the_generated_wrapper_is_ascii_and_recovers_the_uv_and_venv() -> None:
     assert "Microsoft\\WinGet\\Links\\uv.exe" in wrapper
     assert "Microsoft\\WindowsApps\\uv.exe" in wrapper
     assert ".local\\bin\\uv.exe" in wrapper
-    assert "Remove-Item -LiteralPath $venv -Recurse -Force" in wrapper
+    assert "Remove-InstallFolder $venv" in wrapper
+    assert "Remove-Item -LiteralPath $venv -Recurse" not in wrapper
 
 
 def test_windows_startup_names_have_one_source_for_install_and_update() -> None:
