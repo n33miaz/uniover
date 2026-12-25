@@ -48,9 +48,7 @@ internal sealed class PeopleManagerChangeHandler(IdentityDbContext db, LoginAudi
                 account.RemovePeopleManager();
 
                 // The links they still have around stop working too; the acceptance checks it again.
-                await db.GuestInvites
-                    .Where(i => i.CreatedBy == accountId && i.UsedAt == null && i.RevokedAt == null)
-                    .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), cancellationToken);
+                await PeopleAuthority.WithdrawInvitesAsync(db, accountId, now, cancellationToken);
             }
 
             audit.Add(
