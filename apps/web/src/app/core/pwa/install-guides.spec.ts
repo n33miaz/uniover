@@ -1,36 +1,32 @@
 import app from '../../../../public/instalar/app.json';
-import { ANDROID_GUIDE, GROUPS, Guide } from './install-guides';
+import { ANDROID_GUIDE, GUIDES, Guide } from './install-guides';
 import { INSTALLER_FILE_PATH } from './installer-file';
 
-const guides: readonly Guide[] = GROUPS.flatMap((group) => group.guides);
-const guide = (name: Guide['name']): Guide => guides.find((item) => item.name === name)!;
+const guide = (name: Guide['name']): Guide => GUIDES.find((item) => item.name === name)!;
 const stepTexts = (name: Guide['name']) => guide(name).steps?.map((step) => step.text);
 
 /** Every string a guide can put on screen, the optional ones only when present. */
 const texts = (item: Guide): string[] =>
   [
     item.lead,
+    item.main,
     item.download?.label,
     ...(item.steps ?? []).map((step) => step.text),
     item.note,
     item.action,
-    ...(item.ways ?? []),
     item.shortcut,
   ].filter((text) => text !== undefined);
 
 describe('install guides', () => {
-  it('keeps phones apart from computers, in page order', () => {
-    expect(GROUPS.map((group) => [group.label, group.guides.map((item) => item.name)])).toEqual([
-      ['Celular', ['Android', 'iPhone']],
-      ['Computador', ['Windows', 'Mac']],
-    ]);
+  it('puts phones before computers', () => {
+    expect(GUIDES.map((item) => item.name)).toEqual(['Android', 'iPhone', 'Windows', 'Mac']);
   });
 
   it('hands the invite the same Android guide the page shows', () => {
     expect(guide('Android')).toBe(ANDROID_GUIDE);
   });
 
-  it.each(guides)('$name has an icon and no blank text', (item) => {
+  it.each(GUIDES)('$name has an icon and no blank text', (item) => {
     expect(item.icon.trim()).not.toBe('');
     expect(texts(item).length).toBeGreaterThan(0);
     for (const text of texts(item)) expect(text.trim()).not.toBe('');
@@ -42,6 +38,10 @@ describe('install guides', () => {
     expect(ANDROID_GUIDE.download.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(ANDROID_GUIDE.download.url.endsWith(`/${ANDROID_GUIDE.download.file}`)).toBe(true);
     expect(INSTALLER_FILE_PATH.test(ANDROID_GUIDE.download.url)).toBe(true);
+  });
+
+  it('names the system in the one button of the page, after the label of the invite', () => {
+    expect(ANDROID_GUIDE.main).toBe('Baixar o app para Android');
   });
 
   it('orders the Android steps: open, allow, install', () => {
@@ -79,7 +79,7 @@ describe('install guides', () => {
     const mac = guide('Mac');
 
     expect(mac.download).toBeUndefined();
-    expect(mac.ways).toEqual([mac.action, 'No Safari: Arquivo > Adicionar ao Dock.']);
+    expect(stepTexts('Mac')).toEqual([mac.action, 'No Safari: Arquivo > Adicionar ao Dock']);
     expect(mac.action).toBe('Instalar pelo Chrome ou Edge');
   });
 });

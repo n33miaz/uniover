@@ -6,15 +6,15 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
 import { readNativeShell } from '../../core/native/native-shell';
 import { ShellBuild } from '../../core/native/shell-update/shell-build';
 import { isAndroid, isIos, isStandalone } from '../../core/pwa/install-env';
-import { GROUPS, System } from '../../core/pwa/install-guides';
+import { ANDROID_GUIDE, GUIDES, System } from '../../core/pwa/install-guides';
 import { INSTALL_ENV, InstallHintService } from '../../core/pwa/install-hint.service';
 import { InstallPromptCapture } from '../../core/pwa/install-prompt-capture';
 import { SessionState } from '../../core/session/session-state';
 import { PageTopBar } from '../../shared/ui/page-top-bar';
 
 /**
- * Public page `/instalar`: how to get the app, phones apart from computers. The group and the system in use come first and
- * hold the one main action. The install request, the state of the device and its browser come from the same service as the
+ * Public page `/instalar`: how to get the app. The first screen holds only the system in use and its one main action; the steps
+ * come when they matter and the rest stays closed. The install request, the state of the device and its browser come from the same service as the
  * install hint.
  *
  * A signed-in person also gets the bar of the other screens, with the way back.
@@ -41,32 +41,41 @@ export class InstallPage {
 
   protected readonly mark = BRAND_MARK;
   protected readonly tick = 'M5 12.5l4.5 4.5L19 7.5';
-  protected readonly turn =
-    'M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18.5 3v4.3h-4.3M5.5 21v-4.3h4.3';
-  protected readonly current = this.system();
-  protected readonly groups = inUseFirst(GROUPS, ({ guides }) =>
-    guides.some(({ name }) => name === this.current),
-  ).map(({ label, guides }) => ({
-    label,
-    guides: inUseFirst(guides, ({ name }) => name === this.current),
+  protected readonly texts = {
+    installed: $localize`:@@install.page.installed:Já está instalado`,
+    done: $localize`:@@install.page.done:Pronto. O UniOver já está na sua tela inicial.`,
+    again: $localize`:@@install.page.again:Baixar de novo`,
+    next: $localize`:@@install.page.next:Próximos passos`,
+  };
+  protected readonly current = GUIDES.find(({ name }) => name === this.system())!;
+  /** The other systems, with the steps in one short text. */
+  protected readonly others = GUIDES.filter((guide) => guide !== this.current).map((guide) => ({
+    ...guide,
+    how: [...(guide.steps ?? []).map(({ text }) => text), guide.note].filter(Boolean).join('. '),
   }));
+  protected readonly sha256 = ANDROID_GUIDE.download.sha256;
+  /** The download was touched: its steps take the place of the main action. */
+  protected readonly started = signal(false);
   /** The browser handed over its install request: one button opens the dialog of the system. */
   protected readonly ready = computed(() => this.hint.mode() === 'native');
   protected readonly elsewhere = computed(() => /^ios-(other|in-app)$/.test(this.hint.mode()));
-  protected readonly justInstalled = computed(() => this.accepted() || this.capture.installed());
+  private readonly justInstalled = computed(() => this.accepted() || this.capture.installed());
   /**
    * On Android only the app itself counts: the browser shortcut is not the app. On an iPhone there is always a way to install
    * until it is done; on a computer, silence may be a browser without one.
    */
   protected readonly installed = computed(() => {
-    if (this.current === 'Android') return readNativeShell(this.env.userAgent) !== null;
+    if (this.current.name === 'Android') return readNativeShell(this.env.userAgent) !== null;
     if (this.hint.mobile) return this.hint.mode() === 'none';
     return this.justInstalled() || (isStandalone(this.env) && !this.hint.foreignAppWindow());
   });
+  protected readonly done = computed(() => this.installed() || this.justInstalled());
+  /** There is something to install here. The program of the PC is worth it also next to the installed web app. */
+  protected readonly guide = computed(() => !this.installed() || this.current.name === 'Windows');
   /** This is the Android app and the site offers a newer one. The build tells: `x.y.z` is the same in two builds of a version. */
   protected readonly newer = computed(() => {
     const build = this.build.installed();
-    if (this.current !== 'Android' || !this.installed() || build === undefined) return false;
+    if (this.current.name !== 'Android' || !this.installed() || build === undefined) return false;
     return build === null || build < app.android.build;
   });
   /** The browser shortcut is already there, or this is the app: nothing to say about creating one. */
@@ -103,9 +112,4 @@ export class InstallPage {
     if (isAndroid(this.env)) return 'Android';
     return /\bMacintosh\b/.test(this.env.userAgent) ? 'Mac' : 'Windows';
   }
-}
-
-/** The same list with the item in use at the top; the others keep their order. */
-function inUseFirst<T>(items: readonly T[], inUse: (item: T) => boolean): T[] {
-  return [...items].sort((a, b) => Number(inUse(b)) - Number(inUse(a)));
 }

@@ -8,151 +8,133 @@
   />
 }
 <main [class.under-bar]="signedIn()" [attr.data-screen-ready]="'devices-connect'">
-  <header>
+  <section class="here" [attr.data-system]="current.name">
+    <svg class="mark" viewBox="0 0 512 512" aria-hidden="true">
+      <rect width="512" height="512" [attr.rx]="mark.corner" />
+      <circle cx="256" cy="256" [attr.r]="mark.dot" />
+      <path [attr.d]="mark.rightWave" [attr.stroke-width]="mark.stroke" />
+      <path [attr.d]="mark.leftWave" [attr.stroke-width]="mark.stroke" />
+    </svg>
     @if (!signedIn()) {
       <h1 i18n="@@install.page.title">Instale o UniOver</h1>
     }
-    <p class="intro" i18n="@@install.page.intro-devices">
-      No celular e no computador, com as telas sempre atualizadas.
+    @if (guide()) {
+      <p>{{ current.lead }}</p>
+    }
+    <p class="done" role="status">
+      @if (done()) {
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="tick" /></svg>
+        {{ installed() ? texts.installed : texts.done }}
+      }
     </p>
-  </header>
+    @if ((guide() || newer()) && current.download; as download) {
+      @if ('route' in download) {
+        <a class="ui-btn primary" [routerLink]="download.route">{{ download.label }}</a>
+      } @else if (guide() || build.downloads()) {
+        <a
+          class="ui-btn"
+          [class.primary]="guide() && !started()"
+          [href]="download.url"
+          [attr.download]="guide() ? download.file : null"
+          (click)="started.set(guide())"
+        >
+          {{ started() ? texts.again : current.main }}
+        </a>
+      } @else {
+        <p class="note" i18n="@@install.page.android.newer">
+          Para baixar a versão nova, abra uniover.onrender.com/instalar no navegador do celular.
+        </p>
+      }
+    }
+    @if (guide() && elsewhere()) {
+      <p class="ui-notice" i18n="@@install.page.iphone.safari">
+        Abra esta página no Safari para instalar.
+      </p>
+    }
+    <div class="next" [attr.aria-live]="'polite'">
+      @if (guide() && (started() || (!current.download && !ready()))) {
+        <h2>{{ started() ? texts.next : current.main }}</h2>
+        <ol class="steps ui-plain" role="list">
+          @for (step of current.steps; track step.text) {
+            <li>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path [attr.d]="step.icon" />
+              </svg>
+              {{ step.text }}
+            </li>
+          }
+        </ol>
+        @if (current.note) {
+          <p class="note">{{ current.note }}</p>
+        }
+      }
+    </div>
+    @if (guide() && ready() && !current.download) {
+      <button type="button" class="ui-btn primary" (click)="install()">{{ current.action }}</button>
+      <p class="note">{{ current.note }}</p>
+    }
+    @if (done()) {
+      <a
+        class="ui-btn"
+        [class.primary]="installed() && current.name !== 'Windows'"
+        routerLink="/"
+        i18n="@@install.page.open"
+        >Abrir</a
+      >
+    }
+  </section>
 
-  @for (group of groups; track group.label) {
-    <section class="group">
-      <h2>{{ group.label }}</h2>
+  <div class="more ui-card">
+    @if (guide() && current.shortcut && !shortcutDone()) {
+      <details>
+        <summary i18n="@@install.page.android.no-download">Prefere não baixar?</summary>
+        @if (ready()) {
+          <button type="button" class="ui-btn" (click)="install()">{{ current.action }}</button>
+        } @else {
+          <p>{{ current.shortcut }}</p>
+        }
+      </details>
+    }
+    <details>
+      <summary i18n="@@install.page.others">Outros aparelhos</summary>
       <ul class="ui-plain">
-        @for (item of group.guides; track item.name) {
-          @let here = item.name === current;
-          @let done = here && (installed() || justInstalled());
-          @let guide = !here || !installed() || item.name === 'Windows';
-          <li class="ui-card" [class.here]="here" [attr.data-system]="item.name">
-            <h3>
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
+        @for (item of others; track item.name) {
+          <li [attr.data-system]="item.name">
+            <h2>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path [attr.d]="item.icon" />
+              </svg>
               {{ item.name }}
-            </h3>
-            @if (guide) {
-              @if (item.lead) {
-                <p>{{ item.lead }}</p>
-              }
-              @if (here && elsewhere()) {
-                <p class="ui-notice" i18n="@@install.page.iphone.safari">
-                  Abra esta página no Safari para instalar.
-                </p>
-              }
-            }
-            @if ((guide || newer()) && item.download; as download) {
-              <p class="app">
-                <svg viewBox="0 0 512 512" aria-hidden="true">
-                  <rect width="512" height="512" [attr.rx]="mark.corner" />
-                  <circle cx="256" cy="256" [attr.r]="mark.dot" />
-                  <path [attr.d]="mark.rightWave" [attr.stroke-width]="mark.stroke" />
-                  <path [attr.d]="mark.leftWave" [attr.stroke-width]="mark.stroke" />
-                </svg>
-                <span i18n="@@install.page.app-name">uniover</span>
-              </p>
+            </h2>
+            <p>{{ item.lead }}</p>
+            @if (item.download; as download) {
               @if ('route' in download) {
-                <a class="ui-btn" [class.primary]="here" [routerLink]="download.route">{{
+                <a class="ui-btn" [routerLink]="download.route">{{ download.label }}</a>
+              } @else {
+                <a class="ui-btn" [href]="download.url" [attr.download]="download.file">{{
                   download.label
                 }}</a>
-              } @else if (guide || build.downloads()) {
-                <a
-                  class="ui-btn"
-                  [class.primary]="here && guide"
-                  [href]="download.url"
-                  [attr.download]="guide ? download.file : null"
-                  >{{ download.label }}</a
-                >
-              } @else {
-                <p class="note" i18n="@@install.page.android.newer">
-                  Para baixar a versão nova, abra uniover.onrender.com/instalar no navegador do
-                  celular.
-                </p>
               }
             }
-            @if (guide) {
-              @if (item.steps) {
-                <ol class="steps ui-plain" role="list">
-                  @for (step of item.steps; track step.text) {
-                    <li>
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path [attr.d]="step.icon" />
-                      </svg>
-                      <span>{{ step.text }}</span>
-                    </li>
-                  }
-                </ol>
-              }
-              @if (item.note) {
-                <p class="note">{{ item.note }}</p>
-              }
-              @if (here && ready() && item.action) {
-                <button
-                  type="button"
-                  class="ui-btn"
-                  [class.primary]="!item.download"
-                  (click)="install()"
-                >
-                  {{ item.action }}
-                </button>
-              } @else if (item.ways) {
-                <ul class="ways ui-plain">
-                  @for (way of item.ways; track way) {
-                    <li>{{ way }}</li>
-                  }
-                </ul>
-              } @else if (item.shortcut && !(here && shortcutDone())) {
-                <p class="note">{{ item.shortcut }}</p>
-              }
-            }
-            @if (here) {
-              <p class="done" role="status">
-                @if (done) {
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="tick" /></svg>
-                  @if (installed()) {
-                    <span i18n="@@install.page.installed">Já está instalado</span>
-                  } @else {
-                    <span i18n="@@install.page.done"
-                      >Pronto. O UniOver já está na sua tela inicial.</span
-                    >
-                  }
-                }
-              </p>
-            }
-            @if (done) {
-              <a
-                class="ui-btn"
-                [class.primary]="installed() && item.name !== 'Windows'"
-                routerLink="/"
-                i18n="@@install.page.open"
-                >Abrir</a
-              >
-            }
-            @if (item.download && 'sha256' in item.download && !(here && installed())) {
-              <details>
-                <summary i18n="@@install.page.check">Conferir o arquivo</summary>
-                <p class="note" i18n="@@install.page.check-text">
-                  O código SHA-256 do arquivo baixado tem de ser este:
-                </p>
-                <code>{{ item.download.sha256 }}</code>
-              </details>
-            }
+            <p class="note">{{ item.how }}</p>
           </li>
         }
       </ul>
-    </section>
-  }
-
-  <section class="updates">
-    <svg class="turn" viewBox="0 0 24 24" aria-hidden="true">
-      <path [attr.d]="turn" />
-    </svg>
-    <h2 i18n="@@install.page.updates-title">Atualizações</h2>
-    <p i18n="@@install.page.updates-screens">
-      As telas se atualizam sozinhas. O programa do Windows também se atualiza sozinho.
-    </p>
-    <p i18n="@@install.page.updates-android">
-      No app do Android, funções novas pedem baixar de novo e instalar por cima: sua conta e seus
-      ajustes continuam.
-    </p>
-  </section>
+    </details>
+    @if (guide() || current.name !== 'Android') {
+      <details>
+        <summary i18n="@@install.page.check-android">Conferir o arquivo do Android</summary>
+        <p i18n="@@install.page.check-text">O código SHA-256 do arquivo baixado tem de ser este:</p>
+        <code>{{ sha256 }}</code>
+      </details>
+    }
+    <details>
+      <summary i18n="@@install.page.updates-title">Atualizações</summary>
+      <p i18n="@@install.page.updates-all">
+        As telas se atualizam sozinhas. O programa do Windows também se atualiza sozinho. No app do
+        Android, funções novas pedem baixar de novo e instalar por cima: sua conta e seus ajustes
+        continuam.
+      </p>
+    </details>
+  </div>
 </main>

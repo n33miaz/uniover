@@ -23,7 +23,7 @@ const SYSTEMS = [
   {
     name: 'Android',
     ua: `Mozilla/5.0 (Linux; Android 14; SM-S711B) ${CHROME} Mobile Safari/537.36`,
-    says: 'Baixar o app',
+    says: 'Baixar o app para Android',
   },
   {
     name: 'iPhone',
@@ -33,14 +33,18 @@ const SYSTEMS = [
   {
     name: 'Windows',
     ua: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME} Safari/537.36`,
-    says: 'O programa deixa você controlar este PC pelo celular.',
+    says: 'Baixar para Windows',
   },
   {
     name: 'Mac',
     ua: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${CHROME} Safari/537.36`,
-    says: 'No Safari: Arquivo > Adicionar ao Dock.',
+    says: 'No Safari: Arquivo > Adicionar ao Dock',
   },
 ];
+
+interface Shift {
+  readonly value: number;
+}
 
 /** A touch screen makes a Mac an iPad, and the devices of these projects have one. */
 async function noTouch(page: Page): Promise<void> {
@@ -71,10 +75,16 @@ for (const system of SYSTEMS) {
       await noTouch(page);
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await open(page);
-      const first = page.locator('.group li[data-system]').first();
-      await expect(first).toHaveAttribute('data-system', system.name);
-      await expect(first).toContainText(system.says);
-      await expect(page.locator('.group h3')).toHaveCount(4);
+      const here = page.locator('.here');
+      await expect(here).toHaveAttribute('data-system', system.name);
+      await expect(here).toContainText(system.says);
+      const others = page.locator('li[data-system]');
+      await expect(others).toHaveCount(3);
+      for (const other of await others.all()) await expect(other).toBeHidden();
+      await expectNoHorizontalScroll(page);
+      await expectNoA11yViolations(page);
+      for (const summary of await page.locator('summary').all()) await summary.click();
+      for (const other of await others.all()) await expect(other).toBeVisible();
       await expectNoHorizontalScroll(page);
       await expectNoA11yViolations(page);
       expect(await smallTargets(page)).toEqual([]);
@@ -82,9 +92,32 @@ for (const system of SYSTEMS) {
       await expectNoHorizontalScroll(page);
     });
 
+    test(`shows all of the ${system.name} without a scroll, and nothing jumps`, async ({
+      page,
+      browserName,
+    }) => {
+      await noTouch(page);
+      await page.addInitScript(() => {
+        const shifts: number[] = [];
+        Object.assign(window, { shifts });
+        if (!PerformanceObserver.supportedEntryTypes.includes('layout-shift')) return;
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) shifts.push((entry as unknown as Shift).value);
+        }).observe({ type: 'layout-shift', buffered: true });
+      });
+      await page.setViewportSize({ width: 360, height: 740 });
+      await open(page);
+      await settle(page);
+      await expect(page.locator('.here')).toBeInViewport({ ratio: 1 });
+      if (browserName !== 'chromium') return;
+      const shifts = await page.evaluate(() => (window as unknown as { shifts: number[] }).shifts);
+      expect(shifts.reduce((sum, value) => sum + value, 0)).toBeLessThan(0.01);
+    });
+
     for (const [width, height] of [
-      [390, 844],
-      [1440, 900],
+      [360, 740],
+      [412, 915],
+      [1280, 800],
     ]) {
       for (const colorScheme of ['light', 'dark'] as const) {
         test(`is drawn in ${width}x${height}, ${colorScheme}`, async ({ page }) => {
@@ -208,16 +241,62 @@ test.describe('the Android app', () => {
     await open(page);
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('link', { name: 'Baixar o app' }).click(),
+      page.getByRole('link', { name: 'Baixar o app para Android' }).click(),
     ]);
     expect(new URL(download.url()).pathname).toBe('/instalar/uniover.apk');
     expect(download.suggestedFilename()).toBe('uniover.apk');
     await expect(page).toHaveURL(/\/instalar$/);
+    await expect(page.locator('.steps').first().getByRole('listitem')).toHaveText([
+      'Abra o arquivo baixado',
+      'O Android pede para liberar instalações por este navegador: permita para ele',
+      'Toque em Instalar',
+    ]);
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`shows the steps after the touch, all in view, ${colorScheme}`, async ({ page }) => {
+      await page
+        .context()
+        .route(`**${app.android.url}`, (route) =>
+          route.fulfill({ contentType: 'application/vnd.android.package-archive', body: 'app' }),
+        );
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 360, height: 740 });
+      await open(page);
+      await page.getByRole('link', { name: 'Baixar o app para Android' }).click();
+      const steps = page.locator('.next');
+      await expect(steps.getByRole('listitem')).toHaveCount(3);
+      await expect(steps).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('link', { name: 'Baixar de novo' })).toBeFocused();
+      // With reduced motion nothing moves and nothing is lost.
+      expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+      await expectNoA11yViolations(page);
+      expect(await smallTargets(page)).toEqual([]);
+      if (SHOTS) await screenshot(page, `${SHOTS}/Android-steps-${colorScheme}.png`);
+    });
+  }
+
+  test('moves only by transform and opacity', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await open(page);
+    await page.locator('.here .ui-btn').evaluate((link) => {
+      link.addEventListener('click', (event) => event.preventDefault());
+      (link as HTMLElement).click();
+    });
+    await expect(page.locator('.next li')).toHaveCount(3);
+    const moved = await page.evaluate(() =>
+      [...document.querySelectorAll('main, main *')]
+        .flatMap((element) => element.getAnimations())
+        .flatMap((animation) => (animation.effect as KeyframeEffect).getKeyframes())
+        .flatMap((frame) => Object.keys(frame))
+        .filter((key) => !/^(offset|computedOffset|easing|composite)$/.test(key)),
+    );
+    expect([...new Set(moved)].sort()).toEqual(['opacity', 'transform']);
   });
 
   test('has its code to check, opened with the keyboard', async ({ page }) => {
     await open(page);
-    const check = page.getByText('Conferir o arquivo');
+    const check = page.getByText('Conferir o arquivo do Android');
     const code = page.getByText(app.android.sha256);
     await expect(code).toBeHidden();
     await check.focus();
@@ -236,11 +315,12 @@ test.describe('the Android app', () => {
       });
       window.dispatchEvent(event);
     });
+    await page.getByText('Prefere não baixar?').click();
     await page.getByRole('button', { name: 'Criar um atalho' }).click();
     await expect(page.locator('.here').getByRole('status')).toContainText(
       'Pronto. O UniOver já está na sua tela inicial.',
     );
-    await expect(page.getByRole('link', { name: 'Baixar o app' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Baixar o app para Android' })).toBeVisible();
     await settle(page);
     await expectNoA11yViolations(page);
   });

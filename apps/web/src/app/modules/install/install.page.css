@@ -5,139 +5,89 @@
 
 main {
   display: grid;
-  gap: clamp(40px, 7vw, 72px);
-  max-width: 72rem;
+  gap: var(--space-6);
+  max-width: 30rem;
   margin: 0 auto;
-  padding: calc(var(--module-top) + var(--space-6)) var(--module-right)
+  padding: calc(var(--module-top) + var(--space-8)) var(--module-right)
     calc(var(--space-8) + var(--safe-bottom)) var(--module-left);
 }
 
 /* The bar already keeps the distance from the top of the screen. */
 .under-bar {
-  padding-top: var(--space-4);
+  padding-top: var(--space-5);
 }
 
-header {
+.here,
+.next,
+li[data-system] {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  width: 100%;
   text-align: center;
 }
 
-h1,
-h2 {
+h1 {
   margin: 0;
-  font-size: clamp(2.25rem, 9.5vw, 4rem);
+  font-size: clamp(2rem, 9vw, 2.75rem);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.04;
-  text-wrap: balance;
 }
 
 h2 {
-  font-size: clamp(1.6rem, 6vw, 2.4rem);
-  text-align: center;
-}
-
-h3 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
   margin: 0;
   font-size: var(--fs-title);
-  font-weight: 800;
 }
 
 p {
   margin: 0;
   color: var(--a-ink2);
-  text-wrap: pretty;
-}
-
-.intro {
-  max-width: 26rem;
-  margin: var(--space-3) auto 0;
-  font-size: 1.1rem;
-}
-
-.group,
-.group > ul {
-  display: grid;
-  gap: var(--space-5);
-}
-
-.group > ul > li {
-  display: grid;
-  align-content: start;
-  gap: var(--space-4);
-  padding: var(--space-5);
-}
-
-/* The system in use: the surface of the first card of the app, and taller buttons. */
-.group > .ui-plain > .here {
-  border-radius: var(--radius-xl);
-  background: var(--a-hero-light), var(--a-hero);
-  box-shadow: var(--shadow-2);
-}
-
-.here .ui-btn {
-  min-height: 52px;
-  border-radius: var(--radius-pill);
-}
-
-.app {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  color: var(--a-ink);
-  font-size: var(--fs-title);
-  font-weight: 800;
-}
-
-.app svg {
-  width: 56px;
-  fill: var(--a-accent);
-}
-
-.app circle {
-  fill: var(--a-on-accent);
-}
-
-.app path {
-  fill: none;
-  stroke: var(--a-on-accent);
-  stroke-linecap: round;
 }
 
 .note {
   font-size: var(--fs-small);
 }
 
-.done {
+.mark {
+  width: 104px;
+  fill: var(--a-accent);
+}
+
+.mark circle {
+  fill: var(--a-on-accent);
+}
+
+.mark path {
+  fill: none;
+  stroke: var(--a-on-accent);
+  stroke-linecap: round;
+  transform-origin: center;
+}
+
+.here > .ui-btn {
+  width: min(100%, 22rem);
+  min-height: 56px;
+  border-radius: var(--radius-pill);
+}
+
+h2,
+.done,
+.steps li {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   color: var(--a-ink);
-  font-size: var(--fs-title);
   font-weight: 700;
+  text-align: start;
 }
 
 /* Takes no room, but stays a live region: a status that was not there before is not read out. */
-.done:empty {
+.here > :empty {
   position: absolute;
 }
 
-h3 svg,
-.steps svg,
-.done svg,
-.turn {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2;
-}
-
-h3 svg,
-.steps svg,
-.done svg {
+.icon {
   flex: none;
   box-sizing: border-box;
   width: 44px;
@@ -145,89 +95,118 @@ h3 svg,
   border-radius: var(--radius-sm);
   background: var(--a-tile);
   color: var(--a-accent-ink);
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
 }
 
-.done svg {
-  border-radius: 50%;
-  background: var(--a-accent);
-  color: var(--a-on-accent);
-}
-
-.steps,
-.ways {
+.steps {
   display: grid;
-  gap: var(--space-2);
-  counter-reset: step;
-}
-
-.steps li,
-.ways li {
-  display: flex;
-  align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-lg);
-  background: var(--a-surface);
-  font-weight: 650;
-  counter-increment: step;
+  width: 100%;
 }
 
-.steps li::before {
-  content: counter(step);
-  order: 1;
-  margin-inline: auto var(--space-2);
-  color: var(--a-ink3);
-  font-weight: 800;
+.more {
+  overflow: hidden;
 }
 
-.ways li {
-  min-height: var(--key);
-  padding-inline: var(--space-4);
+details + details,
+li + [data-system] {
+  border-top: 1px solid var(--a-line);
+}
+
+details > :not(summary) {
+  margin: 0 var(--space-4) var(--space-4);
 }
 
 summary {
-  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--key);
+  padding: 0 var(--space-4);
   font-weight: 650;
-  line-height: var(--tap);
   cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: solid var(--a-ink3);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
 }
 
 summary:focus-visible {
   outline: 2px solid var(--a-accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-xs);
+  outline-offset: -4px;
+}
+
+li[data-system] {
+  justify-items: start;
+  padding-block: var(--space-4);
+  text-align: start;
 }
 
 code {
   display: block;
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-xs);
-  background: var(--a-surface-2);
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
-.updates {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-3);
-  text-align: center;
+@media (prefers-reduced-motion: no-preference) {
+  .mark,
+  .here > .ui-btn,
+  .next > *,
+  [open] > :not(summary) {
+    animation: enter var(--dur-slow) var(--ease-out) backwards;
+  }
+
+  .mark path {
+    animation: wave var(--dur-slow) var(--ease-out) var(--dur-base) backwards;
+  }
+
+  /* The drawings move once, one after the other: the eye goes through the steps in order. */
+  .next .icon {
+    animation: nudge calc(var(--dur-slow) * 2) var(--ease-out) var(--dur-slow);
+  }
+
+  .next li + li .icon {
+    animation-delay: calc(var(--dur-slow) * 3);
+  }
+
+  .next li + li + li .icon {
+    animation-delay: calc(var(--dur-slow) * 5);
+  }
 }
 
-.updates p {
-  max-width: 30rem;
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--shift-2));
+  }
 }
 
-.turn {
-  width: 64px;
-  color: var(--a-accent);
+@keyframes wave {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
 }
 
-@media (min-width: 900px) {
-  .group > ul {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
+@keyframes nudge {
+  40% {
+    transform: translateY(calc(var(--shift-1) * -1));
   }
 }
