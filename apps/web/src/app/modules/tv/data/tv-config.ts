@@ -11,6 +11,10 @@ export interface TvConfig {
    * enquanto o servidor acorda (partida a frio), que sozinho levaria a leitura além disso.
    */
   readonly readTimeoutMs: number;
+  /** Quanto "TV ligando" pode durar sem outra notícia antes de virar "sem resposta"; o relógio também para com o servidor. */
+  readonly wakingTimeoutMs: number;
+  /** Quanto o "Tentar de Novo" espera a resposta antes de poder ser tocado outra vez. */
+  readonly retryMaxMs: number;
   /** Até que idade o último estado recebido ainda vale ao voltar ao controle; mais velho que isto, ele é esquecido. */
   readonly stateFreshMs: number;
   /** Tempo que a sessão com a TV espera sem comandos antes de dormir (só para o aviso na tela). */
@@ -59,6 +63,8 @@ export const TV_CONFIG = new InjectionToken<TvConfig>('TV_CONFIG', {
   factory: () => ({
     skeletonDelayMs: 200,
     readTimeoutMs: 8_000,
+    wakingTimeoutMs: 60_000,
+    retryMaxMs: 25_000,
     stateFreshMs: 60_000,
     hibernateMinutes: 5,
     wakeIntervalMs: 120_000,

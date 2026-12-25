@@ -9,9 +9,10 @@ import { TvStore } from './tv-store';
 @Injectable({ providedIn: 'root' })
 export class TvRetry {
   private readonly store = inject(TvStore);
-  private readonly spinMs = inject(TV_CONFIG).retrySpinMs;
+  private readonly config = inject(TV_CONFIG);
   private readonly _retrying = signal(false);
   private readonly _spinning = signal(false);
+  private runs = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   /** Um pedido em andamento. */
@@ -26,11 +27,18 @@ export class TvRetry {
   async run(): Promise<void> {
     if (this._retrying()) return;
     this._retrying.set(true);
+    const run = ++this.runs;
+    const end = () => {
+      if (run === this.runs) this._retrying.set(false);
+    };
+    // Sem resposta no prazo o botão volta; o que chegar depois ainda vale.
+    const limit = setTimeout(end, this.config.retryMaxMs);
     try {
       await this.store.refresh();
       await this.store.wake();
     } finally {
-      this._retrying.set(false);
+      clearTimeout(limit);
+      end();
     }
   }
 
@@ -39,7 +47,7 @@ export class TvRetry {
     if (this._spinning()) return;
     this._spinning.set(true);
     // Sem anel na tela, ou com menos movimento, não há fim de animação: o tempo fecha a volta.
-    this.timer = setTimeout(() => this.spinEnded(), this.spinMs + SPIN_GRACE_MS);
+    this.timer = setTimeout(() => this.spinEnded(), this.config.retrySpinMs + SPIN_GRACE_MS);
     void this.run();
   }
 

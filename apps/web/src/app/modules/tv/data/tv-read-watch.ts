@@ -38,6 +38,13 @@ export class ReadWatch {
     this.armTimeout();
   }
 
+  /** Chegou só a primeira parte do que se espera: o teto recomeça, sem o esqueleto piscar. */
+  extend(): void {
+    if (!this.pending) return;
+    clearTimeout(this.timeoutTimer);
+    this.armTimeout();
+  }
+
   /** A leitura chegou: nada mais a esperar, nem esqueleto, nem erro. */
   done(): void {
     this.stop();
