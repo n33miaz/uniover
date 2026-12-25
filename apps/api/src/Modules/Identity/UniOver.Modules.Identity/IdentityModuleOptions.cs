@@ -90,6 +90,9 @@ public sealed class IdentityModuleOptions
     /// <summary>Limits of the households (<c>Modules:Identity:Households</c>).</summary>
     public Features.Households.HouseholdOptions Households { get; set; } = new();
 
+    /// <summary>How the time of use is counted and enforced (<c>Modules:Identity:Usage</c>).</summary>
+    public Features.UsageTime.UsageTimeOptions Usage { get; set; } = new();
+
     public TimeSpan AccessLifetime => TimeSpan.FromMinutes(AccessMinutes);
 
     public TimeSpan StreamTicketLifetime => TimeSpan.FromSeconds(StreamTicketSeconds);
@@ -134,5 +137,6 @@ public sealed class IdentityModuleOptions
         && o.QrRecentLoginMinutes is >= 0 and <= 60
         && o.QrMaxPending >= 1
         && o.Capacity.IsValid()
-        && o.Households.IsValid();
+        && o.Households.IsValid()
+        && o.Usage.IsValid();
 }

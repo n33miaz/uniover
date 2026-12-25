@@ -33,7 +33,7 @@ internal sealed class RequestStepUpHandler(IdentityDbContext db, WebAuthn webAut
             return new RequestStepUpResult(RequestStepUpStatus.Unauthenticated);
         }
 
-        if (!StepUpActions.CanConfirmWithPasskey(user.Role, action))
+        if (!StepUpActions.CanConfirmWithPasskey(user.Role, action, user.IsPeopleManager))
         {
             return new RequestStepUpResult(RequestStepUpStatus.ActionNotAllowed);
         }

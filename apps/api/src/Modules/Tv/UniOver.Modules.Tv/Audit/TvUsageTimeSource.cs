@@ -1,0 +1,92 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Tv.Domain;
+using UniOver.Modules.Tv.Persistence;
+using UniOver.SharedKernel.Usage;
+
+namespace UniOver.Modules.Tv.Audit;
+
+/// <summary>
+/// When a person used the TV, from the same lines of <c>command_audit</c> that <see cref="TvUsageSource"/> counts. The commands of the
+/// cloud come joined by minute. The direct channel writes only its opening and, at the end, the sum of what it carried: it becomes one
+/// stretch with that sum, and an open channel that has not reported yet is worth nothing. The scheduled power off is not use.
+/// </summary>
+internal sealed partial class TvUsageTimeSource(TvDbContext db) : IUsageTimeSource
+{
+    private const string DirectPrefix = "via=direct ";
+    private const string DirectOpened = "via=direct opened";
+    private const string Scheduled = "scheduled";
+
+    /// <summary>How long before the period the opening of a channel is still looked for.</summary>
+    private static readonly TimeSpan OpeningLookback = TimeSpan.FromDays(1);
+
+    public string ModulePermission => AccessPermissions.TvModule;
+
+    private sealed record Minute(Guid TvId, DateTimeOffset First, DateTimeOffset Last, int Actions);
+
+    private sealed record DirectLine(Guid TvId, string? Detail, DateTimeOffset At);
+
+    public async Task<IReadOnlyList<UsageStretch>> ReadAsync(
+        Guid userId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
+    {
+        var commands = TvUsageSource.Commands;
+        var minutes = await db.Database.SqlQuery<Minute>(
+            $"""
+            SELECT tv_id, min(occurred_at) AS first, max(occurred_at) AS last, count(*)::int AS actions
+            FROM tv.command_audit
+            WHERE user_id = {userId} AND occurred_at >= {since} AND occurred_at < {until} AND command = ANY({commands})
+              AND (detail IS NULL OR (detail NOT LIKE {DirectPrefix + "%"} AND NOT (command = {TvCommandNames.PowerOff} AND detail = {Scheduled})))
+            GROUP BY tv_id, date_trunc('minute', occurred_at)
+            """).ToListAsync(cancellationToken);
+
+        var lookback = since - OpeningLookback;
+        var direct = await db.CommandAudit.AsNoTracking()
+            .Where(r => r.UserId == userId && r.OccurredAt >= lookback && r.OccurredAt < until
+                && commands.Contains(r.Command) && r.Detail != null && r.Detail.StartsWith(DirectPrefix))
+            .OrderBy(r => r.OccurredAt)
+            .Select(r => new DirectLine(r.TvId, r.Detail, r.OccurredAt))
+            .ToListAsync(cancellationToken);
+
+        var stretches = minutes
+            .Select(m => (m.TvId, From: m.First, To: m.Last, m.Actions))
+            .Concat(Channels(direct).Where(c => c.To >= since))
+            .ToList();
+        var ids = stretches.Select(s => s.TvId).Distinct().ToArray();
+        var names = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id))
+            .ToDictionaryAsync(t => t.Id, t => t.Name, cancellationToken);
+
+        return [.. stretches.Select(s => new UsageStretch(userId, s.From, s.To, s.Actions, names.GetValueOrDefault(s.TvId)))];
+    }
+
+    /// <summary>Joins each closing (one line for the keys and another for the texts, at the same instant) with the opening before it.</summary>
+    private static IEnumerable<(Guid TvId, DateTimeOffset From, DateTimeOffset To, int Actions)> Channels(IEnumerable<DirectLine> lines)
+    {
+        foreach (var tv in lines.GroupBy(l => l.TvId))
+        {
+            var open = new Queue<DateTimeOffset>();
+            foreach (var instant in tv.GroupBy(l => l.At).OrderBy(g => g.Key))
+            {
+                var actions = instant.Sum(l => CountOf(l.Detail));
+                if (actions > 0)
+                {
+                    yield return (tv.Key, open.TryDequeue(out var from) ? from : instant.Key, instant.Key, actions);
+                }
+
+                foreach (var _ in instant.Where(l => l.Detail == DirectOpened))
+                {
+                    open.Enqueue(instant.Key);
+                }
+            }
+        }
+    }
+
+    private static int CountOf(string? detail) =>
+        detail is not null && CountPattern().Match(detail) is { Success: true } match
+            ? int.Parse(match.Groups[1].ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture)
+            : 0;
+
+    [GeneratedRegex("\\Avia=direct count=([0-9]{1,9}) ", RegexOptions.CultureInvariant)]
+    private static partial Regex CountPattern();
+}

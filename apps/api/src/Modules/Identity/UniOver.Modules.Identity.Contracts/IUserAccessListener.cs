@@ -15,7 +15,10 @@ public enum UserAccessChangeKind
     /// <summary>A conta foi pausada ou revogada: nada dela vale mais.</summary>
     AccountDisabled = 2,
 
-    /// <summary>Uma permissão de módulo foi retirada (<c>Module</c>, ex.: <c>module:pc</c>).</summary>
+    /// <summary>
+    /// Uma permissão de módulo foi retirada (<c>Module</c>, ex.: <c>module:pc</c>), or the limits of use closed the module for now: either
+    /// way, nothing the person has open in it goes on.
+    /// </summary>
     ModuleRemoved = 3,
 
     /// <summary>Uma permissão que não é de módulo foi retirada (<c>Permission</c>, ex.: <c>tv:control</c>): o canal direto da TV a exige.</summary>

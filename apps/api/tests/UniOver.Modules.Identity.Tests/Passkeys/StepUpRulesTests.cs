@@ -93,14 +93,31 @@ public sealed class StepUpRulesTests
     }
 
     [Theory]
+    [InlineData("identity.guest-invite")]
+    [InlineData("identity.permissions-change")]
+    public async Task TheActionsOfWhoManagesPeople_AreOpenOnlyToTheOwnerAndToThem(string action)
+    {
+        StepUpActions.CanConfirmWithPasskey(AccountRoles.Guest, action).Should().BeFalse();
+        StepUpActions.CanConfirmWithPasskey(AccountRoles.Guest, action, managesPeople: true).Should().BeTrue();
+        StepUpActions.CanConfirmWithPasskey(AccountRoles.Guest, "identity.people-manager-change", managesPeople: true).Should().BeFalse();
+        StepUpActions.CanConfirmWithPasskey(AccountRoles.Guest, "identity.system-settings-change", managesPeople: true).Should().BeFalse();
+        StepUpActions.CanConfirmWithPasskey("outro", action, managesPeople: true).Should().BeFalse();
+
+        var policy = await new StepUpPolicyProvider(Options.Create(new AuthorizationOptions())).GetPolicyAsync(StepUp.Policy(action));
+
+        policy!.Requirements.OfType<PeopleManagerRequirement>().Should().ContainSingle();
+        policy.Requirements.OfType<ActiveAccountRequirement>().Should().ContainSingle();
+        policy.Requirements.OfType<StepUpRequirement>().Should().ContainSingle().Which.Action.Should().Be(action);
+    }
+
+    [Theory]
     [InlineData("devices.pc-unlock", true)]
     [InlineData("devices.pc-files", true)]
     [InlineData("identity.passkey-remove", true)]
     [InlineData("identity.qr-login-approve", true)]
-    [InlineData("identity.guest-invite", false)]
     [InlineData("identity.household-invite", false)]
     [InlineData("identity.household-manage", false)]
-    [InlineData("identity.permissions-change", false)]
+    [InlineData("identity.people-manager-change", false)]
     [InlineData("identity.system-settings-change", false)]
     [InlineData("identity.password-change", false)]
     [InlineData("identity.factor-manage", false)]

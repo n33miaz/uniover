@@ -15,6 +15,9 @@ public static class StepUpActions
 
     /// <summary>Mudar as permissões de um convidado: concede (ou amplia) acesso, então pede a passkey.</summary>
     public const string PermissionsChange = "identity.permissions-change";
+
+    /// <summary>Make an account an administrator of people, or take it back. Only the owner.</summary>
+    public const string PeopleManagerChange = "identity.people-manager-change";
     public const string SystemSettingsChange = "identity.system-settings-change";
 
     /// <summary>Confirmar, no celular, a entrada de um computador pelo QR: dá uma sessão inteira a quem estiver na tela, então pede a passkey.</summary>
@@ -34,14 +37,18 @@ public static class StepUpActions
     /// <summary>Do Devices (ADR 0041): agir na tela de bloqueio de um PC. Aqui só porque é de uso único.</summary>
     public const string PcUnlock = "devices.pc-unlock";
 
+    /// <summary>The actions an administrator of people confirms too, with their own passkey.</summary>
+    public static bool IsForPeopleManager(string? action) => action is GuestInvite or PermissionsChange;
+
     /// <summary>Ações em que cada confirmação libera um pedido só: a política a gasta ao conferir.</summary>
     public static bool IsSingleUse(string action) => action == PcUnlock;
 
     /// <summary>O administrador confirma qualquer ação com a passkey; as outras contas, só as de <see cref="GuestPasskeyActions"/>.</summary>
-    public static bool CanConfirmWithPasskey(string? role, string? action) => role switch
+    /// <param name="managesPeople">Whether the account is an administrator of people, who also confirms <see cref="IsForPeopleManager"/>.</param>
+    public static bool CanConfirmWithPasskey(string? role, string? action, bool managesPeople = false) => role switch
     {
         AccountRoles.Owner => true,
-        AccountRoles.Guest => GuestPasskeyActions.IsAllowed(action),
+        AccountRoles.Guest => GuestPasskeyActions.IsAllowed(action) || (managesPeople && IsForPeopleManager(action)),
         _ => false,
     };
 }

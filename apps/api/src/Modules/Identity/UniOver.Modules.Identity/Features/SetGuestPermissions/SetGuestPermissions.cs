@@ -32,6 +32,12 @@ internal enum SetGuestPermissionsStatus
 
     /// <summary>A lista fica fora das regras mesmo depois de olhar o que está gravado (ver <see cref="PermissionRules.ValidateEdit"/>).</summary>
     Invalid,
+
+    /// <summary>The account is not for who asks (see <see cref="PersonAccess.Protected"/>).</summary>
+    Protected,
+
+    /// <summary>The list gives a permission that who asks does not have.</summary>
+    NotHeld,
 }
 
 internal sealed record SetGuestPermissionsResult(
@@ -64,12 +70,13 @@ internal sealed class SetGuestPermissionsHandler(
             .FromSqlInterpolated($"SELECT * FROM identity.users WHERE id = {guestId} AND role = {AccountRoles.Guest} FOR UPDATE")
             .AsNoTracking()
             .SingleOrDefaultAsync(cancellationToken);
-        if (account is null)
+        if (await PeopleAuthority.CheckAsync(db, ownerId, account, cancellationToken) is var reach && reach != PersonAccess.Allowed)
         {
-            return new SetGuestPermissionsResult(SetGuestPermissionsStatus.NotFound);
+            return new SetGuestPermissionsResult(
+                reach == PersonAccess.Protected ? SetGuestPermissionsStatus.Protected : SetGuestPermissionsStatus.NotFound);
         }
 
-        if (account.DisabledAt is not null)
+        if (account!.DisabledAt is not null)
         {
             return new SetGuestPermissionsResult(SetGuestPermissionsStatus.Revoked);
         }
@@ -84,6 +91,12 @@ internal sealed class SetGuestPermissionsHandler(
         var wanted = checkedPermissions.Permissions.ToHashSet(StringComparer.Ordinal);
         var removed = current.Where(g => !wanted.Contains(g.Permission)).ToList();
         var added = wanted.Where(p => current.All(g => g.Permission != p)).ToList();
+
+        // What the person already had may stay, whoever gave it; only what enters now has to be of who gives it.
+        if (added.Count > 0 && !await PeopleAuthority.MayGiveAsync(db, ownerId, added, cancellationToken))
+        {
+            return new SetGuestPermissionsResult(SetGuestPermissionsStatus.NotHeld);
+        }
 
         if (removed.Count > 0 || added.Count > 0)
         {
@@ -136,7 +149,8 @@ internal sealed class SetGuestPermissionsHandler(
         }
 
         var summary = new GuestSummary(
-            account.Id, account.DisplayName, account.Email, account.CreatedAt, account.DisabledAt, account.PausedAt, PermissionRules.Effective(wanted));
+            account.Id, account.DisplayName, account.Email, account.CreatedAt, account.DisabledAt, account.PausedAt, PermissionRules.Effective(wanted),
+            account.IsPeopleManager);
         return new SetGuestPermissionsResult(SetGuestPermissionsStatus.Updated, summary);
     }
 
@@ -150,7 +164,7 @@ internal sealed class SetGuestPermissionsHandler(
 
 internal static class SetGuestPermissionsEndpoint
 {
-    /// <summary>Só o dono, com a confirmação da passkey: mudar permissões concede ou amplia acesso.</summary>
+    /// <summary>O dono ou quem administra pessoas, com a confirmação da passkey: mudar permissões concede ou amplia acesso.</summary>
     public static void MapSetGuestPermissions(this IEndpointRouteBuilder group) =>
         group.MapPut("/guests/{id:guid}/permissions", HandleAsync)
             .RequireAuthorization(StepUp.Policy(StepUpActions.PermissionsChange))
@@ -190,6 +204,8 @@ internal static class SetGuestPermissionsEndpoint
         {
             SetGuestPermissionsStatus.Updated => TypedResults.Ok(result.Guest),
             SetGuestPermissionsStatus.Revoked => IdentityProblems.GuestRevoked(),
+            SetGuestPermissionsStatus.Protected => IdentityProblems.PersonProtected(),
+            SetGuestPermissionsStatus.NotHeld => IdentityProblems.PermissionNotHeld(),
             SetGuestPermissionsStatus.Conflict => IdentityProblems.PermissionsConflict(),
             SetGuestPermissionsStatus.Invalid => IdentityProblems.InvalidPermissions(result.Errors ?? []),
             _ => TypedResults.NotFound(),

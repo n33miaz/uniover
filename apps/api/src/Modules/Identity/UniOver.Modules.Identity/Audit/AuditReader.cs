@@ -75,8 +75,9 @@ internal sealed class AuditReader(IEnumerable<IAuditSource> sources, IdentityDbC
     /// <summary>Os nomes de fonte aceitos no filtro <c>module</c>.</summary>
     public IReadOnlyList<string> KnownModules => [.. sources.Select(s => s.Info.Module).Order(StringComparer.Ordinal)];
 
+    /// <param name="hideOrigin">Leaves out the address of the network and the browser: only the owner reads them.</param>
     public async Task<AuditPage> ReadPageAsync(
-        AuditFilter filter, int limit, AuditCursor? after, CancellationToken cancellationToken)
+        AuditFilter filter, int limit, AuditCursor? after, bool hideOrigin, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(filter);
 
@@ -95,7 +96,7 @@ internal sealed class AuditReader(IEnumerable<IAuditSource> sources, IdentityDbC
         var page = hasMore ? merged.GetRange(0, limit) : merged;
 
         var names = await NamesAsync(page, cancellationToken);
-        var items = page.Select(r => ToItem(r, names)).ToList();
+        var items = page.Select(r => ToItem(hideOrigin ? r with { Ip = null, UserAgent = null } : r, names)).ToList();
         return new AuditPage(items, hasMore ? AuditCursor.Of(page[^1]).Encode() : null);
     }
 

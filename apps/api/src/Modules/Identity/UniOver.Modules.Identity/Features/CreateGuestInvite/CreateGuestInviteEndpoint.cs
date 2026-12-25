@@ -9,7 +9,7 @@ namespace UniOver.Modules.Identity.Features.CreateGuestInvite;
 
 internal static class CreateGuestInviteEndpoint
 {
-    /// <summary>Só o dono, com a confirmação da passkey: o link concede acesso a quem o receber.</summary>
+    /// <summary>O dono ou quem administra pessoas, com a confirmação da passkey: o link concede acesso a quem o receber.</summary>
     public static void MapCreateGuestInvite(this IEndpointRouteBuilder group) =>
         group.MapPost("/guest-invites", HandleAsync)
             .RequireAuthorization(StepUp.Policy(StepUpActions.GuestInvite))
@@ -66,6 +66,7 @@ internal static class CreateGuestInviteEndpoint
         return result.Status switch
         {
             CreateGuestInviteStatus.Created => TypedResults.Ok(result.Invite),
+            CreateGuestInviteStatus.PermissionNotHeld => IdentityProblems.PermissionNotHeld(),
             CreateGuestInviteStatus.TvUnavailable => IdentityProblems.InviteTvUnavailable(),
             _ => IdentityProblems.TooManyInvites(),
         };

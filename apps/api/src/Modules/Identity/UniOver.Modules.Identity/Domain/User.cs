@@ -63,6 +63,17 @@ public sealed class User
     /// </summary>
     public bool PredatesModuleInvites { get; private set; }
 
+    /// <summary>
+    /// Since when this guest account manages the other people (ADR 0050); null = it does not. Not a role and not a permission of the
+    /// catalog: only the owner gives it, one account at a time, and no invite carries it.
+    /// </summary>
+    public DateTimeOffset? PeopleManagerSince { get; private set; }
+
+    public bool IsPeopleManager => PeopleManagerSince is not null && Role == AccountRoles.Guest;
+
+    /// <summary>The IANA time zone in which the days and the hours of the limits of use are counted; null = the default of the installation.</summary>
+    public string? TimeZone { get; private set; }
+
     public static User Create(string email, string displayName, string passwordHash, DateTimeOffset now) =>
         Build(email, displayName, passwordHash, now, AccountRoles.Owner);
 
@@ -97,7 +108,23 @@ public sealed class User
         }
 
         DisabledAt ??= now;
+        PeopleManagerSince = null;
     }
+
+    /// <summary>Makes the account an administrator of people. Only a guest whose access is not blocked.</summary>
+    public void MakePeopleManager(DateTimeOffset now)
+    {
+        if (Role != AccountRoles.Guest || IsBlocked)
+        {
+            throw new InvalidOperationException("Only an active guest account can manage people.");
+        }
+
+        PeopleManagerSince ??= now;
+    }
+
+    public void RemovePeopleManager() => PeopleManagerSince = null;
+
+    public void SetTimeZone(string? timeZone) => TimeZone = timeZone;
 
     /// <summary>Pausa o acesso, sem apagar nada. Só convidado, e conta já revogada não se pausa.</summary>
     public void Pause(DateTimeOffset now)

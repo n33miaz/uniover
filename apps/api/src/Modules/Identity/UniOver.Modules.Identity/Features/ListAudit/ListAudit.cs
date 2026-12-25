@@ -143,27 +143,30 @@ internal static class AuditEndpoints
 {
     public static void MapListAudit(this IEndpointRouteBuilder group)
     {
-        // Só o administrador lê a trilha (IP e aparelho de terceiros); ler não pede passkey. O convidado, mesmo com todas
-        // as permissões de módulo, recebe 403: a política é a do dono e nenhuma permissão do catálogo a concede.
+        // Só o dono lê a trilha inteira (IP e aparelho de terceiros); ler não pede passkey. O convidado, mesmo com todas as
+        // permissões de módulo, recebe 403: nenhuma permissão do catálogo a concede. Quem administra pessoas lê a de uma pessoa por
+        // vez, só das que administra, e sem o IP nem o navegador.
         group.MapGet("/audit", ListAsync)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .Produces<AuditPage>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("/audit/sources", Sources)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .Produces<AuditSourcesResponse>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
         group.MapGet("/audit/export", ExportAsync)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .Produces(StatusCodes.Status200OK, contentType: "text/csv")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     /// <param name="module">Repetível: <c>?module=tv&amp;module=devices</c>.</param>
@@ -171,7 +174,10 @@ internal static class AuditEndpoints
     /// <param name="person">Id da conta: o que ela fez e o que foi feito sobre ela.</param>
     /// <param name="cursor"><c>nextCursor</c> da página anterior.</param>
     private static async Task<IResult> ListAsync(
+        HttpContext http,
+        ICurrentUser current,
         AuditReader reader,
+        IdentityDbContext db,
         CancellationToken cancellationToken,
         [FromQuery] string? from = null,
         [FromQuery] string? to = null,
@@ -197,7 +203,32 @@ internal static class AuditEndpoints
             return ProblemDetailsExtensions.ValidationProblem(errors);
         }
 
-        return TypedResults.Ok(await reader.ReadPageAsync(filter, take, after, cancellationToken));
+        var isOwner = AccountRoles.Of(http.User) == AccountRoles.Owner;
+        return !isOwner && await RefusalAsync(db, current, filter, cancellationToken) is { } refused
+            ? refused
+            : TypedResults.Ok(await reader.ReadPageAsync(filter, take, after, hideOrigin: !isOwner, cancellationToken));
+    }
+
+    /// <summary>What keeps an administrator of people from this read: the trail of everyone, or of someone they do not manage.</summary>
+    private static async Task<IResult?> RefusalAsync(
+        IdentityDbContext db, ICurrentUser current, AuditFilter filter, CancellationToken cancellationToken)
+    {
+        if (current.UserId is not { } userId)
+        {
+            return IdentityProblems.Unauthenticated();
+        }
+
+        if (filter.PersonId is not { } person)
+        {
+            return ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]> { ["person"] = ["Escolha a pessoa."] });
+        }
+
+        return await PeopleAuthority.CheckAsync(db, userId, person, cancellationToken) switch
+        {
+            PersonAccess.Allowed => null,
+            PersonAccess.Protected => IdentityProblems.PersonProtected(),
+            _ => TypedResults.NotFound(),
+        };
     }
 
     private static Ok<AuditSourcesResponse> Sources(AuditReader reader) => TypedResults.Ok(reader.DescribeSources());
@@ -233,7 +264,13 @@ internal static class AuditEndpoints
             return ProblemDetailsExtensions.ValidationProblem(errors);
         }
 
-        var page = await reader.ReadPageAsync(filter, AuditReader.ExportMaxRows, null, cancellationToken);
+        var isOwner = AccountRoles.Of(http.User) == AccountRoles.Owner;
+        if (!isOwner && await RefusalAsync(db, current, filter, cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+
+        var page = await reader.ReadPageAsync(filter, AuditReader.ExportMaxRows, null, hideOrigin: !isOwner, cancellationToken);
 
         // O registro da exportação vai DEPOIS da consulta: a própria linha nova não entra no arquivo que ela descreve.
         audit.Add(

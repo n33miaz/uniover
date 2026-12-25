@@ -22,7 +22,7 @@ internal static class IdentityAuditNormalizer
         [AuditEvents.LoginFailed, AuditEvents.StepUpFailed, AuditEvents.PasswordChangeFailed, AuditEvents.TotpChangeFailed];
 
     /// <summary>Eventos em que o sistema recusou por regra (conta bloqueada, refresh reutilizado).</summary>
-    public static IReadOnlyList<string> DeniedEvents { get; } = [AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected];
+    public static IReadOnlyList<string> DeniedEvents { get; } = [AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.UsageTimeClosed];
 
     /// <summary>
     /// Eventos cujo detalhe começa pelo id da conta sobre a qual alguém agiu (formato <c>N</c>, 32 hexadecimais): o
@@ -30,7 +30,8 @@ internal static class IdentityAuditNormalizer
     /// aí o ator é nulo, e as linhas ANTIGAS, gravadas com a conta como autora, não têm o id no detalhe e seguem como estão).
     /// </summary>
     public static IReadOnlyList<string> TargetAccountEvents { get; } =
-        [AuditEvents.GuestRevoked, AuditEvents.GuestPaused, AuditEvents.GuestResumed, AuditEvents.SessionRevoked, AuditEvents.PermissionsChanged, AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.HouseholdMemberRemoved, AuditEvents.HouseholdOwnerTransferred];
+        [AuditEvents.GuestRevoked, AuditEvents.GuestPaused, AuditEvents.GuestResumed, AuditEvents.SessionRevoked, AuditEvents.PermissionsChanged, AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.HouseholdMemberRemoved, AuditEvents.HouseholdOwnerTransferred,
+            AuditEvents.PeopleManagerGranted, AuditEvents.PeopleManagerRemoved, AuditEvents.UsageLimitsChanged, AuditEvents.UsageExtraGiven];
 
     public static AuditOutcome OutcomeOf(string eventName) =>
         FailureEvents.Contains(eventName) ? AuditOutcome.Failure
@@ -51,6 +52,7 @@ internal static class IdentityAuditNormalizer
             case AuditEvents.HouseholdInviteCreated:
             case AuditEvents.HouseholdInviteRevoked:
             case AuditEvents.HouseholdInviteAccepted:
+            case AuditEvents.UsageTimeClosed:
                 // id|perm1,perm2: o id do convite é o alvo; a lista de permissões (ou o id da família), o detalhe.
                 (target, detail) = SplitFirst(entry.Detail);
                 break;
@@ -78,6 +80,8 @@ internal static class IdentityAuditNormalizer
             case AuditEvents.GuestRevoked:
             case AuditEvents.GuestPaused:
             case AuditEvents.GuestResumed:
+            case AuditEvents.PeopleManagerGranted:
+            case AuditEvents.PeopleManagerRemoved:
                 if (TryAccount(entry.Detail, out var revoked))
                 {
                     targetUser = revoked;
@@ -87,6 +91,8 @@ internal static class IdentityAuditNormalizer
                 break;
 
             case AuditEvents.PermissionsChanged:
+            case AuditEvents.UsageLimitsChanged:
+            case AuditEvents.UsageExtraGiven:
                 // id|+entrou,entrou|-saiu: a conta é o alvo e o que entrou e saiu, o detalhe.
                 var (account, changes) = SplitFirst(entry.Detail);
                 if (TryAccount(account, out var changed))

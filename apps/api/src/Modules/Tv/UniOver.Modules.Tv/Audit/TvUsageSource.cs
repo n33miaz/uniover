@@ -13,7 +13,7 @@ internal sealed class TvUsageSource(TvDbContext db) : IPersonUsageSource
 {
     public const string UsageKey = UsageKeys.TvCommands;
 
-    private static readonly string[] Commands =
+    internal static readonly string[] Commands =
     [
         TvCommandNames.Key,
         TvCommandNames.Text,

@@ -25,6 +25,7 @@ using UniOver.Modules.Identity.Features.ListAudit;
 using UniOver.Modules.Identity.Features.ListGuestInvites;
 using UniOver.Modules.Identity.Features.ListGuests;
 using UniOver.Modules.Identity.Features.Households;
+using UniOver.Modules.Identity.Features.PeopleManager;
 using UniOver.Modules.Identity.Features.PeopleUsage;
 using UniOver.Modules.Identity.Features.PasswordRecovery;
 using UniOver.Modules.Identity.Features.InstallHint;
@@ -45,6 +46,7 @@ using UniOver.Modules.Identity.Features.SetGuestPermissions;
 using UniOver.Modules.Identity.Features.StreamTicket;
 using UniOver.Modules.Identity.Features.SystemSettings;
 using UniOver.Modules.Identity.Features.UpdateProfile;
+using UniOver.Modules.Identity.Features.UsageTime;
 using UniOver.Modules.Identity.Features.Totp;
 using UniOver.Modules.Identity.Persistence;
 using UniOver.Modules.Identity.Security;
@@ -164,6 +166,15 @@ public static class IdentityModule
         services.AddScoped<RevokeGuestHandler>();
         services.AddScoped<PauseGuestHandler>();
         services.AddScoped<SetGuestPermissionsHandler>();
+        services.AddScoped<PeopleManagerChangeHandler>();
+        services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PeopleManagerHandler>();
+
+        // The time of use: the gate answers wherever a permission is checked, and the worker ends what is open when a module closes.
+        services.AddScoped<UsageTimeReader>();
+        services.AddScoped<UsageLimitsHandler>();
+        services.AddScoped<MyUsageHandler>();
+        services.AddSingleton<UsageGate>();
+        services.AddHostedService<UsageLimitWorker>();
         services.AddScoped<UpdateProfileHandler>();
         services.AddScoped<SessionHandler>();
         services.AddScoped<PreferencesHandler>();
@@ -186,7 +197,8 @@ public static class IdentityModule
                 policy => policy.RequireAccountRole(AccountRoles.Owner, AccountRoles.Guest))
             .AddPolicy(
                 IdentityAuth.ActiveAccountSessionPolicy,
-                policy => policy.RequireAccountRole(AccountRoles.Owner, AccountRoles.Guest).RequireActiveAccount());
+                policy => policy.RequireAccountRole(AccountRoles.Owner, AccountRoles.Guest).RequireActiveAccount())
+            .AddPolicy(IdentityAuth.PeopleManagerPolicy, policy => policy.RequirePeopleManager());
 
         // Singleton pelo tipo concreto também, para os testes esperarem o fim do seed sem adivinhar o tempo.
         services.AddSingleton<OwnerBootstrapService>();
@@ -229,6 +241,9 @@ public static class IdentityModule
         group.MapRevokeGuest();
         group.MapPauseGuest();
         group.MapSetGuestPermissions();
+        group.MapPeopleManager();
+        group.MapUsageLimits();
+        group.MapMyUsage();
         group.MapSystemSettings();
         group.MapCapacity();
         group.MapSessions();

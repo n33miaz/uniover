@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -47,13 +48,15 @@ internal sealed record PersonUsage(
 internal sealed class PeopleUsageHandler(
     IdentityDbContext db, IEnumerable<IPersonUsageSource> sources, TimeProvider time)
 {
-    public async Task<IReadOnlyList<PersonUsage>> HandleAsync(CancellationToken cancellationToken)
+    /// <param name="onlyManageable">Only the accounts an administrator of people manages: neither the owner nor another administrator.</param>
+    public async Task<IReadOnlyList<PersonUsage>> HandleAsync(bool onlyManageable, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         var since7 = now.AddDays(-7);
         var since30 = now.AddDays(-30);
 
         var people = await db.Users.AsNoTracking()
+            .Where(u => !onlyManageable || (u.Role == AccountRoles.Guest && u.PeopleManagerSince == null))
             .OrderBy(u => u.Role).ThenBy(u => u.CreatedAt)
             .Select(u => new { u.Id, u.DisplayName, u.Role, u.DisabledAt })
             .ToListAsync(cancellationToken);
@@ -120,11 +123,12 @@ internal static class PeopleUsageEndpoint
 {
     public static void MapPeopleUsage(this IEndpointRouteBuilder group) =>
         group.MapGet("/people-usage", HandleAsync)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .Produces<IReadOnlyList<PersonUsage>>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
-    private static async Task<IResult> HandleAsync(PeopleUsageHandler handler, CancellationToken cancellationToken) =>
-        TypedResults.Ok(await handler.HandleAsync(cancellationToken));
+    private static async Task<IResult> HandleAsync(
+        ClaimsPrincipal principal, PeopleUsageHandler handler, CancellationToken cancellationToken) =>
+        TypedResults.Ok(await handler.HandleAsync(AccountRoles.Of(principal) != AccountRoles.Owner, cancellationToken));
 }
