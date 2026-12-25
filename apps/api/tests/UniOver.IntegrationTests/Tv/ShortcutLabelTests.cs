@@ -99,4 +99,23 @@ public sealed class ShortcutLabelTests(PostgresFixture postgres)
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await TvApp.JsonAsync(response)).GetProperty("customLabel").ValueKind.Should().Be(JsonValueKind.Null);
     }
+
+    [Fact]
+    public async Task Update_PastTheConfiguredLimit_Returns429WithRetryAfter_AndChangesNothing()
+    {
+        await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { CommandsPermitted = 2 });
+        var id = await SeedShortcutAsync(app);
+        foreach (var label in new[] { "Um", "Dois" })
+        {
+            using var allowed = await PatchAsync(app, id, new { customLabel = label });
+            allowed.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using var limited = await PatchAsync(app, id, new { customLabel = "Três" });
+
+        limited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        limited.Headers.RetryAfter.Should().NotBeNull();
+        await using var db = app.Db();
+        (await db.Shortcuts.AsNoTracking().SingleAsync(Ct)).CustomLabel.Should().Be("Dois");
+    }
 }
