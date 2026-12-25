@@ -14,7 +14,7 @@ if sys.platform != "win32":
 
 from pystray._util import win32  # type: ignore[import-untyped]
 
-from uniover_agent.adapters import tray
+from uniover_agent.adapters import tray, tray_icon
 from uniover_agent.adapters.update_basics import DRILL_ENV
 from uniover_agent.core.tray_model import TrayState, TrayView
 
@@ -107,7 +107,7 @@ def test_the_fallback_beats_and_acknowledges_only_after_the_shell_accepts_the_ic
             return False
         return True
 
-    def run(icon: tray.SharpIcon, setup: Callable[[Any], None]) -> None:
+    def run(icon: tray_icon.SharpIcon, setup: Callable[[Any], None]) -> None:
         setup(icon)
         # Roda em primeiro plano, sem janela do pystray nem ícone no Shell.
         with pytest.raises(_Stop):
@@ -118,7 +118,7 @@ def test_the_fallback_beats_and_acknowledges_only_after_the_shell_accepts_the_ic
         return SimpleNamespace(start=lambda: None)
 
     monkeypatch.setattr(win32, "Shell_NotifyIcon", notify)
-    monkeypatch.setattr(tray.SharpIcon, "run", run)
+    monkeypatch.setattr(tray_icon.SharpIcon, "run", run)
     monkeypatch.setattr(tray, "threading", SimpleNamespace(Thread=thread))
     monkeypatch.setattr(tray, "create_tray_wake_event", lambda: None)
     waits = 0

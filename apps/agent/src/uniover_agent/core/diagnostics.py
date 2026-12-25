@@ -17,12 +17,15 @@ import threading
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
-from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.redaction import scrub_personal
 from uniover_agent.ports import Clock, Transport, TransportError
 from uniover_agent.ports.diagnostics import DiagnosticEvent, DiagnosticStore, Severity
+
+if TYPE_CHECKING:
+    # Só o tipo: a bandeja importa este módulo e não monta mensagens.
+    from uniover_agent.core.envelopes import EnvelopeFactory
 
 _log = logging.getLogger(__name__)
 

@@ -61,7 +61,7 @@ def test_a_missing_ico_gives_no_handle(tmp_path: Path) -> None:
 
 @windows_only
 def test_the_icon_takes_the_exact_size_instead_of_the_default_32() -> None:
-    from uniover_agent.adapters.tray import SharpIcon  # noqa: PLC0415
+    from uniover_agent.adapters.tray_icon import SharpIcon  # noqa: PLC0415
 
     icon = SharpIcon("teste", Image.new("RGBA", (16, 16)))
     icon.ico_file = assets_dir() / "error.ico"
@@ -79,7 +79,7 @@ def test_the_icon_takes_the_exact_size_instead_of_the_default_32() -> None:
 
 @windows_only
 def test_without_an_ico_file_the_icon_falls_back_to_pystray() -> None:
-    from uniover_agent.adapters.tray import SharpIcon  # noqa: PLC0415
+    from uniover_agent.adapters.tray_icon import SharpIcon  # noqa: PLC0415
 
     icon = SharpIcon("teste", Image.new("RGBA", (16, 16), (255, 0, 0, 255)))
 
@@ -95,9 +95,9 @@ def test_the_native_menu_offers_to_stop_only_the_viewing_it_shows(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, session: str | None
 ) -> None:
     """O menu de reserva (pystray), montado de verdade e sem pôr ícone na bandeja."""
-    from uniover_agent.adapters import tray  # noqa: PLC0415
+    from uniover_agent.adapters import tray, tray_icon  # noqa: PLC0415
 
-    built: list[tray.SharpIcon] = []
+    built: list[tray_icon.SharpIcon] = []
     asked: list[str] = []
     monkeypatch.setenv("UNIOVER_TRAY_NATIVE", "0")
     monkeypatch.setenv("UNIOVER_CONFIG_FILE", str(tmp_path / "agent.toml"))
@@ -110,7 +110,7 @@ def test_the_native_menu_offers_to_stop_only_the_viewing_it_shows(
         return True
 
     monkeypatch.setattr(tray, "request_screen_stop", stop_screen)
-    monkeypatch.setattr(tray.SharpIcon, "run", lambda icon, setup=None: built.append(icon))
+    monkeypatch.setattr(tray_icon.SharpIcon, "run", lambda icon, setup=None: built.append(icon))
 
     assert tray._run(tmp_path, cast(Any, None)) == 0
 
@@ -137,7 +137,7 @@ def test_the_icon_id_sent_to_the_shell_is_fixed_and_the_structure_is_complete(
         return True
 
     monkeypatch.setattr(win32, "Shell_NotifyIcon", notify)
-    from uniover_agent.adapters.tray import SharpIcon  # noqa: PLC0415
+    from uniover_agent.adapters.tray_icon import SharpIcon  # noqa: PLC0415
 
     first = SharpIcon("um", Image.new("RGBA", (16, 16)))
     second = SharpIcon("dois", Image.new("RGBA", (16, 16)))

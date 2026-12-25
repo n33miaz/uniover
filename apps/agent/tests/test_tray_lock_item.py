@@ -13,7 +13,7 @@ import pytest
 if sys.platform != "win32":
     pytest.skip("the tray icon only exists on Windows", allow_module_level=True)
 
-from uniover_agent.adapters import tray, windows_service
+from uniover_agent.adapters import tray, tray_icon, windows_service
 from uniover_agent.adapters.tray_controller import LOCK_FAILED
 from uniover_agent.adapters.update_basics import DRILL_ENV
 from uniover_agent.core.tray_model import TrayView
@@ -127,12 +127,12 @@ def test_the_fallback_menu_shows_the_item_and_sends_what_it_said(
     class Done(BaseException):
         """Ends the refresh loop."""
 
-    def run(icon: tray.SharpIcon, setup: Callable[[Any], None]) -> None:
+    def run(icon: tray_icon.SharpIcon, setup: Callable[[Any], None]) -> None:
         setup(icon)
         with pytest.raises(Done):
             threads[0]()
 
-    def look(icon: tray.SharpIcon) -> None:
+    def look(icon: tray_icon.SharpIcon) -> None:
         items = [item for item in icon.menu.items if "trava" in str(item.text)]
         seen.append([str(item.text) for item in items])
         for item in items:
@@ -147,10 +147,10 @@ def test_the_fallback_menu_shows_the_item_and_sends_what_it_said(
             raise Done
 
     monkeypatch.setattr(tray, "TrayController", lambda _env: Controller())
-    monkeypatch.setattr(tray.SharpIcon, "run", run)
-    monkeypatch.setattr(tray.SharpIcon, "visible", False)
-    monkeypatch.setattr(tray.SharpIcon, "title", "UniOver")
-    monkeypatch.setattr(tray.SharpIcon, "update_menu", look)
+    monkeypatch.setattr(tray_icon.SharpIcon, "run", run)
+    monkeypatch.setattr(tray_icon.SharpIcon, "visible", False)
+    monkeypatch.setattr(tray_icon.SharpIcon, "title", "UniOver")
+    monkeypatch.setattr(tray_icon.SharpIcon, "update_menu", look)
     monkeypatch.setattr(tray, "threading", SimpleNamespace(Thread=thread))
     monkeypatch.setattr(tray, "create_tray_wake_event", lambda: None)
     monkeypatch.setattr(tray, "time", SimpleNamespace(sleep=sleep))

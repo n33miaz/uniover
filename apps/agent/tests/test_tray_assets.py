@@ -308,7 +308,7 @@ def test_the_private_pystray_hooks_we_override_still_exist() -> None:
 
     for name in ("_assert_icon_handle", "_message", "_update_icon", "_release_icon"):
         assert callable(getattr(pystray.Icon, name, None)), name
-    from uniover_agent.adapters.tray import SharpIcon  # noqa: PLC0415
+    from uniover_agent.adapters.tray_icon import SharpIcon  # noqa: PLC0415
 
     assert issubclass(SharpIcon, pystray.Icon)
 

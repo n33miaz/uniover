@@ -20,7 +20,7 @@ EXIT_PROBLEM = 1
 def _load_code() -> None:
     main = importlib.import_module("uniover_agent.main")
     # O `main` importa cada parte só no comando que a usa: aqui todas, como antes.
-    for name in main.LAZY_MODULES:
+    for name in (*main.LAZY_MODULES, *main.LAZY_LIBRARIES):
         importlib.import_module(name)
 
 
@@ -31,9 +31,11 @@ def _load_tray() -> None:
     if sys.platform != "win32":
         return  # o host visual da bandeja é do Windows
     importlib.import_module("uniover_agent.adapters.tray")
+    importlib.import_module("uniover_agent.adapters.tray_icon")
 
 
 def _load_contracts() -> None:
+    from uniover_agent.contracts import registry  # noqa: F401, PLC0415 - os modelos de todos os tipos
     from uniover_agent.core.envelope_gate import EnvelopeGate  # noqa: PLC0415 - só aqui
 
     EnvelopeGate("selfcheck")

@@ -6,8 +6,6 @@ import hashlib
 import io
 from typing import Final
 
-from PIL import Image, UnidentifiedImageError
-
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.tv.livre_types import LivreError
@@ -24,6 +22,8 @@ def is_decodable_jpeg(photo: bytes) -> bool:
     Três bytes iniciais não bastam: um arquivo truncado ou corrompido chegaria à TV e o launcher
     cairia para o degradê sem ninguém saber por quê.
     """
+    from PIL import Image, UnidentifiedImageError  # noqa: PLC0415 - só quando chega uma foto
+
     try:
         with Image.open(io.BytesIO(photo)) as image:
             width, height = image.size

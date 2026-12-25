@@ -9,8 +9,6 @@ branco sobre o fundo escuro e a câmera lê com a polaridade certa.
 import sys
 from typing import TextIO
 
-import segno
-
 # Margem em módulos. A norma pede 4; câmeras de celular leem bem com 3, e cada módulo a mais custa
 # linhas de um console que costuma ter 30.
 _QUIET_ZONE = 3
@@ -19,6 +17,8 @@ _FULL, _UPPER, _LOWER, _EMPTY = "█", "▀", "▄", " "
 
 def _grid(link: str) -> list[list[bool]]:
     """Matriz com a margem; `True` é módulo escuro."""
+    import segno  # noqa: PLC0415 - só o pareamento desenha o QR
+
     matrix = segno.make(link, error="m", micro=False).matrix
     width = len(matrix) + 2 * _QUIET_ZONE
     blank = [False] * width

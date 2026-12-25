@@ -15,8 +15,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final, Literal
 
-import segno
-
 # Intervalo, em segundos, com que a página de espera se recarrega para mostrar o desfecho.
 REFRESH_SECONDS = 3
 
@@ -186,6 +184,8 @@ def page_html(  # noqa: PLR0913 - cada parte da página é opcional e nomeada
 
 def pairing_page_html(link: str, user_code: str, *, installing: bool = False) -> str:
     """O QR e o código público do pareamento, para o celular de quem já entrou no UniOver."""
+    import segno  # noqa: PLC0415 - só o pareamento desenha o QR
+
     qr = segno.make(link, error="m")
     qr_data = qr.svg_data_uri(scale=10, border=4, dark="#17201a", light="#ffffff")
     safe_link = html.escape(link, quote=True)
