@@ -1,7 +1,15 @@
 <section class="section" aria-labelledby="sessions-title">
   <h2 id="sessions-title" class="ui-section-label">{{ title() }}</h2>
-  @if (note(); as text) {
-    <p class="ui-notice ui-rise" role="status">{{ text }}</p>
+  @if (note(); as said) {
+    <p
+      class="ui-notice ui-rise"
+      [class.ok]="!said.failed"
+      [class.bad]="said.failed"
+      [attr.role]="said.failed ? 'alert' : 'status'"
+    >
+      <app-settings-glyph [name]="said.failed ? 'alert' : 'checkCircle'" />
+      <span>{{ said.text }}</span>
+    </p>
   }
   @if (sessions(); as list) {
     @if (list.length === 0) {
@@ -19,7 +27,9 @@
               </summary>
               <div class="session-details">
                 @if (item.ip) {
-                  <span class="detail" i18n="@@settings.sessions.ip">IP {{ item.ip }}</span>
+                  <span class="detail" i18n="@@settings.sessions.ip"
+                    >Endereço na internet: {{ item.ip }}</span
+                  >
                 }
                 <span class="detail">{{ created(item) }}</span>
                 <span class="detail">{{ lastUsed(item) }}</span>

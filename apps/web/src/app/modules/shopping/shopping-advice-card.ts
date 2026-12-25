@@ -8,6 +8,7 @@ import {
   output,
   signal,
 } from '@angular/core';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { SessionState } from '../../core/session/session-state';
 import { ShoppingEconomizeApi, type EconomizeAdvice } from './shopping-economize-api';
 import { formatMoney } from './shopping-format';
@@ -32,6 +33,7 @@ export function formatBestDay(iso: string): string {
  */
 @Component({
   selector: 'app-shopping-advice-card',
+  imports: [AdminMark],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @switch (view()) {
@@ -39,12 +41,16 @@ export function formatBestDay(iso: string): string {
         <p class="quiet" role="status" i18n="@@shopping.advice.waking">Buscando no Economize…</p>
       }
       @case ('down') {
-        <p class="quiet" i18n="@@shopping.advice.down">Economize indisponível agora</p>
+        <p class="quiet">
+          <ng-container i18n="@@shopping.advice.down">Economize indisponível agora</ng-container
+          >&ngsp;<app-admin-mark />
+        </p>
       }
       @case ('ready') {
         <div class="ui-collapse">
           <div class="ui-collapse-inner">
             <div class="card">
+              <app-admin-mark class="who" />
               @if (free(); as amount) {
                 <p class="free">
                   <span i18n="@@shopping.advice.free">Livre até o salário</span>
@@ -98,6 +104,10 @@ export function formatBestDay(iso: string): string {
       color: var(--a-accent-ink);
       font-size: var(--fs-small);
     }
+    .who {
+      grid-column: 1;
+      justify-self: start;
+    }
     .free {
       display: flex;
       flex-wrap: wrap;
@@ -115,7 +125,7 @@ export function formatBestDay(iso: string): string {
     }
     .use {
       grid-column: 2;
-      grid-row: 1 / span 2;
+      grid-row: 1 / span 3;
       padding: 0 var(--space-3);
       font-size: var(--fs-small);
     }

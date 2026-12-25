@@ -189,4 +189,16 @@ describe('SessionsSection', () => {
       expect(titles(el)).toEqual(['Safari · iPhone/iPad', 'Chrome · Windows']);
     });
   });
+
+  it('says what to do when ending an access fails, as an error and not as a success', async () => {
+    const { fixture, el, click } = await render();
+    api.revokeOtherSessions.mockRejectedValue(new Error('offline'));
+    click('Encerrar os Outros');
+    click('Encerrar os Outros');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('.ui-notice.bad[role="alert"]')?.textContent).toContain(
+      'Confira a internet e tente de novo.',
+    );
+  });
 });

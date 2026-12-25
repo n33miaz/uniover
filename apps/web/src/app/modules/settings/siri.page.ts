@@ -361,7 +361,7 @@ export class SiriPage {
       return $localize`:@@settings.siri.too-many:Já existem ${SIRI_MAX_KEYS}:max: chaves. Remova uma antes de criar outra.`;
     }
     if (problem?.status === 403) {
-      return $localize`:@@settings.siri.unconfirmed:A criação não foi confirmada com a passkey.`;
+      return $localize`:@@settings.siri.unconfirmed:A criação não foi confirmada com a passkey. Nada foi criado.`;
     }
     if (problem?.isNetwork) {
       return $localize`:@@settings.siri.network:Sem conexão. Tente de novo.`;

@@ -1,8 +1,10 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { SessionState } from '../../core/session/session-state';
 import { PasswordSection } from './password-section';
 import { SecuritySection } from './security-section';
+import { revealFragment } from './reveal-fragment';
 import { SettingsGlyph } from './settings-glyph';
 import { SETTINGS_TITLES } from './settings-titles';
 import { SessionsSection } from './sessions-section';
@@ -21,6 +23,7 @@ import { RecoveryCodeSection } from './recovery-code-section';
     TotpSection,
     RecoveryCodeSection,
     RouterLink,
+    AdminMark,
     SettingsGlyph,
   ],
   template: `
@@ -35,7 +38,7 @@ import { RecoveryCodeSection } from './recovery-code-section';
           <a class="ui-row" routerLink="/ajustes/seguranca/siri">
             <span class="ui-tile"><app-settings-glyph name="tv" /></span>
             <span class="ui-row-text">
-              <span class="ui-row-title">{{ siriTitle }}</span>
+              <span class="ui-row-title">{{ siriTitle }}&ngsp;<app-admin-mark /></span>
             </span>
             <app-settings-glyph class="chev" name="chevron" />
           </a>
@@ -56,6 +59,10 @@ import { RecoveryCodeSection } from './recovery-code-section';
 })
 export class SecurityPage {
   private readonly session = inject(SessionState);
+
+  constructor() {
+    revealFragment();
+  }
 
   protected readonly siriTitle = SETTINGS_TITLES.siri;
   protected readonly isOwner = computed(() => this.session.role() === 'owner');

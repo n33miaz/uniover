@@ -118,6 +118,7 @@ describe('ShoppingAdviceCard', () => {
   ])('reason %s shows "%s"', async (reason, shown) => {
     render();
     await flush({ ...READY, available: false, reason, free: null });
+    el.querySelector('app-admin-mark')?.remove();
     expect(text()).toBe(shown);
   });
 

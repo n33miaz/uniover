@@ -36,7 +36,8 @@ describe('TvMenu', () => {
     );
   const tiles = () =>
     [...root.querySelectorAll('.on-tv .tile')].map((tile) => tile.textContent?.trim());
-  const headings = () => [...root.querySelectorAll('h3')].map((heading) => heading.textContent);
+  const headings = () =>
+    [...root.querySelectorAll('h3')].map((heading) => heading.textContent?.trim());
   const control = (label: string) =>
     [...root.querySelectorAll<HTMLButtonElement>('button.ui-row, button.tile')].find(
       (button) => button.textContent?.trim() === label,

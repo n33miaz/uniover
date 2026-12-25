@@ -2,7 +2,9 @@
   <div class="intro ui-rise">
     <p class="privacy">
       <app-settings-glyph name="shield" />
-      <span i18n="@@settings.audit.privacy">Cada ação guarda data, IP e aparelho.</span>
+      <span i18n="@@settings.audit.privacy"
+        >Cada ação guarda data, aparelho e endereço na internet.</span
+      >
     </p>
     @if (retention(); as text) {
       <p class="retention">{{ text }}</p>

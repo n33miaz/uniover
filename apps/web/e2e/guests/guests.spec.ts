@@ -415,7 +415,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     for (const name of ['Pessoas e Permissões', 'Atividades', 'Sistema']) {
       await expect(page.getByText(name, { exact: true })).toHaveCount(0);
     }
-    await expect(page.locator('a.ui-row .ui-row-sub')).toHaveCount(0);
+    await expect(page.locator('a.ui-row app-admin-mark')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Voltar ao Início' }).click();
     await expect(page).toHaveURL(/\/$/);

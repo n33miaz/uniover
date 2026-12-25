@@ -238,6 +238,9 @@
                   (change)="focusMode.set($any($event.target).checked)"
                 />
               </label>
+              <p class="toggle-hint" i18n="@@settings.system.tv.sheet.focus-hint">
+                Com um app de vídeo aberto, adia tudo o que poderia atrapalhar.
+              </p>
             </li>
             @if (focusMode() && supportsFocusCloses()) {
               <li>
@@ -271,6 +274,9 @@
                   (change)="shortAnimations.set($any($event.target).checked)"
                 />
               </label>
+              <p class="toggle-hint" i18n="@@settings.system.tv.sheet.short-animations-hint">
+                As telas da TV trocam na metade do tempo.
+              </p>
             </li>
           </ul>
           @if (focusMode() && supportsFocusCatalog() && catalogRows().length > 0) {
@@ -310,6 +316,9 @@
             i18n="@@settings.system.tv.sheet.restrict-background"
           >
             Restringir Apps em Segundo Plano
+          </p>
+          <p class="cleanup-hint hint" i18n="@@settings.system.tv.sheet.restrict-hint">
+            O app ligado aqui só funciona enquanto está aberto na tela.
           </p>
           @switch (appsState()) {
             @case ('loading') {

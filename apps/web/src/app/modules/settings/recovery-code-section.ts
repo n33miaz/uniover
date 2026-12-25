@@ -6,7 +6,7 @@ import { AuthService } from '../../core/auth/auth.service';
 @Component({
   selector: 'app-recovery-code-section',
   template: `
-    <details class="ui-card">
+    <details id="recovery-code-title" class="ui-card">
       <summary i18n="@@settings.recovery-code.title">
         Esqueci a senha e tenho um código de recuperação
       </summary>

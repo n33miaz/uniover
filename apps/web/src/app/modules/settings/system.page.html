@@ -9,6 +9,9 @@
   @if (settings()) {
     <section class="config-group ui-group" aria-labelledby="system-contact-title">
       <h3 id="system-contact-title" i18n="@@settings.system.config.contact-group">Alimentos</h3>
+      <p id="contact-hint" class="hint" i18n="@@settings.system.config.contact-hint">
+        O e-mail vai junto quando o Treino procura um alimento na base pública de alimentos.
+      </p>
       <!-- Salvos, os valores ficam nos campos: quem diz se ainda há o que salvar é a tela, não o campo (data-live-work="off"). -->
       <form
         class="config-row"
@@ -23,6 +26,7 @@
           id="off-contact"
           class="ui-input"
           type="email"
+          aria-describedby="contact-hint"
           [value]="contact()"
           (input)="contact.set($any($event.target).value)"
           required
@@ -52,6 +56,7 @@
           <span class="source">{{ source('devices.max-per-guest') }}</span>
           <input
             id="guest-limit"
+            aria-describedby="guest-limit-hint"
             class="ui-input"
             type="number"
             min="1"
@@ -60,6 +65,9 @@
             (input)="limit.set(+$any($event.target).value)"
             required
           />
+          <p id="guest-limit-hint" class="hint" i18n="@@settings.system.config.limit-hint">
+            Quantos PCs cada pessoa convidada pode conectar.
+          </p>
         </div>
         <div class="config-row">
           <label for="agent-offline-minutes" i18n="@@settings.system.config.agent-offline-minutes"
@@ -68,6 +76,7 @@
           <span class="source">{{ source('devices.agent-offline-minutes') }}</span>
           <input
             id="agent-offline-minutes"
+            aria-describedby="agent-offline-hint"
             class="ui-input"
             type="number"
             min="1"
@@ -76,6 +85,9 @@
             (input)="offlineMinutes.set(+$any($event.target).value)"
             required
           />
+          <p id="agent-offline-hint" class="hint" i18n="@@settings.system.config.offline-hint">
+            Passado esse tempo, um aviso aparece em Dispositivos.
+          </p>
         </div>
         <button
           type="submit"
@@ -116,6 +128,7 @@
           <span i18n="@@settings.system.config.light-cleanup">Limpeza Leve Automática</span>
           <input
             id="light-cleanup"
+            aria-describedby="light-cleanup-hint"
             type="checkbox"
             role="switch"
             class="ui-switch"
@@ -125,12 +138,17 @@
           />
         </label>
         <span class="source">{{ source('tv.light-cleanup-enabled') }}</span>
+        <p id="light-cleanup-hint" class="hint" i18n="@@settings.system.config.light-hint">
+          Uma vez por dia, com a memória da TV no fim, pede aos apps que liberem espaço. Não fecha
+          nenhum.
+        </p>
       </div>
       <div class="config-row">
         <label class="switch-line" for="deep-cleanup">
           <span i18n="@@settings.system.config.deep-cleanup">Limpeza Profunda Automática</span>
           <input
             id="deep-cleanup"
+            aria-describedby="deep-cleanup-hint"
             type="checkbox"
             role="switch"
             class="ui-switch"
@@ -140,6 +158,10 @@
           />
         </label>
         <span class="source">{{ source('tv.deep-cleanup-enabled') }}</span>
+        <p id="deep-cleanup-hint" class="hint" i18n="@@settings.system.config.deep-hint">
+          Com a TV lenta e parada, fecha os apps que ficaram abertos por trás. Só nas TVs em que
+          isso foi permitido.
+        </p>
       </div>
       <form
         class="config-row"
@@ -155,6 +177,7 @@
         <span class="source">{{ source('tv.deep-cleanup-memory-threshold-mb') }}</span>
         <input
           id="deep-cleanup-threshold"
+          aria-describedby="threshold-hint"
           class="ui-input"
           type="number"
           min="64"
@@ -163,6 +186,9 @@
           (input)="deepCleanupThreshold.set(+$any($event.target).value)"
           required
         />
+        <p id="threshold-hint" class="hint" i18n="@@settings.system.config.threshold-hint">
+          A TV conta como cheia quando sobra menos memória do que isto.
+        </p>
         <button
           type="submit"
           class="ui-btn secondary"
@@ -202,7 +228,7 @@
       </button>
     </div>
   }
-  <div class="messages" [attr.aria-live]="'polite'">
+  <div class="messages result" [attr.aria-live]="'polite'">
     @if (saved()) {
       <p class="ui-notice ok ui-rise" role="status">
         <app-settings-glyph name="checkCircle" />

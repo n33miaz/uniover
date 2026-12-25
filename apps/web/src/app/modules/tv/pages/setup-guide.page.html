@@ -90,9 +90,10 @@
             Ao aprovar o computador, dê um nome à TV. Ela deve aparecer no controle. Se você já tem
             um computador pareado sem TV, abra Sistema e toque em Adicionar TV.
           </p>
-          <a class="ui-btn secondary" routerLink="/ajustes/sistema" i18n="@@tv.setup.add.link"
-            >Abrir TVs em Sistema</a
-          >
+          <a class="ui-btn secondary" routerLink="/ajustes/sistema"
+            ><ng-container i18n="@@tv.setup.add.link">Abrir TVs em Sistema</ng-container>
+            <app-admin-mark
+          /></a>
           <p class="note" i18n="@@tv.setup.add.note">
             Se o computador não aparecer na lista, confira se ele está conectado em Dispositivos e
             se está na mesma rede da TV.

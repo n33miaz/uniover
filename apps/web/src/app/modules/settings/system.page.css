@@ -41,7 +41,7 @@
   font-size: var(--fs-small);
 }
 
-.config-row :is(.ui-input, .ui-btn, .switch-line) {
+.config-row :is(.ui-input, .ui-btn, .switch-line, .hint) {
   grid-column: 1 / -1;
 }
 
@@ -58,4 +58,11 @@
 
 .switch-line + .source {
   margin-top: calc(-1 * var(--space-2));
+}
+
+/* A confirmação de um interruptor aparece onde a pessoa está, e não no fim da página. */
+.result {
+  position: sticky;
+  z-index: 2;
+  bottom: calc(var(--safe-bottom) + var(--space-3));
 }

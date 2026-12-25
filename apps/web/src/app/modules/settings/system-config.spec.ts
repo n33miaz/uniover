@@ -82,7 +82,7 @@ describe('SystemPage configuration', () => {
     expect(api.saveSystemSetting).toHaveBeenCalledWith('devices.max-per-guest', 4);
     // Um salvar para o grupo, mas só o que mudou vai ao servidor.
     expect(api.saveSystemSetting).toHaveBeenCalledTimes(1);
-    expect(el.textContent).toContain('do app');
+    expect(el.textContent).toContain('escolhido no app');
     expect(el.textContent).toContain('Configuração salva.');
   });
 
@@ -214,5 +214,14 @@ describe('SystemPage configuration', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(el.querySelector('.ui-notice.ok')?.textContent).toContain('Configuração salva.');
+  });
+
+  it('says beside each switch of the cleanup and each field what it does', async () => {
+    const { el } = await render('owner');
+    const ids = ['off-contact', 'guest-limit', 'agent-offline-minutes', 'light-cleanup'];
+    for (const id of [...ids, 'deep-cleanup', 'deep-cleanup-threshold']) {
+      const hint = el.querySelector(`#${id}`)!.getAttribute('aria-describedby');
+      expect(el.querySelector(`#${hint}`)?.textContent?.trim(), id).toBeTruthy();
+    }
   });
 });

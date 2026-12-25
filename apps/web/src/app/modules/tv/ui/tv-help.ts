@@ -2,6 +2,7 @@ import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TvHelpGuides } from '../data/tv-help-guides';
 import { TourService } from '../../../shared/ui/tour/tour.service';
+import { AdminMark } from '../../../shared/ui/admin-mark';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 import { TV_TOUR } from '../tour/tv-tour';
 import { TvPanel } from './tv-panel';
@@ -12,7 +13,7 @@ import { TvPanel } from './tv-panel';
  */
 @Component({
   selector: 'app-tv-help',
-  imports: [RouterLink, TvIcon],
+  imports: [AdminMark, RouterLink, TvIcon],
   template: `
     <div class="ui-group">
       @for (guide of guides.list(); track guide.route) {
@@ -21,6 +22,9 @@ import { TvPanel } from './tv-panel';
           <span class="ui-row-text">
             <span class="ui-row-title">{{ guide.label }}</span>
           </span>
+          @if (guide.admin) {
+            <app-admin-mark />
+          }
         </a>
       }
       @if (hasTour) {

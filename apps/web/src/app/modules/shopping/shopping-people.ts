@@ -9,6 +9,7 @@ import {
 import { problemOf } from '../../core/auth/api-problem';
 import { SessionState } from '../../core/session/session-state';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { ShoppingPeopleApi, type ShoppingPerson } from './shopping-people-api';
@@ -25,7 +26,7 @@ const GROUP_CHANGED = 'shopping-group-changed';
 @Component({
   selector: 'app-shopping-people',
   templateUrl: './shopping-people.html',
-  imports: [LoadingFrame, Skeleton],
+  imports: [AdminMark, LoadingFrame, Skeleton],
   host: { class: 'screen' },
   styleUrl: './shopping-screen.css',
   styles: `

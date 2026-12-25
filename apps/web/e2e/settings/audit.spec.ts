@@ -221,7 +221,9 @@ test.describe('Configurações > Auditoria', () => {
       await expect(page.locator('main')).not.toContainText('login_failed');
       // IP e aparelho ficam atrás de um toque.
       await expect(page.locator('main')).not.toContainText('203.0.113.7');
-      await expect(page.getByText('Cada ação guarda data, IP e aparelho')).toBeVisible();
+      await expect(
+        page.getByText('Cada ação guarda data, aparelho e endereço na internet'),
+      ).toBeVisible();
       await expect(page.getByText('Guardamos por 180 dias')).toBeVisible();
       await check(page, info, 'audit-list', scheme);
     });

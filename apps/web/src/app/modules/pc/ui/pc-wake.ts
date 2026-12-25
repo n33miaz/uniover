@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } from '@angular/core';
 import { PcAvailability } from '../../../core/modules/pc-availability';
+import { AdminMark } from '../../../shared/ui/admin-mark';
 import { SessionState } from '../../../core/session/session-state';
 import { PcWakeApi, type WakeOutcome, type WakePc } from '../data/pc-wake';
 
@@ -9,12 +10,17 @@ import { PcWakeApi, type WakeOutcome, type WakePc } from '../data/pc-wake';
  */
 @Component({
   selector: 'app-pc-wake',
+  imports: [AdminMark],
   host: { '[hidden]': 'empty()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (target(); as pc) {
       @if (helpers().length > 0) {
-        <p i18n="@@pc.wake.text">Um PC ligado na mesma rede pode ligar este.</p>
+        <p>
+          <ng-container i18n="@@pc.wake.text"
+            >Um PC ligado na mesma rede pode ligar este.</ng-container
+          >&ngsp;<app-admin-mark />
+        </p>
         @for (helper of helpers(); track helper.id) {
           <button
             type="button"

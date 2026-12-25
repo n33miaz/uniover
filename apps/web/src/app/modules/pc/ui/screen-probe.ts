@@ -21,6 +21,7 @@ import {
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
+import { AdminMark } from '../../../shared/ui/admin-mark';
 import { SessionState } from '../../../core/session/session-state';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import {
@@ -90,9 +91,11 @@ const DIRECT_LOST = $localize`:@@pc.screenProbe.directLost:O canal direto do pon
 
 @Component({
   selector: 'app-pc-screen-probe',
+  imports: [AdminMark],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './screen-probe.css',
   template: `
+    <app-admin-mark />
     @if (!supported()) {
       <p i18n="@@pc.screenProbe.unavailable">A medição de tela não está disponível neste PC.</p>
     } @else {

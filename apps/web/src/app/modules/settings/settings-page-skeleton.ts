@@ -11,9 +11,7 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
     <app-loading-frame [label]="label()">
       @if (kind() === 'list') {
         <div class="list">
-          <div class="segments">
-            <span appSkeleton></span><span appSkeleton></span><span appSkeleton></span>
-          </div>
+          <span appSkeleton class="search"></span>
           <span appSkeleton class="label"></span>
           <div class="group">
             <div>
@@ -86,16 +84,9 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       flex-direction: column;
       gap: var(--space-3);
     }
-    .segments {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: var(--space-2);
-      padding: var(--space-2);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-pill);
-    }
-    .segments [appSkeleton] {
-      height: 40px;
+    .search {
+      height: 48px;
+      border-radius: var(--radius);
     }
     .label {
       width: 5rem;
@@ -111,7 +102,7 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       display: flex;
       align-items: center;
       gap: var(--space-3);
-      min-height: 64px;
+      min-height: 72px;
       padding: var(--space-3) var(--space-4);
     }
     .group > div + div {

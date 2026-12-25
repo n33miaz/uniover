@@ -18,6 +18,7 @@ import { ModulePreload } from '../preload/module-preload';
 import { InstallHint } from '../pwa/install-hint';
 import { TvPermissionHost } from '../tv-permission/tv-permission-host';
 import { SessionState } from '../session/session-state';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { PageTopBar } from '../../shared/ui/page-top-bar';
 import { TabBar } from '../../shared/ui/tab-bar/tab-bar';
 import { TourHost } from '../../shared/ui/tour/tour-host';
@@ -49,10 +50,14 @@ const TOURS: TourLoaders = {
  */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, TabBar, InstallHint, TvPermissionHost, PageTopBar, TourHost],
+  imports: [RouterOutlet, TabBar, InstallHint, TvPermissionHost, PageTopBar, AdminMark, TourHost],
   template: `
     @if (data().shellStyle !== 'training' && data().title; as title) {
-      <app-page-top-bar [title]="title" [backLabel]="lead().label" (back)="goBack()" />
+      <app-page-top-bar [title]="title" [backLabel]="lead().label" (back)="goBack()">
+        @if (data().ownerOnly) {
+          <app-admin-mark />
+        }
+      </app-page-top-bar>
     }
     <main
       [class.no-header]="!data().title"

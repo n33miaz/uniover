@@ -87,7 +87,9 @@
     }
 
     <section class="section" aria-labelledby="devices-title">
-      <h2 id="devices-title" class="ui-section-label" i18n="@@devices.title">Computadores</h2>
+      <h2 id="devices-title" class="ui-section-label">
+        <ng-container i18n="@@devices.title">Computadores</ng-container>&ngsp;<app-admin-mark />
+      </h2>
 
       @if (agents(); as list) {
         @if (list.length === 0) {
@@ -344,7 +346,9 @@
       }
 
       @if (tvs().length > 0) {
-        <h2 id="tvs-title" class="ui-section-label tvs-label" i18n="@@devices.tvs-title">TVs</h2>
+        <h2 id="tvs-title" class="ui-section-label tvs-label">
+          <ng-container i18n="@@devices.tvs-title">TVs</ng-container>&ngsp;<app-admin-mark />
+        </h2>
         <ul class="tv-list ui-plain" aria-labelledby="tvs-title">
           @for (tv of tvs(); track tv.id) {
             <li class="tv-item ui-card">

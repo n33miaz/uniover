@@ -10,6 +10,7 @@ import {
 import { Router, RouterLink } from '@angular/router';
 import { remoteServiceHints } from '../data/tv-status';
 import { PhoneTvs } from '../data/transport/phone-tvs';
+import { AdminMark } from '../../../shared/ui/admin-mark';
 import { TvAddFlow } from '../ui/tv-add-flow';
 import { TvPanel } from '../ui/tv-panel';
 
@@ -22,7 +23,7 @@ const LAST_STEP = 3;
  */
 @Component({
   selector: 'app-tv-setup-guide-page',
-  imports: [RouterLink, TvAddFlow, TvPanel],
+  imports: [AdminMark, RouterLink, TvAddFlow, TvPanel],
   templateUrl: './setup-guide.page.html',
   styleUrl: './setup-guide.page.css',
 })

@@ -49,7 +49,10 @@
 
     @if (canAdd() && candidates().length > 0) {
       <section class="block">
-        <h2 class="ui-section-label" i18n="@@shopping.people.candidates">Adicionar</h2>
+        <h2 class="ui-section-label">
+          <ng-container i18n="@@shopping.people.candidates">Adicionar</ng-container
+          >&ngsp;<app-admin-mark />
+        </h2>
         <ul class="ui-group candidates">
           @for (person of candidates(); track person.userId) {
             <li class="ui-row">

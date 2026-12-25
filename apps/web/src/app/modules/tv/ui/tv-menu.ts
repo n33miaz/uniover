@@ -10,6 +10,7 @@ import { TvRoundKeys } from '../data/tv-round-keys';
 import { TvStore } from '../data/tv-store';
 import { TvSelection } from '../data/tv-selection';
 import { tvHasLivre } from '../livre/data/livre-types';
+import { AdminMark } from '../../../shared/ui/admin-mark';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 import { TvPanel } from './tv-panel';
 import { TvShareSheet } from './tv-share-sheet';
@@ -34,7 +35,7 @@ export const TV_BINDING_ROUTE = '/ajustes/sistema';
  */
 @Component({
   selector: 'app-tv-menu',
-  imports: [RouterLink, TvIcon, TvPanel, TvShareSheet],
+  imports: [AdminMark, RouterLink, TvIcon, TvPanel, TvShareSheet],
   templateUrl: './tv-menu.html',
   styleUrl: './tv-menu.css',
 })

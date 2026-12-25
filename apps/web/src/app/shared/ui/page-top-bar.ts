@@ -35,7 +35,10 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
       <div class="name">
         <h1 [style.--title-len]="title().length">{{ title() }}</h1>
       </div>
-      <div class="actions"><ng-content select="[pageTopBarActions]" /></div>
+      <div class="actions">
+        <ng-content select="app-admin-mark" />
+        <ng-content select="[pageTopBarActions]" />
+      </div>
     </header>
   `,
   styles: `
@@ -142,6 +145,10 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
        continua no centro real e a conta do tamanho dele enxerga a largura certa. */
     :host ::ng-deep .head:has([pageTopBarActions].pair) {
       --side: calc(var(--tap) * 2 + 4px);
+    }
+    /* A marca "Admin" é mais larga que um ícone: os dois lados crescem juntos e o título segue no centro. */
+    :host ::ng-deep .head:has(app-admin-mark) {
+      --side: 52px;
     }
     /*
      * Título numa linha, com tipografia fluida. Sem unidades de contêiner (cqw), o tamanho cresce só com a largura da tela

@@ -24,6 +24,7 @@ import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { DeviceData, ERASE_BY_DEFAULT, type LossCounts } from '../../core/session/device-data';
 import { SessionState } from '../../core/session/session-state';
 import { closeDialog, leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
+import { revealFragment } from './reveal-fragment';
 import { SettingsGlyph } from './settings-glyph';
 import { permissionLabels, roleLabel } from './settings-titles';
 import { SettingsPageSkeleton } from './settings-page-skeleton';
@@ -84,6 +85,7 @@ export class ProfilePage {
   protected readonly dirty = computed(() => normalizeDisplayName(this.name()) !== this.savedName());
 
   constructor() {
+    revealFragment();
     // Nome mudado e ainda não salvo: a recarga automática de atualização espera, e o toque no aviso pergunta.
     registerUnsavedWork(() => this.dirty());
     afterRenderEffect(() => {
