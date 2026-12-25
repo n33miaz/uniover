@@ -17,13 +17,7 @@ import { TvPresence } from './tv-presence';
 import type { TvCleanupReport } from './tv-api';
 import { TV_CONFIG } from './tv-config';
 import { TvAdbPermission } from './tv-adb-permission';
-import {
-  TvFailure,
-  adbNoPromptMessage,
-  describeFailure,
-  forbiddenMessage,
-  isExpiredInput,
-} from './tv-errors';
+import { TvFailure, describeFailure, forbiddenMessage, isExpiredInput } from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
@@ -58,6 +52,7 @@ export {
   tvIconsStamp,
   tvStateCacheKey,
 } from './tv-state-cache';
+export { QUIET_SHORTCUTS_REFRESH_MS } from './tv-store-shortcuts';
 export { type TvStatus, appOnlyText } from './tv-store-status';
 export { type TvNotice, unsupportedKeyMessage } from './tv-store-notices';
 
@@ -77,11 +72,6 @@ export const TV_TEXT_MAX = 200;
 
 // O vigia do agente tem 4 min para religar o controle; o aviso dura um pouco mais que isso.
 const REPAIR_NOTE_MAX_MS = 5 * 60_000;
-/**
- * A leitura de rotina dos apps (ao abrir o modal) pede à TV no máximo uma vez neste intervalo, por TV; "Atualizar lista"
- * pede sempre.
- */
-export const QUIET_SHORTCUTS_REFRESH_MS = 5 * 60_000;
 const STREAM_EVENTS = [
   TV_STREAM_EVENTS.state,
   TV_STREAM_EVENTS.shortcuts,
@@ -208,7 +198,7 @@ export class TvStore {
     canEditShortcuts: () => this.canEditShortcuts(),
     reorder: (ids) => void this.reorder(ids),
   });
-  /** The shortcuts of the TV in use: the list, the edits and the order. */
+  /** The shortcuts of the TV in use: the list, opening an app, the refresh, the edits and the order. */
   private readonly shortcutList = new TvStoreShortcuts({
     currentAccount: this.currentAccount,
     waking: () => this.link() === 'waking',
@@ -222,6 +212,13 @@ export class TvStore {
     failed: (error, asked, retry) =>
       void this.failures.fail(error, asked, undefined, retry, () => this.canEditShortcuts()),
     reorderFailed: (error, ids) => this.failures.reorderFailed(error, ids),
+    failures: this.failures,
+    canSend: () => this.canSend(),
+    ready: () => this.account !== null && !this.listFirst(),
+    byPhone: () => this.phone.tv() !== null,
+    presence: () => this.presence(true),
+    sent: () => this._sent.update((count) => count + 1),
+    notify: (message) => this.notices.show('info', message),
   });
   /** Status, whether a command can leave and why it cannot. */
   private readonly screen = new TvStoreStatus({
@@ -352,8 +349,6 @@ export class TvStore {
    * ele continua o mesmo: uma resposta da TV anterior nunca cai na atual.
    */
   private epoch = 0;
-  /** Quando a lista de apps foi pedida à TV pela última vez, por TV (limita a leitura de rotina ao abrir o modal). */
-  private readonly shortcutsAskedAt = new Map<string, number>();
   /** Numera, na ordem em que acontecem, os pedidos ao servidor e os estados que chegam pelo fluxo. */
   private stateClock = 0;
   /** O número do que o estado atual reflete: resposta ou falha de um pedido anterior a ele não o altera mais. */
@@ -877,48 +872,9 @@ export class TvStore {
     return this.schedule.cancel();
   }
 
-  /**
-   * Abre o app na TV. Vale para qualquer app instalado, esteja ele fixado no controle ou não: `enabled` só decide quem
-   * aparece na fileira de atalhos. Um app que saiu da TV não tem o que abrir (a API também o recusa).
-   */
-  async launch(shortcut: TvShortcut): Promise<boolean> {
-    const epoch = this.begin();
-    if (
-      !this.canSend() ||
-      !shortcut.installed ||
-      !this.access.launch() ||
-      this.account === null ||
-      this.listFirst()
-    ) {
-      return false;
-    }
-    // Abrir um app usa o ADB: o sinal de presença vai antes, para o agente poder reconectar se precisar.
-    this._sent.update((count) => count + 1);
-    // O prazo conta desde o toque, inclusive a espera do sinal de presença.
-    const done = this.slow.begin('tv');
-    let asked = 0;
-    try {
-      if (!this.transport.carriesByPhone('launch')) await this.presence(true);
-      // A TV ou a conta mudou durante a espera: o pedido iria para a escolhida depois, então não sai.
-      if (!this.live(epoch)) return false;
-      // Numerado só agora: o que o fluxo trouxe durante a espera não torna velha a falha deste pedido.
-      asked = this.ticket();
-      // Só o celular precisa saber qual é o app: a API o acha pelo atalho.
-      await (this.phone.tv()
-        ? this.api.launch(shortcut.id, shortcut.package)
-        : this.api.launch(shortcut.id));
-      // Sem o nome do app no aviso: ele já está na tela (o atalho que a pessoa tocou).
-      if (this.live(epoch)) {
-        this.notices.show('info', $localize`:@@tv.apps.launched:App aberto na TV.`);
-      }
-      return true;
-    } catch (error) {
-      if (this.live(epoch))
-        this.failures.fail(error, asked, undefined, () => void this.launch(shortcut));
-      return false;
-    } finally {
-      done();
-    }
+  /** Abre o app na TV; o aviso (sucesso ou erro) já foi mostrado. */
+  launch(shortcut: TvShortcut): Promise<boolean> {
+    return this.shortcutList.launch(shortcut);
   }
 
   /**
@@ -1018,69 +974,9 @@ export class TvStore {
     }
   }
 
-  /**
-   * Pede à TV a lista de apps de novo. `quiet` é a leitura de rotina (ao abrir o modal de apps): sem aviso nenhum, nem
-   * de sucesso nem de falha, sem o fluxo da permissão do ADB, sem pedir enquanto a permissão falta e no máximo uma vez
-   * a cada `quietIntervalMs` por TV. Sem `quiet` é o "Atualizar lista" da pessoa, que pede sempre.
-   */
-  async refreshShortcuts(
-    options: { quiet?: boolean; quietIntervalMs?: number } = {},
-  ): Promise<boolean> {
-    const epoch = this.begin();
-    if (!this.canSend() || !this.access.launch() || this.account === null || this.listFirst()) {
-      return false;
-    }
-    const quiet = options.quiet === true;
-    const tvKey = this.selection.selected()?.id ?? '';
-    const now = Date.now();
-    if (quiet) {
-      const last = this.shortcutsAskedAt.get(tvKey);
-      const interval = options.quietIntervalMs ?? QUIET_SHORTCUTS_REFRESH_MS;
-      if (this.adbPermission.needs() || (last !== undefined && now - last < interval)) return false;
-    }
-    this.shortcutsAskedAt.set(tvKey, now);
-    const done = quiet ? undefined : this.slow.begin('tv');
-    // O aceite na TV pode chegar pelo fluxo antes da resposta recusada: a prova já sai armada daqui.
-    if (!quiet) this.adbPermission.arm();
-    const asked = this.ticket();
-    try {
-      await this.api.refreshShortcuts();
-      // A lista nova chega pelo fluxo; buscar de novo cobre o caso de o fluxo estar reconectando.
-      const list = await this.api.shortcuts();
-      if (!this.live(epoch)) return true;
-      this.adbPermission.confirmed();
-      this.shortcutList.receive(list);
-      // `quiet`: a leitura feita ao abrir o modal de apps é de rotina, sem aviso de "atualizada".
-      if (!options.quiet) {
-        this.notices.show('info', $localize`:@@tv.apps.refreshed:Lista de apps atualizada.`);
-      }
-      return true;
-    } catch (error) {
-      if (!this.live(epoch) || quiet) {
-        if (!quiet) this.adbPermission.disarm();
-        return false;
-      }
-      // Atualizar lista é o pedido da pessoa que faz a TV mostrar o aviso: aceitar lá é o próximo passo.
-      const unconfirmed = () => {
-        // O aviso chega uns segundos depois do toque: a TV ou a conta podem ter mudado nesse meio-tempo.
-        if (!this.live(epoch)) return;
-        this.failures.open({
-          kind: 'unknown',
-          detail: adbNoPromptMessage(),
-          retry: this.failures.guardRetry(() => void this.refreshShortcuts()),
-        });
-      };
-      if (
-        describeFailure(error).kind !== 'adb-permission' ||
-        !this.adbPermission.prompted(unconfirmed)
-      ) {
-        this.adbPermission.disarm();
-        this.failures.fail(error, asked, undefined, () => void this.refreshShortcuts());
-      }
-      return false;
-    } finally {
-      done?.();
-    }
+  /** Pede à TV a lista de apps de novo; `quiet` é a leitura de rotina, sem aviso nenhum. */
+  refreshShortcuts(options: { quiet?: boolean; quietIntervalMs?: number } = {}): Promise<boolean> {
+    return this.shortcutList.refresh(options);
   }
 
   /** Dá um nome próprio ao atalho; texto vazio volta ao nome da TV (ou a "Atalho n"). Não mexe na TV, então vale sem agente. */
