@@ -57,7 +57,9 @@ ação não conta, e o que rodou sozinho fica de fora.
 - O que o celular faz sozinho com a TV (ADR 0047) não passa pelo servidor e fica fora da conta e do limite.
 - Um canal que não levou nada não avisa que fechou, e o aviso de fechamento não diz quando o canal abriu. A abertura do que
   ficou calado sai quando um canal seguinte fecha, então não muda o tempo dos outros. Se um canal fecha por outro motivo e
-  o aviso só chega depois de o seguinte abrir, os dois contam a menos, a favor da pessoa.
+  o aviso só chega depois de o seguinte abrir, os dois contam a menos, a favor da pessoa. O canal substituído só é pareado com
+  a abertura anterior à última quando o computador não abriu outro depois dela, em nenhuma TV ou conta, até a sobreposição
+  depois do fechamento.
 - Um desligamento agendado confere a permissão na hora de enviar: fora do tempo da pessoa que o pediu, ele é cancelado.
 - Outra instância percebe uma mudança em até 30 segundos, como nas permissões.
 - O fuso padrão tem uma diferença fixa de reserva, para um servidor sem a base de fusos.
