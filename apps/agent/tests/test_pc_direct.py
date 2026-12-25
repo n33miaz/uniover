@@ -893,8 +893,9 @@ async def test_a_new_offer_replaces_the_channel_and_releases_what_it_held(lab: L
     first = await lab.open_authenticated()
     await lab.service.open("0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02", SDP, TOKEN, 30)
 
-    assert first.closed
     assert lab.pc.calls[-1] == ("release_all",)
+    await settle_close()
+    assert first.closed
     assert lab.service.session_id == "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02"
     first.phone(INPUT_CHANNEL, lab.command("pc.media.v1", {"action": "MUTE"}))
     await settle()

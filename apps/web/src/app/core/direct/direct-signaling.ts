@@ -7,6 +7,12 @@ import { namesPeer, withPeerProof } from './peer-proof';
 
 /** Quanto a coleta de candidatos pode levar antes de a oferta sair com o que já há. */
 export const GATHER_TIMEOUT_MS = 2_000;
+/**
+ * Without a STUN server the candidates are the addresses of this device, all known at once; some browsers say only much later
+ * (or never) that the gathering ended. After this long without another candidate the offer leaves with those it has: one that
+ * still comes is used by this side all the same.
+ */
+export const GATHER_SETTLE_MS = 100;
 
 /** A resposta do `POST /pc/rtc/offer`. */
 export interface DirectAnswer {
@@ -93,19 +99,31 @@ export class DirectSignaling {
   }
 }
 
-/** Espera a coleta de candidatos terminar (ou o prazo curto): a oferta sai inteira, sem depender de trickle. */
+/** Espera a coleta de candidatos terminar (ou parar de achar outros, ou o prazo curto): a oferta sai inteira, sem depender de trickle. */
 export function gatherDirectIce(connection: RTCPeerConnection): Promise<void> {
   if (connection.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise<void>((resolve) => {
     const timer = setTimeout(done, GATHER_TIMEOUT_MS);
+    let settled: ReturnType<typeof setTimeout> | undefined;
     function done() {
       clearTimeout(timer);
+      clearTimeout(settled);
+      connection.removeEventListener('icecandidate', found);
       connection.removeEventListener('icegatheringstatechange', check);
       resolve();
     }
     function check() {
       if (connection.iceGatheringState === 'complete') done();
     }
+    function settle() {
+      clearTimeout(settled);
+      settled = setTimeout(done, GATHER_SETTLE_MS);
+    }
+    function found(event: RTCPeerConnectionIceEvent) {
+      if (event.candidate) settle();
+    }
     connection.addEventListener('icegatheringstatechange', check);
+    connection.addEventListener('icecandidate', found);
+    if (connection.localDescription?.sdp.includes('a=candidate')) settle();
   });
 }
