@@ -528,6 +528,8 @@ async def test_ending_one_question_never_answers_the_other(
     monkeypatch: pytest.MonkeyPatch, ends: str, ending: bool
 ) -> None:
     windows = Windows(monkeypatch)
+    # The headings are found by their words, whatever the language of this system.
+    monkeypatch.setattr(pc_module, "uses_portuguese", lambda: True)
     words = {False: "veja e troque", True: "organize"}
     prompts = {manager: FilesApprovalPrompt(manager=manager) for manager in (False, True)}
     if ends == "expired":
