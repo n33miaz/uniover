@@ -2,15 +2,12 @@ import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   ElementRef,
   LOCALE_ID,
   computed,
-  effect,
   input,
   inject,
   signal,
-  untracked,
   viewChild,
 } from '@angular/core';
 import {
@@ -20,11 +17,8 @@ import {
 } from '../../../core/direct/direct-channel';
 import { BrowserFileDownload } from '../../../core/download/browser-file-download';
 import { NativeShell } from '../../../core/native/native-shell';
-import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
-import { PcChoice } from '../../../core/direct/pc-choice';
 import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
-import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import {
   HIDDEN_GRACE_MS,
   QUIET_RETRY_MS,
@@ -50,6 +44,7 @@ import { ScreenTipsSheet } from '../ui/screen-tips-sheet';
 import { ScreenPageApproval } from './screen-page-approval';
 import { ScreenPageBackground } from './screen-page-background';
 import { ScreenPageChrome } from './screen-page-chrome';
+import { watchScreenLifecycle } from './screen-page-lifecycle';
 import { ScreenPageLink } from './screen-page-link';
 import { ScreenPageLoading } from './screen-page-loading';
 import { ScreenPageLockedRetry } from './screen-page-locked-retry';
@@ -85,7 +80,6 @@ export class ScreenPage {
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly doc = inject(DOCUMENT);
   private readonly prefs = inject(PcPrefs);
-  private readonly wakeLock = new ScreenWakeLock(this.doc);
   protected readonly store = inject(PcStore);
   private readonly connectionState = new ScreenConnectionState();
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
@@ -311,87 +305,30 @@ export class ScreenPage {
     clearView: (next) => this.clearView(next),
   });
   constructor() {
-    // The picture on show is a session in use: an app update waits until it stops (hiding the page pauses it).
-    registerUnsavedWork(() => this.phase() === 'live' && this.hasFrame(), 'live');
-    // Another PC: the session closes on its own terms, before the channel that carries it goes.
-    inject(DestroyRef).onDestroy(inject(PcChoice).onLeave(() => this.stop()));
-    let account = this.accountId();
-    effect(() => {
-      const current = this.accountId();
-      if (current === account) return;
-      account = current;
-      untracked(() => {
-        this.lockedRetry.cancel();
-        this.reconnection.cancel();
-        this.finish('idle');
-        this.leaveFullscreen();
-        this.phase.set('idle');
-        this.state.set('ok');
-        this.failure.set(null);
-        this.touchNotice.set(null);
-        this.approval.reset();
-      });
-    });
-    // O palco ou a moldura muda de tamanho (girar o aparelho, a barra do navegador, as teclas de baixo): o zoom e o
-    // deslocamento são ajustados e aplicados já, para o toque seguinte usar a mesma transformação da imagem na tela.
-    effect((onCleanup) => {
-      const stage = this.stage()?.nativeElement;
-      const frame = this.frame()?.nativeElement;
-      if (!stage || !frame || typeof ResizeObserver !== 'function') return;
-      const observer = new ResizeObserver(() => this.screenInput.syncStage());
-      observer.observe(stage);
-      observer.observe(frame);
-      onCleanup(() => observer.disconnect());
-    });
-    this.linkLife.watch();
-    // The PC keeps one screen session per phone: while the owner's latency probe holds it, this one closes on its own terms
-    // (instead of being replaced on the PC and showing a failure) and, warm, opens again when the probe ends.
-    effect(() => {
-      if (this.probeLease.probing()) untracked(() => this.stop());
-    });
-    // Warm: the screen opens as soon as it can, without "Ver a tela" (a failure or a stop on the PC waits for the button).
-    effect(() => {
-      if (
-        this.warm() &&
-        this.canOpen() &&
-        this.phase() === 'idle' &&
-        !this.probeLease.probing() &&
-        !this.background.leaving()
-      )
-        untracked(() => void this.open());
-    });
-    this.reconnection.watch();
-    this.background.watch();
-    // Shown again: the next frame is asked now instead of at the slow pace.
-    effect(() => {
-      if (this.active()) untracked(() => this.link?.loop.restart());
-      // Left the screen: the layer is only hidden, so whatever would still block or cover the page goes away now.
-      else untracked(() => this.resetHiddenLayer());
-    });
-    // The phone stays on while the PC screen is on show, including the renewal and the reconnect that keep the picture.
-    effect(() => {
-      const showing =
-        this.phase() === 'live' ||
-        this.reconnecting() ||
-        (this.phase() === 'connecting' && this.hasFrame());
-      if (showing && this.active() && this.prefs.keepAwake()) this.wakeLock.start();
-      else this.wakeLock.stop();
-    });
-    this.loadingLight.watchPatience();
-    // Esc, o voltar do Android ou o próprio navegador encerram a tela cheia da API: o botão acompanha.
-    const fullscreenChange = () => this.chrome.syncFullscreenChange();
-    this.doc.addEventListener('fullscreenchange', fullscreenChange);
-    this.doc.addEventListener('webkitfullscreenchange', fullscreenChange);
-    this.pinchZoom.watchPinch();
-    inject(DestroyRef).onDestroy(() => {
-      this.wakeLock.stop();
-      this.loadingLight.destroy();
-      this.pinchZoom.destroy();
-      this.doc.removeEventListener('fullscreenchange', fullscreenChange);
-      this.doc.removeEventListener('webkitfullscreenchange', fullscreenChange);
-      // Sair da página encerra a tela cheia (a da API ficaria presa a um elemento que deixou de existir).
-      this.leaveFullscreen();
-      this.background.destroy();
+    watchScreenLifecycle({
+      doc: this.doc,
+      state: this.connectionState,
+      accountId: this.accountId,
+      stage: this.stage,
+      frame: this.frame,
+      warm: this.warm,
+      active: this.active,
+      canOpen: this.canOpen,
+      prefs: this.prefs,
+      probeLease: this.probeLease,
+      screenInput: this.screenInput,
+      approval: this.approval,
+      chrome: this.chrome,
+      lockedRetry: this.lockedRetry,
+      reconnection: this.reconnection,
+      background: this.background,
+      linkLife: this.linkLife,
+      loadingLight: this.loadingLight,
+      pinchZoom: this.pinchZoom,
+      open: () => void this.open(),
+      stop: () => this.stop(),
+      close: () => this.finish('idle'),
+      hideLayer: () => this.resetHiddenLayer(),
     });
   }
 
