@@ -127,6 +127,18 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pc-app-launch:App aberto no PC`;
     case 'pc_wake':
       return $localize`:@@settings.audit.action.pc-wake:Pedido para ligar o PC enviado`;
+    case 'pc_share_created':
+      return $localize`:@@settings.audit.action.pc-share-created:Link do computador criado`;
+    case 'pc_share_revoked':
+      return $localize`:@@settings.audit.action.pc-share-revoked:Link do computador cancelado`;
+    case 'pc_share_accepted':
+      return $localize`:@@settings.audit.action.pc-share-accepted:Pessoa entrou no computador por link`;
+    case 'pc_member_changed':
+      return $localize`:@@settings.audit.action.pc-member-changed:Acesso da pessoa ao computador alterado`;
+    case 'pc_member_removed':
+      return $localize`:@@settings.audit.action.pc-member-removed:Pessoa removida do computador`;
+    case 'pc_member_left':
+      return $localize`:@@settings.audit.action.pc-member-left:Pessoa saiu do computador`;
     case 'pc_lock_failed':
       return $localize`:@@settings.audit.action.pc-lock-failed:Bloqueio do PC falhou`;
     case 'pc_sleep_failed':
