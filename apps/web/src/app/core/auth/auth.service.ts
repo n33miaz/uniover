@@ -21,7 +21,7 @@ import {
   networkProblem,
   problemOf,
 } from './api-problem';
-import { AuthApi, MeResponse, TokenResponse } from './auth-api';
+import { AuthApi, LOGOUT_WAIT_MS, MeResponse, TokenResponse } from './auth-api';
 import { REFRESH_MARKER } from './refresh-marker';
 import { safeNextUrl } from './next-url';
 import { isPublicScreen } from './public-screens';
@@ -37,6 +37,13 @@ export interface AuthConfig {
    * continua em segundo plano e corrige o estado quando termina.
    */
   readonly initTimeoutMs: number;
+  /**
+   * Quanto quem precisa do token espera por uma renovação. O proxy segura pedidos abertos enquanto o servidor é trocado: passado
+   * o limite, quem espera recebe "sem resposta". A renovação e o bloqueio entre abas seguem, e a resposta atrasada ainda vale.
+   */
+  readonly renewWaitMs: number;
+  /** Quanto o "Sair" espera o servidor antes de limpar a tela; a marca da saída pendente faz o resto depois. */
+  readonly logoutWaitMs: number;
   /** Espera antes de repetir o refresh que deu 409 (a outra aba acabou de girar o cookie). */
   readonly conflictRetryMs: number;
   /**
@@ -76,6 +83,8 @@ export const AUTH_CONFIG = new InjectionToken<AuthConfig>('AUTH_CONFIG', {
   providedIn: 'root',
   factory: () => ({
     initTimeoutMs: 3_000,
+    renewWaitMs: 15_000,
+    logoutWaitMs: LOGOUT_WAIT_MS,
     conflictRetryMs: 250,
     lostResponseRetryMs: 6_000,
     pendingRetryMs: 15_000,
@@ -85,6 +94,21 @@ export const AUTH_CONFIG = new InjectionToken<AuthConfig>('AUTH_CONFIG', {
     userMinGapMs: 5_000,
   }),
 });
+
+const LATE = Symbol('late');
+
+/** Espera por `run` só até o limite; o que está em voo não é cortado. */
+async function within<T>(run: Promise<T>, limitMs: number): Promise<T | typeof LATE> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<typeof LATE>((resolve) => {
+    timer = setTimeout(() => resolve(LATE), limitMs);
+  });
+  try {
+    return await Promise.race([run, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** `renewed`: token novo · `unauthenticated`: o servidor recusou o cookie (sessão acabou) · `unavailable`: sem resposta útil. */
 export type RenewOutcome = 'renewed' | 'unauthenticated' | 'unavailable';
@@ -159,7 +183,8 @@ export class AuthService {
       const status = this.session.status();
       const expiring = this.session.bearer(Date.now() + this.config.minLeadMs) === null;
       // Renovar já relê a conta; só quando o token ainda dura é que a volta para a tela relê por conta própria.
-      if (status === 'pending' || (status === 'authenticated' && expiring)) void this.renew();
+      if (status === 'pending' || (status === 'authenticated' && expiring))
+        void this.sharedRenewal();
       else if (status === 'authenticated') void this.refreshUser('foreground');
     };
     // Página restaurada do cache de ida e volta do navegador: nem sempre vem acompanhada de `visibilitychange`.
@@ -242,7 +267,7 @@ export class AuthService {
   /**
    * Encerra a sessão neste aparelho. Zera só a memória: IndexedDB e filas locais ficam como estão, a não ser que a pessoa
    * tenha escolhido apagá-los (`eraseDeviceData`), o que acontece por último e não depende do servidor. Devolve
-   * `false` se o servidor não confirmou (sem rede): o cookie de refresh ainda vale, então a marca fica e o aparelho não
+   * `false` se o servidor não confirmou (sem rede, ou sem resposta em `logoutWaitMs`): o cookie de refresh ainda vale, então a marca fica e o aparelho não
    * renova mais nada até `finishSignOut` conseguir ou alguém entrar com uma credencial.
    */
   async logout(options: LogoutOptions = {}): Promise<boolean> {
@@ -252,7 +277,7 @@ export class AuthService {
     if (this.session.status() !== 'anonymous') {
       // Antes do pedido: se a página fechar no meio dele, a próxima abertura já sabe que a pessoa saiu.
       this.signOutMark.set();
-      confirmed = await this.askToEnd();
+      confirmed = (await within(this.askToEnd(), this.config.logoutWaitMs)) === true;
     }
     this.endLocally();
     // Sem confirmação, a marca de uma renovação perdida fica: é ela que faz a próxima tentativa ir pela recuperação.
@@ -284,8 +309,26 @@ export class AuthService {
     return this.finishing;
   }
 
-  /** Renova o token de acesso. Uma por vez na aba e entre abas; chamadas simultâneas dividem o resultado. */
-  renew(): Promise<RenewOutcome> {
+  /**
+   * Renova o token de acesso. Uma por vez na aba e entre abas; chamadas simultâneas dividem o resultado. Só a espera tem limite
+   * (`renewWaitMs`), fora do bloqueio: passado ele o resultado é `unavailable`, com o silêncio de uma queda, e a renovação segue
+   * aberta. Cortá-la ou começar outra perderia o cookie que ela talvez já tenha girado, e a pessoa sairia da conta.
+   */
+  async renew(): Promise<RenewOutcome> {
+    const before = this.session.bearer();
+    const epoch = this.sessionEpoch;
+    const outcome = await within(this.sharedRenewal(), this.config.renewWaitMs);
+    if (outcome !== LATE) return outcome;
+    // O token novo já chegou: o que ainda demora é a leitura da conta.
+    const current = this.session.bearer();
+    if (current && current !== before) return 'renewed';
+    if (epoch !== this.sessionEpoch) return 'unauthenticated';
+    if (this.session.status() !== 'anonymous') this.holdSession();
+    return 'unavailable';
+  }
+
+  /** A renovação em voo, ou uma nova: quem só a dispara, sem esperar por ela, vem direto aqui. */
+  private sharedRenewal(): Promise<RenewOutcome> {
     this.renewing ??= this.renewUnderLock().finally(() => {
       this.renewing = null;
     });
@@ -449,10 +492,10 @@ export class AuthService {
   private followSignIn(): void {
     const inFlight = this.renewing;
     if (!inFlight) {
-      if (this.session.status() !== 'unknown') void this.renew();
+      if (this.session.status() !== 'unknown') void this.sharedRenewal();
       return;
     }
-    void inFlight.then(() => void this.renew());
+    void inFlight.then(() => void this.sharedRenewal());
   }
 
   private origin(): string {
@@ -483,7 +526,7 @@ export class AuthService {
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), this.config.initTimeoutMs);
     });
-    const winner = await Promise.race([this.renew(), timeout]);
+    const winner = await Promise.race([this.sharedRenewal(), timeout]);
     clearTimeout(timer);
     if (winner === 'timeout' && this.session.status() === 'unknown') {
       this.session.setPending();
@@ -666,7 +709,7 @@ export class AuthService {
   private scheduleRenewal(expiresInSeconds: number): void {
     clearTimeout(this.renewTimer);
     const delay = Math.max(1_000, Math.round(expiresInSeconds * 1_000 * this.config.renewAtRatio));
-    this.renewTimer = setTimeout(() => void this.renew(), delay);
+    this.renewTimer = setTimeout(() => void this.sharedRenewal(), delay);
   }
 
   /**
@@ -692,13 +735,14 @@ export class AuthService {
       this.retryTimer = undefined;
       // O silêncio acabou com o token ainda valendo, e ele venceu depois: agora sim a sessão fica "a confirmar".
       if (this.quietUntil !== null && Date.now() >= this.quietUntil) this.session.setPending();
-      if (this.session.status() !== 'anonymous') void this.renew();
+      if (this.session.status() !== 'anonymous') void this.sharedRenewal();
     }, wait);
   }
 
   /** Uma renovação espera a próxima tentativa (ou a sessão está por confirmar): tenta já. */
   private renewIfWaiting(): void {
-    if (this.retryTimer !== undefined || this.session.status() === 'pending') void this.renew();
+    if (this.retryTimer !== undefined || this.session.status() === 'pending')
+      void this.sharedRenewal();
   }
 
   private stopPendingRetry(): void {
