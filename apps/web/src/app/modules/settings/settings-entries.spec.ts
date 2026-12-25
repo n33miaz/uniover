@@ -1,0 +1,167 @@
+import type { AccountRole } from '../../core/session/session-state';
+import { SettingsAccount, SettingsGroup, settingsGroups } from './settings-entries';
+
+const account = (role: AccountRole | null, hasTours = true, modules = true): SettingsAccount => ({
+  role,
+  hasTours,
+  canUse: () => modules,
+});
+const OWNER = account('owner');
+const GUEST = account('guest');
+const UNKNOWN = account(null);
+
+const entriesOf = (groups: readonly SettingsGroup[]) => groups.flatMap((group) => group.entries);
+const optionsOf = (groups: readonly SettingsGroup[]) =>
+  groups.flatMap((group) => [...group.options, ...group.entries.flatMap((entry) => entry.options)]);
+const outline = (who: SettingsAccount) =>
+  Object.fromEntries(
+    settingsGroups(who).map((group) => [group.id, group.entries.map((entry) => entry.id)]),
+  );
+const entry = (who: SettingsAccount, id: string) =>
+  entriesOf(settingsGroups(who)).find((found) => found.id === id);
+const optionLinks = (who: SettingsAccount, id: string) =>
+  entry(who, id)?.options.map((option) => option.link);
+
+describe('settingsGroups', () => {
+  it('gives the administrator every group and row, in order', () => {
+    expect(outline(OWNER)).toEqual({
+      personal: ['profile', 'security'],
+      devices: ['devices', 'install'],
+      look: [],
+      people: ['people', 'tv-people'],
+      app: ['tours', 'about', 'system', 'audit'],
+    });
+  });
+
+  it('gives a guest no administrator row and drops the group left empty', () => {
+    expect(outline(GUEST)).toEqual({
+      personal: ['profile', 'security'],
+      devices: ['devices', 'install'],
+      look: [],
+      app: ['tours', 'about'],
+    });
+  });
+
+  it('gives an account of unknown role only what needs no sign of who it is', () => {
+    expect(outline(UNKNOWN)).toEqual({
+      personal: ['profile'],
+      devices: ['install'],
+      look: [],
+      app: ['about'],
+    });
+  });
+
+  it('treats a role it does not know as one that is not the administrator', () => {
+    expect(settingsGroups(account('auditor' as AccountRole))).toEqual(settingsGroups(GUEST));
+  });
+
+  it('keeps the group that has only options of its own', () => {
+    const look = settingsGroups(UNKNOWN).find((group) => group.id === 'look');
+
+    expect(look?.entries).toEqual([]);
+    expect(look?.options).toEqual([
+      expect.objectContaining({ link: '/ajustes', fragment: 'tema', admin: false }),
+    ]);
+  });
+
+  it.each(['owner', 'guest'] as const)(
+    'offers the tours to a %s only when there are any',
+    (role) => {
+      expect(entry(account(role), 'tours')).toBeDefined();
+      expect(entry(account(role, false), 'tours')).toBeUndefined();
+    },
+  );
+
+  it('offers the credits only to who may use the training', () => {
+    const asked: string[] = [];
+    const only = (module: string): SettingsAccount => ({
+      ...GUEST,
+      canUse: (name) => {
+        asked.push(name);
+        return name === module;
+      },
+    });
+
+    expect(optionLinks(only('training'), 'about')).toEqual(['/ajustes/sobre/creditos']);
+    expect(optionLinks(only('unknown'), 'about')).toEqual([]);
+    expect(new Set(asked)).toEqual(new Set(['training']));
+  });
+
+  it('keeps the rows of an account with no module and no tour', () => {
+    const bare = account('guest', false, false);
+
+    expect(outline(bare)).toEqual({ ...outline(GUEST), app: ['about'] });
+    expect(optionLinks(bare, 'about')).toEqual([]);
+  });
+
+  it('offers the Siri shortcuts only to the administrator, marked as such', () => {
+    const siri = (who: SettingsAccount) =>
+      entry(who, 'security')?.options.find((option) => option.link === '/ajustes/seguranca/siri');
+
+    expect(siri(OWNER)?.admin).toBe(true);
+    expect(siri(GUEST)).toBeUndefined();
+  });
+
+  it('marks as administrator exactly the rows and options a guest does not get', () => {
+    const groups = settingsGroups(OWNER);
+
+    expect(
+      entriesOf(groups)
+        .filter((found) => found.admin)
+        .map((found) => found.id),
+    ).toEqual(['people', 'tv-people', 'system', 'audit']);
+    expect(optionsOf(groups).filter((option) => !option.admin)).toEqual(
+      optionsOf(settingsGroups(GUEST)),
+    );
+  });
+
+  it('has no repeated group, row, screen or place inside a screen', () => {
+    const groups = settingsGroups(OWNER);
+    const lists = [
+      groups.map((group) => group.id),
+      entriesOf(groups).map((found) => found.id),
+      entriesOf(groups).map((found) => found.link),
+      optionsOf(groups).map((option) => `${option.link}#${option.fragment ?? ''}`),
+    ];
+
+    for (const list of lists) {
+      expect(list.length).toBeGreaterThan(0);
+      expect(new Set(list).size).toBe(list.length);
+    }
+  });
+
+  it('names and describes every group, row and option', () => {
+    const groups = settingsGroups(OWNER);
+    const texts = [
+      ...groups.flatMap((group) => [group.id, group.title]),
+      ...entriesOf(groups).flatMap((found) => [
+        found.id,
+        found.title,
+        found.about,
+        found.words,
+        found.glyph,
+      ]),
+      ...optionsOf(groups).flatMap((option) => [option.title, option.words]),
+    ];
+
+    expect(texts.filter((text) => !text.trim())).toEqual([]);
+  });
+
+  it('opens an option on the screen of its row unless it has a screen of its own', () => {
+    for (const found of entriesOf(settingsGroups(OWNER))) {
+      for (const option of found.options) {
+        if (option.fragment) expect(option.link, option.title).toBe(found.link);
+        else expect(option.link, option.title).toContain(`${found.link}/`);
+      }
+    }
+  });
+
+  it('leaves the fragment out of an option that is a screen of its own', () => {
+    const own = optionsOf(settingsGroups(OWNER)).filter((option) => !('fragment' in option));
+
+    expect(own.map((option) => option.link)).toEqual([
+      '/ajustes/seguranca/siri',
+      '/ajustes/sobre/creditos',
+    ]);
+  });
+});
