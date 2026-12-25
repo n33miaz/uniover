@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
@@ -147,8 +148,40 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/tv/livre/apps/visibility", RateLimitPolicies.Commands),
         ("POST", "/api/v1/shopping/operations", RateLimitPolicies.Commands),
 
+        // Bilhete do fluxo de eventos: pedido a cada reconexão de cada tela, então tem balde próprio, largo e por conta.
+        ("POST", "/api/v1/identity/auth/stream-ticket", RateLimitPolicies.StreamTicket),
+
+        // Escritas de toque único nas telas de ajustes: o balde dos comandos, por conta, que nenhuma delas alcança sozinha.
+        ("PATCH", "/api/v1/identity/passkeys/{id:guid}", RateLimitPolicies.Commands),
+        ("DELETE", "/api/v1/identity/passkeys/{id:guid}", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/identity/sessions/{id:guid}/revoke", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/identity/sessions/others/revoke", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/identity/guests/{guestId:guid}/sessions/{id:guid}/revoke", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/identity/guests/{id:guid}/pause", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/identity/guests/{id:guid}/resume", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/identity/guests/{id:guid}/revoke", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/identity/guest-invites/{id:guid}/revoke", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/devices/agents/{id:guid}/revoke", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/devices/agent-alerts/seen", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/devices/agent-alerts/{id:guid}/seen", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/layout", RateLimitPolicies.Commands),
+        ("PUT", "/api/v1/tv/layout", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/siri/tokens", RateLimitPolicies.Commands),
+        ("DELETE", "/api/v1/tv/siri/tokens/{id:guid}", RateLimitPolicies.Commands),
+        ("POST", "/api/v1/tv/tvs", RateLimitPolicies.Commands),
+        ("PATCH", "/api/v1/tv/tvs/{id:guid}", RateLimitPolicies.Commands),
+        ("DELETE", "/api/v1/tv/tvs/{id:guid}", RateLimitPolicies.Commands),
+        ("PUT", "/api/v1/tv/tvs/{id:guid}/default", RateLimitPolicies.Commands),
+        ("PUT", "/api/v1/tv/tvs/{id:guid}/members", RateLimitPolicies.Commands),
+
         // Trocar o computador que controla a TV: ação rara de administrador, com o mesmo limite baixo das outras que pedem passkey.
         ("PUT", "/api/v1/tv/config/agent", RateLimitPolicies.Login),
+    ];
+
+    /// <summary>Rotas que escrevem e ficam sem limite, cada uma com o motivo. Linha sem rota, ou de rota que já tem limite, falha.</summary>
+    private static readonly (string Method, string Pattern, string Reason)[] UnlimitedWrites =
+    [
+        ("POST", "/api/v1/identity/auth/logout", "sair precisa sempre encerrar a sessão de quem pede; um 429 a deixaria aberta"),
     ];
 
     /// <summary>Production é o que vai para o ar; Development acrescenta o OpenAPI e também não pode vazar rota.</summary>
@@ -257,6 +290,20 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         failures.Should().BeEmpty();
     }
 
+    [Theory]
+    [MemberData(nameof(Environments))]
+    public async Task EveryWriteRoute_DeclaresARateLimitOrIsListedWithTheReason(string environment)
+    {
+        await using var factory = await StartAsync(environment);
+        var routes = RoutesOf(factory);
+
+        routes.Should().Contain(r => RouteInspector.WriteMethods(r).Count > 0, "sem rotas que escrevem a varredura não provaria nada");
+
+        // Juntas num texto só, para a falha mostrar todas as rotas de uma vez.
+        string.Join('\n', RouteInspector.RateLimitViolations(routes, UnlimitedWrites)).Should().BeEmpty(
+            "toda rota que escreve declara uma política de RateLimitPolicies ou está nas exceções, com o motivo");
+    }
+
     // Prova de que a varredura morde: rotas montadas à mão, cada uma violando uma parte da regra.
 
     private static RouteEndpoint Endpoint(string pattern, params object[] metadata) =>
@@ -314,6 +361,57 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         var publicRoute = Endpoint("/api/v1/identity/info", new HttpMethodMetadata(["GET"]), new Anonymous());
 
         RouteInspector.Violations([protectedRoute, publicRoute]).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("POST")]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    [InlineData("DELETE")]
+    public void RateLimitScan_RejectsAWriteWithoutALimit(string method)
+    {
+        var route = Endpoint("/api/v1/novo/dado", new HttpMethodMetadata([method]));
+
+        RouteInspector.RateLimitViolations([route], []).Should().ContainSingle()
+            .Which.Should().Contain($"{method} /api/v1/novo/dado").And.Contain("sem limite de taxa");
+    }
+
+    [Fact]
+    public void RateLimitScan_RejectsAPolicyThatDoesNotExist_AndADisabledLimit()
+    {
+        var unknown = Endpoint("/api/v1/novo/a", new HttpMethodMetadata(["POST"]), new EnableRateLimitingAttribute("inventada"));
+        var disabled = Endpoint(
+            "/api/v1/novo/b", new HttpMethodMetadata(["POST"]), new EnableRateLimitingAttribute(RateLimitPolicies.Commands), new DisableRateLimitingAttribute());
+
+        RouteInspector.RateLimitViolations([unknown, disabled], []).Should().HaveCount(2)
+            .And.Contain(v => v.Contains("'inventada'", StringComparison.Ordinal))
+            .And.Contain(v => v.Contains("POST /api/v1/novo/b", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RateLimitScan_RejectsAnExceptionWithoutRoute_WithoutReason_AndOfALimitedRoute()
+    {
+        var limited = Endpoint("/api/v1/novo/a", new HttpMethodMetadata(["POST"]), new EnableRateLimitingAttribute(RateLimitPolicies.Commands));
+        var open = Endpoint("/api/v1/novo/b", new HttpMethodMetadata(["POST"]));
+
+        var violations = RouteInspector.RateLimitViolations(
+            [limited, open],
+            [("POST", "/api/v1/novo/a", "motivo"), ("POST", "/api/v1/novo/b", " "), ("DELETE", "/api/v1/novo/b", "motivo")]);
+
+        violations.Should().HaveCount(3)
+            .And.Contain(v => v.Contains("POST /api/v1/novo/a", StringComparison.Ordinal) && v.Contains("já declara", StringComparison.Ordinal))
+            .And.Contain(v => v.Contains("POST /api/v1/novo/b", StringComparison.Ordinal) && v.Contains("sem motivo", StringComparison.Ordinal))
+            .And.Contain(v => v.Contains("DELETE /api/v1/novo/b", StringComparison.Ordinal) && v.Contains("sem rota", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RateLimitScan_AcceptsAReadALimitedWriteAndAListedException()
+    {
+        var read = Endpoint("/api/v1/novo/a", new HttpMethodMetadata(["GET"]));
+        var limited = Endpoint("/api/v1/novo/a", new HttpMethodMetadata(["POST"]), new EnableRateLimitingAttribute(RateLimitPolicies.Commands));
+        var listed = Endpoint("/api/v1/novo/b", new HttpMethodMetadata(["POST"]));
+
+        RouteInspector.RateLimitViolations([read, limited, listed], [("POST", "/api/v1/novo/b", "motivo")]).Should().BeEmpty();
     }
 
     // A TV: cada rota declara a permissão da tabela (rota -> permissão), e a varredura morde quando não declara.

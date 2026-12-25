@@ -89,12 +89,16 @@ internal static class TvLayoutEndpoint
             .Produces<TvLayoutDocument>().Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
         group.MapPost("/layout", SeedAsync).RequireTvOwner().ServeTvWithoutPc()
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .Accepts<TvLayoutDocument>("application/json")
             .Produces<TvLayoutDocument>().ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapPut("/layout", PutAsync).RequireTvOwner().ServeTvWithoutPc()
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .Accepts<TvLayoutDocument>("application/json")
-            .Produces<TvLayoutDocument>().ProducesProblem(StatusCodes.Status400BadRequest);
+            .Produces<TvLayoutDocument>().ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
     private static async Task<IResult> GetAsync(ITvCurrentSelection selection, TvDbContext db, CancellationToken ct)

@@ -55,12 +55,14 @@ internal static class RevokeGuestInviteEndpoint
     public static void MapRevokeGuestInvite(this IEndpointRouteBuilder group) =>
         group.MapPost("/guest-invites/{id:guid}/revoke", HandleAsync)
             .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> HandleAsync(
         Guid id, HttpContext http, ICurrentUser current, RevokeGuestInviteHandler handler, CancellationToken cancellationToken)

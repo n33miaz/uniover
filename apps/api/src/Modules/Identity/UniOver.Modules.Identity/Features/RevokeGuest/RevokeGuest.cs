@@ -61,11 +61,13 @@ internal static class RevokeGuestEndpoint
     public static void MapRevokeGuest(this IEndpointRouteBuilder group) =>
         group.MapPost("/guests/{id:guid}/revoke", HandleAsync)
             .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> HandleAsync(
         Guid id, HttpContext http, ICurrentUser current, RevokeGuestHandler handler, CancellationToken cancellationToken)

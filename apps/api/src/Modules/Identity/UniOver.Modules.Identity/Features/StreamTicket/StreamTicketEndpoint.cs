@@ -14,8 +14,10 @@ internal static class StreamTicketEndpoint
     /// </summary>
     public static void MapStreamTicket(this IEndpointRouteBuilder group) =>
         group.MapPost("/auth/stream-ticket", HandleAsync).RequireAuthorization(IdentityAuth.AccountSessionPolicy)
+            .RequireRateLimiting(RateLimitPolicies.StreamTicket)
             .Produces<StreamTicketResponse>()
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> HandleAsync(
         HttpContext http,

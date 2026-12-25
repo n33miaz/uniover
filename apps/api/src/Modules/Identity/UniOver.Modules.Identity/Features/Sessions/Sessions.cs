@@ -133,19 +133,25 @@ internal static class SessionsEndpoint
             .Produces<IReadOnlyList<SessionSummary>>();
         group.MapPost("/sessions/{id:guid}/revoke", RevokeOwnAsync)
             .RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
-            .Produces(StatusCodes.Status204NoContent);
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapPost("/sessions/others/revoke", RevokeOthersAsync)
             .RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
-            .Produces(StatusCodes.Status204NoContent);
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapGet("/guests/{guestId:guid}/sessions", ListGuestAsync)
             .RequireAuthorization(UniOverAuth.OwnerPolicy)
             .Produces<IReadOnlyList<SessionSummary>>();
         group.MapPost("/guests/{guestId:guid}/sessions/{id:guid}/revoke", RevokeGuestAsync)
             .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
-            .Produces(StatusCodes.Status204NoContent);
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
     private static async Task<IResult> ListOwnAsync(ICurrentUser current, SessionHandler handler, CancellationToken ct) =>

@@ -195,14 +195,18 @@ internal static class SiriTokensEndpoint
 
         // Criar uma chave entrega poder de comando a quem a tiver: pede a passkey, como criar uma TV ou um convite.
         group.MapPost("/siri/tokens", CreateAsync).RequireAuthorization(StepUp.Policy(TvAuth.SiriTokenAction))
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<CreatedSiriToken>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapDelete("/siri/tokens/{id:guid}", RevokeAsync).RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces(StatusCodes.Status204NoContent)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
     private static async Task<IResult> ListAsync(

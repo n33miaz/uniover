@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
@@ -20,6 +21,14 @@ internal static partial class RouteInspector
 {
     [GeneratedRegex(@"\{(?<star>\*{0,2})(?<name>[^:}?=]+)(?::(?<constraint>[^}?=]+))?[^}]*\}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 200)]
     private static partial Regex Placeholder();
+
+    /// <summary>Os valores das constantes públicas de <see cref="RateLimitPolicies"/>.</summary>
+    private static readonly HashSet<string> _rateLimitPolicies =
+    [
+        .. typeof(RateLimitPolicies).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral)
+            .Select(f => (string)f.GetRawConstantValue()!),
+    ];
 
     public static string Pattern(RouteEndpoint endpoint) => endpoint.RoutePattern.RawText ?? string.Empty;
 
@@ -102,6 +111,66 @@ internal static partial class RouteInspector
             else if (!hasPolicy)
             {
                 found.Add($"rota {label} (módulo {module}) sem política explícita e fora da lista de públicas");
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Os métodos da rota que escrevem (POST, PUT, PATCH e DELETE).</summary>
+    public static IReadOnlyList<string> WriteMethods(RouteEndpoint endpoint) =>
+        [.. Methods(endpoint).Select(m => m.ToUpperInvariant()).Where(m => m is "POST" or "PUT" or "PATCH" or "DELETE")];
+
+    /// <summary>
+    /// Violações do limite de taxa: rota que escreve declara uma política de <see cref="RateLimitPolicies"/> ou está nas
+    /// exceções com o motivo; exceção sem rota, ou de rota que já tem limite, também é violação.
+    /// </summary>
+    public static List<string> RateLimitViolations(
+        IEnumerable<RouteEndpoint> endpoints,
+        IReadOnlyCollection<(string Method, string Pattern, string Reason)> exceptions)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        ArgumentNullException.ThrowIfNull(exceptions);
+
+        var found = new List<string>();
+        var used = new HashSet<(string Method, string Pattern)>();
+        foreach (var endpoint in endpoints)
+        {
+            var pattern = Pattern(endpoint);
+            var policy = RateLimitPolicy(endpoint);
+            foreach (var method in WriteMethods(endpoint))
+            {
+                var listed = exceptions.Any(e => e.Method == method && e.Pattern == pattern);
+                if (listed)
+                {
+                    used.Add((method, pattern));
+                }
+
+                if (policy is null && !listed)
+                {
+                    found.Add($"{method} {pattern}: escrita sem limite de taxa e fora das exceções");
+                }
+                else if (policy is not null && !_rateLimitPolicies.Contains(policy))
+                {
+                    found.Add($"{method} {pattern}: política '{policy}' não existe em RateLimitPolicies");
+                }
+                else if (policy is not null && listed)
+                {
+                    found.Add($"{method} {pattern}: está nas exceções mas já declara o limite '{policy}'");
+                }
+            }
+        }
+
+        foreach (var (method, pattern, reason) in exceptions)
+        {
+            if (!used.Contains((method, pattern)))
+            {
+                found.Add($"{method} {pattern}: exceção sem rota correspondente");
+            }
+
+            if (string.IsNullOrWhiteSpace(reason))
+            {
+                found.Add($"{method} {pattern}: exceção sem motivo");
             }
         }
 

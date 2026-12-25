@@ -109,7 +109,14 @@ public static class RateLimitPolicies
     /// </summary>
     public const string ClientEvents = "client-events";
 
-    internal static readonly string[] All = [Login, Refresh, Pairing, Connect, AgentToken, Commands, GuestInvite, HouseholdInvite, Profile, QrStart, QrPoll, QrDecide, Maintenance, HealthReady, Capacity, Siri, PcPointer, PcInput, PcKeyRelease, PcPower, PcWake, PcRtc, PcFiles, Beacon, ClientEvents];
+    /// <summary>
+    /// Bilhete do fluxo de eventos (<c>/identity/auth/stream-ticket</c>): por conta e em balde próprio, para as reconexões não gastarem o
+    /// dos comandos. O app pede um a cada reconexão; com mais telas abertas do que a API aceita por conta, a mais antiga é fechada e volta
+    /// em até meio segundo (uns 120 pedidos por minuto para cada tela a mais). O teto de 600 cobre isso com folga.
+    /// </summary>
+    public const string StreamTicket = "stream-ticket";
+
+    internal static readonly string[] All = [Login, Refresh, Pairing, Connect, AgentToken, Commands, GuestInvite, HouseholdInvite, Profile, QrStart, QrPoll, QrDecide, Maintenance, HealthReady, Capacity, Siri, PcPointer, PcInput, PcKeyRelease, PcPower, PcWake, PcRtc, PcFiles, Beacon, ClientEvents, StreamTicket];
 }
 
 /// <summary>Uma política configurável em <c>RateLimiting:&lt;política&gt;</c>.</summary>
@@ -161,6 +168,7 @@ public static class RateLimitingExtensions
         [RateLimitPolicies.PcFiles] = new() { Permitted = 120, WindowSeconds = 60, Partition = "user" },
         [RateLimitPolicies.Beacon] = new() { Permitted = 30, WindowSeconds = 60, Partition = "ip" },
         [RateLimitPolicies.ClientEvents] = new() { Permitted = 12, WindowSeconds = 60, Partition = "user" },
+        [RateLimitPolicies.StreamTicket] = new() { Permitted = 600, WindowSeconds = 60, Partition = "user" },
     };
 
     /// <summary>

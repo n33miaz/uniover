@@ -66,6 +66,39 @@ public sealed class CustomExerciseTests(PostgresFixture postgres)
         }
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("7")]
+    [InlineData("c")]
+    [InlineData("f")]
+    public async Task NewV7IdWithAnotherVariant_IsRefused(string variant)
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+        var text = Guid.CreateVersion7().ToString();
+        var id = Guid.Parse(text[..19] + variant + text[20..]);
+        id.Version.Should().Be(7);
+
+        using var response = await app.PutCustomAsync(login, id, TrainingApp.CustomBody(DateTimeOffset.UtcNow));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await TrainingApp.JsonAsync(response)).GetProperty("errors").TryGetProperty("id", out _).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("8")]
+    [InlineData("b")]
+    public async Task NewV7IdWithTheStandardVariant_IsAccepted(string variant)
+    {
+        await using var app = await TrainingApp.StartAsync(postgres);
+        var login = await app.LoginAsync();
+        var text = Guid.CreateVersion7().ToString();
+
+        using var response = await app.PutCustomAsync(login, Guid.Parse(text[..19] + variant + text[20..]), TrainingApp.CustomBody(DateTimeOffset.UtcNow));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task SameKey_SameBody_ReturnsTheStoredResponse_WithoutExecutingAgain()
     {

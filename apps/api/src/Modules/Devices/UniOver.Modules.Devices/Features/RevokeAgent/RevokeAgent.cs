@@ -69,11 +69,13 @@ internal static class RevokeAgentEndpoint
     // Revogar é ação protetora (tira poder do agente): só pede login, sem passkey.
     public static void MapRevokeAgent(this IEndpointRouteBuilder group) =>
         group.MapPost("/agents/{id:guid}/revoke", HandleAsync).RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<DevicesDbContext>()
             .Produces<RevokeAgentResponse>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     /// <summary>A conta remove um PC que ela mesma pareou, sem depender do administrador. Também sem passkey, pelo mesmo motivo.</summary>
     public static void MapRevokeOwnAgent(this IEndpointRouteBuilder group) =>
