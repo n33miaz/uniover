@@ -87,7 +87,7 @@ interface Read {
   selector: 'app-progress-week',
   imports: [ProgressSection, ProgressGlyph, GoalSheet],
   templateUrl: './week-section.html',
-  styleUrl: './week-section.css',
+  styleUrls: ['../period-nav.css', './week-section.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ProgressWeek {

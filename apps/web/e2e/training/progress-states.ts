@@ -127,9 +127,7 @@ export const STATES: readonly State[] = [
     options: { history: false },
     open: async (page) => {
       await page.goto('/treino/progresso');
-      await expect(
-        page.getByRole('heading', { name: 'Registre um Treino para Ver o Progresso' }),
-      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Nenhum Progresso Ainda' })).toBeVisible();
     },
   },
   {

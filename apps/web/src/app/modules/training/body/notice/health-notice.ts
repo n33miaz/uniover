@@ -35,7 +35,7 @@ export function fullNoticeTexts(): readonly string[] {
             <li>{{ text }}</li>
           }
         </ul>
-        <button type="button" class="primary ui-btn block" (click)="acknowledge()">
+        <button type="button" class="secondary ui-btn block" (click)="acknowledge()">
           <span i18n="@@training.body.notice.ack">Entendi</span>
         </button>
       </section>

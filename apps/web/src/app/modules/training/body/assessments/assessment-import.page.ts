@@ -28,42 +28,39 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
   imports: [FormsModule],
   template: `
     <div class="page" aria-labelledby="title">
-      <header>
-        <p class="eyebrow" i18n="@@training.assessments.import-eyebrow">Prévia Antes de Gravar</p>
-        <h1 id="title" i18n="@@training.assessments.import-title">Importar Avaliação</h1>
-      </header>
-      <p class="explanation" i18n="@@training.assessments.import-help">
+      <h1 id="title" i18n="@@training.assessments.import-title">Importar Avaliação</h1>
+      <p class="muted" i18n="@@training.assessments.import-help">
         Escolha o arquivo exportado pelo UniOver e marque o que deseja guardar. Nada é importado sem
         a sua confirmação.
       </p>
-      <label class="file-label" for="assessment-file" i18n="@@training.assessments.choose-json"
-        >Escolher Arquivo JSON</label
-      >
-      <input
-        id="assessment-file"
-        type="file"
-        accept="application/json,.json"
-        i18n-accept="@@training.assessments.accept-json"
-        (change)="readFile($event)"
-      />
+      <label class="file ui-btn" [class.primary]="!assessment()">
+        <span i18n="@@training.assessments.choose-json">Escolher Arquivo JSON</span>
+        <input
+          id="assessment-file"
+          type="file"
+          accept="application/json,.json"
+          i18n-accept="@@training.assessments.accept-json"
+          (change)="readFile($event)"
+        />
+      </label>
       @if (status()) {
-        <p class="status" role="status">{{ status() }}</p>
+        <p class="status ui-notice" role="status">{{ status() }}</p>
       }
       @if (assessment(); as row) {
-        <section class="preview-card" aria-label="{{ previewLabel }}">
+        <section class="preview-card ui-card ui-rise" aria-label="{{ previewLabel }}">
           <h2>{{ title(row) }}</h2>
-          <p class="origin">
+          <p class="muted">
             {{ row.origin || missingOrigin }}
             @if (row.professional) {
               · {{ row.professional }}
             }
           </p>
-          <p class="privacy" i18n="@@training.assessments.import-local-warning">
+          <p class="muted" i18n="@@training.assessments.import-local-warning">
             A avaliação e os arquivos selecionados serão guardados apenas neste aparelho.
           </p>
         </section>
         <p
-          class="preview-count"
+          class="preview-count muted"
           role="status"
           aria-live="polite"
           i18n-aria-live="@@common.aria.polite"
@@ -79,7 +76,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
           </legend>
           @for (candidate of candidates(); track candidate.key) {
             <article class="candidate">
-              <label class="confirm-field">
+              <label class="confirm-field option">
                 <input
                   type="checkbox"
                   [ngModel]="candidate.selected"
@@ -87,8 +84,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
                   (ngModelChange)="setCandidate(candidate.key, $event)"
                 />
                 <span
-                  ><strong>{{ candidate.label }}</strong
-                  ><small>{{ candidate.value }}</small></span
+                  ><strong>{{ candidate.label }}</strong></span
                 >
               </label>
               @if (candidate.measure; as measure) {
@@ -97,6 +93,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
                     >Medida</label
                   >
                   <input
+                    class="ui-input"
                     [id]="'type-' + candidate.key"
                     [name]="'type-' + candidate.key"
                     [(ngModel)]="measure.type"
@@ -108,11 +105,13 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
                   >
                   <div class="value-line">
                     <input
+                      class="ui-input"
                       [id]="'value-' + candidate.key"
                       [name]="'value-' + candidate.key"
                       [(ngModel)]="measure.reportedValue"
                     />
                     <input
+                      class="ui-input"
                       [attr.aria-label]="unitLabel"
                       [name]="'unit-' + candidate.key"
                       [(ngModel)]="measure.unit"
@@ -122,6 +121,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
                     >Tipo do resultado</label
                   >
                   <select
+                    class="ui-input"
                     [id]="'kind-' + candidate.key"
                     [name]="'kind-' + candidate.key"
                     [(ngModel)]="measure.kind"
@@ -140,6 +140,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
                     >Lado</label
                   >
                   <select
+                    class="ui-input"
                     [id]="'side-' + candidate.key"
                     [name]="'side-' + candidate.key"
                     [(ngModel)]="measure.side"
@@ -152,6 +153,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
                     >Método</label
                   >
                   <input
+                    class="ui-input"
                     [id]="'method-' + candidate.key"
                     [name]="'method-' + candidate.key"
                     [(ngModel)]="measure.method"
@@ -160,6 +162,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
                     >Procedência deste campo</label
                   >
                   <input
+                    class="ui-input"
                     [id]="'source-' + candidate.key"
                     [name]="'source-' + candidate.key"
                     [(ngModel)]="measure.source"
@@ -173,6 +176,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
                   >Valor importado / edição</label
                 >
                 <input
+                  class="ui-input"
                   [id]="'field-' + candidate.key"
                   [name]="'field-' + candidate.key"
                   [(ngModel)]="candidate.value"
@@ -186,11 +190,8 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
             <legend i18n="@@training.assessments.confirm-files">
               Confirme as imagens a guardar neste aparelho
             </legend>
-            <p class="privacy" i18n="@@training.assessments.files-never-uploaded">
-              As imagens não serão enviadas nem sincronizadas.
-            </p>
             @for (doc of importedDocuments(); track $index) {
-              <label class="candidate">
+              <label class="candidate option">
                 <input
                   type="checkbox"
                   [checked]="doc.selected"
@@ -207,7 +208,7 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
           </fieldset>
         }
         <button
-          class="primary"
+          class="primary ui-btn"
           type="button"
           [disabled]="saving()"
           (click)="confirmImport()"
@@ -218,164 +219,28 @@ const MAX_IMPORT_BYTES = 64 * 1024 * 1024;
       }
     </div>
   `,
+  styleUrl: './assessments.css',
   styles: `
-    :host {
-      display: block;
-    }
-    .page {
-      display: grid;
-      gap: var(--space-3);
-      padding: 0 var(--space-4) var(--space-5);
-    }
-    h1,
-    h2,
-    p {
-      margin: 0;
-    }
-    h1 {
-      font-size: var(--fs-title, 1.5rem);
-    }
-    .back {
-      min-height: 40px;
-      display: inline-flex;
-      align-items: center;
-      color: var(--a-ink2);
-      text-decoration: none;
-    }
-    header {
-      display: grid;
-      gap: 4px;
-    }
-    .eyebrow,
-    .origin,
-    .explanation,
-    .privacy {
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
-    }
-    .file-label {
-      min-height: 44px;
-      display: flex;
-      align-items: center;
-      font-weight: 650;
-    }
-    input[type='file'] {
-      width: 100%;
-      min-height: 44px;
-      color: var(--a-ink2);
-      font: inherit;
-    }
-    input[type='file']::file-selector-button {
-      min-height: 44px;
-      margin-right: var(--space-3);
-      padding: 0 var(--space-4);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-      background: var(--a-surface);
-      color: var(--a-ink);
-      font: inherit;
-      font-weight: 700;
-    }
     .preview-card,
-    fieldset {
-      display: grid;
-      gap: var(--space-2);
-      padding: var(--space-3);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-    }
-    fieldset {
-      min-width: 0;
-      margin: 0;
-    }
-    legend {
-      padding: 0 5px;
-      font-weight: 700;
-    }
-    .candidate {
-      display: grid;
-      gap: 6px;
-      padding: var(--space-2) 0;
-      border-bottom: 1px solid var(--a-line);
-    }
-    .confirm-field {
-      display: grid;
-      grid-template-columns: 24px 1fr;
-      gap: var(--space-2);
-      align-items: start;
-      min-height: 40px;
-      padding: 6px 0;
-    }
-    .confirm-field input {
-      width: 20px;
-      height: 20px;
-      margin: 2px;
-      accent-color: var(--a-accent);
-    }
-    .confirm-field span {
-      display: grid;
-      gap: 2px;
-    }
-    .confirm-field small {
-      color: var(--a-ink2);
-      overflow-wrap: anywhere;
-    }
-    .candidate-value,
     .measure-edit {
       display: grid;
-      gap: 5px;
+      gap: var(--space-2);
     }
-    .candidate > input,
-    .measure-edit input,
-    .measure-edit select {
-      width: 100%;
-      min-height: 40px;
-      box-sizing: border-box;
-      padding: 7px 9px;
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-sm, 8px);
-      color: var(--a-ink);
-      background: var(--a-surface);
-      font: inherit;
-    }
-    .measure-edit label,
-    .candidate-value {
-      font-size: var(--fs-small);
-      font-weight: 600;
-    }
-    .value-line {
-      display: grid;
-      grid-template-columns: 1fr 78px;
-      gap: 6px;
-    }
-    .privacy {
-      padding: var(--space-2);
-      border-radius: var(--radius-sm, 8px);
-      background: var(--a-surface-2);
-    }
-    .status {
-      padding: var(--space-2);
-      border-radius: var(--radius-sm);
-      background: var(--a-surface-2);
+    .preview-card {
+      padding: var(--space-3);
     }
     .preview-count {
-      margin: 0;
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
       text-align: center;
     }
-    .primary {
-      min-height: var(--tap);
-      border: 0;
-      border-radius: var(--radius-sm);
-      color: var(--a-on-accent, white);
-      background: var(--a-accent);
-      font: inherit;
-      font-weight: 700;
+    .candidate:not(.option) {
+      display: grid;
+      gap: var(--space-2);
+      padding-bottom: var(--space-3);
+      border-bottom: 1px solid var(--a-line);
     }
-    :focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: 3px;
+    .candidate:last-of-type {
+      padding-bottom: 0;
+      border-bottom: 0;
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

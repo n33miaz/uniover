@@ -483,7 +483,7 @@ Antes de entregar uma tela:
 
 Inconsistências encontradas no código (reportar ao corrigir; o código atual manda):
 
-1. `--a-danger` é usado (com fallback `#a32929`) em nove arquivos e nunca é definido; renderiza vermelho fixo nos dois temas em vez de `--a-bad`. `check-css-vars` ignora usos com fallback. Ex.: `apps/web/src/app/modules/training/foods/food-diary.page.css:114`, `apps/web/src/app/modules/training/body/weight/weight-sheet.css:15`. O mesmo vale para `--a-accent` com fallback `#276749` (token existe; o fallback nunca vale).
+1. (Resolvida) `--a-danger` nunca é definido; o único uso restante cai na cor herdada (`apps/web/src/app/core/offline-queue/sync-status-line.ts`). O corpo e a alimentação do Treino usam `--a-bad-ink`.
 2. Osso do esqueleto de abertura `#d8e0d7` (`index.html:56`) difere de `--a-elev` `#e5ebe4` (`styles.css:6`).
 3. (Resolvida) Raio e fundo atrás da folha agora são `--radius-xl` e `rgb(8 16 10 / 0.52)` também na confirmação do PC e nas folhas da TV.
 4. (Resolvida) Ver o item 3.

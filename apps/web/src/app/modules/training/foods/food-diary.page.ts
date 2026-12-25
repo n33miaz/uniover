@@ -1,9 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { FoodRepository } from '../data/foods/food-repository';
+import type { LocalFood } from '../data/foods/food';
 import { MealRepository } from '../data/meals/meal-repository';
 import { type LocalMealEntry, type MealType } from '../data/meals/meal';
+import { PrefersReducedMotion } from '../illustrations/prefers-reduced-motion';
+import { ProgressSeg, type SegOption } from '../progress/progress-seg';
 import { CurrentDay } from '../shell/current-day';
+import { TrainingGlyph } from '../shell/training-glyph';
 import { DiaryDay } from './diary-day';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
 import { FoodSearch } from './food-search';
@@ -11,27 +15,25 @@ import { MealEntryForm } from './meal-entry-form';
 
 @Component({
   selector: 'app-food-diary-page',
-  imports: [FoodDiarySkeleton, FoodSearchSkeleton],
+  imports: [FoodDiarySkeleton, FoodSearchSkeleton, ProgressSeg, TrainingGlyph],
   template: `
     <section class="page" aria-labelledby="diary-title">
-      <header class="page-header">
-        <h1 id="diary-title" i18n="@@training.food.title">Diário Alimentar</h1>
-      </header>
+      <h1 id="diary-title" i18n="@@training.food.title">Diário Alimentar</h1>
 
-      <section class="day-card" aria-label="{{ dayLabel }}">
+      <section class="day-card ui-card" aria-label="{{ dayLabel }}">
         <button
           type="button"
-          class="day-step"
+          class="day-step ui-btn secondary"
           (click)="moveDay(-1)"
           [attr.aria-label]="previousDayLabel"
-          i18n
         >
-          ‹
+          <app-training-glyph class="previous" name="next" />
         </button>
-        <label for="diary-day" i18n="@@training.food.day">Dia</label>
+        <label for="diary-day" class="ui-visually-hidden" i18n="@@training.food.day">Dia</label>
         <!-- Escolher o dia só navega: não é trabalho que uma recarga perderia (data-live-work="off"). -->
         <input
           id="diary-day"
+          class="ui-input"
           type="date"
           [attr.data-live-work]="'off'"
           [value]="day()"
@@ -39,103 +41,110 @@ import { MealEntryForm } from './meal-entry-form';
         />
         <button
           type="button"
-          class="day-step"
+          class="day-step ui-btn secondary"
           (click)="moveDay(1)"
           [disabled]="day() >= today()"
           [attr.aria-label]="nextDayLabel"
-          i18n
         >
-          ›
+          <app-training-glyph name="next" />
         </button>
       </section>
 
       @if (!loaded()) {
         <app-food-diary-skeleton />
       } @else if (loadError()) {
-        <section class="error" role="alert">
+        <section class="load-error ui-notice bad" role="alert">
           <p>{{ loadError() }}</p>
-          <button type="button" class="secondary" (click)="loadDay()" i18n="@@training.food.retry">
-            Tentar Novamente
+          <button
+            type="button"
+            class="secondary ui-btn"
+            (click)="loadDay()"
+            i18n="@@training.food.retry"
+          >
+            Tentar de Novo
           </button>
         </section>
       } @else if (entries().length === 0) {
-        <section class="empty">
+        <section class="empty ui-card">
           <h2 i18n="@@training.food.empty-title">Nada Registrado Neste Dia</h2>
-          <p i18n="@@training.food.empty-text">
-            Se quiser, registre uma refeição para acompanhar seus dados.
+          <p class="muted" i18n="@@training.food.empty-text">
+            Registre a primeira refeição abaixo.
           </p>
         </section>
+      } @else {
+        @for (group of mealsOfDay(); track group.type) {
+          <section class="meal-group ui-card" [attr.aria-labelledby]="'group-' + group.type">
+            <div class="group-heading">
+              <h2 [id]="'group-' + group.type">{{ group.label }}</h2>
+              <span
+                >{{ groupKcal(group.type) }}
+                <span i18n="@@training.food.kcal-short">kcal</span></span
+              >
+            </div>
+            @for (entry of groupEntries(group.type); track entry.id) {
+              <article class="ui-collapse" [animate.leave]="'leaving'">
+                <div class="entry ui-collapse-inner">
+                  <div class="entry-main">
+                    <strong class="food-name" [attr.title]="entry.name">{{ entry.name }}</strong>
+                    <span i18n="@@training.food.entry-quantity"
+                      >{{ entry.quantityGrams }} g · {{ entry.kcal }} kcal</span
+                    >
+                    @if (entry.note) {
+                      <small>{{ entry.note }}</small>
+                    }
+                  </div>
+                  <div class="entry-actions">
+                    @if (confirmDelete() === entry.id) {
+                      <button
+                        type="button"
+                        class="text-button danger"
+                        (click)="remove(entry)"
+                        [disabled]="deletingId() === entry.id"
+                        i18n="@@training.food.confirm-delete"
+                      >
+                        Confirmar
+                      </button>
+                      <button
+                        type="button"
+                        class="text-button"
+                        (click)="confirmDelete.set(null)"
+                        i18n="@@common.cancel"
+                      >
+                        Cancelar
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="text-button"
+                        (click)="edit(entry)"
+                        [attr.aria-label]="editLabel(entry.name)"
+                        i18n="@@training.food.edit"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        class="text-button danger"
+                        (click)="confirmDelete.set(entry.id)"
+                        [attr.aria-label]="deleteLabel(entry.name)"
+                        i18n="@@training.food.delete"
+                      >
+                        Apagar
+                      </button>
+                    }
+                  </div>
+                </div>
+              </article>
+            }
+          </section>
+        }
       }
 
-      @for (group of groups; track group.type) {
-        <section class="meal-group" [attr.aria-labelledby]="'group-' + group.type">
-          <div class="group-heading">
-            <h2 [id]="'group-' + group.type">{{ group.label }}</h2>
-            <span
-              >{{ groupKcal(group.type) }} <span i18n="@@training.food.kcal-short">kcal</span></span
-            >
-          </div>
-          @for (entry of groupEntries(group.type); track entry.id) {
-            <article class="entry">
-              <div class="entry-main">
-                <strong class="food-name" [attr.title]="entry.name">{{ entry.name }}</strong>
-                <span i18n="@@training.food.entry-quantity"
-                  >{{ entry.quantityGrams }} g · {{ entry.kcal }} kcal</span
-                >
-                @if (entry.note) {
-                  <small>{{ entry.note }}</small>
-                }
-              </div>
-              <div class="entry-actions">
-                <button
-                  type="button"
-                  class="text-button"
-                  (click)="edit(entry)"
-                  [attr.aria-label]="editLabel(entry.name)"
-                  i18n="@@training.food.edit"
-                >
-                  Editar
-                </button>
-                @if (confirmDelete() === entry.id) {
-                  <button
-                    type="button"
-                    class="text-button danger"
-                    (click)="remove(entry)"
-                    [disabled]="deletingId() === entry.id"
-                    i18n="@@training.food.confirm-delete"
-                  >
-                    Confirmar
-                  </button>
-                  <button
-                    type="button"
-                    class="text-button"
-                    (click)="confirmDelete.set(null)"
-                    i18n="@@common.cancel"
-                  >
-                    Cancelar
-                  </button>
-                } @else {
-                  <button
-                    type="button"
-                    class="text-button danger"
-                    (click)="confirmDelete.set(entry.id)"
-                    [attr.aria-label]="deleteLabel(entry.name)"
-                    i18n="@@training.food.delete"
-                  >
-                    Apagar
-                  </button>
-                }
-              </div>
-            </article>
-          }
-        </section>
-      }
-
-      <section class="editor" aria-labelledby="entry-title">
+      <section class="editor ui-card" aria-labelledby="entry-title">
         <h2 id="entry-title">{{ editingId() ? editHeading : addHeading }}</h2>
         <div class="field-grid">
-          <div class="field">
-            <span i18n="@@training.food.meal-type">Refeição</span>
+          <div class="ui-field">
+            <span class="label" i18n="@@training.food.meal-type">Refeição</span>
             <div
               class="meal-type-grid"
               role="group"
@@ -153,9 +162,10 @@ import { MealEntryForm } from './meal-entry-form';
               }
             </div>
           </div>
-          <div class="field">
+          <div class="ui-field">
             <label for="entry-time" i18n="@@training.food.time">Horário (opcional)</label>
             <input
+              class="ui-input"
               id="entry-time"
               type="time"
               [value]="form.time()"
@@ -163,30 +173,19 @@ import { MealEntryForm } from './meal-entry-form';
             />
           </div>
         </div>
-        <div class="mode-tabs" role="group" [attr.aria-label]="entryModeLabel">
-          <button
-            type="button"
-            [attr.aria-pressed]="form.mode() === 'food'"
-            (click)="form.mode.set('food')"
-            i18n="@@training.food.mode-food"
-          >
-            Alimento
-          </button>
-          <button
-            type="button"
-            [attr.aria-pressed]="form.mode() === 'free'"
-            (click)="form.mode.set('free')"
-            i18n="@@training.food.mode-free"
-          >
-            Lançamento Livre
-          </button>
-        </div>
+        <app-progress-seg
+          [options]="modes"
+          [selected]="form.mode()"
+          [label]="entryModeLabel"
+          (selectedChange)="setMode($event)"
+        />
 
         @if (form.mode() === 'food') {
-          <div class="field search-field">
+          <div class="search-field">
             <label for="food-search" i18n="@@training.food.search">Buscar alimento</label>
             <div class="search-row">
               <input
+                class="ui-input"
                 id="food-search"
                 type="search"
                 maxlength="80"
@@ -198,7 +197,7 @@ import { MealEntryForm } from './meal-entry-form';
               />
               <button
                 type="button"
-                class="secondary"
+                class="secondary ui-btn"
                 (click)="foodSearch.searchOnline()"
                 [disabled]="foodSearch.searching()"
                 i18n="@@training.food.search-action"
@@ -207,7 +206,7 @@ import { MealEntryForm } from './meal-entry-form';
               </button>
             </div>
             @if (foodSearch.message()) {
-              <p class="notice" role="status">{{ foodSearch.message() }}</p>
+              <p class="ui-notice warn" role="status">{{ foodSearch.message() }}</p>
             }
             @if (foodSearch.state() === 'loading') {
               <app-food-search-skeleton />
@@ -219,8 +218,8 @@ import { MealEntryForm } from './meal-entry-form';
                     <button
                       type="button"
                       class="food-result"
-                      [class.selected]="form.selectedFood()?.id === food.id"
-                      (click)="form.selectFood(food)"
+                      [attr.aria-pressed]="form.selectedFood()?.id === food.id"
+                      (click)="pickFood(food)"
                     >
                       <span>
                         <strong class="food-name" [attr.title]="food.name">{{ food.name }}</strong>
@@ -243,9 +242,10 @@ import { MealEntryForm } from './meal-entry-form';
           @if (form.selectedFood(); as food) {
             <div class="selected-food">
               <strong class="food-name" [attr.title]="food.name">{{ food.name }}</strong>
-              <div class="field">
+              <div class="ui-field">
                 <label for="quantity" i18n="@@training.food.quantity">Quantidade em gramas</label>
                 <input
+                  class="ui-input"
                   id="quantity"
                   type="number"
                   inputmode="decimal"
@@ -263,21 +263,26 @@ import { MealEntryForm } from './meal-entry-form';
               </p>
             </div>
           }
-          <details class="own-food">
-            <summary i18n="@@training.food.create-own">Cadastrar Alimento Próprio</summary>
+          <details class="own-food fold">
+            <summary>
+              <span i18n="@@training.food.create-own">Cadastrar Alimento Próprio</span>
+              <app-training-glyph name="down" />
+            </summary>
             <div class="own-form">
-              <div class="field">
+              <div class="ui-field">
                 <label for="own-name" i18n="@@training.food.food-name">Nome</label
                 ><input
+                  class="ui-input"
                   id="own-name"
                   maxlength="160"
                   [value]="form.ownName()"
                   (input)="form.ownName.set($any($event.target).value)"
                 />
               </div>
-              <div class="field">
+              <div class="ui-field">
                 <label for="own-brand" i18n="@@training.food.brand">Marca (opcional)</label
                 ><input
+                  class="ui-input"
                   id="own-brand"
                   maxlength="120"
                   [value]="form.ownBrand()"
@@ -286,9 +291,10 @@ import { MealEntryForm } from './meal-entry-form';
               </div>
               <p class="muted" i18n="@@training.food.per-100g">Valores por 100 g</p>
               <div class="nutrient-grid">
-                <div class="field">
+                <div class="ui-field">
                   <label for="own-kcal" i18n="@@training.food.kcal">Energia (kcal)</label
                   ><input
+                    class="ui-input"
                     id="own-kcal"
                     type="number"
                     min="0"
@@ -298,9 +304,10 @@ import { MealEntryForm } from './meal-entry-form';
                     (input)="form.ownKcal.set($any($event.target).value)"
                   />
                 </div>
-                <div class="field">
+                <div class="ui-field">
                   <label for="own-protein" i18n="@@training.food.protein">Proteína (g)</label
                   ><input
+                    class="ui-input"
                     id="own-protein"
                     type="number"
                     min="0"
@@ -310,9 +317,10 @@ import { MealEntryForm } from './meal-entry-form';
                     (input)="form.ownProtein.set($any($event.target).value)"
                   />
                 </div>
-                <div class="field">
+                <div class="ui-field">
                   <label for="own-carbs" i18n="@@training.food.carbs">Carboidratos (g)</label
                   ><input
+                    class="ui-input"
                     id="own-carbs"
                     type="number"
                     min="0"
@@ -322,9 +330,10 @@ import { MealEntryForm } from './meal-entry-form';
                     (input)="form.ownCarbs.set($any($event.target).value)"
                   />
                 </div>
-                <div class="field">
+                <div class="ui-field">
                   <label for="own-fat" i18n="@@training.food.fat">Gorduras (g)</label
                   ><input
+                    class="ui-input"
                     id="own-fat"
                     type="number"
                     min="0"
@@ -337,7 +346,7 @@ import { MealEntryForm } from './meal-entry-form';
               </div>
               <button
                 type="button"
-                class="secondary"
+                class="secondary ui-btn"
                 (click)="saveOwnFood()"
                 [disabled]="savingFood()"
                 i18n="@@training.food.save-food"
@@ -347,22 +356,22 @@ import { MealEntryForm } from './meal-entry-form';
             </div>
           </details>
         } @else {
-          <div class="field">
+          <div class="ui-field">
             <label for="free-name" i18n="@@training.food.free-name">Descrição do lançamento</label
             ><input
+              class="ui-input"
               id="free-name"
               maxlength="160"
               [value]="form.freeName()"
               (input)="form.freeName.set($any($event.target).value)"
             />
           </div>
-          <p class="muted" i18n="@@training.food.explicit-values">
-            Informe os valores nutricionais desta porção. Zero é um valor válido.
-          </p>
+          <p class="muted" i18n="@@training.food.explicit-values">Valores desta porção</p>
           <div class="nutrient-grid">
-            <div class="field">
+            <div class="ui-field">
               <label for="free-kcal" i18n="@@training.food.kcal">Energia (kcal)</label
               ><input
+                class="ui-input"
                 id="free-kcal"
                 type="number"
                 min="0"
@@ -372,9 +381,10 @@ import { MealEntryForm } from './meal-entry-form';
                 (input)="form.freeKcal.set($any($event.target).value)"
               />
             </div>
-            <div class="field">
+            <div class="ui-field">
               <label for="free-protein" i18n="@@training.food.protein">Proteína (g)</label
               ><input
+                class="ui-input"
                 id="free-protein"
                 type="number"
                 min="0"
@@ -384,9 +394,10 @@ import { MealEntryForm } from './meal-entry-form';
                 (input)="form.freeProtein.set($any($event.target).value)"
               />
             </div>
-            <div class="field">
+            <div class="ui-field">
               <label for="free-carbs" i18n="@@training.food.carbs">Carboidratos (g)</label
               ><input
+                class="ui-input"
                 id="free-carbs"
                 type="number"
                 min="0"
@@ -396,9 +407,10 @@ import { MealEntryForm } from './meal-entry-form';
                 (input)="form.freeCarbs.set($any($event.target).value)"
               />
             </div>
-            <div class="field">
+            <div class="ui-field">
               <label for="free-fat" i18n="@@training.food.fat">Gorduras (g)</label
               ><input
+                class="ui-input"
                 id="free-fat"
                 type="number"
                 min="0"
@@ -410,9 +422,10 @@ import { MealEntryForm } from './meal-entry-form';
             </div>
           </div>
         }
-        <div class="field">
+        <div class="ui-field">
           <label for="entry-note" i18n="@@training.food.note">Observação (opcional)</label
           ><input
+            class="ui-input"
             id="entry-note"
             maxlength="300"
             [value]="form.note()"
@@ -420,34 +433,39 @@ import { MealEntryForm } from './meal-entry-form';
           />
         </div>
         @if (formError()) {
-          <p class="error" role="alert">{{ formError() }}</p>
+          <p class="ui-notice bad" role="alert">{{ formError() }}</p>
+        } @else if (savedMessage()) {
+          <p class="ui-notice ok" role="status">{{ savedMessage() }}</p>
         }
         <div class="form-actions">
-          <button type="button" class="primary" (click)="saveEntry()" [disabled]="saving()">
+          <button type="button" class="primary ui-btn" (click)="saveEntry()" [disabled]="saving()">
             {{ editingId() ? saveEditLabel : saveLabel }}
           </button>
           @if (editingId()) {
-            <button type="button" class="secondary" (click)="resetForm()" i18n="@@common.cancel">
+            <button
+              type="button"
+              class="secondary ui-btn"
+              (click)="resetForm()"
+              i18n="@@common.cancel"
+            >
               Cancelar
             </button>
           }
         </div>
       </section>
-      <p class="footer-note" i18n="@@training.food.disclaimer">
+      <p class="muted" i18n="@@training.food.disclaimer">
         Os valores dependem dos dados cadastrados e servem apenas para registro pessoal.
       </p>
-      @if (savedMessage()) {
-        <p class="saved" role="status">{{ savedMessage() }}</p>
-      }
     </section>
   `,
-  styleUrl: './food-diary.page.css',
+  styleUrls: ['./food-diary.page.css', '../body/fold.css'],
   providers: [CurrentDay],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FoodDiaryPage {
   private readonly meals = inject(MealRepository);
   private readonly foodRepository = inject(FoodRepository);
+  private readonly reducedMotion = inject(PrefersReducedMotion);
   protected readonly foodSearch = new FoodSearch(this.foodRepository);
   protected readonly form = new MealEntryForm();
   protected readonly today = inject(CurrentDay).today;
@@ -466,6 +484,15 @@ export class FoodDiaryPage {
     { type: 'snack' as const, label: $localize`:@@training.food.snack:Lanche` },
     { type: 'dinner' as const, label: $localize`:@@training.food.dinner:Jantar` },
     { type: 'other' as const, label: $localize`:@@training.food.other:Outros` },
+  ];
+  /** Só as refeições com lançamento: um dia vazio não repete "0 kcal" cinco vezes. */
+  protected readonly mealsOfDay = computed(() => {
+    const used = new Set(this.entries().map((entry) => entry.mealType));
+    return this.groups.filter((group) => used.has(group.type));
+  });
+  protected readonly modes: readonly SegOption<'food' | 'free'>[] = [
+    { id: 'food', label: $localize`:@@training.food.mode-food:Alimento` },
+    { id: 'free', label: $localize`:@@training.food.mode-free:Lançamento Livre` },
   ];
   protected readonly dayLabel = $localize`:@@training.food.day-label:Lançamentos por dia`;
   protected readonly previousDayLabel = $localize`:@@training.food.previous-day:Dia anterior`;
@@ -545,6 +572,16 @@ export class FoodDiaryPage {
     }
   }
 
+  protected setMode(mode: string): void {
+    this.form.mode.set(mode as 'food' | 'free');
+    this.formError.set('');
+  }
+
+  protected pickFood(food: LocalFood): void {
+    this.form.selectFood(food);
+    this.formError.set('');
+  }
+
   protected edit(entry: LocalMealEntry): void {
     const request = ++this.editRequest;
     this.editingId.set(entry.id);
@@ -554,6 +591,7 @@ export class FoodDiaryPage {
     );
     this.form.note.set(entry.note);
     this.formError.set('');
+    this.savedMessage.set('');
     const food = this.foodSearch.foods().find((item) => item.id === entry.foodId);
     if (entry.foodId) {
       this.form.mode.set('food');
@@ -583,7 +621,10 @@ export class FoodDiaryPage {
       }
     } else this.form.useFreeEntry(entry);
     this.form.markClean();
-    document.getElementById('entry-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('entry-title')?.scrollIntoView({
+      behavior: this.reducedMotion.reduced() ? 'auto' : 'smooth',
+      block: 'start',
+    });
   }
 
   protected async remove(entry: LocalMealEntry): Promise<void> {
@@ -604,6 +645,7 @@ export class FoodDiaryPage {
 
   protected async saveEntry(): Promise<void> {
     this.formError.set('');
+    this.savedMessage.set('');
     const draft = this.form.mealDraft(this.day());
     if (!draft) {
       this.formError.set(
@@ -639,6 +681,7 @@ export class FoodDiaryPage {
     this.foodSearch.query.set('');
     this.form.reset();
     this.formError.set('');
+    this.savedMessage.set('');
   }
 
   private mealError(status: string): string {

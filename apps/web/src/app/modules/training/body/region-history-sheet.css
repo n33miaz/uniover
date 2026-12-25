@@ -63,3 +63,8 @@
 .cell small.down {
   color: var(--a-warn-ink);
 }
+
+/* No rodapé da folha a ação principal é a maior; a saída fica com o resto. */
+[sheetAction] {
+  flex: 2 1 0;
+}

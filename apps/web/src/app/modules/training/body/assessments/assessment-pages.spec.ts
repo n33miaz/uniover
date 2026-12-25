@@ -8,6 +8,7 @@ import { BodyRepository } from '../../data/body/body-repository';
 import { TRAINING_DB } from '../../data/training-db';
 import { eventually, setupScreen } from '../../shell/screen-test-kit';
 import { TRAINING_ROUTES } from '../../training.routes';
+import { PhysicalAssessmentsPage } from './assessments.page';
 
 describe('physical assessment screens', () => {
   async function open(url: string) {
@@ -64,6 +65,25 @@ describe('physical assessment screens', () => {
       expect(detail.textContent).toContain('Referência sugerida');
       expect(detail.textContent).toContain('Pollock 3');
     });
+  });
+
+  it('says the history could not be read, never that it is empty, and reads it again on request', async () => {
+    await setupScreen();
+    const list = vi
+      .spyOn(TestBed.inject(PhysicalAssessmentRepository), 'list')
+      .mockRejectedValueOnce(new Error('database unavailable'));
+    const fixture = TestBed.createComponent(PhysicalAssessmentsPage);
+    const el = fixture.nativeElement as HTMLElement;
+    await eventually(fixture, () =>
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain('Não foi possível ler'),
+    );
+    expect(el.textContent).not.toContain('Seu Histórico Começa Aqui');
+
+    Array.from(el.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Tentar de Novo')!
+      .click();
+    await eventually(fixture, () => expect(el.textContent).toContain('Seu Histórico Começa Aqui'));
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('previews an export and saves only individually confirmed fields', async () => {
@@ -270,7 +290,7 @@ describe('physical assessment screens', () => {
     await harness.navigateByUrl(`/treino/corpo/avaliacoes/${row.id}`);
     const page = harness.routeNativeElement as HTMLElement;
     await eventually({ detectChanges: () => harness.detectChanges() }, () => {
-      expect(page.textContent).toContain('Registro histórico');
+      expect(page.textContent).toContain('Medidas e Resultados');
     });
     const transferButton = Array.from(page.querySelectorAll('button')).find((button) =>
       button.textContent?.includes('Levar medidas ao Corpo'),
@@ -324,7 +344,7 @@ describe('physical assessment screens', () => {
     await harness.navigateByUrl(`/treino/corpo/avaliacoes/${reimport.id}`);
     const reimportPage = harness.routeNativeElement as HTMLElement;
     await eventually({ detectChanges: () => harness.detectChanges() }, () => {
-      expect(reimportPage.textContent).toContain('Registro histórico');
+      expect(reimportPage.textContent).toContain('Medidas e Resultados');
     });
     Array.from(reimportPage.querySelectorAll('button'))
       .find((button) => button.textContent?.includes('Levar medidas ao Corpo'))!

@@ -8,7 +8,7 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
   selector: 'app-assessment-body-transfer-panel',
   template: `
     @let transfer = flow();
-    <section class="transfer" aria-labelledby="transfer-title">
+    <section class="transfer ui-card ui-rise" aria-labelledby="transfer-title">
       <h2 id="transfer-title" i18n="@@training.assessments.transfer.title">
         Escolher Medidas para o Corpo
       </h2>
@@ -22,7 +22,7 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
           Conferindo o histórico do Corpo…
         </p>
       } @else if (transfer.already()) {
-        <p class="transfer-status" role="status" i18n="@@training.assessments.transfer.already">
+        <p class="ui-notice" role="status" i18n="@@training.assessments.transfer.already">
           Estas medidas já foram transferidas para o Corpo. Uma nova importação do mesmo registro
           também será reconhecida neste aparelho.
         </p>
@@ -37,12 +37,12 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
             representa. Os demais permanecem apenas no histórico local.
           </p>
         }
-        <fieldset class="transfer-fields">
+        <fieldset>
           <legend i18n="@@training.assessments.transfer.choose">
             Marque cada campo que deseja copiar
           </legend>
           @for (candidate of transfer.candidates(); track candidate.key) {
-            <label class="transfer-option" [for]="transferInputId(candidate)">
+            <label class="transfer-option option" [for]="transferInputId(candidate)">
               <input
                 type="checkbox"
                 [id]="transferInputId(candidate)"
@@ -50,7 +50,7 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
                 [checked]="transfer.isSelected(candidate.key)"
                 (change)="transfer.toggle(candidate.key, $any($event.target).checked)"
               />
-              <span class="transfer-value">
+              <span>
                 <strong>{{ label(candidate.measure.type) }}</strong>
                 <span>{{ candidateValueText(candidate) }}</span>
                 <small>{{ candidateProvenance(candidate) }}</small>
@@ -64,7 +64,7 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
           }
         </fieldset>
         @if (transfer.noteTooLong()) {
-          <p class="transfer-error" role="alert" i18n="@@training.assessments.transfer.note-long">
+          <p class="ui-notice bad" role="alert" i18n="@@training.assessments.transfer.note-long">
             A origem selecionada é longa demais para a anotação do Corpo. Desmarque campos até a
             procedência caber por inteiro.
           </p>
@@ -78,20 +78,20 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
           </div>
         }
         @if (transfer.error()) {
-          <p class="transfer-error" role="alert">{{ transfer.error() }}</p>
+          <p class="ui-notice bad" role="alert">{{ transfer.error() }}</p>
           <button
             type="button"
-            class="secondary"
+            class="secondary ui-btn"
             (click)="transfer.open()"
             i18n="@@training.assessments.transfer.retry"
           >
-            Conferir Novamente
+            Tentar de Novo
           </button>
         }
         <div class="transfer-actions">
           <button
             type="button"
-            class="primary"
+            class="primary ui-btn"
             [disabled]="
               !transfer.checkComplete() ||
               transfer.saving() ||
@@ -103,129 +103,39 @@ import { KIND_LABELS, measureLabel, METHOD_PREFIX, SOURCE_PREFIX } from './asses
           >
             Registrar Campos Selecionados
           </button>
-          <button
-            type="button"
-            class="secondary"
-            [disabled]="transfer.saving()"
-            (click)="transfer.close()"
-            i18n="@@training.assessments.transfer.cancel"
-          >
-            Cancelar
-          </button>
         </div>
+      }
+      @if (!transfer.loading()) {
+        <button
+          type="button"
+          class="secondary ui-btn"
+          [disabled]="transfer.saving()"
+          (click)="transfer.close()"
+          i18n="@@training.assessments.transfer.cancel"
+        >
+          Cancelar
+        </button>
       }
     </section>
   `,
+  styleUrl: './assessments.css',
   styles: `
-    :host {
-      display: block;
-    }
-    h2,
-    p {
-      margin: 0;
-    }
-    h2 {
-      font-size: 1rem;
-    }
-    .muted {
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
-    }
     .transfer {
       display: grid;
-      gap: 7px;
+      gap: var(--space-3);
       padding: var(--space-3);
-      border-radius: var(--radius);
-      background: var(--a-surface-2);
     }
-    .primary {
-      color: var(--a-on-accent, white);
-      background: var(--a-accent);
-    }
-    .secondary {
-      color: var(--a-ink);
-      background: var(--a-surface-2);
-    }
-    .transfer-fields {
-      display: grid;
-      gap: 4px;
-      margin: 0;
-      padding: 0;
-      border: 0;
-    }
-    .transfer-fields legend {
-      margin-bottom: 6px;
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
-    }
-    .transfer-option {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--space-2);
-      min-height: var(--tap);
-      padding: 8px;
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-sm);
-      background: var(--a-surface);
-    }
-    .transfer-option input {
-      width: 20px;
-      height: 20px;
-      margin: 2px 0 0;
-      accent-color: var(--a-accent);
-    }
-    .transfer-value {
-      display: grid;
-      gap: 2px;
-      min-width: 0;
-    }
-    .transfer-value small {
-      overflow-wrap: anywhere;
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
-    }
-    .transfer-status {
-      margin: 0;
-      padding: var(--space-2);
-      border-radius: var(--radius-sm);
-      background: var(--a-surface);
-    }
-    .transfer-note {
-      display: grid;
-      gap: 4px;
-      padding: var(--space-2);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-sm);
-      background: var(--a-surface);
-      overflow-wrap: anywhere;
-      font-size: var(--fs-small);
-    }
-    .transfer-note p {
-      margin: 0;
-      color: var(--a-ink2);
-    }
-    .transfer-error {
-      margin: 0;
-      color: var(--a-bad-ink);
+    legend {
       font-size: var(--fs-small);
     }
     .transfer-actions {
       display: grid;
-      gap: var(--space-2);
     }
-    .transfer-actions > * {
-      min-height: var(--tap);
-      border: 0;
-      border-radius: var(--radius-sm);
-      font: inherit;
-      font-weight: 650;
-    }
-    .transfer-actions button:disabled {
-      opacity: 0.55;
-    }
-    button:focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: 3px;
+    .transfer-note {
+      display: grid;
+      gap: var(--space-1);
+      overflow-wrap: anywhere;
+      font-size: var(--fs-small);
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

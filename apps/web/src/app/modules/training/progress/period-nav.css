@@ -1,0 +1,29 @@
+/* O que as seções de período (semana e mês) dividem: anterior, o intervalo e próxima, e a nota de apoio. */
+:host {
+  display: block;
+}
+
+.nav {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.arrow {
+  padding: 0;
+}
+
+.range {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.range span,
+.note {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}

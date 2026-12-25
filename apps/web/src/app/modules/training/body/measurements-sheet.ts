@@ -172,7 +172,7 @@ interface MeasureGroup {
       </button>
     </app-training-sheet>
   `,
-  styleUrl: './measurements-sheet.css',
+  styleUrls: ['./choice.css', './measurements-sheet.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyMeasurementsSheet {

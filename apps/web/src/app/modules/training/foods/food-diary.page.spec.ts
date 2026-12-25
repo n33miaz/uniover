@@ -47,7 +47,7 @@ describe('FoodDiaryPage', () => {
     TestBed.resetTestingModule();
   });
 
-  async function open() {
+  async function open(saved: (typeof entry)[] = []) {
     foodRevision = signal(0);
     mealRevision = signal(0);
     runtime = new FakeRuntime();
@@ -64,7 +64,7 @@ describe('FoodDiaryPage', () => {
     meals = {
       revision: mealRevision.asReadonly(),
       today: vi.fn(() => dateKey(runtime.now(), deviceTimeZone())),
-      entriesOf: vi.fn(async () => []),
+      entriesOf: vi.fn(async () => saved),
       addEntry: vi.fn(async () => ({ status: 'saved', entry })),
       editEntry: vi.fn(async () => ({ status: 'saved', entry })),
       softDelete: vi.fn(async () => ({ status: 'saved', entry })),
@@ -297,7 +297,7 @@ describe('FoodDiaryPage', () => {
     );
 
     meals.entriesOf.mockResolvedValueOnce([entry]);
-    button(fixture, 'Tentar Novamente').click();
+    button(fixture, 'Tentar de Novo').click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Iogurte natural');
@@ -437,6 +437,27 @@ describe('FoodDiaryPage', () => {
       'meal-b',
       expect.objectContaining({ foodId: food.id, grams: 250, note: 'sem açúcar' }),
     );
+  });
+
+  it('keeps the entries on screen, with no wait, while the same day is read again', async () => {
+    const fixture = await open([entry]);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelectorAll('.entry')).toHaveLength(1);
+
+    let finish!: (entries: (typeof entry)[]) => void;
+    meals.entriesOf.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const reading = fixture.componentInstance['loadDay']();
+    fixture.detectChanges();
+    expect(root.querySelector('app-food-diary-skeleton')).toBeNull();
+    expect(root.querySelectorAll('.entry')).toHaveLength(1);
+    finish([entry]);
+    await reading;
+  });
+
+  it('shows only the meals that have entries', async () => {
+    const fixture = await open([entry]);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelectorAll('.meal-group')).toHaveLength(1);
   });
 
   it('shows the group total without floating point noise', async () => {

@@ -93,7 +93,7 @@ interface Read {
   selector: 'app-progress-frequency',
   imports: [ProgressSection, ProgressGlyph],
   templateUrl: './frequency-section.html',
-  styleUrl: './frequency-section.css',
+  styleUrls: ['../period-nav.css', './frequency-section.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ProgressFrequency {
@@ -108,7 +108,6 @@ export class ProgressFrequency {
   protected readonly weekdays = WEEKDAYS;
   protected readonly previousLabel = $localize`:@@training.progress.frequency.previous:Mês anterior`;
   protected readonly nextLabel = $localize`:@@training.progress.frequency.next:Próximo mês`;
-  protected readonly noGoal = $localize`:@@training.progress.frequency.no-goal:Sem meta semanal definida.`;
 
   /** O mês que se vê; `null` até saber que mês é hoje. */
   private readonly viewing = signal<YearMonth | null>(null);

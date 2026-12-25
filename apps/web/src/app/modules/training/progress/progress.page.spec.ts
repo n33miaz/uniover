@@ -67,7 +67,7 @@ describe('ProgressPage', () => {
   it('only explains what to do, with a way to Hoje, when no training was ever recorded', async () => {
     const { fixture, el } = await open('/treino/progresso');
     await eventually(fixture, () =>
-      expect(text(el.querySelector('h2'))).toBe('Registre um Treino para Ver o Progresso'),
+      expect(text(el.querySelector('h2'))).toBe('Nenhum Progresso Ainda'),
     );
 
     expect(el.querySelector('a[href="/treino"]')).not.toBeNull();

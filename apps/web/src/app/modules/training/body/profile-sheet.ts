@@ -106,7 +106,7 @@ let nextProfileId = 0;
       </button>
     </app-training-sheet>
   `,
-  styleUrl: './profile-sheet.css',
+  styleUrls: ['./choice.css', './profile-sheet.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyProfileSheet {

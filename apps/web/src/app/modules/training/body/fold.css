@@ -1,0 +1,28 @@
+/* A dobra (`<details class="fold">`): a linha toda abre, com a seta à direita, e o que ela guarda entra com `ui-rise`. */
+.fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary app-training-glyph {
+  color: var(--a-ink2);
+}
+.fold[open] > summary app-training-glyph {
+  rotate: 180deg;
+}
+.fold[open] > summary ~ * {
+  animation: ui-rise var(--dur-base) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold[open] > summary ~ * {
+    animation: none;
+  }
+}

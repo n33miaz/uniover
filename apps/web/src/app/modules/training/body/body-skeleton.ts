@@ -6,7 +6,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
  * O esqueleto do Corpo enquanto os registros são lidos do aparelho, na forma da aba aberta. Sem ele os cartões "Sem
  * Registros" e a frase de "registre seu primeiro peso" apareciam por um instante como se não houvesse dado nenhum.
  * - `summary`: o cartão do peso (valor, linha de variação, gráfico e legenda), os dois cartões de medidas, o cartão do mapa
- *   e as duas linhas de atalho, mais o botão de registrar;
+ *   e o atalho das avaliações, mais o botão de registrar;
  * - `records`: as três seções que se abrem (peso, perfil, medidas) e o cartão de energia.
  * As abas e o título são os reais; só o conteúdo espera.
  */
@@ -38,10 +38,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
             <span appSkeleton class="sk-signal"></span>
           </div>
           <span appSkeleton class="sk-map"></span>
-          <div class="sk-links">
-            <span appSkeleton class="sk-link"></span>
-            <span appSkeleton class="sk-link"></span>
-          </div>
+          <span appSkeleton class="sk-link"></span>
           <span appSkeleton class="sk-action"></span>
         </div>
       } @else {
@@ -79,8 +76,8 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-tabs {
       display: block;
-      height: 52px;
-      border-radius: var(--radius);
+      height: 50px;
+      border-radius: var(--radius-pill);
     }
     .sk-stack {
       display: flex;
@@ -134,24 +131,17 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     .sk-signal {
       display: block;
       height: 104px;
-      border-radius: var(--radius-sm);
+      border-radius: var(--radius-lg);
     }
     .sk-map {
       display: block;
-      height: 420px;
-      border-radius: var(--radius);
-    }
-    .sk-links {
-      display: flex;
-      flex-direction: column;
+      height: 520px;
+      border-radius: var(--radius-lg);
     }
     .sk-link {
       display: block;
-      height: var(--tap);
-      border-radius: 0;
-    }
-    .sk-link + .sk-link {
-      margin-top: 1px;
+      height: 60px;
+      border-radius: var(--radius-lg);
     }
     .sk-action {
       display: block;
