@@ -28,7 +28,7 @@ export interface LocalCommit<R> {
   readonly requests: readonly UnsentRequest[];
   /** Grava as linhas, dentro da transação. Devolver algo recusa a escrita: nada pode ter sido gravado até ali. */
   readonly apply: () => Promise<R | undefined>;
-  /** Desfaz as linhas, dentro de outra transação, quando a fila recusou. */
+  /** Desfaz as linhas, dentro de outra transação, quando a fila recusou por falta de espaço. */
   readonly revert: () => Promise<void>;
   /** Avisa quem mostra a tela, depois de gravar e depois de desfazer. */
   readonly changed: () => void;
@@ -36,7 +36,8 @@ export interface LocalCommit<R> {
 
 /**
  * Grava no banco local e enfileira os pedidos. `true` = guardado; `false` = a fila recusou por falta de espaço e a gravação
- * local foi desfeita; outro valor = a recusa que `apply` devolveu. Outro erro da fila também desfaz, e é relançado.
+ * local foi desfeita; outro valor = a recusa que `apply` devolveu. Com outro erro da fila (a conta do aparelho mudou, o banco
+ * falhou) a gravação já está no aparelho e fica: o que não entrou na fila segue anotado e vai na próxima partida.
  */
 export async function commitAndQueue<R extends object | string = never>(
   db: TrainingDb,
@@ -60,17 +61,18 @@ export async function commitAndQueue<R extends object | string = never>(
   try {
     for (const request of commit.requests) queued.push(await send(queue, request));
   } catch (error) {
-    for (const id of queued) await queue.discard(id);
-    await db.transaction('rw', tables, async () => {
-      await commit.revert();
-      await db.meta.bulkDelete(keys);
-    });
-    commit.changed();
-    if (error instanceof QueueStorageFullError) return false;
-    throw error;
+    if (error instanceof QueueStorageFullError) {
+      for (const id of queued) await queue.discard(id);
+      await db.transaction('rw', tables, async () => {
+        await commit.revert();
+        await db.meta.bulkDelete(keys);
+      });
+      commit.changed();
+      return false;
+    }
   }
-  // A fila já guardou tudo: se a anotação não sair agora, o pior caso é um reenvio que o servidor ignora.
-  await db.meta.bulkDelete(keys).catch(() => undefined);
+  // Só sai a anotação do que a fila guardou. Se ela não sair agora, o pior caso é um reenvio que o servidor ignora.
+  await db.meta.bulkDelete(keys.slice(0, queued.length)).catch(() => undefined);
   return true;
 }
 
