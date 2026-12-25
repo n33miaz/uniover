@@ -81,6 +81,27 @@ public class FolderStorageTest {
         assertThrows(IOException.class, () -> storage.create("a", "text/plain"));
     }
 
+    @Test
+    public void withoutRoomForItsPartialsItFailsAndTouchesNothing() throws Exception {
+        File taken = folder.newFile(FolderStorage.PARTIAL);
+        assertThrows(IOException.class, () -> storage.create("a.pdf", "application/pdf"));
+        assertArrayEquals(new File[] { taken }, root.listFiles());
+    }
+
+    @Test
+    public void oneThatDoesNotGetItsNameIsNotHandedOverAndLeavesNoPartial() throws Exception {
+        File kept = new File(folder.newFolder("a.pdf"), "kept");
+        Files.write(kept.toPath(), new byte[] { 7 });
+        PieceStorage.Entry entry = storage.create("a.pdf", "application/pdf");
+        entry.write(new byte[] { 1 });
+        assertThrows(IOException.class, entry::publish);
+        entry.remove();
+
+        assertEquals(List.of(), handed);
+        assertEquals(0, partials());
+        assertArrayEquals(new byte[] { 7 }, Files.readAllBytes(kept.toPath()));
+    }
+
     private int saved() {
         return root.listFiles(File::isFile).length;
     }

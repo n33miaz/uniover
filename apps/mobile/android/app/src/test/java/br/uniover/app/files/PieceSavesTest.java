@@ -190,6 +190,18 @@ public class PieceSavesTest {
     }
 
     @Test
+    public void saysThatThePhoneIsFullAtTheFirstAndAtTheLastStep() throws Exception {
+        phone.refusal = new FakeStorage.NoRoom();
+        refused(SaveError.FULL, () -> saves.begin("a", "text/plain", 1));
+        phone.refusal = null;
+
+        String id = saves.begin("a", "text/plain", 0);
+        phone.only().failure = new FakeStorage.NoRoom();
+        refused(SaveError.FULL, () -> saves.finish(id));
+        assertNothingLeft();
+    }
+
+    @Test
     public void removesWhatAKilledAppLeft() throws Exception {
         saves.begin("a", "text/plain", 1);
         PieceSaves next = new PieceSaves(phone, () -> now);

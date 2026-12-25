@@ -14,6 +14,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.ProviderInfo;
 import android.database.Cursor;
 import android.database.MatrixCursor;
+import android.database.sqlite.SQLiteFullException;
 import android.net.Uri;
 import android.os.Looper;
 import android.provider.MediaStore;
@@ -29,11 +30,13 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -172,6 +175,60 @@ public class FilesPluginPiecesTest {
     }
 
     @Test
+    public void aLongNameReachesDownloadsWithItsExtension() {
+        String name = "a".repeat(300) + ".pdf";
+        begin(name, "application/pdf", 1);
+        String saved = downloads.only().values.getAsString(MediaStore.MediaColumns.DISPLAY_NAME);
+        assertEquals(FileRules.fittingName(name), saved);
+        assertTrue(saved.length() < name.length() && saved.endsWith(".pdf"));
+    }
+
+    @Test
+    public void saysThatThePhoneIsFullWhenDownloadsTakesNoEntry() {
+        downloads.insertFailure = new SQLiteFullException();
+        assertEquals(SaveError.FULL, begin("a.pdf", "application/pdf", 1).outcome);
+    }
+
+    @Test
+    public void anEntryThatDownloadsDoesNotGiveIsAFailure() {
+        downloads.refusesEntries = true;
+        assertEquals(SaveError.FAILED, begin("a.pdf", "application/pdf", 1).outcome);
+    }
+
+    @Test
+    public void anEntryWithoutAStreamIsRemoved() {
+        downloads.stream = () -> null;
+        assertEquals(SaveError.FAILED, begin("a.pdf", "application/pdf", 1).outcome);
+        assertEquals(0, downloads.rows.size());
+
+        downloads.stream = () -> {
+            throw new SecurityException();
+        };
+        assertEquals(SaveError.FAILED, begin("a.pdf", "application/pdf", 1).outcome);
+        assertEquals(0, downloads.rows.size());
+    }
+
+    @Test
+    public void anEntryThatIsGoneAtTheEndIsAFailure() {
+        String id = begin("a.pdf", "application/pdf", 0).value.getString("id");
+        downloads.rows.clear();
+        assertEquals(SaveError.FAILED, finish(id).outcome);
+    }
+
+    @Test
+    public void anEntryThatCouldNotBeRemovedGoesAtTheNextOpening() throws Exception {
+        String id = begin("a.pdf", "application/pdf", 3).value.getString("id");
+        downloads.keepsEntries = true;
+        plugin.cancel(new FakeCall("cancel", new JSObject().put("id", id)));
+        waitForTheQueue();
+        assertEquals(1, downloads.rows.size());
+
+        downloads.keepsEntries = false;
+        open();
+        assertEquals(0, downloads.rows.size());
+    }
+
+    @Test
     public void refusesEveryMethodWhenAnyFrameCouldCall() {
         originBound = false;
         assertEquals(SaveError.ORIGIN, begin("a.pdf", "application/pdf", 1).outcome);
@@ -281,6 +338,11 @@ public class FilesPluginPiecesTest {
 
         final Map<Long, Row> rows = new ConcurrentHashMap<>();
         private long last;
+        RuntimeException insertFailure;
+        boolean refusesEntries;
+        boolean keepsEntries;
+        /** What opening a new entry gives, when it is not the entry's own bytes. */
+        Supplier<OutputStream> stream;
 
         Row only() {
             assertEquals(1, rows.size());
@@ -294,10 +356,16 @@ public class FilesPluginPiecesTest {
 
         @Override
         public Uri insert(Uri uri, ContentValues values) {
+            if (insertFailure != null) {
+                throw insertFailure;
+            }
+            if (refusesEntries) {
+                return null;
+            }
             Row row = new Row(values);
             rows.put(++last, row);
             Uri file = ContentUris.withAppendedId(uri, last);
-            shadowOf(getContext().getContentResolver()).registerOutputStream(file, row.bytes);
+            shadowOf(getContext().getContentResolver()).registerOutputStreamSupplier(file, stream != null ? stream : () -> row.bytes);
             return file;
         }
 
@@ -326,6 +394,9 @@ public class FilesPluginPiecesTest {
 
         @Override
         public int delete(Uri uri, String where, String[] arguments) {
+            if (keepsEntries) {
+                throw new SecurityException();
+            }
             return rows.remove(ContentUris.parseId(uri)) == null ? 0 : 1;
         }
 
