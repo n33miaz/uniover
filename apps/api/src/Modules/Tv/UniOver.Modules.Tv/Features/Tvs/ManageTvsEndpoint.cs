@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.Web;
-using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Config;
 using UniOver.Modules.Tv.Features.Selection;
@@ -24,13 +23,10 @@ internal static class ManageTvsEndpoint
         group.MapPut("/tvs/{id:guid}/members", ReplaceMembersAsync).RequireTvOwner().Produces<TvMembersResponse>();
     }
 
-    private static async Task<IResult> ListAsync(ICurrentUser current, ITvOwnership ownership, TvSelectionService selection, ManageTvsHandler handler, CancellationToken ct)
+    private static async Task<IResult> ListAsync(ICurrentUser current, TvSelectionService selection, ManageTvsHandler handler, CancellationToken ct)
     {
         if (current.UserId is not { } userId) return TvProblems.Unauthenticated();
-        var visible = await selection.ListVisibleAsync(userId, ct);
-        var owned = await ownership.OwnedAmongAsync(userId, [.. visible.Select(t => t.Id)], ct);
-        var accountDefault = await selection.ResolveAsync(userId, requestedId: null, ct);
-        return TypedResults.Ok(await handler.ListAsync(visible, owned, accountDefault?.Id, ct));
+        return TypedResults.Ok(handler.Describe(await selection.ListAsync(userId, ct)));
     }
 
     /// <summary>The answer to a change describes the TV as the list does. Only its owner changes it.</summary>

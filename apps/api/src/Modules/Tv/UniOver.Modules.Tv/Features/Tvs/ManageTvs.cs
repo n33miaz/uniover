@@ -28,18 +28,13 @@ internal sealed class ManageTvsHandler(
     TvLinkedAgents linked, IAccountDirectory accounts, IEventBus? events = null)
 {
     /// <summary>The TVs the account sees. The PC is named only on the ones it owns.</summary>
-    public async Task<TvListResponse> ListAsync(
-        IReadOnlyList<TvTarget> visible, IReadOnlyCollection<Guid> owned, Guid? accountDefault, CancellationToken cancellationToken)
-    {
-        var ids = visible.Select(t => t.Id).ToHashSet();
-        var tvs = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id)).OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ToListAsync(cancellationToken);
-        return new TvListResponse([.. tvs.Select(ToSummary).Select(tv => tv with
+    public TvListResponse Describe(IReadOnlyList<ListedTv> visible) =>
+        new([.. visible.Select(listed => ToSummary(listed.Tv) with
         {
-            AgentSlug = owned.Contains(tv.Id) ? tv.AgentSlug : null,
-            IsOwner = owned.Contains(tv.Id),
-            IsAccountDefault = tv.Id == accountDefault,
+            AgentSlug = listed.IsOwner ? listed.Tv.AgentSlug : null,
+            IsOwner = listed.IsOwner,
+            IsAccountDefault = listed.IsAccountDefault,
         })]);
-    }
 
     public async Task<(TvSummary? Tv, string? Error)> CreateAsync(CreateTvRequest request, TvCommandOrigin origin, CancellationToken cancellationToken)
     {

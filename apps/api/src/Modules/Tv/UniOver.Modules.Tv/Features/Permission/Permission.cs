@@ -12,7 +12,6 @@ using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
 using UniOver.Modules.Tv.Features.Selection;
-using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
 
 namespace UniOver.Modules.Tv.Features.Permission;
@@ -40,7 +39,6 @@ internal sealed record PermissionRequestResult(bool Unsupported, TvSendOutcome? 
 /// uma só, quando alguém estiver na frente da TV. Só quem vê a TV vê o estado dela (vale a regra de visibilidade das TVs).
 /// </summary>
 internal sealed class PermissionHandler(
-    TvDbContext db,
     TvSelectionService selection,
     TvCommandRunner runner,
     IAgentPresenceReader presence,
@@ -60,9 +58,8 @@ internal sealed class PermissionHandler(
     /// </summary>
     public async Task<PermissionPendingResponse> PendingAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var visible = await selection.ListVisibleAsync(userId, cancellationToken);
-        var ids = visible.Select(tv => tv.Id).ToArray();
-        var items = await db.Tvs.AsNoTracking().Where(tv => ids.Contains(tv.Id) && tv.PermissionNeeded).OrderBy(tv => tv.Name).Select(tv => new PermissionPending(tv.Id, tv.Name)).ToListAsync(cancellationToken);
+        var visible = await selection.VisibleToAsync(userId, cancellationToken);
+        var items = await visible.Where(tv => tv.PermissionNeeded).OrderBy(tv => tv.Name).Select(tv => new PermissionPending(tv.Id, tv.Name)).ToListAsync(cancellationToken);
         return new PermissionPendingResponse(items);
     }
 

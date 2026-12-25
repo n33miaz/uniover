@@ -16,9 +16,9 @@ internal sealed class EfShortcutReader(TvDbContext db, IAgentPresenceReader pres
 
             // Desempate fixo: uma lista nova do agente chegando junto de uma reordenação pode repetir uma posição por um instante.
             .ThenBy(s => s.Id)
+            .Select(s => new { Shortcut = s, Agent = db.Tvs.Where(tv => tv.Id == s.TvId).Select(tv => tv.AgentSlug).FirstOrDefault() })
             .ToListAsync(cancellationToken);
-        var agent = await db.Tvs.AsNoTracking().Where(tv => tv.Id == tvId).Select(tv => tv.AgentSlug).SingleOrDefaultAsync(cancellationToken);
-        IReadOnlyList<string> capabilities = agent is null ? [] : presence.Get(agent)?.Capabilities ?? [];
-        return [.. shortcuts.Where(shortcut => !ShortcutFamily.IsForeignUninstalled(shortcut, capabilities)).Select(TvShortcut.From)];
+        IReadOnlyList<string> capabilities = shortcuts.FirstOrDefault()?.Agent is { } agent ? presence.Get(agent)?.Capabilities ?? [] : [];
+        return [.. shortcuts.Select(row => row.Shortcut).Where(shortcut => !ShortcutFamily.IsForeignUninstalled(shortcut, capabilities)).Select(TvShortcut.From)];
     }
 }

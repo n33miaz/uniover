@@ -124,20 +124,24 @@ internal sealed class RefreshHandler(
         }
 
         // O papel entra no JWT novo e a conta revogada não renova: o dono troca de papel ou revoga sem esperar o refresh vencer.
+        // O teto absoluto sai da data do primeiro token da família (não há coluna própria para ele), lida no mesmo comando.
         var userId = token.UserId;
         var account = await db.Users
             .Where(u => u.Id == userId)
-            .Select(u => new { u.Role, u.DisabledAt, u.PausedAt })
+            .Select(u => new
+            {
+                u.Role,
+                u.DisabledAt,
+                u.PausedAt,
+                FamilyStartedAt = db.RefreshTokens.Where(t => t.FamilyId == familyId).Min(t => t.CreatedAt),
+            })
             .SingleOrDefaultAsync(cancellationToken);
         if (account is null || account.DisabledAt is not null || account.PausedAt is not null)
         {
             return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: SessionEndReasons.AccountUnavailable);
         }
 
-        // O teto absoluto sai da data do primeiro token da família: não há coluna própria para ele.
-        var familyStartedAt = await db.RefreshTokens
-            .Where(t => t.FamilyId == token.FamilyId)
-            .MinAsync(t => t.CreatedAt, cancellationToken);
+        var familyStartedAt = account.FamilyStartedAt;
         if (policy.FamilyExpired(now, familyStartedAt))
         {
             return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: SessionEndReasons.AbsoluteLimit);

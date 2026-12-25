@@ -67,6 +67,9 @@ internal sealed record TrainingAppOptions
     /// parar um pedido num ponto exato (entre dois comandos) e deixar outro passar, sem espera fixa.
     /// </summary>
     public DbCommandInterceptor? CommandInterceptor { get; init; }
+
+    /// <summary>Troca ou acrescenta serviços do host de teste (por exemplo, o contador de comandos do banco).</summary>
+    public Action<IServiceCollection>? ConfigureServices { get; init; }
 }
 
 /// <summary>
@@ -192,6 +195,8 @@ internal sealed class TrainingApp : IAsyncDisposable
             {
                 services.ConfigureDbContext<TrainingDbContext>(builder => builder.AddInterceptors(commandInterceptor));
             }
+
+            options.ConfigureServices?.Invoke(services);
         }));
 
         var app = new TrainingApp(root, factory, database, logs, ownerEmail, password, time);
