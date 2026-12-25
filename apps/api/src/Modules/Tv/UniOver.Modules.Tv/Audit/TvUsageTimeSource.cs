@@ -11,7 +11,8 @@ namespace UniOver.Modules.Tv.Audit;
 /// <summary>
 /// When a person used the TV, from the same lines of <c>command_audit</c> that <see cref="TvUsageSource"/> counts. The commands of the
 /// cloud come joined by minute. The direct channel writes only its opening and, at the end, the sum of what it carried: it becomes one
-/// stretch with that sum, and an open channel that has not reported yet is worth nothing. The scheduled power off is not use.
+/// stretch with that sum, and an open channel that has not reported yet is worth nothing. The scheduled power off is not use, and a
+/// command that did not reach the TV is not either.
 /// </summary>
 internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime access) : IUsageTimeSource
 {
@@ -39,7 +40,7 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
             $"""
             SELECT tv_id, min(occurred_at) AS first, max(occurred_at) AS last, count(*)::int AS actions
             FROM tv.command_audit
-            WHERE user_id = {userId} AND occurred_at >= {since} AND occurred_at < {until} AND command = ANY({commands})
+            WHERE user_id = {userId} AND occurred_at >= {since} AND occurred_at < {until} AND ok AND command = ANY({commands})
               AND (detail IS NULL OR (detail NOT LIKE {DirectPrefix + "%"} AND NOT (command = {TvCommandNames.PowerOff} AND detail = {Scheduled})))
             GROUP BY tv_id, date_trunc('minute', occurred_at)
             """).ToListAsync(cancellationToken);
