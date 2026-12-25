@@ -16,6 +16,7 @@ import br.uniover.app.tv.core.TvSearch;
 import br.uniover.app.tv.core.Vault;
 import java.io.File;
 import java.net.InetAddress;
+import java.net.Socket;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -244,6 +245,49 @@ public final class SamsungFamily implements TvFamily {
     }
 
     @Override
+    public boolean mayHaveMoved(PairedTv tv) {
+        boolean rests = pairAgain.rests(tv.data().get(PairedTv.CERTIFICATE));
+        return !rests && TvFamily.isGone(dialer, tv, options.remotePort, limits);
+    }
+
+    /** The id only leaves out the other TVs. The certificate is the proof, and no channel opens, so the TV does not ask. */
+    @Override
+    public boolean proves(PairedTv tv, InetAddress address) {
+        String certificate = tv.data().get(PairedTv.CERTIFICATE);
+        SamsungInfo info = certificate == null ? null : info(address);
+        String device = identity(tv);
+        if (info == null || (device != null && info.device() != null && !device.equals(info.device()))) {
+            return false;
+        }
+        try {
+            Socket plain = dialer.open(address, options.remotePort, limits.connectMs);
+            Dialer.closeQuietly(PinnedConnection.over(plain, certificate, limits.exchangeMs).socket());
+            return true;
+        } catch (TvError e) {
+            return false;
+        }
+    }
+
+    /**
+     * The last press of the power button goes along, so a TV that is going off is not turned on again. The volume starts
+     * clean: what was learned about it has the old address inside.
+     */
+    @Override
+    public void moved(PairedTv tv, InetAddress address) {
+        for (InetAddress old : powerPresses.keySet()) {
+            Long pressed = isAt(tv, old) ? powerPresses.remove(old) : null;
+            if (pressed != null) {
+                powerPresses.merge(address, pressed, Math::max);
+            }
+        }
+        volumes.keySet().removeIf(old -> old.equals(address) || isAt(tv, old));
+    }
+
+    private static boolean isAt(PairedTv tv, InetAddress address) {
+        return address.getHostAddress().equals(tv.address());
+    }
+
+    @Override
     public String identity(PairedTv tv) {
         return tv.data().get(DEVICE);
     }
@@ -282,7 +326,7 @@ public final class SamsungFamily implements TvFamily {
 
     @Override
     public void forget(PairedTv tv) {
-        volumes.keySet().removeIf(address -> address.getHostAddress().equals(tv.address()));
+        volumes.keySet().removeIf(address -> isAt(tv, address));
         try {
             pairAgain.remove(tv.data().get(PairedTv.CERTIFICATE));
         } catch (TvError e) {

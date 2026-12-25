@@ -54,6 +54,8 @@ public final class TvLimits {
     /** After the wake packet, how long a TV has to answer, and the rest between two tries. */
     public long wakeWaitMs = 20_000;
     public long wakeRetryMs = 1_000;
+    /** Between two searches for a paired TV that left its address, so a TV that is off is not searched for on each tap. */
+    public long findAgainGapMs = 30_000;
     /** After this a cleanup starts no other step. The values of the cleanup are the ones of the agent. */
     public long cleanupBudgetMs = 15_000;
     /** The pause for the app in front to go back, and for the system to give the memory back. */

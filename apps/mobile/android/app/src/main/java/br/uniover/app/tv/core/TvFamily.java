@@ -1,6 +1,7 @@
 package br.uniover.app.tv.core;
 
 import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Set;
 
 /** One way of talking to a TV. Everything that depends on the protocol lives behind this interface. */
@@ -25,6 +26,37 @@ public interface TvFamily {
 
     default TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
         throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    /**
+     * Asked after an opening that ended in {@link TvError#UNREACHABLE}: whether the TV may have got another address.
+     * {@code false} when something still answers at the stored one, and when the TV must be left alone for now.
+     */
+    default boolean mayHaveMoved(PairedTv tv) {
+        return false;
+    }
+
+    /**
+     * Whether the device at this address proves that it is this TV, by what its pairing or first session taught. It gets no
+     * token and no key, and it never asks anything on its screen.
+     */
+    default boolean proves(PairedTv tv, InetAddress address) {
+        return false;
+    }
+
+    /** The TV, still with its old address here, was found at this one: what is kept by address goes along or starts clean. */
+    default void moved(PairedTv tv, InetAddress address) {}
+
+    /** Whether nobody answers at the stored address of this TV. A refusal is an answer: a device is there. */
+    static boolean isGone(Dialer dialer, PairedTv tv, int port, TvLimits limits) {
+        try {
+            Dialer.closeQuietly(dialer.open(InetAddress.getByName(tv.address()), port, limits.sweepTimeoutMs));
+            return false;
+        } catch (TvError e) {
+            return !e.refused;
+        } catch (UnknownHostException e) {
+            return false;
+        }
     }
 
     /** {@code granted} or {@code missing}, as in {@link TvStatus#adb}; {@code null} when there is nothing to ask. */

@@ -25,6 +25,10 @@ public record PairedTv(String id, String family, String name, String address, St
         return new PairedTv(id, family, name, address, newMac, data);
     }
 
+    public PairedTv withAddress(String newAddress) {
+        return new PairedTv(id, family, name, newAddress, mac, data);
+    }
+
     PairedTv withId(String newId) {
         return new PairedTv(newId, family, name, address, mac, data);
     }
