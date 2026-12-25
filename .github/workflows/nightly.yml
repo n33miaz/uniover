@@ -503,6 +503,10 @@ jobs:
           push: false
           load: true
           tags: uniover:ci
+          # The host passes the commit as a build argument: with it the Dockerfile stamps index.html, writes sw.js again and
+          # repeats the download of the files published by earlier versions.
+          build-args: |
+            RENDER_GIT_COMMIT=${{ github.sha }}
           cache-from: type=gha
           # Só o push (develop e main) grava o cache. Gravar em todo PR custava ~30 s por execução (medido) e o cache de
           # um PR só serve a ele mesmo: 8,8 GB dos 10 GB do repositório eram desses blobs, expulsando os caches úteis.
@@ -548,6 +552,7 @@ jobs:
       - name: Subir o contêiner
         run: >-
           docker run -d --name uniover -p 10000:10000 -e PORT=10000
+          -e "RENDER_GIT_COMMIT=$GITHUB_SHA"
           -e "ConnectionStrings__Default=Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none"
           uniover:ci
       - name: Esperar /health/live
@@ -563,6 +568,39 @@ jobs:
           echo "::error::a API não respondeu 200 em /health/live em 60 segundos."
           docker logs uniover
           exit 1
+      # /health/version reads the variable given at run time; the stamp in index.html proves the build argument.
+      - name: Check the commit of the image
+        run: |
+          set -euo pipefail
+          commit=$(curl -fsS --max-time 30 http://localhost:10000/health/version | jq -r '.commit // empty')
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::/health/version answered '${commit:-no commit}', expected '$GITHUB_SHA'."
+            exit 1
+          fi
+          docker cp uniover:/app/wwwroot "$RUNNER_TEMP/wwwroot"
+          if ! grep -qF "<meta name=\"uniover-commit\" content=\"${GITHUB_SHA:0:7}\">" "$RUNNER_TEMP/wwwroot/index.html"; then
+            echo "::error::index.html of the image does not carry the commit ${GITHUB_SHA:0:7}."
+            exit 1
+          fi
+          echo "/health/version and index.html carry the commit $GITHUB_SHA."
+      # The download of the published files is best effort in the Dockerfile: with none, the host still publishes the image
+      # with the current build only. So this step reports and never fails. sw.js lists the files of the current build; any
+      # other hashed file in the root came from an earlier one.
+      - name: Report the published files kept in the image
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          kept=0
+          while IFS= read -r name; do
+            grep -qF -- "$name" "$RUNNER_TEMP/wwwroot/sw.js" || kept=$((kept + 1))
+          done < <(find "$RUNNER_TEMP/wwwroot" -maxdepth 1 -type f -printf '%f\n' \
+            | grep -E '^((main|polyfills|styles)-[A-Z0-9]{8}|chunk-[A-Za-z0-9_-]{8})\.(js|css)$')
+          if [ "$kept" -gt 0 ]; then
+            line="Image of ${GITHUB_SHA:0:12}: $kept published file(s) of earlier builds kept."
+          else
+            line="Image of ${GITHUB_SHA:0:12}: no published files found; it has only the current build, as on the host."
+          fi
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: ZAP baseline
         uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
         with:
