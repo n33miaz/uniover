@@ -8,7 +8,7 @@ using UniOver.Modules.Devices.Persistence;
 namespace UniOver.Modules.Devices.Persistence.Migrations
 {
     /// <summary>
-    /// The PCs shared by link (ADR 0050): two new tables and a nullable column, without default, in the trail. Nothing that exists is
+    /// The PCs shared by link (ADR 0050): three new tables and a nullable column, without default, in the trail. Nothing that exists is
     /// rewritten, and the previous API version, which knows none of them, keeps writing the same rows during the swap.
     /// </summary>
     [DbContext(typeof(DevicesDbContext))]
@@ -36,11 +36,7 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                     granted_by = table.Column<Guid>(type: "uuid", nullable: false),
                     added_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     last_used_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    removed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    shutdown_id = table.Column<Guid>(type: "uuid", nullable: true),
-                    shutdown_due = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                    shutdown_device_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
-                    shutdown_device_name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true)
+                    removed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -53,6 +49,37 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                 });
+
+            migrationBuilder.CreateTable(
+                name: "pc_member_shutdowns",
+                schema: "devices",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    agent_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    user_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    asked_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    due = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    device_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                    device_name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_pc_member_shutdowns", x => x.id);
+                    table.ForeignKey(
+                        name: "fk_pc_member_shutdowns_pc_members_agent_id_user_id",
+                        columns: x => new { x.agent_id, x.user_id },
+                        principalSchema: "devices",
+                        principalTable: "pc_members",
+                        principalColumns: new[] { "agent_id", "user_id" },
+                        onDelete: ReferentialAction.Cascade);
+                });
+
+            migrationBuilder.CreateIndex(
+                name: "ix_pc_member_shutdowns_agent_id_user_id",
+                schema: "devices",
+                table: "pc_member_shutdowns",
+                columns: new[] { "agent_id", "user_id" });
 
             migrationBuilder.CreateTable(
                 name: "pc_share_links",
@@ -108,6 +135,10 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "pc_member_shutdowns",
+                schema: "devices");
+
             migrationBuilder.DropTable(
                 name: "pc_members",
                 schema: "devices");

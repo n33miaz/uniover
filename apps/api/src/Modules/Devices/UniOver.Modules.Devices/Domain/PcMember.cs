@@ -27,18 +27,6 @@ public sealed class PcMember
 
     public DateTimeOffset? RemovedAt { get; private set; }
 
-    /// <summary>
-    /// The shutdown or restart this member asked for last: the id of the countdown, when it happens and the device that asked (the PC only
-    /// accepts the cancellation from it). Kept after the access ends, until the PC confirms that it no longer waits.
-    /// </summary>
-    public Guid? ShutdownId { get; private set; }
-
-    public DateTimeOffset? ShutdownDue { get; private set; }
-
-    public string? ShutdownDeviceId { get; private set; }
-
-    public string? ShutdownDeviceName { get; private set; }
-
     public static PcMember Create(Guid agentId, Guid userId, PcMemberScopes scopes, Guid grantedBy, DateTimeOffset now) => new()
     {
         AgentId = agentId,

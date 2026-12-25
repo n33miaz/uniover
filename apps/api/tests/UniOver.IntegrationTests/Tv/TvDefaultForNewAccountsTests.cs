@@ -165,7 +165,7 @@ public sealed class TvDefaultForNewAccountsTests(PostgresFixture postgres)
         (await PredatesModuleInvitesAsync(app, newcomer.UserId)).Should().BeFalse();
     }
 
-    private static async Task SetPermissionsAsync(TvApp app, Guid guestId, string[] permissions)
+    internal static async Task SetPermissionsAsync(TvApp app, Guid guestId, string[] permissions)
     {
         using var authenticator = new VirtualAuthenticator();
         await app.RegisterOwnerPasskeyAsync(authenticator);

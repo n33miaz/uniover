@@ -35,7 +35,8 @@ internal sealed record TvShareAccepted(Guid TvId, string Name);
 /// (ADR 0043, step e). Neither side is shown a list of accounts, and a link that cannot be accepted never says why.
 /// </summary>
 internal sealed class TvShareLinksHandler(
-    TvDbContext db, ITvOwnership ownership, ITvCommandAudit audit, IAccountRoleDirectory roles, TimeProvider time, IOptions<TvModuleOptions> options)
+    TvDbContext db, ITvOwnership ownership, ITvCommandAudit audit, IAccountRoleDirectory roles, IAccountDirectory accounts, TimeProvider time,
+    IOptions<TvModuleOptions> options)
 {
     private const int SecretBytes = 32;
 
@@ -114,7 +115,7 @@ internal sealed class TvShareLinksHandler(
         }
 
         // An account that was revoked, or no longer uses the module, brings nobody in. A paused one does: it comes back with what it had.
-        if (!(await roles.ListWithModuleAsync(AccessPermissions.TvModule, cancellationToken)).Any(a => a.UserId == link.CreatedBy))
+        if (!await StillUsesTheTvAsync(link.CreatedBy, cancellationToken))
         {
             return null;
         }
@@ -154,6 +155,36 @@ internal sealed class TvShareLinksHandler(
         await RecordAsync(TvCommandNames.ShareAccept, link.Id, tv.Id, origin, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new TvShareAccepted(tv.Id, tv.Name);
+    }
+
+    /// <summary>
+    /// The list of who uses a module always has the accounts from before the modules were granted one by one, so an active account also has
+    /// to hold it now. A paused one holds nothing until it comes back, and is told apart by having no module at all.
+    /// </summary>
+    private async Task<bool> StillUsesTheTvAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (!(await roles.ListWithModuleAsync(AccessPermissions.TvModule, cancellationToken)).Any(a => a.UserId == userId))
+        {
+            return false;
+        }
+
+        if (await HoldsAsync(AccessPermissions.TvModule))
+        {
+            return true;
+        }
+
+        foreach (var module in AccessPermissions.Modules)
+        {
+            if (await HoldsAsync(module))
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        async Task<bool> HoldsAsync(string module) =>
+            (await accounts.WithPermissionAsync(module, cancellationToken)).Any(a => a.UserId == userId);
     }
 
     private IQueryable<TvShareLink> Live(Guid tvId, DateTimeOffset now) =>

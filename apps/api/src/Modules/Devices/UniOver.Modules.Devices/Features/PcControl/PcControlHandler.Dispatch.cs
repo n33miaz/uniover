@@ -71,7 +71,11 @@ internal sealed partial class PcControlHandler
         if (countsDown)
         {
             outbound = outbound with { RequestId = Guid.CreateVersion7() };
-            await shutdowns.RememberAsync(userId, target.AgentId, outbound.RequestId!.Value, origin, delay, cancellationToken);
+            if (!await shutdowns.RememberAsync(userId, target.AgentId, outbound.RequestId!.Value, origin, delay, cancellationToken))
+            {
+                // O acesso acabou depois de o PC ser escolhido: sem o registro ninguém cancelaria o desligamento, então nada é enviado.
+                return PcProblems.NotShared();
+            }
         }
 
         var started = time.GetTimestamp();
@@ -93,6 +97,16 @@ internal sealed partial class PcControlHandler
 
         if (countsDown)
         {
+            var countdown = outbound.RequestId!.Value;
+            if (reply.IsSuccess && reply.Value.Ok)
+            {
+                await shutdowns.AcceptedAsync(userId, target.AgentId, countdown);
+            }
+            else if (reply.IsSuccess && PcProblems.IsDeviceRefusal(reply.Value.Error?.Code))
+            {
+                await shutdowns.RefusedAsync(countdown);
+            }
+
             // O acesso pode ter acabado com o comando a caminho. Quem ainda pode desligar o PC fica como está.
             await shutdowns.CancelAsync(userId, target.AgentId, ended: false);
         }

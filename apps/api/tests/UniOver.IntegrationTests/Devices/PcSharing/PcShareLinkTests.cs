@@ -134,6 +134,36 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
         }
     }
 
+    /// <summary>An account from before the modules were granted one by one: the list of who uses a module always has it.</summary>
+    [Theory]
+    [InlineData("module", HttpStatusCode.Gone)]
+    [InlineData("pause", HttpStatusCode.OK)]
+    [InlineData("nothing", HttpStatusCode.OK)]
+    public async Task ALinkOfAnOlderAccount_BringsSomebodyInOnlyWhileItHasTheModule(string lost, HttpStatusCode expected)
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        await using (var identity = Identity.IdentityApp.CreateContext(app.App.Database.OwnerConnection))
+        {
+            await identity.Users.Where(u => u.Id == alice.Session.UserId)
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.PredatesModuleInvites, true), Ct);
+        }
+
+        var (_, secret) = await app.CreateLinkAsync(alice);
+        if (lost != "nothing")
+        {
+            using var ended = lost == "module"
+                ? await PcMemberAccessTests.TakeTheModuleAsync(app, alice.Session)
+                : await app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{alice.Session.UserId}/pause", app.Login.AccessToken);
+            ended.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        using var actual = await app.AcceptAsync(bruno.Login.AccessToken, secret);
+
+        actual.StatusCode.Should().Be(expected);
+    }
+
     [Fact]
     public async Task TwoAccountsAcceptingAtOnce_OnlyOneGetsThePc()
     {
@@ -332,7 +362,8 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
         var bruno = await app.PersonAsync("Bruno");
         var carla = await app.PersonAsync("Carla");
         await app.ShareAsync(alice, bruno.Login.AccessToken);
-        await app.ShareAsync(alice, carla.Login.AccessToken);
+        await app.ShareAsync(alice, carla.Login.AccessToken, "power");
+        await PcMemberAccessTests.ScheduleAsync(app, alice, carla.Login.AccessToken);
         using (var removed = await app.SendAsync(
             HttpMethod.Delete, PcSharingApp.PcUrl(alice.Pc.Id, $"members/{bruno.UserId}"), alice.Bearer))
         {
@@ -341,6 +372,11 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
 
         app.App.Time.Advance(TimeSpan.FromDays(29));
         await CleanAsync();
+        await using (var after = app.App.Db())
+        {
+            (await after.PcMemberShutdowns.AnyAsync(Ct)).Should().BeFalse("its hour has passed");
+        }
+
         await RemainingAsync(2, bruno.UserId, carla.UserId);
 
         app.App.Time.Advance(TimeSpan.FromDays(2));
