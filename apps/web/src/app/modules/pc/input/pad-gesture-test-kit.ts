@@ -42,6 +42,7 @@ export function setup() {
     scrollEnd: vi.fn<NonNullable<PadHandlers['scrollEnd']>>(),
     zoom: vi.fn<NonNullable<PadHandlers['zoom']>>(),
     threeFingerSwipe: vi.fn<NonNullable<PadHandlers['threeFingerSwipe']>>(),
+    moveStart: vi.fn<NonNullable<PadHandlers['moveStart']>>(),
   };
   const clock = fakeTimers();
   const gesture = new PadGesture(handlers, DEFAULT_PAD_GESTURE, clock.timers);

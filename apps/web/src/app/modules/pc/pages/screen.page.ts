@@ -37,6 +37,7 @@ import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
 import { PcScreenTipsSeen } from '../data/screen-tips-seen';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { ScreenInput } from '../input/screen-input';
+import { PcSwitchAway } from '../input/switch-away';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PC_KEYS_DESIGN } from '../ui/pc-bottom-keys-state';
 import { PcScreenControls } from '../ui/screen-controls';
@@ -135,6 +136,7 @@ export class ScreenPage {
       const before = this.link;
       return () => this.linkLife.renewedSince(before);
     },
+    switchAway: inject(PcSwitchAway),
   });
   protected readonly mode = this.screenInput.mode;
   /** The touchpad is on over an image: the whole frame shows its colour. */
@@ -192,6 +194,10 @@ export class ScreenPage {
 
   protected readonly tipsConfig = inject(SCREEN_TIPS_CONFIG);
   protected readonly tipsOpen = signal(false);
+  /** The Mouse/Screen switch keeps its place: only the touchpad over the image, with nothing open, lets it step aside. */
+  readonly needsSwitch = computed(
+    () => !this.padOn() || this.typing() || this.tipsOpen() || this.fullscreen() !== 'off',
+  );
   protected readonly tips = computed(() => screenTips(this.mode(), this.access.touch()));
   private readonly tipsSeen = inject(PcScreenTipsSeen);
   private readonly approval = new ScreenPageApproval({

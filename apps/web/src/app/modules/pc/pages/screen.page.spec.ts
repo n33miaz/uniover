@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   DirectChannel,
@@ -26,6 +26,7 @@ import { PcScreenAccess } from '../data/screen-access';
 import { ScreenExtension } from '../data/screen-extension';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { LONG_PRESS_MS } from '../input/pad-gesture';
+import { PC_SWITCH_AWAY, PcSwitchAway } from '../input/switch-away';
 import { createFakePcStore } from '../pc-test-kit';
 import { SENTINEL } from '../ui/live-keyboard';
 import { ScreenPage } from './screen.page';
@@ -2192,6 +2193,91 @@ describe('Tela do PC (página)', () => {
     }
 
     beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+
+    describe('the Mouse/Screen switch', () => {
+      const backMs = () => TestBed.inject(PC_SWITCH_AWAY).backMs;
+      const away = () => TestBed.inject(PcSwitchAway).away();
+      const touchpad = (root: HTMLElement) =>
+        root.querySelector<HTMLButtonElement>('.corner .mouse')!.click();
+
+      it('never moves in direct touch, with one finger or two', async () => {
+        const { fire, fixture } = await touching();
+        expect(fixture.componentInstance.needsSwitch()).toBe(true);
+        fire('pointerdown', 200, 100);
+        fire('pointermove', 260, 100);
+        fire('pointerdown', 100, 100, 2);
+        fire('pointermove', 260, 160);
+        fire('pointermove', 100, 160, 2);
+        expect(away()).toBe(false);
+      });
+
+      it('steps aside for a movement on the touchpad, and comes back after the wait', async () => {
+        const { fire, fixture, root } = await touching();
+        touchpad(root);
+        expect(fixture.componentInstance.needsSwitch()).toBe(false);
+        fire('pointerdown', 200, 100);
+        fire('pointermove', 203, 100);
+        expect(away()).toBe(false);
+        fire('pointermove', 240, 100);
+        expect(away()).toBe(true);
+        fire('pointerup', 240, 100);
+        vi.advanceTimersByTime(backMs() - 1);
+        expect(away()).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(away()).toBe(false);
+      });
+
+      it('comes back after the wait when the system takes the touch', async () => {
+        const { fire, root } = await touching();
+        touchpad(root);
+        fire('pointerdown', 200, 100);
+        fire('pointermove', 240, 100);
+        fire('pointercancel', 240, 100);
+        vi.advanceTimersByTime(backMs());
+        expect(away()).toBe(false);
+      });
+
+      it('is needed while the phone types, over a sheet and in full screen', async () => {
+        const { fixture, root } = await touching();
+        touchpad(root);
+        const page = fixture.componentInstance as unknown as {
+          needsSwitch(): boolean;
+          typing: WritableSignal<boolean>;
+          tipsOpen: WritableSignal<boolean>;
+          fullscreen: WritableSignal<string>;
+        };
+        expect(page.needsSwitch()).toBe(false);
+        page.typing.set(true);
+        expect(page.needsSwitch()).toBe(true);
+        page.typing.set(false);
+        page.tipsOpen.set(true);
+        expect(page.needsSwitch()).toBe(true);
+        page.tipsOpen.set(false);
+        page.fullscreen.set('css');
+        expect(page.needsSwitch()).toBe(true);
+        page.fullscreen.set('off');
+        expect(page.needsSwitch()).toBe(false);
+      });
+
+      it('the touchpad gesture goes on, with no step lost or added, when the area changes under it', async () => {
+        const { fire, fixture, root, stage, size, store } = await touching();
+        touchpad(root);
+        fire('pointerdown', 200, 100);
+        fire('pointermove', 220, 100);
+        // The area grows upwards and the image inside it moves and changes size: the finger is where it was.
+        stage.getBoundingClientRect = () => ({ left: 10, top: -42 }) as DOMRect;
+        size(200, 112);
+        (
+          fixture.componentInstance as unknown as { screenInput: { syncStage(): void } }
+        ).screenInput.syncStage();
+        fire('pointermove', 230, 105);
+        const sum = store.movePointer.mock.calls.reduce(
+          (all, [dx, dy]) => [all[0] + dx, all[1] + dy],
+          [0, 0],
+        );
+        expect(sum).toEqual([30, 5]);
+      });
+    });
 
     it('shows the zoom value while the fingers pinch and hides it zoomBadgeMs after the last move', async () => {
       const { fire, fixture, root } = await touching();
