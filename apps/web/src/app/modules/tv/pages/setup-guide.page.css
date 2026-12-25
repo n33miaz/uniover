@@ -6,28 +6,31 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 40rem;
+  max-width: var(--col-read);
   margin-inline: auto;
-  padding: var(--space-2) max(var(--gutter), env(safe-area-inset-right)) var(--space-6)
-    max(var(--gutter), env(safe-area-inset-left));
+  /* A margem lateral já é a da página; aqui só o que a área segura do aparelho deitado pede a mais. */
+  padding: var(--space-2) calc(var(--module-right) - var(--gutter)) var(--space-6)
+    calc(var(--module-left) - var(--gutter));
 }
 
-.intro h2,
-.step h3,
-.intro p,
+.step h2,
 .step p {
   margin: 0;
+  text-wrap: pretty;
 }
 
-.intro,
+.step h2 {
+  font-size: var(--fs-title);
+}
+
 .step {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);
+  padding: var(--space-4);
 }
 
-.intro p,
 .note {
   color: var(--a-ink2);
 }
@@ -39,10 +42,6 @@
   font-weight: 700;
 }
 
-.step {
-  padding: var(--space-4);
-}
-
 .alternative,
 .diagnostics {
   width: 100%;
@@ -50,7 +49,7 @@
 
 .alternative,
 .diagnostics details {
-  padding: var(--space-3);
+  padding: 0 var(--space-3);
   border: 1px solid var(--a-line);
   border-radius: var(--radius);
 }
@@ -66,13 +65,14 @@
 
 summary {
   min-height: var(--tap);
+  padding-block: var(--space-2);
   align-content: center;
   font-weight: 650;
   cursor: pointer;
 }
 
 details p {
-  padding-top: var(--space-2);
+  padding-bottom: var(--space-3);
 }
 
 .steps {

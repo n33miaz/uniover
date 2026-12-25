@@ -52,10 +52,8 @@ export class LivrePage {
     { id: 'install', label: $localize`:@@tv-livre.tab.install:Instalação` },
   ];
   protected readonly active = signal<LivreTab>('home');
+  /** Sem o launcher na TV só a Instalação serve: ela aparece sozinha, sem a fileira de abas. */
   protected readonly needsInstall = computed(() => this.store.view()?.installed === false);
-  protected readonly visibleTabs = computed(() =>
-    this.needsInstall() ? this.tabs.filter((tab) => tab.id === 'install') : this.tabs,
-  );
   protected readonly currentTab = computed<LivreTab>(() =>
     this.needsInstall() ? 'install' : this.active(),
   );
@@ -90,7 +88,7 @@ export class LivrePage {
 
   /** Setas, Início e Fim passam de aba em aba (só a aba marcada entra na ordem do Tab, como pede o padrão de abas). */
   protected onTabKey(event: KeyboardEvent): void {
-    const tabs = this.visibleTabs();
+    const tabs = this.tabs;
     const count = tabs.length;
     const index = tabs.findIndex((tab) => tab.id === this.currentTab());
     let target = -1;

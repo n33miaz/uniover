@@ -25,12 +25,7 @@ export {
   TV_PILL_LAYOUTS,
   TV_START_PAGES,
 } from './tv-prefs-types';
-export type {
-  TvButtonSize,
-  TvPadSpeed,
-  TvPillLayout,
-  TvStartPage,
-} from './tv-prefs-types';
+export type { TvButtonSize, TvPadSpeed, TvPillLayout, TvStartPage } from './tv-prefs-types';
 
 export const TV_PREFS_KEY = 'uniover.tv.prefs.v2';
 /**

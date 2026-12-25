@@ -11,11 +11,13 @@
   </p>
   <div class="choices">
     @for (tv of tvs(); track tv.id) {
-      <button type="button" class="secondary" (click)="choose(tv.id)">{{ nameOf(tv) }}</button>
+      <button type="button" class="ui-btn secondary" (click)="choose(tv.id)">
+        {{ nameOf(tv) }}
+      </button>
     }
   </div>
   <div class="footer sheet-buttons">
-    <button type="button" class="primary" (click)="choose(null)" i18n="@@tv.pair.link.none">
+    <button type="button" class="ui-btn primary" (click)="choose(null)" i18n="@@tv.pair.link.none">
       É Outra TV
     </button>
   </div>

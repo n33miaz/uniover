@@ -241,7 +241,7 @@ describe('TvAddFlow', () => {
     await mount();
     expect(text()).toContain('Não deu para ler os PCs agora.');
     expect(button('Procurar TVs')?.disabled).toBe(true);
-    button('Tentar de novo')?.click();
+    button('Tentar de Novo')?.click();
     await settle();
     expect(api.pcs).toHaveBeenCalledTimes(2);
     expect(root.querySelectorAll('[role="radio"]')).toHaveLength(3);
@@ -252,7 +252,7 @@ describe('TvAddFlow', () => {
     await mount();
     document.body.appendChild(root);
     api.pcs.mockReturnValueOnce(new Promise(() => undefined));
-    const retry = button('Tentar de novo')!;
+    const retry = button('Tentar de Novo')!;
     retry.focus();
     retry.click();
     await settle();
@@ -393,7 +393,7 @@ describe('TvAddFlow', () => {
     await toAccept();
     expect(text()).toContain('O conector deste PC é antigo');
     api.select.mockResolvedValue('offline');
-    button('Tentar de novo')?.click();
+    button('Tentar de Novo')?.click();
     await settle();
     expect(text()).toContain('O PC ficou sem conexão');
   });
@@ -558,7 +558,7 @@ describe('TvAddFlow', () => {
     expect(button(CONFIRM)).toBeUndefined();
     api.permissionNeeded.mockResolvedValueOnce(true).mockResolvedValue(false);
     pollTimes(3);
-    button('Tentar de novo')?.click();
+    button('Tentar de Novo')?.click();
     await settle();
     expect(permission.ask).toHaveBeenCalledTimes(2);
     expect(api.create).toHaveBeenCalledTimes(1);
@@ -608,7 +608,7 @@ describe('TvAddFlow', () => {
     permission.ask.mockResolvedValueOnce('unreachable');
     await toAccept();
     expect(text()).toContain('A TV não respondeu ao PC');
-    button('Tentar de novo')?.click();
+    button('Tentar de Novo')?.click();
     await settle();
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(permission.ask).toHaveBeenCalledTimes(2);
@@ -938,6 +938,7 @@ describe('TvAddFlow', () => {
     api.pcs.mockReturnValue(new Promise((done) => (answer = done)));
     await mount();
     expect(root.querySelector('[role="status"]')?.textContent).toContain('Lendo os PCs');
+    expect(root.querySelectorAll('app-loading-frame .ui-skeleton').length).toBeGreaterThan(0);
     answer([]);
     await settle();
     expect(root.querySelector('[role="radiogroup"]')).toBeNull();
@@ -948,7 +949,7 @@ describe('TvAddFlow', () => {
     await mount();
     api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
     await toAccept();
-    expect(button('Tentar de novo')).toBeUndefined();
+    expect(button('Tentar de Novo')).toBeUndefined();
     button('Escolher outro PC')?.click();
     await settle();
     expect(text()).toContain('Passo 2 de 6');

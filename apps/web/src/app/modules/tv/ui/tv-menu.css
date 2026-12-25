@@ -50,13 +50,14 @@ h3 {
   align-items: center;
   gap: var(--space-2);
   min-height: 46px;
-  padding: var(--space-1) var(--space-3);
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--a-line);
   border-radius: var(--radius);
   background: var(--a-surface);
   color: var(--a-ink);
   font: inherit;
-  font-size: var(--fs-small);
+  /* "Configurações" cabe inteira na coluna de um telefone estreito. */
+  font-size: min(var(--fs-small), 3.5vw);
   font-weight: 650;
   line-height: 1.2;
   text-align: left;
@@ -68,11 +69,13 @@ h3 {
 }
 .tile app-tv-icon {
   flex: none;
+  width: 20px;
+  height: 20px;
   color: var(--a-accent-ink);
 }
 .tile span {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .tile:active {
   background: var(--a-elev);
@@ -99,11 +102,6 @@ app-tv-icon.spin {
 }
 @media (prefers-reduced-motion: no-preference) {
   app-tv-icon.spin {
-    animation: spin 900ms linear infinite;
-  }
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+    animation: ui-spin 900ms linear infinite;
   }
 }

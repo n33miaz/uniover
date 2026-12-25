@@ -11,27 +11,6 @@
 .footer button,
 .choices button {
   min-height: 48px;
-  border-radius: var(--radius);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.footer button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.secondary {
-  border: 1px solid var(--a-line);
-  background: var(--a-surface);
-  color: var(--a-ink);
-}
-
-.primary {
-  border: 0;
-  background: var(--a-accent);
-  color: var(--a-on-accent);
 }
 
 .code-form {

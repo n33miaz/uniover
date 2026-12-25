@@ -59,6 +59,7 @@
 
 .step p {
   margin: 0;
+  text-wrap: pretty;
 }
 
 .step-title {
@@ -96,6 +97,11 @@ p[data-focus]:focus {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+}
+
+.bone {
+  display: block;
+  height: 60px;
 }
 
 .opts [aria-checked='true'] {
@@ -226,7 +232,7 @@ p[data-focus]:focus {
 
 @media (prefers-reduced-motion: no-preference) {
   .scene .pop {
-    animation: pop 0.5s var(--ease-out) backwards;
+    animation: pop var(--dur-slow) var(--ease-out) backwards;
     transform-box: fill-box;
     transform-origin: center;
   }
@@ -258,11 +264,11 @@ p[data-focus]:focus {
   .ok circle,
   .ok path {
     stroke-dasharray: 300;
-    animation: draw 0.7s var(--ease-out) backwards;
+    animation: draw var(--dur-slow) var(--ease-out) backwards;
   }
 
   .ok path {
-    animation-delay: 0.3s;
+    animation-delay: 0.2s;
   }
 }
 

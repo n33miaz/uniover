@@ -53,7 +53,7 @@ describe('KeyboardPanel', () => {
 
   it('has the field first, labelled for the screen reader, focused when the panel opens', () => {
     const form = root.querySelector('form')!;
-    expect(form.firstElementChild?.matches('label.sr-only')).toBe(true);
+    expect(form.firstElementChild?.matches('label.ui-visually-hidden')).toBe(true);
     expect(root.querySelector('label')?.textContent?.trim()).toBe('Texto para a TV');
     expect(form.children[1]).toBe(input());
     expect(document.activeElement).toBe(input());

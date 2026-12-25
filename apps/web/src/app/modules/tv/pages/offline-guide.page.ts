@@ -1,5 +1,4 @@
 import { Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
 
 /**
  * "Se a internet cair": o passo a passo, só texto, de quando a TV deixa de responder pelo app porque a internet de casa
@@ -9,7 +8,6 @@ import { RouterLink } from '@angular/router';
  */
 @Component({
   selector: 'app-tv-offline-guide-page',
-  imports: [RouterLink],
   templateUrl: './offline-guide.page.html',
   styleUrl: './offline-guide.page.css',
 })

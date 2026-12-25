@@ -59,7 +59,7 @@
   border: 1px solid var(--a-line);
   border-radius: var(--radius);
   background: var(--a-surface);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
+  box-shadow: var(--shadow-2);
   color: var(--a-ink);
   transform: translateX(calc(-50% + var(--shift, 0px)));
 }
@@ -97,22 +97,4 @@
 .note {
   color: var(--a-ink2);
   font-size: 0.9rem;
-}
-
-.action {
-  min-height: var(--tap);
-  margin-top: 4px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--a-accent);
-  color: var(--a-on-accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.action:disabled {
-  opacity: 0.55;
-  cursor: default;
 }

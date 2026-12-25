@@ -27,7 +27,6 @@ import {
 } from '../data/tv-prefs';
 import { TvRoundKeys } from '../data/tv-round-keys';
 import { SessionState } from '../../../core/session/session-state';
-import { MoreKeysPanel } from '../panels/more-keys-panel';
 
 interface Choice<T extends string> {
   readonly value: T;
@@ -36,14 +35,14 @@ interface Choice<T extends string> {
 
 /**
  * Folha "Personalizar": o tamanho dos botões, a disposição das pílulas de volume e canal, que grupos
- * de teclas aparecem, os botões extras da tela principal e os que não cabem nela (as teclas de "Mais botões", apertáveis aqui mesmo), a volta das sugestões de atalhos dispensadas, a vibração, as páginas do palco (teclado numérico e touchpad, desligadas de início e só deste aparelho), a página com
+ * de teclas aparecem, os botões extras da tela principal (os que não cabem nela se apertam em "Mais botões", no menu), a volta das sugestões de atalhos dispensadas, a vibração, as páginas do palco (teclado numérico e touchpad, desligadas de início e só deste aparelho), a página com
  * que o palco abre e a sensibilidade do touchpad (as duas últimas só com as páginas ligadas). Sobe de baixo como a de
  * desligar. Cada mudança vale na hora. O apelido da TV não mora aqui: renomear é pelo seletor de TV. O dono grava a base comum; a convidada guarda ajustes pessoais nesta TV.
  * Por isso não há "Aplicar", só "Concluir".
  */
 @Component({
   selector: 'app-tv-customize-sheet',
-  imports: [InstallHintRow, MoreKeysPanel],
+  imports: [InstallHintRow],
   templateUrl: './customize-sheet.html',
   styleUrl: './customize-sheet.css',
 })

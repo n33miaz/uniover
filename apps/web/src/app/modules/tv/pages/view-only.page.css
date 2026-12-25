@@ -27,17 +27,15 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 0 24px;
+  gap: var(--space-3);
+  padding: 0 var(--space-6);
   color: var(--a-ink2);
-  font-size: 1rem;
-  line-height: 1.4;
   text-align: center;
   text-wrap: balance;
 }
 .message app-tv-icon {
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 3.5rem;
+  height: 3.5rem;
 }
 .message p {
   margin: 0;
@@ -48,5 +46,5 @@
 }
 .message .how {
   max-width: 22rem;
-  font-size: var(--fs-small, 0.875rem);
+  font-size: var(--fs-small);
 }

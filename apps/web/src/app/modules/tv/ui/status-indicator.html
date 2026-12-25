@@ -37,7 +37,7 @@
       <p class="note time">{{ seenText }}</p>
     }
     @if (action(); as kind) {
-      <button type="button" class="action" [disabled]="busy()" (click)="run(kind)">
+      <button type="button" class="action ui-btn primary" [disabled]="busy()" (click)="run(kind)">
         {{ text().actionLabel }}
       </button>
     }

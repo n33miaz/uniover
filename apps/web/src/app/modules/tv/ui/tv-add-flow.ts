@@ -21,6 +21,8 @@ import {
   TvAddFlowState,
 } from '../data/tv-add-flow';
 import { TvIcon } from '../../../shared/ui/tv-icon';
+import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
+import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
 /** As teclas que andam numa lista de opções (`radiogroup`): a seta para baixo ou para a direita vai à próxima. */
 const NEXT_KEYS = ['ArrowDown', 'ArrowRight'];
@@ -34,7 +36,7 @@ const PREVIOUS_KEYS = ['ArrowUp', 'ArrowLeft'];
  */
 @Component({
   selector: 'app-tv-add-flow',
-  imports: [TvIcon, RouterLink],
+  imports: [LoadingFrame, Skeleton, TvIcon, RouterLink],
   providers: [TvAddFlowState],
   templateUrl: './tv-add-flow.html',
   styleUrl: './tv-add-flow.css',

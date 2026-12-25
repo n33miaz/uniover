@@ -6,10 +6,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 40rem;
+  max-width: var(--col-read);
   margin-inline: auto;
-  padding: var(--space-2) max(var(--gutter), env(safe-area-inset-right)) var(--space-6)
-    max(var(--gutter), env(safe-area-inset-left));
+  /* A margem lateral já é a da página; aqui só o que a área segura do aparelho deitado pede a mais. */
+  padding: var(--space-2) calc(var(--module-right) - var(--gutter)) var(--space-6)
+    calc(var(--module-left) - var(--gutter));
 }
 
 .case {
@@ -22,6 +23,10 @@
 .case h2,
 .case p {
   margin: 0;
+}
+
+.case :is(p, li) {
+  text-wrap: pretty;
 }
 
 /* O título de cada caso cabe numa linha; o que ele explica vem logo abaixo, em frase curta. */
@@ -52,8 +57,4 @@ ul.lines {
 .phone strong {
   margin-inline-end: 0.3em;
   color: var(--a-ink);
-}
-
-.back {
-  align-self: stretch;
 }

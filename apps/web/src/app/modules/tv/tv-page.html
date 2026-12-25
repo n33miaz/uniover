@@ -118,12 +118,12 @@
 
   @if (!access.view()) {
     <!-- Conta sem acesso à TV (por exemplo, só o Treino): nenhuma chamada é feita e a tela diz isso em uma frase. -->
-    <div class="blocked">
+    <div class="blocked ui-rise">
       <app-tv-icon name="tv" />
       <p i18n="@@tv.no-access">Esta conta não tem acesso à TV.</p>
     </div>
   } @else if (noPcEver()) {
-    <section class="empty" aria-labelledby="tv-no-pc-title">
+    <section class="empty ui-rise" aria-labelledby="tv-no-pc-title">
       <app-tv-icon name="tv" />
       <h2 id="tv-no-pc-title" i18n="@@tv.no-pc.title">Nenhum PC Conectado</h2>
       <p i18n="@@tv.no-pc.text">Conecte o PC para usar o controle da TV.</p>
@@ -134,7 +134,7 @@
       Sem computador escolhido para a TV nenhum botão chegaria a lugar nenhum: no lugar do controle fica uma única ação,
       só para quem pode escolher o computador (o administrador). As demais contas só sabem que falta configurar.
     -->
-    <section class="empty" aria-labelledby="tv-empty-title">
+    <section class="empty ui-rise" aria-labelledby="tv-empty-title">
       <app-tv-icon name="tv" />
       <h2 id="tv-empty-title" i18n="@@tv.unconfigured.title">Nenhuma TV configurada</h2>
       @if (isOwner()) {
@@ -147,7 +147,7 @@
     </section>
   } @else if (withoutPc(); as way) {
     <!-- Uma TV sem PC só responde ao app, num celular na rede dela: aqui nenhum botão chegaria a lugar nenhum. -->
-    <section class="empty" aria-labelledby="tv-app-title">
+    <section class="empty ui-rise" aria-labelledby="tv-app-title">
       <app-tv-icon name="tv" />
       @if (way === 'pair') {
         <h2 id="tv-app-title" i18n="@@tv.app-only.pair-title">Falta parear</h2>

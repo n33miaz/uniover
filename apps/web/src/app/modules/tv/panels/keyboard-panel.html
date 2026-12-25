@@ -1,5 +1,5 @@
 <form class="keyboard" (submit)="submit($event)" novalidate>
-  <label class="sr-only" for="tv-text" i18n="@@tv.keyboard.label">Texto para a TV</label>
+  <label class="ui-visually-hidden" for="tv-text" i18n="@@tv.keyboard.label">Texto para a TV</label>
   <input
     id="tv-text"
     type="text"
@@ -54,10 +54,10 @@
   }
 
   <div class="actions">
-    <button type="button" class="secondary" [disabled]="length() === 0" (click)="clear()">
+    <button type="button" class="ui-btn secondary" [disabled]="length() === 0" (click)="clear()">
       <ng-container i18n="@@tv.keyboard.clear">Limpar</ng-container>
     </button>
-    <button type="button" class="primary" (click)="close()">
+    <button type="button" class="ui-btn primary" (click)="close()">
       <ng-container i18n="@@tv.keyboard.close">Fechar</ng-container>
     </button>
   </div>
