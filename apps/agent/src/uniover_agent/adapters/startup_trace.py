@@ -216,12 +216,6 @@ def _record_claimed(root: Path, marker: Path, reason: str, text: str, now: float
     return True
 
 
-def log_only(detail: str, *, base: Path | None = None) -> None:
-    """Só a linha em `startup.log`, sem tocar na fila (quem não é o dono dela não pode mexer)."""
-    with contextlib.suppress(Exception):
-        _write_log((base or installation_base()) / "logs", time.time(), sanitize(detail))
-
-
 def log_once(
     reason: str,
     detail: str,
@@ -229,7 +223,7 @@ def log_once(
     base: Path | None = None,
     clock: Callable[[], float] = time.time,
 ) -> None:
-    """Como `log_only`, mas o mesmo motivo só volta a ser escrito depois da janela de repetição.
+    """Só a linha em `startup.log`; o mesmo motivo só volta depois da janela de repetição.
 
     Quem espera outro dono da instalação tenta de novo a cada minuto: sem a janela, a linha
     empurraria para fora do arquivo (que gira em 64 KB) as falhas de partida que importam.

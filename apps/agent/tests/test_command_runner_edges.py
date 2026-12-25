@@ -31,9 +31,6 @@ class _Power(PowerIds):
     def add(self, command_id: str) -> None:
         pass
 
-    def has(self, command_id: str) -> bool:
-        return False
-
     def clear(self) -> None:
         pass
 

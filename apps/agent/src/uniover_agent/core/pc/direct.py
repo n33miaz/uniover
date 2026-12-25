@@ -123,7 +123,6 @@ _as_int = direct_protocol.as_int
 _as_millis = direct_protocol.as_millis
 _iso = direct_protocol.iso
 _is_release = direct_protocol.is_release
-_press_cost = direct_protocol.press_cost
 
 PC_RTC_CAPABILITY: Final = direct_messages.PC_RTC_CAPABILITY
 TV_RTC_CAPABILITY: Final = direct_messages.TV_RTC_CAPABILITY
@@ -995,7 +994,6 @@ class PcDirectService:
 
     def _on_peer_open(self, session: _Session) -> None:
         session.opened = True
-        session.opened_at = self._monotonic()
 
     def _on_message(self, session: _Session, channel: str, text: str) -> None:
         if session.closed:

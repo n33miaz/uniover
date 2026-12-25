@@ -52,10 +52,6 @@ _REFRESH_SECONDS = 2.0
 _REPLACE_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 # Quantas trocas do arquivo de estado são tentadas antes de gravar no próprio arquivo.
 _REPLACE_ATTEMPTS = 3
-# Contadores do processo (lidos por `state_write_stats`): trocas negadas que acabaram em gravação
-# direta e gravações que falharam de vez.
-_stats_lock = threading.Lock()
-_stats = {"fallbacks": 0, "failures": 0}
 # ERROR_SHARING_VIOLATION e ERROR_LOCK_VIOLATION: o arquivo está aberto por outro processo.
 _SHARING_ERRORS = frozenset({32, 33})
 # Tentativas de entregar o `exit_host`: cada uma já repete a troca por vários segundos.
@@ -164,26 +160,13 @@ def _write_state(  # noqa: PLR0913 - estado, destino e opções da gravação
             path.write_text(text, encoding="utf-8")
         except OSError as inner:
             return _state_failed(inner, record)
-        _bump("fallbacks")
         if record is not None:
             record("tray.state_write_fallback", "warn", type(exc).__name__)
     return True
 
 
-def _bump(name: str) -> None:
-    with _stats_lock:
-        _stats[name] += 1
-
-
-def state_write_stats() -> dict[str, int]:
-    """Contadores da gravação do estado: `fallbacks` e `failures`."""
-    with _stats_lock:
-        return dict(_stats)
-
-
 def _state_failed(exc: OSError, record: Record | None) -> bool:
     # Não derruba o laço da bandeja: a próxima atualização (a cada poucos segundos) regrava.
-    _bump("failures")
     _warn_state_not_written(exc, record)
     return False
 

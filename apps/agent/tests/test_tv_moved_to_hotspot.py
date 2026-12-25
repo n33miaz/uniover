@@ -30,11 +30,6 @@ STRANGER = "10.27.62.40"  # outra Android TV no ponto de acesso, que não conhec
 STRANGER_MAC = "00:11:22:33:44:55"
 
 
-def route_to(host: str) -> str:
-    """A placa que leva até o endereço (a rota do sistema)."""
-    return LAN_PC.address if host.startswith("192.168.1.") else HOTSPOT_PC.address
-
-
 class House:
     """Onde a TV está, o que o ARP do Windows mostra (de todas as placas) e o que se anuncia."""
 

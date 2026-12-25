@@ -28,20 +28,10 @@ from uniover_agent.ports.pairing import (
     PollResult,
     PollSlowDown,
 )
-from uniover_agent.ports.pc import (
-    PcAudio,
-    PcForeground,
-    PcInput,
-    PcInputRefused,
-    PcLauncher,
-    PcPower,
-    PcUnsupported,
-    VolumeState,
-)
+from uniover_agent.ports.pc import PcAudio, PcForeground, PcInput, PcLauncher, PcPower
 from uniover_agent.ports.pc_direct import (
     INPUT_CHANNEL,
     POINTER_CHANNEL,
-    DirectPeer,
     DirectPeerFactory,
     DirectUnavailable,
     PeerCallbacks,
@@ -96,7 +86,6 @@ from uniover_agent.ports.tv_channel import (
 )
 from uniover_agent.ports.tv_cleanup import CleanupDayStore, TvAdbCleanup, WakeSettings
 from uniover_agent.ports.tv_driver import TextFieldStatus, TvDriver
-from uniover_agent.ports.tv_remote import TvRemote
 
 
 class Clock(Protocol):
@@ -144,7 +133,6 @@ __all__ = [
     "Clock",
     "ConnectionReplaced",
     "CredentialRejected",
-    "DirectPeer",
     "DirectPeerFactory",
     "DirectUnavailable",
     "HandoverRequested",
@@ -167,10 +155,8 @@ __all__ = [
     "PcAudio",
     "PcForeground",
     "PcInput",
-    "PcInputRefused",
     "PcLauncher",
     "PcPower",
-    "PcUnsupported",
     "PeerCallbacks",
     "PolicyViolation",
     "PollApproved",
@@ -195,11 +181,9 @@ __all__ = [
     "TvPairingFailed",
     "TvPermissionNeeded",
     "TvPortClosed",
-    "TvRemote",
     "TvSendUncertain",
     "TvUnreachable",
     "UserRequest",
-    "VolumeState",
     "WakeSettings",
     "adb_text_groups",
     "current_user_request",

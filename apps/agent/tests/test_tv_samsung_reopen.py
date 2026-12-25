@@ -31,10 +31,6 @@ WAITING = SamsungAwaitingPermission
 OPENS = None
 
 
-def gave_up() -> Exception:
-    return samsung_exceptions.ConnectionFailure({"event": "ms.channel.timeOut"})
-
-
 def refused() -> Exception:
     return samsung_exceptions.UnauthorizedError({"event": "ms.channel.unauthorized"})
 

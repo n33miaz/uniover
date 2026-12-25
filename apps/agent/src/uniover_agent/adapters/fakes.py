@@ -202,7 +202,6 @@ class FakeTvAdb:
         self.connects = 0
         self.disconnects = 0
         self.errors: list[AdbError] = []
-        self.keepalives = 0
         self.closed = False
         # Vigia do serviço do controle: quantas vezes foi religado e o que falha (um por chamada).
         self.restarts = 0

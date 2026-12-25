@@ -31,26 +31,13 @@ from uniover_agent.core.tv.livre_config import (
     build_launcher_config,
     is_valid_package_name,
 )
-from uniover_agent.core.tv.livre_handler import (
-    SEND_FAILED,
-    TCL_PACKAGE_MISSING,
-    tv_livre_handler,
-)
+from uniover_agent.core.tv.livre_handler import TCL_PACKAGE_MISSING, tv_livre_handler
 from uniover_agent.core.tv.livre_photo import (
-    MAX_PHOTO_BYTES,
-    MAX_PHOTO_SIDE,
-    PHOTO_TTL_SECONDS,
     PhotoStaging,
     is_decodable_jpeg,
     tv_livre_photo_handler,
 )
-from uniover_agent.core.tv.livre_protection import (
-    EXTRA_PROTECTED,
-    PROTECTED_DISABLE_FRAGMENTS,
-    PROTECTED_DISABLE_PREFIXES,
-    TCL_TV_PACKAGE,
-    is_protected_for_disable,
-)
+from uniover_agent.core.tv.livre_protection import TCL_TV_PACKAGE, is_protected_for_disable
 from uniover_agent.core.tv.livre_types import LivreApp, LivreError, LivreState
 from uniover_agent.core.tv.presence import SleepScreenObserver
 from uniover_agent.core.tv.state_owner import with_mac
@@ -949,24 +936,17 @@ __all__ = [
     "AUDIT_LIMIT",
     "CAPABILITY",
     "EXTENDED_CAPABILITY",
-    "EXTRA_PROTECTED",
     "FILES_DIR",
     "HOME_COMPONENT",
-    "MAX_PHOTO_BYTES",
-    "MAX_PHOTO_SIDE",
     "MAX_SLEEP_MINUTES",
     "MAX_STATE_APPS",
     "MIN_SDK",
     "NOTICE_CAPABILITY",
     "OLD_LAUNCHER_LEVEL",
     "PACKAGE",
-    "PHOTO_TTL_SECONDS",
-    "PROTECTED_DISABLE_FRAGMENTS",
-    "PROTECTED_DISABLE_PREFIXES",
     "PUBLISHED_VERSION_FEATURE",
     "PUBLISHED_VERSION_RETRY_SECONDS",
     "PUBLISHED_VERSION_TTL_SECONDS",
-    "SEND_FAILED",
     "SLEEP_COMPONENT",
     "SLEEP_MINUTES_EXTRA",
     "SLEEP_NO_INSTALL_CAPABILITY",

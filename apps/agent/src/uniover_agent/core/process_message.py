@@ -15,7 +15,7 @@ from uniover_agent.core.command_runner import (
     is_power,
 )
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
-from uniover_agent.core.envelope_gate import Accepted, EnvelopeGate, Rejected
+from uniover_agent.core.envelope_gate import EnvelopeGate, Rejected
 from uniover_agent.core.envelopes import INVALID_MESSAGE, EnvelopeFactory
 from uniover_agent.core.handle_command import HandleCommand
 from uniover_agent.core.pc.lane import (
@@ -569,6 +569,5 @@ __all__ = [
     "LATE_POINTER_WARNING",
     "MAX_PENDING_PC",
     "MAX_PENDING_RESULTS",
-    "Accepted",
     "ProcessMessage",
 ]

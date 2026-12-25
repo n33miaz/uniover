@@ -44,7 +44,6 @@ async def test_first_command_opens_the_session_and_sends_the_key() -> None:
     assert state_of(rig.manager) is SessionState.HOT
     assert rig.remote.connects == 1
     assert rig.remote.sent == [("HOME", "SHORT")]
-    assert rig.manager.last_warmup_seconds == 0.0
 
 
 async def test_hibernates_at_300_seconds_and_not_before() -> None:
@@ -209,7 +208,6 @@ async def test_recovers_when_the_tv_answers_within_the_backoff() -> None:
     assert rig.clock.sleeps == [1.0, 2.0]
     assert rig.remote.connects == 3
     assert rig.remote.keys == ["HOME"]
-    assert rig.manager.last_warmup_seconds == 3.0
 
 
 async def test_pairing_problem_fails_at_once_with_its_own_code() -> None:

@@ -190,11 +190,6 @@ def power_mode_from_info(info: dict[str, Any] | None) -> TvMode | None:
     return None if state == "on" else state
 
 
-async def fetch_samsung_power(host: str) -> bool | None:
-    """Lê `PowerState` sem tornar a abertura do controle dependente do REST."""
-    return power_from_info(await fetch_samsung_info(host))
-
-
 def _power_text(power: bool | None) -> str:
     return "sem leitura" if power is None else "ligada" if power else "desligada"
 

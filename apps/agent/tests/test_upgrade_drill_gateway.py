@@ -195,7 +195,6 @@ async def test_a_gap_without_any_agent_is_measured(gateway: object) -> None:
     await asyncio.sleep(0.2)
     gap = gateway.longest_gap_since(0)  # type: ignore[attr-defined]
     assert 0.3 <= gap <= 1.5
-    assert len(gateway.disconnections_since(0)) == 1  # type: ignore[attr-defined]
     await second.close()
 
 

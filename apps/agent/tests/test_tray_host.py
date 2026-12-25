@@ -700,13 +700,12 @@ def test_host_state_that_stays_locked_warns_once_without_raising(
     assert json.loads(state.read_text(encoding="utf-8"))["status"] == "Conectado"
 
 
-def test_denied_swap_falls_back_to_in_place_write_and_is_counted(
+def test_denied_swap_falls_back_to_in_place_write_and_is_recorded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = tmp_path / "state.json"
     monkeypatch.setattr(os, "replace", _always_locked)
     monkeypatch.setattr("uniover_agent.adapters.tray_host.time.sleep", lambda _: None)
-    before = tray_host.state_write_stats()
     recorded: list[tuple[str, str, str]] = []
     view = TrayView("connected", False, "uniover: conectado")
 
@@ -717,12 +716,9 @@ def test_denied_swap_falls_back_to_in_place_write_and_is_counted(
     assert json.loads(state.read_text(encoding="utf-8"))["status"] == "Conectado"
     assert list(tmp_path.glob("*.new")) == []
     assert recorded == [("tray.state_write_fallback", "warn", "PermissionError")]
-    after = tray_host.state_write_stats()
-    assert after["fallbacks"] == before["fallbacks"] + 1
-    assert after["failures"] == before["failures"]
 
 
-def test_failed_in_place_fallback_is_counted_and_does_not_raise(
+def test_failed_in_place_fallback_does_not_raise(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = tmp_path / "state.json"
@@ -737,11 +733,9 @@ def test_failed_in_place_fallback_is_counted_and_does_not_raise(
         return real(self, *args, **kwargs)
 
     monkeypatch.setattr(Path, "write_text", deny_target)
-    before = tray_host.state_write_stats()
     view = TrayView("connected", False, "uniover: conectado")
 
     assert not tray_host._write_state(state, view, tmp_path)
-    assert tray_host.state_write_stats()["failures"] == before["failures"] + 1
 
 
 def _always_locked(source: Path, target: Path) -> None:

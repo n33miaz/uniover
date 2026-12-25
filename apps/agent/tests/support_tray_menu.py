@@ -150,9 +150,3 @@ def drive_menu(  # noqa: PLR0913 - the scene and the steps
     assert said and said[-1] == "DONE", (said, log.read_text(encoding="utf-16", errors="replace"))
     assert not [line for line in said if line.startswith("FAILED")], said
     return said[:-1]
-
-
-def picture_steps(target: Path) -> str:
-    """Steps that open the menu and save what it draws."""
-    save = f"$p.Save('{literal(target)}')"
-    return f'Open-Menu\n$p = Get-Picture\n{save}\nSay "$($p.Width) $($p.Height)"'

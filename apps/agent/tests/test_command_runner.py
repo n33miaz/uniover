@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,7 +20,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.command_runner import CommandRunner
 from uniover_agent.core.power_ids import PowerIds
-from uniover_agent.ports import Clock, Sender, TransportError
+from uniover_agent.ports import Sender, TransportError
 
 
 class FakePowerIds(PowerIds):
@@ -30,9 +30,6 @@ class FakePowerIds(PowerIds):
 
     def add(self, command_id: str) -> None:
         self._seen.add(command_id)
-
-    def has(self, command_id: str) -> bool:
-        return command_id in self._seen
 
     def clear(self) -> None:
         self._seen.clear()
@@ -53,15 +50,6 @@ class FakeSender(Sender):
         if self.error is not None:
             raise self.error
         self.sent.append(message)
-
-
-class FakeHandleCommand(HandleCommand):
-    def __init__(
-        self,
-        handlers: dict[str, Callable[[Command], Awaitable[CommandResult]]],
-        clock: Clock,
-    ) -> None:
-        super().__init__(handlers, clock)
 
 
 @pytest.fixture
