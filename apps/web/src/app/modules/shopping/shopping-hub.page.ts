@@ -31,16 +31,16 @@ const ICONS = {
   template: `
     <section class="screen" [attr.data-screen-ready]="'shopping'">
       @if (!actions.store()) {
-        <app-shopping-opening />
+        <app-shopping-opening [shape]="'hub'" />
         @if (failed()) {
           <div class="ui-group">
             <ng-container *ngTemplateOutlet="details" />
           </div>
         }
       } @else {
-        <nav class="paths" aria-label="Compras" i18n-aria-label="@@shopping.hub.label">
-          <a class="path" routerLink="lista">
-            <span class="glyph" aria-hidden="true"
+        <nav class="paths ui-rise" aria-label="Compras" i18n-aria-label="@@shopping.hub.label">
+          <a class="path ui-card ui-press" routerLink="lista">
+            <span class="ui-tile lg" aria-hidden="true"
               ><svg viewBox="0 0 24 24"><path [attr.d]="icons.list" /></svg
             ></span>
             <span class="text">
@@ -51,15 +51,13 @@ const ICONS = {
                     >{{ listCount() }} para comprar</ng-container
                   >
                 } @else {
-                  <ng-container i18n="@@shopping.hub.list-empty"
-                    >Monte para comprar depois</ng-container
-                  >
+                  <ng-container i18n="@@shopping.hub.list-empty">Vazia</ng-container>
                 }
               </span>
             </span>
           </a>
-          <a class="path market" routerLink="mercado">
-            <span class="glyph" aria-hidden="true"
+          <a class="path ui-card ui-press primary market" routerLink="mercado">
+            <span class="ui-tile lg" aria-hidden="true"
               ><svg viewBox="0 0 24 24"><path [attr.d]="icons.cart" /></svg
             ></span>
             <span class="text">
@@ -67,19 +65,17 @@ const ICONS = {
               <span class="sub">
                 @if (open()) {
                   <ng-container i18n="@@shopping.hub.market-open"
-                    >Em andamento · {{ total() }}</ng-container
+                    >Aberta · {{ total() }}</ng-container
                   >
                 } @else {
-                  <ng-container i18n="@@shopping.hub.market-start"
-                    >Com a lista ou do zero</ng-container
-                  >
+                  <ng-container i18n="@@shopping.hub.market-start">Nova compra</ng-container>
                 }
               </span>
             </span>
           </a>
         </nav>
 
-        <div class="ui-group">
+        <div class="ui-group ui-rise">
           <a class="ui-row" routerLink="historico">
             <span class="ui-tile" aria-hidden="true"
               ><svg viewBox="0 0 24 24"><path [attr.d]="icons.clock" /></svg

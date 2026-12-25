@@ -9,7 +9,7 @@
     <form class="body" (submit)="$event.preventDefault(); save()">
       <header class="head">
         <app-shopping-item-icon [product]="it.product" />
-        <h2 id="shopping-sheet-title" class="name">{{ it.product.name }}</h2>
+        <h2 id="shopping-sheet-title" class="sheet-title">{{ it.product.name }}</h2>
       </header>
 
       @if (variants().length > 0) {
@@ -156,14 +156,17 @@
         <p class="ui-notice warn" role="alert">{{ text }}</p>
       }
 
-      <div class="actions">
-        <button type="button" class="ui-btn quiet-bad" (click)="remove()">
-          @if (mode() === 'market') {
-            <ng-container i18n="@@shopping.sheet.remove-market">Tirar da Compra</ng-container>
-          } @else {
-            <ng-container i18n="@@shopping.sheet.remove-list">Tirar da Lista</ng-container>
-          }
-        </button>
+      <div class="sheet-bar sheet-buttons">
+        @if (mode() === 'market') {
+          <button
+            type="button"
+            class="ui-btn quiet-bad"
+            (click)="remove()"
+            i18n="@@shopping.sheet.remove-market"
+          >
+            Tirar da Compra
+          </button>
+        }
         <button type="submit" class="ui-btn primary" i18n="@@shopping.sheet.save">Guardar</button>
       </div>
     </form>

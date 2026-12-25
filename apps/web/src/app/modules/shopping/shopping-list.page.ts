@@ -122,9 +122,4 @@ export class ShoppingListPage {
       await this.actions.setListQuantity(row, result.quantity);
     }
   }
-
-  protected async removed(): Promise<void> {
-    const row = this.openRow();
-    if (row) await this.drop(row);
-  }
 }

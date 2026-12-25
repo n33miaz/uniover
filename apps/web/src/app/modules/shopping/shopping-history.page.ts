@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ShoppingActions } from './shopping-actions';
 import { formatDay, formatMoney, formatQuantity } from './shopping-format';
 import { ShoppingItemIcon } from './shopping-item-icon';
@@ -14,64 +15,79 @@ import {
 /** O histórico: uma linha por compra fechada (dia, loja, total). Um toque abre o que foi comprado nela. */
 @Component({
   selector: 'app-shopping-history-page',
-  imports: [ShoppingItemIcon, ShoppingOpening],
+  imports: [RouterLink, ShoppingItemIcon, ShoppingOpening],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./shopping-screen.css', './shopping-history.page.css'],
   template: `
     <section class="screen" [attr.data-screen-ready]="'shopping'">
       @if (actions.store()) {
-        <ul class="ui-group">
-          @for (past of history(); track past.id) {
-            <li>
-              <button
-                type="button"
-                class="ui-row trip"
-                [attr.aria-expanded]="selected() === past.id"
-                (click)="toggle(past)"
-              >
-                <span class="ui-row-text">
-                  <span class="ui-row-title">
-                    @if (past.store) {
-                      {{ past.store }}
-                    } @else {
-                      <ng-container i18n="@@shopping.history.no-store">Compra</ng-container>
-                    }
-                  </span>
-                  <span class="ui-row-sub">{{ day(past) }}</span>
-                </span>
-                <strong class="money">{{ money(past.totalPaid) }}</strong>
-              </button>
-              @if (selected() === past.id) {
-                <ul class="lines">
-                  @for (row of lines(); track row.product.id) {
-                    <li class="detail">
-                      <app-shopping-item-icon [product]="row.product" />
-                      <span class="ui-row-text">
-                        <span class="name">{{ row.product.name }}</span>
-                        @if (sub(row); as text) {
-                          <span class="ui-row-sub">{{ text }}</span>
-                        }
-                      </span>
-                      @if (row.unitPrice !== null) {
-                        <span class="money">{{
-                          money(lineTotal(row.quantity, row.unitPrice))
-                        }}</span>
+        @if (history().length > 0) {
+          <ul class="ui-group ui-rise">
+            @for (past of history(); track past.id) {
+              <li>
+                <button
+                  type="button"
+                  class="ui-row trip"
+                  [attr.aria-expanded]="selected() === past.id"
+                  (click)="toggle(past)"
+                >
+                  <span class="ui-row-text">
+                    <span class="ui-row-title">
+                      @if (past.store) {
+                        {{ past.store }}
+                      } @else {
+                        <ng-container i18n="@@shopping.history.no-store">Compra</ng-container>
                       }
-                    </li>
-                  } @empty {
-                    <li class="hint none" i18n="@@shopping.history.no-items">
-                      Sem itens guardados.
-                    </li>
-                  }
-                </ul>
-              }
-            </li>
-          } @empty {
-            <li class="empty" i18n="@@shopping.history.empty">Nenhuma compra ainda.</li>
-          }
-        </ul>
+                    </span>
+                    <span class="ui-row-sub">{{ day(past) }}</span>
+                  </span>
+                  <strong class="money">{{ money(past.totalPaid) }}</strong>
+                </button>
+                @if (selected() === past.id) {
+                  <div class="ui-collapse" [animate.leave]="'leaving'">
+                    <div class="ui-collapse-inner">
+                      <ul class="lines">
+                        @for (row of lines(); track row.product.id) {
+                          <li class="detail">
+                            <app-shopping-item-icon [product]="row.product" />
+                            <span class="ui-row-text">
+                              <span class="name">{{ row.product.name }}</span>
+                              @if (sub(row); as text) {
+                                <span class="ui-row-sub">{{ text }}</span>
+                              }
+                            </span>
+                            @if (row.unitPrice !== null) {
+                              <span class="money">{{
+                                money(lineTotal(row.quantity, row.unitPrice))
+                              }}</span>
+                            }
+                          </li>
+                        } @empty {
+                          <li class="hint none" i18n="@@shopping.history.no-items">
+                            Sem itens guardados.
+                          </li>
+                        }
+                      </ul>
+                    </div>
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        } @else {
+          <div class="empty ui-rise">
+            <span class="ui-tile lg" aria-hidden="true"
+              ><svg viewBox="0 0 24 24">
+                <path [attr.d]="'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2'" /></svg
+            ></span>
+            <p i18n="@@shopping.history.empty">Nenhuma Compra Ainda</p>
+            <a class="ui-btn" routerLink="/compras/mercado" i18n="@@shopping.market.title"
+              >Mercado Agora</a
+            >
+          </div>
+        }
       } @else {
-        <app-shopping-opening />
+        <app-shopping-opening [shape]="'history'" />
       }
     </section>
   `,

@@ -73,6 +73,7 @@ export class ShoppingItemSheet {
   /** A pessoa escolheu um tipo ("integral"): o item passa a ser outro, e a folha fecha. */
   readonly variant = output<string>();
   readonly saved = output<SheetResult>();
+  /** "Tirar da Compra", só no mercado: na lista, quem tira é o "Já Tenho" da linha. */
   readonly removed = output<void>();
   readonly closed = output<void>();
 
@@ -216,6 +217,11 @@ export class ShoppingItemSheet {
           dialog.dataset['wired'] = '1';
           onDialogBackdropClick(dialog, () => this.close());
         }
+        // A categoria do item pode estar no fim da fileira: a folha abre com ela à vista.
+        dialog.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({
+          inline: 'center',
+          block: 'nearest',
+        });
         if (this.focusPrice() && this.mode() === 'market') this.priceInput()?.nativeElement.focus();
       },
       { injector: this.injector },

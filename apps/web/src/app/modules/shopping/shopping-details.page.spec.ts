@@ -132,7 +132,7 @@ describe('ShoppingDetailsPage', () => {
   it('fetches from the Economize and follows the progress every 2 s until it finishes', async () => {
     await render();
     vi.useFakeTimers();
-    button('Buscar no Economize')!.click();
+    button('Buscar Compras')!.click();
     await vi.advanceTimersByTimeAsync(0);
     http
       .expectOne({ method: 'POST', url: IMPORT })
@@ -158,7 +158,7 @@ describe('ShoppingDetailsPage', () => {
 
   it('hides the fetch when the integration is off, keeping the file', async () => {
     await render();
-    button('Buscar no Economize')!.click();
+    button('Buscar Compras')!.click();
     await settle();
     http
       .expectOne({ method: 'POST', url: IMPORT })
@@ -174,7 +174,7 @@ describe('ShoppingDetailsPage', () => {
     });
     await settle();
 
-    expect(button('Buscar no Economize')).toBeUndefined();
+    expect(button('Buscar Compras')).toBeUndefined();
     expect(text()).toContain('Escolher Arquivo');
   });
 

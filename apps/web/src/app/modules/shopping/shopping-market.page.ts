@@ -3,11 +3,16 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
+  Injector,
+  afterNextRender,
   effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { PrefersReducedMotion } from '../../shared/ui/prefers-reduced-motion';
 import { ShoppingActions } from './shopping-actions';
 import { ShoppingAdviceCard } from './shopping-advice-card';
 import { categoryLabel, variantsOf, type CategoryKey } from './shopping-categories';
@@ -53,9 +58,13 @@ import { suggestNames } from './shopping-suggest';
 export class ShoppingMarketPage {
   protected readonly actions = inject(ShoppingActions);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly still = inject(PrefersReducedMotion).reduced;
+  private readonly finishForm = viewChild<ElementRef<HTMLFormElement>>('finishForm');
 
   protected readonly draft = signal('');
-  protected readonly notice = signal<string | null>(null);
+  /** O campo de dinheiro que não deu para ler: o recado aparece junto dele. */
+  protected readonly badMoney = signal<'budget' | 'paid' | null>(null);
   protected readonly editingBudget = signal(false);
   protected readonly closing = signal(false);
   protected readonly lastAdded = signal<string | null>(null);
@@ -198,10 +207,10 @@ export class ShoppingMarketPage {
   protected async saveBudget(input: HTMLInputElement): Promise<void> {
     const value = parseMoney(input.value);
     if (value === null) {
-      this.notice.set($localize`:@@shopping.notice.money:Digite um valor como 12,50.`);
+      this.badMoney.set('budget');
       return;
     }
-    this.notice.set(null);
+    this.badMoney.set(null);
     this.editingBudget.set(false);
     await this.actions.saveBudget(value ?? null);
   }
@@ -232,14 +241,27 @@ export class ShoppingMarketPage {
     if (row) await this.actions.removeLine(row);
   }
 
+  /** O formulário nasce no fim da lista, sob a barra de baixo: a tela rola até ele. */
+  protected openClosing(): void {
+    this.closing.set(true);
+    afterNextRender(
+      () =>
+        this.finishForm()?.nativeElement.scrollIntoView?.({
+          block: 'end',
+          behavior: this.still() ? 'auto' : 'smooth',
+        }),
+      { injector: this.injector },
+    );
+  }
+
   protected async finish(paid: HTMLInputElement, place: HTMLInputElement): Promise<void> {
     // Sem valor digitado, vale o total que a tela somou.
     const value = paid.value.trim() === '' ? this.total() : parseMoney(paid.value);
     if (value === null || value === undefined) {
-      this.notice.set($localize`:@@shopping.notice.money:Digite um valor como 12,50.`);
+      this.badMoney.set('paid');
       return;
     }
-    this.notice.set(null);
+    this.badMoney.set(null);
     await this.actions.finish(value, place.value.trim() || null);
     await this.router.navigateByUrl('/compras/historico');
   }

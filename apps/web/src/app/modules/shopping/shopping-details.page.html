@@ -1,16 +1,14 @@
 <section class="screen" [attr.data-screen-ready]="'shopping'">
-  <section class="block">
-    <app-shopping-people (changed)="changed()" />
-    <p class="hint left" i18n="@@shopping.details.who-hint">
-      Quem está no grupo vê e mexe na lista, no Mercado Agora e no histórico.
-    </p>
-  </section>
+  <app-shopping-people (changed)="changed()" />
 
   @if (groupOwner()) {
-    <section class="block">
+    <section class="block ui-rise">
       <h2 class="ui-section-label" i18n="@@shopping.invite.title">Convidar</h2>
+      <p class="hint" i18n="@@shopping.details.who-hint">
+        Quem está no grupo vê e mexe na lista, no Mercado Agora e no histórico.
+      </p>
       @if (invite(); as current) {
-        <div class="ui-card invite">
+        <div class="ui-card invite ui-rise">
           <app-qr-code
             [value]="link()"
             label="QR do convite para as Compras"
@@ -40,7 +38,7 @@
           </div>
           <button
             type="button"
-            class="ui-btn plain-bad"
+            class="ui-btn block quiet-bad"
             (click)="revokeInvite()"
             i18n="@@shopping.invite.revoke"
           >
@@ -60,15 +58,15 @@
       }
       @if (waiting().length > 0) {
         <h3 class="ui-section-label" i18n="@@shopping.invite.waiting">Esperando alguém</h3>
-        <ul class="ui-card waiting">
+        <ul class="ui-group waiting">
           @for (pending of waiting(); track pending.id) {
-            <li>
-              <span class="ui-row-title" i18n="@@shopping.invite.until"
+            <li class="ui-row">
+              <span class="ui-row-text ui-row-title" i18n="@@shopping.invite.until"
                 >Vale até {{ until(pending) }}</span
               >
               <button
                 type="button"
-                class="ui-btn plain-bad"
+                class="ui-btn quiet-bad"
                 (click)="revokeInvite(pending.id)"
                 [attr.aria-label]="cancelLabel(pending)"
                 i18n="@@shopping.invite.cancel-pending"
@@ -83,15 +81,9 @@
         <p class="ui-notice warn" role="alert">{{ text }}</p>
       }
       @if (admin()) {
-        <p class="hint left">
-          <ng-container i18n="@@shopping.invite.no-account"
-            >Para quem ainda não tem conta, crie antes em</ng-container
-          >
-          <a routerLink="/ajustes/pessoas" i18n="@@shopping.invite.people-link"
-            >Configurações, Pessoas</a
-          >
-          <ng-container i18n="@@shopping.invite.no-account-end">, com Compras.</ng-container>
-        </p>
+        <a class="ui-btn block" routerLink="/ajustes/pessoas" i18n="@@shopping.invite.people-link"
+          >Contas e Acessos</a
+        >
       }
     </section>
   }
@@ -108,7 +100,7 @@
             (click)="startImport()"
             i18n="@@shopping.import.fetch"
           >
-            Buscar no Economize
+            Buscar Compras
           </button>
         }
         <label class="ui-btn file" [class.disabled]="importing()">
@@ -117,14 +109,13 @@
             #file
             type="file"
             [attr.accept]="'.json,application/json'"
-            class="ui-visually-hidden"
             [disabled]="importing()"
             (change)="chooseFile(file)"
           />
         </label>
       </div>
       @if (importing()) {
-        <p class="hint left" role="status" i18n="@@shopping.import.running">Trazendo as compras…</p>
+        <p class="hint" role="status" i18n="@@shopping.import.running">Trazendo as compras…</p>
       }
       @if (importResult(); as text) {
         <p class="ui-notice" role="status">{{ text }}</p>

@@ -43,7 +43,8 @@ function forget(): void {
   }
 }
 
-type JoinState = 'joining' | 'invalid' | 'elsewhere' | 'changed' | 'forbidden' | 'offline' | 'failed';
+type JoinState =
+  'joining' | 'invalid' | 'elsewhere' | 'changed' | 'forbidden' | 'offline' | 'failed';
 
 /**
  * A entrada pelo convite do grupo de Compras (`/compras/convite#segredo`, do link ou do QR). O segredo vem no
@@ -69,57 +70,70 @@ type JoinState = 'joining' | 'invalid' | 'elsewhere' | 'changed' | 'forbidden' |
       text-align: center;
       text-wrap: balance;
     }
+    .messages {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+    }
+    .joining {
+      color: var(--a-ink2);
+      text-align: center;
+    }
   `,
   template: `
     <app-auth-layout [attr.data-screen-ready]="'shopping'">
       <h1 i18n="@@shopping.join.title">Convite para as Compras</h1>
-      @switch (state()) {
-        @case ('joining') {
-          <p class="empty" role="status" i18n="@@shopping.join.joining">Entrando no grupo…</p>
+      <div class="messages">
+        @switch (state()) {
+          @case ('joining') {
+            <p class="joining" role="status" i18n="@@shopping.join.joining">Entrando no grupo…</p>
+          }
+          @case ('invalid') {
+            <p class="ui-notice warn" role="alert" i18n="@@shopping.join.invalid">
+              Este convite não vale mais. Peça outro a quem convidou.
+            </p>
+          }
+          @case ('elsewhere') {
+            <p class="ui-notice warn" role="alert" i18n="@@shopping.join.elsewhere">
+              Você já tem uma lista com itens ou compras registradas. Tire todos os itens da lista
+              ou saia do grupo em que está e tente de novo.
+            </p>
+          }
+          @case ('changed') {
+            <p class="ui-notice warn" role="alert" i18n="@@shopping.group-changed">
+              A situação mudou. Tente de novo.
+            </p>
+          }
+          @case ('forbidden') {
+            <p class="ui-notice warn" role="alert" i18n="@@shopping.join.forbidden">
+              Sua conta ainda não usa as Compras. Peça a quem convidou para liberar.
+            </p>
+          }
+          @case ('offline') {
+            <p class="ui-notice warn" role="alert" i18n="@@shopping.people.offline">
+              Sem sinal. Tente de novo quando voltar.
+            </p>
+          }
+          @case ('failed') {
+            <p class="ui-notice warn" role="alert" i18n="@@shopping.people.failed">
+              Não deu certo. Tente de novo.
+            </p>
+          }
         }
-        @case ('invalid') {
-          <p class="ui-notice warn" role="alert" i18n="@@shopping.join.invalid">
-            Este convite não vale mais. Peça outro a quem convidou.
-          </p>
-        }
-        @case ('elsewhere') {
-          <p class="ui-notice warn" role="alert" i18n="@@shopping.join.elsewhere">
-            Você já tem uma lista com itens ou compras registradas. Tire todos os itens da lista ou saia do grupo em que está e tente de novo.
-          </p>
-        }
-        @case ('changed') {
-          <p class="ui-notice warn" role="alert" i18n="@@shopping.group-changed">
-            A situação mudou. Tente de novo.
-          </p>
-          <button type="button" class="ui-btn block" (click)="join()" i18n="@@shopping.join.retry">
+        @if (state() === 'changed' || state() === 'offline' || state() === 'failed') {
+          <button
+            type="button"
+            class="ui-btn primary block"
+            (click)="join()"
+            i18n="@@shopping.join.retry"
+          >
             Tentar de Novo
           </button>
         }
-        @case ('forbidden') {
-          <p class="ui-notice warn" role="alert" i18n="@@shopping.join.forbidden">
-            Sua conta ainda não usa as Compras. Peça a quem convidou para liberar.
-          </p>
+        @if (state() !== 'joining') {
+          <a class="ui-btn block" routerLink="/" i18n="@@shopping.join.home">Ir para o Início</a>
         }
-        @case ('offline') {
-          <p class="ui-notice warn" role="alert" i18n="@@shopping.people.offline">
-            Sem sinal. Tente de novo quando voltar.
-          </p>
-          <button type="button" class="ui-btn block" (click)="join()" i18n="@@shopping.join.retry">
-            Tentar de Novo
-          </button>
-        }
-        @case ('failed') {
-          <p class="ui-notice warn" role="alert" i18n="@@shopping.people.failed">
-            Não deu certo. Tente de novo.
-          </p>
-          <button type="button" class="ui-btn block" (click)="join()" i18n="@@shopping.join.retry">
-            Tentar de Novo
-          </button>
-        }
-      }
-      @if (state() !== 'joining') {
-        <a class="ui-btn block" routerLink="/" i18n="@@shopping.join.home">Ir para o Início</a>
-      }
+      </div>
     </app-auth-layout>
   `,
 })

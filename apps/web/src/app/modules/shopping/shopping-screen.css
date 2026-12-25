@@ -7,7 +7,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 40rem;
+  width: 100%;
+  max-width: var(--col-read);
   margin-inline: auto;
 }
 
@@ -29,25 +30,9 @@ ul {
   gap: var(--space-2);
 }
 
-.ui-row-text {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.empty {
-  padding: var(--space-6) var(--space-4);
-  color: var(--a-ink2);
-  text-align: center;
-}
-
 .hint {
   color: var(--a-ink2);
   font-size: var(--fs-small);
-}
-
-.line {
-  width: 60%;
-  height: 1rem;
 }
 
 /* Fileira de chips que rola de lado (sugestões, tipos, categorias): nunca quebra a tela em duas linhas altas. */
@@ -68,8 +53,10 @@ ul {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 36px;
+  min-width: var(--tap);
+  min-height: var(--tap);
   padding: 0 var(--space-3);
   border: 1px solid var(--a-line);
   border-radius: var(--radius-pill);
@@ -113,13 +100,101 @@ ul {
   gap: var(--space-2);
 }
 
+.inline .ui-btn {
+  flex: none;
+}
+
 .inline .ui-input {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.section-head {
+/* Vazio: desenho, título curto e, se houver, um botão. */
+.empty {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  padding: var(--space-8) var(--space-4);
+  font-weight: 650;
+  text-align: center;
+}
+
+/* Traço dos desenhos do módulo, em grade de 24. */
+.ui-tile svg {
+  width: var(--glyph-size);
+  height: var(--glyph-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Cartões grandes de um toque, lado a lado (a entrada e a escolha do mercado). */
+.paths {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+
+.path {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-height: 140px;
+  padding: var(--space-4) var(--space-3);
+  color: var(--a-ink);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* O caminho do momento leva a cor da marca. */
+.path.primary {
+  border-color: transparent;
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+}
+
+.path:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.path .text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: auto;
+}
+
+.path .title {
+  font-size: clamp(0.9375rem, 4.3vw, var(--fs-title));
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.path .sub {
+  font-size: var(--fs-small);
+}
+
+/* A fileira de chips dobra a barra de baixo: o último item ainda rola até acima dela. */
+.ui-has-action-bar:has(.ui-action-bar .chips) {
+  padding-bottom: calc(2 * var(--tap) + 4 * var(--space-3) + var(--kb-inset));
+}
+
+/* Falha ao abrir: a frase e "Tentar de Novo" na mesma linha. */
+.failed {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.failed .ui-btn {
+  flex: none;
+}
+
+.quiet-bad {
+  color: var(--a-bad-ink);
 }

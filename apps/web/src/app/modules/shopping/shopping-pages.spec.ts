@@ -96,7 +96,7 @@ describe('Compras: the screens', () => {
       const links = Array.from(el.querySelectorAll('a')).map((a) => a.getAttribute('href'));
       expect(links).toEqual(['/lista', '/mercado', '/historico', '/detalhes']);
       expect(text()).toContain('2 para comprar');
-      expect(text()).toContain('Com a lista ou do zero');
+      expect(text()).toContain('Nova compra');
       expect(text()).toContain('Nenhuma compra ainda');
     });
   });
@@ -168,14 +168,14 @@ describe('Compras: the screens', () => {
     it('asks first: the list or from scratch', async () => {
       await mount(ShoppingMarketPage);
       expect(text()).toContain('Usar a Lista');
-      expect(text()).toContain('2 itens para pegar');
+      expect(text()).toContain('2 para pegar');
 
       button('Começar do Zero').click();
       await settle();
       const purchase = openPurchase(store.snapshot())!;
       expect(purchase.fromList).toBe(false);
       expect(marketRows(store.snapshot(), purchase)).toEqual([]);
-      expect(text()).toContain('Digite embaixo o que pegar');
+      expect(text()).toContain('Carrinho Vazio');
     });
 
     it('one field puts item, quantity and price, already picked, and the total follows', async () => {

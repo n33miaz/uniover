@@ -42,21 +42,32 @@ export function formatBestDay(iso: string): string {
         <p class="quiet" i18n="@@shopping.advice.down">Economize indisponível agora</p>
       }
       @case ('ready') {
-        <div class="card">
-          @if (free(); as amount) {
-            <p class="free">
-              <span i18n="@@shopping.advice.free">Livre até o salário</span>
-              <strong class="money">{{ amount }}</strong>
-            </p>
-          }
-          @if (bestDay(); as day) {
-            <p class="day" i18n="@@shopping.advice.best-day">Melhor dia para comprar: {{ day }}</p>
-          }
-          @if (canUseAsBudget()) {
-            <button type="button" class="ui-btn use" (click)="use()" i18n="@@shopping.advice.use">
-              Usar como Teto
-            </button>
-          }
+        <div class="ui-collapse">
+          <div class="ui-collapse-inner">
+            <div class="card">
+              @if (free(); as amount) {
+                <p class="free">
+                  <span i18n="@@shopping.advice.free">Livre até o salário</span>
+                  <strong class="money">{{ amount }}</strong>
+                </p>
+              }
+              @if (bestDay(); as day) {
+                <p class="day" i18n="@@shopping.advice.best-day">
+                  Melhor dia para comprar: {{ day }}
+                </p>
+              }
+              @if (canUseAsBudget()) {
+                <button
+                  type="button"
+                  class="ui-btn use"
+                  (click)="use()"
+                  i18n="@@shopping.advice.use"
+                >
+                  Usar como Teto
+                </button>
+              }
+            </div>
+          </div>
         </div>
       }
     }
@@ -105,7 +116,6 @@ export function formatBestDay(iso: string): string {
     .use {
       grid-column: 2;
       grid-row: 1 / span 2;
-      min-height: 36px;
       padding: 0 var(--space-3);
       font-size: var(--fs-small);
     }

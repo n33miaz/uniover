@@ -1,9 +1,9 @@
 <section class="screen ui-has-action-bar" [attr.data-screen-ready]="'shopping'">
   @if (!actions.store()) {
-    <app-shopping-opening />
+    <app-shopping-opening [shape]="'list'" />
   } @else {
     @if (count() > 0) {
-      <a class="ui-btn primary block go" routerLink="/compras/mercado">
+      <a class="ui-btn block" routerLink="/compras/mercado">
         @if (actions.purchase()) {
           <ng-container i18n="@@shopping.market.continue">Continuar a Compra</ng-container>
         } @else {
@@ -17,26 +17,36 @@
         <h2 class="ui-section-label">{{ label(section.category) }}</h2>
         <ul class="ui-group">
           @for (row of section.rows; track row.item.id) {
-            <li class="item">
-              <button type="button" class="open" (click)="open.set(row)">
-                <app-shopping-item-icon [product]="row.product" />
-                <span class="ui-row-text">
-                  <span class="ui-row-title">{{ row.product.name }}</span>
-                  @if (quantity(row); as amount) {
-                    <span class="ui-row-sub">{{ amount }}</span>
-                  }
-                </span>
-              </button>
-              <button type="button" class="ui-btn have" (click)="drop(row)">
-                <ng-container i18n="@@shopping.list.drop">Já Tenho</ng-container>
-                <span class="ui-visually-hidden">: {{ row.product.name }}</span>
-              </button>
+            <li class="item" [animate.leave]="'ui-collapse leaving'">
+              <div class="ui-collapse-inner line ui-rise">
+                <button type="button" class="open" (click)="open.set(row)">
+                  <app-shopping-item-icon [product]="row.product" />
+                  <span class="ui-row-text">
+                    <span class="ui-row-title">{{ row.product.name }}</span>
+                    @if (quantity(row); as amount) {
+                      <span class="ui-row-sub">{{ amount }}</span>
+                    }
+                  </span>
+                </button>
+                <button type="button" class="ui-btn have" (click)="drop(row)">
+                  <ng-container i18n="@@shopping.list.drop">Já Tenho</ng-container>
+                  <span class="ui-visually-hidden">: {{ row.product.name }}</span>
+                </button>
+              </div>
             </li>
           }
         </ul>
       </section>
     } @empty {
-      <p class="empty" i18n="@@shopping.list.empty">Nada na lista ainda.</p>
+      <p class="empty ui-rise">
+        <span class="ui-tile lg" aria-hidden="true"
+          ><svg viewBox="0 0 24 24">
+            <path
+              [attr.d]="'M9 6h11 M9 12h11 M9 18h11 M4 6l1 1 2-2 M4 12l1 1 2-2 M4 18l1 1 2-2'"
+            /></svg
+        ></span>
+        <ng-container i18n="@@shopping.list.empty">Lista Vazia</ng-container>
+      </p>
     }
 
     <form class="ui-action-bar" (submit)="$event.preventDefault(); add(product.value)">
@@ -94,7 +104,6 @@
       (category)="category($event)"
       (variant)="sheetVariant($event)"
       (saved)="saved($event)"
-      (removed)="removed()"
       (closed)="open.set(null)"
     />
   }
