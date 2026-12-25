@@ -3,11 +3,13 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Audit;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Tv.Domain;
+using UniOver.SharedKernel.Usage;
 using static UniOver.IntegrationTests.Identity.People.PeopleKit;
 
 namespace UniOver.IntegrationTests.Identity.People;
@@ -202,11 +204,67 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
             person.UserId, "agent", TvCommandNames.Key, detail, true, null, null, new ClientInfo(null, null), at, tvId);
         await AuditKit.AddAsync(
             app.Database,
-            Direct("via=direct opened", now.AddHours(-3)),
-            Direct("via=direct count=4 reason=idle", now.AddHours(-1)));
+            Direct("via=direct opened", now.AddMinutes(-9)),
+            Direct("via=direct count=1 reason=idle", now.AddMinutes(-1)));
 
         var usage = await JsonAsync(app, $"{GuestsRoute}/{person.UserId}/usage", owner);
-        Module(usage, AccessPermissions.TvModule).GetProperty("minutesUsedToday").GetInt32().Should().Be(20, "four commands, five minutes each at most");
+        Module(usage, AccessPermissions.TvModule).GetProperty("minutesUsedToday").GetInt32().Should().Be(5, "one command is worth five minutes at most");
+    }
+
+    [Fact]
+    public async Task ADirectChannel_IsNeverJoinedWithTheOpeningOfOneThatCarriedNothing()
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia");
+        var tvId = Guid.NewGuid();
+        var two = app.Time.GetUtcNow().AddHours(-10);
+        CommandAuditEntry Direct(string detail, DateTimeOffset at, string agent = "agent") => CommandAuditEntry.Create(
+            person.UserId, agent, TvCommandNames.Key, detail, true, null, null, new ClientInfo(null, null), at, tvId);
+        await AuditKit.AddAsync(
+            app.Database,
+            Direct("via=direct opened", two),
+            Direct("via=direct opened", two.AddMinutes(15)),
+            Direct("via=direct opened", two.AddMinutes(30)),
+            Direct("via=direct opened", two.AddMinutes(179), "another"),
+            Direct("via=direct opened", two.AddMinutes(180)),
+            Direct("via=direct count=40 reason=idle", two.AddMinutes(183)));
+
+        (await StretchesAsync(app, person.UserId, two.AddMinutes(-1))).Should().ContainSingle()
+            .Which.Should().Be(new UsageStretch(person.UserId, two.AddMinutes(180), two.AddMinutes(183), 40, null));
+    }
+
+    [Fact]
+    public async Task DirectChannels_ThatFollowEachOther_KeepEachItsOwnTime()
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia");
+        var tvId = Guid.NewGuid();
+        var start = app.Time.GetUtcNow().AddHours(-1);
+        CommandAuditEntry Direct(string detail, DateTimeOffset at) => CommandAuditEntry.Create(
+            person.UserId, "agent", TvCommandNames.Key, detail, true, null, null, new ClientInfo(null, null), at, tvId);
+
+        // A renewal opens the next channel a moment before the one in use closes.
+        await AuditKit.AddAsync(
+            app.Database,
+            Direct("via=direct opened", start),
+            Direct("via=direct opened", start.AddMinutes(9)),
+            Direct("via=direct count=30 reason=replaced", start.AddMinutes(9).AddSeconds(2)),
+            Direct("via=direct count=20 reason=idle", start.AddMinutes(15)));
+
+        (await StretchesAsync(app, person.UserId, start.AddMinutes(12))).Should().Equal(
+            new UsageStretch(person.UserId, start.AddMinutes(9), start.AddMinutes(15), 20, null));
+        (await StretchesAsync(app, person.UserId, start)).Should().BeEquivalentTo(
+        [
+            new UsageStretch(person.UserId, start, start.AddMinutes(9).AddSeconds(2), 30, null),
+            new UsageStretch(person.UserId, start.AddMinutes(9), start.AddMinutes(15), 20, null),
+        ]);
+    }
+
+    private static async Task<IReadOnlyList<UsageStretch>> StretchesAsync(IdentityApp app, Guid person, DateTimeOffset since)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetServices<IUsageTimeSource>()
+            .Single(s => s.ModulePermission == AccessPermissions.TvModule).ReadAsync(person, since, app.Time.GetUtcNow(), Ct);
     }
 
     [Fact]

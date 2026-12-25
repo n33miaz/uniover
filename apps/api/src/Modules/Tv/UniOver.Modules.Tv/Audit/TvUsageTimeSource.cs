@@ -13,20 +13,23 @@ namespace UniOver.Modules.Tv.Audit;
 /// cloud come joined by minute. The direct channel writes only its opening and, at the end, the sum of what it carried: it becomes one
 /// stretch with that sum, and an open channel that has not reported yet is worth nothing. The scheduled power off is not use.
 /// </summary>
-internal sealed partial class TvUsageTimeSource(TvDbContext db) : IUsageTimeSource
+internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime access) : IUsageTimeSource
 {
     private const string DirectPrefix = "via=direct ";
     private const string DirectOpened = "via=direct opened";
     private const string Scheduled = "scheduled";
 
-    /// <summary>How long before the period the opening of a channel is still looked for.</summary>
+    /// <summary>
+    /// How long before the period the lines of the channels are read. Much longer than a channel lives: in a chain of renewals each
+    /// closing comes after the opening of the next one, so a chain cut in the middle would be joined one step off until a pause.
+    /// </summary>
     private static readonly TimeSpan OpeningLookback = TimeSpan.FromDays(1);
 
     public string ModulePermission => AccessPermissions.TvModule;
 
     private sealed record Minute(Guid TvId, DateTimeOffset First, DateTimeOffset Last, int Actions);
 
-    private sealed record DirectLine(Guid TvId, string? Detail, DateTimeOffset At);
+    private sealed record DirectLine(Guid TvId, string? AgentId, string? Detail, DateTimeOffset At);
 
     public async Task<IReadOnlyList<UsageStretch>> ReadAsync(
         Guid userId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
@@ -46,12 +49,12 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db) : IUsageTimeSour
             .Where(r => r.UserId == userId && r.OccurredAt >= lookback && r.OccurredAt < until
                 && commands.Contains(r.Command) && r.Detail != null && r.Detail.StartsWith(DirectPrefix))
             .OrderBy(r => r.OccurredAt)
-            .Select(r => new DirectLine(r.TvId, r.Detail, r.OccurredAt))
+            .Select(r => new DirectLine(r.TvId, r.AgentId, r.Detail, r.OccurredAt))
             .ToListAsync(cancellationToken);
 
         var stretches = minutes
             .Select(m => (m.TvId, From: m.First, To: m.Last, m.Actions))
-            .Concat(Channels(direct).Where(c => c.To >= since))
+            .Concat(Channels(direct, access.Longest).Where(c => c.To >= since))
             .ToList();
         var ids = stretches.Select(s => s.TvId).Distinct().ToArray();
         var names = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id))
@@ -60,18 +63,29 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db) : IUsageTimeSour
         return [.. stretches.Select(s => new UsageStretch(userId, s.From, s.To, s.Actions, names.GetValueOrDefault(s.TvId)))];
     }
 
-    /// <summary>Joins each closing (one line for the keys and another for the texts, at the same instant) with the opening before it.</summary>
-    private static IEnumerable<(Guid TvId, DateTimeOffset From, DateTimeOffset To, int Actions)> Channels(IEnumerable<DirectLine> lines)
+    /// <summary>
+    /// Joins each closing (one line for the keys and another for the texts, at the same instant) with the oldest opening that can be its
+    /// own: of the same TV and computer, and not older than a channel can live. A channel never outlives the access token that opened
+    /// it, and a renewal is another channel, with an opening of its own. One that carried nothing leaves no closing, so its opening
+    /// just expires here. A closing without an opening is worth its own instant.
+    /// </summary>
+    private static IEnumerable<(Guid TvId, DateTimeOffset From, DateTimeOffset To, int Actions)> Channels(
+        IEnumerable<DirectLine> lines, TimeSpan longest)
     {
-        foreach (var tv in lines.GroupBy(l => l.TvId))
+        foreach (var tv in lines.GroupBy(l => (l.TvId, l.AgentId)))
         {
             var open = new Queue<DateTimeOffset>();
             foreach (var instant in tv.GroupBy(l => l.At).OrderBy(g => g.Key))
             {
+                while (open.TryPeek(out var oldest) && instant.Key - oldest > longest)
+                {
+                    open.Dequeue();
+                }
+
                 var actions = instant.Sum(l => CountOf(l.Detail));
                 if (actions > 0)
                 {
-                    yield return (tv.Key, open.TryDequeue(out var from) ? from : instant.Key, instant.Key, actions);
+                    yield return (tv.Key.TvId, open.TryDequeue(out var from) ? from : instant.Key, instant.Key, actions);
                 }
 
                 foreach (var _ in instant.Where(l => l.Detail == DirectOpened))
