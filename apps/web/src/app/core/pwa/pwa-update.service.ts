@@ -11,7 +11,6 @@ import {
   type UpdateConfirmation,
   differsOnlyInFragment,
   guardActive,
-  isProtectedCache,
   readStamp,
   removeKey,
   writeStamp,
@@ -51,6 +50,12 @@ import {
   askOtherTabsInUse,
   askOtherTabsStrict,
 } from './tab-busy';
+import {
+  type TimeLimit,
+  clearRuntimeCaches,
+  dropStaleWorker,
+  pendingWorkerOutcome,
+} from './stale-worker-cleanup';
 import { UnsavedWork } from './unsaved-work';
 import { takeOverNewWorker } from './worker-takeover';
 
@@ -715,7 +720,7 @@ export class PwaUpdateService {
     // Agora é de verdade: o esqueleto só entra daqui em diante.
     this.applying = true;
     this.applyingUpdate.set(true);
-    await this.clearRuntimeCaches();
+    await clearRuntimeCaches(this.win, this.limit);
     await this.dropStaleWorker();
     this.reload();
     return true;
@@ -971,13 +976,13 @@ export class PwaUpdateService {
       holdForUse(tookOver);
       return;
     }
-    await this.clearRuntimeCaches();
+    await clearRuntimeCaches(this.win, this.limit);
     let reloadReady = tookOver;
     if (!tookOver) {
       // Desfazer o registro e o precache quebra os pedaços das outras abas: só com uma aba aberta (ver `otherTabsMayBeOpen`).
       const others = await this.otherTabsMayBeOpen();
       const outcome = others
-        ? this.pendingWorkerOutcome()
+        ? pendingWorkerOutcome(this.registration)
         : await this.dropStaleWorker(() => !busyMeanwhile());
       reloadReady = outcome !== 'kept' || tookOverLate();
       if (!reloadReady && busyMeanwhile()) {
@@ -1016,14 +1021,6 @@ export class PwaUpdateService {
     this.recoverMissed();
   }
 
-  /** Sem desfazer nada: há um worker mais novo esperando ou instalando (que a recarga não ativaria)? */
-  private pendingWorkerOutcome(): 'kept' | 'nothing-newer' {
-    const registration = this.registration;
-    return registration && (registration.waiting || registration.installing)
-      ? 'kept'
-      : 'nothing-newer';
-  }
-
   /** A atualização não terminou: devolve a tela, com o aviso dizendo isso uma vez. */
   private failUpdate(heldByTabs: boolean): void {
     this.applying = false;
@@ -1052,73 +1049,12 @@ export class PwaUpdateService {
     });
   }
 
-  /**
-   * Apaga os caches de execução que podem guardar conteúdo velho. O precache (a casca nova, que o worker que acabou de
-   * assumir acabou de montar) e a arte dos exercícios ficam, para o uso offline não se perder.
-   */
-  private async clearRuntimeCaches(): Promise<void> {
-    await this.deleteCaches((name) => !isProtectedCache(name));
-  }
+  /** `withTimeout` as the time limit of the cleanup helpers. */
+  private readonly limit: TimeLimit = (promise, ms) => this.withTimeout(promise, ms);
 
-  /** Apaga os caches que o filtro aceita, com prazo: a limpeza nunca segura a recarga e nunca lança. */
-  private async deleteCaches(matches: (name: string) => boolean): Promise<void> {
-    const storage = this.win?.caches;
-    if (!storage) return;
-    const clear = async () => {
-      const names = await storage.keys();
-      await Promise.all(names.filter(matches).map((name) => storage.delete(name)));
-    };
-    await this.withTimeout(clear(), UPDATE_CACHE_CLEAR_TIMEOUT_MS);
-  }
-
-  /**
-   * Desfaz o worker que não largou a página, mas só com a rede de pé: sem rede o app precisa do worker (e do precache)
-   * para abrir, então ali a recarga segue sob o worker antigo. A sonda usa `/health/`, que o worker não intercepta, para
-   * saber se a rede responde de verdade. Só desregistrar não basta: o registro continua valendo para esta página até ela
-   * fechar e a recarga ainda seria servida do precache antigo; sem o precache o worker busca a página na rede, e a
-   * página nova registra o worker de novo (que remonta o precache).
-   *
-   * Devolve o que aconteceu: `dropped` (registro e precache desfeitos, a recarga vem da rede), `nothing-newer` (não há
-   * worker mais novo, o atual é o certo) ou `kept` (há um mais novo, mas o antigo ficou: uma recarga devolveria a casca antiga).
-   * `stillWanted` é conferido logo antes de desfazer o registro, na mesma tarefa: se não vale mais, nada é desfeito (`kept`).
-   */
-  private async dropStaleWorker(
-    stillWanted: () => boolean = () => true,
-  ): Promise<'dropped' | 'nothing-newer' | 'kept'> {
-    const win = this.win;
-    const registration = this.registration;
-    if (!win || !registration) return 'nothing-newer';
-    if (typeof win.fetch !== 'function') return 'kept';
-    try {
-      // Sem nenhum worker mais novo (esperando, instalando ou achado agora) não há o que desfazer: o worker atual é o certo e
-      // o precache dele é o que abre o app sem rede.
-      if (!(await this.newerWorkerExists(registration))) return 'nothing-newer';
-      const reachable = await this.withTimeout(
-        win
-          .fetch('/health/version', { cache: 'no-store', credentials: 'same-origin' })
-          .then((response) => response.ok)
-          .catch(() => false),
-        UPDATE_CACHE_CLEAR_TIMEOUT_MS,
-      );
-      if (!reachable || !stillWanted()) return 'kept';
-      await this.withTimeout(registration.unregister(), UPDATE_CACHE_CLEAR_TIMEOUT_MS);
-      // Sem registro, `checkForUpdate` registra de novo (a recarga que segue também o faz).
-      this.registration = undefined;
-      await this.deleteCaches((name) => name.startsWith('workbox-precache'));
-      return 'dropped';
-    } catch {
-      return 'kept';
-    }
-  }
-
-  /** Há um worker esperando ou instalando, ou uma busca nova (`update()`) acabou de achar um. */
-  private async newerWorkerExists(registration: ServiceWorkerRegistration): Promise<boolean> {
-    if (registration.waiting || registration.installing) return true;
-    await this.withTimeout(
-      registration.update().catch(() => undefined),
-      UPDATE_CACHE_CLEAR_TIMEOUT_MS,
-    );
-    return Boolean(registration.waiting || registration.installing);
+  private dropStaleWorker(stillWanted?: () => boolean) {
+    const forget = () => (this.registration = undefined);
+    return dropStaleWorker(this.win, this.registration, this.limit, forget, stillWanted);
   }
 
   private async register(win: Window): Promise<void> {
