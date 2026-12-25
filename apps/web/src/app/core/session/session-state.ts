@@ -271,11 +271,6 @@ export class SessionState {
     return userId === undefined || userId === accountId ? token : null;
   }
 
-  /** Há token em memória, mesmo que já vencido (decide se vale tentar renovar). */
-  hasToken(): boolean {
-    return this.#accessToken !== null;
-  }
-
   setToken(token: string, expiresInSeconds: number, nowMs: number = Date.now()): void {
     this.#accessToken = token;
     const subject = subjectOf(token);
