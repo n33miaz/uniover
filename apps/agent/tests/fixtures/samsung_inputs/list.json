@@ -1,0 +1,8 @@
+{
+  "id": "get.extsources",
+  "response": [
+    {"sourceId": "s/source.layer.tv@TV", "title": "Sala TV", "currentSource": "true"},
+    {"sourceId": "s/source.layer.hdmi@HDMI1", "title": "Console Azul", "currentSource": "false"},
+    {"sourceId": "s/source.layer.hdmi@HDMI3", "title": "Caixa Verde", "currentSource": "false", "icon": "x"}
+  ]
+}

@@ -74,7 +74,8 @@ class TvSetup:
     wake_check: WakeSettingsCheck | None = None
     # Rodam depois de um pareamento novo da Android TV (pedido da pessoa): o ADB apaga o registro.
     on_paired: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
-    # Chamados quando `tv.adb` é declarado fora da partida (autorização dada depois).
+    # Chamados quando uma capacidade muda fora da partida (`tv.adb` autorizado depois, as entradas
+    # que a Samsung listou): o `hello` sai de novo, na mesma conexão.
     adb_declared: list[Callable[[], None]] = field(default_factory=list)
     # Rodam ao encerrar o agente (cancelam o que ficou agendado).
     closers: list[Callable[[], Awaitable[None]]] = field(default_factory=list)

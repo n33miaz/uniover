@@ -144,6 +144,13 @@ def test_the_env_turns_the_samsung_certificate_check_off(monkeypatch: pytest.Mon
     assert not samsung_cert_check(Settings())
 
 
+def test_the_samsung_inputs_are_off_until_turned_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("UNIOVER_TV_SAMSUNG_INPUTS", raising=False)
+    assert Settings().tv_samsung_inputs is False
+    monkeypatch.setenv("UNIOVER_TV_SAMSUNG_INPUTS", "1")
+    assert Settings().tv_samsung_inputs is True
+
+
 def test_the_file_turns_the_samsung_certificate_check_off(
     monkeypatch: pytest.MonkeyPatch, isolated_env: Path
 ) -> None:

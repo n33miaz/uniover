@@ -65,6 +65,7 @@ from uniover_agent.adapters.tv_samsung import (
     SAMSUNG_OPTIONAL_KEYS,
     SamsungTvDriver,
 )
+from uniover_agent.adapters.tv_samsung_inputs import SamsungInputs
 from uniover_agent.adapters.tv_samsung_pairing import pair_samsung_tv
 from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_state_files import (
@@ -81,6 +82,10 @@ from uniover_agent.composition.samsung_access import (
     samsung_permission_key,
     samsung_pin,
     samsung_token_usable,
+)
+from uniover_agent.composition.samsung_inputs import (
+    attach_samsung_inputs,
+    forget_samsung_inputs_refusal,
 )
 from uniover_agent.composition.samsung_tokens import (
     SAMSUNG_FIRST_START_KEY,
@@ -550,12 +555,16 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
     guard = PromptGuard(leases)
     displaced: dict[str, SavedToken | None] = {}
     pin = samsung_pin(settings, secrets, host, identity)
+    inputs: SamsungInputs | None = None
 
     async def request_token(current: str | None) -> str:
         value = await pair_samsung_tv(host, client_name, token=current, guard=guard, pin=pin)
+        ids = samsung_identity_of(known.hint, known.mac)
+        forget_samsung_inputs_refusal(secrets, settings.tv_name, ids)
+        if inputs is not None:
+            inputs.paired()
         if value == current and pin is not None and (seen := pin.confirm()) is not None:
             # The same token, allowed again: the TV may have a new certificate.
-            ids = samsung_identity_of(known.hint, known.mac)
             remember_samsung_certificate(secrets, settings.tv_name, ids, seen)
         return value
 
@@ -730,6 +739,18 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         closers=[timings.aclose, permission.aclose, remote.aclose, stop_reopening],
     )
     attach_leases(setup, leases)
+    if settings.tv_samsung_inputs:
+        inputs = attach_samsung_inputs(
+            setup,
+            secrets,
+            remote,
+            host=host,
+            tv_name=settings.tv_name,
+            client_name=client_name,
+            token=lambda: token,
+            pin=pin,
+        )
+        setup.handlers |= input_handlers(manager, inputs, transport, envelopes)
     return setup
 
 

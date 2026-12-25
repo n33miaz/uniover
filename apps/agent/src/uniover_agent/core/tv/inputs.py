@@ -19,8 +19,8 @@ from uniover_agent.ports.tv_inputs import TvInputDriver
 
 _log = logging.getLogger(__name__)
 
-# Declarada no `agent.hello.v1` por quem lê a lista na TV: Roku e Android TV (pelo ADB). A Samsung
-# só tem teclas diretas, que não dizem se a entrada existe.
+# Declarada no `agent.hello.v1` por quem lê a lista na TV: Roku, Android TV (pelo ADB) e a Samsung
+# que já respondeu uma lista com itens (com `tv_samsung_inputs` ligado, ver o ADR 0049).
 INPUTS_CAPABILITY: Final = "tv.inputs.v1"
 SEND_FAILED: Final = "send_failed"
 

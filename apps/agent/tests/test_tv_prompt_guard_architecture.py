@@ -20,12 +20,15 @@ ALLOWED: dict[str, frozenset[tuple[str, str]]] = {
         {
             ("adapters/tv_samsung.py", "SamsungTvDriver.connect"),
             ("adapters/tv_samsung_pairing.py", "pair_samsung_tv"),
+            # O canal das entradas: só com o controle já aceito, e uma recusa nunca é repetida.
+            ("adapters/tv_samsung_inputs.py", "SamsungInputs._exchange"),
         }
     ),
     BUILD_SAMSUNG: frozenset(
         {
             ("adapters/tv_samsung.py", "_default_factory"),
             ("adapters/tv_samsung_pairing.py", "_pairing_factory"),
+            ("adapters/tv_samsung_inputs.py", "SamsungInputs._exchange"),
         }
     ),
     # O `tv-pair` digitado no terminal é a exceção declarada: passa por `PromptGuard.at_terminal()`.
@@ -33,7 +36,7 @@ ALLOWED: dict[str, frozenset[tuple[str, str]]] = {
     ADB_CONNECT: frozenset({("adapters/tv_adb.py", "AdbTv._handshake_locked")}),
 }
 
-SAMSUNG_BUILDERS = {"_PairingWs", "_SamsungTvWs", "SamsungTVWS"}
+SAMSUNG_BUILDERS = {"_InputsWs", "_PairingWs", "_SamsungTvWs", "SamsungTVWS"}
 
 
 class _Scanner(ast.NodeVisitor):
