@@ -1,0 +1,111 @@
+:host {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.top > .ui-btn {
+  flex: none;
+  padding-inline: var(--space-3);
+}
+nav {
+  flex: 1;
+  min-width: 0;
+}
+/* A long way scrolls sideways and shows its end, where the person is. */
+ol {
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+ol::-webkit-scrollbar {
+  display: none;
+}
+li {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+li app-pc-icon {
+  --pc-icon: 16px;
+  color: var(--a-ink3);
+}
+li button,
+.here {
+  display: block;
+  box-sizing: border-box;
+  max-width: 14rem;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--a-accent-ink);
+  font: inherit;
+  font-weight: 650;
+  line-height: var(--tap);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+li button {
+  cursor: pointer;
+}
+/* Nothing is drawn past the edge of what scrolls. */
+li button:focus-visible {
+  outline-offset: -3px;
+}
+.here {
+  color: var(--a-ink);
+}
+/* Focused only by code: no outline. */
+.here:focus {
+  outline: none;
+}
+.bones {
+  display: block;
+}
+.bones span {
+  display: block;
+  width: 60%;
+}
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+.empty app-pc-icon {
+  --pc-icon: 56px;
+  color: var(--a-ink3);
+}
+.empty h2,
+.empty p {
+  margin: 0;
+  text-wrap: balance;
+}
+.empty h2 {
+  font-size: var(--fs-title);
+}
+.answers {
+  display: grid;
+  gap: var(--space-2);
+}
+/* The questions tell names, which may have no space to break at. */
+app-pc-sheet,
+app-pc-confirm-sheet {
+  overflow-wrap: anywhere;
+}

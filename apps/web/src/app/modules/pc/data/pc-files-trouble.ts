@@ -8,6 +8,7 @@ import {
   DEVICE_PENDING_PROBLEM,
   KEY_UNSUPPORTED_PROBLEM,
   pcFailureOf,
+  type PcFailureKind,
 } from './pc-failure';
 import { directOpenDetail } from './screen-failure';
 
@@ -186,6 +187,110 @@ function refusal(reason: string, missingBytes: number | null): PcFilesTrouble {
       return trouble('file', $localize`:@@pc.files.refused.denied:o PC não libera este arquivo.`);
     default:
       return trouble('file', $localize`:@@pc.files.refused.failed:o PC não concluiu a troca.`);
+  }
+}
+
+/**
+ * What a failure means for a folder: a list that did not come, or a change that did not end.
+ * - `lost`: there is no way to the PC now; it goes on when there is;
+ * - `again`: the PC may still be working, or has no turn now;
+ * - `pending`: the owner has not answered on the PC yet;
+ * - `refused`: the PC said no to this item or folder, for `reason`;
+ * - `person`: it waits for the person to do something and ask again;
+ * - `closed`: asking again changes nothing.
+ */
+export type PcFolderTroubleKind = 'lost' | 'again' | 'pending' | 'refused' | 'person' | 'closed';
+
+export interface PcFolderTrouble {
+  readonly kind: PcFolderTroubleKind;
+  /** The code of the PC, when it was a refusal. */
+  readonly reason: string | null;
+  readonly text: string;
+}
+
+const LOST: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
+  'network',
+  'offline',
+  'reconnecting',
+]);
+const PASSING: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
+  'timeout',
+  'rate-limited',
+  'device-unknown',
+]);
+
+export const placeRefused = (): string =>
+  $localize`:@@pc.files.folder.place:Este lugar não pode ser aberto pelo uniover.`;
+export const nameUnfit = (): string =>
+  $localize`:@@pc.files.folder.name:Este nome não serve no Windows.`;
+export const onlyInCloud = (): string => $localize`:@@pc.files.folder.cloud:Não está neste PC`;
+
+/** One whole line about a folder, for the page of the files. The transfers have theirs in {@link troubleOf}. */
+export function folderTroubleOf(error: unknown): PcFolderTrouble {
+  const problem = problemOf(error);
+  const { kind, message } = pcFailureOf(error);
+  const told = (kind: PcFolderTroubleKind, text: string, reason: string | null = null) => ({
+    kind,
+    reason,
+    text,
+  });
+  if (!problem) return told('person', message);
+  if (LOST.has(kind)) {
+    return told(
+      'lost',
+      $localize`:@@pc.files.folder.lost:Sem conexão com o PC. Continua quando ela voltar.`,
+    );
+  }
+  if (PASSING.has(kind)) return told('again', message);
+  if (problem.kind === DEVICE_PENDING_PROBLEM) return told('pending', waitsForPc().text);
+  if (problem.kind === FILES_REFUSED_PROBLEM) {
+    const body = (error as HttpErrorResponse).error as Record<string, unknown>;
+    const reason = String(body['reason']);
+    const missing = body['missingBytes'];
+    if (reason === 'busy') return told('again', refusal(reason, null).text, reason);
+    if (reason === 'unsupported') return told('person', refusal(reason, null).text, reason);
+    return told(
+      'refused',
+      folderRefusal(reason, typeof missing === 'number' ? missing : null),
+      reason,
+    );
+  }
+  if (problem.status === 400) return told('refused', nameUnfit(), 'name');
+  const known = troubleOf(error);
+  if (known.kind === 'closed') return told('closed', known.text);
+  if (known.kind === 'person') return told('person', known.text);
+  return told(
+    'person',
+    problem.status === 502
+      ? $localize`:@@pc.files.folder.failed:O PC não concluiu o pedido.`
+      : message,
+  );
+}
+
+function folderRefusal(reason: string, missingBytes: number | null): string {
+  switch (reason) {
+    case 'denied':
+    case 'hidden':
+    case 'link':
+    case 'place':
+      return placeRefused();
+    case 'name':
+    case 'too_long':
+      return nameUnfit();
+    case 'no_space':
+      return missingBytes === null
+        ? $localize`:@@pc.files.folder.space:Não cabe no disco do PC.`
+        : $localize`:@@pc.files.folder.space-by:Não cabe: faltam ${fileSize(missingBytes)}:size: no disco do PC.`;
+    case 'cloud':
+      return `${onlyInCloud()}.`;
+    case 'missing':
+      return $localize`:@@pc.files.folder.missing:Não está mais nesta pasta do PC.`;
+    case 'exists':
+      return $localize`:@@pc.files.folder.exists:Já existe um item com esse nome aqui.`;
+    case 'changed':
+      return refusal(reason, null).text;
+    default:
+      return $localize`:@@pc.files.folder.failed:O PC não concluiu o pedido.`;
   }
 }
 

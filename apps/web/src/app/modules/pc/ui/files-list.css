@@ -1,0 +1,59 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ui-row {
+  touch-action: manipulation;
+}
+.ui-row > app-pc-icon {
+  flex: none;
+  color: var(--a-ink2);
+}
+.ui-row[data-kind='file'] > app-pc-icon:first-child {
+  color: var(--a-ink3);
+}
+.ui-row .chevron {
+  --pc-icon: 20px;
+  color: var(--a-ink3);
+}
+.ui-row-text {
+  flex: 1;
+  min-width: 0;
+}
+/* A long name takes two lines; the size and the date stay whole. */
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.ui-row-sub {
+  font-variant-numeric: tabular-nums;
+}
+.ui-row[aria-disabled] {
+  cursor: default;
+}
+.ui-row[aria-disabled] .name {
+  color: var(--a-ink2);
+}
+.ui-row.marked {
+  background: var(--a-accent-soft);
+}
+.mark {
+  --pc-icon: 16px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--a-ink3);
+  border-radius: 50%;
+  color: var(--a-on-accent);
+}
+.marked .mark {
+  border-color: var(--a-accent);
+  background: var(--a-accent);
+}

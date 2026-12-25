@@ -1,0 +1,323 @@
+import { Component, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { ConnectivityService } from '../../../core/connectivity/connectivity.service';
+import { PcAvailability } from '../../../core/modules/pc-availability';
+import { SessionState } from '../../../core/session/session-state';
+import { PC_FILES_LIMITS, PcFiles } from '../data/pc-files';
+import { FILES_PAGE, PcFilesApi } from '../data/pc-files-api';
+import { PcFilesManager } from '../data/pc-files-manager';
+import {
+  FakeFolders,
+  createFakePcFiles,
+  fileItem,
+  folderItem,
+  held,
+  refusedBy,
+} from '../data/pc-files-test-kit';
+import { PcStore } from '../data/pc-store';
+import { PC_FILES_CAPABILITY } from '../data/pc-types';
+import { createFakePcStore } from '../pc-test-kit';
+import { PcFilesLeave } from '../ui/pc-files-leave';
+import { FilesPage } from './files.page';
+
+@Component({ template: '' })
+class Other {}
+
+const fails = (error: unknown) => () => Promise.reject(error);
+const tidy = (element: Element | null | undefined) =>
+  element?.textContent?.replace(/\s+/g, ' ').trim();
+
+async function setup(options: { allowed?: boolean; capable?: boolean } = {}) {
+  const pc = new FakeFolders();
+  pc.items.set('docs', [folderItem('Fotos'), fileItem('a.txt', 3), fileItem('b.txt', 4)]);
+  const files = createFakePcFiles();
+  files.allowed.set(options.allowed ?? true);
+  const store = createFakePcStore();
+  store.capabilities.set(options.capable === false ? [] : [PC_FILES_CAPABILITY]);
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([
+        { path: 'pc/arquivos', component: FilesPage },
+        { path: '**', component: Other },
+      ]),
+      { provide: PcFilesApi, useValue: pc.api },
+      {
+        provide: PcFiles,
+        useValue: {
+          ...files,
+          control: <T>(call: () => Promise<T>) => call(),
+          readRoots: async () => (await pc.api.roots()).roots,
+        },
+      },
+      { provide: PcStore, useValue: store },
+      { provide: PcFilesLeave, useValue: {} },
+      { provide: PcAvailability, useValue: { inUse: () => 'pc-1' } },
+      { provide: ConnectivityService, useValue: { serverState: signal('ok') } },
+      {
+        provide: PC_FILES_LIMITS,
+        useValue: {
+          changeNames: 100,
+          changeBytes: 60 * 1024,
+          changeRetryMs: [0],
+          lostRetryMs: [0],
+          approvalPollMs: 0,
+          approvalPolls: 1,
+        },
+      },
+    ],
+  });
+  TestBed.inject(SessionState).setUser({
+    id: 'person',
+    email: 'person@example.com',
+    displayName: 'p',
+    role: 'owner',
+  });
+  const harness = await RouterTestingHarness.create();
+  await harness.navigateByUrl(FILES_PAGE);
+  const root = harness.routeNativeElement!;
+  const manager = TestBed.inject(PcFilesManager);
+  const settled = async () => {
+    await vi.waitFor(async () => {
+      harness.detectChanges();
+      await harness.fixture.whenStable();
+      expect(manager.loading()).toBe(false);
+      expect(manager.busy()).toBe(false);
+    });
+    harness.detectChanges();
+  };
+  const button = (text: string) => {
+    const found = [...root.querySelectorAll<HTMLButtonElement>('button')].filter(
+      (each) => tidy(each) === text || each.getAttribute('aria-label') === text,
+    );
+    return found.at(-1);
+  };
+  const press = async (text: string) => {
+    const target = button(text);
+    if (!target) throw new Error(`no button "${text}"`);
+    target.click();
+    await settled();
+  };
+  const row = (name: string) =>
+    [...root.querySelectorAll<HTMLButtonElement>('button.ui-row')].find(
+      (each) => tidy(each.querySelector('.name')) === name,
+    )!;
+  const tap = async (name: string) => {
+    row(name).click();
+    await settled();
+  };
+  const hold = async (name: string) => {
+    row(name).dispatchEvent(new MouseEvent('contextmenu', { cancelable: true }));
+    await settled();
+  };
+  const dialog = () => tidy(root.querySelector('dialog h2'));
+  const alert = () => tidy(root.querySelector('[role="alert"]'));
+  await settled();
+  return {
+    pc,
+    files,
+    manager,
+    harness,
+    root,
+    button,
+    press,
+    row,
+    tap,
+    hold,
+    dialog,
+    alert,
+    settled,
+  };
+}
+
+describe('FilesPage', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => {
+    TestBed.inject(PcFilesManager).reset();
+    localStorage.clear();
+  });
+
+  it('starts at the folders the PC publishes, with nothing to select there', async () => {
+    const { row, button, root } = await setup();
+    expect(row('Documentos')).toBeDefined();
+    expect(button('Selecionar')).toBeUndefined();
+    expect(button('Ações da pasta')).toBeUndefined();
+    expect(root.querySelector('[aria-current="page"]')?.textContent).toBe('PC');
+  });
+
+  it.each([
+    [{ allowed: false }, 'Sua conta não tem permissão para arquivos.'],
+    [{ capable: false }, 'Este PC ainda não troca arquivos.'],
+  ])('asks nothing of a PC when nothing can come of it (%#)', async (options, text) => {
+    const { pc, root } = await setup(options);
+    expect(root.textContent).toContain(text);
+    expect(pc.api.roots).not.toHaveBeenCalled();
+  });
+
+  it('opening a folder moves the focus to its place in the trail, which is a navigation', async () => {
+    const { tap, root, press, row } = await setup();
+    await tap('Documentos');
+    expect(document.activeElement).toBe(root.querySelector('nav [aria-current="page"]'));
+    expect(tidy(document.activeElement)).toBe('Documentos');
+    await press('PC');
+    await vi.waitFor(() => expect(document.activeElement).toBe(row('Documentos')));
+  });
+
+  it('a tap on a file shows its actions; the copy waits for a folder', async () => {
+    const { tap, press, dialog, root, manager, button } = await setup();
+    await tap('Documentos');
+    await tap('a.txt');
+    expect(dialog()).toBe('a.txt');
+    expect([...root.querySelectorAll('dialog li')].map(tidy)).toEqual([
+      'Trazer para o Celular',
+      'Copiar',
+      'Mover',
+      'Renomear',
+      'Mandar para a Lixeira',
+    ]);
+    await press('Copiar');
+    expect(root.querySelector('dialog')).toBeNull();
+    expect(manager.clipboard()).toMatchObject({ kind: 'copy', names: ['a.txt'] });
+    expect(button('Colar Aqui')?.disabled).toBe(false);
+    await tap('Fotos');
+    expect(button('Colar Aqui')).toBeDefined();
+    await press('Cancelar');
+    expect(button('Colar Aqui')).toBeUndefined();
+  });
+
+  it('the bar offers what fits what is selected, and tells how many', async () => {
+    const { tap, hold, button, root, press } = await setup();
+    await tap('Documentos');
+    await hold('a.txt');
+    const said = () => tidy(root.querySelector('app-pc-files-bar [role="status"]'));
+    expect(said()).toBe('1 item selecionado');
+    for (const action of ['Copiar', 'Mover', 'Renomear', 'Trazer para o Celular'])
+      expect(button(action)).toBeDefined();
+    await tap('b.txt');
+    expect(said()).toBe('2 itens selecionados');
+    expect(button('Renomear')).toBeUndefined();
+    expect(button('Trazer para o Celular')).toBeDefined();
+    await tap('Fotos');
+    expect(button('Trazer para o Celular')).toBeUndefined();
+    await press('Cancelar');
+    expect(button('Copiar')).toBeUndefined();
+    await press('Selecionar');
+    expect(said()).toBe('Nenhum item selecionado');
+    expect(button('Copiar')).toBeUndefined();
+  });
+
+  it('asks before the Recycle Bin, and the focus stays in the list after it', async () => {
+    const { pc, tap, hold, press, dialog, row } = await setup();
+    await tap('Documentos');
+    row('a.txt').focus();
+    await hold('a.txt');
+    await tap('b.txt');
+    await press('Mandar para a Lixeira');
+    expect(dialog()).toBe('Mandar 2 itens para a Lixeira do PC?');
+    pc.changeAnswers.push(async () => void pc.items.set('docs', [folderItem('Fotos')]));
+    await press('Mandar');
+    expect(pc.changes[0]).toMatchObject({ kind: 'recycle', names: ['a.txt', 'b.txt'] });
+    await vi.waitFor(() => expect(document.activeElement).toBe(row('Fotos')));
+  });
+
+  it('a name the PC refuses is told in the sheet, which keeps what was typed', async () => {
+    const { pc, tap, press, root, dialog, settled } = await setup();
+    await tap('Documentos');
+    await press('Ações da pasta');
+    await press('Nova Pasta');
+    expect(dialog()).toBe('Nova Pasta');
+    const field = root.querySelector<HTMLInputElement>('#pc-files-name')!;
+    const create = async (name: string) => {
+      field.value = name;
+      field.dispatchEvent(new Event('input'));
+      await settled();
+      await press('Criar');
+    };
+    pc.changeAnswers.push(fails(refusedBy('exists')));
+    await create('Fotos');
+    expect(tidy(root.querySelector('dialog [role="alert"]'))).toBe('Já existe Fotos aqui.');
+    expect(field.value).toBe('Fotos');
+    await create('Viagem');
+    await vi.waitFor(() => expect(root.querySelector('dialog')).toBeNull());
+    expect(pc.changes[1]).toMatchObject({ kind: 'folder', newName: 'Viagem' });
+  });
+
+  it('several names that are already there: no name is told, and three answers', async () => {
+    const { pc, tap, hold, press, dialog, root } = await setup();
+    await tap('Documentos');
+    await hold('a.txt');
+    await tap('b.txt');
+    await press('Copiar');
+    await tap('Fotos');
+    pc.changeAnswers.push(fails(refusedBy('exists')));
+    await press('Colar Aqui');
+    expect(dialog()).toBe('Já existem itens com esses nomes aqui.');
+    expect([...root.querySelectorAll('dialog button')].map(tidy)).toEqual([
+      'Substituir',
+      'Manter os Dois',
+      'Cancelar',
+    ]);
+    await press('Manter os Dois');
+    await vi.waitFor(() => expect(pc.changes).toHaveLength(2));
+    expect(pc.changes[1]).toMatchObject({ conflict: 'rename' });
+  });
+
+  it('while the PC works the page shows it, still walks, and offers no other change', async () => {
+    const { pc, tap, hold, press, root, harness, button, manager, settled } = await setup();
+    await tap('Documentos');
+    await hold('a.txt');
+    await press('Mandar para a Lixeira');
+    const answer = held();
+    pc.changeAnswers.push(() => answer.promise);
+    button('Mandar')!.click();
+    await vi.waitFor(() => expect(manager.busy()).toBe(true));
+    harness.detectChanges();
+    expect(tidy(root.querySelector('[data-state="working"] b'))).toBe(
+      'Mandando 1 item para a Lixeira…',
+    );
+    await hold('b.txt').catch(() => undefined);
+    harness.detectChanges();
+    expect(button('Mandar para a Lixeira')?.disabled).toBe(true);
+    root.querySelector<HTMLButtonElement>('[data-action="cancel-change"]')!.click();
+    answer.reject(refusedBy('changed'));
+    await settled();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(pc.cancelled).toHaveLength(1);
+  });
+
+  it('a refusal is one line at hand, until the person has seen it', async () => {
+    const { pc, tap, hold, press, alert, root } = await setup();
+    await tap('Documentos');
+    await hold('a.txt');
+    await press('Mandar para a Lixeira');
+    pc.changeAnswers.push(fails(refusedBy('denied')));
+    await press('Mandar');
+    expect(alert()).toContain('Este lugar não pode ser aberto pelo uniover.');
+    await press('Entendi');
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('sends to the folder on show, and brings what is selected', async () => {
+    const { files, tap, hold, press, root } = await setup();
+    await tap('Documentos');
+    const picker = root.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(['a'], 'a');
+    Object.defineProperty(picker, 'files', { configurable: true, value: [file] });
+    picker.dispatchEvent(new Event('change'));
+    expect(files.send).toHaveBeenCalledWith([file], { root: 'docs', path: [] });
+    await hold('a.txt');
+    await tap('b.txt');
+    await press('Trazer para o Celular');
+    expect(files.bringAll.mock.calls[0][0].map(({ name }) => name)).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('leaving forgets what was told, and never stops a transfer', async () => {
+    const { files, tap, manager } = await setup();
+    await tap('Documentos');
+    await TestBed.inject(Router).navigateByUrl('/pc');
+    expect(files.clear).toHaveBeenCalled();
+    expect(files.cancel).not.toHaveBeenCalled();
+    expect(manager.rows()).toBeNull();
+  });
+});

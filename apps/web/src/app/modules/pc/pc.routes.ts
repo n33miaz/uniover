@@ -109,6 +109,11 @@ export const PC_ROUTES: Routes = [
         loadComponent: () => import('./pages/clipboard.page').then((m) => m.ClipboardPage),
       },
       {
+        path: 'arquivos',
+        data: subPage($localize`:@@pc.files.title:Arquivos do PC`),
+        loadComponent: () => import('./pages/files.page').then((m) => m.FilesPage),
+      },
+      {
         path: 'controles',
         data: { title: $localize`:@@pc.menu.apps:Controles de Apps`, back: REMOTES_LIST_BACK },
         loadComponent: () => import('./pages/remotes.page').then((m) => m.RemotesPage),

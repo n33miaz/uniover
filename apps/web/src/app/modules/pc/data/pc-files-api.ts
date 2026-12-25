@@ -7,6 +7,8 @@ import { OPERATION_HEADER, newOperationId } from './pc-operation';
 type Schemas = components['schemas'];
 export type PcFilesRoots = Schemas['PcFilesRoots'];
 export type PcFilesPage = Schemas['PcFilesPage'];
+export type PcFilesItem = Schemas['PcFilesItem'];
+export type PcFilesRoot = Schemas['PcFilesRoot'];
 export type PcFilesChange = Schemas['PcFilesChangeRequest'];
 
 /** A folder of the PC: a root it published and the names below it, never a path of the system. */
@@ -17,6 +19,17 @@ export interface PcFilesFolder {
 
 /** The folder of the received files (`Downloads\uniover` on the PC). */
 export const PC_INBOX: PcFilesFolder = { root: 'inbox', path: [] };
+
+/** The page of the files. The folder on show is never part of the address. */
+export const FILES_PAGE = '/pc/arquivos';
+
+export function sameFolder(one: PcFilesFolder, other: PcFilesFolder): boolean {
+  return (
+    one.root === other.root &&
+    one.path.length === other.path.length &&
+    one.path.every((name, index) => name === other.path[index])
+  );
+}
 
 export interface PcFilesPut {
   readonly transferId: string;
@@ -46,8 +59,13 @@ export class PcFilesApi {
     return firstValueFrom(this.http.get<PcFilesRoots>('files/roots', { headers: operation() }));
   }
 
-  list(folder: PcFilesFolder, order: 'name' | 'recent'): Promise<PcFilesPage> {
-    return this.post('list', { folder, order });
+  /** One page; `cursor` is the one of the page before. */
+  list(
+    folder: PcFilesFolder,
+    order: 'name' | 'recent',
+    cursor: string | null = null,
+  ): Promise<PcFilesPage> {
+    return this.post('list', { folder, order, ...(cursor !== null ? { cursor } : {}) });
   }
 
   async change(change: PcFilesChange): Promise<void> {

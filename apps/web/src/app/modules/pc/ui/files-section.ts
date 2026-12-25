@@ -2,77 +2,33 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
-  computed,
+  ElementRef,
   inject,
   signal,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import { PcFiles, type PcInboxFile } from '../data/pc-files';
+import { FILES_PAGE } from '../data/pc-files-api';
 import { fileSize } from '../data/pc-files-trouble';
 import { tick } from '../input/haptics';
 import { PcConfirmSheet } from './confirm-sheet';
+import { PcFilesMoving } from './files-moving';
 import { PcFilesLeave } from './pc-files-leave';
-
-/** How many failed files are told by name; the rest is a number. */
-const SHOWN_FAILURES = 3;
 
 /**
  * The files in the Transfer sheet: send to the PC, and bring back one of the last it received. What is on the way lives in
  * `PcFiles` and goes on with the sheet closed. When nothing can be done, one line says what to do in place of the buttons.
+ * The page of all the folders is offered once the PC is known to publish more than the received files.
  */
 @Component({
   selector: 'app-pc-files-section',
-  imports: [PcConfirmSheet],
+  imports: [PcConfirmSheet, PcFilesMoving],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card ui-card" [attr.data-section]="'files'" aria-labelledby="pc-transfer-files">
       <h2 id="pc-transfer-files" i18n="@@pc.transfer.files">Arquivos</h2>
 
-      @if (files.progress(); as now) {
-        <div class="moving">
-          <p
-            class="progress"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            [attr.aria-valuenow]="now.percent"
-            [attr.aria-label]="now.name"
-          >
-            <span class="name">{{ now.name }}</span>&ngsp;
-            <span class="count" i18n="@@pc.files.progress"
-              >· {{ now.percent }}% · {{ now.position }} de {{ now.total }}</span
-            >
-          </p>
-          <button
-            type="button"
-            class="ui-btn"
-            [attr.data-action]="'cancel'"
-            (click)="files.cancel()"
-            i18n="@@pc.files.cancel"
-          >
-            Cancelar
-          </button>
-        </div>
-        @if (now.cut && !files.door()) {
-          <p class="hint" role="status" i18n="@@pc.files.cut">
-            A conexão caiu. Continua de onde parou.
-          </p>
-        }
-      }
-
-      @if (files.door(); as door) {
-        <p class="hint" role="status" [attr.data-door]="door.kind">{{ door.text }}</p>
-        @if (door.kind !== 'closed') {
-          <button
-            type="button"
-            class="ui-btn"
-            [attr.data-action]="'retry'"
-            (click)="files.retry()"
-            i18n="@@pc.files.retry"
-          >
-            Tentar de Novo
-          </button>
-        }
-      } @else {
+      <app-pc-files-moving>
         <input
           #picker
           type="file"
@@ -133,34 +89,17 @@ const SHOWN_FAILURES = 3;
             </ul>
           </div>
         }
-      }
-
-      @for (file of files.ready(); track file) {
-        <div class="moving">
-          <p class="progress">
-            <span class="name">{{ file.name }}</span>
-          </p>
-          <button
-            type="button"
-            class="ui-btn"
-            [attr.data-action]="'save'"
-            [attr.aria-label]="saveLabel(file)"
-            (click)="files.save(file)"
-            i18n="@@pc.files.save"
-          >
-            Salvar no Celular
-          </button>
-        </div>
-      }
-      @if (files.notice(); as text) {
-        <p class="ui-notice" role="status">{{ text }}</p>
-      }
-      @if (failures(); as lines) {
-        <div class="ui-notice bad failures" role="alert">
-          @for (line of lines; track $index) {
-            <p>{{ line }}</p>
-          }
-        </div>
+      </app-pc-files-moving>
+      @if (files.manages()) {
+        <button
+          type="button"
+          class="ui-btn"
+          [attr.data-action]="'manage'"
+          (click)="manage()"
+          i18n="@@pc.files.manage"
+        >
+          Gerenciar Arquivos
+        </button>
       }
     </section>
 
@@ -183,15 +122,8 @@ export class PcFilesSection {
   protected readonly pending = signal<readonly File[] | null>(null);
   protected readonly sizeOf = fileSize;
   protected readonly confirmLabel = $localize`:@@pc.files.confirm.send:Enviar`;
-  protected readonly failures = computed(() => {
-    const all = this.files.failures();
-    if (all.length === 0) return null;
-    const more = all.length - SHOWN_FAILURES;
-    const shown = all.slice(0, SHOWN_FAILURES);
-    return more > 0
-      ? [...shown, $localize`:@@pc.files.more-failures:E mais ${more}:count: não foram trocados.`]
-      : shown;
-  });
+  private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
     inject(PcFilesLeave);
@@ -215,6 +147,15 @@ export class PcFilesSection {
     else void this.files.list();
   }
 
+  protected async manage(): Promise<void> {
+    tick();
+    const sheet = this.host.nativeElement.closest('dialog');
+    // The sheet this block may be in closes as with Esc: the page opens under it.
+    if (await this.router.navigateByUrl(FILES_PAGE)) {
+      sheet?.dispatchEvent(new Event('cancel', { cancelable: true }));
+    }
+  }
+
   protected bring(file: PcInboxFile): void {
     tick();
     this.files.bring(file);
@@ -231,10 +172,6 @@ export class PcFilesSection {
 
   protected bringLabel(file: PcInboxFile): string {
     return $localize`:@@pc.files.bring-label:Trazer para o Celular: ${file.name}:name:`;
-  }
-
-  protected saveLabel(file: File): string {
-    return $localize`:@@pc.files.save-label:Salvar no Celular: ${file.name}:name:`;
   }
 
   protected confirmHeading(chosen: readonly File[]): string {

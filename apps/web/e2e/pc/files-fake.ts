@@ -33,6 +33,8 @@ interface PagePc {
   cutAt: number | null;
   held: boolean;
   release: (() => void)[];
+  /** Sends a file that was asked for with the channel already open. */
+  follow: (id: string) => void;
 }
 type PageWindow = Window & { __filesPc: PagePc };
 
@@ -115,6 +117,7 @@ export async function installFilesPc(page: Page, pc: PcMock): Promise<FilesPc> {
         const known = (agent.transfers[id] ??= transfer);
         if (transfer.kind === 'get') known.offset = transfer.offset;
         agent.current = id;
+        if (transfer.kind === 'get') agent.follow(id);
         return known.offset;
       },
       { id, transfer },
@@ -150,7 +153,19 @@ function pageAgent(): void {
   const HEADER = 36;
   const BLOCK = 1024 * 1024;
   const PAYLOAD = 16 * 1024 - HEADER - 32;
-  const agent: PagePc = { transfers: {}, current: null, cutAt: null, held: false, release: [] };
+  let live: { readonly channel: Channel; readonly side: Side } | null = null;
+  const agent: PagePc = {
+    transfers: {},
+    current: null,
+    cutAt: null,
+    held: false,
+    release: [],
+    follow: (id) => {
+      if (live?.channel.readyState !== 'open') return;
+      const { channel, side } = live;
+      side.turn = side.turn.then(() => feed(channel, id, agent.transfers[id]));
+    },
+  };
   (window as unknown as PageWindow).__filesPc = agent;
   const sides = new WeakMap<Channel, Side>();
 
@@ -238,6 +253,7 @@ function pageAgent(): void {
       const auth = JSON.parse(String(data)) as { k?: string; token?: string };
       if (auth.k !== 'auth' || !auth.token) return channel.close();
       side.ready = true;
+      live = { channel, side };
       const id = agent.current;
       const transfer = id === null ? undefined : agent.transfers[id];
       if (id !== null && transfer?.kind === 'get') {

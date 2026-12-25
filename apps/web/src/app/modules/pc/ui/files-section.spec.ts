@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { PcFiles } from '../data/pc-files';
 import { createFakePcFiles } from '../data/pc-files-test-kit';
 import { PcFilesSection } from './files-section';
@@ -115,6 +116,25 @@ describe('PcFilesSection', () => {
     fixture.detectChanges();
     const lines = [...root.querySelectorAll('.failures p')].map((line) => line.textContent);
     expect(lines).toEqual(['a: x', 'b: x', 'c: x', 'E mais 2 não foram trocados.']);
+  });
+
+  it('offers the page of the folders only when the PC publishes more than the received files', async () => {
+    expect(button('manage')).toBeNull();
+    files.manages.set(true);
+    fixture.detectChanges();
+    expect(button('manage')?.textContent?.trim()).toBe('Gerenciar Arquivos');
+    expect(files.list).not.toHaveBeenCalled();
+
+    const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const sheet = document.createElement('dialog');
+    const dismissed = vi.fn();
+    sheet.addEventListener('cancel', dismissed);
+    root.replaceWith(sheet);
+    sheet.append(root);
+    button('manage')!.click();
+    expect(go).toHaveBeenCalledWith('/pc/arquivos');
+    await vi.waitFor(() => expect(dismissed).toHaveBeenCalledOnce());
+    sheet.remove();
   });
 
   it('closing it forgets what it told, and never the transfer', () => {

@@ -36,6 +36,7 @@ export const PAGE_ROUTES: readonly string[] = [
   '/pc/energia',
   '/pc/tela',
   '/pc/area-de-transferencia',
+  '/pc/arquivos',
   '/pc/controles',
   '/pc/controles/:id',
   '/treino',
