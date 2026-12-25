@@ -82,6 +82,11 @@ describe('PcLoading', () => {
     expect(count('.key')).toBe(KEYS.length);
   });
 
+  it('draws the keys when the app starts, even with the row stored as closed', () => {
+    localStorage.setItem(PC_KEYS_OPEN_KEY, '{"mouse":false,"screen":false}');
+    expect(render({}, 'corner').count('.key')).toBe(KEYS.length);
+  });
+
   it('keeps the keys in another design, even when put away', () => {
     const { fixture, count } = render({}, 'bar');
     TestBed.inject(PcKeysOpen).set('mouse', false);

@@ -71,9 +71,10 @@ test('the menu does not list itself: settings open from it, over the page', asyn
   await expect(sheet).toHaveCount(0);
 });
 
-test('a failure of the power page is told once', async ({ page }) => {
+test('a failure of the power window is told once', async ({ page }) => {
   await open(page, '/pc/energia');
   pc.commandFailure = TIMEOUT;
+  await page.getByRole('button', { name: 'Mais opções', exact: true }).last().click();
   await page.getByRole('button', { name: 'Bloquear' }).click();
   await expect(page.getByRole('alert')).toHaveText(['O PC não respondeu a tempo.']);
 });
@@ -112,8 +113,6 @@ test('the sheets of the remote share one box, and the ones that explain play the
     expect(leaving, name).toBe(true);
     await expect(sheet).toHaveCount(0);
   }
-  await page.locator('button.circle.power').click();
-  seen['power'] = await look(page.getByRole('dialog', { name: 'Energia do PC' }));
   for (const [name, box] of Object.entries(seen)) {
     expect(box, name).toEqual({ ...seen['menu'], borderRadius: '28px 28px 0px 0px' });
   }

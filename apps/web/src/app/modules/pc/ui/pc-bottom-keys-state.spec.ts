@@ -11,14 +11,20 @@ describe('PcKeysOpen', () => {
     expect([create().isOpen('mouse'), create().isOpen('screen')]).toEqual([true, false]);
   });
 
-  it('remembers each place apart', () => {
+  it('remembers the screen on the device, and the mouse only while the app stays open', () => {
     create().set('screen', true);
     create().set('mouse', false);
-    TestBed.resetTestingModule();
     expect([create().isOpen('mouse'), create().isOpen('screen')]).toEqual([false, true]);
+    TestBed.resetTestingModule();
+    expect([create().isOpen('mouse'), create().isOpen('screen')]).toEqual([true, true]);
   });
 
-  it.each(['{', '7', '{"mouse":"no","screen":1}'])('ignores a damaged value (%s)', (stored) => {
+  it('ignores a mouse row closed by an older version, and keeps its choice for the screen', () => {
+    localStorage.setItem(PC_KEYS_OPEN_KEY, '{"mouse":false,"screen":true}');
+    expect([create().isOpen('mouse'), create().isOpen('screen')]).toEqual([true, true]);
+  });
+
+  it.each(['{', '7', '{"screen":1}'])('ignores a damaged value (%s)', (stored) => {
     localStorage.setItem(PC_KEYS_OPEN_KEY, stored);
     expect([create().isOpen('mouse'), create().isOpen('screen')]).toEqual([true, false]);
   });

@@ -1,16 +1,17 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { PcStore } from '../data/pc-store';
 import { PcPadSettingsSheet } from '../ui/pad-settings-sheet';
 import { PcIcon } from '../ui/pc-icon';
+import { PcPowerWindow } from './power.page';
 
 /**
- * Mais: uma linha larga por assunto, sem texto explicativo. Energia leva à tela dela (as confirmações continuam lá) e
- * Ajustes abre a folha de ajustes do mouse. A área de transferência só aparece para um PC que a declara.
+ * Mais: uma linha larga por assunto, sem texto explicativo. Energia abre a janela de energia por cima, a
+ * mesma do cabeçalho do controle, e Ajustes abre a folha de ajustes do mouse. A área de transferência só aparece para um PC que a declara.
  */
 @Component({
   selector: 'app-pc-more-page',
-  imports: [RouterLink, PcIcon, PcPadSettingsSheet],
+  imports: [RouterLink, PcIcon, PcPadSettingsSheet, PcPowerWindow],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ul class="ui-group">
@@ -24,13 +25,18 @@ import { PcIcon } from '../ui/pc-icon';
         </a>
       </li>
       <li>
-        <a class="ui-row" routerLink="/pc/energia">
+        <button
+          type="button"
+          class="ui-row"
+          [attr.aria-haspopup]="'dialog'"
+          (click)="powerOpen.set(true)"
+        >
           <app-pc-icon name="power" />
           <span class="ui-row-text ui-row-title" i18n="@@pc.more.power">Energia</span>
           <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
             <path [attr.d]="'M9 6l6 6-6 6'" />
           </svg>
-        </a>
+        </button>
       </li>
       @if (store.supportsClipboard()) {
         <li>
@@ -56,6 +62,9 @@ import { PcIcon } from '../ui/pc-icon';
       </li>
     </ul>
 
+    @if (powerOpen()) {
+      <app-pc-power-window (closed)="closePower()" />
+    }
     @if (settingsOpen()) {
       <app-pc-pad-settings-sheet (closed)="settingsOpen.set(false)" />
     }
@@ -64,5 +73,17 @@ import { PcIcon } from '../ui/pc-icon';
 })
 export class MorePage {
   protected readonly store = inject(PcStore);
+  /** The only commands of this page are the ones of the power window, which tells its failures: the shell does not repeat them. */
+  readonly tellsFailures = true;
   protected readonly settingsOpen = signal(false);
+  private readonly router = inject(Router);
+  /** `/pc/energia` is this page with the power window already open. */
+  private readonly atPower = inject(ActivatedRoute).snapshot.data['power'] === true;
+  protected readonly powerOpen = signal(this.atPower);
+
+  protected closePower(): void {
+    this.powerOpen.set(false);
+    // The address of the window leaves with it.
+    if (this.atPower) void this.router.navigateByUrl('/pc/mais', { replaceUrl: true });
+  }
 }

@@ -99,9 +99,10 @@ export const PC_ROUTES: Routes = [
         loadComponent: () => import('./pages/screen-slot').then((m) => m.ScreenSlotPage),
       },
       {
+        // The power window over "Mais opções"; closing it goes to the address of that page.
         path: 'energia',
-        data: subPage($localize`:@@pc.power.sheet-title:Energia do PC`),
-        loadComponent: () => import('./pages/power.page').then((m) => m.PowerPage),
+        data: { ...subPage($localize`:@@pc.power.sheet-title:Energia do PC`), power: true },
+        loadComponent: () => import('./pages/more.page').then((m) => m.MorePage),
       },
       {
         path: 'area-de-transferencia',

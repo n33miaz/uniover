@@ -148,10 +148,11 @@ describe('PcBottomKeys', () => {
     expect(TestBed.inject(PcKeysOpen).isOpen('mouse')).toBe(false);
   });
 
-  it('comes back as it was left on this device', () => {
+  it('comes back open on the mouse, and on the screen as it was left on this device', () => {
     localStorage.setItem(PC_KEYS_OPEN_KEY, JSON.stringify({ mouse: false, screen: true }));
     const { fixture, host, bar } = setup();
-    expect(bar().classList).toContain('collapsed');
+    // On the mouse the row is open each time the app starts, whatever was stored.
+    expect(bar().classList).not.toContain('collapsed');
     // The page hides the keys on every visit to the screen; the bar asks for them back.
     host.collapsed.set(true);
     host.collapsible.set(true);

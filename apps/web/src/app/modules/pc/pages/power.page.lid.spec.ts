@@ -7,7 +7,7 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcStore, type PcRead } from '../data/pc-store';
 import type { PcLidState } from '../data/pc-types';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
-import { PowerPage } from './power.page';
+import { PcPowerWindow } from './power.page';
 
 const LID = 'pc.power.lid.v1';
 const HIBERNATES = ['pc.power.v2', 'pc.power.hibernate.v1'];
@@ -20,9 +20,9 @@ const reads = (ac: PcLidState['ac'], dc: PcLidState['dc']): PcRead<PcLidState> =
   value: { ac, dc },
 });
 
-describe('PowerPage, what the closed lid does', () => {
+describe('PcPowerWindow, what the closed lid does', () => {
   let store: FakePcStore;
-  let fixture: ReturnType<typeof TestBed.createComponent<PowerPage>>;
+  let fixture: ReturnType<typeof TestBed.createComponent<PcPowerWindow>>;
   let root: HTMLElement;
   const inUse = signal<string | null>('desk');
 
@@ -38,7 +38,7 @@ describe('PowerPage, what the closed lid does', () => {
   };
   const open = async (capabilities: readonly string[] = [LID, ...HIBERNATES]) => {
     store.capabilities.set(capabilities);
-    fixture = TestBed.createComponent(PowerPage);
+    fixture = TestBed.createComponent(PcPowerWindow);
     root = fixture.nativeElement;
     fixture.detectChanges();
     await settle();
@@ -84,7 +84,7 @@ describe('PowerPage, what the closed lid does', () => {
     let answer!: (read: PcRead<PcLidState>) => void;
     store.lid.mockReturnValueOnce(new Promise((done) => (answer = done)));
     store.capabilities.set([LID]);
-    fixture = TestBed.createComponent(PowerPage);
+    fixture = TestBed.createComponent(PcPowerWindow);
     root = fixture.nativeElement;
     fixture.detectChanges();
     expect([checked('ac'), checked('dc')]).toEqual([null, null]);
@@ -172,7 +172,7 @@ describe('PowerPage, what the closed lid does', () => {
   });
 
   /** O que o agente declara tem de ter um controle aqui: sem ele, a lógica da tampa voltaria a parecer código sem uso. */
-  it('the capability the agent declares has its control on this page', async () => {
+  it('the capability the agent declares has its control in this window', async () => {
     const agent = (file: string) =>
       readFileSync(resolve(process.cwd(), '../agent/src/uniover_agent', file), 'utf8');
     expect(agent('composition/pc.py')).toContain('capabilities.append(PC_LID_CAPABILITY)');

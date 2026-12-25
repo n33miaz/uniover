@@ -115,7 +115,8 @@ for (const path of ['/pc', '/pc/tela'] as const) {
     });
   }
 
-  test(`${path}: a reload keeps the keys as they were left`, async ({ page }) => {
+  const kept = path === '/pc' ? 'opens the keys again' : 'keeps the keys as they were left';
+  test(`${path}: a reload ${kept}`, async ({ page }) => {
     await page.setViewportSize(SIZES[0]);
     await open(page, path);
     const first = await arrow(page).getAttribute('aria-expanded');
@@ -123,7 +124,7 @@ for (const path of ['/pc', '/pc/tela'] as const) {
     await expect(arrow(page)).not.toHaveAttribute('aria-expanded', first!);
     const left = (await arrow(page).getAttribute('aria-expanded'))!;
     await open(page, path);
-    await expect(arrow(page)).toHaveAttribute('aria-expanded', left);
+    await expect(arrow(page)).toHaveAttribute('aria-expanded', path === '/pc' ? 'true' : left);
   });
 
   test(`${path}: Esc closes the row and the arrow keeps the focus`, async ({ page }) => {

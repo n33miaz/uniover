@@ -4,9 +4,9 @@ import {
   DestroyRef,
   ElementRef,
   computed,
-  input,
   effect,
   inject,
+  output,
   signal,
   untracked,
   viewChild,
@@ -15,7 +15,8 @@ import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcAvailability, type PcPowerOutcome } from '../../../core/modules/pc-availability';
 import { PcConfirmSheet } from '../ui/confirm-sheet';
 import { type PendingPowerOff, PowerSchedule, clockTime } from '../../../shared/ui/power-schedule';
-import { PressFx } from '../../../shared/ui/press-fx';
+import { PowerFold, PowerRow, PowerWindow } from '../../../shared/ui/power-window';
+import { TvIcon } from '../../../shared/ui/tv-icon';
 import { PcStore } from '../data/pc-store';
 import { AccountScope } from '../../../core/session/account-scope';
 import { PcCountdownState, type PcCountdown } from '../data/pc-countdown';
@@ -56,11 +57,8 @@ const UNCERTAIN: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
 interface Action {
   readonly id: Exclude<PcPowerAction, 'CANCEL_SHUTDOWN'>;
   readonly label: string;
-  /** O caminho do desenho do ícone (24 x 24, só traço). */
   readonly icon: string;
-  /** Vermelho: a ação apaga o que está aberto ou desliga o PC. */
-  readonly danger?: boolean;
-  /** Só existe com um agente que entende `pc.power.v2`; sem ele a tela nem mostra o botão. */
+  /** Só existe com um agente que entende `pc.power.v2`; sem ele a janela nem mostra a linha. */
   readonly needsV2?: boolean;
   /** Só existe num PC com a hibernação ligada (o agente declara `pc.power.hibernate.v1`). */
   readonly needsHibernate?: boolean;
@@ -172,7 +170,7 @@ interface LidOption {
       flex: 1 1 auto;
       place-items: center;
       min-height: var(--tap);
-      padding: 0 var(--space-2);
+      padding: 0 var(--space-1);
       border: 1px solid transparent;
       border-radius: calc(var(--radius) - 4px);
       font-size: var(--fs-small);
@@ -299,79 +297,86 @@ export class PcLidLine {
 }
 
 /**
- * Energia do PC: bloquear e desligar o monitor valem na hora; suspender, hibernar, desligar, reiniciar e encerrar a sessão
- * pedem confirmação numa folha (e a API só aceita com a confirmação). Desligar e reiniciar usam a contagem do agente,
- * com aviso na tela do PC, e o botão de cancelar fica à vista logo depois, porque essas ações derrubam a conexão e
- * não há como desfazer de outro jeito. Reiniciar, encerrar a sessão, hibernar e desligar o monitor só aparecem para um PC
- * que declarou a capacidade (um agente anterior recusaria o pedido); hibernar, só num PC com a hibernação ligada.
- * "Agendar desligamento" é a mesma linha da folha da TV, só para um PC que declarou `pc.power.schedule.v1`: mostra o que espera no PC,
- * e só isso (um pedido que o PC não aceitou nunca aparece como agendado).
+ * Energia do PC, na mesma janela da TV (`PowerWindow`): "Desligar" em destaque, "Agendar desligamento" (só para um PC que
+ * declarou `pc.power.schedule.v1`: mostra o que espera no PC, e só isso), "Suspender" e "Mais opções", que abre no lugar.
+ *
+ * Desligar vale no primeiro toque quando o agente deixa cancelar a contagem (`pc.power.cancel.v1`): a janela é a
+ * confirmação, e a primeira linha vira o cancelamento enquanto a contagem corre. O que derruba a conexão sem volta pelo
+ * celular, ou pode fechar programas sem salvar, pergunta antes numa folha (e a API só aceita com a confirmação). Bloquear e
+ * desligar o monitor valem na hora. Cada opção só aparece para um PC que declarou a capacidade. Se der certo e não houver
+ * mais o que mostrar, a janela fecha, como a da TV.
  */
 @Component({
-  selector: 'app-pc-power-page',
-  imports: [PcConfirmSheet, PcLidLine, PowerSchedule, PressFx],
+  selector: 'app-pc-power-window',
+  imports: [PcConfirmSheet, PcLidLine, PowerFold, PowerRow, PowerSchedule, PowerWindow, TvIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="actions" [class.tiles]="actions().length > 3" [class.compact]="compact()">
-      @for (item of actions(); track item.id) {
-        <button
-          type="button"
-          class="action"
-          [appPressFx]="'pop'"
-          [class.danger]="item.danger"
-          [attr.data-action]="item.id"
-          [attr.aria-label]="compact() ? item.label : null"
-          [attr.title]="compact() ? item.label : null"
-          [disabled]="!store.canSend() || busy()"
-          (click)="choose(item.id)"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path [attr.d]="item.icon" />
-          </svg>
-          @if (!compact()) {
-            <span>{{ item.label }}</span>
-          }
-        </button>
+    <app-power-window [label]="label" [error]="message()" [busy]="busy()" (closed)="closed.emit()">
+      <!-- A mesma linha nos dois estados: quem chegou nela pelo teclado continua nela. -->
+      <app-power-row
+        [name]="countdown() ? 'cancel' : 'now'"
+        [fx]="'power'"
+        [danger]="countdown() === null"
+        [heading]="mainLabel()"
+        [hint]="countingHint()"
+        [disabled]="!store.canSend() || busy()"
+        (chosen)="countdown() ? cancelCountdown() : choose('SHUTDOWN')"
+      >
+        <app-tv-icon [name]="countdown() ? 'close' : 'power'" />
+      </app-power-row>
+      <p class="ui-visually-hidden" role="status">{{ counting() }}</p>
+
+      @if (schedulable() || waiting()) {
+        <app-power-schedule
+          [active]="waiting()"
+          [canChoose]="schedulable()"
+          [busy]="busy() || !store.canSend()"
+          [now]="now()"
+          [(chosen)]="chosen"
+          (chosenChange)="message.set(null)"
+          (requested)="askSchedule($event)"
+          (cancelled)="cancelSchedule()"
+        />
       }
-    </div>
 
-    @if (countdown(); as kind) {
-      <div class="cancel ui-collapse" role="status" [animate.leave]="'leaving'">
-        <div class="ui-collapse-inner">
-          <div class="ui-notice warn">
-            <span>{{ kind === 'RESTART' ? restartCounting : shutdownCounting }}</span>
-            <button
-              type="button"
-              class="ui-btn block"
+      <app-power-row
+        name="sleep"
+        [fx]="'moon'"
+        [heading]="sleepLabel"
+        [disabled]="!store.canSend() || busy()"
+        (chosen)="choose('SLEEP')"
+      >
+        <app-tv-icon name="moon" />
+      </app-power-row>
+
+      <app-power-fold name="more" [fx]="'more'" [heading]="moreLabel">
+        <app-tv-icon name="more" />
+        <ng-container body>
+          @for (item of more(); track item.id) {
+            <app-power-row
+              [attr.data-action]="item.id"
+              [heading]="item.label"
               [disabled]="!store.canSend() || busy()"
-              (click)="cancelCountdown()"
+              (chosen)="choose(item.id)"
             >
-              {{ kind === 'RESTART' ? cancelRestartLabel : cancelShutdownLabel }}
-            </button>
-          </div>
-        </div>
-      </div>
-    }
-    @if (message(); as text) {
-      <p class="error ui-notice bad" role="alert">{{ text }}</p>
-    }
-
-    @if (schedulable() || waiting()) {
-      <app-power-schedule
-        [active]="waiting()"
-        [canChoose]="schedulable()"
-        [busy]="busy() || !store.canSend()"
-        [now]="now()"
-        [(chosen)]="chosen"
-        (chosenChange)="message.set(null)"
-        (requested)="askSchedule($event)"
-        (cancelled)="cancelSchedule()"
-      />
-    }
-
-    @if (store.supportsLid()) {
-      <app-pc-lid-line />
-    }
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path [attr.d]="item.icon" />
+              </svg>
+            </app-power-row>
+          }
+          @if (store.supportsLid()) {
+            <app-pc-lid-line />
+          }
+        </ng-container>
+      </app-power-fold>
+    </app-power-window>
 
     @if (pending(); as action) {
       <app-pc-confirm-sheet
@@ -396,16 +401,13 @@ export class PcLidLine {
       />
     }
   `,
-  styleUrl: './power.page.css',
 })
-export class PowerPage {
-  /** Inside the header's power sheet: round keys with icons only, like the TV power sheet (the name is the aria-label). */
-  readonly compact = input(false);
-  /** This page shows its own failures: the shell does not repeat them. */
-  readonly tellsFailures = true;
+export class PcPowerWindow {
+  readonly closed = output<void>();
   protected readonly store = inject(PcStore);
   private readonly availability = inject(PcAvailability);
   private readonly choice = inject(PcChoice);
+  private readonly window = viewChild.required(PowerWindow);
   protected readonly asked = signal<{ action: Confirmed; pc: string | null } | null>(null);
   /** The open question. It is about one PC: when another one comes into use, it is gone at once. */
   protected readonly pending = computed<Confirmed | null>(() => {
@@ -440,22 +442,26 @@ export class PowerPage {
   protected readonly chosen = signal<Date | null>(null);
   protected readonly now = signal(Date.now());
 
+  protected readonly label = $localize`:@@pc.power.sheet-title:Energia do PC`;
+  protected readonly sleepLabel = $localize`:@@pc.power.sleep:Suspender`;
+  protected readonly moreLabel = $localize`:@@pc.menu.title:Mais opções`;
   private readonly all: readonly Action[] = [
+    {
+      id: 'RESTART',
+      label: $localize`:@@pc.power.restart:Reiniciar`,
+      icon: 'M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5',
+      needsV2: true,
+    },
     {
       id: 'LOCK',
       label: $localize`:@@pc.power.lock:Bloquear`,
       icon: 'M8 11V8a4 4 0 0 1 8 0v3M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z',
     },
     {
-      id: 'SLEEP',
-      label: $localize`:@@pc.power.sleep:Suspender`,
-      icon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
-    },
-    {
-      id: 'SHUTDOWN',
-      label: $localize`:@@pc.power.shutdown:Desligar`,
-      icon: 'M12 3v8M6.4 6.6a8 8 0 1 0 11.2 0',
-      danger: true,
+      id: 'MONITOR_OFF',
+      label: $localize`:@@pc.power.monitor-off:Desligar o Monitor`,
+      icon: 'M3 5h18v11H3zM8 20h8M12 16v4M6 8l12 5',
+      needsV2: true,
     },
     {
       id: 'HIBERNATE',
@@ -465,27 +471,14 @@ export class PowerPage {
       needsHibernate: true,
     },
     {
-      id: 'MONITOR_OFF',
-      label: $localize`:@@pc.power.monitor-off:Desligar o Monitor`,
-      icon: 'M3 5h18v11H3zM8 20h8M12 16v4M6 8l12 5',
-      needsV2: true,
-    },
-    {
-      id: 'RESTART',
-      label: $localize`:@@pc.power.restart:Reiniciar`,
-      icon: 'M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5',
-      danger: true,
-      needsV2: true,
-    },
-    {
       id: 'LOGOFF',
       label: $localize`:@@pc.power.logoff:Encerrar Sessão`,
       icon: 'M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9',
-      danger: true,
       needsV2: true,
     },
   ];
-  protected readonly actions = computed(() =>
+  /** O que fica dentro de "Mais opções". */
+  protected readonly more = computed(() =>
     this.all.filter(
       (item) =>
         (!item.needsV2 || this.store.supportsPowerV2()) &&
@@ -493,10 +486,33 @@ export class PowerPage {
     ),
   );
 
-  protected readonly shutdownCounting = $localize`:@@pc.power.counting:O PC vai desligar. O aviso aparece na tela dele.`;
-  protected readonly restartCounting = $localize`:@@pc.power.restart-counting:O PC vai reiniciar. O aviso aparece na tela dele.`;
-  protected readonly cancelShutdownLabel = $localize`:@@pc.power.cancel:Cancelar Desligamento`;
-  protected readonly cancelRestartLabel = $localize`:@@pc.power.cancel-restart:Cancelar Reinício`;
+  private readonly shutdownCounting = $localize`:@@pc.power.counting:O PC vai desligar. O aviso aparece na tela dele.`;
+  private readonly restartCounting = $localize`:@@pc.power.restart-counting:O PC vai reiniciar. O aviso aparece na tela dele.`;
+  /** A primeira linha: desligar ou, com a contagem correndo, cancelá-la. */
+  protected readonly mainLabel = computed(() => {
+    switch (this.countdown()) {
+      case 'RESTART':
+        return $localize`:@@pc.power.cancel-restart:Cancelar reinício`;
+      case 'SHUTDOWN':
+        return $localize`:@@pc.power.cancel:Cancelar desligamento`;
+      default:
+        return $localize`:@@pc.power.shutdown:Desligar`;
+    }
+  });
+  /** O mesmo aviso, curto, embaixo do nome da linha. */
+  protected readonly countingHint = computed(() => {
+    const kind = this.countdown();
+    if (kind === null) return null;
+    return kind === 'RESTART'
+      ? $localize`:@@pc.power.restart-counting-short:O PC vai reiniciar`
+      : $localize`:@@pc.power.counting-short:O PC vai desligar`;
+  });
+  /** O aviso inteiro, para o leitor de tela. */
+  protected readonly counting = computed(() => {
+    const kind = this.countdown();
+    if (kind === null) return null;
+    return kind === 'RESTART' ? this.restartCounting : this.shutdownCounting;
+  });
 
   protected readonly sheets: Readonly<Record<Confirmed, Sheet>> = {
     SLEEP: {
@@ -578,10 +594,14 @@ export class PowerPage {
    * contagem, o botão volta; a janela dele fecha no horário original (`PcCountdownState` cuida do prazo).
    */
   constructor() {
-    // What was said about one PC does not stay on screen for the next.
+    // What was said about one PC does not stay on screen for the next, and "Desligar" may leave at the first tap: the window
+    // itself goes when another PC comes into use.
+    let before: string | null = null;
     effect(() => {
-      this.availability.inUse();
+      const pc = this.availability.inUse();
       untracked(() => {
+        if (before !== null && pc !== before) this.window().leave();
+        before = pc;
         this.asked.set(null);
         this.askedSchedule.set(null);
         this.chosen.set(null);
@@ -656,11 +676,19 @@ export class PowerPage {
       : $localize`:@@pc.power.shutdown-lost:O agente do PC reiniciou no meio da contagem. O PC não vai desligar.`;
   }
 
-  /** Bloquear e apagar o monitor valem na hora; o resto abre a folha de confirmação. */
+  /**
+   * Bloquear e apagar o monitor valem na hora, e desligar também quando dá para cancelar a contagem; o resto abre a folha de
+   * confirmação.
+   */
   protected async choose(id: Action['id']): Promise<void> {
+    if (this.busy() || this.window().leaving) return;
     tick();
     if (id === 'LOCK' || id === 'MONITOR_OFF') {
-      await this.run(id);
+      if (await this.run(id)) this.window().leave();
+      return;
+    }
+    if (id === 'SHUTDOWN' && this.store.supportsPowerCancel()) {
+      await this.count(id);
       return;
     }
     this.message.set(null);
@@ -672,24 +700,30 @@ export class PowerPage {
     // The tap may land before the question leaves the screen: it was about the previous PC.
     if (this.busy() || this.pending() !== action) return;
     if (action === 'SHUTDOWN' || action === 'RESTART') {
-      const account = this.account();
-      const pc = this.availability.inUse();
-      let countdownId: string | null = null;
-      const started = await this.send(async () => {
-        const result = await this.store.startCountdown(action);
-        countdownId = result.countdownId;
-        return result.failure;
-      });
-      if (!started) return;
-      this.sheet()?.close();
-      this.showCancel(account, pc, action, countdownId);
-      // No PC, desligar ou reiniciar já tomou o lugar do agendamento que esperava.
-      const replaced = this.schedules.active();
-      if (replaced && pc === this.availability.inUse()) this.schedules.ended(replaced.countdownId);
+      if (await this.count(action)) this.sheet()?.close();
       return;
     }
     if (!(await this.run(action, true))) return;
     this.sheet()?.close();
+    this.window().leave();
+  }
+
+  /** Pede a contagem do agente; aceita, a primeira linha passa a cancelá-la. */
+  private async count(action: Countdown): Promise<boolean> {
+    const account = this.account();
+    const pc = this.availability.inUse();
+    let countdownId: string | null = null;
+    const started = await this.send(async () => {
+      const result = await this.store.startCountdown(action);
+      countdownId = result.countdownId;
+      return result.failure;
+    });
+    if (!started) return false;
+    this.showCancel(account, pc, action, countdownId);
+    // No PC, desligar ou reiniciar já tomou o lugar do agendamento que esperava.
+    const replaced = this.schedules.active();
+    if (replaced && pc === this.availability.inUse()) this.schedules.ended(replaced.countdownId);
+    return true;
   }
 
   protected askSchedule(due: Date): void {
@@ -751,6 +785,7 @@ export class PowerPage {
   }
 
   protected async cancelCountdown(): Promise<void> {
+    if (this.busy() || this.window().leaving) return;
     tick();
     const running = this.held.current();
     const shown = running?.countdownId ?? null;

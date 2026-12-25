@@ -8,7 +8,7 @@ import { PcCountdownState } from './data/pc-countdown';
 import { PcStore } from './data/pc-store';
 import { PcPage } from './pc-page';
 import { createFakePcStore, status } from './pc-test-kit';
-import { PowerPage } from './pages/power.page';
+import { PcPowerWindow } from './pages/power.page';
 
 const DESK = { id: 'pc-desk', name: 'Desk' };
 const NOTEBOOK = { id: 'pc-notebook', name: 'Notebook' };
@@ -148,18 +148,18 @@ describe('PcPage with more than one PC', () => {
     expect(root.querySelector('.notice')).toBeNull();
   });
 
-  it('closes the power sheet when the PC changes', () => {
+  it('closes the power window when the PC changes', () => {
     const { choice } = setup();
     const { fixture, root } = render(PcPage);
     (
       fixture.componentInstance as unknown as { powerOpen: { set(open: boolean): void } }
     ).powerOpen.set(true);
     fixture.detectChanges();
-    expect(root.querySelector('app-pc-power-page')).not.toBeNull();
+    expect(root.querySelector('app-pc-power-window')).not.toBeNull();
     choice.choose(NOTEBOOK);
     TestBed.tick();
     fixture.detectChanges();
-    expect(root.querySelector('app-pc-power-page')).toBeNull();
+    expect(root.querySelector('app-pc-power-window')).toBeNull();
   });
 });
 
@@ -182,7 +182,7 @@ describe('the sheets of the bottom keys with more than one PC', () => {
   });
 });
 
-describe('PowerPage with more than one PC', () => {
+describe('PcPowerWindow with more than one PC', () => {
   it.each([
     ['Suspender', 'Suspender Desk?'],
     ['Desligar', 'Desligar Desk?'],
@@ -192,27 +192,38 @@ describe('PowerPage with more than one PC', () => {
   ])('%s asks about the PC by its name', (label, question) => {
     const { store } = setup();
     store.capabilities.set(['pc.power.v2', 'pc.power.hibernate.v1']);
-    const { fixture, root } = render(PowerPage);
+    const { fixture, root } = render(PcPowerWindow);
     byText(root, label).click();
     fixture.detectChanges();
-    expect(root.querySelector('dialog h2')?.textContent).toBe(question);
+    expect(root.querySelector('app-pc-confirm-sheet h2')?.textContent).toBe(question);
   });
 
   it('a confirmation touched after the PC changed shuts nothing down, and the question goes away', () => {
     const { store, current } = setup();
-    const { fixture, root } = render(PowerPage);
+    const { fixture, root } = render(PcPowerWindow);
     byText(root, 'Desligar').click();
     fixture.detectChanges();
-    const confirm = [...root.querySelectorAll<HTMLButtonElement>('dialog button')].find(
-      (button) => button.textContent?.trim() === 'Desligar',
-    )!;
+    const confirm = [
+      ...root.querySelectorAll<HTMLButtonElement>('app-pc-confirm-sheet button'),
+    ].find((button) => button.textContent?.trim() === 'Desligar')!;
 
     // Nothing was chosen: the default of the API moved to the notebook.
     current.set(status({ agentId: NOTEBOOK.id, name: NOTEBOOK.name, pcs: PCS }));
     confirm.click();
     expect(store.startCountdown).not.toHaveBeenCalled();
     fixture.detectChanges();
-    expect(root.querySelector('dialog')).toBeNull();
+    expect(root.querySelector('app-pc-confirm-sheet')).toBeNull();
+  });
+
+  it('the window leaves when another PC comes into use: Desligar may be a single tap', () => {
+    const { current } = setup();
+    const { fixture, root } = render(PcPowerWindow);
+    const closed = vi.fn();
+    (fixture.componentInstance as PcPowerWindow).closed.subscribe(closed);
+    expect(root.querySelector('dialog')?.open).toBe(true);
+    current.set(status({ agentId: NOTEBOOK.id, name: NOTEBOOK.name, pcs: PCS }));
+    fixture.detectChanges();
+    expect(closed).toHaveBeenCalledOnce();
   });
 
   it('offers to cancel the countdown only while the PC that is counting is in use', async () => {
@@ -220,10 +231,10 @@ describe('PowerPage with more than one PC', () => {
     choice.choose(DESK);
     let answer!: (value: { failure: null; countdownId: string }) => void;
     store.startCountdown.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
-    const { fixture, root } = render(PowerPage);
+    const { fixture, root } = render(PcPowerWindow);
     byText(root, 'Desligar').click();
     fixture.detectChanges();
-    [...root.querySelectorAll<HTMLButtonElement>('dialog button')]
+    [...root.querySelectorAll<HTMLButtonElement>('app-pc-confirm-sheet button')]
       .find((button) => button.textContent?.trim() === 'Desligar')!
       .click();
 

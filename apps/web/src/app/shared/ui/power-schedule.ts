@@ -7,7 +7,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { PressFx } from './press-fx';
+import { PowerFold } from './power-window';
 import { TvIcon } from './tv-icon';
 
 /** O desligamento que espera a hora dele. */
@@ -27,99 +27,83 @@ export interface PendingPowerOff {
  */
 @Component({
   selector: 'app-power-schedule',
-  imports: [PressFx, TvIcon],
+  imports: [PowerFold, TvIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'opt schedule', '[class.expanded]': 'open()' },
   template: `
-    <button
-      type="button"
-      class="opt-head schedule-toggle"
-      appPressFx="clock"
-      aria-controls="power-schedule-body"
-      [attr.aria-expanded]="open()"
-      (click)="toggle()"
-    >
-      <span class="opt-icon" aria-hidden="true"><app-tv-icon name="clock-animated" /></span>
-      <span id="power-schedule-title" class="opt-title" i18n="@@tv.power.schedule"
-        >Agendar desligamento</span
-      >
-      <app-tv-icon class="chevron" name="down" />
-    </button>
-    <div id="power-schedule-body" class="opt-body" [attr.inert]="open() ? null : ''">
-      <div>
-        <div class="opt-inner">
-          @if (active(); as active) {
-            <p class="schedule-active">
-              <span i18n="@@tv.power.schedule.active">Desliga às {{ activeTime(active) }}</span>
-              @if (remaining(); as left) {
-                <span class="left">{{ left }}</span>
-              }
-            </p>
+    <app-power-fold class="schedule" name="schedule" [fx]="'clock'" [heading]="heading">
+      <app-tv-icon name="clock-animated" />
+      <ng-container body>
+        @if (active(); as active) {
+          <p class="schedule-active">
+            <span i18n="@@tv.power.schedule.active">Desliga às {{ activeTime(active) }}</span>
+            @if (remaining(); as left) {
+              <span class="left">{{ left }}</span>
+            }
+          </p>
+          <button
+            type="button"
+            class="ui-btn schedule-cancel"
+            [disabled]="busy() || !active.cancellable"
+            (click)="cancelled.emit()"
+            i18n="@@tv.power.schedule.cancel"
+          >
+            Cancelar agendamento
+          </button>
+        }
+        @if (canChoose()) {
+          <div class="chips" role="group" aria-labelledby="power-schedule-title">
+            @for (chip of chips; track chip.minutes) {
+              <button
+                type="button"
+                class="chip"
+                [attr.aria-pressed]="selected() === chip.minutes"
+                [disabled]="busy()"
+                (click)="chooseMinutes(chip.minutes)"
+              >
+                {{ chip.label }}
+              </button>
+            }
             <button
               type="button"
-              class="ui-btn schedule-cancel"
-              [disabled]="busy() || !active.cancellable"
-              (click)="cancelled.emit()"
-              i18n="@@tv.power.schedule.cancel"
+              class="chip custom"
+              [attr.aria-pressed]="selected() === 'custom'"
+              [disabled]="busy()"
+              (click)="chooseCustom()"
+              i18n="@@tv.power.schedule.custom"
             >
-              Cancelar agendamento
+              Escolher horário
+            </button>
+          </div>
+          @if (selected() === 'custom') {
+            <form class="day-form" (submit)="$event.preventDefault()">
+              <label class="day-time" for="power-day-time" i18n="@@tv.power.schedule.day-time"
+                >Horário do dia</label
+              >
+              <input
+                id="power-day-time"
+                class="ui-input"
+                type="time"
+                [value]="dayTime()"
+                [disabled]="busy()"
+                (change)="updateDayTime($event)"
+              />
+            </form>
+          }
+          @if (chosen(); as date) {
+            <button
+              type="button"
+              class="ui-btn primary schedule-confirm"
+              [disabled]="busy()"
+              (click)="requested.emit(date)"
+              i18n="@@tv.power.schedule.confirm"
+            >
+              Agendar para {{ clock(date) }}
             </button>
           }
-          @if (canChoose()) {
-            <div class="chips" role="group" aria-labelledby="power-schedule-title">
-              @for (chip of chips; track chip.minutes) {
-                <button
-                  type="button"
-                  class="chip"
-                  [attr.aria-pressed]="selected() === chip.minutes"
-                  [disabled]="busy()"
-                  (click)="chooseMinutes(chip.minutes)"
-                >
-                  {{ chip.label }}
-                </button>
-              }
-              <button
-                type="button"
-                class="chip custom"
-                [attr.aria-pressed]="selected() === 'custom'"
-                [disabled]="busy()"
-                (click)="chooseCustom()"
-                i18n="@@tv.power.schedule.custom"
-              >
-                Escolher horário
-              </button>
-            </div>
-            @if (selected() === 'custom') {
-              <form class="day-form" (submit)="$event.preventDefault()">
-                <label class="day-time" for="power-day-time" i18n="@@tv.power.schedule.day-time"
-                  >Horário do dia</label
-                >
-                <input
-                  id="power-day-time"
-                  class="ui-input"
-                  type="time"
-                  [value]="dayTime()"
-                  [disabled]="busy()"
-                  (change)="updateDayTime($event)"
-                />
-              </form>
-            }
-            @if (chosen(); as date) {
-              <button
-                type="button"
-                class="ui-btn primary schedule-confirm"
-                [disabled]="busy()"
-                (click)="requested.emit(date)"
-                i18n="@@tv.power.schedule.confirm"
-              >
-                Agendar para {{ clock(date) }}
-              </button>
-            }
-          }
-          <ng-content />
-        </div>
-      </div>
-    </div>
+        }
+        <ng-content />
+      </ng-container>
+    </app-power-fold>
   `,
   styleUrl: './power-schedule.css',
 })
@@ -137,8 +121,7 @@ export class PowerSchedule {
   readonly requested = output<Date>();
   readonly cancelled = output<void>();
 
-  /** O corpo aberto (os tempos, o horário e o agendamento que vale). Começa fechado. */
-  protected readonly open = signal(false);
+  protected readonly heading = $localize`:@@tv.power.schedule:Agendar desligamento`;
   private readonly picked = signal<number | 'custom' | null>(null);
   /** O tempo pronto escolhido (em minutos), ou "personalizar" (o horário do dia), ou nada. */
   protected readonly selected = computed(() => (this.chosen() ? this.picked() : null));
@@ -164,10 +147,6 @@ export class PowerSchedule {
       ? $localize`:@@tv.power.schedule.in-hours:em ${hours}:hours: h`
       : $localize`:@@tv.power.schedule.in-hours-minutes:em ${hours}:hours: h ${rest}:minutes: min`;
   });
-
-  protected toggle(): void {
-    this.open.update((open) => !open);
-  }
 
   protected chooseMinutes(minutes: number): void {
     this.picked.set(minutes);
