@@ -60,7 +60,7 @@ final class RokuLink implements TvLink {
     private final Listener listener;
     private final AtomicBoolean open = new AtomicBoolean(true);
 
-    /** {@code refused} runs when the Roku stops accepting the control by apps. */
+    /** {@code refused} runs when the Roku stops accepting the control by apps. {@code front}: its {@link #activeApp}. */
     RokuLink(
         RokuHttp http,
         PairedTv tv,
@@ -68,7 +68,8 @@ final class RokuLink implements TvLink {
         int appMax,
         RokuText text,
         Runnable refused,
-        Listener listener
+        Listener listener,
+        String front
     ) {
         this.http = http;
         this.tv = tv;
@@ -77,7 +78,7 @@ final class RokuLink implements TvLink {
         this.text = text;
         this.refused = refused;
         this.listener = listener;
-        inFront(activeApp());
+        inFront(front);
     }
 
     @Override
@@ -92,10 +93,10 @@ final class RokuLink implements TvLink {
 
     // --- what the Roku says -------------------------------------------------------------------------
 
-    /** Without it the control works the same. */
-    private String activeApp() {
+    /** {@code null} when the Roku does not tell: without it the control works the same. */
+    static String activeApp(RokuHttp http, int appMax) {
         try {
-            List<TvApp> apps = apps("/query/active-app", "active-app");
+            List<TvApp> apps = apps(http, "/query/active-app", "active-app", appMax);
             return apps.isEmpty() ? null : apps.get(0).id();
         } catch (TvError e) {
             return null;
@@ -112,7 +113,7 @@ final class RokuLink implements TvLink {
     public List<TvApp> apps() throws TvError {
         requireOpen();
         try {
-            return apps("/query/apps", "apps");
+            return apps(http, "/query/apps", "apps", appMax);
         } catch (TvError e) {
             if (!TvError.FAILED.equals(e.code)) {
                 end(e);
@@ -121,7 +122,7 @@ final class RokuLink implements TvLink {
         }
     }
 
-    private List<TvApp> apps(String path, String root) throws TvError {
+    private static List<TvApp> apps(RokuHttp http, String path, String root, int appMax) throws TvError {
         RokuHttp.Answer answer = http.get(path);
         if (answer.status() == RokuHttp.FORBIDDEN) {
             throw new TvError(TvError.NOT_PAIRED);
@@ -158,7 +159,7 @@ final class RokuLink implements TvLink {
                 );
             }
         }
-        String front = inputs.isEmpty() ? null : activeApp();
+        String front = inputs.isEmpty() ? null : activeApp(http, appMax);
         String current = front == null ? null : front.substring(APP_PREFIX.length());
         return new TvInput.Listed(inputs, inputs.stream().anyMatch(input -> input.id().equals(current)) ? current : null);
     }

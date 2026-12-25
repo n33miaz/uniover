@@ -15,6 +15,9 @@ record TlsIdentity(PrivateKey key, X509Certificate certificate) {
     /** Where the identity is kept. The same one comes back in every run, until the app is removed. */
     interface Source {
         TlsIdentity get() throws GeneralSecurityException;
+
+        /** A handshake failed: whatever is kept in memory is read again by the next {@link #get}. */
+        default void reread() {}
     }
 
     /** Always presents this identity. */

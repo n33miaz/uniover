@@ -16,6 +16,9 @@ import java.net.UnknownHostException;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.function.Supplier;
 
 /** Roku by its External Control Protocol: short HTTP requests, without a pairing. The serial number says which one it is. */
@@ -119,6 +122,11 @@ public final class RokuFamily implements TvFamily {
         } catch (UnknownHostException e) {
             throw new TvError(TvError.FAILED);
         }
+        // Two questions at once: the first key does not wait for one answer after the other.
+        FutureTask<String> front = new FutureTask<>(() -> RokuLink.activeApp(http, limits.appMax));
+        Thread asking = new Thread(front, "tv-roku-app");
+        asking.setDaemon(true);
+        asking.start();
         RokuInfo info = RokuInfo.read(http);
         boolean another = info.serial() != null && !info.serial().equals(serial);
         if (info.blocked() && !another) {
@@ -129,7 +137,19 @@ public final class RokuFamily implements TvFamily {
         }
         explained.remove(tv.id());
         RokuText text = texts.computeIfAbsent(tv.id(), id -> new RokuText(limits.textIdleMs, System::currentTimeMillis));
-        return new RokuLink(http, tv, info.reachesVolume(), limits.appMax, text, () -> explain(tv), listener);
+        String app = told(front);
+        return new RokuLink(http, tv, info.reachesVolume(), limits.appMax, text, () -> explain(tv), listener, app);
+    }
+
+    private static String told(Future<String> front) throws TvError {
+        try {
+            return front.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TvError(TvError.UNREACHABLE);
+        } catch (ExecutionException e) {
+            return null;
+        }
     }
 
     @Override

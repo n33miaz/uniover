@@ -16,8 +16,23 @@ final class KeystoreIdentity implements TlsIdentity.Source {
     private static final String STORE = "AndroidKeyStore";
     private static final String ALIAS = "uniover.tv.android";
 
+    /** Read once: each reading asks the service of the keystore, and an opening would wait for three of them. */
+    private TlsIdentity identity;
+
+    @Override
+    public synchronized void reread() {
+        identity = null;
+    }
+
     @Override
     public synchronized TlsIdentity get() throws GeneralSecurityException {
+        if (identity == null) {
+            identity = read();
+        }
+        return identity;
+    }
+
+    private static TlsIdentity read() throws GeneralSecurityException {
         KeyStore store = KeyStore.getInstance(STORE);
         try {
             store.load(null);

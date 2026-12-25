@@ -34,9 +34,11 @@ final class PinnedTls {
             Dialer.closeQuietly(plain);
             throw new TvError(TvError.NOT_PAIRED);
         } catch (IOException e) {
+            identity.reread();
             Dialer.closeQuietly(plain);
             throw new TvError(refusedByPeer(e) ? CERTIFICATE_REFUSED : TvError.UNREACHABLE);
         } catch (GeneralSecurityException | RuntimeException e) {
+            identity.reread();
             Dialer.closeQuietly(plain);
             throw new TvError(TvError.FAILED);
         }

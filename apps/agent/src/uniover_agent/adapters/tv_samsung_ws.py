@@ -11,9 +11,14 @@ import time
 from typing import Any, Literal
 
 import websocket
+from samsungtvws import helper as samsung_helper
 
 from uniover_agent.adapters.tv_samsung_channel import SamsungAwaitingPermission, SamsungChannel
+from uniover_agent.adapters.tv_samsung_messages import PASSING_EVENTS_MAX
 
+# Antes de enviar só se lê o que a TV já mandou: esperar por notícia aqui atrasaria todo texto. O
+# mínimo que ainda é uma leitura com tempo (zero faria a biblioteca ler sem esperar o quadro).
+SAMSUNG_TEXT_LOOK_SECONDS = 0.001
 # Quanto se espera a TV dar sinal do campo quando não se sabe se o teclado dela está aberto.
 SAMSUNG_TEXT_ANSWER_SECONDS = 1.0
 # `closed`: o teclado da TV está fechado e nada foi enviado; `unconfirmed`: enviado sem sinal dela.
@@ -72,7 +77,7 @@ class _SamsungTvWs(SamsungChannel):
         if self.connection is None:
             raise ConnectionError("o canal da TV Samsung não está aberto")
         self._refused = False
-        self._listen(0.0)
+        self._take_notices(self.connection)
         if self._ime_open is False:
             return "closed"
         if not self._text_announced:
@@ -94,6 +99,18 @@ class _SamsungTvWs(SamsungChannel):
         if self._refused:
             return "refused"
         return self._outcome()
+
+    def _take_notices(self, connection: websocket.WebSocket) -> None:
+        """O que a TV já disse do teclado dela, sem esperar por mais."""
+        connection.settimeout(SAMSUNG_TEXT_LOOK_SECONDS)
+        try:
+            for _ in range(PASSING_EVENTS_MAX):
+                data = connection.recv()
+                self._note_event(samsung_helper.process_api_response(data))
+        except websocket.WebSocketTimeoutException:
+            pass
+        finally:
+            connection.settimeout(self.timeout)
 
     def _outcome(self) -> TextOutcome:
         if self._ime_open is None:
