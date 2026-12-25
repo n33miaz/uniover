@@ -21,7 +21,8 @@ export interface Guide {
   readonly shortcut?: string;
 }
 
-const ANDROID: Guide = {
+/** Also the last step of an invite (`core/auth/invite-ready.ts`): the file and the steps have this one source. */
+export const ANDROID_GUIDE = {
   name: 'Android',
   icon: 'M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM12 5.5h.01M10 18.5h4',
   download: { label: $localize`:@@install.page.android.action:Baixar o app`, ...app.android },
@@ -42,7 +43,7 @@ const ANDROID: Guide = {
   note: $localize`:@@install.page.android.note:É o aviso de sempre para apps de fora da loja.`,
   action: $localize`:@@install.page.android.shortcut-action:Criar um atalho`,
   shortcut: $localize`:@@install.page.android.shortcut:Prefere não baixar? Crie um atalho: no menu do navegador, escolha instalar ou adicionar à tela inicial.`,
-};
+} satisfies Guide;
 
 const IPHONE: Guide = {
   name: 'iPhone',
@@ -89,6 +90,6 @@ const MAC: Guide = {
 
 /** The two kinds of device the page keeps apart. */
 export const GROUPS: readonly { readonly label: string; readonly guides: readonly Guide[] }[] = [
-  { label: $localize`:@@install.page.phone:Celular`, guides: [ANDROID, IPHONE] },
+  { label: $localize`:@@install.page.phone:Celular`, guides: [ANDROID_GUIDE, IPHONE] },
   { label: $localize`:@@install.page.computer:Computador`, guides: [WINDOWS, MAC] },
 ];

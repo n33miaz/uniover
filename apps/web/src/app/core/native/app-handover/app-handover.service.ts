@@ -5,6 +5,7 @@ import {
   canHandOver,
   handoverIntent,
   isWaiting,
+  screenIntent,
 } from './app-handover.rules';
 
 /** One entry of `navigator.getInstalledRelatedApps()`. */
@@ -85,6 +86,16 @@ export class AppHandover {
     if (!intent) return;
     this.tried = true;
     this.navigate(intent);
+  }
+
+  /**
+   * A button that says it opens the app: the screen `path` there or, without the app, the screen `back` here, with the mark.
+   * It is a request of the person, so the wait and the choice of the browser do not hold it.
+   */
+  openScreen(path: string, back: string): void {
+    const origin = this.win?.location.origin;
+    const intent = this.supported && origin ? screenIntent(path, back, origin, this.config) : null;
+    if (intent) this.navigate(intent);
   }
 
   /** The page opened with the mark: there was no app to open. */

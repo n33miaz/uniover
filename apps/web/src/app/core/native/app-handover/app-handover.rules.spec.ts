@@ -4,6 +4,7 @@ import {
   canHandOver,
   handoverIntent,
   isWaiting,
+  screenIntent,
 } from './app-handover.rules';
 
 const ANDROID_CHROME =
@@ -111,6 +112,39 @@ describe('handoverIntent', () => {
     'refuses a query with %s',
     (name) => expect(intent(`${ORIGIN}/tv?painel=apps&${name}=abc`)).toBeNull(),
   );
+});
+
+describe('screenIntent', () => {
+  it('opens the screen in the app and comes back to another one, with the mark', () => {
+    const intent = screenIntent('/entrar', '/convite', ORIGIN)!;
+    expect(intent).toMatch(
+      /^intent:\/\/site\.example\/entrar#Intent;scheme=https;package=br\.uniover\.app;/,
+    );
+    expect(decodeURIComponent(/S\.browser_fallback_url=([^;]*);end$/.exec(intent)![1])).toBe(
+      `${ORIGIN}/convite?${APP_HANDOVER_DEFAULTS.mark}=1`,
+    );
+  });
+
+  // Only the name of a screen goes out: there is no place in the address for a secret or an e-mail.
+  it.each([
+    '/convite#segredo',
+    '/entrar?email=ana@exemplo.com',
+    '/entrar?x=1',
+    '//other.example/tv',
+    'https://other.example/tv',
+    '/entrar;end',
+    'entrar',
+    '',
+  ])('refuses %j on both sides', (path) => {
+    expect(screenIntent(path, '/convite', ORIGIN)).toBeNull();
+    expect(screenIntent('/entrar', path, ORIGIN)).toBeNull();
+  });
+
+  it('answers a long path at once', () => {
+    const started = performance.now();
+    expect(screenIntent(`/${'-'.repeat(28)}!`, '/convite', ORIGIN)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(100);
+  });
 });
 
 describe('isWaiting', () => {

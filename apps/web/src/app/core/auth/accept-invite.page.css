@@ -8,7 +8,7 @@ h1 {
   text-wrap: balance;
 }
 
-/* O que o convite libera (só quando o link traz a dica do módulo): uma linha curta entre o título e os campos. */
+/* O que o convite dá e o que vem depois: uma frase curta entre o título e os campos. */
 .lead {
   margin: calc(-1 * var(--space-3)) 0 var(--space-6);
   color: var(--a-ink2);
@@ -28,17 +28,23 @@ app-auth-field {
 }
 
 /*
- * Força da senha: quatro trechos que acendem de acordo com o nível, esticados pela largura toda do campo, e o nome
- * dele numa legenda pequena embaixo (nunca só a cor). A legenda não divide a linha com a barra.
+ * Ajuda da senha: o requisito e o nome da força numa linha só, sob a barra. Com o teclado aberto cada linha conta, e a barra,
+ * que só existe com algo digitado, não pode empurrar o botão de enviar para fora da tela.
  */
+.help {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* Quatro trechos que acendem de acordo com o nível, na largura toda do campo; o nome dele vai por extenso (nunca só a cor). */
 .strength {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
+  display: contents;
 }
 
 .segments {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-1);
@@ -68,19 +74,13 @@ app-auth-field {
 }
 
 .strength-text {
+  grid-area: 2 / 2;
   color: var(--a-ink2);
   font-size: var(--fs-small);
   font-weight: 600;
 }
 
 /* Requisitos: ícone diferente para cumprido e pendente, além da cor. */
-.rules {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: var(--space-3);
-}
-
 .rule {
   display: flex;
   align-items: center;
@@ -142,7 +142,9 @@ app-auth-field {
   margin-bottom: var(--space-4);
 }
 
+/* A margem é a que a moldura usa ao revelar um campo, mais o que o teclado cobre (`--kb-inset`, posto por ela). */
 .submit {
+  scroll-margin-bottom: calc(var(--space-6) + var(--kb-inset, 0px));
   min-height: 48px;
   font-size: var(--fs-body);
 }
@@ -186,15 +188,6 @@ app-auth-field {
 
   app-auth-field {
     margin-bottom: var(--space-3);
-  }
-
-  .strength,
-  .rules {
-    margin-top: var(--space-2);
-  }
-
-  .rules {
-    gap: var(--space-1);
   }
 
   .messages:not(:empty) {

@@ -3,10 +3,7 @@
     @case ('form') {
       <h1 i18n="@@auth.invite.title">Criar Conta</h1>
 
-      <!-- Só quando o link diz o módulo do convite: explica o acesso e por que a conta é necessária. -->
-      @if (lead(); as leadText) {
-        <p class="lead">{{ leadText }}</p>
-      }
+      <p class="lead">{{ lead() }}</p>
 
       <form (submit)="submit($event)" novalidate>
         <app-auth-field
@@ -38,37 +35,39 @@
           [invalid]="lengthRule() === 'invalid'"
           [describedBy]="'invite-password-rules'"
           [(value)]="password"
-          (valueChange)="scheduleAnnouncement()"
+          (valueChange)="passwordTyped()"
         >
-          <!-- A força é só um conselho (comprimento e variedade): quem barra o envio é o requisito abaixo. -->
-          <div class="strength" [attr.data-level]="check().level">
-            <span class="segments" aria-hidden="true">
-              <span></span><span></span><span></span><span></span>
-            </span>
+          <div class="help">
+            <!-- A força é só um conselho (comprimento e variedade), e só existe com o que avaliar: quem barra o envio é o requisito. -->
             @if (strengthLabel(); as label) {
-              <span class="strength-text" i18n="@@auth.invite.strength">Força: {{ label }}</span>
-            } @else {
-              <span class="strength-text" i18n="@@auth.invite.strength-idle">Força da senha</span>
+              <div class="strength" [attr.data-level]="check().level">
+                <span class="segments" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span>
+                </span>
+                <span class="strength-text" i18n="@@auth.invite.strength">Força: {{ label }}</span>
+              </div>
             }
-          </div>
 
-          <ul
-            id="invite-password-rules"
-            class="rules ui-plain"
-            aria-label="Requisitos da senha"
-            i18n-aria-label="@@auth.invite.rules-label"
-          >
-            <li class="rule" [attr.data-state]="lengthRule()">
-              <app-auth-glyph [name]="lengthRule() === 'met' ? 'check-circle' : 'circle'" />
-              <span i18n="@@auth.invite.rule-length">Ao menos {{ minLength }} caracteres</span>
-              <!-- O estado também em texto: quem não vê o ícone nem a cor ouve "cumprido" ou "pendente". -->
-              @if (lengthRule() === 'met') {
-                <span class="ui-visually-hidden" i18n="@@auth.invite.rule-met">: cumprido</span>
-              } @else {
-                <span class="ui-visually-hidden" i18n="@@auth.invite.rule-pending">: pendente</span>
-              }
-            </li>
-          </ul>
+            <ul
+              id="invite-password-rules"
+              class="rules ui-plain"
+              aria-label="Requisitos da senha"
+              i18n-aria-label="@@auth.invite.rules-label"
+            >
+              <li class="rule" [attr.data-state]="lengthRule()">
+                <app-auth-glyph [name]="lengthRule() === 'met' ? 'check-circle' : 'circle'" />
+                <span i18n="@@auth.invite.rule-length">Ao menos {{ minLength }} caracteres</span>
+                <!-- O estado também em texto: quem não vê o ícone nem a cor ouve "cumprido" ou "pendente". -->
+                @if (lengthRule() === 'met') {
+                  <span class="ui-visually-hidden" i18n="@@auth.invite.rule-met">: cumprido</span>
+                } @else {
+                  <span class="ui-visually-hidden" i18n="@@auth.invite.rule-pending"
+                    >: pendente</span
+                  >
+                }
+              </li>
+            </ul>
+          </div>
         </app-auth-field>
 
         <app-auth-field
@@ -85,7 +84,7 @@
           [invalid]="confirmationInvalid()"
           [describedBy]="confirmationStatus() ? 'invite-confirmation-status' : null"
           [(value)]="confirmation"
-          (valueChange)="scheduleAnnouncement()"
+          (valueChange)="passwordTyped()"
           (blurred)="confirmationTouched.set(true)"
         >
           @if (confirmationStatus(); as status) {
@@ -124,6 +123,7 @@
           (Caps Lock, "senhas diferentes"), a tela se deslocava entre apertar e soltar e o clique se perdia.
         -->
         <button
+          #sendButton
           type="submit"
           class="submit ui-btn primary block"
           (mousedown)="$event.preventDefault()"
@@ -156,6 +156,8 @@
         i18n-heading="@@auth.invite.missing.title"
         detail="Abra o link do convite que você recebeu."
         i18n-detail="@@auth.invite.missing.detail"
+        advice="Se não o encontrar, peça um novo a quem convidou você."
+        i18n-advice="@@auth.invite.missing.advice"
       >
         <a class="ui-btn secondary block" routerLink="/entrar" i18n="@@auth.invite.to-login"
           >Já tenho conta: entrar</a
@@ -172,6 +174,8 @@
         i18n-heading="@@auth.invite.incomplete.title"
         detail="O link parece cortado. Abra o link que você recebeu, do começo ao fim."
         i18n-detail="@@auth.invite.incomplete.detail"
+        advice="Se continuar assim, peça um novo a quem convidou você."
+        i18n-advice="@@auth.invite.incomplete.advice"
       >
         <a class="ui-btn secondary block" routerLink="/entrar" i18n="@@auth.invite.to-login"
           >Já tenho conta: entrar</a
@@ -196,19 +200,13 @@
     }
 
     @case ('welcome') {
-      <app-auth-state
-        [tone]="'ok'"
-        [icon]="'check-circle'"
-        [role]="'status'"
-        heading="Tudo pronto"
-        i18n-heading="@@auth.invite.welcome.title"
-        detail="Abrindo o UniOver…"
-        i18n-detail="@@auth.invite.welcome.detail"
-      >
-        <button type="button" class="ui-btn primary block" (click)="continueToApp()">
-          <span i18n="@@auth.invite.welcome.continue">Continuar</span>
-        </button>
-      </app-auth-state>
+      <app-invite-ready
+        [step]="step"
+        [path]="invited()?.path ?? null"
+        [leaving]="leaving()"
+        [withoutApp]="withoutApp"
+        (proceed)="continueToApp()"
+      />
     }
   }
 </app-auth-layout>

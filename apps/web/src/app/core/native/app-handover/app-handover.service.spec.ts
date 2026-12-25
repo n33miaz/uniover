@@ -76,6 +76,21 @@ describe('AppHandover', () => {
     expect(handover.ready()).toBe(false);
   });
 
+  it('opens a screen of the app from a button, even while the browser is left alone', () => {
+    const handover = setup();
+    handover.cameBack();
+    handover.stayInBrowser();
+    handover.openScreen('/entrar', '/convite');
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^intent:\/\/[^/]+\/entrar#Intent;.*convite%3Fsem-app%3D1;end$/),
+    );
+  });
+
+  it('opens no screen where the browser cannot open the app', () => {
+    setup({ topLevel: false }).openScreen('/entrar', '/convite');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('is not ready in another browser nor at another address', () => {
     expect(setup({ topLevel: false }).ready()).toBe(false);
     history.replaceState(null, '', '/tv/convite');
