@@ -122,6 +122,10 @@ How it is allowed:
   app or leaving the page ends the request. The remote session has to be open, which ties the permission to the paired TV.
 - **It has to last.** After the notice is accepted, a second connection proves that the TV kept the key. If the TV refuses
   the key later, the permission is dropped and nothing connects to the port until the person asks again.
+- **It does not end when it is not used.** Android 11 and newer drop a permission after 7 days without use. After the request
+  the app writes `adb_allowed_connection_time` as `0`, reads it back, and records it only when the TV answers `0`. A TV
+  accepted by an older version of the app gets it after the answer of its next command. A lost connection does not count as
+  an answer of the TV, and a failure here changes neither the permission nor the result of the command.
 - **The same TV.** The serial number read at the permission is compared on every connection, before any other command.
 - **Fixed commands only.** The page sends an app id or the name of a screen, never a command. An app has to be a valid
   package name of the list the TV gave.
@@ -352,6 +356,7 @@ Limits of the TV remote, in `TvLimits`. The page cannot change them:
 | ADB: connection, one command | 3 s, 5 s | `adbConnectMs`, `adbCommandMs` |
 | ADB: longest output of a command | 512 KB | `adbOutputMax` |
 | ADB: wait for the notice of the TV | 90 s | `adbAllowMs` |
+| ADB: tries on a TV that does not keep the permission for good, then one per interval | 3, 24 h | `LASTING_TRIES`, `LASTING_RETRY_MS` in `AdbTvs` |
 | Start of the remote service: whole wait, time between tries | 20 s, 1 s | `restartMs`, `restartProbeMs` |
 | Rest after each start that did not help; the last one repeats | 1, 2, 5, 10 min | `restartRestMs` |
 | Wait for the TV to tell its volume before ADB asks | 2 s | `volumeWaitMs` |
@@ -370,7 +375,8 @@ Changing the origin also means updating the three addresses in `android/app/src/
   family but ADB, on an emulator. The page the site saved for an opening without network was seen only in a browser with a
   simulated plugin. Still to see on a phone:
   - Android TV: the answer of a real TV to the handshake and to the ADB signature, which the emulator checks against the
-    protocol, and the PC and the phone paired at the same time;
+    protocol, and the PC and the phone paired at the same time, and the ADB permission that
+    stays after 7 days without use;
   - Samsung and Roku: how each model answers the pairing, the text, the apps and the volume;
   - all: that the identity of `accountHash` is the same on two phones and after the TV restarts;
   - all: the Android 17 permission, the search on real Wi-Fi, the key delay and, where there is `wake`, waking from standby.

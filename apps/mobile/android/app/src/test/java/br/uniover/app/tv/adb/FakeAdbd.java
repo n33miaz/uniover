@@ -46,6 +46,9 @@ public final class FakeAdbd implements AutoCloseable {
     public record Answer(boolean ok, String text) {}
 
     public static final String SERIAL_COMMAND = "getprop ro.serialno";
+    /** Turns off the end of a permission that is not used, and reads it back. */
+    public static final String KEEP_COMMAND = "settings put global adb_allowed_connection_time 0";
+    public static final String KEPT_COMMAND = "settings get global adb_allowed_connection_time";
     /** What the app adds to a command to learn how it ended. The lists of this class do not show it. */
     private static final String STATUS = "; echo uniover_exit=$?";
     private static final int CNXN = 0x4e584e43;
@@ -100,6 +103,8 @@ public final class FakeAdbd implements AutoCloseable {
     FakeAdbd(ServerSocket server) {
         this.server = server;
         answers.put(SERIAL_COMMAND, "TV000TEST01\r\n");
+        answers.put(KEEP_COMMAND, "");
+        answers.put(KEPT_COMMAND, "0\r\n");
         accepting = thread(() -> {
             while (true) {
                 Socket socket = server.accept();
@@ -125,9 +130,10 @@ public final class FakeAdbd implements AutoCloseable {
         return new AdbTvs(dialer, SoftwareKey::get, tvs, limits, clock, port());
     }
 
-    /** What ran, without the read of the serial. */
+    /** What ran, without the read of the serial and the setting that keeps the permission. */
     public List<String> ran() {
-        return commands.stream().filter(command -> !command.equals(SERIAL_COMMAND)).toList();
+        List<String> own = List.of(SERIAL_COMMAND, KEEP_COMMAND, KEPT_COMMAND);
+        return commands.stream().filter(command -> !own.contains(command)).toList();
     }
 
     private interface Risky {

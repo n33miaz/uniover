@@ -26,12 +26,23 @@ import java.util.function.LongSupplier;
  * The TV accepts this phone only after the person asks ({@link #ask}). The serial read at that moment stays with the TV: it
  * means that the permission was proved, and every connection compares it before any other command. A TV that refuses the key
  * loses it, and nothing connects again until the next request.
+ *
+ * Android 11 and newer drop a permission that is not used for 7 days. {@link #keepForGood} turns that off, after the request
+ * and, for a TV accepted before, after the answer of its next command.
  */
 public final class AdbTvs {
 
     /** The serial of the TV that accepted this phone, in {@link PairedTv#data}. */
     static final String SERIAL = "adbSerial";
+    /** Set when the TV keeps a permission that is not used. It leaves together with {@link #SERIAL}. */
+    static final String LASTING = "adbLasting";
+    /** How many times the TV answered that it does not, and when it last did. */
+    private static final String LASTING_REFUSALS = "adbLastingRefusals";
+    private static final String LASTING_REFUSED_AT = "adbLastingRefusedAt";
     private static final int PORT = 5555;
+    /** The limits of the agent: after these answers of a TV that does not take the setting, one try per interval. */
+    static final int LASTING_TRIES = 3;
+    static final long LASTING_RETRY_MS = 24 * 60 * 60 * 1_000L;
     /**
      * A TV lets the connection in as soon as the person accepts, and writes the key on its disk on its own. These are the
      * times the agent gives to a connection that is still settling.
@@ -39,6 +50,10 @@ public final class AdbTvs {
     private static final long KEPT_WAIT_MS = 3_000;
     private static final long KEPT_PROBE_MS = 500;
     private static final String READ_SERIAL = "getprop ro.serialno";
+    /** In milliseconds; zero means that the permission does not end (AOSP, {@code AdbDebuggingManager}). */
+    private static final String UNUSED_TIME = "adb_allowed_connection_time";
+    private static final String KEEP = "settings put global " + UNUSED_TIME + " 0";
+    private static final String READ_KEPT = "settings get global " + UNUSED_TIME;
     private static final String QUERY =
         "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.";
     private static final String REMOTE_SERVICE = "com.google.android.tv.remote.service";
@@ -140,11 +155,66 @@ public final class AdbTvs {
                 String mac = readMac(wire, tv);
                 question.refuseCancelled();
                 refuseWithout(session);
-                if (!tvs.change(tv.id(), now -> (mac == null ? now : now.withMac(mac)).with(SERIAL, serial))) {
+                if (!tvs.change(tv.id(), now -> accepted(mac == null ? now : now.withMac(mac), serial))) {
                     throw new TvError(TvError.UNKNOWN_TV);
                 }
+                keepForGood(wire, tv.id(), serial);
             }
         }
+    }
+
+    /** Another device does not inherit what was done to the last one. */
+    private static PairedTv accepted(PairedTv tv, String serial) {
+        return (serial.equals(tv.data().get(SERIAL)) ? tv : withoutPermission(tv)).with(SERIAL, serial);
+    }
+
+    private static PairedTv withoutPermission(PairedTv tv) {
+        return tv.without(SERIAL).without(LASTING).without(LASTING_REFUSALS).without(LASTING_REFUSED_AT);
+    }
+
+    /**
+     * Asks a TV whose serial was compared to keep the permission even when it is not used. Both commands share the time of
+     * one. No failure leaves here, and one of the connection is not an answer of the TV: the next command tries again.
+     */
+    private void keepForGood(AdbWire wire, String id, String serial) {
+        synchronized (turn) {
+            try {
+                PairedTv tv = tvs.get(id);
+                if (tv == null || !serial.equals(tv.data().get(SERIAL)) || !lastingPending(tv)) {
+                    return;
+                }
+                long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.adbCommandMs);
+                wire.shell(KEEP);
+                long left = TimeUnit.NANOSECONDS.toMillis(until - System.nanoTime());
+                List<String> kept = ToolText.lines(wire.shell(READ_KEPT, Math.max(left, 0)));
+                boolean lasting = !kept.isEmpty() && kept.get(0).equals("0");
+                tvs.change(id, now -> {
+                    if (!serial.equals(now.data().get(SERIAL))) {
+                        return now;
+                    }
+                    return lasting
+                        ? now.without(LASTING_REFUSALS).without(LASTING_REFUSED_AT).with(LASTING, "true")
+                        : now
+                            .with(LASTING_REFUSALS, String.valueOf(number(now, LASTING_REFUSALS) + 1))
+                            .with(LASTING_REFUSED_AT, String.valueOf(clock.getAsLong()));
+                });
+            } catch (TvError e) {
+                // What the person asked is done.
+            }
+        }
+    }
+
+    private boolean lastingPending(PairedTv tv) {
+        if (tv.data().containsKey(LASTING)) {
+            return false;
+        }
+        // The clock starts again with the phone: one that went back does not hold the next try.
+        long rested = clock.getAsLong() - number(tv, LASTING_REFUSED_AT);
+        return number(tv, LASTING_REFUSALS) < LASTING_TRIES || rested < 0 || rested >= LASTING_RETRY_MS;
+    }
+
+    private static long number(PairedTv tv, String key) {
+        return Long.parseLong(tv.data().getOrDefault(key, "0"));
     }
 
     private static void refuseWithout(BooleanSupplier session) throws TvError {
@@ -188,11 +258,14 @@ public final class AdbTvs {
             wire = connect(now, null);
         } catch (TvError e) {
             if (TvError.ADB_UNAUTHORIZED.equals(e.code)) {
-                tvs.change(tv.id(), known -> known.without(SERIAL));
+                tvs.change(tv.id(), AdbTvs::withoutPermission);
             }
             throw e;
         }
-        if (now.data().get(SERIAL).equals(AdbText.serial(wire.shell(READ_SERIAL)))) {
+        String serial = now.data().get(SERIAL);
+        if (serial.equals(AdbText.serial(wire.shell(READ_SERIAL)))) {
+            // At the end, so that the command of the person neither waits for it nor loses the connection by it.
+            wire.beforeClose(() -> keepForGood(wire, tv.id(), serial));
             return wire;
         }
         wire.close();
