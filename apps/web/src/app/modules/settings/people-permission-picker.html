@@ -146,6 +146,24 @@
           />
         </label>
       </li>
+      <li>
+        <label class="option">
+          <span class="option-text">
+            <span class="option-title">{{ optionText(pcFiles) }}</span>
+            <span class="option-sub" i18n="@@settings.people.option.pc-files-hint"
+              >Os arquivos do PC que a própria pessoa conectou. Cada aparelho é aprovado no
+              PC.</span
+            >
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            class="ui-switch"
+            [checked]="has(pcFiles)"
+            (change)="toggle(pcFiles, $event)"
+          />
+        </label>
+      </li>
     </ul>
   </fieldset>
 

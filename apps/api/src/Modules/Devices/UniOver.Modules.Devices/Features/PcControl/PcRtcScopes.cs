@@ -137,7 +137,7 @@ internal static class PcRtcRights
                 valid |= PcRtcScopes.Screen;
             }
 
-            // Os arquivos também: a permissão é só do administrador, e o módulo do PC nunca a traz.
+            // Os arquivos também: a permissão é própria, e o módulo do PC nunca a traz.
             if (scopes.HasFlag(PcRtcScopes.Files) && await grants.HasAsync(userId, AccessPermissions.PcFiles, cancellationToken))
             {
                 valid |= PcRtcScopes.Files;

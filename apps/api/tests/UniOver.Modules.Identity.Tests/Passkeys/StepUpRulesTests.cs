@@ -83,10 +83,10 @@ public sealed class StepUpRulesTests
     }
 
     [Fact]
-    public void GuestPasskeyActions_AreExactlyTheThreeOfTheRecord_AndNeverThePasswordOnes()
+    public void GuestPasskeyActions_AreExactlyTheFourOfTheRecord_AndNeverThePasswordOnes()
     {
         GuestPasskeyActions.All.Should().BeEquivalentTo(
-            [StepUpActions.PcUnlock, StepUpActions.PasskeyRemove, StepUpActions.QrLoginApprove]);
+            ["devices.pc-unlock", "devices.pc-files", "identity.passkey-remove", "identity.qr-login-approve"]);
         GuestPasskeyActions.All.Should().NotIntersectWith(GuestStepUpActions.All);
         GuestPasskeyActions.IsAllowed(null).Should().BeFalse();
         GuestPasskeyActions.IsAllowed("Devices.pc-unlock").Should().BeFalse();
@@ -94,6 +94,7 @@ public sealed class StepUpRulesTests
 
     [Theory]
     [InlineData("devices.pc-unlock", true)]
+    [InlineData("devices.pc-files", true)]
     [InlineData("identity.passkey-remove", true)]
     [InlineData("identity.qr-login-approve", true)]
     [InlineData("identity.guest-invite", false)]

@@ -8,6 +8,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Identity.Guests;
+using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Identity.Contracts;
@@ -43,6 +44,8 @@ public sealed class PcFilesTests(PostgresFixture postgres)
     private static readonly string[] PcWithoutFiles = ["module:pc", "pc:screen"];
 
     private static readonly string[] PcWithFiles = ["module:pc", "pc:files"];
+
+    private static readonly string[] OnlyPc = ["module:pc"];
 
     private static readonly string[] MixedScopes = ["pc", "files"];
 
@@ -103,14 +106,43 @@ public sealed class PcFilesTests(PostgresFixture postgres)
         SendAsync(app, HttpMethod.Get, "roots", token: token);
 
     /// <summary>A confirmação com a passkey, gravada direto como nos testes da energia do PC.</summary>
-    private static async Task ConfirmAsync(TransportApp app, string? accessToken = null)
+    private static async Task ConfirmAsync(TransportApp app, string? accessToken = null, string action = StepUpAction)
     {
         var token = new JsonWebTokenHandler().ReadJsonWebToken(accessToken ?? app.Login.AccessToken);
         await using var scope = app.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         db.StepUpConfirmations.Add(StepUpConfirmation.Create(
-            Guid.Parse(token.Subject), Guid.Parse(token.GetClaim("sid").Value), StepUpAction, app.App.Time.GetUtcNow(), TimeSpan.FromMinutes(5)));
+            Guid.Parse(token.Subject), Guid.Parse(token.GetClaim("sid").Value), action, app.App.Time.GetUtcNow(), TimeSpan.FromMinutes(5)));
         await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>Cadastra uma passkey na conta convidada e confirma com ela a troca de arquivos, pelas rotas de verdade.</summary>
+    private static async Task ConfirmWithPasskeyAsync(TransportApp app, GuestSession guest, VirtualAuthenticator authenticator)
+    {
+        using var begin = await app.App.SendAsync(
+            HttpMethod.Post, "/api/v1/identity/passkeys/registration/options", new { password = guest.Password }, guest.Login.AccessToken);
+        begin.StatusCode.Should().Be(HttpStatusCode.OK);
+        var opened = await DevicesApp.JsonAsync(begin);
+        using var done = await app.App.SendAsync(
+            HttpMethod.Post, "/api/v1/identity/passkeys/registration/complete",
+            new
+            {
+                challengeId = opened.GetProperty("challengeId").GetGuid(),
+                name = "Celular",
+                credential = authenticator.CreateAttestation(opened.GetProperty("options")),
+            },
+            guest.Login.AccessToken);
+        done.StatusCode.Should().Be(HttpStatusCode.Created);
+        await app.App.ConfirmStepUpAsync(guest.Login, authenticator, StepUpAction);
+    }
+
+    /// <summary>O administrador troca as permissões do convidado pela rota; a confirmação dele é gravada direto.</summary>
+    private static async Task SetPermissionsAsync(TransportApp app, GuestSession guest, string[] permissions)
+    {
+        await ConfirmAsync(app, action: StepUpActions.PermissionsChange);
+        using var put = await app.App.SendAsync(
+            HttpMethod.Put, $"/api/v1/identity/guests/{guest.UserId}/permissions", new { permissions }, app.Login.AccessToken);
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync(Ct));
     }
 
     /// <summary>O agente responde como o de verdade: os dados primeiro (se houver), depois o resultado.</summary>
@@ -151,7 +183,13 @@ public sealed class PcFilesTests(PostgresFixture postgres)
     private static async Task<JsonElement> OpenSessionAsync(TransportApp app, FakeAgent agent)
     {
         await ConfirmAsync(app);
-        var asking = RootsAsync(app);
+        return await ReadRootsAsync(app, agent);
+    }
+
+    /// <summary>Lê as raízes com a confirmação ou a sessão que já existe.</summary>
+    private static async Task<JsonElement> ReadRootsAsync(TransportApp app, FakeAgent agent, string? token = null)
+    {
+        var asking = RootsAsync(app, token);
         var command = await AnswerAsync(agent, "pc.files.roots.v1", RootsData());
         using var response = await Within(asking);
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
@@ -218,6 +256,79 @@ public sealed class PcFilesTests(PostgresFixture postgres)
 
         await NothingReachedAsync(app, agent, guest.Login.AccessToken);
         (await FilesTrailAsync(app)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AGuestWithTheGrant_ConfirmsWithThePasskey_AndGetsTheRootsAndTheFilesScope()
+    {
+        await using var app = await StartAsync();
+        var (guest, agentId, agent) = await GuestWithPcAsync(app, "Alice", PcWithFiles);
+        await using var _ = agent;
+        using var authenticator = new VirtualAuthenticator();
+        await ConfirmWithPasskeyAsync(app, guest, authenticator);
+
+        var command = await ReadRootsAsync(app, agent, guest.Login.AccessToken);
+        var parent = await OpenDirectAsync(app, agent, guest.Login.AccessToken);
+        var (answer, _) = await OpenFilesChannelAsync(app, agent, parent, guest.Login.AccessToken);
+
+        command.GetProperty("type").GetString().Should().Be("pc.files.roots.query.v1");
+        answer.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("files");
+        answer.GetProperty("agentId").GetGuid().Should().Be(agentId);
+        (await FilesTrailAsync(app)).Should().Equal("pc_files_session_opened");
+    }
+
+    [Fact]
+    public async Task TakingOnlyTheFilesAwayFromTheGuest_EndsTheSessionAndTheScope_AndKeepsTheControl()
+    {
+        await using var app = await StartAsync();
+        var (guest, _, agent) = await GuestWithPcAsync(app, "Bruno", PcWithFiles);
+        await using var _ = agent;
+        var token = guest.Login.AccessToken;
+        await ConfirmAsync(app, token);
+        await ReadRootsAsync(app, agent, token);
+        var parent = await OpenDirectAsync(app, agent, token);
+        var (answer, _) = await OpenFilesChannelAsync(app, agent, parent, token);
+
+        await SetPermissionsAsync(app, guest, OnlyPc);
+
+        var told = (await agent.ReceiveAsync())!.Value;
+        told.GetProperty("type").GetString().Should().Be("pc.rtc.close.v1");
+        told.GetProperty("body").GetProperty("sessionId").GetGuid().Should().Be(answer.GetProperty("sessionId").GetGuid());
+        told.GetProperty("body").GetProperty("reason").GetString().Should().Be("revoked");
+        using var refused = await RootsAsync(app, token);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // O controle do PC segue: a tecla chega ao agente, e o canal dele só fecha quando a pessoa pede.
+        await NothingReachedAsync(app, agent, token);
+        using var close = await app.App.SendAsync(HttpMethod.Post, $"/api/v1/pc/rtc/{parent}/close", bearer: token);
+        close.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await agent.ReceiveAsync())!.Value.GetProperty("body").GetProperty("reason").GetString().Should().Be("requested");
+
+        // A sessão acabou de verdade: com a permissão de volta e a confirmação antiga vencida, a passkey é pedida de novo.
+        app.App.Time.Advance(TimeSpan.FromMinutes(6));
+        await SetPermissionsAsync(app, guest, PcWithFiles);
+        using var again = await RootsAsync(app, token);
+        await ExpectProblemAsync(again, HttpStatusCode.Forbidden, "step-up-required");
+    }
+
+    [Fact]
+    public async Task ThePcOfAnotherPerson_IsStillA404_AfterTheGuestConfirms()
+    {
+        await using var app = await StartAsync();
+        await using var other = await ConnectAsync(app);
+        var (guest, _, own) = await GuestWithPcAsync(app, "Carla", PcWithFiles);
+        await using var _ = own;
+        using var authenticator = new VirtualAuthenticator();
+        await ConfirmWithPasskeyAsync(app, guest, authenticator);
+
+        foreach (var (method, path, body) in EveryRoute)
+        {
+            using var response = await SendAsync(app, method, path, body, guest.Login.AccessToken, $"?pcId={app.Agent.Id}");
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound, path);
+        }
+
+        await NothingReachedAsync(app, other);
+        await ReadRootsAsync(app, own, guest.Login.AccessToken);
     }
 
     [Fact]
@@ -765,9 +876,10 @@ public sealed class PcFilesTests(PostgresFixture postgres)
         return (await DevicesApp.JsonAsync(response)).GetProperty("sessionId").GetGuid();
     }
 
-    private static async Task<(JsonElement Answer, JsonElement Offer)> OpenFilesChannelAsync(TransportApp app, FakeAgent agent, Guid parent)
+    private static async Task<(JsonElement Answer, JsonElement Offer)> OpenFilesChannelAsync(
+        TransportApp app, FakeAgent agent, Guid parent, string? token = null)
     {
-        var posting = OfferAsync(app, new { sdp = FakeSdp, scopes = FilesScopes, parentSessionId = parent });
+        var posting = OfferAsync(app, new { sdp = FakeSdp, scopes = FilesScopes, parentSessionId = parent }, token);
         var offer = await AnswerOfferAsync(agent);
         using var response = await Within(posting);
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));

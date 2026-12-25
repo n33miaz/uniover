@@ -90,9 +90,10 @@ As contas convidadas passam a registrar passkey e a confirmar com ela. Não há 
 - **Rotas abertas** a administrador e a convidado **ativo**: registro (opções e conclusão), listar, renomear e remover
   passkey, e as duas de confirmação (`/step-up/options` e `/step-up/complete`).
 - **Ações que o convidado confirma com passkey**, numa lista fechada ao lado de `GuestStepUpActions`:
-  `devices.pc-unlock`, `identity.passkey-remove` e `identity.qr-login-approve`. A terceira é obrigatória: com uma
-  passkey na conta, aprovar a entrada por QR passa a pedir essa confirmação (`Features/QrLogin/DecideQrLogin.cs`), e
-  sem ela o convidado perderia o QR.
+  `devices.pc-unlock`, `devices.pc-files`, `identity.passkey-remove` e `identity.qr-login-approve`. A segunda abre a
+  troca de arquivos com o PC que a própria conta pareou e pede também a permissão `pc:files`. A última é obrigatória:
+  com uma passkey na conta, aprovar a entrada por QR passa a pedir essa confirmação
+  (`Features/QrLogin/DecideQrLogin.cs`), e sem ela o convidado perderia o QR.
 - **Recusa em dois pontos.** Para o convidado, `/step-up/options` e `/step-up/complete` recusam ação fora da lista, e a
   política continua exigindo administrador para as demais.
 - **Continuam fechadas:** `identity.guest-invite`, `identity.permissions-change`, `identity.system-settings-change`,

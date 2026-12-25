@@ -125,8 +125,10 @@ internal sealed class SetGuestPermissionsHandler(
                     new UserAccessChange(guestId, UserAccessChangeKind.ModuleRemoved, Module: grant.Permission));
             }
 
-            // Perder a permissão de controlar a TV ou de ver a tela do PC (sem perder o módulo) também fecha o escopo dela no canal direto.
-            foreach (var grant in removed.Where(g => g.Permission is AccessPermissions.TvControl or AccessPermissions.PcScreen))
+            // Perder a permissão de controlar a TV, de ver a tela do PC ou de trocar arquivos com ele (sem perder o módulo) também fecha
+            // o escopo dela no canal direto.
+            foreach (var grant in removed.Where(g =>
+                g.Permission is AccessPermissions.TvControl or AccessPermissions.PcScreen or AccessPermissions.PcFiles))
             {
                 await access.NotifyAsync(
                     new UserAccessChange(guestId, UserAccessChangeKind.PermissionRemoved, Permission: grant.Permission));
