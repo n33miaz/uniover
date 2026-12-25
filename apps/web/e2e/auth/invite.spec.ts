@@ -2,6 +2,7 @@ import { Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
 import { dropConnection, expectNoA11yViolations, failWith, gateScripts } from './entry-helpers';
 import { GUEST, IdentityMock, OWNER, mockIdentityApi } from './identity-mock';
+import { MAC, useDevice } from '../install/device';
 import { afterFrames, settle } from '../screens/screen-helpers';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -32,6 +33,9 @@ async function openForm(page: Page, link?: string) {
     page.getByRole('heading', { level: 1, name: 'Criar Conta', exact: true }),
   ).toBeVisible();
 }
+
+/** Um aparelho sem nada a dizer no "tudo pronto": ele segue sozinho (os outros: `e2e/install/invite-app.spec.ts`). */
+const leavesAlone = (page: Page) => useDevice(page, MAC);
 
 async function fill(page: Page, mail = GUEST.email, secret = STRONG, repeat = secret) {
   await email(page).fill(mail);
@@ -123,7 +127,8 @@ test.describe('convite: requisitos ao vivo', () => {
     page,
   }) => {
     await openForm(page);
-    await expect(page.getByText('Força da senha', { exact: true })).toBeVisible();
+    // Sem senha não há o que avaliar.
+    await expect(page.locator('.strength')).toHaveCount(0);
     for (const [typed, label] of [
       ['curta1', 'Força: Fraca'],
       ['abcdefghij', 'Força: Razoável'],
@@ -176,6 +181,7 @@ test.describe('convite: aceite', () => {
     page,
   }) => {
     // A tela seguinte (carregada sob demanda) fica retida: o "tudo pronto" permanece até o teste soltá-la.
+    await leavesAlone(page);
     const gate = await gateScripts(page);
     const invite = mock.seedInvite();
     await openForm(page, `/convite#${invite.token}`);
@@ -194,6 +200,7 @@ test.describe('convite: aceite', () => {
   });
 
   test('"Continuar" leva à Início sem esperar o tempo do "tudo pronto"', async ({ page }) => {
+    await leavesAlone(page);
     const gate = await gateScripts(page);
     await openForm(page);
     gate.hold();
@@ -264,6 +271,7 @@ test.describe('convite: aceite', () => {
   test('e-mail já em uso (409): o campo de e-mail volta com o foco e o aviso, e o convite continua valendo', async ({
     page,
   }) => {
+    await leavesAlone(page);
     await openForm(page);
     await fill(page, OWNER.email);
     await submit(page).click();
@@ -441,6 +449,7 @@ test.describe('convite: acessibilidade (axe, qualquer gravidade)', () => {
 
     test(`tudo pronto no tema ${scheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
+      await leavesAlone(page);
       const gate = await gateScripts(page);
       await openForm(page);
       gate.hold();

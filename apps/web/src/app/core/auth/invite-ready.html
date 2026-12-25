@@ -1,0 +1,81 @@
+<app-auth-state
+  [tone]="'ok'"
+  [icon]="'check-circle'"
+  [role]="'status'"
+  heading="Tudo pronto"
+  i18n-heading="@@auth.invite.welcome.title"
+  [detail]="detail()"
+  [advice]="advice()"
+>
+  @switch (step()) {
+    @case ('android') {
+      <a
+        class="ui-btn primary block"
+        [href]="guide.download.url"
+        [attr.download]="guide.download.file"
+        >{{ guide.download.label }}</a
+      >
+      <ol class="steps ui-plain" role="list">
+        @for (item of guide.steps; track item.text) {
+          <li>{{ item.text }}</li>
+        }
+      </ol>
+      @if (canOpenApp) {
+        <button type="button" class="ui-btn secondary block" (click)="openApp()">
+          <span i18n="@@auth.invite.ready.open-app">Abrir o app</span>
+        </button>
+      } @else {
+        <p i18n="@@auth.invite.ready.find-app">Depois, abra o UniOver na tela inicial.</p>
+      }
+      <p class="note" i18n="@@auth.invite.ready.same-email">No app, entre com o mesmo e-mail.</p>
+      <button type="button" class="ui-btn secondary block" (click)="proceed.emit()">
+        <span i18n="@@auth.invite.ready.use-browser">Usar no navegador</span>
+      </button>
+    }
+
+    @case ('android-in-app') {
+      <p i18n="@@auth.invite.ready.in-app">Para baixar o app, abra no navegador do aparelho:</p>
+      <p class="address">{{ installPage }}</p>
+      @if (canCopy) {
+        <button type="button" class="ui-btn primary block" (click)="copy()">
+          <span i18n="@@auth.invite.ready.copy">Copiar Endereço</span>
+        </button>
+      }
+      <p class="note copied" role="status">{{ copied() }}</p>
+      <p class="note" i18n="@@auth.invite.ready.same-email">No app, entre com o mesmo e-mail.</p>
+      <button
+        type="button"
+        class="ui-btn block"
+        [class.primary]="!canCopy"
+        [class.secondary]="canCopy"
+        (click)="proceed.emit()"
+      >
+        <span i18n="@@auth.invite.ready.stay">Continuar aqui</span>
+      </button>
+    }
+
+    @default {
+      @if (step() === 'apple') {
+        <p i18n="@@auth.invite.ready.computer">
+          No computador, abra <strong class="address">{{ site }}</strong> e entre com este mesmo
+          e-mail.
+        </p>
+        <p i18n="@@auth.invite.ready.connect">
+          Para controlar o computador daqui, abra nele
+          <strong class="address">{{ connectPage }}</strong>
+        </p>
+      }
+      <button type="button" class="ui-btn primary block" (click)="proceed.emit()">
+        <span i18n="@@auth.invite.welcome.continue">Continuar</span>
+      </button>
+      @if (step() === 'windows') {
+        <p class="note" i18n="@@auth.invite.ready.this-computer">
+          Quer controlar este computador pelo celular?
+        </p>
+        <a class="ui-btn secondary block" routerLink="/conectar">
+          <span i18n="@@auth.invite.ready.connect-this">Conectar Este Computador</span>
+        </a>
+      }
+    }
+  }
+</app-auth-state>

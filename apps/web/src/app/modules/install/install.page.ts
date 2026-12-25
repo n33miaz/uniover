@@ -6,11 +6,11 @@ import { BRAND_MARK } from '../../core/brand/brand-mark';
 import { readNativeShell } from '../../core/native/native-shell';
 import { ShellBuild } from '../../core/native/shell-update/shell-build';
 import { isAndroid, isIos, isStandalone } from '../../core/pwa/install-env';
+import { GROUPS, System } from '../../core/pwa/install-guides';
 import { INSTALL_ENV, InstallHintService } from '../../core/pwa/install-hint.service';
 import { InstallPromptCapture } from '../../core/pwa/install-prompt-capture';
 import { SessionState } from '../../core/session/session-state';
 import { PageTopBar } from '../../shared/ui/page-top-bar';
-import { GROUPS, System } from './install-guides';
 
 /**
  * Public page `/instalar`: how to get the app, phones apart from computers. The group and the system in use come first and

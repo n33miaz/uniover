@@ -1,5 +1,5 @@
 import { InjectionToken } from '@angular/core';
-import { isAndroid } from '../../pwa/install-env';
+import { ANDROID_WEB_VIEW, isAndroid } from '../../pwa/install-env';
 import { readNativeShell } from '../native-shell';
 
 /** What the hand over to the installed app uses; each value is a parameter with a default. */
@@ -34,9 +34,8 @@ export interface HandoverEnv {
   readonly automated: boolean;
 }
 
-/** Chromium and the browsers made from it; the web view of another app (`; wv)`) does not open `intent:` addresses. */
+/** Chromium and the browsers made from it; the web view of another app does not open `intent:` addresses. */
 const CHROMIUM = /\bChrome\/\d/;
-const WEB_VIEW = /;\s*wv\)/;
 
 /** A Chromium browser on Android, in a page of its own, outside the app. */
 export function canHandOver(env: HandoverEnv): boolean {
@@ -45,7 +44,7 @@ export function canHandOver(env: HandoverEnv): boolean {
     !env.automated &&
     isAndroid(env) &&
     CHROMIUM.test(env.userAgent) &&
-    !WEB_VIEW.test(env.userAgent) &&
+    !ANDROID_WEB_VIEW.test(env.userAgent) &&
     readNativeShell(env.userAgent) === null
   );
 }
@@ -69,11 +68,31 @@ export function handoverIntent(
   url.hash = '';
   // Only touched when it is there: writing the parameters encodes the whole query again.
   if (url.searchParams.has(config.mark)) url.searchParams.delete(config.mark);
-  const target = `${url.host}${url.pathname}${url.search}`;
-  url.searchParams.set(config.mark, '1');
+  return intentTo(url, new URL(url), config);
+}
+
+/** A screen of the site by its path alone: letters, bars and hyphens, with no room for a query, a fragment or a secret. */
+const SCREEN = /^\/(?:[a-z-]+\/)*[a-z-]*$/;
+
+/**
+ * The `intent:` address of a button that opens the screen `path` in the app. Without the app the browser goes to the screen
+ * `back`, with the mark. `null` when either is more than the path of a screen.
+ */
+export function screenIntent(
+  path: string,
+  back: string,
+  origin: string,
+  config: AppHandoverConfig = APP_HANDOVER_DEFAULTS,
+): string | null {
+  if (!SCREEN.test(path) || !SCREEN.test(back)) return null;
+  return intentTo(new URL(path, origin), new URL(back, origin), config);
+}
+
+function intentTo(target: URL, back: URL, config: AppHandoverConfig): string {
+  back.searchParams.set(config.mark, '1');
   return (
-    `intent://${target}#Intent;scheme=https;package=${config.package};` +
-    `S.browser_fallback_url=${encodeURIComponent(url.href)};end`
+    `intent://${target.host}${target.pathname}${target.search}#Intent;scheme=https;package=${config.package};` +
+    `S.browser_fallback_url=${encodeURIComponent(back.href)};end`
   );
 }
 

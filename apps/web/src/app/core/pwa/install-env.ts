@@ -32,17 +32,29 @@ import { readNativeShell } from '../native/native-shell';
 export interface InstallEnvInput {
   readonly userAgent: string;
   readonly platform?: string;
+  /** `navigator.userAgentData.platform`: only Chromium has it. */
+  readonly uaPlatform?: string;
   readonly maxTouchPoints?: number;
   /** `navigator.standalone`: só o iOS o tem. */
   readonly standalone?: boolean;
   readonly matchMedia?: (query: string) => { readonly matches: boolean };
 }
 
+/** What `confirmedDevice` answers: `unknown` is every device that its own browser does not tell for certain. */
+export type ConfirmedDevice = 'android' | 'apple' | 'computer' | 'unknown';
+
 export type IosBrowser = 'safari' | 'chrome-ios' | 'firefox-ios' | 'edge-ios' | 'in-app' | 'other';
 
 /** Apps com navegador embutido que mandam o token `Safari/` (o do Google, por exemplo) ou que valem conferir à parte. */
 const IN_APP_TOKENS =
   /\b(FBAN|FBAV|FB_IAB)\b|\bInstagram\b|\bLine\/|\bTwitter\b|\bSnapchat\b|\bLinkedInApp\b|\bGSA\/|\bMicroMessenger\b|\bReddit\//i;
+
+/** The web view of another Android app says so (`; wv)`), whatever the app is. */
+export const ANDROID_WEB_VIEW = /;\s*wv\)/;
+
+/** Televisions, the devices plugged into them and game consoles: many also say Android, Linux or Windows. */
+const NOT_A_PHONE_NOR_A_COMPUTER =
+  /\b(Android ?TV|Google ?TV|Smart-?TV|BRAVIA|Chromecast|CrKey|MiTV|MIBOX\w*|AFT\w+|Tizen|Web0S|WebOS|NetCast|HbbTV|PlayStation|Xbox|Nintendo|OculusBrowser)\b/i;
 
 export function isIos(env: InstallEnvInput): boolean {
   if (/\b(iPhone|iPod|iPad)\b/.test(env.userAgent)) return true;
@@ -58,6 +70,82 @@ export function isAndroid(env: InstallEnvInput): boolean {
 /** Celular ou tablet: onde faz sentido oferecer o atalho sem o dono ter pedido. */
 export function isMobileDevice(env: InstallEnvInput): boolean {
   return isIos(env) || isAndroid(env);
+}
+
+export function isWindows(env: InstallEnvInput): boolean {
+  return /\bWindows NT\b/.test(env.userAgent);
+}
+
+/** One system: how the user agent names it, and what the other two sources say when they agree with it. */
+interface SystemSigns {
+  readonly device: Exclude<ConfirmedDevice, 'unknown'>;
+  readonly named: RegExp;
+  readonly platform: RegExp;
+  readonly uaPlatform: RegExp;
+  readonly touch: (points: number | undefined) => boolean;
+}
+
+const SYSTEMS: readonly SystemSigns[] = [
+  {
+    device: 'android',
+    named: /\bAndroid\b/i,
+    platform: /^(Linux|Android)/,
+    uaPlatform: /^Android$/,
+    touch: (points = 0) => points > 0,
+  },
+  {
+    device: 'apple',
+    named: /\b(iPhone|iPad|iPod)\b/,
+    platform: /^(iP|Mac)/,
+    uaPlatform: /^iOS$/,
+    touch: (points) => points !== 0,
+  },
+  {
+    device: 'computer',
+    named: /\bWindows\b/,
+    platform: /^Win/,
+    uaPlatform: /^Windows$/,
+    touch: () => true,
+  },
+  {
+    // With a touch screen it is an iPad, which has no `userAgentData`: see `confirmedDevice`.
+    device: 'computer',
+    named: /\bMacintosh\b/,
+    platform: /^Mac/,
+    uaPlatform: /^macOS$/,
+    touch: (points = 0) => points <= 1,
+  },
+  {
+    device: 'computer',
+    named: /\bCrOS\b/,
+    platform: /^Linux/,
+    uaPlatform: /^(Chrome|Chromium) ?OS$/,
+    touch: () => true,
+  },
+  {
+    // "Site para computador" on an Android phone says exactly this: only the touch screen gives it away.
+    device: 'computer',
+    named: /\bX11\b(?!.*\bCrOS\b)/,
+    platform: /^Linux/,
+    uaPlatform: /^Linux$/,
+    touch: (points = 0) => points === 0,
+  },
+];
+
+/**
+ * The device, only when everything the browser tells agrees: the user agent names one system, and `userAgentData`,
+ * `navigator.platform` and the touch screen do not deny it. Anything else is `unknown`, for whoever must not guess: a
+ * television, a browser that pretends to be another system, "site para computador" on a phone.
+ */
+export function confirmedDevice(env: InstallEnvInput): ConfirmedDevice {
+  if (NOT_A_PHONE_NOR_A_COMPUTER.test(env.userAgent)) return 'unknown';
+  const named = SYSTEMS.filter((system) => system.named.test(env.userAgent));
+  if (named.length !== 1) return 'unknown';
+  const [system] = named;
+  if (env.platform && !system.platform.test(env.platform)) return 'unknown';
+  if (env.uaPlatform !== undefined && !system.uaPlatform.test(env.uaPlatform)) return 'unknown';
+  if (system.touch(env.maxTouchPoints)) return system.device;
+  return isIos(env) && env.uaPlatform === undefined ? 'apple' : 'unknown';
 }
 
 /** O app já abriu a partir da tela de início (ou como app instalado): não há o que oferecer. */
@@ -89,13 +177,24 @@ export function iosBrowser(env: InstallEnvInput): IosBrowser {
   return /\bVersion\/\d/.test(ua) ? 'safari' : 'other';
 }
 
+/** The page is open inside another app (a message or social one), which often blocks downloads. */
+export function isInAppBrowser(env: InstallEnvInput): boolean {
+  if (readNativeShell(env.userAgent) !== null) return false;
+  if (isIos(env)) return iosBrowser(env) === 'in-app';
+  return IN_APP_TOKENS.test(env.userAgent) || ANDROID_WEB_VIEW.test(env.userAgent);
+}
+
 /** Lê o ambiente real. Sem `window` (servidor, teste sem DOM) devolve um ambiente vazio: nada a oferecer. */
 export function readInstallEnv(win: Window | null | undefined): InstallEnvInput {
   if (!win) return { userAgent: '' };
-  const nav = win.navigator as Navigator & { standalone?: boolean };
+  const nav = win.navigator as Navigator & {
+    standalone?: boolean;
+    userAgentData?: { readonly platform?: string };
+  };
   return {
     userAgent: nav.userAgent ?? '',
     platform: nav.platform,
+    uaPlatform: nav.userAgentData?.platform,
     maxTouchPoints: nav.maxTouchPoints,
     standalone: nav.standalone,
     matchMedia: typeof win.matchMedia === 'function' ? (query) => win.matchMedia(query) : undefined,
