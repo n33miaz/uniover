@@ -260,7 +260,7 @@ public sealed class UniOverMenu : ContextMenuStrip {
     public Bitmap Compose(bool withPanel, bool withShadow) {
         Rectangle all = new Rectangle(0, 0, Width, Height);
         Bitmap picture = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
-        DrawToBitmap(picture, all);
+        if (withPanel) DrawToBitmap(picture, all);
         BitmapData data = picture.LockBits(all, ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
         int[] px = new int[Width * Height];
         Marshal.Copy(data.Scan0, px, 0, px.Length);
@@ -282,6 +282,20 @@ public sealed class UniOverMenu : ContextMenuStrip {
         picture.UnlockBits(data);
         return picture;
     }
+    // The shadow changes only with the size and the scale. The menu owns it: callers do not dispose it.
+    private Bitmap shadow;
+    private float shadowScale;
+    public Bitmap Shadow() {
+        if (shadow == null || shadow.Width != Width || shadow.Height != Height || shadowScale != Look.Scale) {
+            ForgetShadow();
+            shadow = Compose(false, true);
+            shadowScale = Look.Scale;
+        }
+        return shadow;
+    }
+    private void ForgetShadow() {
+        if (shadow != null) { shadow.Dispose(); shadow = null; }
+    }
     private static bool Show(IntPtr window, Bitmap picture) {
         IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen);
         IntPtr bits = picture.GetHbitmap(Color.FromArgb(0)), before = SelectObject(memory, bits);
@@ -299,8 +313,8 @@ public sealed class UniOverMenu : ContextMenuStrip {
         queued = false;
         if (!Visible) return;
         if (shade == null) shade = new Shade();
-        using (Bitmap panel = Compose(true, false)) using (Bitmap shadow = Compose(false, true)) {
-            Presented = Show(Handle, panel) & Show(shade.Handle, shadow);
+        using (Bitmap panel = Compose(true, false)) {
+            Presented = Show(Handle, panel) & Show(shade.Handle, Shadow());
         }
         FollowShade();
     }
@@ -316,6 +330,7 @@ public sealed class UniOverMenu : ContextMenuStrip {
     }
     protected override void Dispose(bool disposing) {
         if (shade != null) { shade.DestroyHandle(); shade = null; }
+        if (disposing) ForgetShadow();
         base.Dispose(disposing);
     }
     protected override void OnInvalidated(InvalidateEventArgs e) {
