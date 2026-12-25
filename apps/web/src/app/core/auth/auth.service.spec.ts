@@ -72,7 +72,9 @@ describe('AuthService', () => {
   let marked = false;
   const marker = {
     isSet: () => marked,
+    isPending: () => marked,
     set: () => void (marked = true),
+    settle: () => void (marked = false),
     clear: () => void (marked = false),
   };
 
