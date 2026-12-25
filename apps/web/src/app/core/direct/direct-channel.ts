@@ -28,12 +28,19 @@ import {
   type DirectTvTarget,
 } from './direct-messages';
 import { DirectPointerStream } from './direct-pointer';
+import { DirectScreenSign } from './direct-screen-sign';
 import { DirectSignaling, PC_RTC_FACTORY, gatherDirectIce } from './direct-signaling';
 import { DirectUsage } from './direct-usage';
 import { PcChoice } from './pc-choice';
 import { PcReturn } from './pc-return';
 
-export { CLOCK_TIMEOUT_MS, PING_MS, STALL_CONFIRMATIONS, STALL_MS } from './direct-channel-clock';
+export {
+  CLOCK_TIMEOUT_MS,
+  PING_MS,
+  STALL_CONFIRMATIONS,
+  STALL_LIMIT_MS,
+  STALL_MS,
+} from './direct-channel-clock';
 export { DirectNotSent, directOpenCauseOf, offerRefusalOf } from './direct-failure';
 export type { DirectOfferRefusal, DirectOpenCause, DirectOpenStage } from './direct-failure';
 export { BYE_FLUSH_MS, OPEN_TIMEOUT_MS } from './direct-link';
@@ -139,6 +146,7 @@ export class DirectChannel {
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly usage = inject(DirectUsage);
   private readonly telemetry = inject(ClientTelemetry);
+  private readonly screenSign = inject(DirectScreenSign);
 
   /** Quem quer o canal aberto agora (a tela do PC, a da TV): ele só fecha de vez quando não sobra ninguém. */
   private readonly owners = new Set<DirectOwner>();
@@ -345,7 +353,9 @@ export class DirectChannel {
       target?.usable !== true ||
       !target.live ||
       // O canal é da TV que ele pediu: trocar de TV o refaz, e até lá a nuvem leva.
-      this.link?.tvId !== target.tvId
+      this.link?.tvId !== target.tvId ||
+      // A channel kept for the image may be silent: the TV does not wait for it.
+      this.clock.silent()
     ) {
       return false;
     }
@@ -938,6 +948,7 @@ export class DirectChannel {
 
   private onInput(link: Link, data: unknown): void {
     if (this.link !== link && this.standby !== link) return;
+    if (this.link === link) this.clock.alive();
     const message = parse(data);
     if (message?.['k'] === 'ready') {
       link.life = typeof message['life'] === 'number' ? message['life'] : 0;
@@ -1007,6 +1018,7 @@ export class DirectChannel {
     const milliseconds = this.clock.answered(message['n']);
     if (milliseconds === null) return;
     this.rtt.set(milliseconds);
+    this.screenSign.rttMs = milliseconds;
     const sessionId = this.pcSessionId();
     if (sessionId !== null) this.pointerSamples.next({ sessionId, milliseconds });
   }
@@ -1014,7 +1026,11 @@ export class DirectChannel {
   private ping(): void {
     const link = this.link;
     if (!link || !this.open() || this.linkEnded) return;
-    if (this.clock.stalled()) {
+    // Only the PC scope waits for the image: the TV keys fall back to the cloud as fast as ever.
+    const imageAt = this.grantedScopes().includes('tv')
+      ? 0
+      : this.screenSign.lastHeard(link.sessionId);
+    if (this.clock.stalled(imageAt)) {
       if (this.standby !== null) this.endLink();
       else this.teardown('stalled', { unexpected: true });
       return;
@@ -1064,6 +1080,7 @@ export class DirectChannel {
     this.open.set(false);
     this.grantedScopes.set([]);
     this.rtt.set(null);
+    this.screenSign.rttMs = null;
     this.channelTypes = new Set();
     this.stopServing();
     // A abertura encerrada pelo `bye` `revoked` do agente ou pela conexão que caiu deste lado não passa pelo `catch` do

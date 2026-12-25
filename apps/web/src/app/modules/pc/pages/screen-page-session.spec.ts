@@ -1,3 +1,4 @@
+import { TestBed } from '@angular/core/testing';
 import { computed, signal } from '@angular/core';
 import {
   RENEW_MS,
@@ -5,6 +6,7 @@ import {
   ScreenConnectionState,
   type ScreenLink,
 } from '../data/screen-connection-state';
+import { DirectScreenSign } from '../../../core/direct/direct-screen-sign';
 import { ScreenPageSession, type ScreenSessionSources } from './screen-page-session';
 
 class FakeChannel extends EventTarget {
@@ -62,14 +64,19 @@ function setup() {
     accepted: vi.fn<ScreenSessionSources['accepted']>(),
     stopped: vi.fn<ScreenSessionSources['stopped']>(),
   };
-  const session = new ScreenPageSession({
-    state,
-    signaling: signaling as unknown as ScreenSessionSources['signaling'],
-    current: computed(() => state.monitors().find((item) => item.id === state.monitorId()) ?? null),
-    visible,
-    active: () => true,
-    ...page,
-  });
+  const session = TestBed.runInInjectionContext(
+    () =>
+      new ScreenPageSession({
+        state,
+        signaling: signaling as unknown as ScreenSessionSources['signaling'],
+        current: computed(
+          () => state.monitors().find((item) => item.id === state.monitorId()) ?? null,
+        ),
+        visible,
+        active: () => true,
+        ...page,
+      }),
+  );
   const open = (monitorId: number | null = null) =>
     session.open(() => peer as unknown as RTCPeerConnection, 'parent-1', monitorId);
   const link = (): ScreenLink => state.link!;
@@ -79,6 +86,16 @@ function setup() {
 }
 
 describe('ScreenPageSession', () => {
+  it('tells the direct channel about every piece of the image', async () => {
+    const { open, peer } = setup();
+    await open(3);
+    const sign = TestBed.inject(DirectScreenSign);
+    expect(sign.lastHeard('parent-1')).toBe(0);
+    peer.channel.dispatchEvent(new MessageEvent('message', { data: new ArrayBuffer(8) }));
+    expect(sign.lastHeard('parent-1')).toBeGreaterThan(0);
+    expect(sign.lastHeard('parent-2')).toBe(0);
+  });
+
   beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
   afterEach(() => vi.useRealTimers());
 

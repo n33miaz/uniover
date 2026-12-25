@@ -1,4 +1,6 @@
+import { inject } from '@angular/core';
 import { type DirectSignaling, gatherDirectIce } from '../../../core/direct/direct-channel';
+import { DirectScreenSign } from '../../../core/direct/direct-screen-sign';
 import type { TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import {
   MAX_WIDTH,
@@ -54,6 +56,9 @@ export interface ScreenSessionSources {
  * When to open, and what a drop means for the page, stay with the page.
  */
 export class ScreenPageSession {
+  /** Built in a field of the page, so the injection context is there. */
+  private readonly sign = inject(DirectScreenSign);
+
   constructor(private readonly sources: ScreenSessionSources) {}
 
   async open(
@@ -98,6 +103,7 @@ export class ScreenPageSession {
             return { monitor: monitor.id, width };
           },
           onTimeout: () => this.sources.lost(active, 'frame-timeout'),
+          rttMs: () => this.sign.rttMs,
         }),
         parentSessionId,
         sessionId: null,
@@ -221,6 +227,8 @@ export class ScreenPageSession {
     link.channel.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
       if (state.standby === link) this.promote(link);
       if (state.link !== link) return;
+      // Every piece counts, not only a whole frame: a large one takes seconds on a slow path.
+      this.sign.heard(link.parentSessionId);
       try {
         this.receive(link, data);
       } catch {

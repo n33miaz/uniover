@@ -2,6 +2,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  SCREEN_HIGH_RTT_MS,
+  SCREEN_NORMAL_RTT_MS,
   ScreenFrameLoop,
   ScreenViewerFrameAssembler,
   parseViewerMessage,
@@ -91,9 +93,7 @@ describe('parseViewerMessage', () => {
       '{"id":1,"width":1920,"height":1080,"primary":true,"x":0,"left":100001}',
       '{"id":1,"width":1920,"height":1080,"primary":true,"y":0,"top":1.5}',
     ]) {
-      expect(() =>
-        parseViewerMessage(`{"k":"s.mon","monitors":[${monitor}]}`),
-      ).toThrow();
+      expect(() => parseViewerMessage(`{"k":"s.mon","monitors":[${monitor}]}`)).toThrow();
     }
   });
 
@@ -168,13 +168,8 @@ describe('parseViewerMessage', () => {
     'rejects left or top of invalid type even when x and y are present: %s',
     (bad) => {
       const base = '"id":1,"width":10,"height":10,"primary":true';
-      for (const monitor of [
-        `{${base},"x":0,"left":${bad}}`,
-        `{${base},"y":0,"top":${bad}}`,
-      ]) {
-        expect(() =>
-          parseViewerMessage(`{"k":"s.mon","monitors":[${monitor}]}`),
-        ).toThrow();
+      for (const monitor of [`{${base},"x":0,"left":${bad}}`, `{${base},"y":0,"top":${bad}}`]) {
+        expect(() => parseViewerMessage(`{"k":"s.mon","monitors":[${monitor}]}`)).toThrow();
       }
     },
   );
@@ -501,5 +496,41 @@ describe('ScreenFrameLoop', () => {
     expect(sent).toHaveLength(1);
     expect(timeouts).toBe(0);
     expect(loop.active).toBe(false);
+  });
+});
+
+describe('ScreenFrameLoop on a slow path', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('slows down while the round trip is high and comes back only when it is low', () => {
+    let rtt: number | null = SCREEN_HIGH_RTT_MS;
+    const send = vi.fn();
+    const loop = new ScreenFrameLoop({
+      send,
+      view: () => ({ monitor: 1, width: 1280 }),
+      onTimeout: vi.fn(),
+      fps: 5,
+      slowMs: 1_000,
+      rttMs: () => rtt,
+    });
+    /** Answers the request in flight; returns whether the next one left at the normal pace. */
+    const soon = () => {
+      const before = send.mock.calls.length;
+      loop.answered();
+      vi.advanceTimersByTime(200);
+      const left = send.mock.calls.length > before;
+      vi.advanceTimersByTime(800);
+      return left;
+    };
+    loop.start();
+    expect(soon()).toBe(false);
+    rtt = SCREEN_NORMAL_RTT_MS + 1;
+    expect(soon()).toBe(false);
+    rtt = SCREEN_NORMAL_RTT_MS;
+    expect(soon()).toBe(true);
+    rtt = SCREEN_HIGH_RTT_MS - 1;
+    expect(soon()).toBe(true);
+    loop.stop();
   });
 });

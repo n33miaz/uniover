@@ -10,6 +10,11 @@ export const PING_MS = 1_000;
 export const STALL_MS = 4_500;
 /** Quantas verificações seguidas do sinal de vida acima de {@link STALL_MS} dão o canal por parado. */
 export const STALL_CONFIRMATIONS = 2;
+/**
+ * The longest the channel itself may stay silent while the image under it still arrives: a full image link delays the answers
+ * of a channel that is alive, but a dead one must still be noticed.
+ */
+export const STALL_LIMIT_MS = 15_000;
 /** Prazo para o agente firmar a escala de relógio (dois sinais de vida): sem ela, nenhum comando é aceito. */
 export const CLOCK_TIMEOUT_MS = 4_000;
 /** Between two pings of the opening when the agent answers nothing (each may be lost: the channel does not send again). */
@@ -119,6 +124,17 @@ export class DirectClock {
     this.sentAt.clear();
   }
 
+  /** Something else arrived on the channel in use: it is alive. */
+  alive(): void {
+    this.lastPong = Date.now();
+    this.stallStrikes = 0;
+  }
+
+  /** The channel itself has been silent past {@link STALL_MS}. */
+  silent(): boolean {
+    return Date.now() - this.lastPong > STALL_MS;
+  }
+
   /** Uma resposta do canal em uso: devolve o RTT (ms), ou `null` se o sinal de vida dela já não é lembrado. */
   answered(n: number): number | null {
     this.lastPong = Date.now();
@@ -131,8 +147,11 @@ export class DirectClock {
   }
 
   /** Confere o silêncio uma vez por sinal de vida: `true` quando o canal deve ser dado por parado. */
-  stalled(): boolean {
-    if (Date.now() - this.lastPong <= STALL_MS) {
+  stalled(imageAt = 0): boolean {
+    const now = Date.now();
+    // The image still arriving excuses late answers, up to STALL_LIMIT_MS of silence of the channel itself.
+    const excused = now - imageAt <= STALL_MS && now - this.lastPong <= STALL_LIMIT_MS;
+    if (!this.silent() || excused) {
       this.stallStrikes = 0;
       return false;
     }

@@ -12,10 +12,13 @@ import {
   PING_MS,
   STALLED_FIRST_RETRY_MS,
   STALL_CONFIRMATIONS,
+  STALL_LIMIT_MS as IMAGE_LIMIT_MS,
   STALL_MS,
   type DirectOwner,
   type DirectScope,
 } from './direct-channel';
+import { LinkCloser, type Link } from './direct-link';
+import { DirectScreenSign } from './direct-screen-sign';
 
 /** Um canal de dados de mentira: guarda o que se manda e responde ao sinal de vida enquanto a rede responde. */
 class FakeChannel extends EventTarget {
@@ -265,5 +268,62 @@ describe('DirectChannel on a short network failure', () => {
     expect(input.all('cmd')).toHaveLength(1);
     expect(connections).toHaveLength(2);
     expect(connections[1]!.channel('input').all('cmd')).toHaveLength(0);
+  });
+});
+
+describe('DirectChannel while the image still arrives', () => {
+  /** The image of the screen under `parent` brings bytes every second for `ms`, with no pong. */
+  async function image(parent: string, ms: number) {
+    const sign = TestBed.inject(DirectScreenSign);
+    for (let waited = 0; waited < ms; waited += PING_MS) {
+      sign.heard(parent);
+      await vi.advanceTimersByTimeAsync(PING_MS);
+    }
+  }
+
+  it('keeps a channel whose pongs are late, up to a limit of its own silence', async () => {
+    const { channel, pointer, input, lost } = await open(['pc']);
+    pointer.respond = false;
+    const session = channel.pcSessionId()!;
+
+    await image(session, IMAGE_LIMIT_MS - 2 * PING_MS);
+    expect(channel.pcSessionId()).toBe(session);
+
+    await image(session, STALL_LIMIT_MS);
+    expect(lost).toHaveBeenCalledOnce();
+    expect(input.all('bye')).toEqual([{ k: 'bye', r: 'stalled' }]);
+  });
+
+  it('takes any message of the agent as a sign of life', async () => {
+    const { pointer, input, lost } = await open(['pc']);
+    pointer.respond = false;
+    for (let n = 0; n < 6; n++) {
+      await vi.advanceTimersByTimeAsync(STALL_MS);
+      input.receive({ k: 'ack', i: 'c0', ok: true });
+    }
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the image of another channel', ['pc'], 'other'],
+    ['a channel that carries the TV too', ['pc', 'tv'], 's1'],
+  ] as const)('does not wait with %s', async (_, owners, parent) => {
+    const { pointer, lost } = await open(owners);
+    pointer.respond = false;
+    await image(parent, STALL_LIMIT_MS + PING_MS);
+    expect(lost).toHaveBeenCalledOnce();
+  });
+});
+
+describe('LinkCloser with a bye on a slow path', () => {
+  it('keeps the connection up longer than a slow round trip', () => {
+    const close = vi.fn();
+    const link = { input: { close }, pointer: { close }, connection: { close } };
+    const closer = new LinkCloser();
+    closer.close(link as unknown as Link, true);
+    vi.advanceTimersByTime(600);
+    expect(close).toHaveBeenCalledTimes(1);
+    closer.flush();
+    expect(close).toHaveBeenCalledTimes(3);
   });
 });
