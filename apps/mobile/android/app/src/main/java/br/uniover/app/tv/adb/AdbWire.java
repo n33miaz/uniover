@@ -50,6 +50,9 @@ final class AdbWire implements AutoCloseable {
     /** The longest packet both sides accept. */
     private int packetMax = PAYLOAD_MAX;
 
+    /** What still runs on a healthy connection when its user closes it. */
+    private Runnable last;
+
     private AdbWire(Socket socket, TvLimits limits) {
         this.socket = socket;
         this.limits = limits;
@@ -146,7 +149,7 @@ final class AdbWire implements AutoCloseable {
                 }
             }
         } catch (IOException e) {
-            close();
+            drop();
             throw new TvError(TvError.ADB_UNREACHABLE);
         }
     }
@@ -180,7 +183,7 @@ final class AdbWire implements AutoCloseable {
             write(CLSE, stream, remote, NOTHING);
             return new String(answer.toByteArray(), 0, 4, StandardCharsets.US_ASCII).equals("OKAY");
         } catch (IOException e) {
-            close();
+            drop();
             throw new TvError(TvError.ADB_UNREACHABLE);
         }
     }
@@ -256,8 +259,23 @@ final class AdbWire implements AutoCloseable {
         return new Packet(command, arg0, arg1, data);
     }
 
+    void beforeClose(Runnable work) {
+        last = work;
+    }
+
+    /** After a failure nothing more runs here. */
+    private void drop() {
+        last = null;
+        Dialer.closeQuietly(socket);
+    }
+
     @Override
     public void close() {
+        Runnable work = last;
+        last = null;
+        if (work != null) {
+            work.run();
+        }
         Dialer.closeQuietly(socket);
     }
 }
