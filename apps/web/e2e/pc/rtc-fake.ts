@@ -89,6 +89,10 @@ export async function installFakeRtc(
         }, 0);
       }
       send(data: unknown) {
+        // The PC of `files-fake.ts` answers this channel by itself.
+        const files = w['__rtcFiles'] as
+          ((channel: FakeChannel, data: unknown) => void) | undefined;
+        if (this.label === 'files') return files?.(this, data);
         if (typeof data === 'string') {
           const message = JSON.parse(data) as Record<string, unknown>;
           if (!Array.isArray(log[this.label])) log[this.label] = [];

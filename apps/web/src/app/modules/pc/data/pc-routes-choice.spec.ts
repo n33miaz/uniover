@@ -9,15 +9,18 @@ import { PcHttp } from '../../../core/direct/pc-http';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { PcApi } from './pc-api';
+import { PC_INBOX, PcFilesApi } from './pc-files-api';
 import { ScreenExtension } from './screen-extension';
 
-/** The routes of the files are left out until a screen calls them. */
-type PcRoute = Exclude<
-  Extract<keyof paths, `/api/v1/pc/${string}`>,
-  `/api/v1/pc/files/${string}`
->;
+type PcRoute = Extract<keyof paths, `/api/v1/pc/${string}`>;
 
 const api = () => TestBed.inject(PcApi);
+const files = () => TestBed.inject(PcFilesApi);
+const FILE = {
+  transferId: '0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e01',
+  folder: PC_INBOX,
+  name: 'a.txt',
+};
 const http = () => TestBed.inject(PcHttp);
 const NOTEBOOK = { id: 'pc-notebook', name: 'Notebook' };
 
@@ -27,6 +30,13 @@ const CALLERS: Record<PcRoute, () => unknown> = {
   '/api/v1/pc/click': () => api().click('LEFT'),
   '/api/v1/pc/clipboard/read': () => api().readClipboard(),
   '/api/v1/pc/clipboard/write': () => api().writeClipboard('text'),
+  '/api/v1/pc/files/cancel': () => files().cancel(FILE.transferId, null),
+  '/api/v1/pc/files/change': () =>
+    files().change({ changeId: FILE.transferId, kind: 'folder', folder: null, newName: 'a' }),
+  '/api/v1/pc/files/get': () => files().get({ ...FILE, offset: 0 }),
+  '/api/v1/pc/files/list': () => files().list(PC_INBOX, 'recent'),
+  '/api/v1/pc/files/put': () => files().put({ ...FILE, size: 1 }),
+  '/api/v1/pc/files/roots': () => files().roots(),
   '/api/v1/pc/key': () => api().key('ENTER'),
   '/api/v1/pc/key/release': () => api().keyRelease('ALT'),
   '/api/v1/pc/media': () => api().media('PLAY_PAUSE'),

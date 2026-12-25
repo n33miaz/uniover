@@ -59,6 +59,8 @@ export interface PcMock {
   rtcOfferFailure: PcFailure | null;
   /** A falha só da oferta da tela (a que leva `parentSessionId`): o canal direto do PC abre normalmente. */
   screenOfferFailure: PcFailure | null;
+  /** The PC that answers `/files/*` (see `files-fake.ts`); without it those routes do not exist. */
+  files: ((request: PcRequest) => Promise<PcFailure | object | null>) | null;
   /** The requests to wake a PC that reached the API with a valid session, refused ones included. */
   readonly wakes: PcWakeRequest[];
   /** The refusal of the request to wake a PC; without it the API answers 204 (the packet left). */
@@ -120,6 +122,7 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
     commandDelayMs: 0,
     rtcOfferFailure: null,
     screenOfferFailure: null,
+    files: null,
     wakes: [],
     wakeFailure: null,
     sent: (path) =>
@@ -178,6 +181,20 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
         status: 200,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ ...mock.lid, at: '2026-11-14T12:00:00Z' }),
+      });
+    }
+    if (path.startsWith('/files/') && mock.files) {
+      if (!permissionsOf(identity).includes('pc:files')) {
+        mock.denied.push(entry);
+        return problem(route, { status: 403, kind: 'forbidden' });
+      }
+      const answer = await mock.files(entry);
+      if (answer === null) return route.fulfill({ status: 204 });
+      if ('kind' in answer) return problem(route, answer);
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(answer),
       });
     }
     if (method !== 'POST') return problem(route, { status: 404, kind: 'not-found' });

@@ -1,0 +1,67 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+}
+h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+p {
+  margin: 0;
+}
+.hint {
+  color: var(--a-ink3);
+}
+.moving {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+/* The name gives way; the numbers never do. */
+.progress,
+.file {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.count,
+.size {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.size {
+  color: var(--a-ink3);
+}
+.inbox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.inbox li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.file {
+  flex: none;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.failures {
+  overflow-wrap: anywhere;
+}
