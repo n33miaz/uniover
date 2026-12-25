@@ -170,6 +170,7 @@ public static class IdentityModule
         services.AddScoped<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PeopleManagerHandler>();
 
         // The time of use: the gate answers wherever a permission is checked, and the worker ends what is open when a module closes.
+        services.AddSingleton<UniOver.SharedKernel.Usage.IAccessLifetime, AccessLifetime>();
         services.AddScoped<UsageTimeReader>();
         services.AddScoped<UsageLimitsHandler>();
         services.AddScoped<MyUsageHandler>();
