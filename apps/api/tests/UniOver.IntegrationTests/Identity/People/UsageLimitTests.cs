@@ -318,7 +318,7 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
             Opened(person.UserId, tvId, start),
             Opened(person.UserId, tvId, used),
             Opened(person.UserId, tvId, renewed),
-            Closed(person.UserId, tvId, renewed.AddSeconds(closesAfter), 30),
+            Closed(person.UserId, tvId, renewed.AddSeconds(closesAfter), 30, "replaced"),
             Closed(person.UserId, tvId, renewed.AddMinutes(6), 20));
 
         (await StretchesAsync(app, person.UserId, start)).Should().BeEquivalentTo(
@@ -328,10 +328,29 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
         ]);
     }
 
+    /// <summary>A channel that lasts less than the overlap: each one is worth its own seconds and the five minutes after its last key.</summary>
+    [Fact]
+    public async Task ShortDirectChannels_AfterASilentOne_StartAtTheirOwnOpening()
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia");
+        var start = app.Time.GetUtcNow().AddHours(-3);
+        var tvId = Guid.NewGuid();
+        var openings = Enumerable.Range(1, 12).Select(i => start.AddMinutes(9 * i)).ToList();
+        await AuditKit.AddAsync(app.Database, [
+            Opened(person.UserId, tvId, start),
+            .. openings.SelectMany(at => new[] { Opened(person.UserId, tvId, at), Closed(person.UserId, tvId, at.AddSeconds(5), 3) })]);
+
+        (await StretchesAsync(app, person.UserId, start)).Should().BeEquivalentTo(
+            openings.Select(at => new UsageStretch(person.UserId, at, at.AddSeconds(5), 3, null)));
+        Module(await JsonAsync(app, MyUsage, person.Login), AccessPermissions.TvModule)
+            .GetProperty("minutesUsedToday").GetInt32().Should().Be(61);
+    }
+
     private static CommandAuditEntry Opened(Guid person, Guid tvId, DateTimeOffset at) => Direct(person, tvId, "via=direct opened", at);
 
-    private static CommandAuditEntry Closed(Guid person, Guid tvId, DateTimeOffset at, int count) =>
-        Direct(person, tvId, $"via=direct count={count} reason=idle", at);
+    private static CommandAuditEntry Closed(Guid person, Guid tvId, DateTimeOffset at, int count, string reason = "idle") =>
+        Direct(person, tvId, $"via=direct count={count} reason={reason}", at);
 
     private static CommandAuditEntry Direct(Guid person, Guid tvId, string detail, DateTimeOffset at) => CommandAuditEntry.Create(
         person, "agent", TvCommandNames.Key, detail, true, null, null, new ClientInfo(null, null), at, tvId);

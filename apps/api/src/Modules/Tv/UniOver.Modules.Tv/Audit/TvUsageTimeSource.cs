@@ -20,11 +20,12 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
 {
     private const string DirectPrefix = "via=direct ";
     private const string DirectOpened = "via=direct opened";
+    private const string DirectReplaced = " reason=replaced";
     private const string Scheduled = "scheduled";
 
     /// <summary>
-    /// How long before the period the lines of the channels are read. Much longer than a channel lives: in a chain of renewals each
-    /// closing comes after the opening of the next one, so a chain cut in the middle would be joined one step off until a pause.
+    /// How long before the period the lines of the channels are read. Much longer than a channel lives: without the opening of a replaced
+    /// channel, its closing would take the opening of the next one, which may close inside the period.
     /// </summary>
     private static readonly TimeSpan OpeningLookback = TimeSpan.FromDays(1);
 
@@ -67,36 +68,36 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
     }
 
     /// <summary>
-    /// Joins each closing (one line for the keys and another for the texts, at the same instant) with the oldest opening that can be its
-    /// own: of the same TV and computer, and not older than a channel can live. A channel never outlives the access token that opened
-    /// it, and a renewal is another channel, with an opening of its own. The computer keeps one channel at a time: a new one closes the one
-    /// before, whose closing arrives within <paramref name="overlap"/>. One that carried nothing leaves no closing, so its opening is
-    /// dropped once a newer one is older than that. A closing without an opening is worth its own instant.
+    /// Joins each closing (one line for the keys and another for the texts, at the same instant) with the last opening before it, of
+    /// the same TV and computer, and not older than a channel can live: a channel never outlives the access token that opened it. The
+    /// computer keeps one channel at a time: a new one closes the one before, whose closing says so and may arrive within
+    /// <paramref name="overlap"/> of the new opening, so that closing takes the opening before the last. A channel that carried nothing
+    /// leaves no closing: its opening is dropped with the one taken after it. A closing without an opening is worth its own instant.
     /// </summary>
     private static IEnumerable<(Guid TvId, DateTimeOffset From, DateTimeOffset To, int Actions)> Channels(
         IEnumerable<DirectLine> lines, TimeSpan longest, TimeSpan overlap)
     {
         foreach (var tv in lines.GroupBy(l => (l.TvId, l.AgentId)))
         {
-            var open = new Queue<DateTimeOffset>();
+            var open = new List<DateTimeOffset>();
             foreach (var instant in tv.GroupBy(l => l.At).OrderBy(g => g.Key))
             {
-                while (open.TryPeek(out var oldest)
-                    && (instant.Key - oldest > longest || (open.Count > 1 && instant.Key - open.ElementAt(1) > overlap)))
-                {
-                    open.Dequeue();
-                }
-
+                open.RemoveAll(o => instant.Key - o > longest);
                 var actions = instant.Sum(l => CountOf(l.Detail));
                 if (actions > 0)
                 {
-                    yield return (tv.Key.TvId, open.TryDequeue(out var from) ? from : instant.Key, instant.Key, actions);
+                    var own = open.Count - 1;
+                    if (own > 0 && instant.Key - open[own] <= overlap
+                        && instant.Any(l => l.Detail!.EndsWith(DirectReplaced, StringComparison.Ordinal)))
+                    {
+                        own--;
+                    }
+
+                    yield return (tv.Key.TvId, own >= 0 ? open[own] : instant.Key, instant.Key, actions);
+                    open.RemoveRange(0, own + 1);
                 }
 
-                foreach (var _ in instant.Where(l => l.Detail == DirectOpened))
-                {
-                    open.Enqueue(instant.Key);
-                }
+                open.AddRange(instant.Where(l => l.Detail == DirectOpened).Select(l => l.At));
             }
         }
     }

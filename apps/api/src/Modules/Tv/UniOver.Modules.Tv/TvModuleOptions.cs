@@ -107,8 +107,8 @@ public sealed class TvModuleOptions
     public int MaxTvsWithoutPcPerAccount { get; set; } = 20;
 
     /// <summary>
-    /// For how long the closing of a direct channel may still arrive after the next one opened. The computer keeps one at a time, so an
-    /// opening that is still without a closing after this carried nothing. It only affects the time of use.
+    /// For how long the closing of a replaced direct channel may still arrive after the next one opened. After this it is taken as the
+    /// closing of the last one that opened. It only affects the time of use.
     /// </summary>
     public int DirectOverlapSeconds { get; set; } = 15;
 
