@@ -63,7 +63,7 @@ const SYSTEMS: readonly { readonly id: DesktopSystem; readonly name: string }[] 
   ],
   providers: [ConnectVisit],
   templateUrl: './connect.page.html',
-  styleUrl: './connect.page.css',
+  styleUrls: ['./fold.css', './connect.page.css'],
 })
 export class ConnectPage {
   private readonly offers = inject(InstallerOffers);

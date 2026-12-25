@@ -103,6 +103,57 @@ describe('VideoInboxPage', () => {
     expect(el.textContent).toContain('Nenhum link na caixa ainda');
   });
 
+  it('says the list could not be read, never that it is empty, and reads it again on request', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    vi.spyOn(inboxService, 'list').mockRejectedValueOnce(new Error('blocked'));
+    const { harness, el } = await open();
+    expect(el.querySelector('.empty-state')).toBeNull();
+    const failed = el.querySelector('.load-failed')!;
+    expect(failed.getAttribute('role')).toBe('alert');
+    failed.querySelector('button')!.click();
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(el.querySelectorAll('.item-card')).toHaveLength(1);
+    });
+    expect(el.querySelector('.load-failed')).toBeNull();
+  });
+
+  it('keeps the links on the screen while the list is read again', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { harness, el } = await open();
+    const list = vi.spyOn(inboxService, 'list').mockReturnValue(new Promise(() => undefined));
+    const input = el.querySelector<HTMLInputElement>('.add-form input')!;
+    input.value = 'https://youtu.be/b';
+    input.dispatchEvent(new Event('input'));
+    el.querySelector<HTMLFormElement>('.add-form')!.requestSubmit();
+    await vi.waitFor(() => expect(list).toHaveBeenCalled());
+    harness.detectChanges();
+    expect(el.querySelector('.loading-state')).toBeNull();
+    expect(el.querySelectorAll('.item-card')).toHaveLength(1);
+  });
+
+  it('offers to clear the filters when none of the links match', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { harness, el } = await open();
+    const search = el.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'nothing like this';
+    search.dispatchEvent(new Event('input'));
+    harness.detectChanges();
+    expect(el.querySelector('.item-card')).toBeNull();
+    el.querySelector<HTMLButtonElement>('.clear-filters')!.click();
+    harness.detectChanges();
+    expect(el.querySelectorAll('.item-card')).toHaveLength(1);
+    expect(search.value).toBe('');
+  });
+
+  it('has one link to open each video and one main action while it asks about a shared link', async () => {
+    await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
+    const { el } = await open('/videos?url=https://youtu.be/b');
+    expect(el.querySelectorAll('.item-card a[href]')).toHaveLength(1);
+    const main = [...el.querySelectorAll('.primary')].map((button) => button.textContent?.trim());
+    expect(main).toEqual(['Salvar Link']);
+  });
+
   it('renders saved links with platform chip, canonical url and metadata', async () => {
     const fakeItem: VideoInboxItem = {
       id: 'test-1',
@@ -127,7 +178,7 @@ describe('VideoInboxPage', () => {
     expect(items).toHaveLength(1);
     expect(el.querySelector('.platform-chip')?.textContent?.trim()).toBe('YouTube');
     expect(el.querySelector('.item-title')?.textContent?.trim()).toBe('Rick Astley');
-    expect(el.querySelector('.item-url')?.getAttribute('href')).toBe(
+    expect(el.querySelector('.btn-open')?.getAttribute('href')).toBe(
       'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
     );
     expect(el.querySelector('.status-tag')?.textContent?.trim()).toBe('Apenas link');
@@ -385,7 +436,7 @@ describe('VideoInboxPage', () => {
       await harness.navigateByUrl('/videos');
       harness.detectChanges();
       await saveShare({ harness, el });
-      expect(el.querySelector(`.item-url[href="${interruptedUrl}"]`)).not.toBeNull();
+      expect(el.querySelector(`.btn-open[href="${interruptedUrl}"]`)).not.toBeNull();
       expect(peekPendingShare(share)).toBeNull();
     },
   );
@@ -450,6 +501,8 @@ describe('VideoInboxPage', () => {
       expect(el.querySelector('.notice')).not.toBeNull();
     });
 
+    expect(el.querySelector('.notice')?.getAttribute('role')).toBe('alert');
+    expect(el.querySelector('.notice')?.classList).toContain('bad');
     expect(el.querySelector('.notice')?.textContent?.trim()).toContain(
       'Nenhum link válido encontrado',
     );
@@ -690,7 +743,7 @@ describe('VideoInboxPage', () => {
     await inboxService.captureShare({ url: 'https://youtu.be/a' }, 'manual', 'a');
     const { harness, el } = await open();
     const copy = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
-      b.textContent?.includes('Copiar decisões'),
+      b.textContent?.includes('Copiar Decisões'),
     )!;
     copy.click();
     await vi.waitFor(() => {
@@ -749,39 +802,39 @@ describe('VideoInboxPage', () => {
 
     it('does not render a link or copy action for a legacy item with credentials', async () => {
       const el = await addItemWithUrl('https://user:password@youtu.be/abc');
-      expect(el.querySelector('.item-url-row a')).toBeNull();
+      expect(el.querySelector('.item-card a[href]')).toBeNull();
       expect(el.querySelector('.btn-open')).toBeNull();
       expect(el.querySelector('.btn-copy')).toBeNull();
-      expect(el.querySelector('.item-url-row .item-url--unsafe')).not.toBeNull();
+      expect(el.querySelector('.item-url')).not.toBeNull();
       expect(el.querySelector('select[aria-label^="Decisão do item"]')).not.toBeNull();
     });
 
     it('does not render a clickable anchor for items with javascript: protocol', async () => {
       const el = await addItemWithUrl('javascript:alert(1)');
-      const anchor = el.querySelector('.item-url-row a');
+      const anchor = el.querySelector('.item-card a[href]');
       expect(anchor).toBeNull();
-      const span = el.querySelector('.item-url-row .item-url--unsafe');
+      const span = el.querySelector('.item-url');
       expect(span).not.toBeNull();
       expect(span?.textContent?.trim()).toContain('javascript:alert(1)');
     });
 
     it('does not render a clickable anchor for items with data: protocol', async () => {
       const el = await addItemWithUrl('data:text/html,<script>alert(1)</script>');
-      expect(el.querySelector('.item-url-row a')).toBeNull();
-      expect(el.querySelector('.item-url-row .item-url--unsafe')).not.toBeNull();
+      expect(el.querySelector('.item-card a[href]')).toBeNull();
+      expect(el.querySelector('.item-url')).not.toBeNull();
     });
 
     it('does not render a clickable anchor for items with blob: protocol', async () => {
       const el = await addItemWithUrl('blob:https://example.com/uuid');
-      expect(el.querySelector('.item-url-row a')).toBeNull();
-      expect(el.querySelector('.item-url-row .item-url--unsafe')).not.toBeNull();
+      expect(el.querySelector('.item-card a[href]')).toBeNull();
+      expect(el.querySelector('.item-url')).not.toBeNull();
     });
 
     it('does not render a clickable anchor for items with file: protocol', async () => {
       const el = await addItemWithUrl('file:///etc/passwd');
-      expect(el.querySelector('.item-url-row a')).toBeNull();
+      expect(el.querySelector('.item-card a[href]')).toBeNull();
       expect(el.querySelector('.btn-open')).toBeNull();
-      expect(el.querySelector('.item-url-row .item-url--unsafe')).not.toBeNull();
+      expect(el.querySelector('.item-url')).not.toBeNull();
     });
 
     it('does not render an open-action anchor for items with javascript: protocol', async () => {
@@ -792,10 +845,12 @@ describe('VideoInboxPage', () => {
 
     it('renders a normal clickable anchor for items with https: protocol', async () => {
       const el = await addItemWithUrl('https://www.youtube.com/watch?v=abc');
-      const anchor = el.querySelector('.item-url-row a') as HTMLAnchorElement | null;
+      const anchor = el.querySelector('.item-card a[href]') as HTMLAnchorElement | null;
       expect(anchor).not.toBeNull();
       expect(anchor?.getAttribute('href')).toBe('https://www.youtube.com/watch?v=abc');
-      expect(el.querySelector('.item-url-row .item-url--unsafe')).toBeNull();
+      expect(el.querySelector('.item-url')?.textContent).toBe(
+        'https://www.youtube.com/watch?v=abc',
+      );
     });
   });
 

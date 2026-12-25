@@ -14,6 +14,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
+import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
 import { TourService } from '../../shared/ui/tour/tour.service';
 import {
@@ -68,7 +69,7 @@ interface SharedLink {
 
 @Component({
   selector: 'app-video-inbox-page',
-  imports: [VideoPlayerComponent],
+  imports: [LoadingSkeleton, VideoPlayerComponent],
   templateUrl: './video-inbox.page.html',
   styleUrl: './video-inbox.page.css',
   host: { '(document:keydown)': 'handleShortcut($event)' },
@@ -112,7 +113,7 @@ export class VideoInboxPage implements OnInit {
       key: 'platform',
       label: $localize`Filtrar por plataforma`,
       options: {
-        all: $localize`Todas as plataformas`,
+        all: $localize`Todas as redes`,
         ...Object.fromEntries(
           (['instagram', 'youtube', 'tiktok', 'twitter', 'other'] as const).map((platform) => [
             platform,
@@ -153,7 +154,9 @@ export class VideoInboxPage implements OnInit {
   private readonly cards = viewChildren<ElementRef<HTMLLIElement>>('inboxCard');
   protected readonly formatClips = formatClips;
   protected readonly loading = signal(true);
-  protected readonly feedback = signal<string | null>(null);
+  /** The list could not be read and there is nothing on the screen: an error to retry, never an empty box. */
+  protected readonly loadFailed = signal(false);
+  protected readonly feedback = signal<{ text: string; bad: boolean } | null>(null);
   protected readonly inputUrl = signal('');
   protected readonly adding = signal(false);
   protected readonly sharedLink = signal<SharedLink | null>(null);
@@ -180,6 +183,7 @@ export class VideoInboxPage implements OnInit {
       this.previewId.set(null);
       this.filters.set(DEFAULT_TRIAGE_FILTERS);
       this.feedback.set(null);
+      this.loadFailed.set(false);
       this.copiedId.set(null);
       this.inputUrl.set('');
       this.adding.set(false);
@@ -220,7 +224,7 @@ export class VideoInboxPage implements OnInit {
     const asking = share ? this.askAboutPending(share, accountId) : this.askAbout(payload, null);
     if (!asking && (!share || share === SHARE_WITHOUT_LINK)) {
       // An id without a record (already saved or expired) says nothing about the link: no notice.
-      this.showFeedback(this.noLinkMessage());
+      this.showError(this.noLinkMessage());
     }
     // A reload asks again: about a record through its mark, about a link in the address through the address.
     if (share || !asking) this.clearQuery();
@@ -253,11 +257,12 @@ export class VideoInboxPage implements OnInit {
       const item = pending ?? (await this.inboxService.captureShare(shared.payload));
       if (this.activeAccountId() !== accountId) return;
       this.closeShare(shared);
-      this.showFeedback(item ? this.savedMessage(item) : this.noLinkMessage());
+      if (item) this.showFeedback(this.savedMessage(item));
+      else this.showError(this.noLinkMessage());
       await this.loadItems();
     } catch {
       if (this.activeAccountId() !== accountId) return;
-      this.showFeedback(
+      this.showError(
         $localize`:@@videos.inbox.save-error:Não foi possível salvar o link. Tente novamente.`,
       );
     } finally {
@@ -290,14 +295,18 @@ export class VideoInboxPage implements OnInit {
     const accountId = this.activeAccountId();
     if (!accountId) return;
     this.loading.set(true);
+    this.loadFailed.set(false);
     try {
       const list = await this.inboxService.list();
       if (this.activeAccountId() === accountId) this.items.set(list);
     } catch {
       if (this.activeAccountId() !== accountId) return;
-      this.showFeedback(
-        $localize`:@@videos.inbox.load-error:Não foi possível carregar os links salvos.`,
-      );
+      if (!this.items().length) this.loadFailed.set(true);
+      else {
+        this.showError(
+          $localize`:@@videos.inbox.load-error:Não foi possível carregar os links salvos.`,
+        );
+      }
     } finally {
       if (this.activeAccountId() === accountId) this.loading.set(false);
     }
@@ -317,11 +326,11 @@ export class VideoInboxPage implements OnInit {
         this.showFeedback(this.savedMessage(item));
         await this.loadItems();
       } else {
-        this.showFeedback(this.noLinkMessage());
+        this.showError(this.noLinkMessage());
       }
     } catch {
       if (this.activeAccountId() !== accountId) return;
-      this.showFeedback(
+      this.showError(
         $localize`:@@videos.inbox.save-error:Não foi possível salvar o link. Tente novamente.`,
       );
     } finally {
@@ -377,7 +386,7 @@ export class VideoInboxPage implements OnInit {
       await this.loadItems();
     } catch (error) {
       if (this.activeAccountId() !== accountId) return;
-      this.showFeedback(this.importErrorLabel(error));
+      this.showError(this.importErrorLabel(error));
     } finally {
       if (this.activeAccountId() === accountId) this.importing.set(false);
     }
@@ -421,6 +430,10 @@ export class VideoInboxPage implements OnInit {
 
   protected setFilter<K extends keyof TriageFilters>(key: K, value: TriageFilters[K]): void {
     this.filters.update((filters) => ({ ...filters, [key]: value }));
+  }
+
+  protected clearFilters(): void {
+    this.filters.set(DEFAULT_TRIAGE_FILTERS);
   }
 
   protected decisionLabel(decision: TriageDecision): string {
@@ -489,7 +502,7 @@ export class VideoInboxPage implements OnInit {
     input.value = formatTriageText(this.items());
     input.select();
     navigator.clipboard?.writeText(input.value).catch(() => {
-      this.showFeedback(
+      this.showError(
         $localize`:@@videos.inbox.triage.copy-error:Não foi possível copiar as decisões.`,
       );
     });
@@ -502,7 +515,7 @@ export class VideoInboxPage implements OnInit {
       const summary = await this.inboxService.restoreTriage(text);
       if (this.activeAccountId() !== accountId) return;
       if (!summary) {
-        this.showFeedback(
+        this.showError(
           $localize`:@@videos.inbox.triage.invalid-text:Cole um texto de decisões copiado antes.`,
         );
         return;
@@ -514,7 +527,7 @@ export class VideoInboxPage implements OnInit {
       await this.loadItems();
     } catch {
       if (this.activeAccountId() === accountId) {
-        this.showFeedback(
+        this.showError(
           $localize`:@@videos.inbox.triage.restore-error:Não foi possível restaurar as decisões.`,
         );
       }
@@ -593,7 +606,7 @@ export class VideoInboxPage implements OnInit {
       }
     } catch {
       if (this.activeAccountId() !== accountId) return;
-      this.showFeedback(
+      this.showError(
         $localize`:@@videos.inbox.triage.save-error:Não foi possível salvar a decisão.`,
       );
     }
@@ -613,7 +626,7 @@ export class VideoInboxPage implements OnInit {
       }, 2000);
     } catch {
       if (this.activeAccountId() !== accountId) return;
-      this.showFeedback(
+      this.showError(
         $localize`:@@videos.inbox.feedback.copy-error:Não foi possível copiar o link.`,
       );
     }
@@ -679,8 +692,13 @@ export class VideoInboxPage implements OnInit {
     }
   }
 
-  private showFeedback(message: string): void {
+  private showError(text: string): void {
+    this.showFeedback(text, true);
+  }
+
+  private showFeedback(text: string, bad = false): void {
     const accountId = this.activeAccountId();
+    const message = { text, bad };
     this.feedback.set(message);
     setTimeout(() => {
       if (this.activeAccountId() === accountId && this.feedback() === message) {

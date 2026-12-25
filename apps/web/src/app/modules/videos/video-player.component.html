@@ -86,14 +86,21 @@
   </div>
 } @else if (permalink(); as href) {
   <div class="player-embed">
-    <span class="player-badge" i18n="@@videos.player.instagram-only">Somente Instagram</span>
-    <a class="player-external" [href]="href" target="_blank" [attr.rel]="'noopener noreferrer'">
+    <span class="player-badge ui-chip" i18n="@@videos.player.instagram-only"
+      >Somente Instagram</span
+    >
+    <a
+      class="player-external ui-btn"
+      [href]="href"
+      target="_blank"
+      [attr.rel]="'noopener noreferrer'"
+    >
       <span i18n="@@videos.player.open-instagram">Abrir no Instagram</span>
       <span class="ui-visually-hidden" i18n="@@videos.player.new-tab"> (abre em nova aba)</span>
     </a>
   </div>
 } @else {
-  <p class="player-unavailable" role="status" i18n="@@videos.player.unavailable">
+  <p class="player-unavailable ui-notice" role="status" i18n="@@videos.player.unavailable">
     Pré-visualização indisponível para este link.
   </p>
 }

@@ -1,12 +1,21 @@
 <div class="inbox-container" [attr.data-screen-ready]="'videos'">
   @if (feedback(); as message) {
-    <div class="notice" role="status">
-      {{ message }}
+    <div class="ui-collapse" [animate.leave]="'leaving'">
+      <div class="ui-collapse-inner">
+        <p
+          class="notice ui-notice"
+          [class.bad]="message.bad"
+          [class.ok]="!message.bad"
+          [attr.role]="message.bad ? 'alert' : 'status'"
+        >
+          {{ message.text }}
+        </p>
+      </div>
     </div>
   }
 
   @if (sharedLink(); as shared) {
-    <section class="share-confirm" aria-labelledby="share-heading">
+    <section class="share-confirm ui-card ui-rise" aria-labelledby="share-heading">
       <h2 id="share-heading" class="section-title" i18n="@@videos.inbox.share.title">
         Salvar este link?
       </h2>
@@ -17,17 +26,17 @@
       <div class="share-actions">
         <button
           type="button"
-          class="add-btn"
+          class="ui-btn primary"
           [attr.data-action]="'save-share'"
           [disabled]="savingShare()"
           (click)="confirmShare()"
           i18n="@@videos.inbox.share.save"
         >
-          Salvar link
+          Salvar Link
         </button>
         <button
           type="button"
-          class="btn-action"
+          class="ui-btn"
           [attr.data-action]="'cancel-share'"
           [disabled]="savingShare()"
           (click)="closeShare(shared)"
@@ -39,15 +48,15 @@
     </section>
   }
 
-  <section class="add-section" aria-labelledby="add-heading">
-    <h2 id="add-heading" class="section-title" i18n="@@videos.inbox.add.title">Adicionar link</h2>
+  <section class="add-section ui-card" aria-labelledby="add-heading">
+    <h2 id="add-heading" class="section-title" i18n="@@videos.inbox.add.title">Adicionar Link</h2>
     <form class="add-form" (submit)="$event.preventDefault(); addManual()">
       <input
         type="text"
-        class="add-input"
+        class="add-input ui-input"
         [value]="inputUrl()"
         (input)="onInput($event)"
-        placeholder="Cole um link ou texto com vídeo…"
+        placeholder="Cole um link"
         i18n-placeholder="@@videos.inbox.add.placeholder"
         [disabled]="adding() || !activeAccountId()"
         aria-label="Link do vídeo"
@@ -55,44 +64,50 @@
       />
       <button
         type="submit"
-        class="add-btn"
+        class="ui-btn"
+        [class.primary]="!sharedLink()"
         [disabled]="adding() || !activeAccountId() || !inputUrl().trim()"
         i18n="@@videos.inbox.add.button"
       >
         Salvar
       </button>
     </form>
-    <label class="btn-action import-btn" [class.import-btn--busy]="importing()">
-      @if (importing()) {
-        <span i18n="@@videos.inbox.import.busy">Importando…</span>
-      } @else {
-        <span i18n="@@videos.inbox.import.button">Importar exportação do Instagram</span>
-      }
-      <input
-        type="file"
-        class="ui-visually-hidden"
-        [accept]="importAccept"
-        multiple
-        [disabled]="importing() || !activeAccountId()"
-        (change)="importExport($event)"
-      />
-    </label>
-    @if (toursOn) {
-      <button type="button" class="btn-action tour-btn" (click)="openTour()">
-        <span i18n="@@videos.inbox.tour">Ver o Tour</span>
-        @if (tourUnfinished()) {
-          <span class="ui-dot" aria-hidden="true"></span>
+    <div class="add-more">
+      <label class="btn-action ui-btn import-btn" [class.import-btn--busy]="importing()">
+        @if (importing()) {
+          <span i18n="@@videos.inbox.import.busy">Importando…</span>
+        } @else {
+          <span i18n="@@videos.inbox.import.button">Importar do Instagram</span>
         }
-      </button>
-    }
+        <input
+          type="file"
+          class="ui-visually-hidden"
+          [accept]="importAccept"
+          multiple
+          [disabled]="importing() || !activeAccountId()"
+          (change)="importExport($event)"
+        />
+      </label>
+      @if (toursOn) {
+        <button type="button" class="btn-action ui-btn tour-btn" (click)="openTour()">
+          <span i18n="@@videos.inbox.tour">Ver o Tour</span>
+          @if (tourUnfinished()) {
+            <span class="ui-dot" aria-hidden="true"></span>
+          }
+        </button>
+      }
+    </div>
   </section>
 
   <section class="list-section" aria-labelledby="list-heading">
     <div class="list-header">
       <h2 id="list-heading" class="section-title" i18n="@@videos.inbox.list.title">
-        Links capturados
+        Links Capturados
       </h2>
-      <span class="count-badge" [attr.aria-label]="getItemsCountLabel(visibleItems().length)">
+      <span
+        class="count-badge ui-chip"
+        [attr.aria-label]="getItemsCountLabel(visibleItems().length)"
+      >
         {{ visibleItems().length }}
       </span>
     </div>
@@ -102,7 +117,7 @@
         <input
           #search
           type="search"
-          class="add-input"
+          class="ui-input"
           placeholder="Buscar legenda, autor ou código"
           aria-label="Buscar legenda, autor ou código"
           i18n-placeholder
@@ -114,7 +129,7 @@
           <!-- Filtro da lista: não é trabalho que uma recarga perderia (data-live-work="off"). -->
           <select
             #filter
-            class="add-input"
+            class="ui-input"
             [attr.data-live-work]="'off'"
             [attr.aria-label]="menu.label"
             (change)="setFilter(menu.key, $any(filter.value))"
@@ -131,46 +146,73 @@
         T transcrever · M manter · L descartar · 0 deixar pendente · V vídeo · X texto · J próximo ·
         K anterior
       </p>
-      <details>
-        <summary i18n>Copiar ou restaurar decisões</summary>
+      <details class="backup">
+        <summary class="btn-action ui-btn" i18n>Copiar ou Restaurar Decisões</summary>
         <div class="triage-controls">
           <textarea
             #text
-            class="add-input"
+            class="ui-input"
             rows="3"
             aria-label="Decisões em texto"
             i18n-aria-label
           ></textarea>
-          <button type="button" class="btn-action" (click)="copyDecisions(text)" i18n>
-            Copiar decisões
+          <button type="button" class="btn-action ui-btn" (click)="copyDecisions(text)" i18n>
+            Copiar Decisões
           </button>
-          <button type="button" class="btn-action" (click)="restoreDecisions(text.value)" i18n>
-            Restaurar decisões
+          <button
+            type="button"
+            class="btn-action ui-btn"
+            (click)="restoreDecisions(text.value)"
+            i18n
+          >
+            Restaurar Decisões
           </button>
         </div>
       </details>
     }
 
-    @if (loading()) {
-      <div class="loading-state" role="status" i18n="@@videos.inbox.loading">
-        Carregando links salvos…
+    @if (loading() && !items().length) {
+      <app-loading-skeleton
+        class="loading-state"
+        [kind]="'cards'"
+        [count]="2"
+        label="Carregando links salvos…"
+        i18n-label="@@videos.inbox.loading"
+        [reload]="false"
+        (retried)="loadItems()"
+      />
+    } @else if (loadFailed()) {
+      <div class="load-failed ui-notice bad ui-rise" role="alert">
+        <p i18n="@@videos.inbox.load-error">Não foi possível carregar os links salvos.</p>
+        <button type="button" class="ui-btn" (click)="loadItems()" i18n="@@videos.inbox.retry">
+          Tentar de Novo
+        </button>
       </div>
     } @else if (items().length === 0) {
-      <div class="empty-state">
+      <div class="empty-state ui-rise">
         <p class="empty-title" i18n="@@videos.inbox.empty.title">Nenhum link na caixa ainda</p>
         <p class="empty-desc" i18n="@@videos.inbox.empty.description">
-          Compartilhe links do Instagram, YouTube, TikTok ou X pelo menu de compartilhamento do
-          Android para salvá-los aqui.
+          No Android, compartilhe um link com o UniOver e ele aparece aqui.
         </p>
       </div>
     } @else if (!visibleItems().length) {
-      <p class="empty-state" i18n>Nenhum link corresponde aos filtros.</p>
+      <div class="empty-state ui-rise">
+        <p class="no-match" i18n>Nenhum link corresponde aos filtros.</p>
+        <button
+          type="button"
+          class="clear-filters ui-btn"
+          (click)="clearFilters()"
+          i18n="@@videos.inbox.filters.clear"
+        >
+          Limpar Filtros
+        </button>
+      </div>
     } @else {
-      <ul class="items-list" role="list">
+      <ul class="items-list ui-plain ui-stagger" role="list">
         @for (item of visibleItems(); track item.id) {
           <li
             #inboxCard
-            class="item-card"
+            class="item-card ui-card ui-rise"
             role="listitem"
             tabindex="-1"
             [attr.data-id]="item.id"
@@ -178,9 +220,9 @@
             [class.item-card--active]="activeItem()?.id === item.id"
           >
             <div class="item-top">
-              <span class="platform-chip" [attr.data-platform]="item.platform">
-                {{ getPlatformLabel(item.platform) }}
-              </span>
+              <span class="platform-chip ui-chip accent">{{
+                getPlatformLabel(item.platform)
+              }}</span>
               <time class="item-date" [attr.datetime]="item.captured_at">
                 {{ formatCapturedDate(item.captured_at) }}
               </time>
@@ -194,23 +236,8 @@
               <p class="item-author">&#64;{{ item.author }}</p>
             }
 
-            <div class="item-url-row">
-              @if (safeHref(item.canonical_url); as href) {
-                <a
-                  [href]="href"
-                  target="_blank"
-                  [attr.rel]="'noopener noreferrer'"
-                  class="item-url"
-                  [title]="item.canonical_url"
-                >
-                  {{ item.canonical_url }}
-                </a>
-              } @else {
-                <span class="item-url item-url--unsafe" [title]="item.canonical_url">
-                  {{ item.canonical_url }}
-                </span>
-              }
-            </div>
+            <!-- O endereço só se lê: quem abre é o botão "Abrir". -->
+            <p class="item-url" [title]="item.canonical_url">{{ item.canonical_url }}</p>
 
             @if (item.raw_text && item.raw_text !== item.canonical_url) {
               <blockquote class="item-raw-text">
@@ -219,10 +246,10 @@
             }
 
             <div class="item-meta">
-              <span class="meta-tag status-tag">
+              <span class="ui-chip status-tag">
                 {{ getStatusLabel(item.status) }}
               </span>
-              <span class="meta-tag via-tag">
+              <span class="ui-chip via-tag">
                 {{ getViaLabel(item.captured_via) }}
               </span>
             </div>
@@ -233,27 +260,27 @@
                   [href]="href"
                   target="_blank"
                   [attr.rel]="'noopener noreferrer'"
-                  class="btn-action btn-open"
+                  class="btn-action ui-btn btn-open"
                   i18n="@@videos.inbox.action.open"
                 >
                   Abrir
                 </a>
                 <button
                   type="button"
-                  class="btn-action btn-copy"
+                  class="btn-action ui-btn btn-copy"
                   (click)="copyLink(item)"
                   [attr.aria-label]="getCopyAriaLabel(item.canonical_url)"
                 >
                   @if (copiedId() === item.id) {
                     <span i18n="@@videos.inbox.action.copied">Copiado!</span>
                   } @else {
-                    <span i18n="@@videos.inbox.action.copy">Copiar link</span>
+                    <span i18n="@@videos.inbox.action.copy">Copiar Link</span>
                   }
                 </button>
               }
               <button
                 type="button"
-                class="btn-action btn-preview"
+                class="btn-action ui-btn btn-preview"
                 [attr.aria-expanded]="previewId() === item.id"
                 (click)="togglePreview(item.id)"
               >
@@ -262,6 +289,7 @@
             </div>
             @if (previewId() === item.id) {
               <app-video-player
+                class="ui-rise"
                 [sourceUrl]="item.canonical_url"
                 (clipMarked)="addClip(item.id, $event)"
               />
@@ -269,7 +297,7 @@
             <div class="triage-controls">
               <select
                 #decision
-                class="add-input"
+                class="ui-input"
                 [attr.aria-label]="getDecisionAriaLabel(item.canonical_url)"
                 (change)="decideFromSelect(item.id, decision)"
               >
@@ -282,7 +310,7 @@
               @for (key of useKeys; track key) {
                 <button
                   type="button"
-                  class="btn-action"
+                  class="btn-action ui-btn"
                   [attr.aria-pressed]="item.use[key]"
                   [attr.aria-label]="getUseAriaLabel(useOptions[key], item.canonical_url)"
                   (click)="toggleUse(item.id, key)"
@@ -292,7 +320,7 @@
               }
               <input
                 #clips
-                class="add-input"
+                class="clips ui-input"
                 [attr.aria-label]="getClipsAriaLabel(item.canonical_url)"
                 placeholder="Trechos (s), ex. 0-12.5"
                 i18n-placeholder

@@ -425,6 +425,9 @@ test.describe('convidado com a TV', () => {
     const link = page.getByRole('link', { name: 'Baixar Programa' });
     await expect(link).toHaveAttribute('href', INSTALLER.url);
     await expect(link).toHaveAttribute('download', INSTALLER.file);
+    // Uma ação principal e um texto só para a lista vazia.
+    await expect(page.locator('.devices .ui-btn.primary')).toHaveText(['Aprovar Este Computador']);
+    await expect(page.locator('.devices .empty')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Conectar Computador' })).toHaveCount(0);
     // Só a lista dos próprios PCs: nada sobre destravar.
     await expect

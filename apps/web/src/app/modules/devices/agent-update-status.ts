@@ -87,13 +87,10 @@ export class AgentUpdateStatus {
       : $localize`:@@devices.update.installed:Instalada`;
   });
 
-  /** A mais nova que a última checagem viu; igual à instalada, a tela diz que não há nada novo. */
+  /** A mais nova que a última checagem viu; igual à instalada, não repete o que o estado e a checagem já dizem. */
   protected readonly newest = computed<string | null>(() => {
     const update = this.update();
-    if (!update?.latestSha) return null;
-    if (update.latestSha === update.installedSha) {
-      return $localize`:@@devices.update.newest-same:Mais nova disponível: a mesma instalada`;
-    }
+    if (!update?.latestSha || update.latestSha === update.installedSha) return null;
     return $localize`:@@devices.update.newest:Há uma versão nova disponível`;
   });
 

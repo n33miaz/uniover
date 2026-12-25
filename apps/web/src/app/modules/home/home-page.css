@@ -68,15 +68,10 @@
   }
 }
 
-/* Cartões de módulo compartilham raio e toque. */
-.card {
-  border-radius: var(--radius);
-}
-
 /* Cabeçalho da seção: o título tem peso próprio, e a ação não concorre com ele. */
 .section-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   margin-top: var(--space-1);
@@ -95,6 +90,7 @@
 .edit {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-1);
   min-height: var(--tap);
   flex: none;
   padding: 0;
@@ -163,6 +159,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
+  border-radius: var(--radius);
   /* Altura só o bastante para o bloco mais alto (ícone, nome e "Em Breve"): os ativos e os "Em Breve" têm o mesmo tamanho e,
      como o bloco é centralizado, nenhum deles sobra vazio embaixo. */
   min-height: clamp(160px, 42vw, 176px);
@@ -220,15 +217,6 @@ h3 {
   cursor: pointer;
 }
 
-.card-link:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
-}
-
-.card.ui-press:active {
-  transform: scale(0.97);
-}
-
 /* Estado vazio. */
 .empty {
   display: flex;
@@ -256,12 +244,5 @@ h3 {
 @media (prefers-reduced-motion: reduce) {
   .agent-status.connecting {
     animation: none;
-  }
-  .card.ui-press:active {
-    transform: none;
-  }
-
-  .edit {
-    transition: none;
   }
 }

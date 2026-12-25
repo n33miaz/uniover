@@ -18,9 +18,10 @@ import { SHARE_WITHOUT_LINK, stashPendingPcText, stashPendingShare } from './pen
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (text(); as shared) {
-      <main class="share-choice" [attr.data-screen-ready]="'videos'">
+      <main class="share-choice ui-rise" [attr.data-screen-ready]="'videos'">
         <h1 i18n="@@videos.share.choice-title">Enviar este texto para o PC?</h1>
         <textarea
+          class="ui-input"
           readonly
           rows="5"
           aria-label="Texto compartilhado"
@@ -51,7 +52,7 @@ import { SHARE_WITHOUT_LINK, stashPendingPcText, stashPendingShare } from './pen
       </main>
     } @else {
       <div class="share-landing" role="status" [attr.data-screen-ready]="'videos'">
-        <div class="spinner" aria-hidden="true"></div>
+        <span class="ui-spinner" aria-hidden="true"></span>
         <p i18n="@@videos.share.saving">Abrindo link compartilhado…</p>
       </div>
     }
@@ -79,39 +80,15 @@ import { SHARE_WITHOUT_LINK, stashPendingPcText, stashPendingShare } from './pen
       gap: var(--space-3);
       box-sizing: border-box;
       width: 100%;
-      max-width: 480px;
+      max-width: var(--col-read);
       padding: var(--space-6) var(--space-4);
     }
     h1 {
       font-size: var(--fs-title);
     }
     textarea {
-      box-sizing: border-box;
-      width: 100%;
-      padding: var(--space-2) var(--space-3);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-      background: var(--a-surface);
-      color: var(--a-ink);
-      font: inherit;
+      padding-block: var(--space-2);
       resize: vertical;
-    }
-    textarea:focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: 2px;
-    }
-    .spinner {
-      width: 32px;
-      height: 32px;
-      border: 3px solid var(--a-line);
-      border-top-color: var(--a-accent);
-      border-radius: var(--radius-pill);
-      animation: spin 0.8s linear infinite;
-    }
-    @keyframes spin {
-      to {
-        transform: rotate(360deg);
-      }
     }
     p:not(.ui-notice) {
       font-size: var(--fs-body);

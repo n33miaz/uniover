@@ -340,14 +340,13 @@ describe('DevicesPage', () => {
     const item = el.querySelector('.item')!;
     expect(item.querySelector('.name')?.textContent).toBe('PC de casa');
     expect(item.textContent).toContain('Adicionado em');
-    expect(item.textContent).toContain('Ativo');
-    expect(item.querySelector('.last-seen')?.textContent).toContain('Visto há');
+    expect(item.querySelector('.connection')?.textContent).toContain('Conectado agora');
   });
 
   it('keeps the last known contact, version and update state visible for a disconnected computer', async () => {
     api.list.mockResolvedValue([{ ...withUpdate({}), connected: false }]);
     const { el } = await render();
-    expect(el.querySelector('.last-seen')?.textContent).toContain('Visto há');
+    expect(el.querySelector('.connection')?.textContent).toContain('Sem contato desde');
     expect(el.querySelector('.version')?.textContent).toContain('Versão 0.1.0');
     expect(el.querySelector('.update-state')?.textContent).toContain('Atualizado');
   });
@@ -605,6 +604,24 @@ describe('DevicesPage', () => {
       expect(connection?.classList.contains('ok')).toBe(true);
     });
 
+    it('says the last contact once: in the summary, or on a line when the summary cannot', async () => {
+      api.list.mockResolvedValue([
+        PC,
+        { ...PC, id: 'a2', connected: false },
+        { ...PC, id: 'a3', connected: false, presence: presence('locked', 'running') },
+        { ...PC, id: 'a4', revoked: true, connected: false },
+      ]);
+      const { el } = await render();
+      const lines = [...el.querySelectorAll('.item')].map(
+        (item) => !!item.querySelector('.last-seen'),
+      );
+      expect(lines).toEqual([false, false, true, true]);
+      // O estado normal não ganha selo: só o que foge dele.
+      expect([...el.querySelectorAll('.head .chip')].map((chip) => chip.textContent)).toEqual([
+        'Sem acesso',
+      ]);
+    });
+
     it('falls back to the last contact without the presence service', async () => {
       api.list.mockResolvedValue([{ ...PC, connected: false, presence: null, bootedAt: null }]);
       const { el } = await render();
@@ -615,7 +632,7 @@ describe('DevicesPage', () => {
   });
 
   it('says so when the device has no recorded use yet', async () => {
-    api.list.mockResolvedValue([{ ...PC, lastSeenAt: null }]);
+    api.list.mockResolvedValue([{ ...PC, connected: false, lastSeenAt: null }]);
     const { el } = await render();
     expect(el.querySelector('.last-seen')?.textContent).toContain('Sem contato registrado');
   });
@@ -809,7 +826,8 @@ describe('DevicesPage', () => {
       expect(update.querySelector('.update-state')?.classList).toContain('ok');
       expect(update.querySelector('.update-installed')?.textContent).toContain('Instalada em');
       expect(update.querySelector('.update-installed')?.textContent).toContain('2026');
-      expect(update.querySelector('.update-newest')?.textContent).toContain('a mesma instalada');
+      // A versão mais nova é a instalada: o estado e a checagem já dizem isso.
+      expect(update.querySelector('.update-newest')).toBeNull();
       expect(update.querySelector('.update-check')?.textContent).toContain('sem novidade');
     });
 
@@ -1058,6 +1076,8 @@ describe('DevicesPage', () => {
     api.list.mockRejectedValueOnce(new HttpErrorResponse({ status: 0 }));
     const { fixture, el, button } = await render();
     expect(el.textContent).toContain('Não foi possível carregar os computadores');
+    // O botão mora no próprio aviso.
+    expect(el.querySelector('.ui-notice.bad .retry')).not.toBeNull();
     button('Tentar de Novo').click();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -1111,7 +1131,7 @@ describe('DevicesPage', () => {
       fixture.detectChanges();
       expect(el.textContent).toContain('Não foi possível tirar o acesso agora.');
     });
-    expect(el.querySelector('.chip.active')).not.toBeNull();
+    expect(el.querySelector('.chip.revoked')).toBeNull();
   });
 
   it('disables pairing and revoking without a network, with an explanation', async () => {
