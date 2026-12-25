@@ -67,7 +67,7 @@ export class ScreenPageLink {
 
   /** Follows the permission and the direct channel under the screen. Call it from an injection context. */
   watch(): void {
-    const { state, canOpen, parentSessionId, renewing } = this.sources;
+    const { state, background, canOpen, allowed, parentSessionId, renewing } = this.sources;
     effect(() => {
       // Perdeu a permissão, o dono ou o canal direto do PC: a tela fecha.
       // Os sinais são lidos antes de `link` (que não é sinal) para o efeito sempre registrar a dependência.
@@ -78,7 +78,11 @@ export class ScreenPageLink {
       const newest = standby ?? link;
       if (!newest) return;
       untracked(() => {
-        if (!open) this.fail(link ?? standby, this.unavailableCause());
+        if (!open) {
+          // Hidden, a channel that went away is not a failure either: the return opens the screen again.
+          if (link && allowed() && background.pauseIfHidden()) return;
+          this.fail(link ?? standby, this.unavailableCause());
+        }
         // The channel was renewed (a drop leaves it without a session first): the screen follows it, keeping the image.
         else if (parent !== newest.parentSessionId) this.followChannel(link);
         // The renewal of the channel that explained the end of this session did not come to be.

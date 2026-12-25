@@ -27,6 +27,7 @@ function setup() {
       state.phase.set(next);
     }),
     reopen: vi.fn<(monitorId: number | null) => void>(),
+    reconnect: vi.fn(() => false),
   };
   const background = TestBed.runInInjectionContext(() => {
     const created = new ScreenPageBackground(sources);
@@ -156,6 +157,35 @@ describe('ScreenPageBackground', () => {
       canOpen.set(true);
       TestBed.tick();
       expect(reopen).toHaveBeenCalledExactlyOnceWith(7);
+    });
+
+    it('hands over to the reconnect when the direct channel is still away', () => {
+      const { state, canOpen, reconnect, reopen, hide, show } = setup();
+      reconnect.mockReturnValue(true);
+      hide();
+      vi.advanceTimersByTime(1_000);
+      canOpen.set(false);
+      show();
+      expect(reconnect).toHaveBeenCalledOnce();
+      expect(state.phase()).toBe('connecting');
+      // From here on the reconnect opens the session: the return does not open a second one.
+      canOpen.set(true);
+      TestBed.tick();
+      expect(reopen).not.toHaveBeenCalled();
+    });
+
+    it('never closes the session that replaced one dropped while hidden', () => {
+      const { state, openSession, close, hide, show } = setup();
+      hide();
+      state.link = null;
+      state.phase.set('connecting');
+      state.reconnecting.set(true);
+      vi.advanceTimersByTime(300);
+      show();
+      openSession();
+      vi.advanceTimersByTime(1_000);
+      expect(close).not.toHaveBeenCalled();
+      expect(state.phase()).toBe('live');
     });
 
     it('does not open while hidden when the direct channel comes back', () => {

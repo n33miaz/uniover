@@ -323,9 +323,12 @@ canvas {
 }
 /*
  * A new session is replacing the one that dropped: a small status over the top left corner of the last frame, which stays.
- * It never changes the size of anything around it.
+ * It never changes the size of anything around it. A drop solved within the wait shows nothing: the status only appears
+ * after it, with no movement, so it is the same with reduced motion.
  */
 .reconnecting {
+  --pc-reconnecting-wait-ms: 1200ms;
+  animation: pc-reconnecting-wait 1ms var(--pc-reconnecting-wait-ms) backwards;
   position: absolute;
   top: var(--space-2);
   left: var(--space-2);
@@ -338,6 +341,12 @@ canvas {
   font-weight: 650;
   line-height: 1.4;
   pointer-events: none;
+}
+@keyframes pc-reconnecting-wait {
+  from,
+  to {
+    visibility: hidden;
+  }
 }
 .action {
   min-height: 44px;

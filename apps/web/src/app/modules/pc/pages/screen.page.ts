@@ -235,6 +235,7 @@ export class ScreenPage {
     cancelReconnect: () => this.reconnection.cancel(),
     close: (next, keepView) => this.finish(next, keepView),
     reopen: (monitorId) => void this.open(monitorId),
+    reconnect: (): boolean => this.access.allowed() && this.reconnection.schedule('direct-lost'),
   });
   /** Opens the screen again after a drop, and quietly once that gave up. */
   private readonly reconnection = new ScreenPageReconnect({
