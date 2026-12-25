@@ -414,6 +414,36 @@ test.describe('Pessoas: mudar o que alguém pode fazer', () => {
     expect(mock.requests.filter((r) => r.method === 'GET' && r.path === '/guests')).toHaveLength(1);
   });
 
+  test('trocar arquivos liga o controle do PC, vai na lista salva e aparece no resumo', async ({
+    page,
+  }) => {
+    seed();
+    await open(page);
+    const sheet = await openSheet(page, 'Raphael');
+    const control = sheet.getByRole('switch', { name: 'Controlar o PC' });
+    const files = sheet.getByRole('switch', { name: 'Trocar arquivos com o PC' });
+    await expect(files).not.toBeChecked();
+
+    await files.check();
+    await expect(control).toBeChecked();
+    await expect(sheet.getByRole('switch', { name: 'Ver a tela do PC' })).not.toBeChecked();
+    await control.uncheck();
+    await expect(files).not.toBeChecked();
+    await files.check();
+    await expectNoHorizontalScroll(page);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoA11yViolations(page);
+    await sheet.getByRole('button', { name: 'Salvar' }).click();
+
+    await expect(sheet).toHaveCount(0);
+    expect(permissionPuts()[0].body).toEqual({
+      permissions: ['module:training', 'module:pc', 'pc:files'],
+    });
+    await expect(page.locator('.person', { hasText: 'Raphael' }).locator('.abilities')).toHaveText(
+      'Usar o Treino · Controlar o PC · Trocar arquivos com o PC',
+    );
+  });
+
   test('pessoa sem nenhum módulo não pode ser salva, e a folha diz por quê', async ({ page }) => {
     seed();
     await open(page);

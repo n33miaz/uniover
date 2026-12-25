@@ -94,13 +94,16 @@ public static class GuestPasskeyActions
     /// <summary>Agir na tela de bloqueio do PC que a própria conta pareou.</summary>
     public const string PcUnlock = "devices.pc-unlock";
 
+    /// <summary>Trocar arquivos com o PC que a própria conta pareou.</summary>
+    public const string PcFiles = "devices.pc-files";
+
     /// <summary>Remover uma passkey da própria conta.</summary>
     public const string PasskeyRemove = "identity.passkey-remove";
 
     /// <summary>Confirmar a entrada por QR: a conta que tem passkey precisa dela, senão perderia o QR.</summary>
     public const string QrLoginApprove = "identity.qr-login-approve";
 
-    public static IReadOnlyList<string> All { get; } = [PcUnlock, PasskeyRemove, QrLoginApprove];
+    public static IReadOnlyList<string> All { get; } = [PcUnlock, PcFiles, PasskeyRemove, QrLoginApprove];
 
     public static bool IsAllowed(string? action) => action is not null && All.Contains(action, StringComparer.Ordinal);
 }

@@ -68,6 +68,7 @@ describe('PeoplePermissionPicker', () => {
       'Usar as Compras',
       'Controlar o PC',
       'Ver a tela do PC',
+      'Trocar arquivos com o PC',
     ]);
   });
 
@@ -75,7 +76,7 @@ describe('PeoplePermissionPicker', () => {
     const { el } = await render();
     expect(el.querySelectorAll('fieldset')).toHaveLength(5);
     const switches = el.querySelectorAll<HTMLInputElement>('input[role="switch"]');
-    expect(switches).toHaveLength(9);
+    expect(switches).toHaveLength(10);
     for (const input of Array.from(switches)) {
       expect(input.type).toBe('checkbox');
       expect(input.closest('label')?.textContent?.trim().length).toBeGreaterThan(0);
@@ -111,6 +112,34 @@ describe('PeoplePermissionPicker', () => {
     await flip('Controlar o PC');
     expect(option('Ver a tela do PC').checked).toBe(false);
     expect(list()).toEqual(['module:training']);
+  });
+
+  it('exchanging files turns on the PC control and stays apart from the screen, in both directions', async () => {
+    const { flip, option, list, summary } = await render(['module:training']);
+    expect(option('Trocar arquivos com o PC').checked).toBe(false);
+    await flip('Trocar arquivos com o PC');
+    expect(option('Controlar o PC').checked).toBe(true);
+    expect(option('Ver a tela do PC').checked).toBe(false);
+    expect(list()).toEqual(['module:training', 'module:pc', 'pc:files']);
+    expect(summary()).toBe('Poderá: Usar o Treino · Controlar o PC · Trocar arquivos com o PC');
+    await flip('Trocar arquivos com o PC');
+    expect(list()).toEqual(['module:training', 'module:pc']);
+    await flip('Trocar arquivos com o PC');
+    await flip('Controlar o PC');
+    expect(option('Trocar arquivos com o PC').checked).toBe(false);
+    expect(list()).toEqual(['module:training']);
+  });
+
+  it('says that the files are those of the own PC, with each device approved on it', async () => {
+    const { option } = await render();
+    const hint = option('Trocar arquivos com o PC')
+      .closest('label')
+      ?.querySelector('.option-sub')
+      ?.textContent?.replace(/\s+/g, ' ')
+      .trim();
+    expect(hint).toBe(
+      'Os arquivos do PC que a própria pessoa conectou. Cada aparelho é aprovado no PC.',
+    );
   });
 
   it('grants the Shopping module on its own, in the order the API keeps', async () => {

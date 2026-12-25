@@ -22,7 +22,7 @@ internal static class PcFilesEndpoints
     private static readonly string FilesPolicy = AccessPermissions.Policy(AccessPermissions.PcFiles);
 
     /// <summary>
-    /// Mapeia o controle dos arquivos em <c>/api/v1/pc/files</c>. Todas pedem <c>pc:files</c> (só o administrador a tem) e o balde próprio. Os
+    /// Mapeia o controle dos arquivos em <c>/api/v1/pc/files</c>. Todas pedem <c>pc:files</c> (só no PC que a conta pareou) e o balde próprio. Os
     /// nomes vão sempre no corpo, nunca no endereço, que passa por registros de terceiros.
     /// </summary>
     public static void MapPcFiles(this IEndpointRouteBuilder endpoints)
