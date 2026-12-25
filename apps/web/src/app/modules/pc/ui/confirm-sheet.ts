@@ -24,7 +24,7 @@ import {
   template: `
     <dialog
       #dialog
-      class="sheet"
+      class="sheet ui-dialog flat"
       aria-labelledby="pc-confirm-title"
       aria-describedby="pc-confirm-text"
       (cancel)="dismiss($event)"
@@ -34,7 +34,7 @@ import {
       @if (error(); as message) {
         <p class="error" role="alert">{{ message }}</p>
       }
-      <div class="footer">
+      <div class="footer sheet-buttons">
         <button
           type="button"
           class="ui-btn"

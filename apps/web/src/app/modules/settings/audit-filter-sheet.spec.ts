@@ -210,7 +210,7 @@ describe('AuditFilterSheet', () => {
 
   it('leaves without applying on Cancelar and on Esc', async () => {
     const first = await render();
-    first.el.querySelector<HTMLButtonElement>('.buttons .secondary')!.click();
+    first.el.querySelector<HTMLButtonElement>('.sheet-buttons .secondary')!.click();
     expect(first.closed).toHaveBeenCalledTimes(1);
     expect(first.applied).toEqual([]);
 

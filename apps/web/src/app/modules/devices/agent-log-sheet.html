@@ -1,6 +1,6 @@
 <dialog #dialog class="sheet ui-dialog" aria-labelledby="log-title" (cancel)="close($event)">
   <span class="grabber" aria-hidden="true"></span>
-  <h2 id="log-title">{{ title() }}</h2>
+  <h2 id="log-title" class="sheet-title">{{ title() }}</h2>
 
   <div class="body" [attr.aria-live]="'polite'">
     @if (loading()) {
@@ -14,7 +14,7 @@
     } @else if (error(); as text) {
       <p class="error ui-notice bad ui-rise" role="alert">{{ text }}</p>
     } @else if (log(); as current) {
-      <p class="hint summary">{{ summary() }}</p>
+      <p class="hint sheet-note summary">{{ summary() }}</p>
       @if (current.lines > 0) {
         <pre
           #output
@@ -26,7 +26,7 @@
       }
     }
     @if (copyNote(); as note) {
-      <p class="hint" role="status">{{ note }}</p>
+      <p class="hint sheet-note" role="status">{{ note }}</p>
     }
     @if (!online()) {
       <p class="note ui-notice warn ui-rise" role="status" i18n="@@devices.log.offline">
@@ -35,7 +35,7 @@
     }
   </div>
 
-  <div class="footer">
+  <div class="footer sheet-buttons">
     <button type="button" class="secondary ui-btn" (click)="close()" i18n="@@devices.log.close">
       Fechar
     </button>

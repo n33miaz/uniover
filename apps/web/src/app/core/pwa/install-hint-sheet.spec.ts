@@ -94,7 +94,7 @@ describe('InstallHintSheet', () => {
       expect(dialog.hasAttribute('open')).toBe(true);
       expect(dialog.classList.contains('ui-dialog')).toBe(true);
       expect(dialog.getAttribute('aria-labelledby')).toBe('install-title');
-      expect(el.querySelector('h2')?.textContent).toBe('Atalho na Tela de Início');
+      expect(el.querySelector('h2')?.textContent?.trim()).toBe('Atalho na Tela de Início');
       expect(el.querySelector('#install-intro')?.textContent).toContain('é só um atalho');
       expect(el.querySelector('#install-intro')?.textContent).toContain('Não ocupa espaço');
     });

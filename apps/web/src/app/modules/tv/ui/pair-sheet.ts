@@ -20,10 +20,10 @@ import type { TvKind } from '../data/tv-types';
 import { TvPairFailure, cleanPairCode, isPairCode, pairFailureOf } from '../data/tv-pair';
 import {
   closeDialog,
+  leaveDialog,
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
-import { leaveSheet } from './sheet-motion';
 
 /**
  * Em que ponto a folha está: explicando, pedindo o código à TV, esperando a pessoa digitá-lo (`entry`), pareando,
@@ -324,7 +324,7 @@ export class PairSheet {
       void this.api.cancelPair().catch(() => undefined);
     }
     const dialog = this.dialog().nativeElement;
-    leaveSheet(dialog, () => {
+    leaveDialog(dialog, () => {
       closeDialog(dialog);
       restoreDialogFocus(this.opener);
       this.closed.emit();

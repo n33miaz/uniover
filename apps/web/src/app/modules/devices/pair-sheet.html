@@ -1,8 +1,8 @@
 <dialog #dialog class="sheet ui-dialog" aria-labelledby="pair-title" (cancel)="cancel($event)">
   <span class="grabber" aria-hidden="true"></span>
   <form (submit)="approve($event)" novalidate>
-    <h2 id="pair-title" i18n="@@devices.pair.title">Conectar Computador</h2>
-    <p class="hint" i18n="@@devices.pair.hint">
+    <h2 id="pair-title" class="sheet-title" i18n="@@devices.pair.title">Conectar Computador</h2>
+    <p class="sheet-note" i18n="@@devices.pair.hint">
       Abra o programa no PC e digite o código que ele mostrar. Ao aprovar, o computador passa a
       receber comandos da casa.
     </p>
@@ -24,7 +24,7 @@
       [value]="code()"
       (input)="onCodeInput($event)"
     />
-    <p id="pair-code-help" class="help" i18n="@@devices.pair.code-help">
+    <p id="pair-code-help" class="sheet-note" i18n="@@devices.pair.code-help">
       8 caracteres, com ou sem hífen. Não usa vogais, 0 nem 1.
     </p>
 
@@ -83,7 +83,9 @@
         <legend class="ui-section-label" i18n="@@devices.pair.tv-members">Para Quem é a TV</legend>
         @if (people(); as list) {
           @if (list.length === 0) {
-            <p class="hint" i18n="@@devices.pair.no-tv-members">Só você tem conta por enquanto.</p>
+            <p class="sheet-note" i18n="@@devices.pair.no-tv-members">
+              Só você tem conta por enquanto.
+            </p>
           } @else {
             <ul class="ui-group">
               @for (person of list; track person.id) {
@@ -103,7 +105,7 @@
             </ul>
           }
           @if (members().length === 0) {
-            <p class="hint" i18n="@@devices.pair.tv-members-empty">
+            <p class="sheet-note" i18n="@@devices.pair.tv-members-empty">
               Sem ninguém marcado, só você usa esta TV.
             </p>
           }
@@ -132,7 +134,7 @@
       </fieldset>
     }
 
-    <div class="messages" [attr.aria-live]="'polite'">
+    <div class="sheet-messages" [attr.aria-live]="'polite'">
       @if (error(); as text) {
         <p class="error ui-notice bad ui-rise" role="alert">{{ text }}</p>
       }
@@ -159,7 +161,7 @@
       Recusar Código
     </button>
 
-    <div class="footer">
+    <div class="footer sheet-buttons">
       <button
         type="button"
         class="secondary ui-btn"

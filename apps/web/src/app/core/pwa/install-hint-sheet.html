@@ -10,8 +10,10 @@
   <!-- Só instruções: nada aqui se perde numa recarga, então a folha não segura a versão nova (data-live-work="off"). -->
   <div class="content" [attr.data-live-work]="'off'">
     <div class="head">
-      <h2 id="install-title" i18n="@@install.title">Atalho na Tela de Início</h2>
-      <p id="install-intro" class="intro" i18n="@@install.intro">
+      <h2 id="install-title" class="sheet-title" i18n="@@install.title">
+        Atalho na Tela de Início
+      </h2>
+      <p id="install-intro" class="intro sheet-note" i18n="@@install.intro">
         Abre como app, sem a barra do navegador. Não ocupa espaço no aparelho: é só um atalho.
       </p>
     </div>
@@ -37,7 +39,7 @@
         <button #copyButton type="button" class="copy secondary ui-btn" (click)="copyAddress()">
           <span i18n="@@install.copy.action">Copiar Endereço</span>
         </button>
-        <p class="copy-status" role="status">{{ copyMessage() }}</p>
+        <p class="sheet-note" role="status">{{ copyMessage() }}</p>
         <input
           #ghost
           class="address"
@@ -58,7 +60,7 @@
           <span class="glyph" aria-hidden="true">⋮</span>
           <div class="text">
             <p class="step-title" i18n="@@install.android.menu.title">Abra o menu do navegador</p>
-            <p class="step-sub" i18n="@@install.android.menu.sub">
+            <p class="step-sub sheet-note" i18n="@@install.android.menu.sub">
               Toque nos três pontos ao lado do endereço. Se este app abriu dentro de outro, abra o
               endereço no navegador primeiro.
             </p>
@@ -71,7 +73,7 @@
             <p class="step-title" i18n="@@install.android.add.title">
               Escolha instalar ou adicionar à tela inicial
             </p>
-            <p class="step-sub" i18n="@@install.android.add.sub">
+            <p class="step-sub sheet-note" i18n="@@install.android.add.sub">
               O nome da opção varia entre navegadores. Se ela não aparecer, este navegador ainda não
               permite a instalação aqui.
             </p>
@@ -104,9 +106,9 @@
               <p class="step-title" i18n="@@install.step.open-safari.title">
                 Abra este endereço no <strong>Safari</strong>
               </p>
-              <p class="step-sub" i18n="@@install.step.open-safari.sub">
-              Esta janela não instala o atalho próprio desta tela. Copie o endereço, abra o Safari
-              e cole na barra de endereço.
+              <p class="step-sub sheet-note" i18n="@@install.step.open-safari.sub">
+                Esta janela não instala o atalho próprio desta tela. Copie o endereço, abra o Safari
+                e cole na barra de endereço.
               </p>
               <button
                 #copyButton
@@ -131,7 +133,7 @@
                 </svg>
                 <span i18n="@@install.copy.action">Copiar Endereço</span>
               </button>
-              <p class="copy-status" role="status">{{ copyMessage() }}</p>
+              <p class="sheet-note" role="status">{{ copyMessage() }}</p>
               <input
                 #ghost
                 class="address"
@@ -172,12 +174,12 @@
               Toque em <strong>Compartilhar</strong>
             </p>
             @if (mode() === 'ios-other') {
-              <p class="step-sub" i18n="@@install.step.share.sub-other">
+              <p class="step-sub sheet-note" i18n="@@install.step.share.sub-other">
                 É o quadrado com a seta para cima. No Chrome e no Edge ele fica na barra de endereço
                 ou no menu <strong>⋯</strong>.
               </p>
             } @else {
-              <p class="step-sub" i18n="@@install.step.share.sub">
+              <p class="step-sub sheet-note" i18n="@@install.step.share.sub">
                 É o quadrado com a seta para cima. Fica na barra do Safari ou, em alguns aparelhos,
                 no menu <strong>⋯</strong> ao lado do endereço.
               </p>
@@ -207,7 +209,7 @@
             <p class="step-title" i18n="@@install.step.add.title">
               Toque em <strong>Adicionar à Tela de Início</strong>
             </p>
-            <p class="step-sub" i18n="@@install.step.add.sub">
+            <p class="step-sub sheet-note" i18n="@@install.step.add.sub">
               Se não achar, role a lista de ações para baixo.
             </p>
           </div>
@@ -235,7 +237,7 @@
             <p class="step-title" i18n="@@install.step.confirm.title">
               Toque em <strong>Adicionar</strong>
             </p>
-            <p class="step-sub" i18n="@@install.step.confirm.sub">
+            <p class="step-sub sheet-note" i18n="@@install.step.confirm.sub">
               Fica no canto de cima. Se aparecer a opção de abrir como app, deixe ligada.
             </p>
           </div>
@@ -243,12 +245,12 @@
       </ol>
 
       @if (mode() === 'ios-other') {
-        <p class="note" i18n="@@install.note.other">
+        <p class="note sheet-note" i18n="@@install.note.other">
           Este atalho pede o iOS 16.4 ou mais novo. Se não houver "Adicionar à Tela de Início" neste
           navegador, abra este endereço no Safari.
         </p>
       } @else {
-        <p class="note" i18n="@@install.note.whatsapp">
+        <p class="note sheet-note" i18n="@@install.note.whatsapp">
           Se você abriu pelo WhatsApp, toque no ícone da bússola (Safari) no canto para abrir no
           Safari e siga daqui.
         </p>
@@ -256,7 +258,7 @@
     }
   </div>
 
-  <div class="footer">
+  <div class="footer sheet-bar sheet-buttons">
     @if (manual()) {
       <button
         type="button"

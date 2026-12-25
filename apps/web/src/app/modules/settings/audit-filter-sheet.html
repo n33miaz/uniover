@@ -7,7 +7,13 @@
   <span class="grabber" aria-hidden="true"></span>
   <form (submit)="apply($event)" novalidate>
     <div class="head">
-      <h2 id="audit-filter-title" tabindex="-1" autofocus i18n="@@settings.audit.filter.title">
+      <h2
+        id="audit-filter-title"
+        class="sheet-title"
+        tabindex="-1"
+        autofocus
+        i18n="@@settings.audit.filter.title"
+      >
         Filtros
       </h2>
       <button
@@ -57,7 +63,7 @@
           (retried)="retryPeople.emit()"
         />
       } @else if (peopleFailed()) {
-        <p class="note bad" role="status">
+        <p class="note sheet-note bad" role="status">
           <span i18n="@@settings.audit.filter.people-failed"
             >Não deu para carregar as pessoas.</span
           >
@@ -94,7 +100,7 @@
       <fieldset class="field">
         <legend class="ui-section-label" i18n="@@settings.audit.filter.action">Ação</legend>
         @if (actionGroups().length === 0) {
-          <p class="note" i18n="@@settings.audit.filter.action-hint">
+          <p class="note sheet-note" i18n="@@settings.audit.filter.action-hint">
             Escolha um módulo para ver as ações dele.
           </p>
         } @else {
@@ -180,8 +186,8 @@
     </fieldset>
 
     <!-- O rodapé fica sempre à vista, com os filtros rolando: as duas saídas à mão. -->
-    <div class="footer">
-      <div class="buttons">
+    <div class="footer sheet-bar">
+      <div class="sheet-buttons">
         <button
           type="button"
           class="secondary ui-btn"

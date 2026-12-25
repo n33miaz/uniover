@@ -1,8 +1,7 @@
 import { Component, ElementRef, afterNextRender, input, output, viewChild } from '@angular/core';
-import { closeDialog, restoreDialogFocus } from '../../../shared/ui/dialog-motion';
+import { closeDialog, leaveDialog, restoreDialogFocus } from '../../../shared/ui/dialog-motion';
 import { tvShortName } from '../data/tv-name';
 import type { TvSummary } from '../data/tv-types';
-import { leaveSheet } from './sheet-motion';
 
 /**
  * "É uma destas TVs?": the end of a pairing made by the phone. The account may already have this TV through a PC, and
@@ -35,7 +34,7 @@ export class PairLinkSheet {
   protected choose(tvId: string | null, event?: Event): void {
     event?.preventDefault();
     const dialog = this.dialog().nativeElement;
-    leaveSheet(dialog, () => {
+    leaveDialog(dialog, () => {
       closeDialog(dialog);
       restoreDialogFocus(this.opener);
       this.answered.emit(tvId);

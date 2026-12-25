@@ -41,7 +41,12 @@ export const SCREEN_TIP_ICONS: Readonly<Record<ScreenTipIcon, string>> = {
   // Escape stops here: it closes the sheet only, not also the full screen of the page behind it.
   host: { '(keydown.escape)': '$event.stopPropagation()' },
   template: `
-    <dialog #dialog class="sheet" aria-labelledby="pc-screen-tips-title" (cancel)="dismiss($event)">
+    <dialog
+      #dialog
+      class="sheet ui-dialog flat"
+      aria-labelledby="pc-screen-tips-title"
+      (cancel)="dismiss($event)"
+    >
       <header class="head">
         <h2 id="pc-screen-tips-title" tabindex="-1" i18n="@@pc.screen.tips.title">Gestos</h2>
         <button

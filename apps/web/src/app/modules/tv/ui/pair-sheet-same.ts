@@ -8,12 +8,11 @@ import {
   output,
   viewChild,
 } from '@angular/core';
-import { closeDialog, restoreDialogFocus } from '../../../shared/ui/dialog-motion';
+import { closeDialog, leaveDialog, restoreDialogFocus } from '../../../shared/ui/dialog-motion';
 import { tvShortName } from '../data/tv-name';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import type { TvSummary } from '../data/tv-types';
-import { leaveSheet } from './sheet-motion';
 
 /**
  * "É a mesma TV?": the account already has the TV this phone paired, or one that says it is the same device. Only the
@@ -51,7 +50,7 @@ export class PairSameSheet {
   protected choose(answer: 'same' | 'other' | null, event?: Event): void {
     event?.preventDefault();
     const dialog = this.dialog().nativeElement;
-    leaveSheet(dialog, () => {
+    leaveDialog(dialog, () => {
       closeDialog(dialog);
       restoreDialogFocus(this.opener);
       this.answered.emit(answer);

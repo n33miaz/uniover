@@ -35,9 +35,97 @@
 
 :where(.ui-dialog.sheet) .grabber {
   display: block;
+  flex: none;
   width: 40px;
   height: 5px;
   margin: 0 auto var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--a-line);
+}
+
+/*
+ * Folha chapada (`flat`, as do PC e da TV): toda a largura, no tom da página, sem sombra e com o conteúdo em coluna.
+ * Ela e a `brief` entram e saem mais curto: 24 px, com o deslocamento no mesmo tempo do esmaecer, e quem fecha sem
+ * esperar a saída some na hora (sem `display` na transição).
+ */
+:where(.ui-dialog.sheet).flat {
+  width: 100%;
+  padding: 20px var(--gutter) calc(20px + var(--safe-bottom));
+  background: var(--a-surface);
+}
+
+:where(.ui-dialog.sheet).flat[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ui-dialog.sheet.flat {
+  box-shadow: none;
+}
+
+:where(.ui-dialog.sheet.flat) h2 {
+  font-size: 1.15rem;
+}
+
+:where(.ui-dialog.sheet.flat) .text {
+  margin: 0;
+  color: var(--a-ink2);
+}
+
+.ui-dialog.sheet:is(.flat, .brief) {
+  --dialog-shift: var(--shift-3);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog.sheet:is(.flat, .brief),
+  .ui-dialog.sheet:is(.flat, .brief)::backdrop {
+    transition: var(--dur-base) var(--ease-out);
+    transition-property: opacity, translate;
+  }
+}
+
+/* As partes que se repetem nas folhas: o título, o texto menor, os avisos, a fileira de botões e o rodapé fixo. */
+.sheet-title {
+  font-size: var(--fs-title);
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+/* A folha que abre com o foco no título (o leitor de tela o lê e o primeiro Tab já cai no primeiro controle): sem contorno. */
+.sheet-title:focus {
+  outline: none;
+}
+
+.sheet-note {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.sheet-messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sheet-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.sheet-buttons > button {
+  flex: 1 1 0;
+}
+
+/* As saídas sempre à mão na base da folha, mesmo com o conteúdo rolando. */
+.sheet-bar {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: var(--space-3) var(--gutter) calc(var(--space-3) + var(--safe-bottom));
+  border-top: 1px solid var(--a-line);
+  background: var(--a-surface-raised);
 }

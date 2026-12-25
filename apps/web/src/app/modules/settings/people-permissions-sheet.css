@@ -1,35 +1,11 @@
-.sheet {
-  max-height: 90dvh;
-}
-
 form {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 
-h2 {
-  font-size: var(--fs-title);
-  font-weight: 750;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-}
-
-/* A folha abre com o foco no título (o leitor de tela o lê e o primeiro Tab já cai no primeiro controle): não é controle, sem contorno. */
-h2:focus {
-  outline: none;
-}
-
 .hint {
-  margin: calc(-1 * var(--space-2)) 0 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-.messages {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  margin-top: calc(-1 * var(--space-2));
 }
 
 .messages:empty {
@@ -38,9 +14,6 @@ h2:focus {
 
 /* O resumo ao pé da folha: a mesma frase do resumo do seletor, mas sempre à vista. */
 .summary {
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
 
@@ -59,25 +32,9 @@ h2:focus {
   margin-top: 1px;
 }
 
-/* Rodapé fixo na base da folha: as duas saídas sempre à mão, mesmo com a lista rolando. */
 .footer {
-  position: sticky;
-  bottom: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin: var(--space-1) calc(-1 * var(--gutter)) 0;
-  padding: var(--space-3) var(--gutter);
-  padding-bottom: calc(var(--space-3) + var(--safe-bottom));
-  border-top: 1px solid var(--a-line);
-  background: var(--a-surface-raised);
-}
-
-.buttons {
-  display: flex;
-  gap: 10px;
-}
-
-.buttons button {
-  flex: 1 1 0;
+  margin-top: var(--space-1);
 }

@@ -6,13 +6,15 @@
 >
   <span class="grabber" aria-hidden="true"></span>
   <form (submit)="approve($event)" novalidate>
-    <h2 id="guest-pair-title" i18n="@@devices.guest-pair.title">Aprovar Este Computador</h2>
+    <h2 id="guest-pair-title" class="sheet-title" i18n="@@devices.guest-pair.title">
+      Aprovar Este Computador
+    </h2>
     @if (createTv()) {
-      <p class="hint" i18n="@@devices.guest-pair.hint">
+      <p class="sheet-note" i18n="@@devices.guest-pair.hint">
         Este PC passa a controlar a sua TV. Digite a sua senha para confirmar.
       </p>
     } @else {
-      <p class="hint" i18n="@@devices.guest-pair.hint-pc">
+      <p class="sheet-note" i18n="@@devices.guest-pair.hint-pc">
         Este PC passa a ser controlado pelo app. Digite a sua senha para confirmar.
       </p>
     }
@@ -85,7 +87,7 @@
       (input)="onPasswordInput($event)"
     />
 
-    <div class="messages" [attr.aria-live]="'polite'">
+    <div class="sheet-messages" [attr.aria-live]="'polite'">
       @if (error(); as text) {
         <p class="error ui-notice bad ui-rise" role="alert">{{ text }}</p>
       }
@@ -112,7 +114,7 @@
       Não fui eu
     </button>
 
-    <div class="footer">
+    <div class="footer sheet-buttons">
       <button
         type="button"
         class="secondary ui-btn"

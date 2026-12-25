@@ -58,7 +58,12 @@ type SwitchName =
   selector: 'app-pc-pad-settings-sheet',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <dialog #dialog class="sheet" aria-labelledby="pad-settings-title" (cancel)="dismiss($event)">
+    <dialog
+      #dialog
+      class="sheet ui-dialog flat"
+      aria-labelledby="pad-settings-title"
+      (cancel)="dismiss($event)"
+    >
       <h2 id="pad-settings-title" i18n="@@pc.settings.title">Ajustes</h2>
 
       <div class="level">
@@ -143,7 +148,7 @@ type SwitchName =
         </button>
       }
 
-      <div class="footer">
+      <div class="footer sheet-buttons">
         <button type="button" class="ui-btn" (click)="dismiss()" i18n="@@pc.settings.close">
           Fechar
         </button>
