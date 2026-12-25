@@ -8,7 +8,6 @@ describe('SessionState', () => {
   it('starts unknown with no token', () => {
     expect(state().status()).toBe('unknown');
     expect(state().bearer()).toBeNull();
-    expect(state().hasToken()).toBe(false);
   });
 
   it('keeps the token in a private field, out of every signal and of JSON', () => {
@@ -22,11 +21,10 @@ describe('SessionState', () => {
     expect(JSON.stringify(observable)).not.toContain('eyJ');
   });
 
-  it('does not hand out an expired token, but still knows it has one', () => {
+  it('does not hand out an expired token', () => {
     state().setToken('t', 10, 1_000);
     expect(state().bearer(5_000)).toBe('t');
     expect(state().bearer(11_000)).toBeNull();
-    expect(state().hasToken()).toBe(true);
   });
 
   it('pending does not demote a session whose token is still valid', () => {

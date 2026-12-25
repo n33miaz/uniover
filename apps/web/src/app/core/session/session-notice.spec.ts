@@ -1,10 +1,15 @@
 import { TestBed } from '@angular/core/testing';
 import { AUTH_CONFIG } from '../auth/auth.service';
 import { ResumeGrace } from '../connectivity/resume-grace';
+import { QUIET_DROP_MS } from '../status/quiet-drop';
 import { SessionNotice } from './session-notice';
 import { SessionState } from './session-state';
 
 describe('SessionNotice', () => {
+  // A dica da conta fica no armazenamento, dividido entre os arquivos do mesmo trabalhador: cada caso começa sem ela.
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+
   async function render() {
     const fixture = TestBed.createComponent(SessionNotice);
     await fixture.whenStable();
@@ -92,10 +97,84 @@ describe('SessionNotice', () => {
       expect(notice(fixture)).toBeNull();
     });
 
-    it('a pending session that began outside the grace period shows at once, as before', async () => {
+    it('a pending session outside the grace period, with no known account, shows at once', async () => {
       const session = TestBed.inject(SessionState);
       session.setPending();
       const fixture = create();
+      fixture.detectChanges();
+      expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
+    });
+  });
+
+  describe('while the page opens on a device that knows an account', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      localStorage.setItem('uniover.account-id', 'conta-1');
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const create = () => {
+      const fixture = TestBed.createComponent(SessionNotice);
+      fixture.detectChanges();
+      return fixture;
+    };
+
+    const notice = (fixture: { nativeElement: unknown }) =>
+      (fixture.nativeElement as HTMLElement).querySelector('.notice');
+
+    it('holds the notice for the quiet time, then shows it', async () => {
+      const session = TestBed.inject(SessionState);
+      const fixture = create();
+      session.setPending();
+      fixture.detectChanges();
+      expect(notice(fixture)).toBeNull();
+      expect(session.status()).toBe('pending');
+
+      await vi.advanceTimersByTimeAsync(QUIET_DROP_MS - 1);
+      fixture.detectChanges();
+      expect(notice(fixture)).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(1);
+      fixture.detectChanges();
+      expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
+    });
+
+    it('never shows the notice when the session is confirmed within the quiet time', async () => {
+      const session = TestBed.inject(SessionState);
+      const fixture = create();
+      session.setPending();
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(QUIET_DROP_MS - 1);
+      fixture.detectChanges();
+      expect(notice(fixture)).toBeNull();
+      session.setToken('t', 600);
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(QUIET_DROP_MS);
+      fixture.detectChanges();
+      expect(notice(fixture)).toBeNull();
+    });
+
+    it('does not hold again a session that was confirmed in this page and was lost later', () => {
+      const session = TestBed.inject(SessionState);
+      const fixture = create();
+      session.setToken('t', 0);
+      fixture.detectChanges();
+      session.setPending();
+      fixture.detectChanges();
+      expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
+    });
+
+    it('stops holding when the account is no longer known', () => {
+      const session = TestBed.inject(SessionState);
+      const fixture = create();
+      session.setPending();
+      fixture.detectChanges();
+      expect(notice(fixture)).toBeNull();
+
+      // A recusa esquece a conta; o que vier depois já não é uma abertura à espera de resposta.
+      session.clear('anonymous');
+      fixture.detectChanges();
+      session.setPending();
       fixture.detectChanges();
       expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
     });
