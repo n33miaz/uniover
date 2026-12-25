@@ -1,5 +1,6 @@
 package br.uniover.app.tv.samsung;
 
+import br.uniover.app.tv.core.Dialer;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -92,6 +93,10 @@ final class FakeSamsungTv implements AutoCloseable {
     volatile String source = "s/source.layer.hdmi@HDMI3";
     volatile String changeStatus = "ok";
     volatile boolean changes = true;
+    /** Runs before each answer to {@code get.extsources}. */
+    volatile Runnable beforeSources = () -> {};
+    /** Runs when the phone left a connection of that channel. */
+    volatile Runnable whenInputsLeft = () -> {};
     final BlockingQueue<String> inputsOpenings = new LinkedBlockingQueue<>();
     /** The id of each request of that channel, with the input of a change. */
     final BlockingQueue<String> inputsRequests = new LinkedBlockingQueue<>();
@@ -334,9 +339,17 @@ final class FakeSamsungTv implements AutoCloseable {
             case ACCEPT -> frame(socket, 0x81, "{\"event\":\"ms.channel.connect\",\"data\":{\"id\":\"1\"}}");
             case REFUSE -> frame(socket, 0x81, "{\"event\":\"ms.channel.unauthorized\"}");
             case GIVE_UP -> frame(socket, 0x81, "{\"event\":\"ms.channel.timeOut\"}");
-            case CUT -> socket.close();
+            case CUT -> frame(socket, 0x88, "");
             case SILENCE -> frame(socket, 0x81, "{\"event\":\"ed.edenTV.update\"}");
         }
+        try {
+            answerInputs(socket, in);
+        } finally {
+            whenInputsLeft.run();
+        }
+    }
+
+    private void answerInputs(Socket socket, DataInputStream in) throws Exception {
         while (true) {
             String text = text(in);
             if (text == null) {
@@ -348,6 +361,9 @@ final class FakeSamsungTv implements AutoCloseable {
             String input = asked.getJSONObject("params").optString("requestId");
             inputsRequests.add((id + " " + input).trim());
             frame(socket, 0x81, "{\"event\":\"/sec/tv/appdata/mobilebff\",\"data\":{\"id\":\"notify.update\",\"seqId\":\"0\"}}");
+            if (input.isEmpty()) {
+                beforeSources.run();
+            }
             Object response;
             if (!input.isEmpty()) {
                 response = new JSONObject().put("status", changeStatus);
@@ -421,6 +437,11 @@ final class FakeSamsungTv implements AutoCloseable {
         }
         out.write(payload);
         write(socket, out.toByteArray());
+    }
+
+    /** Ends the last session of the remote. */
+    void cut() {
+        Dialer.closeQuietly(sessions.get(sessions.size() - 1));
     }
 
     void raw(byte[] bytes) throws IOException {

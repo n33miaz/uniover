@@ -26,13 +26,16 @@ import java.io.File;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import javax.crypto.SecretKey;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
@@ -64,7 +67,15 @@ public class SamsungInputsTest {
 
     private final TvLimits limits = new TvLimits();
     private final SamsungOptions options = new SamsungOptions();
-    private final MemoryVault vault = new MemoryVault();
+    /** Runs at each use of the key, which includes every change of the list on disk. */
+    private volatile Runnable whenSealed = () -> {};
+    private final MemoryVault vault = new MemoryVault() {
+        @Override
+        protected SecretKey key() throws GeneralSecurityException {
+            whenSealed.run();
+            return super.key();
+        }
+    };
     private final NetworkAccess network = new NetworkAccess() {
         @Override
         public LocalNetwork current() {
@@ -376,10 +387,129 @@ public class SamsungInputsTest {
         open();
         next(tv.inputsOpenings);
         CompletableFuture<TvInput.Listed> waiting = sessions.inputs(TV);
+        // The commands of a TV go in order: after this answer the request is not in the queue, which the closing empties.
+        assertTrue(ok(sessions.wake(TV, false)).reachable);
         closeSession();
         assertEquals(TvError.UNREACHABLE, code(waiting));
         assertNull(stored());
         assertNothingOpened();
+    }
+
+    /** A remote the TV accepted, with nobody that closes the inputs when it ends: the check alone has to notice it. */
+    private RemoteChannel accepted() throws Exception {
+        Map<String, String> data = tvs.get(TV).data();
+        RemoteChannel remote = new RemoteChannel(
+            family.dialer,
+            InetAddress.getLoopbackAddress(),
+            data.get(PairedTv.CERTIFICATE),
+            data.get(SamsungFamily.TOKEN),
+            limits,
+            options
+        );
+        assertEquals(RemoteChannel.Answer.ACCEPTED, remote.answer(5_000));
+        return remote;
+    }
+
+    private interface Use {
+        void run(SamsungInputs inputs) throws TvError;
+    }
+
+    private String code(RemoteChannel remote, Use use) throws Exception {
+        try (SamsungInputs inputs = new SamsungInputs(tvs.get(TV), InetAddress.getLoopbackAddress(), remote, family)) {
+            use.run(inputs);
+            return "ok";
+        } catch (TvError e) {
+            return e.code;
+        }
+    }
+
+    @Test
+    public void theEndDuringThePowerReadingIsNotARefusal() throws Exception {
+        try (SamsungBench bench = new SamsungBench(folder.newFolder())) {
+            bench.options.inputs = true;
+            bench.options.inputsAcceptMs = 100;
+            bench.tv.inputsAllow = FakeSamsungTv.Allow.SILENCE;
+            CountDownLatch told = new CountDownLatch(1);
+            TvLink.Listener listener = new TvLink.Listener() {
+                @Override
+                public void onState(TvState state) {
+                    if ("on".equals(state.power())) {
+                        told.countDown();
+                    }
+                }
+
+                @Override
+                public void onClosed(TvError why) {}
+            };
+            try (TvLink link = bench.family.open(bench.tvs.get(SamsungBench.ID), listener)) {
+                // The session asks for the power once by itself. The next question is the one of the inputs.
+                assertTrue(told.await(5, TimeUnit.SECONDS));
+                bench.whenAsked = link::close;
+                String code = "ok";
+                try {
+                    link.inputs();
+                } catch (TvError e) {
+                    code = e.code;
+                }
+                assertFalse(link.isOpen());
+                assertEquals(TvError.UNREACHABLE, code);
+                assertNull(bench.tvs.get(SamsungBench.ID).data().get(SamsungInputs.MARK));
+            }
+        }
+    }
+
+    @Test
+    public void aListThatArrivesAfterTheEndStoresAndChangesNothing() throws Exception {
+        for (Use use : List.<Use>of(SamsungInputs::list, inputs -> inputs.select("HDMI1"))) {
+            try (RemoteChannel remote = accepted()) {
+                tv.beforeSources = remote::close;
+                assertEquals(TvError.UNREACHABLE, code(remote, use));
+            }
+            assertNull(stored());
+            assertEquals(LIST, next(tv.inputsRequests));
+            assertTrue(tv.inputsRequests.isEmpty());
+        }
+    }
+
+    @Test
+    public void aChangeNotSentBeforeTheEndIsNotUncertain() throws Exception {
+        try (RemoteChannel remote = accepted()) {
+            // The first list is stored between its arrival and the change.
+            whenSealed = remote::close;
+            assertEquals(TvError.UNREACHABLE, code(remote, inputs -> inputs.select("HDMI1")));
+        }
+        assertEquals(LIST, next(tv.inputsRequests));
+        assertTrue(tv.inputsRequests.isEmpty());
+    }
+
+    @Test
+    public void aRequestAfterTheEndSaysSoWhateverIsStored() throws Exception {
+        try (RemoteChannel remote = accepted()) {
+            remote.close();
+            assertEquals(
+                TvError.UNREACHABLE,
+                code(remote, inputs -> {
+                    tvs.remove(TV);
+                    inputs.list();
+                })
+            );
+        }
+        assertTrue(tv.inputsOpenings.isEmpty());
+    }
+
+    /** A TV that turns off ends both connections, in any order. */
+    @Test
+    public void theInputsMayEndBeforeTheRemote() throws Exception {
+        options.inputsEndMs = 60_000;
+        tvs.change(TV, paired -> paired.with(SamsungInputs.MARK, SamsungInputs.LISTED));
+        tv.inputsAllow = FakeSamsungTv.Allow.CUT;
+        // Only after the phone noticed the first end.
+        tv.whenInputsLeft = tv::cut;
+        try (RemoteChannel remote = accepted()) {
+            assertEquals(TvError.UNREACHABLE, code(remote, SamsungInputs::list));
+        }
+        assertEquals(SamsungInputs.LISTED, stored());
+        assertTrue(family.silentInputs.isEmpty());
     }
 
     @Test
