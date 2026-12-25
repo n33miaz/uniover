@@ -61,6 +61,8 @@ final class RemoteLink implements TvLink {
     private int features = RemoteMessages.FEATURES;
     private TvState state = TvState.UNKNOWN;
     private boolean ended;
+    /** When this session pressed the button of a TV that was off. Used by one thread at a time, like the commands. */
+    private Long turnedOnAt;
 
     RemoteLink(SSLSocket socket, PairedTv tv, TvLimits limits, TvMemory memory, Listener listener, AdbTvs adb)
         throws TvError {
@@ -377,6 +379,36 @@ final class RemoteLink implements TvLink {
         askVolume(limits.volumeWaitMs);
     }
 
+    /** The same toggle: a TV that is still going off, or that was just told to turn on, is not pressed again. */
+    @Override
+    public void powerOn() throws TvError {
+        synchronized (stateLock) {
+            if (!"off".equals(state.power())) {
+                return;
+            }
+        }
+        if (!memory.justPoweredOff()) {
+            pressPower();
+            turnedOnAt = System.nanoTime();
+        }
+    }
+
+    private boolean justTurnedOn() {
+        return turnedOnAt != null && System.nanoTime() - turnedOnAt < TimeUnit.MILLISECONDS.toNanos(TvMemory.POWER_REPEAT_MS);
+    }
+
+    private void pressPower() throws TvError {
+        try {
+            write(RemoteMessages.key(RemoteKeys.POWER, Direction.SHORT));
+            memory.poweredOff();
+        } catch (TvError e) {
+            if (TvError.UNCERTAIN.equals(e.code)) {
+                memory.poweredOff();
+            }
+            throw e;
+        }
+    }
+
     /**
      * The button is a toggle: it is pressed once, only with the TV on, and never again to insist. That holds for a new
      * request right after a press too, even on another connection: a TV that is going off may still say that it is on.
@@ -388,18 +420,12 @@ final class RemoteLink implements TvLink {
                 return "already_off";
             }
         }
-        if (memory.justPoweredOff()) {
+        // After its own press here, a TV that says it is on has finished turning on.
+        if (memory.justPoweredOff() && !justTurnedOn()) {
             return "sent";
         }
-        try {
-            write(RemoteMessages.key(RemoteKeys.POWER, Direction.SHORT));
-            memory.poweredOff();
-        } catch (TvError e) {
-            if (TvError.UNCERTAIN.equals(e.code)) {
-                memory.poweredOff();
-            }
-            throw e;
-        }
+        turnedOnAt = null;
+        pressPower();
         long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.powerOffConfirmMs);
         synchronized (stateLock) {
             while (open && !"off".equals(state.power())) {
