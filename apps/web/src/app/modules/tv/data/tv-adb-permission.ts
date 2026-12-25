@@ -5,10 +5,13 @@ import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv
 import { SessionState } from '../../../core/session/session-state';
 import { phoneErrorCode } from './transport/phone-errors';
 import { type PhoneTv, PhoneTvs, isPhoneTv } from './transport/phone-tvs';
+import { TvAdbPermissionDismissal } from './tv-adb-permission-dismissal';
 import { TvApi } from './tv-api';
 import { TvSelection } from './tv-selection';
 import { type TvFailure, describeFailure } from './tv-errors';
 import type { AdbPermission, TvState } from './tv-types';
+
+export { ADB_DISMISSED_KEY, ADB_DISMISS_MS } from './tv-adb-permission-dismissal';
 
 /** De quanto em quanto tempo se confere o estado enquanto o aviso está na TV, e por quanto tempo no máximo. */
 export const ADB_WAIT_POLL_MS = 3000;
@@ -28,10 +31,6 @@ export const ADB_CLEARED_REASON = 'registration_cleared';
 /** Depois de um pedido recusado: quantas vezes, e de quanto em quanto, se confere se o aviso chegou à TV (`pending`). */
 export const ADB_CONFIRM_POLL_MS = 1200;
 export const ADB_CONFIRM_TRIES = 3;
-/** "Agora não" vale por este tempo, por TV, neste aparelho. */
-export const ADB_DISMISS_MS = 24 * 60 * 60 * 1000;
-/** Onde "Agora não" fica guardado (por TV): sobrevive a recarregar e a fechar o app. */
-export const ADB_DISMISSED_KEY = 'uniover.tv.adb-permission.dismissed';
 /** O único motivo do agente que abre a folha sozinha: a TV recusou uma chave que já tinha aceitado. */
 export const ADB_FORGOT_REASON = 'tv_forgot';
 /** O motivo do agente quando a TV guarda uma recusa e nem mostra o aviso. */
@@ -92,6 +91,7 @@ export class TvAdbPermission {
   private readonly leases = inject(TvPromptLease);
   private readonly paint = inject(WAIT_FOR_PAINT);
   private readonly phones = inject(PhoneTvs);
+  private readonly dismissal = inject(TvAdbPermissionDismissal);
 
   /** A TV em uso, enquanto o celular a alcança e o app dele sabe pedir a permissão. */
   private readonly phoneTv = computed(() => {
@@ -173,7 +173,7 @@ export class TvAdbPermission {
     this.needs.set(true);
     if (this.hosts === 0) return false;
     if (this.waiting() || this.sheetOpen()) return true;
-    if (this.isDismissed()) return false;
+    if (this.dismissal.isActive()) return false;
     if (this.blockedByModal()) {
       this.deferred = true;
       this.deferredPhase = 'intro';
@@ -233,7 +233,7 @@ export class TvAdbPermission {
   modalClosed(): void {
     if (!this.deferred || this.blockedByModal()) return;
     this.deferred = false;
-    if (this.needs() && this.hosts > 0 && !this.isDismissed()) this.open(this.deferredPhase);
+    if (this.needs() && this.hosts > 0 && !this.dismissal.isActive()) this.open(this.deferredPhase);
   }
 
   /** Algo que usa o ADB deu certo: a permissão está valendo. */
@@ -293,7 +293,7 @@ export class TvAdbPermission {
   /** O celular leva a TV e ela ainda não o aceitou: oferece o pedido uma vez, sem marcar falta nos atalhos. */
   offer(): void {
     const busy = this.hosts === 0 || this.waiting() || this.sheetOpen();
-    if (!busy && !this.isDismissed() && !this.blockedByModal()) this.open('intro');
+    if (!busy && !this.dismissal.isActive() && !this.blockedByModal()) this.open('intro');
   }
 
   /**
@@ -305,7 +305,7 @@ export class TvAdbPermission {
     this.needs.set(true);
     if (this.hosts === 0) return false;
     if (this.sheetOpen()) return true;
-    if (this.isDismissed()) return false;
+    if (this.dismissal.isActive()) return false;
     if (this.blockedByModal()) {
       this.deferred = true;
       this.deferredPhase = 'notfound';
@@ -504,7 +504,7 @@ export class TvAdbPermission {
 
   /** "Agora não": cala a folha por 24 h nesta TV, neste aparelho. */
   dismiss(): void {
-    this.rememberDismissal();
+    this.dismissal.remember();
     this.run += 1;
     this.releaseLease();
     this.proofsLeft = 0;
@@ -727,42 +727,6 @@ export class TvAdbPermission {
     this.sheetOpen.set(false);
     this.phase.set('intro');
     onUnconfirmed?.();
-  }
-
-  private dismissalKey(): string {
-    return this.selection.scope() ?? '_';
-  }
-
-  /** "Agora não" ainda vale para esta TV (guardado no aparelho por 24 h)? */
-  private isDismissed(): boolean {
-    try {
-      const raw = this.doc.defaultView?.localStorage.getItem(ADB_DISMISSED_KEY);
-      const stored: unknown = raw ? JSON.parse(raw) : {};
-      const at = (stored as Record<string, unknown> | null)?.[this.dismissalKey()];
-      return typeof at === 'number' && Date.now() - at >= 0 && Date.now() - at < ADB_DISMISS_MS;
-    } catch {
-      return false;
-    }
-  }
-
-  private rememberDismissal(): void {
-    try {
-      const storage = this.doc.defaultView?.localStorage;
-      if (!storage) return;
-      let stored: object = {};
-      try {
-        const parsed: unknown = JSON.parse(storage.getItem(ADB_DISMISSED_KEY) ?? '{}');
-        if (parsed && typeof parsed === 'object') stored = parsed;
-      } catch {
-        // o que estava guardado não presta: recomeça
-      }
-      storage.setItem(
-        ADB_DISMISSED_KEY,
-        JSON.stringify({ ...stored, [this.dismissalKey()]: Date.now() }),
-      );
-    } catch {
-      // sem armazenamento: o "Agora não" vale só até recarregar
-    }
   }
 
   /** O agente apagou o registro (outro aparelho no endereço, no pareamento novo): a pessoa fica sabendo, uma vez. */
