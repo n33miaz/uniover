@@ -10,6 +10,7 @@ using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
+using UniOver.Modules.Identity.Contracts;
 
 namespace UniOver.Modules.Devices.Features.PcSharing;
 
@@ -49,8 +50,8 @@ internal readonly record struct PcMemberChange(PcMemberSummary? Member, bool Nee
 /// Every change takes the row of the PC first, so two changes of the same PC never mix.
 /// </summary>
 internal sealed class PcSharingHandler(
-    DevicesDbContext db, PairingAuditWriter audit, PcMemberAccessEnder ender, PcTargetCache cache, IAccountDirectory accounts, TimeProvider time,
-    IOptions<DevicesModuleOptions> options)
+    DevicesDbContext db, PairingAuditWriter audit, PcMemberAccessEnder ender, PcTargetCache cache, IAccountDirectory accounts,
+    IAccountRoleDirectory roles, TimeProvider time, IOptions<DevicesModuleOptions> options)
 {
     private const int SecretBytes = 32;
 
@@ -133,6 +134,12 @@ internal sealed class PcSharingHandler(
 
         // Whoever created the link still has to be the owner: a PC that was removed is nobody's.
         if (link is null || link.CreatedBy == userId || !await TryLockAsync(link.AgentId, link.CreatedBy, cancellationToken))
+        {
+            return null;
+        }
+
+        // An account that was revoked, or no longer uses the module, brings nobody in. A paused one does: it comes back with what it had.
+        if (!(await roles.ListWithModuleAsync(AccessPermissions.PcModule, cancellationToken)).Any(a => a.UserId == link.CreatedBy))
         {
             return null;
         }

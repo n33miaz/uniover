@@ -109,6 +109,31 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
         }
     }
 
+    [Theory]
+    [InlineData("revoke", HttpStatusCode.Gone)]
+    [InlineData("pause", HttpStatusCode.OK)]
+    public async Task ALinkOfAnAccountThatEnded_BringsNobodyIn_AndOneOfAPausedAccountStillDoes(string how, HttpStatusCode expected)
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        var (_, secret) = await app.CreateLinkAsync(alice);
+        using var unknown = await app.AcceptAsync(bruno.Login.AccessToken, new string('A', 43));
+        using (var ended = await app.SendAsync(
+            HttpMethod.Post, $"/api/v1/identity/guests/{alice.Session.UserId}/{how}", app.Login.AccessToken))
+        {
+            ended.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        using var actual = await app.AcceptAsync(bruno.Login.AccessToken, secret);
+
+        actual.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.Gone)
+        {
+            (await UnlockTrustTests.ShapeAsync(actual)).Should().Be(await UnlockTrustTests.ShapeAsync(unknown));
+        }
+    }
+
     [Fact]
     public async Task TwoAccountsAcceptingAtOnce_OnlyOneGetsThePc()
     {

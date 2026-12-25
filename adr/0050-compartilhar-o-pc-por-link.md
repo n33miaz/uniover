@@ -19,7 +19,8 @@ age na sessão aberta de outra pessoa, e parte do que ele faz passa por um canal
 2. **Compartilhar é como na TV.** A dona do PC (`Agent.PairedBy`) cria um link de uso único; a outra pessoa o abre com a própria conta e
    aceita. O segredo (256 bits) só aparece na resposta da criação, e o banco guarda o SHA-256. Nenhum dos lados vê uma lista de contas. O
    link que não pode ser aceito (desconhecido, usado, vencido, cancelado, da própria conta, de um PC removido, mais antigo que a retirada
-   da pessoa) tem uma resposta só, 410.
+   da pessoa) tem uma resposta só, 410. É a mesma quando a conta que criou o link foi revogada ou deixou de usar o módulo, conferido na hora
+   de aceitar, no PC e na TV; a conta só pausada segue valendo, porque volta com o que tinha.
 3. **Escopos.** `control` (mouse, teclado e mídia; sempre presente), `screen` (ver a tela) e `power` (a rota de energia). Aceitar não dá
    permissão nenhuma à conta: ela precisa de `module:pc` para aceitar e usar, e de `pc:screen` para a tela, como no próprio PC.
 4. **Nunca se compartilha:** arquivos, desbloqueio da sessão, pareamento, nome, remoção e cuidado do agente. Também ficam com a dona a
@@ -32,10 +33,12 @@ age na sessão aberta de outra pessoa, e parte do que ele faz passa por um canal
 6. **Sem o pedido nomear um PC, o próprio sempre vence,** mesmo fora do ar ou com o controle desligado: um comando pensado para o próprio
    PC nunca cai no de outra pessoa. O compartilhado precisa ser nomeado (`pcId`), a não ser para quem não tem nenhum próprio.
 7. **O acesso acaba na hora.** Retirar, sair, diminuir os escopos, pausar a conta e remover o PC fecham o canal direto daquela pessoa,
-   soltam as teclas e os botões que ela segurava, cancelam o desligamento que ela deixou agendado e esquecem a lista de PCs dela. Diminuir os escopos fecha com `rescoped`, e o app abre
-   outro canal com o que sobrou.
+   soltam as teclas e os botões que ela segurava, cancelam o desligamento que ela deixou agendado e esquecem a lista de PCs dela. Perder
+   `module:pc` faz o mesmo. Diminuir os escopos fecha com `rescoped`, e o app abre outro canal com o que sobrou; o desligamento só é
+   cancelado se `power` saiu. A tecla que estava a caminho é solta de novo no fim do pedido que a apertou, também quando o app o larga.
 8. **No canal direto quem manda é a dona do PC,** qualquer que seja o papel: ela toma o canal de quem o estiver usando. Quem recebeu o PC,
-   mesmo o administrador, nunca o toma de ninguém.
+   mesmo o administrador, nunca o toma de ninguém, nem com uma oferta só da TV daquele PC. Num PC que não foi compartilhado com ele, o
+   administrador continua podendo tomar o canal com a oferta da TV.
 9. **Confirmação.** Criar um link e aumentar os escopos de alguém pedem a confirmação de parear um PC: a passkey para o administrador, a
    senha para as outras contas. Diminuir, retirar, cancelar e sair não pedem nada, porque só tiram acesso.
 10. **A dona vê o que foi feito.** A trilha guarda quem compartilhou, aceitou, mudou, saiu e retirou, com a conta atingida na coluna nova
@@ -53,8 +56,9 @@ um link), `UseMinutes` (10, o intervalo entre duas gravações do último uso) e
 - **Reinstalar o agente** cria um PC novo ([ADR 0030](0030-reinstalacao-do-agente-no-mesmo-pc.md)): as TVs passam para ele, os
   compartilhamentos não. A dona compartilha de novo.
 - **Desligamento agendado.** O PC guarda a contagem (até um dia) e só aceita o cancelamento do aparelho que a pediu. Por isso ela é gravada
-  com a filiação antes de o comando sair. Se o PC estava sem conexão quando o acesso acabou, o cancelamento vai quando ele voltar e disser
-  que ainda espera. Um PC que não volta a falar com a API antes da hora desliga, e um que foi removido sem conexão não recebe mais nada.
+  com a filiação antes de o comando sair. Se o PC estava sem conexão, ou não respondeu, quando o acesso acabou, o cancelamento vai quando ele
+  voltar e disser que ainda espera; até lá a dona vê o desligamento no estado do PC e pode cancelá-lo. Um PC que não volta a
+  falar com a API antes da hora desliga, e um que foi removido sem conexão não recebe mais nada.
 - **Outra instância da API** só descobre a mudança pelo banco: a lista em memória dela vale até 5 segundos, e um canal aberto por ela, até a
   vida máxima do canal. É o limite que já valia para a perda de permissão.
 - **O contrato HTTP publicado ainda não tem as rotas de compartilhamento.** O app confere, ao compilar, que toda rota publicada do PC tem

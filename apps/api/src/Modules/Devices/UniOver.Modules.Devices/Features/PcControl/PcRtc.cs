@@ -196,7 +196,8 @@ internal sealed partial class PcRtcHandler(
             allowed = true;
             if (await resolver.ResolveBySlugAsync(tvTarget.AgentSlug, cancellationToken) is { } tvAgent)
             {
-                target = tvAgent;
+                // Pelo caminho da TV também se sabe se o computador foi compartilhado com quem oferece (ver OpenOfferSession).
+                target = tvAgent with { Shared = (await resolver.ReachAsync(offer.UserId, tvAgent.AgentId, cancellationToken))?.Shared };
                 tvId = tvTarget.TvId;
                 granted |= PcRtcScopes.Tv;
             }
@@ -248,7 +249,7 @@ internal sealed partial class PcRtcHandler(
         // só são fechadas e tiradas daqui DEPOIS de o agente aceitar a oferta nova: uma oferta recusada (aparelho pendente ou recusado, canal
         // indisponível) nunca derruba o canal de quem já está usando. O canal de OUTRA pessoa só é tomado pelo administrador: um convidado
         // com a TV de um computador que não é dele nunca derruba o canal de quem usa o PC. No controle do PC quem manda é a conta que o pareou,
-        // qualquer que seja o papel: ela toma o canal, e quem recebeu o PC (mesmo o administrador) nunca.
+        // qualquer que seja o papel: ela toma o canal, e quem recebeu o PC (mesmo o administrador, e mesmo numa oferta só da TV) nunca.
         // A decisão "há canal vivo de outra pessoa?", a captura das sessões a substituir e a abertura são UMA operação no registro: duas
         // ofertas ao mesmo tempo não passam as duas, e a lista a fechar depois é exatamente a que estava lá no instante da abertura.
         // Para a tela e os arquivos, a API confere a sessão de login e o agente confirma que o controle pai foi autenticado por este aparelho.
