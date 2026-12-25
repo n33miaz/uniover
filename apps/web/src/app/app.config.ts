@@ -18,6 +18,8 @@ import { connectivityInterceptor } from './core/connectivity/connectivity.interc
 import { resumeRetryInterceptor } from './core/connectivity/resume-retry.interceptor';
 import { watchKeyboardInset } from './core/layout/keyboard-inset';
 import { completePhoneFunctions } from './core/native/phone-functions';
+import { EntryPreload } from './core/preload/entry-preload';
+import { COUNTED_SESSION_FETCH, pendingRequestsInterceptor } from './core/preload/pending-requests';
 import { AppIdentityNotice } from './core/pwa/app-identity-notice';
 import { ChunkAwareErrorHandler, recoverFromChunkNavigationError } from './core/pwa/chunk-error';
 import { InstallPromptCapture } from './core/pwa/install-prompt-capture';
@@ -46,6 +48,7 @@ export const appConfig: ApplicationConfig = {
       // conectividade, que assim nunca conta uma leitura salva pela repetição como falha.
       // A chave de idempotência vem depois da autenticação: cada repetição dela (renovação, passkey) decide a sua chave.
       withInterceptors([
+        pendingRequestsInterceptor,
         telemetryInterceptor,
         connectivityInterceptor,
         resumeRetryInterceptor,
@@ -54,6 +57,7 @@ export const appConfig: ApplicationConfig = {
         idempotencyInterceptor,
       ]),
     ),
+    COUNTED_SESSION_FETCH,
     // No app Android, completa as funções de celular que o WebView não faz (compartilhar, tela acesa, colar).
     provideAppInitializer(() => completePhoneFunctions(inject(DOCUMENT).defaultView)),
     // Registra o service worker sem segurar a primeira tela (só em produção).
@@ -88,6 +92,8 @@ export const appConfig: ApplicationConfig = {
       if (inject(DOCUMENT).location.pathname.startsWith('/conhecer')) return;
       void inject(AuthService).init();
     }),
+    // The code of the first screen comes while the session is being confirmed, not after it.
+    provideAppInitializer(() => inject(EntryPreload).start()),
     // Liga a fila offline da conta em uso (cada conta tem a sua) e a segue a cada troca de conta: sobe o que ficou pendente
     // de uma sessão anterior. Sem conta conhecida ainda (nenhuma dica, `/me` por chegar) nada é aberto; a fila abre quando
     // a conta aparece. O import dinâmico deixa o banco local e o motor fora do pacote inicial: a primeira tela não espera.
