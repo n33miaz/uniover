@@ -1,4 +1,5 @@
 import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
+import { SessionNoticeState } from '../../../core/session/session-notice-state';
 
 /** How much a notice asks of the person, from the most to the least urgent. */
 export type NoticeLevel = 'action' | 'error' | 'progress' | 'info';
@@ -38,6 +39,7 @@ export const NOTICE_ORDER = [
   'slow',
   'permission-note',
   'phone-alone',
+  'session',
 ] as const;
 
 export type NoticeId = (typeof NOTICE_ORDER)[number];
@@ -83,12 +85,14 @@ export class TvNoticeBoard {
   /** The notice belongs to an open panel: it has to be drawn above it. */
   readonly overPanel = computed(() => this.winner()?.id === 'panel');
 
+  private readonly appStrip = inject(SessionNoticeState);
   private readonly hosts = signal(0);
   /** The page draws the notice line. On a page without it, the owner of the claim draws the line itself. */
   readonly hosted = computed(() => this.hosts() > 0);
 
-  /** The caller draws the notice line while it lives (call it where `inject` works). */
+  /** The caller draws the notice line while it lives, and the app's own strip stays out (call it where `inject` works). */
   host(): void {
+    this.appStrip.host();
     this.hosts.update((count) => count + 1);
     inject(DestroyRef).onDestroy(() => this.hosts.update((count) => count - 1));
   }

@@ -14,7 +14,7 @@ import { TvAccess } from '../data/tv-access';
 import { controlRanks, movedOrder, movedToOrder } from '../data/tv-order';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
-import { filterApps } from '../data/tv-suggestions';
+import { filterApps, iconsFirst } from '../data/tv-suggestions';
 import { TvShortcut, shortcutLabel } from '../data/tv-types';
 import { AppIcon } from './app-icon';
 import { AppsUnavailable } from './apps-unavailable';
@@ -85,7 +85,10 @@ export class AppsModal {
   protected readonly matches = computed(() => filterApps(this.ordered(), this.query()));
   protected readonly searching = computed(() => this.query().trim() !== '');
   protected readonly shown = computed(() => this.matches().filter((item) => item.enabled));
-  protected readonly hidden = computed(() => this.matches().filter((item) => !item.enabled));
+  /** Os ocultos sem ícone ficam no fim: só a ordem na tela, a guardada não muda. */
+  protected readonly hidden = computed(() =>
+    iconsFirst(this.matches().filter((item) => !item.enabled)),
+  );
   protected readonly ranks = computed(() => controlRanks(this.store.shortcuts() ?? []));
 
   /**

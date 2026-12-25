@@ -1,6 +1,7 @@
 import { Signal, computed, inject } from '@angular/core';
 import { FULL_WIDTH_NOTICES } from '../../core/connectivity/full-width-notices';
 import { SlowCommandWatch } from '../../core/connectivity/slow-command';
+import { SessionNoticeState, sessionPendingText } from '../../core/session/session-notice-state';
 import { TvAccess } from './data/tv-access';
 import { tvShortName } from './data/tv-name';
 import { NoticeContent, TvNoticeBoard } from './data/tv-notice-board';
@@ -33,7 +34,7 @@ export interface TvPageView {
 
 /**
  * What the TV page itself has to say on the notice line: the state of the TV, another TV that answers, the missing
- * pairing, an action that failed and a command without an answer. `TvNoticeBoard` chooses which one shows.
+ * pairing, an action that failed, a command without an answer and a session still to confirm. `TvNoticeBoard` chooses which one shows.
  *
  * Created by the page, in its injection context.
  */
@@ -47,6 +48,7 @@ export class TvPageClaims {
   private readonly tries = inject(TvRetry);
   private readonly board = inject(TvNoticeBoard);
   private readonly slowWatch = inject(SlowCommandWatch);
+  private readonly sessionNotice = inject(SessionNoticeState);
 
   constructor(private readonly page: TvPageView) {}
 
@@ -188,6 +190,11 @@ export class TvPageClaims {
     this.board.claim('slow', () =>
       this.slowWatch.isSlow('tv')
         ? { level: 'error', label: noticeLabel('silent'), detail: slowDetail() }
+        : null,
+    );
+    this.board.claim('session', () =>
+      this.sessionNotice.due()
+        ? { level: 'info', label: noticeLabel('session'), detail: sessionPendingText() }
         : null,
     );
   }

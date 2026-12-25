@@ -1,10 +1,12 @@
 import { pngIcon, webpIcon } from '../tv-test-kit';
+import { TV_KNOWN_APPS } from '../data/tv-suggestions';
 import {
   FALLBACK_HUES,
   fallbackGlyph,
   fallbackHue,
   iconSource,
   knownIconSource,
+  showsIcon,
   systemAppGlyph,
 } from './app-icon-source';
 
@@ -50,8 +52,45 @@ describe('knownIconSource', () => {
 
   it("uses the app's own icon for the UniOver launcher, whose APK only has a vector icon", () => {
     expect(knownIconSource('br.uniover.launcher')).toBe('/icons/icon-192.png');
-    // Os apps de terceiros da Android TV não ganham imagem empacotada: vale o ícone da TV ou a reserva.
-    expect(knownIconSource('com.netflix.ninja')).toBeNull();
+  });
+
+  it('gives every id of a known app the same drawing, on Android TV too', () => {
+    const drawn = Object.fromEntries(
+      TV_KNOWN_APPS.map((app) => [app.key, [...new Set(app.packages.map(knownIconSource))]]),
+    );
+    expect(drawn).toEqual({
+      youtube: ['/tv/app-icons/youtube.png'],
+      netflix: ['/tv/app-icons/netflix.png'],
+      'prime-video': ['/tv/app-icons/prime-video.png'],
+      'disney-plus': ['/tv/app-icons/disney-plus.png'],
+      globoplay: ['/tv/app-icons/globoplay.png'],
+      max: ['/tv/app-icons/max.png'],
+      spotify: ['/tv/app-icons/spotify.png'],
+      'paramount-plus': ['/tv/app-icons/paramount-plus.png'],
+      'apple-tv': ['/tv/app-icons/apple-tv.png'],
+      'youtube-kids': ['/tv/app-icons/youtube-kids.svg'],
+      'pluto-tv': ['/tv/app-icons/pluto-tv.png'],
+      twitch: ['/tv/app-icons/twitch.png'],
+      deezer: ['/tv/app-icons/deezer.png'],
+      // Sem desenho nos arquivos do app: vale o ícone da TV ou a reserva.
+      'youtube-music': [null],
+      crunchyroll: [null],
+      plex: [null],
+      kodi: [null],
+      vlc: [null],
+    });
+  });
+});
+
+describe('showsIcon', () => {
+  it('is false only for an app that would show the fallback tile', () => {
+    const app = (name: string, iconDataUri: string | null = null) =>
+      showsIcon({ package: name, iconDataUri });
+    expect(app('com.exemplo.zebra', pngIcon(48, 48))).toBe(true);
+    expect(app('com.netflix.ninja')).toBe(true);
+    expect(app('com.android.tv.settings')).toBe(true);
+    expect(app('org.videolan.vlc')).toBe(false);
+    expect(app('com.exemplo.zebra', 'https://exemplo.test/icone.png')).toBe(false);
   });
 });
 

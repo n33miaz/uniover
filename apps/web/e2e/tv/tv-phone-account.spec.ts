@@ -1,7 +1,7 @@
 import { BrowserContext, Page } from '@playwright/test';
 import { IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
-import { MockTv, TvMock, installFakeEventSource, mockTvApi } from './tv-mock';
+import { HOT_STATE, MockTv, TvMock, installFakeEventSource, mockTvApi } from './tv-mock';
 
 // The API is played by routes of Playwright, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -202,4 +202,34 @@ test('in a browser the TV says where it works and nothing is sent to it', async 
   await expect(okButton(page)).toHaveCount(0);
   await expectNoHorizontalScroll(page);
   expect(tv.requests.filter((request) => request.method !== 'GET')).toEqual([]);
+});
+
+test('the guide of an account with no TV connects one without a computer', async ({
+  context,
+  page,
+}) => {
+  listed = [];
+  tv.state = { ...HOT_STATE, agentOnline: false, connection: 'disconnected', volume: null };
+  tv.wakeFailure = { status: 503, kind: 'agent-not-configured' };
+  await installApp(context, {});
+  await page.goto('/tv/configurar');
+  await expect(page.getByRole('heading', { name: 'Conecte pelo celular' })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await page.getByRole('button', { name: 'Conectar nova TV', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Conectar nova TV' });
+  await sheet.getByRole('button', { name: 'Começar', exact: true }).click();
+  await sheet.getByRole('radio', { name: 'Este celular' }).click();
+  await sheet.getByRole('button', { name: 'Procurar TVs' }).click();
+  await sheet.getByRole('radio', { name: 'Sala' }).click();
+  await sheet.getByRole('button', { name: 'Conectar esta TV' }).click();
+  await sheet.getByRole('button', { name: 'Mostrar o código na TV' }).click();
+  await sheet.getByRole('textbox').fill('A3F09C');
+  await sheet.getByRole('button', { name: 'Conectar', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Concluir', exact: true }).click();
+  await expect(page).toHaveURL(/\/tv\/?$/);
+  await expect(okButton(page)).toBeEnabled();
+  await okButton(page).click();
+  await expect.poll(() => keysOf(page)).toEqual(['OK']);
+  await expect.poll(() => linkOf(page)).toEqual({ n1: SALA.id });
+  expect(tv.keysSent()).toHaveLength(0);
 });

@@ -114,7 +114,7 @@ test.describe('a TV ainda não liberou o ADB', () => {
     const base = { tvLabel: null, enabled: true, installed: true };
     tv.shortcuts = [
       { ...base, package: 'exemplo.pacote.app1', customLabel: 'Horta' },
-      { ...base, package: 'com.spotify.tv.android', customLabel: 'Melodia' },
+      { ...base, package: 'org.videolan.vlc', customLabel: 'Melodia' },
       { ...base, package: 'exemplo.tv.settings', customLabel: 'Ajustes' },
     ].map((s, index) => ({
       ...s,

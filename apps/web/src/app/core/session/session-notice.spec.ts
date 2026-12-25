@@ -1,9 +1,19 @@
+import { Component, inject } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AUTH_CONFIG } from '../auth/auth.service';
 import { ResumeGrace } from '../connectivity/resume-grace';
 import { QUIET_DROP_MS } from '../status/quiet-drop';
 import { SessionNotice } from './session-notice';
+import { SessionNoticeState } from './session-notice-state';
 import { SessionState } from './session-state';
+
+/** A page that draws its own notice line. */
+@Component({ template: '' })
+class OwnLinePage {
+  constructor() {
+    inject(SessionNoticeState).host();
+  }
+}
 
 describe('SessionNotice', () => {
   // A dica da conta fica no armazenamento, dividido entre os arquivos do mesmo trabalhador: cada caso começa sem ela.
@@ -36,6 +46,24 @@ describe('SessionNotice', () => {
     session.setToken('t', 600);
     fixture.detectChanges();
     expect(el.querySelector('.notice')).toBeNull();
+  });
+
+  it('stays out while a page that draws its own line is open, and comes back when the last one leaves', async () => {
+    TestBed.inject(SessionState).setPending();
+    const fixture = await render();
+    const shown = () => {
+      fixture.detectChanges();
+      return (fixture.nativeElement as HTMLElement).querySelector('.notice') !== null;
+    };
+    expect(shown()).toBe(true);
+    const page = TestBed.createComponent(OwnLinePage);
+    const next = TestBed.createComponent(OwnLinePage);
+    expect(shown()).toBe(false);
+    expect(TestBed.inject(SessionNoticeState).due()).toBe(true);
+    page.destroy();
+    expect(shown()).toBe(false);
+    next.destroy();
+    expect(shown()).toBe(true);
   });
 
   describe('right after coming back to the app', () => {

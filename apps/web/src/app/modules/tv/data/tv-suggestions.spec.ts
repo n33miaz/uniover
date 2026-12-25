@@ -1,4 +1,4 @@
-import { makeShortcut } from '../tv-test-kit';
+import { makeShortcut, pngIcon } from '../tv-test-kit';
 import {
   SUGGESTION_GAP_PX,
   SUGGESTION_SLACK_PX,
@@ -58,6 +58,16 @@ describe('rankInstalledApps', () => {
   it('puts the well-known brands first, in their order, then the rest by name, and leaves out what left the TV', () => {
     // YouTube, Netflix e VLC são conhecidas (nessa ordem); Água e Zebra vêm depois, em ordem alfabética sem acento.
     expect(ids(rankInstalledApps(tvList()))).toEqual(['s5', 's3', 's1', 's4', 's2']);
+  });
+
+  it('puts the apps without an icon last, each group in the same order as before', () => {
+    const list = tvList().map((item) =>
+      item.id === 's2' ? { ...item, iconDataUri: pngIcon(48, 48) } : item,
+    );
+    // Com ícone: YouTube, Netflix (o desenho do app) e Zebra (o da TV). Sem: VLC, marca conhecida, e depois Água.
+    expect(ids(rankInstalledApps(list))).toEqual(['s5', 's3', 's2', 's1', 's4']);
+    expect(ids(pickSuggestions(list, [], 3))).toEqual(['s5', 's3', 's2']);
+    expect(ids(list)).toEqual(['s1', 's2', 's3', 's4', 's5', 's6']);
   });
 
   it('gives nothing without a list', () => {

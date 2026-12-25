@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page } from '@playwright/test';
-import { mockIdentityApi } from '../auth/identity-mock';
+import { IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle } from '../screens/screen-helpers';
 import {
@@ -17,9 +17,10 @@ import {
 test.use({ serviceWorkers: 'block' });
 
 let tv: TvMock;
+let identity: IdentityMock;
 
 test.beforeEach(async ({ context, page }) => {
-  const identity = await mockIdentityApi(context);
+  identity = await mockIdentityApi(context);
   identity.loggedIn = true;
   tv = await mockTvApi(context, identity);
   await installFakeEventSource(page);
@@ -236,3 +237,42 @@ test('com um painel aberto a falha aparece por cima dele, na mesma linha', async
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
+
+/** As duas faixas que falam da sessão: a do app, no alto, e a linha da TV. */
+const strip = (page: Page) => page.locator('app-session-notice .notice');
+
+for (const width of [320, 390]) {
+  test(`a sessão a confirmar aparece só na linha da TV e volta à faixa do app nas outras telas (${width} px)`, async ({
+    context,
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 664 });
+    await page.clock.install();
+    await openTv(page);
+    // A sessão vence e não se renova, com a TV ainda respondendo: passado o silêncio de uma queda, só a linha fala.
+    identity.offline = true;
+    await expect(async () => {
+      await page.clock.fastForward(60_000);
+      await expect(line(page).locator('.label')).toHaveText('Sessão a Confirmar', { timeout: 500 });
+    }).toPass();
+    await expect(line(page).getByRole('status')).toContainText('nada foi apagado');
+    await expect(strip(page)).toHaveCount(0);
+    const cut = await line(page)
+      .locator('.label')
+      .evaluate((el) =>
+        Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight),
+      );
+    expect(cut).toBeLessThanOrEqual(0);
+    await expectNoHorizontalScroll(page);
+
+    // Sem rede os dois teriam o que dizer: só o mais urgente aparece.
+    await context.setOffline(true);
+    await expect(line(page).locator('.label')).toHaveText('Sem Conexão');
+    await expect(page.locator('.tv-notice .label')).toHaveCount(1);
+    await expect(strip(page)).toHaveCount(0);
+
+    await context.setOffline(false);
+    await page.locator('.head .back').click();
+    await expect(strip(page)).toBeVisible();
+  });
+}

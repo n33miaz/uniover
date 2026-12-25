@@ -199,7 +199,7 @@ test.describe('Se a internet cair', () => {
     await expect(page.getByText('mesmo nome e a mesma senha do Wi-Fi de casa')).toBeVisible();
     await expect(page.getByText('Ligue o celular ao PC por cabo USB.')).toBeVisible();
     await expect(page.getByText('iPhone:')).toBeVisible();
-    await expect(page.getByText('Android:')).toBeVisible();
+    await expect(page.getByText('Android:', { exact: true })).toBeVisible();
     await settle(page);
 
     // Só texto: nenhum botão que mande algo à TV, e a tela não fez comando nenhum.

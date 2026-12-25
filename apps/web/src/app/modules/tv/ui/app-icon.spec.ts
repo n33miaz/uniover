@@ -91,11 +91,11 @@ describe('AppIcon', () => {
   });
 
   it('with `showName`, a well-known brand keeps its color and writes its name, not only the mark', () => {
-    show(makeShortcut(1, { tvLabel: 'Disney+', package: 'com.disney.disneyplus' }), false, true);
+    show(makeShortcut(1, { tvLabel: 'VLC', package: 'org.videolan.vlc' }), false, true);
     const tile = fallback()!;
-    expect(tile.textContent?.trim()).toBe('Disney+');
+    expect(tile.textContent?.trim()).toBe('VLC');
     expect(tile.classList.contains('brand')).toBe(true);
-    expect(tile.style.getPropertyValue('--brand-tint')).toBe('#113ccf');
+    expect(tile.style.getPropertyValue('--brand-tint')).toBe('#ff8800');
   });
 
   it('with `showName`, an app that has an icon keeps only the image, with no text of its own', () => {
@@ -124,8 +124,18 @@ describe('AppIcon', () => {
     expect(image()).not.toBeNull();
   });
 
-  it('a well-known brand without an icon gets a brand-like tint and its mark, never a bundled logo', () => {
+  it('a well-known brand shows the drawing of the app, and the icon the TV sent wins over it', () => {
     show(makeShortcut(1, { tvLabel: 'Disney+', package: 'com.disney.disneyplus' }));
+    expect(image()?.getAttribute('src')).toBe('/tv/app-icons/disney-plus.png');
+    const sent = pngIcon(96, 96);
+    update(makeShortcut(1, { package: 'com.disney.disneyplus', iconDataUri: sent }));
+    expect(image()?.getAttribute('src')).toBe(sent);
+  });
+
+  it('a well-known brand whose image fails gets a brand-like tint and its mark', () => {
+    show(makeShortcut(1, { tvLabel: 'Disney+', package: 'com.disney.disneyplus' }));
+    image()!.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
     expect(image()).toBeNull();
     const tile = fallback()!;
     expect(tile.textContent?.trim()).toBe('D+');
