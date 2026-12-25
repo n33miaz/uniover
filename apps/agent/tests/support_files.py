@@ -2,12 +2,14 @@
 
 import errno
 import hashlib
-from collections.abc import Iterator, Sequence
+import uuid
+from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
 from uniover_agent.adapters.pc_files_store import BLOCK_BYTES, Entry, Page
-from uniover_agent.core.pc.files.paths import FileRefusedError, numbered_name
+from uniover_agent.core.pc.files.changes import Found, Give, Place
+from uniover_agent.core.pc.files.paths import FileRefusedError, check_path, numbered_name
 
 
 class DiskFile:
@@ -121,3 +123,119 @@ class FolderStore:
     def clean_parts(self) -> int:
         self.cleanings += 1
         return 0
+
+
+class FolderDisk:
+    """The disk of the changes over the folders of some `FolderStore`, for any system."""
+
+    def __init__(self, stores: dict[str, FolderStore], recycled: Path) -> None:
+        self.stores = stores
+        self.recycled = recycled
+        recycled.mkdir(exist_ok=True)
+        # The roots on another disk, and the names that only exist in the cloud or that the bin
+        # refuses: always (`unkept`) or only when their turn comes (`stuck`).
+        self.elsewhere: set[str] = set()
+        self.cloud: set[str] = set()
+        self.unkept: set[str] = set()
+        self.stuck: set[str] = set()
+        self.room = 1024**4
+        self.held: tuple[Place, ...] = ()
+        self.before: Callable[[str], None] = lambda step: None
+
+    def path(self, place: Place) -> Path:
+        return self.stores[place.root].root.joinpath(*place.path)
+
+    def _item(self, place: Place) -> Path:
+        self.check(place)
+        path = self.path(place)
+        if not path.exists():
+            raise FileRefusedError("missing")
+        return path
+
+    @contextmanager
+    def hold(self, *folders: Place) -> Iterator[None]:
+        for folder in folders:
+            if folder.root not in self.stores or not self.path(folder).is_dir():
+                raise FileRefusedError("missing")
+        self.held = folders
+        yield
+        self.held = ()
+
+    def where(self, folder: Place) -> str:
+        return "\\".join(self.path(folder).parts)
+
+    def same_volume(self, one: Place, other: Place) -> bool:
+        return (one.root in self.elsewhere) == (other.root in self.elsewhere)
+
+    def check(self, item: Place) -> None:
+        check_path("C:\\root", item.path)
+
+    def is_folder(self, item: Place, *, leaves: bool) -> bool:
+        return self._item(item).is_dir()
+
+    def taken(self, item: Place) -> bool:
+        return self.path(item).exists()
+
+    def tree(self, item: Place) -> Generator[Found]:
+        top = self._item(item)
+        for path in (top, *(sorted(top.rglob("*")) if top.is_dir() else ())):
+            if path.name in self.cloud:
+                raise FileRefusedError("cloud")
+            info = path.stat()
+            below = path.relative_to(top).parts
+            if path.is_dir():
+                yield Found(below, folder=True)
+            else:
+                yield Found(below, folder=False, size=info.st_size, stamp=info.st_mtime_ns)
+
+    def reserve(self, folder: Place, size: int) -> None:
+        if size > self.room:
+            raise FileRefusedError("no_space")
+
+    def make_folder(self, item: Place) -> bool:
+        self.before("folder")
+        if self.taken(item):
+            return False
+        self.path(item).mkdir()
+        return True
+
+    def rename(self, item: Place, target: Place, *, replace: bool) -> bool:
+        self.before("rename")
+        if self.taken(target) and not replace:
+            return False
+        self._item(item).replace(self.path(target))
+        return True
+
+    @contextmanager
+    def copy(
+        self, item: Place, found: Found, to: Place, *, verify: bool, go_on: Callable[[], None]
+    ) -> Iterator[Give]:
+        self.before("copy")
+        part = self.stores[to.root].part(str(uuid.uuid4()))
+        data = self._item(item).read_bytes()
+        try:
+            with part.open("wb") as file:
+                for offset in range(0, len(data), BLOCK_BYTES):
+                    go_on()
+                    file.write(data[offset : offset + BLOCK_BYTES])
+
+            def give(target: Place, replace: bool) -> bool:
+                if self.taken(target) and not replace:
+                    return False
+                part.replace(self.path(target))
+                return True
+
+            yield give
+        finally:
+            part.unlink(missing_ok=True)
+
+    def check_bin(self, item: Place) -> None:
+        if item.path[-1] in self.unkept:
+            raise FileRefusedError("denied")
+
+    def recycle(self, item: Place) -> None:
+        self.before("recycle")
+        self.check_bin(item)
+        if item.path[-1] in self.stuck:
+            raise FileRefusedError("denied")
+        self._item(item).replace(self.recycled / item.path[-1])

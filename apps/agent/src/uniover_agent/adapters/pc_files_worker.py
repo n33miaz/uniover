@@ -24,6 +24,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from threading import Thread
 from time import monotonic
 from typing import Any, Final, Protocol
@@ -36,7 +37,7 @@ from uniover_agent.adapters.pc_direct_aiortc import (
     prepare_offer,
     remote_is_lan,
 )
-from uniover_agent.adapters.pc_files_store import Limits, PcFilesStore, open_inbox
+from uniover_agent.adapters.pc_files_store import Limits, PcFilesStore, open_inbox, open_root
 from uniover_agent.adapters.pc_screen_job import ScreenJob
 from uniover_agent.adapters.process import exec_hidden
 from uniover_agent.config import agent_source_dir
@@ -56,7 +57,7 @@ from uniover_agent.core.pc.files.frames import (
 )
 from uniover_agent.core.pc.files.messages import SCOPE_FILES
 from uniover_agent.core.pc.files.paths import FileRefusedError
-from uniover_agent.core.pc.files.transfer import FileStore, Job, OnEnd, finish
+from uniover_agent.core.pc.files.transfer import INBOX, FileStore, Job, OnEnd, finish
 from uniover_agent.core.pc.lan import ExtraRanges, parse_extra_range
 from uniover_agent.ports.pc_direct import DirectUnavailable
 
@@ -97,7 +98,33 @@ def runs_privileged() -> bool:
 
 def open_own_inbox(limits: Limits) -> PcFilesStore:
     """The inbox of this user, with the folders of the agent itself out of reach."""
-    return open_inbox(limits, (installation_base(), agent_source_dir()))
+    return open_inbox(limits, own_folders())
+
+
+def own_folders() -> tuple[Path, Path]:
+    """Where the agent itself lives: never inside a root."""
+    return installation_base(), agent_source_dir()
+
+
+class OwnRoots:
+    """The stores of the allowed roots, each one opened by its id when it is first used. The path
+    never comes in a message: only the ids this process may serve do."""
+
+    def __init__(self, allowed: Sequence[str], limits: Limits) -> None:
+        self._allowed = frozenset(allowed)
+        self._limits = limits
+        self._opened: dict[str, TransferStore] = {}
+
+    def __call__(self, identifier: str) -> TransferStore:
+        if identifier not in self._allowed:
+            raise FileRefusedError("missing")
+        if identifier not in self._opened:
+            self._opened[identifier] = (
+                open_own_inbox(self._limits)
+                if identifier == INBOX
+                else open_root(identifier, self._limits, own_folders())
+            )
+        return self._opened[identifier]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,12 +137,14 @@ class WorkerOffer:
     extra_ranges: tuple[str, ...]
     limits: Limits
     job: Job
+    roots: tuple[str, ...] = (INBOX,)
 
     @classmethod
     def parse(cls, line: bytes) -> WorkerOffer:
         data = json.loads(line)
         limits, job = Limits(**data.pop("limits")), Job.from_wire(data.pop("job"))
-        return cls(**{**data, "extra_ranges": tuple(data["extra_ranges"])}, limits=limits, job=job)
+        ranges, roots = tuple(data.pop("extra_ranges")), tuple(data.pop("roots"))
+        return cls(**data, extra_ranges=ranges, roots=roots, limits=limits, job=job)
 
 
 def _reason(error: Exception) -> str:
@@ -131,10 +160,14 @@ class FilesSession:
     """The `files` channel of one offer and the transfer that is open in it."""
 
     def __init__(
-        self, offer: WorkerOffer, store: TransferStore, reply: Callable[[dict[str, Any]], None]
+        self,
+        offer: WorkerOffer,
+        store_of: Callable[[str], TransferStore],
+        reply: Callable[[dict[str, Any]], None],
     ) -> None:
         started = monotonic()
-        self._store = store
+        # Only called in the thread of the disk.
+        self._store_of = store_of
         self._reply = reply
         self._token = offer.token
         self._auth_deadline = started + offer.token_ttl
@@ -342,9 +375,10 @@ class FilesSession:
         writing.add_done_callback(written)
 
     def _write(self, job: Job, block: Block) -> int:
-        offset = self._store.write(job.transfer, job.size, *block)
+        store = self._store_of(job.root)
+        offset = store.write(job.transfer, job.size, *block)
         if offset == job.size:
-            finish(self._store, job)
+            finish(store, job)
         return offset
 
     def _settle(self, only: Future[int] | None = None) -> None:
@@ -385,13 +419,16 @@ class FilesSession:
         self._progress.set()
 
     async def _send_file(self, job: Job) -> None:
-        opened = self._store.read(job.path)
-        opening = self._disk.submit(opened.__enter__)
+        opened = contextlib.ExitStack()
+
+        def open_file() -> OpenedFile:
+            return opened.enter_context(self._store_of(job.root).read(job.path))
+
+        opening = self._disk.submit(open_file)
 
         def close() -> None:
             # In the same thread, after a reading that was still going on.
-            if not opening.cancelled() and opening.exception() is None:
-                opened.__exit__(None, None, None)
+            opened.close()
 
         try:
             file = await asyncio.wrap_future(opening)
@@ -519,8 +556,10 @@ async def _run_worker(reply: Callable[[dict[str, Any]], None]) -> None:
         reply({"error": "privileged"})
         return
     offer = WorkerOffer.parse(line)
-    store = await asyncio.to_thread(open_own_inbox, offer.limits)
-    await FilesSession(offer, store, reply).run(offer.sdp, commands, pipe_closed)
+    store_of = OwnRoots(offer.roots, offer.limits)
+    # Before the answer: a root that cannot be served refuses the offer.
+    await asyncio.to_thread(store_of, offer.job.root)
+    await FilesSession(offer, store_of, reply).run(offer.sdp, commands, pipe_closed)
 
 
 async def main() -> None:
@@ -548,11 +587,13 @@ class FilesProcess:
         limits: Limits,
         idle_seconds: float,
         extra_ranges: ExtraRanges = (),
+        roots: Sequence[str] = (INBOX,),
     ) -> None:
         self._on_end = on_end
         self._limits = limits
         self._idle = idle_seconds
         self._extra_ranges = extra_ranges
+        self._roots = tuple(roots)
         self._process: asyncio.subprocess.Process | None = None
         self._life: ScreenJob | None = None
         self._reading: asyncio.Task[None] | None = None
@@ -587,6 +628,7 @@ class FilesProcess:
                     "extra_ranges": [str(net) for net in self._extra_ranges],
                     "limits": asdict(self._limits),
                     "job": job.to_wire(),
+                    "roots": self._roots,
                 }
             )
             answer = await self._hear()

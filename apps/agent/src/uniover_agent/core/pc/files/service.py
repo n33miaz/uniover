@@ -3,8 +3,9 @@
 The API only carries the questions and the beginnings; the bytes go through the `files` channel,
 owned by a process of its own that only starts for an accepted transfer. The channel hangs from the
 direct control channel of the same device and closes with it. Every command got here past the
-approval of the device for files (see `PcLane`), and the offer of the channel asks for it again. No
-name, path or content of a file reaches the log or an error: only fixed codes.
+approval of the device for files (see `PcLane`), and the offer of the channel asks for it again.
+Changing files, and any root besides the inbox, needs a second approval of the same device. No name,
+path or content of a file reaches the log or an error: only fixed codes.
 """
 
 import asyncio
@@ -12,10 +13,9 @@ import contextlib
 import logging
 import time
 import uuid
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from typing import Final
 
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
 from uniover_agent.core.handle_command import Handler
@@ -40,6 +40,14 @@ from uniover_agent.core.pc.direct_messages import CLOSE_TYPE, OFFER_TYPE, SCOPE_
 from uniover_agent.core.pc.direct_protocol import scopes_of
 from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.core.pc.files import messages
+from uniover_agent.core.pc.files.changes import (
+    Change,
+    Changes,
+    Manager,
+    Remembered,
+    Stopped,
+    run_change,
+)
 from uniover_agent.core.pc.files.frames import BLOCK_BYTES
 from uniover_agent.core.pc.files.messages import SCOPE_FILES, FilesEnvelopes
 from uniover_agent.core.pc.files.paths import FileRefusedError
@@ -51,6 +59,7 @@ from uniover_agent.core.pc.files.transfer import (
     FilesChannel,
     FileStore,
     Job,
+    Root,
     finish,
 )
 from uniover_agent.core.pc.peer_proof import proven_peer
@@ -59,8 +68,6 @@ from uniover_agent.ports.pc_devices import ApprovalScope
 
 _log = logging.getLogger(__name__)
 
-# Transfers and sessions remembered after they end.
-MAX_REMEMBERED: Final = 64
 _REFUSED_DEVICE: Final = {
     DeviceDecision.DENIED: DEVICE_DENIED,
     DeviceDecision.UNKNOWN: DEVICE_UNKNOWN,
@@ -91,16 +98,16 @@ class _Open:
     parent: str
     channel: FilesChannel
     deadline: float
+    # The owner also allowed the file manager to the key at the other end.
+    manager: bool
 
 
-class _Remembered[T](OrderedDict[str, T]):
-    """The newest `MAX_REMEMBERED` entries."""
+class _Refused(Exception):  # noqa: N818 - an answer, not an error
+    """A command that ends with a code that is not about a file."""
 
-    def note(self, key: str, value: T) -> None:
-        self.pop(key, None)
-        self[key] = value
-        while len(self) > MAX_REMEMBERED:
-            self.popitem(last=False)
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code: Final = code
 
 
 def _own_id(value: object) -> str:
@@ -125,6 +132,8 @@ class PcFilesService:
         sender: Sender,
         envelopes: FilesEnvelopes,
         settings: FilesSettings | None = None,
+        manager_approvals: DeviceApprovals | None = None,
+        open_manager: Callable[[], Manager] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._open_store = open_store
@@ -135,14 +144,17 @@ class PcFilesService:
         self._envelopes = envelopes
         self._settings = settings or FilesSettings()
         self._monotonic = monotonic
-        self._store: FileStore | None = None
+        self._manager_approvals = manager_approvals
+        self._open_manager = open_manager
+        self._manager: Manager | None = None
+        self._changes = Changes()
         self._current: _Current | None = None
         self._channel: _Open | None = None
         # The device of the control channel the API opened last (its session, the device).
         self._controller: tuple[str, str | None] | None = None
-        self._received: _Remembered[tuple[int, str | None]] = _Remembered()
-        self._fetched: _Remembered[tuple[tuple[str, ...], int, int]] = _Remembered()
-        self._closed: _Remembered[None] = _Remembered()
+        self._received: Remembered[str, tuple[int, str | None]] = Remembered()
+        self._fetched: Remembered[str, tuple[str, tuple[str, ...], int, int]] = Remembered()
+        self._closed: Remembered[str, None] = Remembered()
         self._turn = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -155,7 +167,7 @@ class PcFilesService:
                 messages.PUT_BEGIN: self._guarded(self._put_begin),
                 messages.GET_BEGIN: self._guarded(self._get_begin),
                 messages.CANCEL: self._guarded(self._cancel),
-                messages.CHANGE: self._change,
+                messages.CHANGE: self._guarded(self._change),
                 OFFER_TYPE: self._offers(handlers[OFFER_TYPE]),
                 CLOSE_TYPE: self._closings(handlers[CLOSE_TYPE]),
             }
@@ -163,6 +175,7 @@ class PcFilesService:
 
     async def aclose(self) -> None:
         """The agent is ending."""
+        await self._changes.aclose(PEER_CLOSE_TIMEOUT_SECONDS)
         opened = self._channel
         if opened is not None:
             opened.channel.stop()
@@ -182,6 +195,8 @@ class PcFilesService:
                 await run(command)
             except FileRefusedError as refusal:
                 return _refused(command, refusal.reason)
+            except _Refused as refusal:
+                return _refused(command, refusal.code)
             except Exception as error:
                 _log.warning("pedido de arquivo falhou (%s)", type(error).__name__)
                 return CommandResult(
@@ -191,41 +206,61 @@ class PcFilesService:
 
         return handle
 
-    async def _change(self, command: Command) -> CommandResult:
-        return _refused(command, "unsupported")
+    # ---- the roots ----------------------------------------------------------------------------
 
-    async def _files(self) -> FileStore:
-        if self._store is None:
-            self._store = await asyncio.to_thread(self._open_store)
-        return self._store
+    def _open(self) -> Manager:
+        if self._open_manager is not None:
+            return self._open_manager()
+        return Manager((Root(INBOX, INBOX_LABEL, self._open_store()),))
 
-    @staticmethod
-    def _path(folder: dict[str, Any]) -> tuple[str, ...]:
-        if folder["root"] != INBOX:
+    async def _files(self) -> Manager:
+        if self._manager is None:
+            self._manager = await asyncio.to_thread(self._open)
+        return self._manager
+
+    def _allow_manager(self, command: Command) -> None:
+        """The second approval: changing, and every root besides the inbox."""
+        if self._manager_approvals is None:
+            raise _Refused("unsupported")
+        decision = self._manager_approvals.check(command.device_id, command.device_name)
+        if decision is not DeviceDecision.APPROVED:
+            raise _Refused(_REFUSED_DEVICE.get(decision, DEVICE_PENDING))
+
+    async def _store(self, root: str, command: Command) -> FileStore:
+        """The store of a root this device may use; an id out of the list is `missing`."""
+        stores = {root.id: root.store for root in (await self._files()).roots}
+        if root not in stores:
             raise FileRefusedError("missing")
-        return tuple(folder["path"])
+        if root != INBOX:
+            self._allow_manager(command)
+        return stores[root]
 
     async def _roots(self, command: Command) -> None:
-        await self._files()
-        await self._sender.send(self._envelopes.files_roots([(INBOX, INBOX_LABEL)], command.id))
+        roots = [
+            (root.id, root.label)
+            for root in (await self._files()).roots
+            if root.id == INBOX or self._manager_approvals is not None
+        ]
+        await self._sender.send(self._envelopes.files_roots(roots, command.id))
 
     async def _list(self, command: Command) -> None:
-        body = command.body
-        after, path = int(body.get("cursor", "0")), self._path(body["folder"])
+        body, folder = command.body, command.body["folder"]
+        after, path = int(body.get("cursor", "0")), tuple(folder["path"])
         if after < 0:
             raise ValueError("cursor")
-        store = await self._files()
+        store = await self._store(folder["root"], command)
         page = await asyncio.to_thread(
             store.list, path, after, recent=body.get("order") == "recent"
         )
         await self._sender.send(
-            self._envelopes.files_list(body["folder"], page.entries, after, page.next, command.id)
+            self._envelopes.files_list(folder, page.entries, after, page.next, command.id)
         )
 
     async def _put_begin(self, command: Command) -> None:
         body = command.body
         transfer, size = _own_id(body["transferId"]), int(body["size"])
-        path = (*self._path(body["folder"]), body["name"])
+        path, root = (*body["folder"]["path"], body["name"]), body["folder"]["root"]
+        store = await self._store(root, command)
         async with self._turn:
             whole = (size, command.device_id)
             if self._received.get(transfer) != whole:
@@ -235,14 +270,13 @@ class PcFilesService:
             if self._received.get(transfer) == whole:
                 offset = size
             else:
-                job = Job(transfer, "put", path, size, 0, body.get("conflict", "rename"))
-                offset = await self._start_put(job, command)
+                job = Job(transfer, "put", path, size, 0, body.get("conflict", "rename"), root=root)
+                offset = await self._start_put(store, job, command)
             await self._sender.send(
                 self._envelopes.files_put_ready(body["transferId"], offset, command.id)
             )
 
-    async def _start_put(self, job: Job, command: Command) -> int:
-        store = await self._files()
+    async def _start_put(self, store: FileStore, job: Job, command: Command) -> int:
         await asyncio.to_thread(store.clean_parts)
         if job.conflict == "refuse" and await asyncio.to_thread(store.taken, job.path):
             raise FileRefusedError("exists")
@@ -266,26 +300,41 @@ class PcFilesService:
     async def _get_begin(self, command: Command) -> None:
         body = command.body
         transfer, offset = _own_id(body["transferId"]), int(body["offset"])
-        path = (*self._path(body["folder"]), body["name"])
+        path, root = (*body["folder"]["path"], body["name"]), body["folder"]["root"]
+        store = await self._store(root, command)
         async with self._turn:
             await self._take_turn(transfer, command.device_id)
-            store = await self._files()
             size, stamp = await asyncio.to_thread(store.state, path)
-            same = self._fetched.get(transfer) == (path, size, stamp)
+            same = self._fetched.get(transfer) == (root, path, size, stamp)
             whole = offset == size or (offset < size and offset % BLOCK_BYTES == 0)
             if not (same and whole):
                 offset = 0
-            self._fetched.note(transfer, (path, size, stamp))
+            self._fetched.note(transfer, (root, path, size, stamp))
             if offset < size:
-                await self._start(
-                    Job(transfer, "get", path, size, offset, stamp=stamp), command.device_id
-                )
+                job = Job(transfer, "get", path, size, offset, stamp=stamp, root=root)
+                await self._start(job, command.device_id)
             await self._sender.send(
                 self._envelopes.files_get_ready(body["transferId"], size, offset, command.id)
             )
 
+    async def _change(self, command: Command) -> None:
+        self._allow_manager(command)
+        if self._open_manager is None:
+            raise _Refused("unsupported")
+
+        async def work(stopped: Stopped) -> None:
+            disk = (await self._files()).disk
+            if disk is None:
+                raise FileRefusedError("denied")
+            await asyncio.to_thread(run_change, change, disk, stopped)
+
+        change = Change.from_body(command.body)
+        await self._changes.run(_own_id(command.body["changeId"]), command.device_id, work)
+
     async def _cancel(self, command: Command) -> None:
         target = _own_id(command.body["targetId"])
+        if self._changes.cancel(target, command.device_id):
+            return
         async with self._turn:
             current = self._current
             if current is not None and current.job.transfer == target:
@@ -293,8 +342,8 @@ class PcFilesService:
                     return
                 await self._forget_current()
             # Also the part of a transfer that was cut before, or by a restart of the agent.
-            store = await self._files()
-            await asyncio.to_thread(store.cancel, target)
+            for root in (await self._files()).roots:
+                await asyncio.to_thread(root.store.cancel, target)
 
     # ---- the turn -----------------------------------------------------------------------------
 
@@ -325,8 +374,9 @@ class PcFilesService:
         opened = self._channel
         if opened is None:
             return
-        if self._controller != (opened.parent, device):
-            # Another device: it opens a channel of its own.
+        unproven = self._settings.bind_to_key and job.root != INBOX and not opened.manager
+        if unproven or self._controller != (opened.parent, device):
+            # Another device, or a key not yet allowed there: it opens a channel of its own.
             await self._end_channel(opened)
             return
         try:
@@ -406,18 +456,23 @@ class PcFilesService:
             raise DirectRefused(REFUSED_UNAVAILABLE, "parent_missing")
         if command.device_id is None or self._controller != (parent, command.device_id):
             raise DirectRefused(REFUSED_UNAVAILABLE, "device_mismatch")
+        self._check_device(self._approvals, command, sdp)
+        if current is None or current.device != command.device_id:
+            raise DirectRefused(REFUSED_UNAVAILABLE, "no_transfer")
+        if current.job.root != INBOX and self._manager_approvals is not None:
+            self._check_device(self._manager_approvals, command, sdp)
+        return current
+
+    def _check_device(self, approvals: DeviceApprovals, command: Command, sdp: str) -> None:
         check = (
-            self._approvals.check_peer(
+            approvals.check_peer(
                 command.device_id, command.device_name, ApprovalScope.CONTROL, proven_peer(sdp)
             )
             if self._settings.bind_to_key
-            else self._approvals.check(command.device_id, command.device_name)
+            else approvals.check(command.device_id, command.device_name)
         )
         if check is not DeviceDecision.APPROVED:
             raise DirectRefused(_REFUSED_DEVICE.get(check, DEVICE_PENDING))
-        if current is None or current.device != command.device_id:
-            raise DirectRefused(REFUSED_UNAVAILABLE, "no_transfer")
-        return current
 
     async def _open_channel(self, command: Command, session: str) -> str:
         body, settings = command.body, self._settings
@@ -427,7 +482,8 @@ class PcFilesService:
             await self._end_channel(self._channel)
         lifetime = min(int(body["maxLifetimeSeconds"]), int(settings.max_lifetime_seconds))
         channel = self._factory(self._on_end)
-        opened = _Open(session, parent, channel, self._monotonic() + lifetime)
+        deadline = self._monotonic() + lifetime
+        opened = _Open(session, parent, channel, deadline, current.job.root != INBOX)
         self._channel = opened
         try:
             async with asyncio.timeout(settings.accept_timeout_seconds):

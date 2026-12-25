@@ -199,7 +199,7 @@ def test_a_folder_cannot_be_swapped_while_a_file_in_it_is_being_opened(
     real = pc_files_store._create
     tried: list[str] = []
 
-    def swap_first(path: str, mode: pc_files_store._Mode) -> int:
+    def swap_first(path: str, mode: pc_files_store.Mode) -> int:
         if path.endswith("file.txt"):
             for folder in (root / "sub", root):
                 with pytest.raises(PermissionError):
@@ -219,7 +219,7 @@ def test_a_handle_that_ends_up_outside_the_root_is_refused(
     store = open_store(root)
     real = pc_files_store._create
 
-    def swapped(path: str, mode: pc_files_store._Mode) -> int:
+    def swapped(path: str, mode: pc_files_store.Mode) -> int:
         return real(str(outside / "file.txt") if path.endswith("file.txt") else path, mode)
 
     monkeypatch.setattr(pc_files_store, "_create", swapped)
@@ -659,7 +659,7 @@ async def test_the_worker_moves_a_file_both_ways_over_this_store(root: Path) -> 
     store.begin(TRANSFER, len(data))
     put = Job(TRANSFER, "put", ("a.bin",), len(data), 0)
     offer = WorkerOffer("", "t", 30, 60, 30, (), Limits(), put)
-    session = FilesSession(offer, store, reply)
+    session = FilesSession(offer, lambda _: store, reply)
     session._channel = channel = SimpleNamespace(
         readyState="open", bufferedAmount=0, send=lambda _: None
     )

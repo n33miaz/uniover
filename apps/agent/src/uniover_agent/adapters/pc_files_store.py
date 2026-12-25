@@ -6,6 +6,7 @@ handle is then judged by itself: its attributes and the path where it really is.
 """
 
 import ctypes
+import errno
 import hashlib
 import os
 import re
@@ -20,9 +21,10 @@ from contextlib import contextmanager, suppress
 from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 
 from uniover_agent.core.pc.files import frames
+from uniover_agent.core.pc.files.changes import MAX_NUMBER
 from uniover_agent.core.pc.files.paths import (
     MAX_PATH_UNITS,
     PARTS_FOLDER,
@@ -33,40 +35,64 @@ from uniover_agent.core.pc.files.paths import (
     numbered_name,
     root_refused,
 )
+from uniover_agent.core.pc.files.transfer import INBOX, INBOX_LABEL, Root
 
 BLOCK_BYTES: Final = frames.BLOCK_BYTES
 _READ_DATA: Final = 0x1  # listing, for a folder
 _READ_ATTRIBUTES: Final = 0x80
 _WRITE: Final = 0x40000000
-_READ_WRITE_RENAME: Final = 0x80000000 | _WRITE | 0x10000  # DELETE is what allows the renaming
+_DELETE: Final = 0x10000  # what allows the renaming
+_READ_WRITE_RENAME: Final = 0x80000000 | _WRITE | _DELETE
 _SHARE_READ: Final = 0x1
 _SHARE_READ_WRITE: Final = 0x3
+_SHARE_DELETE: Final = 0x4
 _SHARE_ALL: Final = 0x7
 _OPEN_EXISTING: Final = 3
 _OPEN_ALWAYS: Final = 4
 # BACKUP_SEMANTICS (folders), OPEN_REPARSE_POINT (never follow) and OPEN_NO_RECALL (never fetch).
 _OPEN_FLAGS: Final = 0x02000000 | 0x00200000 | 0x00100000
 _INVALID_HANDLE: Final = ctypes.c_void_p(-1).value
+_BASIC_INFO: Final = 0
 _RENAME_INFO: Final = 3
 _ATTRIBUTE_TAG_INFO: Final = 9
 _ALREADY_EXISTS: Final = frozenset({80, 183})
 _FIXED_DRIVE: Final = 3
 _LONG_PATH: Final = 32768
-_LONG_PREFIX: Final = "\\\\?\\"
+LONG_PREFIX: Final = "\\\\?\\"
 _KEEP_PATH: Final = 0x4000  # KF_FLAG_DONT_VERIFY: answers even if the folder does not exist
 _HIDDEN: Final = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
 # OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS: the content is not on this disk.
 _AWAY: Final = 0x1000 | 0x40000 | 0x400000
 _CLOUD_TAG: Final = 0x9000001A
 _CLOUD_TAG_MASK: Final = 0xFFFF0FFF
-_ERRORS: Final[dict[int, RefusalReason]] = {2: "missing", 3: "missing", 32: "busy", 33: "busy"}
+_ERRORS: Final[dict[int, RefusalReason]] = {
+    2: "missing",
+    3: "missing",
+    32: "busy",
+    33: "busy",
+    39: "no_space",
+    112: "no_space",
+}
 _PART: Final = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.part")
-_MAX_NUMBER: Final = 1000
 # The mark that makes Windows warn before running a file that came from another computer.
 _MARK_STREAM: Final = ":Zone.Identifier"
-_MARK: Final = b"[ZoneTransfer]\r\nZoneId=3\r\n"
+# 1970 in the time of Windows, which counts steps of 100 ns from 1601.
+_EPOCH: Final = 116_444_736_000_000_000
+_MAX_MARK: Final = 64 * 1024
+MARK: Final = b"[ZoneTransfer]\r\nZoneId=3\r\n"
 _DOWNLOADS: Final = "{374DE290-123F-4565-9164-39C4925E467B}"
 INBOX_NAME: Final = "uniover"
+# The roots of the file manager besides the inbox: id, label and known folder.
+_MANAGED: Final = {
+    "desktop": ("Área de trabalho", "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}"),
+    "documents": ("Documentos", "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}"),
+    "downloads": ("Downloads", _DOWNLOADS),
+    "pictures": ("Imagens", "{33E28130-4E1E-4676-835A-98395C3BC3BB}"),
+    "music": ("Músicas", "{4BD8D571-6D19-48D3-BE97-422220080E43}"),
+    "videos": ("Vídeos", "{18989B1D-99B5-455B-841C-AB7C74E4DDFC}"),
+}
+# What the worker process may serve when the file manager is on.
+MANAGER_IDS: Final = (INBOX, *_MANAGED)
 _PROFILES: Final = "{0762D272-C50A-4BB0-A382-697DCD729B80}"
 _PROFILE: Final = "{5E6C858F-0E22-4760-9AFE-EA3317B67173}"
 _FORBIDDEN: Final = (
@@ -80,18 +106,24 @@ _FORBIDDEN: Final = (
 )
 
 
-class _Mode(NamedTuple):
+class Mode(NamedTuple):
     access: int
     share: int
     disposition: int = _OPEN_EXISTING
+    folder: bool | None = False  # what the item has to be; `None` for any of the two
 
 
 # A folder does not share deletion, so it cannot be renamed or removed while it is held.
-_FOLDER: Final = _Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_READ_WRITE)
-_FILE: Final = _Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_ALL)
-_PART_FILE: Final = _Mode(_READ_WRITE_RENAME, _SHARE_READ)
-_NEW_PART_FILE: Final = _Mode(_READ_WRITE_RENAME, _SHARE_READ, _OPEN_ALWAYS)
-_MARK_FILE: Final = _Mode(_WRITE, _SHARE_ALL, _OPEN_ALWAYS)
+FOLDER: Final = Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_READ_WRITE, folder=True)
+FILE: Final = Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_ALL)
+# Any item: only to look at it, or to rename it while nobody else may.
+LOOK: Final = Mode(_READ_ATTRIBUTES, _SHARE_ALL, folder=None)
+LEAVING: Final = Mode(_DELETE | _READ_ATTRIBUTES, _SHARE_READ_WRITE, folder=None)
+# A file that may leave, but not change, while it is held.
+NO_WRITER: Final = Mode(_READ_DATA | _READ_ATTRIBUTES, _SHARE_READ | _SHARE_DELETE)
+_PART_FILE: Final = Mode(_READ_WRITE_RENAME, _SHARE_READ)
+_NEW_PART_FILE: Final = Mode(_READ_WRITE_RENAME, _SHARE_READ, _OPEN_ALWAYS)
+_MARK_FILE: Final = Mode(_WRITE, _SHARE_ALL, _OPEN_ALWAYS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,23 +221,59 @@ def open_inbox(limits: Limits, own: Iterable[Path]) -> PcFilesStore:
     return PcFilesStore(folder, places, limits)
 
 
-def _create(path: str, mode: _Mode) -> int:
+def _open_managed(identifier: str, places: Places, limits: Limits) -> PcFilesStore:
+    folder = _known_folder(_MANAGED[identifier][1])
+    if not folder:
+        raise FileRefusedError("missing")
+    return PcFilesStore(Path(folder), places, limits)
+
+
+def open_root(identifier: str, limits: Limits, own: Iterable[Path]) -> PcFilesStore:
+    """The store of one root of the closed list, by its id; any other id is `missing`."""
+    if identifier == INBOX:
+        return open_inbox(limits, own)
+    if identifier not in _MANAGED:
+        raise FileRefusedError("missing")
+    return _open_managed(identifier, system_places(own), limits)
+
+
+def manager_roots(limits: Limits, own: Iterable[Path]) -> tuple[Root[PcFilesStore], ...]:
+    """The inbox and the known folders of this user. One that is missing, refused or the same
+    place as another is left out."""
+    own = tuple(own)
+    roots = [Root(INBOX, INBOX_LABEL, open_inbox(limits, own))]
+    places = system_places(own)
+    for identifier, (label, _) in _MANAGED.items():
+        with suppress(FileRefusedError, OSError):
+            store = _open_managed(identifier, places, limits)
+            if store.place.casefold() not in {root.store.place.casefold() for root in roots}:
+                roots.append(Root(identifier, label, store))
+    return tuple(roots)
+
+
+def _create(path: str, mode: Mode) -> int:
     """A file descriptor over a handle that follows no link."""
     import msvcrt  # noqa: PLC0415 - only exists on Windows
 
     kernel = _kernel()
-    access, share, disposition = mode
-    handle = kernel.CreateFileW(path, access, share, None, disposition, _OPEN_FLAGS, None)
+    handle = kernel.CreateFileW(
+        path, mode.access, mode.share, None, mode.disposition, _OPEN_FLAGS, None
+    )
     if handle == _INVALID_HANDLE:
         raise FileRefusedError(_ERRORS.get(ctypes.get_last_error(), "denied"))
     return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
 
 
-def _is_cloud(attributes: int, tag: int) -> bool:
-    return bool(attributes & _AWAY) or tag & _CLOUD_TAG_MASK == _CLOUD_TAG
+def apart(attributes: int, tag: int) -> Literal["hidden", "cloud", "link"] | None:
+    """Why an item is not a plain one, if it is not."""
+    if attributes & _HIDDEN:
+        return "hidden"
+    if attributes & _AWAY or tag & _CLOUD_TAG_MASK == _CLOUD_TAG:
+        return "cloud"
+    return "link" if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT else None
 
 
-def _judge(descriptor: int, folder: bool, hidden: bool) -> str:
+def _judge(descriptor: int, folder: bool | None, hidden: bool) -> str:
     """Where an open item really is; refuses anything but a plain visible file or folder."""
     import msvcrt  # noqa: PLC0415 - only exists on Windows
 
@@ -220,31 +288,29 @@ def _judge(descriptor: int, folder: bool, hidden: bool) -> str:
     ):
         raise FileRefusedError("denied")
     attributes, tag = info
-    if attributes & _HIDDEN and not hidden:
-        raise FileRefusedError("hidden")
-    if _is_cloud(attributes, tag):
-        raise FileRefusedError("cloud")
-    if attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise FileRefusedError("link")
-    if bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY) != folder:
+    reason = apart(attributes & ~_HIDDEN if hidden else attributes, tag)
+    if reason is not None:
+        raise FileRefusedError(reason)
+    found = bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
+    if folder is not None and found != folder:
         raise FileRefusedError("missing")
     # A second name (hard link) may belong to a file outside the root.
-    if not folder and os.fstat(descriptor).st_nlink != 1:
+    if not found and os.fstat(descriptor).st_nlink != 1:
         raise FileRefusedError("link")
     return path.value
 
 
 @contextmanager
-def _open(path: str, mode: _Mode, *, hidden: bool = False) -> Iterator[tuple[int, str]]:
+def _open(path: str, mode: Mode, *, hidden: bool = False) -> Iterator[tuple[int, str]]:
     descriptor = _create(path, mode)
     try:
-        yield descriptor, _judge(descriptor, mode is _FOLDER, hidden)
+        yield descriptor, _judge(descriptor, mode.folder, hidden)
     finally:
         os.close(descriptor)
 
 
 @contextmanager
-def _confined(path: str, mode: _Mode, *, hidden: bool = False) -> Iterator[int]:
+def confined(path: str, mode: Mode, *, hidden: bool = False) -> Iterator[int]:
     """Opens `path`, below the real path of the root, only if the handle is exactly there."""
     with _open(path, mode, hidden=hidden) as (descriptor, real):
         if real.casefold() != path.casefold():
@@ -252,7 +318,7 @@ def _confined(path: str, mode: _Mode, *, hidden: bool = False) -> Iterator[int]:
         yield descriptor
 
 
-def _rename(descriptor: int, target: str, replace: bool) -> bool:
+def rename_handle(descriptor: int, target: str, replace: bool) -> bool:
     """Moves the open file itself, whatever its name is now; `False` if `target` is taken."""
     import msvcrt  # noqa: PLC0415 - only exists on Windows
 
@@ -266,6 +332,53 @@ def _rename(descriptor: int, target: str, replace: bool) -> bool:
     if error in _ALREADY_EXISTS:
         return False
     raise FileRefusedError(_ERRORS.get(error, "denied"))
+
+
+def check_replaceable(target: str) -> None:
+    """Only a plain visible file with a single name may be replaced."""
+    if os.path.lexists(target):
+        with confined(target, FILE):
+            return
+
+
+def refusal_of(error: OSError) -> FileRefusedError:
+    """The fixed reason of a failure of Windows, whose text may hold a path."""
+    if error.errno == errno.ENOSPC:
+        return FileRefusedError("no_space")
+    return FileRefusedError(_ERRORS.get(getattr(error, "winerror", None) or 0, "denied"))
+
+
+def read_mark(file: str) -> bytes:
+    """The mark of another computer in an item already judged and held; empty without one."""
+    try:
+        descriptor = _create(file + _MARK_STREAM, FILE)
+    except FileRefusedError as refusal:
+        if refusal.reason == "missing":
+            return b""
+        raise
+    try:
+        return os.read(descriptor, _MAX_MARK)
+    finally:
+        os.close(descriptor)
+
+
+def write_mark(file: str, mark: bytes) -> None:
+    descriptor = _create(file + _MARK_STREAM, _MARK_FILE)
+    try:
+        os.write(descriptor, mark)
+    finally:
+        os.close(descriptor)
+
+
+def set_modified(descriptor: int, stamp: int) -> None:
+    """The time of change of an open file, in nanoseconds; its other times stay."""
+    import msvcrt  # noqa: PLC0415 - only exists on Windows
+
+    # FILE_BASIC_INFO: created, read, written, changed and attributes; 0 leaves as it is.
+    info = struct.pack("<qqqqI4x", 0, 0, stamp // 100 + _EPOCH, 0, 0)
+    handle = msvcrt.get_osfhandle(descriptor)
+    if not _kernel().SetFileInformationByHandle(handle, _BASIC_INFO, info, len(info)):
+        raise FileRefusedError("denied")
 
 
 class OpenedFile:
@@ -294,47 +407,47 @@ class PcFilesStore:
     def __init__(self, root: Path, places: Places, limits: Limits) -> None:
         # Before opening, so a network path is never touched, and again where it really is.
         _refuse_place(str(root), places)
-        with _open(str(root), _FOLDER) as (_, real):
-            _refuse_place(real.removeprefix(_LONG_PREFIX), places)
-        self._root: Final = real
+        with _open(str(root), FOLDER) as (_, real):
+            _refuse_place(real.removeprefix(LONG_PREFIX), places)
+        self.place: Final = real
         self._limits: Final = limits
 
-    def _check(self, path: Sequence[str]) -> None:
-        root = self._root.removeprefix(_LONG_PREFIX)
+    def check(self, path: Sequence[str]) -> None:
+        """Refuses a path that is too long or has a name that is not plain."""
+        root = self.place.removeprefix(LONG_PREFIX)
         check_path(root, path, max_path=self._limits.max_path)
 
     @contextmanager
-    def _folder(self, path: Sequence[str]) -> Iterator[str]:
+    def folder(self, path: Sequence[str]) -> Iterator[str]:
         """Holds the root and every folder of `path` open; gives the path of the last one."""
         if path:
-            with self._folder(path[:-1]) as parent:
+            with self.folder(path[:-1]) as parent:
                 folder = f"{parent}\\{path[-1]}"
-                with _confined(folder, _FOLDER):
+                with confined(folder, FOLDER):
                     yield folder
         else:
-            with _confined(self._root, _FOLDER):
-                yield self._root
+            with confined(self.place, FOLDER):
+                yield self.place
 
     def _entry(self, path: Sequence[str], found: os.DirEntry[str]) -> Entry | None:
         """What the phone may see of an item; `None` for what it could never address."""
         info = found.stat(follow_symlinks=False)
-        attributes, tag = info.st_file_attributes, info.st_reparse_tag
-        cloud = _is_cloud(attributes, tag)
-        link = attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT and not cloud
+        attributes = info.st_file_attributes
+        reason = apart(attributes, info.st_reparse_tag)
         try:
-            self._check((*path, found.name))
+            self.check((*path, found.name))
         except FileRefusedError:
             return None
-        if attributes & _HIDDEN or link:
+        if reason in {"hidden", "link"}:
             return None
         folder = bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
-        return Entry(found.name, folder, info.st_size, info.st_mtime, not cloud)
+        return Entry(found.name, folder, info.st_size, info.st_mtime, reason != "cloud")
 
     def list(self, path: Sequence[str] = (), after: int = 0, *, recent: bool = False) -> Page:
         """One page of a folder, folders first or the newest first; `after` is the `next` of the
         page before."""
-        self._check(path)
-        with self._folder(path) as folder, os.scandir(folder) as found:
+        self.check(path)
+        with self.folder(path) as folder, os.scandir(folder) as found:
             entries = [entry for item in found if (entry := self._entry(path, item))]
         entries.sort(key=lambda entry: (not entry.folder, entry.name.casefold(), entry.name))
         if recent:
@@ -346,10 +459,10 @@ class PcFilesStore:
     def read(self, path: Sequence[str]) -> Iterator[OpenedFile]:
         if not path:
             raise FileRefusedError("name")
-        self._check(path)
+        self.check(path)
         with (
-            self._folder(path[:-1]) as folder,
-            _confined(f"{folder}\\{path[-1]}", _FILE) as descriptor,
+            self.folder(path[:-1]) as folder,
+            confined(f"{folder}\\{path[-1]}", FILE) as descriptor,
         ):
             file = OpenedFile(descriptor)
             if file.size > self._limits.max_bytes:
@@ -365,29 +478,29 @@ class PcFilesStore:
         """Whether something in the folder, even hidden, already has this name."""
         if not path:
             raise FileRefusedError("name")
-        self._check(path)
-        with self._folder(path[:-1]) as folder:
+        self.check(path)
+        with self.folder(path[:-1]) as folder:
             return os.path.lexists(f"{folder}\\{path[-1]}")
 
     @contextmanager
     def _parts(self, *, create: bool = False) -> Iterator[str]:
         """Holds the hidden folder of unfinished files, on the same volume as the root."""
-        with self._folder(()) as root:
+        with self.folder(()) as root:
             folder = f"{root}\\{PARTS_FOLDER}"
             if create:
                 with suppress(FileExistsError):
                     os.mkdir(folder)
-            with _confined(folder, _FOLDER, hidden=True):
+            with confined(folder, FOLDER, hidden=True):
                 if create:
                     _kernel().SetFileAttributesW(folder, stat.FILE_ATTRIBUTE_HIDDEN)
                 yield folder
 
     @contextmanager
-    def _part(self, transfer: str, *, create: bool = False) -> Iterator[tuple[int, str]]:
+    def part(self, transfer: str, *, create: bool = False) -> Iterator[tuple[int, str]]:
         name = self._part_name(transfer)
         with self._parts(create=create) as folder:
             path = f"{folder}\\{name}"
-            with _confined(path, _NEW_PART_FILE if create else _PART_FILE) as descriptor:
+            with confined(path, _NEW_PART_FILE if create else _PART_FILE) as descriptor:
                 yield descriptor, path
 
     @staticmethod
@@ -397,8 +510,9 @@ class PcFilesStore:
             raise FileRefusedError("name")
         return name
 
-    def _reserve(self, size: int) -> None:
-        missing = size + self._limits.keep_free - _free_bytes(self._root)
+    def reserve(self, size: int) -> None:
+        """Refuses what would not leave the reserve of the disk free."""
+        missing = size + self._limits.keep_free - _free_bytes(self.place)
         if missing > 0:
             raise FileRefusedError("no_space", missing=missing)
 
@@ -409,14 +523,14 @@ class PcFilesStore:
     def begin(self, transfer: str, size: int) -> int:
         """Starts or resumes a transfer; gives the offset of the next block to send."""
         self._check_size(size)
-        with self._part(transfer, create=True) as (descriptor, _):
+        with self.part(transfer, create=True) as (descriptor, _):
             held = os.fstat(descriptor).st_size
             if held > size:
                 raise FileRefusedError("changed")
             if held < size:
                 held -= held % BLOCK_BYTES
                 os.ftruncate(descriptor, held)
-            self._reserve(size - held)
+            self.reserve(size - held)
             return held
 
     def write(self, transfer: str, size: int, offset: int, data: bytes, digest: bytes) -> int:
@@ -426,10 +540,10 @@ class PcFilesStore:
         aligned = offset >= 0 and offset % BLOCK_BYTES == 0 and len(data) == expected > 0
         if not aligned or hashlib.sha256(data).digest() != digest:
             raise FileRefusedError("corrupt")
-        with self._part(transfer) as (descriptor, _):
+        with self.part(transfer) as (descriptor, _):
             if os.fstat(descriptor).st_size != offset:
                 raise FileRefusedError("changed")
-            self._reserve(len(data))
+            self.reserve(len(data))
             os.lseek(descriptor, offset, os.SEEK_SET)
             if os.write(descriptor, data) != len(data):
                 raise FileRefusedError("denied")
@@ -449,35 +563,24 @@ class PcFilesStore:
         is to `replace` the file there or to `refuse` (`exists`, and the part stays)."""
         if not path:
             raise FileRefusedError("name")
-        self._check(path)
+        self.check(path)
         with (
-            self._folder(path[:-1]) as folder,
-            self._part(transfer) as (descriptor, part),
+            self.folder(path[:-1]) as folder,
+            self.part(transfer) as (descriptor, part),
         ):
             if os.fstat(descriptor).st_size != size:
                 raise FileRefusedError("changed")
-            mark = _create(part + _MARK_STREAM, _MARK_FILE)
-            try:
-                os.write(mark, _MARK)
-            finally:
-                os.close(mark)
+            write_mark(part, MARK)
             if replace:
-                self._check_replaceable(f"{folder}\\{path[-1]}")
-            for number in range(1, _MAX_NUMBER):
+                check_replaceable(f"{folder}\\{path[-1]}")
+            for number in range(1, MAX_NUMBER):
                 name = numbered_name(path[-1], number)
-                self._check((*path[:-1], name))
-                if _rename(descriptor, f"{folder}\\{name}", replace):
+                self.check((*path[:-1], name))
+                if rename_handle(descriptor, f"{folder}\\{name}", replace):
                     return name
                 if refuse:
                     raise FileRefusedError("exists")
         raise FileRefusedError("denied")
-
-    @staticmethod
-    def _check_replaceable(target: str) -> None:
-        """Only a plain visible file with a single name may be replaced."""
-        if os.path.lexists(target):
-            with _confined(target, _FILE):
-                return
 
     def cancel(self, transfer: str) -> None:
         name = self._part_name(transfer)
