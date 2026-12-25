@@ -5,6 +5,7 @@ import 'fake-indexeddb/auto';
 import { ConnectivityService } from '../connectivity/connectivity.service';
 import { MODULE_PREFS_KEY } from '../modules/module-prefs';
 import { ERASE_MARK_KEY } from '../session/device-data';
+import { SessionNotice } from '../session/session-notice';
 import { SessionState } from '../session/session-state';
 import { QUIET_DROP_MS } from '../status/quiet-drop';
 import { ApiProblem, networkProblem } from './api-problem';
@@ -489,6 +490,62 @@ describe('AuthService', () => {
 
       expect(api.refreshChallenge).toHaveBeenCalledTimes(1);
       expect(service().status()).toBe('authenticated');
+    });
+  });
+
+  describe('the band of a session waiting for the server', () => {
+    /** The app opens on a device that knows an account and the server stays away for this long. */
+    const openWithoutServer = async (awayMs: number) => {
+      localStorage.setItem('uniover.account-id', 'u1');
+      openPage();
+      api.refresh.mockRejectedValue(networkProblem());
+      const band = TestBed.createComponent(SessionNotice);
+      const shown = () => {
+        band.detectChanges();
+        return (band.nativeElement as HTMLElement).querySelector('.notice');
+      };
+      shown();
+      await service().init();
+      shown();
+      await vi.advanceTimersByTimeAsync(awayMs);
+      return shown;
+    };
+
+    it.each([
+      ['30 seconds', 30_000],
+      ['4 minutes', 240_000],
+      ['20 minutes', 1_200_000],
+    ])(
+      'leaves by itself, with no touch, within 15 s of the server coming back after %s',
+      async (_label, awayMs) => {
+        const shown = await openWithoutServer(awayMs);
+        expect(shown()).not.toBeNull();
+        // Só a repetição da própria sessão conta aqui: nenhum outro pedido avisa que o servidor voltou.
+        api.refresh.mockResolvedValue(tokens('jwt'));
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(service().status()).toBe('authenticated');
+        expect(shown()).toBeNull();
+      },
+    );
+
+    it('leaves at once when anything else hears the server first', async () => {
+      const shown = await openWithoutServer(240_000);
+      const connectivity = TestBed.inject(ConnectivityService);
+      connectivity.serverState.set('waking');
+      TestBed.tick();
+      expect(shown()).not.toBeNull();
+      api.refresh.mockResolvedValue(tokens('jwt'));
+      connectivity.reportRequestSuccess();
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown()).toBeNull();
+    });
+
+    it('says in a few calm words that the app tries again by itself', async () => {
+      const shown = await openWithoutServer(30_000);
+      expect(shown()?.textContent?.trim()).toBe(
+        'Sem resposta do servidor. O app tenta de novo sozinho.',
+      );
     });
   });
 

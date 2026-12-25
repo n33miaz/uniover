@@ -186,12 +186,22 @@ export class LiveHomeStatus extends HomeStatusPort {
     return age <= this.config.watchdogTtlMs ? verdict.state : 'unknown';
   });
 
+  /**
+   * Antes de haver um token, a última conta do aparelho já pode dizer que não tem agente: a Início não promete um. Ligado ou
+   * desligado não se antecipa aqui, porque sem resposta do servidor ninguém sabe.
+   */
+  private readonly knownUnlinked = computed(
+    () =>
+      this.session.sessionAccountId() === null &&
+      readCachedAgent(this.storage, this.session.accountId()) === 'none',
+  );
+
   readonly status = computed<HomeStatus>(() => ({
-    userName: this.session.user()?.displayName ?? null,
+    userName: this.session.displayName(),
     agent: this.agent(),
     watcher: this.watcher(),
     serviceDown: this.serviceDown(),
-    agentLinked: this.linked(),
+    agentLinked: this.knownUnlinked() ? false : this.linked(),
   }));
 
   constructor() {

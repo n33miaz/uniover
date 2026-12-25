@@ -1,105 +1,30 @@
-.sheet {
-  padding: 0 var(--gutter) calc(var(--space-4) + var(--safe-bottom));
-}
-
-/* Cabeçalho fixo no alto da folha: a alça, o título no centro e o único "Concluir" sempre à mão, mesmo com a lista rolando. */
-.top {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  margin-inline: calc(-1 * var(--gutter));
-  padding: var(--space-2) var(--gutter);
-  background: var(--a-surface-raised);
-}
-
-.grabber {
-  margin-bottom: var(--space-1);
-}
-
-/* Três colunas: as laterais iguais mantêm o título no eixo da folha, com ou sem o botão ao lado. */
-.head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-}
-
-h2 {
-  grid-column: 2;
-  margin: 0;
-  font-size: clamp(1.125rem, 5vw, 1.25rem);
-  font-weight: 750;
-  letter-spacing: -0.01em;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.done {
-  grid-column: 3;
-  justify-self: end;
-  min-height: var(--tap);
-  padding-inline: var(--space-3);
-}
-
-/* O título recebe o foco ao abrir só para o leitor de tela e o teclado começarem ali. Ele não é um controle e o WebKit trata esse
-   foco por script como "de teclado" mesmo depois de um toque: um anel nele apareceria sem ninguém ter usado o teclado. Os
-   controles da folha seguem com o anel de `:focus-visible` deles. */
-h2:focus {
-  outline: none;
-}
-
 .rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.restore {
-  min-height: var(--tap);
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--a-accent-ink);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.row {
-  display: grid;
-  /* A alça de arrastar é o jeito de mover; as setas existem só para teclado e leitor de tela (ver .moves). */
   position: relative;
-  grid-template-areas: 'grip ico name show';
-  grid-template-columns: var(--tap) 36px minmax(0, 1fr) 52px;
+}
+
+/* A alça de arrastar é o jeito de mover; as setas existem só para teclado e leitor de tela (ver .moves). */
+.row {
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 0;
-  padding: var(--space-1) var(--space-1) var(--space-1) 0;
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface-2);
-  transition: border-color var(--dur-fast) linear;
+  min-height: 60px;
+  padding-inline-end: var(--space-3);
 }
 
 .row.dragging {
-  border-color: var(--a-accent);
-  box-shadow: var(--shadow-2);
+  background: var(--a-accent-soft);
 }
 
-.row.off .ico,
-.row.off .name {
+.row.off .ico {
   opacity: 0.55;
 }
 
 .grip {
-  grid-area: grip;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  /* Alça de arrastar: o desenho dos seis pontos é a pista de que a linha se move, com 44 px de alvo. */
+  /* O desenho dos seis pontos é a pista de que a linha se move, com 44 px de alvo. */
   width: var(--tap);
   height: var(--tap);
   color: var(--a-ink2);
@@ -109,24 +34,28 @@ h2:focus {
 
 /* O mesmo ícone de app dos cartões da Início, em 36 px: marca verde nos módulos que abrem, cinza nos "Em Breve". */
 .ico {
-  grid-area: ico;
+  flex: none;
   --module-icon-size: 36px;
   --module-icon-radius: var(--radius-sm);
   --a-on-module-app: #fff;
 }
 
-.name {
-  grid-area: name;
+/* O nome e o interruptor são um alvo só, da altura da linha. */
+.show {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
   min-width: 0;
-  /* Nome ao lado de alça, ícone e chave: a fonte acompanha a largura e o nome fica numa linha só; se ainda assim
-     faltar, termina em reticências. */
-  overflow: hidden;
-  padding-inline-start: 6px;
-  font-size: var(--fs-small);
-  font-weight: 700;
+  min-height: 60px;
+  padding-inline-start: var(--space-2);
+  cursor: pointer;
+}
+
+.name {
+  min-width: 0;
   line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Setas só para acessibilidade: fora da vista e do layout, mas no foco do teclado e do leitor de tela. Ao receber o foco por
@@ -134,7 +63,7 @@ h2:focus {
 .moves {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 60px;
+  inset-inline-end: 64px;
   display: flex;
   align-items: center;
   width: 1px;
@@ -156,16 +85,6 @@ h2:focus {
   box-shadow: var(--shadow-2);
 }
 
-/* O interruptor ganha a área toda do rótulo: 44 px de altura, sem texto ao lado. */
-.show {
-  grid-area: show;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 52px;
-  min-height: var(--tap);
-}
-
 .icon-button {
   display: inline-flex;
   align-items: center;
@@ -178,11 +97,6 @@ h2:focus {
   background: none;
   color: var(--a-ink);
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-
-.icon-button:active:not(:disabled) {
-  transform: scale(0.94);
 }
 
 .icon-button:focus-visible {
@@ -193,15 +107,4 @@ h2:focus {
 .icon-button:disabled {
   opacity: 0.3;
   cursor: default;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .row,
-  .icon-button {
-    transition: none;
-  }
-
-  .icon-button:active:not(:disabled) {
-    transform: none;
-  }
 }

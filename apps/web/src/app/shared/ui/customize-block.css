@@ -1,0 +1,11 @@
+/* Um grupo de ajustes das folhas "Personalizar" (ver `CustomizeFrame`): o rótulo e, embaixo, os controles. */
+.block {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.label {
+  font-size: var(--fs-small);
+  font-weight: 650;
+}

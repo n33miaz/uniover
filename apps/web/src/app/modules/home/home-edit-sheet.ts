@@ -2,61 +2,75 @@ import {
   Component,
   ElementRef,
   Injector,
-  OnInit,
   afterNextRender,
+  computed,
   inject,
   input,
+  linkedSignal,
   output,
-  signal,
-  viewChild,
 } from '@angular/core';
 import { WidgetPref, moveWidget, moveWidgetTo } from '../../core/modules/module-prefs';
 import { ModuleIconName, ModuleRegistry } from '../../core/modules/module-registry';
-import { leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
+import { CustomizeFrame } from '../../shared/ui/customize-frame';
 import { ListDrag } from '../../shared/ui/list-drag';
 import { HomeGlyph } from './home-glyph';
 import { ModuleAppIcon } from './module-app-icon';
 
+interface EditGroup {
+  readonly id: 'active' | 'planned';
+  readonly label: string;
+  readonly items: readonly WidgetPref[];
+}
+
 /**
- * Folha de edição da Início: sobe de baixo e trabalha numa cópia. Só "Concluir" devolve a nova disposição; Esc e o
- * toque fora descartam a cópia. A folha desce antes de avisar o pai, que a tira do DOM.
+ * Folha de edição da Início, na mesma moldura da folha do controle da TV: mostrar, esconder e mudar a ordem dos módulos.
+ * Cada mudança vale na hora (`changed`, com a lista inteira); um arrasto só conta quando a linha é solta.
  */
 @Component({
   selector: 'app-home-edit-sheet',
-  imports: [HomeGlyph, ModuleAppIcon],
+  imports: [CustomizeFrame, HomeGlyph, ModuleAppIcon],
   templateUrl: './home-edit-sheet.html',
-  styleUrl: './home-edit-sheet.css',
+  styleUrls: ['./home-edit-sheet.css', '../../shared/ui/customize-block.css'],
 })
-export class HomeEditSheet implements OnInit {
+export class HomeEditSheet {
   private readonly registry = inject(ModuleRegistry);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   readonly widgets = input.required<readonly WidgetPref[]>();
   /** Os módulos que ainda não funcionam para esta conta (a Início sabe, pelo estado de cada cartão); sem ela vale o catálogo. */
   readonly plannedIds = input<ReadonlySet<string> | null>(null);
-  readonly applied = output<readonly WidgetPref[]>();
-  readonly cancelled = output<void>();
+  readonly changed = output<readonly WidgetPref[]>();
+  readonly closed = output<void>();
 
-  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-  protected readonly draft = signal<readonly WidgetPref[]>([]);
+  /** A lista na tela: a da Início, menos durante um arrasto, quando já mostra a ordem que vai valer. */
+  private readonly draft = linkedSignal(() => this.widgets());
   protected readonly drag = new ListDrag();
-  private leaving = false;
+  protected readonly restoreLabel = $localize`:@@home.sheet.restore:Voltar ao Padrão`;
 
-  ngOnInit(): void {
-    this.draft.set(this.widgets());
-  }
+  /** Os que funcionam e os "em breve" à parte: a Início sempre mostra uns antes dos outros, então a ordem é dentro de cada grupo. */
+  protected readonly groups = computed(() => this.grouped(this.draft()));
 
-  constructor() {
-    afterNextRender(() => {
-      // showModal prende o foco na folha, deixa o resto da tela inerte e trata o Esc.
-      const dialog = this.dialog().nativeElement;
-      dialog.showModal();
-      // O foco inicial vai para o título (e não para a primeira seta, que ganharia um anel sem a pessoa ter tocado em nada); o anel
-      // só aparece com teclado (`:focus-visible`). Quem navega por teclado segue do título para o primeiro controle.
-      dialog.querySelector<HTMLElement>('#sheet-title')?.focus({ preventScroll: true });
-      onDialogBackdropClick(dialog, () => this.cancel());
-    });
-  }
+  /**
+   * A ordem do catálogo, com todos os módulos visíveis. Só entram os módulos que a folha já mostra (o convidado não ganha o
+   * que a conta dele não vê).
+   */
+  protected readonly defaults = computed<readonly WidgetPref[]>(() => {
+    const position = (id: string) => this.registry.modules.findIndex((module) => module.id === id);
+    return [...this.widgets()]
+      .sort((a, b) => position(a.id) - position(b.id))
+      .map((item) => ({
+        ...item,
+        size: this.registry.find(item.id)?.defaultSize ?? item.size,
+        enabled: true,
+      }));
+  });
+
+  protected readonly customized = computed(() => {
+    const shown = (groups: readonly EditGroup[]) =>
+      groups.flatMap(({ items }) => items.map((item) => `${item.id}:${item.enabled}`)).join();
+    return shown(this.groups()) !== shown(this.grouped(this.defaults()));
+  });
 
   protected title(id: string): string {
     return this.registry.find(id)?.title ?? id;
@@ -65,14 +79,6 @@ export class HomeEditSheet implements OnInit {
   /** O mesmo ícone de app do cartão da Início; módulo desconhecido cai no desenho genérico da TV. */
   protected iconOf(id: string): ModuleIconName {
     return this.registry.find(id)?.icon ?? 'tv';
-  }
-
-  /** Módulo sem tela ainda: o ícone fica no cinza discreto, como no cartão "Em Breve". */
-  protected isPlanned(id: string): boolean {
-    const known = this.plannedIds();
-    if (known) return known.has(id);
-    const module = this.registry.find(id);
-    return module ? this.registry.statusOf(module) === 'soon' : false;
   }
 
   protected showLabel(id: string): string {
@@ -87,33 +93,21 @@ export class HomeEditSheet implements OnInit {
     return $localize`:@@home.sheet.down:Descer ${this.title(id)}:title:`;
   }
 
-  protected setEnabled(id: string, enabled: boolean): void {
-    this.draft.update((list) => list.map((item) => (item.id === id ? { ...item, enabled } : item)));
+  protected set(next: readonly WidgetPref[]): void {
+    this.draft.set(next);
+    this.changed.emit(next);
   }
 
-  /**
-   * Volta à ordem do catálogo, com todos os módulos visíveis, sem fechar a folha: a pessoa ainda revisa antes de
-   * aplicar. Só entram os módulos que a folha já mostra (o convidado não ganha o que a conta dele não vê).
-   */
-  protected restoreDefaults(): void {
-    const position = (id: string) => this.registry.modules.findIndex((module) => module.id === id);
-    this.draft.set(
-      [...this.widgets()]
-        .sort((a, b) => position(a.id) - position(b.id))
-        .map((item) => ({
-          ...item,
-          size: this.registry.find(item.id)?.defaultSize ?? item.size,
-          enabled: true,
-        })),
-    );
+  protected setEnabled(id: string, enabled: boolean): void {
+    this.set(this.draft().map((item) => (item.id === id ? { ...item, enabled } : item)));
   }
 
   protected move(id: string, delta: -1 | 1): void {
-    this.draft.update((list) => moveWidget(list, id, delta));
+    this.set(moveWidget(this.draft(), id, delta));
     // O botão que o usuário apertou muda de lugar na lista; devolve o foco para ele (ou para o par, na ponta).
     afterNextRender(
       () => {
-        const row = this.dialog().nativeElement.querySelector<HTMLElement>(`[data-id="${id}"]`);
+        const row = this.host.querySelector<HTMLElement>(`[data-id="${id}"]`);
         const wanted = row?.querySelector<HTMLButtonElement>(delta < 0 ? '.up' : '.down');
         (wanted && !wanted.disabled
           ? wanted
@@ -124,26 +118,50 @@ export class HomeEditSheet implements OnInit {
     );
   }
 
-  protected dragOver(event: PointerEvent): void {
+  protected dragOver(event: PointerEvent, group: readonly WidgetPref[]): void {
     const move = this.drag.over(event);
-    if (!move) return;
+    if (!move || !group.some((item) => item.id === move.overId)) return;
     const to = this.draft().findIndex((item) => item.id === move.overId);
     this.draft.update((list) => moveWidgetTo(list, move.id, to));
   }
 
-  protected apply(): void {
-    this.leave(() => this.applied.emit(this.draft()));
+  /** A linha foi solta (ou a captura se perdeu): a ordem que ela tem passa a valer, uma vez. */
+  protected drop(event: PointerEvent): void {
+    const dragged = this.drag.dragging() !== null;
+    this.drag.end(event);
+    if (dragged && this.drag.dragging() === null) this.keepOrder();
   }
 
-  protected cancel(event?: Event): void {
-    event?.preventDefault(); // o pai tira a folha do DOM; evita o fechamento duplo do navegador
-    this.leave(() => this.cancelled.emit());
+  protected leave(): void {
+    if (this.drag.dragging() !== null) this.keepOrder();
+    this.closed.emit();
   }
 
-  /** Toca a descida da folha e só então avisa o pai; um segundo toque durante a descida não repete o aviso. */
-  private leave(then: () => void): void {
-    if (this.leaving) return;
-    this.leaving = true;
-    leaveDialog(this.dialog().nativeElement, then);
+  private keepOrder(): void {
+    if (this.draft() !== this.widgets()) this.changed.emit(this.draft());
+  }
+
+  /** Módulo sem tela ainda: vai no grupo "Em Breve", com o ícone no cinza discreto do cartão. */
+  private isPlanned(id: string): boolean {
+    const known = this.plannedIds();
+    if (known) return known.has(id);
+    const module = this.registry.find(id);
+    return module ? this.registry.statusOf(module) === 'soon' : false;
+  }
+
+  private grouped(list: readonly WidgetPref[]): readonly EditGroup[] {
+    const groups: readonly EditGroup[] = [
+      {
+        id: 'active',
+        label: $localize`:@@home.modules:Módulos`,
+        items: list.filter((item) => !this.isPlanned(item.id)),
+      },
+      {
+        id: 'planned',
+        label: $localize`:@@home.sheet.planned:Em Breve`,
+        items: list.filter((item) => this.isPlanned(item.id)),
+      },
+    ];
+    return groups.filter((group) => group.items.length > 0);
   }
 }

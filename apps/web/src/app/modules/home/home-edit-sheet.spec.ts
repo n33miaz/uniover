@@ -27,17 +27,28 @@ function tapAcrossBounds(
   imports: [HomeEditSheet],
   template: `<app-home-edit-sheet
     [widgets]="widgets()"
-    (applied)="applied = $event"
-    (cancelled)="cancelled = true"
+    [plannedIds]="planned"
+    (changed)="save($event)"
+    (closed)="closed = true"
   />`,
 })
 class Host {
   widgets = signal(initial);
-  applied: readonly WidgetPref[] | null = null;
-  cancelled = false;
+  planned: ReadonlySet<string> | null = null;
+  /** Every list the sheet sent, in order; the last one is what the home shows. */
+  readonly sent: (readonly WidgetPref[])[] = [];
+  closed = false;
+
+  save(next: readonly WidgetPref[]): void {
+    this.sent.push(next);
+    this.widgets.set([...next]);
+  }
 }
 
 describe('HomeEditSheet', () => {
+  const order = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll<HTMLElement>('.row')).map((row) => row.dataset['id']);
+
   async function render(saved?: WidgetPref[]) {
     const fixture = TestBed.createComponent(Host);
     if (saved) fixture.componentInstance.widgets.set(saved);
@@ -45,46 +56,36 @@ describe('HomeEditSheet', () => {
     return { host: fixture.componentInstance, el: fixture.nativeElement as HTMLElement, fixture };
   }
 
-  it('opens as a modal dialog with a single conclude action in the centered header', async () => {
+  it('opens in the same frame as the TV control: title, groups of rows, restore and Concluir', async () => {
     const { el } = await render();
-    const dialog = el.querySelector('dialog')!;
+    const dialog = el.querySelector('app-customize-frame dialog')!;
     expect(dialog.hasAttribute('open')).toBe(true);
-    expect(dialog.getAttribute('aria-labelledby')).toBe('sheet-title');
     expect(dialog.querySelector('h2')?.textContent?.trim()).toBe('Personalizar');
-    expect(dialog.querySelector('.footer')).toBeNull();
-    expect(dialog.querySelectorAll('.head button')).toHaveLength(1);
-    expect(dialog.querySelector('.done')?.textContent?.trim()).toBe('Concluir');
+    expect(el.querySelectorAll('.block > .ui-group > .row')).toHaveLength(2);
+    expect(
+      [...dialog.querySelectorAll('.footer button')].map((b) => b.textContent?.trim()),
+    ).toEqual(['Voltar ao Padrão', 'Concluir']);
   });
 
-  it('puts the initial focus on the title, not on the first arrow', async () => {
-    const { el } = await render();
-    const title = el.querySelector<HTMLElement>('#sheet-title')!;
-    expect(title.getAttribute('tabindex')).toBe('-1');
-    expect(document.activeElement).toBe(title);
-  });
-
-  it('restores the visible modules and order before applying', async () => {
-    // A ordem salva já não é a do catálogo: "Voltar ao Padrão" a devolve, não só reabilita os módulos.
+  it('brings back the order and the modules of the catalog at once, and has nothing to restore after it', async () => {
     const { host, el, fixture } = await render([
-      { id: 'training', size: 'small', enabled: true },
+      { id: 'training', size: 'small', enabled: false },
       { id: 'tv', size: 'wide', enabled: true },
     ]);
-    const order = () =>
-      Array.from(el.querySelectorAll('[data-id]')).map((r) => r.getAttribute('data-id'));
-    expect(order()).toEqual(['training', 'tv']);
-    el.querySelector<HTMLButtonElement>('.down')!.click();
-    const checkbox = el.querySelectorAll<HTMLInputElement>('.show input')[1];
-    checkbox.checked = false;
-    checkbox.dispatchEvent(new Event('change'));
+    const restore = el.querySelector<HTMLButtonElement>('.restore')!;
+    expect(order(el)).toEqual(['training', 'tv']);
+    expect(restore.disabled).toBe(false);
+    restore.click();
     await fixture.whenStable();
-
-    el.querySelector<HTMLButtonElement>('.restore')!.click();
-    await fixture.whenStable();
-    expect(order()).toEqual(['tv', 'training']);
-    el.querySelector<HTMLButtonElement>('.primary')!.click();
-    expect(host.applied?.map((item) => item.id)).toEqual(['tv', 'training']);
-    expect(host.applied?.every((item) => item.enabled)).toBe(true);
-    expect(host.applied?.every((item) => item.size === 'small')).toBe(true);
+    expect(order(el)).toEqual(['tv', 'training']);
+    expect(host.sent).toEqual([
+      [
+        { id: 'tv', size: 'small', enabled: true },
+        { id: 'training', size: 'small', enabled: true },
+      ],
+    ]);
+    expect(restore.disabled).toBe(true);
+    expect(host.closed).toBe(false);
   });
 
   it('disables moving up the first and down the last, with accessible names', async () => {
@@ -97,17 +98,67 @@ describe('HomeEditSheet', () => {
     expect(up[1].getAttribute('aria-label')).toBe('Subir Treino');
   });
 
-  it('applies the edited order and visibility', async () => {
+  it('sends each change at once, with the sheet still open', async () => {
     const { host, el, fixture } = await render();
     el.querySelector<HTMLButtonElement>('.down')!.click();
     await fixture.whenStable();
+    expect(host.sent.at(-1)?.map((w) => w.id)).toEqual(['training', 'tv']);
     const checkbox = el.querySelectorAll<HTMLInputElement>('.show input')[1];
     checkbox.checked = false;
     checkbox.dispatchEvent(new Event('change'));
     await fixture.whenStable();
-    el.querySelector<HTMLButtonElement>('.primary')!.click();
-    expect(host.applied?.map((w) => w.id)).toEqual(['training', 'tv']);
-    expect(host.applied?.[1].enabled).toBe(false);
+    expect(host.sent).toHaveLength(2);
+    expect(host.sent.at(-1)?.[1]).toMatchObject({ id: 'tv', enabled: false });
+    expect(host.closed).toBe(false);
+  });
+
+  it('keeps the focus on the arrow that was pressed, or on its pair at the end of the list', async () => {
+    const { el, fixture } = await render([
+      ...initial,
+      { id: 'shopping', size: 'small', enabled: true },
+    ]);
+    document.body.append(el);
+    const down = () => el.querySelector<HTMLButtonElement>('[data-id="tv"] .down')!;
+    down().click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(down());
+    down().click();
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(el.querySelector('[data-id="tv"] .up'));
+  });
+
+  it('puts the modules that do not work yet in a group of their own, and nothing crosses it', async () => {
+    const fixture = TestBed.createComponent(Host);
+    fixture.componentInstance.planned = new Set(['health', 'monitor']);
+    fixture.componentInstance.widgets.set(
+      ['tv', 'training', 'health', 'monitor'].map((id) => ({ id, size: 'small', enabled: true })),
+    );
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const groups = [...el.querySelectorAll<HTMLElement>('.block')];
+    expect(groups.map((group) => group.querySelector('.label')?.textContent?.trim())).toEqual([
+      'Módulos',
+      'Em Breve',
+    ]);
+    expect(groups.map(order)).toEqual([
+      ['tv', 'training'],
+      ['health', 'monitor'],
+    ]);
+    const disabled = (id: string, way: string) =>
+      el.querySelector<HTMLButtonElement>(`[data-id="${id}"] .${way}`)!.disabled;
+    expect(disabled('training', 'down')).toBe(true);
+    expect(disabled('health', 'up')).toBe(true);
+
+    // Dragged over a row of the other group: the order stays.
+    (el.ownerDocument as { elementFromPoint?: unknown }).elementFromPoint = () =>
+      el.querySelector('[data-id="tv"]');
+    for (const list of el.querySelectorAll<HTMLElement>('.rows'))
+      list.setPointerCapture = () => undefined;
+    const grip = el.querySelector('[data-id="health"] .grip')!;
+    for (const type of ['pointerdown', 'pointermove', 'pointerup'])
+      grip.dispatchEvent(new Event(type, { bubbles: true }));
+    await fixture.whenStable();
+    expect(fixture.componentInstance.sent).toEqual([]);
   });
 
   it('names each switch after its module and has no size choice or explanatory text', async () => {
@@ -119,13 +170,16 @@ describe('HomeEditSheet', () => {
     expect(el.querySelectorAll('.size, .hint')).toHaveLength(0);
   });
 
-  it('cancels with the native cancel event (Esc)', async () => {
-    const { host, el } = await render();
+  it('closes with the native cancel event (Esc) and keeps what was changed', async () => {
+    const { host, el, fixture } = await render();
+    el.querySelector<HTMLButtonElement>('.down')!.click();
+    await fixture.whenStable();
     el.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
-    expect(host.cancelled).toBe(true);
+    expect(host.closed).toBe(true);
+    expect(host.widgets().map((w) => w.id)).toEqual(['training', 'tv']);
   });
 
-  it('cancels on the backdrop, keeps clicks inside open, and waits for the exit motion', async () => {
+  it('closes on the backdrop, keeps clicks inside open, and waits for the exit motion', async () => {
     const { host, el } = await render();
     const dialog = el.querySelector('dialog')!;
     Object.defineProperty(dialog, 'getBoundingClientRect', {
@@ -137,7 +191,7 @@ describe('HomeEditSheet', () => {
     tapAcrossBounds(dialog, dialog, row, { x: 0, y: 0 }, { x: 20, y: 20 });
     tapAcrossBounds(dialog, row, dialog, { x: 20, y: 20 }, { x: 0, y: 0 });
     tapAcrossBounds(dialog, dialog, dialog, { x: 20, y: 20 }, { x: 20, y: 20 });
-    expect(host.cancelled).toBe(false);
+    expect(host.closed).toBe(false);
 
     let finish!: () => void;
     const finished = new Promise<void>((resolve) => (finish = resolve));
@@ -147,10 +201,10 @@ describe('HomeEditSheet', () => {
       ] as unknown as Animation[];
     tapAcrossBounds(dialog, dialog, dialog, { x: 0, y: 0 }, { x: 0, y: 0 });
     expect(dialog.classList.contains('closing')).toBe(true);
-    expect(host.cancelled).toBe(false);
+    expect(host.closed).toBe(false);
 
     finish();
-    await vi.waitFor(() => expect(host.cancelled).toBe(true));
+    await vi.waitFor(() => expect(host.closed).toBe(true));
   });
 
   it('lists the planned modules too, each with its name and its own glyph', async () => {
@@ -185,27 +239,7 @@ describe('HomeEditSheet', () => {
     expect(new Set(drawings).size).toBe(8);
   });
 
-  it('goes down before telling the parent, and a second tap during the exit changes nothing', async () => {
-    const { host, el } = await render();
-    let end!: () => void;
-    const finished = new Promise<void>((resolve) => (end = resolve));
-    const dialog = el.querySelector('dialog')!;
-    dialog.getAnimations = () =>
-      [
-        { finished, effect: { getComputedTiming: () => ({ iterations: 1 }) } },
-      ] as unknown as Animation[];
-
-    el.querySelector<HTMLButtonElement>('.primary')!.click();
-    expect(dialog.classList.contains('closing')).toBe(true);
-    expect(host.applied).toBeNull();
-
-    dialog.dispatchEvent(new Event('cancel', { cancelable: true })); // tarde demais para cancelar
-    end();
-    await vi.waitFor(() => expect(host.applied).not.toBeNull());
-    expect(host.cancelled).toBe(false);
-  });
-
-  it('reorders by dragging the handle over another row', async () => {
+  it('reorders by dragging the handle over another row, and sends it once, on release', async () => {
     const { host, el, fixture } = await render();
     const rows = el.querySelectorAll<HTMLElement>('.row');
     const doc = el.ownerDocument;
@@ -215,10 +249,27 @@ describe('HomeEditSheet', () => {
     el.querySelector<HTMLElement>('.rows')!.setPointerCapture = () => undefined;
     grip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     grip.dispatchEvent(new Event('pointermove', { bubbles: true }));
-    grip.dispatchEvent(new Event('pointerup', { bubbles: true }));
     await fixture.whenStable();
-    el.querySelector<HTMLButtonElement>('.primary')!.click();
-    expect(host.applied?.map((w) => w.id)).toEqual(['training', 'tv']);
+    expect(order(el)).toEqual(['training', 'tv']);
+    expect(host.sent).toEqual([]);
+    grip.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    grip.dispatchEvent(new Event('lostpointercapture', { bubbles: true }));
+    await fixture.whenStable();
+    expect(host.sent.map((list) => list.map((w) => w.id))).toEqual([['training', 'tv']]);
+  });
+
+  it('closed in the middle of a drag, keeps the order on the screen', async () => {
+    const { host, el, fixture } = await render();
+    const rows = el.querySelectorAll<HTMLElement>('.row');
+    (el.ownerDocument as { elementFromPoint?: unknown }).elementFromPoint = () => rows[1];
+    el.querySelector<HTMLElement>('.rows')!.setPointerCapture = () => undefined;
+    const grip = rows[0].querySelector('.grip')!;
+    grip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    grip.dispatchEvent(new Event('pointermove', { bubbles: true }));
+    await fixture.whenStable();
+    el.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(host.widgets().map((w) => w.id)).toEqual(['training', 'tv']);
+    expect(host.closed).toBe(true);
   });
 
   describe('a drag and its pointer', () => {

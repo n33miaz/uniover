@@ -566,8 +566,10 @@ test.describe('no default blue highlight', () => {
         ...violations(await probeAll(page, 'dialog :focus'), `customize focus #${index}`),
       );
     }
-    // The first "up" and the last "down" are disabled.
-    expect(focused.size, 'controls reached by keyboard').toBe(total - 2);
+    // Off: the first "up" and the last "down" of each group, and the restore button while nothing was changed.
+    const off = await page.locator('dialog button:disabled').count();
+    expect(off).toBeGreaterThanOrEqual(3);
+    expect(focused.size, 'controls reached by keyboard').toBe(total - off);
     // Press and release outside each switch and footer button: the pressed state, with no click.
     const pressable = sheet.locator('input, .done, .restore');
     for (let i = 0; i < (await pressable.count()); i++) {

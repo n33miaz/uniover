@@ -37,10 +37,9 @@ describe('SessionNotice', () => {
     session.setPending();
     const fixture = await render();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[role="status"] .notice')?.textContent).toContain(
-      'Sessão a confirmar',
+    expect(el.querySelector('[role="status"] .notice')?.textContent).toBe(
+      'Sem resposta do servidor. O app tenta de novo sozinho.',
     );
-    expect(el.textContent).toContain('nada foi apagado');
     expect(el.querySelector('.ui-collapse > .ui-collapse-inner > .notice')).not.toBeNull();
 
     session.setToken('t', 600);
@@ -107,7 +106,7 @@ describe('SessionNotice', () => {
       await vi.advanceTimersByTimeAsync(0);
       await vi.advanceTimersByTimeAsync(TestBed.inject(AUTH_CONFIG).lostResponseRetryMs + 2_000);
       fixture.detectChanges();
-      expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
+      expect(notice(fixture)?.textContent).toContain('Sem resposta do servidor');
     });
 
     it('never shows the banner when the renewal works during the wait', async () => {
@@ -130,7 +129,7 @@ describe('SessionNotice', () => {
       session.setPending();
       const fixture = create();
       fixture.detectChanges();
-      expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
+      expect(notice(fixture)?.textContent).toContain('Sem resposta do servidor');
     });
   });
 
@@ -164,7 +163,7 @@ describe('SessionNotice', () => {
 
       await vi.advanceTimersByTimeAsync(1);
       fixture.detectChanges();
-      expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
+      expect(notice(fixture)?.textContent).toContain('Sem resposta do servidor');
     });
 
     it('never shows the notice when the session is confirmed within the quiet time', async () => {
@@ -189,7 +188,7 @@ describe('SessionNotice', () => {
       fixture.detectChanges();
       session.setPending();
       fixture.detectChanges();
-      expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
+      expect(notice(fixture)?.textContent).toContain('Sem resposta do servidor');
     });
 
     it('stops holding when the account is no longer known', () => {
@@ -204,7 +203,7 @@ describe('SessionNotice', () => {
       fixture.detectChanges();
       session.setPending();
       fixture.detectChanges();
-      expect(notice(fixture)?.textContent).toContain('Sessão a confirmar');
+      expect(notice(fixture)?.textContent).toContain('Sem resposta do servidor');
     });
   });
 });
