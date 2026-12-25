@@ -97,11 +97,11 @@ internal static partial class ShoppingWrites
         OperationKinds.Member => PutMemberAsync(operation.Id, Read<MemberRequest>(operation, sentAt), http, current, writer, db, grants, ct),
         OperationKinds.Product => PutProductAsync(operation.Id, Read<ProductRequest>(operation, sentAt), current, writer, db, ct),
         OperationKinds.ListItem => PutListItemAsync(operation.Id, Read<ListItemRequest>(operation, sentAt), current, writer, db, ct),
-        OperationKinds.OpenPurchase => OpenPurchaseAsync(operation.Id, Read<OpenPurchaseRequest>(operation, sentAt), current, writer, db, ct),
-        OperationKinds.Budget => PutBudgetAsync(operation.Id, Read<BudgetRequest>(operation, sentAt), current, writer, db, ct),
-        OperationKinds.ClosePurchase => ClosePurchaseAsync(operation.Id, Read<ClosePurchaseRequest>(operation, sentAt), current, writer, db, ct),
+        OperationKinds.OpenPurchase => ShoppingPurchaseWrites.OpenPurchaseAsync(operation.Id, Read<OpenPurchaseRequest>(operation, sentAt), current, writer, db, ct),
+        OperationKinds.Budget => ShoppingPurchaseWrites.PutBudgetAsync(operation.Id, Read<BudgetRequest>(operation, sentAt), current, writer, db, ct),
+        OperationKinds.ClosePurchase => ShoppingPurchaseWrites.ClosePurchaseAsync(operation.Id, Read<ClosePurchaseRequest>(operation, sentAt), current, writer, db, ct),
         OperationKinds.PurchaseItem when operation.PurchaseId is { } purchaseId =>
-            PutPurchaseItemAsync(purchaseId, operation.Id, Read<PurchaseItemRequest>(operation, sentAt), current, writer, db, ct),
+            ShoppingPurchaseWrites.PutPurchaseItemAsync(purchaseId, operation.Id, Read<PurchaseItemRequest>(operation, sentAt), current, writer, db, ct),
         _ => Task.FromResult(ShoppingProblems.Invalid("kind", "A operação não é reconhecida.")),
     };
 
