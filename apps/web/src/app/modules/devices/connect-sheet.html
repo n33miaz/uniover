@@ -1,7 +1,7 @@
 <dialog #dialog class="sheet ui-dialog" aria-labelledby="connect-title" (cancel)="close($event)">
   <span class="grabber" aria-hidden="true"></span>
-  <h2 id="connect-title" i18n="@@devices.connect.title">Conectar Este PC</h2>
-  <p class="lead" i18n="@@devices.connect.lead">
+  <h2 id="connect-title" class="sheet-title" i18n="@@devices.connect.title">Conectar Este PC</h2>
+  <p class="lead sheet-note" i18n="@@devices.connect.lead">
     Um link no PC e um QR no celular. O resto (TV, início automático) termina sozinho.
   </p>
 
@@ -29,7 +29,7 @@
   </p>
 
   @if (windowsPc) {
-    <p class="file">
+    <p class="file sheet-note">
       {{ offer().file }} · <span i18n="@@devices.connect.windows-versions">Windows 10 ou 11</span>
     </p>
   } @else {

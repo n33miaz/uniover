@@ -13,6 +13,7 @@ import { TvAccess } from '../data/tv-access';
 import { TvExtraKey } from '../data/tv-extras';
 import {
   closeDialog,
+  leaveDialog,
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
@@ -27,7 +28,6 @@ import {
 import { TvRoundKeys } from '../data/tv-round-keys';
 import { SessionState } from '../../../core/session/session-state';
 import { MoreKeysPanel } from '../panels/more-keys-panel';
-import { leaveSheet } from './sheet-motion';
 
 interface Choice<T extends string> {
   readonly value: T;
@@ -150,7 +150,7 @@ export class CustomizeSheet {
   protected close(event?: Event): void {
     event?.preventDefault(); // quem tira a folha do DOM é a página; evita o fechamento duplo do navegador
     const dialog = this.dialog().nativeElement;
-    leaveSheet(dialog, () => {
+    leaveDialog(dialog, () => {
       closeDialog(dialog);
       restoreDialogFocus(this.opener);
       this.closed.emit();

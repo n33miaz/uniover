@@ -18,10 +18,10 @@ import { TvStore } from '../data/tv-store';
 import { clockText, dayClockText } from '../data/tv-types';
 import {
   closeDialog,
+  leaveDialog,
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
-import { leaveSheet } from './sheet-motion';
 
 /**
  * Folha "Limpar a TV?": sobe de baixo, sem botão de fechar (a saída é "Cancelar" ou Esc), no mesmo padrão da folha de
@@ -146,7 +146,7 @@ export class CleanupSheet {
     if (this.leaving) return;
     this.leaving = true;
     const dialog = this.dialog().nativeElement;
-    leaveSheet(dialog, () => {
+    leaveDialog(dialog, () => {
       closeDialog(dialog);
       restoreDialogFocus(this.opener);
       this.closed.emit();

@@ -1,6 +1,6 @@
 <dialog
   #dialog
-  class="sheet"
+  class="sheet ui-dialog flat"
   aria-labelledby="cleanup-title"
   aria-describedby="cleanup-text"
   (cancel)="cancel($event)"
@@ -56,7 +56,7 @@
     }
   </p>
 
-  <div class="footer">
+  <div class="footer sheet-buttons">
     @if (finished()) {
       <button type="button" class="primary" (click)="cancel()" i18n="@@tv.cleanup.close">
         Fechar

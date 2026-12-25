@@ -1,6 +1,6 @@
 <dialog
   #dialog
-  class="sheet"
+  class="sheet ui-dialog flat"
   aria-labelledby="pair-link-title"
   aria-describedby="pair-link-text"
   (cancel)="choose(null, $event)"
@@ -14,7 +14,7 @@
       <button type="button" class="secondary" (click)="choose(tv.id)">{{ nameOf(tv) }}</button>
     }
   </div>
-  <div class="footer">
+  <div class="footer sheet-buttons">
     <button type="button" class="primary" (click)="choose(null)" i18n="@@tv.pair.link.none">
       É Outra TV
     </button>

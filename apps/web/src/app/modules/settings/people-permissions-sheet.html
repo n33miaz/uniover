@@ -7,14 +7,14 @@
 >
   <span class="grabber" aria-hidden="true"></span>
   <form (submit)="save($event)" novalidate>
-    <h2 id="people-sheet-title" tabindex="-1" autofocus>{{ title() }}</h2>
-    <p id="people-sheet-hint" class="hint">{{ hint() }}</p>
+    <h2 id="people-sheet-title" class="sheet-title" tabindex="-1" autofocus>{{ title() }}</h2>
+    <p id="people-sheet-hint" class="hint sheet-note">{{ hint() }}</p>
 
     <app-people-permission-picker [(permissions)]="draft" [showSummary]="false" />
 
     <!-- O rodapé fica sempre à vista, com a lista rolando: o resumo, o aviso de cada tentativa e as duas saídas. -->
-    <div class="footer">
-      <p class="summary" [class.warn]="!valid()" role="status">
+    <div class="footer sheet-bar">
+      <p class="summary sheet-note" [class.warn]="!valid()" role="status">
         @if (valid()) {
           <strong i18n="@@settings.people.summary-label">Poderá:</strong> {{ summary() }}
         } @else {
@@ -22,7 +22,7 @@
         }
       </p>
 
-      <div class="messages" [attr.aria-live]="'polite'">
+      <div class="messages sheet-messages" [attr.aria-live]="'polite'">
         @if (error(); as text) {
           <p class="error ui-notice bad ui-rise" role="alert">
             <app-settings-glyph name="alert" />
@@ -37,7 +37,7 @@
         }
       </div>
 
-      <div class="buttons">
+      <div class="sheet-buttons">
         <button
           type="button"
           class="secondary ui-btn"

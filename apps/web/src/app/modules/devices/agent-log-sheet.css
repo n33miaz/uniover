@@ -14,17 +14,11 @@
 }
 
 .grabber {
-  flex: none;
   margin-bottom: var(--space-2);
 }
 
 h2 {
   flex: none;
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 750;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
 }
 
 .body {
@@ -39,9 +33,6 @@ h2 {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
 }
 
 .error {
@@ -75,12 +66,6 @@ h2 {
 }
 
 .footer {
-  display: flex;
   flex: none;
-  gap: 10px;
   margin-top: var(--space-2);
-}
-
-.footer button {
-  flex: 1 1 0;
 }

@@ -30,7 +30,12 @@ import { PcShortcutGrid } from './shortcut-grid';
   imports: [PcArmedPills, PcShortcutGrid],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <dialog #dialog class="sheet" aria-labelledby="pc-shortcuts-title" (cancel)="dismiss($event)">
+    <dialog
+      #dialog
+      class="sheet ui-dialog flat"
+      aria-labelledby="pc-shortcuts-title"
+      (cancel)="dismiss($event)"
+    >
       <header class="head">
         <h2 #title id="pc-shortcuts-title" tabindex="-1" i18n="@@pc.sc.title">Atalhos</h2>
         <app-pc-armed-pills [fallback]="title" />

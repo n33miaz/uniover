@@ -1,6 +1,6 @@
 <dialog
   #dialog
-  class="sheet"
+  class="sheet ui-dialog flat"
   aria-labelledby="pair-same-title"
   aria-describedby="pair-same-text"
   (cancel)="choose(null, $event)"
@@ -17,7 +17,7 @@
       Não, É Outra TV
     </button>
   </div>
-  <div class="footer">
+  <div class="footer sheet-buttons">
     <button type="button" class="secondary" (click)="choose(null)" i18n="@@tv.pair.same.later">
       Agora Não
     </button>

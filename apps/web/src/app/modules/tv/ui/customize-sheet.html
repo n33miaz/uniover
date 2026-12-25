@@ -1,6 +1,11 @@
-<dialog #dialog class="sheet" aria-labelledby="tv-custom-title" (cancel)="close($event)">
+<dialog
+  #dialog
+  class="sheet ui-dialog brief"
+  aria-labelledby="tv-custom-title"
+  (cancel)="close($event)"
+>
   <span class="grabber" aria-hidden="true"></span>
-  <h2 id="tv-custom-title" i18n="@@tv.custom.title">Personalizar</h2>
+  <h2 id="tv-custom-title" class="sheet-title" i18n="@@tv.custom.title">Personalizar</h2>
 
   <div class="block">
     <span id="tv-custom-size-label" class="label" i18n="@@tv.custom.size">Tamanho dos botões</span>
@@ -224,7 +229,7 @@
 
   <app-install-hint-row />
 
-  <div class="footer">
+  <div class="footer sheet-bar sheet-buttons">
     <button
       type="button"
       class="secondary ui-btn"

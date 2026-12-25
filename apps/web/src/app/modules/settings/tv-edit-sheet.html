@@ -1,7 +1,7 @@
 <dialog #dialog class="sheet ui-dialog" aria-labelledby="tv-edit-title" (cancel)="cancel($event)">
   <span class="grabber" aria-hidden="true"></span>
   <form (submit)="save($event)" novalidate>
-    <h2 id="tv-edit-title" tabindex="-1" autofocus>{{ title() }}</h2>
+    <h2 id="tv-edit-title" class="sheet-title" tabindex="-1" autofocus>{{ title() }}</h2>
 
     <div class="ui-field">
       <label for="tv-edit-name" i18n="@@settings.system.tv.sheet.nickname"
@@ -451,7 +451,7 @@
       @if (confirmingRemove()) {
         <div class="confirm ui-notice warn" role="group" aria-labelledby="tv-remove-title">
           <p id="tv-remove-title" i18n="@@settings.system.tv.sheet.remove-ask">Remover esta TV?</p>
-          <div class="buttons">
+          <div class="sheet-buttons">
             <button type="button" class="secondary ui-btn" [disabled]="busy()" (click)="keep()">
               <span i18n="@@settings.system.tv.sheet.remove-keep">Manter</span>
             </button>
@@ -473,8 +473,8 @@
     }
 
     <!-- O rodapé fica sempre à vista, com a lista rolando: o aviso de cada tentativa e as duas saídas. -->
-    <div class="footer">
-      <div class="messages" [attr.aria-live]="'polite'">
+    <div class="footer sheet-bar">
+      <div class="messages sheet-messages" [attr.aria-live]="'polite'">
         @if (error(); as text) {
           <p class="error ui-notice bad ui-rise" role="alert">
             <app-settings-glyph name="alert" />
@@ -489,7 +489,7 @@
         }
       </div>
 
-      <div class="buttons">
+      <div class="sheet-buttons">
         <button
           type="button"
           class="secondary ui-btn"
