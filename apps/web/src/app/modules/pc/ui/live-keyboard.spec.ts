@@ -1187,6 +1187,19 @@ describe('PcLiveKeyboard: round two', () => {
       expect(button()).toBeNull();
     });
 
+    it('floating, it stands at the end of the line, also with the text hidden', () => {
+      open({ readText });
+      TestBed.inject(PcPrefs).set({ showTyped: false });
+      fixture.componentRef.setInput('floating', true);
+      fixture.detectChanges();
+      expect(button().classList).toContain('floating');
+      TestBed.inject(PcPrefs).set({ showTyped: true });
+      fixture.componentInstance.press('ENTER');
+      fixture.detectChanges();
+      const line = fixture.nativeElement.querySelector('.echo.floating') as HTMLElement;
+      expect(line.classList).toContain('with-paste');
+    });
+
     it('is not there when the phone cannot be read', () => {
       open({});
       expect(button()).toBeNull();

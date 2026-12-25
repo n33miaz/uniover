@@ -20,9 +20,9 @@
 /* The typed text stands where the Mouse has it, whether the row of keys is under the image or put away. */
 .shell {
   --pc-live-bottom: calc(var(--pc-live-room) - var(--pc-keys-room));
-  /* The paste button of the typing, from the edges of the shell: the place of the arrow, which is away then. */
-  --pc-paste-left: var(--pc-corner-gap);
-  --pc-paste-bottom: var(--pc-corner-gap);
+  /* The arrow of the keys while the phone types, from the edges of the shell: the place of the row's arrow, away then. */
+  --pc-recall-left: var(--pc-corner-gap);
+  --pc-recall-bottom: var(--pc-corner-gap);
 }
 .shell.under-arrow,
 :host([data-typing]) .shell {
@@ -37,14 +37,16 @@
   --pc-live-bottom: var(--space-2);
   --pc-live-width: fit-content;
   --pc-live-max: min(
-    100% - 2 * (var(--pc-paste-left) + var(--pc-corner-size) + var(--pc-corner-gap)),
+    100% - 2 * (var(--pc-recall-left) + var(--pc-corner-size) + var(--pc-corner-gap)),
     36rem
   );
 }
 /* The full screen has its own space around the image. */
 :host .shell.full {
-  --pc-paste-left: calc(var(--pc-corner-gap) + max(var(--space-2), env(safe-area-inset-left, 0px)));
-  --pc-paste-bottom: calc(
+  --pc-recall-left: calc(
+    var(--pc-corner-gap) + max(var(--space-2), env(safe-area-inset-left, 0px))
+  );
+  --pc-recall-bottom: calc(
     var(--pc-corner-gap) + max(var(--space-2), env(safe-area-inset-bottom, 0px))
   );
 }
@@ -387,9 +389,12 @@ canvas {
 .shell.under-arrow:has(> .frame ~ .note) {
   padding-bottom: var(--pc-corner-room);
 }
-/* While the phone types the paste button stands where the arrow was. */
+/* While the phone types the note stays clear of the arrow in the corner and of the button at the end of the typed line. */
 :host([data-typing]) .shell:has(> .frame ~ .note) {
-  padding-bottom: calc(var(--pc-paste-bottom) + var(--pc-corner-size) + var(--pc-corner-gap));
+  padding-bottom: calc(
+    max(var(--pc-recall-bottom) + var(--pc-corner-size), var(--pc-live-bottom) + var(--tap)) +
+      var(--pc-corner-gap)
+  );
 }
 @media (prefers-reduced-motion: no-preference) {
   .shell {

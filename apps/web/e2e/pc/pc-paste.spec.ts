@@ -165,7 +165,7 @@ test('a PC without the clipboard says so, and the paste button of the line types
 });
 
 /** The standard of the round icons over the area (pc-frame.css): the circle, and its distance to the two edges. */
-const SIZE = 46;
+const TARGET = 44;
 const GAP = 8;
 const SCREEN = [...FULL, 'pc.rtc.v1', 'pc.screen.v1', 'pc.abs.v1'];
 const MONITORS = [1, 2, 3].map((id) => ({ id, primary: id === 1, width: 1920, height: 1080 }));
@@ -229,11 +229,8 @@ for (const { name, width, height, full } of [
       const paste = page.locator('app-pc-screen-page .echo-paste');
       await expect(paste).toBeVisible();
       const before = (await paste.boundingBox())!;
-      const frame = (await page.locator('app-pc-screen-page .frame').boundingBox())!;
-      expect(before.width).toBeCloseTo(SIZE, 1);
-      expect(before.height).toBeCloseTo(SIZE, 1);
-      expect(before.x - frame.x).toBeCloseTo(GAP, 1);
-      expect(frame.y + frame.height - (before.y + before.height)).toBeCloseTo(GAP, 1);
+      expect(before.width).toBeGreaterThanOrEqual(TARGET);
+      expect(before.height).toBeGreaterThanOrEqual(TARGET);
 
       await page.keyboard.type(
         'Bom dia, segue o relatório de ontem com a planilha nova e as notas',
@@ -241,8 +238,13 @@ for (const { name, width, height, full } of [
       await expect(page.locator('.echo-line')).toHaveText(/notas$/);
       await afterFrames(page, 3);
       expect(await paste.boundingBox(), 'it does not move with the text').toEqual(before);
+      const line = (await page.locator('app-pc-screen-page .echo').boundingBox())!;
+      expect(before.x + before.width, 'at the right end of the line').toBeCloseTo(
+        line.x + line.width,
+        0,
+      );
       const others = await page
-        .locator('app-pc-screen-page :is(.echo, .corner button)')
+        .locator('app-pc-screen-page :is(.echo-line, .corner button)')
         .evaluateAll((all) =>
           all.map((one) => {
             const { left, top, right, bottom } = one.getBoundingClientRect();
@@ -252,24 +254,13 @@ for (const { name, width, height, full } of [
       expect(others).toHaveLength(5);
       for (const other of others) {
         const apart =
-          other.left >= before.x + SIZE ||
+          other.left >= before.x + before.width ||
           other.right <= before.x ||
-          other.top >= before.y + SIZE ||
+          other.top >= before.y + before.height ||
           other.bottom <= before.y;
         expect(apart, JSON.stringify({ before, other })).toBe(true);
       }
 
-      // The same surface and ink as the mouse key beside it, which stay readable over any picture.
-      const looks = await page
-        .locator('app-pc-screen-page :is(.echo-paste, .corner .mouse)')
-        .evaluateAll((all) =>
-          all.map((one) => {
-            const { color, backgroundColor, borderTopColor, opacity } = getComputedStyle(one);
-            return { color, backgroundColor, borderTopColor, opacity };
-          }),
-        );
-      expect(looks).toHaveLength(2);
-      expect(looks[0]).toEqual(looks[1]);
       if (process.env['PC_SHOTS'])
         await screenshot(
           page,
@@ -281,7 +272,7 @@ for (const { name, width, height, full } of [
 
       // A real touch point: whatever is on top of it takes the tap. The keys wait for the answer to the write.
       const { seen, release } = await holdWrite(page);
-      await page.mouse.click(before.x + SIZE / 2, before.y + SIZE / 2);
+      await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
       await expect.poll(() => seen.writes).toBe(1);
       await afterFrames(page, 3);
       expect(await keysSent(page)).toEqual([]);
@@ -293,7 +284,7 @@ for (const { name, width, height, full } of [
   }
 }
 
-test('typing on the Screen: with one monitor the text stands beside the paste button, one distance away', async ({
+test('typing on the Screen: with one monitor the line ends clear of the corner key', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -302,9 +293,9 @@ test('typing on the Screen: with one monitor the text stands beside the paste bu
   await page.keyboard.type('Bom dia, segue o relatório de ontem com a planilha nova e as notas');
   await expect(page.locator('.echo-line')).toHaveText(/notas$/);
   await afterFrames(page, 3);
-  const text = (await page.locator('app-pc-screen-page .echo').boundingBox())!;
   const paste = (await page.locator('app-pc-screen-page .echo-paste').boundingBox())!;
-  expect(text.x - (paste.x + paste.width)).toBeGreaterThanOrEqual(GAP);
+  const key = (await page.locator('app-pc-screen-page .corner .mouse').boundingBox())!;
+  expect(key.x - (paste.x + paste.width)).toBeGreaterThanOrEqual(GAP);
 });
 
 test('typing on the Screen: a message under the image is not covered by the paste button', async ({

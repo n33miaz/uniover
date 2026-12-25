@@ -94,7 +94,12 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
       última tecla. O leitor de tela não lê o texto (o campo já fala com ele). -->
     @if (floating()) {
       @if (lingering() && prefs.showTyped()) {
-        <div class="echo floating" aria-hidden="true" [style.--covered.px]="covered()">
+        <div
+          class="echo floating"
+          aria-hidden="true"
+          [class.with-paste]="canRead"
+          [style.--covered.px]="covered()"
+        >
           <ng-container [ngTemplateOutlet]="line" />
         </div>
       }

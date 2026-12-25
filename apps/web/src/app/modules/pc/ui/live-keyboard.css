@@ -147,21 +147,22 @@
   border: 1px solid var(--a-line);
   pointer-events: none;
 }
+/* Room at the end of the line for the paste button, which the line runs under: the box is as wide as it may be. */
+.echo.floating.with-paste {
+  width: var(--pc-live-max, auto);
+  padding-inline-end: calc(var(--tap) + var(--space-1));
+}
 /*
- * The paste button over the PC screen: one more of the round icons over the image (pc-frame.css), in the corner that the
- * arrow of the keys leaves free while the phone types. The page says how far it stands from the two edges.
+ * The paste button over the PC screen: at the right end of the floating line, and in that same place while the line is
+ * away. The line takes no touch, the button does.
  */
 .echo-paste.floating {
-  --pc-icon: var(--pc-corner-icon);
   position: absolute;
-  bottom: calc(var(--covered, 0px) + var(--pc-paste-bottom, var(--pc-corner-gap)));
-  left: var(--pc-paste-left, var(--pc-corner-gap));
+  right: calc((100% - var(--pc-live-max, 100%)) / 2);
+  bottom: calc(var(--covered, 0px) + var(--pc-live-bottom, var(--space-2)));
   z-index: 3;
   box-sizing: border-box;
-  width: var(--pc-corner-size);
-  height: var(--pc-corner-size);
-  border: 1px solid var(--pc-corner-line);
-  border-radius: 50%;
-  background: var(--pc-corner-fill);
-  color: var(--pc-corner-ink);
+  border: 1px solid var(--a-line);
+  background: var(--a-surface);
+  color: var(--a-ink2);
 }
