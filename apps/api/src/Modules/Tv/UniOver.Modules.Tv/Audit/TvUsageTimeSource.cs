@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Persistence;
@@ -14,7 +15,8 @@ namespace UniOver.Modules.Tv.Audit;
 /// stretch with that sum, and an open channel that has not reported yet is worth nothing. The scheduled power off is not use, and a
 /// command that did not reach the TV is not either.
 /// </summary>
-internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime access) : IUsageTimeSource
+internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime access, IOptions<TvModuleOptions> options)
+    : IUsageTimeSource
 {
     private const string DirectPrefix = "via=direct ";
     private const string DirectOpened = "via=direct opened";
@@ -55,7 +57,7 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
 
         var stretches = minutes
             .Select(m => (m.TvId, From: m.First, To: m.Last, m.Actions))
-            .Concat(Channels(direct, access.Longest).Where(c => c.To >= since))
+            .Concat(Channels(direct, access.Longest, options.Value.DirectOverlap).Where(c => c.To >= since))
             .ToList();
         var ids = stretches.Select(s => s.TvId).Distinct().ToArray();
         var names = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id))
@@ -67,18 +69,20 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
     /// <summary>
     /// Joins each closing (one line for the keys and another for the texts, at the same instant) with the oldest opening that can be its
     /// own: of the same TV and computer, and not older than a channel can live. A channel never outlives the access token that opened
-    /// it, and a renewal is another channel, with an opening of its own. One that carried nothing leaves no closing, so its opening
-    /// just expires here. A closing without an opening is worth its own instant.
+    /// it, and a renewal is another channel, with an opening of its own. The computer keeps one channel at a time: a new one closes the one
+    /// before, whose closing arrives within <paramref name="overlap"/>. One that carried nothing leaves no closing, so its opening is
+    /// dropped once a newer one is older than that. A closing without an opening is worth its own instant.
     /// </summary>
     private static IEnumerable<(Guid TvId, DateTimeOffset From, DateTimeOffset To, int Actions)> Channels(
-        IEnumerable<DirectLine> lines, TimeSpan longest)
+        IEnumerable<DirectLine> lines, TimeSpan longest, TimeSpan overlap)
     {
         foreach (var tv in lines.GroupBy(l => (l.TvId, l.AgentId)))
         {
             var open = new Queue<DateTimeOffset>();
             foreach (var instant in tv.GroupBy(l => l.At).OrderBy(g => g.Key))
             {
-                while (open.TryPeek(out var oldest) && instant.Key - oldest > longest)
+                while (open.TryPeek(out var oldest)
+                    && (instant.Key - oldest > longest || (open.Count > 1 && instant.Key - open.ElementAt(1) > overlap)))
                 {
                     open.Dequeue();
                 }

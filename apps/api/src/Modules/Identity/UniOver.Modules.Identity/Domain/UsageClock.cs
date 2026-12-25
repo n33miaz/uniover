@@ -12,6 +12,9 @@ public sealed record UsageVerdict(
     string? Reason, DateTimeOffset? OpensAt, DateTimeOffset? ClosesAt, DateTimeOffset? HoursEndAt, TimeSpan? Left)
 {
     public bool IsOpen => Reason is null;
+
+    /// <summary>The local day of the account the answer is about; null when the person has no limits.</summary>
+    public DateOnly? Day { get; init; }
 }
 
 /// <summary>Why a module is closed. Stable codes: they go to the client and to the trail.</summary>

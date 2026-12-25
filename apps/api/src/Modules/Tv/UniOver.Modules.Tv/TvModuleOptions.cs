@@ -106,7 +106,15 @@ public sealed class TvModuleOptions
     /// <summary>How many TVs without a PC one account may have.</summary>
     public int MaxTvsWithoutPcPerAccount { get; set; } = 20;
 
+    /// <summary>
+    /// For how long the closing of a direct channel may still arrive after the next one opened. The computer keeps one at a time, so an
+    /// opening that is still without a closing after this carried nothing. It only affects the time of use.
+    /// </summary>
+    public int DirectOverlapSeconds { get; set; } = 15;
+
     public SseStreamOptions Sse { get; set; } = new();
+
+    public TimeSpan DirectOverlap => TimeSpan.FromSeconds(DirectOverlapSeconds);
 
     public TimeSpan ShareLinkLifetime => TimeSpan.FromHours(ShareLinkHours);
 
@@ -162,6 +170,7 @@ public sealed class TvModuleOptions
             && options.MaxShareLinksPerTv is >= 1 and <= 100
             && options.ShareLinkRetentionDays is >= 1 and <= 3650
             && options.MaxTvsWithoutPcPerAccount is >= 1 and <= 1000
+            && options.DirectOverlapSeconds is >= 1 and <= 60
             && options.Sse.IsValid();
     }
 }

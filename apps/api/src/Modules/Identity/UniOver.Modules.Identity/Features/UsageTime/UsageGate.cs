@@ -35,7 +35,7 @@ internal sealed partial class UsageGate(
 
     private readonly ConcurrentDictionary<(Guid UserId, string Module), Entry> _cache = new();
     private readonly ConcurrentDictionary<(Guid UserId, string Module), Followed> _followed = new();
-    private readonly ConcurrentDictionary<(Guid UserId, string Module), DateTimeOffset?> _closed = new();
+    private readonly ConcurrentDictionary<(Guid UserId, string Module), Closing> _closed = new();
     private readonly ConcurrentQueue<(Guid UserId, string Module)> _toEnd = new();
 
     // Closings are rare (one for each day, person and module), so one gate for all of them is enough.
@@ -47,6 +47,10 @@ internal sealed partial class UsageGate(
     private sealed record Entry(UsageVerdict Verdict, DateTimeOffset Expires);
 
     private sealed record Followed(DateTimeOffset At, DateTimeOffset? HoursEndAt, DateTimeOffset SeenAt);
+
+    /// <summary>A closing the gate already knows: one for each local day and reason.</summary>
+    /// <param name="Recorded">Whether the trail has it. Until then what is open was already told to end, but the line is still owed.</param>
+    private sealed record Closing(DateOnly? Day, string? Reason, DateTimeOffset? OpensAt, bool Recorded);
 
     public WakeSignal Wake { get; } = new();
 
@@ -157,27 +161,38 @@ internal sealed partial class UsageGate(
 
     /// <summary>
     /// The first time a module closes for the person: the trail gets it once for the day and the reason, and what is open ends. One
-    /// question at a time gets past the first check: reading the trail and writing to it is one step inside the instance.
+    /// question at a time gets past the first check: reading the trail and writing to it is one step inside the instance. The closing is
+    /// known only after the line is saved; until then the person is followed, so the worker tries again even if nobody asks.
     /// </summary>
     private async Task CloseAsync(
         IdentityDbContext db, (Guid UserId, string Module) key, UsageVerdict verdict, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        _followed.TryRemove(key, out _);
-        if (IsKnownClosed(key, verdict))
+        var recorded = new Closing(verdict.Day, verdict.Reason, verdict.OpensAt, Recorded: true);
+        if (IsKnown(key, recorded))
         {
+            _followed.TryRemove(key, out _);
             return;
         }
 
+        _followed[key] = new Followed(now + MaxSleep, null, now);
         await _closing.WaitAsync(cancellationToken);
         try
         {
-            if (!IsKnownClosed(key, verdict))
+            if (!IsKnown(key, recorded))
             {
-                _closed[key] = verdict.OpensAt;
-                _toEnd.Enqueue(key);
-                Wake.Notify();
+                var owed = recorded with { Recorded = false };
+                if (!IsKnown(key, owed))
+                {
+                    _closed[key] = owed;
+                    _toEnd.Enqueue(key);
+                    Wake.Notify();
+                }
+
                 await RecordClosedAsync(db, key, verdict, now, cancellationToken);
+                _closed[key] = recorded;
             }
+
+            _followed.TryRemove(key, out _);
         }
         finally
         {
@@ -185,8 +200,8 @@ internal sealed partial class UsageGate(
         }
     }
 
-    private bool IsKnownClosed((Guid UserId, string Module) key, UsageVerdict verdict) =>
-        _closed.TryGetValue(key, out var opensAt) && opensAt == verdict.OpensAt;
+    private bool IsKnown((Guid UserId, string Module) key, Closing closing) =>
+        _closed.TryGetValue(key, out var known) && known == closing;
 
     private async Task RecordClosedAsync(
         IdentityDbContext db, (Guid UserId, string Module) key, UsageVerdict verdict, DateTimeOffset now, CancellationToken cancellationToken)

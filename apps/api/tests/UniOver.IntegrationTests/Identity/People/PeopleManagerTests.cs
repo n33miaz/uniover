@@ -144,6 +144,27 @@ public sealed class PeopleManagerTests(PostgresFixture postgres)
         (await db.Users.CountAsync(u => u.PausedAt != null || u.DisabledAt != null, Ct)).Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("revoke")]
+    [InlineData("pause")]
+    [InlineData("resume")]
+    public async Task AnAdministratorActingOnAnother_IsRefused_WithoutWaitingForTheirOwnAccount(string action)
+    {
+        await using var app = await StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var manager = await ManagerAsync(app, owner, "Alice");
+        var peer = await ManagerAsync(app, owner, "Bia");
+
+        // What the other one does at the same time: their request has already locked this account, as its target.
+        await using var other = app.Db();
+        await using var transaction = await other.Database.BeginTransactionAsync(Ct);
+        await other.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.users WHERE id = {manager.UserId} FOR NO KEY UPDATE", Ct);
+
+        using var response = await app.SendAsync(HttpMethod.Post, $"{GuestsRoute}/{peer.UserId}/{action}", bearer: manager.Login.AccessToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await ProblemAsync(response, HttpStatusCode.Forbidden, "person-protected");
+    }
+
     [Fact]
     public async Task TheAdministrator_NeverReachesWhatBelongsToTheOwner()
     {

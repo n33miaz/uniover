@@ -260,6 +260,82 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
         ]);
     }
 
+    /// <summary>A silent channel, then twelve that carry twenty keys in one minute each: 12 × (1 + 5) minutes.</summary>
+    [Theory]
+    [InlineData(9)]
+    [InlineData(7)]
+    public async Task ASilentDirectChannel_AddsNoTime_ToTheOnesAfterIt(int every)
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia");
+        var start = app.Time.GetUtcNow().AddHours(-3);
+        var tvId = Guid.NewGuid();
+        await AuditKit.AddAsync(app.Database, [
+            Opened(person.UserId, tvId, start),
+            .. Enumerable.Range(1, 12).SelectMany(i => new[]
+            {
+                Opened(person.UserId, tvId, start.AddMinutes(i * every)),
+                Closed(person.UserId, tvId, start.AddMinutes((i * every) + 1), 20),
+            })]);
+
+        var tv = Module(await JsonAsync(app, MyUsage, person.Login), AccessPermissions.TvModule);
+        tv.GetProperty("minutesUsedToday").GetInt32().Should().Be(72);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task SilentOpenings_InsideTheLifeOfTheToken_AreNotTheStartOfTheNextChannel(int silent)
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia");
+        var start = app.Time.GetUtcNow().AddHours(-1);
+        var tvId = Guid.NewGuid();
+        var opened = start.AddMinutes(silent * 2);
+        await AuditKit.AddAsync(app.Database, [
+            .. Enumerable.Range(0, silent).Select(i => Opened(person.UserId, tvId, start.AddMinutes(i * 2))),
+            Opened(person.UserId, tvId, opened),
+            Closed(person.UserId, tvId, opened.AddMinutes(3), 40)]);
+
+        (await StretchesAsync(app, person.UserId, start)).Should().Equal(
+            new UsageStretch(person.UserId, opened, opened.AddMinutes(3), 40, null));
+    }
+
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData("40", 30)]
+    public async Task ARenewalAfterASilentChannel_KeepsTheTimeOfTheChannelItReplaces(string? overlap, int closesAfter)
+    {
+        await using var app = await StartAsync(
+            postgres, overlap is null ? null : new Dictionary<string, string?> { ["Modules:Tv:DirectOverlapSeconds"] = overlap });
+        var person = await GuestAsync(app, "Bia");
+        var start = app.Time.GetUtcNow().AddHours(-1);
+        var tvId = Guid.NewGuid();
+        var used = start.AddMinutes(1);
+        var renewed = start.AddMinutes(9);
+        await AuditKit.AddAsync(
+            app.Database,
+            Opened(person.UserId, tvId, start),
+            Opened(person.UserId, tvId, used),
+            Opened(person.UserId, tvId, renewed),
+            Closed(person.UserId, tvId, renewed.AddSeconds(closesAfter), 30),
+            Closed(person.UserId, tvId, renewed.AddMinutes(6), 20));
+
+        (await StretchesAsync(app, person.UserId, start)).Should().BeEquivalentTo(
+        [
+            new UsageStretch(person.UserId, used, renewed.AddSeconds(closesAfter), 30, null),
+            new UsageStretch(person.UserId, renewed, renewed.AddMinutes(6), 20, null),
+        ]);
+    }
+
+    private static CommandAuditEntry Opened(Guid person, Guid tvId, DateTimeOffset at) => Direct(person, tvId, "via=direct opened", at);
+
+    private static CommandAuditEntry Closed(Guid person, Guid tvId, DateTimeOffset at, int count) =>
+        Direct(person, tvId, $"via=direct count={count} reason=idle", at);
+
+    private static CommandAuditEntry Direct(Guid person, Guid tvId, string detail, DateTimeOffset at) => CommandAuditEntry.Create(
+        person, "agent", TvCommandNames.Key, detail, true, null, null, new ClientInfo(null, null), at, tvId);
+
     [Fact]
     public async Task ACommandThatDidNotReachTheTv_UsesNoMinutes()
     {
