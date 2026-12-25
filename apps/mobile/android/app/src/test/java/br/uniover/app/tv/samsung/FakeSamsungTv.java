@@ -26,6 +26,9 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONTokener;
 
 /** A Samsung TV on loopback: the remote control channel, the REST service, the renderer and SSDP. */
 final class FakeSamsungTv implements AutoCloseable {
@@ -72,6 +75,28 @@ final class FakeSamsungTv implements AutoCloseable {
     /** Method and path of each plain HTTP request. */
     final BlockingQueue<String> requests = new LinkedBlockingQueue<>();
 
+    /** The channel of the inputs: what it does with a connection, whatever the token. */
+    volatile Allow inputsAllow = Allow.ACCEPT;
+    /**
+     * What it answers to {@code get.extsources}, in the format published by a third party and not taken from a real TV.
+     * {@code null}: nothing. {@link #SOURCES}: {@link #sources}, with {@link #source} as the current one.
+     */
+    volatile String sourcesAnswer = SOURCES;
+    static final String SOURCES = "sources";
+    /** {@code sourceId} and title. */
+    volatile String[][] sources = {
+        { "s/source.layer.tv@TV", "TV" },
+        { "s/source.layer.hdmi@HDMI1", "Console" },
+        { "s/source.layer.hdmi@HDMI3", "Player" },
+    };
+    volatile String source = "s/source.layer.hdmi@HDMI3";
+    volatile String changeStatus = "ok";
+    volatile boolean changes = true;
+    final BlockingQueue<String> inputsOpenings = new LinkedBlockingQueue<>();
+    /** The id of each request of that channel, with the input of a change. */
+    final BlockingQueue<String> inputsRequests = new LinkedBlockingQueue<>();
+
+    private final List<Socket> inputsSessions = new CopyOnWriteArrayList<>();
     private final List<Socket> sessions = new CopyOnWriteArrayList<>();
     private final ServerSocket remote;
     private final ServerSocket rest;
@@ -240,7 +265,8 @@ final class FakeSamsungTv implements AutoCloseable {
         DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         String head = head(in);
         String request = head.substring(0, head.indexOf("\r\n"));
-        openings.add(request);
+        boolean inputs = request.contains("/channels/com.samsung.tv.mobilebff?");
+        (inputs ? inputsOpenings : openings).add(request);
         String key = head.replaceAll("(?s).*Sec-WebSocket-Key: ([^\r]+)\r.*", "$1");
         byte[] hash = MessageDigest.getInstance("SHA-1").digest(
             (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)
@@ -253,6 +279,10 @@ final class FakeSamsungTv implements AutoCloseable {
                 "\r\n\r\n"
             ).getBytes(StandardCharsets.US_ASCII)
         );
+        if (inputs) {
+            inputs(socket, in);
+            return;
+        }
         sessions.add(socket);
         if (knownToken != null && request.contains("&token=" + knownToken + " ")) {
             accept();
@@ -266,28 +296,85 @@ final class FakeSamsungTv implements AutoCloseable {
             }
         }
         while (true) {
-            int first = in.readUnsignedByte();
-            int length = in.readUnsignedByte();
-            if ((length & 0x80) == 0) {
-                throw new IOException("a client masks its frames");
-            }
-            length &= 0x7f;
-            if (length == 126) {
-                length = in.readUnsignedShort();
-            }
-            byte[] mask = new byte[4];
-            in.readFully(mask);
-            byte[] payload = new byte[length];
-            in.readFully(payload);
-            for (int i = 0; i < length; i++) {
-                payload[i] ^= mask[i % 4];
-            }
-            String text = new String(payload, StandardCharsets.UTF_8);
-            if (first == 0x8A) {
-                pongs.add(text);
-            } else if (first == 0x81) {
+            String text = text(in);
+            if (text != null) {
                 message(text);
             }
+        }
+    }
+
+    /** The next text of the phone, or {@code null} when it was another frame. */
+    private String text(DataInputStream in) throws IOException {
+        int first = in.readUnsignedByte();
+        int length = in.readUnsignedByte();
+        if ((length & 0x80) == 0) {
+            throw new IOException("a client masks its frames");
+        }
+        length &= 0x7f;
+        if (length == 126) {
+            length = in.readUnsignedShort();
+        }
+        byte[] mask = new byte[4];
+        in.readFully(mask);
+        byte[] payload = new byte[length];
+        in.readFully(payload);
+        for (int i = 0; i < length; i++) {
+            payload[i] ^= mask[i % 4];
+        }
+        String text = new String(payload, StandardCharsets.UTF_8);
+        if (first == 0x8A) {
+            pongs.add(text);
+        }
+        return first == 0x81 ? text : null;
+    }
+
+    private void inputs(Socket socket, DataInputStream in) throws Exception {
+        inputsSessions.add(socket);
+        switch (inputsAllow) {
+            case ACCEPT -> frame(socket, 0x81, "{\"event\":\"ms.channel.connect\",\"data\":{\"id\":\"1\"}}");
+            case REFUSE -> frame(socket, 0x81, "{\"event\":\"ms.channel.unauthorized\"}");
+            case GIVE_UP -> frame(socket, 0x81, "{\"event\":\"ms.channel.timeOut\"}");
+            case CUT -> socket.close();
+            case SILENCE -> frame(socket, 0x81, "{\"event\":\"ed.edenTV.update\"}");
+        }
+        while (true) {
+            String text = text(in);
+            if (text == null) {
+                continue;
+            }
+            JSONObject params = new JSONObject(text).getJSONObject("params");
+            JSONObject asked = new JSONObject(params.getString("data"));
+            String id = asked.getString("id");
+            String input = asked.getJSONObject("params").optString("requestId");
+            inputsRequests.add((id + " " + input).trim());
+            frame(socket, 0x81, "{\"event\":\"/sec/tv/appdata/mobilebff\",\"data\":{\"id\":\"notify.update\",\"seqId\":\"0\"}}");
+            Object response;
+            if (!input.isEmpty()) {
+                response = new JSONObject().put("status", changeStatus);
+                source = changes ? input : source;
+            } else if (SOURCES.equals(sourcesAnswer)) {
+                JSONArray list = new JSONArray();
+                for (String[] one : sources) {
+                    list.put(
+                        new JSONObject()
+                            .put("sourceId", one[0])
+                            .put("title", one[1])
+                            .put("currentSource", one[0].equals(source))
+                            .put("another", 1)
+                    );
+                }
+                response = list;
+            } else if (sourcesAnswer != null) {
+                response = new JSONTokener(sourcesAnswer).nextValue();
+            } else {
+                continue;
+            }
+            JSONObject data = new JSONObject().put("id", id).put("seqId", asked.getString("seqId")).put("response", response);
+            frame(
+                socket,
+                0x81,
+                new JSONObject().put("event", params.getString("event")).put("data", data.toString()).toString()
+            );
         }
     }
 
@@ -318,6 +405,10 @@ final class FakeSamsungTv implements AutoCloseable {
     }
 
     void frame(int first, String text) throws IOException {
+        frame(sessions.get(sessions.size() - 1), first, text);
+    }
+
+    private static void frame(Socket socket, int first, String text) throws IOException {
         byte[] payload = text.getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write(first);
@@ -329,7 +420,7 @@ final class FakeSamsungTv implements AutoCloseable {
             out.write(payload.length);
         }
         out.write(payload);
-        raw(out.toByteArray());
+        write(socket, out.toByteArray());
     }
 
     void raw(byte[] bytes) throws IOException {
@@ -394,6 +485,9 @@ final class FakeSamsungTv implements AutoCloseable {
             thread.join();
         }
         for (Socket socket : sessions) {
+            socket.close();
+        }
+        for (Socket socket : inputsSessions) {
             socket.close();
         }
     }

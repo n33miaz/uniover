@@ -57,7 +57,7 @@ final class TvStack {
                     limits,
                     adb
                 ),
-                SamsungFamily.create(folder, vault, dialer, network, limits),
+                SamsungFamily.create(folder, vault, dialer, network, limits, tvs),
                 RokuFamily.create(dialer, limits, () -> screen.get())
             )
         );

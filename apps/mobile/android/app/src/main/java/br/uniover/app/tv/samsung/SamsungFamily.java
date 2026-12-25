@@ -4,6 +4,7 @@ import br.uniover.app.tv.core.Dialer;
 import br.uniover.app.tv.core.Feature;
 import br.uniover.app.tv.core.NetworkAccess;
 import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.PairedTvs;
 import br.uniover.app.tv.core.PortSweep;
 import br.uniover.app.tv.core.TvError;
 import br.uniover.app.tv.core.TvFamily;
@@ -15,6 +16,7 @@ import br.uniover.app.tv.core.Vault;
 import java.io.File;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,7 +36,8 @@ public final class SamsungFamily implements TvFamily {
     final Http http;
     final TvLimits limits;
     final SamsungOptions options;
-    private final Dialer dialer;
+    final PairedTvs tvs;
+    final Dialer dialer;
     private final NetworkAccess network;
     private final PairAgain pairAgain;
     /** By address. Outlives a session: what was learned about where the volume is still holds. */
@@ -44,17 +47,22 @@ public final class SamsungFamily implements TvFamily {
     /** The certificates that accepted the token since the last opening that the app itself cut. */
     private final Set<String> proven = ConcurrentHashMap.newKeySet();
 
+    /** The certificates of the TVs that did not answer about their inputs since the app started. */
+    final Set<String> silentInputs = ConcurrentHashMap.newKeySet();
+
     /** {@code folder} keeps, encrypted by {@code vault}, which TVs wait for a new pairing. */
     public static SamsungFamily create(
         File folder,
         Vault vault,
         Dialer dialer,
         NetworkAccess network,
-        TvLimits limits
+        TvLimits limits,
+        PairedTvs tvs
     ) {
-        return new SamsungFamily(folder, vault, dialer, network, limits, new SamsungOptions());
+        return new SamsungFamily(folder, vault, dialer, network, limits, new SamsungOptions(), tvs);
     }
 
+    /** Without the list of paired TVs, for {@link SamsungOptions} that leave the inputs off. */
     SamsungFamily(
         File folder,
         Vault vault,
@@ -63,6 +71,19 @@ public final class SamsungFamily implements TvFamily {
         TvLimits limits,
         SamsungOptions options
     ) {
+        this(folder, vault, dialer, network, limits, options, null);
+    }
+
+    SamsungFamily(
+        File folder,
+        Vault vault,
+        Dialer dialer,
+        NetworkAccess network,
+        TvLimits limits,
+        SamsungOptions options,
+        PairedTvs tvs
+    ) {
+        this.tvs = tvs;
         this.dialer = dialer;
         this.network = network;
         this.limits = limits;
@@ -76,9 +97,36 @@ public final class SamsungFamily implements TvFamily {
         return ID;
     }
 
+    /**
+     * The page reads this once, when it starts, and for the whole family: the inputs are in it only when every paired TV of
+     * the family listed its own, or the button of one that does not would stop opening its menu.
+     */
     @Override
     public Set<Feature> features() {
-        return Set.of(Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.POWER_OFF, Feature.WAKE);
+        Set<Feature> features = EnumSet.of(
+            Feature.KEY, Feature.TEXT, Feature.LAUNCH, Feature.APPS, Feature.POWER_OFF, Feature.WAKE
+        );
+        if (options.inputs && allListInputs()) {
+            features.add(Feature.INPUTS);
+        }
+        return features;
+    }
+
+    private boolean allListInputs() {
+        try {
+            boolean all = false;
+            for (PairedTv tv : tvs.all()) {
+                if (ID.equals(tv.family())) {
+                    all = SamsungInputs.LISTED.equals(tv.data().get(SamsungInputs.MARK));
+                    if (!all) {
+                        return false;
+                    }
+                }
+            }
+            return all;
+        } catch (TvError e) {
+            return false;
+        }
     }
 
     @Override
