@@ -238,7 +238,7 @@ public sealed class RetentionTests(PostgresFixture postgres)
 
         var results = await service.RunOnceAsync(Ct);
 
-        results.Select(r => r.Name).Should().BeEquivalentTo("identity.purge_audit", "devices.purge_audit", "tv.purge_audit", "tv.scrub_removal_audit", "shopping.purge_audit", "shopping.invites", "identity.refresh_families", "identity.recovery_records", "identity.capacity_samples", "devices_diagnostics", "devices_pc_power_outcomes", "devices_tv_direct_used", "tv_inbox", "tv_share_links");
+        results.Select(r => r.Name).Should().BeEquivalentTo("identity.purge_audit", "devices.purge_audit", "tv.purge_audit", "tv.scrub_removal_audit", "shopping.purge_audit", "shopping.invites", "identity.refresh_families", "identity.recovery_records", "identity.capacity_samples", "devices_diagnostics", "devices_pc_power_outcomes", "devices_tv_direct_used", "devices_pc_sharing", "tv_inbox", "tv_share_links");
         results.Should().OnlyContain(r => r.Succeeded);
         foreach (var schema in new[] { Identity, Devices, Tv, Shopping })
         {
@@ -279,7 +279,7 @@ public sealed class RetentionTests(PostgresFixture postgres)
 
         var results = await service.RunOnceAsync(Ct);
 
-        results.Should().HaveCount(14, "uma limpeza por trilha mais as rotinas de famílias, dos registros de recuperação, de capacidade, de diagnósticos, dos recibos de energia, dos avisos de uso do canal direto da TV, do inbox da TV, dos links de compartilhar a TV e dos convites de Compras");
+        results.Should().HaveCount(15, "uma limpeza por trilha mais as rotinas de famílias, dos registros de recuperação, de capacidade, de diagnósticos, dos recibos de energia, dos avisos de uso do canal direto da TV, do compartilhamento de PC, do inbox da TV, dos links de compartilhar a TV e dos convites de Compras");
         results.Should().OnlyContain(r => !r.Succeeded && r.Error != null && !r.Error.Contains(' ', StringComparison.Ordinal));
     }
 

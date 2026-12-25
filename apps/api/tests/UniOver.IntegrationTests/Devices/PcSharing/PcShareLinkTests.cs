@@ -340,19 +340,27 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
         }
 
         app.App.Time.Advance(TimeSpan.FromDays(29));
-        (await CleanAsync()).Should().Be(0);
+        await CleanAsync();
+        await RemainingAsync(2, bruno.UserId, carla.UserId);
+
         app.App.Time.Advance(TimeSpan.FromDays(2));
-        (await CleanAsync()).Should().Be(3, "the two used links and the membership that ended");
+        await CleanAsync();
+        await RemainingAsync(0, carla.UserId);
 
-        await using var db = app.App.Db();
-        (await db.PcMembers.IgnoreQueryFilters().Select(m => m.UserId).ToListAsync(Ct)).Should().Equal(carla.UserId);
-
-        async Task<long> CleanAsync()
+        // Moving the clock also wakes the scheduled cleanup, which may delete the rows first: only what is left is checked.
+        async Task CleanAsync()
         {
             await using var scope = app.App.Services.CreateAsyncScope();
             var job = scope.ServiceProvider.GetServices<UniOver.BuildingBlocks.Persistence.AuditPurgeJob>()
                 .Single(j => j.Name == "devices_pc_sharing");
-            return await job.RunAsync(scope.ServiceProvider, Ct);
+            await job.RunAsync(scope.ServiceProvider, Ct);
+        }
+
+        async Task RemainingAsync(int links, params Guid[] members)
+        {
+            await using var db = app.App.Db();
+            (await db.PcShareLinks.CountAsync(Ct)).Should().Be(links);
+            (await db.PcMembers.IgnoreQueryFilters().Select(m => m.UserId).ToListAsync(Ct)).Should().BeEquivalentTo(members);
         }
     }
 
