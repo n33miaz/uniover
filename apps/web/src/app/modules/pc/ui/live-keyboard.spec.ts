@@ -1172,8 +1172,26 @@ describe('PcLiveKeyboard: round two', () => {
       expect(store.sendKey).not.toHaveBeenCalled();
     });
 
+    it('floating, it is there from the start of the typing, with the same command, and leaves with it', async () => {
+      readText.mockResolvedValueOnce('curto');
+      open({ readText });
+      fixture.componentRef.setInput('floating', true);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.echo')).toBeNull();
+      await tap();
+      expect(store.writeClipboard.mock.calls).toEqual([['curto']]);
+      expect(store.sendKey.mock.calls).toEqual([['V', ['CTRL']]]);
+      expect(fixture.componentInstance.active).toBe(true);
+      fixture.componentInstance.close();
+      fixture.detectChanges();
+      expect(button()).toBeNull();
+    });
+
     it('is not there when the phone cannot be read', () => {
       open({});
+      expect(button()).toBeNull();
+      fixture.componentRef.setInput('floating', true);
+      fixture.detectChanges();
       expect(button()).toBeNull();
     });
   });

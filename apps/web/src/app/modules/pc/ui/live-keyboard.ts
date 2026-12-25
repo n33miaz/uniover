@@ -98,6 +98,10 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
           <ng-container [ngTemplateOutlet]="line" />
         </div>
       }
+      @if (typingMode()) {
+        <!-- Apart from the line, which is only there for a moment after each key: this one stays, in one place. -->
+        <ng-container [ngTemplateOutlet]="paste" />
+      }
     } @else if (typingMode()) {
       <!-- No Mouse a fileira fica à vista o tempo todo no modo teclado (vazia, diz onde as letras vão aparecer; escondida, diz
         que está escondida). Tocar no botão de esconder não fecha o teclado do celular. -->
@@ -109,21 +113,7 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
         } @else {
           <p class="echo-hint" i18n="@@pc.echo.empty">O que você digitar aparece aqui</p>
         }
-        @if (canRead) {
-          <!-- The field takes no touch, so the paste menu of the phone does not open on it: this is the way to paste here. -->
-          <button
-            type="button"
-            class="echo-paste"
-            appPressFx
-            [disabled]="disabled()"
-            aria-label="Colar no PC"
-            i18n-aria-label="@@pc.live.paste"
-            (pointerdown)="holdFocus()"
-            (click)="pasteFromPhone()"
-          >
-            <app-pc-icon name="clipboard" />
-          </button>
-        }
+        <ng-container [ngTemplateOutlet]="paste" />
         <button
           type="button"
           class="echo-toggle"
@@ -168,6 +158,25 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
       (focus)="onFocus()"
       (blur)="onBlur()"
     ></textarea>
+    <ng-template #paste>
+      @if (canRead) {
+        <!-- The field takes no touch, so the paste menu of the phone does not open on it: this is the way to paste here. -->
+        <button
+          type="button"
+          class="echo-paste"
+          [class.floating]="floating()"
+          [style.--covered.px]="covered()"
+          appPressFx
+          [disabled]="disabled()"
+          aria-label="Colar no PC"
+          i18n-aria-label="@@pc.live.paste"
+          (pointerdown)="holdFocus()"
+          (click)="pasteFromPhone()"
+        >
+          <app-pc-icon name="clipboard" />
+        </button>
+      }
+    </ng-template>
     <ng-template #line>
       <!-- A linha mostra sempre o fim: o que não cabe sai pela esquerda, e a última letra fica à vista. -->
       <p class="echo-line" aria-hidden="true">

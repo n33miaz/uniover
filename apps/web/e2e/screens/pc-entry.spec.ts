@@ -93,6 +93,85 @@ for (const visit of ['first', 'second'] as const) {
   });
 }
 
+/** Where the pad and every key are drawn: by the drawing of the first paint, by the loading of the page, and at the end. */
+const DRAWINGS = {
+  boot: ['#boot-skeleton .bs-pc-pad', '#boot-skeleton .bs-pc-round'],
+  loading: ['app-pc-loading .pad', 'app-pc-loading .round'],
+  page: ['app-pc-mouse-page .pad', 'app-pc-bottom-keys .round'],
+} as const;
+
+async function recordDrawings(page: Page) {
+  await page.addInitScript((drawings) => {
+    const seen: Record<string, string[]> = {};
+    const sample = () => {
+      for (const [name, selectors] of Object.entries(drawings)) {
+        const boxes = selectors.flatMap((selector) =>
+          [...document.querySelectorAll(selector)].map((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return width > 0 ? [x, y, width, height].map(Math.round).join(' ') : 'none';
+          }),
+        );
+        const shown = boxes.filter((box) => box !== 'none');
+        if (shown.length > 0) seen[name] = shown;
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+    (window as unknown as { pcDrawings: unknown }).pcDrawings = seen;
+  }, DRAWINGS);
+}
+
+const drawingsOf = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as unknown as { pcDrawings: Partial<Record<keyof typeof DRAWINGS, string[]>> })
+        .pcDrawings,
+  );
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+  [844, 390],
+] as const) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`the pad and the four keys are drawn where the page has them at ${width}x${height} (${colorScheme})`, async ({
+      context,
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await slowStatus(context);
+      await recordDrawings(page);
+      await page.goto('/pc');
+      await expect(page.locator('app-pc-mouse-page .pad')).toBeVisible();
+      await expect(page.locator('#boot-skeleton')).toHaveCount(0);
+      const { boot, loading, page: final } = await drawingsOf(page);
+      expect(final).toHaveLength(5);
+      expect(boot, 'the first paint').toEqual(final);
+      expect(loading, 'the loading of the page').toEqual(final);
+    });
+  }
+}
+
+test('with the keys put away the loading leaves their room to the pad, as the page does', async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() =>
+    localStorage.setItem('uniover.pc.keys-open.v1', '{"mouse":false,"screen":false}'),
+  );
+  await slowStatus(context);
+  await recordDrawings(page);
+  await page.goto('/pc');
+  await expect(page.locator('app-pc-mouse-page .pad')).toBeVisible();
+  await expect(page.locator('#boot-skeleton')).toHaveCount(0);
+  const { loading, page: final } = await drawingsOf(page);
+  expect(final).toHaveLength(1);
+  expect(loading).toEqual(final);
+});
+
 for (const path of ['/pc/midia', '/pc/mais', '/pc/energia']) {
   test(`${path} starts with the app header, never with the drawing of the remote`, async ({
     page,

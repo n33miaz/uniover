@@ -20,6 +20,9 @@
 /* The typed text stands where the Mouse has it, whether the row of keys is under the image or put away. */
 .shell {
   --pc-live-bottom: calc(var(--pc-live-room) - var(--pc-keys-room));
+  /* The paste button of the typing, from the edges of the shell: the place of the arrow, which is away then. */
+  --pc-paste-left: var(--pc-corner-gap);
+  --pc-paste-bottom: var(--pc-corner-gap);
 }
 .shell.under-arrow,
 :host([data-typing]) .shell {
@@ -33,7 +36,17 @@
   --pc-frame-radius: var(--radius);
   --pc-live-bottom: var(--space-2);
   --pc-live-width: fit-content;
-  --pc-live-max: min(100% - 2 * var(--pc-corner-room), 36rem);
+  --pc-live-max: min(
+    100% - 2 * (var(--pc-paste-left) + var(--pc-corner-size) + var(--pc-corner-gap)),
+    36rem
+  );
+}
+/* The full screen has its own space around the image. */
+:host .shell.full {
+  --pc-paste-left: calc(var(--pc-corner-gap) + max(var(--space-2), env(safe-area-inset-left, 0px)));
+  --pc-paste-bottom: calc(
+    var(--pc-corner-gap) + max(var(--space-2), env(safe-area-inset-bottom, 0px))
+  );
 }
 /* The row of the monitors is wider than the room beside the text, which goes above it. */
 :host .shell:is(.full, .fit):has(.monitors) {
@@ -361,6 +374,10 @@ canvas {
 }
 .shell.under-arrow:has(> .frame ~ :is(.note, .retry, .action)) {
   padding-bottom: var(--pc-corner-room);
+}
+/* While the phone types the paste button stands where the arrow was. */
+:host([data-typing]) .shell:has(> .frame ~ :is(.note, .retry, .action)) {
+  padding-bottom: calc(var(--pc-paste-bottom) + var(--pc-corner-size) + var(--pc-corner-gap));
 }
 @media (prefers-reduced-motion: no-preference) {
   .shell {

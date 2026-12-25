@@ -2,12 +2,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  computed,
   inject,
   input,
   signal,
 } from '@angular/core';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 import type { PcBottomKey } from './pc-bottom-keys';
+import { PC_KEYS_DESIGN, PcKeysOpen } from './pc-bottom-keys-state';
 
 /**
  * The remote while the first answer has not arrived: the same boxes as the mouse screen (switch, pad, bottom\r\n * keys), so nothing moves when it comes. The shapes stand still, as on the TV remote, and the TV ring's
@@ -41,9 +43,9 @@ import type { PcBottomKey } from './pc-bottom-keys';
           ></span
         ></span>
       </span>
-      @if (keys().length > 0) {
+      @if (drawnKeys().length > 0) {
         <span class="keys" aria-hidden="true">
-          @for (key of keys(); track key) {
+          @for (key of drawnKeys(); track key) {
             <span class="key">
               <span appSkeleton class="round"></span>
             </span>
@@ -61,6 +63,12 @@ export class PcLoading {
   });
   readonly withSwitch = input(true);
   readonly keys = input.required<readonly PcBottomKey[]>();
+  private readonly keysOpen = inject(PcKeysOpen);
+  private readonly corner = inject(PC_KEYS_DESIGN) === 'corner';
+  /** Put away on the last visit, the keys are not on the page that comes either: the pad has their room. */
+  protected readonly drawnKeys = computed(() =>
+    this.corner && !this.keysOpen.isOpen('mouse') ? [] : this.keys(),
+  );
   /** The rest between two laps of the light, in milliseconds. */
   readonly sweepGapMs = input(400);
 

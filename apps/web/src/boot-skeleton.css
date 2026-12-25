@@ -1460,22 +1460,34 @@ html[data-pc-switch='off'] .bs-pc-switch {
   min-height: 120px;
   border-radius: 24px;
 }
-/* O círculo de 54 px com 4 px em cima e embaixo: os 62 px da fileira real (`--pc-row` em pc-frame.css, que não chega aqui). */
+/*
+ * A fileira real (pc-bottom-keys-corner.css): círculos de 46 px com 8 px em volta, os 62 px dela. As teclas ficam no meio e só
+ * abrem espaço para a seta, que ocupa o começo. As medidas repetem as de pc-frame.css, que não chega aqui.
+ */
 .bs-pc-keys {
+  --bs-pc-size: 46px;
+  --bs-pc-gap: var(--space-2);
   display: flex;
   flex: none;
-  justify-content: center;
-  gap: var(--space-4);
-  padding-block: var(--space-1);
+  padding-block: var(--bs-pc-gap);
+}
+.bs-pc-keys::before,
+.bs-pc-keys::after {
+  content: '';
+  flex: 1 1 0;
+}
+.bs-pc-keys::before {
+  min-width: calc(var(--bs-pc-size) + var(--bs-pc-gap));
 }
 .bs-pc-key {
   display: grid;
+  flex: 0 1 80px;
   justify-items: center;
-  min-width: 64px;
+  min-width: var(--tap);
 }
 .bs-pc-round {
-  width: 54px;
-  height: 54px;
+  width: var(--bs-pc-size);
+  height: var(--bs-pc-size);
   border-radius: 50%;
 }
 /* Fileira de atalhos: quatro azulejos quadrados, centralizados, na altura da fileira real. */
