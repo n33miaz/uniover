@@ -139,9 +139,14 @@ describe('ShoppingStore', () => {
       canSend: () => canSend,
       now: () => 1_700_000_000_000,
       newId: () => `op-${++ids}`,
-      holdFailure: (error) => {
-        held.push(error);
-        return true;
+      retry: {
+        silent: false,
+        failed: (error) => {
+          held.push(error);
+          return true;
+        },
+        stop: () => undefined,
+        close: () => undefined,
       },
     });
     stores.push(store);
@@ -167,6 +172,61 @@ describe('ShoppingStore', () => {
     await addToList(store, 'milk', 'Leite');
     await store.settled();
     expect(store.state()).toBe('attention');
+  });
+
+  it('two tabs: what the other tab already sent leaves this one too, which ends synced', async () => {
+    online = false;
+    const a = await open();
+    const b = await open();
+    await addToList(b, 'milk', 'Leite');
+    await b.settled();
+    expect(b.pendingCount()).toBe(2);
+
+    online = true;
+    await a.sync();
+    expect(server.applied).toHaveLength(2);
+    await b.sync();
+
+    expect(b.state()).toBe('synced');
+    expect(b.pendingCount()).toBe(0);
+    expect(names(b)).toEqual(['Leite']);
+    expect(server.batches).toHaveLength(1);
+  });
+
+  it('two tabs: while the other one is sending, this one sends nothing and tries again', async () => {
+    let taken = true;
+    const failures: unknown[] = [];
+    const db = new ShoppingDb('uniover-shopping-test', { indexedDB, IDBKeyRange: FakeIDBKeyRange });
+    const store = new ShoppingStore(db, server, {
+      online: () => online,
+      canSend: () => canSend,
+      now: () => 1_700_000_000_000,
+      newId: () => `op-${++ids}`,
+      lock: async (task) => (taken ? { ran: false } : { ran: true, value: await task() }),
+      retry: {
+        silent: true,
+        failed: (error) => failures.push(error) < 0,
+        stop: () => undefined,
+        close: () => undefined,
+      },
+    });
+    stores.push(store);
+    await store.load();
+    // Nada daqui a enviar: a outra aba enviando não é falha desta, que segue lendo o feed.
+    await store.sync();
+    expect(store.state()).toBe('synced');
+    expect(server.changesCalls).toHaveLength(1);
+
+    await addToList(store, 'milk', 'Leite');
+    await store.settled();
+    expect(server.batches).toEqual([]);
+    expect(store.state()).toBe('pending');
+    expect(failures.length).toBeGreaterThan(0);
+
+    taken = false;
+    await store.sync();
+    expect(store.state()).toBe('synced');
+    expect(store.pendingCount()).toBe(0);
   });
 
   it('sends the queue in the order it was written when the signal comes back, then follows the feed', async () => {
