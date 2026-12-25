@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -15,14 +16,15 @@ from uniover_agent.core import Command, CommandResult, EnvelopeGate, HandleComma
 from uniover_agent.core.envelopes import serialized_size
 from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.pc.devices import DeviceApprovals
+from uniover_agent.core.pc.files.changes import Manager
 from uniover_agent.core.pc.files.messages import MAX_LIST_BYTES, FilesEnvelopes
 from uniover_agent.core.pc.files.service import FilesSettings, PcFilesService
-from uniover_agent.core.pc.files.transfer import Job, OnEnd
+from uniover_agent.core.pc.files.transfer import Job, OnEnd, Root
 from uniover_agent.core.pc.lane import PcLane
 from uniover_agent.ports.pc_devices import ApprovalScope, DeviceRecord
 
 from .support import AGENT_ID
-from .support_files import FolderStore
+from .support_files import FolderDisk, FolderStore
 
 DEVICE, OTHER = "aparelho-um", "aparelho-dois"
 CONTROL, SESSION = str(uuid.uuid4()), str(uuid.uuid4())
@@ -101,8 +103,24 @@ class Channel:
 
 
 class Lab:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, managed: bool = False, approvals: bool = True) -> None:
         self.store = FolderStore(root)
+        self.documents = FolderStore(root.with_name("documents"))
+        self.disk = FolderDisk(
+            {"inbox": self.store, "documents": self.documents}, root.with_name("bin")
+        )
+        self.manager_prompt = Prompt()
+        self.manager_records = Records()
+        self.manager_approvals = DeviceApprovals(
+            self.manager_records, self.manager_prompt, ask_on_pc=True
+        )
+        manager = Manager(
+            (
+                Root("inbox", "Arquivos recebidos", self.store),
+                Root("documents", "Documentos", self.documents),
+            ),
+            self.disk,
+        )
         self.transport = FakeTransport()
         self.prompt = Prompt()
         self.records = Records()
@@ -119,6 +137,8 @@ class Lab:
             sender=self.transport,
             envelopes=self.envelopes,
             settings=FilesSettings(tick_seconds=0.01, max_lifetime_seconds=900),
+            manager_approvals=self.manager_approvals if managed and approvals else None,
+            open_manager=(lambda: manager) if managed else None,
             monotonic=lambda: self.now,
         )
         self.closed: list[str] = []
@@ -180,6 +200,11 @@ class Lab:
         body = {"transferId": transfer, "folder": folder, "name": name, "offset": offset}
         return await self.ask("pc.files.get.begin.v1", body)
 
+    async def change(self, change: str = FIRST, device: str = DEVICE, **changes: Any) -> str:
+        folder = {"root": "documents", "path": []}
+        body = {"changeId": change, "kind": "folder", "folder": folder, "newName": "new"}
+        return await self.ask("pc.files.change.v1", body | changes, device)
+
     async def rtc(self, message_type: str, body: dict[str, Any], device: str = DEVICE) -> str:
         """The signalling runs outside the queue and has no answer to wait in the closing."""
         command = Command(str(uuid.uuid4()), message_type, body, device_id=device, device_name="A")
@@ -214,6 +239,28 @@ async def lab(tmp_path: Path) -> AsyncIterator[Lab]:
     yield lab
     await lab.service.aclose()
     await lab.lane.aclose()
+
+
+@pytest.fixture
+async def managed(tmp_path: Path) -> AsyncIterator[Lab]:
+    """With the file manager on, for a device that only has the first permission."""
+    for name in ("inbox", "documents"):
+        (tmp_path / name).mkdir()
+    lab = Lab(tmp_path / "inbox", managed=True)
+    assert await lab.ask("pc.files.roots.query.v1", {}) == "device_pending"
+    await until(lambda: bool(lab.records.saved))
+    lab.transport.sent.clear()
+    yield lab
+    await lab.service.aclose()
+    await lab.lane.aclose()
+
+
+@pytest.fixture
+async def manager(managed: Lab) -> Lab:
+    """The owner also allowed the file manager."""
+    assert await managed.change() == "device_pending"
+    await until(lambda: bool(managed.manager_records.saved))
+    return managed
 
 
 async def until(condition: Callable[[], bool]) -> None:
@@ -516,3 +563,216 @@ async def test_with_the_question_of_the_control_on_the_key_of_the_phone_is_neede
     await lab.open_control()
     assert await lab.offer() == "device_unknown"
     assert lab.channels == []
+
+
+# The file manager
+
+DOCUMENTS = {"root": "documents", "path": []}
+IN_DOCUMENTS: list[tuple[str, dict[str, Any]]] = [
+    ("pc.files.list.query.v1", {"folder": DOCUMENTS}),
+    (
+        "pc.files.put.begin.v1",
+        {"transferId": SECOND, "folder": DOCUMENTS, "name": "a", "size": 1},
+    ),
+    (
+        "pc.files.get.begin.v1",
+        {"transferId": SECOND, "folder": DOCUMENTS, "name": "file", "offset": 0},
+    ),
+    (
+        "pc.files.change.v1",
+        {"changeId": SECOND, "kind": "recycle", "folder": DOCUMENTS, "names": ["file"]},
+    ),
+    # A change needs it in the inbox too.
+    (
+        "pc.files.change.v1",
+        {
+            "changeId": SECOND,
+            "kind": "folder",
+            "folder": {"root": "inbox", "path": []},
+            "newName": "new",
+        },
+    ),
+]
+
+
+@pytest.mark.parametrize(("message_type", "body"), IN_DOCUMENTS)
+async def test_the_file_manager_needs_a_second_approval(
+    managed: Lab, message_type: str, body: dict[str, Any]
+) -> None:
+    lab = managed
+    (lab.documents.root / "file").write_bytes(b"x")
+    lab.manager_prompt.answer = False
+    assert await lab.ask(message_type, body) == "device_pending"
+    await until(lambda: bool(lab.manager_records.saved))
+    assert await lab.ask(message_type, body) == "device_denied"
+    nobody = Command(str(uuid.uuid4()), message_type, body)
+    assert (await lab.handlers[message_type](nobody)).code == "device_unknown"
+    assert (lab.documents.names(), lab.store.names()) == (["file"], [])
+    assert list(lab.documents.parts.iterdir()) == []
+    assert not lab.answers("pc.files.list.v1")
+    lab.manager_records.saved.clear()
+    lab.manager_approvals._records.clear()
+    lab.manager_prompt.answer = True
+    assert await lab.ask(message_type, body) == "device_pending"
+    await until(lambda: bool(lab.manager_records.saved))
+    assert await lab.ask(message_type, body) == "ok"
+
+
+async def test_the_inbox_needs_only_the_first_approval(managed: Lab) -> None:
+    lab = managed
+    (lab.store.root / "a.bin").write_bytes(b"x")
+    folder = {"root": "inbox", "path": []}
+    assert await lab.ask("pc.files.list.query.v1", {"folder": folder}) == "ok"
+    assert await lab.put(size=0) == "ok"
+    assert await lab.get("a.bin", transfer=SECOND) == "ok"
+    assert await lab.ask("pc.files.roots.query.v1", {}) == "ok"
+    assert [root["id"] for root in lab.answers("pc.files.roots.v1")[0]["roots"]] == [
+        "inbox",
+        "documents",
+    ]
+    assert lab.manager_prompt.asked == []
+
+
+@pytest.mark.parametrize(("message_type", "body"), IN_DOCUMENTS)
+async def test_without_the_second_approval_the_manager_is_off(
+    tmp_path: Path, message_type: str, body: dict[str, Any]
+) -> None:
+    (tmp_path / "inbox").mkdir()
+    (tmp_path / "documents").mkdir()
+    lab = Lab(tmp_path / "inbox", managed=True, approvals=False)
+    for kind in ("pc.files.roots.query.v1", message_type):
+        result = await lab.handlers[kind](Command(str(uuid.uuid4()), kind, body, device_id=DEVICE))
+        assert result.code == ("unsupported" if kind == message_type else "")
+    (answer,) = lab.answers("pc.files.roots.v1")
+    assert [root["id"] for root in answer["roots"]] == ["inbox"]
+    await lab.service.aclose()
+    await lab.lane.aclose()
+
+
+async def test_a_root_out_of_the_list_is_missing(manager: Lab) -> None:
+    folder = {"root": "C:\\Windows", "path": []}
+    assert await manager.ask("pc.files.list.query.v1", {"folder": folder}) == "missing"
+    assert await manager.put(folder=folder) == "missing"
+    get = {"transferId": FIRST, "folder": folder, "name": "a", "offset": 0}
+    assert await manager.ask("pc.files.get.begin.v1", get) == "missing"
+    assert await manager.change(folder=folder) == "missing"
+    move: dict[str, Any] = {"kind": "move", "folder": DOCUMENTS, "names": ["a"], "to": folder}
+    (manager.documents.root / "a").write_bytes(b"a")
+    assert await manager.change(SECOND, **move) == "missing"
+
+
+async def test_a_transfer_carries_the_id_of_its_root(manager: Lab) -> None:
+    lab = manager
+    (lab.documents.root / "same.bin").write_bytes(b"abc")
+    assert await lab.put(folder=DOCUMENTS) == "ok"
+    assert lab.documents.part(FIRST).exists()
+    assert not lab.store.part(FIRST).exists()
+    await lab.open_control()
+    assert await lab.offer() == "ok"
+    assert lab.channels[0].jobs[0].root == "documents"
+    assert await lab.ask("pc.files.cancel.v1", {"targetId": FIRST}) == "ok"
+    assert not lab.documents.part(FIRST).exists()
+    get = {"transferId": SECOND, "folder": DOCUMENTS, "name": "same.bin", "offset": 0}
+    assert await lab.ask("pc.files.get.begin.v1", get) == "ok"
+    assert lab.channels[0].jobs[1].root == "documents"
+
+
+async def test_the_channel_of_another_root_asks_for_the_second_approval_again(
+    manager: Lab,
+) -> None:
+    lab = manager
+    assert await lab.put(folder=DOCUMENTS) == "ok"
+    await lab.open_control()
+    lab.manager_records.saved.clear()
+    lab.manager_approvals._records.clear()
+    assert await lab.offer() == "device_pending"
+    assert lab.channels == []
+
+
+async def test_a_key_allowed_only_for_the_inbox_does_not_carry_another_root(
+    manager: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab = manager
+    monkeypatch.setattr("uniover_agent.core.pc.files.service.proven_peer", lambda _: "key")
+    lab.service._settings = FilesSettings(bind_to_key=True)
+    assert await lab.put() == "ok"
+    await lab.open_control()
+    assert await lab.offer() == "device_pending"
+    await until(lambda: any("@key" in key for key in lab.records.saved))
+    assert await lab.offer(str(uuid.uuid4())) == "ok"
+    lab.channels[0].on_end(FIRST, True)
+    # The channel in use was never allowed there: the phone has to open another.
+    assert await lab.put(SECOND, folder=DOCUMENTS) == "ok"
+    assert lab.channels[0].ended.is_set()
+    assert [job.root for job in lab.channels[0].jobs] == ["inbox"]
+    assert await lab.offer(str(uuid.uuid4())) == "device_pending"
+    await until(lambda: any("@key" in key for key in lab.manager_records.saved))
+    assert await lab.offer(str(uuid.uuid4())) == "ok"
+    assert lab.channels[1].jobs[0].root == "documents"
+
+
+async def test_a_change_goes_on_apart_from_the_transfers_and_only_once(manager: Lab) -> None:
+    lab = manager
+    entered, go = threading.Event(), threading.Event()
+    steps: list[str] = []
+
+    def wait(step: str) -> None:
+        steps.append(step)
+        entered.set()
+        assert go.wait(WAIT)
+
+    lab.disk.before = wait
+    assert await lab.put() == "ok"
+    first = asyncio.create_task(lab.change())
+    await until(entered.is_set)
+    again = asyncio.create_task(lab.change())
+    assert await lab.change(SECOND) == "busy"
+    # Listing and another transfer do not wait for the disk of the change.
+    assert await lab.ask("pc.files.list.query.v1", {"folder": DOCUMENTS}) == "ok"
+    assert await lab.put() == "ok"
+    go.set()
+    assert [await first, await again, await lab.change()] == ["ok", "ok", "ok"]
+    assert steps == ["folder"]
+    assert await lab.change(SECOND) == "exists"
+    assert lab.documents.names() == ["new"]
+
+
+async def test_a_change_is_cancelled_by_its_id(manager: Lab) -> None:
+    lab = manager
+    (lab.documents.root / "a").write_bytes(bytes(3 * BLOCK_BYTES))
+    entered, go = threading.Event(), threading.Event()
+
+    def wait(_: str) -> None:
+        entered.set()
+        assert go.wait(WAIT)
+
+    lab.disk.before = wait
+    copy = {
+        "changeId": FIRST.upper(),
+        "kind": "copy",
+        "folder": DOCUMENTS,
+        "names": ["a"],
+        "to": {"root": "inbox", "path": []},
+    }
+    running = asyncio.create_task(lab.ask("pc.files.change.v1", copy))
+    await until(entered.is_set)
+    assert await lab.ask("pc.files.cancel.v1", {"targetId": FIRST}) == "ok"
+    go.set()
+    assert await running == "changed"
+    assert lab.store.names() == []
+    assert list(lab.store.parts.iterdir()) == []
+    assert await lab.ask("pc.files.cancel.v1", {"targetId": FIRST}) == "ok"
+
+
+async def test_a_change_that_fails_never_shows_a_name(
+    manager: Lab, caplog: pytest.LogCaptureFixture
+) -> None:
+    def fail(_: str) -> None:
+        raise OSError("C:\\Users\\secret\\file.txt")
+
+    manager.disk.before = fail
+    with caplog.at_level(logging.DEBUG):
+        assert await manager.change(newName="secret-name") == "failed"
+        assert await manager.change(SECOND, folder=DOCUMENTS | {"path": ["secret"]}) == "missing"
+    results = [m for m in manager.transport.sent if m["type"] == "command.result.v1"]
+    assert "secret" not in caplog.text + str(results)

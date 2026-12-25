@@ -8,6 +8,8 @@ from uniover_agent.core.pc.files.messages import Listed
 
 Kind = Literal["put", "get"]
 Conflict = Literal["rename", "replace", "refuse"]
+INBOX: Final = "inbox"
+INBOX_LABEL: Final = "Arquivos recebidos"
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +23,7 @@ class Job:
     offset: int
     conflict: Conflict = "rename"
     stamp: int = 0
+    root: str = INBOX
 
     def to_wire(self) -> dict[str, Any]:
         return asdict(self)
@@ -63,6 +66,15 @@ class FileStore(Protocol):
     def cancel(self, transfer: str) -> None: ...
 
     def clean_parts(self) -> int: ...
+
+
+@dataclass(frozen=True, slots=True)
+class Root[S: FileStore]:
+    """One allowed folder. The list of them is closed, and only this PC makes it."""
+
+    id: str
+    label: str
+    store: S
 
 
 def finish(store: FileStore, job: Job) -> None:
@@ -110,7 +122,3 @@ class ControlChannel(Protocol):
     def session_id(self) -> str | None: ...
     @property
     def authenticated(self) -> bool: ...
-
-
-INBOX: Final = "inbox"
-INBOX_LABEL: Final = "Arquivos recebidos"

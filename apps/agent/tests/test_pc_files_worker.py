@@ -11,7 +11,7 @@ import threading
 import tracemalloc
 import uuid
 from collections.abc import AsyncIterator, Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -41,6 +41,7 @@ from uniover_agent.core.pc.files.frames import (
     block_frames,
     parse,
 )
+from uniover_agent.core.pc.files.paths import FileRefusedError
 from uniover_agent.core.pc.files.transfer import Job
 from uniover_agent.ports.pc_direct import DirectUnavailable
 
@@ -172,7 +173,7 @@ async def running(
     if job.kind == "put":
         store.part(job.transfer).touch()  # what the beginning in the agent leaves
     replies: list[dict[str, Any]] = []
-    session = FilesSession(worker_offer(job, **changes), store, replies.append)
+    session = FilesSession(worker_offer(job, **changes), lambda _: store, replies.append)
     lab = Lab(session, Phone(label))
     lab.replies = replies
 
@@ -293,7 +294,7 @@ async def test_a_slow_disk_holds_the_channel_instead_of_filling_the_memory(
 
     monkeypatch.setattr(store, "write", slow)
     store.part(FIRST).touch()
-    session = FilesSession(worker_offer(put_job(data)), store, lambda _: None)
+    session = FilesSession(worker_offer(put_job(data)), lambda _: store, lambda _: None)
     session._channel = SimpleNamespace(readyState="open", send=lambda _: None)
     session._ready.set()
     session._begin()
@@ -435,7 +436,7 @@ async def test_a_wrong_token_closes_the_channel_and_nothing_is_read(store: Folde
 async def test_what_the_protocol_does_not_allow_closes_the_channel(
     store: FolderStore, message: str | bytes
 ) -> None:
-    session = FilesSession(worker_offer(put_job(b"abc")), store, lambda _: None)
+    session = FilesSession(worker_offer(put_job(b"abc")), lambda _: store, lambda _: None)
     session._ready.set()
     session._begin()
     session.on_message(message)
@@ -480,7 +481,7 @@ async def test_a_large_file_does_not_make_the_memory_grow(
 
     monkeypatch.setattr(store, "write", write)
     monkeypatch.setattr(store, "finish", lambda *_, **__: "a.bin")
-    session = FilesSession(worker_offer(put_job(b"", size=size)), store, lambda _: None)
+    session = FilesSession(worker_offer(put_job(b"", size=size)), lambda _: store, lambda _: None)
     session._channel = channel = SimpleNamespace(
         readyState="open", bufferedAmount=0, send=lambda _: None
     )
@@ -520,8 +521,9 @@ async def test_a_large_file_does_not_make_the_memory_grow(
 
 
 def test_the_offer_survives_the_pipe() -> None:
-    job = Job(FIRST, "get", ("ação.txt",), 3, 0, "replace", 12)
-    offer = worker_offer(job, "v=0", extra_ranges=("100.64.0.0/10",))
+    job = Job(FIRST, "get", ("ação.txt",), 3, 0, "replace", 12, "music")
+    ranges = ("100.64.0.0/10",)
+    offer = worker_offer(job, "v=0", extra_ranges=ranges, roots=("inbox", "music"))
     fields = {name: getattr(offer, name) for name in offer.__slots__}
     line = json.dumps(fields | {"limits": asdict(offer.limits), "job": job.to_wire()})
     assert WorkerOffer.parse(line.encode()) == offer
@@ -540,13 +542,67 @@ async def test_an_elevated_worker_refuses_to_start(monkeypatch: pytest.MonkeyPat
     assert replies == [{"error": "privileged"}]
 
 
+def test_the_worker_opens_only_the_roots_of_its_list_by_the_id(
+    monkeypatch: pytest.MonkeyPatch, store: FolderStore
+) -> None:
+    opened: list[str] = []
+
+    def open_root(identifier: str, _limits: Limits, _own: object) -> FolderStore:
+        opened.append(identifier)
+        return store
+
+    monkeypatch.setattr(pc_files_worker, "open_root", open_root)
+    monkeypatch.setattr(pc_files_worker, "open_own_inbox", lambda _: open_root("inbox", _, ()))
+    store_of = pc_files_worker.OwnRoots(("inbox", "documents"), Limits())
+    for identifier in ("documents", "inbox", "documents"):
+        store_of(identifier)
+    for identifier in ("desktop", "C:\\Windows", "..", ""):
+        with pytest.raises(FileRefusedError, match="missing"):
+            store_of(identifier)
+    assert opened == ["documents", "inbox"]
+
+
+@pytest.mark.parametrize("kind", ["put", "get"])
+async def test_a_job_uses_the_store_of_its_root(store: FolderStore, kind: str) -> None:
+    (store.root / "a.bin").write_bytes(b"abc")
+    store.part(FIRST).touch()
+    asked: list[str] = []
+
+    def store_of(identifier: str) -> FolderStore:
+        asked.append(identifier)
+        if identifier != "documents":
+            raise FileRefusedError("missing")
+        return store
+
+    sent: list[bytes] = []
+    job = replace(get_job(store) if kind == "get" else put_job(b"abc"), root="documents")
+    session = FilesSession(worker_offer(job), store_of, lambda _: None)
+    session._channel = SimpleNamespace(readyState="open", bufferedAmount=0, send=sent.append)
+    session._ready.set()
+    for root in ("documents", "music"):
+        sent.clear()
+        await session.open(replace(job, root=root))
+        if kind == "put":
+            store.part(FIRST).write_bytes(b"")
+            block = Block(0, b"abc", hashlib.sha256(b"abc").digest())
+            for message in block_frames(raw_id(FIRST), block):
+                session.on_message(message)
+        await until(lambda: bool(sent))
+        frame = parse(sent[-1])
+        assert (frame.flags == ABORT) is (root == "music")
+        assert root == "documents" or frame.payload == b"missing"
+    await session.drop(FIRST)
+    assert set(asked) == {"documents", "music"}
+    session._disk.shutdown()
+
+
 WORKER = """
 import json, sys
 def say(data): print(json.dumps(data), flush=True)
 offer = json.loads(sys.stdin.readline())
 if offer["sdp"] == "bad":
     say({"error": "privileged"}); raise SystemExit
-say({"sdp": "answer to " + offer["sdp"]})
+say({"sdp": "answer to " + offer["sdp"] + " for " + ",".join(offer["roots"])})
 for line in sys.stdin:
     data = json.loads(line)
     if data["k"] == "open":
@@ -579,7 +635,9 @@ async def test_the_agent_talks_to_the_worker_and_outlives_it(scripted: None) -> 
     ends: list[tuple[str, bool]] = []
     process = FilesProcess(lambda *end: ends.append(end), limits=Limits(), idle_seconds=40)
     async with asyncio.timeout(WAIT):
-        assert await process.accept_offer("x", TOKEN, 30, 60, put_job(b"a")) == "answer to x"
+        assert (
+            await process.accept_offer("x", TOKEN, 30, 60, put_job(b"a")) == "answer to x for inbox"
+        )
         await process.open(put_job(b"b", transfer=SECOND))
         await process.drop(FIRST)
         assert ends == [(SECOND, True)]
@@ -587,6 +645,16 @@ async def test_the_agent_talks_to_the_worker_and_outlives_it(scripted: None) -> 
         await process.drop("die")
         await process.wait()
         process.stop()
+
+
+async def test_the_worker_is_told_only_the_ids_of_the_roots(scripted: None) -> None:
+    roots = ("inbox", "documents")
+    process = FilesProcess(lambda *_: None, limits=Limits(), idle_seconds=40, roots=roots)
+    async with asyncio.timeout(WAIT):
+        answer = await process.accept_offer("x", TOKEN, 30, 60, put_job(b"a"))
+        process.stop()
+        await process.wait()
+    assert answer == "answer to x for inbox,documents"
 
 
 async def test_a_worker_that_refuses_is_an_unavailable_channel(scripted: None) -> None:
