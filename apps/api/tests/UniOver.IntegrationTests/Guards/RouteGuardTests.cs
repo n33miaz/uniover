@@ -1,4 +1,3 @@
-using System.Text;
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Authorization;

@@ -5,7 +5,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +23,6 @@ using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Contracts.Agents;
-using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Identity.Bootstrap;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Tv.Contracts;
@@ -55,9 +53,6 @@ internal sealed record TvAppOptions
     /// verdade acorda no instante combinado (e o relógio falso o alcança num <c>Advance</c>), então ele chegaria antes do teste.
     /// </summary>
     public bool ManualPowerOff { get; init; }
-
-    /// <summary>Slug do agente que controla a TV. O pareamento de "PC Casa" produz exatamente <c>pc-casa</c>.</summary>
-    public string AgentId { get; init; } = TvApp.AgentSlug;
 
     /// <summary>
     /// Quando informado, o banco do Identity é migrado só até a versão anterior às permissões, este gancho grava os dados

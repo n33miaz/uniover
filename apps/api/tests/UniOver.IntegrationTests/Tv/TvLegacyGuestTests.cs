@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;

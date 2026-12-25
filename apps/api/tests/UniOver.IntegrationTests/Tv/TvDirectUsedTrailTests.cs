@@ -5,7 +5,6 @@ using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Contracts.PcControl;
 using UniOver.Modules.Tv.Adapters;
 using UniOver.Modules.Tv.Domain;
-using UniOver.Modules.Tv.Persistence;
 using UniOver.SharedKernel;
 
 namespace UniOver.IntegrationTests.Tv;

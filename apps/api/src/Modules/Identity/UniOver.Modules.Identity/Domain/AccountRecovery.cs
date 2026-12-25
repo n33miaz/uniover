@@ -31,12 +31,6 @@ public sealed class TotpFactor
         ActivatedAt = now;
         LastAcceptedStep = step;
     }
-
-    public void AcceptStep(long step)
-    {
-        if (!IsActive || step <= LastAcceptedStep) throw new InvalidOperationException("Código já utilizado.");
-        LastAcceptedStep = step;
-    }
 }
 
 /// <summary>Um código de recuperação previamente entregue uma vez à pessoa; o banco só recebe o hash.</summary>
@@ -57,12 +51,6 @@ public sealed class AccountRecoveryCode
         CodeHash = (byte[])hash.Clone(),
         CreatedAt = now,
     };
-
-    public void Consume(DateTimeOffset now)
-    {
-        if (UsedAt is not null) throw new InvalidOperationException("Código já utilizado.");
-        UsedAt = now;
-    }
 }
 
 /// <summary>Pedido de redefinição enviado por e-mail: o link só contém o segredo, não o id da conta.</summary>
@@ -87,10 +75,4 @@ public sealed class PasswordResetToken
     };
 
     public bool CanUse(DateTimeOffset now) => UsedAt is null && now < ExpiresAt;
-
-    public void Consume(DateTimeOffset now)
-    {
-        if (!CanUse(now)) throw new InvalidOperationException("Link de recuperação inválido.");
-        UsedAt = now;
-    }
 }

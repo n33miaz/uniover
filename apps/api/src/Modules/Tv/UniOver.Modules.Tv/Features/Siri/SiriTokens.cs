@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
-using UniOver.Modules.Tv.Features.Config;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;

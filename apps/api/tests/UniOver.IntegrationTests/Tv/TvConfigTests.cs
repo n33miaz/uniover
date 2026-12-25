@@ -9,7 +9,6 @@ using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Guards;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.Modules.Tv;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;

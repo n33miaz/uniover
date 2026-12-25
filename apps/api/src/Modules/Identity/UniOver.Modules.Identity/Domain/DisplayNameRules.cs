@@ -17,10 +17,7 @@ public enum DisplayNameError
 }
 
 /// <summary>Resultado de normalizar um nome: o texto limpo ou o motivo da recusa.</summary>
-public readonly record struct DisplayNameResult(string? Value, DisplayNameError? Error)
-{
-    public bool IsValid => Error is null;
-}
+public readonly record struct DisplayNameResult(string? Value, DisplayNameError? Error);
 
 /// <summary>
 /// Como o nome de exibição é conferido e normalizado (o nome que a pessoa escolhe, aparece nas telas do dono e no

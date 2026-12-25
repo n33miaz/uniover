@@ -1,10 +1,7 @@
 namespace UniOver.SharedKernel.Usage;
 
 /// <summary>Quantas vezes algo aconteceu nos últimos 7 e 30 dias.</summary>
-public sealed record UsageCount(int Last7Days, int Last30Days)
-{
-    public static UsageCount None { get; } = new(0, 0);
-}
+public sealed record UsageCount(int Last7Days, int Last30Days);
 
 /// <summary>
 /// Porta de LEITURA do uso por pessoa de um módulo, no mesmo desenho da <c>IAuditSource</c>: cada módulo dono do dado

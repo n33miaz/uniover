@@ -13,7 +13,6 @@ using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Tvs;
-using UniOver.SharedKernel;
 
 namespace UniOver.IntegrationTests.Tv;
 

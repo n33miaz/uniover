@@ -27,7 +27,7 @@ internal sealed partial class TotpEnrollmentHandler(
     private const int RecoveryCodeCount = 10;
 
     public async Task<(TotpEnrollmentStatus Status, StartTotpResponse? Response)> StartAsync(
-        Guid userId, Guid sessionId, string password, ClientInfo client, CancellationToken cancellationToken)
+        Guid userId, Guid sessionId, string password, CancellationToken cancellationToken)
     {
         if (!key.Available) return (TotpEnrollmentStatus.Unavailable, null);
         var now = time.GetUtcNow();
@@ -153,7 +153,7 @@ internal static class TotpEnrollmentEndpoint
         if (string.IsNullOrEmpty(request?.Password) || request.Password.Length > PasswordPolicy.MaximumLength)
             return ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
                 { ["password"] = ["Informe a senha atual."] });
-        var (status, response) = await handler.StartAsync(userId, sessionId, request.Password, ClientInfo.From(http), cancellationToken);
+        var (status, response) = await handler.StartAsync(userId, sessionId, request.Password, cancellationToken);
         http.Response.Headers.CacheControl = "no-store";
         return status switch
         {

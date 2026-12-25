@@ -4,7 +4,6 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.Modules.Training.Domain;
 using UniOver.Modules.Training.Domain.Body;
 using static UniOver.IntegrationTests.Training.BodyMetrics.BodyHelpers;
 using static UniOver.IntegrationTests.Training.Sessions.SessionHelpers;

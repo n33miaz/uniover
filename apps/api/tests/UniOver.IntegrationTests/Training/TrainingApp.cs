@@ -2,7 +2,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -406,13 +405,6 @@ internal sealed class TrainingApp : IAsyncDisposable
 
 internal static class TrainingAssertions
 {
-    public static HttpResponseMessage ShouldBe(this HttpResponseMessage response, System.Net.HttpStatusCode status)
-    {
-        ArgumentNullException.ThrowIfNull(response);
-        response.StatusCode.Should().Be(status);
-        return response;
-    }
-
     public static async Task<string> ProblemTypeAsync(HttpResponseMessage response)
     {
         var body = await TrainingApp.JsonAsync(response);

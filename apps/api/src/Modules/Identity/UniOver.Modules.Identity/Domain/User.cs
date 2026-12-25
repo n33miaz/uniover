@@ -56,8 +56,6 @@ public sealed class User
     /// </summary>
     public DateTimeOffset? DisplayNameConfirmedAt { get; private set; }
 
-    public bool IsDisplayNameConfirmed => DisplayNameConfirmedAt is not null;
-
     /// <summary>
     /// Conta que já existia antes de o acesso a um módulo passar a ser concedido conta a conta. Um módulo que mostrava algo
     /// compartilhado a toda conta sem vínculo próprio (a TV padrão) continua mostrando só para ela. Gravada uma única vez

@@ -13,8 +13,6 @@ namespace UniOver.IntegrationTests.Training;
 /// </summary>
 internal sealed record TrainingRoute(string Method, string Pattern, string Permission, object? Body = null)
 {
-    public HttpMethod HttpMethod => new(Method);
-
     /// <summary>O caminho com ids de exemplo no lugar dos parâmetros.</summary>
     public string Url() => TrainingPermissionMap.Fill(Pattern);
 
@@ -28,8 +26,6 @@ internal sealed record TrainingRoute(string Method, string Pattern, string Permi
 /// </summary>
 internal sealed record TrainingAdminRoute(string Method, string Pattern, object? Body = null)
 {
-    public HttpMethod HttpMethod => new(Method);
-
     public string Url() => TrainingPermissionMap.Fill(Pattern);
 
     public override string ToString() => $"{Method} {Pattern}";

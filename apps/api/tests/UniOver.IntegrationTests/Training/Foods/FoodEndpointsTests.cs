@@ -1,20 +1,16 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.IntegrationTests.Training;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Features.SystemSettings;
 using UniOver.Modules.Training.Domain.Foods;
-using UniOver.Modules.Training.Persistence;
 using UniOver.Modules.Training.Ports.Foods;
 
 namespace UniOver.IntegrationTests.Training.Foods;

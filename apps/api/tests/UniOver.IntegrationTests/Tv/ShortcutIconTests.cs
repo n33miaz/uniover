@@ -6,7 +6,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
-using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Infrastructure;
 
 namespace UniOver.IntegrationTests.Tv;

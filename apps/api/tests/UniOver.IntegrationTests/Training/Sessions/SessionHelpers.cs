@@ -1,6 +1,5 @@
 using System.Text.Json;
 using UniOver.IntegrationTests.Identity;
-using UniOver.Modules.Training.Domain;
 using UniOver.Modules.Training.Domain.Routines;
 using UniOver.Modules.Training.Domain.Sessions;
 

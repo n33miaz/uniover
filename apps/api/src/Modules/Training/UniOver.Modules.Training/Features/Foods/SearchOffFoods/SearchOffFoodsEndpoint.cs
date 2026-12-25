@@ -4,8 +4,6 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using UniOver.Modules.Identity.Contracts;
 using UniOver.BuildingBlocks.Web;
-using UniOver.Modules.Training;
-using UniOver.Modules.Training.Adapters.Foods;
 using UniOver.Modules.Training.Domain.Foods;
 using UniOver.Modules.Training.Persistence;
 using UniOver.Modules.Training.Ports.Foods;

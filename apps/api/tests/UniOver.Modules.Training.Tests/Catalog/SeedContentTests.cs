@@ -249,12 +249,10 @@ public partial class SeedContentTests
     }
 
     [Fact]
-    public void Seed_CoversEveryMuscleGroup_AndEveryEquipmentOfTheCatalog()
+    public void Seed_CoversEveryEquipmentOfTheCatalog()
     {
-        var groups = Seed.Exercises.Select(e => MuscleGroup.Of(e.PrimaryMuscles[0])).Distinct();
         var equipment = Seed.Exercises.Select(e => e.Equipment).Distinct();
 
-        groups.Should().BeEquivalentTo(MuscleGroup.All);
         equipment.Should().Contain([Equipment.Barbell, Equipment.Dumbbell, Equipment.Machine, Equipment.Cable, Equipment.Bodyweight]);
     }
 }

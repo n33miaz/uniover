@@ -8,8 +8,6 @@ public sealed class TvModuleOptions
 {
     public const string SectionName = "Modules:Tv";
 
-    public string Version { get; set; } = "0.0.0";
-
     /// <summary>Tempo que a API espera o agente responder a um comando com a sessão com a TV aberta.</summary>
     public int CommandTimeoutSeconds { get; set; } = 8;
 

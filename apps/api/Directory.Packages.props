@@ -13,13 +13,11 @@
     <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="10.0.14" />
     <PackageVersion Include="Fido2" Version="4.3.3" />
     <!-- Vem pelo Fido2 na 9.0.0, que tem falha conhecida (GHSA-vmv3-wvjp-wqpj); a fixação transitiva sobe a versão nos projetos de teste; no servidor ela vem do próprio runtime. -->
     <PackageVersion Include="System.Formats.Cbor" Version="10.0.16" />
     <!-- Transitive; 10.0.2 has a known high severity advisory, pinned to the patched release. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
-    <PackageVersion Include="Fido2.AspNet" Version="4.3.1" />
     <!-- Validação de mensagens do agente contra o JSON Schema (usada pelo protocolo do agente). WebSocket e SSE são nativos do ASP.NET Core: sem pacote. -->
     <PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />

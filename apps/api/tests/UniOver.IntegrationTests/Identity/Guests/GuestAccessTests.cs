@@ -16,7 +16,6 @@ using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Features.Totp;
 using UniOver.Modules.Identity.Security;
-using UniOver.Modules.Tv;
 
 namespace UniOver.IntegrationTests.Identity.Guests;
 
