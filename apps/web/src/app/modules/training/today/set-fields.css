@@ -2,6 +2,12 @@
   display: block;
 }
 
+.extras {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .fields {
   display: flex;
   flex-direction: column;
@@ -92,20 +98,6 @@
   background: var(--a-elev);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .openers ~ .rpe,
-  .openers ~ .note {
-    animation: reveal var(--dur-base) var(--ease-out);
-  }
-}
-
-@keyframes reveal {
-  from {
-    opacity: 0;
-    translate: 0 -6px;
-  }
-}
-
 /* Anotação: um botão tracejado que se abre num campo; fica fora do caminho de quem não anota. */
 .note-open {
   display: inline-flex;
@@ -154,10 +146,4 @@
   align-self: flex-end;
   color: var(--a-ink2);
   font-size: var(--fs-label);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rpe-button {
-    transition: none;
-  }
 }

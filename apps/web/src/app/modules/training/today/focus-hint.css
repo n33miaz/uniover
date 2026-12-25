@@ -56,19 +56,6 @@
   background: var(--a-accent-soft);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .panel {
-    animation: reveal var(--dur-base) var(--ease-out);
-  }
-}
-
-@keyframes reveal {
-  from {
-    opacity: 0;
-    translate: 0 -6px;
-  }
-}
-
 .line {
   display: flex;
   flex-wrap: wrap;

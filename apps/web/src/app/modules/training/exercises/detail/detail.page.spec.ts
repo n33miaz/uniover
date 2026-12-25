@@ -53,9 +53,8 @@ describe('ExerciseDetailPage', () => {
         'Barra',
       ]);
       expect(el.querySelectorAll('app-exercise-illustration img')).toHaveLength(2);
-      // Só o voltar vem antes da imagem; o nome segue logo depois dela.
-      expect(el.querySelector('.detail')?.firstElementChild?.classList.contains('head')).toBe(true);
-      expect(el.querySelector('.head')?.nextElementSibling?.classList.contains('hero')).toBe(true);
+      // Nada vem antes da imagem; o nome segue logo depois dela.
+      expect(el.querySelector('.detail')?.firstElementChild?.classList.contains('hero')).toBe(true);
       const hero = el.querySelector('.hero')!;
       expect(hero.querySelector('.visuals')?.nextElementSibling?.classList.contains('chips')).toBe(
         true,
@@ -169,11 +168,27 @@ describe('ExerciseDetailPage', () => {
         expect(el.querySelector('h2')?.textContent).toContain('Remada'),
       );
       expect(chips(el)).toContain('Própria');
-      expect(text(el)).toContain('Exercício criado por você neste aparelho');
       expect(el.querySelector('a[href$="/editar"]')?.getAttribute('href')).toBe(
         '/treino/exercicios/meu/editar',
       );
-      expect(text(el)).toContain('só o que você digitar ao editar');
+      expect(text(el)).toContain('Este exercício ainda não tem passo a passo.');
+    });
+
+    it('trades Editar and Apagar for the question, so "Apagar" is never there twice', async () => {
+      const { fixture, el } = await open('meu', [own]);
+      const deletes = () =>
+        Array.from(el.querySelectorAll('button')).filter(
+          (node) => node.textContent?.trim() === 'Apagar',
+        );
+      await eventually(fixture, () => expect(deletes()).toHaveLength(1));
+      deletes()[0].click();
+      fixture.detectChanges();
+      expect(text(el)).toContain('Apagar este exercício?');
+      expect(deletes()).toHaveLength(1);
+      expect(el.querySelector('a[href$="/editar"]')).toBeNull();
+      button(el, 'Manter').click();
+      fixture.detectChanges();
+      expect(el.querySelector('a[href$="/editar"]')).not.toBeNull();
     });
 
     it('does not offer Editar or Apagar for a catalog exercise', async () => {
@@ -240,9 +255,7 @@ describe('ExerciseDetailPage', () => {
 
     it('says there is no record yet', async () => {
       const { fixture, el } = await open('supino-reto');
-      await eventually(fixture, () =>
-        expect(text(el)).toContain('Sem registro deste exercício ainda'),
-      );
+      await eventually(fixture, () => expect(text(el)).toContain('Sem registro ainda.'));
       expect(el.querySelector('a[href^="/treino/progresso"]')).toBeNull();
     });
 
@@ -317,7 +330,30 @@ describe('ExerciseDetailPage', () => {
     });
   });
 
+  it('offers a way out when the exercise does not exist', async () => {
+    const { fixture, el } = await open('nao-existe');
+    await eventually(fixture, () => expect(text(el)).toContain('Exercício não encontrado'));
+    const out = el.querySelector<HTMLAnchorElement>('.missing a.ui-btn');
+    expect(out?.getAttribute('href')).toBe('/treino/exercicios');
+  });
+
   describe('the load step', () => {
+    it('has one button to open and to give up the edit', async () => {
+      const { fixture, el } = await open('supino-reto');
+      await eventually(fixture, () => expect(text(el)).toContain('padrão de barra'));
+      const toggle = button(el, 'Editar');
+      toggle.click();
+      fixture.detectChanges();
+      expect(button(el, 'Editar')).toBeUndefined();
+      const cancels = Array.from(el.querySelectorAll('button')).filter(
+        (node) => node.textContent?.trim() === 'Cancelar',
+      );
+      expect(cancels).toEqual([toggle]);
+      toggle.click();
+      fixture.detectChanges();
+      expect(el.querySelector('#step-input')).toBeNull();
+    });
+
     it('shows the equipment default and saves a new step by the writer, queued once', async () => {
       const { fixture, el, trainingDb } = await open('supino-reto');
       await eventually(fixture, () => expect(text(el)).toContain('padrão de barra'));

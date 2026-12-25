@@ -61,7 +61,7 @@ export const SEARCH_QUERY_DELAY_MS = 150;
   ],
   providers: [LastSetLabels],
   templateUrl: './library.page.html',
-  styleUrl: './library.page.css',
+  styleUrls: ['../../shell/empty-card.css', './library.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExerciseLibraryPage {
@@ -134,16 +134,10 @@ export class ExerciseLibraryPage {
   protected readonly equipmentFilterLabel = $localize`:@@training.filter.equipment:Filtrar por equipamento`;
 
   protected readonly countText = computed(() => {
-    const count = this.results().length;
-    const total = this.total();
-    if (!this.filtered()) {
-      return total === 1
-        ? $localize`:@@training.library.count-one:1 exercício`
-        : $localize`:@@training.library.count-many:${total}:total: exercícios`;
-    }
+    const count = this.filtered() ? this.results().length : this.total();
     return count === 1
-      ? $localize`:@@training.library.found-one:1 exercício achado`
-      : $localize`:@@training.library.found-many:${count}:count: exercícios achados`;
+      ? $localize`:@@training.library.count-one:1 exercício`
+      : $localize`:@@training.library.count-many:${count}:total: exercícios`;
   });
 
   /** O catálogo ainda não chegou ao aparelho (primeira abertura sem rede, ou o primeiro puxar em andamento). */

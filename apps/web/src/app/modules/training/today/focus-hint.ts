@@ -30,7 +30,7 @@ let nextHintId = 0;
         <app-training-glyph class="chevron" name="down" />
       </button>
       <!-- O painel fica na página, escondido quando recolhido: o aria-controls do botão sempre aponta para ele. -->
-      <div class="panel" [id]="panelId" [hidden]="!open()">
+      <div class="panel ui-rise" [id]="panelId" [hidden]="!open()">
         @if (last(); as value) {
           <p class="line">
             <span class="key" i18n="@@training.live.last">Última vez</span>&ngsp;

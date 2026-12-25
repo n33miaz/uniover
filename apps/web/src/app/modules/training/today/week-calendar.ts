@@ -34,6 +34,7 @@ import {
 } from '../domain/progress/training-rhythm';
 import { routinesOnWeekday } from '../domain/routines/week-plan';
 import { formatKg } from '../shell/format';
+import { TrainingGlyph } from '../shell/training-glyph';
 import { TrainingSheet } from '../shell/training-sheet';
 import { CalendarDayDetail } from './calendar-day-detail';
 import { setsText, weekRangeLabel } from './today-text';
@@ -77,7 +78,7 @@ const sentenceCase = (value: string) => value.charAt(0).toLocaleUpperCase('pt-BR
 /** Visão compacta da semana (domingo a sábado) e calendário do mês, ambos lidos do banco da conta em uso. */
 @Component({
   selector: 'app-week-calendar',
-  imports: [TrainingSheet, WeekStats, CalendarDayDetail],
+  imports: [TrainingSheet, TrainingGlyph, WeekStats, CalendarDayDetail],
   templateUrl: './week-calendar.html',
   styleUrl: './week-calendar.css',
   host: {

@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: 40rem;
+  max-width: var(--col-read);
   margin-inline: auto;
 }
 
@@ -59,6 +59,20 @@
   box-shadow: 0 0 0 2px var(--a-surface);
 }
 
+/* O "x" de limpar do Chrome é azul. */
+[type='search']::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
+/* A fileira de equipamento vai até a borda da tela: a dobra que a corta também precisa ir. */
+.equipment {
+  margin-inline: calc(-1 * var(--gutter));
+}
+
+.equipment .ui-collapse-inner {
+  padding-inline: var(--gutter);
+}
+
 /* Filtro de músculo que veio do mapa do corpo: um chip que se tira com um toque. */
 .muscle {
   display: flex;
@@ -102,12 +116,12 @@
 .actions {
   display: flex;
   flex: none;
+  margin-left: auto;
   gap: var(--space-2);
 }
 
 .compact {
   padding: 0 var(--space-3);
-  gap: 6px;
   font-size: var(--fs-small);
 }
 
@@ -116,33 +130,6 @@
 }
 
 .more {
-  margin-top: var(--space-1);
-}
-
-/* Primeira abertura sem catálogo, e busca sem resultado: um cartão calmo que diz o que fazer. */
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-6) var(--space-4);
-  text-align: center;
-}
-
-.empty h3 {
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 750;
-  letter-spacing: -0.01em;
-}
-
-.empty p {
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-.empty .ui-btn.block {
   margin-top: var(--space-1);
 }
 

@@ -69,7 +69,7 @@ interface FieldConfig {
   selector: 'app-routine-editor-page',
   imports: [TrainingGlyph, ExercisePickerSheet, TrainingFormSkeleton],
   templateUrl: './routine-editor.page.html',
-  styleUrl: './routine-editor.page.css',
+  styleUrls: ['../../shell/form-parts.css', './routine-editor.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RoutineEditorPage {
@@ -134,7 +134,6 @@ export class RoutineEditorPage {
     ? $localize`:@@training.editor.title-edit:Editar Rotina`
     : $localize`:@@training.editor.title-new:Nova Rotina`;
   protected readonly itemsLabel = $localize`:@@training.editor.items-label:Exercícios da rotina`;
-  protected readonly dragHint = $localize`:@@training.editor.hint:Ordene com as setas ou arraste.`;
 
   protected readonly fields: readonly FieldConfig[] = [
     {

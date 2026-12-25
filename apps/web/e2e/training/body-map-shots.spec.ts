@@ -81,7 +81,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(zone(page, 'chest')).toHaveAttribute('data-level', '3');
       await tapZone(page, 'chest');
       await expect(panel(page).getByRole('heading', { name: 'Peitoral' })).toBeVisible();
-      await expect(panel(page).getByRole('link', { name: /^Ver todos/ })).toBeInViewport();
+      await expect(panel(page).getByRole('link', { name: /^Ver Todos/ })).toBeInViewport();
       await shot(page, info, 'mapa-painel', scheme);
       await shot(page, info, 'mapa-painel-pagina', scheme, { fullPage: true });
     });
@@ -144,7 +144,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(panel(page).getByRole('heading', { name: 'Quadríceps' })).toBeVisible();
       await expect(panel(page).getByText('3 séries nesta semana')).toBeVisible();
       await listChip(page, 'calves').scrollIntoViewIfNeeded();
-      await page.getByRole('heading', { name: 'Ou escolha pela lista' }).scrollIntoViewIfNeeded();
+      await page.locator('app-muscle-list .group').first().scrollIntoViewIfNeeded();
       await shot(page, info, 'mapa-lista', scheme);
       await shot(page, info, 'mapa-lista-pagina', scheme, { fullPage: true });
     });

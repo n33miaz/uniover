@@ -109,7 +109,7 @@ describe('BodyMapPage', () => {
       n.textContent?.trim(),
     );
     expect(rows).toEqual(['Supino inclinado com halteres', 'Supino reto com barra']);
-    expect(el.querySelector('app-body-panel .foot a')!.textContent?.trim()).toBe('Ver todos (2)');
+    expect(el.querySelector('app-body-panel .foot a')!.textContent?.trim()).toBe('Ver Todos (2)');
     expect(el.querySelector('app-body-panel .foot a')!.getAttribute('href')).toBe(
       '/treino/exercicios?muscle=chest',
     );
@@ -157,7 +157,7 @@ describe('BodyMapPage', () => {
     const { fixture, el } = await open('/treino/exercicios/mapa?muscle=chest', rows);
     await eventually(fixture, () => expect(panel(el)).not.toBeNull());
     expect(el.querySelectorAll('app-body-panel .ui-row')).toHaveLength(3);
-    expect(el.querySelector('app-body-panel .foot a')!.textContent?.trim()).toBe('Ver todos (4)');
+    expect(el.querySelector('app-body-panel .foot a')!.textContent?.trim()).toBe('Ver Todos (4)');
   });
 
   it('chooses a zone with Enter and with Space, and keeps the page from scrolling on Space', async () => {

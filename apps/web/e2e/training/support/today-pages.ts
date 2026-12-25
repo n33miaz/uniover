@@ -99,12 +99,15 @@ export async function menu(page: Page, item: string | RegExp): Promise<void> {
 }
 
 /**
- * Termina o treino pelo menu da tela do dia: ao concluir as séries previstas de um exercício o app volta a ela, e só
- * então o menu que o teste abre é o dela (e não o do registro, que está de saída).
+ * Conclui o treino pelo botão fixo da tela do dia: ao concluir as séries previstas de um exercício o app volta a ela, e só
+ * então o botão existe.
  */
 export async function finishFromDay(page: Page): Promise<void> {
   await expect(page.locator('app-workout-day')).toBeVisible();
-  await menu(page, /Terminar Treino/);
+  await page
+    .locator('app-workout-day .dock')
+    .getByRole('button', { name: 'Concluir Treino' })
+    .click();
 }
 
 /** Aparelhos falsos: vibração, áudio e tela acesa, contados pela própria página (sem depender do navegador do teste). */

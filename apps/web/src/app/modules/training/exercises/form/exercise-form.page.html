@@ -14,13 +14,7 @@
   </section>
 } @else if (state() === 'ready') {
   <form class="form ui-has-action-bar" novalidate (submit)="$event.preventDefault(); save()">
-    <header class="head">
-      <h2 class="title">{{ title }}</h2>
-    </header>
-
-    @if (!editing) {
-      <p class="lead" i18n="@@training.form.lead">Para a máquina que nenhum catálogo tem.</p>
-    }
+    <h2 class="title">{{ title }}</h2>
 
     <div class="ui-field">
       <label for="exercise-name" i18n="@@training.form.name">Nome</label>
@@ -113,7 +107,7 @@
         <app-training-glyph [name]="stepsOpen() ? 'up' : 'down'" />
       </button>
       @if (stepsOpen()) {
-        <div class="ui-field" id="exercise-steps">
+        <div class="ui-field ui-rise" id="exercise-steps">
           <label
             for="exercise-steps-text"
             class="ui-visually-hidden"
@@ -148,8 +142,8 @@
         }
 
         @if (confirmingLeave()) {
-          <div class="ui-notice warn leave" role="alert">
-            <span class="leave-text">
+          <div class="ui-notice warn ui-rise" role="alert">
+            <span class="confirm-text">
               <span i18n="@@training.form.leave-ask"
                 >Sair sem salvar? O que você digitou aqui será perdido.</span
               >

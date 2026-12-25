@@ -77,7 +77,7 @@ test.describe('os botões de voltar do treino', () => {
     await expect(page.locator('.rest')).toBeVisible();
 
     // Os atalhos do descanso também devolvem à lista.
-    await page.getByRole('button', { name: 'Encerrar exercício' }).click();
+    await page.getByRole('button', { name: 'Concluir Exercício' }).click();
     await expectDay(page);
 
     // Resumo -> Hoje (e não a tela do dia de um treino que acabou).

@@ -7,7 +7,7 @@ app-workout-day .day {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: 40rem;
+  max-width: var(--col-read);
   /* 40px: o respiro de cima e de baixo que a casca do Treino dá ao conteúdo. */
   min-height: calc(100dvh - 40px - var(--safe-bottom));
   margin-inline: auto;
@@ -123,26 +123,15 @@ app-workout-day .check {
   color: var(--a-ok-ink);
 }
 
-app-workout-day .session-limit summary {
-  min-height: var(--tap);
-  padding: var(--space-2);
-  cursor: pointer;
-}
-
-app-workout-day .session-limit summary .meta {
-  margin-inline-start: var(--space-2);
-}
-
 app-workout-day .session-limit form {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding: var(--space-2);
 }
 
 app-workout-day .session-limit input {
-  width: 5rem;
+  width: 4rem;
 }
 
 /* "Concluir Treino" fica fixo embaixo, como nas outras telas da sessão. */
@@ -157,7 +146,7 @@ app-workout-day .dock {
 }
 
 app-workout-day .dock > .go {
-  max-width: 40rem;
+  max-width: var(--col-read);
   min-height: 56px;
   margin-inline: auto;
   font-size: 1.0625rem;
@@ -175,18 +164,4 @@ app-workout-day .empty {
 app-workout-day .empty h2 {
   margin: 0;
   font-size: var(--fs-title);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  app-workout-day .exercise {
-    transition:
-      border-color 180ms var(--ease-out),
-      transform 180ms var(--ease-out);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  app-workout-day .exercise {
-    transition: none;
-  }
 }

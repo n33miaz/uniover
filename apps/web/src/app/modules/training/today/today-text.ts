@@ -77,9 +77,9 @@ export function setIssueText(code: SetIssueCode): string {
 }
 
 const dayFormat = new Intl.DateTimeFormat('pt-BR', {
-  weekday: 'long',
+  weekday: 'short',
   day: 'numeric',
-  month: 'long',
+  month: 'short',
 });
 const rangeDayFormat = new Intl.DateTimeFormat('pt-BR', {
   day: 'numeric',
@@ -87,9 +87,9 @@ const rangeDayFormat = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'UTC',
 });
 
-/** "Terça-feira, 20 de outubro": o dia de um instante, no fuso do aparelho, com a primeira letra maiúscula. */
-export function dayLabel(timestamp: number): string {
-  const text = dayFormat.format(timestamp);
+/** "Ter, 20 de out": o dia de um instante, no fuso do aparelho, curto para caber ao lado de um título. */
+export function shortDayLabel(timestamp: number): string {
+  const text = dayFormat.format(timestamp).replaceAll('.', '');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

@@ -50,7 +50,7 @@ import { BodyMapSkeleton } from './body-map-skeleton';
   imports: [BodyFigure, BodyPanel, MuscleList, TrainingGlyph, BodyMapSkeleton],
   providers: [BodyMapData, LastSetLabels],
   templateUrl: './body-map.page.html',
-  styleUrl: './body-map.page.css',
+  styleUrls: ['../../shell/empty-card.css', './body-map.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyMapPage {

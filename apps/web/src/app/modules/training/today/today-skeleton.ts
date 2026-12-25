@@ -102,7 +102,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-go {
       display: block;
-      height: 44px;
+      height: 52px;
       min-height: 0;
       border-radius: var(--radius);
     }

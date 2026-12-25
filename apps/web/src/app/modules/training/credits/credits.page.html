@@ -16,7 +16,7 @@
     <ul class="list">
       @for (source of sources; track source.id) {
         <li>
-          <details class="item">
+          <details class="item training-fold">
             <summary class="head">
               <span class="head-text">
                 <h2>{{ source.title }}</h2>
@@ -71,7 +71,7 @@
         </li>
       } @else if (wger().length > 0) {
         <li>
-          <details class="item">
+          <details class="item training-fold">
             <summary class="head">
               <span class="head-text">
                 <h2 id="wger-title" i18n="@@credits.wger.title">wger: exercícios importados</h2>

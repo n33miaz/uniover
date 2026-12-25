@@ -184,9 +184,9 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Exercícios do Treino' }).click();
       const plan = page.getByRole('dialog', { name: 'Exercícios do Treino' });
       const row = plan.getByRole('group', { name: 'Supino inclinado com halteres' });
-      await expect(row.getByRole('button', { name: 'Finalizar exercício' })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Concluir Exercício' })).toBeVisible();
       await shot(page, info, 'sessao-acoes', scheme);
-      await row.getByRole('button', { name: 'Ver similares' }).click();
+      await row.getByRole('button', { name: 'Ver Similares' }).click();
       const similar = page.getByRole('dialog', { name: 'Exercícios Similares' });
       await expect(similar.getByRole('button', { name: /Supino reto com halteres/ })).toBeVisible();
       await shot(page, info, 'sessao-similares', scheme);
@@ -194,7 +194,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(plan.getByRole('button', { name: /Supino reto com halteres/ })).toBeVisible();
       await plan
         .getByRole('group', { name: 'Supino reto com halteres' })
-        .getByRole('button', { name: 'Finalizar exercício' })
+        .getByRole('button', { name: 'Concluir Exercício' })
         .click();
       await expect(plan.getByRole('button', { name: /Supino reto com halteres/ })).toContainText(
         'finalizado',
@@ -382,7 +382,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await concludeSet(page);
       await concludeSet(page);
       await page.clock.fastForward(25 * 60_000);
-      await menu(page, /Terminar Treino/);
+      await menu(page, /Concluir Treino/);
       await expect(page.getByRole('heading', { level: 1, name: 'Treino Concluído' })).toBeVisible();
       await expect(page.locator('.records .ui-row')).toHaveCount(2);
       await shot(page, info, 'resumo', scheme);

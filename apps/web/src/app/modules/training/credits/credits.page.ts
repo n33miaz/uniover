@@ -23,7 +23,7 @@ import { WgerCredit, WgerCreditsReader } from './wger-credits';
   selector: 'app-credits-page',
   imports: [LoadingFrame, Skeleton],
   templateUrl: './credits.page.html',
-  styleUrl: './credits.page.css',
+  styleUrls: ['../shell/training-fold.css', './credits.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CreditsPage {

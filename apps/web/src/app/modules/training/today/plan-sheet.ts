@@ -80,7 +80,7 @@ import { TodayGlyph } from './today-glyph';
                     (click)="finish(entry.key)"
                     [disabled]="saving()"
                   >
-                    <span i18n="@@training.plan.finish-item">Finalizar exercício</span>
+                    <span i18n="@@training.plan.finish-item">Concluir Exercício</span>
                   </button>
                   @if (live.canSwapEntry(entry.key)) {
                     <button
@@ -89,7 +89,7 @@ import { TodayGlyph } from './today-glyph';
                       (click)="openSwap(entry.key)"
                       [disabled]="saving()"
                     >
-                      <span i18n="@@training.plan.swap-item">Ver similares</span>
+                      <span i18n="@@training.plan.swap-item">Ver Similares</span>
                     </button>
                   }
                 </div>

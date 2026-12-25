@@ -20,8 +20,7 @@
       <span class="ui-tile lg"><app-training-glyph name="list" /></span>
       <h2 id="routines-empty-title" i18n="@@training.routines.empty-title">Sem Rotinas Ainda</h2>
       <p i18n="@@training.routines.empty-text">
-        Uma rotina é a lista de exercícios de um treino (Treino A, Treino B...). Monte a sua do zero
-        ou comece por um modelo pronto.
+        Monte a sua do zero ou comece por um modelo pronto.
       </p>
     </section>
   } @else {
@@ -65,53 +64,37 @@
     }
 
     @if (showingAll()) {
-      <div id="all-routines" class="all-routines">
-        <div class="meta">
-          <h2 class="ui-section-label" i18n="@@training.routines.heading">Todas as Rotinas</h2>
-          <p class="count">{{ countText() }}</p>
-        </div>
-        <ul class="list ui-group ui-plain">
-          @for (entry of entries(); track entry.routine.id) {
-            <li>
-              <div class="routine-line">
-                <a class="ui-row" [routerLink]="['/treino/rotinas', entry.routine.id]">
-                  <span class="ui-tile" [class.off]="!entry.routine.active">{{
-                    entry.letter
-                  }}</span>
-                  <span class="ui-row-text">
-                    @if (entry.next) {
-                      <span class="eyebrow next" i18n="@@training.routines.next">Próxima</span>
-                    } @else if (!entry.routine.active) {
-                      <span class="eyebrow" i18n="@@training.routines.inactive"
-                        >Fora da Sequência</span
-                      >
-                    }
-                    <span class="ui-row-title">{{ entry.routine.name }}</span>
-                    <span class="ui-row-sub">{{ summary(entry) }}</span>
-                  </span>
-                  <app-training-glyph class="chevron" name="next" />
-                </a>
-                <a
-                  class="edit secondary ui-btn"
-                  [routerLink]="['/treino/rotinas', entry.routine.id]"
-                  i18n="@@training.routines.edit"
-                  >Editar</a
-                >
-              </div>
-            </li>
-          }
-        </ul>
-      </div>
+      <ul id="all-routines" class="list ui-group ui-plain ui-rise">
+        @for (entry of listed(); track entry.routine.id) {
+          <li>
+            <a class="ui-row" [routerLink]="['/treino/rotinas', entry.routine.id]">
+              <span class="ui-tile" [class.off]="!entry.routine.active">{{ entry.letter }}</span>
+              <span class="ui-row-text">
+                @if (!entry.routine.active) {
+                  <span class="eyebrow" i18n="@@training.routines.inactive">Fora da Sequência</span>
+                }
+                <span class="ui-row-title">{{ entry.routine.name }}</span>
+                <span class="ui-row-sub">{{ summary(entry) }}</span>
+              </span>
+              <app-training-glyph class="chevron" name="next" />
+            </a>
+          </li>
+        }
+      </ul>
     }
   }
 
   <div class="actions">
-    <a class="primary ui-btn" routerLink="/treino/rotinas/nova">
+    <a
+      class="ui-btn"
+      [class.primary]="featured() === null"
+      [class.secondary]="featured() !== null"
+      routerLink="/treino/rotinas/nova"
+    >
       <app-training-glyph name="plus" />
       <span i18n="@@training.routines.new">Nova Rotina</span>
     </a>
     <button type="button" class="secondary ui-btn" [disabled]="!online()" (click)="openTemplates()">
-      <app-training-glyph name="list" />
       <span i18n="@@training.routines.template">Comparar Modelos</span>
     </button>
   </div>

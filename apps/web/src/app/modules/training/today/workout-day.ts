@@ -67,7 +67,7 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
       } @else {
         <p class="routine-name">{{ live.workoutName() }}</p>
 
-        <details class="session-limit">
+        <details class="session-limit training-fold">
           <summary>
             <span i18n="@@training.day.limit">Tempo máximo</span>
             @if (timeLeftText(); as remaining) {
@@ -112,7 +112,7 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
             @for (entry of live.plan().entries; track entry.key) {
               <button
                 type="button"
-                class="exercise ui-card"
+                class="exercise ui-card ui-press"
                 [class.suggested]="entry.key === suggestedKey()"
                 [class.done]="complete(entry)"
                 [class.skipped]="entry.skipped"
@@ -193,8 +193,8 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
     }
 
     @if (menuOpen()) {
+      <!-- Concluir o treino é o botão fixo desta tela: a folha não o repete. -->
       <app-session-menu-sheet
-        [canFinish]="live.workingSets() > 0"
         [screenSupported]="screenSupported()"
         [screenOn]="screenOn()"
         [screenRefused]="screenRefused()"
@@ -204,7 +204,7 @@ import { WorkoutDaySkeleton } from './workout-skeletons';
       />
     }
   `,
-  styleUrl: './workout-day.css',
+  styleUrls: ['../shell/training-fold.css', './workout-day.css'],
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -93,16 +93,25 @@ describe('RoutinesListPage', () => {
     );
     expect(rows(el)).toHaveLength(0);
 
-    await eventually(fixture, () => expect(button(el, 'Ver Mais 2 Rotinas')).toBeDefined());
-    button(el, 'Ver Mais 2 Rotinas').click();
-    await eventually(fixture, () => expect(rows(el)).toHaveLength(2));
-    expect(routineTitles(el)).toEqual(['Treino A', 'Treino B']);
-    expect(rows(el)[1].querySelector('.ui-tile')?.textContent?.trim()).toBe('B');
-    expect(rows(el)[1].querySelector('.ui-row-sub')?.textContent).toMatch(
+    // A próxima já está no cartão: o botão conta e abre só as outras, cada uma com um caminho só para a edição.
+    await eventually(fixture, () => expect(button(el, 'Ver Mais 1 Rotina')).toBeDefined());
+    button(el, 'Ver Mais 1 Rotina').click();
+    await eventually(fixture, () => expect(rows(el)).toHaveLength(1));
+    expect(routineTitles(el)).toEqual(['Treino B']);
+    expect(rows(el)[0].querySelector('.ui-tile')?.textContent?.trim()).toBe('B');
+    expect(rows(el)[0].querySelector('.ui-row-sub')?.textContent).toMatch(
       /^1 exercício · 4 séries/,
     );
-    expect(el.querySelectorAll('.routine-line .edit')).toHaveLength(2);
-    expect(el.querySelector('.count')?.textContent).toBe('2 rotinas · na ordem da sequência');
+    expect(el.querySelectorAll('.list a')).toHaveLength(1);
+  });
+
+  it('has one main action: to start the next routine, or to create the first one', async () => {
+    const { fixture, el } = await open();
+    const main = () =>
+      Array.from(el.querySelectorAll('.ui-btn.primary')).map((node) => node.textContent?.trim());
+    await eventually(fixture, () => expect(main()).toEqual(['Nova Rotina']));
+    await saveRoutine('Treino A', [item('a1', 'supino-reto', 0)]);
+    await eventually(fixture, () => expect(main()).toEqual(['Iniciar Treino']));
   });
 
   it('marks the next routine of the sequence, and the one left out of it', async () => {
@@ -111,11 +120,10 @@ describe('RoutinesListPage', () => {
     await saveRoutine('Treino B', [item('b1', 'agachamento', 0)], { active: false });
     await eventually(fixture, () => expect(el.querySelector('.next-card')).not.toBeNull());
     expect(el.querySelector('.next-card .eyebrow')?.textContent?.trim()).toBe('Próxima');
-    await eventually(fixture, () => expect(button(el, 'Ver Mais 2 Rotinas')).toBeDefined());
-    button(el, 'Ver Mais 2 Rotinas').click();
-    await eventually(fixture, () => expect(rows(el)).toHaveLength(2));
-    expect(rows(el)[0].querySelector('.eyebrow')?.textContent?.trim()).toBe('Próxima');
-    expect(rows(el)[1].querySelector('.eyebrow')?.textContent?.trim()).toBe('Fora da Sequência');
+    await eventually(fixture, () => expect(button(el, 'Ver Mais 1 Rotina')).toBeDefined());
+    button(el, 'Ver Mais 1 Rotina').click();
+    await eventually(fixture, () => expect(rows(el)).toHaveLength(1));
+    expect(rows(el)[0].querySelector('.eyebrow')?.textContent?.trim()).toBe('Fora da Sequência');
   });
 
   it('never calls a routine "próxima" when none of them is in the sequence', async () => {
@@ -332,7 +340,7 @@ describe('RoutinesListPage', () => {
         expect(routineTitles(el)).toEqual(['A · Histórico rejeitado', 'B · Histórico rejeitado']),
       );
       expect(el.querySelector('.next-card')).toBeNull();
-      expect(button(el, 'Ver Mais 2 Rotinas')).toBeUndefined();
+      expect(el.querySelector('.show-more')).toBeNull();
       await eventually(fixture, () =>
         expect(text(el)).toContain(
           'Estas rotinas históricas ficaram inativas e não são uma recomendação.',
@@ -388,11 +396,10 @@ describe('RoutinesListPage', () => {
         expect(text(el)).toContain('Modelo Duplo escolhido. Hoje abre no treino do dia.'),
       );
       await eventually(fixture, () => expect(el.querySelector('dialog')).toBeNull());
-      await eventually(fixture, () => expect(button(el, 'Ver Mais 2 Rotinas')).toBeDefined());
-      button(el, 'Ver Mais 2 Rotinas').click();
-      await eventually(fixture, () =>
-        expect(routineTitles(el)).toEqual(['A · Peito', 'B · Braços']),
-      );
+      await eventually(fixture, () => expect(button(el, 'Ver Mais 1 Rotina')).toBeDefined());
+      expect(text(el.querySelector('.next-card')!)).toContain('A · Peito');
+      button(el, 'Ver Mais 1 Rotina').click();
+      await eventually(fixture, () => expect(routineTitles(el)).toEqual(['B · Braços']));
       expect(await TestBed.inject(RoutineRepository).activeProgramId()).toBe('duplo');
       // Duas fichas e a escolha do programa esperam na fila de escrita, como qualquer gravação.
       expect(await TestBed.inject(OfflineQueue).items()).toHaveLength(3);

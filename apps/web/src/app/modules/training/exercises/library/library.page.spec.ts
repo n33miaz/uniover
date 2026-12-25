@@ -132,7 +132,7 @@ describe('ExerciseLibraryPage', () => {
     await eventually(fixture, () => expect(rows(el)).toHaveLength(5));
     type(el, 'ELEVACAO');
     await eventually(fixture, () => expect(names(el)).toEqual(['Elevação lateral']));
-    expect(count(el)).toBe('1 exercício achado');
+    expect(count(el)).toBe('1 exercício');
     await vi.waitFor(() => expect(path()).toContain('q=ELEVACAO'), { timeout: 2000 });
   });
 
@@ -150,7 +150,7 @@ describe('ExerciseLibraryPage', () => {
     await vi.waitFor(() => expect(path()).toMatch(/group=chest.*equipment=dumbbell/), {
       timeout: 2000,
     });
-    expect(count(el)).toBe('1 exercício achado');
+    expect(count(el)).toBe('1 exercício');
   });
 
   it('opens already filtered when the address has filters, and fills the search box', async () => {
@@ -181,7 +181,7 @@ describe('ExerciseLibraryPage', () => {
     expect(search(el).value).toBe('agachamento');
   });
 
-  it('reads "seu último" only for the rows on screen, and says "sem registro" for the rest', async () => {
+  it('reads "seu último" only for the rows on screen, and says nothing for the rest', async () => {
     const kit = await setupScreen([{ path: 'treino/exercicios', component: ExerciseLibraryPage }]);
     await kit.trainingDb.exercises.bulkPut(catalog());
     const session: LocalSession = {
@@ -221,7 +221,7 @@ describe('ExerciseLibraryPage', () => {
     await eventually(harness.fixture, () =>
       expect(rows(el)[4].querySelector('.sub')?.textContent).toContain('seu último: 42,5 kg × 8'),
     );
-    expect(rows(el)[0].querySelector('.sub')?.textContent).toContain('sem registro');
+    expect(rows(el)[0].querySelector('.sub')?.textContent).not.toMatch(/registro|último/);
   });
 
   it('shows 50 rows at a time and the rest after "Mostrar Mais"', async () => {
@@ -246,7 +246,7 @@ describe('ExerciseLibraryPage', () => {
     expect(count(el)).toBeUndefined();
     const pull = vi.spyOn(TestBed.inject(TrainingSync), 'pullNow').mockResolvedValue();
     const retry = Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find((button) =>
-      button.textContent?.includes('Tentar Baixar'),
+      button.textContent?.includes('Tentar de Novo'),
     )!;
     retry.click();
     expect(pull).toHaveBeenCalledOnce();
@@ -274,6 +274,8 @@ describe('ExerciseLibraryPage', () => {
     await eventually(fixture, () => expect(rows(el)).toHaveLength(5));
     type(el, 'zzzz');
     await eventually(fixture, () => expect(el.textContent).toContain('Nenhum Exercício Achado'));
+    // O título já diz que não há nada: a contagem fica só para o leitor de tela.
+    expect(el.querySelector('.ui-visually-hidden .number')).not.toBeNull();
     const create = el.querySelector<HTMLAnchorElement>('.empty a')!;
     expect(create.textContent).toContain('Criar “zzzz”');
     expect(create.getAttribute('href')).toBe('/treino/exercicios/novo?nome=zzzz');

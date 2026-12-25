@@ -8,12 +8,13 @@
         >Exercício não encontrado. Pode ter sido apagado.</span
       >
     </p>
+    <a class="secondary ui-btn block" routerLink="/treino/exercicios">
+      <span i18n="@@training.detail.missing-back">Abrir Exercícios</span>
+    </a>
   </section>
 } @else {
   @let ex = exercise()!;
   <article class="detail">
-    <header class="head"></header>
-
     <section class="hero">
       <div class="visuals" [class.with-art]="hasArt()">
         @if (hasArt()) {
@@ -39,19 +40,13 @@
 
     <h2 class="name">{{ ex.name }}</h2>
 
-    @if (own()) {
-      <p class="own-note" i18n="@@training.detail.origin-own">
-        Exercício criado por você neste aparelho.
-      </p>
-    }
-
     <div class="main-action">
       <button type="button" class="primary ui-btn block" (click)="openAdd()">
         <app-training-glyph name="plus" />
         <span i18n="@@training.detail.add">Adicionar a um Treino</span>
       </button>
       @if (added(); as routine) {
-        <p class="added ui-notice ok" role="status">
+        <p class="added ui-notice ok ui-rise" role="status">
           <app-training-glyph name="check" />
           <span class="added-text">
             <span i18n="@@training.detail.added">Adicionado a {{ routine.name }}.</span>
@@ -89,10 +84,6 @@
             </button>
           }
         </div>
-      } @else if (own()) {
-        <p class="quiet-text" i18n="@@training.detail.no-steps-own">
-          Exercício seu, sem passo a passo: só o que você digitar ao editar aparece aqui.
-        </p>
       } @else {
         <p class="quiet-text" i18n="@@training.detail.no-steps">
           Este exercício ainda não tem passo a passo.
@@ -139,13 +130,7 @@
           <span i18n="@@training.detail.see-progress">Ver no Progresso</span>
         </a>
       } @else {
-        <p class="ui-notice">
-          <app-training-glyph name="info" />
-          <span i18n="@@training.detail.no-history"
-            >Sem registro deste exercício ainda. Depois do primeiro treino, o histórico aparece
-            aqui.</span
-          >
-        </p>
+        <p class="quiet-text" i18n="@@training.detail.no-history">Sem registro ainda.</p>
       }
     </section>
 
@@ -168,11 +153,15 @@
             [attr.aria-expanded]="stepEditing()"
             (click)="stepEditing() ? cancelStepEdit() : startStepEdit()"
           >
-            <span i18n="@@training.detail.step-edit">Editar</span>
+            @if (stepEditing()) {
+              <span i18n="@@training.detail.step-cancel">Cancelar</span>
+            } @else {
+              <span i18n="@@training.detail.step-edit">Editar</span>
+            }
           </button>
         </div>
         @if (stepEditing()) {
-          <div class="step-edit">
+          <div class="step-edit ui-rise">
             <div class="ui-field">
               <label for="step-input" i18n="@@training.detail.step-label">Salto, em kg</label>
               <input
@@ -188,14 +177,9 @@
             @if (stepError(); as message) {
               <p class="error" role="alert">{{ message }}</p>
             }
-            <div class="pair">
-              <button type="button" class="primary ui-btn" (click)="saveStepFromDraft()">
-                <span i18n="@@training.detail.step-save">Salvar</span>
-              </button>
-              <button type="button" class="secondary ui-btn" (click)="cancelStepEdit()">
-                <span i18n="@@training.detail.step-cancel">Cancelar</span>
-              </button>
-            </div>
+            <button type="button" class="secondary ui-btn block" (click)="saveStepFromDraft()">
+              <span i18n="@@training.detail.step-save">Salvar</span>
+            </button>
             @if (ex.stepKg !== null) {
               <button type="button" class="reset" (click)="useDefaultStep()">
                 <span i18n="@@training.detail.step-reset">Voltar ao Padrão do Equipamento</span>
@@ -206,18 +190,8 @@
       </div>
 
       @if (own()) {
-        <div class="pair">
-          <a class="secondary ui-btn" [routerLink]="['/treino/exercicios', ex.id, 'editar']">
-            <app-training-glyph name="pencil" />
-            <span i18n="@@training.detail.edit">Editar</span>
-          </a>
-          <button type="button" class="destructive secondary ui-btn" (click)="askDelete()">
-            <app-training-glyph name="trash" />
-            <span i18n="@@training.detail.delete">Apagar</span>
-          </button>
-        </div>
         @if (confirmingDelete()) {
-          <div class="ui-notice bad confirm" role="alert">
+          <div class="ui-notice bad confirm ui-rise" role="alert">
             <span class="confirm-text">
               <span i18n="@@training.detail.delete-ask"
                 >Apagar este exercício? Ele some da lista de todos os seus aparelhos.</span
@@ -231,6 +205,17 @@
                 </button>
               </span>
             </span>
+          </div>
+        } @else {
+          <div class="pair">
+            <a class="secondary ui-btn" [routerLink]="['/treino/exercicios', ex.id, 'editar']">
+              <app-training-glyph name="pencil" />
+              <span i18n="@@training.detail.edit">Editar</span>
+            </a>
+            <button type="button" class="destructive secondary ui-btn" (click)="askDelete()">
+              <app-training-glyph name="trash" />
+              <span i18n="@@training.detail.delete">Apagar</span>
+            </button>
           </div>
         }
         @if (saveError(); as message) {

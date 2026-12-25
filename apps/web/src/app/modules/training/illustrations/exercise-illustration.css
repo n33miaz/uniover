@@ -36,7 +36,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .frame {
-    transition: opacity 450ms ease-in-out;
+    transition: opacity var(--dur-slow) var(--ease-out);
   }
 }
 

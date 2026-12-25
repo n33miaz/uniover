@@ -77,7 +77,7 @@
           Aberto há mais de 12 horas. Se foi esquecimento, encerre-o daqui.
         </p>
         @if (confirmingClose()) {
-          <div class="ui-notice warn" role="group" [attr.aria-label]="confirmLabel">
+          <div class="ui-notice warn ui-rise" role="group" [attr.aria-label]="confirmLabel">
             <app-training-glyph name="alert" />
             <div class="confirm">
               <p i18n="@@training.today.forgotten-confirm">
@@ -127,7 +127,7 @@
           (click)="retryDownload()"
         >
           <app-training-glyph name="refresh" />
-          <span i18n="@@training.today.catalog-retry">Tentar Baixar</span>
+          <span i18n="@@training.today.catalog-retry">Tentar de Novo</span>
         </button>
       }
     </section>
@@ -177,7 +177,7 @@
                 (click)="retryDownload()"
               >
                 <app-training-glyph name="refresh" />
-                <span i18n="@@training.today.catalog-retry-inline">Tentar Baixar</span>
+                <span i18n="@@training.today.catalog-retry-inline">Tentar de Novo</span>
               </button>
             }
           </div>

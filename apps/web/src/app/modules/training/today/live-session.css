@@ -31,14 +31,6 @@
   --glyph-size: 20px;
 }
 
-.title {
-  margin: 0;
-  text-align: center;
-  font-size: 1.25rem;
-  font-weight: 750;
-  letter-spacing: -0.01em;
-}
-
 .title:focus {
   outline: none;
 }

@@ -82,8 +82,8 @@ test.describe('catálogo grande', () => {
     await search.fill('enchimento 299');
     await expect(rows(page)).toHaveText(['Exercício de enchimento 299']);
     await search.fill('enchimento 2');
-    await expect(page.getByRole('status').filter({ hasText: /achados$/ })).toHaveText(
-      '138 exercícios achados',
+    await expect(page.getByRole('status').filter({ hasText: /^\d+ exercícios$/ })).toHaveText(
+      '138 exercícios',
     );
     await search.fill('zzzz');
     await expect(page.getByText('Nenhum Exercício Achado')).toBeVisible();

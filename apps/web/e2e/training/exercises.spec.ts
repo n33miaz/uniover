@@ -66,7 +66,7 @@ test.describe('exercícios: lista, busca e ficha', () => {
       'Supino reto com barra',
       'Supino reto com halteres',
     ]);
-    await expect(page.getByText('3 exercícios achados')).toBeVisible();
+    await expect(page.getByText('3 exercícios')).toBeVisible();
     const firstRow = page.locator('.list .ui-row').first();
     await expect(firstRow.locator('.thumb img')).toBeVisible();
     const layout = await firstRow.evaluate((row) => {
@@ -76,7 +76,7 @@ test.describe('exercícios: lista, busca e ficha', () => {
     });
     expect(layout.thumbRight).toBeLessThanOrEqual(layout.textLeft);
     const support = firstRow.locator('.sub');
-    await expect(support).toContainText('sem registro');
+    await expect(support).toHaveText('Peito · Halteres');
     await expect
       .poll(() => support.evaluate((node) => node.scrollWidth <= node.clientWidth))
       .toBe(true);
@@ -494,7 +494,7 @@ test.describe('exercício próprio', () => {
     await page.getByLabel('Instruções do exercício').fill('Ajuste o banco.\nPuxe as alças.');
     await page.getByRole('button', { name: 'Salvar Exercício' }).click();
     await expect(page.getByRole('heading', { name: 'Remada na máquina articulada' })).toBeVisible();
-    await expect(page.getByText('Exercício criado por você neste aparelho.')).toBeVisible();
+    await expect(page.locator('.chips').getByText('Própria')).toBeVisible();
     await expect(page.locator('.steps li')).toHaveText(['Ajuste o banco.', 'Puxe as alças.']);
 
     await page.goto('/treino/exercicios');

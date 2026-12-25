@@ -14,9 +14,7 @@
   </section>
 } @else if (state() === 'ready') {
   <form class="editor ui-has-action-bar" novalidate (submit)="$event.preventDefault(); save()">
-    <header class="head">
-      <h2 class="title">{{ title }}</h2>
-    </header>
+    <h2 class="title">{{ title }}</h2>
 
     <div class="ui-field">
       <label for="routine-name" i18n="@@training.editor.name">Nome da rotina</label>
@@ -43,10 +41,6 @@
         </p>
       }
     </div>
-
-    @if (draft().items.length > 1) {
-      <p class="hint">{{ dragHint }}</p>
-    }
 
     <ul
       #list
@@ -112,7 +106,7 @@
             </div>
 
             @if (expandedId() === item.id) {
-              <div class="panel" [id]="'item-panel-' + item.id">
+              <div class="panel ui-rise" [id]="'item-panel-' + item.id">
                 <div class="fields">
                   @for (field of fields; track field.key) {
                     <div class="field" role="group" [attr.aria-label]="field.label">
@@ -156,7 +150,7 @@
                   />
                 </label>
                 @if (removingId() === item.id) {
-                  <div class="ui-notice bad confirm" role="alert">
+                  <div class="ui-notice bad confirm ui-rise" role="alert">
                     <span class="confirm-text">
                       <span i18n="@@training.editor.remove-ask"
                         >Remover este exercício da rotina?</span
@@ -222,7 +216,7 @@
     </button>
 
     @if (editing) {
-      <div class="ui-group options">
+      <div class="ui-group">
         <label class="ui-row option">
           <span class="ui-row-text">
             <span class="ui-row-title" i18n="@@training.editor.active"
@@ -245,7 +239,7 @@
 
     @if (editing) {
       @if (confirmingDelete()) {
-        <div class="ui-notice bad" role="alert">
+        <div class="ui-notice bad ui-rise" role="alert">
           <span class="confirm-text">
             <span i18n="@@training.editor.delete-ask"
               >Apagar esta rotina? Ela some de todos os seus aparelhos; os treinos já feitos
@@ -279,7 +273,7 @@
         }
 
         @if (confirmingLeave()) {
-          <div class="ui-notice warn" role="alert">
+          <div class="ui-notice warn ui-rise" role="alert">
             <span class="confirm-text">
               <span i18n="@@training.editor.leave-ask"
                 >Sair sem salvar? O que você mudou aqui será perdido.</span

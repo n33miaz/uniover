@@ -6,20 +6,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: 40rem;
+  max-width: var(--col-read);
   margin-inline: auto;
-}
-
-.meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  justify-content: center;
-  min-height: var(--tap);
-}
-
-.meta h2 {
-  padding: 0;
 }
 
 .next-card {
@@ -57,39 +45,6 @@
   font-size: var(--fs-small);
 }
 
-.all-routines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.routine-line {
-  display: flex;
-  align-items: stretch;
-  gap: var(--space-2);
-  min-width: 0;
-  padding-right: var(--space-2);
-}
-
-.routine-line .ui-row {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-}
-
-.routine-line .edit {
-  align-self: center;
-  flex: none;
-  padding-inline: var(--space-3);
-  font-size: var(--fs-small);
-}
-
-.count {
-  margin: 0;
-  font-size: var(--fs-small);
-  font-weight: 650;
-}
-
 .chevron {
   color: var(--a-ink3);
 }
@@ -99,12 +54,16 @@
 }
 
 .actions {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
+/* Os dois rótulos cabem lado a lado em 360 px. */
 .actions .ui-btn {
+  flex: 1 1 auto;
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
   white-space: nowrap;
 }
 
@@ -128,31 +87,10 @@
   height: 18px;
 }
 
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-6) var(--space-4);
-  text-align: center;
-}
-
-.empty h2 {
-  font-size: var(--fs-title);
-  font-weight: 750;
-  letter-spacing: -0.01em;
-}
-
-.empty p {
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
 /* Marca da rotina: uma linha pequena em cima do nome, para o nome e o resumo ficarem com a largura toda. */
 .eyebrow {
   color: var(--a-ink3);
-  font-size: 0.6875rem;
+  font-size: var(--fs-label);
   font-weight: 750;
   letter-spacing: 0.08em;
   text-transform: uppercase;

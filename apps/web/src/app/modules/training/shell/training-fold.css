@@ -1,0 +1,43 @@
+/* A dobra do Treino (`<details class="training-fold">`): a linha toda abre, com a seta do app, e o conteúdo entra com `ui-rise`. */
+.training-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  cursor: pointer;
+  list-style: none;
+}
+
+.training-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.training-fold > summary::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: auto var(--space-1);
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+  transition: rotate var(--dur-fast) var(--ease-out);
+}
+
+.training-fold[open] > summary::after {
+  rotate: 225deg;
+}
+
+.training-fold[open] > :not(summary) {
+  animation: ui-rise var(--dur-base) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .training-fold > summary::after {
+    transition: none;
+  }
+
+  .training-fold[open] > :not(summary) {
+    animation: none;
+  }
+}

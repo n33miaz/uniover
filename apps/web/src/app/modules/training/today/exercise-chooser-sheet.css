@@ -27,6 +27,11 @@
   padding-left: calc(var(--space-3) + 20px + var(--space-2));
 }
 
+/* O "x" de limpar do Chrome é azul. */
+[type='search']::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
 .list {
   margin: 0;
 }
