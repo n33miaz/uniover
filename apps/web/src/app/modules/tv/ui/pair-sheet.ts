@@ -5,12 +5,15 @@ import {
   afterNextRender,
   computed,
   inject,
+  input,
   output,
   signal,
   viewChild,
 } from '@angular/core';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { PromptLeaseHandle, TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
+import { StepTimeout, withDeadline } from '../data/tv-add-flow-switch';
+import { ADD_CODE_MS, ADD_WAIT_MS } from '../data/tv-add-steps';
 import { TvApi } from '../data/tv-api';
 import { TvSelection } from '../data/tv-selection';
 import { TvStore } from '../data/tv-store';
@@ -57,7 +60,9 @@ export const PAIR_CONFIRM_POLL_MS = 250;
 /** Quanto a folha espera o "Permitir" na tela da TV. */
 export const PAIR_ALLOW_MS = 60_000;
 
-function failurePhase(failure: TvPairFailure): PairPhase {
+function failurePhase(error: unknown): PairPhase {
+  if (error instanceof StepTimeout) return 'unreachable';
+  const failure = pairFailureOf(error);
   return failure === 'code' ? 'refused' : failure;
 }
 
@@ -91,7 +96,12 @@ export class PairSheet {
   private leaving = false;
   /** O aval do celular: vale do pedido do código até concluir, falhar ou fechar a folha. */
   private lease: PromptLeaseHandle | null = null;
+  private codeTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** Quanto cada pedido ao PC, à TV ou ao celular pode levar antes de a folha oferecer tentar de novo. */
+  readonly waitMs = input(ADD_WAIT_MS);
+  /** Quanto o código na tela da TV vale: depois disso a folha oferece pedir outro. */
+  readonly codeMs = input(ADD_CODE_MS);
   readonly closed = output<void>();
 
   protected readonly phase = signal<PairPhase>('intro');
@@ -155,10 +165,13 @@ export class PairSheet {
       return;
     }
     try {
-      await this.api.pair();
+      await this.within(this.api.pair());
     } catch (error) {
       if (this.lease === lease) this.dropLease();
-      if (!this.leaving && !lease.lost()) this.phase.set(failurePhase(pairFailureOf(error)));
+      if (this.leaving || lease.lost()) return;
+      // O PC pode seguir esperando o código que nunca chegou: larga esse pareamento antes de pedir outro.
+      if (error instanceof StepTimeout) this.letGo();
+      this.phase.set(failurePhase(error));
       return;
     }
     if (this.leaving) return;
@@ -166,8 +179,31 @@ export class PairSheet {
       this.lostLease();
       return;
     }
+    this.waitForCode();
+  }
+
+  private within<T>(request: Promise<T>): Promise<T> {
+    return withDeadline(request, this.waitMs());
+  }
+
+  /** A TV mostra o código: a pessoa tem o tempo dele para digitar. */
+  private waitForCode(): void {
     this.phase.set('entry');
     this.focusCode();
+    clearTimeout(this.codeTimer);
+    this.codeTimer = setTimeout(() => {
+      if (this.leaving || this.phase() !== 'entry') return;
+      this.letGo();
+      this.dropLease();
+      this.code.set('');
+      this.phase.set('refused');
+    }, this.codeMs());
+  }
+
+  /** Quem pareia larga o pareamento que esperava a TV ou a pessoa, sem esperar e sem barulho. */
+  private letGo(): void {
+    if (!this.lost) void this.api.cancelPair().catch(() => undefined);
+    else if (this.target) this.pairing.cancel(this.target.id);
   }
 
   /** A TV em uso, quando é o celular que precisa parear com ela. */
@@ -181,7 +217,7 @@ export class PairSheet {
   private async search(lost: { kind: TvKind | null }): Promise<void> {
     this.phase.set('searching');
     try {
-      const all = await this.pairing.search();
+      const all = await this.within(this.pairing.search());
       if (this.leaving) return;
       const list = all.filter((tv) => familyKind(tv.family) === lost.kind);
       this.found.set(list);
@@ -197,14 +233,13 @@ export class PairSheet {
     this.target = tv;
     this.phase.set('asking');
     try {
-      const method = await this.pairing.start(tv.id);
+      const method = await this.within(this.pairing.start(tv.id));
       if (this.leaving) {
         this.pairing.cancel(tv.id);
         return;
       }
       if (method === 'code') {
-        this.phase.set('entry');
-        this.focusCode();
+        this.waitForCode();
         return;
       }
       this.phase.set('allow');
@@ -219,7 +254,7 @@ export class PairSheet {
 
   private async pairByPhone(tv: UniOverTvRef): Promise<void> {
     try {
-      const accepted = await this.pairing.finish(tv.id, this.code());
+      const accepted = await this.within(this.pairing.finish(tv.id, this.code()));
       await this.keep(accepted);
     } catch (error) {
       this.failed(error);
@@ -244,7 +279,9 @@ export class PairSheet {
   }
 
   private failed(error: unknown): void {
-    if (!this.leaving) this.phase.set(failurePhase(pairFailureOf(error)));
+    if (this.leaving) return;
+    if (error instanceof StepTimeout && this.phase() !== 'searching') this.letGo();
+    this.phase.set(failurePhase(error));
   }
 
   // O campo recém-aparecido já recebe o foco: a pessoa olha a TV e digita.
@@ -267,10 +304,10 @@ export class PairSheet {
     this.phase.set('pairing');
     if (this.lost && this.target) return this.pairByPhone(this.target);
     try {
-      await this.api.pair(this.code());
+      await this.within(this.api.pair(this.code()));
     } catch (error) {
       this.dropLease();
-      if (!this.leaving) this.phase.set(failurePhase(pairFailureOf(error)));
+      if (!this.leaving) this.phase.set(failurePhase(error));
       return;
     } finally {
       // O código serviu ou não: de qualquer jeito não fica na folha.
@@ -327,6 +364,7 @@ export class PairSheet {
   private endPairing(): boolean {
     if (this.leaving) return false;
     this.leaving = true;
+    clearTimeout(this.codeTimer);
     this.code.set('');
     this.dropLease();
     if (this.lost) {

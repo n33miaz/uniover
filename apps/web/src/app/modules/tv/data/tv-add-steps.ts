@@ -36,6 +36,12 @@ export const ALLOW_SECONDS = 60;
 export const ADD_WAIT_MS = 40_000;
 
 /**
+ * How long the code on the TV is worth: the PC lets the pairing go after this (`DEFAULT_CODE_SECONDS`), and the phone a
+ * little before.
+ */
+export const ADD_CODE_MS = 180_000;
+
+/**
  * How long the step waits for the PC to show the chosen TV as its own after switching (the connector restarts within
  * 15 s and connects again), and the interval between the searches that check it.
  */

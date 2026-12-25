@@ -13,6 +13,7 @@ import { AddFoundTv, AddPc, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
 import { AddFailure, addFailureText, addPermissionText, createFailureOf } from './tv-add-failure';
 import { StepTimeout, SwitchOutcome, switchPcTv, withDeadline } from './tv-add-flow-switch';
 import {
+  ADD_CODE_MS,
   ADD_KIND_ACCEPT,
   ADD_SHOW_INTRO,
   ADD_STEPS,
@@ -35,6 +36,7 @@ import { TvStore } from './tv-store';
 export type { AddFailure } from './tv-add-failure';
 
 export {
+  ADD_CODE_MS,
   ADD_KIND_ACCEPT,
   ADD_KIND_LABELS,
   ADD_SHOW_INTRO,
@@ -83,6 +85,8 @@ export class TvAddFlowState implements OnDestroy {
   allowSeconds = ALLOW_SECONDS;
   /** Quanto cada pedido ao PC ou à TV pode levar antes de o passo desistir e oferecer tentar de novo. */
   waitMs = ADD_WAIT_MS;
+  /** Quanto o código na tela da TV vale: depois disso o passo diz que venceu e oferece pedir outro. */
+  codeMs = ADD_CODE_MS;
   /** Quanto esperar o PC confirmar a troca de TV, e de quanto em quanto conferir. */
   switchMs = ADD_SWITCH_MS;
   switchPollMs = ADD_SWITCH_POLL_MS;
@@ -163,6 +167,7 @@ export class TvAddFlowState implements OnDestroy {
   /** O pedido de código da Android TV (`pair(false)`) ainda sem resposta. */
   private requestingCode = false;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private codeTimer: ReturnType<typeof setTimeout> | undefined;
   /**
    * O aval do celular: vale do pedido do aviso (ou do código) até o aceite, a falha, o "voltar" ou a saída. Na Android TV
    * ele passa pela digitação do código, e só acaba quando o pareamento termina.
@@ -374,7 +379,7 @@ export class TvAddFlowState implements OnDestroy {
       const method = await this.send(run, () => this.within(this.pairing.start(tv.id)));
       if (run !== this.run) return;
       if (method === 'code') {
-        this.phase.set('code');
+        this.waitForCode();
         return;
       }
       // O app conta o aceite: a pessoa não precisa confirmar nada.
@@ -548,7 +553,22 @@ export class TvAddFlowState implements OnDestroy {
     if (withCode) {
       this.dropLease();
       this.step.set('done');
-    } else this.phase.set('code');
+    } else this.waitForCode();
+  }
+
+  /** A TV mostra o código: a pessoa tem o tempo dele para digitar. */
+  private waitForCode(): void {
+    this.phase.set('code');
+    const run = this.run;
+    clearTimeout(this.codeTimer);
+    this.codeTimer = setTimeout(() => {
+      if (run !== this.run) return;
+      this.run++;
+      this.dropLease();
+      this.dropPair();
+      this.code.set('');
+      this.fail('code');
+    }, this.codeMs);
   }
 
   /** Guarda o código digitado já limpo e devolve o texto que o campo deve mostrar. */
@@ -744,6 +764,7 @@ export class TvAddFlowState implements OnDestroy {
   private stopTimer(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    clearTimeout(this.codeTimer);
   }
 
   /** Saiu com a Android TV mostrando o código: o PC larga o pareamento que esperava. */

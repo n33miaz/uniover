@@ -54,6 +54,8 @@ export interface TvStoreStatusHost {
   readonly agentUnavailable: () => boolean;
   /** The first reading of the state missed its deadline. */
   readonly readTimedOut: () => boolean;
+  /** The TV has been turning on for too long. */
+  readonly wakingTimedOut: () => boolean;
   /** When the last state was seen, as the screen writes it. */
   readonly seenAtText: () => string | null;
   /** The TVs the app controls from the phone itself. */
@@ -122,6 +124,7 @@ export class TvStoreStatus {
     if (known === null) {
       return this.host.currentAccount() && this.host.readTimedOut() ? 'unresponsive' : 'loading';
     }
+    if (known === 'tv-waking' && this.host.wakingTimedOut()) return 'unresponsive';
     // Sessão dormindo é só o controle poupando a TV: o primeiro toque acorda. Pedido do dono: verde, como ligado.
     return known === 'hibernating' ? 'hot' : known;
   });
@@ -189,7 +192,7 @@ export class TvStoreStatus {
     if (this.host.phone.needsPermission()) {
       return $localize`:@@tv.reason.local-network:Permita que o uniover acesse os dispositivos da rede nas configurações do celular.`;
     }
-    if (this.host.phone.unread()) {
+    if (this.host.phone.unread() || this.status() === 'unresponsive') {
       return $localize`:@@tv.reason.unresponsive:O controle não recebeu resposta. Tente de novo.`;
     }
     if (this.lastKnownStatus() === 'not-paired' || this.status() === 'not-paired') {

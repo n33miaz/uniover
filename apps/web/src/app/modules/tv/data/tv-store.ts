@@ -152,6 +152,12 @@ export class TvStore {
     () => this.config.readTimeoutMs,
     () => this.link() === 'waking',
   );
+  /** "TV ligando" tem o seu teto: um estado que se perde no caminho não a deixa assim para sempre. */
+  private readonly wakingWatch = new ReadWatch(
+    () => this.config.skeletonDelayMs,
+    () => this.config.wakingTimeoutMs,
+    () => this.link() === 'waking',
+  );
   private readonly _streamStatus = signal<TvStreamStatus>('connecting');
   private readonly _inFlightKeys = signal(0);
   private readonly _sent = signal(0);
@@ -230,6 +236,7 @@ export class TvStore {
     notConfigured: () => this._notConfigured(),
     agentUnavailable: () => this._agentUnavailable(),
     readTimedOut: () => this.stateWatch.timedOut(),
+    wakingTimedOut: () => this.wakingWatch.timedOut(),
     seenAtText: () => this.seenAtText(),
     phone: this.phone,
   });
@@ -475,6 +482,7 @@ export class TvStore {
     this.clearWatchdog();
     // Ao sair, o erro de uma leitura sem resposta não fica para a próxima vez que a tela abrir.
     this.stateWatch.done();
+    this.wakingWatch.done();
     this.shortcutList.settle();
     // A folha de ajuda é da tela que falhou: sair do controle a leva junto (o "Tentar de Novo" dela agiria de fora).
     this.help.close();
@@ -503,11 +511,13 @@ export class TvStore {
 
   /**
    * Com a conta nova, a primeira coisa pedida é a lista de TVs dela: só com ela se sabe qual TV abrir. Se ela não vier, não
-   * abre o fluxo nem manda comandos sem alvo conhecido; a próxima volta de rede tenta a lista de novo. Uma troca de conta no
-   * meio da espera descarta o resultado: a conta seguinte faz o próprio pedido.
+   * abre o fluxo nem manda comandos sem alvo conhecido: passado o teto da leitura a tela diz isso, e o "Tentar de Novo" (ou a
+   * próxima volta de rede) pede a lista de novo. Uma troca de conta no meio da espera descarta o resultado: a conta seguinte
+   * faz o próprio pedido.
    */
   private async openAfterList(): Promise<void> {
     this.listing = true;
+    this.stateWatch.begin();
     const epoch = this.epoch;
     try {
       const known = await this.phone.knownTvs(this.link() === 'offline');
@@ -521,6 +531,8 @@ export class TvStore {
     }
     if (!this.started) return;
     this.listFirst.set(false);
+    // O estado tem o prazo inteiro dele: o de antes era da lista.
+    this.stateWatch.extend();
     this.resolvedId = this.selection.tvId();
     this.open();
   }
@@ -612,6 +624,12 @@ export class TvStore {
   /** Busca de novo o estado e os atalhos (abertura da tela, volta da rede, volta de aba oculta). */
   async refresh(): Promise<void> {
     const epoch = this.begin();
+    if (this.listFirst() && this.stateWatch.timedOut()) {
+      // A lista da conta nova não veio no prazo: é ela que falta, mesmo com o pedido anterior ainda mudo.
+      this.listing = false;
+      this.connect();
+      return;
+    }
     if (
       this.link() === 'offline' ||
       !this.access.view() ||
@@ -710,6 +728,7 @@ export class TvStore {
     if (!this.visible() || !this.access.control() || this.account === null || this.listFirst()) {
       return;
     }
+    if (power && this.wakingWatch.timedOut()) this.wakingWatch.begin();
     if (this.phone.present) {
       const handled = await this.phone.open(power, () => this.live(epoch));
       if (handled || !this.live(epoch)) return;
@@ -1085,6 +1104,7 @@ export class TvStore {
     this.drop.settled();
     this.rereads.stop();
     this.stateWatch.done();
+    this.watchWaking(state.connection === 'waking');
     if (state.agentOnline) this._agentUnavailable.set(false);
     // O agente voltou: o que a TV oferece (as capacidades) só chega depois do `hello` dele, então a lista se renova.
     const previous = this._state();
@@ -1095,6 +1115,12 @@ export class TvStore {
     if (state.agentOnline) this._notConfigured.set(false);
     this.watchPermission();
     this.persist();
+  }
+
+  /** Conta o tempo de "TV ligando"; passado o teto, só outro estado ou o pedido da pessoa (`wake`) recomeça a conta. */
+  private watchWaking(waking: boolean): void {
+    if (!waking) this.wakingWatch.done();
+    else if (!this.wakingWatch.timedOut()) this.wakingWatch.begin();
   }
 
   private applyCleanupReport(report: TvCleanupReport | null): void {
@@ -1192,6 +1218,7 @@ export class TvStore {
     this._agentUnavailable.set(false);
     this.stateWatch.stop();
     this.stateWatch.timedOut.set(false);
+    this.wakingWatch.done();
     this._cleaning.set(false);
     this._lastCleanup.set(null);
     this.schedule.forget();
@@ -1269,6 +1296,7 @@ export class TvStore {
       // O servidor disse "fora do ar" fora da graça de presença (dentro dela a falha é `agent-reconnecting`, que não entra
       // aqui): é certeza, mesmo sem estado lido ainda.
       this._agentUnavailable.set(true);
+      this.wakingWatch.done();
       const state = this._state();
       if (!state) return;
       this._state.set({
@@ -1317,6 +1345,7 @@ export class TvStore {
     const seen = this.cache.load(this.account, this.selection.scope());
     if (!seen) return;
     this._state.set(seen.state);
+    this.watchWaking(seen.state.connection === 'waking');
     this._seenAt.set(seen.seenAt);
     this.shortcutList.restore(seen.shortcuts);
   }

@@ -9,6 +9,8 @@ import {
   viewChild,
 } from '@angular/core';
 import { TvAccess } from '../data/tv-access';
+import { withDeadline } from '../data/tv-add-flow-switch';
+import { TV_CONFIG } from '../data/tv-config';
 import {
   TvIndicatorAction,
   deriveIndicator,
@@ -48,6 +50,7 @@ const PANEL_MARGIN_PX = 12;
 export class StatusIndicator {
   protected readonly store = inject(TvStore);
   private readonly access = inject(TvAccess);
+  private readonly retryMaxMs = inject(TV_CONFIG).retryMaxMs;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   /** Quantos comandos já tinham saído quando o ponto nasceu: só os de depois o fazem piscar. */
@@ -175,11 +178,17 @@ export class StatusIndicator {
     }
     this.busy.set(true);
     try {
-      if (action === 'retry') await this.store.refresh();
-      await this.store.wake();
+      await withDeadline(this.ask(action), this.retryMaxMs);
+    } catch {
+      // Sem resposta no prazo: o painelzinho fecha, e o ponto segue contando o estado.
     } finally {
       this.busy.set(false);
       this.close(true);
     }
+  }
+
+  private async ask(action: TvIndicatorAction): Promise<void> {
+    if (action === 'retry') await this.store.refresh();
+    await this.store.wake();
   }
 }

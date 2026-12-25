@@ -13,11 +13,16 @@ import {
 } from '../../livre/data/livre-types';
 import { TV_INPUTS_CAPABILITY } from '../tv-extras';
 import { TV_CAPABILITY, type TvKind, type TvSummary, tvKind } from '../tv-types';
+import { StepTimeout, withDeadline } from '../tv-add-flow-switch';
 import { phoneErrorCode } from './phone-errors';
 
 /** The same text, whoever made the objects. */
 export const sameContent = (a: unknown, b: unknown): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
+
+/** How long the app may take to say what it has; and to open the session with a TV, which includes turning it on. */
+export const PHONE_READ_MS = 10_000;
+export const PHONE_WAKE_MS = 40_000;
 
 const PHONE_PREFIX = 'phone:';
 const LINKS_KEY = 'uniover.tv.phone';
@@ -118,6 +123,9 @@ export class PhoneTvs {
     computation: (accountId) => this.read(accountId),
   });
   private loading: Promise<void> | null = null;
+  /** An app that does not answer counts as one that refused, so nobody waits for it forever. */
+  readMs = PHONE_READ_MS;
+  wakeMs = PHONE_WAKE_MS;
   private readonly _unread = signal(false);
 
   /** The app could not read its TVs, which is not the same as having none: the next `start` asks again. */
@@ -202,13 +210,15 @@ export class PhoneTvs {
     const plugin = this.win && readUniOverTv(this.win);
     if (!plugin) return;
     try {
-      const info = await plugin.info();
+      const info = await withDeadline(plugin.info(), this.readMs);
       this.families.set(new Map(info.families.map((family) => [family.id, family.features])));
       plugin.addListener('tvState', (event) => this.put(event.id, event));
       this.plugin.set(plugin);
-    } catch {
+    } catch (error) {
       // An app that refuses this page is, for the page, an app without the plugin.
       this.plugin.set(null);
+      // One that did not answer may answer the next time.
+      if (error instanceof StepTimeout) this.loading = null;
     }
   }
 
@@ -222,8 +232,9 @@ export class PhoneTvs {
   }
 
   private async reload(): Promise<void> {
-    const list = await this.plugin()?.list();
-    if (!list) return;
+    const plugin = this.plugin();
+    if (!plugin) return;
+    const list = await withDeadline(plugin.list(), this.readMs);
     this._unread.set(false);
     this.natives.set(list.tvs.map(({ id, family, name }) => ({ id, family, name })));
     // Not reachable in the list only means that nobody tried yet.
@@ -259,7 +270,10 @@ export class PhoneTvs {
     const account = this.session.accountId();
     if (!account || !this.savesInAccount()) return null;
     try {
-      const { hash } = await this.plugin()!.accountHash!({ id: nativeId, account });
+      const { hash } = await withDeadline(
+        this.plugin()!.accountHash!({ id: nativeId, account }),
+        this.readMs,
+      );
       return HASH.test(hash) ? hash : null;
     } catch {
       return null;
@@ -311,7 +325,8 @@ export class PhoneTvs {
     const plugin = this.plugin();
     if (!tv || !plugin) return false;
     try {
-      this.put(tv.nativeId, await plugin.wake({ id: tv.nativeId, power }));
+      const status = await withDeadline(plugin.wake({ id: tv.nativeId, power }), this.wakeMs);
+      this.put(tv.nativeId, status);
     } catch (error) {
       const code = phoneErrorCode(error);
       this.put(tv.nativeId, {
@@ -371,8 +386,10 @@ export class PhoneTvs {
 
   private async drop(nativeId: string): Promise<void> {
     this.natives.update((all) => all.filter((tv) => tv.id !== nativeId));
+    const plugin = this.plugin();
+    if (!plugin) return;
     try {
-      await this.plugin()?.forget({ id: nativeId });
+      await withDeadline(plugin.forget({ id: nativeId }), this.readMs);
     } catch {
       // The link is already gone, so no account of this device uses it.
     }
