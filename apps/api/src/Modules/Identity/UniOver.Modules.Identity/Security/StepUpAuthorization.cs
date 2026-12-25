@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Identity.Domain;
@@ -26,6 +27,10 @@ internal sealed class StepUpPolicyProvider(IOptions<AuthorizationOptions> option
             if (GuestPasskeyActions.IsAllowed(action))
             {
                 policy.RequireAccountRole(AccountRoles.Owner, AccountRoles.Guest).RequireActiveAccount();
+            }
+            else if (StepUpActions.IsForPeopleManager(action))
+            {
+                policy.RequirePeopleManager();
             }
             else
             {
@@ -88,7 +93,8 @@ internal sealed class StepUpRequirementHandler(IdentityDbContext db, ICurrentUse
 /// <summary>
 /// Troca o 403 vazio por um ProblemDetails <c>step-up-required</c> com a ação, para o app abrir o fluxo de
 /// confirmação e repetir o pedido. Só quando a confirmação é a única coisa que falta: se o papel, a permissão ou a conta
-/// também recusam, confirmar não abriria a rota. Todo o resto (inclusive o 401) segue o tratamento padrão.
+/// também recusam, confirmar não abriria a rota. A limit of use that refused the module has an answer of its own too
+/// (<c>usage-time</c>), with when it opens again. Todo o resto (inclusive o 401) segue o tratamento padrão.
 /// </summary>
 internal sealed class StepUpAuthorizationResponder(IProblemDetailsService problems) : IAuthorizationMiddlewareResultHandler
 {
@@ -107,6 +113,12 @@ internal sealed class StepUpAuthorizationResponder(IProblemDetailsService proble
             : null;
         if (missing is null)
         {
+            if (failed is not null && await ClosedByLimitAsync(context, failed) is { } closed)
+            {
+                await WriteUsageTimeAsync(context, closed.Module, closed.Verdict);
+                return;
+            }
+
             await _default.HandleAsync(next, context, policy, authorizeResult);
             return;
         }
@@ -124,6 +136,63 @@ internal sealed class StepUpAuthorizationResponder(IProblemDetailsService proble
                 {
                     ["code"] = StepUp.RequiredCode,
                     ["action"] = missing.Action,
+                },
+            },
+        });
+    }
+
+    /// <summary>
+    /// The limit of use that refused the request, only when it is the whole reason: every requirement that failed is a permission, and
+    /// the account has one that would do.
+    /// </summary>
+    private static async Task<(string Module, UsageVerdict Verdict)?> ClosedByLimitAsync(
+        HttpContext context, List<IAuthorizationRequirement> failed)
+    {
+        if (failed.Count == 0
+            || !failed.All(r => r is PermissionRequirement)
+            || !Guid.TryParse(context.User.FindFirst(UniOverAuth.SubjectClaim)?.Value, out var userId))
+        {
+            return null;
+        }
+
+        var grants = context.RequestServices.GetRequiredService<AccessGrantsService>();
+        (string Module, UsageVerdict Verdict)? reason = null;
+        foreach (var requirement in failed.Cast<PermissionRequirement>())
+        {
+            (string Module, UsageVerdict Verdict)? closed = null;
+            foreach (var permission in requirement.Alternatives.Prepend(requirement.Permission))
+            {
+                closed ??= await grants.ClosedByLimitAsync(userId, permission, context.RequestAborted);
+            }
+
+            if (closed is null)
+            {
+                return null;
+            }
+
+            reason ??= closed;
+        }
+
+        return reason;
+    }
+
+    private ValueTask<bool> WriteUsageTimeAsync(HttpContext context, string module, UsageVerdict verdict)
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        var ended = verdict.Reason == UsageClosed.Minutes;
+        return problems.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = context,
+            ProblemDetails = new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = ended ? "O tempo de hoje acabou." : "Fora do horário permitido.",
+                Type = ProblemDetailsExtensions.TypeBase + IdentityProblems.UsageTimeType,
+                Extensions =
+                {
+                    ["code"] = ended ? "usage_minutes_ended" : "usage_outside_hours",
+                    ["module"] = module,
+                    ["opensAt"] = verdict.OpensAt,
                 },
             },
         });

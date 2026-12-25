@@ -54,7 +54,7 @@ internal static class ListGuestInvitesEndpoint
 {
     public static void MapListGuestInvites(this IEndpointRouteBuilder group) =>
         group.MapGet("/guest-invites", HandleAsync)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .Produces<IReadOnlyList<GuestInviteSummary>>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);

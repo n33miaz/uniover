@@ -54,6 +54,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/identity/me/totp/disable",
         "/api/v1/identity/me/totp/recovery-codes",
         "/api/v1/identity/me/preferences",
+        "/api/v1/identity/me/usage",
         "/api/v1/identity/me/install-hint",
         "/api/v1/identity/auth/logout",
         "/api/v1/identity/auth/stream-ticket",
@@ -175,6 +176,33 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         ("POST", "/api/v1/identity/household/leave"),
     ];
 
+    /// <summary>
+    /// What an administrator of people reaches (ADR 0050): by role a guest gets in, and what stops everyone else is the
+    /// <see cref="PeopleManagerRequirement"/>, read from the database, which the scan requires below. The sessions of a person and
+    /// making another administrator stay with the owner.
+    /// </summary>
+    private static readonly (string Method, string Pattern)[] PeopleManagerRoutes =
+    [
+        ("GET", "/api/v1/identity/guests"),
+        ("GET", "/api/v1/identity/people-usage"),
+        ("GET", "/api/v1/identity/guest-invites"),
+        ("POST", "/api/v1/identity/guest-invites"),
+        ("POST", "/api/v1/identity/guest-invites/{id:guid}/revoke"),
+        ("POST", "/api/v1/identity/guests/{id:guid}/pause"),
+        ("POST", "/api/v1/identity/guests/{id:guid}/resume"),
+        ("POST", "/api/v1/identity/guests/{id:guid}/revoke"),
+        ("PUT", "/api/v1/identity/guests/{id:guid}/permissions"),
+        ("GET", "/api/v1/identity/guests/{id:guid}/usage"),
+        ("PUT", "/api/v1/identity/guests/{id:guid}/limits"),
+        ("POST", "/api/v1/identity/guests/{id:guid}/extra-minutes"),
+        ("GET", "/api/v1/identity/audit"),
+        ("GET", "/api/v1/identity/audit/sources"),
+        ("GET", "/api/v1/identity/audit/export"),
+    ];
+
+    private static bool IsPeopleManagerRoute(string method, string pattern) =>
+        PeopleManagerRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern));
+
     private static bool IsGuestHouseholdRoute(string method, string pattern) =>
         GuestHouseholdRoutes.Any(r => IsRoute(r.Method, r.Pattern, method, pattern));
 
@@ -186,6 +214,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         || (pattern.StartsWith(ShoppingPrefix, StringComparison.Ordinal) && !ShoppingOwnerRoutes.Contains(pattern))
         || GuestSessionRoutes.Contains(pattern)
         || IsGuestHouseholdRoute(method, pattern)
+        || IsPeopleManagerRoute(method, pattern)
         || IsRoute("POST", ClientEventsRoute, method, pattern)
         || pattern == TvPermissionMap.OwnPairingRoute
         || pattern == DenyPairingRoute
@@ -289,6 +318,12 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
                 failures.Add($"{label}: convidado {(asGuest ? "alcança" : "não alcança")} e deveria {(guestExpected ? "alcançar" : "ser barrado")}");
             }
 
+            var peopleManager = MethodsOf(endpoint).All(method => IsPeopleManagerRoute(method, pattern));
+            if (peopleManager != policy.Requirements.OfType<PeopleManagerRequirement>().Any())
+            {
+                failures.Add($"{label}: a administração de pessoas {(peopleManager ? "precisa" : "não pode")} abrir esta rota");
+            }
+
             // O convidado que entra por papel numa rota da TV só passa se a rota também exige uma permissão nomeada (a telemetria
             // de erros, as rotas da própria sessão, o pareamento do próprio aparelho e a lista e a remoção dos PCs próprios são a exceção, sem permissão: só gravam ou
             // leem o que é da própria conta).
@@ -296,6 +331,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
             var ownPairing = pattern is TvPermissionMap.OwnPairingRoute or DenyPairingRoute || TvPermissionMap.ConnectRoutes.Contains(pattern);
             if (asGuest && !GuestSessionRoutes.Contains(pattern) && !telemetry && !ownPairing && !OwnAgentRoutes.Contains(pattern)
                 && pattern != PcRtcUsageRoute
+                && !peopleManager
                 && !MethodsOf(endpoint).All(method => IsGuestHouseholdRoute(method, pattern))
                 && !policy.Requirements.OfType<PermissionRequirement>().Any())
             {
@@ -345,7 +381,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         allowed.Where(p => !p.StartsWith("/api/v1/tv/", StringComparison.Ordinal) && !p.StartsWith("/api/v1/training/", StringComparison.Ordinal)
                 && !p.StartsWith("/api/v1/pc/", StringComparison.Ordinal) && !p.StartsWith(ShoppingPrefix, StringComparison.Ordinal)
                 && !p.Contains("/devices/", StringComparison.Ordinal))
-            .Distinct().Should().BeEquivalentTo(GuestSessionRoutes.Concat(GuestHouseholdRoutes.Select(r => r.Pattern).Distinct()));
+            .Distinct().Should().BeEquivalentTo(GuestSessionRoutes.Concat(GuestHouseholdRoutes.Concat(PeopleManagerRoutes).Select(r => r.Pattern).Distinct()));
 
         // Em Compras o convidado entra por papel em todas as rotas, menos as do Economize (só do administrador), e cada uma
         // só abre com a permissão module:shopping.

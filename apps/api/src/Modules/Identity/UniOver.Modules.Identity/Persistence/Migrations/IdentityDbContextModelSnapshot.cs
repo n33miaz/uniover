@@ -18,7 +18,7 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("identity")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1023,6 +1023,77 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                     b.ToTable("totp_factors", "identity");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Identity.Domain.UsageExtra", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<DateTimeOffset>("GivenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("given_at");
+
+                    b.Property<Guid>("GivenBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("given_by");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("minutes");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("module");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_usage_extras");
+
+                    b.HasIndex("UserId", "Day")
+                        .HasDatabaseName("ix_usage_extras_user_id_day");
+
+                    b.ToTable("usage_extras", "identity");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Identity.Domain.UsageLimit", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Module")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("module");
+
+                    b.Property<string>("DaysJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("days_json");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("UserId", "Module")
+                        .HasName("pk_usage_limits");
+
+                    b.ToTable("usage_limits", "identity");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Identity.Domain.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1075,6 +1146,10 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("paused_at");
 
+                    b.Property<DateTimeOffset?>("PeopleManagerSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("people_manager_since");
+
                     b.Property<bool>("PredatesModuleInvites")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -1088,6 +1163,11 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("owner")
                         .HasColumnName("role");
+
+                    b.Property<string>("TimeZone")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone");
 
                     b.HasKey("Id")
                         .HasName("pk_users");
@@ -1290,6 +1370,26 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_totp_factors_users_user_id");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Identity.Domain.UsageExtra", b =>
+                {
+                    b.HasOne("UniOver.Modules.Identity.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_usage_extras_users_user_id");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Identity.Domain.UsageLimit", b =>
+                {
+                    b.HasOne("UniOver.Modules.Identity.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_usage_limits_users_user_id");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Identity.Domain.UserGrant", b =>

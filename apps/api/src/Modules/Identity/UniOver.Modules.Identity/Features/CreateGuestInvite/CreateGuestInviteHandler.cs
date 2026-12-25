@@ -29,6 +29,9 @@ internal enum CreateGuestInviteStatus
 
     /// <summary>At least one TV is not of who invites: of another account, removed or unknown, without saying which.</summary>
     TvUnavailable,
+
+    /// <summary>The invite gives a permission that who invites does not have.</summary>
+    PermissionNotHeld,
 }
 
 internal sealed record CreateGuestInviteResult(CreateGuestInviteStatus Status, CreateGuestInviteResponse? Invite = null);
@@ -46,6 +49,11 @@ internal sealed class CreateGuestInviteHandler(
 
         var settings = options.Value;
         var now = time.GetUtcNow();
+
+        if (!await PeopleAuthority.MayGiveAsync(db, command.OwnerId, command.Permissions, cancellationToken))
+        {
+            return new CreateGuestInviteResult(CreateGuestInviteStatus.PermissionNotHeld);
+        }
 
         var pending = await db.GuestInvites.CountAsync(
             i => i.UsedAt == null && i.RevokedAt == null && i.ExpiresAt > now, cancellationToken);

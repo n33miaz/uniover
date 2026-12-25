@@ -1,0 +1,62 @@
+# 0050. Administração de pessoas e tempo de uso
+
+- **Status:** Proposto
+- **Data:** 25/12/2026
+
+## Contexto
+
+Só o dono convida, muda permissões, pausa, remove e acompanha o uso das pessoas. Ele quer passar isso a outra conta de
+confiança, que também vai limitar o tempo de uso da TV e do PC. As contas têm dois papéis, `owner` e `guest`, e o papel
+viaja no token. As permissões vêm do banco, de um catálogo fechado (`AccessPermissions`) que o banco confere, que o
+convite oferece e que a tela de Pessoas devolve inteiro a cada edição.
+
+## Decisão
+
+1. **Uma marca na conta, não um terceiro papel.** `users.people_manager_since` diz que a conta de convidado administra
+   pessoas. É lida do banco pelo mesmo caminho e com o mesmo cache das permissões, então dar e tirar valem na hora. Ela
+   fica fora do catálogo de propósito: nenhum convite a oferece, e a página já publicada, que devolve a lista completa
+   de permissões, não consegue dá-la nem tirá-la sem querer. Só o dono a muda, com a passkey.
+2. **O alcance.** Quem administra faz com as outras contas de convidado o que o dono faz: convite, permissões, pausa,
+   remoção, limites, uso e trilha, e confirma com a própria passkey o que já pedia confirmação. Não alcança o dono, outro
+   administrador nem a si mesmo, e só dá permissão que tem. Um convite feito por ele morre se ele perder o poder ou a
+   permissão antes do aceite. As sessões de cada pessoa, os ajustes do sistema e os aparelhos seguem só com o dono.
+3. **A trilha dele é a de uma pessoa por vez,** só das que administra, sem o endereço de rede nem o navegador.
+4. **Limites por pessoa e por módulo** (TV e PC), por dia da semana: minutos no dia e horários, no fuso da conta. Nenhum
+   por padrão. O limite é conferido em `IAccessGrants.HasAsync`, onde toda rota, fluxo aberto e canal direto já pergunta
+   pela permissão: nenhum módulo ganha regra. A recusa é um 403 `usage-time`, com o módulo e a hora em que reabre.
+5. **O fim.** Quando o tempo acaba, `IUserAccessListener` recebe o mesmo aviso de uma permissão de módulo retirada, e o
+   que está aberto termina. `GET /me/usage` diz quando fecha e avisa alguns minutos antes. Mais minutos valem só hoje e só
+   somam aos minutos: não abrem um horário fechado.
+6. **O tempo sai do que o módulo registra,** pela porta `IUsageTimeSource`, nunca da tela aberta. Cada ação vale até 5
+   minutos (opção), o que se sobrepõe conta uma vez, e uma soma de canal direto vale no máximo uma janela por ação e
+   nunca mais do que o canal durou.
+7. **Falha a favor da pessoa.** Sem conseguir contar, ela entra e o servidor registra. Sem conseguir ler a permissão,
+   segue negado, como antes.
+8. **A pessoa sempre sabe.** `GET /me/usage` mostra o que é medido, os limites, quanto resta e quem administra a conta,
+   com os mesmos números que o administrador vê.
+
+### O que a fonte do PC precisa responder
+
+O Devices ainda não registra a porta, então o PC tem horários, mas os minutos ficam em zero e a resposta diz
+`measured: false`. A fonte dele deve implementar `IUsageTimeSource` com `ModulePermission = module:pc` e devolver, para uma
+conta e um período: um trecho por comando enviado pela nuvem; um trecho por canal direto, com início, fim e quantas ações
+levou, também enquanto o canal está aberto (senão os minutos só contam no fechamento); e o nome do PC. Tela aberta sem
+ação não conta, e o que rodou sozinho fica de fora.
+
+## Consequências
+
+- O laço que encerra por tempo dorme na memória e só consulta o banco quando alguém com limite está usando o módulo.
+- O tempo da TV é o de controlar a TV, não o de assistir. Um canal direto aberto só conta quando fecha.
+- O que o celular faz sozinho com a TV (ADR 0047) não passa pelo servidor e fica fora da conta e do limite.
+- Um desligamento agendado confere a permissão na hora de enviar: fora do tempo da pessoa que o pediu, ele é cancelado.
+- Outra instância percebe uma mudança em até 30 segundos, como nas permissões.
+- O fuso padrão tem uma diferença fixa de reserva, para um servidor sem a base de fusos.
+
+## Alternativas consideradas
+
+- **Papel novo:** o token, o banco e as políticas de todos os módulos só conhecem dois papéis, e a versão no ar recusaria
+  o terceiro.
+- **Permissão nova no catálogo:** o banco, o convite e a edição usam a mesma lista. Exigiria refazer as restrições e
+  exceções nos três, e uma página antiga a apagaria ao salvar.
+- **Regra em cada módulo:** repetiria a conta e deixaria um caminho novo sem limite.
+- **Contar pela tela aberta:** mede o app esquecido aberto, não o uso.

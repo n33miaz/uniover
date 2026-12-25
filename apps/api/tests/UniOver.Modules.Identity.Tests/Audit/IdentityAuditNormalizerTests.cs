@@ -16,6 +16,20 @@ public class IdentityAuditNormalizerTests
         IdentityAuditNormalizer.Normalize(
             LoginAuditEntry.Create(user, eventName, At, "203.0.113.7", "navegador/1.0", detail));
 
+    [Fact]
+    public void WhatWasDoneToAPerson_HasThePersonAsTheTarget()
+    {
+        Normalize(AuditEvents.PeopleManagerGranted, Admin, $"{Guest:N}").TargetUserId.Should().Be(Guest);
+        Normalize(AuditEvents.PeopleManagerRemoved, Admin, $"{Guest:N}").TargetUserId.Should().Be(Guest);
+
+        var limits = Normalize(AuditEvents.UsageLimitsChanged, Admin, $"{Guest:N}|module:tv,module:pc");
+        (limits.ActorId, limits.TargetUserId, limits.Detail).Should().Be((Admin, Guest, "module:tv,module:pc"));
+        Normalize(AuditEvents.UsageExtraGiven, Admin, $"{Guest:N}|module:tv,minutes=20").TargetUserId.Should().Be(Guest);
+
+        var closed = Normalize(AuditEvents.UsageTimeClosed, Guest, "module:tv|minutes");
+        (closed.ActorId, closed.Target, closed.Detail).Should().Be((Guest, "module:tv", "minutes"));
+    }
+
     [Theory]
     [InlineData(AuditEvents.LoginSucceeded, AuditOutcome.Success)]
     [InlineData(AuditEvents.LoginFailed, AuditOutcome.Failure)]
@@ -52,6 +66,11 @@ public class IdentityAuditNormalizerTests
     [InlineData(AuditEvents.HouseholdMemberRemoved, AuditOutcome.Success)]
     [InlineData(AuditEvents.HouseholdMemberLeft, AuditOutcome.Success)]
     [InlineData(AuditEvents.HouseholdOwnerTransferred, AuditOutcome.Success)]
+    [InlineData(AuditEvents.PeopleManagerGranted, AuditOutcome.Success)]
+    [InlineData(AuditEvents.PeopleManagerRemoved, AuditOutcome.Success)]
+    [InlineData(AuditEvents.UsageLimitsChanged, AuditOutcome.Success)]
+    [InlineData(AuditEvents.UsageExtraGiven, AuditOutcome.Success)]
+    [InlineData(AuditEvents.UsageTimeClosed, AuditOutcome.Denied)]
     public void Outcome_IsDerivedFromTheEventName(string eventName, AuditOutcome expected)
     {
         Normalize(eventName).Outcome.Should().Be(expected);

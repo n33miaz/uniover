@@ -136,6 +136,7 @@ public static class TvModule
         // Auditoria: os comandos da TV são uma fonte da trilha do administrador. A retenção (30 dias) roda no banco; a aplicação só chama a função.
         services.AddScoped<IAuditSource, TvAuditSource>();
         services.AddScoped<IPersonUsageSource, TvUsageSource>();
+        services.AddScoped<IUsageTimeSource, TvUsageTimeSource>();
         services.AddAuditPurge<TvDbContext>(configuration, TvDbContext.SchemaName, "purge_audit", AuditRetentionPolicy.CommandDays);
         // A remoção de uma TV fica para sempre, mas o IP e o aparelho dela seguem o prazo das trilhas de segurança.
         services.AddAuditPurge<TvDbContext>(configuration, TvDbContext.SchemaName, "scrub_removal_audit", AuditRetentionPolicy.SecurityDays,

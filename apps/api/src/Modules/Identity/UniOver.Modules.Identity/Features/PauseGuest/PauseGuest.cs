@@ -17,11 +17,14 @@ internal enum PauseGuestStatus
 
     /// <summary>A conta já foi revogada: não há o que pausar nem retomar.</summary>
     Revoked,
+
+    /// <summary>The account is not for who asks (see <see cref="PersonAccess.Protected"/>).</summary>
+    Protected,
 }
 
 /// <summary>
 /// Pausa ou retoma a conta de um convidado. A pausa é reversível: não apaga nada, mas derruba as sessões e bloqueia
-/// entrada, renovação, TV e permissões até o dono retomar. Só o dono chega aqui (política da rota).
+/// entrada, renovação, TV e permissões até alguém retomar. Só o dono e quem administra pessoas chegam aqui (política da rota).
 /// </summary>
 internal sealed class PauseGuestHandler(
     IdentityDbContext db, LoginAuditWriter audit, GuestAccountStatus status, AccessGrantsService grants, TimeProvider time,
@@ -31,15 +34,15 @@ internal sealed class PauseGuestHandler(
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        // O filtro por papel impede pausar o dono, mesmo com um id certo.
+        // A conferência do alvo impede pausar o dono, mesmo com um id certo.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var guest = await AccountSessions.LockAccountAsync(db, guestId, cancellationToken);
-        if (guest is null || guest.Role != AccountRoles.Guest)
+        if (Refusal(await PeopleAuthority.CheckAsync(db, ownerId, guest, cancellationToken)) is { } refused)
         {
-            return PauseGuestStatus.NotFound;
+            return refused;
         }
 
-        if (guest.IsDisabled)
+        if (guest!.IsDisabled)
         {
             return PauseGuestStatus.Revoked;
         }
@@ -74,13 +77,14 @@ internal sealed class PauseGuestHandler(
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        var guest = await db.Users.SingleOrDefaultAsync(u => u.Id == guestId && u.Role == AccountRoles.Guest, cancellationToken);
-        if (guest is null)
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var guest = await AccountSessions.LockAccountAsync(db, guestId, cancellationToken);
+        if (Refusal(await PeopleAuthority.CheckAsync(db, ownerId, guest, cancellationToken)) is { } refused)
         {
-            return PauseGuestStatus.NotFound;
+            return refused;
         }
 
-        if (guest.IsDisabled)
+        if (guest!.IsDisabled)
         {
             return PauseGuestStatus.Revoked;
         }
@@ -92,11 +96,20 @@ internal sealed class PauseGuestHandler(
             await db.SaveChangesAsync(cancellationToken);
         }
 
+        await transaction.CommitAsync(cancellationToken);
+
         // As sessões derrubadas na pausa não voltam: a pessoa entra de novo com a senha. Só o cache esquece a pausa.
         status.Forget(guestId);
         grants.Invalidate(guestId);
         return PauseGuestStatus.Done;
     }
+
+    private static PauseGuestStatus? Refusal(PersonAccess access) => access switch
+    {
+        PersonAccess.Allowed => null,
+        PersonAccess.Protected => PauseGuestStatus.Protected,
+        _ => PauseGuestStatus.NotFound,
+    };
 }
 
 internal static class PauseGuestEndpoint
@@ -104,7 +117,7 @@ internal static class PauseGuestEndpoint
     public static void MapPauseGuest(this IEndpointRouteBuilder group)
     {
         group.MapPost("/guests/{id:guid}/pause", PauseAsync)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
             .Produces(StatusCodes.Status204NoContent)
@@ -115,7 +128,7 @@ internal static class PauseGuestEndpoint
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapPost("/guests/{id:guid}/resume", ResumeAsync)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
             .Produces(StatusCodes.Status204NoContent)
@@ -142,6 +155,7 @@ internal static class PauseGuestEndpoint
     {
         PauseGuestStatus.Done => TypedResults.NoContent(),
         PauseGuestStatus.Revoked => IdentityProblems.GuestRevoked(),
+        PauseGuestStatus.Protected => IdentityProblems.PersonProtected(),
         _ => TypedResults.NotFound(),
     };
 }

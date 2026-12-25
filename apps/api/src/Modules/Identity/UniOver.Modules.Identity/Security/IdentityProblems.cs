@@ -165,6 +165,40 @@ internal static class IdentityProblems
             title: "Este convite já foi aceito: revogue a conta do convidado.",
             type: ProblemDetailsExtensions.TypeBase + InviteNotPendingType);
 
+    /// <summary>The module is out of its time of use (see <see cref="StepUpAuthorizationResponder"/>, which writes the answer).</summary>
+    public const string UsageTimeType = "usage-time";
+
+    public const string PersonProtectedType = "person-protected";
+    public const string PersonBlockedType = "person-blocked";
+    public const string PermissionNotHeldType = "permission-not-held";
+    public const string UsageNoMinutesType = "usage-no-minutes";
+
+    /// <summary>An administrator of people asked about themselves or about another administrator.</summary>
+    public static IResult PersonProtected() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status403Forbidden,
+            title: "Só o dono pode mudar esta conta.",
+            type: ProblemDetailsExtensions.TypeBase + PersonProtectedType);
+
+    public static IResult PersonBlocked() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Esta conta está sem acesso.",
+            type: ProblemDetailsExtensions.TypeBase + PersonBlockedType);
+
+    public static IResult PermissionNotHeld() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status403Forbidden,
+            title: "Você só pode dar as permissões que você tem.",
+            type: ProblemDetailsExtensions.TypeBase + PermissionNotHeldType);
+
+    /// <summary>Extra minutes for someone without a limit of minutes today.</summary>
+    public static IResult UsageNoMinutes() =>
+        Results.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Esta pessoa não tem limite de minutos hoje.",
+            type: ProblemDetailsExtensions.TypeBase + UsageNoMinutesType);
+
     public const string GuestRevokedType = "guest-revoked";
     public const string PermissionsConflictType = "permissions-conflict";
 

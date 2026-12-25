@@ -93,6 +93,14 @@ internal sealed class AcceptGuestInviteHandler(
             return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
         }
 
+        // An administrator who lost the power, or a permission of the list, gives nothing any more: their link dies with it. The
+        // owner always may, and an account that no longer exists keeps what it left, as before.
+        if (await db.Users.AnyAsync(u => u.Id == invite.CreatedBy, cancellationToken)
+            && !await PeopleAuthority.MayGiveAsync(db, invite.CreatedBy, permissions.Permissions, cancellationToken))
+        {
+            return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
+        }
+
         // Sem commit nas saídas abaixo: a transação desfaz a reivindicação e o convite segue valendo.
         var email = user.Email;
         if (await db.Users.AnyAsync(u => u.Email == email, cancellationToken))

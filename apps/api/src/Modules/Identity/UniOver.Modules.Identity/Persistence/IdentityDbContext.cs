@@ -37,6 +37,10 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<HouseholdInvite> HouseholdInvites => Set<HouseholdInvite>();
 
+    public DbSet<UsageLimit> UsageLimits => Set<UsageLimit>();
+
+    public DbSet<UsageExtra> UsageExtras => Set<UsageExtra>();
+
     public DbSet<UserGrant> UserGrants => Set<UserGrant>();
     public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
 
@@ -85,6 +89,10 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
             // A linha que já existia antes dos convidados é a do dono: o padrão do banco é `owner`.
             e.Property(x => x.Role).HasMaxLength(20).IsRequired().HasDefaultValue(AccountRoles.Owner);
+
+            // Null in every account that existed: nobody manages people and everyone follows the default time zone.
+            e.Property(x => x.PeopleManagerSince);
+            e.Property(x => x.TimeZone).HasMaxLength(Features.UsageTime.UsageTimeOptions.TimeZoneMaxLength);
 
             // Toda linha que não veio deste código é antiga: as que já existiam na migration e as que a versão anterior da API
             // ainda gravar durante a publicação (as migrations rodam minutos antes do código novo). Por isso o padrão do banco
@@ -307,6 +315,27 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
             // `granted_by` é só o id de quem concedeu: sem FK (a trilha sobrevive à exclusão manual da conta do dono).
             // Apagar a conta (recuperação manual) leva as concessões junto, dentro do mesmo schema.
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UsageLimit>(e =>
+        {
+            e.ToTable("usage_limits");
+            e.HasKey(x => new { x.UserId, x.Module });
+            e.Property(x => x.Module).HasMaxLength(64).IsRequired();
+            e.Property(x => x.DaysJson).HasColumnType("jsonb").IsRequired();
+
+            // `updated_by` is only an id. Deleting the account takes its limits along, inside the same schema.
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UsageExtra>(e =>
+        {
+            e.ToTable("usage_extras");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Module).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => new { x.UserId, x.Day });
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

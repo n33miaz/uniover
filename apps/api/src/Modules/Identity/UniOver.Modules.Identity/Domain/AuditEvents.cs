@@ -75,6 +75,21 @@ public static class AuditEvents
     /// <summary>O computador recebeu a sessão da conta (IP e aparelho do COMPUTADOR). O detalhe é o id do pedido.</summary>
     public const string QrLoginSucceeded = "qr_login_succeeded";
 
+    /// <summary>The owner made an account an administrator of people. The detail is the id of the account.</summary>
+    public const string PeopleManagerGranted = "people_manager_granted";
+
+    /// <summary>The owner took it back. The detail is the id of the account.</summary>
+    public const string PeopleManagerRemoved = "people_manager_removed";
+
+    /// <summary>Someone changed the limits of use of a person. The detail is the id of the account and the modules that have limits.</summary>
+    public const string UsageLimitsChanged = "usage_limits_changed";
+
+    /// <summary>Someone gave a person more minutes for the day. The detail is the id of the account, the module and the minutes.</summary>
+    public const string UsageExtraGiven = "usage_extra_given";
+
+    /// <summary>A limit of use closed a module for the person, once for each day and reason. The detail is the module and the reason.</summary>
+    public const string UsageTimeClosed = "usage_time_closed";
+
     /// <summary>Todos os eventos que esta trilha grava, na ordem em que a tela os lista.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -123,6 +138,11 @@ public static class AuditEvents
         HouseholdMemberRemoved,
         HouseholdMemberLeft,
         HouseholdOwnerTransferred,
+        PeopleManagerGranted,
+        PeopleManagerRemoved,
+        UsageLimitsChanged,
+        UsageExtraGiven,
+        UsageTimeClosed,
     ];
 }
 

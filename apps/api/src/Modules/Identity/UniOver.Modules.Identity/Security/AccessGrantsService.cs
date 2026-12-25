@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Identity.Domain;
+using UniOver.Modules.Identity.Features.UsageTime;
 using UniOver.Modules.Identity.Persistence;
 
 namespace UniOver.Modules.Identity.Security;
@@ -20,12 +21,18 @@ namespace UniOver.Modules.Identity.Security;
 /// permissões (sem linhas de concessão). Conta inexistente, revogada ou com erro de leitura: nada (falha fechada, e o
 /// erro nunca vai para o cache).
 /// </para>
+/// <para>
+/// The limits of use (ADR 0050) are checked here too, in <see cref="HasAsync"/>: every module already asks it, in its routes, in its
+/// open streams and in its direct channels. <see cref="GetAsync"/> keeps telling what was granted, so a module out of its time is
+/// explained by the screen instead of disappearing.
+/// </para>
 /// Cache em memória do próprio módulo, atrás da porta <see cref="IAccessGrants"/>; a instância é do contêiner.
 /// </summary>
 internal sealed partial class AccessGrantsService(
     IServiceScopeFactory scopes,
     TimeProvider time,
     IOptions<IdentityModuleOptions> options,
+    UsageGate usage,
     ILogger<AccessGrantsService> logger) : IAccessGrants
 {
     private const int PruneAbove = 512;
@@ -42,7 +49,12 @@ internal sealed partial class AccessGrantsService(
     // o valor antigo): sem isto, uma leitura em voo desfaria a invalidação por até um prazo inteiro.
     private long _epoch;
 
-    private sealed record Entry(IReadOnlyList<string> Permissions, IReadOnlySet<string> Lookup, DateTimeOffset Expires);
+    private sealed record Entry(Account Account, IReadOnlySet<string> Lookup, DateTimeOffset Expires);
+
+    /// <param name="Limited">The modules in which the account has a limit of use.</param>
+    private sealed record Account(IReadOnlyList<string> Permissions, IReadOnlyList<string> Limited, bool ManagesPeople);
+
+    private static readonly Account Nothing = new(None, None, false);
 
     public async Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default)
     {
@@ -51,11 +63,37 @@ internal sealed partial class AccessGrantsService(
             return false;
         }
 
-        return (await LoadAsync(userId, cancellationToken)).Lookup.Contains(permission);
+        var entry = await LoadAsync(userId, cancellationToken);
+        return entry.Lookup.Contains(permission) && (await ClosedAsync(userId, permission, entry, cancellationToken)) is null;
+    }
+
+    /// <summary>Whether the account is an administrator of people now. The owner is not one: they do not need to be.</summary>
+    public async Task<bool> ManagesPeopleAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        (await LoadAsync(userId, cancellationToken)).Account.ManagesPeople;
+
+    /// <summary>
+    /// The limit that stands between the account and a permission it HAS: the module and what the limits say. Null when the permission
+    /// is missing (the limit is not the reason) or when nothing closes it now.
+    /// </summary>
+    public async Task<(string Module, UsageVerdict Verdict)?> ClosedByLimitAsync(
+        Guid userId, string permission, CancellationToken cancellationToken = default)
+    {
+        var entry = await LoadAsync(userId, cancellationToken);
+        return entry.Lookup.Contains(permission) ? await ClosedAsync(userId, permission, entry, cancellationToken) : null;
+    }
+
+    private async Task<(string Module, UsageVerdict Verdict)?> ClosedAsync(
+        Guid userId, string permission, Entry entry, CancellationToken cancellationToken)
+    {
+        var module = AccessPermissions.RequiredModule(permission) ?? permission;
+        return entry.Account.Limited.Contains(module, StringComparer.Ordinal)
+            && await usage.CheckAsync(userId, module, cancellationToken) is { IsOpen: false } verdict
+                ? (module, verdict)
+                : null;
     }
 
     public async Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
-        (await LoadAsync(userId, cancellationToken)).Permissions;
+        (await LoadAsync(userId, cancellationToken)).Account.Permissions;
 
     /// <summary>Esquece a conta já: a próxima conferência lê o banco. Chamar depois do commit de quem mudou as permissões ou revogou.</summary>
     public void Invalidate(Guid userId)
@@ -73,20 +111,21 @@ internal sealed partial class AccessGrantsService(
         }
 
         var epoch = Interlocked.Read(ref _epoch);
-        IReadOnlyList<string> permissions;
+        Account account;
         try
         {
-            permissions = await ReadAsync(userId, cancellationToken);
+            account = await ReadAsync(userId, cancellationToken);
         }
 #pragma warning disable CA1031 // Falha fechada: sem conseguir ler, nada é concedido (e nada é gravado no cache).
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
             LogReadFailed(logger, ex.GetType().Name);
-            return new Entry(None, new HashSet<string>(), now);
+            return new Entry(Nothing, new HashSet<string>(), now);
         }
 
-        var entry = new Entry(permissions, new HashSet<string>(permissions, StringComparer.Ordinal), now + options.Value.GuestStatusCacheLifetime);
+        var entry = new Entry(
+            account, new HashSet<string>(account.Permissions, StringComparer.Ordinal), now + options.Value.GuestStatusCacheLifetime);
         if (Interlocked.Read(ref _epoch) == epoch)
         {
             Store(userId, entry, now);
@@ -95,7 +134,7 @@ internal sealed partial class AccessGrantsService(
         return entry;
     }
 
-    private async Task<IReadOnlyList<string>> ReadAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<Account> ReadAsync(Guid userId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -107,6 +146,8 @@ internal sealed partial class AccessGrantsService(
                 u.Role,
                 u.DisabledAt,
                 u.PausedAt,
+                u.PeopleManagerSince,
+                Limited = db.UsageLimits.Where(l => l.UserId == u.Id).Select(l => l.Module).ToList(),
                 Granted = db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
             })
             .SingleOrDefaultAsync(cancellationToken);
@@ -114,22 +155,22 @@ internal sealed partial class AccessGrantsService(
         // Conta que não existe (apagada à mão) ou revogada não tem nada.
         if (account is null || account.DisabledAt is not null || account.PausedAt is not null)
         {
-            return None;
+            return Nothing;
         }
 
         // O dono tem tudo e não tem linhas de concessão.
         if (string.Equals(account.Role, AccountRoles.Owner, StringComparison.Ordinal))
         {
-            return AccessPermissions.All;
+            return new Account(AccessPermissions.All, None, false);
         }
 
         if (!string.Equals(account.Role, AccountRoles.Guest, StringComparison.Ordinal))
         {
-            return None;
+            return Nothing;
         }
 
         // A segunda trava: ação sem o módulo dela e permissão que saiu do catálogo não valem, mesmo gravadas.
-        return PermissionRules.Effective(account.Granted);
+        return new Account(PermissionRules.Effective(account.Granted), account.Limited, account.PeopleManagerSince is not null);
     }
 
     private void Store(Guid userId, Entry entry, DateTimeOffset now)

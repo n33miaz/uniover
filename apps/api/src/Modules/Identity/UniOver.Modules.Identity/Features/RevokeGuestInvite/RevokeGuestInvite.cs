@@ -54,7 +54,7 @@ internal static class RevokeGuestInviteEndpoint
 {
     public static void MapRevokeGuestInvite(this IEndpointRouteBuilder group) =>
         group.MapPost("/guest-invites/{id:guid}/revoke", HandleAsync)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
             .Produces(StatusCodes.Status204NoContent)

@@ -64,7 +64,7 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
             "guest_invites", "household_invites", "household_members", "households", "idempotency_keys", "install_hint_answers", "login_audit",
             "outbox_messages", "passkeys", "password_reset_tokens",
             "qr_login_requests", "refresh_device_keys", "refresh_recovery_challenges", "refresh_tokens", "step_up_confirmations", "system_settings",
-            "totp_factors", "user_grants", "users", "webauthn_challenges");
+            "totp_factors", "usage_extras", "usage_limits", "user_grants", "users", "webauthn_challenges");
         publicTables.Should().BeEmpty();
         otherSchemas.Should().BeEmpty();
     }
@@ -91,7 +91,7 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
 
         columns.Should().Equal(
             "created_at", "disabled_at", "display_name", "display_name_confirmed_at", "email", "failed_login_count", "id", "last_failed_at",
-            "lockout_until", "password_hash", "paused_at", "predates_module_invites", "role");
+            "lockout_until", "password_hash", "paused_at", "people_manager_since", "predates_module_invites", "role", "time_zone");
     }
 
     [Fact]

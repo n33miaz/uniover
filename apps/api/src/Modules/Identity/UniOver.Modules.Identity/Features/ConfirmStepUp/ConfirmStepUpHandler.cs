@@ -43,7 +43,7 @@ internal sealed class ConfirmStepUpHandler(
 
         // O papel vem do banco, e não do token nem do desafio: a lista fechada do convidado vale também na conclusão.
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == command.UserId, cancellationToken);
-        if (user is null || user.IsBlocked || !StepUpActions.CanConfirmWithPasskey(user.Role, action))
+        if (user is null || user.IsBlocked || !StepUpActions.CanConfirmWithPasskey(user.Role, action, user.IsPeopleManager))
         {
             await FailAsync(command, action, "account", cancellationToken);
             return null;

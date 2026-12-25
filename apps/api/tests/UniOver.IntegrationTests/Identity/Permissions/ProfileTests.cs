@@ -45,7 +45,7 @@ public sealed class ProfileTests(PostgresFixture postgres)
         me.GetProperty("displayNameConfirmed").GetBoolean().Should().BeFalse("o dono ainda não escolheu o nome");
         Strings(me.GetProperty("permissions")).Should().Equal(AccessPermissions.All);
         me.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-            ["id", "email", "displayName", "role", "displayNameConfirmed", "permissions"]);
+            ["id", "email", "displayName", "role", "displayNameConfirmed", "permissions", "manages"]);
     }
 
     [Fact]

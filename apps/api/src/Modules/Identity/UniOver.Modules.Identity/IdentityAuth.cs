@@ -11,4 +11,7 @@ public static class IdentityAuth
     /// de acesso válido por alguns minutos, não escreve mais nada.
     /// </summary>
     public const string ActiveAccountSessionPolicy = "IdentityActiveAccountSession";
+
+    /// <summary>The owner and the active accounts they made administrators of people (read from the database, never from the token).</summary>
+    public const string PeopleManagerPolicy = "IdentityPeopleManager";
 }

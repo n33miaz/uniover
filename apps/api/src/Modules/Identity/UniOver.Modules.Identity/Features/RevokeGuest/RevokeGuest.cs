@@ -17,22 +17,22 @@ internal sealed class RevokeGuestHandler(
 {
     /// <summary>
     /// Revoga a conta do convidado e derruba as sessões dele. O JWT de acesso já emitido vale até o prazo curto dele
-    /// (10 min); o refresh e o bilhete de stream deixam de sair já. <c>false</c> se não há convidado com esse id.
+    /// (10 min); o refresh e o bilhete de stream deixam de sair já. Devolve se quem pediu podia: só <see cref="PersonAccess.Allowed"/> revoga.
     /// </summary>
-    public async Task<bool> HandleAsync(Guid ownerId, Guid guestId, ClientInfo client, CancellationToken cancellationToken = default)
+    public async Task<PersonAccess> HandleAsync(Guid ownerId, Guid guestId, ClientInfo client, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        // O filtro por papel impede revogar o dono por aqui, mesmo com um id certo.
+        // A conferência do alvo impede revogar o dono por aqui, mesmo com um id certo.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var guest = await AccountSessions.LockAccountAsync(db, guestId, cancellationToken);
-        if (guest is null || guest.Role != AccountRoles.Guest)
+        if (await PeopleAuthority.CheckAsync(db, ownerId, guest, cancellationToken) is var reach && reach != PersonAccess.Allowed)
         {
-            return false;
+            return reach;
         }
 
         var now = time.GetUtcNow();
-        guest.Disable(now);
+        guest!.Disable(now);
         await db.SaveChangesAsync(cancellationToken);
 
         // Repetir a revogação também limpa o que sobrou (uma sessão aberta no meio do caminho): é idempotente.
@@ -52,7 +52,7 @@ internal sealed class RevokeGuestHandler(
             await access.NotifyAsync(new UserAccessChange(guestId, UserAccessChangeKind.AccountDisabled));
         }
 
-        return true;
+        return PersonAccess.Allowed;
     }
 }
 
@@ -60,7 +60,7 @@ internal static class RevokeGuestEndpoint
 {
     public static void MapRevokeGuest(this IEndpointRouteBuilder group) =>
         group.MapPost("/guests/{id:guid}/revoke", HandleAsync)
-            .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireAuthorization(IdentityAuth.PeopleManagerPolicy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
             .Produces(StatusCodes.Status204NoContent)
@@ -77,8 +77,11 @@ internal static class RevokeGuestEndpoint
             return IdentityProblems.Unauthenticated();
         }
 
-        return await handler.HandleAsync(userId, id, ClientInfo.From(http), cancellationToken)
-            ? TypedResults.NoContent()
-            : TypedResults.NotFound();
+        return await handler.HandleAsync(userId, id, ClientInfo.From(http), cancellationToken) switch
+        {
+            PersonAccess.Allowed => TypedResults.NoContent(),
+            PersonAccess.Protected => IdentityProblems.PersonProtected(),
+            _ => TypedResults.NotFound(),
+        };
     }
 }
