@@ -1,6 +1,10 @@
 """The wiring of the files: settings, the question at the PC and when they are offered."""
 
+import os
+import sys
+import time
 import tomllib
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -8,16 +12,21 @@ import pytest
 
 from uniover_agent.adapters import pc_approval_prompt
 from uniover_agent.adapters.pc_dialog import Dialog
+from uniover_agent.adapters.pc_files_store import Limits, PcFilesStore, system_places
 from uniover_agent.composition import pc as pc_module
+from uniover_agent.composition.connection import API_LISTED_CAPABILITIES
 from uniover_agent.composition.pc import FilesApprovalPrompt, FilesReady, PcSetup, files_dialog
 from uniover_agent.composition.system import EXIT_OK
 from uniover_agent.config import Settings
 from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
-from uniover_agent.core.pc.files.paths import FileRefusedError
+from uniover_agent.core.pc.files.paths import FileRefusedError, Places
 from uniover_agent.main import main
 
 from .support_files import FolderStore
+from .test_pc_composition import hello_capabilities
 from .test_pc_direct_composition import build
+
+OLDER_API = frozenset({"agent.diagnostics.v1", "pc.rtc.v1"})
 
 
 def setup(settings: Settings | None = None, **options: Any) -> PcSetup:
@@ -134,3 +143,80 @@ def test_the_command_turns_the_files_on_and_off(
     assert capsys.readouterr().out.strip() == "desligado"
     assert main(["pc-files", "on"]) == EXIT_OK
     assert Settings().pc_files is True
+
+
+def test_an_api_that_does_not_know_the_capability_never_gets_it() -> None:
+    assert PC_FILES_CAPABILITY in API_LISTED_CAPABILITIES
+
+
+async def test_the_real_hello_offers_the_files_only_to_an_api_that_lists_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    store = FolderStore(tmp_path / "inbox")
+    monkeypatch.setattr(pc_module, "open_own_inbox", lambda _: store)
+    monkeypatch.setattr(pc_module, "runs_privileged", lambda: False)
+    assert PC_FILES_CAPABILITY not in await hello_capabilities(monkeypatch, OLDER_API)
+    assert store.cleanings == 0
+    listed = OLDER_API | {PC_FILES_CAPABILITY}
+    assert PC_FILES_CAPABILITY in await hello_capabilities(monkeypatch, listed)
+    assert store.cleanings == 1
+
+
+@pytest.mark.parametrize("reason", ["turned off", "no inbox"])
+async def test_the_real_hello_leaves_out_files_that_this_pc_cannot_serve(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reason: str
+) -> None:
+    opened: list[str] = []
+
+    def open_store(_: object) -> FolderStore:
+        opened.append(reason)
+        if reason == "no inbox":
+            raise FileRefusedError("place")
+        return FolderStore(tmp_path / "inbox")
+
+    monkeypatch.setattr(pc_module, "open_own_inbox", open_store)
+    monkeypatch.setattr(pc_module, "runs_privileged", lambda: False)
+    if reason == "turned off":
+        monkeypatch.setenv("UNIOVER_PC_FILES", "0")
+    listed = OLDER_API | {PC_FILES_CAPABILITY}
+    assert PC_FILES_CAPABILITY not in await hello_capabilities(monkeypatch, listed)
+    # The inbox is asked for only by an agent that has the files on.
+    assert bool(opened) is (reason == "no inbox")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="precisa do Windows")
+def test_measure_the_first_question(tmp_path: Path, record_property: Any) -> None:
+    home = Path(os.path.realpath(tmp_path)) / "Users" / "me"
+    root = home / "Documents"
+    parts = root / ".uniover-partes"
+    parts.mkdir(parents=True)
+    for number in range(1000):
+        (root / f"file {number}.txt").write_bytes(b"x")
+    where = Places(str(home.parent), str(home), (str(home.parent.parent / "Windows"),))
+
+    def timed(call: Any) -> float:
+        started = time.perf_counter()
+        call()
+        return round((time.perf_counter() - started) * 1000, 2)
+
+    def ask() -> None:
+        ready = FilesReady(lambda: PcFilesStore(root, where, Limits()), lambda: False)
+        ready.api_lists = lambda: True
+        assert ready()
+
+    def fill(old: bool) -> None:
+        for _ in range(1000):
+            part = parts / f"{uuid.uuid4()}.part"
+            part.write_bytes(b"x")
+            if old:
+                os.utime(part, (1, 1))
+
+    record_property("places_ms", [timed(lambda: system_places(())) for _ in range(7)])
+    record_property("files_1000_ms", [timed(ask) for _ in range(7)])
+    fill(old=False)
+    record_property("fresh_parts_1000_ms", [timed(ask) for _ in range(7)])
+    removals = []
+    for _ in range(5):
+        fill(old=True)
+        removals.append(timed(ask))
+    record_property("old_parts_1000_ms", removals)

@@ -4,16 +4,21 @@ import asyncio
 import contextlib
 import json
 from collections.abc import Awaitable, Callable
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from websockets.asyncio.client import ClientConnection
 
-from tests.support import AGENT_ID, TOKEN, BeatTicker, FakeApi
+from tests.support import AGENT_ID, TOKEN, BeatTicker, FakeApi, FakeAudio
+from tests.support_files import FolderStore
+from tests.test_pc_composition import FakeInput, FakeLauncher, FakePower
 from uniover_agent.adapters import pairing_http
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore
 from uniover_agent.composition import connection as connection_module
+from uniover_agent.composition import pc as pc_module
 from uniover_agent.composition.connection import run
 from uniover_agent.composition.diagnostics_delivery import DiagnosticsDelivery
 from uniover_agent.config import Settings
@@ -25,6 +30,7 @@ from uniover_agent.core.api_features import (
     LoopLagGate,
 )
 from uniover_agent.core.diagnostics import DIAGNOSTICS_CAPABILITY
+from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
 
 # --- ApiFeatures --------------------------------------------------------------------------------
 
@@ -350,6 +356,59 @@ async def test_a_connection_made_before_the_api_answered_asks_again_at_once(
     hellos = [m for m in api.received if m["type"] == "agent.hello.v1"]
     assert len(calls) >= 2
     assert DIAGNOSTICS_CAPABILITY in hellos[-1]["body"]["capabilities"]
+
+
+async def test_the_files_are_offered_in_the_open_connection_once_the_api_lists_them(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A API só responde depois de já ter lido o primeiro `hello`: o seguinte, na mesma conexão e sem
+    # reiniciar o agente, passa a declarar os arquivos.
+    hello_read = asyncio.Event()
+    store = FolderStore(tmp_path / "inbox")
+    monkeypatch.setattr(pc_module, "open_own_inbox", lambda _: store)
+    monkeypatch.setattr(pc_module, "runs_privileged", lambda: False)
+    monkeypatch.setattr(
+        connection_module,
+        "build_pc",
+        partial(
+            pc_module.build_pc,
+            platform="win32",
+            pc_input=FakeInput(),
+            power=FakePower(),
+            launcher=FakeLauncher(),
+            audio=FakeAudio(),
+        ),
+    )
+
+    async def api_features(base_url: str, wait_seconds: float = 10.0) -> frozenset[str] | None:
+        await hello_read.wait()
+        return frozenset({PC_FILES_CAPABILITY})
+
+    monkeypatch.setattr(connection_module, "fetch_api_features", api_features)
+    declared: list[bool] = []
+
+    async def script(connection: Any) -> None:
+        async for raw in connection:
+            message = json.loads(raw)
+            if message["type"] != "agent.hello.v1":
+                continue
+            declared.append(PC_FILES_CAPABILITY in message["body"]["capabilities"])
+            hello_read.set()
+            if declared[-1]:
+                break
+        await connection.close(4403, "revoked")
+
+    secrets = FakeSecretStore()
+    secrets.set(AGENT_ID, TOKEN)
+    async with FakeApi(script) as api:
+        settings = Settings(
+            api_url=api.http_url, agent_id=AGENT_ID, allow_insecure=True, pc_control=True
+        )
+        # Só protege contra travar.
+        await asyncio.wait_for(run(settings, lambda: secrets), timeout=30)
+    assert declared[0] is False
+    assert declared[-1] is True
+    assert api.connections == 1
 
 
 async def test_late_diagnostics_are_still_observed(monkeypatch: pytest.MonkeyPatch) -> None:
