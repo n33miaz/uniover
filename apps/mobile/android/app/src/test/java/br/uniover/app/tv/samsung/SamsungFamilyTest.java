@@ -328,12 +328,7 @@ public class SamsungFamilyTest {
 
     @Test
     public void aTvThatForgotThePhoneIsAskedAgainOnlyByAPairing() throws Exception {
-        for (FakeSamsungTv.Allow answer : List.of(
-            FakeSamsungTv.Allow.REFUSE,
-            FakeSamsungTv.Allow.GIVE_UP,
-            FakeSamsungTv.Allow.SILENCE,
-            FakeSamsungTv.Allow.CUT
-        )) {
+        for (FakeSamsungTv.Allow answer : List.of(FakeSamsungTv.Allow.REFUSE, FakeSamsungTv.Allow.GIVE_UP)) {
             tv.allow = FakeSamsungTv.Allow.ACCEPT;
             PairedTv paired = pair();
             tv.knownToken = null;
@@ -409,13 +404,15 @@ public class SamsungFamilyTest {
     }
 
     @Test
-    public void anOpeningCutByTheAppKeepsThePairingOnceAfterAGoodOne() throws Exception {
+    public void anOpeningCutByTheAppCountsAsASilence() throws Exception {
+        options.silentRestMs = new long[] { 0 };
         PairedTv paired = pair();
         open(paired).close();
         assertEquals(TvError.UNREACHABLE, cutOpening(paired));
         open(paired).close();
         assertEquals(TvError.UNREACHABLE, cutOpening(paired));
-        // Two in a row: the question may be on the screen, and it is not shown again by itself.
+        assertEquals(TvError.UNREACHABLE, cutOpening(paired));
+        // Three in a row: the question may be on the screen, and it is not shown again by itself.
         assertEquals(TvError.NOT_PAIRED, cutOpening(paired));
         assertEquals(TvError.NOT_PAIRED, code(() -> family.open(paired, listener)));
     }
@@ -586,9 +583,9 @@ public class SamsungFamilyTest {
         assertEquals("sent", link.powerOff());
         assertEquals("KEY_POWER", params().getString("DataOfCmd"));
         tv.power = "";
-        assertEquals(TvError.UNCERTAIN, code(link::powerOff));
+        assertEquals(TvError.UNREACHABLE, code(link::powerOff));
         tv.pages.remove("/api/v2/");
-        assertEquals(TvError.UNCERTAIN, code(link::powerOff));
+        assertEquals(TvError.UNREACHABLE, code(link::powerOff));
         assertTrue(tv.received.isEmpty());
     }
 
