@@ -54,6 +54,20 @@ class _SleepScreen:
 
 
 @dataclass(slots=True)
+class OpeningFailures:
+    """As aberturas da sessão de uma TV que falharam, e até quando esperar por elas."""
+
+    certificate_refusals: int = 0
+    last_certificate_refusal_at: float | None = None
+    # Offline: desde quando, quantas aberturas falharam em seguida e quando pode tentar de novo.
+    offline_since: float | None = None
+    count: int = 0
+    next_attempt_at: float = 0.0
+    last_attempt_at: float | None = None
+    last_summary: float | None = None
+
+
+@dataclass(slots=True)
 class _Registered:
     channel: TvChannel
     required: bool

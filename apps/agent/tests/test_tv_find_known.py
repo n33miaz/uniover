@@ -65,6 +65,7 @@ async def test_pointing_the_pc_at_another_tv_keeps_the_previous_tv(isolated_env:
         "tv_host": "192.168.18.3",
         "tv_id_hint": "X00400FY4JAY",
         "tv_mac": "20:EF:BD:F6:8F:1D",
+        "tv_name": "tv",
     }
     assert records[RAPHAEL.id_hint or ""]["tv_host"] == "192.168.0.12"
     # The single slot still names the TV the agent drives now.

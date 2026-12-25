@@ -49,6 +49,7 @@ from uniover_agent.adapters.tv_adb_parsing import (
 from uniover_agent.adapters.tv_adb_process import Runner, locate_adb, run_process
 from uniover_agent.adapters.tv_adb_readings import AdbReadings
 from uniover_agent.core.priority_lock import PriorityLock
+from uniover_agent.core.tv.adb_permission import AdbFailures
 from uniover_agent.core.tv.prompt_lease import PromptLeases
 from uniover_agent.ports import (
     AdbCommandFailed,
@@ -186,6 +187,7 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
         settle_seconds: float = DEFAULT_SETTLE_SECONDS,
         permission: AdbPermissionSink | None = None,
         leases: PromptLeases | None = None,
+        failures: AdbFailures | None = None,
     ) -> None:
         # Caminho fixo ou procurado a cada comando (o `adb` pode aparecer depois da partida).
         self._adb_source = adb_path
@@ -208,8 +210,7 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
         # ela ganha a vez depois de algumas seguidas ou de 2 s esperando.
         self._lock = PriorityLock(monotonic=monotonic)
         self._connected = False
-        self._blocked_until = 0.0
-        self._blocked_error: AdbError | None = None
+        self._failures = failures or AdbFailures()
         # A TV já negou a autorização e o dono ainda não a deu (só uma leitura `device` apaga).
         self._authorization_pending = False
         # Todo `AdbTv` nasce com a trava: o agente só conecta sozinho a uma TV que já provou a
@@ -238,7 +239,6 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
         self._gated_request: UserRequest | None = None
         # A última recusa de `_may_connect` foi só falta de uso (e não falta de permissão)?
         self._refused_as_idle = False
-        self._timeout_streak = 0
         self._last_kill_server_at: float | None = None
         self._disconnect_task: asyncio.Task[None] | None = None
         # Quanto o último `input_text` esperou a trava (a lista de apps e as consultas de ícones a
@@ -444,9 +444,9 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
         ):
             # Um transporte vivo de uma permissão provada serve ao canal; nada é registrado e o
             # agente não abre outra conexão por conta própria.
-            self._blocked_error = None
+            self._failures.error = None
             self._authorization_pending = False
-            self._timeout_streak = 0
+            self._failures.timeouts = 0
             self._connected = True
             self._report_permission("granted", "channel_open")
             return
@@ -657,7 +657,7 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
         if task is not None and not task.done():
             task.cancel()
         self._pairing_task = None
-        self._blocked_error = None
+        self._failures.error = None
         self._authorization_pending = False
         self._gate_reason = GATE_OTHER
         self._lost_from = None
@@ -804,9 +804,9 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
                 await self._drop_after_refusal()
             raise
         if state is DeviceState.DEVICE:
-            self._blocked_error = None
+            self._failures.error = None
             self._authorization_pending = False
-            self._timeout_streak = 0
+            self._failures.timeouts = 0
             self._connected = True
             self._report_permission("granted", "connected")
             if self._may_prompt():
@@ -958,7 +958,7 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
                     mac = await self._identity_mac()
                     if not authorization.mark_granted(snapshot, mac):
                         return
-                    self._blocked_error = None
+                    self._failures.error = None
                     self._authorization_pending = False
                     self._connected = True
                     self._report_permission("granted", "accepted", final=True)
@@ -972,10 +972,10 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
         if isinstance(error, AdbUnauthorized):
             self._note_unauthorized()
         if isinstance(error, AdbUnauthorized | AdbUnreachable | AdbUnavailable):
-            self._blocked_error = error
-            self._blocked_until = self._monotonic() + self._retry_after
+            self._failures.error = error
+            self._failures.blocked_until = self._monotonic() + self._retry_after
         else:
-            self._blocked_error = None
+            self._failures.error = None
 
     async def _ensure_connected_locked(self) -> None:
         if self._connected:
@@ -994,8 +994,8 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
                 self._gated_request = request
             return
         self._gated_request = None
-        if self._blocked_error is not None and self._monotonic() < self._blocked_until:
-            if isinstance(self._blocked_error, AdbUnauthorized):
+        if self._failures.error is not None and self._monotonic() < self._failures.blocked_until:
+            if isinstance(self._failures.error, AdbUnauthorized):
                 # O dono pode ter aceitado o aviso agora: conferir o estado não abre conexão.
                 state = parse_device_state((await self._exec("-s", self._serial, "get-state")).text)
                 if (
@@ -1007,7 +1007,7 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
                     # uma vez só: o agente não o adota (a espera do aceite é quem trata dele).
                     await self._undo_transport_locked()
                 elif state is DeviceState.DEVICE:
-                    self._blocked_error = None
+                    self._failures.error = None
                     self._authorization_pending = False
                     self._connected = True
                     self._report_permission("granted", "accepted")
@@ -1016,7 +1016,7 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
                         await self._disconnect_locked()
                         await self._connect_locked(proof_ready=True)
                     return
-            cached = self._blocked_error
+            cached = self._failures.error
             if not (
                 isinstance(cached, AdbUnauthorized)
                 and self._may_prompt()
@@ -1026,7 +1026,7 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
             # Pedido da pessoa: a recusa guardada (de um caminho automático) não vale. Ela pediu
             # agora, então conecta de verdade e espera o aceite na TV. Com a espera do aceite já
             # rodando o aviso já está na tela e o erro guardado segue valendo (sem aviso a mais).
-            self._blocked_error = None
+            self._failures.error = None
         await self._connect_locked()
 
     # --- operações ----------------------------------------------------------------------------
@@ -1226,7 +1226,7 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
                 "não foi possível executar o adb neste PC", transient=True
             ) from None
         # Só timeouts seguidos contam: qualquer resposta do `adb` prova que o servidor atende.
-        self._timeout_streak = 0
+        self._failures.timeouts = 0
         _log.debug(
             "adb %s -> código %d, %d caracteres", args[0], output.returncode, len(output.text)
         )
@@ -1235,14 +1235,14 @@ class AdbTv(AdbApps, AdbInputs, AdbCleanupActions, AdbReadings):
     async def _restart_server_after_timeouts(self) -> None:
         if not self._kill_server:
             return
-        self._timeout_streak += 1
+        self._failures.timeouts += 1
         now = self._monotonic()
-        if self._timeout_streak < KILL_SERVER_AFTER_TIMEOUTS or (
+        if self._failures.timeouts < KILL_SERVER_AFTER_TIMEOUTS or (
             self._last_kill_server_at is not None
             and now - self._last_kill_server_at < self._kill_server_cooldown
         ):
             return
-        self._timeout_streak = 0
+        self._failures.timeouts = 0
         # TV desligada ou lenta também esgota o tempo: só o servidor mudo (nem `devices`, que
         # não fala com a TV, responde) justifica derrubá-lo.
         try:

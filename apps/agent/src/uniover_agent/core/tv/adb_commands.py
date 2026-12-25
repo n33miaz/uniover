@@ -13,7 +13,7 @@ from typing import Protocol
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus, TvState
 from uniover_agent.core.envelopes import EnvelopeFactory
 from uniover_agent.core.handle_command import Handler
-from uniover_agent.core.tv.apps import AppEntry, describe_apps
+from uniover_agent.core.tv.apps import AppEntry, AppsMemory, describe_apps
 from uniover_agent.core.tv.handlers import failed_result
 from uniover_agent.core.tv.icons import IconRequests
 from uniover_agent.core.tv.session import TvSessionError
@@ -38,7 +38,8 @@ class Wakeable(Protocol):
 class AppsProvider(Protocol):
     """Lista de apps de qualquer driver de TV e a última resposta reaproveitável."""
 
-    cache: list[AppEntry] | None
+    @property
+    def cache(self) -> list[AppEntry] | None: ...
 
     async def refresh(self) -> list[AppEntry]: ...
 
@@ -48,13 +49,14 @@ class AppsProvider(Protocol):
 class TvApps:
     """Lista de apps e abertura por pacote, com a última lista guardada."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 - os ícones e a memória são opcionais
         self,
         tv: Wakeable,
         adb: TvAdb,
         transport: Transport,
         envelopes: EnvelopeFactory,
         icons: IconRequests | None = None,
+        memory: AppsMemory | None = None,
     ) -> None:
         self._tv = tv
         self._adb = adb
@@ -62,7 +64,11 @@ class TvApps:
         self._envelopes = envelopes
         # Sem `aapt2` neste PC não há publicador de ícones e a lista segue como sempre foi.
         self._icons = icons
-        self.cache: list[AppEntry] | None = None
+        self._memory = memory or AppsMemory()
+
+    @property
+    def cache(self) -> list[AppEntry] | None:
+        return self._memory.listed
 
     async def _warm(self) -> None:
         """Mantém a sessão quente (e o ADB aberto com ela). Se o controle remoto não responde, o
@@ -80,7 +86,7 @@ class TvApps:
         except AdbError as exc:
             raise TvSessionError(exc.code, exc.message) from None
         apps = describe_apps(launchables)
-        self.cache = apps
+        self._memory.listed = apps
         return apps
 
     async def publish(self, apps: list[AppEntry], correlation_id: str | None = None) -> None:

@@ -155,7 +155,7 @@ from uniover_agent.core import (
 )
 from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
-from uniover_agent.core.tv.adb_permission import AdbPermissionTracker
+from uniover_agent.core.tv.adb_permission import AdbFailures, AdbPermissionTracker
 from uniover_agent.core.tv.handlers import LoopElapsed
 from uniover_agent.core.tv.inputs import (
     INPUTS_CAPABILITY,
@@ -177,6 +177,7 @@ from uniover_agent.core.tv.livre import (
     tv_livre_handler,
     tv_livre_photo_handler,
 )
+from uniover_agent.core.tv.memory import TvMemories, TvMemory
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY, TvPairing
 from uniover_agent.core.tv.prompt_lease import (
     PromptGuard,
@@ -222,11 +223,13 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
     secrets: SecretStore | None = None,
     *,
     arrival_progress: LoopProgress | None = None,
+    memories: TvMemories | None = None,
 ) -> TvSetup | None:
     """A sessão da TV (veja `build_driver_setup`) e, nela, a procura de TVs na rede do agente.
 
     `arrival_progress` é o relógio do laço que recebe as teclas, quando ele não é o da TV (a faixa
-    da TV num laço próprio): a parada de qualquer um dos dois não envelhece a tecla."""
+    da TV num laço próprio): a parada de qualquer um dos dois não envelhece a tecla. `memories` é a
+    memória de cada TV; sem ela, uma nova dura esta montagem (o processo cuida de uma TV só)."""
     if secrets is not None:
         # Whatever the TV is: a Samsung chosen later is not the one configured at the first start.
         try:
@@ -234,7 +237,7 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
         except Exception as exc:
             _log.warning("não consegui gravar a TV da primeira partida (%s)", type(exc).__name__)
     setup = build_driver_setup(
-        settings, clock, transport, envelopes, secrets, arrival_progress=arrival_progress
+        settings, clock, transport, envelopes, secrets, arrival_progress, memories or TvMemories()
     )
     if setup is not None:
         attach_discovery(setup, settings)
@@ -248,14 +251,14 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
     return setup
 
 
-def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
+def build_driver_setup(  # noqa: PLR0913, PLR0917 - idem `build_tv`
     settings: Settings,
     clock: Clock,
     transport: Transport,
     envelopes: EnvelopeFactory,
-    secrets: SecretStore | None = None,
-    *,
-    arrival_progress: LoopProgress | None = None,
+    secrets: SecretStore | None,
+    arrival_progress: LoopProgress | None,
+    memories: TvMemories,
 ) -> TvSetup | None:
     """Sessão pelo driver configurado, ou `None` sem endereço da TV.
 
@@ -267,21 +270,21 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
     if not settings.tv_host:
         return None
     host = require_tv_host(settings.tv_host)
+    known = TvKnown(settings.tv_id_hint, settings.tv_mac)
+    memory = memories.of(settings.tv_name, host, known)
     if settings.tv_kind == "samsung":
         return build_samsung_tv(
-            settings, clock, transport, envelopes, secrets, arrival_progress=arrival_progress
+            settings, clock, transport, envelopes, secrets, memory, arrival_progress
         )
     if settings.tv_kind == "roku":
-        return build_roku_tv(
-            settings, clock, transport, envelopes, arrival_progress=arrival_progress
-        )
+        return build_roku_tv(settings, clock, transport, envelopes, memory, arrival_progress)
     cert_dir = tv_cert_dir(settings.tv_name)
     paired = is_paired(cert_dir)
     if not paired:
         _log.warning(
             "TV configurada, mas ainda não pareada. Pareie pelo app ou por `uniover-agent tv-pair`."
         )
-    known = TvKnown(settings.tv_id_hint, settings.tv_mac)
+    known = memory.known
 
     async def learn_android_mac() -> None:
         # A sessão autenticada prova que o ARP deste endereço pertence à TV pareada.
@@ -292,10 +295,6 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
             update_config(config_path(), {"tv_mac": mac})
             known.mac = mac
             _log.info("MAC da TV guardado a partir da tabela ARP")
-
-    async def wake_on_lan() -> bool:
-        # O MAC vem do arquivo ou é aprendido na primeira conexão; sem ele não há pacote mágico.
-        return known.mac is not None and await send_wake_on_lan(known.mac, host)
 
     remote = AndroidTvRemoteV2(
         host,
@@ -311,7 +310,7 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
         remote,
         hibernate_seconds=settings.tv_hibernate_seconds,
         liveness=build_liveness("android", host),
-        wake_on_lan=wake_on_lan,
+        wake_on_lan=lambda: wake_known(known, host),
         standby_key=STANDBY_KEY,
         power_off_read_timeout_seconds=settings.tv_power_off_read_timeout_seconds,
         power_off_confirmation_timeout_seconds=settings.tv_power_off_confirmation_timeout_seconds,
@@ -320,20 +319,13 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
         certificate_refusals_needed=settings.tv_certificate_refusals_needed,
         certificate_refusal_gap_seconds=settings.tv_certificate_refusal_gap_seconds,
         paired=paired,
+        opening=memory.opening,
     )
     # `POWER` passa como as outras teclas (agente antigo ou app antigo): o app só o manda depois da
     # folha de confirmação e a API só o aceita pela rota própria de desligar. O desligamento com
     # leitura (`tv.power.off.v1`) só aperta a tecla com a TV lida como ligada e nunca a repete.
     # Os tempos de cada tecla (fila, sessão, envio), resumidos por minuto com uso no registro.
-    timings = KeyTimings(version=agent_version(), driver="android-remote")
-    # A parada do laço do próprio agente não envelhece a tecla (até o teto da idade inteira).
-    loop_progress = LoopProgress()
-    keys = tv_key_handler(
-        manager,
-        timings=timings,
-        loop_elapsed=key_elapsed(loop_progress, arrival_progress),
-        direct_elapsed=loop_progress.elapsed_since,
-    )
+    keys, timings, loop_progress = timed_keys(manager, "android-remote", arrival_progress)
     text = TextReconciler(
         manager,
         monotonic=clock.monotonic,
@@ -369,12 +361,9 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
         envelopes,
         hardware=lambda: remote.hardware,
         handlers={
-            "tv.key.v1": keys,
-            "tv.key.v2": keys,
-            "tv.key.v3": keys,
+            **keys,
             "tv.power.off.v1": tv_power_off_handler(manager),
             "tv.text.v1": tv_text_handler(manager, reconciler=text, monotonic=clock.monotonic),
-            "tv.wake.v1": tv_wake_handler(manager),
             "tv.app.launch.v1": tv_app_launch_handler(manager),
         },
         capabilities=[
@@ -390,14 +379,37 @@ def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
         closers=[timings.aclose],
     )
     leases = new_leases(settings, clock)
+    leases.memory = memory.question
     attach_leases(setup, leases)
     attach_pairing(setup, settings, host, cert_dir, remote, leases)
     # Cada tarefa seguinte insere aqui só a linha dela; o gerenciador é o único dono da conexão.
-    adb = compose_adb(setup, settings, host, clock)  # [composição: adb]
+    adb = compose_adb(setup, settings, memory, clock)  # [composição: adb]
     if adb is not None:
         manager.set_volume_reader(volume_reader_when_push_is_silent(manager, adb))
     compose_watchdog(setup, settings, host, clock, adb)  # [composição: vigia]
     return setup
+
+
+async def wake_known(known: TvKnown, host: str) -> bool:
+    # O MAC vem do arquivo ou é aprendido na primeira conexão; sem ele não há pacote mágico.
+    return known.mac is not None and await send_wake_on_lan(known.mac, host)
+
+
+def timed_keys(
+    manager: TvSessionManager, driver: str, arrival_progress: LoopProgress | None
+) -> tuple[dict[str, Handler], KeyTimings, LoopProgress]:
+    """As teclas e o "ligar", iguais para toda TV, com os tempos das teclas e o relógio do laço."""
+    timings = KeyTimings(version=agent_version(), driver=driver)
+    # A parada do laço do próprio agente não envelhece a tecla (até o teto da idade inteira).
+    loop_progress = LoopProgress()
+    keys = tv_key_handler(
+        manager,
+        timings=timings,
+        loop_elapsed=key_elapsed(loop_progress, arrival_progress),
+        direct_elapsed=loop_progress.elapsed_since,
+    )
+    handlers = dict.fromkeys(("tv.key.v1", "tv.key.v2", "tv.key.v3"), keys)
+    return {**handlers, "tv.wake.v1": tv_wake_handler(manager)}, timings, loop_progress
 
 
 def key_elapsed(loop_progress: LoopProgress, arrival_progress: LoopProgress | None) -> LoopElapsed:
@@ -479,14 +491,14 @@ def key_capabilities(keys: Sequence[str]) -> list[str]:
     return ["tv.key.v3", *(f"tv.key.{key}" for key in keys)]
 
 
-def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
+def build_samsung_tv(  # noqa: PLR0913, PLR0915, PLR0917 - idem `build_tv`
     settings: Settings,
     clock: Clock,
     transport: Transport,
     envelopes: EnvelopeFactory,
     secrets: SecretStore | None,
-    *,
-    arrival_progress: LoopProgress | None = None,
+    memory: TvMemory,
+    arrival_progress: LoopProgress | None,
 ) -> TvSetup | None:
     """Compõe o que a Samsung Tizen oferece: remoto, apps e a manutenção por REST (sem ADB)."""
     if secrets is None:
@@ -495,24 +507,24 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
     # The client name first: it still reads a token saved before names were recorded.
     client_name = resolve_samsung_client_name(secrets, settings.tv_name, settings.tv_client_name)
     identity = samsung_identity(settings)
-    token, mine = select_samsung_token(secrets, settings.tv_name, identity)
-    mine = mine and bool(identity)  # a TV set by address only has not recorded its token yet
-    host = require_tv_host(settings.tv_host)
+    access = memory.access
+    access.token, mine = select_samsung_token(secrets, settings.tv_name, identity)
+    access.mine = mine and bool(identity)  # a TV set by address only has not recorded its token yet
+    host, known = memory.host, memory.known
     if not samsung_token_usable(settings, secrets, settings.tv_name, host):
         # Nothing says which TV the token belongs to: it stays in the vault and is not sent.
-        token, mine = None, False
+        access.token, access.mine = None, False
     # Sem token ou com a marca de permissão: a TV precisa do aceite de alguém. A sessão é montada
     # do mesmo jeito (para o app poder pedi-lo), mas nenhuma conexão é tentada antes do pedido.
-    mark = secrets.get(samsung_permission_key(settings.tv_name))
-    marked = mark is not None
-    needs_permission = token is None or marked
-    if token is None:
+    marked = secrets.get(samsung_permission_key(settings.tv_name)) is not None
+    access.needed = access.token is None or marked
+    if access.token is None:
         _log.warning(
             "TV Samsung configurada, mas ainda sem permissão. "
             "Peça pelo app ou rode `uniover-agent tv-pair --kind samsung`."
         )
-    known = TvKnown(settings.tv_id_hint, settings.tv_mac)
     leases = new_leases(settings, clock)
+    leases.memory = memory.question
     guard = PromptGuard(leases)
     displaced: dict[str, SavedToken | None] = {}
     pin = samsung_pin(settings, secrets, host, identity)
@@ -530,39 +542,40 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         return value
 
     def keep_token(value: str) -> None:
-        nonlocal token, mine, displaced
+        nonlocal displaced
         ids = samsung_identity_of(known.hint, known.mac)
         # Without a name yet, the token still has to be recorded once the TV says who it is.
-        token, mine = value, bool(ids)
+        access.token, access.mine = value, bool(ids)
         set_aside_samsung_token(secrets, settings.tv_name, ids)
         displaced = kept_samsung_tokens(secrets, settings.tv_name, ids)
         save_samsung_token(secrets, settings.tv_name, ids, value, pin.confirm() if pin else None)
 
     def learn_identity(found: TvIdentity) -> None:
         nonlocal displaced
-        if token is not None and displaced and known.conflicts(found):
+        if access.token is not None and displaced and known.conflicts(found):
             # The address is of another TV: its token was just saved under the configured TV.
             names = samsung_identity_of(*found.ids, found.mac)
-            move_samsung_token(secrets, settings.tv_name, displaced, names, token)
+            move_samsung_token(secrets, settings.tv_name, displaced, names, access.token)
             displaced = {}
             return
         remember_tv_identity(known, found)
-        if token is None or not known.matches(found):
+        if access.token is None or not known.matches(found):
             return
         # The TV just opened with this token, so it is that TV's (one saved before tokens
         # recorded their TV, or a TV set by address only): switching TVs keeps it for this one.
-        if not mine:
-            keep_token(token)
+        if not access.mine:
+            keep_token(access.token)
         keep_samsung_token_names(
-            secrets, settings.tv_name, samsung_identity_of(*found.ids, found.mac), token
+            secrets, settings.tv_name, samsung_identity_of(*found.ids, found.mac), access.token
         )
 
     remote = SamsungTvDriver(
         host,
-        token,
+        access.token,
         client_name,
         save_token=keep_token,
-        permission_needed=needs_permission,
+        permission_needed=access.needed,
+        access=access,
         request_token=request_token,
         app_ids=tuple(settings.tv_samsung_apps),
         on_identity=learn_identity,
@@ -577,33 +590,29 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
 
     remote.on_permission(remember_permission)
 
-    async def wake_on_lan() -> bool:
-        # O MAC vem do arquivo ou é aprendido na primeira conexão; sem ele não há pacote mágico.
-        return known.mac is not None and await send_wake_on_lan(known.mac, host)
-
     manager = TvSessionManager(
         clock,
         remote,
         hibernate_seconds=settings.tv_hibernate_seconds,
         liveness=build_liveness("samsung", host),
-        wake_on_lan=wake_on_lan,
+        wake_on_lan=lambda: wake_known(known, host),
         volume_reader=remote.read_volume,
         power_reader=remote.read_power,
         power_off_read_timeout_seconds=settings.tv_power_off_read_timeout_seconds,
         power_off_confirmation_timeout_seconds=settings.tv_power_off_confirmation_timeout_seconds,
         warm_timeout_seconds=settings.tv_session_warm_timeout_seconds,
         disconnect_timeout_seconds=settings.tv_session_disconnect_timeout_seconds,
+        opening=memory.opening,
     )
-    timings = KeyTimings(version=agent_version(), driver="samsung")
-    # A parada do laço do próprio agente não envelhece a tecla (até o teto da idade inteira).
-    loop_progress = LoopProgress()
-    keys = tv_key_handler(
+    keys, timings, loop_progress = timed_keys(manager, "samsung", arrival_progress)
+    apps = SamsungTvApps(
         manager,
-        timings=timings,
-        loop_elapsed=key_elapsed(loop_progress, arrival_progress),
-        direct_elapsed=loop_progress.elapsed_since,
+        remote,
+        transport,
+        envelopes,
+        drawn_app_ids=SAMSUNG_DRAWN_APP_IDS,
+        memory=memory.apps,
     )
-    apps = SamsungTvApps(manager, remote, transport, envelopes, drawn_app_ids=SAMSUNG_DRAWN_APP_IDS)
     announcer = AppsAnnouncer(
         apps, lambda: manager.snapshot().connection == "hot", monotonic=clock.monotonic
     )
@@ -660,12 +669,9 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
         envelopes,
         hardware=lambda: remote.hardware,
         handlers={
-            "tv.key.v1": keys,
-            "tv.key.v2": keys,
-            "tv.key.v3": keys,
+            **keys,
             "tv.power.off.v1": tv_power_off_handler(manager),
             "tv.permission.request.v1": permission.handler(),
-            "tv.wake.v1": tv_wake_handler(manager),
             "tv.app.launch.v1": tv_app_launch_handler(
                 manager, packages=apps, links_supported=False
             ),
@@ -708,25 +714,24 @@ def build_samsung_tv(  # noqa: PLR0913, PLR0915 - idem `build_tv`
             host=host,
             tv_name=settings.tv_name,
             client_name=client_name,
-            token=lambda: token,
+            token=lambda: access.token,
             pin=pin,
         )
         setup.handlers |= input_handlers(manager, inputs, transport, envelopes)
     return setup
 
 
-def build_roku_tv(
+def build_roku_tv(  # noqa: PLR0913, PLR0917 - idem `build_tv`
     settings: Settings,
     clock: Clock,
     transport: Transport,
     envelopes: EnvelopeFactory,
-    *,
-    arrival_progress: LoopProgress | None = None,
+    memory: TvMemory,
+    arrival_progress: LoopProgress | None,
 ) -> TvSetup:
     """Roku pelo ECP: teclas, texto e apps. Sem pareamento e sem Wake-on-LAN (o Roku fica ligado);
     energia e volume da TV só passam pelo HDMI-CEC, sem leitura: o app mostra o volume como "--"."""
-    host = require_tv_host(settings.tv_host)
-    known = TvKnown(settings.tv_id_hint, settings.tv_mac)
+    host, known = memory.host, memory.known
     remote = RokuDriver(
         host,
         on_identity=lambda identity: remember_tv_identity(known, identity),
@@ -741,15 +746,9 @@ def build_roku_tv(
         disconnect_timeout_seconds=settings.tv_session_disconnect_timeout_seconds,
         # Um toque é uma tecla só: a resposta perdida de um `MUTE` que chegou não vira dois toques.
         retry_uncertain_keys=False,
+        opening=memory.opening,
     )
-    timings = KeyTimings(version=agent_version(), driver="roku")
-    loop_progress = LoopProgress()
-    keys = tv_key_handler(
-        manager,
-        timings=timings,
-        loop_elapsed=key_elapsed(loop_progress, arrival_progress),
-        direct_elapsed=loop_progress.elapsed_since,
-    )
+    keys, timings, loop_progress = timed_keys(manager, "roku", arrival_progress)
     apps = SamsungTvApps(
         manager,
         remote,
@@ -758,6 +757,7 @@ def build_roku_tv(
         prefix=ROKU_APP_PREFIX,
         always_prefix=True,
         vendor="o Roku",
+        memory=memory.apps,
     )
     announcer = AppsAnnouncer(
         apps, lambda: manager.snapshot().connection == "hot", monotonic=clock.monotonic
@@ -772,11 +772,8 @@ def build_roku_tv(
         envelopes,
         hardware=lambda: remote.hardware,
         handlers={
-            "tv.key.v1": keys,
-            "tv.key.v2": keys,
-            "tv.key.v3": keys,
+            **keys,
             "tv.text.v1": tv_text_handler(manager, reconciler=text, monotonic=clock.monotonic),
-            "tv.wake.v1": tv_wake_handler(manager),
             "tv.app.launch.v1": tv_app_launch_handler(
                 manager, packages=apps, links_supported=False
             ),
@@ -827,6 +824,7 @@ def build_adb(  # noqa: PLR0913 - todos são configuração independente
     monotonic: Callable[[], float] = time.monotonic,
     permission: AdbPermissionSink | None = None,
     leases: PromptLeases | None = None,
+    failures: AdbFailures | None = None,
 ) -> AdbTv:
     """O único lugar que monta um `AdbTv`: sempre com a trava (registro da permissão por TV).
 
@@ -851,11 +849,12 @@ def build_adb(  # noqa: PLR0913 - todos são configuração independente
         monotonic=monotonic,
         permission=permission,
         leases=leases,
+        failures=failures,
     )
 
 
 def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
-    setup: TvSetup, settings: Settings, host: str, clock: Clock
+    setup: TvSetup, settings: Settings, memory: TvMemory, clock: Clock
 ) -> AdbTv | None:
     """Liga o canal ADB: lista de apps, abertura por pacote e digitação pelo `input text`.
 
@@ -895,15 +894,16 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
     )
     setup.silent_commands.add(PRESENCE_TYPE)
     # O estado da permissão do ADB (granted, missing, pending) vai ao app dentro do `tv.state.v1`.
-    setup.adb_permission = AdbPermissionTracker()
+    setup.adb_permission = AdbPermissionTracker(memory=memory.adb_permission)
     adb = build_adb(
         path,
-        host,
+        memory.host,
         settings,
         setup.activity.recent,
         monotonic=clock.monotonic,
         permission=setup.adb_permission,
         leases=setup.leases,
+        failures=memory.adb_failures,
     )
     manager = setup.manager
     # O ADB abre nas funções avançadas. Sua espera não pode atrasar o controle remoto.
@@ -916,7 +916,7 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
     icons = compose_icons(setup, settings, adb, clock, lambda: light_settings.focus_active)
     if icons is not None:
         light_settings.on_release(icons.resume)
-    apps = TvApps(manager, adb, setup.transport, setup.envelopes, icons)
+    apps = TvApps(manager, adb, setup.transport, setup.envelopes, icons, memory.apps)
     announcer = AppsAnnouncer(
         apps,
         lambda: manager.snapshot().connection == "hot",
@@ -1004,11 +1004,8 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
     def declare_adb_capabilities() -> None:
         if "tv.adb" in setup.capabilities:
             return
-        setup.capabilities.append("tv.adb")
-        setup.capabilities.append(PRESENCE_CAPABILITY)
-        setup.capabilities.append(SETTINGS_OPEN_CAPABILITY)
-        setup.capabilities.append(INPUTS_CAPABILITY)
-        setup.capabilities.append(ADB_REBIND_CAPABILITY)
+        setup.capabilities += ["tv.adb", PRESENCE_CAPABILITY, SETTINGS_OPEN_CAPABILITY]
+        setup.capabilities += [INPUTS_CAPABILITY, ADB_REBIND_CAPABILITY]
         # A limpeza automática depende do mesmo ADB (que responde agora ou quando a TV ligar).
         setup.capabilities.append("tv.cleanup.automatic.v1")
         # Os campos novos de `tv.cleanup.config.v1` só vão a quem declara esta capacidade: o schema
@@ -1044,7 +1041,7 @@ def compose_adb(  # noqa: PLR0915 - uma linha por passo da composição
         declare_adb_capabilities()
 
     setup.prepare.append(declare_when_usable)
-    compose_livre(setup, settings, adb, host, clock)
+    compose_livre(setup, settings, adb, memory.host, clock)
     return adb
 
 
@@ -1316,8 +1313,7 @@ async def _remember_paired_identity(
     identity = await identify(kind, host)  # type: ignore[arg-type]
     if identity is None:
         return
-    known = TvKnown(settings.tv_id_hint, settings.tv_mac)
-    remember_tv_identity(known, identity)
+    remember_tv_identity(TvKnown(settings.tv_id_hint, settings.tv_mac), identity)
 
 
 async def tv_volume(settings: Settings) -> int:

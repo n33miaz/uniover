@@ -45,6 +45,7 @@ from uniover_agent.core.tv.session_types import (
     TV_NOT_PAIRED,
     TV_PERMISSION_NEEDED,
     TV_UNREACHABLE,
+    OpeningFailures,
     PowerOffResult,
     SessionState,
     TvSessionError,
@@ -152,6 +153,7 @@ class TvSessionManager:
         certificate_refusal_gap_seconds: float = DEFAULT_CERTIFICATE_REFUSAL_GAP_SECONDS,
         paired: bool = True,
         retry_uncertain_keys: bool = KEY_RETRY_UNCERTAIN,
+        opening: OpeningFailures | None = None,
     ) -> None:
         self._retry_uncertain_keys = retry_uncertain_keys
         self._clock = clock
@@ -177,20 +179,13 @@ class TvSessionManager:
         self._certificate_refusals_needed = certificate_refusals_needed
         self._certificate_refusal_gap_seconds = certificate_refusal_gap_seconds
         self._remote_drop_expected = 0
-        self._certificate_refusals = 0
-        self._last_certificate_refusal_at: float | None = None
+        self._opening = opening or OpeningFailures()
         self._warm_timeout_seconds = warm_timeout_seconds
         # O aviso de energia só vale na conexão que o recebeu: o contador sobe a cada abertura e
         # um aviso de sessão antiga nunca autoriza uma tecla que pode religar a TV.
         self._connection_generation = 0
         self._power_generation: int | None = None
         self._power_sequence = 0
-        # Offline: desde quando, quantas aberturas falharam em seguida e quando pode tentar de novo.
-        self._offline_since: float | None = None
-        self._failures = 0
-        self._next_attempt_at = 0.0
-        self._last_attempt_at: float | None = None
-        self._last_summary: float | None = None
         self._volume_dirty = False
         self._volume_task: asyncio.Task[None] | None = None
         self._channels = SessionChannels(
@@ -269,7 +264,7 @@ class TvSessionManager:
     @property
     def offline(self) -> bool:
         """A TV não atendeu à última abertura e o agente está esperando para tentar de novo."""
-        return self._offline_since is not None
+        return self._opening.offline_since is not None
 
     def snapshot(self) -> TvState:
         """O que se publica agora. `power` exige uma leitura da sessão quente atual."""
@@ -692,7 +687,7 @@ class TvSessionManager:
 
     def _may_be_off(self) -> bool:
         """A última notícia da TV não a dá por ligada (desligada, nenhuma, ou já está offline)."""
-        return self._power is not True or self._expect_off or self._offline_since is not None
+        return self._power is not True or self._expect_off or self.offline
 
     async def _should_wake_on_lan(self) -> bool:
         """`POWER` com a TV fora da rede: não há canal para a tecla, só o pacote de despertar.
@@ -823,8 +818,8 @@ class TvSessionManager:
         """
         self._reset_backoff()
         # A próxima recusa conta como confirmada: a TV acabou de aceitar o par, não está só ocupada.
-        self._certificate_refusals = self._certificate_refusals_needed - 1
-        self._last_certificate_refusal_at = None
+        self._opening.certificate_refusals = self._certificate_refusals_needed - 1
+        self._opening.last_certificate_refusal_at = None
         try:
             await self._ensure_hot(interactive=False, unattended=True)
         except TvSessionError as exc:
@@ -1041,12 +1036,12 @@ class TvSessionManager:
 
     def _raise_if_cooling_down(self, *, interactive: bool) -> None:
         """TV offline e ainda dentro da espera: falha na hora, sem tocar na rede."""
-        if self._offline_since is None:
+        if self._opening.offline_since is None:
             return
         now = self._clock.monotonic()
-        if now >= self._next_attempt_at:
+        if now >= self._opening.next_attempt_at:
             return
-        last = self._last_attempt_at
+        last = self._opening.last_attempt_at
         if interactive and last is not None and now - last >= COMMAND_RETRY_FLOOR_SECONDS:
             return
         raise TvSessionError(TV_UNREACHABLE, "a TV está offline; tento de novo em instantes")
@@ -1061,7 +1056,7 @@ class TvSessionManager:
         """
         self._state = SessionState.WARMING
         started = self._clock.monotonic()
-        quick = self._offline_since is None and not reconnect
+        quick = self._opening.offline_since is None and not reconnect
         delays: list[float | None] = [*self._backoff, None] if quick else [None]
         signaled = False
         for attempt, step in enumerate(delays, start=1):
@@ -1118,7 +1113,7 @@ class TvSessionManager:
 
     async def _attempt(self) -> None:
         """Uma tentativa: o teste de vida primeiro e o WebSocket só se alguém atende."""
-        self._last_attempt_at = self._clock.monotonic()
+        self._opening.last_attempt_at = self._clock.monotonic()
         self._network_answered = None
         if self._liveness is not None:
             self._network_answered = await self._liveness()
@@ -1134,58 +1129,58 @@ class TvSessionManager:
                 "a TV recusou o certificado; confirmo antes de pedir pareamento"
             ) from exc
         except TvUnreachable:
-            self._certificate_refusals = 0
+            self._opening.certificate_refusals = 0
             raise
-        self._certificate_refusals = 0
+        self._opening.certificate_refusals = 0
 
     def _certificate_refusal_confirmed(self) -> bool:
         """Conta a recusa (se passou o intervalo da anterior); diz se já se repetiu o bastante."""
         now = self._clock.monotonic()
-        last = self._last_certificate_refusal_at
+        last = self._opening.last_certificate_refusal_at
         if last is None or now - last >= self._certificate_refusal_gap_seconds:
-            self._certificate_refusals += 1
-            self._last_certificate_refusal_at = now
-        return self._certificate_refusals >= self._certificate_refusals_needed
+            self._opening.certificate_refusals += 1
+            self._opening.last_certificate_refusal_at = now
+        return self._opening.certificate_refusals >= self._certificate_refusals_needed
 
     # --- TV offline: espera crescente e registro sem barulho -----------------------------------
 
     def _retry_delay(self) -> float:
-        step = self._retry_steps[min(self._failures - 1, len(self._retry_steps) - 1)]
+        step = self._retry_steps[min(self._opening.count - 1, len(self._retry_steps) - 1)]
         return max(0.0, step * (1 + self._jitter * (2 * self._rng() - 1)))
 
     def _note_unreachable(self, reason: str) -> None:
         now = self._clock.monotonic()
-        self._failures += 1
-        self._next_attempt_at = now + self._retry_delay()
-        if self._offline_since is None:
-            self._offline_since = now
-            self._last_summary = now
+        self._opening.count += 1
+        self._opening.next_attempt_at = now + self._retry_delay()
+        if self._opening.offline_since is None:
+            self._opening.offline_since = now
+            self._opening.last_summary = now
             _log.warning("a TV ficou offline (%s); tento de novo com espera crescente", reason)
         elif (
-            self._last_summary is not None
-            and now - self._last_summary >= self._offline_summary_seconds
+            self._opening.last_summary is not None
+            and now - self._opening.last_summary >= self._offline_summary_seconds
         ):
-            self._last_summary = now
+            self._opening.last_summary = now
             _log.info(
                 "a TV segue offline há %.0f min (%d tentativas)",
-                (now - self._offline_since) / 60,
-                self._failures,
+                (now - self._opening.offline_since) / 60,
+                self._opening.count,
             )
 
     def _note_online(self) -> None:
-        if self._offline_since is not None:
+        if self._opening.offline_since is not None:
             _log.info(
                 "a TV voltou depois de %.0f s offline (%d tentativas)",
-                self._clock.monotonic() - self._offline_since,
-                self._failures,
+                self._clock.monotonic() - self._opening.offline_since,
+                self._opening.count,
             )
         self._reset_backoff()
 
     def _reset_backoff(self) -> None:
-        self._offline_since = None
-        self._failures = 0
-        self._next_attempt_at = 0.0
-        self._last_summary = None
+        self._opening.offline_since = None
+        self._opening.count = 0
+        self._opening.next_attempt_at = 0.0
+        self._opening.last_summary = None
 
     async def _open_channels(self) -> None:
         self._connection_generation += 1

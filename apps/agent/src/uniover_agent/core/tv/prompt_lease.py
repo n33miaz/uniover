@@ -10,6 +10,7 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final, TypeVar
 
@@ -46,6 +47,20 @@ class PermissionScreenRequired(Exception):  # noqa: N818
     """Nenhum celular está na tela de espera (ou a concessão acabou no meio do pedido)."""
 
 
+@dataclass(slots=True)
+class QuestionMemory:
+    """O aviso na tela de uma TV: quem espera a resposta e como o último pedido acabou."""
+
+    deadlines: dict[str, float] = field(default_factory=dict)
+    # Quando cada tela abriu, só para o registro dizer quanto tempo ela ficou.
+    opened: dict[str, float] = field(default_factory=dict)
+    # Ids já encerrados: uma renovação que chega depois do fim não reabre a tela.
+    closed: deque[str] = field(default_factory=lambda: deque(maxlen=CLOSED_IDS_KEPT))
+    # O código já foi enviado à TV: o fim da concessão não corta mais o pareamento.
+    submitted: bool = False
+    failure: tuple[str, str] | None = None
+
+
 class PromptLeases:
     """As concessões vivas, por id, com o prazo no relógio monotônico injetado."""
 
@@ -58,46 +73,42 @@ class PromptLeases:
         self._monotonic = monotonic
         self._max = max_seconds
         self._sleep = sleep
-        self._deadlines: dict[str, float] = {}
-        # Quando cada tela abriu, só para o registro dizer quanto tempo ela ficou.
-        self._opened: dict[str, float] = {}
-        # Ids já encerrados: uma renovação que chega depois do fim não reabre a tela.
-        self._closed: deque[str] = deque(maxlen=CLOSED_IDS_KEPT)
+        self.memory = QuestionMemory()  # a montagem põe aqui a da TV (`TvMemory.question`)
         self._on_end: list[Callable[[], None]] = []
         self._wake = asyncio.Event()
 
     @property
     def active(self) -> bool:
         self.expire()
-        return bool(self._deadlines)
+        return bool(self.memory.deadlines)
 
     def grant(self, lease_id: str, seconds: float) -> None:
         """`seconds` 0 encerra a concessão; acima do teto vale o teto."""
         if seconds <= 0:
-            self._closed.append(lease_id)
-            if self._deadlines.pop(lease_id, None) is not None:
+            self.memory.closed.append(lease_id)
+            if self.memory.deadlines.pop(lease_id, None) is not None:
                 self._log_end(lease_id, "fechada")
                 self._ended_if_none()
             return
-        if lease_id in self._closed:
+        if lease_id in self.memory.closed:
             return
-        if lease_id not in self._deadlines:
-            self._opened[lease_id] = self._monotonic()
+        if lease_id not in self.memory.deadlines:
+            self.memory.opened[lease_id] = self._monotonic()
             _log.info("pedido de permissão da TV: tela de espera aberta no celular")
-        self._deadlines[lease_id] = self._monotonic() + min(seconds, self._max)
+        self.memory.deadlines[lease_id] = self._monotonic() + min(seconds, self._max)
         self._wake.set()
 
     def expire(self) -> None:
         now = self._monotonic()
-        gone = [key for key, deadline in self._deadlines.items() if deadline <= now]
+        gone = [key for key, deadline in self.memory.deadlines.items() if deadline <= now]
         for key in gone:
-            del self._deadlines[key]
+            del self.memory.deadlines[key]
             self._log_end(key, "venceu sem renovação")
         if gone:
             self._ended_if_none()
 
     def _log_end(self, lease_id: str, how: str) -> None:
-        seconds = self._monotonic() - self._opened.pop(lease_id, self._monotonic())
+        seconds = self._monotonic() - self.memory.opened.pop(lease_id, self._monotonic())
         _log.info("pedido de permissão da TV: tela de espera %s depois de %.0f s", how, seconds)
 
     def on_end(self, callback: Callable[[], None]) -> Callable[[], None]:
@@ -112,7 +123,7 @@ class PromptLeases:
         return remove
 
     def _ended_if_none(self) -> None:
-        if self._deadlines:
+        if self.memory.deadlines:
             return
         for callback in list(self._on_end):
             try:
@@ -125,8 +136,8 @@ class PromptLeases:
         while True:
             await self._wake.wait()
             self._wake.clear()
-            while self._deadlines:
-                nearest = min(self._deadlines.values()) - self._monotonic()
+            while self.memory.deadlines:
+                nearest = min(self.memory.deadlines.values()) - self._monotonic()
                 await self._sleep(max(0.0, min(nearest, EXPIRY_SLICE_SECONDS)))
                 self.expire()
 

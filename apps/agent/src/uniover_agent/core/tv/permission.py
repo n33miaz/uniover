@@ -14,6 +14,7 @@ O gerenciador de sessão continua o único dono do canal da TV: o pedido roda co
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Final, Protocol
 
 from uniover_agent.core.domain import Command, CommandResult, ResultStatus
@@ -29,6 +30,18 @@ PERMISSION_CAPABILITY: Final = "tv.permission.v1"
 PERMISSION_IN_PROGRESS: Final = "permission_in_progress"
 TV_UNREACHABLE_CODE: Final = "tv_unreachable"
 SEND_TIMEOUT_SECONDS: Final = 5.0
+
+
+@dataclass(slots=True)
+class SamsungAccess:
+    """O acesso a uma TV Samsung: o token dela e se ela espera o aceite de alguém."""
+
+    token: str | None = field(default=None, repr=False)
+    # O token já está gravado como desta TV.
+    mine: bool = False
+    needed: bool = False
+    # Por que ela espera (`PermissionReason` do driver).
+    reason: str = "saved"
 
 
 class PermissionDriver(Protocol):

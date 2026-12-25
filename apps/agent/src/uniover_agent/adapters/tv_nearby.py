@@ -15,7 +15,13 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from uniover_agent.adapters.known_tvs import TV_FIELDS, current_tv, remember_tvs
+from uniover_agent.adapters.known_tvs import (
+    DEFAULT_TV_NAME,
+    TV_FIELDS,
+    current_tv,
+    name_of,
+    remember_tvs,
+)
 from uniover_agent.adapters.local_config import ConfigValue, update_config
 from uniover_agent.adapters.tv_discovery import (
     DiscoveredTv,
@@ -175,19 +181,28 @@ async def _search(
     return found
 
 
-def point_at(config: Path, chosen: DiscoveredTv, **extra: ConfigValue) -> None:
-    """Writes `chosen` as this PC's TV in `agent.toml`; the previous one stays in `tvs.json`."""
+def point_at(config: Path, chosen: DiscoveredTv, new_name: str | None = None) -> None:
+    """Writes `chosen` as this PC's TV in `agent.toml`; the previous one stays in `tvs.json`.
+
+    A TV this PC drove before comes back under the name it had, where its pairing and permission
+    are; any other gets `new_name` (without one, the name in the file stays).
+    """
+    previous = current_tv(config)
     slot: dict[str, ConfigValue] = {
         "tv_kind": chosen.kind,
         "tv_host": chosen.host,
         "tv_id_hint": chosen.id_hint,
         "tv_mac": chosen.mac,
-        **extra,
     }
+    record = {key: value for key, value in slot.items() if isinstance(value, str)}
+    record["tv_name"] = (
+        name_of(config, record) or new_name or previous.get("tv_name", DEFAULT_TV_NAME)
+    )
+    if record["tv_name"] != previous.get("tv_name", DEFAULT_TV_NAME):
+        slot["tv_name"] = record["tv_name"]
     # The previous TV keeps its record: pointing this PC back at it needs no new search or accept.
     try:
-        record = {key: value for key, value in slot.items() if isinstance(value, str)}
-        remember_tvs(config, current_tv(config), record)
+        remember_tvs(config, previous, record)
     except OSError as exc:
         _log.warning("não consegui gravar a lista de TVs (%s)", type(exc).__name__)
     update_config(config, slot)
@@ -196,7 +211,7 @@ def point_at(config: Path, chosen: DiscoveredTv, **extra: ConfigValue) -> None:
 def _saved_slot(config: Path) -> dict[str, ConfigValue]:
     """What `point_at` replaces, as it is in the file now (`None`: the key is absent)."""
     values = tomllib.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
-    return {key: values.get(key) for key in (*TV_FIELDS, "tv_name")}
+    return {key: values.get(key) for key in TV_FIELDS}
 
 
 def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the shared pieces
@@ -211,7 +226,7 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
 ) -> TvSelector:
     """`tv.select.v1`: searches again, points this PC at the TV with that opaque id and restarts.
 
-    Each TV gets its own `tv_name`, so its pairing folder and Samsung token never overwrite those
+    Each TV keeps its own `tv_name`, so its pairing folder and Samsung token never overwrite those
     of the TV driven before. Selections run one at a time, in the order they arrived.
     """
     sweep = search or SharedSearch()
@@ -247,7 +262,7 @@ def build_selector(  # noqa: PLR0913 - the TV driven now, where to write and the
             _log.info("troca de TV pedida pelo app: a TV não está numa rede deste PC")
             return "not_found"
         previous = _saved_slot(config)
-        point_at(config, chosen, tv_name=f"tv-{tv_id}")
+        point_at(config, chosen, f"tv-{tv_id}")
         try:
             restart()
         except Exception:
