@@ -13,6 +13,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { SessionState } from '../../core/session/session-state';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { ConnectSheet } from './connect-sheet';
 import { AgentLogSheet } from './agent-log-sheet';
@@ -61,6 +62,7 @@ const outdatedText = () =>
   selector: 'app-devices-page',
   host: { 'data-screen-ready': 'settings-data' },
   imports: [
+    AdminMark,
     PairSheet,
     ConnectSheet,
     AgentLogSheet,

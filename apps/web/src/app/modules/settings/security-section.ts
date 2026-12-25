@@ -154,7 +154,7 @@ export class SecuritySection {
       this.say($localize`:@@settings.passkeys.renamed:Nome atualizado.`, false);
     } catch {
       this.say(
-        $localize`:@@settings.passkeys.rename-failed:Não foi possível renomear agora.`,
+        $localize`:@@settings.passkeys.rename-failed:Não foi possível renomear agora. Confira a internet e tente de novo.`,
         true,
       );
     } finally {
@@ -205,7 +205,7 @@ export class SecuritySection {
     }
     const problem = problemOf(error);
     if (problem?.kind === 'invalid-password') {
-      return $localize`:@@settings.passkeys.invalid-password:Senha incorreta.`;
+      return $localize`:@@settings.passkeys.invalid-password:Senha incorreta. Digite de novo.`;
     }
     if (problem?.kind === 'login-locked') {
       return $localize`:@@settings.passkeys.locked:Conta bloqueada por um tempo, por causa de tentativas erradas.`;
@@ -216,7 +216,7 @@ export class SecuritySection {
     if (problem?.isNetwork) {
       return $localize`:@@settings.passkeys.network:Sem conexão. Tente de novo.`;
     }
-    return $localize`:@@settings.passkeys.add-failed:Não foi possível cadastrar a passkey.`;
+    return $localize`:@@settings.passkeys.add-failed:Não foi possível cadastrar a passkey. Tente de novo.`;
   }
 
   private removeError(error: unknown): string {
@@ -225,11 +225,11 @@ export class SecuritySection {
       return $localize`:@@settings.passkeys.last:Esta é a última passkey. Cadastre outra antes de remover.`;
     }
     if (problem?.status === 403) {
-      return $localize`:@@settings.passkeys.remove-unconfirmed:A remoção não foi confirmada com a passkey.`;
+      return $localize`:@@settings.passkeys.remove-unconfirmed:A remoção não foi confirmada com a passkey. Nada foi removido.`;
     }
     if (problem?.isNetwork) {
       return $localize`:@@settings.passkeys.network:Sem conexão. Tente de novo.`;
     }
-    return $localize`:@@settings.passkeys.remove-failed:Não foi possível remover a passkey.`;
+    return $localize`:@@settings.passkeys.remove-failed:Não foi possível remover a passkey. Tente de novo.`;
   }
 }

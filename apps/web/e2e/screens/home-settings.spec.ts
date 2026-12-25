@@ -478,11 +478,11 @@ test.describe('Configurações', () => {
     }
   });
 
-  test('o seletor de tema da lista troca na hora, vale também na Aparência e não deixa subtítulos nas linhas', async ({
+  test('o seletor de tema da lista troca na hora, vale também na Aparência e cada linha diz o que há dentro', async ({
     page,
   }) => {
     await openSettings(page, 'light');
-    await expect(page.locator('a.ui-row .ui-row-sub')).toHaveCount(0);
+    await expect(page.locator('a.ui-row:not(:has(.ui-row-sub))')).toHaveCount(0);
     const group = page.getByRole('group', { name: 'Tema' });
     await expect(group.getByRole('radio')).toHaveCount(3);
     await group.getByRole('radio', { name: 'Escuro' }).check();

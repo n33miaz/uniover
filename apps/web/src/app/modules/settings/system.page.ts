@@ -10,6 +10,7 @@ import {
 import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
+import { revealFragment } from './reveal-fragment';
 import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { ModuleRegistry } from '../../core/modules/module-registry';
@@ -80,6 +81,7 @@ export class SystemPage {
   });
 
   constructor() {
+    revealFragment();
     registerUnsavedWork(() => this.configDirty());
     effect(() => {
       if (
@@ -134,8 +136,8 @@ export class SystemPage {
 
   protected source(key: SystemSettingKey): string {
     return this.setting(key)?.source === 'app'
-      ? $localize`:@@settings.system.config.source-app:do app`
-      : $localize`:@@settings.system.config.source-server:do serviço`;
+      ? $localize`:@@settings.system.config.source-app:escolhido no app`
+      : $localize`:@@settings.system.config.source-server:padrão do serviço`;
   }
 
   protected async save(key: SystemSettingKey, value: SystemSettingData): Promise<void> {
@@ -232,7 +234,7 @@ export class SystemPage {
         applied > 0
           ? $localize`:@@settings.system.config.partial:Uma parte foi salva e outra não. Os valores da tela seguem como você os deixou: confira e salve de novo.`
           : problem && isStepUpRequired(problem)
-            ? $localize`:@@settings.system.config.unconfirmed:A mudança não foi confirmada com a passkey.`
+            ? $localize`:@@settings.system.config.unconfirmed:A mudança não foi confirmada com a passkey. Nada foi alterado.`
             : problem?.status === 400
               ? $localize`:@@settings.system.config.invalid:Confira o valor e tente de novo.`
               : this.saveError(),
@@ -244,7 +246,7 @@ export class SystemPage {
   }
 
   private saveError(): string {
-    return $localize`:@@settings.system.config.save-error:Não foi possível salvar agora.`;
+    return $localize`:@@settings.system.config.save-error:Não foi possível salvar agora. Confira a internet e tente de novo.`;
   }
 
   protected async resetCleanupDefaults(): Promise<void> {
@@ -268,7 +270,7 @@ export class SystemPage {
       this.saved.set(true);
     } catch {
       this.error.set(
-        $localize`:@@settings.system.config.reset-error:Não foi possível voltar à configuração padrão agora.`,
+        $localize`:@@settings.system.config.reset-error:Não foi possível voltar ao padrão agora. Confira a internet e tente de novo.`,
       );
     } finally {
       this.busy.set(null);

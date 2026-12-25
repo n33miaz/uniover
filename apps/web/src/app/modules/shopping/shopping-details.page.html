@@ -81,16 +81,20 @@
         <p class="ui-notice warn" role="alert">{{ text }}</p>
       }
       @if (admin()) {
-        <a class="ui-btn block" routerLink="/ajustes/pessoas" i18n="@@shopping.invite.people-link"
-          >Contas e Acessos</a
-        >
+        <a class="ui-btn block" routerLink="/ajustes/pessoas"
+          ><ng-container i18n="@@shopping.invite.people-link">Contas e Acessos</ng-container
+          ><app-admin-mark
+        /></a>
       }
     </section>
   }
 
   @if (admin()) {
     <section class="block">
-      <h2 class="ui-section-label" i18n="@@shopping.import.title">Trazer do Economize</h2>
+      <h2 class="ui-section-label">
+        <ng-container i18n="@@shopping.import.title">Trazer do Economize</ng-container
+        >&ngsp;<app-admin-mark />
+      </h2>
       <div class="row">
         @if (!economizeOff()) {
           <button

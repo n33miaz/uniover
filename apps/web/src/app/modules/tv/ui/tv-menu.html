@@ -138,7 +138,9 @@
 
 @if (canBind()) {
   <section class="for-all" aria-labelledby="tv-menu-for-all">
-    <h3 id="tv-menu-for-all" class="ui-section-label" i18n="@@tv.menu.for-all">Para todos</h3>
+    <h3 id="tv-menu-for-all" class="ui-section-label">
+      <ng-container i18n="@@tv.menu.for-all">Para todos</ng-container>&ngsp;<app-admin-mark />
+    </h3>
     <div class="ui-group">
       @if (canOpenLivre()) {
         <a class="ui-row" routerLink="/tv/livre">

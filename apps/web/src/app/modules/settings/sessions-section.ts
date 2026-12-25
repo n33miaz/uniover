@@ -33,7 +33,9 @@ export class SessionsSection {
   protected readonly busy = signal(false);
   protected readonly confirmingId = signal<string | null>(null);
   protected readonly confirmingOthers = signal(false);
-  protected readonly note = signal<string | null>(null);
+  protected readonly note = signal<{ readonly text: string; readonly failed: boolean } | null>(
+    null,
+  );
   protected readonly hasOthers = computed(() =>
     (this.sessions() ?? []).some((item) => !item.isCurrent),
   );
@@ -121,11 +123,12 @@ export class SessionsSection {
       await this.auth.authorized((token) => this.api.revokeSession(token, item.id, this.guestId()));
       this.confirmingId.set(null);
       await this.load(this.guestId());
-      this.note.set($localize`:@@settings.sessions.revoked:Acesso encerrado.`);
+      this.note.set({
+        text: $localize`:@@settings.sessions.revoked:Acesso encerrado.`,
+        failed: false,
+      });
     } catch {
-      this.note.set(
-        $localize`:@@settings.sessions.revoke-failed:Não foi possível encerrar o acesso agora.`,
-      );
+      this.sayFailed();
     } finally {
       this.busy.set(false);
     }
@@ -138,14 +141,22 @@ export class SessionsSection {
       await this.auth.authorized((token) => this.api.revokeOtherSessions(token));
       this.confirmingOthers.set(false);
       await this.load(null);
-      this.note.set($localize`:@@settings.sessions.others-revoked:Outros acessos encerrados.`);
+      this.note.set({
+        text: $localize`:@@settings.sessions.others-revoked:Outros acessos encerrados.`,
+        failed: false,
+      });
     } catch {
-      this.note.set(
-        $localize`:@@settings.sessions.revoke-failed:Não foi possível encerrar o acesso agora.`,
-      );
+      this.sayFailed();
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private sayFailed(): void {
+    this.note.set({
+      text: $localize`:@@settings.sessions.revoke-failed:Não foi possível encerrar o acesso agora. Confira a internet e tente de novo.`,
+      failed: true,
+    });
   }
 
   protected async retry(): Promise<void> {

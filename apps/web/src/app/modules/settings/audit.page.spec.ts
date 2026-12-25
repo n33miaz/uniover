@@ -290,7 +290,7 @@ describe('AuditPage', () => {
     it('says the retention and the privacy sentence, calmly', async () => {
       signIn();
       const { text } = await render();
-      expect(text()).toContain('Cada ação guarda data, IP e aparelho.');
+      expect(text()).toContain('Cada ação guarda data, aparelho e endereço na internet.');
       expect(text()).toContain('Guardamos por 180 dias (TV: 30 dias; TV removida: sem prazo)');
     });
 

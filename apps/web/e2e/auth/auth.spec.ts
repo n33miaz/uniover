@@ -378,14 +378,14 @@ test.describe('ajustes', () => {
     await expect(rows.locator('.ui-row-title')).toHaveText([
       'Perfil',
       'Segurança',
+      'Dispositivos',
+      'Instalar o uniover',
       'Pessoas e Permissões',
       'TVs por Pessoa',
-      'Dispositivos',
-      'Sistema',
-      'Atividades',
-      'Instalar o uniover',
       'Tours',
       'Sobre',
+      'Sistema',
+      'Atividades',
     ]);
     await expect(rows).toHaveCount(10);
     for (const [name, href] of [

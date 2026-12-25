@@ -287,6 +287,7 @@ describe('SystemCapacitySection', () => {
     expect(root.querySelector('[role="alert"]')?.textContent).toContain(
       'Não foi possível carregar a capacidade.',
     );
+    expect(root.querySelector('.ui-notice.bad button')?.textContent?.trim()).toBe('Tentar de Novo');
     expect(root.querySelector('.meter')).toBeNull();
   });
 

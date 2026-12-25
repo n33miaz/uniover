@@ -1,10 +1,11 @@
-import { Component } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Component, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { networkProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
+import { PcAvailability } from '../../core/modules/pc-availability';
 import { INSTALL_ENV } from '../../core/pwa/install-hint.service';
 import { THEME_PREFERENCE_KEY } from '../../core/session/appearance.service';
 import { SettingsPage } from './settings.page';
@@ -40,7 +41,15 @@ describe('SettingsPage (a list of screens)', () => {
     info: vi.fn(),
   };
 
+  /** What another screen already read of the PCs; the list itself never asks. */
+  const pcs = signal<{ pcs: { name: string; online: boolean; current: boolean }[] } | null>(null);
+  const pcAvailability = {
+    provide: PcAvailability,
+    useValue: { status: pcs, available: signal(false), refresh: vi.fn() },
+  };
+
   beforeEach(() => {
+    pcs.set(null);
     localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
     for (const fn of Object.values(api)) fn.mockReset();
@@ -50,6 +59,7 @@ describe('SettingsPage (a list of screens)', () => {
       providers: [
         provideRouter([{ path: 'entrar', children: [] }]),
         { provide: AuthApi, useValue: api },
+        pcAvailability,
       ],
     });
   });
@@ -71,75 +81,87 @@ describe('SettingsPage (a list of screens)', () => {
       href: a.getAttribute('href'),
     }));
 
+  const name = (row: Element) => row.querySelector('.ui-row-title')?.textContent?.trim();
+  const marked = (el: HTMLElement) =>
+    Array.from(el.querySelectorAll('a.ui-row'))
+      .filter((row) => row.querySelector('app-admin-mark')?.textContent?.includes('Admin'))
+      .map(name);
+  async function type(fixture: ComponentFixture<SettingsPage>, text: string) {
+    const field = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    )!;
+    field.value = text;
+    field.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
   describe('the install entry', () => {
     const PHONE = 'Mozilla/5.0 (Linux; Android 14) Chrome/126.0.0.0 Mobile Safari/537.36';
 
     it.each([
       ['a browser', PHONE],
       ['the Android app', `${PHONE} UniOverApp/0.89.3`],
-    ])('opens the install page from the Aplicativo block, in %s', async (_, userAgent) => {
+    ])('opens the install page from the devices group, in %s', async (_, userAgent) => {
       TestBed.overrideProvider(INSTALL_ENV, { useValue: { userAgent } });
       const { el } = await render();
-      const block = el.querySelector('section[aria-labelledby="app-title"]')!;
-      const row = block.querySelector('a.ui-row')!;
-      expect(row.getAttribute('href')).toBe('/instalar');
-      expect(row.querySelector('.ui-row-title')?.textContent).toBe('Instalar o uniover');
+      const row = el.querySelector('section[aria-labelledby="devices-title"] a[href="/instalar"]')!;
+      expect(name(row)).toBe('Instalar o uniover');
       // One entry, not two that look the same.
       expect(el.querySelector('app-install-hint-row')).toBeNull();
     });
   });
 
   describe('for the administrator', () => {
-    it('lists the screens in groups: personal, administration and the app', async () => {
+    it('groups the screens by what the person wants to do', async () => {
       const { el } = await render();
-      expect(headings(el)).toEqual(['Você', 'Administração', 'Aplicativo']);
+      expect(headings(el)).toEqual([
+        'Você',
+        'Seus Aparelhos',
+        'Aparência',
+        'Pessoas e Acesso',
+        'Aplicativo',
+      ]);
     });
 
-    it('has a row for each screen, with only its title and where it goes', async () => {
+    it('has one row for each screen, the ones of the administrator at the end of the group', async () => {
       const { el } = await render();
       expect(rows(el)).toEqual([
         { title: 'Perfil', href: '/ajustes/perfil' },
-        {
-          title: 'Segurança',
-          href: '/ajustes/seguranca',
-        },
-        {
-          title: 'Pessoas e Permissões',
-          href: '/ajustes/pessoas',
-        },
-        {
-          title: 'TVs por Pessoa',
-          href: '/ajustes/tvs-por-pessoa',
-        },
-        {
-          title: 'Dispositivos',
-          href: '/ajustes/dispositivos',
-        },
-        {
-          title: 'Sistema',
-          href: '/ajustes/sistema',
-        },
-        { title: 'Atividades', href: '/ajustes/auditoria' },
+        { title: 'Segurança', href: '/ajustes/seguranca' },
+        { title: 'Dispositivos', href: '/ajustes/dispositivos' },
         { title: 'Instalar o uniover', href: '/instalar' },
+        { title: 'Pessoas e Permissões', href: '/ajustes/pessoas' },
+        { title: 'TVs por Pessoa', href: '/ajustes/tvs-por-pessoa' },
         { title: 'Tours', href: '/ajustes/tours' },
         { title: 'Sobre', href: '/ajustes/sobre' },
+        { title: 'Sistema', href: '/ajustes/sistema' },
+        { title: 'Atividades', href: '/ajustes/auditoria' },
       ]);
+    });
+
+    it('marks exactly the rows that only the administrator sees', async () => {
+      const { el } = await render();
+      expect(marked(el)).toEqual([
+        'Pessoas e Permissões',
+        'TVs por Pessoa',
+        'Sistema',
+        'Atividades',
+      ]);
+    });
+
+    it('says in one line what is inside each screen', async () => {
+      const { el } = await render();
+      const lines = Array.from(el.querySelectorAll('a.ui-row'), (row) =>
+        Array.from(row.querySelectorAll('.ui-row-sub'), (line) => line.textContent?.trim()),
+      );
+      expect(lines.every((line) => line.length === 1 && !!line[0])).toBe(true);
     });
 
     it('keeps the device row with a link name that starts with its title (what the other screens look for)', async () => {
       const { el } = await render();
       const link = el.querySelector<HTMLAnchorElement>('a[href="/ajustes/dispositivos"]');
       expect(link?.textContent?.trim().startsWith('Dispositivos')).toBe(true);
-    });
-
-    it('opens the real Auditoria screen: a link in the administration group, no longer a "coming soon" card', async () => {
-      const { el } = await render();
-      const link = el.querySelector<HTMLAnchorElement>('a[href="/ajustes/auditoria"]')!;
-      expect(link.closest('section')?.querySelector('h2')?.textContent?.trim()).toBe(
-        'Administração',
-      );
-      expect(link.textContent?.trim().startsWith('Atividades')).toBe(true);
-      expect(el.textContent).not.toContain('Em breve');
     });
 
     it('has a decorative icon and a chevron on each row, hidden from the screen reader', async () => {
@@ -152,12 +174,22 @@ describe('SettingsPage (a list of screens)', () => {
       }
     });
 
-    it('shows only the title in each row: no subtitle', async () => {
+    it.each([
+      [[true, true, false], '2 PCs conectados'],
+      [[true], '1 PC conectado'],
+      [[false], 'Nenhum PC conectado agora'],
+    ])('says how many PCs are connected when the app already knows: %j', async (online, text) => {
+      pcs.set({ pcs: online.map((on, i) => ({ name: `PC ${i}`, online: on, current: false })) });
       const { el } = await render();
-      expect(el.querySelectorAll('.ui-row-sub')).toHaveLength(0);
+      expect(el.querySelector('a[href="/ajustes/dispositivos"] .state')?.textContent).toBe(text);
     });
 
-    it('offers the theme selector on top and shows the saved choice', async () => {
+    it('says nothing about the PCs while the app does not know', async () => {
+      const { el } = await render();
+      expect(el.querySelector('.state')).toBeNull();
+    });
+
+    it('offers the theme selector and shows the saved choice', async () => {
       localStorage.setItem(THEME_PREFERENCE_KEY, 'dark');
       const { el } = await render();
       const options = Array.from(
@@ -182,6 +214,7 @@ describe('SettingsPage (a list of screens)', () => {
             { path: 'entrar', component: Blank },
           ]),
           { provide: AuthApi, useValue: api },
+          pcAvailability,
         ],
       });
       await TestBed.inject(AuthService).init();
@@ -192,12 +225,59 @@ describe('SettingsPage (a list of screens)', () => {
     });
   });
 
+  describe('the search', () => {
+    it('shows only what was found, with the mark and where it is, and says how many', async () => {
+      const { fixture, el } = await render();
+      await type(fixture, 'senha');
+      expect(headings(el)).toEqual([]);
+      const first = el.querySelector<HTMLAnchorElement>('.results a')!;
+      expect(name(first)).toBe('Senha');
+      expect(first.getAttribute('href')).toBe('/ajustes/seguranca#password-title');
+      expect(first.querySelector('.ui-row-sub')?.textContent).toBe('Segurança');
+      expect(el.querySelector('[role="status"]')?.textContent).toMatch(/^\d+ resultados?$/);
+
+      await type(fixture, 'auditoria');
+      expect(marked(el)).toEqual(['Atividades']);
+    });
+
+    it('brings the list back when the field is emptied', async () => {
+      const { fixture, el } = await render();
+      await type(fixture, 'senha');
+      await type(fixture, '');
+      expect(headings(el)[0]).toBe('Você');
+      expect(el.querySelector('.results')).toBeNull();
+    });
+
+    it('says what to do when nothing was found', async () => {
+      const { fixture, el } = await render();
+      await type(fixture, 'xyzzy');
+      expect(el.querySelector('.empty')?.textContent).toContain('Tente outra palavra');
+    });
+
+    it('opens the first result with Enter', async () => {
+      const { fixture, el } = await render();
+      const go = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      await type(fixture, 'senha');
+      el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(go).toHaveBeenCalledWith(['/ajustes/seguranca'], { fragment: 'password-title' });
+    });
+
+    it('does not let a guest find a screen of the administrator', async () => {
+      api.me.mockResolvedValue(GUEST);
+      const { fixture, el } = await render();
+      for (const word of ['sistema', 'auditoria', 'convidar', 'siri']) {
+        await type(fixture, word);
+        expect(rows(el), word).toEqual([]);
+      }
+    });
+  });
+
   describe('for a guest', () => {
     beforeEach(() => api.me.mockResolvedValue(GUEST));
 
     it('shows the personal area (with the connector download when the TV is allowed) and the app group', async () => {
       const { el } = await render();
-      expect(headings(el)).toEqual(['Você', 'Aplicativo']);
+      expect(headings(el)).toEqual(['Você', 'Seus Aparelhos', 'Aparência', 'Aplicativo']);
       expect(rows(el)).toEqual([
         { title: 'Perfil', href: '/ajustes/perfil' },
         {
@@ -225,7 +305,7 @@ describe('SettingsPage (a list of screens)', () => {
         'Tours',
         'Sobre',
       ]);
-      expect(headings(el)).toEqual(['Você', 'Aplicativo']);
+      expect(headings(el)).toEqual(['Você', 'Seus Aparelhos', 'Aparência', 'Aplicativo']);
       expect(el.querySelector('a[href="/tv"]')).toBeNull();
     });
 
@@ -249,6 +329,8 @@ describe('SettingsPage (a list of screens)', () => {
 
     it('does not even mention the administrator screens', async () => {
       const { el } = await render();
+      expect(el.querySelector('.ui-row app-admin-mark')).toBeNull();
+      expect(el.textContent).not.toContain('Admin');
       for (const name of [
         'Pessoas e Permissões',
         'Auditoria',
@@ -282,5 +364,6 @@ describe('SettingsPage (a list of screens)', () => {
     expect(api.guests).not.toHaveBeenCalled();
     expect(api.guestInvites).not.toHaveBeenCalled();
     expect(api.info).not.toHaveBeenCalled();
+    expect(pcAvailability.useValue.refresh).not.toHaveBeenCalled();
   });
 });

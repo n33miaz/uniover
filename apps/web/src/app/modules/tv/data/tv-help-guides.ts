@@ -14,6 +14,8 @@ export const TV_SETUP_ROUTE = '/tv/configurar';
 export interface TvHelpGuide {
   readonly route: string;
   readonly label: string;
+  /** Só o administrador recebe este guia. */
+  readonly admin?: true;
 }
 
 /**
@@ -41,6 +43,7 @@ export class TvHelpGuides {
       guides.push({
         route: TV_SETUP_ROUTE,
         label: $localize`:@@tv.help.setup-guide:Ajuda para Configurar`,
+        admin: true,
       });
     }
     return guides;

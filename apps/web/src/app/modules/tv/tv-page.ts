@@ -56,6 +56,7 @@ import {
   VolumeDirection,
 } from '../../shared/input/hardware-volume';
 import { ScreenWakeLock } from '../../shared/input/screen-wake-lock';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { PressFx } from '../../shared/ui/press-fx';
 import { StatusIndicator } from './ui/status-indicator';
 import { TvIcon } from '../../shared/ui/tv-icon';
@@ -93,6 +94,7 @@ const HANDOVER_CONTROLS =
 @Component({
   selector: 'app-tv-page',
   imports: [
+    AdminMark,
     RouterLink,
     AppHandoverTap,
     AppsModal,

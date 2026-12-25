@@ -74,10 +74,10 @@
         >
       </article>
       <article class="fact">
-        <span class="fact-label" i18n="@@settings.system.capacity.neon">Neon (Processamento)</span>
+        <span class="fact-label" i18n="@@settings.system.capacity.neon">Banco de Dados</span>
         <strong i18n="@@settings.system.capacity.not-measured">Não medido</strong>
         <span class="fact-detail" i18n="@@settings.system.capacity.neon-detail"
-          >Veja no painel do Neon</span
+          >Veja o uso no painel do Neon</span
         >
       </article>
     </div>
@@ -136,14 +136,15 @@
       }
     </section>
   } @else if (failed()) {
-    <p class="ui-notice bad ui-rise">
-      <app-settings-glyph name="alert" /><span
-        role="alert"
-        i18n="@@settings.system.capacity.failed"
+    <div class="failed ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" />
+      <span role="alert" i18n="@@settings.system.capacity.failed"
+        >Não foi possível carregar a capacidade.</span
       >
-        Não foi possível carregar a capacidade.
-      </span>
-    </p>
+      <button type="button" class="retry secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+        Tentar de Novo
+      </button>
+    </div>
   } @else {
     <app-loading-skeleton
       [kind]="'metrics'"

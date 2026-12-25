@@ -57,7 +57,7 @@ async function tvReady(page: Page) {
 test('Ajustes leads to the list of tours, and the arrow leads back', async ({ context, page }) => {
   await signedIn(context, page);
   await page.goto('/ajustes');
-  await row(page, 'Tours').click();
+  await page.getByRole('link', { name: /^Tours/ }).click();
   await expect(page).toHaveURL(/\/ajustes\/tours$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Tours' })).toBeFocused();
   await expect(rows(page)).toHaveText(['Controle da TV', 'Controle do PC', 'Treino']);

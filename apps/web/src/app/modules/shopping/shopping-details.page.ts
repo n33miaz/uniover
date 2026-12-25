@@ -9,6 +9,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { problemOf } from '../../core/auth/api-problem';
 import { QrCode } from '../../core/auth/qr/qr-code';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { SessionState } from '../../core/session/session-state';
 import { ShoppingEconomizeApi, type EconomizeImport } from './shopping-economize-api';
 import { ShoppingPeople } from './shopping-people';
@@ -33,7 +34,7 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024;
  */
 @Component({
   selector: 'app-shopping-details-page',
-  imports: [QrCode, RouterLink, ShoppingPeople],
+  imports: [AdminMark, QrCode, RouterLink, ShoppingPeople],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./shopping-screen.css', './shopping-details.page.css'],
   templateUrl: './shopping-details.page.html',

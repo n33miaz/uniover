@@ -1,33 +1,30 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Component, computed, inject, signal } from '@angular/core';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { canUseModule } from '../../core/auth/guest-home';
+import { PcAvailability } from '../../core/modules/pc-availability';
 import { SessionState } from '../../core/session/session-state';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { offeredTours } from './offered-tours';
-import { SettingsGlyph, SettingsGlyphName } from './settings-glyph';
-import { SETTINGS_TITLES } from './settings-titles';
-import { ThemeSegment } from './theme-segment';
+import { revealFragment } from './reveal-fragment';
+import { settingsGroups } from './settings-entries';
+import { SettingsGlyph } from './settings-glyph';
 import { SettingsPageSkeleton } from './settings-page-skeleton';
-
-/** Uma linha da lista de Configurações: leva a uma tela. Só o nome: a lista nunca chama a API nem repete o que a tela diz. */
-interface SettingsEntry {
-  readonly id: string;
-  readonly link: string;
-  readonly glyph: SettingsGlyphName;
-  readonly title: string;
-}
+import { SettingsPlace, searchSettings, settingsPlaces } from './settings-search';
+import { ThemeSegment } from './theme-segment';
 
 /**
- * Configurações: o seletor de tema (a única porta do tema) e a lista das telas, cada uma com ícone, nome e a seta; no bloco
- * Aplicativo, a página de instalar vem primeiro. Todos veem a área pessoal, essa página e
- * Sobre; o administrador vê também a administração da casa.
+ * Configurações: a busca, o tema e as telas em grupos pelo que a pessoa quer fazer. Cada linha diz o que há dentro e, quando
+ * o app já sabe, como está agora. As do administrador vêm no fim do grupo, com a marca.
  *
- * Só esconde o que o servidor também recusa, e nunca chama a API: nenhuma linha daqui faz pedido, então quem não é
- * administrador não gera nenhuma chamada a rota de administrador. Com o papel ainda desconhecido (sessão a confirmar, sem
- * lembrança do papel) a lista mostra só o que vale para todos: as linhas do administrador aparecem quando o papel chega.
+ * Só esconde o que o servidor também recusa, e nunca chama a API: o estado de uma linha é o que outra tela já leu, e a busca
+ * só procura no que esta conta abre. Com o papel ainda desconhecido (sessão a confirmar, sem lembrança do papel) a lista
+ * mostra só o que vale para todos: as linhas do administrador aparecem quando o papel chega.
  */
 @Component({
   selector: 'app-settings-page',
   imports: [
+    AdminMark,
     NgTemplateOutlet,
     RouterLink,
     RouterLinkActive,
@@ -40,112 +37,71 @@ interface SettingsEntry {
 })
 export class SettingsPage {
   private readonly session = inject(SessionState);
+  private readonly pc = inject(PcAvailability);
+  private readonly router = inject(Router);
+  private readonly tours = offeredTours();
 
-  protected readonly isAdmin = computed(() => this.session.role() === 'owner');
   /** Só enquanto a sessão ainda não respondeu: sem conexão (`pending`) a lista segue com o que vale para todos. */
   protected readonly loading = computed(
     () => this.session.status() === 'unknown' && this.session.role() === null,
   );
 
-  private readonly profileEntry: SettingsEntry = {
-    id: 'profile',
-    link: '/ajustes/perfil',
-    glyph: 'user',
-    title: SETTINGS_TITLES.profile,
-  };
-
-  /**
-   * A área pessoal: Perfil e Segurança para todos (cada conta cuida lá das próprias sessões e passkeys) e o conector
-   * do PC para todo convidado. Com o papel desconhecido a Segurança espera: não se sabe o que mostrar nela.
-   */
-  protected readonly personal = computed<readonly SettingsEntry[]>(() => {
-    const entries = [this.profileEntry];
+  protected readonly groups = computed(() => {
     const role = this.session.role();
-    if (role !== null) {
-      entries.push({
-        id: 'security',
-        link: '/ajustes/seguranca',
-        glyph: 'shield',
-        title: SETTINGS_TITLES.security,
-      });
-    }
-    // Todo convidado chega ao download do conector, ao pareamento e à lista dos próprios PCs por aqui.
-    if (role === 'guest') {
-      entries.push({
-        id: 'devices',
-        link: '/ajustes/dispositivos',
-        glyph: 'laptop',
-        title: $localize`:@@settings.devices.link:Dispositivos`,
-      });
-    }
-    return entries;
+    const permissions = this.session.knownPermissions();
+    return settingsGroups({
+      role,
+      canUse: (module) => canUseModule(role, permissions, module),
+      hasTours: this.tours().length > 0,
+    });
+  });
+  private readonly places = computed(() => settingsPlaces(this.groups()));
+
+  /** O estado de agora, pelo `id` da linha, só do que o app já leu nesta visita. */
+  protected readonly states = computed((): Readonly<Record<string, string>> => {
+    const pcs = this.pc.status()?.pcs;
+    if (!pcs) return {};
+    const online = pcs.filter((pc) => pc.online).length;
+    return {
+      devices:
+        online === 0
+          ? $localize`:@@settings.state.pcs-none:Nenhum PC conectado agora`
+          : online === 1
+            ? $localize`:@@settings.state.pcs-one:1 PC conectado`
+            : $localize`:@@settings.state.pcs:${online}:count: PCs conectados`,
+    };
   });
 
-  protected readonly administration = computed<readonly SettingsEntry[]>(() =>
-    this.isAdmin()
-      ? [
-          {
-            id: 'people',
-            link: '/ajustes/pessoas',
-            glyph: 'users',
-            title: SETTINGS_TITLES.people,
-          },
-          {
-            id: 'tv-people',
-            link: '/ajustes/tvs-por-pessoa',
-            glyph: 'tv',
-            title: SETTINGS_TITLES.tvPeople,
-          },
-          {
-            id: 'devices',
-            link: '/ajustes/dispositivos',
-            glyph: 'laptop',
-            title: $localize`:@@settings.devices.link:Dispositivos`,
-          },
-          {
-            id: 'system',
-            link: '/ajustes/sistema',
-            glyph: 'gear',
-            title: SETTINGS_TITLES.system,
-          },
-          {
-            id: 'audit',
-            link: '/ajustes/auditoria',
-            glyph: 'audit',
-            title: SETTINGS_TITLES.audit,
-          },
-        ]
-      : [],
-  );
+  protected readonly typed = signal('');
+  protected readonly searching = computed(() => this.typed().trim().length > 0);
+  protected readonly results = computed(() => searchSettings(this.places(), this.typed()));
+  protected readonly resultText = computed(() => {
+    const count = this.results().length;
+    if (!this.searching()) return '';
+    if (count === 0) return $localize`:@@settings.search.none-spoken:Nada encontrado`;
+    return count === 1
+      ? $localize`:@@settings.search.one:1 resultado`
+      : $localize`:@@settings.search.many:${count}:count: resultados`;
+  });
 
-  private readonly tours = offeredTours();
+  constructor() {
+    revealFragment();
+  }
 
-  /** Os Tours só entram com um tour que a conta possa ver; com o papel desconhecido, esperam como a Segurança. */
-  protected readonly application = computed<readonly SettingsEntry[]>(() =>
-    this.session.role() !== null && this.tours().length > 0
-      ? [this.installEntry, this.toursEntry, this.about]
-      : [this.installEntry, this.about],
-  );
+  /** Enter abre o primeiro resultado, como quem toca nele. */
+  protected openFirst(event: Event): void {
+    event.preventDefault();
+    const first = this.results().at(0);
+    if (first) void this.open(first);
+  }
 
-  /** Para todos e em todo aparelho: dentro do app Android a página diz se há uma versão mais nova. */
-  private readonly installEntry: SettingsEntry = {
-    id: 'install',
-    link: '/instalar',
-    glyph: 'download',
-    title: SETTINGS_TITLES.install,
-  };
+  private async open(place: SettingsPlace): Promise<void> {
+    this.clear();
+    await this.router.navigate([place.link], { fragment: place.fragment });
+  }
 
-  private readonly toursEntry: SettingsEntry = {
-    id: 'tours',
-    link: '/ajustes/tours',
-    glyph: 'compass',
-    title: SETTINGS_TITLES.tours,
-  };
-
-  private readonly about: SettingsEntry = {
-    id: 'about',
-    link: '/ajustes/sobre',
-    glyph: 'info',
-    title: SETTINGS_TITLES.about,
-  };
+  /** O tema fica nesta mesma lista: com a busca limpa, ela volta a aparecer por baixo do resultado escolhido. */
+  protected clear(): void {
+    this.typed.set('');
+  }
 }

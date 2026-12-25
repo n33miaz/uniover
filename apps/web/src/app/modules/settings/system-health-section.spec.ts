@@ -327,5 +327,6 @@ describe('SystemHealthSection', () => {
     fixture.detectChanges();
     const notice = (fixture.nativeElement as HTMLElement).querySelector('.ui-notice.bad');
     expect(notice?.textContent).toContain('Não foi possível carregar a saúde do sistema.');
+    expect(notice?.querySelector('button')?.textContent?.trim()).toBe('Tentar de Novo');
   });
 });

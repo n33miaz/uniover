@@ -15,7 +15,7 @@ describe('SettingsPageSkeleton', () => {
     fixture.componentRef.setInput('kind', 'list');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('.group')).toHaveLength(2);
-    expect(fixture.nativeElement.querySelectorAll('.segments [appSkeleton]')).toHaveLength(3);
+    expect(fixture.nativeElement.querySelector('.search')).not.toBeNull();
   });
 
   it('draws the identity, form, abilities and session areas for the profile', () => {

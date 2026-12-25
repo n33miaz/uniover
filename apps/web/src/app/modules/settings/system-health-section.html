@@ -55,7 +55,7 @@
           >
         } @else {
           <span class="metric-detail" i18n="@@settings.system.health.dead-detail"
-            >Entregas internas</span
+            >Tarefas do próprio app que não deram certo</span
           >
         }
       </article>
@@ -136,11 +136,15 @@
       }
     }
   } @else if (failed()) {
-    <p class="ui-notice bad ui-rise">
-      <app-settings-glyph name="alert" /><span role="alert" i18n="@@settings.system.health.failed">
-        Não foi possível carregar a saúde do sistema.
-      </span>
-    </p>
+    <div class="failed ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" />
+      <span role="alert" i18n="@@settings.system.health.failed"
+        >Não foi possível carregar a saúde do sistema.</span
+      >
+      <button type="button" class="retry secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+        Tentar de Novo
+      </button>
+    </div>
   } @else {
     <app-loading-skeleton
       [kind]="'metrics'"

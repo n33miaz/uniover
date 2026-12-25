@@ -6,69 +6,114 @@
     i18n-label="@@settings.loading"
   />
 } @else {
-  <!-- Uma linha que leva a uma tela: ladrilho, nome e a seta (sem subtítulo). A linha da tela aberta recebe aria-current. -->
-  <ng-template #row let-entry>
-    <a
-      class="ui-row"
-      [routerLink]="entry.link"
-      [routerLinkActive]="'active'"
-      [ariaCurrentWhenActive]="'page'"
-    >
-      <span class="ui-tile"><app-settings-glyph [name]="entry.glyph" /></span>
-      <span class="ui-row-text">
-        <span class="ui-row-title">{{ entry.title }}</span>
+  <!-- O nome com a marca do administrador e, embaixo, uma linha que diz o que há dentro (ou onde fica, na busca). -->
+  <ng-template #text let-title="title" let-sub="sub" let-admin="admin" let-state="state">
+    <span class="ui-row-text">
+      <span class="name">
+        <span class="ui-row-title">{{ title }}</span>
+        @if (admin) {
+          <app-admin-mark />
+        }
       </span>
-      <app-settings-glyph class="chev" name="chevron" />
-    </a>
+      <span class="ui-row-sub">{{ sub }}</span>
+      @if (state) {
+        <span class="state">{{ state }}</span>
+      }
+    </span>
+    <app-settings-glyph class="chev" name="chevron" />
   </ng-template>
 
   <div class="settings ui-stagger" [attr.data-screen-ready]="'settings'">
-    <app-theme-segment class="ui-rise" />
+    <form class="search ui-rise" role="search" (submit)="openFirst($event)">
+      <label class="ui-visually-hidden" for="settings-search" i18n="@@settings.search.label"
+        >Buscar nas Configurações</label
+      >
+      <app-settings-glyph name="search" />
+      <!-- O que se digita aqui não é trabalho a salvar (data-live-work="off"). -->
+      <input
+        id="settings-search"
+        class="ui-input"
+        type="search"
+        autocomplete="off"
+        placeholder="Buscar: senha, tema…"
+        i18n-placeholder="@@settings.search.placeholder"
+        [attr.data-live-work]="'off'"
+        [attr.enterkeyhint]="'search'"
+        [spellcheck]="false"
+        [value]="typed()"
+        (input)="typed.set($any($event.target).value)"
+      />
+      <p class="ui-visually-hidden" role="status">{{ resultText() }}</p>
+    </form>
 
-    <section class="section ui-rise" aria-labelledby="personal-title">
-      <h2 id="personal-title" class="ui-section-label" i18n="@@settings.list.personal">Você</h2>
-      <ul class="ui-group">
-        @for (entry of personal(); track entry.id) {
-          <li>
-            <ng-container
-              [ngTemplateOutlet]="row"
-              [ngTemplateOutletContext]="{ $implicit: entry }"
-            />
-          </li>
-        }
-      </ul>
-    </section>
-
-    @if (administration().length > 0) {
-      <section class="section ui-rise" aria-labelledby="admin-title">
-        <h2 id="admin-title" class="ui-section-label" i18n="@@settings.list.administration">
-          Administração
-        </h2>
-        <ul class="ui-group">
-          @for (entry of administration(); track entry.id) {
+    @if (searching()) {
+      @if (results().length > 0) {
+        <ul class="results ui-group">
+          @for (place of results(); track place.link + '#' + place.fragment) {
             <li>
-              <ng-container
-                [ngTemplateOutlet]="row"
-                [ngTemplateOutletContext]="{ $implicit: entry }"
-              />
+              <a
+                class="ui-row"
+                [routerLink]="place.link"
+                [fragment]="place.fragment"
+                (click)="clear()"
+              >
+                <ng-container
+                  [ngTemplateOutlet]="text"
+                  [ngTemplateOutletContext]="{
+                    title: place.title,
+                    sub: place.where,
+                    admin: place.admin,
+                  }"
+                />
+              </a>
             </li>
           }
         </ul>
-      </section>
+      } @else {
+        <p class="empty">
+          <app-settings-glyph name="search" />
+          <span i18n="@@settings.search.none"
+            >Nada com esse nome. Tente outra palavra, como “senha” ou “TV”.</span
+          >
+        </p>
+      }
+    } @else {
+      @for (group of groups(); track group.id) {
+        <section class="section ui-rise" [attr.aria-labelledby]="group.id + '-title'">
+          <h2 [id]="group.id + '-title'" class="ui-section-label">{{ group.title }}</h2>
+          @if (group.id === 'look') {
+            <div id="tema" class="theme">
+              <app-theme-segment />
+              <p class="hint" i18n="@@settings.theme.hint">Muda na hora, só neste aparelho.</p>
+            </div>
+          }
+          @if (group.entries.length > 0) {
+            <ul class="ui-group">
+              @for (entry of group.entries; track entry.id) {
+                <li>
+                  <a
+                    class="ui-row"
+                    [routerLink]="entry.link"
+                    [routerLinkActive]="'active'"
+                    [ariaCurrentWhenActive]="'page'"
+                  >
+                    <span class="ui-tile"><app-settings-glyph [name]="entry.glyph" /></span>
+                    <ng-container
+                      [ngTemplateOutlet]="text"
+                      [ngTemplateOutletContext]="{
+                        title: entry.title,
+                        sub: entry.about,
+                        admin: entry.admin,
+                        state: states()[entry.id],
+                      }"
+                    />
+                  </a>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+      }
     }
-
-    <section class="section ui-rise" aria-labelledby="app-title">
-      <h2 id="app-title" class="ui-section-label" i18n="@@settings.list.app">Aplicativo</h2>
-      <ul class="ui-group">
-        @for (entry of application(); track entry.id) {
-          <li>
-            <ng-container
-              [ngTemplateOutlet]="row"
-              [ngTemplateOutletContext]="{ $implicit: entry }"
-            />
-          </li>
-        }
-      </ul>
-    </section>
   </div>
 }
