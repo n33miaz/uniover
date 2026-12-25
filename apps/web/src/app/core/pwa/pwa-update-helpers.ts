@@ -1,7 +1,6 @@
 /**
- * Chave do `localStorage` que devolve, neste aparelho, a regra antiga do aviso: a faixa "Nova versão disponível" com o botão,
- * a troca automática só com uma janela e sem trocar na chegada. Serve para diagnóstico e para os testes do caminho do toque;
- * ninguém a liga pelo app.
+ * Chave do `localStorage` que liga, neste aparelho, a faixa "Nova versão disponível" com o botão; a versão nova passa a entrar só
+ * pelo toque. Serve para diagnóstico e para os testes do caminho do toque; ninguém a liga pelo app.
  */
 export const UPDATE_TAP_NOTICE_KEY = 'uniover.update.tap-notice';
 
@@ -47,9 +46,10 @@ export function removeKey(win: Window, key: string): void {
   }
 }
 
-export function guardActive(win: Window, key: string, windowMs: number): boolean {
+/** Quanto falta da guarda `key`, que dura `windowMs` (0: venceu ou nunca foi gravada). */
+export function guardLeftMs(win: Window, key: string, windowMs: number): number {
   const at = readStamp(win, key);
-  return at !== null && Date.now() - at < windowMs;
+  return at === null ? 0 : Math.max(0, at + windowMs - Date.now());
 }
 
 /** `target` tem fragmento e, fora dele, é o mesmo endereço de `current`. */
