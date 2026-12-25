@@ -15,6 +15,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -23,6 +24,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
@@ -254,6 +256,45 @@ public final class TvSessions implements AutoCloseable {
         }
     }
 
+    /** The search of a family, for one paired TV. It ends at the first address where the TV proves who it is. */
+    private final class Finding implements TvSearch, Runnable {
+
+        /** {@code null} when the TV has no other address, or the search ended without it. */
+        final CompletableFuture<InetAddress> address = new CompletableFuture<>();
+        private final TvFamily family;
+        private final PairedTv tv;
+        private final Set<InetAddress> asked = ConcurrentHashMap.newKeySet();
+
+        Finding(TvFamily family, PairedTv tv) {
+            this.family = family;
+            this.tv = tv;
+        }
+
+        @Override
+        public void run() {
+            try {
+                family.discover(this);
+            } catch (TvError | RuntimeException e) {
+                // A search that fails finds nothing.
+            }
+            address.complete(null);
+        }
+
+        @Override
+        public boolean stopped() {
+            return address.isDone();
+        }
+
+        @Override
+        public void found(String name, InetAddress candidate) {
+            if (stopped() || !rule.allows(candidate) || !asked.add(candidate) || !family.proves(tv, candidate)) {
+                return;
+            }
+            // Back where it was: opening it again now could make it ask again.
+            address.complete(candidate.getHostAddress().equals(tv.address()) ? null : candidate);
+        }
+    }
+
     public static String cleanName(String name) {
         if (name == null) {
             return null;
@@ -394,13 +435,13 @@ public final class TvSessions implements AutoCloseable {
      * some time to start, and one that is on the network and off gets its button pressed.
      */
     public CompletableFuture<TvStatus> wake(String id, boolean power) {
-        return submit(id, power, (lane, turn) -> {
+        return submit(id, power, lane -> {
             if (!power) {
                 lane.ensureOpen();
                 return lane.status();
             }
             if (!lane.isOpen() && sendWakePacket(id)) {
-                lane.awaitStart(turn);
+                lane.awaitStart();
             }
             lane.turnOn();
             return lane.status();
@@ -602,23 +643,22 @@ public final class TvSessions implements AutoCloseable {
         T run(Lane lane) throws TvError;
     }
 
-    private interface OnTurn<T> {
-        T run(Lane lane, int turn) throws TvError;
-    }
-
     private <T> CompletableFuture<T> submit(String id, OnLane<T> work) {
-        return submit(id, true, (lane, turn) -> work.run(lane));
+        return submit(id, true, work);
     }
 
-    /** {@code asked}: a command of the person, for which a {@link #wake} that waits for the same TV gives way. */
-    private <T> CompletableFuture<T> submit(String id, boolean asked, OnTurn<T> work) {
+    /** {@code asked}: a command of the person, for which whoever waits for the same TV gives way. */
+    private <T> CompletableFuture<T> submit(String id, boolean asked, OnLane<T> work) {
         try {
             if (!visible) {
                 throw new TvError(TvError.HIDDEN);
             }
             Lane lane = lane(id);
-            int turn = asked ? lane.endWait() : 0;
-            Task<T> task = new Task<>(() -> work.run(lane, turn));
+            int turn = asked ? lane.endWait() : lane.turn.get();
+            Task<T> task = new Task<>(() -> {
+                lane.mine = turn;
+                return work.run(lane);
+            });
             lane.execute(task);
             return task.answer;
         } catch (TvError e) {
@@ -783,8 +823,12 @@ public final class TvSessions implements AutoCloseable {
         private final SlidingLimit states = new SlidingLimit(limits.statesPerSecond, 1000, clock);
         /** A state above the limit waits for its turn: {@link #publishLater} sends the newest one. */
         private boolean late;
-        /** Goes up when a wake that waits for this TV must give up: another command, or the person left. */
+        /** Goes up when who waits for this TV must give up: another command, or the person left. */
         private final AtomicInteger turn = new AtomicInteger();
+        /** The {@link #turn} of the work that runs now. Only the thread of this TV uses it. */
+        private int mine;
+        /** When this TV was last searched for at another address. */
+        private volatile Long soughtAt;
 
         Lane(String id, TvFamily family) {
             this.id = id;
@@ -864,30 +908,49 @@ public final class TvSessions implements AutoCloseable {
             refuseLate(asked, limit, direction);
         }
 
-        /** Ends the wait of a wake given before this one. */
+        /** Ends the wait of a wake given before this one, and the search for the TV at another address. */
         int endWait() {
             return turn.incrementAndGet();
         }
 
-        /** Opens the session of a TV that got the wake packet. Only a TV that is not there yet is tried again. */
-        void awaitStart(int mine) throws TvError {
+        /**
+         * Opens the session of a TV that got the wake packet. Only a TV that is not there yet is tried again. One that takes
+         * long is also looked for at another address, once: not at the first failure, when it may only be starting, and
+         * still with time for another try after it.
+         */
+        void awaitStart() throws TvError {
             long until = clock.getAsLong() + limits.wakeWaitMs;
+            long seekAt = until - limits.searchMs - limits.wakeRetryMs - limits.connectMs;
+            boolean sought = false;
             while (true) {
                 try {
-                    ensureOpen();
+                    open();
                     return;
                 } catch (TvError e) {
-                    if (!TvError.UNREACHABLE.equals(e.code) || clock.getAsLong() >= until || !rest(mine)) {
+                    if (!TvError.UNREACHABLE.equals(e.code)) {
+                        throw e;
+                    }
+                    if (!sought && clock.getAsLong() >= seekAt) {
+                        sought = true;
+                        if (findAgain(e)) {
+                            continue;
+                        }
+                    }
+                    if (clock.getAsLong() >= until || !rest()) {
                         throw e;
                     }
                 }
             }
         }
 
+        private boolean awaited() {
+            return visible && turn.get() == mine;
+        }
+
         /** {@code false} when nobody waits any more. */
-        private boolean rest(int mine) {
+        private boolean rest() {
             long until = clock.getAsLong() + limits.wakeRetryMs;
-            while (visible && turn.get() == mine) {
+            while (awaited()) {
                 if (clock.getAsLong() >= until) {
                     return true;
                 }
@@ -940,7 +1003,65 @@ public final class TvSessions implements AutoCloseable {
             }
         }
 
+        /** A TV that does not answer may have got another address: it is looked for, and opened there. */
         TvLink ensureOpen() throws TvError {
+            try {
+                return open();
+            } catch (TvError e) {
+                if (!findAgain(e)) {
+                    throw e;
+                }
+            }
+            return open();
+        }
+
+        /** After an opening that failed with {@code why}. {@code true} when the TV proved who it is at a new address. */
+        private boolean findAgain(TvError why) throws TvError {
+            Long last = soughtAt;
+            boolean rests = last != null && clock.getAsLong() - last < limits.findAgainGapMs;
+            PairedTv tv = tvs.get(id);
+            if (!TvError.UNREACHABLE.equals(why.code) || why.refused || rests || tv == null || !awaited()) {
+                return false;
+            }
+            if (network.current() == null || !family.mayHaveMoved(tv) || !awaited()) {
+                return false;
+            }
+            Finding finding = new Finding(family, tv);
+            long until = clock.getAsLong() + limits.searchMs;
+            pool.execute(finding);
+            InetAddress address = await(finding, until);
+            soughtAt = clock.getAsLong();
+            if (address == null || !awaited()) {
+                return false;
+            }
+            if (!tvs.change(id, now -> now.withAddress(address.getHostAddress()))) {
+                return false;
+            }
+            family.moved(tv, address);
+            return true;
+        }
+
+        /** {@code null} when it was not found in time, or nobody waits any more. */
+        private InetAddress await(Finding finding, long until) {
+            try {
+                while (awaited() && clock.getAsLong() < until) {
+                    try {
+                        return finding.address.get(TURN_POLL_MS, TimeUnit.MILLISECONDS);
+                    } catch (TimeoutException e) {
+                        // Still looking.
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException e) {
+                // It never ends with an error.
+            } finally {
+                finding.address.complete(null);
+            }
+            return null;
+        }
+
+        private TvLink open() throws TvError {
             usedAt = clock.getAsLong();
             int started;
             synchronized (this) {

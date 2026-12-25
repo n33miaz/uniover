@@ -133,6 +133,21 @@ public final class RokuFamily implements TvFamily {
     }
 
     @Override
+    public boolean mayHaveMoved(PairedTv tv) {
+        return TvFamily.isGone(dialer, tv, options.port(), limits);
+    }
+
+    @Override
+    public boolean proves(PairedTv tv, InetAddress address) {
+        try {
+            String serial = RokuInfo.read(http(address)).serial();
+            return serial != null && serial.equals(tv.data().get(SERIAL));
+        } catch (TvError e) {
+            return false;
+        }
+    }
+
+    @Override
     public String identity(PairedTv tv) {
         return tv.data().get(SERIAL);
     }

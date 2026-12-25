@@ -179,6 +179,26 @@ public final class AndroidTvFamily implements TvFamily {
     }
 
     @Override
+    public boolean mayHaveMoved(PairedTv tv) {
+        return TvFamily.isGone(dialer, tv, ports.remote(), limits);
+    }
+
+    @Override
+    public boolean proves(PairedTv tv, InetAddress address) {
+        String certificate = tv.data().get(PairedTv.CERTIFICATE);
+        if (certificate == null) {
+            return false;
+        }
+        try {
+            Socket plain = dialer.open(address, ports.remote(), limits.connectMs);
+            Dialer.closeQuietly(PinnedTls.over(plain, identity, certificate, limits));
+            return true;
+        } catch (TvError e) {
+            return false;
+        }
+    }
+
+    @Override
     public String adb(PairedTv tv) {
         return AdbTvs.allowed(tv) ? "granted" : "missing";
     }
