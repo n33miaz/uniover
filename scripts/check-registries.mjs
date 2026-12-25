@@ -10,7 +10,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const PATHS = {
-  agentComposition: 'apps/agent/src/uniover_agent/composition/tv.py',
+  agentCompositionDir: 'apps/agent/src/uniover_agent/composition',
   agentCleanupTest: 'apps/agent/tests/test_tv_cleanup_composition.py',
   agentBackgroundTests: [
     'apps/agent/tests/test_tv_cleanup_composition.py',
@@ -93,58 +93,87 @@ export function pythonFunctions(source) {
   return functions;
 }
 
-function reachable(functions, rootName) {
+/** Paths of the agent composition modules. */
+export function agentCompositionFiles(root) {
+  return readdirSync(join(root, PATHS.agentCompositionDir))
+    .filter((name) => name.endsWith('.py'))
+    .sort()
+    .map((name) => `${PATHS.agentCompositionDir}/${name}`);
+}
+
+/** Names a module imports from its sibling modules: local name -> `<file>:<function>`. */
+function siblingImports(source) {
+  const names = new Map();
+  for (const m of source.matchAll(/^from uniover_agent\.composition\.(\w+) import (?:\(([^)]*)\)|([^(\n]+))/gm)) {
+    for (const item of (m[2] ?? m[3]).replace(/#.*/g, '').split(',')) {
+      const name = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(item);
+      if (name) names.set(name[2] ?? name[1], `${PATHS.agentCompositionDir}/${m[1]}.py:${name[1]}`);
+    }
+  }
+  return names;
+}
+
+/** Keys of `rootKey` and everything it calls, in its own module or through an import from a sibling module. */
+function reachable(functions, rootKey) {
   const seen = new Set();
-  const stack = [rootName];
+  const stack = [rootKey];
   while (stack.length > 0) {
     const current = stack.pop();
     if (seen.has(current) || !functions.has(current)) continue;
     seen.add(current);
-    for (const m of functions.get(current).matchAll(/\b(\w+)\(/g)) {
-      if (functions.has(m[1]) && !seen.has(m[1])) stack.push(m[1]);
+    const { file, body, imports } = functions.get(current);
+    for (const m of body.matchAll(/\b(\w+)\(/g)) {
+      const own = `${file}:${m[1]}`;
+      stack.push(functions.has(own) ? own : imports.get(m[1]));
     }
   }
   return seen;
 }
 
-export function agentBackgroundSource(source) {
-  const functions = pythonFunctions(source);
-  const adbOnly = reachable(functions, ADB_ROOT_FUNCTION);
-  if (!functions.has(ADB_ROOT_FUNCTION)) throw new Error(`${PATHS.agentComposition}: function ${ADB_ROOT_FUNCTION} not found`);
-  const always = new Set();
-  const adb = new Set();
-  const literal = new Set();
-  for (const [name, body] of functions) {
+/** Background commands the composition modules (file -> source) register: each result maps a name to its file. */
+export function agentBackgroundSource(sources) {
+  const functions = new Map();
+  for (const [file, source] of sources) {
+    const imports = siblingImports(source);
+    for (const [name, body] of pythonFunctions(source)) functions.set(`${file}:${name}`, { file, body, imports });
+  }
+  const adbRoot = [...functions.keys()].find((key) => key.endsWith(`:${ADB_ROOT_FUNCTION}`));
+  if (!adbRoot) throw new Error(`${PATHS.agentCompositionDir}: function ${ADB_ROOT_FUNCTION} not found`);
+  const adbOnly = reachable(functions, adbRoot);
+  const always = new Map();
+  const adb = new Map();
+  const literal = new Map();
+  for (const [key, { file, body }] of functions) {
     for (const m of body.matchAll(/background_commands\.add\(\s*([^)]*?)\s*\)/g)) {
-      const literal = /^"([^"]+)"$/.exec(m[1]);
+      const name = /^"([^"]+)"$/.exec(m[1]);
       // A name that is not a literal would be skipped silently and hide a missing entry: stop instead.
-      if (!literal) throw new Error(`${PATHS.agentComposition}: background_commands.add() argument is not a string literal: ${m[1]}`);
-      (adbOnly.has(name) ? adb : always).add(literal[1]);
+      if (!name) throw new Error(`${file}: background_commands.add() argument is not a string literal: ${m[1]}`);
+      (adbOnly.has(key) ? adb : always).set(name[1], file);
     }
     for (const m of body.matchAll(/background_commands\s*=\s*\{([^}]*)\}/g)) {
-      for (const s of strings(m[1])) literal.add(s);
+      for (const s of strings(m[1])) literal.set(s, file);
     }
   }
   return { always, adb, literal };
 }
 
 function checkAgentBackground(root, problems) {
-  const source = agentBackgroundSource(read(root, PATHS.agentComposition));
+  const source = agentBackgroundSource(new Map(agentCompositionFiles(root).map((file) => [file, read(root, file)])));
   const test = read(root, PATHS.agentCleanupTest);
   const sets = [...test.matchAll(/\w+\.background_commands\s*==\s*\{([^}]*)\}/g)].map((m) => new Set(strings(m[1])));
   if (sets.length === 0) throw new Error(`${PATHS.agentCleanupTest}: no "background_commands == {...}" assertion found`);
   const largest = sets.reduce((a, b) => (b.size > a.size ? b : a));
-  for (const name of source.always) {
+  for (const [name, file] of source.always) {
     sets.forEach((set, i) => {
       if (!set.has(name)) {
-        report(problems, 'agent-background', name, PATHS.agentCleanupTest, PATHS.agentComposition,
+        report(problems, 'agent-background', name, PATHS.agentCleanupTest, file,
           `background_commands assertion #${i + 1}`);
       }
     });
   }
-  for (const name of source.adb) {
+  for (const [name, file] of source.adb) {
     if (!largest.has(name)) {
-      report(problems, 'agent-background', name, PATHS.agentCleanupTest, PATHS.agentComposition,
+      report(problems, 'agent-background', name, PATHS.agentCleanupTest, file,
         'background_commands assertion with the ADB');
     }
   }
@@ -155,9 +184,9 @@ function checkAgentBackground(root, problems) {
     }
   }
   for (const set of sets) for (const s of set) mentioned.add(s);
-  for (const name of source.literal) {
+  for (const [name, file] of source.literal) {
     if (!mentioned.has(name)) {
-      report(problems, 'agent-background', name, PATHS.agentBackgroundTests.join(' or '), PATHS.agentComposition,
+      report(problems, 'agent-background', name, PATHS.agentBackgroundTests.join(' or '), file,
         'a background_commands assertion');
     }
   }
