@@ -1,0 +1,114 @@
+name: Android app speed
+
+# Prints how long the app takes to open, on an emulator: apps/mobile/tools/app-speed.mjs. Started by hand only, nothing
+# waits for it, and it reads no secret. Gradle signs with a debug key.
+on:
+  workflow_dispatch:
+    inputs:
+      compare:
+        description: Branch, tag or commit to measure beside this one (empty = none)
+        default: ''
+      runs:
+        description: Runs of each opening
+        default: '10'
+      api_level:
+        description: Android API level of the emulator
+        default: '37.0'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: speed build (${{ matrix.build }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        build: ${{ fromJSON(inputs.compare && '["before", "after"]' || '["after"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.build == 'before' && inputs.compare || github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Build the APK that ships
+        working-directory: apps/mobile
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          set -euo pipefail
+          npm ci
+          npx cap sync android
+          cd android
+          # The Gradle distribution download sometimes returns 504 for minutes: retry with a growing wait.
+          for wait in 0 30 90 180; do
+            sleep "$wait"
+            ./gradlew --version >/dev/null && break
+            [ "$wait" = 180 ] && { echo "::error::the Gradle distribution did not download after 4 attempts."; exit 1; }
+          done
+          ./gradlew assembleRelease
+          mkdir -p "$RUNNER_TEMP/apks"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apks/$BUILD.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-speed-${{ matrix.build }}
+          path: ${{ runner.temp }}/apks
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  speed:
+    name: speed (API ${{ inputs.api_level || '37.0' }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/mobile
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: app-speed-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Measure
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APKS: ${{ runner.temp }}/apks
+          RESULT: ${{ runner.temp }}/result
+          RUNS: ${{ inputs.runs || '10' }}
+        with:
+          api-level: ${{ inputs.api_level || '37.0' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          working-directory: apps/mobile
+          # The builds in APKS are after.apk and, with "compare", before.apk. Each line runs in a shell of its own.
+          script: |
+            mkdir -p "$RESULT" && node tools/app-speed.mjs $(for apk in before after; do [ ! -f "$APKS/$apk.apk" ] || echo "--apk $apk=$APKS/$apk.apk"; done) --runs "$RUNS" --out "$RESULT/result.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: speed-result
+          path: ${{ runner.temp }}/result
+          if-no-files-found: ignore
+          retention-days: 14

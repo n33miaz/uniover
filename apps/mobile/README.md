@@ -29,6 +29,11 @@ reviewing that.
   serves the offline page's files, which Capacitor does not serve when `server.url` is set, and tells that page where to
   go back to.
 
+## Before the first paint
+
+From the end of the splash to the first paint of the site, the WebView has the background of the site (`page_background`, light
+and dark) and not its default white. A test compares both colors with the `theme-color` of the site.
+
 ## Updating the app
 
 The screens come from the site and are always current. What the app does with the phone itself changes only when a new APK is
@@ -315,6 +320,27 @@ cd android
 bash app/src/androidTest/run.sh <folder of the APKs> <folder of the report>
 ```
 
+### Opening times
+
+`tools/app-speed.mjs` opens the app again and again and prints the median, the lowest and the highest time of each step: the
+process, the first frame, the page asked, its first byte, its first paint, its content and the first tap it answers. It
+measures the first opening after the installation, the cold start, the warm start and the return from the background, on the
+start page without an account. It needs Node 22 and `adb`. The workflow `app-speed.yml` runs it on an emulator; it starts by
+hand only, and `compare` measures another branch or commit on the same emulator.
+
+```sh
+node tools/app-speed.mjs --apk app.apk                              # an emulator
+node tools/app-speed.mjs --apk before=old.apk --apk after=new.apk   # two builds, taking turns
+node tools/app-speed.mjs --only cold,warm,return                    # a phone on a cable, with the installed app
+```
+
+- **On a phone** it refuses to remove the installed app, with its account and paired TVs, unless `--wipe` is given.
+- **What the app has to allow.** The times of the page come from its DevTools, which the images of the emulator always open
+  and a phone does not. For a phone, build an APK for this only: after `npm run sync`, add `"webContentsDebuggingEnabled": true`
+  to `android` in `android/app/src/main/assets/capacitor.config.json`, which is not in the repository. Never publish that APK.
+- **The emulator is not a phone.** It has no graphics card, so the script makes its WebView draw without one. Compare two builds
+  of the same run, not the times of two runs.
+
 Release signing uses `UNIOVER_APP_STORE_FILE`, `UNIOVER_APP_STORE_PASSWORD`, `UNIOVER_APP_KEY_ALIAS` and
 `UNIOVER_APP_KEY_PASSWORD` (Gradle properties or environment variables). Without them the APK is signed with the
 debug key.
@@ -338,6 +364,7 @@ Never run the workflow again with a tag that `app.json` already names: it replac
 
 | Parameter | Default | Where |
 |---|---|---|
+| Color before the first paint of the site | `#F2F5F1`, dark `#101512` | `page_background` in `android/app/src/main/res/values/page.xml` and `values-night/page.xml` |
 | Site origin | `https://uniover.onrender.com` | `app.config.json` (`siteOrigin`) |
 | App id | `br.uniover.app` | `capacitor.config.js`, `android/app/build.gradle` |
 | User agent token | ` UniOverApp/<VERSION>` | `capacitor.config.js` (`android.appendUserAgent`) |
