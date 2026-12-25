@@ -113,7 +113,9 @@ export function evaluate({
   const recent = published.filter((release) => now - timestamp(release.published_at) < 86_400_000).length;
   if (maxPerDay > 0 && recent >= maxPerDay) return waiting(`${recent} stable release(s) in the last 24 hours. Limit: ${maxPerDay}.`);
 
-  const [deploy] = runsOf(runs('deploy.yml', base), base, 'Deploy', ['push', 'workflow_dispatch']);
+  // A manual run that only builds the image (image_only in deploy.yml, which gives it this title) deployed nothing.
+  const [deploy] = runsOf(runs('deploy.yml', base), base, 'Deploy', ['push', 'workflow_dispatch'])
+    .filter((run) => run.display_title !== 'Build image only');
   if (!green(deploy)) return waiting('Wait for the previous release Deploy to complete successfully.');
 
   const scope = commits.length > searchLimit

@@ -136,6 +136,8 @@ describe('concurrency groups', () => {
     assert.equal(queue.of(push('develop', 'chore: release 1.2.3')).group, 'deploy-production');
     assert.match(queue.of(push('develop')).group, /^deploy-skip-\d+$/);
     assert.equal(queue.of(run('workflow_dispatch', 'refs/heads/develop'), { inputs: { alert_drill: true } }).group, 'deploy-alert-drill');
+    assert.equal(queue.of(run('workflow_dispatch', 'refs/heads/develop'), { inputs: { image_only: true } }).group, 'deploy-image-only');
+    assert.equal(queue.of(run('workflow_dispatch', 'refs/heads/develop')).group, 'deploy-production');
   });
 });
 

@@ -8,6 +8,9 @@
 # Variáveis de ambiente e segredos (ConnectionStrings__Default, ForwardedHeaders__Enabled etc.) não estão aqui de propósito:
 # ficam no painel, onde já estão. O auto-deploy fica desligado porque quem publica é o deploy hook, depois das migrations
 # (ver .github/workflows/deploy.yml).
+#
+# Com DEPLOY_IMAGE=registry o serviço baixa uma imagem pronta, e a origem é trocada no painel (docs/deploy.md). Não sincronize
+# este Blueprint nesse modo: `runtime: docker` abaixo voltaria a construir o Dockerfile no host.
 services:
   - type: web
     name: uniover

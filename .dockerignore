@@ -25,4 +25,12 @@ contracts
 !contracts/shopping/categories.json
 **/.env
 **/.env.*
+# The image may be published (DEPLOY_IMAGE=registry): keys and credentials of a working copy never reach the build.
+**/.secrets
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
 *.md
