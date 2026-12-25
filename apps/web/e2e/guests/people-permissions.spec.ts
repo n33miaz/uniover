@@ -27,7 +27,7 @@ test.beforeEach(async ({ context }) => {
 
 const TV_SUMMARY = 'Controlar a TV · Desligar a TV · Abrir apps';
 const FULL_SUMMARY =
-  'Controlar a TV · Desligar a TV · Abrir apps · Editar atalhos · Usar o Treino · Usar as Compras · Controlar o PC · Ver a tela do PC';
+  'Controlar a TV · Desligar a TV · Abrir apps · Editar atalhos · Usar o Treino · Usar as Compras · Controlar o PC · Ver a tela do PC · Trocar arquivos com o PC';
 
 const BRUNO: MockGuest = {
   id: '00000000-0000-4000-8000-0000000000a1',

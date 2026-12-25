@@ -46,8 +46,8 @@ public static class AccessPermissions
     public const string PcScreen = "pc:screen";
 
     /// <summary>
-    /// Ver e trocar arquivos com o PC. Só do administrador, no PC que ele pareou: nenhum convite e nenhuma edição a concede, nem junto com
-    /// <c>module:pc</c> (ver <see cref="Grantable"/>).
+    /// Ver e trocar arquivos com o PC. O dono tem por padrão; o convidado só se concedido. Só vale junto com <c>module:pc</c> e no PC que a
+    /// própria conta pareou.
     /// </summary>
     public const string PcFiles = "pc:files";
 
@@ -70,23 +70,18 @@ public static class AccessPermissions
         PcFiles,
     ];
 
-    /// <summary>As permissões que um convidado pode receber: o catálogo sem os arquivos do PC (o dono tem todas por padrão).</summary>
-    public static IReadOnlyList<string> Grantable { get; } = [.. All.Where(permission => permission != PcFiles)];
+    /// <summary>As permissões que um convidado pode receber: o catálogo inteiro (o dono tem todas por padrão).</summary>
+    public static IReadOnlyList<string> Grantable => All;
 
     /// <summary>As permissões de módulo: dar acesso a uma área inteira. Toda concessão precisa de ao menos uma.</summary>
     public static IReadOnlyList<string> Modules { get; } = [TvModule, TrainingModule, ShoppingModule, PcModule];
 
     private static readonly FrozenSet<string> KnownSet = All.ToFrozenSet(StringComparer.Ordinal);
 
-    private static readonly FrozenSet<string> GrantableSet = Grantable.ToFrozenSet(StringComparer.Ordinal);
-
     private static readonly FrozenSet<string> ModuleSet = Modules.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>Comparação exata (caixa e espaços contam): "TV:Control" não é permissão.</summary>
     public static bool IsKnown(string? permission) => permission is not null && KnownSet.Contains(permission);
-
-    /// <summary>Se um convidado pode receber a permissão (comparação exata, como <see cref="IsKnown"/>).</summary>
-    public static bool IsGrantable(string? permission) => permission is not null && GrantableSet.Contains(permission);
 
     public static bool IsModule(string? permission) => permission is not null && ModuleSet.Contains(permission);
 

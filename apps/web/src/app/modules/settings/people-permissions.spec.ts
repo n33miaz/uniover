@@ -32,6 +32,7 @@ describe('people permissions', () => {
         'module:shopping',
         'module:pc',
         'pc:screen',
+        'pc:files',
       ]);
     });
 
@@ -100,6 +101,21 @@ describe('people permissions', () => {
       ]);
     });
 
+    it('turning on "exchange files with the PC" also turns on the PC control, and nothing else', () => {
+      expect(togglePermission(['module:tv'], 'pc:files', true)).toEqual([
+        'module:tv',
+        'module:pc',
+        'pc:files',
+      ]);
+    });
+
+    it('turning off the PC control turns off the files, and turning off the files keeps the rest', () => {
+      const pc = ['module:pc', 'pc:screen', 'pc:files'];
+      expect(togglePermission(pc, 'module:pc', false)).toEqual([]);
+      expect(togglePermission(pc, 'pc:files', false)).toEqual(['module:pc', 'pc:screen']);
+      expect(togglePermission(pc, 'pc:screen', false)).toEqual(['module:pc', 'pc:files']);
+    });
+
     it('turning off one TV action keeps the module and the others', () => {
       expect(togglePermission(TV_CONTROL_ONLY, 'tv:power', false)).toEqual([
         'module:tv',
@@ -162,6 +178,13 @@ describe('people permissions', () => {
       expect(COMPLETE_ACCESS).toEqual(CATALOG.filter((item) => item !== 'tv:history'));
       expect(modelOf(COMPLETE_ACCESS)).toBe('complete');
       expect(modelOf(CATALOG)).toBe('complete');
+    });
+
+    it('a complete list saved before the PC files existed keeps what it has and is no longer complete', () => {
+      const before = COMPLETE_ACCESS.filter((item) => item !== 'pc:files');
+      expect(COMPLETE_ACCESS).toContain('pc:files');
+      expect(normalizePermissions(before)).toEqual(before);
+      expect(modelOf(before)).toBe('custom');
     });
 
     it('replaces what the screen knows with the model', () => {
@@ -228,6 +251,12 @@ describe('people permissions', () => {
       );
     });
 
+    it('names the PC files next to the PC control, never as an additional permission', () => {
+      expect(permissionSummary(['module:pc', 'pc:files'])).toBe(
+        'Controlar o PC · Trocar arquivos com o PC',
+      );
+    });
+
     it('lists the TV and the Training together', () => {
       expect(permissionSummary(['module:tv', 'tv:edit-shortcuts', 'module:training'])).toBe(
         'Editar atalhos · Usar o Treino',
@@ -252,6 +281,7 @@ describe('people permissions', () => {
       }
       expect(permissionOptionLabel('module:pc')).toBe('Controlar o PC');
       expect(permissionOptionLabel('pc:screen')).toBe('Ver a tela do PC');
+      expect(permissionOptionLabel('pc:files')).toBe('Trocar arquivos com o PC');
       expect(permissionOptionLabel('module:shopping')).toBe('Usar as Compras');
       expect(permissionOptionLabel('tv:control')).toBe('Usar o controle e o teclado');
       expect(permissionOptionLabel('tv:launch')).toBe('Abrir apps e atualizar a lista');

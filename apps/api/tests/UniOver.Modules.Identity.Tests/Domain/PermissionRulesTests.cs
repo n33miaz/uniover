@@ -11,7 +11,7 @@ public class AccessPermissionsTests
     {
         AccessPermissions.All.Should().Equal(
             "module:tv", "tv:control", "tv:power", "tv:launch", "tv:edit-shortcuts", "tv:history", "module:training", "module:shopping", "module:pc", "pc:screen", "pc:files");
-        AccessPermissions.Grantable.Should().Equal(AccessPermissions.All.Where(p => p != "pc:files"), "os arquivos do PC são só do administrador");
+        AccessPermissions.Grantable.Should().Equal(AccessPermissions.All, "toda conta pode receber qualquer permissão do catálogo");
         AccessPermissions.RequiredModule("pc:screen").Should().Be("module:pc");
         AccessPermissions.IsModule("pc:screen").Should().BeFalse();
         AccessPermissions.RequiredModule("pc:files").Should().Be("module:pc");
@@ -221,12 +221,23 @@ public class PermissionRulesTests
     }
 
     [Fact]
-    public void ThePcFiles_AreNeverGivenToAGuest_ByAListAnEditOrAStoredRow()
+    public void ThePcFiles_AreGrantedToAGuest_OnlyWithThePcModule()
     {
-        PermissionRules.Validate(["module:pc", "pc:files"]).Errors.Should().Equal(PermissionRules.ErrorUnknown);
-        PermissionRules.ValidateEdit(["module:pc", "pc:files"], ["module:pc", "pc:files"]).Errors.Should().Equal(PermissionRules.ErrorUnknown);
-        PermissionRules.Effective(["module:pc", "pc:screen", "pc:files"]).Should().Equal("module:pc", "pc:screen");
-        var grant = () => UserGrant.Create(Guid.NewGuid(), "pc:files", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
-        grant.Should().Throw<ArgumentException>();
+        PermissionRules.Validate(["pc:files", "module:pc"]).Permissions.Should().Equal("module:pc", "pc:files");
+        PermissionRules.Validate(["module:tv", "pc:files"]).Errors.Should().Equal(PermissionRules.ErrorMissingPcModule);
+        PermissionRules.Validate(["pc:files"]).Errors
+            .Should().BeEquivalentTo([PermissionRules.ErrorNoModule, PermissionRules.ErrorMissingPcModule]);
+        PermissionRules.Effective(["module:pc", "pc:files"]).Should().Equal("module:pc", "pc:files");
+        PermissionRules.Effective(["module:tv", "pc:files"]).Should().Equal("module:tv");
+        UserGrant.Create(Guid.NewGuid(), "pc:files", Guid.NewGuid(), DateTimeOffset.UnixEpoch).Permission.Should().Be("pc:files");
+    }
+
+    [Fact]
+    public void ValidateEdit_DropsTheStoredFiles_WhenAnOlderPageTurnsThePcModuleOff()
+    {
+        PermissionRules.ValidateEdit(["module:tv", "pc:files"], ["module:tv", "module:pc", "pc:files"]).Permissions
+            .Should().Equal("module:tv");
+        PermissionRules.ValidateEdit(["module:tv", "pc:files"], ["module:tv"]).Errors
+            .Should().Equal(PermissionRules.ErrorMissingPcModule);
     }
 }

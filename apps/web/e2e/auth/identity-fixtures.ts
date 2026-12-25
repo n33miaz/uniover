@@ -59,6 +59,7 @@ export const ALL_PERMISSIONS = [
   'module:shopping',
   'module:pc',
   'pc:screen',
+  'pc:files',
 ] as const;
 
 /** O modelo "acesso completo" do convite: tudo o que a tela oferece (a permissão legada do histórico não aparece nela). */

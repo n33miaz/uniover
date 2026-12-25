@@ -9,9 +9,9 @@ public sealed record PermissionValidation(IReadOnlyList<string> Permissions, IRe
 }
 
 /// <summary>
-/// Regras de uma lista de permissões concedidas: só o que um convidado pode receber (<see cref="AccessPermissions.Grantable"/>:
-/// para ele, a que é só do administrador vale como desconhecida), sem permissão desconhecida, com ao menos um módulo, e toda permissão de ação precisa do módulo dela. Funções puras: a mesma
-/// conferência vale para criar convite, aceitar convite e editar depois.
+/// Regras de uma lista de permissões concedidas: só as do catálogo (<see cref="AccessPermissions.Grantable"/>), com ao menos um
+/// módulo, e toda permissão de ação precisa do módulo dela. Funções puras: a mesma conferência
+/// vale para criar convite, aceitar convite e editar depois.
 /// </summary>
 public static class PermissionRules
 {
@@ -30,7 +30,7 @@ public static class PermissionRules
     /// tira o módulo e mantém a ação. Na edição, a ação já gravada que chega sem o módulo é revogada junto (ver
     /// <see cref="ValidateEdit"/>). Ação nova que a página publicada ainda não conheça entra aqui.
     /// </summary>
-    private static readonly string[] KeptByOlderPages = [AccessPermissions.PcScreen];
+    private static readonly string[] KeptByOlderPages = [AccessPermissions.PcScreen, AccessPermissions.PcFiles];
 
     /// <summary>
     /// Modelo "só controle da TV": EXATAMENTE o que a convidada que já existe tem hoje (a TV inteira, desligar inclusive,
@@ -69,7 +69,7 @@ public static class PermissionRules
         var unknown = false;
         foreach (var item in requested)
         {
-            if (AccessPermissions.IsGrantable(item))
+            if (AccessPermissions.IsKnown(item))
             {
                 chosen.Add(item!);
             }
@@ -90,7 +90,7 @@ public static class PermissionRules
             errors.Add(ErrorNoModule);
         }
 
-        // Um erro por módulo que falta, para a mensagem dizer qual (a tela do PC não é "uma permissão da TV").
+        // Um erro por módulo que falta, para a mensagem dizer qual (a tela e os arquivos do PC não são "uma permissão da TV").
         var missingModules = chosen
             .Select(AccessPermissions.RequiredModule)
             .OfType<string>()
@@ -143,7 +143,7 @@ public static class PermissionRules
     }
 
     /// <summary>
-    /// As permissões que valem de fato a partir do que está gravado: só as que um convidado pode receber e só as de ação cujo módulo
+    /// As permissões que valem de fato a partir do que está gravado: só as do catálogo e só as de ação cujo módulo
     /// também está gravado. É a segunda trava (a primeira é a conferência ao gravar): uma linha editada à mão no banco
     /// não concede uma ação sem o módulo dela.
     /// </summary>
@@ -151,7 +151,7 @@ public static class PermissionRules
     {
         ArgumentNullException.ThrowIfNull(stored);
 
-        var known = stored.Where(AccessPermissions.IsGrantable).ToHashSet(StringComparer.Ordinal);
+        var known = stored.Where(AccessPermissions.IsKnown).ToHashSet(StringComparer.Ordinal);
         known.RemoveWhere(p => AccessPermissions.RequiredModule(p) is { } module && !known.Contains(module));
         return InCatalogOrder(known);
     }
