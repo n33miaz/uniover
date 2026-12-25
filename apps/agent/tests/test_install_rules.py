@@ -341,7 +341,7 @@ $base = $root
 @windows_only
 def test_only_a_path_strictly_below_the_root_is_inside(tmp_path: Path) -> None:
     body = r"""
-foreach ($path in @("$root\app", "$root\app\..\runtime", $root.ToUpper() + '\APP',
+foreach ($path in @("$root\app", "$root\app\..\runtime", ($root.ToUpper() + '\APP'),
         $root, "$root\", "${root}2\app", "$root\..\app", 'app', '', "$root\a|b\..\..\..\x")) {
     Test-InsideRoot $path $root
 }

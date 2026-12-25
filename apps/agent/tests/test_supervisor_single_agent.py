@@ -364,10 +364,14 @@ $script:previousSlot = $null
     )
 
 
-def run_routines(tmp_path: Path, name: str, body: str) -> subprocess.CompletedProcess[bytes]:
+def run_routines(
+    tmp_path: Path, name: str, body: str, base: Path | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    """Roda `body` com as rotinas de uma instalação em `base` (`UniOver` se faltar)."""
     script = tmp_path / name
     # Com BOM, o Windows PowerShell lê o script como UTF-8 e um caminho acentuado sobrevive.
-    script.write_text(supervisor_routines(tmp_path / "UniOver") + body, encoding="utf-8-sig")
+    routines = supervisor_routines(base or tmp_path / "UniOver")
+    script.write_text(routines + body, encoding="utf-8-sig")
     return subprocess.run(  # noqa: S603 - PowerShell do sistema com as funções do repositório
         [str(POWERSHELL), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
         capture_output=True,
@@ -513,6 +517,7 @@ $null = Stop-AgentLeftovers $roots $null @({ps_quote(app)}, {ps_quote(venv)})
 $found = @($roots.Keys | Sort-Object) -join ','
 if ($found -ne '{expected}') {{ throw ('encontrados: ' + $found) }}
 """,
+        base,
     )
     assert result.returncode == 0, result.stderr
 
