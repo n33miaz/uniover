@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.os.Looper;
 import android.webkit.CookieManager;
+import android.webkit.RoboCookieManager;
 import android.webkit.WebView;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -21,7 +22,6 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
-import org.robolectric.fakes.RoboCookieManager;
 import org.robolectric.shadows.ShadowWebView;
 
 /** The sign-in is a cookie: it has to reach the disk before the system or the person ends the app. */
