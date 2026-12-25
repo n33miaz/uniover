@@ -104,8 +104,30 @@ public static class PairingEvents
             PcUnlockRefusedBusy, PcUnlockRefusedPasskey, PcUnlockRefusedCodes, PcUnlockRefusedKey, PcUnlockFailed,
         ];
 
+    // Arquivos do PC: a sessão aberta com a passkey, o envio e a busca que o PC aceitou começar, e a mudança feita. `failed` é sem resposta ou
+    // com erro no PC; `refused`, a recusa do PC (a regra dele ou o aparelho que o dono não permitiu). Nunca leva nome, caminho nem conteúdo.
+    public const string PcFilesSessionOpened = "pc_files_session_opened";
+    public const string PcFilesSent = "pc_files_sent";
+    public const string PcFilesReceived = "pc_files_received";
+    public const string PcFilesChanged = "pc_files_changed";
+    public const string PcFilesSessionOpenedFailed = "pc_files_session_opened_failed";
+    public const string PcFilesSessionOpenedRefused = "pc_files_session_opened_refused";
+    public const string PcFilesSentFailed = "pc_files_sent_failed";
+    public const string PcFilesSentRefused = "pc_files_sent_refused";
+    public const string PcFilesReceivedFailed = "pc_files_received_failed";
+    public const string PcFilesReceivedRefused = "pc_files_received_refused";
+    public const string PcFilesChangedFailed = "pc_files_changed_failed";
+    public const string PcFilesChangedRefused = "pc_files_changed_refused";
+
+    /// <summary>As recusas e falhas dos arquivos do PC.</summary>
+    public static readonly string[] PcFilesFailures =
+        [
+            PcFilesSessionOpenedFailed, PcFilesSessionOpenedRefused, PcFilesSentFailed, PcFilesSentRefused,
+            PcFilesReceivedFailed, PcFilesReceivedRefused, PcFilesChangedFailed, PcFilesChangedRefused,
+        ];
+
     /// <summary>Tudo que a trilha unificada mostra como falha entre as ações do PC.</summary>
-    public static readonly string[] AllPcFailures = [.. PcFailures, .. PcUnlockFailures];
+    public static readonly string[] AllPcFailures = [.. PcFailures, .. PcUnlockFailures, .. PcFilesFailures];
 
     /// <summary>A linha de tentativa que corresponde a uma ação do PC auditada no sucesso; nulo para o que não é dessas.</summary>
     public static string? PcFailureOf(string succeededEvent) => succeededEvent switch

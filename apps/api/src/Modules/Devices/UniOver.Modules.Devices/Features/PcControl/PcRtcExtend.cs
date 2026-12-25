@@ -38,7 +38,7 @@ internal sealed partial class PcRtcHandler
             return RemoteCareProblems.Unauthenticated();
         }
 
-        if (await ScreenBlockAsync(userId, sessionFamily, PcRtcScopes.Screen, parentId, cancellationToken) is not null
+        if (await AttachedBlockAsync(userId, sessionFamily, PcRtcScopes.Screen, parentId, cancellationToken) is not null
             || !await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken))
         {
             return PcProblems.DirectForbidden();

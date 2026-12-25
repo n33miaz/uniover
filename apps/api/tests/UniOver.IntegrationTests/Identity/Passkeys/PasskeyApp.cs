@@ -60,6 +60,7 @@ internal sealed class PasskeyApp : IAsyncDisposable
         "tv.bind-agent",
         "tv.siri-token",
         "devices.pc-power",
+        "devices.pc-files",
         "devices.agent-maintenance",
     ];
 

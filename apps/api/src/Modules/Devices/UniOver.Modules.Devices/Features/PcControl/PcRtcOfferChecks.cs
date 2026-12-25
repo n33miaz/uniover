@@ -34,6 +34,10 @@ internal static class PcRtcOfferChecks
 
         PcRtcOfferCheck Refused(string reason, IResult problem) => new(granted, tvId, false, problem, reason);
 
+        // A tela e os arquivos têm as mesmas exigências: a capacidade própria, o aparelho e a aprovação dele no PC.
+        var isFiles = granted == PcRtcScopes.Files;
+        var isAttached = isScreen || isFiles;
+
         if (!target.Connected)
         {
             return Refused("agent_offline", RemoteCareProblems.Offline());
@@ -49,6 +53,11 @@ internal static class PcRtcOfferChecks
             return Refused("screen_unsupported", PcProblems.DirectUnavailable());
         }
 
+        if (isFiles && !target.Capabilities.Contains(PcMessages.FilesCapability, StringComparer.Ordinal))
+        {
+            return Refused("files_unsupported", PcProblems.DirectUnavailable());
+        }
+
         // O escopo da TV só vai a quem declara `tv.rtc.v1` (o esquema da oferta de um agente anterior é fechado); sem ele a TV segue pela nuvem.
         if (granted.HasFlag(PcRtcScopes.Tv))
         {
@@ -62,13 +71,13 @@ internal static class PcRtcOfferChecks
 
         // Um aparelho que o PC já avisou estar pendente ou recusado nem chega a mexer no canal de outro aparelho. Só vale para o PC: o canal só
         // da TV não depende dessa aprovação (a TV pela nuvem também não depende).
-        var withPc = granted.HasFlag(PcRtcScopes.Pc) || isScreen;
-        if (isScreen && origin.DeviceId is null)
+        var withPc = granted.HasFlag(PcRtcScopes.Pc) || isAttached;
+        if (isAttached && origin.DeviceId is null)
         {
             return Refused("device_id_missing", PcProblems.DirectForbidden());
         }
 
-        if (isScreen && !target.Capabilities.Contains(PcMessages.DeviceCapability, StringComparer.Ordinal))
+        if (isAttached && !target.Capabilities.Contains(PcMessages.DeviceCapability, StringComparer.Ordinal))
         {
             return Refused("device_approval_unsupported", PcProblems.DirectForbidden());
         }

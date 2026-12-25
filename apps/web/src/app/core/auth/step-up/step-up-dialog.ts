@@ -17,6 +17,8 @@ export function actionLabel(action: string | null): string {
   switch (action) {
     case 'devices.pc-power':
       return $localize`:@@auth.step-up.action.pc-power:desligar ou reiniciar o PC, ou encerrar a sessão do Windows`;
+    case 'devices.pc-files':
+      return $localize`:@@auth.step-up.action.pc-files:ver e trocar arquivos com o PC`;
     case 'devices.pair-approve':
       return $localize`:@@auth.step-up.action.pair-approve:aprovar o pareamento de um aparelho`;
     case 'identity.passkey-remove':

@@ -161,11 +161,7 @@ internal static partial class PcControlEndpoints
             var result = await authorization.AuthorizeAsync(http.User, http, StepUp.Policy(PowerStepUpAction));
             if (!result.Succeeded)
             {
-                return Results.Problem(
-                    statusCode: StatusCodes.Status403Forbidden,
-                    title: "Esta ação precisa da confirmação com a passkey.",
-                    type: ProblemDetailsExtensions.TypeBase + StepUp.RequiredProblemType,
-                    extensions: new Dictionary<string, object?> { ["code"] = StepUp.RequiredCode, ["action"] = PowerStepUpAction });
+                return PcProblems.StepUpRequired(PowerStepUpAction);
             }
         }
 

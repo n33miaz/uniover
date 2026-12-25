@@ -127,14 +127,19 @@ internal sealed class PcRtcSessions(TimeProvider time)
                 return null;
             }
 
-            previous = Visible.Where(s => s.Scopes != PcRtcScopes.Screen
+            previous = Visible.Where(s => !PcRtcOfferScopes.IsAttached(s.Scopes)
                 && string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal)).ToList();
             return OpenLocked(userId, agentId, agentSlug, sessionFamily, scopes, tvId, now);
         }
     }
 
+    /// <summary>
+    /// Abre o canal da tela ou, com <paramref name="scope"/>, o dos arquivos, ligado ao canal de controle do mesmo login. Substitui só o
+    /// anterior do mesmo tipo neste PC.
+    /// </summary>
     public PcRtcSession? TryOpenScreen(
-        Guid userId, Guid agentId, string agentSlug, Guid? family, Guid parentId, out IReadOnlyList<PcRtcSession> previous)
+        Guid userId, Guid agentId, string agentSlug, Guid? family, Guid parentId, out IReadOnlyList<PcRtcSession> previous,
+        PcRtcScopes scope = PcRtcScopes.Screen)
     {
         var now = time.GetUtcNow();
         lock (_gate)
@@ -145,8 +150,8 @@ internal sealed class PcRtcSessions(TimeProvider time)
                 return null;
             }
 
-            previous = Visible.Where(s => s.Scopes == PcRtcScopes.Screen && s.AgentId == agentId).ToList();
-            return OpenLocked(userId, agentId, agentSlug, family, PcRtcScopes.Screen, null, now, parentId);
+            previous = Visible.Where(s => s.Scopes == scope && s.AgentId == agentId).ToList();
+            return OpenLocked(userId, agentId, agentSlug, family, scope, null, now, parentId);
         }
     }
 
@@ -230,7 +235,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     private bool HasLiveOfAnotherLocked(string agentSlug, Guid userId, DateTimeOffset now) =>
         Visible.Any(s =>
             s.UserId != userId
-            && s.Scopes != PcRtcScopes.Screen
+            && !PcRtcOfferScopes.IsAttached(s.Scopes)
             && string.Equals(s.AgentSlug, agentSlug, StringComparison.Ordinal)
             && now - s.OpenedAt <= PcRtcHandler.MaxLifetime + TokenLifetime);
 
@@ -251,7 +256,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
     {
         _sessions.Remove(session.Id);
         Remember(session.Id);
-        if (session.Scopes != PcRtcScopes.Screen)
+        if (!PcRtcOfferScopes.IsAttached(session.Scopes))
         {
             _usage.Remember(session, _sessions, time.GetUtcNow());
         }
@@ -327,7 +332,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
                         : new PcRtcRestore(PcRtcRestoreOutcome.Closed, null);
             }
 
-            if (Visible.Any(s => s.Scopes != PcRtcScopes.Screen
+            if (Visible.Any(s => !PcRtcOfferScopes.IsAttached(s.Scopes)
                 && string.Equals(s.AgentSlug, claimed.AgentSlug, StringComparison.Ordinal)))
             {
                 return new PcRtcRestore(PcRtcRestoreOutcome.Replaced, null);
@@ -463,7 +468,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
         lock (_gate)
         {
             if (!TryGetVisible(sessionId, out var session) || session.UserId != userId
-                || sessionFamily is not null && session.Scopes == PcRtcScopes.Screen && session.SessionFamily != sessionFamily)
+                || sessionFamily is not null && PcRtcOfferScopes.IsAttached(session.Scopes) && session.SessionFamily != sessionFamily)
             {
                 return null;
             }
@@ -489,14 +494,14 @@ internal sealed class PcRtcSessions(TimeProvider time)
         }
     }
 
-    /// <summary>A sessão é desta pessoa e leva o PC (ou a tela) de OUTRO agente? O canal só da TV pode ser de um computador que nem é dela.</summary>
+    /// <summary>A sessão é desta pessoa e leva o PC (ou a tela, ou os arquivos) de OUTRO agente? O canal só da TV pode ser de um computador que nem é dela.</summary>
     public bool IsOnAnotherPc(Guid sessionId, Guid userId, Guid agentId)
     {
         lock (_gate)
         {
             return _sessions.TryGetValue(sessionId, out var session)
                 && session.UserId == userId
-                && (session.Scopes & (PcRtcScopes.Pc | PcRtcScopes.Screen)) != PcRtcScopes.None
+                && (session.Scopes & (PcRtcScopes.Pc | PcRtcScopes.Screen | PcRtcScopes.Files)) != PcRtcScopes.None
                 && session.AgentId != agentId;
         }
     }

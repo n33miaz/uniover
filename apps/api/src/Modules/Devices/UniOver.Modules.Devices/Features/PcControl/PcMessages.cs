@@ -371,6 +371,7 @@ internal static partial class PcMessages
                 {
                     PcRtcScopeNames.Tv => PcRtcOfferV1BodyScopesItem.Tv,
                     PcRtcScopeNames.Screen => PcRtcOfferV1BodyScopesItem.Screen,
+                    PcRtcScopeNames.Files => PcRtcOfferV1BodyScopesItem.Files,
                     _ => PcRtcOfferV1BodyScopesItem.Pc,
                 }).ToArray(),
                 ParentSessionId = parentSessionId,

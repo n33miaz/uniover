@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
@@ -94,7 +95,8 @@ public static class DevicesModule
         // reiniciar a API; recarregar a configuração não altera sessões nem serviços já criados.
         var handoverEnabled = configuration.GetValue("Agent:Handover:Enabled", true);
         services.AddSingleton(sp => new GetModuleInfoHandler(
-            version, handoverEnabled, sp.GetRequiredService<UnlockSigningKeys>().Available));
+            version, handoverEnabled, sp.GetRequiredService<UnlockSigningKeys>().Available,
+            sp.GetRequiredService<IOptions<DevicesModuleOptions>>().Value.PcFiles));
         services.AddSingleton<PairingSignals>();
         services.AddScoped<ConnectSessionStore>();
         services.AddScoped<StartPairingHandler>();
@@ -159,6 +161,13 @@ public static class DevicesModule
         services.AddScoped<PcOriginReader>();
         services.AddScoped<PcControlHandler>();
 
+        // Arquivos do PC, desligados por padrão: a API só leva os pedidos de controle; os bytes vão pelo canal direto.
+        services.AddSingleton<PcFilesSessions>();
+        services.AddSingleton<PcFilesInbox>();
+        services.AddScoped<IAgentMessageHandler, PcFilesMessageHandler>();
+        services.AddScoped<PcFilesHandler>();
+        services.AddScoped<UniOver.Modules.Identity.Contracts.IUserAccessListener, PcFilesAccessListener>();
+
         // Canal direto (WebRTC): sessões e esperas em memória da instância; a API só faz a sinalização autenticada.
         services.AddSingleton<PcRtcSessions>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, PcRtcUsageAuthorizer>();
@@ -218,6 +227,7 @@ public static class DevicesModule
         group.MapUnlockApproval(unlockKeys);
         group.MapUnlockTrust(unlockKeys);
         endpoints.MapPcControl();
+        endpoints.MapPcFiles();
         endpoints.MapPcRtc();
         return endpoints;
     }

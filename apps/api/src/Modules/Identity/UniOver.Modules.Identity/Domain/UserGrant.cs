@@ -25,9 +25,9 @@ public sealed class UserGrant
 
     public static UserGrant Create(Guid userId, string permission, Guid grantedBy, DateTimeOffset now)
     {
-        if (!AccessPermissions.IsKnown(permission))
+        if (!AccessPermissions.IsGrantable(permission))
         {
-            throw new ArgumentException("Permissão fora do catálogo.", nameof(permission));
+            throw new ArgumentException("Permissão fora do que um convidado pode receber.", nameof(permission));
         }
 
         return new UserGrant { UserId = userId, Permission = permission, GrantedBy = grantedBy, GrantedAt = now };

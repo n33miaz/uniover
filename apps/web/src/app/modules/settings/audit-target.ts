@@ -152,6 +152,18 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pc_direct_closed':
     case 'pc_screen_opened':
     case 'pc_screen_closed':
+    case 'pc_files_session_opened':
+    case 'pc_files_session_opened_failed':
+    case 'pc_files_session_opened_refused':
+    case 'pc_files_sent':
+    case 'pc_files_sent_failed':
+    case 'pc_files_sent_refused':
+    case 'pc_files_received':
+    case 'pc_files_received_failed':
+    case 'pc_files_received_refused':
+    case 'pc_files_changed':
+    case 'pc_files_changed_failed':
+    case 'pc_files_changed_refused':
     case 'pc_unlock_approved':
     case 'pc_unlock_refused_role':
     case 'pc_unlock_refused_owner':

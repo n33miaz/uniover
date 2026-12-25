@@ -129,6 +129,7 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/pc/rtc/{sessionId:guid}/candidates", RateLimitPolicies.PcRtc),
         ("POST", "/api/v1/pc/rtc/{sessionId:guid}/close", RateLimitPolicies.PcRtc),
         ("POST", "/api/v1/pc/rtc/{sessionId:guid}/extend", RateLimitPolicies.PcRtc),
+        ("*", "/api/v1/pc/files/*", RateLimitPolicies.PcFiles),
 
         // TV Livre: cada rota que escreve ou fala com a TV leva o limite de comandos.
         ("POST", "/api/v1/tv/livre/refresh", RateLimitPolicies.Commands),

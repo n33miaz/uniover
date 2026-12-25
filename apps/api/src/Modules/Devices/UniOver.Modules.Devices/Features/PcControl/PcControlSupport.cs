@@ -243,6 +243,13 @@ internal static class PcProblems
         title: "Nenhum computador está com o controle do PC ligado.",
         type: ProblemDetailsExtensions.TypeBase + UnavailableType);
 
+    /// <summary>Falta a confirmação recente com a passkey: o app a pede e repete o pedido.</summary>
+    public static IResult StepUpRequired(string action) => Results.Problem(
+        statusCode: StatusCodes.Status403Forbidden,
+        title: "Esta ação precisa da confirmação com a passkey.",
+        type: ProblemDetailsExtensions.TypeBase + StepUp.RequiredProblemType,
+        extensions: new Dictionary<string, object?> { ["code"] = StepUp.RequiredCode, ["action"] = action });
+
     public const string KeyUnsupportedType = "pc-key-unsupported";
 
     public const string CountdownGoneType = "pc-power-countdown-gone";

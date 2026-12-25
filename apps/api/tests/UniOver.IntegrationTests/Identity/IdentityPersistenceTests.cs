@@ -329,8 +329,8 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
         await Exec(conn, "INSERT INTO identity.users (id, email, display_name, password_hash, created_at, failed_login_count, role) "
             + $"VALUES ('{InvitedGuestId}', 'alice@uniover.test', 'Alice', 'hash', now(), 0, 'guest')");
 
-        // Todo item concedível do catálogo do código passa na restrição do banco: se o catálogo crescer sem migration, este teste cai.
-        foreach (var permission in AccessPermissions.Grantable)
+        // Todo item do catálogo do código passa na restrição do banco: se o catálogo crescer sem migration, este teste cai.
+        foreach (var permission in AccessPermissions.All)
         {
             await Exec(conn, $"INSERT INTO identity.user_grants (user_id, permission, granted_by, granted_at) VALUES ('{InvitedGuestId}', '{permission}', '{OwnerId}', now())");
         }
@@ -409,6 +409,39 @@ public sealed class IdentityPersistenceTests(PostgresFixture postgres) : IDispos
             .Should().Equal("module:pc");
 
         // E a ida de novo continua funcionando sobre o que sobrou.
+        await using (var context = IdentityApp.CreateContext(database.OwnerConnection))
+        {
+            await context.Database.MigrateAsync(Ct);
+        }
+    }
+
+    private const string MigrationBeforePcFiles = "20261223181457_AddHouseholds";
+
+    [Fact]
+    public async Task PcFilesMigration_GoesBackAndForth_KeepingWhatWasGranted()
+    {
+        var database = await MigratedDatabaseAsync();
+        await using var conn = new NpgsqlConnection(database.OwnerConnection);
+        await conn.OpenAsync(Ct);
+        await Exec(conn, "INSERT INTO identity.users (id, email, display_name, password_hash, created_at, failed_login_count, role) "
+            + $"VALUES ('{InvitedGuestId}', 'alice@uniover.test', 'Alice', 'hash', now(), 0, 'guest')");
+        await Exec(conn, "INSERT INTO identity.user_grants (user_id, permission, granted_by, granted_at) "
+            + $"VALUES ('{InvitedGuestId}', 'module:pc', '{OwnerId}', now()), ('{InvitedGuestId}', 'pc:files', '{OwnerId}', now())");
+        (await QueryAsync(database.OwnerConnection,
+            "SELECT conname::text FROM pg_constraint WHERE conname IN ('ck_user_grants_permission', 'ck_guest_invites_permissions') AND convalidated"))
+            .Should().HaveCount(2, "as linhas antigas também foram conferidas");
+
+        await using (var context = IdentityApp.CreateContext(database.OwnerConnection))
+        {
+            await context.GetService<IMigrator>().MigrateAsync(MigrationBeforePcFiles, Ct);
+        }
+
+        (await QueryAsync(database.OwnerConnection, $"SELECT permission FROM identity.user_grants WHERE user_id = '{InvitedGuestId}'"))
+            .Should().Equal("module:pc");
+        var act = async () => await Exec(conn,
+            $"INSERT INTO identity.user_grants (user_id, permission, granted_by, granted_at) VALUES ('{InvitedGuestId}', 'pc:files', '{OwnerId}', now())");
+        (await act.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("23514");
+
         await using (var context = IdentityApp.CreateContext(database.OwnerConnection))
         {
             await context.Database.MigrateAsync(Ct);
