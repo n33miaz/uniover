@@ -304,6 +304,10 @@ class Settings(BaseSettings):
     # passa depois de o dono permitir numa janela deste PC, qualquer que seja o `pc_device_prompt`.
     # Só valem com o canal direto; desligue com `uniover-agent pc-files off`.
     pc_files: bool = True
+    # O gerenciador: as pastas da pessoa (Documentos, Imagens...) além da pasta de entrada, e as
+    # mudanças (criar, renomear, copiar, mover e a Lixeira). Só vale com `pc_files`, e cada aparelho
+    # passa por uma segunda pergunta, só dele. Desligue com `uniover-agent pc-files manager off`.
+    pc_files_manager: bool = True
     # O maior arquivo, nos dois sentidos, e quanto do disco fica sempre livre.
     pc_files_max_bytes: int = Field(default=2 * 1024**3, ge=1, le=2**53 - 1)
     pc_files_keep_free_bytes: int = Field(default=1024**3, ge=0, le=2**53 - 1)

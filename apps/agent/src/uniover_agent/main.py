@@ -150,8 +150,16 @@ def _parser() -> argparse.ArgumentParser:
     files_parser = sub.add_parser(
         "pc-files", help="liga ou desliga a troca de arquivos deste PC com o celular"
     )
-    files_parser.add_argument(
-        "state", choices=("on", "off", "status"), help="`on` liga, `off` desliga, `status` mostra"
+    files_states = files_parser.add_subparsers(dest="state", required=True)
+    for state, text in (("on", "liga"), ("off", "desliga"), ("status", "mostra")):
+        files_states.add_parser(state, help=text)
+    manager_parser = files_states.add_parser(
+        "manager", help="o mesmo para o gerenciador (as pastas do usuário e as mudanças)"
+    )
+    manager_parser.add_argument(
+        "manager_state",
+        choices=("on", "off", "status"),
+        help="`on` liga, `off` desliga, `status` mostra",
     )
     hotspot_parser = sub.add_parser(
         "pc-hotspot", help="consulta o hotspot móvel do Windows (só leitura, ADR 0032)"
@@ -421,6 +429,8 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
         if command == "pc-files":
             from uniover_agent.composition import pc  # noqa: PLC0415
 
+            if args.state == "manager":
+                return pc.pc_files_manager(settings, args.manager_state)
             return pc.pc_files(settings, args.state)
         if command == "pc-hotspot":
             from uniover_agent.composition import pc  # noqa: PLC0415

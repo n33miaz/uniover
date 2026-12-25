@@ -19,6 +19,7 @@ from uniover_agent.core.pc.files.changes import (
     MAX_COPY_BYTES,
     MAX_COPY_ENTRIES,
     MAX_REMEMBERED,
+    VIEW_FILES,
     Change,
     ChangeFailedError,
     ChangeKind,
@@ -292,6 +293,82 @@ def test_between_volumes_a_source_that_changed_stays(setup: Setup) -> None:
 
     disk.before = meanwhile
     refuses("changed", disk, carry("move", "f"))
+    assert content(home) == {"f": None, "f/x": b"x", "f/late": b"late"}
+    assert content(other) == {"f": None, "f/x": b"x"}
+    assert content(disk.recycled) == {}
+
+
+def leave_out(disk: FolderDisk, why: str, name: str) -> None:
+    (disk.hidden if why == "hidden" else disk.links).add(name)
+
+
+@pytest.mark.parametrize("why", ["hidden", "link"])
+@pytest.mark.parametrize("where", ["f/apart", "f/apart/inner", "f/a/b/apart", "f/a/b/apart/inner"])
+def test_between_volumes_a_folder_with_something_left_out_does_not_move(
+    setup: Setup, why: str, where: str
+) -> None:
+    disk, home, other = setup
+    fill(home, {"first": b"1", "f/x": b"x", where: b"kept"})
+    before = content(home)
+    leave_out(disk, why, "apart")
+    disk.elsewhere = {"desktop"}
+    disk.before = pytest.fail
+    refuses(why, disk, carry("move", "first", "f"))
+    assert content(home) == before
+    assert (content(other), content(disk.recycled)) == ({}, {})
+
+
+@pytest.mark.parametrize("why", ["hidden", "link"])
+def test_what_is_left_out_stops_neither_a_copy_nor_a_move_in_the_same_volume(
+    setup: Setup, why: str
+) -> None:
+    disk, home, other = setup
+    fill(home, {"f/x": b"x", "f/a/apart/inner": b"kept"})
+    before = content(home)
+    leave_out(disk, why, "apart")
+    for elsewhere in (set(), {"desktop"}):
+        disk.elsewhere = elsewhere
+        do(disk, carry("copy", "f"))
+    assert content(home) == before
+    copied = {"f": None, "f/a": None, "f/x": b"x"}
+    assert content(other) == copied | {"f (2)": None, "f (2)/a": None, "f (2)/x": b"x"}
+    disk.elsewhere = set()
+    do(disk, carry("move", "f"))
+    assert (other / "f (3)" / "a" / "apart" / "inner").read_bytes() == b"kept"
+    assert content(home) == {}
+
+
+def test_between_volumes_only_the_view_files_of_windows_are_left_behind(setup: Setup) -> None:
+    assert VIEW_FILES == {"desktop.ini", "thumbs.db"}
+    disk, home, other = setup
+    fill(home, {"f/Desktop.ini": b"view", "f/a/Thumbs.db": b"view", "f/x": b"x"})
+    fill(home, {"g/desktop.ini/inner": b"kept", "h/thumbs.db": b"kept"})
+    disk.elsewhere = {"desktop"}
+    disk.hidden = {"Desktop.ini", "Thumbs.db", "desktop.ini"}
+    disk.links = {"thumbs.db"}
+    # Only the names of files: a folder or a link that has one of them still stops the move.
+    refuses("hidden", disk, carry("move", "g"))
+    refuses("link", disk, carry("move", "h"))
+    do(disk, carry("move", "f"))
+    assert content(other) == {"f": None, "f/a": None, "f/x": b"x"}
+    assert content(disk.recycled)["f/a/Thumbs.db"] == b"view"
+
+
+@pytest.mark.parametrize("why", ["hidden", "link"])
+def test_between_volumes_something_left_out_that_appears_meanwhile_keeps_the_source(
+    setup: Setup, why: str
+) -> None:
+    disk, home, other = setup
+    fill(home, {"f/x": b"x"})
+    leave_out(disk, why, "late")
+    disk.elsewhere = {"desktop"}
+
+    def meanwhile(step: str) -> None:
+        if step == "copy":
+            (home / "f" / "late").write_bytes(b"late")
+
+    disk.before = meanwhile
+    refuses(why, disk, carry("move", "f"))
     assert content(home) == {"f": None, "f/x": b"x", "f/late": b"late"}
     assert content(other) == {"f": None, "f/x": b"x"}
     assert content(disk.recycled) == {}
@@ -736,6 +813,80 @@ def test_a_folder_with_a_junction_is_copied_without_it_and_moved_with_it(desk: D
     assert (desk.other / "f (2)" / "link").is_junction()
     assert not (desk.home / "f").exists()
     assert desk.untouched()
+
+
+@pytest.fixture
+def into_the_bin(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The names that would go to the bin, which takes anything and is never touched."""
+    sent: list[str] = []
+    monkeypatch.setattr(pc_files_changes, "_bin_room", lambda _: 10**9)
+    monkeypatch.setattr(
+        pc_files_changes, "_send_to_bin", lambda path, _: sent.append(Path(path).name)
+    )
+    return sent
+
+
+@windows_only
+@pytest.mark.parametrize("what", ["hidden", "system", "hidden folder", "junction", "both"])
+@pytest.mark.parametrize("folder", ["f", "f/a/b"])
+def test_between_volumes_a_real_folder_with_something_left_out_stays(
+    far: Desk, into_the_bin: list[str], what: str, folder: str
+) -> None:
+    fill(far.home, {"first": b"1", "f/x": b"x", "f/a/b/y": b"y"})
+    apart = far.home / folder / ".apart"
+    if what in {"junction", "both"}:
+        far.junction(apart, far.outside)
+    elif what == "hidden folder":
+        fill(apart, {"inner": b"kept"})
+    else:
+        apart.write_bytes(b"kept")
+    if what != "junction":
+        set_attributes(apart, SYSTEM if what == "system" else HIDDEN)
+    why = "link" if what in {"junction", "both"} else "hidden"
+    refuses(why, far.disk, carry("move", "first", "f"))
+    assert os.path.lexists(apart)
+    assert (far.home / "first").exists()
+    assert (content(far.other), into_the_bin) == ({}, [])
+    assert far.untouched()
+
+
+@windows_only
+def test_between_volumes_the_real_view_files_do_not_stop_a_move(
+    far: Desk, into_the_bin: list[str]
+) -> None:
+    fill(far.home, {"f/desktop.ini": b"view", "f/a/Thumbs.db": b"view", "f/x": b"x"})
+    set_attributes(far.home / "f" / "desktop.ini", HIDDEN | SYSTEM)
+    set_attributes(far.home / "f" / "a" / "Thumbs.db", HIDDEN)
+    do(far.disk, carry("move", "f"))
+    assert content(far.other) == {"f": None, "f/a": None, "f/x": b"x"}
+    assert into_the_bin == ["f"]
+
+
+@windows_only
+def test_between_volumes_a_real_hidden_item_that_appears_meanwhile_keeps_the_source(
+    far: Desk, into_the_bin: list[str]
+) -> None:
+    fill(far.home, {"f/x": b"x"})
+    late = far.home / "f" / "late"
+
+    def stopped() -> bool:
+        if far.parts() and not late.exists():
+            late.write_bytes(b"late")
+            set_attributes(late, HIDDEN)
+        return False
+
+    refuses("hidden", far.disk, carry("move", "f"), stopped)
+    assert content(far.home) == {"f": None, "f/x": b"x", "f/late": b"late"}
+    assert into_the_bin == []
+
+
+@windows_only
+def test_in_the_same_volume_a_folder_moves_with_its_hidden_items(desk: Desk) -> None:
+    fill(desk.home, {"f/.git/config": b"kept"})
+    set_attributes(desk.home / "f" / ".git", HIDDEN)
+    do(desk.disk, carry("move", "f"))
+    assert (desk.other / "f" / ".git" / "config").read_bytes() == b"kept"
+    assert content(desk.home) == {}
 
 
 @windows_only

@@ -26,6 +26,7 @@ uv run uniover-agent secure-desktop lock-on     # liga ou atualiza a trava da te
 uv run uniover-agent secure-desktop lock-off    # desliga a trava da tela de bloqueio (pede UAC uma vez)
 uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
 uv run uniover-agent pc-files on|off|status     # liga, desliga ou mostra a troca de arquivos deste PC com o celular (grava no agent.toml)
+uv run uniover-agent pc-files manager on|off|status   # o mesmo só para o gerenciador: as pastas do usuário e as mudanças
 uv run uniover-agent pc-hotspot status          # só lê o que o Windows permite do hotspot móvel (precisa de UNIOVER_PC_HOTSPOT=1)
 ```
 
@@ -146,6 +147,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `pc_device_approval` | `true` | registra e anuncia à API cada aparelho que controla o PC |
 | `pc_device_prompt` | `false` | pergunta no PC antes do primeiro uso de um aparelho novo (`UNIOVER_PC_DEVICE_PROMPT=1`) |
 | `pc_files` | `true` | troca de arquivos com o celular (ver "Arquivos do PC"); cada aparelho ainda precisa da permissão dada neste PC |
+| `pc_files_manager` | `true` | o gerenciador de arquivos (as pastas do usuário e as mudanças); só vale com `pc_files`, e cada aparelho precisa de uma segunda permissão dada neste PC |
 | `pc_files_max_bytes`, `pc_files_keep_free_bytes` | `2147483648`, `1073741824` | o maior arquivo, nos dois sentidos, e quanto do disco fica sempre livre |
 | `pc_files_page_items`, `pc_files_max_path` | `100`, `240` | itens por página da lista (até 100) e o caminho inteiro mais longo (até 240) |
 | `pc_files_part_hours` | `24` | depois de tanto tempo sem mexer, a parte de um envio cortado é apagada |
@@ -479,16 +481,28 @@ qualquer falha ao abrir, queda ou parada do canal devolve tudo a ela, sem que o 
 
 #### Arquivos do PC (`pc.files.v1`)
 
-O celular envia arquivos para `Downloads\uniover` e traz de volta os que estão ali. A API só leva os pedidos (listar, começar,
-cancelar); os bytes vão pelo canal WebRTC `files`, direto entre o celular e o PC. O protocolo está em `contracts/README.md`.
+O celular envia arquivos para `Downloads\uniover` e traz de volta os que estão ali. Com o gerenciador (`pc_files_manager`),
+também usa e organiza as pastas do usuário. A API só leva os pedidos (listar, mudar, começar, cancelar); os bytes vão pelo canal WebRTC `files`, direto entre o celular e o PC. O protocolo está em `contracts/README.md`.
 
 - **O dono permite cada aparelho, neste PC.** A primeira vez de cada aparelho abre a janela de permissão, qualquer que seja o
   `pc_device_prompt`; a resposta fica em `runtime\pc-files-devices.json`, separada da permissão de controle. Sem ela nenhum
   `pc.files.*` passa da faixa do PC. Com `pc_device_prompt` ligado, a permissão do canal vale para a chave do aparelho, como no
   controle, e a janela aparece mais uma vez para ela.
-- **Uma raiz só.** `inbox` é a pasta de entrada; nenhuma mensagem muda isso. Criar, renomear, mover, copiar e a Lixeira ainda não
-  existem aqui (`unsupported`). Quem abre os arquivos é só `adapters/pc_files_store.py`, que recusa links, itens ocultos e
-  qualquer nome que saia da pasta.
+- **O gerenciador tem uma segunda permissão.** A primeira só promete a pasta de entrada e nunca vale para o resto. Ao abrir uma
+  pasta do gerenciador ou pedir uma mudança (também dentro da pasta de entrada), outra janela pergunta neste PC, com o texto
+  dela; a resposta fica em `runtime\pc-files-manager-devices.json`. Até o sim, o pedido volta `device_pending` (ou
+  `device_denied`) e o disco não muda. A pergunta nunca aparece na partida do agente.
+- **Uma lista fechada de raízes.** `inbox` é a pasta de entrada. Com o gerenciador vêm também Área de trabalho, Documentos,
+  Downloads, Imagens, Músicas e Vídeos; a que falta, não é permitida ou repete o lugar de outra fica de fora. Com ele desligado só
+  `inbox` é listada, servida e aceita pelo processo dos arquivos, e as mudanças respondem `unsupported`. Nenhuma mensagem muda a
+  lista. Quem abre os arquivos é `adapters/pc_files_store.py`, que recusa links, itens ocultos e qualquer nome que saia da raiz.
+- **As mudanças.** Criar pasta, renomear, copiar, mover e mandar para a Lixeira (`core/pc/files/changes.py` decide,
+  `adapters/pc_files_changes.py` mexe no disco), uma por vez. Tudo o que pode ser recusado é conferido antes do primeiro item, e
+  nada é apagado de vez: o que a Lixeira não guardaria fica onde está (`denied`).
+- **Mover entre volumes** copia, confere a cópia e manda a origem para a Lixeira. Uma pasta com um item oculto ou de sistema, ou
+  com um link, em qualquer nível, é recusada antes de copiar (`hidden` ou `link`), porque a cópia não os leva; a origem é
+  conferida de novo antes de sair. Só os arquivos de exibição que o próprio Windows refaz (`desktop.ini`, `Thumbs.db`) não
+  impedem. No mesmo volume a pasta muda de lugar inteira, e copiar só deixa esses itens de fora.
 - **Um processo próprio, só quando precisa.** `adapters/pc_files_worker.py` nasce com a oferta do canal de uma troca já aceita e
   termina com o canal de controle, com o prazo, quando a API o fecha ou quando nada chega do celular. Ele recusa começar elevado
   ou como conta do sistema.
