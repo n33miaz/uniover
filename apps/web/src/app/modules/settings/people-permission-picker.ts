@@ -1,5 +1,6 @@
 import { Component, computed, input, model, signal } from '@angular/core';
 import {
+  COMPLETE_ACCESS,
   PermissionModel,
   PC_FILES,
   PC_MODULE,
@@ -9,7 +10,10 @@ import {
   TV_PICKER_ACTIONS,
   TV_MODULE,
   applyModel,
+  giveable,
   hasModule,
+  mayGive,
+  modelFits,
   modelLabel,
   modelOf,
   permissionOptionLabel,
@@ -41,6 +45,13 @@ export class PeoplePermissionPicker {
   /** O resumo ao pé do seletor. A folha de edição o mostra no rodapé fixo (a lista é longa) e o desliga aqui. */
   readonly showSummary = input(true);
 
+  /** O que quem edita pode liberar; `null`: tudo. O resto aparece apagado, com o motivo. */
+  readonly allowed = input<readonly string[] | null>(null);
+
+  protected readonly reasonId = `people-picker-${nextPicker}-reason`;
+  protected readonly limited = computed(() =>
+    COMPLETE_ACCESS.some((permission) => !mayGive(permission, this.allowed())),
+  );
   protected readonly modelGroup = `people-picker-${nextPicker++}-model`;
   protected readonly models: readonly PermissionModel[] = [
     'complete',
@@ -72,6 +83,15 @@ export class PeoplePermissionPicker {
     return this.permissions().includes(permission);
   }
 
+  /** Apagado: não dá para ligar o que quem edita não tem. O que já está ligado sempre pode sair. */
+  protected locked(permission: string): boolean {
+    return !this.has(permission) && !mayGive(permission, this.allowed());
+  }
+
+  protected modelLocked(model: PermissionModel): boolean {
+    return !modelFits(model, this.allowed());
+  }
+
   protected optionText(permission: string): string {
     return permissionOptionLabel(permission);
   }
@@ -86,7 +106,7 @@ export class PeoplePermissionPicker {
       return;
     }
     this.pickedCustom.set(false);
-    this.permissions.set(applyModel(this.permissions(), model));
+    this.permissions.set(giveable(applyModel(this.permissions(), model), this.allowed()));
   }
 
   protected toggle(permission: string, event: Event): void {

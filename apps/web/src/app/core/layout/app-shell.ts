@@ -18,6 +18,8 @@ import { ModulePreload } from '../preload/module-preload';
 import { InstallHint } from '../pwa/install-hint';
 import { TvPermissionHost } from '../tv-permission/tv-permission-host';
 import { SessionState } from '../session/session-state';
+import { UsageClosed } from '../usage/usage-closed';
+import { TimedModule, UsageTime } from '../usage/usage-time';
 import { AdminMark } from '../../shared/ui/admin-mark';
 import { PageTopBar } from '../../shared/ui/page-top-bar';
 import { TabBar } from '../../shared/ui/tab-bar/tab-bar';
@@ -40,6 +42,12 @@ const TOURS: TourLoaders = {
   videos: () => import('../../modules/videos/tour/videos-tour').then((m) => m.VIDEOS_TOUR),
 };
 
+/** O módulo com tempo de uso em que este endereço está. */
+function timedModuleOf(url: string): TimedModule | null {
+  const area = /^\/(tv|pc)(?=[/?#]|$)/.exec(url)?.[1];
+  return (area as TimedModule | undefined) ?? null;
+}
+
 /**
  * Casca de tela: na Início só o conteúdo; dentro de um módulo, cabeçalho com a seta de voltar ao Início e o
  * título, e a barra de abas embaixo. Quem decide é o `data` da rota (`title`, `tabs` e `back`). Hospeda também a
@@ -50,7 +58,16 @@ const TOURS: TourLoaders = {
  */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, TabBar, InstallHint, TvPermissionHost, PageTopBar, AdminMark, TourHost],
+  imports: [
+    RouterOutlet,
+    TabBar,
+    InstallHint,
+    TvPermissionHost,
+    PageTopBar,
+    AdminMark,
+    TourHost,
+    UsageClosed,
+  ],
   template: `
     @if (data().shellStyle !== 'training' && data().title; as title) {
       <app-page-top-bar [title]="title" [backLabel]="lead().label" (back)="goBack()">
@@ -63,9 +80,16 @@ const TOURS: TourLoaders = {
       [class.no-header]="!data().title"
       [class.training-main]="data().shellStyle === 'training'"
     >
-      <router-outlet />
+      <!-- Com o tempo de uso no fim, o módulo sai (e para de pedir) e a tela que explica entra no lugar dele. -->
+      @if (closed(); as closed) {
+        @defer (on immediate) {
+          <app-usage-closed [closed]="closed" />
+        }
+      } @else {
+        <router-outlet />
+      }
     </main>
-    @if (tabs().length > 0) {
+    @if (tabs().length > 0 && !closed()) {
       <app-tab-bar class="tabs" [tabs]="tabs()" [variant]="data().shellStyle ?? 'default'" />
     }
     <!-- Fora do <main>: a folha do atalho na tela de início é diálogo (camada do topo) e nunca entra no layout. -->
@@ -109,6 +133,10 @@ export class AppShell {
   private readonly session = inject(SessionState);
   private readonly injector = inject(Injector);
 
+  private readonly usage = inject(UsageTime);
+  /** O módulo desta tela, quando o tempo de uso dele acabou. */
+  protected readonly closed = this.usage.closed;
+
   protected readonly data = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
@@ -137,6 +165,16 @@ export class AppShell {
     // confirma, mesmo para quem abre direto o Treino ou a TV pelo atalho da tela de início.
     inject(ModulePrefs);
     inject(ModulePreload).follow(this.host.nativeElement, inject(DestroyRef));
+
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        map((event) => event.urlAfterRedirects),
+        startWith(this.router.url),
+        takeUntilDestroyed(),
+      )
+      .subscribe((url) => this.usage.enter(timedModuleOf(url)));
+    inject(DestroyRef).onDestroy(() => this.usage.enter(null));
 
     // Dentro de Ajustes cada tela nova leva o foco ao título: sem isso o foco ficaria num link que já não existe (e quem
     // usa leitor de tela não ouviria a tela nova). A primeira tela da casca fica de fora: o foco de uma página recém

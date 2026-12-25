@@ -42,6 +42,12 @@ describe('settingsGroups', () => {
     });
   });
 
+  it('gives who administers people the row of people and nothing else of the administrator', () => {
+    const manager = { ...GUEST, managesPeople: true };
+    expect(outline(manager)).toEqual({ ...outline(GUEST), people: ['people'] });
+    expect(entry(manager, 'people')?.admin).toBe(true);
+  });
+
   it('gives an account of unknown role only what needs no sign of who it is', () => {
     expect(outline(UNKNOWN)).toEqual({
       personal: ['profile'],

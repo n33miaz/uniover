@@ -31,6 +31,7 @@ export function sameUser(a: SessionUser | null, b: SessionUser | null): boolean 
     a.role === b.role &&
     a.displayNameConfirmed === b.displayNameConfirmed &&
     (a.permissions == null) === (b.permissions == null) &&
-    samePermissions(a.permissions, b.permissions)
+    samePermissions(a.permissions, b.permissions) &&
+    samePermissions(a.manages, b.manages)
   );
 }

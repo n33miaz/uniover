@@ -95,4 +95,48 @@ describe('PeopleApi', () => {
     request.flush({});
     await done;
   });
+
+  describe('the time of use', () => {
+    const TIME = { timeZone: 'UTC', lastActivityAt: null, modules: [], devices: [] };
+
+    it('reads it for a person and for the own account', async () => {
+      const person = api.time('g 1');
+      http.expectOne('/api/v1/identity/guests/g%201/usage').flush(TIME);
+      expect(await person).toEqual(TIME);
+      const mine = api.myUsage();
+      http.expectOne('/api/v1/identity/me/usage').flush(TIME);
+      expect(await mine).toEqual(TIME);
+    });
+
+    it('sends the complete list of limits', async () => {
+      const modules = [{ module: 'module:tv', days: [{ day: 'monday', minutes: 60 }] }];
+      const done = api.setLimits('g1', modules);
+      const request = http.expectOne('/api/v1/identity/guests/g1/limits');
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual({ modules });
+      request.flush(TIME);
+      await done;
+    });
+
+    it('gives more minutes with a key of its own, so that a repeat does not add twice', async () => {
+      const done = api.giveMinutes('g1', 'module:tv', 30);
+      const request = http.expectOne('/api/v1/identity/guests/g1/extra-minutes');
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({ module: 'module:tv', minutes: 30 });
+      expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+      request.flush(TIME);
+      await done;
+    });
+
+    it.each([
+      [true, 'POST'],
+      [false, 'DELETE'],
+    ])('gives or takes the power over people (%s)', async (manages, method) => {
+      const done = api.setPeopleManager('g1', manages);
+      const request = http.expectOne('/api/v1/identity/guests/g1/people-manager');
+      expect(request.request.method).toBe(method);
+      request.flush(null);
+      await done;
+    });
+  });
 });

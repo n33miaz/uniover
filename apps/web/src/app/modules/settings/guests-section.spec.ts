@@ -267,6 +267,96 @@ describe('GuestsSection', () => {
     });
   });
 
+  describe('for who administers people without being the owner', () => {
+    const asManager = (permissions: string[]) =>
+      api.me.mockResolvedValue({
+        id: '9',
+        email: 'ana@exemplo.com',
+        displayName: 'Ana',
+        role: 'guest',
+        manages: ['people'],
+        permissions,
+      });
+    const rowOf = (el: HTMLElement, name: string) =>
+      Array.from(el.querySelectorAll('.person')).find((row) => row.textContent?.includes(name))!;
+
+    it('loads the people, without the TVs nor the sessions, which are of the owner', async () => {
+      asManager(['module:tv', 'tv:control']);
+      const { el } = await render();
+      expect(people.tvs).not.toHaveBeenCalled();
+      const labels = Array.from(rowOf(el, 'Bia').querySelectorAll('button')).map((b) =>
+        b.textContent?.trim(),
+      );
+      expect(labels).toEqual(['Permissões', 'Pausar', 'Tirar o Acesso']);
+    });
+
+    it('offers no action on another administrator nor on themselves', async () => {
+      asManager(['module:tv']);
+      api.guests.mockResolvedValue([
+        { ...guest('g1', 'Bia'), managesPeople: true },
+        guest('9', 'Ana'),
+      ]);
+      const { el } = await render();
+      for (const name of ['Bia', 'Ana']) {
+        const row = rowOf(el, name);
+        expect(row.querySelectorAll('button, a')).toHaveLength(0);
+        expect(row.textContent).toContain('Só o dono muda esta conta.');
+      }
+    });
+
+    it('invites only with what the own account has, and says why the rest is off', async () => {
+      asManager(['module:tv', 'tv:control', 'module:training']);
+      const { fixture, el } = await render();
+      await startInvite(fixture, el);
+      expect(el.querySelector('app-people-tv-share')).toBeNull();
+      await openPermissions(fixture, el);
+      const box = (text: string) =>
+        Array.from(el.querySelectorAll<HTMLElement>('label.option'))
+          .find((row) => row.querySelector('.option-title')?.textContent?.trim() === text)!
+          .querySelector('input')!;
+      expect(box('Controlar o PC').disabled).toBe(true);
+      expect(box('Usar o Treino').disabled).toBe(false);
+      const reason = el.querySelector(`#${box('Controlar o PC').getAttribute('aria-describedby')}`);
+      expect(reason?.textContent).toContain('a sua conta também não tem');
+      submit(el);
+      await vi.waitFor(() =>
+        expect(people.createInvite).toHaveBeenCalledWith(
+          'Dani',
+          ['module:tv', 'tv:control', 'module:training'],
+          [],
+        ),
+      );
+    });
+  });
+
+  it('never asks for the people of an account that administers nobody', async () => {
+    api.me.mockResolvedValue({
+      id: '9',
+      email: 'ana@exemplo.com',
+      displayName: 'Ana',
+      role: 'guest',
+      permissions: ['module:tv'],
+    });
+    await TestBed.inject(AuthService).init();
+    const fixture = TestBed.createComponent(GuestsSection);
+    await fixture.whenStable();
+    expect(api.guests).not.toHaveBeenCalled();
+  });
+
+  it('marks who administers people, and leads to the time and the use of each person', async () => {
+    api.guests.mockResolvedValue([
+      { ...guest('g1', 'Bia'), managesPeople: true },
+      guest('g3', 'Duda'),
+    ]);
+    const { el } = await render();
+    const [bia, duda] = Array.from(el.querySelectorAll('.person'));
+    expect(bia.querySelector('.manager')?.textContent?.trim()).toBe('Admin');
+    expect(duda.querySelector('.manager')).toBeNull();
+    const link = duda.querySelector('a')!;
+    expect(link.getAttribute('aria-label')).toBe('Tempo e uso de Duda');
+    expect(link.getAttribute('href')).toBe('/?pessoa=g3');
+  });
+
   describe('inviting someone', () => {
     it('starts as a single primary button; the form only opens after it is pressed', async () => {
       const { fixture, el } = await render();

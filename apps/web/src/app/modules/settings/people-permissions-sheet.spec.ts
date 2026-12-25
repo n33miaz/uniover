@@ -324,4 +324,17 @@ describe('PeoplePermissionsSheet', () => {
       expect(error()).toBeUndefined();
     });
   });
+
+  it('lets who administers people keep what the person has, but not add what they do not have', async () => {
+    const fixture = TestBed.createComponent(PeoplePermissionsSheet);
+    fixture.componentRef.setInput('guest', { ...GUEST, permissions: ['module:tv', 'tv:power'] });
+    fixture.componentRef.setInput('held', ['module:tv', 'tv:control']);
+    await fixture.whenStable();
+    const off = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('label.option'),
+    )
+      .filter((row) => !row.querySelector('input')!.disabled)
+      .map((row) => row.querySelector('.option-title')?.textContent?.trim());
+    expect(off).toEqual(['Ver a TV', 'Usar o controle e o teclado', 'Desligar a TV']);
+  });
 });

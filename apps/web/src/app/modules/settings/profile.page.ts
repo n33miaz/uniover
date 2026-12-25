@@ -24,6 +24,7 @@ import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { DeviceData, ERASE_BY_DEFAULT, type LossCounts } from '../../core/session/device-data';
 import { SessionState } from '../../core/session/session-state';
 import { closeDialog, leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
+import { MyUsageSection } from './my-usage-section';
 import { revealFragment } from './reveal-fragment';
 import { SettingsGlyph } from './settings-glyph';
 import { permissionLabels, roleLabel } from './settings-titles';
@@ -39,7 +40,7 @@ import { SettingsPageSkeleton } from './settings-page-skeleton';
  */
 @Component({
   selector: 'app-profile-page',
-  imports: [SettingsGlyph, SettingsPageSkeleton],
+  imports: [MyUsageSection, SettingsGlyph, SettingsPageSkeleton],
   templateUrl: './profile.page.html',
   styleUrls: ['./settings-shared.css', './profile.page.css'],
 })

@@ -6,7 +6,7 @@ import { AuthApi } from '../auth-api';
 import { AuthService } from '../auth.service';
 import { UnsavedWork } from '../../pwa/unsaved-work';
 import { SessionState } from '../../session/session-state';
-import { GUEST_PASSKEY_ACTIONS } from './guest-passkey-actions';
+import { GUEST_PASSKEY_ACTIONS, PEOPLE_MANAGER_ACTIONS } from './guest-passkey-actions';
 import { StepUpService } from './step-up.service';
 
 const OPTIONS = { challengeId: 'c-1', options: { challenge: 'AQID', rpId: 'localhost' } };
@@ -117,6 +117,32 @@ describe('StepUpService', () => {
         expect(api.stepUpOptions).not.toHaveBeenCalled();
       },
     );
+
+    describe('who administers people', () => {
+      const asManager = () =>
+        TestBed.inject(SessionState).setUser({
+          id: '2',
+          email: 'a@b.c',
+          displayName: 'Alice',
+          role: 'guest',
+          manages: ['people'],
+        });
+
+      it.each(PEOPLE_MANAGER_ACTIONS)('confirms %s with the own passkey', async (action) => {
+        asManager();
+        const result = open(action);
+        await vi.waitFor(() => expect(button('Confirmar')?.disabled).toBe(false));
+        expect(api.stepUpOptions).toHaveBeenCalledWith('tok', action);
+        service().cancel();
+        await result;
+      });
+
+      it('never confirms who administers people', async () => {
+        asManager();
+        await expect(service().confirm('identity.people-manager-change')).resolves.toBe(false);
+        expect(dialog()).toBeNull();
+      });
+    });
 
     it('leads to the passkey settings when there is no passkey', async () => {
       asGuest();

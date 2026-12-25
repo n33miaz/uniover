@@ -9,3 +9,9 @@ export const GUEST_PASSKEY_ACTIONS: readonly string[] = [
   'identity.passkey-remove',
   'identity.qr-login-approve',
 ];
+
+/** O que quem administra pessoas também confirma com a própria passkey (ADR 0051). Espelha `StepUpActions.IsForPeopleManager` da API. */
+export const PEOPLE_MANAGER_ACTIONS: readonly string[] = [
+  'identity.guest-invite',
+  'identity.permissions-change',
+];

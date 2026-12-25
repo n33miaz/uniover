@@ -127,6 +127,11 @@
                 <div class="ui-row-text">
                   <strong class="name ui-row-title">{{ guest.displayName }}</strong>
                   <span class="meta ui-row-sub">{{ guest.email }}</span>
+                  @if (guest.managesPeople && !guest.disabledAt) {
+                    <span class="manager ui-chip accent" i18n="@@settings.guests.manager-chip"
+                      >Admin</span
+                    >
+                  }
                   @if (guest.disabledAt) {
                     <span class="revoked ui-chip bad" i18n="@@settings.guests.revoked"
                       >Acesso removido</span
@@ -176,8 +181,18 @@
                       </div>
                     </div>
                   </div>
+                } @else if (untouchable(guest)) {
+                  <p class="hint" i18n="@@settings.guests.only-owner">Só o dono muda esta conta.</p>
                 } @else {
                   <div class="actions">
+                    <a
+                      class="secondary ui-btn"
+                      [attr.aria-label]="timeLabel(guest)"
+                      [routerLink]="[]"
+                      [queryParams]="{ pessoa: guest.id }"
+                      i18n="@@settings.guests.time"
+                      >Tempo e Uso</a
+                    >
                     <button
                       type="button"
                       class="secondary ui-btn"
@@ -187,19 +202,21 @@
                     >
                       Permissões
                     </button>
-                    <button
-                      type="button"
-                      class="secondary ui-btn"
-                      [attr.aria-expanded]="openedSessionGuestId() === guest.id"
-                      (click)="
-                        openedSessionGuestId.set(
-                          openedSessionGuestId() === guest.id ? null : guest.id
-                        )
-                      "
-                      i18n="@@settings.guests.sessions"
-                    >
-                      Acessos
-                    </button>
+                    @if (owner()) {
+                      <button
+                        type="button"
+                        class="secondary ui-btn"
+                        [attr.aria-expanded]="openedSessionGuestId() === guest.id"
+                        (click)="
+                          openedSessionGuestId.set(
+                            openedSessionGuestId() === guest.id ? null : guest.id
+                          )
+                        "
+                        i18n="@@settings.guests.sessions"
+                      >
+                        Acessos
+                      </button>
+                    }
                     <button
                       type="button"
                       class="secondary ui-btn"
@@ -401,6 +418,7 @@
             <div class="perms-body ui-rise">
               <app-people-permission-picker
                 [permissions]="permissions()"
+                [allowed]="held()"
                 (permissionsChange)="setPermissions($event)"
               />
             </div>
@@ -417,6 +435,7 @@
                   class="secondary ui-btn"
                   [class.on]="model() === option"
                   [attr.aria-pressed]="model() === option"
+                  [disabled]="!modelFits(option)"
                   (click)="pickModel(option)"
                 >
                   {{ modelText(option) }}
@@ -426,7 +445,11 @@
           }
         </div>
 
-        @if (grantsTv()) {
+        @if (grantsTv() && !owner()) {
+          <p class="hint" i18n="@@settings.guests.tv-by-owner">
+            Quem escolhe as TVs da pessoa é o dono, depois que ela entrar.
+          </p>
+        } @else if (grantsTv()) {
           <app-people-tv-share
             [tvs]="ownTvs()"
             [shared]="sharedTvs()"
@@ -472,6 +495,7 @@
 @if (editing(); as guest) {
   <app-people-permissions-sheet
     [guest]="guest"
+    [held]="held()"
     (saved)="onPermissionsSaved($event)"
     (outdated)="onPermissionsOutdated()"
     (closed)="closeSheet()"

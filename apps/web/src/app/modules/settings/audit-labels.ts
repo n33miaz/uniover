@@ -60,6 +60,16 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.guest-resumed:Acesso retomado`;
     case 'guest_revoked':
       return $localize`:@@settings.audit.action.guest-revoked:Acesso removido`;
+    case 'people_manager_granted':
+      return $localize`:@@settings.audit.action.manager-granted:Passou a administrar pessoas`;
+    case 'people_manager_removed':
+      return $localize`:@@settings.audit.action.manager-removed:Deixou de administrar pessoas`;
+    case 'usage_limits_changed':
+      return $localize`:@@settings.audit.action.limits-changed:Limite de tempo alterado`;
+    case 'usage_extra_given':
+      return $localize`:@@settings.audit.action.extra-given:Mais tempo no dia`;
+    case 'usage_time_closed':
+      return $localize`:@@settings.audit.action.time-closed:Tempo de uso acabou`;
     case 'session_revoked':
       return $localize`:@@settings.audit.action.session-revoked:Acesso encerrado`;
     case 'permissions_changed':

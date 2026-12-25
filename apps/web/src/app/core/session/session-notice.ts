@@ -1,10 +1,13 @@
 import { Component, computed, inject } from '@angular/core';
+import { UsageTime, usageWarningText } from '../usage/usage-time';
 import { SessionNoticeState, sessionPendingText } from './session-notice-state';
 
 /**
  * Aviso "sessão a confirmar": aparece enquanto o app não conseguiu confirmar a sessão (sem rede, servidor
  * dormindo). A casca segue disponível e nada local é apagado. Fica na raiz do app; a tela de Ajustes mostra
  * o mesmo estado. A faixa abre e fecha empurrando a tela (ver `ui-collapse` em styles.css), sem salto.
+ *
+ * Na TV e no PC a mesma faixa diz, com discrição, a hora em que o tempo de uso da pessoa acaba (`UsageTime`).
  *
  * As esperas antes de aparecer são de `SessionNoticeState`. Com uma página aberta que desenha a sua própria linha de aviso
  * a faixa não aparece: é a página que diz o mesmo.
@@ -13,7 +16,7 @@ import { SessionNoticeState, sessionPendingText } from './session-notice-state';
   selector: 'app-session-notice',
   template: `
     <div role="status">
-      @if (visible()) {
+      @if (text(); as text) {
         <div class="ui-collapse" [animate.leave]="'leaving'">
           <div class="ui-collapse-inner">
             <p class="notice">{{ text }}</p>
@@ -36,6 +39,10 @@ import { SessionNoticeState, sessionPendingText } from './session-notice-state';
 })
 export class SessionNotice {
   private readonly state = inject(SessionNoticeState);
-  protected readonly text = sessionPendingText();
-  protected readonly visible = computed(() => this.state.due() && !this.state.hosted());
+  private readonly usage = inject(UsageTime);
+  protected readonly text = computed(() => {
+    if (this.state.due() && !this.state.hosted()) return sessionPendingText();
+    const warning = this.usage.warning();
+    return warning && usageWarningText(warning);
+  });
 }
