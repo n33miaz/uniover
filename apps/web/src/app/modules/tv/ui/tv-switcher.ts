@@ -11,7 +11,6 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { SessionState } from '../../../core/session/session-state';
 import { controllableTv, hiddenInfo, TvHiddenInfo } from '../data/tv-hidden';
 import { tvHardware, tvShortName } from '../data/tv-name';
@@ -48,12 +47,12 @@ const LINK_STATUS: Record<TvLinkState, TvStatus> = {
  * nome padrão quando ele diz algo a mais e o estado; a que está em uso traz o visto e `aria-current`. As indisponíveis
  * não somem: ficam na seção recolhida "Ocultas (N)", cada uma com o motivo e o que fazer, e também podem ser escolhidas
  * (o controle mostra o estado dela). No fim, "Conectar nova TV" abre
- * o passo a passo (`add`); a conta sem PC próprio vai antes conectar um. Tocar na TV em uso abre o apelido dela. Ao abrir, a lista é renovada para os pontos
+ * o passo a passo (`add`). Tocar na TV em uso abre o apelido dela. Ao abrir, a lista é renovada para os pontos
  * refletirem o agora.
  */
 @Component({
   selector: 'app-tv-switcher',
-  imports: [RouterLink, StatusDot, TvIcon],
+  imports: [StatusDot, TvIcon],
   host: { '(focusout)': 'onFocusOut($event)' },
   templateUrl: './tv-switcher.html',
   styleUrl: './tv-switcher.css',
@@ -85,7 +84,7 @@ export class TvSwitcher {
   protected readonly hiddenOpen = signal(false);
   protected readonly hardware = tvHardware;
   protected readonly hiddenInfo = hiddenInfo;
-  /** Where "Conectar nova TV" leads for this account. */
+  /** This account may connect a TV. */
   protected readonly entry = inject(TvOwnPcs).entry;
   /** O apelido do administrador vale para todos; o das outras contas, só para elas. */
   protected readonly owner = computed(() => this.session.role() === 'owner');

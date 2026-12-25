@@ -187,7 +187,7 @@ describe('TvMenu', () => {
     expect(root.querySelector('.on-tv')).toBeNull();
   });
 
-  it('opens the step by step for an account with an own PC, and leads to connecting one without', async () => {
+  it('opens the step by step for an account with or without a PC of its own', async () => {
     mount(['module:tv']);
     control('Conectar nova TV')!.click();
     expect(chosen).toEqual(['add']);
@@ -195,10 +195,9 @@ describe('TvMenu', () => {
     vi.spyOn(TestBed.inject(TvAddApi), 'pcs').mockResolvedValue([]);
     await TestBed.inject(TvOwnPcs).load();
     fixture.detectChanges();
-    expect(control('Conectar nova TV')).toBeUndefined();
-    expect(root.querySelector('a.ui-row[href="/conectar"]')?.textContent?.trim()).toBe(
-      'Conectar nova TV',
-    );
+    control('Conectar nova TV')!.click();
+    expect(chosen).toEqual(['add', 'add']);
+    expect(root.querySelector('a[href="/conectar"]')).toBeNull();
   });
 
   describe('the actions on the TV', () => {

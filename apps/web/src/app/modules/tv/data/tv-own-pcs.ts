@@ -3,12 +3,12 @@ import { SessionState } from '../../../core/session/session-state';
 import { TvAccess } from './tv-access';
 import { AddPc, TvAddApi } from './tv-add-api';
 
-/** Where "Conectar nova TV" leads: the step by step, connecting a PC first (`/conectar`), or no entry at all. */
-export type TvAddEntry = 'flow' | 'connect' | null;
+/** Where "Conectar nova TV" leads: the step by step, or no entry at all. */
+export type TvAddEntry = 'flow' | null;
 
 /**
- * The PCs an account that is not the administrator paired itself, each with the TV it drives. They decide where
- * "Conectar nova TV" leads and who may pair the TV again. The list belongs to the account that asked for it: it is
+ * The PCs an account that is not the administrator paired itself, each with the TV it drives. They decide who may
+ * pair the TV again. The list belongs to the account that asked for it: it is
  * forgotten when the account changes, and a late answer for another account is dropped.
  */
 @Injectable({ providedIn: 'root' })
@@ -23,12 +23,11 @@ export class TvOwnPcs {
   /** Only the last read counts. */
   private run = 0;
 
-  /** The administrator always gets the step by step; the others only leave it when their list is known to be empty. */
+  /** Whoever may see the TV gets the step by step, which says what works on the device: no PC is needed to open it. */
   readonly entry = computed<TvAddEntry>(() => {
     const role = this.session.role();
     if (role === 'owner') return 'flow';
-    if (role !== 'guest' || !this.access.view()) return null;
-    return this.list()?.length === 0 ? 'connect' : 'flow';
+    return role === 'guest' && this.access.view() ? 'flow' : null;
   });
 
   /** One of the account's own PCs drives this TV. */

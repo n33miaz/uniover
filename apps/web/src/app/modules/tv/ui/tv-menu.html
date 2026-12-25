@@ -110,29 +110,19 @@
   </div>
 }
 
-@if (ownEntry(); as entry) {
+@if (ownEntry()) {
   <div class="ui-group">
-    @if (entry === 'connect') {
-      <!-- Sem PC próprio não há o que procurar: antes vem conectar um. -->
-      <a class="ui-row" routerLink="/conectar">
-        <span class="ui-tile"><app-tv-icon name="plus" /></span>
-        <span class="ui-row-text">
-          <span class="ui-row-title" i18n="@@tv.menu.add">Conectar nova TV</span>
-        </span>
-      </a>
-    } @else {
-      <button
-        type="button"
-        class="ui-row"
-        [attr.aria-haspopup]="'dialog'"
-        (click)="choose.emit('add')"
-      >
-        <span class="ui-tile"><app-tv-icon name="plus" /></span>
-        <span class="ui-row-text">
-          <span class="ui-row-title" i18n="@@tv.menu.add">Conectar nova TV</span>
-        </span>
-      </button>
-    }
+    <button
+      type="button"
+      class="ui-row"
+      [attr.aria-haspopup]="'dialog'"
+      (click)="choose.emit('add')"
+    >
+      <span class="ui-tile"><app-tv-icon name="plus" /></span>
+      <span class="ui-row-text">
+        <span class="ui-row-title" i18n="@@tv.menu.add">Conectar nova TV</span>
+      </span>
+    </button>
   </div>
 }
 

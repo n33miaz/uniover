@@ -64,7 +64,7 @@ export class TvMenu {
   protected readonly canAdd = computed(
     () => this.session.role() === 'owner' && !this.unconfigured(),
   );
-  /** The same entry for the other accounts, which only reach their own PCs: a block of its own, not "Para todos". */
+  /** The same entry for the other accounts: a block of its own, not "Para todos". */
   protected readonly ownEntry = computed(() => (this.isGuest() ? this.ownPcs.entry() : null));
   /** A TV em uso, se é desta conta: a API só diz o PC da TV a quem é dono dela. */
   protected readonly ownedTv = computed(() => {

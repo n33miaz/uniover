@@ -132,7 +132,7 @@ test('an account connects any TV its own PC finds, without creating one', async 
   expect(tv.denied).toEqual([]);
 });
 
-test('an account the TV was only shared with cannot pair it, and is led to connect a PC', async ({
+test('an account the TV was only shared with cannot pair it, and may still connect one', async ({
   page,
 }) => {
   tv.members[CASA.id] = [ME];
@@ -140,11 +140,8 @@ test('an account the TV was only shared with cannot pair it, and is led to conne
   await openMenu(page);
   await waitForTvStream(page, tv, { tvId: CASA.id });
   await emitSse(page, 'tv.state', tv.state);
-  await expect(menu(page).getByRole('link', { name: 'Conectar nova TV' })).toHaveAttribute(
-    'href',
-    '/conectar',
-  );
-  await expect(menu(page).getByRole('button', { name: 'Conectar nova TV' })).toHaveCount(0);
+  await expect(menu(page).getByRole('button', { name: 'Conectar nova TV' })).toBeVisible();
+  await expect(menu(page).locator('a[href="/conectar"]')).toHaveCount(0);
   await expectSound(page);
   await page.keyboard.press('Escape');
 
@@ -154,5 +151,29 @@ test('an account the TV was only shared with cannot pair it, and is led to conne
   await expectNoHorizontalScroll(page);
   expect(sent('GET', '/tvs/nearby')).toEqual([]);
   expect(sent('POST', '/pair')).toEqual([]);
+  expect(tv.denied).toEqual([]);
+});
+
+test('an account without a PC gets the step by step, with what works on this device', async ({
+  page,
+}, info) => {
+  tv.members[CASA.id] = [ME];
+  await openMenu(page);
+  await menu(page).getByRole('button', { name: 'Conectar nova TV' }).click();
+  const dialog = addDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(menu(page)).toBeHidden();
+  await expectSound(page);
+  await dialog.getByRole('button', { name: 'Começar' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Por onde conectar a TV?' })).toBeFocused();
+  const app = dialog.getByRole('link', { name: 'Baixar o app' });
+  if (info.project.name === 's23-fe') await expect(app).toHaveAttribute('href', '/instalar');
+  else await expect(app).toHaveCount(0);
+  await expect(dialog.getByRole('link', { name: 'Usar um computador da casa' })).toHaveAttribute(
+    'href',
+    '/conectar',
+  );
+  await expectSound(page);
+  await expect(page).toHaveURL(/\/tv\/?$/);
   expect(tv.denied).toEqual([]);
 });

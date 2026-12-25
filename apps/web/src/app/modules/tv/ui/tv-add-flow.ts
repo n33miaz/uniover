@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   ElementRef,
@@ -10,6 +11,10 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AppHandover } from '../../../core/native/app-handover/app-handover.service';
+import { isAndroid } from '../../../core/pwa/install-env';
+import { ANDROID_GUIDE } from '../../../core/pwa/install-guides';
+import { INSTALL_ENV } from '../../../core/pwa/install-hint.service';
 import { AddFoundTv, AddPc } from '../data/tv-add-api';
 import {
   ADD_KIND_ACCEPT,
@@ -29,6 +34,36 @@ const NEXT_KEYS = ['ArrowDown', 'ArrowRight'];
 const PREVIOUS_KEYS = ['ArrowUp', 'ArrowLeft'];
 
 /**
+ * The way to the Android app, only on an Android device: the button opens the app where the browser can, and the install page
+ * is what a browser without the app shows in its place.
+ */
+@Component({
+  selector: 'app-tv-get-app',
+  imports: [RouterLink],
+  template: `
+    @if (android) {
+      @if (handover.supported) {
+        <button type="button" class="ui-btn primary" (click)="open()" i18n="@@tv.get-app.open">
+          Abrir ou baixar o app
+        </button>
+      } @else {
+        <a class="ui-btn primary" routerLink="/instalar">{{ label }}</a>
+      }
+    }
+  `,
+  styles: ':host { display: contents; }',
+})
+export class TvGetApp {
+  protected readonly handover = inject(AppHandover);
+  protected readonly android = isAndroid(inject(INSTALL_ENV));
+  protected readonly label = ANDROID_GUIDE.download.label;
+
+  protected open(): void {
+    this.handover.openScreen('/tv', '/instalar');
+  }
+}
+
+/**
  * "Conectar nova TV" dentro do controle (vai num `TvPanel`). Só a tela: o passo a passo fica em
  * `TvAddFlowState`, um por painel aberto. A cada passo novo o foco vai ao título dele; dentro do passo, quando o que
  * tinha o foco some (o botão tocado, o aviso que acabou), o foco vai ao que entrou no lugar (`data-focus`) ou ao título.
@@ -36,7 +71,7 @@ const PREVIOUS_KEYS = ['ArrowUp', 'ArrowLeft'];
  */
 @Component({
   selector: 'app-tv-add-flow',
-  imports: [LoadingFrame, Skeleton, TvIcon, RouterLink],
+  imports: [LoadingFrame, NgTemplateOutlet, Skeleton, TvGetApp, TvIcon, RouterLink],
   providers: [TvAddFlowState],
   templateUrl: './tv-add-flow.html',
   styleUrl: './tv-add-flow.css',
@@ -53,6 +88,12 @@ export class TvAddFlow {
   readonly finished = output<void>();
 
   protected readonly steps = ADD_STEPS;
+  /** What the drawing of the intro says, for each way (`TvAddFlowState.way`). */
+  protected readonly sceneLabels = {
+    phone: $localize`:@@tv.add.intro.scene-phone:Celular e TV na mesma rede Wi-Fi`,
+    any: $localize`:@@tv.add.intro.scene-any:Celular ou PC da casa, na mesma rede Wi-Fi da TV`,
+    pc: $localize`:@@tv.add.intro.scene:Celular, PC e TV: o PC e a TV ficam na mesma rede Wi-Fi`,
+  };
   protected readonly kindLabels = ADD_KIND_LABELS;
   protected readonly kindAccept = ADD_KIND_ACCEPT;
   /** "Concluir" já foi tocado: o botão fica desligado até o painel sair (a saída anima, e um segundo toque não repete). */

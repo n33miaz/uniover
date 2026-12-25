@@ -23,41 +23,89 @@
 @switch (flow.step()) {
   @case ('intro') {
     <section class="step ui-rise">
-      <h3 class="step-title" tabindex="-1" i18n="@@tv.add.intro.title">
-        A TV é conectada pelo PC da sua casa
+      @let way = flow.way();
+      <h3 class="step-title" tabindex="-1">
+        @switch (way) {
+          @case ('phone') {
+            <ng-container i18n="@@tv.add.intro.title-phone"
+              >O celular conecta a TV direto</ng-container
+            >
+          }
+          @case ('any') {
+            <ng-container i18n="@@tv.add.intro.title-any">Um aparelho conecta a TV</ng-container>
+          }
+          @default {
+            <ng-container i18n="@@tv.add.intro.title"
+              >A TV é conectada pelo PC da sua casa</ng-container
+            >
+          }
+        }
       </h3>
-      <svg
-        class="scene"
-        viewBox="0 0 320 156"
-        role="img"
-        i18n-aria-label="@@tv.add.intro.scene"
-        aria-label="Celular, PC e TV: o PC e a TV ficam na mesma rede Wi-Fi"
-      >
+      <svg class="scene" viewBox="0 0 320 156" role="img" [attr.aria-label]="sceneLabels[way]">
         <g class="pop">
-          <rect class="nd" x="14" y="26" width="38" height="66" rx="8" />
+          <rect class="nd" [class.acc]="way !== 'pc'" x="14" y="26" width="38" height="66" rx="8" />
           <path [attr.d]="'M28 84h10'" />
           <text class="lbl" x="33" y="112" i18n="@@tv.add.intro.phone">Celular</text>
         </g>
-        <g class="pop">
-          <rect class="nd acc" x="112" y="30" width="62" height="42" rx="6" />
-          <path [attr.d]="'M130 86h26M143 72v14'" />
-          <text class="lbl" x="143" y="112" i18n="@@tv.add.intro.pc">PC da casa</text>
-        </g>
+        @if (way !== 'phone') {
+          <g class="pop">
+            <rect class="nd acc" x="112" y="30" width="62" height="42" rx="6" />
+            <path [attr.d]="'M130 86h26M143 72v14'" />
+            <text class="lbl" x="143" y="112" i18n="@@tv.add.intro.pc">PC da casa</text>
+          </g>
+        }
         <g class="pop">
           <rect class="nd" x="238" y="22" width="70" height="46" rx="5" />
           <path [attr.d]="'M262 82h22M273 68v14'" />
           <text class="lbl" x="273" y="112" i18n="@@tv.add.intro.tv">TV</text>
         </g>
-        <path class="flow" [attr.d]="'M178 51H234'" />
-        <path class="flow dim" [attr.d]="'M56 51H108'" />
-        <path class="net" [attr.d]="'M112 122Q210 136 308 122'" />
-        <text class="lbl net-lbl" x="210" y="150" i18n="@@tv.add.intro.wifi">mesma rede Wi-Fi</text>
+        @switch (way) {
+          @case ('phone') {
+            <path class="flow" [attr.d]="'M56 51H234'" />
+          }
+          @case ('any') {
+            <path class="flow" [attr.d]="'M178 51H234'" />
+            <path class="flow" [attr.d]="'M37 22Q140 -6 234 36'" />
+          }
+          @default {
+            <path class="flow" [attr.d]="'M178 51H234'" />
+            <path class="flow dim" [attr.d]="'M56 51H108'" />
+          }
+        }
+        <path
+          class="net"
+          [attr.d]="way === 'pc' ? 'M112 122Q210 136 308 122' : 'M14 122Q161 136 308 122'"
+        />
+        <text
+          class="lbl net-lbl"
+          [attr.x]="way === 'pc' ? 210 : 161"
+          y="150"
+          i18n="@@tv.add.intro.wifi"
+        >
+          mesma rede Wi-Fi
+        </text>
       </svg>
-      <p i18n="@@tv.add.intro.how">
-        O celular fala com o <b>PC</b> pela internet, e o PC fala com a <b>TV</b> pela rede da casa.
-        Por isso o PC precisa estar <b>ligado e na mesma rede da TV</b>. Vamos escolher o PC,
-        procurar a TV e aceitar o aviso nela.
-      </p>
+      @switch (way) {
+        @case ('phone') {
+          <p i18n="@@tv.add.intro.how-phone">
+            Pelo app Android, o celular fala com a <b>TV</b> pela rede da casa, sem computador. Por
+            isso os dois precisam estar <b>na mesma rede</b>.
+          </p>
+        }
+        @case ('any') {
+          <p i18n="@@tv.add.intro.how-any">
+            Quem fala com a TV é um <b>celular com o app Android</b> ou um <b>PC</b> que fica ligado
+            em casa, sempre <b>na mesma rede da TV</b>.
+          </p>
+        }
+        @default {
+          <p i18n="@@tv.add.intro.how">
+            O celular fala com o <b>PC</b> pela internet, e o PC fala com a <b>TV</b> pela rede da
+            casa. Por isso o PC precisa estar <b>ligado e na mesma rede da TV</b>. Vamos escolher o
+            PC, procurar a TV e aceitar o aviso nela.
+          </p>
+        }
+      }
       <button
         type="button"
         class="ui-btn primary go"
@@ -70,52 +118,70 @@
   }
   @case ('pc') {
     <section class="step ui-rise">
-      <h3 class="step-title" tabindex="-1" i18n="@@tv.add.pc.title">Qual PC vai conectar a TV?</h3>
-      <p i18n="@@tv.add.pc.how">Use um PC ligado e na mesma rede da TV.</p>
-      @if (flow.pcs()?.length === 0) {
-        <p i18n="@@tv.add.pc.none">Nenhum PC desta conta está pronto para conectar uma TV.</p>
-        <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.pc.reload">
-          Atualizar a lista
-        </button>
-      } @else if (flow.pcs(); as list) {
-        <ul
-          class="opts ui-group ui-stagger"
-          role="radiogroup"
-          i18n-aria-label="@@tv.add.pc.list"
-          aria-label="Computadores"
-          tabindex="-1"
-          (keydown)="moveChoice($event)"
-        >
-          @for (item of list; track item.slug) {
-            <li class="ui-rise" role="none">
-              <button
-                type="button"
-                class="ui-row"
-                role="radio"
-                [attr.aria-checked]="flow.pc()?.slug === item.slug"
-                [attr.tabindex]="pcTab(list, item)"
-                [disabled]="!flow.pcChoosable(item)"
-                (click)="flow.pc.set(item)"
-              >
-                <span class="ui-tile"><app-tv-icon name="keyboard" /></span>
-                <span class="ui-row-text">
-                  <strong class="ui-row-title">{{ item.name }}</strong>
-                  @if (flow.pcState(item) === 'no-tv') {
-                    <span class="ui-row-sub" i18n="@@tv.add.pc.no-tv"
-                      >Este PC não tem uma TV no UniOver.</span
-                    >
-                  }
-                </span>
-              </button>
-            </li>
-          }
-        </ul>
-        @if (!flow.anyChoosable()) {
+      <h3 class="step-title" tabindex="-1" i18n="@@tv.add.pc.title">Por onde conectar a TV?</h3>
+      @if (!flow.noWay()) {
+        <p i18n="@@tv.add.pc.how">Use um aparelho ligado e na mesma rede da TV.</p>
+      }
+      @if (flow.pcs(); as list) {
+        @if (list.length > 0) {
+          <ul
+            class="opts ui-group ui-stagger"
+            role="radiogroup"
+            i18n-aria-label="@@tv.add.pc.list"
+            aria-label="Aparelhos"
+            tabindex="-1"
+            (keydown)="moveChoice($event)"
+          >
+            @for (item of list; track item.slug) {
+              <li class="ui-rise" role="none">
+                <button
+                  type="button"
+                  class="ui-row"
+                  role="radio"
+                  [attr.aria-checked]="flow.pc()?.slug === item.slug"
+                  [attr.tabindex]="pcTab(list, item)"
+                  [disabled]="!flow.pcChoosable(item)"
+                  (click)="flow.pc.set(item)"
+                >
+                  <span class="ui-tile"><app-tv-icon name="keyboard" /></span>
+                  <span class="ui-row-text">
+                    <strong class="ui-row-title">{{ item.name }}</strong>
+                    @if (flow.pcState(item) === 'no-tv') {
+                      <span class="ui-row-sub" i18n="@@tv.add.pc.no-tv"
+                        >Este PC não tem uma TV no UniOver.</span
+                      >
+                    }
+                  </span>
+                </button>
+              </li>
+            }
+          </ul>
+        }
+        @if (flow.noWay()) {
           @if (flow.anyWithTv()) {
             <p class="note" role="status" i18n="@@tv.add.pc.none-on">
               Nenhum PC está ligado agora. Ligue o PC com o conector e atualize a lista.
             </p>
           }
+          @if (!flow.android) {
+            <p i18n="@@tv.add.pc.way-any">
+              A TV é conectada pelo app Android ou por um computador que fica em casa, na mesma rede
+              dela.
+            </p>
+          } @else if (flow.inApp) {
+            <p i18n="@@tv.add.pc.way-old-app">
+              Esta versão do app não conecta a TV sozinha. Baixe a versão nova.
+            </p>
+          } @else {
+            <p i18n="@@tv.add.pc.way-app">
+              O celular conecta a TV direto pelo app Android, na mesma rede da casa. Não precisa de
+              computador.
+            </p>
+          }
+          <app-tv-get-app />
+          <a class="ui-btn secondary" routerLink="/conectar" i18n="@@tv.add.pc.computer"
+            >Usar um computador da casa</a
+          >
           <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.pc.reload">
             Atualizar a lista
           </button>
@@ -135,25 +201,27 @@
           <span appSkeleton class="bone"></span>
         </app-loading-frame>
       }
-      <p class="note">
-        @if (flow.ownOnly()) {
-          <span i18n="@@tv.add.pc.missing-own">O PC não aparece? Instale o conector nele.</span>
-        } @else {
-          <span i18n="@@tv.add.pc.missing"
-            >O PC não aparece ou já tem TV? Instale o conector em outro PC.</span
-          >
-        }
-        <a routerLink="/conectar" i18n="@@tv.add.pc.install">Página Conectar</a>
-      </p>
-      <button
-        type="button"
-        class="ui-btn primary go"
-        [disabled]="!flow.pc()"
-        (click)="flow.scan()"
-        i18n="@@tv.add.pc.go"
-      >
-        Procurar TVs
-      </button>
+      @if (!flow.noWay()) {
+        <p class="note">
+          @if (flow.ownOnly()) {
+            <span i18n="@@tv.add.pc.missing-own">O PC não aparece? Instale o conector nele.</span>
+          } @else {
+            <span i18n="@@tv.add.pc.missing"
+              >O PC não aparece ou já tem TV? Instale o conector em outro PC.</span
+            >
+          }
+          <a routerLink="/conectar" i18n="@@tv.add.pc.install">Página Conectar</a>
+        </p>
+        <button
+          type="button"
+          class="ui-btn primary go"
+          [disabled]="!flow.pc()"
+          (click)="flow.scan()"
+          i18n="@@tv.add.pc.go"
+        >
+          Procurar TVs
+        </button>
+      }
     </section>
   }
   @case ('scan') {
@@ -167,15 +235,15 @@
           {{ flow.pc()?.name }} está procurando
         </p>
         <p class="note center" i18n="@@tv.add.scan.privacy">
-          O PC só lê o nome das TVs compatíveis. Nada é enviado a elas e nenhum endereço de rede sai
-          de casa.
+          A procura só lê o nome das TVs compatíveis. Nada é enviado a elas e nenhum endereço de
+          rede sai de casa.
         </p>
       } @else {
         <h3 class="step-title" tabindex="-1" i18n="@@tv.add.scan.stopped">
           A procura não terminou
         </h3>
         <p class="bad" role="alert" tabindex="-1" data-focus>
-          @switch (flow.scanStatus()) {
+          @switch (flow.byPhone() ? 'failed' : flow.scanStatus()) {
             @case ('offline') {
               <span i18n="@@tv.add.scan.offline"
                 >O PC ficou sem conexão. Confira se ele está ligado.</span
@@ -202,6 +270,9 @@
             }
           }
         </p>
+        @if (flow.byPhone()) {
+          <ng-container [ngTemplateOutlet]="phoneHelp" />
+        }
         <button
           type="button"
           class="ui-btn primary go"
@@ -215,11 +286,21 @@
   }
   @case ('found') {
     <section class="step ui-rise">
-      <h3 class="step-title" tabindex="-1" i18n="@@tv.add.found.title">TVs encontradas</h3>
+      @if (flow.byPhone() && flow.found().length === 0) {
+        <h3 class="step-title" tabindex="-1" i18n="@@tv.add.found.title-none">
+          Nenhuma TV encontrada
+        </h3>
+      } @else {
+        <h3 class="step-title" tabindex="-1" i18n="@@tv.add.found.title">TVs encontradas</h3>
+      }
       @if (flow.found().length === 0) {
-        <p i18n="@@tv.add.found.none">
-          Nenhuma TV compatível respondeu. Ligue a TV e confira se está na rede do PC.
-        </p>
+        @if (flow.byPhone()) {
+          <ng-container [ngTemplateOutlet]="phoneHelp" />
+        } @else {
+          <p i18n="@@tv.add.found.none">
+            Nenhuma TV compatível respondeu. Ligue a TV e confira se está na rede do PC.
+          </p>
+        }
       } @else {
         <ul
           class="opts ui-group ui-stagger"
@@ -264,7 +345,16 @@
           }
         }
       }
-      @if (flow.found().length > 0 && !flow.tv()) {
+      @if (flow.byPhone() && flow.found().length === 0) {
+        <button
+          type="button"
+          class="ui-btn primary go"
+          (click)="flow.scan()"
+          i18n="@@tv.add.scan.retry"
+        >
+          Procurar de novo
+        </button>
+      } @else if (flow.found().length > 0 && !flow.tv()) {
         <p class="note" role="status" i18n="@@tv.add.found.pick">
           Escolha a TV que {{ flow.pc()?.name }} vai controlar.
         </p>
@@ -522,3 +612,14 @@
     </section>
   }
 }
+
+<!-- The phone found no TV, or could not search: what to look at, with no blame on a PC that has no part in it. -->
+<ng-template #phoneHelp>
+  <ul class="help">
+    <li i18n="@@tv.add.help.on">Deixe a TV ligada.</li>
+    <li i18n="@@tv.add.help.wifi">
+      Use o Wi-Fi da casa, não a rede de visitantes nem os dados móveis.
+    </li>
+    <li i18n="@@tv.add.help.bands">2,4 GHz e 5 GHz do mesmo roteador funcionam.</li>
+  </ul>
+</ng-template>

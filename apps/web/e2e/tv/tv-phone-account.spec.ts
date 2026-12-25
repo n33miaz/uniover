@@ -1,6 +1,7 @@
 import { BrowserContext, Page } from '@playwright/test';
 import { IdentityMock, OWNER_ID, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
+import { expectNoA11yViolations } from '../screens/screen-helpers';
 import { HOT_STATE, MockTv, TvMock, installFakeEventSource, mockTvApi } from './tv-mock';
 
 // The API is played by routes of Playwright, which do not see what goes through the service worker.
@@ -28,6 +29,9 @@ const SALA = {
   appOnly: true,
 };
 const HASH = 'ab'.repeat(32);
+interface PluginBag {
+  UniOverTv: { discover: () => Promise<{ tvs: object[] }> };
+}
 
 /** The plugin of the app: it finds one TV, pairs by code and keeps every key in `window.tvKeys`. */
 async function installApp(context: BrowserContext, links: Record<string, string | null>) {
@@ -198,7 +202,11 @@ test('in a browser the TV says where it works and nothing is sent to it', async 
   await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
   await page.goto('/tv');
   await expect(page.getByRole('heading', { name: 'Só pelo app Android' })).toBeVisible();
-  await expect(page.locator('.empty')).toContainText('na mesma rede que ela');
+  await expect(page.locator('.empty')).toContainText('na mesma rede da casa');
+  await expect(page.locator('.empty').getByRole('link', { name: 'Baixar o app' })).toHaveAttribute(
+    'href',
+    '/instalar',
+  );
   await expect(okButton(page)).toHaveCount(0);
   await expectNoHorizontalScroll(page);
   expect(tv.requests.filter((request) => request.method !== 'GET')).toEqual([]);
@@ -232,4 +240,34 @@ test('the guide of an account with no TV connects one without a computer', async
   await expect.poll(() => keysOf(page)).toEqual(['OK']);
   await expect.poll(() => linkOf(page)).toEqual({ n1: SALA.id });
   expect(tv.keysSent()).toHaveLength(0);
+});
+
+test('an account with no TV and no computer connects one from the empty screen', async ({
+  context,
+  page,
+}) => {
+  listed = [];
+  tv.state = { ...HOT_STATE, agentOnline: false, connection: 'disconnected', volume: null };
+  tv.wakeFailure = { status: 503, kind: 'agent-not-configured' };
+  await context.route('**/api/v1/devices/agents', (route) => route.fulfill({ json: [] }));
+  await installApp(context, {});
+  await context.addInitScript(() => {
+    const { UniOverTv } = (window as unknown as { Capacitor: { Plugins: PluginBag } }).Capacitor
+      .Plugins;
+    const found = UniOverTv.discover;
+    let searches = 0;
+    UniOverTv.discover = async () => (searches++ === 0 ? { tvs: [] } : found());
+  });
+  await page.goto('/tv');
+  await page.getByRole('button', { name: 'Conectar nova TV', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Conectar nova TV' });
+  await expect(sheet.getByRole('heading', { name: 'O celular conecta a TV direto' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Começar', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Procurar TVs' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Nenhuma TV encontrada' })).toBeFocused();
+  await expect(sheet.locator('.help li')).toHaveCount(3);
+  await expectNoHorizontalScroll(page);
+  await expectNoA11yViolations(page);
+  await sheet.getByRole('button', { name: 'Procurar de novo' }).click();
+  await expect(sheet.getByRole('radio', { name: 'Sala' })).toBeVisible();
 });

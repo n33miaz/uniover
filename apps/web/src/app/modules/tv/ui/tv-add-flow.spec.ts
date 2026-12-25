@@ -2,11 +2,16 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
+import {
+  APP_HANDOVER_ENV,
+  APP_HANDOVER_NAVIGATE,
+} from '../../../core/native/app-handover/app-handover.service';
+import { INSTALL_ENV } from '../../../core/pwa/install-hint.service';
 import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
-import { AddFoundTv, TvAddApi } from '../data/tv-add-api';
+import { AddFoundTv, PHONE_PC, TvAddApi } from '../data/tv-add-api';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
@@ -142,7 +147,7 @@ describe('TvAddFlow', () => {
     button('Começar')?.click();
     await settle();
     expect(text()).toContain('Passo 2 de 6');
-    expect(text()).toContain('Qual PC vai conectar a TV?');
+    expect(text()).toContain('Por onde conectar a TV?');
   });
 
   describe('for an account that is not the administrator', () => {
@@ -207,6 +212,131 @@ describe('TvAddFlow', () => {
       await toAccept();
       expect(text()).toContain('Só você vê.');
       expect(text()).not.toContain('Todos que usam esta TV veem');
+    });
+  });
+
+  describe('without a PC that can be chosen', () => {
+    const ANDROID_UA =
+      'Mozilla/5.0 (Linux; Android 14; Pixel 7) Chrome/126.0.0.0 Mobile Safari/537.36';
+    const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1';
+    const COMPUTER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0';
+    const navigate = vi.fn();
+    const on = async (userAgent: string, pcs: unknown[] = [], automated = true) => {
+      navigate.mockReset();
+      TestBed.configureTestingModule({
+        providers: [
+          { provide: INSTALL_ENV, useValue: { userAgent } },
+          { provide: APP_HANDOVER_ENV, useValue: { userAgent, topLevel: true, automated } },
+          { provide: APP_HANDOVER_NAVIGATE, useValue: navigate },
+        ],
+      });
+      api.pcs.mockResolvedValue(pcs);
+      await mount(undefined, undefined, true);
+    };
+    const title = () => root.querySelector('.step-title')?.textContent?.trim();
+    const start = async () => {
+      button('Começar')?.click();
+      await settle();
+    };
+    const primary = () =>
+      [...root.querySelectorAll('.ui-btn.primary')].map((item) => item.textContent?.trim());
+    const computer = () => root.querySelector('a[href="/conectar"]');
+
+    it('leads an Android browser to the app, and says why', async () => {
+      await on(ANDROID_UA);
+      expect(title()).toBe('O celular conecta a TV direto');
+      expect(root.querySelector('svg.scene')?.textContent).not.toContain('PC');
+      await start();
+      expect(text()).toContain('O celular conecta a TV direto pelo app Android');
+      expect(primary()).toEqual(['Baixar o app']);
+      expect(root.querySelector('.ui-btn.primary')?.getAttribute('href')).toBe('/instalar');
+      expect(computer()?.textContent?.trim()).toBe('Usar um computador da casa');
+      expect(computer()?.classList.contains('primary')).toBe(false);
+    });
+
+    it('opens the app where the browser can, with the install page for who does not have it', async () => {
+      await on(ANDROID_UA, [], false);
+      await start();
+      expect(primary()).toEqual(['Abrir ou baixar o app']);
+      button('Abrir ou baixar o app')!.click();
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/^intent:\/\/[^/]+\/tv#Intent;.*%2Finstalar%3F/),
+      );
+    });
+
+    it('asks for the new version inside an app that does not connect TVs', async () => {
+      await on(`${ANDROID_UA} UniOverApp/0.1.0`);
+      await start();
+      expect(text()).toContain('Baixe a versão nova');
+      expect(primary()).toEqual(['Baixar o app']);
+    });
+
+    it.each([
+      ['iPhone', IPHONE_UA],
+      ['computer', COMPUTER_UA],
+    ])('says on an %s what connects a TV, and never sends the person away', async (_, agent) => {
+      await on(agent);
+      expect(title()).toBe('Um aparelho conecta a TV');
+      await start();
+      expect(text()).toContain('pelo app Android ou por um computador que fica em casa');
+      expect(primary()).toEqual([]);
+      expect(computer()?.textContent?.trim()).toBe('Usar um computador da casa');
+    });
+
+    it('offers the same with the PCs of the account off, without hiding them', async () => {
+      await on(ANDROID_UA, [{ slug: 'pc-casa', name: 'pc-de-casa', online: false }]);
+      expect(title()).toBe('A TV é conectada pelo PC da sua casa');
+      await start();
+      expect(text()).toContain('Nenhum PC está ligado agora');
+      expect(root.querySelectorAll('[role="radio"]')).toHaveLength(1);
+      expect(primary()).toEqual(['Baixar o app']);
+    });
+  });
+
+  describe('in the app, by this phone', () => {
+    const mountPhone = (found: AddFoundTv[], stayOnIntro = false) => {
+      api.pcs.mockResolvedValue([{ slug: PHONE_PC, name: 'Este celular', online: true }]);
+      return mount(found, undefined, stayOnIntro);
+    };
+    const help = () =>
+      [...root.querySelectorAll('.help li')].map((item) => item.textContent?.trim());
+
+    it('says the phone connects the TV alone, and searches from it', async () => {
+      await mountPhone([OTHER], true);
+      expect(text()).toContain('O celular conecta a TV direto');
+      expect(root.querySelector('svg.scene')?.getAttribute('aria-label')).toBe(
+        'Celular e TV na mesma rede Wi-Fi',
+      );
+      button('Começar')?.click();
+      await settle();
+      const radio = root.querySelector('[role="radio"][aria-checked="true"]');
+      expect(radio?.textContent).toContain('Este celular');
+      button('Procurar TVs')?.click();
+      await settle();
+      expect(api.scan).toHaveBeenCalledWith(PHONE_PC);
+    });
+
+    it('helps when no TV answers, with one button that searches again', async () => {
+      await mountPhone([]);
+      button('Procurar TVs')?.click();
+      await settle();
+      expect(root.querySelector('.step-title')?.textContent?.trim()).toBe('Nenhuma TV encontrada');
+      expect(help()).toHaveLength(3);
+      expect(help().join(' ')).toMatch(/TV ligada.*visitantes.*dados móveis.*2,4 GHz e 5 GHz/);
+      expect(root.querySelectorAll('.step button')).toHaveLength(1);
+      button('Procurar de novo')?.click();
+      await settle();
+      expect(api.scan).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives the same help when the search fails, and blames no PC', async () => {
+      await mountPhone([]);
+      api.scan.mockRejectedValue(new Error('no_network'));
+      button('Procurar TVs')?.click();
+      await settle();
+      expect(help()).toHaveLength(3);
+      expect(root.querySelector('.step')?.textContent).not.toContain('PC');
+      expect(root.querySelectorAll('.step button')).toHaveLength(1);
     });
   });
 
@@ -431,7 +561,7 @@ describe('TvAddFlow', () => {
     api.pcs.mockResolvedValueOnce([{ slug: 'pc-casa', name: 'pc-de-casa-2', online: false }]);
     await mount();
     expect(text()).toContain('Nenhum PC está ligado agora');
-    expect(button('Procurar TVs')?.disabled).toBe(true);
+    expect(button('Procurar TVs')).toBeUndefined();
     button('Atualizar a lista')?.click();
     await settle();
     expect(api.pcs).toHaveBeenCalledTimes(2);
@@ -908,7 +1038,7 @@ describe('TvAddFlow', () => {
     expect(button('Procurar de novo')).toBeDefined();
     button('Escolher outro PC')?.click();
     await settle();
-    expect(text()).toContain('Qual PC vai conectar a TV?');
+    expect(text()).toContain('Por onde conectar a TV?');
   });
 
   it.each([
@@ -942,7 +1072,7 @@ describe('TvAddFlow', () => {
     answer([]);
     await settle();
     expect(root.querySelector('[role="radiogroup"]')).toBeNull();
-    expect(text()).toContain('Nenhum PC desta conta está pronto');
+    expect(root.querySelector('a[href="/conectar"]')).not.toBeNull();
   });
 
   it('sends the person back to the PC step when the PC already has a TV', async () => {
@@ -964,7 +1094,7 @@ describe('TvAddFlow', () => {
     await toAccept();
     root.querySelector<HTMLButtonElement>('button.back')?.click();
     await settle();
-    expect(text()).toContain('Qual PC vai conectar a TV?');
+    expect(text()).toContain('Por onde conectar a TV?');
     expect(button('Procurar TVs')?.disabled).toBe(true);
   });
 
