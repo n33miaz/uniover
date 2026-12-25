@@ -139,7 +139,7 @@ internal sealed class PcSharingHandler(
         }
 
         // An account that was revoked, or no longer uses the module, brings nobody in. A paused one does: it comes back with what it had.
-        if (!(await roles.ListWithModuleAsync(AccessPermissions.PcModule, cancellationToken)).Any(a => a.UserId == link.CreatedBy))
+        if (!await StillUsesThePcAsync(link.CreatedBy, cancellationToken))
         {
             return null;
         }
@@ -178,6 +178,36 @@ internal sealed class PcSharingHandler(
         await transaction.CommitAsync(cancellationToken);
         cache.Forget(userId);
         return new PcShareAccepted(link.AgentId, name, PcMemberScopeNames.ToWire(member.Scopes));
+    }
+
+    /// <summary>
+    /// The list of who uses a module always has the accounts from before the modules were granted one by one, so an active account also has
+    /// to hold it now. A paused one holds nothing until it comes back, and is told apart by having no module at all.
+    /// </summary>
+    private async Task<bool> StillUsesThePcAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (!(await roles.ListWithModuleAsync(AccessPermissions.PcModule, cancellationToken)).Any(a => a.UserId == userId))
+        {
+            return false;
+        }
+
+        if (await HoldsAsync(AccessPermissions.PcModule))
+        {
+            return true;
+        }
+
+        foreach (var module in AccessPermissions.Modules)
+        {
+            if (await HoldsAsync(module))
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        async Task<bool> HoldsAsync(string module) =>
+            (await accounts.WithPermissionAsync(module, cancellationToken)).Any(a => a.UserId == userId);
     }
 
     public async Task<PcMemberList> ListMembersAsync(Guid pcId, CancellationToken cancellationToken)
@@ -340,7 +370,7 @@ internal sealed class PcSharingHandler(
 
 /// <summary>
 /// Deletes, longer ago than <see cref="PcSharingOptions.RetentionDays"/>, the links and the memberships that ended, and what is left of a
-/// removed PC. Runs in the daily retention service that already exists.
+/// removed PC; and the shutdowns whose hour has passed. Runs in the daily retention service that already exists.
 /// </summary>
 internal static class PcSharingCleanup
 {
@@ -356,6 +386,8 @@ internal static class PcSharingCleanup
         var links = await db.PcShareLinks
             .Where(l => l.ExpiresAt < cutoff || l.UsedAt < cutoff || l.RevokedAt < cutoff || removedPcs.Contains(l.AgentId))
             .ExecuteDeleteAsync(cancellationToken);
+        var forgotten = time.GetUtcNow() - PcControl.PcPowerCountdowns.Lifetime;
+        links += await db.PcMemberShutdowns.Where(s => s.Due < forgotten).ExecuteDeleteAsync(cancellationToken);
         return links + await db.PcMembers.IgnoreQueryFilters()
             .Where(m => m.RemovedAt < cutoff || removedPcs.Contains(m.AgentId))
             .ExecuteDeleteAsync(cancellationToken);

@@ -36,6 +36,8 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
 
     public DbSet<PcMember> PcMembers => Set<PcMember>();
 
+    public DbSet<PcMemberShutdown> PcMemberShutdowns => Set<PcMemberShutdown>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -228,10 +230,19 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
 
             // Every reading leaves out the access that ended, without having to remember to; only accepting a link and the cleanup see it.
             e.HasQueryFilter(x => x.RemovedAt == null);
-            e.Property(x => x.ShutdownDeviceId).HasMaxLength(64);
-            e.Property(x => x.ShutdownDeviceName).HasMaxLength(100);
             e.HasIndex(x => x.UserId);
             e.HasOne<Agent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PcMemberShutdown>(e =>
+        {
+            e.ToTable("pc_member_shutdowns");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.DeviceId).HasMaxLength(64);
+            e.Property(x => x.DeviceName).HasMaxLength(100);
+            e.HasIndex(x => new { x.AgentId, x.UserId });
+            e.HasOne<PcMember>().WithMany().HasForeignKey(x => new { x.AgentId, x.UserId }).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<PairingAuditEntry>(e =>

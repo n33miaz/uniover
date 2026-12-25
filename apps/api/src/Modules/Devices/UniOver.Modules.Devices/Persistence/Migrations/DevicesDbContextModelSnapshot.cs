@@ -874,24 +874,6 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("scopes");
 
-                    b.Property<string>("ShutdownDeviceId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("shutdown_device_id");
-
-                    b.Property<string>("ShutdownDeviceName")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("shutdown_device_name");
-
-                    b.Property<DateTimeOffset?>("ShutdownDue")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("shutdown_due");
-
-                    b.Property<Guid?>("ShutdownId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("shutdown_id");
-
                     b.HasKey("AgentId", "UserId")
                         .HasName("pk_pc_members");
 
@@ -899,6 +881,47 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasDatabaseName("ix_pc_members_user_id");
 
                     b.ToTable("pc_members", "devices");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Devices.Domain.PcMemberShutdown", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset>("AskedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("asked_at");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("device_name");
+
+                    b.Property<DateTimeOffset>("Due")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_pc_member_shutdowns");
+
+                    b.HasIndex("AgentId", "UserId")
+                        .HasDatabaseName("ix_pc_member_shutdowns_agent_id_user_id");
+
+                    b.ToTable("pc_member_shutdowns", "devices");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Devices.Domain.PcPowerOutcomeReceipt", b =>
@@ -1051,6 +1074,16 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_pc_members_agents_agent_id");
+                });
+
+            modelBuilder.Entity("UniOver.Modules.Devices.Domain.PcMemberShutdown", b =>
+                {
+                    b.HasOne("UniOver.Modules.Devices.Domain.PcMember", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_pc_member_shutdowns_pc_members_agent_id_user_id");
                 });
 
             modelBuilder.Entity("UniOver.Modules.Devices.Domain.PcPowerOutcomeReceipt", b =>
