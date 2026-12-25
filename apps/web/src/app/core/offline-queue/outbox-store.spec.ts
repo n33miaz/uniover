@@ -94,12 +94,24 @@ describe('OutboxStore', () => {
       expect((error as QueueStorageFullError).cause).toBe(quota);
     });
 
-    // Current behaviour, not the intended one: Dexie can report a quota failure at commit time as an
-    // AbortError carrying the QuotaExceededError in `inner`, and the store does not look there.
-    it('does not recognise a quota error wrapped in an AbortError', async () => {
+    // Dexie can report a quota failure at commit time as an AbortError with the cause in `inner`.
+    it('turns a quota error wrapped in an AbortError into QueueStorageFullError', async () => {
       const aborted = Object.assign(new Error('aborted'), {
         name: 'AbortError',
         inner: Object.assign(new Error('full'), { name: 'QuotaExceededError' }),
+      });
+      vi.spyOn(db, 'transaction').mockRejectedValue(aborted);
+
+      const error = await store.add(NEW_ITEM).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(QueueStorageFullError);
+      expect((error as QueueStorageFullError).cause).toBe(aborted);
+    });
+
+    it('passes through an AbortError with another cause', async () => {
+      const aborted = Object.assign(new Error('aborted'), {
+        name: 'AbortError',
+        inner: Object.assign(new Error('duplicate'), { name: 'ConstraintError' }),
       });
       vi.spyOn(db, 'transaction').mockRejectedValue(aborted);
 
