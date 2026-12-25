@@ -1,17 +1,11 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  InjectionToken,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
 import type { PcFailure, PcFailureKind } from '../data/pc-failure';
 import { PcStore } from '../data/pc-store';
-import { PC_CLIPBOARD_MAX, clipboardTextFits } from '../data/pc-types';
+import { PC_CLIPBOARD_MAX, PC_FILES_CAPABILITY, clipboardTextFits } from '../data/pc-types';
 import { takePendingPcText } from '../data/pending-pc-text';
 import { tick } from '../input/haptics';
+import { PcFilesSection } from '../ui/files-section';
 
 /**
  * Falhas em que o servidor respondeu recusando: o texto certamente não chegou ao PC. Fora daqui (rede, prazo, erro sem
@@ -35,20 +29,16 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
   'key-unsupported',
 ]);
 
-/** O lugar dos arquivos na Transferência: desligado enquanto o app não envia nem recebe arquivos (nada aparece sobre eles). */
-export const PC_TRANSFER_FILES = new InjectionToken<boolean>('PC_TRANSFER_FILES', {
-  providedIn: 'root',
-  factory: () => false,
-});
-
 /**
  * Transferência com o PC, nos dois sentidos e sempre a pedido, num cartão só: a leitura mostra o texto copiado no PC
- * (com o botão de copiar para o celular), e "Enviar ao PC" põe o texto escrito aqui na área do PC, pronto para colar. Só texto.
- * O que passa por aqui pode ser uma senha: fica só na memória desta tela, nunca é guardado, e some ao sair dela ou em
+ * (com o botão de copiar para o celular), e "Enviar ao PC" põe o texto escrito aqui na área do PC, pronto para colar. Os arquivos ficam
+ * num cartão próprio (`PcFilesSection`), só com um PC que declara a troca deles.
+ * O texto que passa por aqui pode ser uma senha: fica só na memória desta tela, nunca é guardado, e some ao sair dela ou em
  * "Limpar". O texto compartilhado de outro app só enche a caixa: quem envia é o toque da pessoa. Só existe para um PC que declarou `pc.clipboard.v1`.
  */
 @Component({
   selector: 'app-pc-clipboard-page',
+  imports: [PcFilesSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.supportsClipboard()) {
@@ -131,10 +121,11 @@ export const PC_TRANSFER_FILES = new InjectionToken<boolean>('PC_TRANSFER_FILES'
         }
       </section>
 
-      @if (files) {
-        <section class="card" [attr.data-section]="'files'" aria-labelledby="pc-transfer-files">
-          <h2 id="pc-transfer-files" i18n="@@pc.transfer.files">Arquivos</h2>
-        </section>
+      @if (hasFiles()) {
+        <!-- What moves files only loads with the sheet open, on a PC that has it on. -->
+        @defer (on immediate) {
+          <app-pc-files-section />
+        }
       }
 
       @if (notice(); as text) {
@@ -207,7 +198,9 @@ export class ClipboardPage {
   protected readonly store = inject(PcStore);
   protected readonly max = PC_CLIPBOARD_MAX;
   protected readonly canPaste = typeof navigator.clipboard?.readText === 'function';
-  protected readonly files = inject(PC_TRANSFER_FILES);
+  protected readonly hasFiles = computed(() =>
+    this.store.capabilities().includes(PC_FILES_CAPABILITY),
+  );
   protected readonly canRead = computed(() =>
     this.store.capabilities().includes('pc.clipboard.read.v1'),
   );

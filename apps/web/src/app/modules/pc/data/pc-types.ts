@@ -232,6 +232,10 @@ export const PC_MEDIA_STATE_CAPABILITY = 'pc.media.state.v1';
 /** A capacidade que o PC declara quando o agente lê e troca o texto da área de transferência. */
 export const PC_CLIPBOARD_CAPABILITY = 'pc.clipboard.v1';
 
+/** A capacidade que o PC declara com a troca de arquivos ligada nele, e a permissão que a conta precisa ter. */
+export const PC_FILES_CAPABILITY = 'pc.files.v1';
+export const PC_FILES_PERMISSION = 'pc:files';
+
 /** O que o Windows diz estar tocando: `none` quando não há sessão de mídia (título, artista e programa vazios). */
 export type PcPlaybackStatus = 'playing' | 'paused' | 'stopped' | 'none';
 

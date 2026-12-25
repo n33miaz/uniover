@@ -6,8 +6,9 @@ export const TV_RTC_CAPABILITY = 'tv.rtc.v1';
 /**
  * O que o canal pode levar, como a API o concede na oferta: `pc` (ponteiro, cliques, teclas, texto e mídia do PC) e `tv` (as
  * teclas e o texto da TV que o agente controla). É um canal do APARELHO: o PC e a TV usam o mesmo, cada um com o seu escopo.
+ * `screen` e `files` vão cada um num canal próprio, ligado ao de controle.
  */
-export type DirectScope = 'pc' | 'tv' | 'screen';
+export type DirectScope = 'pc' | 'tv' | 'screen' | 'files';
 
 /** Quem pediu o canal aberto: a tela do PC e a da TV. Ele fica aberto enquanto houver alguém que o queira. */
 export type DirectOwner = 'pc' | 'tv';

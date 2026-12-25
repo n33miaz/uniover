@@ -1,0 +1,547 @@
+import {
+  Injectable,
+  InjectionToken,
+  Injector,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { DirectChannel, PC_RTC_FACTORY } from '../../../core/direct/direct-channel';
+import { FilesChannel, type FilesLink } from '../../../core/direct/files-channel';
+import { FilesCancelled, receiveFile, sendFile } from '../../../core/direct/files-transfer';
+import { PcChoice } from '../../../core/direct/pc-choice';
+import { PcAvailability } from '../../../core/modules/pc-availability';
+import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
+import { SessionState } from '../../../core/session/session-state';
+import { pcFailureOf } from './pc-failure';
+import { PC_INBOX, PcFilesApi } from './pc-files-api';
+import { PcFilesDelivery, typeOfName } from './pc-files-deliver';
+import {
+  PcFilesError,
+  channelTrouble,
+  fileSize,
+  filesForbidden,
+  noDirectChannel,
+  troubleOf,
+  type PcFilesTrouble,
+} from './pc-files-trouble';
+import { PC_FILES_PERMISSION } from './pc-types';
+
+const MB = 1024 * 1024;
+
+export interface PcFilesLimits {
+  /** The largest file brought to the phone: until it is handed over, it is all here. */
+  readonly receiveBytes: number;
+  /** Sending more than this at once asks first. */
+  readonly confirmCount: number;
+  readonly confirmBytes: number;
+  /** How many of the received files of the PC the list shows. */
+  readonly inboxItems: number;
+  /** Waits before each new try after a cut; when they run out the reason is told and the person decides. */
+  readonly retryMs: readonly number[];
+  /** How long a transfer waits for the control channel, which opens by itself. */
+  readonly channelWaitMs: number;
+}
+
+export const PC_FILES_LIMITS = new InjectionToken<PcFilesLimits>('PC_FILES_LIMITS', {
+  providedIn: 'root',
+  factory: () => ({
+    receiveBytes: 200 * MB,
+    confirmCount: 20,
+    confirmBytes: 500 * MB,
+    inboxItems: 10,
+    retryMs: [500, 2_000, 5_000],
+    channelWaitMs: 20_000,
+  }),
+});
+
+/**
+ * How long the session of files lasts with no request (the default of the API). Past it a cancel would only ask for the
+ * passkey: the PC throws the part away by itself.
+ */
+export const PC_FILES_SESSION_MS = 15 * 60_000;
+
+/** A file of the inbox of the PC. */
+export interface PcInboxFile {
+  readonly name: string;
+  readonly size: number;
+  /** False when it is only in the cloud: the PC does not send it. */
+  readonly onPc: boolean;
+}
+
+export interface PcFilesProgress {
+  readonly name: string;
+  readonly percent: number;
+  readonly position: number;
+  readonly total: number;
+  /** The connection dropped and the transfer is on its way back. */
+  readonly cut: boolean;
+}
+
+interface Item {
+  readonly id: string;
+  readonly name: string;
+  size: number;
+  /** What to send; `null` for a file that comes from the PC. */
+  readonly source: Blob | null;
+  received: Blob[];
+  /** Kept and checked at the other end. */
+  done: number;
+  /** The PC may have something of it. */
+  begun: boolean;
+}
+
+/** The files picked together, plus the ones added before they ended. */
+interface Run {
+  readonly items: Item[];
+  index: number;
+  readonly abort: AbortController;
+  readonly account: string | null;
+  readonly pc: string | null;
+  link: FilesLink | null;
+  /** The session of files was opened by the first control call. */
+  session: boolean;
+  sent: number;
+}
+
+/** The name cannot exist on Windows: the phone allows more than the PC does. */
+const REFUSED_CHARS = /[\\/:*?"<>|\p{Cc}]/gu;
+const RESERVED = /^(con(in\$|out\$)?|prn|aux|nul|(com|lpt)[0-9¹²³]) *(\.|$)/i;
+const MAX_NAME = 255;
+
+/** The closest name the PC accepts. The extension stays: it is what opens the file there. */
+export function nameForPc(name: string): string {
+  let clean = name
+    .normalize('NFC')
+    .replace(REFUSED_CHARS, '_')
+    .replace(/[. ]+$/, '');
+  if (clean === '') clean = '_';
+  if (RESERVED.test(clean)) clean = `_${clean}`;
+  if (clean.length <= MAX_NAME) return clean;
+  const dot = clean.lastIndexOf('.');
+  const extension = dot > 0 && clean.length - dot <= 20 ? clean.slice(dot) : '';
+  // Half of a surrogate pair is not a character.
+  return clean.slice(0, MAX_NAME - extension.length).replace(/[\ud800-\udbff]$/, '') + extension;
+}
+
+/**
+ * The files between this phone and the PC, one at a time and in the order they were asked for. It lives as long as the
+ * app, so a transfer goes on with the sheet closed. The API opens the session of files (with the passkey) and accepts each
+ * transfer; the bytes only go through the direct channel. After a cut the transfer begins again with the same identifier,
+ * from what the other end already has.
+ *
+ * No name, path or content leaves the memory of this page: nothing is stored, logged or sent to the telemetry.
+ */
+@Injectable({ providedIn: 'root' })
+export class PcFiles {
+  private readonly api = inject(PcFilesApi);
+  private readonly channel = inject(FilesChannel);
+  private readonly direct = inject(DirectChannel);
+  private readonly delivery = inject(PcFilesDelivery);
+  private readonly availability = inject(PcAvailability);
+  private readonly choice = inject(PcChoice);
+  private readonly session = inject(SessionState);
+  private readonly injector = inject(Injector);
+  private readonly hasRtc = inject(PC_RTC_FACTORY) !== null;
+  readonly limits = inject(PC_FILES_LIMITS);
+
+  private run: Run | null = null;
+  /** The previous run lets the PC and the channel go before the next one begins. */
+  private tail: Promise<void> = Promise.resolve();
+  private readonly moving = signal<PcFilesProgress | null>(null);
+  private readonly trouble = signal<PcFilesTrouble | null>(null);
+  private resume: (() => void) | null = null;
+  /** The list was refused: asking again reads it. */
+  private listWanted = false;
+  private lastControlAt = 0;
+
+  readonly progress = this.moving.asReadonly();
+  readonly busy = computed(() => this.moving() !== null);
+  /** The last run ended with this. */
+  readonly notice = signal<string | null>(null);
+  /** Why each file that failed did not go through, for the screen. */
+  readonly failures = signal<readonly string[]>([]);
+  readonly inbox = signal<readonly PcInboxFile[] | null>(null);
+  readonly listing = signal(false);
+  /** Files already here that the system only takes from a new tap. */
+  readonly ready = signal<readonly File[]>([]);
+
+  /** Why nothing can be done now, or `null`. The account and the channel come first: they are known without asking. */
+  readonly door = computed<PcFilesTrouble | null>(() => {
+    if (!this.session.permissions().includes(PC_FILES_PERMISSION)) return filesForbidden();
+    if (!this.hasRtc) return noDirectChannel();
+    const told = this.trouble();
+    if (told || this.busy()) return told;
+    const cause = this.direct.pcOpenFailure();
+    return cause !== null && this.direct.pcSessionId() === null ? channelTrouble(cause) : null;
+  });
+
+  /** The largest file this phone can receive. */
+  readonly receiveLimit = Math.min(this.limits.receiveBytes, this.delivery.maxBytes);
+
+  constructor() {
+    registerUnsavedWork(() => this.busy() || this.ready().length > 0, 'live');
+    // Runs while the previous PC still gets the requests.
+    this.choice.onLeave(() => this.forget());
+    let account = this.session.accountId();
+    effect(() => {
+      const now = this.session.accountId();
+      if (now === account) return;
+      account = now;
+      untracked(() => {
+        this.forget();
+        this.ready.set([]);
+      });
+    });
+  }
+
+  /** More than the person may have meant to send at once. */
+  needsConfirmation(files: readonly File[]): boolean {
+    const bytes = files.reduce((total, file) => total + file.size, 0);
+    return files.length > this.limits.confirmCount || bytes > this.limits.confirmBytes;
+  }
+
+  send(files: readonly File[]): void {
+    this.enqueue(
+      files.map((file) => ({
+        id: crypto.randomUUID(),
+        name: nameForPc(file.name),
+        size: file.size,
+        source: file,
+        received: [],
+        done: 0,
+        begun: false,
+      })),
+    );
+  }
+
+  /** Too large for this phone, counting what is already here waiting to be saved. */
+  tooLarge(size: number): string | null {
+    if (size > this.receiveLimit) {
+      return $localize`:@@pc.files.limit:Passa do limite de ${fileSize(this.receiveLimit)}:limit:.`;
+    }
+    const held = this.ready().reduce((total, file) => total + file.size, 0);
+    return held + size > this.receiveLimit
+      ? $localize`:@@pc.files.limit-held:salve antes o que já chegou.`
+      : null;
+  }
+
+  bring(file: PcInboxFile): void {
+    const refused = this.tooLarge(file.size);
+    if (refused !== null) {
+      this.failures.set([failureLine(file.name, refused)]);
+      return;
+    }
+    this.enqueue([
+      {
+        id: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        source: null,
+        received: [],
+        done: 0,
+        begun: false,
+      },
+    ]);
+  }
+
+  /** A tap on a file that already arrived. */
+  async save(file: File): Promise<void> {
+    if (await this.delivery.deliver(file)) {
+      this.ready.update((files) => files.filter((other) => other !== file));
+    }
+  }
+
+  /** The last files the PC received, the newest first. */
+  async list(): Promise<void> {
+    if (this.listing()) return;
+    const scope = this.choice.scope();
+    this.listing.set(true);
+    this.listWanted = true;
+    try {
+      const page = await this.control(() => this.api.list(PC_INBOX, 'recent'));
+      if (this.choice.scope() !== scope) return;
+      this.listWanted = false;
+      this.inbox.set(
+        page.items
+          .filter((item) => item.kind === 'file')
+          .slice(0, this.limits.inboxItems)
+          .map(({ name, size, onPc }) => ({ name, size: Number(size), onPc })),
+      );
+    } catch (error) {
+      if (this.choice.scope() !== scope) return;
+      const { kind, text } = troubleOf(error);
+      this.trouble.set({
+        kind: kind === 'closed' ? kind : 'person',
+        // The text about one file does not fit the folder.
+        text: kind === 'file' ? pcFailureOf(null).message : text,
+      });
+    } finally {
+      this.listing.set(false);
+    }
+  }
+
+  /** The person asks again, after doing what the line said. */
+  retry(): void {
+    this.trouble.set(null);
+    if (this.direct.pcSessionId() === null) this.direct.retryNow();
+    this.resume?.();
+    if (this.listWanted) void this.list();
+  }
+
+  /** The person saw how it ended. A transfer on the way keeps its line. */
+  clear(): void {
+    if (this.busy()) return;
+    this.trouble.set(null);
+    this.notice.set(null);
+    this.failures.set([]);
+    this.listWanted = false;
+  }
+
+  /** Gives up the file on the way and the ones waiting. */
+  cancel(): void {
+    const run = this.run;
+    this.run = null;
+    this.moving.set(null);
+    this.trouble.set(null);
+    this.listWanted = false;
+    run?.abort.abort();
+  }
+
+  /** The transfers and the list were about a PC, or an account, that is no longer in use. */
+  private forget(): void {
+    this.cancel();
+    this.clear();
+    this.inbox.set(null);
+  }
+
+  // ---- the queue -------------------------------------------------------------------------------
+
+  private enqueue(items: readonly Item[]): void {
+    if (items.length === 0) return;
+    this.notice.set(null);
+    if (this.run) {
+      this.run.items.push(...items);
+      this.show(this.run);
+      return;
+    }
+    this.failures.set([]);
+    this.trouble.set(null);
+    const run: Run = {
+      items: [...items],
+      index: 0,
+      abort: new AbortController(),
+      account: this.session.accountId(),
+      pc: this.availability.inUse(),
+      link: null,
+      session: false,
+      sent: 0,
+    };
+    this.run = run;
+    this.show(run);
+    this.tail = this.tail.then(() => this.perform(run));
+  }
+
+  private async perform(run: Run): Promise<void> {
+    const { signal: gone } = run.abort;
+    for (; run.index < run.items.length && !gone.aborted; run.index++) {
+      const item = run.items[run.index];
+      this.show(run);
+      try {
+        await this.move(run, item);
+        if (item.source) run.sent++;
+        else await this.arrived(item);
+      } catch (error) {
+        this.dropOnPc(run, item);
+        if (gone.aborted) break;
+        const line = failureLine(item.name, troubleOf(error).text);
+        this.failures.update((lines) => [...lines, line]);
+      }
+    }
+    run.link?.close();
+    if (gone.aborted) return;
+    this.run = null;
+    this.moving.set(null);
+    if (run.sent > 0) {
+      this.notice.set($localize`:@@pc.files.sent:Enviado para Downloads > uniover.`);
+      if (this.inbox() !== null) void this.list();
+    }
+  }
+
+  /** One file to its end, over as many channels as it takes. Rejects when only this file cannot go on. */
+  private async move(run: Run, item: Item): Promise<void> {
+    let tries = 0;
+    for (;;) {
+      const before = item.done;
+      try {
+        await this.attempt(run, item);
+        this.show(run);
+        return;
+      } catch (error) {
+        run.link?.close();
+        run.link = null;
+        if (run.abort.signal.aborted) throw error;
+        const trouble = troubleOf(error);
+        if (trouble.kind === 'file') throw error;
+        if (trouble.kind === 'closed') {
+          this.cancel();
+          this.trouble.set(trouble);
+          throw error;
+        }
+        if (trouble.kind === 'restart') reset(item);
+        else if (item.done > before) tries = 0;
+        const wait = this.limits.retryMs[tries++];
+        if (trouble.kind !== 'person' && wait !== undefined) {
+          this.show(run, true);
+          await this.pause(run, wait);
+        } else {
+          await this.askPerson(run, trouble);
+          tries = 0;
+        }
+        this.show(run);
+      }
+    }
+  }
+
+  private async attempt(run: Run, item: Item): Promise<void> {
+    const parent = await this.controlChannel(run);
+    const { signal: gone } = run.abort;
+    const check = () => {
+      if (gone.aborted) throw new FilesCancelled();
+    };
+    // The passkey comes with the first control call, before anything is offered to the PC.
+    if (!run.session) {
+      await this.control(() => this.api.roots());
+      run.session = true;
+      check();
+    }
+    const request = { transferId: item.id, folder: PC_INBOX, name: item.name };
+    item.begun = true;
+    if (item.source) {
+      const { size } = item;
+      const ready = await this.control(() => this.api.put({ ...request, size }));
+      item.done = ready.offset;
+    } else {
+      const ready = await this.control(() => this.api.get({ ...request, offset: item.done }));
+      if (ready.offset !== item.done) reset(item);
+      if (ready.size !== item.size) {
+        item.size = ready.size;
+        // It grew since the list: the limit still comes before the first byte.
+        const refused = this.tooLarge(item.size);
+        if (refused !== null) throw new PcFilesError({ kind: 'file', text: refused });
+      }
+    }
+    check();
+    this.show(run);
+    // Empty, or already whole: nothing goes through the channel.
+    if (item.done >= item.size) return;
+    if (!run.link?.alive || run.link.parent !== parent) {
+      run.link?.close();
+      run.link = await this.channel.open(parent, gone);
+    }
+    check();
+    const options = {
+      transfer: item.id,
+      size: item.size,
+      offset: item.done,
+      signal: gone,
+      progress: (bytes: number) => {
+        item.done = bytes;
+        this.show(run);
+      },
+    };
+    if (item.source) await sendFile(run.link, item.source, options);
+    else await receiveFile(run.link, (block) => item.received.push(new Blob([block])), options);
+  }
+
+  private async arrived(item: Item): Promise<void> {
+    const file = new File(item.received, item.name, { type: typeOfName(item.name) });
+    item.received = [];
+    if (!(await this.delivery.deliver(file))) this.ready.update((files) => [...files, file]);
+  }
+
+  /** The PC throws away what it has of a transfer that nobody will finish. */
+  private dropOnPc(run: Run, item: Item): void {
+    if (!item.begun || this.session.accountId() !== run.account) return;
+    if (Date.now() - this.lastControlAt >= PC_FILES_SESSION_MS) return;
+    void this.api.cancel(item.id, run.pc).catch(() => undefined);
+  }
+
+  private async control<T>(call: () => Promise<T>): Promise<T> {
+    const answer = await call();
+    this.lastControlAt = Date.now();
+    return answer;
+  }
+
+  // ---- waiting ---------------------------------------------------------------------------------
+
+  /** The control channel the files hang from, once it is open and not being replaced. */
+  private async controlChannel(run: Run): Promise<string> {
+    const open = () => (this.direct.renewing() ? null : this.direct.pcSessionId());
+    if (open() === null) {
+      const settled = () => open() !== null || this.direct.pcOpenFailure() !== null;
+      await this.pause(run, this.limits.channelWaitMs, settled);
+    }
+    const parent = open();
+    if (parent !== null) return parent;
+    // It keeps trying by itself: the transfer only tells why, and goes on when it opens.
+    const { kind, text } = channelTrouble(this.direct.pcOpenFailure() ?? 'open-timeout');
+    throw new PcFilesError({ kind: kind === 'closed' ? kind : 'person', text });
+  }
+
+  /** Tells why the transfer stopped and waits for the person, or for the control channel to come back. */
+  private async askPerson(run: Run, trouble: PcFilesTrouble): Promise<void> {
+    this.trouble.set(trouble);
+    const away = this.direct.pcSessionId() === null;
+    await this.pause(run, null, () => away && this.direct.pcSessionId() !== null);
+    this.trouble.set(null);
+  }
+
+  /** Until the time passes, `until` holds, the person asks again or gives up. */
+  private pause(run: Run, ms: number | null, until: () => boolean = () => false): Promise<void> {
+    const { signal: gone } = run.abort;
+    return new Promise<void>((resolve, reject) => {
+      const timer = ms === null ? undefined : setTimeout(() => end(resolve), ms);
+      const cancelled = () => end(() => reject(new FilesCancelled()));
+      const watch = effect(
+        () => {
+          if (until()) untracked(() => end(resolve));
+        },
+        { injector: this.injector },
+      );
+      const end = (settle: () => void) => {
+        clearTimeout(timer);
+        watch.destroy();
+        gone.removeEventListener('abort', cancelled);
+        this.resume = null;
+        settle();
+      };
+      this.resume = () => end(resolve);
+      gone.addEventListener('abort', cancelled);
+      if (gone.aborted) cancelled();
+    });
+  }
+
+  private show(run: Run, cut = false): void {
+    if (this.run !== run) return;
+    const item = run.items[run.index];
+    this.moving.set({
+      name: item.name,
+      percent: item.size === 0 ? 0 : Math.floor((item.done / item.size) * 100),
+      position: run.index + 1,
+      total: run.items.length,
+      cut,
+    });
+  }
+}
+
+function reset(item: Item): void {
+  item.done = 0;
+  item.received = [];
+}
+
+function failureLine(name: string, reason: string): string {
+  return `${name}: ${reason}`;
+}

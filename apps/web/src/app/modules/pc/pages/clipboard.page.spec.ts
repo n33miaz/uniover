@@ -1,9 +1,12 @@
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockState, TestBed } from '@angular/core/testing';
 import { SessionState } from '../../../core/session/session-state';
 import { CANCELLED } from '../data/pc-failure';
+import { PcFiles } from '../data/pc-files';
+import { createFakePcFiles } from '../data/pc-files-test-kit';
 import { PcStore } from '../data/pc-store';
 import { FAILURE, FakePcStore, createFakePcStore } from '../pc-test-kit';
-import { ClipboardPage, PC_TRANSFER_FILES } from './clipboard.page';
+import { PcFilesLeave } from '../ui/pc-files-leave';
+import { ClipboardPage } from './clipboard.page';
 
 describe('ClipboardPage', () => {
   let store: FakePcStore;
@@ -31,6 +34,8 @@ describe('ClipboardPage', () => {
       providers: [
         { provide: PcStore, useValue: store },
         { provide: SessionState, useValue: { accountId: () => 'account-a' } },
+        { provide: PcFiles, useValue: createFakePcFiles() },
+        { provide: PcFilesLeave, useValue: {} },
       ],
     });
     fixture = TestBed.createComponent(ClipboardPage);
@@ -81,26 +86,16 @@ describe('ClipboardPage', () => {
     ).toBeTruthy();
   });
 
-  it('says nothing about files while they are off, and has their place when they are on', () => {
-    expect(TestBed.inject(PC_TRANSFER_FILES)).toBe(false);
-    expect(root.querySelector('[data-section="files"]')).toBeNull();
+  it('says nothing about files on a PC that does not declare them, and loads their card on one that does', async () => {
+    const card = () => root.querySelector('app-pc-files-section');
+    expect(card()).toBeNull();
     expect(root.textContent).not.toMatch(/arquivo/i);
 
-    fixture.destroy();
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: PcStore, useValue: store },
-        { provide: SessionState, useValue: { accountId: () => 'account-a' } },
-        { provide: PC_TRANSFER_FILES, useValue: true },
-      ],
-    });
-    fixture = TestBed.createComponent(ClipboardPage);
+    store.capabilities.update((all) => [...all, 'pc.files.v1']);
     fixture.detectChanges();
-    root = fixture.nativeElement;
-    const files = root.querySelector('[data-section="files"]')!;
-    expect(files.querySelector('h2')?.textContent?.trim()).toBe('Arquivos');
-    expect(files.getAttribute('aria-labelledby')).toBe(files.querySelector('h2')?.id);
+    const [block] = await fixture.getDeferBlocks();
+    await block.render(DeferBlockState.Complete);
+    expect(card()?.querySelector('h2')?.textContent?.trim()).toBe('Arquivos');
   });
 
   it('says when the PC has no text copied', async () => {

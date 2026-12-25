@@ -62,7 +62,7 @@ export class DirectSignaling {
             ...(request.tvId !== null ? { tvId: request.tvId } : {}),
             ...(request.parentSessionId ? { parentSessionId: request.parentSessionId } : {}),
           };
-    const namesPc = request.scopes.includes('pc') || request.scopes.includes('screen');
+    const namesPc = request.scopes.some((scope) => scope !== 'tv');
     const body = await firstValueFrom(this.http.offer<unknown>(payload, namesPc));
     const dto = body as Record<string, unknown> | null;
     if (
@@ -75,7 +75,8 @@ export class DirectSignaling {
     }
     const granted = Array.isArray(dto['scopes'])
       ? dto['scopes'].filter(
-          (scope): scope is DirectScope => scope === 'pc' || scope === 'tv' || scope === 'screen',
+          (scope): scope is DirectScope =>
+            scope === 'pc' || scope === 'tv' || scope === 'screen' || scope === 'files',
         )
       : ['pc' as const];
     return {
