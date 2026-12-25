@@ -185,7 +185,7 @@ def test_a_network_failure_on_the_commit_check_keeps_everything(
     installed: Installation, caplog: pytest.LogCaptureFixture
 ) -> None:
     def offline() -> str:
-        raise SelfUpdateError("não consegui consultar o GitHub (ConnectError)")
+        raise SelfUpdateError("não consegui consultar as atualizações (ConnectError)")
 
     result = self_update(installed.source, fetch_latest=offline, download=installed.download)
     assert (result.updated, installed.downloads) == (False, [])
@@ -337,6 +337,22 @@ def test_latest_commit_reads_the_sha_from_the_github_api(monkeypatch: pytest.Mon
         module.PRODUCTION_REF_URL,
         module.COMMIT_URL.format(channel="develop"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (503, "não consegui consultar as atualizações (HTTPStatusError)"),
+        (200, "resposta das atualizações fora do esperado"),
+    ],
+)
+def test_a_failed_commit_check_does_not_name_the_host(
+    monkeypatch: pytest.MonkeyPatch, status: int, message: str
+) -> None:
+    patch_http(monkeypatch, lambda r: httpx.Response(status, json={"sha": "x"}))
+    with pytest.raises(SelfUpdateError) as failure:
+        latest_commit()
+    assert str(failure.value) == message
 
 
 def test_latest_commit_asks_for_the_branch_of_the_channel(monkeypatch: pytest.MonkeyPatch) -> None:

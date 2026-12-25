@@ -7,6 +7,9 @@ WORKDIR /src/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 COPY apps/web/ ./
+# O site não diz de onde copia os downloads: o endereço sai antes do build, porque as páginas também importam esses arquivos. A
+# etapa `downloads` usa os originais. Uma tag anterior ao script (web-assets.yml) passa direto.
+RUN if [ -f scripts/strip-download-origins.mjs ]; then node scripts/strip-download-origins.mjs; fi
 RUN npm run build
 # O commit (build arg do Render) entra só daqui em diante: o build do Angular segue no cache; o que se refaz
 # é o carimbo no index.html e o sw.js, cuja revisão das páginas vem dele. Uma tag anterior ao script (web-assets.yml) passa direto.

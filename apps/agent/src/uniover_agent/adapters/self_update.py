@@ -450,9 +450,11 @@ def latest_commit(channel: str = DEFAULT_CHANNEL) -> str:
         response.raise_for_status()
         sha = response.json().get("sha")
     except (httpx.HTTPError, ValueError, AttributeError) as exc:
-        raise SelfUpdateError(f"não consegui consultar o GitHub ({type(exc).__name__})") from None
+        raise SelfUpdateError(
+            f"não consegui consultar as atualizações ({type(exc).__name__})"
+        ) from None
     if not isinstance(sha, str) or not _SHA.fullmatch(sha):
-        raise SelfUpdateError("resposta do GitHub fora do esperado")
+        raise SelfUpdateError("resposta das atualizações fora do esperado")
     return sha
 
 
