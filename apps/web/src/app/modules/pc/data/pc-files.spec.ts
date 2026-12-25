@@ -113,6 +113,73 @@ describe('PcFiles', () => {
     expect([...pc.folder.keys()]).toEqual(['a', 'b', 'c']);
   });
 
+  it('sends to, and brings from, any folder, and says which one got the files', async () => {
+    const { pc, files, delivered, ended } = setup();
+    pc.roots = [
+      { id: 'inbox', label: 'Arquivos recebidos' },
+      { id: 'docs', label: 'Documentos' },
+    ];
+    const folder = { root: 'docs', path: ['Fotos'] };
+    files.send([phoneFile('a', patterned(10))], folder);
+    await ended();
+    expect(pc.api.put.mock.calls[0][0].folder).toEqual(folder);
+    expect(files.notice()).toBe('Enviado para Fotos.');
+    expect(files.landed()).toEqual([folder]);
+    files.send([phoneFile('b', patterned(10))], { root: 'docs', path: [] });
+    await ended();
+    expect(files.notice()).toBe('Enviado para Documentos.');
+
+    pc.folder.set('c', patterned(20));
+    pc.folder.set('d', patterned(30));
+    const rows = ['c', 'd'].map((name) => ({ name, size: 20, onPc: true }));
+    files.bringAll(rows, folder);
+    await ended();
+    expect(pc.calls.filter((call) => call.startsWith('get'))).toEqual(['get c 0', 'get d 0']);
+    expect(pc.api.get.mock.calls.map(([request]) => request.folder)).toEqual([folder, folder]);
+    expect(delivered.map(({ name }) => name)).toEqual(['c', 'd']);
+  });
+
+  it('of several files, the ones this phone cannot take are told and the others come', async () => {
+    const { pc, files, delivered, ended } = setup();
+    pc.folder.set('a', patterned(20));
+    files.bringAll([
+      { name: 'grande', size: 6 * BLOCK, onPc: true },
+      { name: 'a', size: 20, onPc: true },
+    ]);
+    await ended();
+    expect(delivered.map(({ name }) => name)).toEqual(['a']);
+    expect(files.failures()).toEqual(['grande: Passa do limite de 5 MB.']);
+  });
+
+  it('learns the folders of the PC only after it answered something else', async () => {
+    const { pc, files } = setup();
+    expect(files.manages()).toBe(false);
+    pc.failures.push(refusal(403, 'step-up-required', { action: 'devices.pc-files' }));
+    await files.list();
+    expect(pc.calls).toEqual(['list']);
+    expect(files.manages()).toBe(false);
+
+    pc.roots = [
+      { id: 'inbox', label: 'Arquivos recebidos' },
+      { id: 'docs', label: 'Documentos' },
+    ];
+    await files.list();
+    await vi.waitFor(() => expect(files.manages()).toBe(true));
+    expect(pc.calls).toEqual(['list', 'list', 'roots']);
+    await files.list();
+    expect(pc.calls.filter((call) => call === 'roots')).toHaveLength(1);
+    TestBed.inject(PcChoice).choose({ id: 'pc-2', name: 'Outro' });
+    expect(files.manages()).toBe(false);
+  });
+
+  it('a PC with only the received files offers nothing else', async () => {
+    const { files, ended } = setup();
+    files.send([phoneFile('a', patterned(10))]);
+    await ended();
+    expect(files.roots()).toHaveLength(1);
+    expect(files.manages()).toBe(false);
+  });
+
   it('an empty file needs no channel', async () => {
     const { pc, files, ended } = setup();
     files.send([phoneFile('vazio', patterned(0))]);

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, signal } from '@angular/core';
 import { vi } from 'vitest';
 import {
@@ -12,6 +13,15 @@ import {
 } from '../../../core/direct/files-frames';
 import { FilesCut, type FilesPipe } from '../../../core/direct/files-transfer';
 import type { PcFilesProgress, PcInboxFile } from './pc-files';
+import type {
+  PcFilesChange,
+  PcFilesFolder,
+  PcFilesGet,
+  PcFilesItem,
+  PcFilesPage,
+  PcFilesPut,
+  PcFilesRoot,
+} from './pc-files-api';
 import type { PcFilesTrouble } from './pc-files-trouble';
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -51,6 +61,8 @@ export class FakeFilesPc {
   /** The channel drops when the PC would confirm this many bytes, once each. */
   readonly cuts: number[] = [];
   current: { readonly kind: 'put' | 'get'; readonly id: string } | null = null;
+  /** The folders the PC publishes. */
+  roots: PcFilesRoot[] = [{ id: 'inbox', label: 'Arquivos recebidos' }];
 
   private begin(call: string): void {
     this.calls.push(call);
@@ -60,7 +72,7 @@ export class FakeFilesPc {
   readonly api = {
     roots: vi.fn(async () => {
       this.begin('roots');
-      return { roots: [{ id: 'inbox', label: 'Arquivos recebidos' }], at: '' };
+      return { roots: this.roots, at: '' };
     }),
     list: vi.fn(async () => {
       this.begin('list');
@@ -73,7 +85,7 @@ export class FakeFilesPc {
       }));
       return { folder: { root: 'inbox', path: [] as string[] }, items, at: '' };
     }),
-    put: vi.fn(async (request: { transferId: string; name: string; size: number }) => {
+    put: vi.fn(async (request: PcFilesPut) => {
       this.begin(`put ${request.name}`);
       const { transferId: id, name, size } = request;
       const part = this.parts.get(id) ?? { name, size, data: new Uint8Array(size), offset: 0 };
@@ -82,7 +94,7 @@ export class FakeFilesPc {
       else this.current = { kind: 'put', id };
       return { offset: part.offset };
     }),
-    get: vi.fn(async (request: { transferId: string; name: string; offset: number }) => {
+    get: vi.fn(async (request: PcFilesGet) => {
       this.begin(`get ${request.name} ${request.offset}`);
       const data = this.folder.get(request.name)!;
       const { transferId: id, name, offset } = request;
@@ -117,6 +129,7 @@ export class FakeFilesLink implements FilesPipe {
   private backlog: unknown[] = [];
   private receiver: { readonly id: string; readonly blocks: FilesBlockReceiver } | null = null;
   private turn = Promise.resolve();
+  private fed = '';
 
   constructor(
     readonly parent: string,
@@ -157,6 +170,10 @@ export class FakeFilesLink implements FilesPipe {
       const part = this.pc.parts.get(current.id);
       if (!part || part.offset >= part.size) return;
       const { offset } = part;
+      // The agent sends a block once in each channel.
+      const place = `${current.id}@${offset}`;
+      if (this.fed === place) return;
+      this.fed = place;
       const data = part.data.slice(offset, offset + BLOCK);
       const block = { offset, data, digest: await digestOf(data) };
       for (const message of blockFrames(current.id, block)) this.reply(message);
@@ -194,6 +211,84 @@ export class FakeFilesLink implements FilesPipe {
   }
 }
 
+/** What the API answers when it refuses. */
+export function apiProblem(status: number, kind: string, extra: Record<string, unknown> = {}) {
+  return new HttpErrorResponse({
+    status,
+    error: { type: `https://example.com/problems/${kind}`, status, ...extra },
+  });
+}
+export const refusedBy = (reason: string, extra: Record<string, unknown> = {}) =>
+  apiProblem(409, 'pc-files-refused', { reason, ...extra });
+export const noAnswer = () => new HttpErrorResponse({ status: 0 });
+export const tooLate = () => apiProblem(504, 'agent-timeout');
+
+/** Resolved by the test: a request that the PC is still working on. */
+export function held<T = void>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)));
+  return { promise, resolve, reject };
+}
+
+export const fileItem = (name: string, size = 1, onPc = true): PcFilesItem => ({
+  name,
+  size,
+  onPc,
+  kind: 'file',
+  modifiedAt: '2026-12-01T12:00:00Z',
+});
+export const folderItem = (name: string): PcFilesItem => ({ ...fileItem(name, 0), kind: 'folder' });
+
+/** The folders of a PC, by address (`docs/a/b`), and what was asked of them. A page has at most `pageSize` items. */
+export class FakeFolders {
+  roots: PcFilesRoot[] = [
+    { id: 'inbox', label: 'Arquivos recebidos' },
+    { id: 'docs', label: 'Documentos' },
+  ];
+  readonly items = new Map<string, PcFilesItem[]>();
+  readonly lists: string[] = [];
+  readonly changes: PcFilesChange[] = [];
+  readonly cancelled: string[] = [];
+  /** The next lists, or changes, answer this first, one each. */
+  readonly listAnswers: (() => Promise<unknown>)[] = [];
+  readonly changeAnswers: (() => Promise<unknown>)[] = [];
+  readonly cancelAnswers: (() => Promise<unknown>)[] = [];
+  pageSize = 100;
+
+  readonly api = {
+    roots: vi.fn(async () => ({ roots: this.roots, at: '' })),
+    list: vi.fn(
+      async (
+        folder: PcFilesFolder,
+        _order: string,
+        cursor: string | null = null,
+      ): Promise<PcFilesPage> => {
+        const at = [folder.root, ...folder.path].join('/');
+        this.lists.push(cursor === null ? at : `${at}@${cursor}`);
+        await this.listAnswers.shift()?.();
+        const all = this.items.get(at) ?? [];
+        const from = Number(cursor ?? 0);
+        const to = from + this.pageSize;
+        return {
+          folder: { root: folder.root, path: [...folder.path] },
+          items: all.slice(from, to),
+          at: '',
+          ...(to < all.length ? { cursor: String(to) } : {}),
+        };
+      },
+    ),
+    change: vi.fn(async (change: PcFilesChange) => {
+      this.changes.push(change);
+      await this.changeAnswers.shift()?.();
+    }),
+    cancel: vi.fn(async (id: string) => {
+      this.cancelled.push(id);
+      await this.cancelAnswers.shift()?.();
+    }),
+  };
+}
+
 /** The double of `PcFiles` for the tests of the screen. */
 export function createFakePcFiles() {
   const progress = signal<PcFilesProgress | null>(null);
@@ -201,16 +296,22 @@ export function createFakePcFiles() {
     progress,
     busy: computed(() => progress() !== null),
     door: signal<PcFilesTrouble | null>(null),
+    told: signal<PcFilesTrouble | null>(null),
+    allowed: signal(true),
+    manages: signal(false),
+    roots: signal<readonly PcFilesRoot[] | null>(null),
+    landed: signal<readonly PcFilesFolder[]>([]),
     notice: signal<string | null>(null),
     failures: signal<readonly string[]>([]),
     inbox: signal<readonly PcInboxFile[] | null>(null),
     listing: signal(false),
     ready: signal<readonly File[]>([]),
     receiveLimit: 200 * BLOCK,
-    needsConfirmation: vi.fn<(files: readonly File[]) => boolean>(() => false),
+    needsConfirmation: vi.fn<(files: readonly { size: number }[]) => boolean>(() => false),
     tooLarge: vi.fn<(size: number) => string | null>(() => 'Passa do limite de 200 MB.'),
-    send: vi.fn<(files: readonly File[]) => void>(),
+    send: vi.fn<(files: readonly File[], folder?: PcFilesFolder) => void>(),
     bring: vi.fn<(file: PcInboxFile) => void>(),
+    bringAll: vi.fn<(files: readonly PcInboxFile[], folder?: PcFilesFolder) => void>(),
     save: vi.fn<(file: File) => Promise<void>>(() => Promise.resolve()),
     list: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     retry: vi.fn<() => void>(),

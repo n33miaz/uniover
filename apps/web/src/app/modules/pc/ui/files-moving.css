@@ -1,0 +1,29 @@
+/* Its lines are of the block around it. */
+:host {
+  display: contents;
+}
+.moving {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+/* The name gives way; the numbers never do. */
+.progress {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.failures {
+  overflow-wrap: anywhere;
+}

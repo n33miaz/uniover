@@ -18,7 +18,17 @@ export type PcIconName =
   | 'up'
   | 'down'
   | 'left'
-  | 'right';
+  | 'right'
+  | 'folder'
+  | 'folder-new'
+  | 'file'
+  | 'copy'
+  | 'move'
+  | 'rename'
+  | 'receive'
+  | 'send'
+  | 'trash'
+  | 'check';
 
 const dot = (cx: number, cy: number) =>
   `M${cx - 1.25} ${cy}a1.25 1.25 0 1 0 2.5 0a1.25 1.25 0 1 0 -2.5 0`;
@@ -45,6 +55,17 @@ export const PC_ICON_PATHS: Readonly<Record<PcIconName, string>> = {
   down: 'M6 9.5l6 6 6-6',
   left: 'M14.5 6l-6 6 6 6',
   right: 'M9.5 6l6 6-6 6',
+  folder: 'M3.5 7a2 2 0 0 1 2-2h3.8l2.2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z',
+  'folder-new':
+    'M3.5 7a2 2 0 0 1 2-2h3.8l2.2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z M12 10.5v5 M9.5 13h5',
+  file: 'M13.5 3.5h-6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-10z M13.5 3.5v5h5',
+  copy: 'M10 8.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 8.5 18v-8A1.5 1.5 0 0 1 10 8.5z M5.5 15.5A1.5 1.5 0 0 1 4 14V6a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 15 6',
+  move: 'M4 12h15 M13 6l6 6-6 6',
+  rename: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
+  receive: 'M12 4v11 M7 10.5l5 5 5-5 M5 20h14',
+  send: 'M12 15.5V4.5 M7 9l5-5 5 5 M5 20h14',
+  trash: 'M4.5 7h15 M9.5 7V4.5h5V7 M6.5 7l1 13h9l1-13 M10.5 11v5 M13.5 11v5',
+  check: 'M5.5 12.5l4.5 4.5 9-10',
 };
 
 const FILLED: ReadonlySet<PcIconName> = new Set<PcIconName>([

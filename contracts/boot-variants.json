@@ -16,6 +16,7 @@
     { "path": "/pc/mais", "variant": "pc-page" },
     { "path": "/pc/energia", "variant": "pc-page" },
     { "path": "/pc/area-de-transferencia", "variant": "pc-page" },
+    { "path": "/pc/arquivos", "variant": "pc-page" },
     { "path": "/pc/controles", "variant": "pc-page" },
     { "path": "/pc/controles/abc", "variant": "pc-page" },
     { "path": "/videos", "variant": "videos" },

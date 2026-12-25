@@ -16,7 +16,13 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { pcFailureOf } from './pc-failure';
-import { PC_INBOX, PcFilesApi } from './pc-files-api';
+import {
+  PC_INBOX,
+  PcFilesApi,
+  sameFolder,
+  type PcFilesFolder,
+  type PcFilesRoot,
+} from './pc-files-api';
 import { PcFilesDelivery, saveTrouble, typeOfName } from './pc-files-deliver';
 import {
   PcFilesError,
@@ -43,6 +49,16 @@ export interface PcFilesLimits {
   readonly retryMs: readonly number[];
   /** How long a transfer waits for the control channel, which opens by itself. */
   readonly channelWaitMs: number;
+  /** What one change may carry; a larger one goes in parts. */
+  readonly changeNames: number;
+  readonly changeBytes: number;
+  /** Waits before asking again about something the PC has not ended; when they run out the person is told. */
+  readonly changeRetryMs: readonly number[];
+  /** Waits before each new reading of a folder with the connection gone; the last one repeats. */
+  readonly lostRetryMs: readonly number[];
+  /** How often, and for how long, the page asks whether the owner said yes on the PC. */
+  readonly approvalPollMs: number;
+  readonly approvalPolls: number;
 }
 
 export const PC_FILES_LIMITS = new InjectionToken<PcFilesLimits>('PC_FILES_LIMITS', {
@@ -54,6 +70,12 @@ export const PC_FILES_LIMITS = new InjectionToken<PcFilesLimits>('PC_FILES_LIMIT
     inboxItems: 10,
     retryMs: [500, 2_000, 5_000],
     channelWaitMs: 20_000,
+    changeNames: 100,
+    changeBytes: 60 * 1024,
+    changeRetryMs: [1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 30_000, 30_000, 30_000, 30_000],
+    lostRetryMs: [1_000, 2_000, 5_000, 10_000],
+    approvalPollMs: 3_000,
+    approvalPolls: 40,
   }),
 });
 
@@ -83,6 +105,8 @@ export interface PcFilesProgress {
 interface Item {
   readonly id: string;
   readonly name: string;
+  /** Where it goes, or where it comes from, on the PC. */
+  readonly folder: PcFilesFolder;
   size: number;
   /** What to send; `null` for a file that comes from the PC. */
   readonly source: Blob | null;
@@ -105,7 +129,8 @@ interface Run {
   link: FilesLink | null;
   /** The session of files was opened by the first control call. */
   session: boolean;
-  sent: number;
+  /** The folder of each file sent. */
+  readonly sent: PcFilesFolder[];
 }
 
 /** The name cannot exist on Windows: the phone allows more than the PC does. */
@@ -161,6 +186,18 @@ export class PcFiles {
   private listWanted = false;
   private lastControlAt = 0;
 
+  /** The folders the PC publishes, once some request needed them; `null` until then. */
+  private readonly published = signal<readonly PcFilesRoot[] | null>(null);
+  private readonly arrivals = signal<readonly PcFilesFolder[]>([]);
+
+  readonly roots = this.published.asReadonly();
+  /** The PC offers folders besides the one of the received files. */
+  readonly manages = computed(() => this.roots()?.some(({ id }) => id !== PC_INBOX.root) ?? false);
+  /** The folders that got files in the last run: a new list each time. */
+  readonly landed = this.arrivals.asReadonly();
+  readonly allowed = computed(() => this.session.permissions().includes(PC_FILES_PERMISSION));
+  /** Why the last transfer or list stopped, without what is only known to be missing for the next one. */
+  readonly told = this.trouble.asReadonly();
   readonly progress = this.moving.asReadonly();
   readonly busy = computed(() => this.moving() !== null);
   /** The last run ended with this. */
@@ -174,7 +211,7 @@ export class PcFiles {
 
   /** Why nothing can be done now, or `null`. The account and the channel come first: they are known without asking. */
   readonly door = computed<PcFilesTrouble | null>(() => {
-    if (!this.session.permissions().includes(PC_FILES_PERMISSION)) return filesForbidden();
+    if (!this.allowed()) return filesForbidden();
     if (!this.hasRtc) return noDirectChannel();
     const told = this.trouble();
     if (told || this.busy()) return told;
@@ -202,23 +239,13 @@ export class PcFiles {
   }
 
   /** More than the person may have meant to send at once. */
-  needsConfirmation(files: readonly File[]): boolean {
+  needsConfirmation(files: readonly { readonly size: number }[]): boolean {
     const bytes = files.reduce((total, file) => total + file.size, 0);
     return files.length > this.limits.confirmCount || bytes > this.limits.confirmBytes;
   }
 
-  send(files: readonly File[]): void {
-    this.enqueue(
-      files.map((file) => ({
-        id: crypto.randomUUID(),
-        name: nameForPc(file.name),
-        size: file.size,
-        source: file,
-        received: [],
-        done: 0,
-        begun: false,
-      })),
-    );
+  send(files: readonly File[], folder: PcFilesFolder = PC_INBOX): void {
+    this.enqueue(files.map((file) => itemOf(nameForPc(file.name), file.size, folder, file)));
   }
 
   /** Too large for this phone, counting what is already here waiting to be saved. */
@@ -232,23 +259,21 @@ export class PcFiles {
       : null;
   }
 
-  bring(file: PcInboxFile): void {
-    const refused = this.delivery.refusal(file.name) ?? this.tooLarge(file.size);
-    if (refused !== null) {
-      this.failures.set([failureLine(file.name, refused)]);
-      return;
+  bring(file: PcInboxFile, folder: PcFilesFolder = PC_INBOX): void {
+    this.bringAll([file], folder);
+  }
+
+  /** One after the other. The ones this phone cannot take are told, and the others come. */
+  bringAll(files: readonly PcInboxFile[], folder: PcFilesFolder = PC_INBOX): void {
+    const refused: string[] = [];
+    const items: Item[] = [];
+    for (const { name, size } of files) {
+      const reason = this.delivery.refusal(name) ?? this.tooLarge(size);
+      if (reason === null) items.push(itemOf(name, size, folder, null));
+      else refused.push(failureLine(name, reason));
     }
-    this.enqueue([
-      {
-        id: crypto.randomUUID(),
-        name: file.name,
-        size: file.size,
-        source: null,
-        received: [],
-        done: 0,
-        begun: false,
-      },
-    ]);
+    this.enqueue(items);
+    if (refused.length > 0) this.failures.set(refused);
   }
 
   /** A tap on a file that already arrived. */
@@ -285,6 +310,8 @@ export class PcFiles {
           .slice(0, this.limits.inboxItems)
           .map(({ name, size, onPc }) => ({ name, size: Number(size), onPc })),
       );
+      // The PC has just answered this login: asking for its folders brings no question about the passkey.
+      if (this.roots() === null) void this.readRoots().catch(() => undefined);
     } catch (error) {
       if (this.choice.scope() !== scope) return;
       const { kind, text } = troubleOf(error);
@@ -296,6 +323,14 @@ export class PcFiles {
     } finally {
       this.listing.set(false);
     }
+  }
+
+  /** The folders the PC publishes now. */
+  async readRoots(): Promise<readonly PcFilesRoot[]> {
+    const scope = this.choice.scope();
+    const { roots } = await this.control(() => this.api.roots());
+    if (this.choice.scope() === scope) this.published.set(roots);
+    return roots;
   }
 
   /** The person asks again, after doing what the line said. */
@@ -330,6 +365,7 @@ export class PcFiles {
     this.cancel();
     this.clear();
     this.inbox.set(null);
+    this.published.set(null);
   }
 
   // ---- the queue -------------------------------------------------------------------------------
@@ -352,7 +388,7 @@ export class PcFiles {
       pc: this.availability.inUse(),
       link: null,
       session: false,
-      sent: 0,
+      sent: [],
     };
     this.run = run;
     this.show(run);
@@ -366,7 +402,7 @@ export class PcFiles {
       this.show(run);
       try {
         await this.move(run, item);
-        if (item.source) run.sent++;
+        if (item.source) run.sent.push(item.folder);
         else await this.arrived(run, item);
       } catch (error) {
         this.dropOnPc(run, item);
@@ -376,13 +412,28 @@ export class PcFiles {
       }
     }
     run.link?.close();
+    if (run.sent.length > 0) this.arrivals.set([...run.sent]);
     if (gone.aborted) return;
     this.run = null;
     this.moving.set(null);
-    if (run.sent > 0) {
-      this.notice.set($localize`:@@pc.files.sent:Enviado para Downloads > uniover.`);
-      if (this.inbox() !== null) void this.list();
+    if (run.sent.length > 0) {
+      this.notice.set(this.sentTo(run.sent));
+      const received = run.sent.some((folder) => sameFolder(folder, PC_INBOX));
+      if (received && this.inbox() !== null) void this.list();
     }
+  }
+
+  private sentTo(folders: readonly PcFilesFolder[]): string {
+    const [first] = folders;
+    if (!folders.every((folder) => sameFolder(folder, first))) {
+      return $localize`:@@pc.files.sent-many:Enviado para o PC.`;
+    }
+    if (sameFolder(first, PC_INBOX)) {
+      return $localize`:@@pc.files.sent:Enviado para Downloads > uniover.`;
+    }
+    const root = this.roots()?.find(({ id }) => id === first.root)?.label ?? '';
+    const name = first.path.at(-1) ?? root;
+    return $localize`:@@pc.files.sent-to:Enviado para ${name}:folder:.`;
   }
 
   /** One file to its end, over as many channels as it takes. Rejects when only this file cannot go on. */
@@ -430,11 +481,11 @@ export class PcFiles {
     };
     // The passkey comes with the first control call, before anything is offered to the PC.
     if (!run.session) {
-      await this.control(() => this.api.roots());
+      await this.readRoots();
       run.session = true;
       check();
     }
-    const request = { transferId: item.id, folder: PC_INBOX, name: item.name };
+    const request = { transferId: item.id, folder: item.folder, name: item.name };
     item.begun = true;
     if (item.source) {
       const { size } = item;
@@ -502,7 +553,8 @@ export class PcFiles {
     void this.api.cancel(item.id, run.pc).catch(() => undefined);
   }
 
-  private async control<T>(call: () => Promise<T>): Promise<T> {
+  /** A request about files that the PC answered keeps the session of files open. */
+  async control<T>(call: () => Promise<T>): Promise<T> {
     const answer = await call();
     this.lastControlAt = Date.now();
     return answer;
@@ -568,6 +620,19 @@ export class PcFiles {
       cut,
     });
   }
+}
+
+function itemOf(name: string, size: number, folder: PcFilesFolder, source: Blob | null): Item {
+  return {
+    id: crypto.randomUUID(),
+    name,
+    folder,
+    size,
+    source,
+    received: [],
+    done: 0,
+    begun: false,
+  };
 }
 
 function reset(item: Item): void {
