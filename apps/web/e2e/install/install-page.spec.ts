@@ -1,6 +1,6 @@
 import { Page } from '@playwright/test';
 import app from '../../public/instalar/app.json';
-import { mockIdentityApi } from '../auth/identity-mock';
+import { IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import {
   expect,
   expectNoHorizontalScroll,
@@ -55,8 +55,10 @@ async function open(page: Page): Promise<void> {
   await expect(page.locator('#boot-skeleton, app-update-skeleton .bs-root')).toHaveCount(0);
 }
 
+let identity: IdentityMock;
+
 test.beforeEach(async ({ context }) => {
-  await mockIdentityApi(context);
+  identity = await mockIdentityApi(context);
 });
 
 for (const system of SYSTEMS) {
@@ -105,6 +107,91 @@ test('the presentation leads here without an account', async ({ page }) => {
   await page.getByRole('link', { name: 'Instalar', exact: true }).first().click();
   await expect(page).toHaveURL(/\/instalar$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Instale o UniOver' })).toBeVisible();
+});
+
+/** The requests to the API from now on. */
+function apiCalls(page: Page): string[] {
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/')) calls.push(`${request.method()} ${pathname}`);
+  });
+  return calls;
+}
+
+const back = (page: Page) => page.getByRole('button', { name: 'Voltar', exact: true });
+const signedInTitle = (page: Page) =>
+  page.getByRole('heading', { level: 1, name: 'Instalar o uniover' });
+
+test.describe('with a session', () => {
+  test.beforeEach(async ({ page }) => {
+    identity.loggedIn = true;
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  });
+
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 800],
+  ]) {
+    test(`goes from the settings to the page and back, ${width} wide`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/ajustes');
+      await page.getByRole('link', { name: 'Instalar o uniover' }).click();
+      await expect(page).toHaveURL(/\/instalar$/);
+      await expect(signedInTitle(page)).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+      await expectNoHorizontalScroll(page);
+      if (SHOTS) await screenshot(page, `${SHOTS}/signed-in-${width}.png`);
+
+      // A reload keeps the way back.
+      await page.reload();
+      await back(page).click();
+      await expect(page).toHaveURL(/\/ajustes$/);
+      await expect(page.getByRole('heading', { level: 1, name: 'Configurações' })).toBeVisible();
+    });
+  }
+
+  test('opened by its address, goes back to the start of the app', async ({ page }) => {
+    await page.goto('/instalar');
+    await back(page).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Bom dia|Boa tarde|Boa noite/);
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`fits 320 wide, accessible, ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto('/instalar');
+      await expect(back(page)).toBeVisible();
+      await settle(page);
+      await expectNoHorizontalScroll(page);
+      await expectNoA11yViolations(page);
+      expect(await smallTargets(page)).toEqual([]);
+      if (SHOTS) await screenshot(page, `${SHOTS}/signed-in-320-${colorScheme}.png`);
+    });
+  }
+});
+
+test.describe('without a session', () => {
+  test('has no way back and the page asks nothing of the API', async ({ page }) => {
+    const calls = apiCalls(page);
+    await open(page);
+    await page.waitForTimeout(1500);
+    // The one check of the session that the app makes at its start, on any address, is not of the page.
+    expect(calls.filter((call) => call !== 'POST /api/v1/identity/auth/refresh')).toEqual([]);
+    expect(identity.refreshCalls).toBeLessThanOrEqual(1);
+    await expect(back(page)).toHaveCount(0);
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`fits 320 wide, ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 320, height: 568 });
+      await open(page);
+      await expectNoHorizontalScroll(page);
+    });
+  }
 });
 
 test.describe('the Android app', () => {

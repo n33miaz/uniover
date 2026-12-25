@@ -219,6 +219,9 @@ export class InstallHintService {
       (this.crossScope() || (this.windowScope !== null && this.windowScope !== this.scope())),
   );
 
+  /** No navegador do Android há o app para baixar (`/instalar`); numa janela já instalada, não se oferece outro. */
+  readonly offersApp = computed(() => isAndroid(this.env) && !this.standalone());
+
   readonly mode = computed<InstallMode>(() => {
     // The app shell is the installed app: no module or pending browser prompt has anything to offer there.
     if (

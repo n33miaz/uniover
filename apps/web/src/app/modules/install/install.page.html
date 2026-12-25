@@ -1,6 +1,17 @@
-<main [attr.data-screen-ready]="'devices-connect'">
+@if (signedIn()) {
+  <app-page-top-bar
+    title="Instalar o uniover"
+    i18n-title="@@install.page.name"
+    backLabel="Voltar"
+    i18n-backLabel="@@install.page.back"
+    (back)="back()"
+  />
+}
+<main [class.under-bar]="signedIn()" [attr.data-screen-ready]="'devices-connect'">
   <header>
-    <h1 i18n="@@install.page.title">Instale o UniOver</h1>
+    @if (!signedIn()) {
+      <h1 i18n="@@install.page.title">Instale o UniOver</h1>
+    }
     <p class="intro" i18n="@@install.page.intro-devices">
       No celular e no computador, com as telas sempre atualizadas.
     </p>

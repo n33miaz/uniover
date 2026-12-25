@@ -13,20 +13,43 @@
       <h2 id="install-title" class="sheet-title" i18n="@@install.title">
         Atalho na Tela de Início
       </h2>
-      <p id="install-intro" class="intro sheet-note" i18n="@@install.intro">
-        Abre como app, sem a barra do navegador. Não ocupa espaço no aparelho: é só um atalho.
-      </p>
+      @if (offersApp) {
+        <p id="install-intro" class="intro sheet-note" i18n="@@install.intro-app">
+          Instale o app do Android ou, se preferir, crie só um atalho pelo navegador.
+        </p>
+      } @else {
+        <p id="install-intro" class="intro sheet-note" i18n="@@install.intro">
+          Abre como app, sem a barra do navegador. Não ocupa espaço no aparelho: é só um atalho.
+        </p>
+      }
     </div>
 
-    @if (mode() === 'native') {
+    @if (offersApp) {
       <button
         type="button"
         class="primary ui-btn block"
         [disabled]="installing() || leaving()"
-        (click)="install()"
-        i18n="@@install.native.action"
+        (click)="openInstallPage()"
+        i18n="@@install.app.action"
       >
-        Instalar
+        Instalar o App
+      </button>
+    }
+
+    @if (mode() === 'native') {
+      <button
+        type="button"
+        class="ui-btn block"
+        [class.primary]="!offersApp"
+        [class.secondary]="offersApp"
+        [disabled]="installing() || leaving()"
+        (click)="install()"
+      >
+        @if (offersApp) {
+          <ng-container i18n="@@install.shortcut.action">Criar um Atalho</ng-container>
+        } @else {
+          <ng-container i18n="@@install.native.action">Instalar</ng-container>
+        }
       </button>
       @if (installFailed()) {
         <p class="ui-notice warn" role="alert" i18n="@@install.native.failed">
@@ -53,6 +76,9 @@
           [attr.tabindex]="copy() === 'failed' ? 0 : -1"
           [value]="address"
         />
+      }
+      @if (offersApp) {
+        <p class="sheet-note" i18n="@@install.shortcut.lead">Para criar só o atalho:</p>
       }
       <ol class="steps" role="list">
         <li class="step">

@@ -383,10 +383,11 @@ test.describe('ajustes', () => {
       'Dispositivos',
       'Sistema',
       'Atividades',
+      'Instalar o uniover',
       'Tours',
       'Sobre',
     ]);
-    await expect(rows).toHaveCount(9);
+    await expect(rows).toHaveCount(10);
     for (const [name, href] of [
       ['Perfil', '/ajustes/perfil'],
       ['Segurança', '/ajustes/seguranca'],
@@ -395,6 +396,7 @@ test.describe('ajustes', () => {
       ['Dispositivos', '/ajustes/dispositivos'],
       ['Atividades', '/ajustes/auditoria'],
       ['Sistema', '/ajustes/sistema'],
+      ['Instalar o uniover', '/instalar'],
       ['Tours', '/ajustes/tours'],
       ['Sobre', '/ajustes/sobre'],
     ]) {

@@ -10,6 +10,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import {
   leaveDialog,
   onDialogBackdropClick,
@@ -54,6 +55,7 @@ const OTHER_WINDOW_NOTICE: Record<InstallScope, string> = {
 /**
  * Folha "Atalho na tela de início": explica, conforme o aparelho, como pôr o app na tela de início. No Chromium
  * oferece o botão "Instalar"; no iPhone mostra os passos do menu Compartilhar (o iOS não tem faixa de instalação);
+ * no navegador do Android a ação principal leva à página do app (`/instalar`) e o atalho fica como segunda opção;
  * dentro de outro app (Instagram, Facebook...) o primeiro passo é abrir no Safari, com "Copiar endereço".
  *
  * Sobe de baixo como a de pareamento (`ui-dialog` + `leaveDialog`) e é uma só no app: quem a hospeda é
@@ -68,6 +70,7 @@ const OTHER_WINDOW_NOTICE: Record<InstallScope, string> = {
 export class InstallHintSheet {
   private readonly hint = inject(InstallHintService);
   private readonly doc = inject(DOCUMENT);
+  private readonly router = inject(Router);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
   /** O campo do endereço existe só no passo "abrir no Safari" (o único que copia). */
@@ -84,6 +87,8 @@ export class InstallHintSheet {
     const mode = this.mode();
     return mode === 'ios-safari' || mode === 'ios-other' || mode === 'ios-in-app';
   });
+  /** Lido uma vez: aceitar o atalho muda a resposta, e a folha não pode trocar de conteúdo enquanto sai. */
+  protected readonly offersApp = this.hint.offersApp();
   protected readonly shareIcon = SHARE_ICON;
   protected readonly addIcon = ADD_ICON;
   protected readonly confirmIcon = CONFIRM_ICON;
@@ -149,6 +154,12 @@ export class InstallHintSheet {
     this.leave();
   }
 
+  /** Não é uma resposta à dica (a abertura automática já gravou a dela): só leva à página. */
+  protected openInstallPage(): void {
+    if (this.installing()) return;
+    this.leave(() => void this.router.navigateByUrl('/instalar'));
+  }
+
   protected async install(): Promise<void> {
     if (this.leaving() || this.installing()) return;
     this.frozenMode.set(this.mode());
@@ -204,7 +215,7 @@ export class InstallHintSheet {
   }
 
   /** Toca a descida da folha e só então fecha o diálogo e avisa o hospedeiro, que a tira do DOM. */
-  private leave(): void {
+  private leave(then?: () => void): void {
     if (this.leaving()) return;
     if (this.frozenMode() === null) this.frozenMode.set(this.mode());
     this.leaving.set(true);
@@ -213,6 +224,7 @@ export class InstallHintSheet {
       dialog.close();
       restoreDialogFocus(this.opener);
       this.closed.emit();
+      then?.();
     });
   }
 }
