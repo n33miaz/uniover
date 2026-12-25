@@ -1391,7 +1391,7 @@ test.describe('folha de desligar', () => {
       while (performance.now() - start < 3000) {
         const dialog = document.querySelector('app-power-sheet dialog');
         if (!dialog) return { markedClosing, removed: true };
-        if (dialog.hasAttribute('data-closing')) markedClosing = true;
+        if (dialog.matches('.closing[open]')) markedClosing = true;
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
       return { markedClosing, removed: false };
@@ -1426,7 +1426,7 @@ test.describe('folha de desligar', () => {
       while (performance.now() - start < 3000) {
         const dialog = document.querySelector('app-power-sheet dialog');
         if (!dialog) return { markedClosing, removed: true };
-        if (dialog.hasAttribute('data-closing')) markedClosing = true;
+        if (dialog.matches('.closing[open]')) markedClosing = true;
         await new Promise((resolve) => requestAnimationFrame(resolve));
       }
       return { markedClosing, removed: false };

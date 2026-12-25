@@ -8,18 +8,18 @@ import type { PcFailure } from '../data/pc-failure';
 import type { PcPowerSchedule } from '../data/pc-power-schedule';
 import { PcStore } from '../data/pc-store';
 import { FAILURE, createFakePcStore } from '../pc-test-kit';
-import { PowerPage } from './power.page';
+import { PcPowerWindow } from './power.page';
 
 interface Answer {
   failure: PcFailure | null;
   schedule: PcPowerSchedule | null;
 }
 
-describe('PowerPage, the scheduled shutdown', () => {
+describe('PcPowerWindow, the scheduled shutdown', () => {
   const NOW = new Date(2026, 10, 7, 21, 0, 0);
   const DUE = { countdownId: 'c1', at: new Date(2026, 10, 7, 22, 0, 0).toISOString() };
   let store: ReturnType<typeof createFakePcStore>;
-  let fixture: ReturnType<typeof TestBed.createComponent<PowerPage>>;
+  let fixture: ReturnType<typeof TestBed.createComponent<PcPowerWindow>>;
   let root: HTMLElement;
   /** What the API tells about the PC. */
   let told: PcPowerSchedule | null;
@@ -43,11 +43,13 @@ describe('PowerPage, the scheduled shutdown', () => {
     await settle();
   };
   const open = async () => {
-    fixture = TestBed.createComponent(PowerPage);
+    fixture = TestBed.createComponent(PcPowerWindow);
     root = fixture.nativeElement;
     await settle();
   };
   const active = () => root.querySelector('.schedule-active > span')?.textContent;
+  /** The question about the hour, over the window. */
+  const question = () => root.querySelector('app-pc-confirm-sheet dialog');
   const alert = () => root.querySelector('[role="alert"]')?.textContent?.trim();
 
   beforeEach(async () => {
@@ -91,13 +93,13 @@ describe('PowerPage, the scheduled shutdown', () => {
   it('asks once, with the name of the PC and the hour, and only then schedules', async () => {
     await tap('1 h');
     await tap('Agendar para 22:00');
-    expect(root.querySelector('dialog h2')?.textContent).toBe('Desligar PC de Teste às 22:00?');
+    expect(question()?.querySelector('h2')?.textContent).toBe('Desligar PC de Teste às 22:00?');
     expect(schedulePowerOff).not.toHaveBeenCalled();
     expect(active()).toBeUndefined();
 
     await tap('Agendar');
     expect(schedulePowerOff).toHaveBeenCalledExactlyOnceWith(3600);
-    expect(root.querySelector('dialog')).toBeNull();
+    expect(question()).toBeNull();
     expect(active()).toBe('Desliga às 22:00');
     expect(root.querySelector('.schedule-confirm')).toBeNull();
     expect(store.startCountdown).not.toHaveBeenCalled();
@@ -115,7 +117,7 @@ describe('PowerPage, the scheduled shutdown', () => {
     await tap('15 min');
     vi.setSystemTime(new Date(2026, 10, 7, 21, 30, 0));
     await tap('Agendar para 21:15');
-    expect(root.querySelector('dialog')).toBeNull();
+    expect(question()).toBeNull();
     expect(alert()).toBe('Essa hora já passou. Escolha outra.');
   });
 
@@ -144,7 +146,7 @@ describe('PowerPage, the scheduled shutdown', () => {
     await tap('1 h');
     await tap('Agendar para 22:00');
     await tap('Agendar');
-    expect(root.querySelector('dialog .error')?.textContent).toBe(
+    expect(question()?.querySelector('.error')?.textContent).toBe(
       'O PC não conseguiu fazer isso. Nada mudou no agendamento.',
     );
     expect(active()).toBeUndefined();
@@ -155,7 +157,7 @@ describe('PowerPage, the scheduled shutdown', () => {
     await tap('1 h');
     await tap('Agendar para 22:00');
     await tap('Agendar');
-    expect(root.querySelector('dialog .error')?.textContent).toBe(
+    expect(question()?.querySelector('.error')?.textContent).toBe(
       'O PC está desconectado. Não deu para confirmar o agendamento: vale o que aparecer aqui.',
     );
     expect(active()).toBeUndefined();
@@ -167,7 +169,7 @@ describe('PowerPage, the scheduled shutdown', () => {
     await tap('Agendar para 22:00');
     get.mockReturnValueOnce(throwError(() => new Error('sem rede')));
     await tap('Agendar');
-    expect(root.querySelector('dialog .error')).not.toBeNull();
+    expect(question()?.querySelector('.error')).not.toBeNull();
     expect(active()).toBeUndefined();
   });
 
@@ -179,7 +181,7 @@ describe('PowerPage, the scheduled shutdown', () => {
     await tap('1 h');
     await tap('Agendar para 22:00');
     await tap('Agendar');
-    expect(root.querySelector('dialog')).toBeNull();
+    expect(question()).toBeNull();
     expect(active()).toBe('Desliga às 22:00');
     expect(alert()).toBeUndefined();
   });
@@ -219,8 +221,6 @@ describe('PowerPage, the scheduled shutdown', () => {
     await open();
     store.startCountdown.mockResolvedValue({ failure: null, countdownId: 'agora' });
     await tap('Desligar');
-    [...root.querySelectorAll<HTMLButtonElement>('dialog button')].at(-1)!.click();
-    await settle();
     expect(active()).toBeUndefined();
     expect(root.querySelector('.cancel')).not.toBeNull();
   });
@@ -230,7 +230,7 @@ describe('PowerPage, the scheduled shutdown', () => {
     await tap('Agendar para 22:00');
     inUse.set('pc-2');
     await settle();
-    expect(root.querySelector('dialog')).toBeNull();
+    expect(question()).toBeNull();
     expect(root.querySelector('.schedule-confirm')).toBeNull();
     expect(active()).toBeUndefined();
   });

@@ -103,10 +103,6 @@ const COUNTS_AS_WORK: Readonly<Record<string, { fields: readonly string[]; reaso
     fields: ['input (change)=pickPhoto($event)'],
     reason: 'image picked, cleared once uploaded',
   },
-  'modules/tv/ui/power-sheet.html': {
-    fields: ['input id=power-day-time'],
-    reason: 'power schedule not yet saved',
-  },
   'modules/tv/ui/tv-add-flow.html': {
     fields: ['input id=tv-add-code', 'input id=tv-add-nick'],
     reason: 'pairing code and name not yet sent',

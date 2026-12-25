@@ -32,7 +32,8 @@ async function openPowerSheet(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Conectado' })).toBeVisible();
   await page.locator('button.circle.power').click();
   const sheet = page.getByRole('dialog', { name: 'Energia do PC' });
-  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Mais opções' }).click();
+  await settle(page);
   return sheet;
 }
 

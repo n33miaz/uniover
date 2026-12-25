@@ -52,7 +52,7 @@ import { PcShortcutSheet } from './ui/shortcut-sheet';
 import { ScreenTipsSheet } from './ui/screen-tips-sheet';
 import { ClipboardPage } from './pages/clipboard.page';
 import { MediaPage } from './pages/media.page';
-import { PowerPage } from './pages/power.page';
+import { PcPowerWindow } from './pages/power.page';
 import { ScreenPage } from './pages/screen.page';
 import { landscapeWatch } from './pc-landscape';
 import { pcDotPhase, pcStatusHint, pcStatusLabel } from './pc-status';
@@ -102,7 +102,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
     PcWake,
     PcShortcutSheet,
     ScreenTipsSheet,
-    PowerPage,
+    PcPowerWindow,
     ScreenPage,
   ],
   host: {
@@ -339,9 +339,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
         <app-pc-list-sheet [title]="title()" (closed)="pcsOpen.set(false)" />
       }
       @if (powerOpen()) {
-        <app-pc-sheet [heading]="powerHeading" (closed)="powerOpen.set(false)">
-          <app-pc-power-page [compact]="true" />
-        </app-pc-sheet>
+        <app-pc-power-window (closed)="powerOpen.set(false)" />
       }
       @if (shortcutsOpen()) {
         <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" />
@@ -442,7 +440,7 @@ export class PcPage {
   protected readonly shellNotice = computed(() => {
     const notice = this.store.notice();
     if (notice === null || this.pageToast()) return null;
-    const told = this.clipboardOpen() || this.pageTellsFailures();
+    const told = this.clipboardOpen() || this.powerOpen() || this.pageTellsFailures();
     return told && !this.canRetryDeviceApproval(notice.kind) ? null : notice;
   });
   /** A altura que sobra entre o cabeçalho e a barra de abas, em pixels; `null` até a primeira medida. */
@@ -567,7 +565,6 @@ export class PcPage {
   protected readonly menuHeading = $localize`:@@pc.menu.title:Mais opções`;
   protected readonly mediaHeading = PC_KEY_LOOK.media.label;
   protected readonly clipboardHeading = $localize`:@@pc.menu.clipboard:Área de Transferência`;
-  protected readonly powerHeading = $localize`:@@pc.power.sheet-title:Energia do PC`;
   protected readonly menuLook: Readonly<Record<PcMenuItem, { icon: PcIconName; label: string }>> = {
     keyboard: { icon: 'keyboard', label: PC_KEY_LOOK.keyboard.label },
     shortcuts: { icon: 'shortcuts', label: PC_KEY_LOOK.shortcuts.label },

@@ -587,14 +587,26 @@ test.describe('Tela do mouse', () => {
     expect(await smallTargets(page)).toEqual([]);
   });
 
-  test('Energia mora dentro de Mais opções, e a seta dela volta ao controle', async ({ page }) => {
+  test('Energia abre por cima de Mais opções, e o endereço antigo dela também', async ({
+    page,
+  }) => {
+    const power = page.getByRole('dialog', { name: 'Energia do PC' });
     await openPc(page, '/pc/mais');
-    await expect(page.getByRole('link', { name: 'Energia' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ajustes' })).toBeVisible();
-    await page.getByRole('link', { name: 'Energia' }).click();
-    await expect(page).toHaveURL(/\/pc\/energia$/);
+    await page.getByRole('button', { name: 'Energia', exact: true }).click();
+    await expect(power).toBeVisible();
+    await expect(page).toHaveURL(/\/pc\/mais$/);
+    await page.keyboard.press('Escape');
+    await expect(power).toHaveCount(0);
+    await expect(page).toHaveURL(/\/pc\/mais$/);
+
+    await openPc(page, '/pc/energia');
     await expect(page.getByRole('heading', { level: 1, name: 'Energia do PC' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Bloquear' })).toBeVisible();
+    await expect(power).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(/\/pc\/mais$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Mais opções' })).toBeVisible();
+    await expect(power).toHaveCount(0);
     await page.getByRole('button', { name: 'Voltar ao controle' }).click();
     await expect(page).toHaveURL(/\/pc\/?$/);
     await expect(page.locator('.pad')).toBeVisible();
@@ -1728,14 +1740,39 @@ test.describe('Mídia', () => {
 });
 
 test.describe('Energia', () => {
+  const power = (page: Page) => page.getByRole('dialog', { name: 'Energia do PC' });
+  const openMore = async (page: Page) => {
+    await power(page).getByRole('button', { name: 'Mais opções' }).click();
+    await settle(page);
+  };
+
   test('bloquear vale na hora, sem pergunta', async ({ page }) => {
     await openPc(page, '/pc/energia');
+    await openMore(page);
     await page.getByRole('button', { name: 'Bloquear' }).click();
     await expect.poll(() => pc.sent('/power')).toEqual([{ action: 'LOCK' }]);
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('desligar pede confirmação, só envia depois dela e oferece cancelar a contagem', async ({
+  test('com um PC que cancela a contagem, desligar vale no primeiro toque e a mesma linha o cancela', async ({
+    page,
+  }) => {
+    pc.status = { ...READY, capabilities: ['pc.power.v2', 'pc.power.cancel.v1'] };
+    await openPc(page, '/pc/energia');
+    await page.getByRole('button', { name: 'Desligar', exact: true }).click();
+    const cancel = power(page).getByRole('button', { name: /^Cancelar desligamento/ });
+    await expect(cancel).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    expect(pc.sent('/power')).toMatchObject([{ action: 'SHUTDOWN', confirm: true }]);
+    await cancel.click();
+    await expect(page.getByRole('button', { name: 'Desligar', exact: true })).toBeVisible();
+    expect(pc.sent('/power').map((body) => body['action'])).toEqual([
+      'SHUTDOWN',
+      'CANCEL_SHUTDOWN',
+    ]);
+  });
+
+  test('num agente antigo, desligar pede confirmação, só envia depois dela e oferece cancelar a contagem', async ({
     page,
   }) => {
     await openPc(page, '/pc/energia');
@@ -1754,13 +1791,13 @@ test.describe('Energia', () => {
       .getByRole('button', { name: 'Desligar', exact: true })
       .click();
     await expect.poll(() => pc.sent('/power')).toEqual([{ action: 'SHUTDOWN', confirm: true }]);
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(sheet).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Cancelar Desligamento' }).click();
+    await page.getByRole('button', { name: /^Cancelar desligamento/ }).click();
     await expect
       .poll(() => pc.sent('/power').map((body) => body['action']))
       .toEqual(['SHUTDOWN', 'CANCEL_SHUTDOWN']);
-    await expect(page.getByRole('button', { name: 'Cancelar Desligamento' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Cancelar desligamento/ })).toHaveCount(0);
   });
 
   test('suspender também pede confirmação', async ({ page }) => {
@@ -1774,7 +1811,12 @@ test.describe('Energia', () => {
 
   test('sem a capacidade nova, a tela só mostra as três ações de antes', async ({ page }) => {
     await openPc(page, '/pc/energia');
-    await expect(page.locator('.action')).toHaveText(['Bloquear', 'Suspender', 'Desligar']);
+    await expect(page.locator('.opt-title')).toHaveText([
+      'Desligar',
+      'Suspender',
+      'Mais opções',
+      'Bloquear',
+    ]);
   });
 
   test.describe('com um PC que reinicia, hiberna e encerra a sessão', () => {
@@ -1788,16 +1830,17 @@ test.describe('Energia', () => {
 
     test('mostra as quatro ações novas e apagar o monitor vale na hora', async ({ page }, info) => {
       await openPc(page, '/pc/energia');
-      await expect(page.locator('.action')).toHaveText([
-        'Bloquear',
-        'Suspender',
+      await expect(page.locator('.opt-title')).toHaveText([
         'Desligar',
-        'Hibernar',
-        'Desligar o Monitor',
+        'Suspender',
+        'Mais opções',
         'Reiniciar',
+        'Bloquear',
+        'Desligar o Monitor',
+        'Hibernar',
         'Encerrar Sessão',
       ]);
-      await settle(page);
+      await openMore(page);
       await screenshot(page, join(SHOTS, `pc-energia-${info.project.name}.png`));
       await page.getByRole('button', { name: 'Desligar o Monitor' }).click();
       await expect.poll(() => pc.sent('/power')).toEqual([{ action: 'MONITOR_OFF' }]);
@@ -1810,6 +1853,7 @@ test.describe('Energia', () => {
     ] as const) {
       test(`${label} pede confirmação e só envia depois dela`, async ({ page }) => {
         await openPc(page, '/pc/energia');
+        await openMore(page);
         await page.getByRole('button', { name: label, exact: true }).click();
         const sheet = page.getByRole('dialog', { name: title });
         await expect(sheet).toBeVisible();
@@ -1824,13 +1868,14 @@ test.describe('Energia', () => {
           .click();
         await expect.poll(() => pc.sent('/power')).toEqual([{ action: code, confirm: true }]);
         await expect(
-          page.getByRole('button', { name: /^Cancelar (Desligamento|Reinício)$/ }),
+          page.getByRole('button', { name: /^Cancelar (desligamento|reinício)/ }),
         ).toHaveCount(0);
       });
     }
 
     test('reiniciar pede confirmação e oferece cancelar a contagem', async ({ page }) => {
       await openPc(page, '/pc/energia');
+      await openMore(page);
       await page.getByRole('button', { name: 'Reiniciar', exact: true }).click();
       const sheet = page.getByRole('dialog', { name: 'Reiniciar o PC?' });
       await expect(sheet).toBeVisible();
@@ -1838,11 +1883,11 @@ test.describe('Energia', () => {
       await sheet.getByRole('button', { name: 'Reiniciar', exact: true }).click();
       await expect.poll(() => pc.sent('/power')).toEqual([{ action: 'RESTART', confirm: true }]);
 
-      await page.getByRole('button', { name: 'Cancelar Reinício' }).click();
+      await page.getByRole('button', { name: /^Cancelar reinício/ }).click();
       await expect
         .poll(() => pc.sent('/power').map((body) => body['action']))
         .toEqual(['RESTART', 'CANCEL_SHUTDOWN']);
-      await expect(page.getByRole('button', { name: 'Cancelar Reinício' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Cancelar reinício/ })).toHaveCount(0);
     });
 
     test('a hibernação desligada no PC aparece dentro da folha', async ({ page }) => {
@@ -1852,6 +1897,7 @@ test.describe('Energia', () => {
         kind: 'command-failed',
         extra: { agentError: 'hibernation_unavailable' },
       };
+      await openMore(page);
       await page.getByRole('button', { name: 'Hibernar', exact: true }).click();
       const sheet = page.getByRole('dialog', { name: 'Hibernar o PC?' });
       await sheet.getByRole('button', { name: 'Hibernar', exact: true }).click();
@@ -1862,6 +1908,7 @@ test.describe('Energia', () => {
 
     test('cabe na tela, tem alvos de 44 px e não tem falha de acessibilidade', async ({ page }) => {
       await openPc(page, '/pc/energia');
+      await openMore(page);
       await expectNoHorizontalScroll(page);
       expect(await smallTargets(page)).toEqual([]);
       await expectNoA11yViolations(page);

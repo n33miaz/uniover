@@ -1,7 +1,6 @@
 import {
   Component,
   DestroyRef,
-  ElementRef,
   afterNextRender,
   computed,
   inject,
@@ -16,56 +15,40 @@ import { TvLivreApi } from '../livre/data/livre-api';
 import { describeLivreFailure } from '../livre/data/livre-errors';
 import { tvNeedsSleepAgentUpdate } from '../livre/data/livre-types';
 import { SessionState } from '../../../core/session/session-state';
-import {
-  closeDialog,
-  onDialogBackdropClick,
-  restoreDialogFocus,
-} from '../../../shared/ui/dialog-motion';
 import { type PendingPowerOff, PowerSchedule } from '../../../shared/ui/power-schedule';
-import { PressFx } from '../../../shared/ui/press-fx';
-import { leaveSheet } from './sheet-motion';
+import { PowerRow, PowerWindow } from '../../../shared/ui/power-window';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
- * Janela de desligar: abre no centro, sem título visível nem botão de fechar (a saída é tocar fora ou Esc), com até
- * três opções do mesmo formato. "Desligar" (destaque, no topo) é a única ação perigosa do controle: sem o emissor
- * infravermelho a TV só volta com o controle original. Por decisão do dono a confirmação é só esta janela (sem
- * passkey). "Agendar desligamento" abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e "Escolher horário"; com um
- * agendamento valendo mostra "Desliga às HH:MM", o tempo que falta, e permite cancelá-lo; uma linha diz quem desliga a
- * TV na hora, o computador ou este celular. "Modo dormir" segue as regras
- * de sempre (não na Samsung; o convidado precisa do agente atualizado). O foco começa na própria janela, nunca na ação
- * destrutiva. Se um pedido falhar, o motivo aparece aqui dentro e a janela continua aberta; se der certo, ela fecha e o
- * aviso fica na tela. A entrada e a saída são suaves (CSS); o `closed` só sai depois da saída, para a página não
- * desmontar a janela no meio dela.
+ * A janela de energia da TV (`PowerWindow`), com até três opções do mesmo formato. "Desligar" (destaque, no topo) é a única
+ * ação perigosa do controle: sem o emissor infravermelho a TV só volta com o controle original. Por decisão do dono a
+ * confirmação é só esta janela (sem passkey). "Agendar desligamento" abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e
+ * "Escolher horário"; com um agendamento valendo mostra "Desliga às HH:MM", o tempo que falta, e permite cancelá-lo; uma
+ * linha diz quem desliga a TV na hora, o computador ou este celular. "Modo dormir" segue as regras de sempre (não na
+ * Samsung; o convidado precisa do agente atualizado). Se um pedido falhar, o motivo aparece aqui dentro e a janela continua
+ * aberta; se der certo, ela fecha e o aviso fica na tela.
  */
 @Component({
   selector: 'app-power-sheet',
-  imports: [PowerSchedule, PressFx, TvIcon],
+  imports: [PowerRow, PowerSchedule, PowerWindow, TvIcon],
   template: `
-    <dialog
-      #dialog
-      class="modal"
-      tabindex="-1"
-      [attr.aria-label]="dialogLabel()"
-      (cancel)="cancel($event)"
+    <app-power-window
+      [label]="dialogLabel()"
+      [error]="error()"
+      [busy]="busy()"
+      (closed)="closed.emit()"
     >
-      @if (error(); as text) {
-        <p class="error" role="alert">{{ text }}</p>
-      }
-
       @if (canPower()) {
-        <div class="opt danger">
-          <button
-            type="button"
-            class="opt-head danger now"
-            appPressFx="power"
-            [disabled]="busy() || !store.canSend()"
-            (click)="confirm()"
-          >
-            <span class="opt-icon" aria-hidden="true"><app-tv-icon name="power" /></span>
-            <span class="opt-title" i18n="@@tv.power.confirm">Desligar</span>
-          </button>
-        </div>
+        <app-power-row
+          name="now"
+          [fx]="'power'"
+          [danger]="true"
+          [heading]="offLabel"
+          [disabled]="busy() || !store.canSend()"
+          (chosen)="confirm()"
+        >
+          <app-tv-icon name="power" />
+        </app-power-row>
 
         @if (schedules.keeper() || schedules.active() || schedules.missing()) {
           <app-power-schedule
@@ -100,28 +83,20 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
           Está sempre aqui numa TV Android: sem o TV Livre na TV, o computador o instala antes. Para o convidado com um agente
           antigo fica desligado, e só então uma linha diz o que fazer.
         -->
-        <div class="opt sleep-opt">
-          <button
-            type="button"
-            class="opt-head sleep"
-            appPressFx="moon"
-            [disabled]="busy() || !store.canSend() || sleepNeedsUpdate()"
-            [attr.aria-busy]="sleeping() ? 'true' : null"
-            (click)="blackOut()"
-          >
-            <span class="opt-icon" aria-hidden="true"><app-tv-icon name="moon" /></span>
-            <span class="opt-text">
-              <span class="opt-title sleep-title" i18n="@@tv.power.black-out">Modo dormir</span>
-              @if (sleepNeedsUpdate()) {
-                <span class="sleep-hint">{{ sleepUpdateHint }}</span>
-              }
-            </span>
-          </button>
-        </div>
+        <app-power-row
+          name="sleep"
+          [fx]="'moon'"
+          [heading]="sleepLabel"
+          [hint]="sleepNeedsUpdate() ? sleepUpdateHint : null"
+          [disabled]="busy() || !store.canSend() || sleepNeedsUpdate()"
+          [working]="sleeping()"
+          (chosen)="blackOut()"
+        >
+          <app-tv-icon name="moon" />
+        </app-power-row>
       }
-    </dialog>
+    </app-power-window>
   `,
-  styleUrl: './power-sheet.css',
 })
 export class PowerSheet {
   protected readonly store = inject(TvStore);
@@ -131,11 +106,12 @@ export class PowerSheet {
   protected readonly canPower = inject(TvAccess).power;
   private readonly livre = inject(TvLivreApi);
   private readonly destroy = inject(DestroyRef);
-  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-  private opener: Element | null = null;
+  private readonly window = viewChild.required(PowerWindow);
 
   readonly closed = output<void>();
 
+  protected readonly offLabel = $localize`:@@tv.power.confirm:Desligar`;
+  protected readonly sleepLabel = $localize`:@@tv.power.black-out:Modo dormir`;
   protected readonly busy = signal(false);
   /** O nome da janela para o leitor de tela: sem título visível, ele diz o que ela faz. */
   protected readonly dialogLabel = computed(() =>
@@ -172,19 +148,9 @@ export class PowerSheet {
   /** O relógio da folha: o "em 25 min" se renova com a leitura periódica do agendamento. */
   protected readonly now = signal(Date.now());
   protected readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  /** A saída já começou: nem um segundo toque nem um segundo pedido valem mais. */
-  private leaving = false;
 
   constructor() {
     afterNextRender(() => {
-      // showModal prende o foco na janela, deixa o resto inerte e trata o Esc.
-      const dialog = this.dialog().nativeElement;
-      this.opener = document.activeElement;
-      dialog.showModal();
-      // A primeira opção é destrutiva: o foco entra na própria janela, e o Tab leva às opções.
-      dialog.focus({ preventScroll: true });
-      // O fundo escurecido é o próprio <dialog>; só fecha se o toque começou e terminou fora da folha.
-      onDialogBackdropClick(dialog, () => this.cancel());
       void this.schedules.refresh();
       // A folha pode ficar aberta no disparo; a leitura periódica traz o desfecho sem reenviar comando.
       const poll = window.setInterval(() => {
@@ -195,13 +161,8 @@ export class PowerSheet {
     });
   }
 
-  protected cancel(event?: Event): void {
-    event?.preventDefault(); // quem tira a folha do DOM é a página; evita o fechamento duplo do navegador
-    if (!this.busy()) this.leave();
-  }
-
   protected async confirm(): Promise<void> {
-    if (this.busy() || this.leaving) return;
+    if (this.busy() || this.window().leaving) return;
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -210,10 +171,10 @@ export class PowerSheet {
         this.error.set(failure.message);
         return;
       }
-      this.leave();
+      this.window().leave();
     } finally {
       // Na saída os botões seguem travados: a folha está sumindo e não pode pedir de novo.
-      if (!this.leaving) this.busy.set(false);
+      if (!this.window().leaving) this.busy.set(false);
     }
   }
 
@@ -223,18 +184,18 @@ export class PowerSheet {
    * segundos, com o botão ocupado); o de um convidado volta pedindo que o dono prepare a TV. Como o desligamento, fecha a folha se der certo e explica aqui dentro se não der.
    */
   protected async blackOut(): Promise<void> {
-    if (this.busy() || this.leaving || this.sleepNeedsUpdate()) return;
+    if (this.busy() || this.window().leaving || this.sleepNeedsUpdate()) return;
     this.busy.set(true);
     this.sleeping.set(true);
     this.error.set(null);
     try {
       await this.livre.sleep();
-      this.leave();
+      this.window().leave();
     } catch (failure) {
       this.error.set(describeLivreFailure(failure).message);
     } finally {
       this.sleeping.set(false);
-      if (!this.leaving) this.busy.set(false);
+      if (!this.window().leaving) this.busy.set(false);
     }
   }
 
@@ -292,7 +253,7 @@ export class PowerSheet {
   }
 
   protected async saveSchedule(chosen: Date): Promise<void> {
-    if (this.busy() || this.leaving) return;
+    if (this.busy() || this.window().leaving) return;
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -305,7 +266,7 @@ export class PowerSheet {
   }
 
   protected async cancelSchedule(): Promise<void> {
-    if (this.busy() || this.leaving) return;
+    if (this.busy() || this.window().leaving) return;
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -314,16 +275,6 @@ export class PowerSheet {
     } finally {
       this.busy.set(false);
     }
-  }
-
-  private leave(): void {
-    this.leaving = true;
-    const dialog = this.dialog().nativeElement;
-    leaveSheet(dialog, () => {
-      closeDialog(dialog);
-      restoreDialogFocus(this.opener);
-      this.closed.emit();
-    });
   }
 }
 

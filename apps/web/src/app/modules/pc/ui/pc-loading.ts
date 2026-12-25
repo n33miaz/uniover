@@ -65,7 +65,7 @@ export class PcLoading {
   readonly keys = input.required<readonly PcBottomKey[]>();
   private readonly keysOpen = inject(PcKeysOpen);
   private readonly corner = inject(PC_KEYS_DESIGN) === 'corner';
-  /** Put away on the last visit, the keys are not on the page that comes either: the pad has their room. */
+  /** Put away since the app started, the keys are not on the page that comes either: the pad has their room. */
   protected readonly drawnKeys = computed(() =>
     this.corner && !this.keysOpen.isOpen('mouse') ? [] : this.keys(),
   );

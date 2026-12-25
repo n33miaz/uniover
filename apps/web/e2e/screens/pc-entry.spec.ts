@@ -153,7 +153,7 @@ for (const [width, height] of [
   }
 }
 
-test('with the keys put away the loading leaves their room to the pad, as the page does', async ({
+test('with the keys stored as put away the loading still draws them, as the page does', async ({
   context,
   page,
 }) => {
@@ -168,7 +168,8 @@ test('with the keys put away the loading leaves their room to the pad, as the pa
   await expect(page.locator('app-pc-mouse-page .pad')).toBeVisible();
   await expect(page.locator('#boot-skeleton')).toHaveCount(0);
   const { loading, page: final } = await drawingsOf(page);
-  expect(final).toHaveLength(1);
+  // The row of the mouse is open each time the app starts: a stored "closed" is ignored.
+  expect(final).toHaveLength(5);
   expect(loading).toEqual(final);
 });
 

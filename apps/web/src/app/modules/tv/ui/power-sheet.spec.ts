@@ -76,7 +76,7 @@ describe('PowerSheet', () => {
   it('has exactly three options, each with a title: Desligar highlighted on top, then the schedule and Modo dormir', () => {
     store.canSchedulePowerOff.set(true);
     fixture.detectChanges();
-    expect(root.querySelectorAll('dialog > .opt')).toHaveLength(3);
+    expect(root.querySelectorAll('dialog .opt')).toHaveLength(3);
     expect(titles()).toEqual(['Desligar', 'Agendar desligamento', 'Modo dormir']);
     expect(root.querySelector('.opt.danger button.now')).not.toBeNull();
     // A ação destrutiva é a única vermelha, e a janela começa com o foco nela mesma, nunca no Desligar.
@@ -496,18 +496,15 @@ describe('PowerSheet leaving smoothly', () => {
   /** Esc: o navegador dispara `cancel` no <dialog> (tocar fora segue o mesmo caminho). */
   const cancel = () => dialog().dispatchEvent(new Event('cancel', { cancelable: true }));
 
+  /** Ends the transition of the way out, which jsdom does not run. */
+  let endExit!: () => void;
+
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    // O jsdom não resolve o CSS: simula a transição de 200 ms da folha.
-    const real = window.getComputedStyle.bind(window);
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
-      const style = real(element, pseudo);
-      return new Proxy(style, {
-        get: (target, key) =>
-          key === 'transitionDuration' ? '0.2s, 0.2s' : (Reflect.get(target, key) as unknown),
-      });
-    });
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    const finished = new Promise<void>((resolve) => (endExit = resolve));
+    HTMLElement.prototype.getAnimations = () => [
+      { effect: null, finished } as unknown as Animation,
+    ];
     store = createFakeTvStore();
     TestBed.configureTestingModule({ providers: [{ provide: TvStore, useValue: store }] });
     fixture = TestBed.createComponent(PowerSheet);
@@ -520,27 +517,19 @@ describe('PowerSheet leaving smoothly', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
   });
 
-  it('Esc starts the exit and only emits closed when the transition ends', () => {
+  it('Esc starts the exit and only emits closed when the transition ends', async () => {
     cancel();
-    expect(dialog().hasAttribute('data-closing')).toBe(true);
+    expect(dialog().classList.contains('closing')).toBe(true);
     expect(closed).not.toHaveBeenCalled();
 
-    dialog().dispatchEvent(new Event('transitionend'));
+    endExit();
+    await vi.advanceTimersByTimeAsync(0);
     expect(closed).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(1_000);
     expect(closed).toHaveBeenCalledTimes(1);
-  });
-
-  it('ignores the end of a transition that is not the sheet own (the backdrop one bubbles up)', () => {
-    cancel();
-    const inner = document.createElement('span');
-    dialog().appendChild(inner);
-    inner.dispatchEvent(new Event('transitionend', { bubbles: true }));
-    expect(closed).not.toHaveBeenCalled();
   });
 
   it('does not wait forever: after the safety limit it closes even if no transition ever ends', () => {
@@ -552,9 +541,8 @@ describe('PowerSheet leaving smoothly', () => {
   });
 
   it('closes at once for who asked for less motion', () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    HTMLElement.prototype.getAnimations = () => [];
     cancel();
-    expect(dialog().hasAttribute('data-closing')).toBe(false);
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
@@ -563,7 +551,7 @@ describe('PowerSheet leaving smoothly', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(store.powerOff).toHaveBeenCalledTimes(1);
     expect(closed).not.toHaveBeenCalled();
-    expect(dialog().hasAttribute('data-closing')).toBe(true);
+    expect(dialog().classList.contains('closing')).toBe(true);
 
     named('Desligar').click();
     cancel();
@@ -583,7 +571,7 @@ describe('PowerSheet leaving smoothly', () => {
     });
     named('Desligar').click();
     await vi.advanceTimersByTimeAsync(0);
-    expect(dialog().hasAttribute('data-closing')).toBe(false);
+    expect(dialog().classList.contains('closing')).toBe(false);
     expect(closed).not.toHaveBeenCalled();
   });
 });
@@ -600,7 +588,7 @@ describe('PowerSheet, Modo Dormir', () => {
   const names = () =>
     [...root.querySelectorAll<HTMLButtonElement>('button')].map((b) =>
       b.classList.contains('sleep')
-        ? b.querySelector('.sleep-title')?.textContent?.trim()
+        ? b.querySelector('.opt-title')?.textContent?.trim()
         : b.textContent?.trim(),
     );
 
@@ -696,7 +684,7 @@ describe('PowerSheet, Modo Dormir', () => {
 
   describe('for a guest whose computer is too old to sleep without installing', () => {
     const older = ['tv.remote', 'tv.kind.android', 'tv.adb', TV_LIVRE_CAPABILITY];
-    const hint = () => blackOut()?.querySelector('.sleep-hint')?.textContent?.trim();
+    const hint = () => blackOut()?.querySelector('.opt-hint')?.textContent?.trim();
 
     // O papel fica guardado como dica no armazenamento: não pode vazar para os outros testes.
     afterEach(() => localStorage.clear());

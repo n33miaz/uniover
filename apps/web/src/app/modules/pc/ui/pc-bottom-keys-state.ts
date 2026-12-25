@@ -19,24 +19,25 @@ type PcKeysOpenValue = Readonly<Record<PcKeysPlace, boolean>>;
 
 export const PC_KEYS_OPEN_DEFAULTS: PcKeysOpenValue = { mouse: true, screen: false };
 
-/** On this device, for whoever uses it: there is nothing personal in it. */
+/** On this device, for whoever uses it: there is nothing personal in it. Only the screen is kept (`{ screen }`). */
 export const PC_KEYS_OPEN_KEY = 'uniover.pc.keys-open.v1';
 
+/** The mouse starts open every time: a "closed" stored by an older version is ignored. */
 function read(): PcKeysOpenValue {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(PC_KEYS_OPEN_KEY) ?? 'null');
-    const stored = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-    const flag = (place: PcKeysPlace) => {
-      const found = stored[place];
-      return typeof found === 'boolean' ? found : PC_KEYS_OPEN_DEFAULTS[place];
-    };
-    return { mouse: flag('mouse'), screen: flag('screen') };
+    const stored = JSON.parse(localStorage.getItem(PC_KEYS_OPEN_KEY) ?? 'null') as {
+      screen?: unknown;
+    } | null;
+    const screen = stored?.screen;
+    return typeof screen === 'boolean'
+      ? { ...PC_KEYS_OPEN_DEFAULTS, screen }
+      : PC_KEYS_OPEN_DEFAULTS;
   } catch {
     return PC_KEYS_OPEN_DEFAULTS;
   }
 }
 
-/** Whether the row of keys was left open or closed, remembered on the device. */
+/** Whether the row of keys is open or closed: on the screen as it was left on the device, on the mouse until the app closes. */
 @Injectable({ providedIn: 'root' })
 export class PcKeysOpen {
   private readonly value = signal(read());
@@ -47,8 +48,9 @@ export class PcKeysOpen {
 
   set(place: PcKeysPlace, open: boolean): void {
     this.value.update((value) => ({ ...value, [place]: open }));
+    if (place === 'mouse') return;
     try {
-      localStorage.setItem(PC_KEYS_OPEN_KEY, JSON.stringify(this.value()));
+      localStorage.setItem(PC_KEYS_OPEN_KEY, JSON.stringify({ screen: open }));
     } catch {
       // No storage: the choice lasts until the app closes.
     }
