@@ -1,0 +1,9 @@
+{
+  "id": "get.extsources",
+  "response": [
+    {"sourceId": "s/source.layer.hdmi@HDMI1/1", "title": "Console Azul", "currentSource": false},
+    {"sourceId": "s/source.layer.hdmi@HDMI1", "title": "Repetida", "currentSource": true},
+    {"sourceId": "s/source.layer.av@AV", "title": "", "currentSource": false},
+    {"sourceId": "s/source.layer.dlna@DLNA", "title": "Outra", "currentSource": false}
+  ]
+}

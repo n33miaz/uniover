@@ -1,11 +1,11 @@
 # 0049. Entradas da TV Samsung por nome
 
-- **Status:** Proposto
+- **Status:** Aceito
 - **Data:** 24/12/2026
 
 ## Contexto
 
-O [PR 2109](https://github.com/n33miaz/uniover/pull/2109), ainda aberto, lista as entradas de Roku e Android TV pelo
+O [PR 2109](https://github.com/n33miaz/uniover/pull/2109), já integrado, lista as entradas de Roku e Android TV pelo
 nome, com um contrato só (`tv.inputs.v1`) e sem lista suposta. Na Samsung, o botão só abre o menu da TV. A meta é ver as
 entradas pelo nome, saber qual está na tela e trocar com um toque, pelo site e pelo app do celular, com o PC desligado.
 

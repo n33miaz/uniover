@@ -2,8 +2,9 @@
 
 The agent drives one TV at a time through the `samsung:<name>` slot. The slot records the TV it
 belongs to (`tv_id_hint`, else the MAC), and pointing the PC at another TV keeps the previous
-token under that TV, so coming back to a TV paired before needs no new accept on the TV. The mark
-that a TV waits for an accept (`samsung-permission:<name>`) moves in and out of its slot likewise.
+token under that TV, so coming back to a TV paired before needs no new accept on the TV. The marks
+that a TV waits for an accept (`samsung-permission:<name>`) and that it refused the channel of the
+inputs (`samsung-inputs-refused:<name>`) move in and out of their slots likewise.
 
 Beside each token goes the certificate the TV showed when it accepted it (`samsung-cert:<name>`):
 the token is sent only to a TV that shows that one. Both are always written together.
@@ -85,8 +86,17 @@ def samsung_permission_slot(tv_name: str) -> str:
     return f"samsung-permission:{tv_name}"
 
 
-def _kept_permission_key(tv_name: str, identity: str) -> str:
-    return f"samsung-permission:{tv_name}@{identity}"
+def samsung_inputs_slot(tv_name: str) -> str:
+    """The mark that the TV driven now refused the channel of the inputs, or asked to allow it."""
+    return f"samsung-inputs-refused:{tv_name}"
+
+
+def _mark_slots(tv_name: str) -> tuple[str, ...]:
+    return samsung_permission_slot(tv_name), samsung_inputs_slot(tv_name)
+
+
+def _kept_mark_key(slot: str, identity: str) -> str:
+    return f"{slot}@{identity}"
 
 
 def samsung_identity(settings: Settings) -> tuple[str, ...]:
@@ -135,19 +145,19 @@ def select_samsung_token(
         return active, True
     if active is not None and owner is not None:
         _write(secrets, samsung_kept_key(tv_name, owner), _read(secrets, slot))
-        marked = secrets.get(samsung_permission_slot(tv_name)) is not None
-        _set_mark(secrets, _kept_permission_key(tv_name, owner), marked)
+        for mark in _mark_slots(tv_name):
+            _set_mark(secrets, _kept_mark_key(mark, owner), secrets.get(mark) is not None)
     kept = _kept_token(secrets, tv_name, identity)
     if kept is not None:
         save_samsung_token(secrets, tv_name, identity, *kept)
-        _restore_permission(secrets, tv_name, identity)
+        _restore_marks(secrets, tv_name, identity)
         return kept.token, True
     if active is not None and owner is None:
         return active, False
     if active is not None:
         _write(secrets, slot, None)
         secrets.delete(samsung_owner_key(tv_name))
-        _restore_permission(secrets, tv_name, identity)
+        _restore_marks(secrets, tv_name, identity)
     return None, False
 
 
@@ -155,15 +165,28 @@ def mark_samsung_permission(
     secrets: SecretStore, tv_name: str, identity: tuple[str, ...], needed: bool
 ) -> None:
     """Records whether the TV driven now waits for an accept, for the slot and for that TV."""
-    names = (_kept_permission_key(tv_name, key) for key in identity)
-    for name in (samsung_permission_slot(tv_name), *names):
-        _set_mark(secrets, name, needed)
+    _mark_everywhere(secrets, samsung_permission_slot(tv_name), identity, needed)
 
 
-def _restore_permission(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> None:
-    """Another TV took the slot: its own mark replaces the previous TV's."""
-    marked = any(secrets.get(_kept_permission_key(tv_name, key)) is not None for key in identity)
-    _set_mark(secrets, samsung_permission_slot(tv_name), marked)
+def mark_samsung_inputs_refused(
+    secrets: SecretStore, tv_name: str, identity: tuple[str, ...], refused: bool
+) -> None:
+    """Records that the TV refused the channel of the inputs; only a new pairing takes it off."""
+    _mark_everywhere(secrets, samsung_inputs_slot(tv_name), identity, refused)
+
+
+def _mark_everywhere(
+    secrets: SecretStore, slot: str, identity: tuple[str, ...], marked: bool
+) -> None:
+    for name in (slot, *(_kept_mark_key(slot, key) for key in identity)):
+        _set_mark(secrets, name, marked)
+
+
+def _restore_marks(secrets: SecretStore, tv_name: str, identity: tuple[str, ...]) -> None:
+    """Another TV took the slot: its own marks replace the previous TV's."""
+    for slot in _mark_slots(tv_name):
+        kept = (secrets.get(_kept_mark_key(slot, key)) for key in identity)
+        _set_mark(secrets, slot, any(value is not None for value in kept))
 
 
 def _set_mark(secrets: SecretStore, name: str, needed: bool) -> None:
