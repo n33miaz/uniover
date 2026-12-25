@@ -11,7 +11,11 @@ import { SessionState } from '../../../core/session/session-state';
 import { PcApi } from './pc-api';
 import { ScreenExtension } from './screen-extension';
 
-type PcRoute = Extract<keyof paths, `/api/v1/pc/${string}`>;
+/** The routes of the files are left out until a screen calls them. */
+type PcRoute = Exclude<
+  Extract<keyof paths, `/api/v1/pc/${string}`>,
+  `/api/v1/pc/files/${string}`
+>;
 
 const api = () => TestBed.inject(PcApi);
 const http = () => TestBed.inject(PcHttp);
