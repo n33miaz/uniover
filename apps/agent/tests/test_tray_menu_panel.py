@@ -474,3 +474,60 @@ def test_the_lock_row_has_an_icon_and_its_whole_text(tmp_path: Path, step: LockS
     assert 2 <= left < right <= 22
     # The text ends before the 190 px it may use: nothing was cut.
     assert text_left < text_right < 185
+
+
+def test_the_shadow_alone_is_composed_without_drawing_the_panel(tmp_path: Path) -> None:
+    said = drive_menu(
+        tmp_path,
+        CONNECTED,
+        """
+        Open-Menu
+        $script:painted = 0
+        $menu.add_Paint({ $script:painted++ })
+        $menu.Compose($false, $true).Dispose()
+        Say "shadow $($script:painted)"
+        $menu.Compose($true, $false).Dispose()
+        Say "panel $($script:painted -gt 0)"
+        """,
+    )
+    assert said == ["shadow 0", "panel True"]
+
+
+def test_the_shadow_is_composed_once_for_each_size_and_scale(tmp_path: Path) -> None:
+    said = drive_menu(
+        tmp_path,
+        CONNECTED,
+        """
+        function Test-Gone($Picture) {
+            try { [void]$Picture.GetPixel(0, 0); return $false } catch { return $true }
+        }
+        function Test-Same($One, $Two) {
+            if ($One.Size -ne $Two.Size) { return $false }
+            for ($y = 0; $y -lt $One.Height; $y += 3) { for ($x = 0; $x -lt $One.Width; $x += 3) {
+                if ($One.GetPixel($x, $y) -ne $Two.GetPixel($x, $y)) { return $false }
+            } }
+            return $true
+        }
+        Open-Menu
+        $first = $menu.Shadow()
+        $menu.Invalidate(); Wait-Ui
+        Say "repaint $([object]::ReferenceEquals($first, $menu.Shadow()))"
+        Say "pixels $(Test-Same $first $menu.Compose($false, $true))"
+        (Get-Row 'log').Available = $false
+        Wait-Ui
+        $shorter = $menu.Shadow()
+        Say "size $(Test-Gone $first) $($shorter.Height -eq $menu.Height)"
+        $menu.Look.Scale = $menu.Look.Scale * 1.25
+        $scaled = $menu.Shadow()
+        Say "scale $(Test-Gone $shorter) $(Test-Same $scaled $menu.Compose($false, $true))"
+        $menu.Dispose()
+        Say "disposed $(Test-Gone $scaled)"
+        """,
+    )
+    assert said == [
+        "repaint True",
+        "pixels True",
+        "size True True",
+        "scale True True",
+        "disposed True",
+    ]
