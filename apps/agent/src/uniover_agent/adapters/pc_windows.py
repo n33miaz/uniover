@@ -149,6 +149,21 @@ if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
 
+    from uniover_agent.adapters.pc_window_probes import (
+        ERROR_ACCESS_DENIED,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+        foreground_integrity,
+        input_desktop_name,
+        process_integrity,
+    )
+
+    # Os nomes que os outros módulos e os testes usam continuam aqui.
+    _ERROR_ACCESS_DENIED = ERROR_ACCESS_DENIED
+    _PROCESS_QUERY_LIMITED_INFORMATION = PROCESS_QUERY_LIMITED_INFORMATION
+    _foreground_integrity = foreground_integrity
+    _input_desktop_name = input_desktop_name
+    _process_integrity = process_integrity
+
     class _MouseInput(ctypes.Structure):
         _fields_ = (
             ("dx", wintypes.LONG),
@@ -193,107 +208,14 @@ if sys.platform == "win32":
     # e lido por `get_last_error` na MESMA thread (a da faixa do PC).
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    _advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     _user32.SendInput.argtypes = (wintypes.UINT, ctypes.c_void_p, ctypes.c_int)
     _user32.SendInput.restype = wintypes.UINT
-    _user32.OpenInputDesktop.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    _user32.OpenInputDesktop.restype = wintypes.HANDLE
-    _user32.CloseDesktop.argtypes = (wintypes.HANDLE,)
-    _user32.GetUserObjectInformationW.argtypes = (
-        wintypes.HANDLE,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-    )
     _user32.GetForegroundWindow.restype = wintypes.HWND
     _user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
     _kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     _kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     _kernel32.OpenProcess.restype = wintypes.HANDLE
     _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    _advapi32.OpenProcessToken.argtypes = (
-        wintypes.HANDLE,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.HANDLE),
-    )
-    _advapi32.GetTokenInformation.argtypes = (
-        wintypes.HANDLE,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        ctypes.POINTER(wintypes.DWORD),
-    )
-    _advapi32.GetSidSubAuthorityCount.argtypes = (ctypes.c_void_p,)
-    _advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
-    _advapi32.GetSidSubAuthority.argtypes = (ctypes.c_void_p, wintypes.DWORD)
-    _advapi32.GetSidSubAuthority.restype = ctypes.POINTER(wintypes.DWORD)
-
-    _UOI_NAME = 2
-    _DESKTOP_SWITCHDESKTOP = 0x0100
-    _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-    _TOKEN_QUERY = 0x0008
-    _TOKEN_INTEGRITY_LEVEL = 25
-    _ERROR_ACCESS_DENIED = 5
-
-    def _input_desktop_name() -> str | None:
-        """Nome do desktop que recebe a entrada agora; `None` se não dá nem para abri-lo."""
-        desktop = _user32.OpenInputDesktop(0, False, _DESKTOP_SWITCHDESKTOP)
-        if not desktop:
-            return None
-        try:
-            needed = wintypes.DWORD(0)
-            buffer = ctypes.create_unicode_buffer(256)
-            ok = _user32.GetUserObjectInformationW(
-                desktop, _UOI_NAME, buffer, ctypes.sizeof(buffer), ctypes.byref(needed)
-            )
-            return buffer.value if ok else ""
-        finally:
-            _user32.CloseDesktop(desktop)
-
-    def _token_integrity(token: wintypes.HANDLE) -> int | None:
-        size = wintypes.DWORD(0)
-        _advapi32.GetTokenInformation(token, _TOKEN_INTEGRITY_LEVEL, None, 0, ctypes.byref(size))
-        if not size.value:
-            return None
-        buffer = ctypes.create_string_buffer(size.value)
-        if not _advapi32.GetTokenInformation(
-            token, _TOKEN_INTEGRITY_LEVEL, buffer, size, ctypes.byref(size)
-        ):
-            return None
-        # TOKEN_MANDATORY_LABEL começa com o ponteiro do SID; o último subautoridade é o nível.
-        sid = ctypes.c_void_p.from_buffer(buffer).value
-        if not sid:
-            return None
-        count = _advapi32.GetSidSubAuthorityCount(sid).contents.value
-        return int(_advapi32.GetSidSubAuthority(sid, count - 1).contents.value)
-
-    def _process_integrity(process: wintypes.HANDLE) -> int | None:
-        token = wintypes.HANDLE()
-        if not _advapi32.OpenProcessToken(process, _TOKEN_QUERY, ctypes.byref(token)):
-            # Um processo comum não abre o token de outro de nível mais alto: negado vale "alto".
-            return INTEGRITY_HIGH if ctypes.get_last_error() == _ERROR_ACCESS_DENIED else None
-        try:
-            return _token_integrity(token)
-        finally:
-            _kernel32.CloseHandle(token)
-
-    def _foreground_integrity() -> int | None:
-        """Integridade do processo da janela em primeiro plano (nunca lê o título dela)."""
-        window = _user32.GetForegroundWindow()
-        if not window:
-            return None
-        pid = wintypes.DWORD(0)
-        _user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
-        if not pid.value:
-            return None
-        process = _kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
-        if not process:
-            return INTEGRITY_HIGH if ctypes.get_last_error() == _ERROR_ACCESS_DENIED else None
-        try:
-            return _process_integrity(process)
-        finally:
-            _kernel32.CloseHandle(process)
 
     _kernel32.QueryFullProcessImageNameW.argtypes = (
         wintypes.HANDLE,
@@ -441,15 +363,15 @@ if sys.platform == "win32":
         return params[2], speed.value
 
 else:
+    from uniover_agent.adapters.pc_window_probes import input_desktop_name
+
+    _input_desktop_name = input_desktop_name
 
     def _read_layout() -> list[MonitorArea]:
         raise PcUnsupported(_UNSUPPORTED)
 
     def _elevated_at(x: int, y: int) -> bool:
         return False
-
-    def _input_desktop_name() -> str | None:
-        return None
 
     def _foreground_image() -> str | None:
         return None
