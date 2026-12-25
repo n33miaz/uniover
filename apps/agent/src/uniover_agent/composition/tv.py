@@ -18,14 +18,7 @@ from uniover_agent.adapters.apk_tools import (
 from uniover_agent.adapters.arp import arp_mac
 from uniover_agent.adapters.cleanup_day_file import CleanupDayFile
 from uniover_agent.adapters.installation import installation_base
-from uniover_agent.adapters.known_tvs import (
-    TvRecord,
-    current_tv,
-    load_known_tvs,
-    tv_ids,
-)
 from uniover_agent.adapters.local_config import ConfigValue, update_config
-from uniover_agent.adapters.maintenance_signals import RuntimeFlagSignals
 from uniover_agent.adapters.tv_adb import AdbTv, locate_adb
 from uniover_agent.adapters.tv_discovery import (
     ANDROID_REMOTE_PORT,
@@ -39,13 +32,6 @@ from uniover_agent.adapters.tv_discovery import (
 from uniover_agent.adapters.tv_livre_apk import ReleaseApkSource
 from uniover_agent.adapters.tv_livre_signer import ApkSignerVerifier
 from uniover_agent.adapters.tv_locate import build_liveness
-from uniover_agent.adapters.tv_nearby import (
-    PendingSwitch,
-    SharedSearch,
-    build_finder,
-    build_selector,
-    point_at,
-)
 from uniover_agent.adapters.tv_pairing import TvPairingError, is_paired, pair_tv
 from uniover_agent.adapters.tv_remote_v2 import (
     ANDROID_OPTIONAL_KEYS,
@@ -110,6 +96,7 @@ from uniover_agent.composition.system import (
     agent_version,
 )
 from uniover_agent.composition.tv_light_settings import compose_light_settings
+from uniover_agent.composition.tv_search import ask_line, attach_discovery, search_and_save
 from uniover_agent.composition.tv_setup import TvSetup, attach_leases, new_leases
 from uniover_agent.config import (
     Settings,
@@ -121,7 +108,6 @@ from uniover_agent.config import (
 )
 from uniover_agent.core import (
     ADB_REBIND_CAPABILITY,
-    DISCOVERY_CAPABILITY,
     PERMISSION_CAPABILITY,
     POWER_OFF_CAPABILITY,
     PRESENCE_CAPABILITY,
@@ -158,7 +144,6 @@ from uniover_agent.core import (
     tv_apps_refresh_handler,
     tv_cleanup_handler,
     tv_cleanup_skipped_handler,
-    tv_discover_handler,
     tv_key_handler,
     tv_power_off_handler,
     tv_presence_handler,
@@ -171,7 +156,6 @@ from uniover_agent.core import (
 from uniover_agent.core.handle_command import Handler
 from uniover_agent.core.loop_progress import LeastElapsed, LoopProgress
 from uniover_agent.core.tv.adb_permission import AdbPermissionTracker
-from uniover_agent.core.tv.discovery import SELECT_CAPABILITY, tv_select_handler
 from uniover_agent.core.tv.handlers import LoopElapsed
 from uniover_agent.core.tv.inputs import (
     INPUTS_CAPABILITY,
@@ -193,7 +177,6 @@ from uniover_agent.core.tv.livre import (
     tv_livre_handler,
     tv_livre_photo_handler,
 )
-from uniover_agent.core.tv.locator import normalize_id
 from uniover_agent.core.tv.pairing import PAIR_CAPABILITY, TvPairing
 from uniover_agent.core.tv.prompt_lease import (
     PromptGuard,
@@ -263,28 +246,6 @@ def build_tv(  # noqa: PLR0913 - o relógio da chegada só com a faixa da TV à 
             # Whatever the TV is: one chosen later is not the one configured at the first start.
             setup.prepare.insert(0, claim)
     return setup
-
-
-def attach_discovery(setup: TvSetup, settings: Settings) -> None:
-    """Acrescenta `tv.discover.v1`: ao adicionar uma TV, o app mostra as que estão na rede."""
-    pending = PendingSwitch()
-    search = SharedSearch()
-    finder = build_finder(settings.tv_host, setup.known, pending=pending, search=search)
-    setup.handlers["tv.discover.v1"] = tv_discover_handler(finder, setup.transport, setup.envelopes)
-    setup.background_commands.add("tv.discover.v1")
-    setup.capabilities.append(DISCOVERY_CAPABILITY)
-    # Any found TV can be chosen from the app: the agent points at it and restarts to use it.
-    selector = build_selector(
-        settings.tv_host,
-        setup.known,
-        config_path(),
-        RuntimeFlagSignals().request_restart,
-        pending=pending,
-        search=search,
-    )
-    setup.handlers["tv.select.v1"] = tv_select_handler(selector)
-    setup.background_commands.add("tv.select.v1")
-    setup.capabilities.append(SELECT_CAPABILITY)
 
 
 def build_driver_setup(  # noqa: PLR0913 - idem `build_tv`
@@ -1359,28 +1320,6 @@ async def _remember_paired_identity(
     remember_tv_identity(known, identity)
 
 
-async def _ask_line(prompt: str) -> str:
-    try:
-        return await asyncio.to_thread(input, prompt)
-    except EOFError:
-        return ""
-
-
-def _known_among(tvs: Sequence[DiscoveredTv], known: Sequence[TvRecord]) -> DiscoveredTv | None:
-    """The first found TV this PC drove before, in `known` order (the current TV comes first)."""
-    for record in known:
-        ids = tv_ids(record)
-        match = next((tv for tv in tvs if ids & {normalize_id(i) for i in tv.ids}), None)
-        if match is not None:
-            return match
-    return None
-
-
-def _describe(tv: DiscoveredTv) -> str:
-    label = {"samsung": "Samsung", "roku": "Roku"}.get(tv.kind, "Android TV")
-    return f"{label} {tv.name} em {tv.host}" if tv.name else f"{label} em {tv.host}"
-
-
 async def tv_volume(settings: Settings) -> int:
     """`tv-volume`: roda os caminhos de leitura do volume da TV configurada e conta o resultado."""
     host = require_tv_host(settings.tv_host)
@@ -1398,7 +1337,7 @@ async def tv_find(
     kind: TvKindName | None = None,
     *,
     find: Callable[[TvKindName | None], Awaitable[list[DiscoveredTv]]] | None = None,
-    ask: Callable[[str], Awaitable[str]] = _ask_line,
+    ask: Callable[[str], Awaitable[str]] = ask_line,
     interactive: bool | None = None,
 ) -> int:
     """Procura a TV na rede local e grava tipo, endereço e identificador no `agent.toml`.
@@ -1406,45 +1345,4 @@ async def tv_find(
     Uma TV achada é usada direto; havendo várias, pergunta qual. Sem terminal interativo, fica com
     uma TV que este PC já controlou; sem nenhuma conhecida, falha com a explicação.
     """
-    print("Procurando a TV na rede (leva alguns segundos)...")
-    tvs = await (find or find_tvs)(kind)
-    if not tvs:
-        print(
-            "Não encontrei nenhuma TV. Confira se ela está ligada e no mesmo Wi-Fi deste PC.",
-            file=sys.stderr,
-        )
-        return EXIT_FAILURE
-    config = config_path()
-    previous = current_tv(config)
-    chosen = tvs[0]
-    if len(tvs) > 1:
-        if interactive is None:
-            interactive = sys.stdin.isatty()
-        # Without a terminal, a TV this PC drove before is the answer nobody is there to give.
-        mine = None if interactive else _known_among(tvs, [previous, *load_known_tvs(config)])
-        if mine is not None:
-            chosen = mine
-        elif not interactive:
-            print(
-                "Há mais de uma TV na rede; rode `uniover-agent tv-find` num terminal para "
-                "escolher, ou informe o tipo com --kind.",
-                file=sys.stderr,
-            )
-            return EXIT_FAILURE
-        else:
-            print("Encontrei mais de uma TV:")
-            for number, tv in enumerate(tvs, start=1):
-                print(f"  {number}) {_describe(tv)}")
-            answer = (await ask(f"Qual é a sua? (1-{len(tvs)}): ")).strip()
-            if not answer.isdigit() or not 1 <= int(answer) <= len(tvs):
-                print("Escolha inválida.", file=sys.stderr)
-                return EXIT_FAILURE
-            chosen = tvs[int(answer) - 1]
-    point_at(config, chosen)
-    print(f"TV encontrada: {_describe(chosen)}.")
-    if chosen.id_hint is None:
-        print(
-            "Aviso: esta TV não informa um identificador; se o endereço dela mudar, "
-            "rode `uniover-agent tv-find` de novo."
-        )
-    return EXIT_OK
+    return await search_and_save(kind, find=find or find_tvs, ask=ask, interactive=interactive)
