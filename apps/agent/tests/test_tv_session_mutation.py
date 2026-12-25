@@ -62,9 +62,9 @@ async def test_a_refused_pairing_or_permission_is_reported_with_its_own_hint(
 
 def cooling(manager: TvSessionManager, clock: FakeClock, **offsets: float) -> None:
     now = clock.monotonic()
-    manager._offline_since = now - 100
-    manager._next_attempt_at = now + offsets["until"]
-    manager._last_attempt_at = now - offsets["since"]
+    manager._opening.offline_since = now - 100
+    manager._opening.next_attempt_at = now + offsets["until"]
+    manager._opening.last_attempt_at = now - offsets["since"]
 
 
 def test_the_cooldown_ends_exactly_at_the_next_attempt_time() -> None:

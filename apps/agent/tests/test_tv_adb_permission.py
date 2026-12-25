@@ -728,7 +728,7 @@ async def test_a_tv_that_answers_the_port_but_not_the_arp_is_not_called_unreacha
         assert caught.value.code == "adb_identity"  # não é falta de uso: código próprio
         assert not isinstance(caught.value, AdbIdle)
     assert CONNECT not in runner.calls
-    assert adb._blocked_error is None
+    assert adb._failures.error is None
 
 
 async def test_resolve_tv_mac_tells_a_closed_port_from_an_unknown_mac(

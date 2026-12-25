@@ -9,10 +9,10 @@ componente é uma linha.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
-from uniover_agent.ports import LaunchableApp
+from uniover_agent.ports import AppIcon, LaunchableApp
 
 # Limite do contrato de `tv.apps.v1`.
 MAX_APPS: Final = 500
@@ -106,6 +106,16 @@ def label_for(package: str) -> str:
     words = chosen.replace("_", " ").split()
     label = " ".join(word[:1].upper() + word[1:] for word in words) or package
     return label[:MAX_LABEL_LENGTH]
+
+
+@dataclass(slots=True)
+class AppsMemory:
+    """Os apps de uma TV: a última lista e o que só a TV Samsung e a Roku precisam para abri-los."""
+
+    listed: list[AppEntry] | None = None
+    ids: dict[str, str] = field(default_factory=dict)
+    icons: dict[str, AppIcon] = field(default_factory=dict)
+    last_opened_id: str | None = None
 
 
 def describe_apps(launchables: Iterable[LaunchableApp]) -> list[AppEntry]:

@@ -11,9 +11,10 @@ Nada aqui fala com a TV nem abre aviso nenhum: só repassa o que o adaptador já
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Final, get_args
 
-from uniover_agent.ports import AdbPermissionState
+from uniover_agent.ports import AdbError, AdbPermissionState
 from uniover_agent.ports.diagnostics import Severity
 
 _log = logging.getLogger(__name__)
@@ -26,25 +27,45 @@ _STATES: Final = frozenset(get_args(AdbPermissionState))
 Recorder = Callable[[str, Severity, str], None]
 
 
+@dataclass(slots=True)
+class AdbPermissionMemory:
+    """A permissão do ADB de uma TV, como o adaptador a viu por último."""
+
+    state: AdbPermissionState | None = None
+    reason: str = ""
+    # Quando o aviso foi à TV; `None` sem aviso à espera.
+    prompted_at: float | None = None
+
+
+@dataclass(slots=True)
+class AdbFailures:
+    """A última falha do ADB de uma TV: até quando ela vale sem falar de novo com a TV."""
+
+    blocked_until: float = 0.0
+    error: AdbError | None = None
+    timeouts: int = 0
+
+
 class AdbPermissionTracker:
     """Guarda o estado atual (`None` até o ADB dizer algo) e avisa quem ouve a cada mudança."""
 
-    def __init__(self, monotonic: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        monotonic: Callable[[], float] = time.monotonic,
+        memory: AdbPermissionMemory | None = None,
+    ) -> None:
         self._monotonic = monotonic
-        # Quando o aviso foi à TV; `None` sem aviso à espera.
-        self._prompted_at: float | None = None
-        self._state: AdbPermissionState | None = None
-        self._reason = ""
+        self._memory = memory or AdbPermissionMemory()
         self._listeners: list[Callable[[], None]] = []
         self._recorder: Recorder | None = None
 
     @property
     def state(self) -> AdbPermissionState | None:
-        return self._state
+        return self._memory.state
 
     @property
     def reason(self) -> str:
-        return self._reason
+        return self._memory.reason
 
     def on_change(self, listener: Callable[[], None]) -> None:
         """Chamado (síncrono, dentro do laço de eventos) quando o estado muda."""
@@ -59,10 +80,10 @@ class AdbPermissionTracker:
         if state not in _STATES:
             _log.warning("estado desconhecido da permissão da Android TV; ignorado")
             return
-        changed = state != self._state
-        if not changed and reason == self._reason:
+        changed = state != self._memory.state
+        if not changed and reason == self._memory.reason:
             return
-        self._state, self._reason = state, reason
+        self._memory.state, self._memory.reason = state, reason
         self._write(state, reason, detail)
         for listener in self._listeners:
             try:
@@ -85,10 +106,10 @@ class AdbPermissionTracker:
     def _step(self, state: AdbPermissionState, reason: str) -> str:
         """O passo do pedido da pessoa: o aviso foi à TV ou, depois dele, a resposta e o tempo."""
         if state == "pending":
-            if self._prompted_at is None:
-                self._prompted_at = self._monotonic()
+            if self._memory.prompted_at is None:
+                self._memory.prompted_at = self._monotonic()
             return "; aviso enviado"
-        prompted_at, self._prompted_at = self._prompted_at, None
+        prompted_at, self._memory.prompted_at = self._memory.prompted_at, None
         if prompted_at is None:
             return ""
         if state == "granted":

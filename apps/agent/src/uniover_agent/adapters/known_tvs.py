@@ -1,7 +1,8 @@
 """One record per TV this PC drove (`tvs.json`, next to `agent.toml`).
 
 `agent.toml` names the TV driven now; this file keeps all of them, that one too (kind, last address,
-identifier and MAC, never a secret), so a TV paired before is recognised and found again.
+identifier, MAC and name, never a secret), so a TV paired before is recognised and found again. The
+name (`tv_name`) is the id its folder and its keys in the vault go by, so it comes back with the TV.
 """
 
 import json
@@ -12,7 +13,9 @@ from pathlib import Path
 
 from uniover_agent.core.tv.locator import normalize_id
 
-TV_FIELDS = ("tv_kind", "tv_host", "tv_id_hint", "tv_mac")
+TV_FIELDS = ("tv_kind", "tv_host", "tv_id_hint", "tv_mac", "tv_name")
+# The name `Settings` gives the TV of a file that has none.
+DEFAULT_TV_NAME = "tv"
 TvRecord = dict[str, str]
 
 
@@ -32,7 +35,10 @@ def current_tv(config: Path) -> TvRecord:
         values = tomllib.loads(config.read_text(encoding="utf-8"))
     except OSError, ValueError:  # ValueError: invalid TOML or not UTF-8
         return {}
-    return {field: values[field] for field in TV_FIELDS if isinstance(values.get(field), str)}
+    found = {field: values[field] for field in TV_FIELDS if isinstance(values.get(field), str)}
+    if "tv_host" in found:
+        found.setdefault("tv_name", DEFAULT_TV_NAME)
+    return found
 
 
 def restart_slot(config: Path) -> dict[str, str | None]:
@@ -70,6 +76,13 @@ def load_known_tvs(config: Path) -> list[TvRecord]:
     ]
 
 
+def name_of(config: Path, chosen: TvRecord) -> str | None:
+    """The name `chosen` had when this PC drove it; `None` when no record says it."""
+    ids = tv_ids(chosen)
+    known = (current_tv(config), *reversed(load_known_tvs(config)))
+    return next((tv["tv_name"] for tv in known if tv.get("tv_name") and tv_ids(tv) & ids), None)
+
+
 def remember_tvs(config: Path, *records: TvRecord) -> None:
     """Adds or refreshes each record; one sharing an identifier or MAC with it is the same TV.
 
@@ -81,9 +94,9 @@ def remember_tvs(config: Path, *records: TvRecord) -> None:
         if not ids:
             continue
         merged = {field: record[field] for field in TV_FIELDS if record.get(field)}
-        # A partial refresh keeps the identifiers it lacks, the most recent record's first.
+        # A partial refresh keeps what it lacks (identifiers, name), the most recent record's first.
         for item in reversed([item for item in known if tv_ids(item) & ids]):
-            for field in ("tv_id_hint", "tv_mac"):
+            for field in ("tv_id_hint", "tv_mac", "tv_name"):
                 if item.get(field):
                     merged.setdefault(field, item[field])
         known = [item for item in known if not tv_ids(item) & ids]

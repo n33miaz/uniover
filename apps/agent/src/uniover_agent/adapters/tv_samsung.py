@@ -39,6 +39,7 @@ from uniover_agent.adapters.tv_samsung_volume import SamsungVolume
 from uniover_agent.adapters.tv_samsung_ws import TextOutcome, _SamsungTvWs
 from uniover_agent.core.domain import TvMode
 from uniover_agent.core.tv.locator import TvIdentity
+from uniover_agent.core.tv.permission import SamsungAccess
 from uniover_agent.core.tv.prompt_lease import PromptGuard
 from uniover_agent.core.tv.samsung_maintenance import SamsungAppStatus
 from uniover_agent.core.tv.samsung_text import TEXT_FIELD_CLOSED, TEXT_UNCONFIRMED
@@ -210,6 +211,7 @@ class SamsungTvDriver:
         on_identity: IdentitySink | None = None,
         save_token: Callable[[str], None] | None = None,
         permission_needed: bool = False,
+        access: SamsungAccess | None = None,
         request_token: TokenRequester | None = None,
         app_ids: tuple[str, ...] = (),
         rest_transport: httpx.AsyncBaseTransport | None = None,
@@ -231,7 +233,6 @@ class SamsungTvDriver:
         self._follow_left = 0.0
         self._volume_fresh = False
         self._reopen = SamsungReopen(monotonic)
-        self._mark_reason: PermissionReason = "saved"
         self._record: PermissionRecorder | None = None
         self._permission_wait_seconds = permission_wait_seconds
         # A conexão que fez a TV mostrar o aviso e a tarefa que espera o aceite nela.
@@ -251,7 +252,7 @@ class SamsungTvDriver:
         self._upnp = volume or SamsungVolume(host, transport=rest_transport)
         self._on_identity = on_identity
         self._save_token = save_token
-        self._permission_needed = permission_needed
+        self._access = access or SamsungAccess(needed=permission_needed)
         self._request_token = request_token
         self._permission_lock = asyncio.Lock()
         self._permission: list[Callable[[bool], None]] = []
@@ -280,18 +281,18 @@ class SamsungTvDriver:
     def permission_needed(self) -> bool:
         """A TV não reconhece mais o UniOver: só o pedido feito com o celular na tela de espera
         volta a falar com ela."""
-        return self._permission_needed
+        return self._access.needed
 
     @property
     def permission_granted(self) -> bool:
         """Há um token guardado e a TV não pediu o aceite de novo? Só então a manutenção age."""
-        return bool(self._token) and not self._permission_needed and self._prompted is None
+        return bool(self._token) and not self._access.needed and self._prompted is None
 
     def reopen_due(self, *, returned: bool) -> bool:
         """A TV respondeu à sondagem: cabe a única abertura sozinha? Só para a TV sem marca cuja
         abertura o standby cortou, e só quando ela volta."""
         self._slept = self._slept or returned
-        if not self._token or self._permission_needed:
+        if not self._token or self._access.needed:
             return False
         return self._reopen.due(returned=returned)
 
@@ -308,24 +309,24 @@ class SamsungTvDriver:
             self._record(kind, severity, detail)
 
     def _mark(self, reason: PermissionReason, power: bool | None) -> None:
-        if not self._permission_needed:
+        if not self._access.needed:
             self._event(
                 PERMISSION_MARKED,
                 "warn",
                 [f"motivo {reason}", f"energia {_power_text(power)}"],
             )
-            self._mark_reason = reason
+            self._access.reason = reason
             self._reopen.clear()
         self._set_permission_needed(True)
 
     def _recover_permission(self, how: str, power: bool | None) -> None:
         """O token abriu (ou a pessoa permitiu): a marca, se havia, sai e o evento é registrado."""
-        if self._permission_needed:
+        if self._access.needed:
             self._event(
                 PERMISSION_RECOVERED,
                 "info",
                 [
-                    f"motivo {self._mark_reason}",
+                    f"motivo {self._access.reason}",
                     f"por {how}",
                     f"energia {_power_text(power)}",
                 ],
@@ -337,9 +338,9 @@ class SamsungTvDriver:
         self._permission.append(callback)
 
     def _set_permission_needed(self, needed: bool) -> None:
-        if self._permission_needed == needed:
+        if self._access.needed == needed:
             return
-        self._permission_needed = needed
+        self._access.needed = needed
         self._tell_permission(needed)
 
     def _tell_permission(self, needed: bool) -> None:
@@ -444,10 +445,10 @@ class SamsungTvDriver:
     async def connect(self) -> None:
         if self._connected:
             return
-        if self._permission_needed:
+        if self._access.needed:
             # Sem tocar na rede, nunca: cada tentativa faria a TV mostrar o aviso sem ninguém ter
             # pedido. Só o pedido com o celular na tela de espera (`request_permission`) a abre.
-            self._not_asked(f"marked:{self._mark_reason}")
+            self._not_asked(f"marked:{self._access.reason}")
             raise TvPermissionNeeded("a TV Samsung pediu a permissão do UniOver de novo")
         if not self._token:
             raise TvNotPaired("a TV Samsung ainda não foi pareada")
