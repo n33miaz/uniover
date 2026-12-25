@@ -91,6 +91,65 @@ describe('ownerOnlyGuard', () => {
   });
 });
 
+describe('ownerOnlyGuard on the screen of people', () => {
+  const api = { refresh: vi.fn(), me: vi.fn() };
+  const me = (manages?: string[]) => ({
+    id: '1',
+    email: 'a@b.c',
+    displayName: 'A',
+    role: 'guest',
+    manages,
+  });
+
+  beforeEach(() => {
+    localStorage.clear();
+    api.refresh.mockReset().mockResolvedValue({ accessToken: 't', expiresIn: 600 });
+    api.me.mockReset();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: '', pathMatch: 'full', component: Screen },
+          {
+            path: 'ajustes',
+            children: ['pessoas', 'tvs-por-pessoa', 'sistema', 'auditoria'].map((path) => ({
+              path,
+              component: Screen,
+              canMatch: [ownerOnlyGuard],
+            })),
+          },
+        ]),
+        { provide: AuthApi, useValue: api },
+      ],
+    });
+  });
+
+  afterEach(() => localStorage.clear());
+
+  const go = async (url: string) => {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl(url);
+    return TestBed.inject(Router).url;
+  };
+
+  it('opens the people for a guest who administers people', async () => {
+    api.me.mockResolvedValue(me(['people']));
+    expect(await go('/ajustes/pessoas?pessoa=7')).toBe('/ajustes/pessoas?pessoa=7');
+  });
+
+  it.each(['/ajustes/tvs-por-pessoa', '/ajustes/sistema', '/ajustes/auditoria'])(
+    'keeps %s for the owner, even from who administers people',
+    async (url) => {
+      api.me.mockResolvedValue(me(['people']));
+      expect(await go(url)).toBe('/');
+    },
+  );
+
+  it.each([[undefined], [[]]])('keeps the people from any other guest (%j)', async (manages) => {
+    api.me.mockResolvedValue(me(manages));
+    expect(await go('/ajustes/pessoas')).toBe('/');
+  });
+});
+
 describe('the guest goes to Início, where the account sees its permitted modules', () => {
   const api = { refresh: vi.fn(), me: vi.fn() };
   const guest = (permissions?: string[]) => ({

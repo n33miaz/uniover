@@ -10,7 +10,11 @@
     <h2 id="people-sheet-title" class="sheet-title" tabindex="-1" autofocus>{{ title() }}</h2>
     <p id="people-sheet-hint" class="hint sheet-note">{{ hint() }}</p>
 
-    <app-people-permission-picker [(permissions)]="draft" [showSummary]="false" />
+    <app-people-permission-picker
+      [(permissions)]="draft"
+      [allowed]="allowed()"
+      [showSummary]="false"
+    />
 
     <!-- O rodapé fica sempre à vista, com a lista rolando: o resumo, o aviso de cada tentativa e as duas saídas. -->
     <div class="footer sheet-bar">

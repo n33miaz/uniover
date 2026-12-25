@@ -166,6 +166,27 @@ export function applyModel(
   return normalizePermissions([...MODEL_PERMISSIONS[model], ...kept]);
 }
 
+/** Se quem edita pode liberar a permissão: o dono (`null`) tudo; quem administra pessoas, só o que também tem. */
+export function mayGive(permission: string, allowed: readonly string[] | null): boolean {
+  return allowed === null || allowed.includes(permission);
+}
+
+/** A lista só com o que quem edita pode liberar. */
+export function giveable(
+  permissions: readonly string[],
+  allowed: readonly string[] | null,
+): readonly string[] {
+  return permissions.filter((permission) => mayGive(permission, allowed));
+}
+
+/** Se o modelo cabe inteiro no que quem edita pode liberar (a permissão legada do histórico não conta). */
+export function modelFits(model: PermissionModel, allowed: readonly string[] | null): boolean {
+  return (
+    model === 'custom' ||
+    visible(MODEL_PERMISSIONS[model]).every((permission) => mayGive(permission, allowed))
+  );
+}
+
 /**
  * O resumo de uma linha do que a pessoa poderá fazer, com a MESMA tabela de frases do Perfil (`permissionLabels`).
  * Sem nenhum módulo ele diz isso, em vez de uma lista vazia.

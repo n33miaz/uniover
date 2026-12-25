@@ -1,0 +1,66 @@
+:host,
+.bars,
+.devices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.periods .ui-btn {
+  flex: 1 1 5rem;
+}
+
+.on {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+}
+
+/* O nome de um lado e o valor do outro; sem largura para os dois, o valor desce. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.line strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.when {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+h3 {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.track {
+  position: relative;
+  display: block;
+  height: 10px;
+  margin-top: var(--space-1);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--a-ink3) 22%, var(--a-surface));
+}
+
+.fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: var(--radius-pill);
+  background: var(--a-accent);
+}

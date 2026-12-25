@@ -1,0 +1,199 @@
+<section class="time ui-card" [attr.aria-labelledby]="id() + '-time'">
+  <div class="head">
+    <span class="ui-tile"
+      ><app-settings-glyph [name]="usage().module === 'module:tv' ? 'tv' : 'desktop'"
+    /></span>
+    <div class="ui-row-text">
+      <h3 class="ui-row-title" [id]="id() + '-time'">{{ name() }}</h3>
+      <p class="in-force">{{ inForce() }}</p>
+    </div>
+  </div>
+
+  @if (today(); as text) {
+    <p class="hint">{{ text }}</p>
+  } @else {
+    <p class="hint" i18n="@@settings.time.unmeasured">
+      Os minutos daqui ainda não são contados. Por enquanto, só dá para limitar os horários.
+    </p>
+  }
+
+  <div class="choices" role="group" [attr.aria-labelledby]="id() + '-time'">
+    <button
+      type="button"
+      class="secondary ui-btn"
+      [class.on]="free()"
+      [attr.aria-pressed]="free()"
+      [disabled]="busy()"
+      (click)="pick(null)"
+      i18n="@@settings.time.no-limit"
+    >
+      Sem Limite
+    </button>
+    @if (usage().measured) {
+      @for (minutes of presets; track minutes) {
+        <button
+          type="button"
+          class="secondary ui-btn"
+          [class.on]="preset() === minutes"
+          [attr.aria-pressed]="preset() === minutes"
+          [disabled]="busy()"
+          (click)="pick(minutes)"
+        >
+          <span i18n="@@settings.time.preset">{{ duration(minutes) }} por dia</span>
+        </button>
+      }
+    }
+  </div>
+
+  @if (canGive()) {
+    <div class="extra" role="group" [attr.aria-labelledby]="id() + '-extra'">
+      <p class="label" [id]="id() + '-extra'" i18n="@@settings.time.extra">Mais Tempo Hoje</p>
+      <div class="choices">
+        @for (minutes of extras; track minutes) {
+          <button
+            type="button"
+            class="secondary ui-btn"
+            [attr.aria-label]="giveLabel(minutes)"
+            [disabled]="busy()"
+            (click)="give(minutes)"
+          >
+            +{{ duration(minutes) }}
+          </button>
+        }
+      </div>
+    </div>
+  }
+
+  <div class="messages" [attr.aria-live]="'polite'">
+    @if (note(); as note) {
+      <p
+        class="ui-notice"
+        [class.ok]="!note.bad"
+        [class.bad]="note.bad"
+        [attr.role]="note.bad ? 'alert' : null"
+      >
+        <app-settings-glyph [name]="note.bad ? 'alert' : 'checkCircle'" />
+        <span>{{ note.text }}</span>
+      </p>
+    }
+  </div>
+
+  <details>
+    <summary i18n="@@settings.time.adjust">Ajustar Dias e Horários</summary>
+    <form novalidate (submit)="save($event)" [attr.data-live-work]="'off'">
+      <div
+        class="choices"
+        role="group"
+        aria-label="Quando vale"
+        i18n-aria-label="@@settings.time.when"
+      >
+        <button
+          type="button"
+          class="secondary ui-btn"
+          [class.on]="!byDay()"
+          [attr.aria-pressed]="!byDay()"
+          (click)="setByDay(false)"
+          i18n="@@settings.time.every-day"
+        >
+          Todos os Dias
+        </button>
+        <button
+          type="button"
+          class="secondary ui-btn"
+          [class.on]="byDay()"
+          [attr.aria-pressed]="byDay()"
+          (click)="setByDay(true)"
+          i18n="@@settings.time.by-day"
+        >
+          Por Dia da Semana
+        </button>
+      </div>
+
+      @for (day of days(); track day) {
+        <fieldset>
+          @if (byDay()) {
+            <legend>{{ dayName(day) }}</legend>
+          } @else {
+            <legend class="ui-visually-hidden" i18n="@@settings.time.every-day">
+              Todos os Dias
+            </legend>
+          }
+          @if (usage().measured) {
+            <div class="ui-field">
+              <label [for]="id() + day + '-minutes'">{{ minutesLabel(day) }}</label>
+              <input
+                class="ui-input"
+                type="number"
+                min="0"
+                max="1440"
+                step="1"
+                [attr.inputmode]="'numeric'"
+                [id]="id() + day + '-minutes'"
+                placeholder="Sem limite"
+                i18n-placeholder="@@settings.time.no-limit-placeholder"
+                [value]="draft()[day].minutes ?? ''"
+                (input)="setMinutes(day, $any($event.target))"
+              />
+            </div>
+          }
+          @for (range of draft()[day].hours; track $index) {
+            <div class="range">
+              <div class="ui-field">
+                <label [for]="id() + day + $index + '-from'" i18n="@@settings.time.from">Das</label>
+                <input
+                  class="ui-input"
+                  type="time"
+                  required
+                  [id]="id() + day + $index + '-from'"
+                  [value]="range.from"
+                  (change)="setHour(day, $index, 'from', $any($event.target).value)"
+                />
+              </div>
+              <div class="ui-field">
+                <label [for]="id() + day + $index + '-to'" i18n="@@settings.time.to">Até as</label>
+                <input
+                  class="ui-input"
+                  type="time"
+                  required
+                  [id]="id() + day + $index + '-to'"
+                  [value]="clock(range.to)"
+                  (change)="setHour(day, $index, 'to', $any($event.target).value)"
+                />
+              </div>
+              <button
+                type="button"
+                class="secondary ui-btn"
+                aria-label="Tirar este horário"
+                i18n-aria-label="@@settings.time.remove-range"
+                (click)="removeRange(day, $index)"
+              >
+                <app-settings-glyph name="trash" />
+              </button>
+            </div>
+          }
+          @if (draft()[day].hours.length < maxRanges) {
+            <button type="button" class="secondary ui-btn" (click)="addRange(day)">
+              <app-settings-glyph name="plus" />
+              <span i18n="@@settings.time.add-range">Adicionar Horário</span>
+            </button>
+          }
+        </fieldset>
+      }
+
+      @if (dirty() && problem(); as text) {
+        <p class="ui-notice bad" role="alert">
+          <app-settings-glyph name="alert" />
+          <span>{{ text }}</span>
+        </p>
+      }
+      <button
+        type="submit"
+        class="primary ui-btn block"
+        [disabled]="busy() || !dirty() || problem() !== null"
+        i18n="@@settings.time.save"
+      >
+        Salvar
+      </button>
+    </form>
+  </details>
+</section>

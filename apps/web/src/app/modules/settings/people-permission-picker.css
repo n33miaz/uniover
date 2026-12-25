@@ -114,3 +114,9 @@ fieldset {
     transition: none;
   }
 }
+
+/* O que quem edita não pode liberar: apagado, e o motivo está escrito no alto do seletor. */
+.off {
+  color: var(--a-ink2);
+  cursor: default;
+}

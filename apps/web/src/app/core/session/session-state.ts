@@ -28,7 +28,12 @@ export interface SessionUser {
    * a pessoa pode fazer e para não mostrar o que a API recusaria (`userCan`); quem decide de verdade é a API.
    */
   readonly permissions?: readonly string[];
+  /** O que a conta administra (`people`, `people-managers`, `system`). Ausente em respostas antigas: só o dono administra. */
+  readonly manages?: readonly string[] | null;
 }
+
+/** O que uma conta pode administrar, nos nomes de `GET /me`. */
+export type ManagedArea = 'people' | 'people-managers' | 'system';
 
 /**
  * Dica do papel para a primeira tela quando a sessão ainda não foi confirmada (sem rede, servidor acordando): sem
@@ -203,6 +208,11 @@ export class SessionState {
 
   /** Só é verdadeiro quando se sabe que é convidado: papel desconhecido nunca tranca o dono para fora. */
   readonly isGuest = computed(() => this.role() === 'guest');
+
+  /** Se a conta administra a área: o dono, tudo; o convidado, só o que `/me` diz (sem resposta, nada). Lê sinais. */
+  manages(area: ManagedArea): boolean {
+    return this.role() === 'owner' || (this._user()?.manages?.includes(area) ?? false);
+  }
 
   /**
    * Só é verdadeiro quando o servidor disse, expressamente, que o nome ainda não foi escolhido (`false`): resposta sem o

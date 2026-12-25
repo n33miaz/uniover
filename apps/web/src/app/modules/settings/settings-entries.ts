@@ -1,3 +1,4 @@
+import { opensToPeopleManager } from '../../core/auth/role.guard';
 import type { AccountRole } from '../../core/session/session-state';
 import { isOwnerOnly } from '../../shared/ui/admin-mark';
 import { SETTINGS_ROUTES } from '../../settings.routes';
@@ -9,6 +10,8 @@ export interface SettingsAccount {
   readonly role: AccountRole | null;
   readonly canUse: (module: string) => boolean;
   readonly hasTours: boolean;
+  /** Tem `people` em `manages`: abre as telas de pessoas sem ser o dono. */
+  readonly managesPeople?: boolean;
 }
 
 /** Uma opção dentro de uma tela: a busca a acha pelo nome e pelas palavras do dia a dia, e abre a tela já nela. */
@@ -99,6 +102,11 @@ const GROUPS: readonly GroupSource[] = [
             title: $localize`:@@settings.option.abilities:O Que Você Pode Fazer`,
             words: $localize`:@@settings.words.abilities:permissões liberado`,
             fragment: 'abilities-title',
+          },
+          {
+            title: $localize`:@@settings.option.usage:Seu Tempo de Uso`,
+            words: $localize`:@@settings.words.usage:limite horário minutos tv pc quanto resta medido`,
+            fragment: 'usage-title',
           },
           {
             title: $localize`:@@settings.option.leave:Sair da Conta`,
@@ -299,15 +307,23 @@ const GROUPS: readonly GroupSource[] = [
   },
 ];
 
+const routeOf = (link: string) => SETTINGS_ROUTES.find((route) => `${LIST}/${route.path}` === link);
+
 /** Se só o administrador abre este endereço de Configurações: quem responde é o guarda da rota. */
 function ownerOnly(link: string): boolean {
-  return isOwnerOnly(SETTINGS_ROUTES.find((route) => `${LIST}/${route.path}` === link));
+  return isOwnerOnly(routeOf(link));
+}
+
+/** Se a conta abre este endereço, pela mesma regra do guarda. */
+function opens(link: string, account: SettingsAccount): boolean {
+  if (!ownerOnly(link) || account.role === 'owner') return true;
+  return account.managesPeople === true && opensToPeopleManager(routeOf(link));
 }
 
 /** Os grupos com só o que esta conta pode abrir; o grupo que fica vazio some. */
 export function settingsGroups(account: SettingsAccount): readonly SettingsGroup[] {
   const open = (link: string, when?: (account: SettingsAccount) => boolean) =>
-    (when?.(account) ?? true) && (!ownerOnly(link) || account.role === 'owner');
+    (when?.(account) ?? true) && opens(link, account);
   const optionsOf = (parent: string, options: readonly OptionSource[] = []) =>
     options
       .filter((option) => open(option.link ?? parent, option.when))

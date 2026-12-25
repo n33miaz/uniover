@@ -14,7 +14,7 @@ import { closeDialog, leaveDialog } from '../../../shared/ui/dialog-motion';
 import { ApiProblem, problemOf } from '../api-problem';
 import { AuthApi, WebAuthnChallenge } from '../auth-api';
 import { AuthService } from '../auth.service';
-import { GUEST_PASSKEY_ACTIONS } from './guest-passkey-actions';
+import { GUEST_PASSKEY_ACTIONS, PEOPLE_MANAGER_ACTIONS } from './guest-passkey-actions';
 import { StepUpDialog } from './step-up-dialog';
 import {
   assertionToJson,
@@ -82,7 +82,11 @@ export class StepUpService {
 
   confirm(action: string): Promise<boolean> {
     // Fora da lista fechada a API recusa o convidado: sem diálogo, quem pediu mostra a própria recusa.
-    if (this.session.isGuest() && !GUEST_PASSKEY_ACTIONS.includes(action)) {
+    const allowed =
+      !this.session.isGuest() ||
+      GUEST_PASSKEY_ACTIONS.includes(action) ||
+      (this.session.manages('people') && PEOPLE_MANAGER_ACTIONS.includes(action));
+    if (!allowed) {
       return Promise.resolve(false);
     }
     if (this.pending) {

@@ -1,15 +1,21 @@
 <div class="picker">
+  @if (limited()) {
+    <p class="hint" [id]="reasonId" i18n="@@settings.people.only-yours">
+      O que está apagado você não pode liberar, porque a sua conta também não tem.
+    </p>
+  }
   <fieldset class="models">
     <legend class="ui-section-label" i18n="@@settings.people.models-title">Modelos Prontos</legend>
     <div class="chips">
       @for (model of models; track model) {
-        <label class="model" [class.on]="mode() === model">
+        <label class="model" [class.on]="mode() === model" [class.off]="modelLocked(model)">
           <input
             type="radio"
             class="ui-visually-hidden"
             [name]="modelGroup"
             [value]="model"
             [checked]="mode() === model"
+            [disabled]="modelLocked(model)"
             (change)="pickModel(model)"
           />
           <span>{{ modelText(model) }}</span>
@@ -28,7 +34,11 @@
     <ul class="ui-group switches">
       @for (permission of tvOptions; track permission) {
         <li>
-          <label class="option" [class.sub]="permission !== tvModule">
+          <label
+            class="option"
+            [class.sub]="permission !== tvModule"
+            [class.off]="locked(permission)"
+          >
             <span class="option-text">
               <span class="option-title">{{ optionText(permission) }}</span>
               @if (permission === tvModule) {
@@ -42,6 +52,8 @@
               role="switch"
               class="ui-switch"
               [checked]="has(permission)"
+              [disabled]="locked(permission)"
+              [attr.aria-describedby]="locked(permission) ? reasonId : null"
               (change)="toggle(permission, $event)"
             />
           </label>
@@ -59,7 +71,7 @@
     </legend>
     <ul class="ui-group switches">
       <li>
-        <label class="option">
+        <label class="option" [class.off]="locked(trainingModule)">
           <span class="option-text">
             <span class="option-title">{{ optionText(trainingModule) }}</span>
           </span>
@@ -68,6 +80,8 @@
             role="switch"
             class="ui-switch"
             [checked]="has(trainingModule)"
+            [disabled]="locked(trainingModule)"
+            [attr.aria-describedby]="locked(trainingModule) ? reasonId : null"
             (change)="toggle(trainingModule, $event)"
           />
         </label>
@@ -84,7 +98,7 @@
     </legend>
     <ul class="ui-group switches">
       <li>
-        <label class="option">
+        <label class="option" [class.off]="locked(shoppingModule)">
           <span class="option-text">
             <span class="option-title">{{ optionText(shoppingModule) }}</span>
             <span class="option-sub" i18n="@@settings.people.option.shopping-hint"
@@ -96,6 +110,8 @@
             role="switch"
             class="ui-switch"
             [checked]="has(shoppingModule)"
+            [disabled]="locked(shoppingModule)"
+            [attr.aria-describedby]="locked(shoppingModule) ? reasonId : null"
             (change)="toggle(shoppingModule, $event)"
           />
         </label>
@@ -112,7 +128,7 @@
     </legend>
     <ul class="ui-group switches">
       <li>
-        <label class="option">
+        <label class="option" [class.off]="locked(pcModule)">
           <span class="option-text">
             <span class="option-title">{{ optionText(pcModule) }}</span>
             <span class="option-sub" i18n="@@settings.people.option.pc-hint"
@@ -124,12 +140,14 @@
             role="switch"
             class="ui-switch"
             [checked]="has(pcModule)"
+            [disabled]="locked(pcModule)"
+            [attr.aria-describedby]="locked(pcModule) ? reasonId : null"
             (change)="toggle(pcModule, $event)"
           />
         </label>
       </li>
       <li>
-        <label class="option">
+        <label class="option" [class.off]="locked(pcScreen)">
           <span class="option-text">
             <span class="option-title">{{ optionText(pcScreen) }}</span>
             <span class="option-sub" i18n="@@settings.people.option.pc-screen-hint"
@@ -142,12 +160,14 @@
             role="switch"
             class="ui-switch"
             [checked]="has(pcScreen)"
+            [disabled]="locked(pcScreen)"
+            [attr.aria-describedby]="locked(pcScreen) ? reasonId : null"
             (change)="toggle(pcScreen, $event)"
           />
         </label>
       </li>
       <li>
-        <label class="option">
+        <label class="option" [class.off]="locked(pcFiles)">
           <span class="option-text">
             <span class="option-title">{{ optionText(pcFiles) }}</span>
             <span class="option-sub" i18n="@@settings.people.option.pc-files-hint"
@@ -160,6 +180,8 @@
             role="switch"
             class="ui-switch"
             [checked]="has(pcFiles)"
+            [disabled]="locked(pcFiles)"
+            [attr.aria-describedby]="locked(pcFiles) ? reasonId : null"
             (change)="toggle(pcFiles, $event)"
           />
         </label>

@@ -2,12 +2,21 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
+import { IDEMPOTENCY_HEADER } from '../../core/api/idempotency';
+import { uuidV7 } from '../../core/offline-queue/uuid-v7';
 import { APP_CONFIG } from '../../core/config/app-config';
 
 type Schemas = components['schemas'];
 
 export type CreatedInvite = Readonly<Schemas['CreateGuestInviteResponse']>;
 export type GuestPermissions = Readonly<Schemas['GuestSummary']>;
+
+/** O tempo de uso, os limites e os aparelhos de uma pessoa. */
+export type PersonTime = Readonly<Schemas['PersonTime']>;
+export type ModuleUsage = Readonly<Schemas['ModuleUsage']>;
+/** O que a própria pessoa vê: os mesmos números, mais o que é medido e quem administra a conta. */
+export type MyUsage = Readonly<Schemas['MyUsageResponse']>;
+export type ModuleLimits = Schemas['ModuleLimits'];
 
 /** Uma TV como o convite a mostra. `own`: a conta pareou o computador dela, e só essas podem ser compartilhadas. */
 export interface AccountTv {
@@ -52,6 +61,8 @@ export interface PersonUsage {
 }
 
 const BASE = `${APP_CONFIG.apiBase}/v1/identity`;
+
+const guestUrl = (id: string) => `${BASE}/guests/${encodeURIComponent(id)}`;
 
 /**
  * O que a tela Pessoas pede à API de identidade e o cliente de login ainda não faz: criar o convite já com as
@@ -111,5 +122,37 @@ export class PeopleApi {
     return firstValueFrom(
       this.http.put<GuestPermissions>(`${BASE}/guests/${encodeURIComponent(id)}/permissions`, body),
     );
+  }
+
+  /** O tempo de uso e os limites de uma pessoa. */
+  time(id: string): Promise<PersonTime> {
+    return firstValueFrom(this.http.get<PersonTime>(`${guestUrl(id)}/usage`));
+  }
+
+  /** O tempo de uso da própria conta. */
+  myUsage(): Promise<MyUsage> {
+    return firstValueFrom(this.http.get<MyUsage>(`${BASE}/me/usage`));
+  }
+
+  /** Troca os limites pela lista COMPLETA: um módulo que fica de fora perde o limite. */
+  setLimits(id: string, modules: readonly ModuleLimits[]): Promise<PersonTime> {
+    const body: Schemas['SetUsageLimitsRequest'] = { modules: [...modules] };
+    return firstValueFrom(this.http.put<PersonTime>(`${guestUrl(id)}/limits`, body));
+  }
+
+  /** Mais minutos só hoje. Soma a cada pedido: a chave impede que a repetição depois de renovar a sessão some duas vezes. */
+  giveMinutes(id: string, module: string, minutes: number): Promise<PersonTime> {
+    const body: Schemas['GiveExtraMinutesRequest'] = { module, minutes };
+    return firstValueFrom(
+      this.http.post<PersonTime>(`${guestUrl(id)}/extra-minutes`, body, {
+        headers: { [IDEMPOTENCY_HEADER]: uuidV7() },
+      }),
+    );
+  }
+
+  /** Dá ou tira o poder de administrar pessoas. Só o dono, com a passkey. */
+  async setPeopleManager(id: string, manages: boolean): Promise<void> {
+    const url = `${guestUrl(id)}/people-manager`;
+    await firstValueFrom(manages ? this.http.post(url, null) : this.http.delete(url));
   }
 }

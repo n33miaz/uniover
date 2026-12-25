@@ -1,10 +1,11 @@
 import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
-import { inject } from '@angular/core';
+import { Injector, inject } from '@angular/core';
 import { catchError, from, lastValueFrom, switchMap, throwError } from 'rxjs';
 import { APP_CONFIG } from '../config/app-config';
 import { SessionState } from '../session/session-state';
 import { CLIENT_HEADER, CLIENT_HEADER_VALUE } from './auth-api';
+import { UsageTime } from '../usage/usage-time';
 import { AuthService } from './auth.service';
 
 const AUTH_PATH = `${APP_CONFIG.apiBase}/v1/identity/auth/`;
@@ -35,6 +36,7 @@ function unconfirmed(error: unknown, session: SessionState): unknown {
  * - 401 → uma renovação e **uma** repetição; 403 de confirmação pendente → passkey e **uma** repetição;
  * - 403 de acesso (papel ou permissão que a conta não tem): o erro segue para quem chamou e o `AuthService` relê a conta
  *   uma vez, em segundo plano, para a tela parar de oferecer o que a API recusa (sem repetir o pedido);
+ * - 403 `usage-time` (o tempo de uso acabou): o erro segue para quem chamou e a casca mostra quando o módulo reabre;
  * - sem token porque a renovação ficou sem resposta, o 401 de um pedido só diz que ele foi sem token: vale como falta de
  *   resposta, nunca como sessão encerrada (quem a encerra é a recusa da renovação);
  * - falha de rede não mexe na sessão (quem classifica offline/servidor dormindo é o `ConnectivityService`).
@@ -44,6 +46,7 @@ function unconfirmed(error: unknown, session: SessionState): unknown {
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const auth = inject(AuthService);
   const session = inject(SessionState);
+  const injector = inject(Injector);
   const origin = inject(DOCUMENT).defaultView?.location.origin ?? 'http://localhost';
 
   const path = sameOriginApiPath(request.url, origin);
@@ -76,6 +79,14 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
             ),
           ),
         ),
+      ).pipe(
+        catchError((error: unknown) => {
+          // Só numa recusa: as outras respostas não têm o que dizer sobre o tempo.
+          if (error instanceof HttpErrorResponse && error.status === 403) {
+            injector.get(UsageTime).note(error);
+          }
+          return throwError(() => error);
+        }),
       );
     }),
   );

@@ -7,10 +7,12 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { problemOf } from '../../core/auth/api-problem';
 import { AuthApi, GuestInviteSummary, GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
@@ -25,8 +27,10 @@ import {
   COMPLETE_ACCESS,
   TV_MODULE,
   applyModel,
+  giveable,
   hasModule,
   inviteModuleHint,
+  modelFits,
   modelLabel,
   modelOf,
   permissionSummary,
@@ -64,8 +68,10 @@ type PeopleTab = (typeof TABS)[number];
  * não envia e-mail: o dono entrega o link, e quem o recebe escolhe a própria senha, que o dono nunca vê. O segredo do
  * link só aparece aqui, uma vez.
  *
- * Só esconde o que o servidor também recusa: toda ação daqui (criar, revogar, mudar permissões) é rota de
- * administrador e a API a confere.
+ * Abre para o dono e para quem administra pessoas (ADR 0051). Este só libera o que também tem, não compartilha TV, não vê os
+ * acessos e não mexe no dono, em outro administrador nem em si mesmo.
+ *
+ * Só esconde o que o servidor também recusa: a API confere toda ação daqui (criar, revogar, mudar permissões).
  */
 @Component({
   selector: 'app-guests-section',
@@ -74,6 +80,7 @@ type PeopleTab = (typeof TABS)[number];
     PeoplePermissionPicker,
     PeoplePermissionsSheet,
     PeopleTvShare,
+    RouterLink,
     SettingsGlyph,
     SlideSwitch,
     LoadingSkeleton,
@@ -110,6 +117,11 @@ export class GuestsSection {
   protected readonly formNote = signal<Note | null>(null);
   protected readonly linkNote = signal<Note | null>(null);
 
+  protected readonly owner = computed(() => this.session.role() === 'owner');
+  /** O que esta conta pode liberar; `null`: tudo (o dono). */
+  protected readonly held = computed(() => (this.owner() ? null : this.session.permissions()));
+  private readonly everything = computed(() => giveable(COMPLETE_ACCESS, this.held()));
+
   protected readonly inviteOpen = signal(false);
   /** Pessoas e convites dividem a mesma tela para manter a ação perto de quem a receberá. */
   protected readonly activeTab = signal<PeopleTab>('people');
@@ -117,7 +129,7 @@ export class GuestsSection {
   protected readonly tabIndex = computed(() => TABS.indexOf(this.activeTab()));
   protected readonly newName = signal('');
   /** O que o convite novo concede: começa completo, para a conta nova usar as próprias coisas sem pedir a ninguém. */
-  protected readonly permissions = signal<readonly string[]>([...COMPLETE_ACCESS]);
+  protected readonly permissions = linkedSignal<readonly string[]>(() => this.everything());
   /** Os dois modelos à mão com o seletor recolhido; os outros ficam dentro dele. */
   protected readonly quickModels = ['complete', 'tv-control'] as const;
   protected readonly model = computed(() => modelOf(this.permissions()));
@@ -166,7 +178,7 @@ export class GuestsSection {
       !this.busy() &&
       this.newName().trim().length > 0 &&
       this.permissionsValid() &&
-      (!this.grantsTv() || this.tvs() !== null || this.tvsFailed()),
+      (!this.grantsTv() || !this.owner() || this.tvs() !== null || this.tvsFailed()),
   );
   protected readonly canShare = computed(
     () => typeof this.doc.defaultView?.navigator?.share === 'function',
@@ -179,12 +191,12 @@ export class GuestsSection {
   constructor() {
     // O link do convite aparece uma vez só e vive só nesta tela: enquanto está aberto para copiar, nada o recarrega.
     registerUnsavedWork(() => this.created() !== null, 'secret');
-    // Carrega quando há sessão confirmada (também quando uma sessão pendente é confirmada depois) e se sabe que a conta é
-    // do administrador: convites e convidados são rota de administrador, e quem não é nunca deve gerar essa chamada.
+    // Carrega quando há sessão confirmada (também quando uma sessão pendente é confirmada depois) e se sabe que a conta
+    // administra pessoas: quem não administra nunca deve gerar essa chamada.
     effect(() => {
       if (
         this.session.status() === 'authenticated' &&
-        this.session.role() === 'owner' &&
+        this.session.manages('people') &&
         untracked(() => this.invites()) === null
       ) {
         untracked(() => void this.load());
@@ -209,8 +221,21 @@ export class GuestsSection {
     return modelLabel(model);
   }
 
+  protected modelFits(model: 'complete' | 'tv-control'): boolean {
+    return modelFits(model, this.held());
+  }
+
+  /** Só o dono mexe em quem também administra pessoas; ninguém mexe em si mesmo. */
+  protected untouchable(guest: GuestSummary): boolean {
+    return !this.owner() && (guest.managesPeople === true || guest.id === this.session.user()?.id);
+  }
+
+  protected timeLabel(guest: GuestSummary): string {
+    return $localize`:@@settings.guests.time-label:Tempo e uso de ${guest.displayName}:name:`;
+  }
+
   protected pickModel(model: 'complete' | 'tv-control'): void {
-    this.setPermissions(applyModel(this.permissions(), model));
+    this.setPermissions(giveable(applyModel(this.permissions(), model), this.held()));
   }
 
   /** Entrar em "só controlar a TV" sem nenhuma TV marcada devolve a marca que o modelo traz. */
@@ -454,7 +479,7 @@ export class GuestsSection {
     this.inviteOpen.set(false);
     this.permissionsOpen.set(false);
     this.newName.set('');
-    this.permissions.set([...COMPLETE_ACCESS]);
+    this.permissions.set(this.everything());
     this.chosenTvs.set(null);
     this.formNote.set(null);
   }
@@ -478,7 +503,7 @@ export class GuestsSection {
   }
 
   protected async load(): Promise<void> {
-    void this.loadTvs();
+    if (this.owner()) void this.loadTvs();
     this.loadFailed.set(false);
     try {
       const [invites, guests] = await Promise.all([
@@ -550,6 +575,9 @@ export class GuestsSection {
     }
     if (problem?.kind === 'invite-tvs-need-module') {
       return $localize`:@@settings.guests.tvs-need-module:O convite não foi criado: para compartilhar uma TV, ligue "Ver a TV" no que a pessoa poderá fazer.`;
+    }
+    if (problem?.kind === 'permission-not-held') {
+      return $localize`:@@settings.guests.not-held:O convite não foi criado: você só pode liberar o que a sua conta também tem.`;
     }
     if (problem?.status === 403) {
       return $localize`:@@settings.guests.unconfirmed:O convite não foi criado: falta a confirmação com a passkey. Cadastre uma passkey em Segurança e tente de novo.`;

@@ -8,6 +8,7 @@ import { LiveScreenWork } from '../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../core/pwa/unsaved-work';
 import { DeviceData } from '../../core/session/device-data';
 import { SessionState, type SessionUser } from '../../core/session/session-state';
+import { PeopleApi } from './people-api';
 import { ProfilePage } from './profile.page';
 
 const OWNER = {
@@ -64,6 +65,7 @@ describe('ProfilePage', () => {
       providers: [
         provideRouter([{ path: 'entrar', children: [] }]),
         { provide: AuthApi, useValue: api },
+        { provide: PeopleApi, useValue: { myUsage: () => new Promise(() => undefined) } },
       ],
     });
   });

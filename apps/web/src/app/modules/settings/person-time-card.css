@@ -1,0 +1,94 @@
+.time,
+form,
+fieldset,
+.extra {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.time {
+  padding: var(--space-4);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+h3,
+.label,
+.in-force {
+  margin: 0;
+}
+
+.in-force {
+  overflow-wrap: anywhere;
+}
+
+h3 {
+  font-size: var(--fs-body);
+}
+
+.label {
+  font-size: var(--fs-small);
+  font-weight: 650;
+}
+
+/* O relógio de 12 horas também cabe: o botão de tirar desce antes de o campo encolher. */
+.range .ui-input {
+  padding-inline: var(--space-2);
+}
+
+/* As escolhas lado a lado; sem largura para todas (celular estreito, letra grande), descem de linha. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.choices .ui-btn {
+  flex: 1 1 6.5rem;
+  padding: var(--space-1) var(--space-2);
+}
+
+/* A escolha em vigor: borda e tom do acento, e um visto para quem não distingue a cor. */
+.on {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+}
+
+.on::before {
+  content: '✓' / '';
+}
+
+form {
+  padding-top: var(--space-2);
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--a-line);
+}
+
+legend {
+  float: left;
+  font-weight: 650;
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.range .ui-field {
+  flex: 1 1 8.5rem;
+  min-width: 0;
+}

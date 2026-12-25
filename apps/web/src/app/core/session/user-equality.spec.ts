@@ -47,6 +47,13 @@ describe('sameUser', () => {
     expect(sameUser(noList, { ...noList })).toBe(true);
   });
 
+  it('notices who starts or stops administering people', () => {
+    const manager = { ...user, manages: ['people'] };
+    expect(sameUser(user, manager)).toBe(false);
+    expect(sameUser(manager, { ...user, manages: ['people'] })).toBe(true);
+    expect(sameUser(user, { ...user, manages: [] })).toBe(true);
+  });
+
   it('notices each field that changes', () => {
     expect(sameUser(user, { ...user, id: '2' })).toBe(false);
     expect(sameUser(user, { ...user, email: 'x@y.z' })).toBe(false);

@@ -53,6 +53,7 @@ export class SettingsPage {
       role,
       canUse: (module) => canUseModule(role, permissions, module),
       hasTours: this.tours().length > 0,
+      managesPeople: this.session.manages('people'),
     });
   });
   private readonly places = computed(() => settingsPlaces(this.groups()));

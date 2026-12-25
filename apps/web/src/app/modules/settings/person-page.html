@@ -1,0 +1,124 @@
+<a class="back ui-btn secondary" [routerLink]="[]" [queryParams]="{ pessoa: null }">
+  <app-settings-glyph name="users" />
+  <span i18n="@@settings.person.back">Todas as Pessoas</span>
+</a>
+
+@switch (phase()) {
+  @case ('loading') {
+    <app-loading-skeleton
+      [kind]="'cards'"
+      label="Carregando a pessoa…"
+      i18n-label="@@settings.person.loading"
+      [reload]="false"
+      (retried)="load()"
+    />
+  }
+  @case ('gone') {
+    <p class="empty">
+      <app-settings-glyph name="user" />
+      <span role="status" i18n="@@settings.person.gone"
+        >Esta pessoa não está na lista das que você administra.</span
+      >
+    </p>
+  }
+  @case ('ready') {
+    @if (person(); as person) {
+      <header class="who">
+        <h2>{{ person.displayName }}</h2>
+        @if (person.managesPeople) {
+          <span class="ui-chip accent" i18n="@@settings.guests.manager-chip">Admin</span>
+        }
+        @if (person.pausedAt) {
+          <span class="ui-chip warn" i18n="@@settings.guests.paused-chip">Pausado</span>
+        }
+      </header>
+
+      @if (canAppoint()) {
+        <section class="section" aria-labelledby="manager-title">
+          <div class="manager ui-card">
+            <label class="switch" for="people-manager">
+              <span id="manager-title" class="ui-row-title" i18n="@@settings.person.manager"
+                >Pode administrar pessoas</span
+              >
+              <input
+                id="people-manager"
+                type="checkbox"
+                role="switch"
+                class="ui-switch"
+                aria-describedby="manager-about"
+                [checked]="person.managesPeople === true"
+                [disabled]="busy()"
+                (change)="appoint($any($event.target))"
+              />
+            </label>
+            <p id="manager-about" class="hint" i18n="@@settings.person.manager-about">
+              Convida, libera, pausa e limita o tempo das outras pessoas, mas não mexe em você, em
+              outro administrador, nas TVs nem no sistema.
+            </p>
+            <div class="messages" [attr.aria-live]="'polite'">
+              @if (note(); as note) {
+                <p
+                  class="ui-notice"
+                  [class.ok]="!note.bad"
+                  [class.bad]="note.bad"
+                  [attr.role]="note.bad ? 'alert' : null"
+                >
+                  <app-settings-glyph [name]="note.bad ? 'alert' : 'checkCircle'" />
+                  <span>{{ note.text }}</span>
+                </p>
+              }
+            </div>
+          </div>
+        </section>
+      }
+
+      @if (time(); as time) {
+        <section class="section" aria-labelledby="limits-title">
+          <h2 id="limits-title" class="ui-section-label" i18n="@@settings.person.limits">
+            Tempo de Uso
+          </h2>
+          @for (usage of limited(); track usage.module) {
+            <app-person-time-card
+              [personId]="person.id"
+              [time]="time"
+              [usage]="usage"
+              (changed)="this.time.set($event)"
+            />
+          }
+          @if (!hasTimed()) {
+            <p class="hint" i18n="@@settings.person.no-timed">
+              Esta pessoa não usa a TV nem o PC pelo app.
+            </p>
+          }
+        </section>
+
+        <section class="section" aria-labelledby="use-title">
+          <h2 id="use-title" class="ui-section-label" i18n="@@settings.person.use">Uso</h2>
+          <div class="use ui-card"><app-usage-view [time]="time" /></div>
+        </section>
+      }
+
+      <section class="section" aria-labelledby="trail-title">
+        <h2 id="trail-title" class="ui-section-label" i18n="@@settings.person.trail">Atividades</h2>
+        <app-person-trail [personId]="person.id" />
+      </section>
+    }
+  }
+  @default {
+    <div class="failed ui-notice bad">
+      <app-settings-glyph name="alert" />
+      @if (phase() === 'offline') {
+        <span role="alert" i18n="@@settings.person.offline"
+          >Sem conexão. Os dados da pessoa aparecem quando ela voltar.</span
+        >
+      } @else {
+        <span role="alert" i18n="@@settings.person.failed"
+          >Não foi possível carregar esta pessoa.</span
+        >
+      }
+      <button type="button" class="secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+        Tentar de Novo
+      </button>
+    </div>
+  }
+}

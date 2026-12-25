@@ -43,6 +43,8 @@ export class PeoplePermissionsSheet {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
   readonly guest = input.required<GuestSummary>();
+  /** O que quem edita tem na própria conta; `null`: pode liberar tudo. */
+  readonly held = input<readonly string[] | null>(null);
   /** Salvou: o convidado como a API o devolveu. */
   readonly saved = output<GuestPermissions>();
   /** A pessoa não está mais lá ou já foi revogada: a lista da página está velha. */
@@ -51,6 +53,11 @@ export class PeoplePermissionsSheet {
 
   /** O que a pessoa tem hoje, já na ordem do catálogo (a base para saber se algo mudou). */
   protected readonly initial = computed(() => normalizePermissions(this.guest().permissions));
+  /** O que a pessoa já tem pode ficar, venha de quem vier: só o que entra agora precisa ser de quem edita. */
+  protected readonly allowed = computed(() => {
+    const held = this.held();
+    return held && [...held, ...this.initial()];
+  });
   protected readonly draft = linkedSignal(() => this.initial());
   protected readonly busy = signal(false);
   /** A folha já está descendo: nada mais vale (nem salvar, nem cancelar de novo). */
@@ -127,6 +134,11 @@ export class PeoplePermissionsSheet {
   private errorText(problem: ApiProblem | null): string {
     if (problem && isStepUpRequired(problem)) {
       return $localize`:@@settings.people.sheet.error.unconfirmed:A mudança não foi confirmada com a passkey. Nada foi alterado.`;
+    }
+    if (problem?.kind === 'person-protected' || problem?.kind === 'permission-not-held') {
+      return problem.kind === 'person-protected'
+        ? $localize`:@@settings.people.sheet.error.protected:Só o dono pode mudar esta conta. Nada foi alterado.`
+        : $localize`:@@settings.people.sheet.error.not-held:Você só pode liberar o que a sua conta também tem. Nada foi alterado.`;
     }
     switch (problem?.status) {
       case 0:
