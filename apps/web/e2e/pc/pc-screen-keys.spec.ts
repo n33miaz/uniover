@@ -102,14 +102,14 @@ const flipKeys = (page: Page): Promise<Sample[]> =>
  * How far a value is from its first one when the arrow is touched, as a share of the whole way. The first painted frame of
  * an animation is near its start; a value that jumps is already most of the way there.
  */
-function firstStep(samples: Sample[], key: 'frameHeight' | 'arrowTop'): number {
+function firstStep(samples: Sample[], key: 'frameHeight'): number {
   const from = samples[0][key];
   const way = samples.at(-1)![key] - from;
   return Math.abs((samples[1][key] - from) / way);
 }
 
 /** The value only goes one way: no overshoot, no step back. */
-function expectOneWay(samples: Sample[], key: 'frameHeight' | 'arrowTop'): void {
+function expectOneWay(samples: Sample[], key: 'frameHeight'): void {
   const values = samples.map((sample) => sample[key]);
   const sign = Math.sign(values.at(-1)! - values[0]);
   for (let i = 1; i < values.length; i++)
@@ -140,7 +140,7 @@ for (const scheme of ['light', 'dark'] as const) {
       }
     });
 
-    test('the screen area and the arrow move smoothly, and the image stays still', async ({
+    test('the screen area moves smoothly, and the arrow and the image stay still', async ({
       page,
     }) => {
       await openImage(page);
@@ -148,12 +148,11 @@ for (const scheme of ['light', 'dark'] as const) {
         const samples = await flipKeys(page);
         const [first, last] = [samples[0], samples.at(-1)!];
         expect(Math.abs(last.frameHeight - first.frameHeight)).toBeGreaterThan(60);
-        for (const key of ['frameHeight', 'arrowTop'] as const) {
-          expect(firstStep(samples, key), `${direction} ${key}`).toBeLessThan(0.35);
-          expectOneWay(samples, key);
-        }
+        expect(firstStep(samples, 'frameHeight'), direction).toBeLessThan(0.35);
+        expectOneWay(samples, 'frameHeight');
         for (const sample of samples) {
           expect(sample.border).toBe(first.border);
+          expect(sample.arrowTop).toBeCloseTo(first.arrowTop, 0);
           expect(sample.imageTop).toBeCloseTo(first.imageTop!, 0);
           expect(sample.imageWidth).toBeCloseTo(first.imageWidth!, 0);
         }
@@ -170,8 +169,8 @@ test('with reduced motion the screen area and the keys change at once and the li
   for (const direction of ['show', 'hide']) {
     const samples = await flipKeys(page);
     expect(firstStep(samples, 'frameHeight'), direction).toBeCloseTo(1, 1);
-    expect(firstStep(samples, 'arrowTop'), direction).toBeCloseTo(1, 1);
     for (const sample of samples) {
+      expect(sample.arrowTop).toBeCloseTo(samples[0].arrowTop, 0);
       expect(sample.lap).toBeNull();
       expect(sample.lightGap).toBeLessThan(0.6);
     }

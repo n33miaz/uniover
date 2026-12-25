@@ -12,7 +12,7 @@ test.use({ serviceWorkers: 'block' });
 
 const SHOTS = process.env['PC_SHOTS'] ?? 'test-results';
 /** The standard of pc-frame.css: the size of the circle, of the drawing in it, and the distance to the two edges. */
-const SIZE = 48;
+const SIZE = 46;
 const ICON = 24;
 const GAP = 8;
 
