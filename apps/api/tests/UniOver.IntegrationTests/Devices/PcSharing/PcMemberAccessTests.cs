@@ -193,6 +193,7 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
     [InlineData("leave")]
     [InlineData("pause")]
     [InlineData("narrow")]
+    [InlineData("time")]
     public async Task WhenTheAccessEnds_TheChannelClosesAndWhatWasHeldIsReleased(string how)
     {
         await using var app = await PcSharingApp.StartAsync(postgres);
@@ -234,6 +235,7 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
             "pause" => app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{member.UserId}/pause", app.Login.AccessToken),
             "revoke" => app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{member.UserId}/revoke", app.Login.AccessToken),
             "module" => TakeTheModuleAsync(app, member),
+            "time" => CloseTheHoursAsync(app, member),
             "pc" => app.SendAsync(HttpMethod.Post, $"/api/v1/devices/agents/{owner.Pc.Id}/revoke-own", owner.Bearer, new { }),
             _ => throw new ArgumentOutOfRangeException(nameof(how)),
         };
@@ -246,6 +248,7 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
     [InlineData("revoke")]
     [InlineData("module")]
     [InlineData("pc")]
+    [InlineData("time")]
     public async Task WhenTheAccessEnds_TheShutdownTheMemberLeftCountingIsCancelled(string how)
     {
         await using var app = await PcSharingApp.StartAsync(postgres);
@@ -261,6 +264,8 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
         ended.IsSuccessStatusCode.Should().BeTrue();
         ShouldCancel(cancel, countdown, device);
         await using var db = app.App.Db();
+        // The limits of use end what is open out of the request that changed them.
+        await TransportApp.WaitUntilAsync(async () => await db.PairingAudit.AnyAsync(a => a.Event == "pc_shutdown_cancelled", Ct), "cancelamento");
         var line = await db.PairingAudit.SingleAsync(a => a.Event == "pc_shutdown_cancelled", Ct);
         (line.AgentId, line.UserId, line.SubjectUserId).Should().Be((alice.Pc.Id, null, member.UserId));
         if (how != "pc")
@@ -285,6 +290,16 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
 
         return await app.SendAsync(
             HttpMethod.Put, $"/api/v1/identity/guests/{member.UserId}/permissions", app.Login.AccessToken, new { permissions = OnlyTheTv });
+    }
+
+    /// <summary>The person runs out of time: the hours of the PC, every day, are far from the hour it is now (ADR 0051).</summary>
+    private static Task<HttpResponseMessage> CloseTheHoursAsync(TransportApp app, Identity.Guests.GuestSession member)
+    {
+        var hours = app.App.Time.GetUtcNow().Hour < 12 ? new { from = "20:00", to = "21:00" } : new { from = "02:00", to = "03:00" };
+        var days = Enum.GetNames<DayOfWeek>().Select(day => new { day = day.ToLowerInvariant(), hours = new[] { hours } });
+        return app.SendAsync(
+            HttpMethod.Put, $"/api/v1/identity/guests/{member.UserId}/limits", app.Login.AccessToken,
+            new { timeZone = "Etc/UTC", modules = new[] { new { module = "module:pc", days } } });
     }
 
     [Fact]
