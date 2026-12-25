@@ -71,6 +71,7 @@ __all__ = [
     "FRAME_VERSION",
     "MARKER_CELL",
     "MAX_OFFER_BYTES",
+    "REQUEST_IDLE_TIMEOUT",
     "Capture",
     "DesktopLockedError",
     "DesktopUnlockRequiredError",
@@ -93,6 +94,9 @@ _log = logging.getLogger(__name__)
 
 CHUNK_BYTES = 16 * 1024
 FRAME_TIMEOUT = 10
+# Quanto a sessão espera o próximo pedido de quadro: acima dos 30 s em que a página escondida ainda
+# conta com ela.
+REQUEST_IDLE_TIMEOUT = 40
 MAX_OFFER_BYTES = 128 * 1024
 MAX_MESSAGE_CHARS = 4096
 MAX_INVALID = 30
@@ -575,8 +579,9 @@ class ScreenSession:
         start, cpu, peak = monotonic(), process_time(), 0
         last_capture = 0.0
         while not self.closed.is_set():
-            async with asyncio.timeout(FRAME_TIMEOUT):
+            async with asyncio.timeout(REQUEST_IDLE_TIMEOUT):
                 request = await self.requests.get()
+            async with asyncio.timeout(FRAME_TIMEOUT):
                 self.frames_since_refresh += 1
                 resolved = self.resolve_monitor(request)
                 if resolved is None or self.frames_since_refresh >= MONITOR_RECHECK_FRAMES:
