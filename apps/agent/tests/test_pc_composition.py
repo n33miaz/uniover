@@ -91,6 +91,10 @@ class FakePower:
     def sleep(self) -> None:
         self.calls.append(("sleep",))
 
+    def schedule_shutdown(
+        self, wait_seconds: int, notice_seconds: int, countdown_id: str = ""
+    ) -> None: ...
+
     def shutdown(self, delay_seconds: int, countdown_id: str = "") -> None:
         self.calls.append(("shutdown", delay_seconds))
 
@@ -202,7 +206,10 @@ async def test_a_countdown_lost_in_a_restart_is_logged_and_told_to_the_app(
         def __init__(self) -> None:
             self.confirmed: list[str] = []
 
-        def save(self, action: str, countdown_id: str) -> None: ...
+        def save(self, action: str, countdown_id: str, due: float | None = None) -> None: ...
+
+        def take_schedule(self) -> tuple[str, float] | None:
+            return None
 
         def clear(self) -> None: ...
 
@@ -299,6 +306,7 @@ def test_turned_on_declares_the_capability_and_every_command() -> None:
         "pc.power.v2",
         "pc.power.cancel.v1",
         "pc.power.outcome.ack.v1",
+        "pc.power.schedule.v1",
         "pc.power.hibernate.v1",
         "pc.media.state.v1",
         "pc.clipboard.v1",

@@ -1064,7 +1064,7 @@ operations:
     action: send
     channel:
       $ref: '#/channels/agentCommands'
-    summary: A API pede bloquear, suspender ou desligar o PC (com uma contagem cancelável no agente) ou cancelar o desligamento; com a capacidade pc.power.v2, também reiniciar, encerrar a sessão, hibernar e apagar o monitor.
+    summary: A API pede bloquear, suspender ou desligar o PC (com uma contagem cancelável no agente) ou cancelar o desligamento; com a capacidade pc.power.schedule.v1, também agendá-lo; com a capacidade pc.power.v2, também reiniciar, encerrar a sessão, hibernar e apagar o monitor.
     messages:
       - $ref: '#/channels/agentCommands/messages/pcPower'
       - $ref: '#/channels/agentCommands/messages/pcPowerV2'
@@ -1154,7 +1154,7 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/agentEvents'
-    summary: A API recebe a contagem de desligar ou reiniciar que não terminou no pedido (recusada pelo Windows ou perdida num reinício do agente).
+    summary: A API recebe a contagem de desligar ou reiniciar que não terminou no pedido (recusada pelo Windows ou perdida num reinício do agente) e o desligamento agendado que espera no PC.
     messages:
       - $ref: '#/channels/agentEvents/messages/pcPowerOutcome'
   sendPcRtcOffer:

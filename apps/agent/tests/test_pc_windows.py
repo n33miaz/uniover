@@ -406,8 +406,11 @@ class FakeMarker:
         self.marked: tuple[str, str] | None = None
         self.lost = lost
 
-    def save(self, action: str, countdown_id: str) -> None:
+    def save(self, action: str, countdown_id: str, due: float | None = None) -> None:
         self.marked = (action, countdown_id)
+
+    def take_schedule(self) -> tuple[str, float] | None:
+        return None
 
     def clear(self) -> None:
         self.marked = None

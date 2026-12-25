@@ -23,6 +23,8 @@ export interface PcStatusBody {
   system?: 'windows' | 'macos' | 'linux';
   /** Os ajustes do mouse do Windows do PC (`pc.mouse.v1`), só lidos. */
   mouse?: { acceleration: boolean; speed: number };
+  /** O desligamento agendado que espera no PC (`pc.power.schedule.v1`). */
+  schedule?: { countdownId: string; at: string } | null;
   agentId?: string;
   name?: string;
   pcs?: { agentId: string; name: string; online: boolean; current: boolean }[];
@@ -237,6 +239,16 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
     ) {
       if (body?.['confirm'] !== true) return problem(route, { status: 400, kind: 'validation' });
     }
+    if (path === '/power' && typeof body?.['delaySeconds'] === 'number') {
+      const at = new Date(Date.now() + body['delaySeconds'] * 1000).toISOString();
+      mock.status.schedule = { countdownId: '0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e10', at };
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(mock.status.schedule),
+      });
+    }
+    if (path === '/power' && body?.['action'] === 'CANCEL_SHUTDOWN') mock.status.schedule = null;
     return route.fulfill({ status: 204 });
   });
 

@@ -35,6 +35,8 @@ from uniover_agent.core.pc.use import PcUseTracker
 from uniover_agent.core.pc.volume import VOLUME_MEDIA_ACTIONS, pc_volume_handler
 from uniover_agent.ports import Transport, TransportError
 from uniover_agent.ports.pc import (
+    MAX_SCHEDULE_SECONDS,
+    MIN_SCHEDULE_SECONDS,
     PcAudio,
     PcForeground,
     PcInput,
@@ -72,6 +74,9 @@ PC_POWER_V2_CAPABILITY: Final = "pc.power.v2"
 PC_HIBERNATE_CAPABILITY: Final = "pc.power.hibernate.v1"
 # Idem: o cancelamento leva o `countdownId` da contagem que o app mostra, e só ela é cancelada.
 PC_POWER_CANCEL_CAPABILITY: Final = "pc.power.cancel.v1"
+# Idem: o desligamento agendado (`delaySeconds` no `SHUTDOWN` do `pc.power.v1`) e o aviso à API do
+# que está esperando.
+PC_POWER_SCHEDULE_CAPABILITY: Final = "pc.power.schedule.v1"
 # Idem: o `operationId` do pedido HTTP no envelope dos comandos (liga os registros).
 PC_OP_CAPABILITY: Final = "pc.op.v1"
 # Idem: o aparelho do app (`deviceId`, `deviceName`) no envelope, para o dono aprová-lo no PC.
@@ -447,6 +452,22 @@ def pc_media_handler(pc: PcInput, *, volume_changed: Callable[[], None] | None =
     return _guarded(handle)
 
 
+def _schedule_delay(command: Command) -> int | None:
+    """O `delaySeconds` do desligamento agendado; `None` sem ele. O contrato limita o valor, mas não
+    a ação que o leva."""
+    delay = command.body.get("delaySeconds")
+    if delay is None:
+        return None
+    if (
+        command.body["action"] != "SHUTDOWN"
+        or not isinstance(delay, int)
+        or isinstance(delay, bool)
+        or not MIN_SCHEDULE_SECONDS <= delay <= MAX_SCHEDULE_SECONDS
+    ):
+        raise ValueError("agendamento fora do contrato")
+    return delay
+
+
 def pc_power_handler(
     power: PcPower,
     *,
@@ -481,8 +502,12 @@ def pc_power_handler(
 
     def handle(command: Command) -> CommandResult:
         action = str(command.body["action"])
+        delay = _schedule_delay(command)
         if action == "LOCK":
             power.lock()
+        elif delay is not None:
+            power.schedule_shutdown(delay, shutdown_delay_seconds, countdown_id=command.id)
+            _log.warning("desligamento agendado para daqui a %ds a pedido do app", delay)
         elif action == "SHUTDOWN":
             power.shutdown(shutdown_delay_seconds, countdown_id=command.id)
             _log.warning("desligamento agendado em %ds a pedido do app", shutdown_delay_seconds)

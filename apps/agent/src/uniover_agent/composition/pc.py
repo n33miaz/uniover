@@ -103,7 +103,12 @@ from uniover_agent.core.pc.files.service import FilesSettings, PcFilesService
 from uniover_agent.core.pc.files.transfer import FileStore
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.freshness import MAX_POINTER_AGE_SECONDS
-from uniover_agent.core.pc.handlers import PC_DEVICE_CAPABILITY, PC_OP_CAPABILITY, PC_SILENT_TYPES
+from uniover_agent.core.pc.handlers import (
+    PC_DEVICE_CAPABILITY,
+    PC_OP_CAPABILITY,
+    PC_POWER_SCHEDULE_CAPABILITY,
+    PC_SILENT_TYPES,
+)
 from uniover_agent.core.pc.lane import PcLane, PointerSpread
 from uniover_agent.core.pc.lid import (
     PC_LID_CAPABILITY,
@@ -207,6 +212,9 @@ class PcSetup:
     unlock: UnlockSupport | None = None
     # A troca de arquivos com o celular; `None` se está desligada ou não há canal direto.
     files: PcFilesSetup | None = None
+    # Retoma o desligamento agendado e avisa a contagem perdida do agente anterior. `None` quando
+    # isso já foi feito na montagem; na passagem sem queda, a execução o chama ao virar a dona.
+    resume_power: Callable[[], None] | None = None
 
     def bind_files_api(self, lists: Callable[[], bool]) -> None:
         """Liga a capacidade dos arquivos ao que a API lista em `features`. Sem esta ligação ela
@@ -525,6 +533,7 @@ def _capabilities() -> list[str]:
         PC_POWER_V2_CAPABILITY,
         PC_POWER_CANCEL_CAPABILITY,
         PC_POWER_OUTCOME_ACK_FEATURE,
+        PC_POWER_SCHEDULE_CAPABILITY,
         PC_HIBERNATE_CAPABILITY,
         PC_MEDIA_STATE_CAPABILITY,
         PC_CLIPBOARD_CAPABILITY,
@@ -740,6 +749,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     unlock_probe: Callable[[], bool] | None = None,
     files_devices: DeviceApprovals | None = None,
     lid: PcLid | None = None,
+    defer_power: bool = False,
 ) -> PcSetup | None:
     """O controle do PC só existe quando está ligado neste PC (`pc_control`, ligado por padrão) e o
     sistema é o Windows. Desligado, nenhum comando `pc.*` é aceito e a capacidade não é declarada: a
@@ -751,7 +761,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     a entrada. A thread só sobe em `PcSetup.start()`. `hibernation_probe` responde se a hibernação
     está ligada (só leitura; padrão: a pergunta do adaptador de energia), feita uma vez e só quando
     o `hello` precisa (ver `HibernationProbe`). `unlock_pinned` diz as chaves que o
-    ajudante da tela de bloqueio carregou e `unlock_probe` pergunta a ele se há alguma."""
+    ajudante da tela de bloqueio carregou e `unlock_probe` pergunta a ele se há alguma.
+    `defer_power` deixa a contagem do agente anterior para `PcSetup.resume_power`."""
     if not settings.pc_control:
         return None
     if platform != "win32":
@@ -786,13 +797,33 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     # O toque na imagem da tela do PC: o adaptador do Windows sabe; os handlers só são alcançados
     # pelo canal direto com a tela aberta (a faixa recusa os dois tipos pela nuvem).
     absolute = pc_input if isinstance(pc_input, PcPointerAbsolute) else None
+    windows_power = (
+        WindowsPcPower(
+            notice=WindowsPowerNotice(),
+            on_outcome=outcomes.report,
+            on_schedule=outcomes.schedule,
+            marker=power_marker,
+        )
+        if power is None
+        else None
+    )
+    resume_power = (
+        partial(_resume_power, windows_power, outcomes, settings.pc_shutdown_delay_seconds)
+        if windows_power is not None
+        else None
+    )
+    if resume_power is not None and not defer_power:
+        resume_power()
+        resume_power = None
+    power_port = power or windows_power
+    assert power_port is not None  # noqa: S101 - um dos dois sempre existe
     lid = lid or WindowsPcLid()
     lid_handlers = _lid_handlers(lid, iso, agent_id, clock_now, use)
     handlers = pc_handlers(
         pc_input,
         # O mesmo adaptador responde, mais abaixo, se a hibernação está ligada.
         # O aviso na tela do PC mostra a contagem de desligar ou reiniciar e deixa cancelar ali.
-        (power_port := power or _windows_power(outcomes, power_marker)),
+        power_port,
         launcher or WindowsPcLauncher(),
         apps,
         shutdown_delay_seconds=settings.pc_shutdown_delay_seconds,
@@ -909,15 +940,20 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         power_outcomes=outcomes,
         unlock=unlock,
         files=files,
+        resume_power=resume_power,
     )
 
 
-def _windows_power(outcomes: PowerOutcomes, marker: PowerCountdownMarker | None) -> PcPower:
-    """A energia do Windows: o aviso na tela do PC mostra a contagem e deixa cancelar ali; a recusa
-    do Windows e a contagem perdida num reinício do agente vão à API. As contagens perdidas são
-    lidas aqui, na partida (e a cada remontagem, enquanto a API não confirmar o aviso delas)."""
-    power = WindowsPcPower(notice=WindowsPowerNotice(), on_outcome=outcomes.report, marker=marker)
+def _resume_power(power: WindowsPcPower, outcomes: PowerOutcomes, notice_seconds: int) -> None:
+    """O que o agente anterior deixou contando: o desligamento agendado com a hora ainda por vir é
+    retomado, e a contagem perdida vai à API. Lido na partida (e a cada remontagem, enquanto a API
+    não confirmar o aviso das perdidas)."""
+    resumed = power.resume_schedule(notice_seconds)
+    if resumed is not None:
+        _log.warning("o desligamento agendado antes do reinício do agente continua valendo")
     for action, countdown_id in power.take_lost_countdowns():
+        if countdown_id == resumed:
+            continue  # a marca não pôde ser regravada, mas a contagem está viva aqui
         verb = "reiniciar" if action == "RESTART" else "desligar"
         _log.warning(
             "o agente reiniciou no meio da contagem para %s: o PC não vai %s; avisando o app",
@@ -925,7 +961,6 @@ def _windows_power(outcomes: PowerOutcomes, marker: PowerCountdownMarker | None)
             verb,
         )
         outcomes.report(countdown_id, action, OUTCOME_LOST)
-    return power
 
 
 # O que ainda espera a confirmação da API: um por processo, como a contagem (`PowerCountdown`). O

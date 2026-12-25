@@ -170,6 +170,13 @@ internal static partial class PcControlEndpoints
         // pedido volta como 409 pc-key-unsupported sem enviar nada. Hibernar pede a sua própria: o agente só a declara com a hibernação
         // ligada no PC.
         var v2Action = PcMessages.PowerV2Actions[name];
+        if (request.DelaySeconds is { } delay)
+        {
+            return await handler.PowerAsync(
+                userId, PcMessages.ScheduledShutdown(delay), auditEvent, null, ClientInfo.From(http), cancellationToken,
+                PcMessages.PowerScheduleCapability, request.ForcedCloseWarned, TimeSpan.FromSeconds(delay));
+        }
+
         return PcMessages.PowerActions.TryGetValue(name, out var legacy)
             ? await handler.PowerAsync(
                 userId, PcMessages.Power(legacy), auditEvent, request.CountdownId, ClientInfo.From(http), cancellationToken,

@@ -107,6 +107,62 @@ public sealed class PcPowerOutcomesEdgeTests
     }
 
     [Fact]
+    public void AScheduledCountdown_IsRememberedUntilItsHourPlusTheMargin()
+    {
+        var time = new FakeTimeProvider(T0);
+        var countdowns = new PcPowerCountdowns(time);
+        countdowns.Scheduled("pc-casa", Id1, Countdown() with { Due = T0.AddHours(8) });
+
+        time.Advance(TimeSpan.FromHours(8) + PcPowerCountdowns.Lifetime);
+        countdowns.IsLive("pc-casa", Id1).Should().BeTrue();
+        countdowns.Peek("pc-casa", Id1).Should().NotBeNull();
+        time.Advance(TimeSpan.FromTicks(1));
+        countdowns.Peek("pc-casa", Id1).Should().BeNull();
+    }
+
+    [Fact]
+    public void TheScheduleOfAnAgent_IsTheLatest_WithTheHourTheAgentSaid_AndOnlyWhileItIsAhead()
+    {
+        var time = new FakeTimeProvider(T0);
+        var countdowns = new PcPowerCountdowns(time);
+        countdowns.ScheduleOf("pc-casa").Should().BeNull();
+
+        // O aviso do agente pode chegar antes da resposta do pedido: a hora dele fica.
+        countdowns.Waiting("pc-casa", Id1, T0.AddMinutes(61));
+        countdowns.Scheduled("pc-casa", Id1, Countdown() with { Due = T0.AddHours(1) });
+        countdowns.ScheduleOf("pc-casa").Should().Be(new PcPowerSchedule(Id1, T0.AddMinutes(61)));
+        countdowns.ScheduleOf("PC-CASA").Should().BeNull();
+
+        countdowns.Scheduled("pc-casa", Id2, Countdown() with { Due = T0.AddHours(2) });
+        countdowns.NotWaiting("pc-casa", Id1);
+        countdowns.Cancelled("pc-casa", Id1);
+        countdowns.ScheduleOf("pc-casa").Should().Be(new PcPowerSchedule(Id2, T0.AddHours(2)));
+
+        time.Advance(TimeSpan.FromHours(2));
+        countdowns.ScheduleOf("pc-casa").Should().BeNull("a hora chegou");
+    }
+
+    [Fact]
+    public void AnImmediateCountdown_TakesThePlaceOfTheSchedule()
+    {
+        var countdowns = new PcPowerCountdowns(new FakeTimeProvider(T0));
+        countdowns.Scheduled("pc-casa", Id1, Countdown() with { Due = T0.AddHours(1) });
+        countdowns.Scheduled("pc-casa", Id2, Countdown("RESTART"));
+
+        countdowns.ScheduleOf("pc-casa").Should().BeNull();
+    }
+
+    [Fact]
+    public void CancellingWithoutAnId_EndsTheSchedule()
+    {
+        var countdowns = new PcPowerCountdowns(new FakeTimeProvider(T0));
+        countdowns.Scheduled("pc-casa", Id1, Countdown() with { Due = T0.AddHours(1) });
+        countdowns.Cancelled("pc-casa");
+
+        countdowns.ScheduleOf("pc-casa").Should().BeNull();
+    }
+
+    [Fact]
     public void TakingAnExpiredCountdown_ReturnsNull()
     {
         var time = new FakeTimeProvider(T0);

@@ -179,7 +179,11 @@ from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.direct import PC_SCREEN_CAPABILITY
 from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
-from uniover_agent.core.pc.handlers import PC_DEVICE_CAPABILITY, PC_OP_CAPABILITY
+from uniover_agent.core.pc.handlers import (
+    PC_DEVICE_CAPABILITY,
+    PC_OP_CAPABILITY,
+    PC_POWER_SCHEDULE_CAPABILITY,
+)
 from uniover_agent.core.pc.lid import PC_LID_CAPABILITY
 from uniover_agent.core.pc.power_outcomes import (
     PC_POWER_OUTCOME_ACK_FEATURE,
@@ -275,6 +279,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_POWER_V2_CAPABILITY,
         PC_POWER_CANCEL_CAPABILITY,
         PC_POWER_OUTCOME_ACK_FEATURE,
+        PC_POWER_SCHEDULE_CAPABILITY,
         PC_HIBERNATE_CAPABILITY,
         PC_LID_CAPABILITY,
         PC_MEDIA_STATE_CAPABILITY,
@@ -307,6 +312,12 @@ def _power_outcome_notices(pc: PcSetup | None) -> dict[str, Callable[[Command], 
         outcomes.acked(str(command.body["countdownId"]), str(command.body["outcome"]))
 
     return {PC_POWER_OUTCOME_ACK_TYPE: acked}
+
+
+def _own_power(pc: PcSetup | None) -> None:
+    """A execução da passagem sem queda virou a dona: a contagem que a antiga deixou é dela."""
+    if pc is not None and pc.resume_power is not None:
+        pc.resume_power()
 
 
 def lane_detached_types(pc: PcSetup | None) -> frozenset[str]:
@@ -1003,8 +1014,11 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         transport,
         envelopes,
         gate=gate,
-        # A contagem de energia marcada aqui sobrevive a um reinício (o próximo agente avisa o app).
+        # A contagem de energia marcada aqui sobrevive a um reinício (o próximo agente retoma o
+        # agendamento, ou avisa o app da perdida). Na passagem sem queda, só depois da posse: até
+        # lá a contagem é da execução antiga, que segue viva.
         power_marker=PowerCountdownFile(installation_base() / "runtime"),
+        defer_power=handover,
         agent_id=agent_id,
         clock_source=clock,
         record=lambda kind, severity, detail: kit.recorder.record(
@@ -1248,6 +1262,8 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         outcomes.bind_enabled(lambda: features.supports(PC_POWER_OUTCOME_FEATURE))
         # Com a API confirmando cada desfecho, ele só é esquecido depois da confirmação.
         outcomes.bind_acks(lambda: features.supports(PC_POWER_OUTCOME_ACK_FEATURE))
+        # O desligamento agendado que espera aqui: só a uma API que o conhece.
+        outcomes.bind_schedule(lambda: features.supports(PC_POWER_SCHEDULE_CAPABILITY))
         features.on_change(outcomes.soon)
     if pc is not None and pc.volume is not None:
         volume = pc.volume
@@ -1607,6 +1623,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
             # apertou. Numa saída ordenada ela mesma solta tudo, e o que está apertado agora pode
             # ser de uma pessoa de verdade. Solto no laço da entrada, antes do primeiro comando.
             pc.on_lane(pc.release_orphans)
+        _own_power(pc)
         diary.start()
         if pc is not None and pc.approvals is not None:
             pc.on_lane(pc.approvals.load_decisions)

@@ -30,6 +30,10 @@ internal static class PcValidator
     public const int MaxVolumeLevel = 100;
     public const int EpochLength = 16;
 
+    /// <summary>Os limites do desligamento agendado, em segundos: um minuto e um dia.</summary>
+    public const int MinPowerDelaySeconds = 60;
+    public const int MaxPowerDelaySeconds = 86400;
+
     public static Dictionary<string, string[]> Pointer(PcPointerRequest? request)
     {
         var errors = new Dictionary<string, string[]>();
@@ -269,6 +273,12 @@ internal static class PcValidator
             errors["countdownId"] = ["Só o cancelamento leva a contagem, e ela é a que o desligamento ou o reinício devolveu."];
         }
 
+        if (request?.DelaySeconds is { } delay
+            && (request.Action != "SHUTDOWN" || delay is < MinPowerDelaySeconds or > MaxPowerDelaySeconds))
+        {
+            errors["delaySeconds"] = [$"Só o desligamento é agendado, para daqui a {MinPowerDelaySeconds} a {MaxPowerDelaySeconds} segundos."];
+        }
+
         return errors;
     }
 
@@ -375,7 +385,7 @@ internal sealed partial class PcControlHandler(
             ? new PcStatusResponse(false, false, [], [], Pcs: pcs, Nearby: nearby is null ? null : await nearby.FindAsync(userId, callerIp, cancellationToken))
             : new PcStatusResponse(true, target.Connected, apps.Get(target.Slug), OptionalCapabilities(target), VolumeOf(target), SystemFamily(target.Os),
                 target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, powerNotices.Get(target.Slug),
-                target.Name, pcs, AgentId: target.AgentId));
+                target.Name, pcs, AgentId: target.AgentId, Schedule: countdowns.ScheduleOf(target.Slug)));
     }
 
     /// <summary>
@@ -461,6 +471,7 @@ internal sealed partial class PcControlHandler(
     /// identificador e confere; a um anterior ele só vai (sem o campo) se for a contagem que a API sabe estar correndo lá, e outra volta como
     /// <see cref="PcProblems.CountdownGone"/> sem enviar nada. Sem identificador, o cancelamento de antes. Desligar e reiniciar com <paramref name="forcedCloseWarned"/> falso não vão a um agente
     /// sem a mesma capacidade (ele pode fechar os programas à força): voltam como <see cref="PcProblems.ForcedCloseUnannounced"/>.
+    /// <paramref name="delay"/>: o desligamento é agendado para daqui a esse tempo (a mensagem já o leva).
     /// </summary>
     public Task<IResult> PowerAsync(
         Guid userId,
@@ -470,13 +481,16 @@ internal sealed partial class PcControlHandler(
         ClientInfo client,
         CancellationToken cancellationToken,
         string? requiredCapability = null,
-        bool? forcedCloseWarned = null)
+        bool? forcedCloseWarned = null,
+        TimeSpan? delay = null)
     {
         if (auditEvent == PairingEvents.PcShutdown || auditEvent == PairingEvents.PcRestart)
         {
             return RunAsync(
                 userId, message, PowerTimeout, auditEvent, client, cancellationToken, requiredCapability,
-                onSuccess: (_, commandId) => TypedResults.Ok(new PcPowerScheduled(commandId)),
+                onSuccess: (slug, commandId) => TypedResults.Ok(new PcPowerScheduled(
+                    commandId, countdowns.ScheduleOf(slug) is { } schedule && schedule.CountdownId == commandId ? schedule.At : null)),
+                delay: delay,
                 refuse: forcedCloseWarned == false
                     ? (_, capabilities) => capabilities.Contains(PcMessages.PowerCancelCapability, StringComparer.Ordinal)
                         ? null

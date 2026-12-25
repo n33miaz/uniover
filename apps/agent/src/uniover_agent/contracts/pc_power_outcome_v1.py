@@ -16,9 +16,11 @@ class PcPowerOutcomeV1BodyAction(RootModel[Literal['SHUTDOWN', 'RESTART']]):
     ]
 
 
-class PcPowerOutcomeV1BodyOutcome(RootModel[Literal['refused', 'lost', 'cancelled']]):
+class PcPowerOutcomeV1BodyOutcome(
+    RootModel[Literal['refused', 'lost', 'cancelled', 'scheduled', 'unscheduled']]
+):
     root: Annotated[
-        Literal['refused', 'lost', 'cancelled'],
+        Literal['refused', 'lost', 'cancelled', 'scheduled', 'unscheduled'],
         Field(title='PcPowerOutcomeV1BodyOutcome'),
     ]
 

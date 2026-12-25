@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   computed,
   input,
@@ -13,12 +14,22 @@ import {
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { PcAvailability, type PcPowerOutcome } from '../../../core/modules/pc-availability';
 import { PcConfirmSheet } from '../ui/confirm-sheet';
+import { type PendingPowerOff, PowerSchedule, clockTime } from '../../../shared/ui/power-schedule';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { PcStore } from '../data/pc-store';
 import { AccountScope } from '../../../core/session/account-scope';
 import { PcCountdownState, type PcCountdown } from '../data/pc-countdown';
-import type { PcFailure } from '../data/pc-failure';
-import type { PcLidAction, PcLidSide, PcLidState, PcPowerAction } from '../data/pc-types';
+import type { PcFailure, PcFailureKind } from '../data/pc-failure';
+import { PcPowerSchedules } from '../data/pc-power-schedule';
+import {
+  MAX_POWER_DELAY_SECONDS,
+  MIN_POWER_DELAY_SECONDS,
+  PC_POWER_SCHEDULE_CAPABILITY,
+  type PcLidAction,
+  type PcLidSide,
+  type PcLidState,
+  type PcPowerAction,
+} from '../data/pc-types';
 import { tick } from '../input/haptics';
 
 /** As ações que pedem confirmação numa folha (e a API só aceita com ela): perdem trabalho ou derrubam a conexão. */
@@ -29,6 +40,18 @@ type Countdown = 'SHUTDOWN' | 'RESTART';
 
 /** Quanto tempo o botão de cancelar a contagem fica à vista (a contagem do PC é menor que isto). */
 const CANCEL_WINDOW_MS = 5 * 60_000;
+
+/** De quanto em quanto tempo a linha do agendamento relê o que espera no PC e renova o tempo que falta (como a da TV). */
+const SCHEDULE_POLL_MS = 15_000;
+
+/** As falhas em que o pedido pode ter chegado ao PC: a tela não afirma nem que agendou, nem que não. */
+const UNCERTAIN: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
+  'network',
+  'offline',
+  'reconnecting',
+  'timeout',
+  'unknown',
+]);
 
 interface Action {
   readonly id: Exclude<PcPowerAction, 'CANCEL_SHUTDOWN'>;
@@ -281,10 +304,12 @@ export class PcLidLine {
  * com aviso na tela do PC, e o botão de cancelar fica à vista logo depois, porque essas ações derrubam a conexão e
  * não há como desfazer de outro jeito. Reiniciar, encerrar a sessão, hibernar e desligar o monitor só aparecem para um PC
  * que declarou a capacidade (um agente anterior recusaria o pedido); hibernar, só num PC com a hibernação ligada.
+ * "Agendar desligamento" é a mesma linha da folha da TV, só para um PC que declarou `pc.power.schedule.v1`: mostra o que espera no PC,
+ * e só isso (um pedido que o PC não aceitou nunca aparece como agendado).
  */
 @Component({
   selector: 'app-pc-power-page',
-  imports: [PcConfirmSheet, PcLidLine, PressFx],
+  imports: [PcConfirmSheet, PcLidLine, PowerSchedule, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="actions" [class.tiles]="actions().length > 3" [class.compact]="compact()">
@@ -331,6 +356,19 @@ export class PcLidLine {
       <p class="error ui-notice bad" role="alert">{{ text }}</p>
     }
 
+    @if (schedulable() || waiting()) {
+      <app-power-schedule
+        [active]="waiting()"
+        [canChoose]="schedulable()"
+        [busy]="busy() || !store.canSend()"
+        [now]="now()"
+        [(chosen)]="chosen"
+        (chosenChange)="message.set(null)"
+        (requested)="askSchedule($event)"
+        (cancelled)="cancelSchedule()"
+      />
+    }
+
     @if (store.supportsLid()) {
       <app-pc-lid-line />
     }
@@ -344,6 +382,17 @@ export class PcLidLine {
         [error]="sheetError()"
         (confirmed)="confirm(action)"
         (closed)="asked.set(null)"
+      />
+    }
+    @if (pendingSchedule(); as due) {
+      <app-pc-confirm-sheet
+        [heading]="scheduleTitle(due)"
+        [text]="scheduleText"
+        [confirmLabel]="scheduleConfirm"
+        [busy]="busy()"
+        [error]="sheetError()"
+        (confirmed)="confirmSchedule(due)"
+        (closed)="askedSchedule.set(null)"
       />
     }
   `,
@@ -363,6 +412,12 @@ export class PowerPage {
     const asked = this.asked();
     return asked !== null && asked.pc === this.availability.inUse() ? asked.action : null;
   });
+  protected readonly askedSchedule = signal<{ due: Date; pc: string | null } | null>(null);
+  /** The hour the open question is about. Like the others, it is about one PC. */
+  protected readonly pendingSchedule = computed<Date | null>(() => {
+    const asked = this.askedSchedule();
+    return asked !== null && asked.pc === this.availability.inUse() ? asked.due : null;
+  });
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   protected readonly sheetError = signal<string | null>(null);
@@ -372,6 +427,18 @@ export class PowerPage {
   protected readonly countdown = computed<Countdown | null>(
     () => this.held.current()?.kind ?? null,
   );
+
+  private readonly schedules = inject(PcPowerSchedules);
+  protected readonly schedulable = computed(() =>
+    this.store.capabilities().includes(PC_POWER_SCHEDULE_CAPABILITY),
+  );
+  /** O desligamento que espera no PC, como a API o conta. */
+  protected readonly waiting = computed<PendingPowerOff | null>(() => {
+    const active = this.schedules.active();
+    return active === null ? null : { at: active.at, cancellable: true };
+  });
+  protected readonly chosen = signal<Date | null>(null);
+  protected readonly now = signal(Date.now());
 
   private readonly all: readonly Action[] = [
     {
@@ -475,8 +542,23 @@ export class PowerPage {
     RESTART: $localize`:@@pc.power.restart-text-forced:Os apps abertos podem fechar sem pedir para salvar. Dá para cancelar aqui antes do fim. O controle volta quando o Windows abrir de novo.`,
   };
 
+  protected readonly scheduleText = $localize`:@@pc.power.schedule-text:O aviso aparece na tela do PC no fim da espera, e dá para cancelar nele ou aqui. Se o PC acordar mais de 10 minutos depois da hora, ele não desliga.`;
+  protected readonly scheduleConfirm = $localize`:@@pc.power.schedule-confirm:Agendar`;
+
+  private pcName(): string | undefined {
+    return this.availability.status()?.name ?? this.choice.current()?.name;
+  }
+
+  protected scheduleTitle(due: Date): string {
+    const pc = this.pcName();
+    const time = clockTime(due);
+    return pc
+      ? $localize`:@@pc.power.schedule-title-named:Desligar ${pc}:pc: às ${time}:time:?`
+      : $localize`:@@pc.power.schedule-title:Desligar o PC às ${time}:time:?`;
+  }
+
   protected sheetTitle(action: Confirmed): string {
-    const pc = this.availability.status()?.name ?? this.choice.current()?.name;
+    const pc = this.pcName();
     return pc ? this.sheets[action].named(pc) : this.sheets[action].title;
   }
 
@@ -501,10 +583,13 @@ export class PowerPage {
       this.availability.inUse();
       untracked(() => {
         this.asked.set(null);
+        this.askedSchedule.set(null);
+        this.chosen.set(null);
         this.message.set(null);
         this.sheetError.set(null);
       });
     });
+    this.followSchedule();
     // A contagem não terminou no pedido (o Windows recusou, ou o agente reiniciou no meio dela): não há mais o que cancelar, e a
     // tela diz o que houve em vez de seguir oferecendo o botão.
     effect(() => {
@@ -519,6 +604,33 @@ export class PowerPage {
         return;
       }
       untracked(() => this.countdownEnded(running, outcome));
+    });
+  }
+
+  /** A linha do agendamento segue o que a API conta, enquanto está à vista; o desfecho dele explica por que o PC não desligou. */
+  private followSchedule(): void {
+    effect(() => {
+      this.schedules.scope();
+      if (this.schedulable()) untracked(() => void this.schedules.refresh());
+    });
+    const poll = window.setInterval(() => {
+      this.now.set(Date.now());
+      if (document.visibilityState !== 'hidden' && (this.schedulable() || this.waiting())) {
+        void this.schedules.refresh();
+      }
+    }, SCHEDULE_POLL_MS);
+    inject(DestroyRef).onDestroy(() => window.clearInterval(poll));
+    effect(() => {
+      const outcome = this.store.powerOutcome();
+      if (outcome === null || outcome.countdownId !== this.schedules.lastSeen()) return;
+      untracked(() => {
+        this.schedules.ended(outcome.countdownId);
+        this.message.set(
+          outcome.outcome === 'lost'
+            ? $localize`:@@pc.power.schedule-lost:O PC passou da hora suspenso ou com o agente parado. Ele não vai desligar.`
+            : this.outcomeText(outcome),
+        );
+      });
     });
   }
 
@@ -571,10 +683,71 @@ export class PowerPage {
       if (!started) return;
       this.sheet()?.close();
       this.showCancel(account, pc, action, countdownId);
+      // No PC, desligar ou reiniciar já tomou o lugar do agendamento que esperava.
+      const replaced = this.schedules.active();
+      if (replaced && pc === this.availability.inUse()) this.schedules.ended(replaced.countdownId);
       return;
     }
     if (!(await this.run(action, true))) return;
     this.sheet()?.close();
+  }
+
+  protected askSchedule(due: Date): void {
+    tick();
+    this.message.set(null);
+    this.sheetError.set(null);
+    if (due.getTime() <= Date.now()) {
+      this.chosen.set(null);
+      this.message.set($localize`:@@pc.power.schedule-passed:Essa hora já passou. Escolha outra.`);
+      return;
+    }
+    this.askedSchedule.set({ due, pc: this.availability.inUse() });
+  }
+
+  protected async confirmSchedule(due: Date): Promise<void> {
+    if (this.busy() || this.pendingSchedule() !== due) return;
+    const scope = this.schedules.scope();
+    const before = this.schedules.active()?.countdownId;
+    const seconds = Math.round((due.getTime() - Date.now()) / 1000);
+    const delay = Math.min(MAX_POWER_DELAY_SECONDS, Math.max(MIN_POWER_DELAY_SECONDS, seconds));
+    const accepted = await this.sendSchedule(async () => {
+      const { failure, schedule } = await this.store.schedulePowerOff(delay);
+      if (schedule) this.schedules.accepted(schedule, scope);
+      return failure;
+    });
+    // Sem resposta, o PC pode ter aceitado: vale o que ele contou à API.
+    const active = this.schedules.active();
+    if (
+      scope !== this.schedules.scope() ||
+      (!accepted && (!active || active.countdownId === before))
+    )
+      return;
+    this.chosen.set(null);
+    this.sheetError.set(null);
+    this.sheet()?.close();
+  }
+
+  protected async cancelSchedule(): Promise<void> {
+    const active = this.schedules.active();
+    if (active === null || this.busy()) return;
+    tick();
+    await this.sendSchedule(async () => {
+      const failure = await this.store.power('CANCEL_SHUTDOWN', false, active.countdownId);
+      if (failure === null || failure.kind === 'countdown-gone') {
+        this.schedules.ended(active.countdownId);
+      }
+      return failure;
+    });
+  }
+
+  /** Um pedido sobre o agendamento: a falha diz também o que houve com ele, e a tela relê o que o PC conta. */
+  private sendSchedule(call: () => Promise<PcFailure | null>): Promise<boolean> {
+    return this.send(async () => {
+      const failure = await call();
+      if (failure === null) return null;
+      await this.schedules.refresh();
+      return { ...failure, message: scheduleFailure(failure) };
+    });
   }
 
   protected async cancelCountdown(): Promise<void> {
@@ -606,7 +779,7 @@ export class PowerPage {
     this.busy.set(false);
     if (failure) {
       // A falha aparece onde a pessoa está olhando: dentro da folha, se ela estiver aberta.
-      if (this.pending()) this.sheetError.set(failure.message);
+      if (this.pending() || this.pendingSchedule()) this.sheetError.set(failure.message);
       else this.message.set(failure.message);
       return false;
     }
@@ -628,4 +801,11 @@ export class PowerPage {
       expiresAt: Date.now() + CANCEL_WINDOW_MS,
     });
   }
+}
+
+function scheduleFailure({ kind, message }: PcFailure): string {
+  if (kind === 'cancelled' || kind === 'countdown-gone') return message;
+  return UNCERTAIN.has(kind)
+    ? $localize`:@@pc.power.schedule-uncertain:${message}:reason: Não deu para confirmar o agendamento: vale o que aparecer aqui.`
+    : $localize`:@@pc.power.schedule-unchanged:${message}:reason: Nada mudou no agendamento.`;
 }

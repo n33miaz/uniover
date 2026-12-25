@@ -14,6 +14,11 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// contagem certa (um desfecho atrasado de outra contagem nunca leva a pessoa errada). Em memória e da instância: com a API reiniciada,
 /// a falha ainda é gravada, só sem a pessoa. Saber se um desfecho já foi gravado NÃO é daqui: é do banco
 /// (<see cref="Domain.PcPowerOutcomeReceipt"/>), que sobrevive ao reinício e vale para qualquer instância.
+/// <para>
+/// O desligamento agendado é a mesma contagem com a hora marcada (<see cref="PcPowerCountdown.Due"/>), e a lembrança dela dura até essa hora
+/// mais <see cref="Lifetime"/>. O que espera agora em cada PC (<see cref="ScheduleOf"/>) é o que o agente diz: ele o avisa a cada conexão e a
+/// cada mudança, então todo celular vê o mesmo, também depois de a API reiniciar.
+/// </para>
 /// </summary>
 internal sealed class PcPowerCountdowns(TimeProvider time)
 {
@@ -23,6 +28,7 @@ internal sealed class PcPowerCountdowns(TimeProvider time)
     private readonly object _gate = new();
     private readonly Dictionary<Guid, PcPowerCountdown> _countdowns = [];
     private readonly Dictionary<string, Guid> _latest = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PcPowerSchedule> _schedules = new(StringComparer.Ordinal);
 
     public void Scheduled(string agentSlug, Guid countdownId, PcPowerCountdown countdown)
     {
@@ -31,6 +37,50 @@ internal sealed class PcPowerCountdowns(TimeProvider time)
             Prune();
             _countdowns[countdownId] = countdown with { Slug = agentSlug, At = time.GetUtcNow() };
             _latest[agentSlug] = countdownId;
+            if (countdown.Due is not { } due)
+            {
+                // Desligar ou reiniciar já tomou o lugar do agendamento que esperava.
+                _schedules.Remove(agentSlug);
+            }
+            else if (_schedules.GetValueOrDefault(agentSlug)?.CountdownId != countdownId)
+            {
+                // A hora que o agente já avisou para esta contagem é a dele, e fica.
+                _schedules[agentSlug] = new PcPowerSchedule(countdownId, due);
+            }
+        }
+    }
+
+    /// <summary>O agente disse que o desligamento <paramref name="countdownId"/> espera nele a hora <paramref name="at"/>.</summary>
+    public void Waiting(string agentSlug, Guid countdownId, DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            _latest[agentSlug] = countdownId;
+            _schedules[agentSlug] = new PcPowerSchedule(countdownId, at);
+        }
+    }
+
+    /// <summary>
+    /// O agendamento <paramref name="countdownId"/> não espera mais naquele agente (cancelado, trocado ou chegou a hora). Quem o pediu segue
+    /// lembrado: a recusa do Windows ainda pode vir.
+    /// </summary>
+    public void NotWaiting(string agentSlug, Guid countdownId)
+    {
+        lock (_gate)
+        {
+            if (_schedules.GetValueOrDefault(agentSlug)?.CountdownId == countdownId)
+            {
+                _schedules.Remove(agentSlug);
+            }
+        }
+    }
+
+    /// <summary>O desligamento agendado que espera naquele agente; nulo sem nenhum, ou com a hora já passada.</summary>
+    public PcPowerSchedule? ScheduleOf(string agentSlug)
+    {
+        lock (_gate)
+        {
+            return _schedules.GetValueOrDefault(agentSlug) is { } schedule && time.GetUtcNow() < schedule.At ? schedule : null;
         }
     }
 
@@ -48,6 +98,11 @@ internal sealed class PcPowerCountdowns(TimeProvider time)
             {
                 _countdowns.Remove(known);
             }
+
+            if (countdownId is null || _schedules.GetValueOrDefault(agentSlug)?.CountdownId == countdownId)
+            {
+                _schedules.Remove(agentSlug);
+            }
         }
     }
 
@@ -63,7 +118,7 @@ internal sealed class PcPowerCountdowns(TimeProvider time)
                 && latest == countdownId
                 && _countdowns.TryGetValue(countdownId, out var countdown)
                 && string.Equals(countdown.Slug, agentSlug, StringComparison.Ordinal)
-                && time.GetUtcNow() - countdown.At <= Lifetime;
+                && Remembered(countdown);
         }
     }
 
@@ -83,7 +138,7 @@ internal sealed class PcPowerCountdowns(TimeProvider time)
         {
             return _countdowns.TryGetValue(countdownId, out var countdown)
                 && string.Equals(countdown.Slug, agentSlug, StringComparison.Ordinal)
-                && time.GetUtcNow() - countdown.At <= Lifetime
+                && Remembered(countdown)
                     ? countdown
                     : null;
         }
@@ -100,14 +155,16 @@ internal sealed class PcPowerCountdowns(TimeProvider time)
             }
 
             _countdowns.Remove(countdownId);
-            return time.GetUtcNow() - countdown.At <= Lifetime ? countdown : null;
+            return Remembered(countdown) ? countdown : null;
         }
     }
 
+    /// <summary>A margem conta da hora marcada, num agendamento, ou de quando a contagem começou.</summary>
+    private bool Remembered(PcPowerCountdown countdown) => time.GetUtcNow() - (countdown.Due ?? countdown.At) <= Lifetime;
+
     private void Prune()
     {
-        var now = time.GetUtcNow();
-        foreach (var id in _countdowns.Where(c => now - c.Value.At > Lifetime).Select(c => c.Key).ToList())
+        foreach (var id in _countdowns.Where(c => !Remembered(c.Value)).Select(c => c.Key).ToList())
         {
             _countdowns.Remove(id);
         }
@@ -158,9 +215,15 @@ internal sealed class PcPowerNotices(TimeProvider time)
 /// </summary>
 internal sealed record PcPowerNotice(Guid CountdownId, string Action, string Outcome, DateTimeOffset At);
 
-/// <summary>Uma contagem aceita pelo agente: o agente (Guid), quem pediu, de onde, e a ação (<c>SHUTDOWN</c> ou <c>RESTART</c>).</summary>
+/// <summary>O desligamento agendado que espera no PC: <c>CountdownId</c>, a contagem (é por ele que se cancela), e <c>At</c>, a hora marcada.</summary>
+internal sealed record PcPowerSchedule(Guid CountdownId, DateTimeOffset At);
+
+/// <summary>
+/// Uma contagem aceita pelo agente: o agente (Guid), quem pediu, de onde, a ação (<c>SHUTDOWN</c> ou <c>RESTART</c>) e, num desligamento
+/// agendado, a hora marcada.
+/// </summary>
 internal sealed record PcPowerCountdown(
-    Guid AgentId, Guid UserId, ClientInfo Client, string Action, string Slug = "", DateTimeOffset At = default);
+    Guid AgentId, Guid UserId, ClientInfo Client, string Action, string Slug = "", DateTimeOffset At = default, DateTimeOffset? Due = null);
 
 /// <summary>
 /// O desfecho que o agente avisou (<c>pc.power.outcome.v1</c>): a contagem não terminou no pedido. Recusada ou perdida vira a linha de
@@ -183,6 +246,12 @@ internal sealed record PcPowerCountdown(
 internal sealed class PcPowerOutcomeRecorder(
     PcPowerCountdowns countdowns, PairingAuditWriter audit, DevicesDbContext db, TimeProvider time, PcPowerNotices? notices = null)
 {
+    private const string Scheduled = "scheduled";
+    private const string Unscheduled = "unscheduled";
+
+    /// <summary>O agendamento que espera no PC, ou que deixou de esperar: vai na mesma mensagem dos desfechos, sem ser um.</summary>
+    public static bool IsScheduleState(string outcome) => outcome is Scheduled or Unscheduled;
+
     /// <summary>
     /// Grava o desfecho, se ainda não foi gravado. Ao voltar, ele está resolvido (gravado agora, já gravado antes, ou sem como gravar,
     /// como um agente que não existe mais) e o agente pode esquecê-lo. Falha do banco sobe, sem nada gravado.
@@ -190,6 +259,19 @@ internal sealed class PcPowerOutcomeRecorder(
     public async Task RecordAsync(string agentSlug, PcPowerNotice outcome, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(outcome);
+        // O agendamento de agora não é desfecho: fica só na memória, sem auditoria, recibo nem aviso.
+        if (outcome.Outcome == Scheduled)
+        {
+            countdowns.Waiting(agentSlug, outcome.CountdownId, outcome.At);
+            return;
+        }
+
+        countdowns.NotWaiting(agentSlug, outcome.CountdownId);
+        if (outcome.Outcome == Unscheduled)
+        {
+            return;
+        }
+
         var cancelled = string.Equals(outcome.Outcome, "cancelled", StringComparison.Ordinal);
         var auditEvent = (outcome.Action, cancelled) switch
         {

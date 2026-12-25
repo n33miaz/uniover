@@ -3,7 +3,7 @@
 export type PcPowerV1BodyAction = 'LOCK' | 'SLEEP' | 'SHUTDOWN' | 'CANCEL_SHUTDOWN';
 
 /**
- * API para agente: energia do PC. `LOCK` bloqueia a sessão; `SLEEP` suspende; `SHUTDOWN` agenda o desligamento com uma contagem cancelável no agente, que ao fim pede ao Windows sem forçar o fechamento dos programas, e `CANCEL_SHUTDOWN` cancela essa contagem. `countdownId` (opcional, só com `CANCEL_SHUTDOWN`) é o identificador da contagem que o app mostra (o `id` do comando que a agendou): o agente só cancela se a contagem em andamento for essa; com outra (ou nenhuma, ou a mesma já cancelada) não faz nada e responde recusado com o código `power_countdown_gone`. Sem o campo, cancela a que estiver em andamento. A API só o manda ao agente que declarou a capacidade `pc.power.cancel.v1` (depois de a API listá-la em `features`); a um anterior o cancelamento vai sem ele, e só quando a contagem pedida é a que a API sabe estar correndo naquele agente (outra é recusada sem enviar nada). Quem confirma com a pessoa é o app e a API; fora essa contagem, o agente não repete nem adia nada.
+ * API para agente: energia do PC. `LOCK` bloqueia a sessão; `SLEEP` suspende; `SHUTDOWN` agenda o desligamento com uma contagem cancelável no agente, que ao fim pede ao Windows sem forçar o fechamento dos programas, e `CANCEL_SHUTDOWN` cancela essa contagem. `countdownId` (opcional, só com `CANCEL_SHUTDOWN`) é o identificador da contagem que o app mostra (o `id` do comando que a agendou): o agente só cancela se a contagem em andamento for essa; com outra (ou nenhuma, ou a mesma já cancelada) não faz nada e responde recusado com o código `power_countdown_gone`. Sem o campo, cancela a que estiver em andamento. A API só o manda ao agente que declarou a capacidade `pc.power.cancel.v1` (depois de a API listá-la em `features`); a um anterior o cancelamento vai sem ele, e só quando a contagem pedida é a que a API sabe estar correndo naquele agente (outra é recusada sem enviar nada). `delaySeconds` (opcional, só com `SHUTDOWN`) agenda o desligamento para daqui a tantos segundos, de 60 a 86400: é a mesma contagem, com o mesmo identificador, presa à hora do relógio do PC. O aviso na tela abre só na última parte; um PC que passou da hora dormindo e acorda mais de 10 minutos atrasado não desliga (desfecho `lost`). Desligar já, reiniciar ou agendar de novo troca o agendamento que espera. A API só manda o campo ao agente que declarou a capacidade `pc.power.schedule.v1`. Quem confirma com a pessoa é o app e a API; fora essa contagem, o agente não repete nem adia nada.
  */
 export interface PcPowerV1Message {
   v: 1;
@@ -30,4 +30,5 @@ export interface PcPowerV1Message {
 export interface PcPowerV1Body {
   action: PcPowerV1BodyAction;
   countdownId?: string;
+  delaySeconds?: number;
 }

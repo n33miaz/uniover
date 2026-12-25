@@ -26,8 +26,14 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
     /// em andamento. A API só o manda ao agente que declarou a capacidade `pc.power.cancel.v1`
     /// (depois de a API listá-la em `features`); a um anterior o cancelamento vai sem ele, e só
     /// quando a contagem pedida é a que a API sabe estar correndo naquele agente (outra é
-    /// recusada sem enviar nada). Quem confirma com a pessoa é o app e a API; fora essa
-    /// contagem, o agente não repete nem adia nada.
+    /// recusada sem enviar nada). `delaySeconds` (opcional, só com `SHUTDOWN`) agenda o
+    /// desligamento para daqui a tantos segundos, de 60 a 86400: é a mesma contagem, com o mesmo
+    /// identificador, presa à hora do relógio do PC. O aviso na tela abre só na última parte; um
+    /// PC que passou da hora dormindo e acorda mais de 10 minutos atrasado não desliga (desfecho
+    /// `lost`). Desligar já, reiniciar ou agendar de novo troca o agendamento que espera. A API
+    /// só manda o campo ao agente que declarou a capacidade `pc.power.schedule.v1`. Quem
+    /// confirma com a pessoa é o app e a API; fora essa contagem, o agente não repete nem adia
+    /// nada.
     /// </summary>
     public partial class PcPowerV1Message
     {
@@ -95,6 +101,10 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("countdownId")]
         public Guid? CountdownId { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("delaySeconds")]
+        public long? DelaySeconds { get; set; }
     }
 
     public enum PcPowerV1BodyAction { CancelShutdown, Lock, Shutdown, Sleep };

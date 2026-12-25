@@ -117,6 +117,11 @@ class PcAudio(Protocol):
         ...
 
 
+# Os limites do desligamento agendado, em segundos (os do contrato): um minuto e um dia.
+MIN_SCHEDULE_SECONDS = 60
+MAX_SCHEDULE_SECONDS = 24 * 60 * 60
+
+
 class PcPower(Protocol):
     """Energia do PC."""
 
@@ -130,6 +135,14 @@ class PcPower(Protocol):
         """Agenda o desligamento com uma contagem cancelável no agente; ao fim, pede ao Windows sem
         forçar o fechamento dos programas. `countdown_id` é o identificador opaco da contagem (o id
         do comando que a pediu): volta à API no desfecho, para ela saber de qual se trata."""
+        ...
+
+    def schedule_shutdown(
+        self, wait_seconds: int, notice_seconds: int, countdown_id: str = ""
+    ) -> None:
+        """Agenda o desligamento para a hora de daqui a `wait_seconds`, com a mesma contagem de
+        `shutdown`: o aviso na tela só abre nos últimos `notice_seconds`. Troca o agendamento que
+        estiver esperando (assim como `shutdown` e `restart`); a contagem que já corre, não."""
         ...
 
     def cancel_shutdown(self, countdown_id: str | None = None) -> bool:
@@ -184,8 +197,14 @@ class PowerCountdownMarker(Protocol):
     """A marca da contagem em andamento, que sobrevive a um reinício do agente (a contagem em si
     vive só na memória). Nunca levanta erro."""
 
-    def save(self, action: str, countdown_id: str) -> None:
-        """Marca que a contagem `countdown_id` de `action` (`SHUTDOWN` ou `RESTART`) corre."""
+    def save(self, action: str, countdown_id: str, due: float | None = None) -> None:
+        """Marca que a contagem `countdown_id` de `action` (`SHUTDOWN` ou `RESTART`) corre. `due` é
+        a hora marcada (segundos desde a época) de um desligamento agendado."""
+        ...
+
+    def take_schedule(self) -> tuple[str, float] | None:
+        """O id e a hora do desligamento agendado que o agente anterior deixou, se ela ainda está
+        por vir. A marca fica: quem o retoma a grava de novo."""
         ...
 
     def clear(self) -> None:
