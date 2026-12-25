@@ -11,6 +11,7 @@ from typing import Any, ClassVar
 
 import pytest
 from zeroconf import ServiceStateChange
+from zeroconf import asyncio as zeroconf_asyncio
 
 from uniover_agent.adapters import arp as arp_module
 from uniover_agent.adapters import local_networks, tv_discovery
@@ -474,9 +475,9 @@ class FakeInfo:
 def fake_zeroconf(monkeypatch: pytest.MonkeyPatch) -> None:
     FakeAsyncZeroconf.instances.clear()
     FakeBrowser.cancelled = False
-    monkeypatch.setattr(tv_discovery, "AsyncZeroconf", FakeAsyncZeroconf)
-    monkeypatch.setattr(tv_discovery, "AsyncServiceBrowser", FakeBrowser)
-    monkeypatch.setattr(tv_discovery, "AsyncServiceInfo", FakeInfo)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncZeroconf", FakeAsyncZeroconf)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncServiceBrowser", FakeBrowser)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncServiceInfo", FakeInfo)
 
 
 async def test_mdns_lists_the_announced_android_tvs_by_address(fake_zeroconf: None) -> None:
@@ -496,7 +497,7 @@ async def test_mdns_that_cannot_start_is_just_an_empty_list(
     def broken(**kwargs: Any) -> None:
         raise OSError("sem multicast")
 
-    monkeypatch.setattr(tv_discovery, "AsyncZeroconf", broken)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncZeroconf", broken)
     assert await discover_android_tvs(0.01) == []
 
 
@@ -507,7 +508,7 @@ async def test_mdns_failing_halfway_still_closes_what_it_opened(
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise RuntimeError("falha do zeroconf")
 
-    monkeypatch.setattr(tv_discovery, "AsyncServiceBrowser", Exploding)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncServiceBrowser", Exploding)
     assert await discover_android_tvs(0.01) == []
     assert all(zc.closed for zc in FakeAsyncZeroconf.instances)
 
@@ -648,7 +649,7 @@ async def test_announcements_waiting_for_inspection_are_capped(
         def parsed_addresses(self, version: Any) -> list[str]:
             return [f"10.1.2.{names.index(self.name) + 1}"]
 
-    monkeypatch.setattr(tv_discovery, "AsyncServiceInfo", Info)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncServiceInfo", Info)
     monkeypatch.setitem(globals(), "ANNOUNCED", {name: ["10.1.2.1"] for name in names})
 
     found = await discover_android_tvs(0.05)
@@ -743,9 +744,9 @@ def closing_doubles(monkeypatch: pytest.MonkeyPatch, journal: Journal) -> None:
 
     ANNOUNCED["Trava._androidtvremote2._tcp.local."] = ["10.1.2.77"]
     ANNOUNCED["Tarde._androidtvremote2._tcp.local."] = ["10.1.2.78"]
-    monkeypatch.setattr(tv_discovery, "AsyncZeroconf", Zeroconf)
-    monkeypatch.setattr(tv_discovery, "AsyncServiceBrowser", Browser)
-    monkeypatch.setattr(tv_discovery, "AsyncServiceInfo", Info)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncZeroconf", Zeroconf)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncServiceBrowser", Browser)
+    monkeypatch.setattr(zeroconf_asyncio, "AsyncServiceInfo", Info)
 
 
 @pytest.fixture

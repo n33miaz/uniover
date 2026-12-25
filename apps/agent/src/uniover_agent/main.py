@@ -57,6 +57,9 @@ LAZY_MODULES: Final = (
     "uniover_agent.composition.secure_desktop",
     "uniover_agent.composition.tv",
 )
+# As bibliotecas que o `run` só carrega no uso (foto da TV Livre, QR do pareamento, procura por
+# mDNS): o auto-diagnóstico também as importa, pelo mesmo motivo.
+LAZY_LIBRARIES: Final = ("PIL.Image", "segno", "zeroconf.asyncio")
 _KEYRING_STORE: Final = "uniover_agent.adapters.secret_store_keyring"
 # Nível de registro da bandeja quando a configuração foi recusada: o mesmo padrão de `log_level`,
 # porque o arquivo que daria o nível é justamente o que não passou na validação.

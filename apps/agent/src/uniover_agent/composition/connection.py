@@ -164,6 +164,7 @@ from uniover_agent.core.diagnostics import (
     DiagnosticsShipper,
 )
 from uniover_agent.core.disk_alarm import DiskAlarm
+from uniover_agent.core.envelope_gate import warm_up_models
 from uniover_agent.core.loop_progress import LoopProgress
 from uniover_agent.core.net_wake import (
     NET_WAKE_CAPABILITY,
@@ -1502,8 +1503,10 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     if settings.self_care or tv is not None or pc is not None:
         # O pareamento pelo app e o estado "não pareada" também dependem do que a API aceita.
         jobs = [*jobs, features.run]
+    # Já com a conexão a caminho: a primeira tecla encontra o modelo dela carregado.
+    models_warmup = asyncio.create_task(asyncio.to_thread(warm_up_models))
     # Cada tarefa de fundo é supervisionada: erro vira registro e ocorrência, e ela recomeça.
-    background: list[asyncio.Task[None]] = []
+    background: list[asyncio.Task[None]] = [models_warmup]
 
     def start_background() -> None:
         background.extend(

@@ -4,43 +4,22 @@ As conferências de módulos rodam num interpretador novo (o `conftest` já impo
 """
 
 import ast
-import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from tests.support_light_start import NOT_IN_TRAY, loaded_modules
 from uniover_agent import main as main_module
 from uniover_agent import selfcheck
 from uniover_agent.config import ConfigError
 
-# O que só a conexão, a TV, o cofre e a atualização usam.
-HEAVY = (
-    "httpx",
-    "cryptography",
-    "keyring",
-    "zeroconf",
-    "samsungtvws",
-    "androidtvremote2",
-    "websockets",
-    "aiortc",
-    "requests",
-    "uniover_agent.adapters.self_update",
-    "uniover_agent.care_setup",
-    "uniover_agent.composition.connection",
-    "uniover_agent.composition.maintenance",
-    "uniover_agent.composition.pairing",
-    "uniover_agent.composition.pc",
-    "uniover_agent.composition.tv",
-)
-
-# Tudo que a bandeja monta antes de abrir o ícone, menos o pystray (que precisa de tela).
+# Tudo que a bandeja monta antes de abrir o ícone.
 _IMPORTS = """
 import json, sys
 from uniover_agent.main import main
-from uniover_agent.adapters import tray_host, tray_status, tray_controller, tray_registry
+from uniover_agent.adapters import tray, tray_host, tray_status, tray_controller, tray_registry
 from uniover_agent.adapters.diagnostics_file import open_diagnostics
 from uniover_agent.adapters.system_clock import SystemClock
 from uniover_agent.composition import system
@@ -78,41 +57,16 @@ sys.exit(main(["tray"]))
 """
 
 
-def _modules(script: str, tmp_path: Path) -> set[str]:
-    home = tmp_path / "home"
-    env = {
-        **os.environ,
-        "LOCALAPPDATA": str(tmp_path / "localappdata"),
-        "UNIOVER_HOME": str(home),
-        "UNIOVER_CONFIG_FILE": str(tmp_path / "agent.toml"),
-        "UNIOVER_UPDATE_DRILL": "1",
-    }
-    env.pop("UNIOVER_TRAY_NATIVE", None)
-    done = subprocess.run(  # noqa: S603 - o próprio interpretador dos testes
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=env,
-        cwd=tmp_path,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr[-2000:]
-    loaded: list[str] = json.loads(done.stdout.strip().splitlines()[-1])
-    return set(loaded)
-
-
 def test_the_tray_modules_do_not_load_the_agent(tmp_path: Path) -> None:
-    loaded = _modules(_IMPORTS, tmp_path)
-    assert [name for name in HEAVY if name in loaded] == []
+    loaded = loaded_modules(_IMPORTS, tmp_path)
+    assert [name for name in NOT_IN_TRAY if name in loaded] == []
 
 
 @pytest.mark.skipif(os.name != "nt", reason="o host visual da bandeja é do Windows")
 def test_the_tray_command_does_not_load_the_agent(tmp_path: Path) -> None:
-    loaded = _modules(_TRAY, tmp_path)
+    loaded = loaded_modules(_TRAY, tmp_path)
     assert "uniover_agent.adapters.tray" in loaded
-    assert [name for name in HEAVY if name in loaded] == []
+    assert [name for name in NOT_IN_TRAY if name in loaded] == []
 
 
 def _lazy_imports_in_main() -> set[str]:

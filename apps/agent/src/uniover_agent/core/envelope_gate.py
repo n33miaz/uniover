@@ -1,11 +1,14 @@
 """Portão de entrada e de saída: nada é executado nem enviado sem passar pelo esquema."""
 
+import importlib
 import json
+import logging
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cache
 from importlib import resources
-from typing import Any
+from typing import Any, Final
 
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import ValidationError as SchemaError
@@ -13,14 +16,50 @@ from pydantic import BaseModel
 from pydantic import ValidationError as ModelError
 from referencing import Registry, Resource
 
-from uniover_agent.contracts.registry import MESSAGE_MODELS
 from uniover_agent.core.domain import Command
 
+_log = logging.getLogger(__name__)
+
 _ENVELOPE_FILE = "envelope.schema.json"
+_SCHEMA_SUFFIX = ".schema.json"
 _MAX_REPORTED_PATHS = 5
 _UUID_TEXT_LENGTH = 36
 # Os campos do corpo que identificam sessões do canal direto (um id ou uma lista deles).
 _SESSION_FIELDS = ("sessionId", "parentSessionId", "sessionIds")
+# O que chega primeiro de quem abre o controle. Os modelos destes tipos entram em segundo plano
+# logo depois da partida (`warm_up_models`): a primeira tecla não espera a carga. Os demais entram
+# no primeiro uso (poucos milissegundos cada).
+FIRST_USE_TYPES: Final = (
+    "tv.key.v1",
+    "tv.key.v2",
+    "tv.key.v3",
+    "tv.text.v1",
+    "tv.wake.v1",
+    "tv.presence.v1",
+    "tv.app.launch.v1",
+    "pc.key.v1",
+    "pc.key.v2",
+    "pc.pointer.v1",
+    "pc.pointer.abs.v1",
+    "pc.pointer.zoom.v1",
+    "pc.click.v1",
+    "pc.click.v2",
+    "pc.tap.v1",
+    "pc.text.v1",
+    "pc.text.v2",
+    "pc.text.v3",
+    "pc.media.v1",
+    "pc.media.query.v1",
+    "pc.volume.v1",
+    "pc.rtc.offer.v1",
+    "pc.rtc.candidate.v1",
+    "pc.rtc.reconcile.v1",
+    "pc.rtc.extend.v1",
+    "pc.rtc.close.v1",
+    "api.keepalive.v1",
+    "api.restart.v1",
+    "agent.handover.accepted.v1",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,9 +101,34 @@ def _load_schemas() -> dict[str, Mapping[str, Any]]:
         _ENVELOPE_FILE: json.loads((root / _ENVELOPE_FILE).read_text(encoding="utf-8"))
     }
     for entry in (root / "messages").iterdir():
-        if entry.name.endswith(".schema.json"):
+        if entry.name.endswith(_SCHEMA_SUFFIX):
             schemas[entry.name] = json.loads(entry.read_text(encoding="utf-8"))
     return schemas
+
+
+@cache
+def message_model(message_type: str) -> type[BaseModel]:
+    """O modelo tipado de `message_type`, carregado só quando pedido.
+
+    Vale o mesmo que `contracts.registry.MESSAGE_MODELS[message_type]`, sem carregar os modelos de
+    todos os tipos: `pc.key.v2` é `PcKeyV2Message`, em `contracts/pc_key_v2.py`."""
+    parts = message_type.split(".")
+    module = importlib.import_module(f"uniover_agent.contracts.{'_'.join(parts)}")
+    model: type[BaseModel] = getattr(module, "".join(map(str.capitalize, parts)) + "Message")
+    return model
+
+
+def warm_up_models() -> None:
+    """Carrega os modelos de `FIRST_USE_TYPES` (roda numa thread, fora dos laços)."""
+    for message_type in FIRST_USE_TYPES:
+        try:
+            message_model(message_type)
+        except Exception:
+            _log.warning(
+                "não consegui carregar em segundo plano o modelo de %s; tento de novo no uso",
+                message_type,
+                exc_info=True,
+            )
 
 
 def _paths(error: SchemaError) -> list[str]:
@@ -131,13 +195,13 @@ class EnvelopeGate:
         self._envelope = Draft202012Validator(
             schemas[_ENVELOPE_FILE], registry=registry, format_checker=checker
         )
-        self._by_type: dict[str, Draft202012Validator] = {}
-        for message_type in MESSAGE_MODELS:
-            schema = schemas.get(f"{message_type}.schema.json")
-            if schema is not None:
-                self._by_type[message_type] = Draft202012Validator(
-                    schema, registry=registry, format_checker=checker
-                )
+        self._by_type = {
+            name.removesuffix(_SCHEMA_SUFFIX): Draft202012Validator(
+                schema, registry=registry, format_checker=checker
+            )
+            for name, schema in schemas.items()
+            if name != _ENVELOPE_FILE
+        }
 
     def check_inbound(self, raw: str | bytes) -> GateResult:
         """Valida uma mensagem crua vinda da API; só `Accepted` pode chegar ao `HandleCommand`."""
@@ -173,7 +237,7 @@ class EnvelopeGate:
         if errors:
             raise _Refusal("fora_do_contrato", _describe(errors))
         try:
-            model = MESSAGE_MODELS[message_type].model_validate(data)
+            model = message_model(message_type).model_validate(data)
         except ModelError as exc:
             paths = "; ".join(".".join(str(p) for p in e["loc"]) for e in exc.errors())
             raise _Refusal("fora_do_contrato", paths[:200]) from None

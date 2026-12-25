@@ -14,6 +14,7 @@ Nada aqui envia tecla nem pede pareamento. Os endereços e os identificadores nu
 
 import asyncio
 import contextlib
+import importlib
 import ipaddress
 import json
 import logging
@@ -22,11 +23,9 @@ import socket
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
-from zeroconf import IPVersion, ServiceStateChange, Zeroconf
-from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
 
 from uniover_agent.adapters import local_networks
 from uniover_agent.adapters.arp import arp_mac
@@ -34,6 +33,10 @@ from uniover_agent.adapters.local_networks import MAX_SWEEP_NETWORKS, LocalInter
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
 from uniover_agent.adapters.tv_roku import ROKU_PORT, fetch_roku_info, roku_identity
 from uniover_agent.core.tv.locator import TvIdentity, normalize_mac
+
+if TYPE_CHECKING:
+    from zeroconf import ServiceStateChange, Zeroconf
+    from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 
 _log = logging.getLogger(__name__)
 
@@ -113,17 +116,20 @@ async def discover_android_tvs(
     browser: AsyncServiceBrowser | None = None
     closing = False
     try:
-        async_zeroconf = AsyncZeroconf(ip_version=IPVersion.V4Only)
+        # Só a procura usa a biblioteca: entra aqui, numa thread, sem prender o laço das teclas.
+        mdns = await asyncio.to_thread(importlib.import_module, "zeroconf.asyncio")
+        only_v4 = mdns.IPVersion.V4Only
+        async_zeroconf = mdns.AsyncZeroconf(ip_version=only_v4)
 
         async def inspect(name: str) -> None:
-            info = AsyncServiceInfo(MDNS_SERVICE_TYPE, name)
+            info = mdns.AsyncServiceInfo(MDNS_SERVICE_TYPE, name)
             try:
                 if not await info.async_request(
                     async_zeroconf.zeroconf, int(listen_seconds * 1000)
                 ):
                     return
                 label = name.removesuffix(MDNS_SERVICE_TYPE).rstrip(".") or None
-                for address in info.parsed_addresses(IPVersion.V4Only):
+                for address in info.parsed_addresses(only_v4):
                     found[address] = DiscoveredTv(address, "android", name=label)
             except Exception:
                 _log.debug("não consegui ler um anúncio mDNS da Android TV", exc_info=True)
@@ -135,7 +141,7 @@ async def discover_android_tvs(
             del zeroconf, service_type
             # Depois de a janela fechar, anúncio novo não abre leitura nova: a coleção já foi
             # congelada para o cancelamento.
-            if closing or state_change is not ServiceStateChange.Added:
+            if closing or state_change.name != "Added":
                 return
             if len(requests) >= max_waiting:
                 return
@@ -143,7 +149,7 @@ async def discover_android_tvs(
             requests.add(task)
             task.add_done_callback(requests.discard)
 
-        browser = AsyncServiceBrowser(
+        browser = mdns.AsyncServiceBrowser(
             async_zeroconf.zeroconf, MDNS_SERVICE_TYPE, handlers=[changed]
         )
         await asyncio.sleep(listen_seconds)

@@ -15,7 +15,6 @@ O adaptador usa métodos internos do pystray para carregar o ícone e verificar 
 ao adicioná-lo ou atualizá-lo.
 """
 
-import ctypes
 import logging
 import os
 import subprocess
@@ -29,7 +28,6 @@ from operator import attrgetter
 from pathlib import Path
 from typing import Any, Final, Literal
 
-import pystray  # type: ignore[import-untyped]
 from pydantic import ValidationError
 
 from uniover_agent.adapters.diagnostics_file import open_diagnostics
@@ -56,7 +54,6 @@ from uniover_agent.adapters.tray_registry import FilePromotionMarker, WindowsNot
 from uniover_agent.adapters.tray_status import read_tray_inputs
 from uniover_agent.adapters.tray_win32 import (
     SingleInstance,
-    load_icon_handle,
     make_dpi_aware,
     mutex_name,
     own_image_path,
@@ -67,68 +64,11 @@ from uniover_agent.config import Settings
 from uniover_agent.core.diagnostics import describe_exception
 from uniover_agent.core.tray_model import APP_NAME, MenuEntry, TrayView, menu_for
 from uniover_agent.ports.diagnostics import Severity
-from uniover_agent.ports.tray import ICON_ID
 
 _log = logging.getLogger(__name__)
 
 REFRESH_SECONDS: Final = 2.0
 DEFAULT_SITE: Final = "https://uniover.onrender.com"
-
-
-class _ShellNotifyError(OSError):
-    pass
-
-
-class SharpIcon(pystray.Icon):  # type: ignore[misc]
-    """`pystray.Icon` que carrega o `.ico` no tamanho exato e usa um `hID` fixo."""
-
-    ico_file: Path | None = None
-    icon_size: int = 16
-
-    def _assert_icon_handle(self) -> None:
-        if self._icon_handle:  # type: ignore[has-type]
-            return
-        if self.ico_file is not None:
-            handle = load_icon_handle(self.ico_file, self.icon_size)
-            if handle:
-                self._icon_handle = handle
-                return
-        super()._assert_icon_handle()
-
-    def _update_icon(self) -> None:
-        # O pystray chama este método antes de NIM_ADD. Nessa hora só há um ícone para carregar.
-        if self.visible:
-            super()._update_icon()
-        else:
-            self._assert_icon_handle()
-
-    def _message(self, code: int, flags: int, **kwargs: Any) -> None:
-        from pystray._util import win32  # type: ignore[import-untyped]  # noqa: PLC0415 - só no Windows
-
-        applied = win32.Shell_NotifyIcon(
-            code,
-            win32.NOTIFYICONDATAW(
-                cbSize=ctypes.sizeof(win32.NOTIFYICONDATAW),
-                hWnd=self._hwnd,
-                hID=ICON_ID,
-                uFlags=flags,
-                **kwargs,
-            ),
-        )
-        if not applied and code in (win32.NIM_ADD, win32.NIM_MODIFY):
-            raise _ShellNotifyError(f"O Windows recusou a atualização do ícone ({code}).")
-
-    def confirm_visible(self) -> None:
-        """Confirma o ícone atual com o Windows, mesmo quando o estado não mudou."""
-        from pystray._util import win32  # noqa: PLC0415 - só no Windows
-
-        self._assert_icon_handle()
-        self._message(
-            win32.NIM_MODIFY,
-            win32.NIF_ICON | win32.NIF_TIP,
-            hIcon=self._icon_handle,
-            szTip=self.title,
-        )
 
 
 def _open_url(url: str) -> None:
@@ -272,6 +212,11 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
             recorder("tray.host_failed", "warn", describe_exception(exc))
         holder.clear()
 
+    # O ícone de reserva: o pystray e o Pillow só entram quando o host visual não abre.
+    import pystray  # type: ignore[import-untyped]  # noqa: PLC0415
+
+    from uniover_agent.adapters.tray_icon import SharpIcon, ShellNotifyError  # noqa: PLC0415
+
     def item(entry: MenuEntry | None, shown: dict[str, str | None]) -> Any:
         if entry is None:
             return pystray.Menu.SEPARATOR
@@ -338,7 +283,7 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
                             acknowledge_viewing(view.screen_session)
                 except Exception as exc:
                     indicator.suspend()
-                    if isinstance(exc, _ShellNotifyError):
+                    if isinstance(exc, ShellNotifyError):
                         # Permite tentar NIM_ADD de novo se o Explorer perdeu o ícone.
                         icon.visible = False
                     _log.warning("a bandeja não conseguiu atualizar o ícone", exc_info=True)
@@ -363,7 +308,7 @@ def _show(  # noqa: PLR0915 - integra dois hosts de bandeja
             _log.warning("a promoção do ícone falhou", exc_info=True)
             recorder("tray.promote_failed", "error", describe_exception(exc))
 
-    def setup(_: pystray.Icon) -> None:
+    def setup(_: SharpIcon) -> None:
         threading.Thread(target=refresh_loop, daemon=True).start()
         threading.Thread(target=promote, daemon=True).start()
 
