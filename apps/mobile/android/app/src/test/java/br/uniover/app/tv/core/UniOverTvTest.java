@@ -455,6 +455,16 @@ public class UniOverTvTest {
     }
 
     @Test
+    public void theSearchGivesThePairedTvByItsIdAndNothingElseOfIt() throws Exception {
+        String tv = paired();
+        now.addAndGet(new TvLimits().searchGapMs);
+        FakeCall search = call(plugin::discover, "discover").done();
+        assertEquals(1, search.value.getJSONArray("tvs").length());
+        JSObject expected = new JSObject().put("id", tv).put("family", "android").put("name", "Sala");
+        assertEquals(expected.toString(), search.value.getJSONArray("tvs").getJSONObject(0).toString());
+    }
+
+    @Test
     public void noAnswerOrLogCarriesWhatIsPrivate() throws Exception {
         ShadowLog.clear();
         String tv = paired();

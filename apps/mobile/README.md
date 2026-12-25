@@ -110,6 +110,10 @@ site's; the page decides who carries each command (ADR 0047) and the plugin says
 
 - **Search.** Each family tries its port on the /24 around the phone; Android TV is also found by the
   `_androidtvremote2._tcp` service. Samsung and Roku are listed only after they say what they are.
+- **Already paired.** Beside the search and within its limit, each TV found is checked against the paired ones by
+  `TvFamily.proves`: the certificate of an Android TV or of a Samsung, whose device id must not be another one, and the serial
+  number of a Roku. It never makes the TV ask anything. The address and the name are no proof, and a TV that does not prove it
+  in time is listed as a new one.
 - **Android TV.** The phone has its own key and shows up on the TV as `UniOver Phone`. The code proves the certificate of
   the TV, and every session has to show that same one.
 - **Samsung.** The TV shows the same name, `UniOver Phone`. It gives a token, which goes only to the certificate seen at the
@@ -159,16 +163,17 @@ How it is allowed:
 
 ### Bridge
 
-The bridge is at version 2 (`version` in `info`). TVs are opaque ids, and the one of a search expires. Keys, link schemes and
-settings screens are closed lists; `tests/tv-rules.test.mjs` compares the keys and the link schemes with the agent's. Every
-refusal is one of the codes in `TvError`, and nothing is logged.
+The bridge is at version 2 (`version` in `info`). TVs are opaque ids. A TV of a search gets a new one that expires, or the id
+it has in `list` when it proved to be a TV this phone paired. Keys, link schemes and settings screens are closed lists;
+`tests/tv-rules.test.mjs` compares the keys and the link schemes with the agent's. Every refusal is one of the codes in
+`TvError`, and nothing is logged.
 
 | Method | What it does |
 |---|---|
 | `info` | `version`, `build` (the `versionCode` of the app), `families` with their `features`, `needsPermission`, `commandsToday` |
 | `list` | The paired TVs, each with its state |
 | `accountHash` | The `hash` of a paired TV in an `account`; `no_identity` when the TV did not tell which one it is |
-| `discover` | Searches one `family`, or all of them |
+| `discover` | Searches one `family`, or all of them: `tvs` with `id`, `family` and `name`. The `id` is the one of `list` for a TV already paired |
 | `pairStart` | Starts the pairing with a TV of the search and answers its `method` |
 | `pairFinish` | Ends a pairing by code |
 | `pairCancel` | Gives up a pairing |
