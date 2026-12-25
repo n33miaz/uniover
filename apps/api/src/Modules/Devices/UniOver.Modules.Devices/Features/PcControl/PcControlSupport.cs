@@ -9,6 +9,7 @@ using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
+using UniOver.Modules.Devices.Security;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
@@ -23,7 +24,10 @@ internal sealed record PcTarget(
     Guid AgentId, string Slug, bool Connected, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, string? Os = null, PcMouseInfo? Mouse = null,
     string Name = "");
 
-/// <summary>Um agente ativo com a capacidade do controle do PC, como o resolvedor o vê.</summary>
+/// <summary>
+/// Um agente ativo com a capacidade do controle do PC, como o resolvedor o vê neste pedido. <c>OnCallerNetwork</c>: a sessão viva dele está na
+/// rede de quem pede (só o sim ou não: o endereço nunca entra aqui). <c>HoldsChannel</c>: o canal de controle aberto por este login é dele.
+/// </summary>
 internal sealed record PcCandidate(
     Guid AgentId,
     string Slug,
@@ -34,7 +38,9 @@ internal sealed record PcCandidate(
     DateTimeOffset? HelloAt = null,
     string? Os = null,
     PcMouseInfo? Mouse = null,
-    string Name = "");
+    string Name = "",
+    bool OnCallerNetwork = false,
+    bool HoldsChannel = false);
 
 /// <summary>Um agente ativo de uma pessoa, como o banco o devolve (a presença nunca entra aqui: é lida a cada pedido).</summary>
 internal sealed record PcAgentRow(Guid Id, string Slug, Guid PairedBy, DateTimeOffset CreatedAt, string Name = "");
@@ -114,18 +120,30 @@ internal sealed class PcAgentRevokedInvalidator(PcTargetCache cache) : IIntegrat
 /// naquele PC) E que foi pareado pela própria pessoa. Nunca há reserva no PC de outra pessoa, nem do dono para o
 /// convidado, nem de um convidado para o dono, nem de um convidado para outro: conceder <c>module:pc</c> libera a tela, não
 /// o computador de ninguém. Quem não tem PC próprio com o controle ligado recebe "nenhum PC". Com vários próprios, o
-/// conectado vence, e depois o mais antigo; se o pedido nomeou um (<see cref="PcSelectionFilter"/>), só ele serve, mesmo fora do ar.
+/// conectado vence; entre os conectados, o do canal que este login tem aberto, depois o da rede de quem pede (a mesma regra da instalação pela
+/// página <c>/conectar</c>), e depois o mais antigo. A rede só ordena os PCs da pessoa: nunca dá acesso a um. Se o pedido nomeou um
+/// (<see cref="PcSelectionFilter"/>), só ele serve, mesmo fora do ar.
 /// </summary>
 internal sealed class PcAgentResolver(
-    DevicesDbContext db, IAgentPresenceReader presence, PcTargetCache cache, AgentConnections? connections = null)
+    DevicesDbContext db,
+    IAgentPresenceReader presence,
+    PcTargetCache cache,
+    AgentConnections? connections = null,
+    IHttpContextAccessor? accessor = null,
+    ICurrentUser? current = null,
+    PcRtcSessions? sessions = null,
+    TimeProvider? time = null)
 {
-    // O resolvedor é da requisição: o PC nomeado vale para tudo o que ela resolver, sem nenhuma rota precisar repassá-lo.
+    // O resolvedor é da requisição: o PC nomeado, ou o primeiro que ela resolver, vale para tudo o que vier depois, sem nenhuma rota precisar
+    // repassá-lo.
     private Guid? _named;
 
     /// <summary>Daqui em diante este pedido só alcança o PC <paramref name="agentId"/>, que quem chama já conferiu ser da pessoa.</summary>
     public void UseOnly(Guid agentId) => _named = agentId;
 
-    /// <summary>O PC do pedido. Na partida do servidor, espera (por pouco) um PC da pessoa que ainda não chegou a ele.</summary>
+    /// <summary>
+    /// O PC do pedido, o mesmo em todos os passos dele. Na partida do servidor, espera (por pouco) um PC da pessoa que ainda não chegou a ele.
+    /// </summary>
     public async Task<PcTarget?> ResolveAsync(Guid userId, CancellationToken cancellationToken)
     {
         var agents = await AgentsAsync(userId, cancellationToken);
@@ -138,7 +156,9 @@ internal sealed class PcAgentResolver(
                 () => Now() is { Connected: true });
         }
 
-        return Now();
+        var target = Now();
+        _named ??= target?.AgentId;
+        return target;
     }
 
     /// <summary>O PC que atende este pedido entre os candidatos: o que ele nomeou ou, sem nome, o da regra de sempre.</summary>
@@ -174,8 +194,11 @@ internal sealed class PcAgentResolver(
     private async Task<IReadOnlyList<PcAgentRow>> AgentsAsync(Guid userId, CancellationToken cancellationToken) =>
         cache.TryGet(userId, out var agents) ? agents : await ReadAgentsAsync(userId, cancellationToken);
 
-    private PcCandidate[] Candidates(IReadOnlyList<PcAgentRow> agents, Guid userId) =>
-        [.. agents
+    private PcCandidate[] Candidates(IReadOnlyList<PcAgentRow> agents, Guid userId)
+    {
+        var callerIp = accessor?.HttpContext is { } http ? ClientInfo.From(http).Ip : null;
+        var channelPc = callerIp is null ? null : ChannelPcOf(userId);
+        return [.. agents
             .Where(a => a.PairedBy == userId)
             .OrderBy(a => a.CreatedAt)
             .Select(a => (Agent: a, Info: presence.Get(a.Slug)))
@@ -185,7 +208,28 @@ internal sealed class PcAgentResolver(
                 x.Info.Connected && x.Info.ConnectedSince is not null ? x.Info.HelloAt : null,
                 x.Info.Host?.Os,
                 x.Info.Host?.PcMouse,
-                x.Agent.Name))];
+                x.Agent.Name,
+                x.Info.Connected && connections?.IsOnSameNetwork(x.Agent.Slug, callerIp) == true,
+                x.Info.Connected && x.Agent.Id == channelPc))];
+    }
+
+    /// <summary>
+    /// O PC em que este login tem um canal de controle de pé (as mesmas condições que a tela e os arquivos exigem dele): o celular que troca de
+    /// rede com o canal aberto segue nesse PC. Só memória; nulo sem canal, ou fora de um pedido do app. Sem o endereço de quem pede não há rede a
+    /// comparar, e quem chama nem pergunta: vale a ordem de antes.
+    /// </summary>
+    private Guid? ChannelPcOf(Guid userId)
+    {
+        if (sessions is null || time is null || current?.SessionId is not { } login)
+        {
+            return null;
+        }
+
+        var now = time.GetUtcNow();
+        return sessions
+            .FindWhere(userId, s => s.SessionFamily == login && s.Scopes.HasFlag(PcRtcScopes.Pc) && !s.RevokePending && s.NegotiatedUntil > now)
+            .MaxBy(s => s.OpenedAt)?.AgentId;
+    }
 
     private async Task<IReadOnlyList<PcAgentRow>> ReadAgentsAsync(Guid userId, CancellationToken cancellationToken)
     {
@@ -216,8 +260,8 @@ internal sealed class PcAgentResolver(
     }
 
     /// <summary>
-    /// A regra pura: só os agentes da própria pessoa; o conectado primeiro e, entre iguais, o mais antigo. Com <paramref name="named"/>, só
-    /// esse agente: se ele não está entre os candidatos não há PC, e nunca o outro.
+    /// A regra pura: só os agentes da própria pessoa; o conectado primeiro, depois o do canal aberto, o da rede de quem pede e, entre iguais, o
+    /// mais antigo. Com <paramref name="named"/>, só esse agente: se ele não está entre os candidatos não há PC, e nunca o outro.
     /// </summary>
     public static PcTarget? Choose(IEnumerable<PcCandidate> candidates, Guid userId, Guid? named = null)
     {
@@ -226,6 +270,8 @@ internal sealed class PcAgentResolver(
         var chosen = candidates
             .Where(c => c.PairedBy == userId && (named is null || c.AgentId == named))
             .OrderByDescending(c => c.Connected)
+            .ThenByDescending(c => c.HoldsChannel)
+            .ThenByDescending(c => c.OnCallerNetwork)
             .ThenBy(c => c.CreatedAt)
             .FirstOrDefault();
         return chosen is null ? null : new PcTarget(chosen.AgentId, chosen.Slug, chosen.Connected, chosen.Capabilities, chosen.HelloAt, chosen.Os, chosen.Mouse, chosen.Name);

@@ -26,6 +26,8 @@ internal sealed class RecordingSession(string agentId) : IAgentSession
 
     public string AgentId { get; } = agentId;
 
+    public string? RemoteIp { get; init; }
+
     /// <summary>Quando definido, o fechamento só termina depois dele: simula um agendador ocupado.</summary>
     public Task? CloseGate { get; init; }
 
