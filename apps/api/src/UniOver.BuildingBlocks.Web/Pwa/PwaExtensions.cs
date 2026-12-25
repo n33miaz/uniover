@@ -40,7 +40,8 @@ internal sealed class IndexHidingFileProvider(IFileProvider inner) : IFileProvid
 }
 
 /// <summary>Lê o <c>index.html</c> uma vez e troca os marcadores por requisição.</summary>
-internal sealed partial class PwaIndexRenderer(IWebHostEnvironment environment, IOptions<PwaOptions> options)
+internal sealed partial class PwaIndexRenderer(
+    IWebHostEnvironment environment, IOptions<PwaOptions> options, LinkPreviews previews)
 {
     public const string IndexFile = "index.html";
     private const string NonceMarker = "__CSP_NONCE__";
@@ -76,7 +77,7 @@ internal sealed partial class PwaIndexRenderer(IWebHostEnvironment environment, 
 
         return HtmlOpening()
             .Replace(withNonce, match => match.Value + boot, 1)
-            .Replace(ManifestMarker, manifest, StringComparison.Ordinal);
+            .Replace(ManifestMarker, manifest + previews.TagsFor(requestPath), StringComparison.Ordinal);
     }
 
     [GeneratedRegex(@"<html(?=[\s>])", RegexOptions.IgnoreCase)]
@@ -183,6 +184,7 @@ public static class PwaExtensions
         ArgumentNullException.ThrowIfNull(configuration);
 
         services.AddOptions<PwaOptions>().Bind(configuration.GetSection("Pwa"));
+        services.AddSingleton<LinkPreviews>();
         services.AddSingleton<PwaIndexRenderer>();
         return services;
     }
