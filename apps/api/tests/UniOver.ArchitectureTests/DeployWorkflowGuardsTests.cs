@@ -82,7 +82,7 @@ public partial class DeployWorkflowTests
         notify.Should().NotContain("uses:", "só o gh que já vem no runner: nenhuma ação de terceiros no job que escreve em issues");
         notify.Should().NotContain("secrets.", "o token do próprio workflow basta");
         notify.Should().NotContain("persist-credentials").And.NotContain("checkout");
-        foreach (var job in new[] { "gate", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher_build", "launcher", "web-assets", "windows-installer" })
+        foreach (var job in new[] { "gate", "image", "migrate", "deploy", "dast", "release", "sign_agent_manifest", "publish", "launcher_build", "launcher", "web-assets", "windows-installer" })
         {
             Regex.IsMatch(notify, @"needs: \[[^\]]*\b" + job + @"\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().BeTrue($"o aviso precisa esperar o job {job}");
         }
@@ -102,7 +102,9 @@ public partial class DeployWorkflowTests
         notify.Should().Contain("VERSION_RESULT: ${{ needs.gate.outputs.version_result }}")
             .And.Contain("CHANNEL_RESULT: ${{ needs.gate.outputs.channel_result }}")
             .And.Contain("FAILED_STAGE: ${{ needs.gate.outputs.failed_stage }}")
-            .And.Contain("[ \"$GATE_RESULT\" = \"failure\" ] && failed=\"$failed ${FAILED_STAGE:-gate}\"");
+            .And.Contain("[ \"$GATE_RESULT\" = \"failure\" ] && failed=\"$failed ${FAILED_STAGE:-gate}\"")
+            .And.Contain("IMAGE_RESULT: ${{ needs.image.result }}")
+            .And.Contain("[ \"$IMAGE_RESULT\" = \"failure\" ] && failed=\"$failed image\"", "a failed build is named in the notice");
         notify.Should().Contain("title=\"Deploy failed\"").And.Contain("gh issue close");
         notify.Should().Contain("body=\"@$MENTION ", "a menção é o que faz o GitHub notificar o dono, na abertura e em cada comentário");
         notify.Should().Contain("github.repository_owner");
@@ -118,6 +120,57 @@ public partial class DeployWorkflowTests
         Job("alert-drill").Should().NotContain("secrets.").And.NotContain("environment:");
         Job("notify").Should().Contain("title=\"Deploy alert drill\"", "the drill uses another issue and never comments on or closes the real one");
         Job("notify").Should().Contain("legacy_title=\"Ensaio do alerta de publicação\"", "the drill only looks up drill titles");
+    }
+
+    /// <summary>
+    /// The image job is not in the <c>needs</c> of migrate (skipped in the <c>off</c> mode, it would skip the whole chain), so
+    /// a step of migrate holds the database until the image is ready.
+    /// </summary>
+    [Fact]
+    public void TheMigration_WaitsForTheImage_WhenTheHostPullsItFromTheRegistry()
+    {
+        var migrate = Job("migrate");
+        var wait = Step("migrate", "image");
+
+        migrate.Should().Contain("\n    needs: gate\n    if: needs.gate.outputs.publish == 'true'\n", "with no status function in the condition, a failed gate skips the job");
+        wait.Should().Contain("\n        if: needs.gate.outputs.image == 'registry'\n").And.Contain("\n        run: bash .github/scripts/wait-for-image.sh\n");
+        wait.Should().NotContain("continue-on-error", "a failed or missing image stops the job");
+        migrate.IndexOf(wait, StringComparison.Ordinal).Should().BeLessThan(migrate.IndexOf("bash scripts/migrate-all.sh", StringComparison.Ordinal),
+            "a failed build must not leave the database ahead of the code");
+        Job("gate").Should().Contain("\n      image: ${{ steps.image.outputs.image }}\n", "the mode migrate reads is the one the gate decided");
+    }
+
+    [Fact]
+    public void TheImageJob_ReadsNoSecret_AndIsTheOnlyOneThatWritesPackages()
+    {
+        var image = Job("image");
+
+        image.Should().Contain("\n    needs: gate\n    if: needs.gate.outputs.image_build == 'true'\n");
+        image.Should().Contain("packages: write");
+        Regex.Matches(Workflow(), "packages: write", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().ContainSingle("no other job may push or delete an image");
+        Workflow().Should().NotContain("write-all", "it would give every job the packages too");
+        Regex.IsMatch(image, @"\bsecrets\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().BeFalse("the build runs third-party code and the image is public: the workflow token is enough");
+        image.Should().NotContain("environment:", "the secrets of production stay out of its reach");
+    }
+
+    [Fact]
+    public void ARunThatOnlyBuildsTheImage_NeverReachesMigrate()
+    {
+        var step = Step("gate", "new");
+
+        step.Should().Contain("IMAGE_ONLY: ${{ inputs.image_only && 'true' || 'false' }}");
+        var guard = step.IndexOf("if [ \"${IMAGE_ONLY:-false}\" = true ]; then", StringComparison.Ordinal);
+        guard.Should().BeGreaterThan(0);
+        guard.Should().BeLessThan(step.IndexOf("publish=true", StringComparison.Ordinal), "it is decided before anything can allow a publication");
+        step[guard..step.IndexOf("\n          fi", guard, StringComparison.Ordinal)].Should().Contain("echo \"publish=false\" >> \"$GITHUB_OUTPUT\"").And.Contain("exit 0");
+        Job("gate").Should().Contain("\n      publish: ${{ steps.new.outputs.publish }}\n");
+        Job("migrate").Should().Contain("\n    if: needs.gate.outputs.publish == 'true'\n", "an image alone does not allow the migration");
+        Workflow().Should().Contain("inputs.image_only && !inputs.alert_drill && 'deploy-image-only' ||", "it does not take the place of a publication in the queue");
+
+        var notify = Job("notify");
+        var leaves = notify.IndexOf("if [ \"$IMAGE_ONLY\" = true ]; then", StringComparison.Ordinal);
+        leaves.Should().BeGreaterThan(0);
+        leaves.Should().BeLessThan(notify.IndexOf("gh issue", StringComparison.Ordinal), "it publishes nothing, so it neither opens nor closes the issue");
     }
 
     [Fact]
@@ -242,7 +295,7 @@ public partial class DeployWorkflowTests
 
         notify.Should().Contain("# alert-clearable:begin").And.Contain("# alert-clearable:end");
         notify.Should().Contain("if ! issue=$(gh issue view \"$number\" --json author,body,comments); then", "a failed read keeps the alert open");
-        notify.Should().Contain("alert_can_close \"$number\" \"${pairs[@]}\" \"gate:$GATE_RESULT\" \"channel:$CHANNEL_RESULT\"");
+        notify.Should().Contain("alert_can_close \"$number\" \"${pairs[@]}\" \"gate:$GATE_RESULT\" \"channel:$CHANNEL_RESULT\" \"image:$IMAGE_RESULT\"");
     }
 
     [Fact]
@@ -265,7 +318,7 @@ public partial class DeployWorkflowTests
         var text = Workflow();
 
         Regex.Matches(text, "issues: write", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Should().ContainSingle();
-        foreach (var job in new[] { "gate", "migrate", "deploy", "dast", "launcher_build", "launcher", "notify" })
+        foreach (var job in new[] { "gate", "image", "migrate", "deploy", "dast", "launcher_build", "launcher", "notify" })
         {
             Job(job).Should().NotContain("contents: write", $"o job {job} não escreve no repositório");
         }
