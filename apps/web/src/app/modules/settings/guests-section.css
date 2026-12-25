@@ -1,49 +1,28 @@
-:host {
-  display: block;
+.section {
+  gap: var(--space-3);
 }
 
-.section {
+[role='tabpanel']:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 
-/* As abas deixam convites no contexto de Pessoas sem duplicar uma tela de administração. */
-.tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--radius);
-  background: var(--a-surface-2);
+/* As abas usam o seletor deslizante; a escolhida se lê também no peso e na cor. */
+.tab[aria-selected='true'] {
+  color: var(--a-accent-ink);
 }
 
 .tab {
+  position: relative;
   min-height: var(--tap);
   border: 0;
-  border-radius: calc(var(--radius) - 3px);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--a-ink2);
   font: inherit;
   font-weight: 650;
   cursor: pointer;
-}
-
-.tab[aria-selected='true'] {
-  background: var(--a-surface);
-  color: var(--a-ink);
-  box-shadow: var(--shadow-1);
-}
-
-.hint {
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-/* Cada lugar de aviso só ocupa espaço quando há um aviso. */
-.messages:empty {
-  display: none;
 }
 
 /* Quem tem acesso e os convites abertos: um cartão por lista, as pessoas separadas por um fio. */
@@ -81,76 +60,16 @@
   font-size: var(--fs-small);
 }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.person .actions .ui-btn {
+.person .actions .ui-btn,
+.quick .ui-btn {
   flex: 1 1 8rem;
+  min-width: max-content;
+  padding-inline: var(--space-2);
 }
 
-.person .actions.single .ui-btn {
-  flex: 0 1 auto;
-}
-
-.sessions-toggle {
+.head .ui-chip {
   align-self: flex-start;
-  min-height: var(--tap);
-}
-
-/* Confirmação: aviso em tom de perigo com a pergunta e as duas saídas. */
-.confirm-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.question {
-  margin: 0;
-  font-weight: 650;
-}
-
-.empty {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-4);
-  border: 2px dashed var(--a-line);
-  border-radius: var(--radius-lg);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-.empty.bad {
-  border-color: color-mix(in srgb, var(--a-bad) 45%, var(--a-line));
-  color: var(--a-bad-ink);
-}
-
-.message app-settings-glyph,
-.confirm app-settings-glyph {
-  --glyph-size: 20px;
-  margin-top: 1px;
-}
-
-.empty app-settings-glyph {
-  --glyph-size: 24px;
-}
-
-.subhead {
-  margin: var(--space-1) 0 calc(-1 * var(--space-1));
-  padding: 0 var(--space-1);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  font-weight: 700;
-}
-
-.revoked {
-  align-self: flex-start;
+  margin-top: var(--space-1);
 }
 
 /* Convite novo: o cartão só abre depois de "Convidar alguém"; fechado, é um botão e mais nada. */
@@ -167,8 +86,10 @@
   font-weight: 700;
 }
 
+.person .confirm .ui-btn,
 .form-actions .ui-btn {
-  flex: 1 1 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
 }
 
 /* "O que essa pessoa poderá fazer": fechado mostra o resumo; aberto, o seletor logo abaixo. */
@@ -205,11 +126,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-.quick .ui-btn {
-  flex: 1 1 8rem;
-  min-height: var(--tap);
 }
 
 .quick .ui-btn.on {
@@ -288,6 +204,5 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-bottom: var(--space-3);
   padding: var(--space-3) var(--space-4);
 }

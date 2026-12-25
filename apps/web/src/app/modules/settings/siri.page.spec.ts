@@ -393,4 +393,23 @@ describe('SiriPage', () => {
 
     expect(api.keys).not.toHaveBeenCalled();
   });
+
+  it('says the keys could not be read in one notice, with the way to read them again', async () => {
+    api.keys.mockRejectedValueOnce(new Error('falhou'));
+    const { el, click } = await render();
+    const notice = el.querySelector<HTMLElement>('.ui-notice.bad')!;
+    expect(notice.textContent).toContain('Não foi possível carregar as chaves agora.');
+
+    await click('Tentar de Novo');
+    expect(el.querySelector('.ui-notice.bad')).toBeNull();
+    expect(el.textContent).toContain('iPhone do dono');
+  });
+
+  it('has one main action with the steps of a key open', async () => {
+    const { el, click } = await render();
+    await click(/Como Montar/);
+    expect(Array.from(el.querySelectorAll('.primary')).map((b) => b.textContent?.trim())).toEqual([
+      'Criar Chave',
+    ]);
+  });
 });

@@ -18,7 +18,7 @@ interface ThemeChoice {
   selector: 'app-appearance-page',
   imports: [InstallHintRow, SettingsPageSkeleton, SlideSwitch],
   templateUrl: './appearance.page.html',
-  styleUrls: ['../../shared/ui/slide-switch.css', './appearance.page.css'],
+  styleUrls: ['../../shared/ui/slide-switch.css', './settings-shared.css', './appearance.page.css'],
 })
 export class AppearancePage {
   private readonly appearance = inject(AppearanceService);

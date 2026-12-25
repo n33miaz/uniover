@@ -27,7 +27,7 @@ interface StepCard {
   selector: 'app-siri-steps',
   imports: [SettingsGlyph],
   templateUrl: './siri-steps.html',
-  styleUrl: './siri-steps.css',
+  styleUrls: ['./settings-shared.css', './fold.css', './siri-steps.css'],
 })
 export class SiriSteps {
   readonly tvId = input.required<string>();

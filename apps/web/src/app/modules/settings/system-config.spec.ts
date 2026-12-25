@@ -196,4 +196,23 @@ describe('SystemPage configuration', () => {
     await fixture.whenStable();
     expect(api.resetSystemSetting).toHaveBeenCalledTimes(3);
   });
+
+  it('reports a failed reading and each save in a notice, never as loose text', async () => {
+    api.systemSettings.mockRejectedValueOnce(new Error('offline'));
+    const { fixture, el } = await render('owner');
+    const notice = el.querySelector<HTMLElement>('.config .ui-notice.bad')!;
+    expect(notice.textContent).toContain('Não foi possível carregar as configurações.');
+
+    buttonByText(notice, 'Tentar de Novo').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('.config .ui-notice.bad')).toBeNull();
+
+    const light = el.querySelector<HTMLInputElement>('#light-cleanup')!;
+    light.checked = false;
+    light.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('.ui-notice.ok')?.textContent).toContain('Configuração salva.');
+  });
 });

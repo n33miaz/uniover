@@ -48,7 +48,7 @@
           </ul>
         }
         @if (searching()) {
-          <p class="loading" role="status">
+          <p class="searching hint" role="status">
             <span class="ui-spinner" aria-hidden="true"></span>
             <span i18n="@@settings.system.tv.sheet.nearby-searching">Procurando TVs…</span>
           </p>
@@ -57,7 +57,7 @@
     }
 
     @if (appOnly()) {
-      <p class="cleanup-hint" i18n="@@settings.system.tv.sheet.app-only">
+      <p class="cleanup-hint hint" i18n="@@settings.system.tv.sheet.app-only">
         Esta TV não tem computador: só o app a controla, no celular que está na mesma rede que ela.
       </p>
     }
@@ -137,7 +137,7 @@
         <legend class="ui-section-label" i18n="@@settings.system.tv.sheet.permission">
           Permissão da TV
         </legend>
-        <p class="cleanup-hint">
+        <p class="cleanup-hint hint">
           @if (permissionNeeded()) {
             <span i18n="@@settings.system.tv.sheet.permission-needed"
               >A TV pediu a permissão do UniOver de novo.</span
@@ -163,9 +163,20 @@
     <fieldset class="group">
       <legend class="ui-section-label" i18n="@@settings.system.tv.sheet.members">Quem usa</legend>
       @if (peopleFailed()) {
-        <p class="empty bad" role="alert" i18n="@@settings.system.tv.sheet.people-failed">
-          Não foi possível carregar as pessoas agora.
-        </p>
+        <div class="failed ui-notice bad ui-rise">
+          <app-settings-glyph name="alert" />
+          <span role="alert" i18n="@@settings.system.tv.sheet.people-failed"
+            >Não foi possível carregar as pessoas agora.</span
+          >
+          <button
+            type="button"
+            class="retry secondary ui-btn"
+            (click)="loadPeople()"
+            i18n="@@settings.retry"
+          >
+            Tentar de Novo
+          </button>
+        </div>
       } @else if (people(); as list) {
         @if (list.length === 0) {
           <p class="empty" i18n="@@settings.system.tv.sheet.no-people">
@@ -208,11 +219,11 @@
           TV Mais Leve
         </legend>
         @if (tv()?.kind === 'samsung') {
-          <p class="cleanup-hint" i18n="@@settings.system.tv.sheet.light-settings-unsupported">
+          <p class="cleanup-hint hint" i18n="@@settings.system.tv.sheet.light-settings-unsupported">
             Não suportado nesta TV.
           </p>
         } @else {
-          <p class="cleanup-hint" i18n="@@settings.system.tv.sheet.light-settings-hint">
+          <p class="cleanup-hint hint" i18n="@@settings.system.tv.sheet.light-settings-hint">
             Todos os ajustes ficam desligados até você ligar e voltam ao valor original ao desligar.
           </p>
           <ul class="ui-group">
@@ -266,7 +277,7 @@
             <p class="reports-title ui-section-label" i18n="@@settings.system.tv.sheet.focus-apps">
               Apps do Modo Foco
             </p>
-            <p class="cleanup-hint" i18n="@@settings.system.tv.sheet.focus-apps-hint">
+            <p class="cleanup-hint hint" i18n="@@settings.system.tv.sheet.focus-apps-hint">
               Ligam o Modo Foco sozinhos ao tocar. Dá para ligar à mão do mesmo jeito.
             </p>
             <ul class="ui-group">
@@ -311,17 +322,20 @@
               />
             }
             @case ('error') {
-              <p class="empty bad" role="alert" i18n="@@settings.system.tv.sheet.apps-failed">
-                Não foi possível carregar os apps agora.
-              </p>
-              <button
-                type="button"
-                class="secondary ui-btn"
-                (click)="retryApps()"
-                i18n="@@settings.system.tv.sheet.apps-retry"
-              >
-                Tentar de Novo
-              </button>
+              <div class="failed ui-notice bad ui-rise">
+                <app-settings-glyph name="alert" />
+                <span role="alert" i18n="@@settings.system.tv.sheet.apps-failed"
+                  >Não foi possível carregar os apps agora.</span
+                >
+                <button
+                  type="button"
+                  class="retry secondary ui-btn"
+                  (click)="retryApps()"
+                  i18n="@@settings.retry"
+                >
+                  Tentar de Novo
+                </button>
+              </div>
             }
             @default {
               @if (apps().length === 0) {
@@ -349,7 +363,7 @@
             }
           }
           @if (tv()?.capabilities?.includes('tv.adb')) {
-            <p class="cleanup-hint" i18n="@@settings.system.tv.sheet.launcher-soon">
+            <p class="cleanup-hint hint" i18n="@@settings.system.tv.sheet.launcher-soon">
               Lançador mais leve: Disponível em breve nesta TV. Nenhum app será instalado agora.
             </p>
           }
@@ -386,7 +400,7 @@
             </li>
           </ul>
         } @else {
-          <p class="cleanup-hint" i18n="@@settings.system.tv.sheet.close-background-hint">
+          <p class="cleanup-hint hint" i18n="@@settings.system.tv.sheet.close-background-hint">
             Ligado, a limpeza pode fechar apps abertos em segundo plano. Desligado, nenhum app é
             tocado.
           </p>
@@ -411,9 +425,20 @@
           Últimas limpezas
         </p>
         @if (reportsFailed()) {
-          <p class="empty bad" role="alert" i18n="@@settings.system.tv.sheet.reports-failed">
-            Não foi possível carregar as limpezas agora.
-          </p>
+          <div class="failed ui-notice bad ui-rise">
+            <app-settings-glyph name="alert" />
+            <span role="alert" i18n="@@settings.system.tv.sheet.reports-failed"
+              >Não foi possível carregar as limpezas agora.</span
+            >
+            <button
+              type="button"
+              class="retry secondary ui-btn"
+              (click)="loadReports()"
+              i18n="@@settings.retry"
+            >
+              Tentar de Novo
+            </button>
+          </div>
         } @else if (reports(); as list) {
           @if (list.length === 0) {
             <p class="empty" i18n="@@settings.system.tv.sheet.reports-empty">
@@ -449,15 +474,19 @@
 
     @if (canRemove()) {
       @if (confirmingRemove()) {
-        <div class="confirm ui-notice warn" role="group" aria-labelledby="tv-remove-title">
-          <p id="tv-remove-title" i18n="@@settings.system.tv.sheet.remove-ask">Remover esta TV?</p>
-          <div class="sheet-buttons">
-            <button type="button" class="secondary ui-btn" [disabled]="busy()" (click)="keep()">
-              <span i18n="@@settings.system.tv.sheet.remove-keep">Manter</span>
-            </button>
-            <button type="button" class="danger ui-btn" [disabled]="busy()" (click)="remove()">
-              <span i18n="@@settings.system.tv.sheet.remove-confirm">Remover</span>
-            </button>
+        <div class="confirm ui-notice warn ui-rise" role="group" aria-labelledby="tv-remove-title">
+          <div class="confirm-body">
+            <p id="tv-remove-title" class="question" i18n="@@settings.system.tv.sheet.remove-ask">
+              Remover esta TV?
+            </p>
+            <div class="sheet-buttons">
+              <button type="button" class="secondary ui-btn" [disabled]="busy()" (click)="keep()">
+                <span i18n="@@settings.system.tv.sheet.remove-keep">Manter</span>
+              </button>
+              <button type="button" class="danger ui-btn" [disabled]="busy()" (click)="remove()">
+                <span i18n="@@settings.system.tv.sheet.remove-confirm">Remover</span>
+              </button>
+            </div>
           </div>
         </div>
       } @else {

@@ -1,5 +1,5 @@
-<section class="health ui-rise" aria-labelledby="health-title">
-  <div class="health-head">
+<section class="health section ui-rise" aria-labelledby="health-title">
+  <div class="health-head section-head">
     <h2 id="health-title" class="ui-section-label" i18n="@@settings.system.health.title">Saúde</h2>
     <button
       type="button"
@@ -21,26 +21,28 @@
         <strong [class.ok]="agentTone() === 'ok'" [class.bad]="agentTone() === 'bad'">
           {{ agentMetric() }}
         </strong>
-        <span class="metric-detail">{{ agentDetail() }}</span>
+        @if (agentDetail(); as detail) {
+          <span class="metric-detail">{{ detail }}</span>
+        }
       </article>
       <article class="metric">
         <span class="metric-label" i18n="@@settings.system.health.metric-tv">TV</span>
         <strong [class.ok]="tvTone() === 'ok'" [class.bad]="tvTone() === 'bad'">
           {{ tvMetric() }}
         </strong>
-        <span class="metric-detail">{{ tvDetail() }}</span>
+        @if (tvDetail(); as detail) {
+          <span class="metric-detail">{{ detail }}</span>
+        }
       </article>
       <article class="metric">
         <span class="metric-label" i18n="@@settings.system.health.metric-api">Serviço</span>
         <strong class="ok">{{ apiMetric() }}</strong>
-        <span class="metric-detail" i18n="@@settings.system.health.api-detail">Respondendo</span>
       </article>
       <article class="metric">
-        <span class="metric-label" i18n="@@settings.system.health.metric-version">Versão</span>
-        <strong>{{ versionMetric() }}</strong>
-        <span class="metric-detail" i18n="@@settings.system.health.version-detail"
+        <span class="metric-label" i18n="@@settings.system.health.metric-version"
           >Versão do serviço</span
         >
+        <strong>{{ versionMetric() }}</strong>
       </article>
       <article class="metric wide">
         <span class="metric-label" i18n="@@settings.system.health.metric-dead">Eventos</span>
@@ -134,8 +136,10 @@
       }
     }
   } @else if (failed()) {
-    <p class="error" role="alert" i18n="@@settings.system.health.failed">
-      Não foi possível carregar a saúde do sistema.
+    <p class="ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" /><span role="alert" i18n="@@settings.system.health.failed">
+        Não foi possível carregar a saúde do sistema.
+      </span>
     </p>
   } @else {
     <app-loading-skeleton

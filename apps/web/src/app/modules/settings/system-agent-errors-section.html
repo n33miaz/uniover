@@ -1,5 +1,5 @@
-<section class="errors ui-rise" aria-labelledby="agent-errors-title">
-  <div class="errors-head">
+<section class="errors section ui-rise" aria-labelledby="agent-errors-title">
+  <div class="errors-head section-head">
     <h2
       id="agent-errors-title"
       class="ui-section-label"
@@ -7,23 +7,25 @@
     >
       Erros dos Computadores
     </h2>
-    <button
-      type="button"
-      class="secondary ui-btn"
-      (click)="load()"
-      i18n="@@settings.system.agent-errors.refresh"
-    >
-      Atualizar
-    </button>
+    @if (diagnostics()) {
+      <button
+        type="button"
+        class="secondary ui-btn"
+        (click)="load()"
+        i18n="@@settings.system.agent-errors.refresh"
+      >
+        Atualizar
+      </button>
+    }
   </div>
 
   @if (diagnostics(); as read) {
     @if (read.items.length === 0) {
       <div class="empty">
         <app-settings-glyph name="checkCircle" />
-        <p i18n="@@settings.system.agent-errors.empty">
+        <span i18n="@@settings.system.agent-errors.empty">
           Nenhum erro nos últimos {{ read.retentionDays }} dias.
-        </p>
+        </span>
       </div>
     } @else {
       <ul class="events ui-group">
@@ -53,21 +55,23 @@
       </ul>
     }
   } @else if (failed()) {
-    <p class="empty bad" role="alert" i18n="@@settings.system.agent-errors.failed">
-      Não foi possível carregar os erros agora.
-    </p>
-    <button
-      type="button"
-      class="retry secondary ui-btn"
-      (click)="load()"
-      i18n="@@settings.system.agent-errors.retry"
-    >
-      Tentar de Novo
-    </button>
+    <div class="failed ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" />
+      <span role="alert" i18n="@@settings.system.agent-errors.failed"
+        >Não foi possível carregar os erros agora.</span
+      >
+      <button type="button" class="retry secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+        Tentar de Novo
+      </button>
+    </div>
   } @else {
-    <p class="loading" role="status">
-      <span class="ui-spinner" aria-hidden="true"></span>
-      <span i18n="@@settings.system.agent-errors.loading">Carregando…</span>
-    </p>
+    <app-loading-skeleton
+      [kind]="'group'"
+      [count]="2"
+      i18n-label="@@settings.system.agent-errors.loading"
+      label="Carregando os erros…"
+      [reload]="false"
+      (retried)="load()"
+    />
   }
 </section>

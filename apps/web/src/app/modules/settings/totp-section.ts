@@ -16,204 +16,222 @@ import { AuthService } from '../../core/auth/auth.service';
 import { QrCode } from '../../core/auth/qr/qr-code';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
+import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
+import { SettingsGlyph } from './settings-glyph';
 import { TotpDisabled, TotpManage } from './totp-section-manage';
 
 /** O segredo e os códigos ficam apenas nesta tela; a API mostra cada um uma única vez. */
 @Component({
   selector: 'app-totp-section',
-  imports: [QrCode, TotpManage],
+  imports: [LoadingSkeleton, QrCode, SettingsGlyph, TotpManage],
   template: `
-    <section aria-labelledby="totp-title">
-      <h2 #title id="totp-title" tabindex="-1" i18n="@@settings.totp.title">
+    <section class="section" aria-labelledby="totp-title">
+      <h2
+        #title
+        id="totp-title"
+        class="ui-section-label"
+        tabindex="-1"
+        i18n="@@settings.totp.title"
+      >
         Aplicativo Autenticador
       </h2>
-      <p i18n="@@settings.totp.explain">
-        Use um código do aplicativo ao entrar. Guarde os códigos de recuperação em lugar seguro.
-      </p>
-      @if (recoveryCodes().length) {
-        @if (renewed()) {
-          <p role="status" i18n="@@settings.totp.renewed">
-            Códigos trocados: os antigos não valem mais. Estes aparecem somente agora.
-          </p>
-        } @else {
-          <p role="status" i18n="@@settings.totp.active">
-            Autenticador ativado. Estes códigos aparecem somente agora.
-          </p>
-        }
-        <ul aria-label="Códigos de recuperação" i18n-aria-label="@@settings.totp.codes-label">
-          @for (code of recoveryCodes(); track code) {
-            <li>
-              <input
-                class="recovery-code"
-                readonly
-                [value]="code"
-                aria-label="Código de recuperação"
-                i18n-aria-label="@@settings.totp.recovery-code"
-              />
-            </li>
+      <div class="panel ui-card">
+        <p class="hint" i18n="@@settings.totp.explain">
+          Use um código do aplicativo ao entrar. Guarde os códigos de recuperação em lugar seguro.
+        </p>
+        @if (recoveryCodes().length) {
+          @if (renewed()) {
+            <p role="status" i18n="@@settings.totp.renewed">
+              Códigos trocados: os antigos não valem mais. Estes aparecem somente agora.
+            </p>
+          } @else {
+            <p role="status" i18n="@@settings.totp.active">
+              Autenticador ativado. Estes códigos aparecem somente agora.
+            </p>
           }
-        </ul>
-        <button
-          type="button"
-          class="ui-btn secondary"
-          (click)="closeCodes()"
-          i18n="@@settings.totp.saved"
-        >
-          Já Guardei os Códigos
-        </button>
-      } @else if (active()) {
-        <p role="status" i18n="@@settings.totp.already-active">
-          O autenticador já está ativo nesta conta. Restam {{ remaining() }} códigos de recuperação.
-        </p>
-        <app-totp-manage
-          [remaining]="remaining()"
-          (renewed)="showRenewed($event)"
-          (disabled)="afterDisabled($event)"
-        />
-      } @else if (loading()) {
-        <p role="status" i18n="@@settings.totp.loading">Verificando o autenticador…</p>
-      } @else if (!available()) {
-        <p role="status" i18n="@@settings.totp.unavailable">
-          O aplicativo autenticador ainda não está disponível nesta instalação.
-        </p>
-      } @else if (provisioningUri()) {
-        @if (changing()) {
-          <p role="status" i18n="@@settings.totp.change-scan">
-            O celular antigo foi desligado. No celular novo, leia o QR no aplicativo autenticador e
-            informe o código de seis dígitos.
-          </p>
-        } @else {
-          <p i18n="@@settings.totp.scan">
-            Leia o QR no aplicativo autenticador e informe o código de seis dígitos.
-          </p>
-        }
-        <app-qr-code
-          [value]="provisioningUri()!"
-          label="QR do aplicativo autenticador"
-          i18n-label="@@settings.totp.qr-label"
-        />
-        <form (submit)="confirm($event)">
-          <label for="totp-code" i18n="@@settings.totp.code">Código do aplicativo</label>
-          <input
-            id="totp-code"
-            name="one-time-code"
-            autocomplete="one-time-code"
-            [attr.inputmode]="'numeric'"
-            maxlength="6"
-            [value]="code()"
-            (input)="code.set(value($event))"
-          />
-          <button
-            type="submit"
-            class="ui-btn primary"
-            [disabled]="busy()"
-            i18n="@@settings.totp.confirm"
-          >
-            Ativar
-          </button>
-        </form>
-        @if (stale()) {
+          <ul aria-label="Códigos de recuperação" i18n-aria-label="@@settings.totp.codes-label">
+            @for (code of recoveryCodes(); track code) {
+              <li>
+                <input
+                  class="recovery-code ui-input"
+                  readonly
+                  [value]="code"
+                  aria-label="Código de recuperação"
+                  i18n-aria-label="@@settings.totp.recovery-code"
+                />
+              </li>
+            }
+          </ul>
           <button
             type="button"
-            class="ui-btn secondary restart"
-            [disabled]="busy()"
-            (click)="restart()"
-            i18n="@@settings.totp.restart"
+            class="ui-btn secondary"
+            (click)="closeCodes()"
+            i18n="@@settings.totp.saved"
           >
-            Começar de Novo
+            Já Guardei os Códigos
           </button>
-        }
-      } @else {
-        @if (changing()) {
-          <p role="status" i18n="@@settings.totp.change-pending">
-            O celular antigo foi desligado. Cadastre o celular novo para terminar.
+        } @else if (active()) {
+          <p role="status" i18n="@@settings.totp.already-active">
+            O autenticador já está ativo nesta conta. Restam {{ remaining() }} códigos de
+            recuperação.
           </p>
-        } @else if (turnedOff()) {
-          <p role="status" i18n="@@settings.totp.turned-off">
-            Autenticador desativado. A conta agora entra só com a senha.
-          </p>
-        }
-        <form (submit)="start($event)">
-          <label for="totp-password" i18n="@@settings.totp.password">Senha atual</label>
-          <input
-            id="totp-password"
-            type="password"
-            name="password"
-            autocomplete="current-password"
-            [value]="password()"
-            (input)="password.set(value($event))"
+          <app-totp-manage
+            [remaining]="remaining()"
+            (renewed)="showRenewed($event)"
+            (disabled)="afterDisabled($event)"
           />
-          <button
-            type="submit"
-            class="ui-btn primary"
-            [disabled]="busy()"
-            i18n="@@settings.totp.start"
-          >
-            Cadastrar Autenticador
-          </button>
-        </form>
-      }
-      @if (message()) {
-        <p role="alert">{{ message() }}</p>
-      }
+        } @else if (loading()) {
+          <app-loading-skeleton
+            [kind]="'options'"
+            [count]="1"
+            i18n-label="@@settings.totp.loading"
+            label="Verificando o autenticador…"
+            [reload]="false"
+            (retried)="load()"
+          />
+        } @else if (failed()) {
+          <div class="failed ui-notice bad ui-rise">
+            <app-settings-glyph name="alert" />
+            <span role="alert" i18n="@@settings.totp.status-failed"
+              >Não foi possível verificar o autenticador agora.</span
+            >
+            <button
+              type="button"
+              class="retry secondary ui-btn"
+              (click)="load()"
+              i18n="@@settings.retry"
+            >
+              Tentar de Novo
+            </button>
+          </div>
+        } @else if (!available()) {
+          <p role="status" i18n="@@settings.totp.unavailable">
+            O aplicativo autenticador ainda não está disponível nesta instalação.
+          </p>
+        } @else if (provisioningUri()) {
+          @if (changing()) {
+            <p role="status" i18n="@@settings.totp.change-scan">
+              O celular antigo foi desligado. No celular novo, leia o QR no aplicativo autenticador
+              e informe o código de seis dígitos.
+            </p>
+          } @else {
+            <p i18n="@@settings.totp.scan">
+              Leia o QR no aplicativo autenticador e informe o código de seis dígitos.
+            </p>
+          }
+          <app-qr-code
+            [value]="provisioningUri()!"
+            label="QR do aplicativo autenticador"
+            i18n-label="@@settings.totp.qr-label"
+          />
+          <form (submit)="confirm($event)">
+            <div class="ui-field">
+              <label for="totp-code" i18n="@@settings.totp.code">Código do aplicativo</label>
+              <input
+                id="totp-code"
+                class="ui-input"
+                name="one-time-code"
+                autocomplete="one-time-code"
+                [attr.inputmode]="'numeric'"
+                maxlength="6"
+                [value]="code()"
+                (input)="code.set(value($event))"
+              />
+            </div>
+            <button
+              type="submit"
+              class="ui-btn primary"
+              [disabled]="busy()"
+              i18n="@@settings.totp.confirm"
+            >
+              Ativar
+            </button>
+          </form>
+          @if (stale()) {
+            <button
+              type="button"
+              class="ui-btn secondary"
+              [disabled]="busy()"
+              (click)="restart()"
+              i18n="@@settings.totp.restart"
+            >
+              Começar de Novo
+            </button>
+          }
+        } @else {
+          @if (changing()) {
+            <p role="status" i18n="@@settings.totp.change-pending">
+              O celular antigo foi desligado. Cadastre o celular novo para terminar.
+            </p>
+          } @else if (turnedOff()) {
+            <p role="status" i18n="@@settings.totp.turned-off">
+              Autenticador desativado. A conta agora entra só com a senha.
+            </p>
+          }
+          <form (submit)="start($event)">
+            <div class="ui-field">
+              <label for="totp-password" i18n="@@settings.totp.password">Senha atual</label>
+              <input
+                id="totp-password"
+                class="ui-input"
+                type="password"
+                name="password"
+                autocomplete="current-password"
+                [value]="password()"
+                (input)="password.set(value($event))"
+              />
+            </div>
+            <button
+              type="submit"
+              class="ui-btn secondary"
+              [disabled]="busy()"
+              i18n="@@settings.totp.start"
+            >
+              Cadastrar Autenticador
+            </button>
+          </form>
+        }
+        @if (message(); as text) {
+          <p class="ui-notice bad ui-rise" role="alert">{{ text }}</p>
+        }
+      </div>
     </section>
   `,
+  styleUrl: './settings-shared.css',
   styles: `
-    section {
-      margin-block: var(--space-5);
-      padding: var(--space-5);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-lg);
-    }
-    h2 {
-      margin: 0 0 var(--space-3);
-      font-size: var(--fs-title);
-    }
     h2:focus {
       outline: none;
     }
-    p {
-      line-height: 1.5;
-    }
-    form {
+    .panel,
+    form,
+    ul {
       display: flex;
       flex-direction: column;
       gap: var(--space-3);
     }
-    input {
-      min-height: 44px;
-      padding: var(--space-3);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-lg);
-      background: var(--a-surface);
-      color: var(--a-ink);
+    .panel {
+      padding: var(--space-4);
+    }
+    p {
+      margin: 0;
+      text-wrap: pretty;
     }
     app-qr-code {
       display: block;
       width: min(100%, 15rem);
-      margin: var(--space-4) auto;
+      margin-inline: auto;
     }
     ul {
+      margin: 0;
       padding: 0;
       list-style: none;
     }
-    li {
-      margin-block: var(--space-2);
-    }
     .recovery-code {
-      width: 100%;
       padding-inline: var(--space-2);
-      font-family: monospace;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       /* Os 32 caracteres cabem inteiros a partir de 320 px. */
-      font-size: clamp(11px, 3.6vw, 15px);
+      font-size: clamp(11px, 3.4vw, 15px);
       text-align: center;
-    }
-    button {
-      min-height: 44px;
-    }
-    .restart {
-      width: 100%;
-      margin-top: var(--space-3);
     }
   `,
 })
@@ -229,6 +247,8 @@ export class TotpSection {
   protected readonly available = signal(false);
   protected readonly remaining = signal(0);
   protected readonly loading = signal(true);
+  /** O estado não pôde ser lido: a tela diz só isso, nunca que o autenticador não existe aqui. */
+  protected readonly failed = signal(false);
   protected readonly busy = signal(false);
   protected readonly message = signal<string | null>(null);
   /** O cadastro na tela venceu ou teve um código recusado: dá para começar outro. */
@@ -255,16 +275,17 @@ export class TotpSection {
     });
   }
 
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
+    // Ao ler de novo volta a espera; numa sessão confirmada outra vez, o que está na tela (o QR, um formulário) fica.
+    if (this.failed()) this.loading.set(true);
+    this.failed.set(false);
     try {
       const status = await this.auth.authorized((token) => this.api.totpStatus(token));
       this.active.set(status.active);
       this.available.set(status.available);
       this.remaining.set(Number(status.recoveryCodesRemaining));
     } catch {
-      this.message.set(
-        $localize`:@@settings.totp.status-failed:Não foi possível verificar o autenticador agora.`,
-      );
+      this.failed.set(!this.active() && !this.available());
     } finally {
       this.loading.set(false);
     }

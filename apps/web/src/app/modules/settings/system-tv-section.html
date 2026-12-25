@@ -5,7 +5,7 @@
     @if (list.length === 0) {
       <div class="empty ui-rise">
         <app-settings-glyph name="tv" />
-        <p i18n="@@settings.system.tv.empty-tvs">Nenhuma TV ainda.</p>
+        <span i18n="@@settings.system.tv.empty-tvs">Nenhuma TV ainda.</span>
       </div>
     } @else {
       <ul class="tvs ui-group ui-rise">
@@ -42,29 +42,26 @@
         <span i18n="@@settings.system.tv.add">Adicionar TV</span>
       </button>
     } @else {
-      <p class="empty ui-rise">
-        <app-settings-glyph name="laptop" />
-        <span i18n="@@settings.system.tv.no-free">Todo computador conectado já tem uma TV.</span>
+      <p class="hint" i18n="@@settings.system.tv.no-free">
+        Todo computador conectado já tem uma TV.
       </p>
       <a
         routerLink="/ajustes/dispositivos"
-        class="devices-link secondary ui-btn block"
+        class="secondary ui-btn block"
         i18n="@@settings.system.tv.go-devices"
         >Ir para Dispositivos</a
       >
     }
   } @else if (loadFailed()) {
-    <p class="empty bad ui-rise" role="alert" i18n="@@settings.system.tv.load-failed">
-      Não foi possível carregar as TVs agora.
-    </p>
-    <button
-      type="button"
-      class="retry secondary ui-btn"
-      (click)="load()"
-      i18n="@@settings.system.tv.retry"
-    >
-      Tentar de novo
-    </button>
+    <div class="failed ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" />
+      <span role="alert" i18n="@@settings.system.tv.load-failed"
+        >Não foi possível carregar as TVs agora.</span
+      >
+      <button type="button" class="retry secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+        Tentar de Novo
+      </button>
+    </div>
   } @else {
     <app-loading-skeleton
       [kind]="'cards'"

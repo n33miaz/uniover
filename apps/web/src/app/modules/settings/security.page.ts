@@ -30,7 +30,7 @@ import { RecoveryCodeSection } from './recovery-code-section';
     <app-sessions-section class="ui-rise" />
     <app-security-section class="ui-rise" />
     @if (isOwner()) {
-      <ul class="ui-group siri ui-rise">
+      <ul class="ui-group ui-rise">
         <li>
           <a class="ui-row" routerLink="/ajustes/seguranca/siri">
             <span class="ui-tile"><app-settings-glyph name="tv" /></span>
@@ -43,27 +43,14 @@ import { RecoveryCodeSection } from './recovery-code-section';
       </ul>
     }
   `,
+  styleUrl: './settings-shared.css',
   styles: `
     :host {
-      display: block;
-      max-width: 40rem;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-6);
+      max-width: var(--col-read);
       margin-inline: auto;
-    }
-
-    .siri {
-      margin-block: var(--space-4) 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .ui-row-title {
-      font-weight: 650;
-    }
-
-    .chev {
-      --glyph-size: 20px;
-      margin-left: auto;
-      color: var(--a-ink3);
     }
   `,
 })

@@ -8,6 +8,7 @@ import {
   severityLabel,
   timeAgo,
 } from './agent-diagnostics';
+import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { SettingsGlyph, SettingsGlyphName } from './settings-glyph';
 import { SystemApi } from './system-api';
 
@@ -18,9 +19,9 @@ import { SystemApi } from './system-api';
  */
 @Component({
   selector: 'app-system-agent-errors-section',
-  imports: [SettingsGlyph],
+  imports: [LoadingSkeleton, SettingsGlyph],
   templateUrl: './system-agent-errors-section.html',
-  styleUrl: './system-agent-errors-section.css',
+  styleUrls: ['./settings-shared.css', './system-agent-errors-section.css'],
 })
 export class SystemAgentErrorsSection {
   private readonly api = inject(SystemApi);

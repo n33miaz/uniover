@@ -36,7 +36,7 @@ import { SettingsGlyph } from './settings-glyph';
   selector: 'app-people-permissions-sheet',
   imports: [PeoplePermissionPicker, SettingsGlyph],
   templateUrl: './people-permissions-sheet.html',
-  styleUrl: './people-permissions-sheet.css',
+  styleUrls: ['./settings-shared.css', './people-permissions-sheet.css'],
 })
 export class PeoplePermissionsSheet {
   private readonly api = inject(PeopleApi);

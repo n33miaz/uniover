@@ -305,4 +305,23 @@ describe('SecuritySection', () => {
     });
     expect(el.querySelector('.name')?.textContent).toBe('iPhone');
   });
+
+  it('says the passkeys could not be read in one notice, with the way to read them again', async () => {
+    api.passkeys.mockRejectedValueOnce(new ApiProblem(500, '', 'x'));
+    const { fixture, el } = await render();
+    const notice = el.querySelector<HTMLElement>('.ui-notice.bad')!;
+    expect(notice.textContent).toContain('Não foi possível carregar as passkeys agora.');
+
+    button(notice, 'Tentar de Novo')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('.name')?.textContent).toBe('iPhone');
+    });
+    expect(el.querySelector('.ui-notice.bad')).toBeNull();
+  });
+
+  it('leaves the main action of the page to the password: adding a passkey only opens a form', async () => {
+    const { el } = await render();
+    expect(button(el, 'Cadastrar Passkey')!.classList).not.toContain('primary');
+  });
 });

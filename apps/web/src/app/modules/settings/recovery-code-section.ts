@@ -10,44 +10,50 @@ import { AuthService } from '../../core/auth/auth.service';
       <summary i18n="@@settings.recovery-code.title">
         Esqueci a senha e tenho um código de recuperação
       </summary>
-      <p i18n="@@settings.recovery-code.explain">
+      <p class="hint" i18n="@@settings.recovery-code.explain">
         Use um dos códigos guardados ao ativar o autenticador. Todas as sessões serão encerradas.
       </p>
       <form (submit)="submit($event)" novalidate>
-        <label for="recovery-code" i18n="@@settings.recovery-code.code"
-          >Código de recuperação</label
-        >
-        <input
-          id="recovery-code"
-          class="ui-input"
-          autocomplete="off"
-          [value]="code()"
-          (input)="code.set(value($event))"
-        />
-        <label for="recovery-new-password" i18n="@@settings.recovery-code.new-password"
-          >Nova senha</label
-        >
-        <input
-          id="recovery-new-password"
-          class="ui-input"
-          type="password"
-          autocomplete="new-password"
-          [value]="password()"
-          (input)="password.set(value($event))"
-        />
-        <label for="recovery-confirmation" i18n="@@settings.recovery-code.confirmation"
-          >Repita a nova senha</label
-        >
-        <input
-          id="recovery-confirmation"
-          class="ui-input"
-          type="password"
-          autocomplete="new-password"
-          [value]="confirmation()"
-          (input)="confirmation.set(value($event))"
-        />
+        <div class="ui-field">
+          <label for="recovery-code" i18n="@@settings.recovery-code.code"
+            >Código de recuperação</label
+          >
+          <input
+            id="recovery-code"
+            class="ui-input"
+            autocomplete="off"
+            [value]="code()"
+            (input)="code.set(value($event))"
+          />
+        </div>
+        <div class="ui-field">
+          <label for="recovery-new-password" i18n="@@settings.recovery-code.new-password"
+            >Nova senha</label
+          >
+          <input
+            id="recovery-new-password"
+            class="ui-input"
+            type="password"
+            autocomplete="new-password"
+            [value]="password()"
+            (input)="password.set(value($event))"
+          />
+        </div>
+        <div class="ui-field">
+          <label for="recovery-confirmation" i18n="@@settings.recovery-code.confirmation"
+            >Repita a nova senha</label
+          >
+          <input
+            id="recovery-confirmation"
+            class="ui-input"
+            type="password"
+            autocomplete="new-password"
+            [value]="confirmation()"
+            (input)="confirmation.set(value($event))"
+          />
+        </div>
         @if (message()) {
-          <p role="alert">{{ message() }}</p>
+          <p class="ui-notice bad ui-rise" role="alert">{{ message() }}</p>
         }
         <button
           type="submit"
@@ -60,26 +66,19 @@ import { AuthService } from '../../core/auth/auth.service';
       </form>
     </details>
   `,
+  styleUrls: ['./settings-shared.css', './fold.css'],
   styles: `
     details {
-      padding: var(--space-5);
-      margin-block: var(--space-5);
+      padding: var(--space-2) var(--space-4);
     }
-    summary {
-      cursor: pointer;
-      font-weight: 650;
+    .hint {
+      margin-top: var(--space-2);
     }
     form {
       display: flex;
       flex-direction: column;
       gap: var(--space-3);
-    }
-    p {
-      line-height: 1.5;
-    }
-    input,
-    button {
-      min-height: 44px;
+      padding-block: var(--space-3) var(--space-2);
     }
   `,
 })

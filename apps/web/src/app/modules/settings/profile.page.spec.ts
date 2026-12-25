@@ -516,4 +516,11 @@ describe('ProfilePage', () => {
     expect(api.guests).not.toHaveBeenCalled();
     expect(api.guestInvites).not.toHaveBeenCalled();
   });
+
+  it('leaves the devices with access to Segurança, the one place that lists them', async () => {
+    api.me.mockResolvedValue(GUEST);
+    const { el } = await render();
+    expect(el.textContent).not.toContain('Aparelhos com Acesso');
+    expect(api.sessions).not.toHaveBeenCalled();
+  });
 });

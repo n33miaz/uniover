@@ -1,11 +1,11 @@
-:host {
-  display: block;
-}
-
 .picker {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+}
+
+legend {
+  margin-bottom: var(--space-2);
 }
 
 fieldset {
@@ -13,17 +13,6 @@ fieldset {
   margin: 0;
   padding: 0;
   border: 0;
-}
-
-/* O título de cada grupo, no mesmo tom dos rótulos de seção das telas. */
-.legend {
-  margin: 0 0 var(--space-2);
-  padding: 0 var(--space-1);
-  color: var(--a-ink2);
-  font-size: var(--fs-label);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .legend-in {

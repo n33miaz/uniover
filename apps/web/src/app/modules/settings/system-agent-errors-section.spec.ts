@@ -156,4 +156,14 @@ describe('SystemAgentErrorsSection', () => {
     await render();
     expect(system.agentDiagnostics).not.toHaveBeenCalled();
   });
+
+  it('offers one way to read the errors again after a failure', async () => {
+    asOwner();
+    system.agentDiagnostics.mockRejectedValue(new Error('falhou'));
+    const page = await render();
+    expect(page.querySelector('.ui-notice.bad')).not.toBeNull();
+    expect(Array.from(page.querySelectorAll('button')).map((b) => b.textContent?.trim())).toEqual([
+      'Tentar de Novo',
+    ]);
+  });
 });

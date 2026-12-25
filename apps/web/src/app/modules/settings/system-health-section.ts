@@ -1,5 +1,6 @@
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { SessionState } from '../../core/session/session-state';
+import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import {
   AgentParity,
@@ -41,9 +42,9 @@ export const PARITY_LAG_GOAL_MS = 100;
  */
 @Component({
   selector: 'app-system-health-section',
-  imports: [LoadingSkeleton],
+  imports: [SettingsGlyph, LoadingSkeleton],
   templateUrl: './system-health-section.html',
-  styleUrl: './system-health-section.css',
+  styleUrls: ['./settings-shared.css', './fold.css', './system-health-section.css'],
 })
 export class SystemHealthSection {
   private readonly system = inject(SystemApi);
@@ -106,11 +107,12 @@ export class SystemHealthSection {
         : $localize`:@@settings.system.health.agent-partial:${connected}:count: de ${list.length}:total: ligados`;
   }
 
-  protected agentDetail(): string {
-    const list = this.agents() ?? [];
-    return list.length === 1
-      ? list[0].name
-      : $localize`:@@settings.system.health.agent-count:${list.length}:count: computadores`;
+  protected agentDetail(): string | null {
+    return countDetail(
+      this.agents() ?? [],
+      (agent) => agent.connected,
+      (count) => $localize`:@@settings.system.health.agent-count:${count}:count: computadores`,
+    );
   }
 
   protected tvMetric(): string {
@@ -124,11 +126,12 @@ export class SystemHealthSection {
         : $localize`:@@settings.system.health.tv-partial:${online}:count: de ${list.length}:total: on-line`;
   }
 
-  protected tvDetail(): string {
-    const list = this.tvs() ?? [];
-    return list.length === 1
-      ? list[0].name
-      : $localize`:@@settings.system.health.tv-count:${list.length}:count: TVs`;
+  protected tvDetail(): string | null {
+    return countDetail(
+      this.tvs() ?? [],
+      (tv) => tv.online,
+      (count) => $localize`:@@settings.system.health.tv-count:${count}:count: TVs`,
+    );
   }
 
   protected apiMetric(): string {
@@ -206,6 +209,17 @@ export class SystemHealthSection {
     // O identificador completo da versão não cabe no cartão: os sete primeiros caracteres bastam para reconhecê-la.
     return this.commit()?.slice(0, 7) ?? $localize`:@@settings.system.health.version-none:—`;
   }
+}
+
+/** Embaixo de cada leitura: o nome, se é um só; a conta, só quando a leitura em cima ainda não a disse ("1 de 2"). */
+function countDetail<T extends { readonly name: string }>(
+  list: readonly T[],
+  on: (item: T) => boolean,
+  text: (count: number) => string,
+): string | null {
+  if (list.length === 1) return list[0].name;
+  const active = list.filter(on).length;
+  return list.length > 1 && (active === 0 || active === list.length) ? text(list.length) : null;
 }
 
 const NONE = '—';

@@ -1,13 +1,3 @@
-:host {
-  display: block;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
 /* O estado da TV não encolhe nem quebra: o nome da linha é que cede a largura. */
 .chip {
   white-space: nowrap;
@@ -15,43 +5,4 @@
 
 .ui-row-sub {
   overflow-wrap: anywhere;
-}
-
-.message app-settings-glyph {
-  --glyph-size: 20px;
-  margin-top: 1px;
-}
-
-.devices-link {
-  text-align: center;
-}
-
-/* Vazio, erro e carregando: cartão tracejado, no mesmo desenho dos outros Ajustes. */
-.empty {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-4);
-  border: 2px dashed var(--a-line);
-  border-radius: var(--radius-lg);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-.empty p {
-  margin: 0;
-}
-
-.empty app-settings-glyph {
-  --glyph-size: 24px;
-}
-
-.empty.bad {
-  border-color: color-mix(in srgb, var(--a-bad) 45%, var(--a-line));
-  color: var(--a-bad-ink);
-}
-
-.retry {
-  align-self: flex-start;
 }

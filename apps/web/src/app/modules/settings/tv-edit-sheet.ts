@@ -90,7 +90,7 @@ function sameSet(a: readonly string[], b: readonly string[]): boolean {
   selector: 'app-tv-edit-sheet',
   imports: [SettingsGlyph, LoadingSkeleton, TvPermissionSheet],
   templateUrl: './tv-edit-sheet.html',
-  styleUrl: './tv-edit-sheet.css',
+  styleUrls: ['./settings-shared.css', './tv-edit-sheet.css'],
 })
 export class TvEditSheet implements OnInit {
   private readonly api = inject(SystemApi);
@@ -601,9 +601,10 @@ export class TvEditSheet implements OnInit {
     }
   }
 
-  private async loadReports(): Promise<void> {
+  protected async loadReports(): Promise<void> {
     const tv = this.current();
     if (!tv) return;
+    this.reportsFailed.set(false);
     try {
       this.reports.set(await this.api.tvCleanupReports(tv.id));
     } catch {
@@ -650,6 +651,7 @@ export class TvEditSheet implements OnInit {
 
   /** As pessoas que podem ser marcadas (contas ativas) e, ao editar, quem já usa a TV. */
   protected async loadPeople(): Promise<void> {
+    this.peopleFailed.set(false);
     try {
       const tv = this.current();
       const [guests, members] = await Promise.all([

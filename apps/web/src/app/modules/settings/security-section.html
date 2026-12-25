@@ -19,7 +19,7 @@
         @for (passkey of list; track passkey.id) {
           <li class="item ui-card ui-rise">
             @if (renamingId() === passkey.id) {
-              <form class="inline" (submit)="saveRename($event, passkey)">
+              <form class="inline ui-rise" (submit)="saveRename($event, passkey)">
                 <div class="ui-field">
                   <label [for]="'rename-' + passkey.id" i18n="@@settings.passkeys.name">Nome</label>
                   <input
@@ -126,13 +126,16 @@
       </p>
     }
   } @else if (loadFailed()) {
-    <p class="empty bad ui-rise">
+    <div class="failed ui-notice bad ui-rise">
       <app-settings-glyph name="alert" />
-      <span i18n="@@settings.passkeys.load-failed"
+      <span role="alert" i18n="@@settings.passkeys.load-failed"
         >Não foi possível carregar as passkeys agora. Elas aparecem quando o acesso for
         confirmado.</span
       >
-    </p>
+      <button type="button" class="retry secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+        Tentar de Novo
+      </button>
+    </div>
   } @else {
     <app-loading-skeleton
       [kind]="'cards'"
@@ -164,7 +167,7 @@
   </div>
 
   @if (adding()) {
-    <form class="add panel ui-card" (submit)="add($event)">
+    <form class="add panel ui-card ui-rise" (submit)="add($event)">
       <p class="hint" i18n="@@settings.passkeys.add-hint">Digite a senha de novo para continuar.</p>
       <div class="ui-field">
         <label for="passkey-password" i18n="@@settings.passkeys.password">Senha</label>
@@ -211,7 +214,7 @@
       </div>
     </form>
   } @else if (canAdd()) {
-    <button type="button" class="primary ui-btn block add-button" (click)="openAdd()">
+    <button type="button" class="secondary ui-btn block add-button" (click)="openAdd()">
       <app-settings-glyph name="plus" />
       <span i18n="@@settings.passkeys.add">Cadastrar Passkey</span>
     </button>

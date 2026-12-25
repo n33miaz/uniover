@@ -257,6 +257,71 @@ test.describe('navegação dentro de Configurações', () => {
   });
 });
 
+/** Telas do administrador que leem listas: o endereço, o título e o pedido que falha. */
+const READING_SCREENS = [
+  { path: '/ajustes/seguranca', title: 'Segurança', fails: '**/api/v1/identity/passkeys' },
+  { path: '/ajustes/seguranca/siri', title: 'Atalhos da Siri', fails: '**/api/v1/tv/**' },
+  { path: '/ajustes/pessoas', title: 'Pessoas', fails: '**/api/v1/identity/guests' },
+  { path: '/ajustes/tvs-por-pessoa', title: 'TVs por Pessoa', fails: '**/api/v1/tv/**' },
+  { path: '/ajustes/auditoria', title: 'Atividades', fails: '**/api/v1/identity/audit**' },
+  { path: '/ajustes/sistema', title: 'Sistema', fails: '**/api/v1/tv/**' },
+] as const;
+
+test.describe('o mesmo padrão em todas as telas de Configurações', () => {
+  for (const screen of READING_SCREENS) {
+    test(`${screen.title}: a leitura que falha vira um aviso com a saída dentro dele`, async ({
+      page,
+    }, info) => {
+      await page.route(screen.fails, (route) => route.fulfill({ status: 500 }));
+      await open(page, screen.path, screen.title, 'light');
+      const notice = page.locator('.ui-notice.bad', {
+        has: page.getByRole('button', { name: 'Tentar de Novo' }),
+      });
+      await expect(notice.first()).toBeVisible();
+      await check(page, info, `error-${screen.path.split('/').pop()}`, 'light');
+    });
+  }
+
+  test('em 360 px os botões de Pessoas e de Atividades ficam numa linha, sem encostar na borda', async ({
+    page,
+  }) => {
+    seedAccount();
+    await page.setViewportSize({ width: 360, height: 740 });
+    const tight = () =>
+      page.locator('main .ui-btn:visible').evaluateAll((buttons) =>
+        buttons
+          .filter((button) => {
+            const text = document.createRange();
+            text.selectNodeContents(button);
+            const inside = text.getBoundingClientRect();
+            const box = button.getBoundingClientRect();
+            return box.height > 48 || inside.height > 28 || box.right - inside.right < 8;
+          })
+          .map((button) => button.textContent?.trim()),
+      );
+    await open(page, '/ajustes/pessoas', 'Pessoas', 'light');
+    await expect(page.getByText('Bruno', { exact: true })).toBeVisible();
+    expect(await tight()).toEqual([]);
+    await page.getByRole('tab', { name: 'Convites' }).click();
+    await page.getByRole('button', { name: 'Convidar Alguém' }).click();
+    expect(await tight()).toEqual([]);
+    await open(page, '/ajustes/auditoria', 'Atividades', 'light');
+    expect(await tight()).toEqual([]);
+  });
+
+  test('na Segurança a distância entre as seções é uma só', async ({ page }) => {
+    seedAccount();
+    await open(page, '/ajustes/seguranca', 'Segurança', 'light');
+    await expect(page.getByText('Notebook', { exact: true })).toBeVisible();
+    const gaps = await page.locator('app-security-page').evaluate((host) => {
+      const boxes = Array.from(host.children).map((child) => child.getBoundingClientRect());
+      return boxes.slice(1).map((box, index) => Math.round(box.top - boxes[index].bottom));
+    });
+    expect(gaps.length).toBeGreaterThan(3);
+    expect(new Set(gaps).size, `distâncias: ${gaps.join(', ')}`).toBe(1);
+  });
+});
+
 /** Cada estado da tela Pessoas, nos dois temas: convite novo, link, folha de permissões, erro e passkey. */
 test.describe('Pessoas: cada estado', () => {
   const people = (page: Page, scheme: Scheme) => open(page, '/ajustes/pessoas', 'Pessoas', scheme);

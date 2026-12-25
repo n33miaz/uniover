@@ -9,7 +9,7 @@
     @if (empty()) {
       <div class="empty ui-rise">
         <app-settings-glyph name="tv" />
-        <p i18n="@@settings.tv-people.empty">Nenhuma TV ainda.</p>
+        <span i18n="@@settings.tv-people.empty">Nenhuma TV ainda.</span>
       </div>
     } @else {
       <ul class="people ui-stagger">
@@ -50,17 +50,13 @@
       </ul>
     }
   } @else if (failed()) {
-    <p class="empty bad ui-rise" role="alert" i18n="@@settings.tv-people.failed">
-      Não foi possível carregar agora.
-    </p>
-    <button
-      type="button"
-      class="retry secondary ui-btn"
-      (click)="load()"
-      i18n="@@settings.tv-people.retry"
-    >
-      Tentar de Novo
-    </button>
+    <div class="failed ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" />
+      <span role="alert" i18n="@@settings.tv-people.failed">Não foi possível carregar agora.</span>
+      <button type="button" class="retry secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+        Tentar de Novo
+      </button>
+    </div>
   } @else {
     <app-loading-skeleton
       [kind]="'cards'"

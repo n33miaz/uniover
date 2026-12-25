@@ -1,15 +1,48 @@
-.health {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-top: 1.5rem;
+/* Todas as leituras moram no mesmo painel. */
+.metric,
+.modules,
+.parity,
+.dead {
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-lg);
+  background: var(--a-surface-2);
 }
 
-.health-head {
+.metric,
+.modules,
+.parity {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.metric {
+  gap: 2px;
+}
+
+.metric strong,
+.metric-detail {
+  overflow-wrap: anywhere;
+}
+
+.modules-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.metric-label,
+.metric-detail,
+.modules-title,
+.parity-list dt,
+.parity-ref {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.parity-ref {
+  margin: 0;
 }
 
 .metrics {
@@ -18,60 +51,19 @@
   gap: var(--space-2);
 }
 
-.metric {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-lg);
-  background: var(--a-surface-2);
-}
-
-.metric-label,
-.metric-detail {
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  overflow-wrap: anywhere;
-}
-
-.metric strong {
-  overflow-wrap: anywhere;
-  font-size: var(--fs-body);
-}
-
-.metric .ok {
+.metrics .ok,
+.parity .ok {
   color: var(--a-ok-ink);
 }
-.metric .bad,
-.error {
+
+.metrics .bad,
+.parity .bad {
   color: var(--a-bad-ink);
-}
-.empty {
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
 }
 
 /* O quinto cartão ocupa a largura toda: a grade é de duas colunas e ele ficaria sozinho numa linha, torto. */
 .metric.wide {
   grid-column: 1 / -1;
-}
-
-.dead {
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-lg);
-  background: var(--a-surface-2);
-  padding: var(--space-3);
-}
-
-.dead summary {
-  cursor: pointer;
-  min-height: var(--tap);
-  display: flex;
-  align-items: center;
 }
 
 .dead ul {
@@ -89,21 +81,6 @@
   gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-/* As versões por módulo: uma lista pequena, no mesmo painel das demais leituras, com a versão alinhada à direita. */
-.modules {
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-lg);
-  background: var(--a-surface-2);
-  padding: var(--space-3);
-}
-
-.modules-title {
-  margin: 0 0 var(--space-2);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  font-weight: 600;
 }
 
 .modules-list {
@@ -136,21 +113,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Os quatro números da paridade com o Unified Remote, um bloco por computador, no mesmo painel das versões. */
-.parity {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-lg);
-  background: var(--a-surface-2);
-  padding: var(--space-3);
-}
-
-.parity .modules-title {
-  margin: 0;
-}
-
 .parity-pc {
   display: flex;
   flex-direction: column;
@@ -176,27 +138,8 @@
   min-width: 0;
 }
 
-.parity-list dt {
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
 .parity-list dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-}
-
-.parity-list .ok {
-  color: var(--a-ok-ink);
-}
-
-.parity-list .bad {
-  color: var(--a-bad-ink);
-}
-
-.parity-ref {
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
 }

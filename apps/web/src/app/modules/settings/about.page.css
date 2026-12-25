@@ -1,20 +1,10 @@
-:host {
-  display: block;
-}
-
 /* Uma coluna legível; em tablet e computador ela não estica. */
 .about {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 40rem;
+  max-width: var(--col-read);
   margin-inline: auto;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
 }
 
 /* Versões: pares nome e valor. */
@@ -42,19 +32,4 @@
   display: inline-block;
   width: 5rem;
   vertical-align: middle;
-}
-
-/* Linha que leva a outra tela. */
-.link-row {
-  color: inherit;
-}
-
-.ui-row-title {
-  font-weight: 650;
-}
-
-.chev {
-  --glyph-size: 20px;
-  margin-left: auto;
-  color: var(--a-ink3);
 }

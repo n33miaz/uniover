@@ -312,14 +312,14 @@ describe('AuditPage', () => {
       const { fixture, rows, button } = await render();
       expect(rows()).toHaveLength(2);
 
-      button('Carregar mais').click();
+      button('Carregar Mais').click();
       await settle(fixture);
 
       expect(api.list).toHaveBeenLastCalledWith(EMPTY_QUERY, 'c1');
       expect(rows()).toHaveLength(3);
       expect(
         Array.from(fixture.nativeElement.querySelectorAll('button')).some(
-          (b) => (b as HTMLElement).textContent?.trim() === 'Carregar mais',
+          (b) => (b as HTMLElement).textContent?.trim() === 'Carregar Mais',
         ),
       ).toBe(false);
     });
@@ -330,7 +330,7 @@ describe('AuditPage', () => {
         .mockResolvedValueOnce({ items: [entry(1), entry(2)], nextCursor: 'c1' })
         .mockResolvedValueOnce({ items: [entry(2), entry(3)], nextCursor: null });
       const { fixture, rows, button } = await render();
-      button('Carregar mais').click();
+      button('Carregar Mais').click();
       await settle(fixture);
       expect(rows()).toHaveLength(3);
     });
@@ -342,7 +342,7 @@ describe('AuditPage', () => {
         .mockResolvedValueOnce({ items: [entry(1)], nextCursor: 'c1' })
         .mockReturnValueOnce(next.promise);
       const { fixture, button } = await render();
-      button('Carregar mais').click();
+      button('Carregar Mais').click();
       fixture.detectChanges();
       expect(button('Carregando…').disabled).toBe(true);
       button('Carregando…').click();
@@ -359,7 +359,7 @@ describe('AuditPage', () => {
         .mockResolvedValueOnce({ items: [entry(3)], nextCursor: null });
       const { fixture, rows, text, button } = await render();
 
-      button('Carregar mais').click();
+      button('Carregar Mais').click();
       await settle(fixture);
       expect(rows()).toHaveLength(2);
       expect(text()).toContain('Não foi possível carregar mais registros agora.');
@@ -428,7 +428,7 @@ describe('AuditPage', () => {
 
       const first = api.list.mock.calls.at(-1)![0];
       expect(first.from).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-      t.button('Carregar mais').click();
+      t.button('Carregar Mais').click();
       await settle(t.fixture);
       expect(api.list.mock.calls.at(-1)![0].from).toBe(first.from);
 
@@ -491,7 +491,7 @@ describe('AuditPage', () => {
       slow.resolve({ items: [entry(9), entry(10), entry(11)], nextCursor: 'velho' });
       await settle(t.fixture);
       expect(t.rows()).toHaveLength(2);
-      expect(t.el.textContent).not.toContain('Carregar mais');
+      expect(t.el.textContent).not.toContain('Carregar Mais');
     });
 
     it('says "Nenhum registro com esses filtros" and offers to clear them', async () => {

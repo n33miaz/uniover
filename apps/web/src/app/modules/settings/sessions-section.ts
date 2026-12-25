@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { AuthApi, LoginSession } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
+import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 
 /** Como o dono lê o aparelho que o app informou (`iphone`, `ipad`, `android` ou `pc`). */
@@ -15,9 +16,9 @@ const PLATFORM_LABELS: Readonly<Record<string, string>> = {
 /** Sessões do dono ou da pessoa escolhida. O servidor decide a propriedade de cada família. */
 @Component({
   selector: 'app-sessions-section',
-  imports: [LoadingSkeleton],
+  imports: [SettingsGlyph, LoadingSkeleton],
   templateUrl: './sessions-section.html',
-  styleUrl: './sessions-section.css',
+  styleUrls: ['./settings-shared.css', './fold.css', './sessions-section.css'],
 })
 export class SessionsSection {
   readonly guestId = input<string | null>(null);

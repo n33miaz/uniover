@@ -295,4 +295,37 @@ describe('SystemHealthSection', () => {
     expect(root.querySelectorAll('.metric')).toHaveLength(5);
     expect(values(root)).toEqual(['—', '—', '—', '—']);
   });
+
+  it('says each count once', async () => {
+    const [agent] = await system.agents();
+    const [tv] = await system.tvs();
+    system.agents.mockResolvedValue([
+      agent,
+      { ...agent, id: 'agent-2', slug: 'b', connected: false },
+    ]);
+    system.tvs.mockResolvedValue([tv, { ...tv, id: 'tv-2', online: false }]);
+    const session = TestBed.inject(SessionState);
+    session.setToken('t', 600);
+    session.setUser({ id: '1', email: 'a@b.c', displayName: 'Dono', role: 'owner' });
+    const fixture = TestBed.createComponent(SystemHealthSection);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const metrics = (fixture.nativeElement as HTMLElement).querySelectorAll('.metric');
+    expect(metrics[0].textContent).toContain('1 de 2 ligados');
+    expect(metrics[0].textContent).not.toContain('2 computadores');
+    expect(metrics[1].textContent).toContain('1 de 2 on-line');
+    expect(metrics[1].textContent).not.toContain('2 TVs');
+  });
+
+  it('shows a failed reading as a notice', async () => {
+    system.agents.mockRejectedValue(new Error('boom'));
+    const session = TestBed.inject(SessionState);
+    session.setToken('t', 600);
+    session.setUser({ id: '1', email: 'a@b.c', displayName: 'Dono', role: 'owner' });
+    const fixture = TestBed.createComponent(SystemHealthSection);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const notice = (fixture.nativeElement as HTMLElement).querySelector('.ui-notice.bad');
+    expect(notice?.textContent).toContain('Não foi possível carregar a saúde do sistema.');
+  });
 });

@@ -36,7 +36,7 @@ interface SettingsEntry {
     SettingsPageSkeleton,
   ],
   templateUrl: './settings.page.html',
-  styleUrl: './settings.page.css',
+  styleUrls: ['./settings-shared.css', './settings.page.css'],
 })
 export class SettingsPage {
   private readonly session = inject(SessionState);

@@ -201,7 +201,7 @@ describe('SystemTvSection', () => {
     const { el, add } = await render();
     expect(add()).toBeNull();
     expect(el.textContent).toContain('Todo computador conectado já tem uma TV');
-    expect(el.querySelector('a.devices-link')?.getAttribute('href')).toBe('/ajustes/dispositivos');
+    expect(el.querySelector('a.ui-btn')?.getAttribute('href')).toBe('/ajustes/dispositivos');
   });
 
   it('re-reads the list and confirms when the sheet saved something, and gives the focus back to the button', async () => {
@@ -246,7 +246,9 @@ describe('SystemTvSection', () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toContain(
       'Não foi possível carregar as TVs',
     );
-    el.querySelector<HTMLButtonElement>('button.retry')!.click();
+    const retry = el.querySelector<HTMLButtonElement>('.ui-notice.bad button.retry')!;
+    expect(retry.textContent?.trim()).toBe('Tentar de Novo');
+    retry.click();
     await settle();
     expect(rows()).toHaveLength(2);
     expect(el.querySelector('[role="alert"]')).toBeNull();

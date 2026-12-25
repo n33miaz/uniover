@@ -30,8 +30,11 @@
 
 <section class="section">
   <div
-    class="tabs"
+    #tabList
     role="tablist"
+    [appSlideSwitch]="tabIndex()"
+    [slideCount]="tabs.length"
+    (slidePicked)="activeTab.set(tabs[$event])"
     aria-label="Pessoas e convites"
     i18n-aria-label="@@settings.people.tabs-label"
   >
@@ -43,6 +46,8 @@
       [attr.aria-selected]="activeTab() === 'people'"
       [attr.tabindex]="activeTab() === 'people' ? 0 : -1"
       (click)="activeTab.set('people')"
+      (keydown.arrowleft)="stepTab(-1)"
+      (keydown.arrowright)="stepTab(1)"
       i18n="@@settings.people.people-tab"
     >
       Pessoas
@@ -55,6 +60,8 @@
       [attr.aria-selected]="activeTab() === 'invites'"
       [attr.tabindex]="activeTab() === 'invites' ? 0 : -1"
       (click)="activeTab.set('invites')"
+      (keydown.arrowleft)="stepTab(-1)"
+      (keydown.arrowright)="stepTab(1)"
       i18n="@@settings.people.invites-tab"
     >
       Convites
@@ -69,13 +76,21 @@
 
   @if (guests() === null) {
     @if (loadFailed()) {
-      <p class="empty bad ui-rise">
+      <div class="failed ui-notice bad ui-rise">
         <app-settings-glyph name="alert" />
-        <span i18n="@@settings.guests.load-failed"
+        <span role="alert" i18n="@@settings.guests.load-failed"
           >Não foi possível carregar os convidados agora. Eles aparecem quando o acesso for
           confirmado.</span
         >
-      </p>
+        <button
+          type="button"
+          class="retry secondary ui-btn"
+          (click)="load()"
+          i18n="@@settings.retry"
+        >
+          Tentar de Novo
+        </button>
+      </div>
     } @else {
       <app-loading-skeleton
         [kind]="'cards'"
@@ -112,16 +127,16 @@
                 <div class="ui-row-text">
                   <strong class="name ui-row-title">{{ guest.displayName }}</strong>
                   <span class="meta ui-row-sub">{{ guest.email }}</span>
+                  @if (guest.disabledAt) {
+                    <span class="revoked ui-chip bad" i18n="@@settings.guests.revoked"
+                      >Acesso removido</span
+                    >
+                  } @else if (guest.pausedAt) {
+                    <span class="paused ui-chip warn" i18n="@@settings.guests.paused-chip"
+                      >Pausado</span
+                    >
+                  }
                 </div>
-                @if (guest.disabledAt) {
-                  <span class="revoked ui-chip bad" i18n="@@settings.guests.revoked"
-                    >Acesso removido</span
-                  >
-                } @else if (guest.pausedAt) {
-                  <span class="paused ui-chip warn" i18n="@@settings.guests.paused-chip"
-                    >Pausado</span
-                  >
-                }
               </div>
               @if (!guest.disabledAt) {
                 <p class="abilities">{{ summary(guest.permissions) }}</p>
@@ -130,20 +145,6 @@
                     [ngTemplateOutlet]="usageTemplate"
                     [ngTemplateOutletContext]="{ $implicit: row }"
                   />
-                }
-                <button
-                  type="button"
-                  class="secondary ui-btn sessions-toggle"
-                  [attr.aria-expanded]="openedSessionGuestId() === guest.id"
-                  (click)="
-                    openedSessionGuestId.set(openedSessionGuestId() === guest.id ? null : guest.id)
-                  "
-                  i18n="@@settings.guests.sessions"
-                >
-                  Acessos
-                </button>
-                @if (openedSessionGuestId() === guest.id) {
-                  <app-sessions-section [guestId]="guest.id" [guestName]="guest.displayName" />
                 }
                 @if (revokingGuestId() === guest.id) {
                   <div
@@ -189,6 +190,19 @@
                     <button
                       type="button"
                       class="secondary ui-btn"
+                      [attr.aria-expanded]="openedSessionGuestId() === guest.id"
+                      (click)="
+                        openedSessionGuestId.set(
+                          openedSessionGuestId() === guest.id ? null : guest.id
+                        )
+                      "
+                      i18n="@@settings.guests.sessions"
+                    >
+                      Acessos
+                    </button>
+                    <button
+                      type="button"
+                      class="secondary ui-btn"
                       [attr.aria-label]="
                         guest.pausedAt ? resumeGuestLabel(guest) : pauseGuestLabel(guest)
                       "
@@ -212,6 +226,13 @@
                     </button>
                   </div>
                 }
+                @if (openedSessionGuestId() === guest.id) {
+                  <app-sessions-section
+                    class="ui-rise"
+                    [guestId]="guest.id"
+                    [guestName]="guest.displayName"
+                  />
+                }
               }
             </li>
           }
@@ -226,8 +247,10 @@
 
     <div [hidden]="activeTab() !== 'invites'" role="tabpanel" aria-labelledby="invites-tab">
       @if (pending().length > 0) {
-        <h2 class="subhead" i18n="@@settings.guests.pending-title">Convites Pendentes</h2>
-        <ul class="people ui-group ui-stagger">
+        <h2 id="pending-title" class="ui-section-label" i18n="@@settings.guests.pending-title">
+          Convites Pendentes
+        </h2>
+        <ul class="people ui-group ui-stagger" aria-labelledby="pending-title">
           @for (invite of pending(); track invite.id) {
             <li class="person ui-rise">
               <div class="head">
@@ -262,7 +285,7 @@
                   </button>
                 </div>
               } @else {
-                <div class="actions single">
+                <div class="actions">
                   <button
                     type="button"
                     class="secondary ui-btn"
@@ -283,7 +306,13 @@
 
   <div [hidden]="activeTab() !== 'invites'">
     @if (created(); as link) {
-      <div #linkBox class="link-box" role="group" tabindex="-1" aria-labelledby="guests-link-title">
+      <div
+        #linkBox
+        class="link-box ui-rise"
+        role="group"
+        tabindex="-1"
+        aria-labelledby="guests-link-title"
+      >
         <p id="guests-link-title" class="question" i18n="@@settings.guests.link-title">
           Convite para {{ link.name }}
         </p>
@@ -328,7 +357,7 @@
         </div>
       </div>
     } @else if (inviteOpen()) {
-      <form class="invite ui-card" aria-labelledby="invite-title" (submit)="create($event)">
+      <form class="invite ui-card ui-rise" aria-labelledby="invite-title" (submit)="create($event)">
         <h2 id="invite-title" class="form-title" i18n="@@settings.guests.invite-title">
           Convidar Alguém
         </h2>

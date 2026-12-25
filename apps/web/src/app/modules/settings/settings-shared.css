@@ -1,0 +1,89 @@
+/* As peças que se repetem nas telas de Configurações. Vem antes do CSS de cada tela em `styleUrls`, que só diz o que muda. */
+:host {
+  display: block;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* O rótulo da seção com o "Atualizar" dela na outra ponta. */
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.hint {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+/* A seta da linha que leva a outra tela. */
+.chev {
+  --glyph-size: 20px;
+  margin-left: auto;
+  color: var(--a-ink3);
+}
+
+/* Cada lugar de aviso só ocupa espaço quando há um aviso. */
+.messages:empty {
+  display: none;
+}
+
+.ui-notice > app-settings-glyph {
+  --glyph-size: 20px;
+  margin-top: 1px;
+}
+
+/* Vazio: cartão tracejado com o desenho e uma frase. */
+.empty {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: 2px dashed var(--a-line);
+  border-radius: var(--radius-lg);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.empty app-settings-glyph {
+  --glyph-size: 24px;
+}
+
+/* Leitura que falhou: o motivo e a saída na mesma caixa; sem largura para os dois, o botão desce. */
+.failed {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.failed > span {
+  flex: 1 1 14rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Confirmação: a pergunta e as duas saídas dentro do aviso em tom de perigo. */
+.confirm-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.question {
+  margin: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}

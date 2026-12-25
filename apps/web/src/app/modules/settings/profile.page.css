@@ -1,26 +1,10 @@
-:host {
-  display: block;
-}
-
 /* Uma coluna legível; em tablet e computador ela não estica. */
 .profile {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 40rem;
+  max-width: var(--col-read);
   margin-inline: auto;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.hint {
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
 }
 
 /* Quem é a pessoa: avatar, nome, e-mail e o papel. */
@@ -131,12 +115,6 @@
   line-height: 1.35;
 }
 
-.error app-settings-glyph,
-.ui-notice app-settings-glyph {
-  --glyph-size: 20px;
-  margin-top: 1px;
-}
-
 .error app-settings-glyph {
   --glyph-size: 16px;
   margin-top: 2px;
@@ -221,7 +199,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: 44px;
+  min-height: var(--tap);
   font-weight: 600;
   cursor: pointer;
 }

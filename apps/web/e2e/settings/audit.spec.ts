@@ -334,7 +334,7 @@ test.describe('Configurações > Auditoria', () => {
     });
   }
 
-  test('"Carregar mais" segue o cursor e a tela nunca carrega tudo', async ({ page }) => {
+  test('"Carregar Mais" segue o cursor e a tela nunca carrega tudo', async ({ page }) => {
     audit.items = seedTrail(60);
     await openWithRows(page);
     await expect(page.locator('button.entry')).toHaveCount(25);
@@ -342,13 +342,13 @@ test.describe('Configurações > Auditoria', () => {
     expect(audit.listRequests()[0].query.get('limit')).toBe('25');
     expect(audit.listRequests()[0].query.has('cursor')).toBe(false);
 
-    await page.getByRole('button', { name: 'Carregar mais' }).click();
+    await page.getByRole('button', { name: 'Carregar Mais' }).click();
     await expect(page.locator('button.entry')).toHaveCount(50);
     expect(audit.listRequests()[1].query.get('cursor')).toBeTruthy();
 
-    await page.getByRole('button', { name: 'Carregar mais' }).click();
+    await page.getByRole('button', { name: 'Carregar Mais' }).click();
     await expect(page.locator('button.entry')).toHaveCount(60);
-    await expect(page.getByRole('button', { name: 'Carregar mais' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Carregar Mais' })).toHaveCount(0);
     // Toda página pediu o mesmo tamanho pequeno.
     expect(audit.listRequests().map((r) => r.query.get('limit'))).toEqual(['25', '25', '25']);
   });
@@ -425,7 +425,7 @@ test.describe('Configurações > Auditoria', () => {
     // O papel da mesma conta muda no servidor: o token e /me ainda têm o mesmo sub/id.
     // Trocar também o ID simularia uma resposta de outra conta, corretamente descartada pela sessão.
     identity.role = 'guest';
-    await page.getByRole('button', { name: 'Carregar mais' }).click();
+    await page.getByRole('button', { name: 'Carregar Mais' }).click();
     await expect(page).toHaveURL(/\/$/);
   });
 });
