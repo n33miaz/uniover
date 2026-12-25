@@ -102,6 +102,30 @@ public sealed class TvShareLinkTests(PostgresFixture postgres)
         }
     }
 
+    [Theory]
+    [InlineData("revoke", HttpStatusCode.Gone)]
+    [InlineData("pause", HttpStatusCode.OK)]
+    public async Task ALinkOfAnAccountThatEnded_BringsNobodyIn_AndOneOfAPausedAccountStillDoes(string how, HttpStatusCode expected)
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var (owner, tv) = await OwnerAsync(app, 190);
+        var other = await app.NewGuestAsync("Cunhada", TvRouteOwnership.TvOnly, 191);
+        var (_, secret) = await CreateAsync(app, owner, tv);
+        using var unknown = await AcceptAsync(app, other, new string('A', 43));
+        using (var ended = await app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{owner.UserId}/{how}"))
+        {
+            ended.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        using var actual = await AcceptAsync(app, other, secret);
+
+        actual.StatusCode.Should().Be(expected);
+        if (expected == HttpStatusCode.Gone)
+        {
+            (await TvRouteOwnership.BodyAsync(actual)).Should().Be(await TvRouteOwnership.BodyAsync(unknown));
+        }
+    }
+
     [Fact]
     public async Task WhoDoesNotOwnTheTv_GetsNotFound_OnCreateListAndRevoke()
     {

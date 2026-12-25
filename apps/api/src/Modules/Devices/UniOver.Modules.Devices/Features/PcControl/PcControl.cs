@@ -361,6 +361,7 @@ internal sealed partial class PcControlHandler(
     PcHeldInputs held,
     PcMemberAccessEnder ender,
     PcMemberShutdowns shutdowns,
+    IAccessGrants grants,
     PcNearbyFinder? nearby = null)
 {
     /// <summary>

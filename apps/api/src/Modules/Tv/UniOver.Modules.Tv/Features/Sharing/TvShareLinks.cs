@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Persistence;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Identity.Contracts;
 using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Tv.Features.Commands;
@@ -34,7 +35,7 @@ internal sealed record TvShareAccepted(Guid TvId, string Name);
 /// (ADR 0043, step e). Neither side is shown a list of accounts, and a link that cannot be accepted never says why.
 /// </summary>
 internal sealed class TvShareLinksHandler(
-    TvDbContext db, ITvOwnership ownership, ITvCommandAudit audit, TimeProvider time, IOptions<TvModuleOptions> options)
+    TvDbContext db, ITvOwnership ownership, ITvCommandAudit audit, IAccountRoleDirectory roles, TimeProvider time, IOptions<TvModuleOptions> options)
 {
     private const int SecretBytes = 32;
 
@@ -108,6 +109,12 @@ internal sealed class TvShareLinksHandler(
 
         var link = await db.TvShareLinks.AsNoTracking().SingleOrDefaultAsync(l => l.SecretHash == hash, cancellationToken);
         if (link is null || link.CreatedBy == userId || !await ownership.OwnsAsync(link.CreatedBy, link.TvId, cancellationToken))
+        {
+            return null;
+        }
+
+        // An account that was revoked, or no longer uses the module, brings nobody in. A paused one does: it comes back with what it had.
+        if (!(await roles.ListWithModuleAsync(AccessPermissions.TvModule, cancellationToken)).Any(a => a.UserId == link.CreatedBy))
         {
             return null;
         }

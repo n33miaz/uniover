@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.RemoteCare;
@@ -76,11 +77,18 @@ internal sealed partial class PcControlHandler
         var started = time.GetTimestamp();
         // O comando que deixa linha é esperado mesmo que o app largue o pedido: o PC age assim mesmo, e a trilha precisa dizer quem pediu.
         var wait = auditEvent is null ? cancellationToken : lifetime.ApplicationStopping;
-        var reply = await gateway.RequestAsync(target.Slug, outbound, timeout, wait);
-        if (holds && await resolver.ReachAsync(userId, target.AgentId, wait) is null)
+        UniOver.SharedKernel.Result<AgentReply> reply;
+        try
         {
-            // O acesso acabou com o comando a caminho: o que ele apertou pode ter chegado depois da soltura.
-            await ender.ReleaseAsync(userId, target.AgentId);
+            reply = await gateway.RequestAsync(target.Slug, outbound, timeout, wait);
+        }
+        finally
+        {
+            // Também quando o app largou o pedido: a tecla já pode ter saído.
+            if (holds)
+            {
+                await ReleaseIfEndedAsync(userId, target, outbound);
+            }
         }
 
         if (countsDown)
@@ -132,6 +140,31 @@ internal sealed partial class PcControlHandler
         // Os comandos que devolvem dados (o que toca, o texto da área de transferência) montam a resposta com o que o agente mandou antes do
         // resultado, achado pelo agente e pelo identificador deste pedido.
         return onSuccess is null ? TypedResults.NoContent() : onSuccess(target.Slug, reply.Value.CorrelationId);
+    }
+
+    /// <summary>
+    /// O acesso acabou com o comando a caminho: o que ele apertou pode ter chegado depois da soltura, que já o tirou da lista. Anota de novo e
+    /// solta outra vez (soltar o que já está solto não faz nada). Com prazo próprio, o das outras solturas: quem pediu pode já ter ido embora.
+    /// </summary>
+    private async Task ReleaseIfEndedAsync(Guid userId, ReadyTarget target, OutboundMessage pressed)
+    {
+        using var limit = new CancellationTokenSource(PcRtcAccessListener.Timeout);
+        try
+        {
+            if (await grants.HasAsync(userId, AccessPermissions.PcModule, limit.Token)
+                && await resolver.ReachAsync(userId, target.AgentId, limit.Token) is not null)
+            {
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Não deu para saber a tempo: o agente solta sozinho o que fica preso.
+            return;
+        }
+
+        held.Observe(userId, target.AgentId, target.Slug, pressed);
+        await ender.ReleaseAsync(userId, target.AgentId);
     }
 
     /// <summary>

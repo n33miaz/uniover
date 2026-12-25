@@ -226,22 +226,24 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
 
     private static Task<HttpResponseMessage> EndAsync(
         TransportApp app, PcOwner owner, Identity.Guests.GuestSession member, string how) => how switch
-    {
-        "remove" => app.SendAsync(HttpMethod.Delete, PcSharingApp.PcUrl(owner.Pc.Id, $"members/{member.UserId}"), owner.Bearer),
-        "leave" => app.SendAsync(HttpMethod.Delete, PcSharingApp.PcUrl(owner.Pc.Id, "membership"), member.Login.AccessToken),
-        "narrow" => app.SendAsync(
-            HttpMethod.Put, PcSharingApp.PcUrl(owner.Pc.Id, $"members/{member.UserId}"), owner.Bearer, PcSharingApp.Scopes("screen")),
-        "pause" => app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{member.UserId}/pause", app.Login.AccessToken),
-        "module" => TakeTheModuleAsync(app, member),
-        "pc" => app.SendAsync(HttpMethod.Post, $"/api/v1/devices/agents/{owner.Pc.Id}/revoke-own", owner.Bearer, new { }),
-        _ => throw new ArgumentOutOfRangeException(nameof(how)),
-    };
+        {
+            "remove" => app.SendAsync(HttpMethod.Delete, PcSharingApp.PcUrl(owner.Pc.Id, $"members/{member.UserId}"), owner.Bearer),
+            "leave" => app.SendAsync(HttpMethod.Delete, PcSharingApp.PcUrl(owner.Pc.Id, "membership"), member.Login.AccessToken),
+            "narrow" => app.SendAsync(
+                HttpMethod.Put, PcSharingApp.PcUrl(owner.Pc.Id, $"members/{member.UserId}"), owner.Bearer, PcSharingApp.Scopes("screen")),
+            "pause" => app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{member.UserId}/pause", app.Login.AccessToken),
+            "revoke" => app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{member.UserId}/revoke", app.Login.AccessToken),
+            "module" => TakeTheModuleAsync(app, member),
+            "pc" => app.SendAsync(HttpMethod.Post, $"/api/v1/devices/agents/{owner.Pc.Id}/revoke-own", owner.Bearer, new { }),
+            _ => throw new ArgumentOutOfRangeException(nameof(how)),
+        };
 
     [Theory]
     [InlineData("remove")]
     [InlineData("leave")]
     [InlineData("narrow")]
     [InlineData("pause")]
+    [InlineData("revoke")]
     [InlineData("module")]
     [InlineData("pc")]
     public async Task WhenTheAccessEnds_TheShutdownTheMemberLeftCountingIsCancelled(string how)
@@ -336,14 +338,17 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
             async () => await db.PairingAudit.AnyAsync(a => a.Event == "pc_shutdown_cancelled" && a.SubjectUserId == member.UserId, Ct), "cancelamento");
         (await db.PcMembers.IgnoreQueryFilters().SingleAsync(Ct)).ShutdownId.Should().BeNull();
 
-        Task TellAsync(string outcome) => back.SendTextAsync(back.Envelope("pc.power.outcome.v1", new JsonObject
+        Task TellAsync(string outcome) => back.SendTextAsync(OutcomeOf(app, back, countdown, outcome));
+    }
+
+    private static string OutcomeOf(TransportApp app, FakeAgent agent, Guid countdown, string outcome) =>
+        agent.Envelope("pc.power.outcome.v1", new JsonObject
         {
             ["countdownId"] = countdown,
             ["action"] = "SHUTDOWN",
             ["outcome"] = outcome,
             ["at"] = app.App.Time.GetUtcNow().AddHours(1).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture),
-        }));
-    }
+        });
 
     private static async Task<(Guid Countdown, string? Device)> ScheduleAsync(TransportApp app, PcOwner owner, string bearer)
     {
@@ -437,6 +442,107 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
             using var busy = await app.SendAsync(
                 HttpMethod.Post, $"/api/v1/pc/rtc/offer?pcId={alice.Pc.Id}", bearer, new { sdp = PcSharingApp.FakeSdp });
             await busy.ShouldBeProblemAsync(HttpStatusCode.Conflict, "pc-direct-busy");
+        }
+    }
+
+    [Fact]
+    public async Task APcThatDoesNotAnswerTheCancel_IsShownToTheOwnerAsWaiting_AndIsToldAgain()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var member = await app.PersonAsync("Bruno");
+        await app.ShareAsync(alice, member.Login.AccessToken, "power");
+        var (countdown, device) = await ScheduleAsync(app, alice, member.Login.AccessToken);
+
+        var ending = EndAsync(app, alice, member, "remove");
+        ShouldCancel(await alice.Agent.NextAsync(), countdown, device);
+        while (!ending.IsCompleted)
+        {
+            app.App.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.WhenAny(ending, Task.Delay(TimeSpan.FromMilliseconds(50), Ct));
+        }
+
+        using var ended = await ending;
+        ended.StatusCode.Should().Be(HttpStatusCode.NoContent, "the access ends whatever the PC does");
+        (await app.StatusAsync(alice.Bearer)).GetProperty("schedule").GetProperty("countdownId").GetGuid().Should().Be(countdown);
+
+        await alice.Agent.SendTextAsync(OutcomeOf(app, alice.Agent, countdown, "scheduled"));
+        ShouldCancel(await alice.Agent.NextAsync(), countdown, device);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOfferForTheTvOnly_TakesTheChannelOfTheOwnerOnlyInAPcNotSharedWithTheAdministrator(bool shared)
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var administrator = Guid.Parse(
+            new JsonWebTokenHandler().ReadJsonWebToken(app.Login.AccessToken).Subject);
+        Guid tvId;
+        await using (var tvs = Tv.TvApp.CreateContext(app.App.Database.OwnerConnection))
+        {
+            var now = app.App.Time.GetUtcNow();
+            var tv = UniOver.Modules.Tv.Domain.ConfiguredTv.Create("TV da sala", alice.Pc.Slug, isDefault: false, alice.Session.UserId, now);
+            tvs.Tvs.Add(tv);
+            tvs.TvMembers.Add(UniOver.Modules.Tv.Domain.TvMember.Create(tv.Id, administrator, now));
+            await tvs.SaveChangesAsync(Ct);
+            tvId = tv.Id;
+        }
+
+        if (shared)
+        {
+            await app.ShareAsync(alice, app.Login.AccessToken);
+        }
+
+        var (ofTheOwner, _) = await app.OpenChannelAsync(alice, alice.Bearer);
+        var offer = new { sdp = PcSharingApp.FakeSdp, scopes = new[] { "tv" }, tvId };
+        if (shared)
+        {
+            using var busy = await app.SendAsync(HttpMethod.Post, $"{PcSharingApp.Prefix}/rtc/offer", app.Login.AccessToken, offer);
+            await busy.ShouldBeProblemAsync(HttpStatusCode.Conflict, "pc-direct-busy");
+            await app.NothingReachedAsync(alice);
+            return;
+        }
+
+        var (_, status, _) = await app.RunAsync(alice.Agent, "rtc/offer", offer, app.Login.AccessToken);
+        status.Should().Be(HttpStatusCode.OK, "nothing changes in a PC that is not shared with the administrator");
+        var replaced = await alice.Agent.NextAsync();
+        TypeOf(replaced).Should().Be("pc.rtc.close.v1");
+        replaced.GetProperty("body").GetProperty("sessionId").GetGuid().Should().Be(ofTheOwner);
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("pause")]
+    public async Task AKeyPressedWhileTheAccessEnds_IsReleased_AlsoWhenTheAppDropsTheRequest(string how)
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var member = await app.PersonAsync("Bruno");
+        await app.ShareAsync(alice, member.Login.AccessToken);
+        using var dropped = new CancellationTokenSource();
+        var pressing = app.App.SendAsync(
+            HttpMethod.Post, $"{PcSharingApp.Prefix}/key?pcId={alice.Pc.Id}", new { key = "ALT", action = "DOWN" },
+            member.Login.AccessToken, abandon: dropped.Token);
+        TypeOf(await alice.Agent.NextAsync()).Should().Be("pc.key.v2");
+
+        using (var ended = await EndAsync(app, alice, member, how))
+        {
+            ended.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        ShouldRelease(await alice.Agent.NextAsync());
+
+        // The key may still be on its way when that release goes: the request that pressed it, on ending, releases it after.
+        await dropped.CancelAsync();
+        await FluentActions.Awaiting(() => pressing).Should().ThrowAsync<OperationCanceledException>();
+        ShouldRelease(await alice.Agent.NextAsync());
+
+        static void ShouldRelease(JsonElement message)
+        {
+            TypeOf(message).Should().Be("pc.key.v2");
+            message.GetProperty("body").GetRawText().Should().Contain("ALT").And.Contain("UP");
         }
     }
 
