@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { PATHS, checkRegistries, format } from './check-registries.mjs';
+import { PATHS, agentCompositionFiles, checkRegistries, format } from './check-registries.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'scripts', 'check-registries.mjs');
@@ -18,7 +18,7 @@ const created = [];
 
 function filesToCopy() {
   const files = [
-    PATHS.agentComposition,
+    ...agentCompositionFiles(ROOT),
     ...PATHS.agentBackgroundTests,
     PATHS.tvCommandNames,
     PATHS.tvAuditSource,
@@ -40,6 +40,7 @@ function filesToCopy() {
 }
 
 const FILES = filesToCopy();
+const TV_SEARCH = `${PATHS.agentCompositionDir}/tv_search.py`;
 
 /** A fresh copy of the real files the check reads. */
 function fixture() {
@@ -134,9 +135,30 @@ describe('check-registries', () => {
 
   it('agent: a new background command added in code and in no test', () => {
     const root = fixture();
-    edit(root, PATHS.agentComposition, '    setup.background_commands.add("tv.select.v1")\n',
+    edit(root, TV_SEARCH, '    setup.background_commands.add("tv.select.v1")\n',
       '    setup.background_commands.add("tv.select.v1")\n    setup.background_commands.add("tv.novo.v1")\n');
     assert.deepEqual(missingNames(root), ['agent-background:tv.novo.v1', 'agent-background:tv.novo.v1']);
+  });
+
+  it('agent: a background command added in a new composition module is checked and named with its file', () => {
+    const root = fixture();
+    const file = `${PATHS.agentCompositionDir}/tv_fake.py`;
+    addFile(root, file, 'def attach_fake(setup: TvSetup) -> None:\n    setup.background_commands.add("tv.fake.v1")\n');
+    const { missing } = checkRegistries(root);
+    assert.deepEqual(missing.map((p) => [p.name, p.source]), [['tv.fake.v1', file], ['tv.fake.v1', file]]);
+  });
+
+  it('agent: a sibling module function called by the ADB composition is ADB-only', () => {
+    const root = fixture();
+    const adbRoot = `${PATHS.agentCompositionDir}/tv.py`;
+    addFile(root, `${PATHS.agentCompositionDir}/tv_fake.py`,
+      'def attach_fake(setup: TvSetup) -> None:\n    setup.background_commands.add("tv.fake.v1")\n');
+    edit(root, adbRoot, 'from uniover_agent.composition.tv_search import ',
+      'from uniover_agent.composition.tv_fake import (\n    attach_fake as fake,\n)\nfrom uniover_agent.composition.tv_search import ');
+    edit(root, adbRoot, '    setup.background_commands.add("tv.cleanup.v1")\n',
+      '    setup.background_commands.add("tv.cleanup.v1")\n    fake(setup)\n');
+    // One report, from the assertion with the ADB only.
+    assert.deepEqual(missingNames(root), ['agent-background:tv.fake.v1']);
   });
 
   it('agent: a Samsung background command no test asserts', () => {
@@ -226,7 +248,7 @@ describe('check-registries', () => {
 
   it('agent: a background command added through a name stops the check', () => {
     const root = fixture();
-    edit(root, PATHS.agentComposition, '    setup.background_commands.add("tv.select.v1")\n',
+    edit(root, TV_SEARCH, '    setup.background_commands.add("tv.select.v1")\n',
       '    setup.background_commands.add("tv.select.v1")\n    setup.background_commands.add(NEW_COMMAND)\n');
     assert.throws(() => checkRegistries(root), /background_commands\.add\(\) argument is not a string literal: NEW_COMMAND/);
   });
