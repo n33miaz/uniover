@@ -9,13 +9,12 @@ import { RoutineRepository } from '../data/routines/routine-repository';
 import { RestTimerService } from '../data/session-live/rest-timer.service';
 import type { LocalSession, LocalSet } from '../data/sessions/session';
 import { SessionRepository } from '../data/sessions/session-repository';
-import { type LiveRecords, detectLiveRecords } from '../domain/progress/records';
 import { type SessionSummary, sessionSummary } from '../domain/session/session-plan';
 import { isWorkingSet } from '../domain/session/session-model';
 import { coalesced, quiet } from './coalesce';
 import { ExerciseHistory } from './exercise-history';
 import { type LiveFocus, type LivePlan, buildLivePlan, extraKey } from './live-plan';
-import { type SessionRecord, type SessionSet, recordsBySet, sessionRecords } from './records-view';
+import { LiveRecordState, type RecordLine, recordLines, toProgress } from './live-record-state';
 import { type FocusInfo, type SetCardDefaults, setCardDefaults } from './set-card-defaults';
 import { type SetFields, toRepositoryDraft } from './set-draft';
 import { SwapStore } from './swap-store';
@@ -40,13 +39,7 @@ export interface Notice {
 /** Por que uma troca de exercício foi recusada. */
 export type SwapOutcome = 'swapped' | 'restored' | 'in-routine' | 'not-allowed';
 
-export interface RecordLine {
-  readonly exerciseName: string;
-  readonly kind: SessionRecord['kind'];
-  readonly previousKg: number;
-  readonly valueKg: number;
-  readonly reps: number;
-}
+export type { RecordLine };
 
 /** O resumo ao terminar: tudo o que a tela mostra, lido do banco local. */
 export interface SummaryData {
@@ -57,19 +50,6 @@ export interface SummaryData {
   readonly records: readonly RecordLine[];
   readonly sets: readonly LocalSet[];
   readonly exercises: ReadonlyMap<string, LocalExercise>;
-}
-
-function toProgress(set: LocalSet): SessionSet {
-  return {
-    id: set.id,
-    exerciseId: set.exerciseId,
-    sessionId: set.sessionId,
-    setType: set.setType,
-    weightKg: set.weightKg,
-    reps: set.reps,
-    completedAt: set.completedAt,
-    position: set.position,
-  };
 }
 
 /**
@@ -102,10 +82,13 @@ export class LiveStore {
   private readonly swaps = signal<ReadonlyMap<string, string>>(new Map());
   private readonly chosen = signal<string | null>(null);
   readonly info = signal<FocusInfo | null>(null);
-  /** Que série bateu recorde (a estrela da lista), recalculado a cada leitura. */
-  readonly recordFlags = signal<ReadonlyMap<string, LiveRecords>>(new Map());
-  /** O recorde que a última série concluída acabou de bater; some quando a pessoa o dispensa ou conclui outra. */
-  readonly banner = signal<LiveRecords | null>(null);
+  private readonly recordState = new LiveRecordState(
+    this.history,
+    () => this.session(),
+    () => this.sets(),
+  );
+  readonly recordFlags = this.recordState.recordFlags;
+  readonly banner = this.recordState.banner;
   readonly notice = signal<Notice | null>(null);
   readonly busy = signal(false);
   /** O campo que a última tentativa de concluir a série recusou (ganha a borda de erro no cartão). */
@@ -167,9 +150,6 @@ export class LiveStore {
   private readonly extras = new Map<string, LocalExercise>();
   private openId: string | undefined;
   private infoTicket = 0;
-  private bannerTicket = 0;
-  private bannerSetId: string | undefined;
-  private pendingBanner: Promise<void> = Promise.resolve();
   private lastTapAt = Number.NEGATIVE_INFINITY;
   private noticeCount = 0;
 
@@ -251,22 +231,7 @@ export class LiveStore {
     this.exercises.set(exercises);
     this.ready.set(true);
     // As estrelas de recorde dependem do histórico inteiro (mais lento): chegam depois, sem segurar a tela.
-    void this.loadFlags();
-  }
-
-  /** Recalcula que séries bateram recorde (uma leitura por vez). */
-  private readonly loadFlags = coalesced(quiet(() => this.readFlags()));
-
-  private async readFlags(): Promise<void> {
-    const session = this.session();
-    const sets = this.sets();
-    const ids = [...new Set(sets.map((set) => set.exerciseId))];
-    if (session === undefined || ids.length === 0) {
-      this.recordFlags.set(new Map());
-      return;
-    }
-    const past = await this.history.before(ids, session.id);
-    this.recordFlags.set(recordsBySet(past, sets.map(toProgress)));
+    void this.recordState.loadFlags();
   }
 
   /**
@@ -352,12 +317,7 @@ export class LiveStore {
       this.say($localize`:@@training.live.saved:Série gravada no aparelho.`, 'info');
       // O botão volta a funcionar já; o aviso de recorde (precisa do histórico inteiro) chega logo depois.
       this.busy.set(false);
-      this.pendingBanner = this.updateBanner(
-        exercise.id,
-        session.id,
-        earlier,
-        toProgress(result.set),
-      );
+      this.recordState.announce(exercise.id, session.id, earlier, toProgress(result.set));
       return 'saved';
     } finally {
       this.busy.set(false);
@@ -366,26 +326,7 @@ export class LiveStore {
 
   /** Espera o que ficou para depois de concluir a série (o aviso de recorde). Serve aos testes. */
   settled(): Promise<void> {
-    return this.pendingBanner;
-  }
-
-  /** Recorde: a série nova contra tudo o que veio antes dela (histórico e séries anteriores deste treino). */
-  private async updateBanner(
-    exerciseId: string,
-    sessionId: string,
-    earlier: readonly SessionSet[],
-    set: SessionSet,
-  ): Promise<void> {
-    const ticket = ++this.bannerTicket;
-    this.bannerSetId = set.id;
-    try {
-      const past = (await this.history.before([exerciseId], sessionId)).get(exerciseId) ?? [];
-      if (ticket !== this.bannerTicket) return;
-      const found = detectLiveRecords([...past, ...earlier], set);
-      this.banner.set(found.maxWeight !== null || found.oneRepMax !== null ? found : null);
-    } catch {
-      // Sem o histórico não há como comparar: o aviso de recorde simplesmente não aparece.
-    }
+    return this.recordState.settled();
   }
 
   /** Muda uma série já gravada (também a de um treino encerrado). Devolve o texto do erro, ou `null` se salvou. */
@@ -402,7 +343,7 @@ export class LiveStore {
       note: fields.note,
     });
     if (result.status === 'saved') {
-      this.dropBannerOf(set.id);
+      this.recordState.dropBannerOf(set.id);
       return null;
     }
     if (result.status === 'invalid')
@@ -414,15 +355,8 @@ export class LiveStore {
   async deleteSet(id: string): Promise<boolean> {
     const result = await this.sessions.deleteSet(id);
     if (result.status !== 'saved') return false;
-    this.dropBannerOf(id);
+    this.recordState.dropBannerOf(id);
     return true;
-  }
-
-  /** O aviso de recorde sai junto com a série que o gerou, também o que ainda está sendo calculado. */
-  private dropBannerOf(setId: string): void {
-    if (setId !== this.bannerSetId) return;
-    this.bannerTicket++;
-    this.banner.set(null);
   }
 
   /** Tira o exercício do plano de hoje (as séries que ele já teve ficam). */
@@ -603,13 +537,7 @@ export class LiveStore {
       this.history.before([...ids], sessionId),
     ]);
 
-    const records: RecordLine[] = sessionRecords(past, sets.map(toProgress)).map((record) => ({
-      exerciseName: exercises.get(record.exerciseId)?.name ?? '',
-      kind: record.kind,
-      previousKg: record.previousKg,
-      valueKg: record.valueKg,
-      reps: record.reps,
-    }));
+    const records = recordLines(past, sets, exercises);
     return {
       session,
       routineName: routine?.name ?? null,
