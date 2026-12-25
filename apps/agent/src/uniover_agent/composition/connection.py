@@ -177,6 +177,7 @@ from uniover_agent.core.pc.absolute import PC_ABS_CAPABILITY
 from uniover_agent.core.pc.clock_offset import ClockOffset
 from uniover_agent.core.pc.devices import DeviceApprovals
 from uniover_agent.core.pc.direct import PC_SCREEN_CAPABILITY
+from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.handlers import PC_DEVICE_CAPABILITY, PC_OP_CAPABILITY
 from uniover_agent.core.pc.power_outcomes import (
@@ -286,6 +287,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_DEVICE_CAPABILITY,
         PC_TARGET_CAPABILITY,
         PC_UNLOCK_CAPABILITY,
+        PC_FILES_CAPABILITY,
         NET_WAKE_CAPABILITY,
         SELECT_CAPABILITY,
     }
@@ -1219,6 +1221,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
             # deixou de listar a capacidade: nova consulta, no máximo a cada 15 s.
             refresh=start_refresh,
         )
+        pc.bind_files_api(lambda: features.supports(PC_FILES_CAPABILITY))
     if tv is not None and publisher is not None:
         # `not_paired` vai como `disconnected` e `waking` (TV ligando) como o estado de antes até a
         # API aceitá-los: depois, o estado sai de novo.
