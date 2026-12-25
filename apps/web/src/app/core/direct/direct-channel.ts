@@ -15,6 +15,7 @@ import {
   type DirectOpenCause,
   type DirectOpenStage,
 } from './direct-failure';
+import { DirectClock, pause } from './direct-channel-clock';
 import { LinkCloser, OPEN_TIMEOUT_MS, createLink, opened, sendBye, type Link } from './direct-link';
 import {
   CHANNEL_LISTED_TYPES,
@@ -32,6 +33,7 @@ import { DirectUsage } from './direct-usage';
 import { PcChoice } from './pc-choice';
 import { PcReturn } from './pc-return';
 
+export { CLOCK_TIMEOUT_MS, PING_MS, STALL_CONFIRMATIONS, STALL_MS } from './direct-channel-clock';
 export { DirectNotSent, directOpenCauseOf, offerRefusalOf } from './direct-failure';
 export type { DirectOfferRefusal, DirectOpenCause, DirectOpenStage } from './direct-failure';
 export { BYE_FLUSH_MS, OPEN_TIMEOUT_MS } from './direct-link';
@@ -61,16 +63,6 @@ export const DIRECT_BACKOFF_MS: readonly number[] = [5_000, 15_000, 60_000];
  * {@link STABLE_MS} (um canal que para toda hora volta ao recuo de sempre, e cresce).
  */
 export const STALLED_FIRST_RETRY_MS = 1_500;
-/** De quanto em quanto tempo o sinal de vida vai ao agente (e dá o RTT). */
-export const PING_MS = 1_000;
-/**
- * Sem resposta do sinal de vida por tanto tempo, o canal é SUSPEITO de parado. Wi-Fi com economia de energia dorme por
- * 2 a 3 s sem perder o canal: só a SEGUNDA amostra seguida acima disto (o próximo sinal de vida) o derruba e a nuvem
- * assume (ver {@link STALL_CONFIRMATIONS}).
- */
-export const STALL_MS = 4_500;
-/** Quantas verificações seguidas do sinal de vida acima de {@link STALL_MS} dão o canal por parado. */
-export const STALL_CONFIRMATIONS = 2;
 /** O comando que não recebe a resposta do agente no canal: resultado incerto (a mesma regra da nuvem). */
 export const ACK_TIMEOUT_MS = 6_500;
 /** Quanto antes do fim da vida do canal o app abre outro (a vida vem do agente, no `ready`). */
@@ -83,8 +75,6 @@ export const DIRECT_HIDDEN_GRACE_MS = 30_000;
 export const RENEW_RETRY_MS = 5_000;
 /** How long the new channel may take to serve once the one in use ended: past it, this is a drop like any other. */
 export const RENEW_SWAP_LIMIT_MS = 8_000;
-/** Prazo para o agente firmar a escala de relógio (dois sinais de vida): sem ela, nenhum comando é aceito. */
-export const CLOCK_TIMEOUT_MS = 4_000;
 /** Teto da espera de silêncio da nuvem antes de o canal assumir (um pedido lento da nuvem não pode adiar o canal sem fim). */
 export const MAX_CLOUD_IDLE_MS = 2_000;
 /**
@@ -107,8 +97,6 @@ interface Pending {
    */
   readonly retryByCloud: boolean;
 }
-
-const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** A época de uma página: 64 bits aleatórios em 16 hexadecimais (o agente e a API validam esse formato). */
 export function newCloudEpoch(): string {
@@ -179,7 +167,6 @@ export class DirectChannel {
   private openedAt = 0;
   private renewTimer: ReturnType<typeof setTimeout> | null = null;
   private renewPending = false;
-  private clockWaiter: (() => void) | null = null;
   private busyProbe: (() => boolean) | null = null;
   private connecting = false;
   private retryPending = false;
@@ -198,15 +185,9 @@ export class DirectChannel {
   private serverAway = false;
   private lastRead = 0;
   private backoffTimer: ReturnType<typeof setTimeout> | null = null;
-  private pingTimer: ReturnType<typeof setInterval> | null = null;
-  private lastPong = 0;
-  /** Verificações seguidas do sinal de vida acima de `STALL_MS` (o canal só cai na segunda). */
-  private stallStrikes = 0;
+  private readonly clock = new DirectClock();
   /** Quando foi a última reabertura rápida depois de um canal parado (para não repeti-la em laço). */
   private lastStalledRetryAt = Number.NEGATIVE_INFINITY;
-  private pingCount = 0;
-  private readonly pingSentAt = new Map<number, number>();
-  private lastRtt: number | null = null;
   /** As mensagens v2 que o agente deste canal listou no `ready` (vazio até ele responder, e com um agente anterior). */
   private channelTypes: ReadonlySet<string> = new Set();
   private readyWaiter: (() => void) | null = null;
@@ -771,7 +752,7 @@ export class DirectChannel {
       if (!mine()) return;
       // O agente só aceita entrada depois de firmar a escala de relógio com dois sinais de vida; o canal só vale daqui.
       stage = 'clock';
-      await this.syncClock(link);
+      await this.clock.sync(link);
       if (!mine()) return;
       if (renewal) this.retire(link);
       // Uma resposta sem a lista (uma API de antes do escopo) é só do PC, como sempre foi.
@@ -919,38 +900,6 @@ export class DirectChannel {
     });
   }
 
-  /** Manda o par de sinais de vida que firma a escala de relógio no agente e espera ele dizer que a tem (`c` no `pong`). */
-  private async syncClock(link: Link): Promise<void> {
-    const synced = new Promise<void>((resolve) => {
-      this.clockWaiter = resolve;
-    });
-    this.sendPing(link);
-    const timer = setInterval(() => this.sendPing(link), 120);
-    try {
-      await Promise.race([
-        synced,
-        link.dropped,
-        pause(CLOCK_TIMEOUT_MS).then(() => Promise.reject(new Error('sem relógio'))),
-      ]);
-    } finally {
-      clearInterval(timer);
-      this.clockWaiter = null;
-    }
-  }
-
-  private sendPing(link: Link): void {
-    const n = ++this.pingCount;
-    this.pingSentAt.set(n, performance.now());
-    if (this.pingSentAt.size > 8)
-      this.pingSentAt.delete(this.pingSentAt.keys().next().value as number);
-    if (link.pointer.readyState !== 'open') return;
-    try {
-      link.pointer.send(JSON.stringify({ k: 'ping', n, t: Date.now(), r: this.lastRtt }));
-    } catch {
-      // idem: o `close` derruba
-    }
-  }
-
   private onOpen(lifeSeconds: number): void {
     // O recuo NÃO volta ao início só porque o canal abriu (dois aparelhos se trocando abriam e perdiam o canal em laço): ele
     // recomeça quando um canal dura `STABLE_MS` (ver `teardown`).
@@ -958,15 +907,12 @@ export class DirectChannel {
     this.adopted = false;
     this.renewPending = false;
     this.pointer.reset();
-    this.lastPong = Date.now();
-    this.stallStrikes = 0;
-    this.pingSentAt.clear();
     this.open.set(true);
     if (this.resumedAt !== null) {
       this.usage.noteResume(this.resumedAt);
       this.resumedAt = null;
     }
-    this.pingTimer = setInterval(() => this.ping(), PING_MS);
+    this.clock.start(() => this.ping());
     // A vida do canal é curta (a da sessão que o autorizou): abre outro um pouco antes do fim, sem ninguém notar.
     if (lifeSeconds > 0) {
       const wait = Math.max(5_000, lifeSeconds * 1000 - RENEW_MARGIN_MS);
@@ -1042,37 +988,26 @@ export class DirectChannel {
     const message = parse(data);
     if (message?.['k'] !== 'pong' || typeof message['n'] !== 'number') return;
     // Only the channel being opened waits for the clock scale.
-    if (message['c'] === true && (this.standby ?? this.link) === link) this.clockWaiter?.();
+    if (message['c'] === true && (this.standby ?? this.link) === link) this.clock.synced();
     if (this.standby === link) return;
-    this.lastPong = Date.now();
-    this.stallStrikes = 0;
-    const sent = this.pingSentAt.get(message['n']);
-    if (sent !== undefined) {
-      this.pingSentAt.delete(message['n']);
-      this.lastRtt = Math.max(0, Math.round(performance.now() - sent));
-      this.rtt.set(this.lastRtt);
-      const sessionId = this.pcSessionId();
-      if (sessionId !== null) this.pointerSamples.next({ sessionId, milliseconds: this.lastRtt });
-    }
+    const milliseconds = this.clock.answered(message['n']);
+    if (milliseconds === null) return;
+    this.rtt.set(milliseconds);
+    const sessionId = this.pcSessionId();
+    if (sessionId !== null) this.pointerSamples.next({ sessionId, milliseconds });
   }
 
   private ping(): void {
     const link = this.link;
     if (!link || !this.open() || this.linkEnded) return;
-    if (Date.now() - this.lastPong > STALL_MS) {
-      // A primeira amostra só avisa (o sinal de vida logo abaixo é o teste); a segunda seguida derruba o canal.
-      this.stallStrikes++;
-      if (this.stallStrikes >= STALL_CONFIRMATIONS) {
-        if (this.standby !== null) this.endLink();
-        else this.teardown('stalled', { unexpected: true });
-        return;
-      }
-    } else {
-      this.stallStrikes = 0;
+    if (this.clock.stalled()) {
+      if (this.standby !== null) this.endLink();
+      else this.teardown('stalled', { unexpected: true });
+      return;
     }
     // O canal pediu renovação (vida perto do fim) e nada está segurado: troca agora, de modo transparente.
     if (this.renewPending && !this.inFlight()) this.renew();
-    this.sendPing(link);
+    this.clock.send(link);
   }
 
   /** Opens the next channel with the one in use still serving; hidden, there is nothing to renew for. */
@@ -1161,10 +1096,8 @@ export class DirectChannel {
     this.renewPending = false;
     if (this.renewTimer !== null) clearTimeout(this.renewTimer);
     this.renewTimer = null;
-    if (this.pingTimer !== null) clearInterval(this.pingTimer);
-    this.pingTimer = null;
+    this.clock.stop();
     this.pointer.stop();
-    this.pingSentAt.clear();
     for (const [, waiting] of this.pending) {
       clearTimeout(waiting.timer);
       waiting.reject(new HttpErrorResponse({ status: 504 }));
