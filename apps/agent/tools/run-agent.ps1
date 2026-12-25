@@ -569,15 +569,101 @@ function Get-Tail([string]$Text) {
     return $line.Substring(0, [Math]::Min($line.Length, 300))
 }
 
-function Test-RunsFrom($Process, [string]$Folder, [string]$Project) {
-    # Same rule as Test-OwnProcess in launcher.ps1: what the process really runs decides. The path of the install in any
-    # other argument proves nothing: an editor or a terminal may have it open.
-    $inside = $Folder.TrimEnd('\') + '\'
-    if (([string]$Process.ExecutablePath).StartsWith($inside, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
-    $words = @([regex]::Matches([string]$Process.CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
+function Get-OwnedItemPattern {
+    # What the supervisor may stop: the same names as launcher.ps1, never the launcher that started it.
+    return '^(app(\.(previous|staging|new))?|runtime|agent-src|venv|run-agent(\.fallback)?\.ps1)$'
+}
+
+# --- install-rules.ps1: start ---
+function Get-FullPath([string]$Path) {
+    return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+}
+
+function Test-InsideRoot([string]$Path, [string]$Root) {
+    # Strictly below $Root: both resolved first (`..`), then compared up to the separator, so C:\a\UniOver2 is not inside
+    # C:\a\UniOver. A relative path, or one that cannot be resolved, is outside.
+    try {
+        if (-not $Path -or -not $Root) { return $false }
+        if (-not [System.IO.Path]::IsPathRooted($Path) -or -not [System.IO.Path]::IsPathRooted($Root)) { return $false }
+        return (Get-FullPath $Path).StartsWith((Get-FullPath $Root) + '\', [System.StringComparison]::OrdinalIgnoreCase)
+    } catch { return $false }
+}
+
+function Resolve-InsideRoot([string]$Relative, [string]$Root) {
+    # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
+    try {
+        if (-not $Relative -or $Relative.Length -gt 260) { return $null }
+        if ([System.IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.([\\/]|$)') { return $null }
+        $full = [System.IO.Path]::GetFullPath((Join-Path $Root $Relative))
+        if (Test-InsideRoot $full $Root) { return $full }
+    } catch { }
+    return $null
+}
+
+function Assert-InsideRoot([string]$Path, [string]$Root) {
+    # For a folder about to be removed whole: the resolved path, or an error if it is not below $Root or is reached through a
+    # link: what is behind it is not ours. $Root itself may be a link, as when the installation was moved to another disk. A
+    # level that cannot be read counts as a link.
+    if (-not (Test-InsideRoot $Path $Root)) { throw "fora da pasta ${Root}: $Path" }
+    $full = Get-FullPath $Path
+    $top = Get-FullPath $Root
+    $level = [System.IO.Path]::GetDirectoryName($full)
+    while ($level -and $level.Length -gt $top.Length) {
+        $linked = $true
+        try { $linked = [bool]([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) } catch { }
+        if ($linked) { throw "a pasta $level e um link ou nao pode ser lida" }
+        $level = [System.IO.Path]::GetDirectoryName($level)
+    }
+    return $full
+}
+
+function Test-OwnedPath([string]$Path, [string]$Base) {
+    # A program or script of this install: the first name below $Base decides, compared whole and without wildcards.
+    if (-not (Test-InsideRoot $Path $Base)) { return $false }
+    return (Get-FullPath $Path).Substring((Get-FullPath $Base).Length + 1).Split('\')[0] -match (Get-OwnedItemPattern)
+}
+
+function Get-CommandWords([string]$CommandLine) {
+    return @([regex]::Matches($CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
+}
+
+function Test-OwnProcess($Process, [string]$Base) {
+    # The process runs a program of this install, or a host (PowerShell, Script Host, uv) opened to run one of its scripts.
+    # A path of ours in any other argument proves nothing: an editor or a backup may have it open.
+    if (Test-OwnedPath $Process.ExecutablePath $Base) { return $true }
+    $words = @(Get-CommandWords $Process.CommandLine)
     if ($words.Count -eq 0) { return $false }
     # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
-    if ($words[0].StartsWith($inside, [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    if (Test-OwnedPath $words[0] $Base) { return $true }
+    $image = if ($Process.ExecutablePath) { [string]$Process.ExecutablePath } else { $words[0] }
+    $hostName = ($image -split '[\\/]')[-1] -replace '\.exe$', ''
+    for ($i = 1; $i -lt $words.Count; $i++) {
+        $word = $words[$i]
+        $next = if ($i + 1 -lt $words.Count) { $words[$i + 1] } else { '' }
+        if ($hostName -match '^(powershell|pwsh)$') {
+            if ($word -match '^[-/](c|command|e|ec|enc|encodedcommand)$') { return $false }
+            if ($word -match '^[-/]f(i|il|ile)?$') { return (Test-OwnedPath $next $Base) }
+            # The first word that is neither an option nor the value of one starts what the host runs: the rest is its own.
+            if ($word -match '^[-/](ex[a-z]*|ep|w[a-z]*|v[a-z]*|o[a-z]*|if|inp[a-z]*|psc[a-z]*|config[a-z]*|settings[a-z]*|cus[a-z]*)$') { $i++ }
+            elseif ($word -notmatch '^[-/]') { return $false }
+        } elseif ($hostName -match '^[wc]script$') {
+            if (-not $word.StartsWith('/')) { return (Test-OwnedPath $word $Base) }
+        } elseif ($hostName -eq 'uv') {
+            if ($word -eq '--project') { return (Test-OwnedPath $next $Base) }
+        } else { return $false }
+    }
+    return $false
+}
+# --- install-rules.ps1: end ---
+
+function Test-RunsFrom($Process, [string]$Folder, [string]$Project) {
+    # A process of this install (Test-OwnProcess), and only of one environment or version of it.
+    if (-not (Test-OwnProcess $Process $base)) { return $false }
+    if (Test-InsideRoot $Process.ExecutablePath $Folder) { return $true }
+    $words = @(Get-CommandWords $Process.CommandLine)
+    if ($words.Count -eq 0) { return $false }
+    # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
+    if (Test-InsideRoot $words[0] $Folder) { return $true }
     # The uv the supervisor starts for one version of the app.
     $image = if ($Process.ExecutablePath) { [string]$Process.ExecutablePath } else { $words[0] }
     if (($image -split '[\\/]')[-1] -notmatch '^uv(\.exe)?$') { return $false }
@@ -982,8 +1068,8 @@ function Invoke-Update([string]$Uv, [bool]$Forced = $false) {
             Set-StopReason 'update'
             # Como os outros caminhos do `exit 42`: o agente e o icone (quando o update rodou dentro do laco do agente) nao
             # podem ficar orfaos ate a volta seguinte, com o motivo de parada ja gravado.
-            if ($null -ne $process -and -not $process.HasExited) { & taskkill.exe /PID $process.Id /T /F *> $null }
-            if ($null -ne $tray -and -not $tray.HasExited) { & taskkill.exe /PID $tray.Id /T /F *> $null }
+            Stop-Tree $process
+            Stop-Tree $tray
             exit 42
         }
         if ($before -eq $after) {
@@ -1037,25 +1123,17 @@ function Invoke-Update([string]$Uv, [bool]$Forced = $false) {
 }
 
 function Remove-InstallFolder([string]$Path) {
-    # Removes a folder of the installation, never through a link: what is behind it is not ours. The installation folder
-    # itself may be a link, as when it was moved to another disk. A level that cannot be read counts as a link.
-    $top = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath((Join-Path $base 'x')))
-    $level = [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($Path))
-    while ($level -ine $top) {
-        $linked = $true
-        try { $linked = [bool]([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) } catch { }
-        if ($linked) {
-            Write-SupLog 'WARNING' ('nao apaguei ' + $Path + ': a pasta ' + $level + ' e um link ou nao pode ser lida')
-            return
-        }
-        $level = [System.IO.Path]::GetDirectoryName($level)
-    }
-    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
+    # Removes a folder of the installation, never through a link (Assert-InsideRoot).
+    try { $full = Assert-InsideRoot $Path $base }
+    catch { Write-SupLog 'WARNING' ('nao apaguei ' + $Path + ': ' + $_.Exception.Message); return }
+    Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 function Move-Folder([string]$From, [string]$To) {
     # Renomeacao de verdade (Directory.Move): ou troca o nome inteiro ou falha sem tocar em nada. O Move-Item, quando ha um
     # arquivo aberto dentro da pasta, cai para copiar-e-apagar e deixa metade dos arquivos em cada lugar.
+    # Uma renomeacao nao toca no que esta atras de um link, entao aqui basta os dois lados serem da instalacao.
+    foreach ($path in @($From, $To)) { if (-not (Test-InsideRoot $path $base)) { throw "fora da pasta da instalacao: $path" } }
     [System.IO.Directory]::Move([System.IO.Path]::GetFullPath($From), [System.IO.Path]::GetFullPath($To))
 }
 
@@ -1644,14 +1722,7 @@ function Read-JsonFile([string]$Path, [int]$Attempts = 1) {
 
 function Resolve-InBase([string]$Relative) {
     # Caminho relativo da instalacao para o completo. Nulo se for absoluto, tiver `..` ou sair da pasta da instalacao.
-    if (-not $Relative -or $Relative.Length -gt 260) { return $null }
-    if ([System.IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.([\\/]|$)') { return $null }
-    try {
-        $full = [System.IO.Path]::GetFullPath((Join-Path $base $Relative))
-        $root = [System.IO.Path]::GetFullPath($base).TrimEnd('\') + '\'
-        if ($full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { return $full }
-    } catch { }
-    return $null
+    return (Resolve-InsideRoot $Relative $base)
 }
 
 function Get-RelativeToBase([string]$Full) {
@@ -1849,6 +1920,7 @@ function Complete-UpdateWindow {
 }
 
 function Stop-Tree($Process) {
+    # Um processo que este supervisor abriu: o handle guardado segura o PID, entao ele nao passa a ser de outro programa.
     if ($null -ne $Process -and -not $Process.HasExited) { & taskkill.exe /PID $Process.Id /T /F *> $null }
 }
 
@@ -2348,7 +2420,7 @@ while ($true) {
         if ($updated) {
             Set-StopReason 'update'
             Set-UpdateWindow 'restart' ([string](Get-Version))
-            if ($null -ne $tray -and -not $tray.HasExited) { & taskkill.exe /PID $tray.Id /T /F *> $null }
+            Stop-Tree $tray
             exit 42
         }
     }
@@ -2366,7 +2438,7 @@ while ($true) {
             if ($script:lastSyncCause -eq 'error') { $syncErrorFalls++ }
             if ($script:lastSyncCause -eq 'lowdisk') { $syncDiskFalls++ }
             if ($syncFalls -ge 3) {
-                if ($null -ne $tray -and -not $tray.HasExited) { & taskkill.exe /PID $tray.Id /T /F *> $null }
+                Stop-Tree $tray
                 $rollbackCause = ''
                 if ($syncDiskFalls -ge $syncFalls) { $rollbackCause = 'lowdisk' }
                 if (Invoke-Rollback 'a versao nova nao conseguiu preparar o ambiente (3 falhas seguidas); voltei para a anterior' ($syncErrorFalls -ge $syncFalls) $rollbackCause) {
@@ -2480,8 +2552,8 @@ while ($true) {
             Remove-Item -LiteralPath $rollbackFlag -Force -ErrorAction SilentlyContinue
             if ($fresh -and (Test-Path -LiteralPath $previous)) {
                 Set-StopReason 'rollback'
-                & taskkill.exe /PID $process.Id /T /F *> $null
-                if ($null -ne $tray -and -not $tray.HasExited) { & taskkill.exe /PID $tray.Id /T /F *> $null }
+                Stop-Tree $process
+                Stop-Tree $tray
                 if (Get-Command Stop-VenvUsers -ErrorAction SilentlyContinue) { Stop-VenvUsers }
                 $restartForUpdate = $true
                 if (Invoke-Rollback) { exit 42 }
@@ -2497,9 +2569,9 @@ while ($true) {
             if (Invoke-Update $uv $forceUpdate) {
                 Set-StopReason 'update'
                 Set-UpdateWindow 'restart' ([string](Get-Version))
-                & taskkill.exe /PID $process.Id /T /F *> $null
+                Stop-Tree $process
                 $restartForUpdate = $true
-                if ($null -ne $tray -and -not $tray.HasExited) { & taskkill.exe /PID $tray.Id /T /F *> $null }
+                Stop-Tree $tray
                 exit 42
             }
             $updateFailures = if ((Get-UpdateOutcome) -eq 'failed') { $updateFailures + 1 } else { 0 }
@@ -2536,7 +2608,7 @@ while ($true) {
             Remove-Item -LiteralPath $rollbackFlag -Force -ErrorAction SilentlyContinue
             if ($fresh -and (Test-Path -LiteralPath $previous)) {
                 Set-StopReason 'rollback'
-                if ($null -ne $tray -and -not $tray.HasExited) { & taskkill.exe /PID $tray.Id /T /F *> $null }
+                Stop-Tree $tray
                 Stop-VenvUsers
                 $script:ownedElsewhere = $false
                 if (Invoke-Rollback) { exit 42 }
@@ -2602,7 +2674,7 @@ while ($true) {
         if ($script:wentBack) {
             # Este supervisor e o icone ainda sao os da versao recusada, talvez com o proprio defeito: o lancador abre os da
             # anterior, como nas outras voltas atras.
-            if ($null -ne $tray -and -not $tray.HasExited) { & taskkill.exe /PID $tray.Id /T /F *> $null }
+            Stop-Tree $tray
             exit 42
         }
     }

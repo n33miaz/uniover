@@ -64,6 +64,7 @@ def stop_venv_users(tmp_path: Path, base: Path, pids: list[int]) -> None:
         routines
         + f"""
 $ErrorActionPreference = 'Stop'
+$base = {quote(base)}
 $source = {quote(base / "app")}
 $runtime = {quote(base / "runtime")}
 function Get-CimInstance {{

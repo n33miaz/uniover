@@ -98,7 +98,8 @@ def test_the_wrapper_checks_for_updates_while_the_agent_is_alive_and_rolls_back_
     assert "app.previous" in wrapper
     assert ".blocked-versions" in wrapper
     assert "$falls -lt 3" in wrapper
-    assert "taskkill.exe /PID $process.Id /T /F" in wrapper
+    assert "taskkill.exe /PID $Process.Id /T /F" in wrapper
+    assert "Stop-Tree $process" in wrapper
 
 
 def test_the_task_has_no_battery_or_time_limit_and_keeps_the_repairable_launcher() -> None:
@@ -217,7 +218,7 @@ def test_the_tray_never_holds_the_executable_that_the_sync_replaces() -> None:
     loop = runner.split("while ($true) {", 1)[1]
     assert loop.index("Sync-Agent $uv") < loop.index("Update-Tray $uv")
     startup_update = loop.split("$updated = Invoke-Update $uv", 1)[1].split("exit 42", 1)[0]
-    assert "taskkill.exe /PID $tray.Id /T /F" in startup_update
+    assert "Stop-Tree $tray" in startup_update
 
 
 # ---- nenhuma janela de console, nem por um instante ----
@@ -664,6 +665,12 @@ def _run_cleanup(
                 "if ($null -eq $found) { throw 'Cleanup-OldStartupShortcuts ausente' }",
                 "if ($found.Extent.Text -match '-Recurse') { throw 'nao pode usar -Recurse' }",
                 "Invoke-Expression $found.Extent.Text",
+                "foreach ($name in 'Get-FullPath', 'Test-InsideRoot') {",
+                "    $rule = $ast.Find({ param($node) "
+                "($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) "
+                "-and ($node.Name -eq $name) }, $true)",
+                "    Invoke-Expression $rule.Extent.Text",
+                "}",
                 "$base = $env:UNIOVER_TEST_BASE",
                 "$startupAppName = 'uniover'",
                 *(

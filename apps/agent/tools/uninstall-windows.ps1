@@ -55,15 +55,91 @@ function Show-Box([string]$Text, [uint32]$Flags, [string]$Kind, [string]$Path) {
     return [UniOverUninstall.Native]::MessageBoxW([System.IntPtr]::Zero, $body, $title, $Flags)
 }
 
+# --- install-rules.ps1: start ---
 function Get-FullPath([string]$Path) {
     return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
 }
 
+function Test-InsideRoot([string]$Path, [string]$Root) {
+    # Strictly below $Root: both resolved first (`..`), then compared up to the separator, so C:\a\UniOver2 is not inside
+    # C:\a\UniOver. A relative path, or one that cannot be resolved, is outside.
+    try {
+        if (-not $Path -or -not $Root) { return $false }
+        if (-not [System.IO.Path]::IsPathRooted($Path) -or -not [System.IO.Path]::IsPathRooted($Root)) { return $false }
+        return (Get-FullPath $Path).StartsWith((Get-FullPath $Root) + '\', [System.StringComparison]::OrdinalIgnoreCase)
+    } catch { return $false }
+}
+
+function Resolve-InsideRoot([string]$Relative, [string]$Root) {
+    # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
+    try {
+        if (-not $Relative -or $Relative.Length -gt 260) { return $null }
+        if ([System.IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.([\\/]|$)') { return $null }
+        $full = [System.IO.Path]::GetFullPath((Join-Path $Root $Relative))
+        if (Test-InsideRoot $full $Root) { return $full }
+    } catch { }
+    return $null
+}
+
+function Assert-InsideRoot([string]$Path, [string]$Root) {
+    # For a folder about to be removed whole: the resolved path, or an error if it is not below $Root or is reached through a
+    # link: what is behind it is not ours. $Root itself may be a link, as when the installation was moved to another disk. A
+    # level that cannot be read counts as a link.
+    if (-not (Test-InsideRoot $Path $Root)) { throw "fora da pasta ${Root}: $Path" }
+    $full = Get-FullPath $Path
+    $top = Get-FullPath $Root
+    $level = [System.IO.Path]::GetDirectoryName($full)
+    while ($level -and $level.Length -gt $top.Length) {
+        $linked = $true
+        try { $linked = [bool]([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) } catch { }
+        if ($linked) { throw "a pasta $level e um link ou nao pode ser lida" }
+        $level = [System.IO.Path]::GetDirectoryName($level)
+    }
+    return $full
+}
+
+function Test-OwnedPath([string]$Path, [string]$Base) {
+    # A program or script of this install: the first name below $Base decides, compared whole and without wildcards.
+    if (-not (Test-InsideRoot $Path $Base)) { return $false }
+    return (Get-FullPath $Path).Substring((Get-FullPath $Base).Length + 1).Split('\')[0] -match (Get-OwnedItemPattern)
+}
+
+function Get-CommandWords([string]$CommandLine) {
+    return @([regex]::Matches($CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
+}
+
+function Test-OwnProcess($Process, [string]$Base) {
+    # The process runs a program of this install, or a host (PowerShell, Script Host, uv) opened to run one of its scripts.
+    # A path of ours in any other argument proves nothing: an editor or a backup may have it open.
+    if (Test-OwnedPath $Process.ExecutablePath $Base) { return $true }
+    $words = @(Get-CommandWords $Process.CommandLine)
+    if ($words.Count -eq 0) { return $false }
+    # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
+    if (Test-OwnedPath $words[0] $Base) { return $true }
+    $image = if ($Process.ExecutablePath) { [string]$Process.ExecutablePath } else { $words[0] }
+    $hostName = ($image -split '[\\/]')[-1] -replace '\.exe$', ''
+    for ($i = 1; $i -lt $words.Count; $i++) {
+        $word = $words[$i]
+        $next = if ($i + 1 -lt $words.Count) { $words[$i + 1] } else { '' }
+        if ($hostName -match '^(powershell|pwsh)$') {
+            if ($word -match '^[-/](c|command|e|ec|enc|encodedcommand)$') { return $false }
+            if ($word -match '^[-/]f(i|il|ile)?$') { return (Test-OwnedPath $next $Base) }
+            # The first word that is neither an option nor the value of one starts what the host runs: the rest is its own.
+            if ($word -match '^[-/](ex[a-z]*|ep|w[a-z]*|v[a-z]*|o[a-z]*|if|inp[a-z]*|psc[a-z]*|config[a-z]*|settings[a-z]*|cus[a-z]*)$') { $i++ }
+            elseif ($word -notmatch '^[-/]') { return $false }
+        } elseif ($hostName -match '^[wc]script$') {
+            if (-not $word.StartsWith('/')) { return (Test-OwnedPath $word $Base) }
+        } elseif ($hostName -eq 'uv') {
+            if ($word -eq '--project') { return (Test-OwnedPath $next $Base) }
+        } else { return $false }
+    }
+    return $false
+}
+# --- install-rules.ps1: end ---
+
 function Test-Inside([string]$Path, [string]$Root) {
-    # Igual ou filho, comparando por componente (C:\a\UniOver2 nao esta dentro de C:\a\UniOver).
-    $p = (Get-FullPath $Path).ToLowerInvariant()
-    $r = (Get-FullPath $Root).ToLowerInvariant()
-    return ($p -eq $r) -or $p.StartsWith($r + '\')
+    # Igual a pasta ou dentro dela.
+    return [string]::Equals((Get-FullPath $Path), (Get-FullPath $Root), [System.StringComparison]::OrdinalIgnoreCase) -or (Test-InsideRoot $Path $Root)
 }
 
 function Test-Reparse([string]$Path) {
@@ -116,7 +192,7 @@ function Resolve-RefusedFolder([string]$Pointer, [string]$Anchor) {
 
 function Remove-OwnedTree([string]$Path, [string]$Root) {
     # Um item por vez, sempre conferido contra a raiz. Link ou junction sai como link (o alvo nao e tocado).
-    if (-not (Test-Inside $Path $Root) -or ((Get-FullPath $Path) -ieq (Get-FullPath $Root))) { throw "fora da raiz: $Path" }
+    if (-not (Test-InsideRoot $Path $Root)) { throw "fora da raiz: $Path" }
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     if ($null -eq $item) { return }
     if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
@@ -175,7 +251,6 @@ function Get-AgentPython([string]$Base) {
     # O Python da versao em uso, como o supervisor escolhe: a do ponteiro runtime\current.json (atualizacao sem queda,
     # `runtime\venv-<sha>`), a anterior dele, e por fim o layout de sempre `runtime\venv`. Caminhos do ponteiro sao
     # relativos e ficam dentro da instalacao. Nulo se nenhuma versao estiver inteira.
-    $root = [System.IO.Path]::GetFullPath($Base).TrimEnd('\') + '\'
     $slots = @()
     try {
         $file = Join-Path $Base 'runtime\current.json'
@@ -191,9 +266,8 @@ function Get-AgentPython([string]$Base) {
     foreach ($slot in $slots) {
         $paths = @()
         foreach ($relative in $slot) {
-            if (-not $relative -or $relative.Length -gt 260 -or [System.IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') { break }
-            $full = [System.IO.Path]::GetFullPath((Join-Path $Base $relative))
-            if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { break }
+            $full = Resolve-InsideRoot $relative $Base
+            if (-not $full) { break }
             $paths += $full
         }
         if ($paths.Count -ne 2) { continue }
@@ -257,45 +331,6 @@ function Get-OwnedItemPattern {
     return '^(app(\.(previous|staging|new))?|runtime|agent-src|venv|launcher\.(ps1|vbs)|run-agent(\.fallback)?\.ps1|uniover\.exe(\.(old|new))?)$'
 }
 
-function Test-OwnedPath([string]$Path, [string]$Base) {
-    # A program or script of this install: the first name below $Base decides, compared whole and without wildcards.
-    try {
-        if (-not $Path -or -not [System.IO.Path]::IsPathRooted($Path)) { return $false }
-        $full = Get-FullPath $Path
-        $root = (Get-FullPath $Base) + '\'
-    } catch { return $false }
-    if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
-    return $full.Substring($root.Length).Split('\')[0] -match (Get-OwnedItemPattern)
-}
-
-function Test-OwnProcess($Process, [string]$Base) {
-    # The process runs a program of this install, or a host (PowerShell, Script Host, uv) opened to run one of its scripts.
-    # A path of ours in any other argument proves nothing: an editor or a backup may have it open.
-    if (Test-OwnedPath $Process.ExecutablePath $Base) { return $true }
-    $words = @([regex]::Matches([string]$Process.CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
-    if ($words.Count -eq 0) { return $false }
-    # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
-    if (Test-OwnedPath $words[0] $Base) { return $true }
-    $image = if ($Process.ExecutablePath) { [string]$Process.ExecutablePath } else { $words[0] }
-    $hostName = ($image -split '[\\/]')[-1] -replace '\.exe$', ''
-    for ($i = 1; $i -lt $words.Count; $i++) {
-        $word = $words[$i]
-        $next = if ($i + 1 -lt $words.Count) { $words[$i + 1] } else { '' }
-        if ($hostName -match '^(powershell|pwsh)$') {
-            if ($word -match '^[-/](c|command|e|ec|enc|encodedcommand)$') { return $false }
-            if ($word -match '^[-/]f(i|il|ile)?$') { return (Test-OwnedPath $next $Base) }
-            # The first word that is neither an option nor the value of one starts what the host runs: the rest is its own.
-            if ($word -match '^[-/](ex[a-z]*|ep|w[a-z]*|v[a-z]*|o[a-z]*|if|inp[a-z]*|psc[a-z]*|config[a-z]*|settings[a-z]*|cus[a-z]*)$') { $i++ }
-            elseif ($word -notmatch '^[-/]') { return $false }
-        } elseif ($hostName -match '^[wc]script$') {
-            if (-not $word.StartsWith('/')) { return (Test-OwnedPath $word $Base) }
-        } elseif ($hostName -eq 'uv') {
-            if ($word -eq '--project') { return (Test-OwnedPath $next $Base) }
-        } else { return $false }
-    }
-    return $false
-}
-
 function Stop-InstalledProcesses([string]$Base) {
     $mine = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Where-Object { ($_.ProcessId -ne $PID) -and (Test-OwnProcess $_ $Base) })
@@ -335,7 +370,7 @@ function Remove-OwnedShortcuts([string[]]$Labels, [string[]]$Bases) {
                 $argument.StartsWith('"') -and $argument.EndsWith('"')) {
                 $script = $argument.Substring(1, $argument.Length - 2)
                 if ((Split-Path -Leaf $script) -ieq 'tray-open.vbs') {
-                    foreach ($b in $Bases) { if ($b -and (Test-Inside $script $b)) { $ours = $true } }
+                    foreach ($b in $Bases) { if ($b -and (Test-InsideRoot $script $b)) { $ours = $true } }
                 }
             }
             if ($ours) {
