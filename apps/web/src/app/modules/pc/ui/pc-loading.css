@@ -46,22 +46,32 @@
   --sweep-inset: -100%;
   --sweep-radius: 0;
 }
-/* As tall as the real row, with the circles in its middle, so the pad ends where the frame does. */
+/*
+ * As tall as the real row, with the same places in it (pc-bottom-keys-corner.css): the keys stay in the middle and only
+ * move aside for the arrow, which has the start of the row.
+ */
 .keys {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-4);
   min-height: var(--pc-row);
+}
+.keys::before,
+.keys::after {
+  content: '';
+  flex: 1 1 0;
+}
+.keys::before {
+  min-width: calc(var(--pc-corner-size) + var(--pc-corner-gap));
 }
 .key {
   display: grid;
+  flex: 0 1 80px;
   justify-items: center;
-  min-width: 64px;
+  min-width: var(--tap);
 }
 .round {
-  width: 54px;
-  height: 54px;
+  width: var(--pc-corner-size);
+  height: var(--pc-corner-size);
   border-radius: 50%;
 }
 .line {
