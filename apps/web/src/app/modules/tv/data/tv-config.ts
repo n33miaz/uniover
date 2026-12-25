@@ -11,6 +11,8 @@ export interface TvConfig {
    * enquanto o servidor acorda (partida a frio), que sozinho levaria a leitura além disso.
    */
   readonly readTimeoutMs: number;
+  /** Até que idade o último estado recebido ainda vale ao voltar ao controle; mais velho que isto, ele é esquecido. */
+  readonly stateFreshMs: number;
   /** Tempo que a sessão com a TV espera sem comandos antes de dormir (só para o aviso na tela). */
   readonly hibernateMinutes: number;
   /** Intervalo do pedido de "aquecer" enquanto a tela está visível. */
@@ -57,6 +59,7 @@ export const TV_CONFIG = new InjectionToken<TvConfig>('TV_CONFIG', {
   factory: () => ({
     skeletonDelayMs: 200,
     readTimeoutMs: 8_000,
+    stateFreshMs: 60_000,
     hibernateMinutes: 5,
     wakeIntervalMs: 120_000,
     permissionCheckMs: 15_000,

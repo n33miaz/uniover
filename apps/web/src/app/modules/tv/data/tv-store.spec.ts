@@ -3806,6 +3806,42 @@ describe('TvStore', () => {
         expect(store.status()).toBe('unresponsive');
       });
 
+      it('forgets the state of an old visit: waits for the read and then says there is no answer', async () => {
+        await started();
+        expect(store.status()).toBe('hot');
+        store.stop();
+        await vi.advanceTimersByTimeAsync(61_000);
+        api.state.mockReturnValue(new Promise(() => undefined));
+        await started();
+        expect(store.state()).toBeNull();
+        expect(store.status()).toBe('loading');
+        await vi.advanceTimersByTimeAsync(8_000);
+        expect(store.status()).toBe('unresponsive');
+      });
+
+      it('forgets that the PC was off in an old visit', async () => {
+        await started();
+        api.sendKey.mockRejectedValueOnce(problem(503, 'agent-offline'));
+        await store.sendKey('MUTE');
+        expect(store.status()).toBe('agent-off');
+        store.stop();
+        await vi.advanceTimersByTimeAsync(61_000);
+        api.state.mockReturnValue(new Promise(() => undefined));
+        await started();
+        expect(store.status()).toBe('loading');
+      });
+
+      it('keeps the state on a return within the time it is fresh', async () => {
+        await started();
+        store.stop();
+        await vi.advanceTimersByTimeAsync(60_000);
+        api.state.mockReturnValue(new Promise(() => undefined));
+        await started();
+        expect(store.status()).toBe('hot');
+        await vi.advanceTimersByTimeAsync(8_000);
+        expect(store.status()).toBe('hot');
+      });
+
       it('has no skeleton when the state is already known: a later read only renews it', async () => {
         await started();
         api.state.mockReturnValue(new Promise(() => undefined));
