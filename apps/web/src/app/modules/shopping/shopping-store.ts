@@ -1,4 +1,6 @@
 import { signal } from '@angular/core';
+import { networkProblem } from '../../core/auth/api-problem';
+import type { AutoRetry } from '../../core/connectivity/auto-retry';
 import {
   DEFAULT_SERVER_ERROR_LIMITS,
   countServerError,
@@ -6,6 +8,7 @@ import {
   reachedServerErrorLimits,
   type ServerErrorCount,
 } from '../../core/offline-queue/classify-result';
+import type { LockResult } from '../../core/offline-queue/queue-ports';
 import type { ShoppingDb, StoredEntity } from './shopping-db';
 import {
   PURCHASE_ALREADY_OPEN,
@@ -104,12 +107,10 @@ export interface StorePorts {
   canSend(): boolean;
   now(): number;
   newId(): string;
-  /**
-   * A falha de agora deve esperar em silêncio? Logo ao voltar ao app o primeiro envio sai numa conexão já derrubada: quem
-   * responde `true` refaz a tentativa quando a carência da volta acabar, e a tela segue como estava (sem "Tentar Enviar
-   * de Novo" por uma falha da volta). Sem esta porta, toda falha conta.
-   */
-  holdFailure?(error: unknown): boolean;
+  /** Refaz sozinha o envio que falhou; enquanto ela pede silêncio, a tela segue como estava. Sem ela, toda falha conta. */
+  readonly retry?: Pick<AutoRetry, 'failed' | 'silent' | 'stop' | 'close'>;
+  /** Uma aba por vez envia a fila; `ran: false` quando é outra que está enviando. */
+  lock?<T>(task: () => Promise<T>): Promise<LockResult<T>>;
 }
 
 /**
@@ -330,11 +331,14 @@ export class ShoppingStore {
   /** Para de enviar e fecha o banco (troca de conta, saída da tela). A fila fica intacta no aparelho. */
   close(): void {
     this.closed = true;
+    this.ports.retry?.close();
     this.db.close();
   }
 
   private async run(): Promise<void> {
+    const { retry, lock } = this.ports;
     if (!this.ports.online()) {
+      retry?.stop();
       this.state.set('offline');
       return;
     }
@@ -344,14 +348,20 @@ export class ShoppingStore {
     }
     if (this.pending.length > 0) this.state.set('pending');
     try {
-      const sent = await this.flush();
+      const turn = lock ? await lock(() => this.flush()) : { ran: true, value: await this.flush() };
       await this.pull();
       if (this.closed) return;
+      // Outra aba está enviando, e o que é daqui ainda não saiu: confere de novo daqui a pouco.
+      if (!turn.ran && this.pending.length > 0) throw networkProblem();
+      retry?.stop();
+      const sent = !turn.ran || turn.value;
       this.state.set(sent && this.pending.length === 0 ? 'synced' : 'attention');
       void this.loadLastPrices();
     } catch (error) {
-      if (this.closed || this.ports.holdFailure?.(error)) return;
-      this.state.set(this.ports.online() ? 'attention' : 'offline');
+      if (this.closed) return;
+      const online = this.ports.online();
+      if (online && (retry?.failed(error) || retry?.silent)) return;
+      this.state.set(online ? 'attention' : 'offline');
     }
   }
 
@@ -501,7 +511,8 @@ export class ShoppingStore {
   private async worn(operation: QueuedOperation): Promise<boolean> {
     const now = this.ports.now();
     const count = countServerError(operation, now);
-    await this.db.operations.put({ ...operation, ...count });
+    // `update`, e não `put`: a operação que outra aba já tirou da fila não volta.
+    await this.db.operations.update(operation.seq!, { ...count });
     return reachedServerErrorLimits(count, DEFAULT_SERVER_ERROR_LIMITS, now);
   }
 
@@ -542,12 +553,19 @@ export class ShoppingStore {
 
   /**
    * Põe as linhas criadas aqui sobre as que o servidor tem (ver `alignLines`). Vale o que está gravado no banco; a
-   * memória acompanha pelo id da operação, inclusive a escrita que ainda está sendo gravada.
+   * memória acompanha pelo id da operação, inclusive a escrita que ainda está sendo gravada. O que já estava gravado e não
+   * está mais no banco foi enviado por outra aba, e sai daqui também.
    */
   private async align(): Promise<void> {
-    const stored = await this.db.operations.orderBy('seq').toArray();
-    const changed = alignLines(this.server, stored);
-    if (changed.length > 0) await this.db.operations.bulkPut([...changed]);
+    const gone = new Set(this.pending.filter(({ seq }) => seq !== undefined).map(({ id }) => id));
+    const changed = await this.db.transaction('rw', this.db.operations, async () => {
+      const stored = await this.db.operations.orderBy('seq').toArray();
+      for (const { id } of stored) gone.delete(id);
+      const lines = alignLines(this.server, stored);
+      await this.db.operations.bulkPut([...lines]);
+      return lines;
+    });
+    this.pending = this.pending.filter(({ id }) => !gone.has(id));
     const line = new Map(
       alignLines(this.server, this.pending).map((operation) => [operation.id, operation.entityId]),
     );

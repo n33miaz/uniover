@@ -9,6 +9,8 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { networkProblem } from '../../../../core/auth/api-problem';
+import { AutoRetry } from '../../../../core/connectivity/auto-retry';
 import { ConnectivityService } from '../../../../core/connectivity/connectivity.service';
 import { ResumeGrace } from '../../../../core/connectivity/resume-grace';
 import { OfflineQueue } from '../../../../core/offline-queue/offline-queue';
@@ -96,8 +98,8 @@ function classify(error: unknown): TrainingSyncError {
  *   o servidor devolvesse seria dela e entraria no banco local desta;
  * - **uma passada por vez**, e pedido que chega no meio vira uma passada extra (nenhum se perde);
  * - gatilhos: a partida do módulo (`start()`), o evento `online`, a volta à aba, o fim de um envio da fila
- *   (`lastSyncAt` mudou) e o botão manual (`pullNow()`). **Nenhum temporizador**: o servidor dorme de graça e
- *   não é acordado à toa;
+ *   (`lastSyncAt` mudou), o botão manual (`pullNow()`) e, só depois de o servidor não atender, a repetição de
+ *   `AutoRetry`. **Nenhum temporizador com tudo em dia**: o servidor dorme de graça e não é acordado à toa;
  * - falha de rede ou de servidor não é exceção: vira o sinal `error`, e o aparelho segue com o que tem;
  * - cada pass recua o cursor em 2 minutos na primeira página (`CURSOR_REWIND_MS`); reaplicar é idempotente.
  */
@@ -156,8 +158,7 @@ export class TrainingSync {
   private waitTimer: ReturnType<typeof setTimeout> | null = null;
   private waitArmed = false;
   private priority: readonly string[] = [];
-  /** A repetição agendada para o fim da carência da volta ao app; sai junto com o puxador (a tela do Treino fechou). */
-  private cancelGraceRetry: (() => void) | null = null;
+  private readonly retry = new AutoRetry(this.resumeGrace, () => void this.request());
 
   constructor() {
     this.waitTimer = setTimeout(
@@ -166,8 +167,7 @@ export class TrainingSync {
     );
     inject(DestroyRef).onDestroy(() => {
       this.clearWaitTimer();
-      this.cancelGraceRetry?.();
-      this.cancelGraceRetry = null;
+      this.retry.close();
     });
     const win = this.doc.defaultView;
     const onOnline = () => void this.request();
@@ -390,21 +390,14 @@ export class TrainingSync {
         await this.pullResource(next, accountId);
       }
       for (const resource of this.resources) await resource.afterPass?.().catch(() => undefined);
+      this.retry.stop();
       this._error.set(null);
       this._lastPullAt.set(this.runtime.now());
     } catch (error) {
       const kind = classify(error);
-      if (kind === 'network' && this.resumeGrace.active()) {
-        // Falha de rede logo ao voltar ao app: o que o aparelho tem segue valendo, sem anel vermelho. A passada refaz quando a
-        // carência acabar; se falhar de novo fora dela, aí sim vira erro.
-        this.cancelGraceRetry?.();
-        this.cancelGraceRetry = this.resumeGrace.afterEnd(() => {
-          this.cancelGraceRetry = null;
-          void this.request();
-        });
-      } else {
-        this._error.set(kind);
-      }
+      // Falha de rede logo ao voltar ao app não vira erro (sem anel vermelho): o que o aparelho tem segue valendo.
+      const held = this.retry.failed(kind === 'network' ? networkProblem() : error);
+      if (!held) this._error.set(kind);
     } finally {
       this.settle();
       this._pulling.set(false);

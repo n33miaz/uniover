@@ -9,9 +9,10 @@ import {
   networkError,
   setupQueue,
 } from '../../../../core/offline-queue/queue-test-kit';
+import { RETRY_PAUSES_MS } from '../../../../core/status/quiet-drop';
 import { TRAINING_DB } from '../training-db';
 import { CURSOR_REWIND_MS } from './cursor';
-import { PullApi } from './pull-api';
+import { PullApi, PullTimeoutError } from './pull-api';
 import { PullPage, ResourceSync, TRAINING_RESOURCE_SYNCS } from './resource-sync';
 import { TrainingSync } from './training-sync';
 import { FakePullApi, createTrainingTestDb } from './training-test-kit';
@@ -239,6 +240,67 @@ describe('TrainingSync', () => {
       t.pull.script = [new HttpErrorResponse({ status: 503 })];
       await t.sync().start();
       expect(t.sync().error()).toBe('server');
+    });
+
+    describe('outside the grace period', () => {
+      beforeEach(() => {
+        // Só os temporizadores são falsos: o banco (fake-indexeddb) segue no relógio de verdade.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      });
+
+      afterEach(() => {
+        TestBed.resetTestingModule();
+        vi.useRealTimers();
+      });
+
+      /** Os efeitos da criação rodam antes da partida: depois dela, só a repetição pede outra passada. */
+      function ready() {
+        const t = setup();
+        t.sync();
+        TestBed.tick();
+        return t;
+      }
+
+      it.each([
+        ['no answer', new HttpErrorResponse({ status: 0 }), 'network'],
+        ['a request past its deadline', new PullTimeoutError(), 'network'],
+        ['502', new HttpErrorResponse({ status: 502 }), 'server'],
+        ['503', new HttpErrorResponse({ status: 503 }), 'server'],
+        ['504', new HttpErrorResponse({ status: 504 }), 'server'],
+      ])('%s: pulls again by itself and the error clears', async (_, error, kind) => {
+        const t = ready();
+        t.pull.script = [error, page(['a'], 'c1')];
+        await t.sync().start();
+        expect(t.sync().error()).toBe(kind);
+        expect(t.pull.calls).toHaveLength(1);
+
+        await vi.advanceTimersByTimeAsync(RETRY_PAUSES_MS[0]);
+        await vi.waitFor(() => expect(t.sync().error()).toBeNull());
+        expect(t.merged).toEqual([['a']]);
+        expect(t.pull.calls).toHaveLength(2);
+      });
+
+      it.each([400, 403, 429, 500])('an answer of %i is not repeated', async (status) => {
+        const t = ready();
+        t.pull.script = [new HttpErrorResponse({ status })];
+        await t.sync().start();
+        await vi.advanceTimersByTimeAsync(RETRY_PAUSES_MS[0] * 10);
+        expect(t.pull.calls).toHaveLength(1);
+      });
+
+      it('leaving Treino in the middle of a pull that fails leaves no try behind', async () => {
+        const t = ready();
+        const gate = deferred();
+        t.pull.gate = gate.promise;
+        t.pull.script = [new HttpErrorResponse({ status: 503 })];
+        const started = t.sync().start();
+        await vi.waitFor(() => expect(t.pull.calls).toHaveLength(1));
+        TestBed.resetTestingModule();
+        gate.open();
+        await started;
+        await vi.advanceTimersByTimeAsync(RETRY_PAUSES_MS[0] * 10);
+        expect(t.pull.calls).toHaveLength(1);
+      });
     });
 
     it('tells a sleeping or busy server apart and clears the error on the next success', async () => {

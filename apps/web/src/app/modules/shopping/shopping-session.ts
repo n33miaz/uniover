@@ -1,15 +1,17 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, TimeoutError, catchError, firstValueFrom, throwError, timeout } from 'rxjs';
-import { ApiProblem, networkProblem, problemOf } from '../../core/auth/api-problem';
+import { ApiProblem, networkProblem } from '../../core/auth/api-problem';
 import { AUTH_CONFIG, AuthService } from '../../core/auth/auth.service';
 import { APP_CONFIG } from '../../core/config/app-config';
+import { AutoRetry } from '../../core/connectivity/auto-retry';
 import { ConnectivityService } from '../../core/connectivity/connectivity.service';
 import { ResumeGrace } from '../../core/connectivity/resume-grace';
+import { QUEUE_LOCKS } from '../../core/offline-queue/queue-ports';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
 import { AccountScope } from '../../core/session/account-scope';
 import { SessionState } from '../../core/session/session-state';
-import { SHOPPING_DB_FACTORY } from './shopping-db';
+import { SHOPPING_DB_FACTORY, shoppingDbName } from './shopping-db';
 import type { PendingOperation } from './shopping-model';
 import {
   ShoppingStore,
@@ -177,9 +179,9 @@ export function httpShoppingTransport(http: HttpClient, bearer: AccountBearer): 
 /**
  * Compras da conta em uso. Abre o banco da conta (um por conta), lê o que ficou no aparelho e tenta sincronizar; se a
  * conta muda, a anterior sai de cena sem perder a fila dela. As tentativas seguintes saem quando a rede volta, quando a
- * tela reaparece e quando a sessão da conta se confirma. Com outra pessoa no grupo e a tela à vista, o feed também é
- * consultado de tempos em tempos (ver `LiveWatch`), para as duas verem a mesma lista ao mesmo tempo. Vive com a tela (é
- * dela que vem a instância): fora de Compras nada é lido nem enviado.
+ * tela reaparece, quando a sessão da conta se confirma e, com o servidor fora do ar, sozinhas (`AutoRetry`). Com outra
+ * pessoa no grupo e a tela à vista, o feed também é consultado de tempos em tempos (ver `LiveWatch`), para as duas verem
+ * a mesma lista ao mesmo tempo. Vive com a tela (é dela que vem a instância): fora de Compras nada é lido nem enviado.
  */
 @Injectable()
 export class ShoppingSession {
@@ -192,10 +194,9 @@ export class ShoppingSession {
   /** O "tem rede" do app, que não cai pelo "offline" de um instante que o navegador diz logo ao voltar. */
   private readonly connectivity = inject(ConnectivityService);
   private readonly grace = inject(ResumeGrace);
+  private readonly locks = inject(QUEUE_LOCKS);
   private accountId: string | null = null;
   private readonly live = new LiveWatch(() => void this.store()?.sync());
-  /** A tentativa guardada para o fim da carência da volta ao app (ver `holdFailure`). */
-  private cancelGraceRetry: (() => void) | null = null;
 
   /** As Compras da conta em uso, ou `null` enquanto a conta não é conhecida ou o banco dela não foi lido. */
   readonly store = signal<ShoppingStore | null>(null);
@@ -257,8 +258,6 @@ export class ShoppingSession {
     document.addEventListener('keydown', touched);
     inject(DestroyRef).onDestroy(() => {
       offGrace();
-      this.cancelGraceRetry?.();
-      this.cancelGraceRetry = null;
       document.removeEventListener('visibilitychange', hidden);
       document.removeEventListener('pointerdown', touched);
       document.removeEventListener('keydown', touched);
@@ -272,20 +271,6 @@ export class ShoppingSession {
   /** Liga a consulta periódica só enquanto ela serve a alguém: grupo com mais gente, tela à vista e rede. */
   private watch(shared: boolean): void {
     this.live.set(shared, document.visibilityState === 'visible', this.connectivity.online());
-  }
-
-  /**
-   * Falha sem resposta logo ao voltar ao app: a tela fica como estava e a tentativa sai de novo quando a carência acabar;
-   * se falhar de novo fora dela, aí sim conta.
-   */
-  private holdFailure(error: unknown): boolean {
-    if (problemOf(error)?.isNetwork !== true || !this.grace.active()) return false;
-    this.cancelGraceRetry?.();
-    this.cancelGraceRetry = this.grace.afterEnd(() => {
-      this.cancelGraceRetry = null;
-      void this.store()?.sync();
-    });
-    return true;
   }
 
   /** O token da conta, renovado se preciso; `null` se o que há é de outra conta (ver `HttpClientQueueTransport`). */
@@ -325,7 +310,8 @@ export class ShoppingSession {
         canSend: () => this.account.isSessionOf(accountId),
         now: () => Date.now(),
         newId: uuidV7,
-        holdFailure: (error) => this.holdFailure(error),
+        retry: new AutoRetry(this.grace, () => void this.store()?.sync()),
+        lock: (task) => this.locks.tryRun(shoppingDbName(accountId), task),
       });
       await store.load();
     } catch {

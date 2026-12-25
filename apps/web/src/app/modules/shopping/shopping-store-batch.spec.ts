@@ -76,8 +76,10 @@ describe('ShoppingStore: a batch the server does not take', () => {
   let ids: number;
   const stores: ShoppingStore[] = [];
 
+  let db: ShoppingDb;
+
   async function open(): Promise<ShoppingStore> {
-    const db = new ShoppingDb('uniover-shopping-batch-test', {
+    db = new ShoppingDb('uniover-shopping-batch-test', {
       indexedDB: new FakeIDBFactory(),
       IDBKeyRange: FakeIDBKeyRange,
     });
@@ -220,6 +222,21 @@ describe('ShoppingStore: a batch the server does not take', () => {
 
     expect(server.applied).toEqual(range(BATCH_SIZE + 10).filter((id) => id !== 'p3'));
     expect(store.notice()).toBe('refused');
+    expect(store.pendingCount()).toBe(0);
+  });
+
+  it('counting a 500 does not write back an operation that another tab removed meanwhile', async () => {
+    server.failing = new Set(['p0']);
+    const store = await written(1);
+    const send = server.send.bind(server);
+    server.send = async (operations) => {
+      await db.operations.clear();
+      return send(operations);
+    };
+
+    await syncAt(store, 0);
+
+    expect(await db.operations.count()).toBe(0);
     expect(store.pendingCount()).toBe(0);
   });
 
