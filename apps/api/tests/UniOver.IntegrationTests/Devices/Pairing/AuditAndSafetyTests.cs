@@ -215,7 +215,7 @@ public sealed class AuditAndSafetyTests(PostgresFixture postgres)
         var tables = await Tables(database.OwnerConnection);
         tables.Should().Equal(
             "__ef_migrations_history", "agent_beacons", "agent_diagnostic_events", "agent_outages", "agent_presence_snapshots", "agents", "client_events", "connect_sessions", "dead_letters", "idempotency_keys", "outbox_messages",
-            "pairing_audit", "pairings", "pc_power_outcome_receipts");
+            "pairing_audit", "pairings", "pc_members", "pc_power_outcome_receipts", "pc_share_links");
 
         await using var runtime = new NpgsqlConnection(database.RuntimeConnection);
         await runtime.OpenAsync(Ct);

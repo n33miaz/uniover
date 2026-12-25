@@ -23,8 +23,8 @@ internal sealed record PcStatusResponse(
     Guid? AgentId = null,
     PcPowerSchedule? Schedule = null);
 
-/// <summary>Um PC da pessoa, para o seletor do cabeçalho: o nome que ela deu (ou o do computador) e qual deles atende este pedido. <c>AgentId</c> é o que o app manda em <c>pcId</c> para escolhê-lo.</summary>
-internal sealed record PcSummary(Guid AgentId, string Name, bool Online, bool Current);
+/// <summary>Um PC da pessoa, ou compartilhado com ela, para o seletor do cabeçalho: o nome que ela deu (ou o do computador) e qual deles atende este pedido. <c>AgentId</c> é o que o app manda em <c>pcId</c> para escolhê-lo. <c>Shared</c>: é de outra conta, a de <c>OwnerName</c>. <c>Scopes</c>: o que a pessoa pode nele (<c>control</c>, <c>screen</c>, <c>power</c>; no próprio, tudo).</summary>
+internal sealed record PcSummary(Guid AgentId, string Name, bool Online, bool Current, bool Shared, string? OwnerName, string[] Scopes);
 
 /// <summary>
 /// Os ajustes do mouse do Windows do PC, só lidos pelo agente (capacidade <c>pc.mouse.v1</c>): <c>Acceleration</c> é o "aprimorar a precisão

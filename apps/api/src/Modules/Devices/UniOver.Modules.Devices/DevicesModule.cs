@@ -24,6 +24,7 @@ using UniOver.Modules.Devices.Features.GetModuleInfo;
 using UniOver.Modules.Devices.Features.ListAgents;
 using UniOver.Modules.Devices.Features.Outages;
 using UniOver.Modules.Devices.Features.PcControl;
+using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.PollPairing;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
@@ -156,6 +157,7 @@ public static class DevicesModule
         services.AddSingleton<PcTargetCache>();
         services.AddSingleton<PcKeyBudget>();
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, PcAgentRevokedInvalidator>();
+        services.AddPcSharing();
         services.AddScoped<PcAgentResolver>();
         services.AddScoped<PcNearbyFinder>();
         services.AddScoped<PcOriginReader>();
@@ -233,6 +235,7 @@ public static class DevicesModule
         endpoints.MapPcLid();
         endpoints.MapPcFiles();
         endpoints.MapPcRtc();
+        endpoints.MapPcSharing();
         return endpoints;
     }
 }

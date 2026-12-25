@@ -14,7 +14,7 @@ internal sealed record PcNearbySummary(string Name);
 /// Quem não tem PC próprio com o controle ligado e abre o app na mesma rede de um PC conectado de outra conta (a segunda pessoa da
 /// casa, no Wi-Fi de casa) ouvia só "nenhum PC" e via o cartão "em breve": um nada mudo. Aqui a API reconhece o PC pela rede (o mesmo
 /// endereço público no IPv4, o mesmo prefixo /64 no IPv6, como na instalação pela página <c>/conectar</c>) e devolve o nome dele, para a
-/// tela dizer o que fazer. Não libera nada: o controle continua só de quem pareou (ver <see cref="PcAgentResolver"/>).
+/// tela dizer o que fazer. Não libera nada: o controle continua só de quem pareou ou recebeu o PC (ver <see cref="PcAgentResolver"/>).
 /// </summary>
 internal sealed class PcNearbyFinder(
     DevicesDbContext db,
@@ -33,7 +33,7 @@ internal sealed class PcNearbyFinder(
         }
 
         var others = await db.Agents.AsNoTracking()
-            .Where(a => a.RevokedAt == null && a.PairedBy != userId)
+            .Where(a => a.RevokedAt == null && a.PairedBy != userId && !db.PcMembers.Any(m => m.AgentId == a.Id && m.UserId == userId))
             .OrderBy(a => a.CreatedAt)
             .Select(a => new { a.Slug, a.Name })
             .ToListAsync(cancellationToken);

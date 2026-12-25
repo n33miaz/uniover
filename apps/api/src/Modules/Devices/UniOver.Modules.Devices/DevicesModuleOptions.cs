@@ -1,3 +1,5 @@
+using UniOver.Modules.Devices.Features.PcSharing;
+
 namespace UniOver.Modules.Devices;
 
 /// <summary>Pareamento (<c>Modules:Devices:Pairing</c>): padrões aprovados pelo dono.</summary>
@@ -102,6 +104,8 @@ public sealed class DevicesModuleOptions
 
     public UnlockApprovalOptions UnlockApproval { get; set; } = new();
 
+    public PcSharingOptions PcSharing { get; set; } = new();
+
     /// <summary>Permite solicitar ao agente uma leitura da área de transferência do PC.</summary>
     public bool PcClipboardRead { get; set; }
 
@@ -149,6 +153,7 @@ public sealed class DevicesModuleOptions
     /// <summary>Valores que quebrariam a regra (zero ou negativo); o módulo prefere cair na partida a se comportar mal.</summary>
     internal static bool IsValid(DevicesModuleOptions o) =>
         UnlockApprovalOptions.IsValid(o.UnlockApproval)
+        && PcSharingOptions.IsValid(o.PcSharing)
         && o.Pairing.ExpiresMinutes is >= 1 and <= 60
         && o.Pairing.MinPollIntervalSeconds is >= 1 and <= 600
         && o.Pairing.MaxActive >= 1

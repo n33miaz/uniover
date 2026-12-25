@@ -46,7 +46,7 @@ internal sealed partial class PcRtcHandler
 
         if (await resolver.ResolveAsync(userId, cancellationToken) is not { } target)
         {
-            return PcProblems.Unavailable();
+            return resolver.Missing();
         }
 
         var origin = origins.Read();

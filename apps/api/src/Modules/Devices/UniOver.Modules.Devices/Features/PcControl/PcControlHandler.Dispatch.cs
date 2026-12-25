@@ -63,10 +63,32 @@ internal sealed partial class PcControlHandler
         using var clipboardRead = message.RequestId is { } requestId
             ? clipboard.Expect(target.Slug, requestId, cancellationToken)
             : null;
+        // Quem recebeu o PC e segura uma tecla ou um botão: fica anotado antes de sair, para o fim do acesso soltar.
+        var holds = target.IsShared && held.Observe(userId, target.AgentId, target.Slug, outbound);
+        // O desligamento de quem recebeu o PC é gravado antes de sair: se o acesso acabar, a qualquer momento, dá para cancelá-lo.
+        var countsDown = target.IsShared && (auditEvent is PairingEvents.PcShutdown or PairingEvents.PcRestart);
+        if (countsDown)
+        {
+            outbound = outbound with { RequestId = Guid.CreateVersion7() };
+            await shutdowns.RememberAsync(userId, target.AgentId, outbound.RequestId!.Value, origin, delay, cancellationToken);
+        }
+
         var started = time.GetTimestamp();
         // O comando que deixa linha é esperado mesmo que o app largue o pedido: o PC age assim mesmo, e a trilha precisa dizer quem pediu.
         var wait = auditEvent is null ? cancellationToken : lifetime.ApplicationStopping;
         var reply = await gateway.RequestAsync(target.Slug, outbound, timeout, wait);
+        if (holds && await resolver.ReachAsync(userId, target.AgentId, wait) is null)
+        {
+            // O acesso acabou com o comando a caminho: o que ele apertou pode ter chegado depois da soltura.
+            await ender.ReleaseAsync(userId, target.AgentId);
+        }
+
+        if (countsDown)
+        {
+            // O acesso pode ter acabado com o comando a caminho. Quem ainda pode desligar o PC fica como está.
+            await shutdowns.CancelAsync(userId, target.AgentId, ended: false);
+        }
+
         var elapsedMs = (long)time.GetElapsedTime(started).TotalMilliseconds;
         var outcome = OutcomeOf(reply);
         LogOperation(origin.OperationId, message.Type, "nuvem", elapsedMs, outcome);

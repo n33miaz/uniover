@@ -9,6 +9,7 @@ using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Security;
 
@@ -30,13 +31,13 @@ internal static class PcFilesEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
 
         var group = endpoints.MapGroup("/api/v1/pc/files").WithPcSelection();
-        group.MapGet("/roots", RootsAsync).Protected().Produces<PcFilesRoots>();
-        group.MapPost("/list", ListAsync).Protected().Produces<PcFilesPage>().ProducesProblem(StatusCodes.Status400BadRequest);
-        group.MapPost("/change", ChangeAsync).Protected()
+        group.MapGet("/roots", RootsAsync).OnlyForTheOwner().Protected().Produces<PcFilesRoots>();
+        group.MapPost("/list", ListAsync).OnlyForTheOwner().Protected().Produces<PcFilesPage>().ProducesProblem(StatusCodes.Status400BadRequest);
+        group.MapPost("/change", ChangeAsync).OnlyForTheOwner().Protected()
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status400BadRequest);
-        group.MapPost("/put", PutAsync).Protected().Produces<PcFilesPutReady>().ProducesProblem(StatusCodes.Status400BadRequest);
-        group.MapPost("/get", GetAsync).Protected().Produces<PcFilesGetReady>().ProducesProblem(StatusCodes.Status400BadRequest);
-        group.MapPost("/cancel", CancelAsync).Protected()
+        group.MapPost("/put", PutAsync).OnlyForTheOwner().Protected().Produces<PcFilesPutReady>().ProducesProblem(StatusCodes.Status400BadRequest);
+        group.MapPost("/get", GetAsync).OnlyForTheOwner().Protected().Produces<PcFilesGetReady>().ProducesProblem(StatusCodes.Status400BadRequest);
+        group.MapPost("/cancel", CancelAsync).OnlyForTheOwner().Protected()
             .Produces(StatusCodes.Status204NoContent).ProducesProblem(StatusCodes.Status400BadRequest);
     }
 

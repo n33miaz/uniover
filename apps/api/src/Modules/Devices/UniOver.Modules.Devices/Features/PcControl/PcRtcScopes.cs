@@ -1,4 +1,5 @@
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Tv.Contracts;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
@@ -105,7 +106,8 @@ internal static class PcRtcOfferScopes
 
 /// <summary>
 /// A regra única de "a pessoa ainda pode levar isto pelo canal deste PC": a oferta a usa depois de o agente aceitar, e o reconcile a usa
-/// para cada sessão que o agente diz ter aberto. Escopo a escopo: o PC é o módulo <c>module:pc</c> E um computador da própria pessoa (o do
+/// para cada sessão que o agente diz ter aberto. Escopo a escopo: o PC é o módulo <c>module:pc</c> E um computador da própria pessoa,
+/// ou compartilhado com ela e dentro dos escopos (o do
 /// canal, não o que ela usaria agora: com dois PCs, o canal do segundo não cai porque o primeiro é o escolhido); a TV
 /// é a que o módulo TV diz que ela pode controlar agora, e que é controlada por este mesmo agente.
 /// </summary>
@@ -128,17 +130,20 @@ internal static class PcRtcRights
         var valid = PcRtcScopes.None;
         if ((scopes & (PcRtcScopes.Pc | PcRtcScopes.Screen | PcRtcScopes.Files)) != PcRtcScopes.None
             && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken)
-            && await resolver.CanControlAsync(userId, agentSlug, cancellationToken))
+            && await resolver.ReachBySlugAsync(userId, agentSlug, cancellationToken) is { } pc
+            && pc.Allows(PcMemberScopes.Control))
         {
             valid |= scopes & PcRtcScopes.Pc;
             // A tela tem permissão própria: ela nunca vem de carona com o módulo, nem junto do escopo do PC.
-            if (scopes.HasFlag(PcRtcScopes.Screen) && await grants.HasAsync(userId, AccessPermissions.PcScreen, cancellationToken))
+            if (scopes.HasFlag(PcRtcScopes.Screen)
+                && pc.Allows(PcMemberScopes.Screen)
+                && await grants.HasAsync(userId, AccessPermissions.PcScreen, cancellationToken))
             {
                 valid |= PcRtcScopes.Screen;
             }
 
-            // Os arquivos também: a permissão é própria, e o módulo do PC nunca a traz.
-            if (scopes.HasFlag(PcRtcScopes.Files) && await grants.HasAsync(userId, AccessPermissions.PcFiles, cancellationToken))
+            // Os arquivos também: a permissão é própria, e o módulo do PC nunca a traz. E são só de quem pareou o PC.
+            if (scopes.HasFlag(PcRtcScopes.Files) && !pc.IsShared && await grants.HasAsync(userId, AccessPermissions.PcFiles, cancellationToken))
             {
                 valid |= PcRtcScopes.Files;
             }

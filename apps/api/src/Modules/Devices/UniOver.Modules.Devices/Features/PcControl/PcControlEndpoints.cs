@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Security;
 
@@ -25,7 +26,7 @@ internal static partial class PcControlEndpoints
 
         var group = endpoints.MapGroup("/api/v1/pc").WithPcSelection();
 
-        group.MapGet("/status", StatusAsync)
+        group.MapGet("/status", StatusAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<PcStatusResponse>()
@@ -33,7 +34,7 @@ internal static partial class PcControlEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // O que toca agora: leitura que o app repete a cada poucos segundos com a tela da mídia aberta.
-        group.MapGet("/now-playing", NowPlayingAsync)
+        group.MapGet("/now-playing", NowPlayingAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcInput)
             .Produces<PcNowPlaying>()
@@ -45,8 +46,9 @@ internal static partial class PcControlEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
 
-        // A área de transferência pode ter uma senha: balde das ações raras (20 por minuto) e trilha em cada uso.
-        group.MapPost("/clipboard/read", ReadClipboardAsync)
+        // A área de transferência pode ter uma senha: balde das ações raras (20 por minuto) e trilha em cada uso. Ler é só da conta que
+        // pareou o PC: quem recebeu o controle sem a tela não veria esse texto de outro jeito.
+        group.MapPost("/clipboard/read", ReadClipboardAsync).OnlyForTheOwner()
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcPower)
             .Produces<PcClipboardText>()
@@ -58,62 +60,62 @@ internal static partial class PcControlEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
 
-        group.MapPost("/clipboard/write", WriteClipboardAsync)
+        group.MapPost("/clipboard/write", WriteClipboardAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcPower)
             .WithCommonProblems();
 
-        group.MapPost("/pointer", PointerAsync)
+        group.MapPost("/pointer", PointerAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcPointer)
             .WithCommonProblems();
 
-        group.MapPost("/click", ClickAsync)
+        group.MapPost("/click", ClickAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcInput)
             .WithCommonProblems();
 
-        group.MapPost("/key", KeyAsync)
+        group.MapPost("/key", KeyAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcInput)
             .WithCommonProblems();
 
         // Soltar um modificador segurado: balde próprio, para a soltura nunca esperar na fila dos apertos (um 429 aqui
         // deixaria o Alt preso até o agente soltar sozinho, 30 s depois).
-        group.MapPost("/key/release", KeyReleaseAsync)
+        group.MapPost("/key/release", KeyReleaseAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcKeyRelease)
             .WithCommonProblems();
 
-        group.MapPost("/text", TextAsync)
+        group.MapPost("/text", TextAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcInput)
             .WithCommonProblems();
 
-        group.MapPost("/media", MediaAsync)
+        group.MapPost("/media", MediaAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcInput)
             .WithCommonProblems();
 
         // O zoom da pinça e o volume absoluto: o balde das entradas (cliques, teclas, texto, mídia), como a mídia.
-        group.MapPost("/zoom", ZoomAsync)
+        group.MapPost("/zoom", ZoomAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcInput)
             .WithCommonProblems();
 
-        group.MapPost("/volume", VolumeAsync)
+        group.MapPost("/volume", VolumeAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcInput)
             .WithCommonProblems();
 
         // Desligar e reiniciar devolvem a contagem aceita (200); as outras ações, 204.
-        group.MapPost("/power", PowerAsync)
+        group.MapPost("/power", PowerAsync).ForMembersWith(PcMemberScopes.Power)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcPower)
             .Produces<PcPowerScheduled>()
             .WithCommonProblems();
 
-        group.MapPost("/apps/{appId}/launch", LaunchAsync)
+        group.MapPost("/apps/{appId}/launch", LaunchAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcPower)
             .WithCommonProblems();
@@ -155,7 +157,8 @@ internal static partial class PcControlEndpoints
 
         var name = request!.Action!;
         // Desligar, reiniciar e encerrar a sessão fecham o trabalho aberto: o dono confirma com a passkey há pouco, antes de
-        // qualquer coisa ir ao agente. O convidado não tem passkey e só alcança o próprio PC; segue com a confirmação na folha.
+        // qualquer coisa ir ao agente. O convidado não tem passkey: segue com a confirmação na folha, no próprio PC ou no que recebeu
+        // com a energia.
         if (name is ("SHUTDOWN" or "RESTART" or "LOGOFF") && AccountRoles.Of(http.User) == AccountRoles.Owner)
         {
             var result = await authorization.AuthorizeAsync(http.User, http, StepUp.Policy(PowerStepUpAction));

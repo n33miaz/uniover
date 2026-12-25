@@ -7,6 +7,7 @@ using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
@@ -27,7 +28,8 @@ internal sealed class RevokeAgentHandler(
     IDeviceTokenCache cache,
     PairingAuditWriter audit,
     TimeProvider time,
-    RevokedAgentCloser connections)
+    RevokedAgentCloser connections,
+    PcMemberAccessEnder members)
 {
     /// <summary><c>false</c> quando o agente não existe para quem pede. Revogar de novo um revogado é sucesso e não repete evento nem auditoria.</summary>
     public async Task<bool> HandleAsync(RevokeAgentCommand command, CancellationToken cancellationToken = default)
@@ -38,6 +40,13 @@ internal sealed class RevokeAgentHandler(
         if (agent is null || (command.OwnOnly && agent.PairedBy != command.UserId))
         {
             return false;
+        }
+
+        if (!agent.IsRevoked)
+        {
+            // While the connection is up for sure: once this is saved the event may close it at any moment. If the removal then fails, the
+            // app of the member only opens its channel again.
+            await members.EndForPcAsync(agent.Id, agent.Slug, agent.PairedBy);
         }
 
         var now = time.GetUtcNow();
@@ -58,6 +67,8 @@ internal sealed class RevokeAgentHandler(
 
         // Também direto, sem esperar o despachante: o token não pode sobreviver nem aos poucos segundos da entrega.
         cache.Invalidate(agent.Id);
+        // De novo, agora que ninguém mais alcança o PC: o que quem o recebeu abriu nele entre a primeira vez e a gravação.
+        await members.EndForPcAsync(agent.Id, agent.Slug, agent.PairedBy);
         // O canal principal e o do serviço de presença caem na hora, mesmo que quem pediu já tenha desistido.
         await connections.CloseAsync(agent.Slug);
         return true;

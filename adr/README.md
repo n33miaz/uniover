@@ -37,7 +37,7 @@ que o código é como é, sem precisar adivinhar.
 | [0018](0018-manifesto-assinado-do-agente.md) | Manifesto assinado para atualização do agente | Aceito |
 | [0019](0019-production-flow.md) | Fluxo de produção pela `develop` | Aceito (Nightly esclarecida em 0029; deploy contínuo opcional em 0035) |
 | [0020](0020-armazenamento-local-da-caixa-de-videos.md) | Armazenamento local da caixa de vídeos | Aceito |
-| [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Aceito (ponto esclarecido em 0026; registro de uso da TV atualizado em 0029) |
+| [0021](0021-controle-e-tela-do-pc-em-devices.md) | Controle e tela do PC como fatia de Devices | Aceito (ponto esclarecido em 0026; registro de uso da TV atualizado em 0029; PC de outra conta tratado em 0050) |
 | [0022](0022-assinatura-e-publicacao-do-release.md) | Assinatura do manifesto antes da publicação do Release | Aceito |
 | [0023](0023-faixa-vpn-no-canal-direto-do-pc.md) | Faixa de VPN (CGNAT) opcional no canal direto do PC | Aceito (seleção dos candidatos locais atualizada em 0028; faixa recusada tratada pelo 0033) |
 | [0024](0024-modulo-shopping.md) | Módulo Shopping: grupo da casa, lista local-first e leitura opcional do Economize | Aceito |
@@ -65,4 +65,5 @@ que o código é como é, sem precisar adivinhar.
 | [0047](0047-tv-pelo-proprio-celular.md) | O app controla a TV pelo próprio celular | Aceito (desligamento agendado tratado em 0048) |
 | [0048](0048-desligamento-agendado-pelo-celular.md) | O celular pode guardar o desligamento agendado da TV | Aceito |
 | [0049](0049-entradas-da-samsung-por-nome.md) | Entradas da TV Samsung por nome: canal local da TV primeiro, SmartThings adiado | Aceito |
+| [0050](0050-compartilhar-o-pc-por-link.md) | Compartilhar o PC por link | Proposto |
 | [0051](0051-administracao-de-pessoas-e-tempo-de-uso.md) | Administração de pessoas e tempo de uso | Proposto |

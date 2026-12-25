@@ -17,7 +17,8 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 
 /// <summary>
 /// O canal direto (WebRTC) entre o app e o PC. A API só faz o papel de sinalização autenticada: confere o que a pessoa pode levar
-/// pelo canal (o PC dela, se tem <c>module:pc</c>; e/ou as teclas e o texto de uma TV que ela pode controlar, se tem <c>tv:control</c>
+/// pelo canal (o PC dela, ou compartilhado com ela e dentro dos escopos, se tem <c>module:pc</c>; e/ou as teclas e o texto de uma TV
+/// que ela pode controlar, se tem <c>tv:control</c>
 /// e a TV é dela, decidido pelo módulo TV agora), repassa a oferta ao agente pelo canal que já existe, devolve a resposta (com a
 /// impressão digital DTLS) e um token de uso único e vida curta, que a primeira mensagem do canal precisa apresentar. Os escopos
 /// concedidos vão na oferta e o agente só os aplica. Nenhum SDP é guardado nem vai para o registro, e o token só passa daqui para o
@@ -58,7 +59,7 @@ internal sealed partial class PcRtcHandler(
 
     private static readonly TimeSpan ScreenMaxLifetime = TimeSpan.FromSeconds(90);
 
-    /// <param name="isOwner">O administrador: o único que toma o canal de outra pessoa (um convidado nunca derruba o canal de ninguém).</param>
+    /// <param name="isOwner">O administrador: toma o canal de outra pessoa, menos num PC compartilhado com ele. A conta que pareou o PC também o toma.</param>
     /// <param name="lifetime">O que resta do token de acesso desta requisição: o canal nunca vive mais que ele.</param>
     /// <param name="sessionFamily">A sessão (família do refresh) da requisição; o canal fecha quando ela acaba.</param>
     public async Task<IResult> OfferAsync(
@@ -207,6 +208,14 @@ internal sealed partial class PcRtcHandler(
         {
             allowed = true;
             var pc = await resolver.ResolveAsync(offer.UserId, cancellationToken);
+
+            // O PC de outra conta: a tela só com o escopo dela, e os arquivos nunca.
+            if (pc is { IsShared: true }
+                && (offer.Requested.HasFlag(PcRtcScopes.Files) || offer.IsScreen && !pc.Allows(PcMemberScopes.Screen)))
+            {
+                return Refused("not_shared", PcProblems.DirectForbidden());
+            }
+
             if (pc is not null && PcRtcOfferScopes.PcJoinsTarget(target?.Slug, pc.Slug))
             {
                 target = pc;
@@ -214,7 +223,7 @@ internal sealed partial class PcRtcHandler(
             }
             else if (pc is null && target is null)
             {
-                return Refused("pc_unavailable", PcProblems.Unavailable());
+                return Refused("pc_unavailable", resolver.Missing());
             }
         }
 
@@ -238,15 +247,17 @@ internal sealed partial class PcRtcHandler(
         // No máximo um canal por PC: a oferta nova substitui a anterior (o agente também troca o par e solta o que segurava). As anteriores
         // só são fechadas e tiradas daqui DEPOIS de o agente aceitar a oferta nova: uma oferta recusada (aparelho pendente ou recusado, canal
         // indisponível) nunca derruba o canal de quem já está usando. O canal de OUTRA pessoa só é tomado pelo administrador: um convidado
-        // com a TV de um computador que não é dele nunca derruba o canal de quem usa o PC.
+        // com a TV de um computador que não é dele nunca derruba o canal de quem usa o PC. No controle do PC quem manda é a conta que o pareou,
+        // qualquer que seja o papel: ela toma o canal, e quem recebeu o PC (mesmo o administrador) nunca.
         // A decisão "há canal vivo de outra pessoa?", a captura das sessões a substituir e a abertura são UMA operação no registro: duas
         // ofertas ao mesmo tempo não passam as duas, e a lista a fechar depois é exatamente a que estava lá no instante da abertura.
         // Para a tela e os arquivos, a API confere a sessão de login e o agente confirma que o controle pai foi autenticado por este aparelho.
+        var takesOver = !target.IsShared && (offer.IsOwner || check.Granted.HasFlag(PcRtcScopes.Pc));
         var session = offer.IsAttached
             ? sessions.TryOpenScreen(
                 offer.UserId, target.AgentId, target.Slug, offer.SessionFamily, offer.Request.ParentSessionId!.Value, out var previous, offer.Requested)
             : sessions.TryOpen(
-                offer.UserId, offer.IsOwner, target.AgentId, target.Slug, offer.SessionFamily, check.Granted, check.TvId, out previous);
+                offer.UserId, takesOver, target.AgentId, target.Slug, offer.SessionFamily, check.Granted, check.TvId, out previous);
         return session is null ? null : new OpenedOffer(session, previous, target, origin, check);
     }
 

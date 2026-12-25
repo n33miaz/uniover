@@ -21,10 +21,10 @@ internal sealed record ClientInfo(string? Ip, string? UserAgent)
 /// <summary>Acrescenta linhas à trilha de auditoria; quem chama confirma com o <c>SaveChanges</c> da própria operação.</summary>
 internal sealed class PairingAuditWriter(DevicesDbContext db, TimeProvider time)
 {
-    public void Add(string eventName, ClientInfo client, Guid? agentId = null, Guid? pairingId = null, Guid? userId = null)
+    public void Add(string eventName, ClientInfo client, Guid? agentId = null, Guid? pairingId = null, Guid? userId = null, Guid? subjectUserId = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         db.PairingAudit.Add(PairingAuditEntry.Create(
-            eventName, agentId, pairingId, userId, client.Ip, client.UserAgent, time.GetUtcNow()));
+            eventName, agentId, pairingId, userId, client.Ip, client.UserAgent, time.GetUtcNow(), subjectUserId));
     }
 }

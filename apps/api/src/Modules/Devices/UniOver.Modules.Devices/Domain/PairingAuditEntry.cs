@@ -62,6 +62,18 @@ public static class PairingEvents
     public const string PcScreenOpened = "pc_screen_opened";
     public const string PcScreenClosed = "pc_screen_closed";
 
+    // A PC shared by link (ADR 0050): who created, cancelled and accepted a link, and whose access changed or ended. Never the secret.
+    public const string PcShareCreated = "pc_share_created";
+    public const string PcShareRevoked = "pc_share_revoked";
+    public const string PcShareAccepted = "pc_share_accepted";
+    public const string PcMemberChanged = "pc_member_changed";
+    public const string PcMemberRemoved = "pc_member_removed";
+    public const string PcMemberLeft = "pc_member_left";
+
+    /// <summary>The steps of the sharing of a PC.</summary>
+    public static readonly string[] PcSharing =
+        [PcShareCreated, PcShareRevoked, PcShareAccepted, PcMemberChanged, PcMemberRemoved, PcMemberLeft];
+
     // A tentativa das mesmas ações que o agente recusou, não conseguiu ou não respondeu a tempo (pode ter agido mesmo assim).
     // A tabela não tem coluna de resultado: o sufixo é o resultado, e a trilha unificada o lê como falha. Nunca leva texto digitado.
     public const string PcLockFailed = "pc_lock_failed";
@@ -174,6 +186,9 @@ public sealed class PairingAuditEntry
     /// <summary>Nulo nos passos do agente (anônimos).</summary>
     public Guid? UserId { get; private set; }
 
+    /// <summary>The account the step was about, when it is not the one that acted: the member the owner of a PC changed or removed.</summary>
+    public Guid? SubjectUserId { get; private set; }
+
     public string? Ip { get; private set; }
 
     public string? UserAgent { get; private set; }
@@ -187,7 +202,8 @@ public sealed class PairingAuditEntry
         Guid? userId,
         string? ip,
         string? userAgent,
-        DateTimeOffset occurredAt)
+        DateTimeOffset occurredAt,
+        Guid? subjectUserId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
 
@@ -198,6 +214,7 @@ public sealed class PairingAuditEntry
             AgentId = agentId,
             PairingId = pairingId,
             UserId = userId,
+            SubjectUserId = subjectUserId,
             Ip = AuditText.Truncate(ip, AuditText.IpMax),
             UserAgent = AuditText.Truncate(userAgent, AuditText.UserAgentMax),
             OccurredAt = occurredAt,

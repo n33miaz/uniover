@@ -115,7 +115,13 @@ internal sealed partial class PcFilesHandler(
         var target = await resolver.ResolveAsync(caller.UserId, cancellationToken);
         if (target is null)
         {
-            return PcProblems.Unavailable();
+            return resolver.Missing();
+        }
+
+        // Os arquivos ficam com quem pareou o PC (ADR 0050). A rota já recusa quem o recebeu; aqui fica a regra.
+        if (target.IsShared)
+        {
+            return PcProblems.NotShared();
         }
 
         if (!target.Connected)
