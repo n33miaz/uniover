@@ -827,6 +827,7 @@ async def test_replacing_a_tv_channel_reports_its_sum_too(lab: TvLab) -> None:
     await lab.service.open(
         "0192f1e4-7b3a-7c2e-9d11-5a4b6c7d8e02", SDP, TOKEN, 30, None, scopes=["tv"]
     )
+    await settle_close()
 
     assert lab.closed == [(SESSION, "replaced", TvCounts(keys=1, texts=0))]
 

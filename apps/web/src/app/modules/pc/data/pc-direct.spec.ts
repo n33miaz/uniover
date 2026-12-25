@@ -219,6 +219,30 @@ describe('PcDirect opening', () => {
     expect(pointer.sent.filter((m) => m['k'] === 'ptr')).toEqual([]);
   });
 
+  it('the first ping goes right behind the token, without waiting for the ready', async () => {
+    const { direct, connections } = setup();
+    direct.start();
+    await vi.waitFor(() => expect(connections[0]?.remoteDescription).not.toBeNull());
+    const [pointer, input] = ['pointer', 'input'].map((label) => connections[0]!.channel(label));
+    const tokenFirst: boolean[] = [];
+    const send = pointer!.send.bind(pointer);
+    pointer!.send = (text: string) => {
+      tokenFirst.push(input!.last('auth') !== undefined);
+      send(text);
+    };
+    pointer!.open();
+    input!.open();
+    await flush();
+
+    expect(tokenFirst).toEqual([true]);
+    expect(pointer!.sent).toEqual([expect.objectContaining({ k: 'ping', n: 1 })]);
+    expect(direct.mode()).toBe('cloud'); // the scale alone opens nothing: the agent has to accept the token
+
+    input!.receive({ k: 'ready' });
+    await vi.waitFor(() => expect(direct.mode()).toBe('direct'));
+    expect(pointer!.sent).toHaveLength(1);
+  });
+
   it('shows the cloud until the agent accepts the token', async () => {
     const { direct, connections } = setup();
     direct.start();

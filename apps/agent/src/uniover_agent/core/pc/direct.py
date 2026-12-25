@@ -405,11 +405,7 @@ class PcDirectService:
             # De novo: a espera pela vez pode ter passado do prazo da oferta.
             self._check_offer_age(sent_at, ttl_seconds)
             if self._current is not None:
-                await self._finish(
-                    self._current,
-                    REASON_REPLACED,
-                    notify=direct_summary.has_tv_sum(self._current),
-                )
+                await self._replace(self._current)
             session = self._new_session(
                 session_id,
                 token,
@@ -442,6 +438,16 @@ class PcDirectService:
             session.answer = answer
             session.watchdog = asyncio.create_task(self._watch(session))
             return answer
+
+    async def _replace(self, session: _Session) -> None:
+        """Outra oferta toma o lugar deste canal: ele deixa de valer e solta o que segurava AGORA.
+
+        Fechar o par (o tempo do `bye` e o aperto de mão do fim) segue em tarefa: a oferta nova não
+        depende disso."""
+        notify = direct_summary.has_tv_sum(session)
+        if self._halt(session):
+            self._spawn(self._dispose(session, REASON_REPLACED, notify=notify))
+            await asyncio.sleep(0)  # o `bye` sai antes de o par novo nascer
 
     def _check_offer_age(self, sent_at: str | None, ttl_seconds: int) -> None:
         """Recusa a oferta que passou do próprio prazo; de idade desconhecida, aceita."""

@@ -743,6 +743,7 @@ export class DirectChannel {
       link.input.send(
         JSON.stringify({ k: 'auth', tok: answer.token, cs: this.cloudSeq, ce: this.cloudEpoch }),
       );
+      this.clock.begin(link);
       stage = 'ready';
       await Promise.race([
         ready,
@@ -998,7 +999,10 @@ export class DirectChannel {
     const message = parse(data);
     if (message?.['k'] !== 'pong' || typeof message['n'] !== 'number') return;
     // Only the channel being opened waits for the clock scale.
-    if (message['c'] === true && (this.standby ?? this.link) === link) this.clock.synced();
+    if ((this.standby ?? this.link) === link) {
+      if (message['c'] === true) this.clock.synced();
+      else this.clock.unsynced(link, message['n']);
+    }
     if (this.standby === link) return;
     const milliseconds = this.clock.answered(message['n']);
     if (milliseconds === null) return;

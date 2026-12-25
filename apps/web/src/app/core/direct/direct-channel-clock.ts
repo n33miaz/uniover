@@ -12,12 +12,26 @@ export const STALL_MS = 4_500;
 export const STALL_CONFIRMATIONS = 2;
 /** Prazo para o agente firmar a escala de relógio (dois sinais de vida): sem ela, nenhum comando é aceito. */
 export const CLOCK_TIMEOUT_MS = 4_000;
+/** Between two pings of the opening when the agent answers nothing (each may be lost: the channel does not send again). */
+export const CLOCK_RETRY_MS = 120;
 
 export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+interface Opening {
+  readonly synced: Promise<void>;
+  readonly resolve: () => void;
+  done: boolean;
+  /** {@link DirectClock.sync} is waiting: the second ping has left. */
+  waiting: boolean;
+  /** The number of its last ping: an answer to an older one has the next ping already on its way. */
+  last: number;
+  repeated: boolean;
+}
+
 /** O sinal de vida do canal direto: a escala de relógio, o RTT e a contagem de canal parado. */
 export class DirectClock {
-  private waiter: (() => void) | null = null;
+  /** The scale being agreed on by the channel that opens. */
+  private opening: Opening | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastPong = 0;
   /** Verificações seguidas do sinal de vida acima de `STALL_MS` (o canal só cai na segunda). */
@@ -26,28 +40,57 @@ export class DirectClock {
   private readonly sentAt = new Map<number, number>();
   private lastRtt: number | null = null;
 
-  /** Manda o par de sinais de vida que firma a escala de relógio no agente e espera ele dizer que a tem (`c` no `pong`). */
+  /**
+   * The first of the two pings that agree on the clock scale, right behind the token: its answer comes with the `ready`. The
+   * agent ignores it if it arrives before the token; {@link sync} covers that.
+   */
+  begin(link: Link): void {
+    let resolve: () => void = () => undefined;
+    const synced = new Promise<void>((done) => (resolve = done));
+    this.opening = { synced, resolve, done: false, waiting: false, last: 0, repeated: false };
+    this.pingOpening(link, this.opening);
+  }
+
+  /**
+   * Manda o segundo sinal de vida e espera o agente dizer que tem a escala de relógio (`c` no `pong`). O segundo só sai com o
+   * agente já tendo respondido ao primeiro envio (o `ready`): as duas amostras são de idas diferentes.
+   */
   async sync(link: Link): Promise<void> {
-    const synced = new Promise<void>((resolve) => {
-      this.waiter = resolve;
-    });
-    this.send(link);
-    const timer = setInterval(() => this.send(link), 120);
+    const opening = this.opening;
+    if (opening === null || opening.done) return;
+    opening.waiting = true;
+    this.pingOpening(link, opening);
+    const timer = setInterval(() => this.pingOpening(link, opening), CLOCK_RETRY_MS);
     try {
       await Promise.race([
-        synced,
+        opening.synced,
         link.dropped,
         pause(CLOCK_TIMEOUT_MS).then(() => Promise.reject(new Error('sem relógio'))),
       ]);
     } finally {
       clearInterval(timer);
-      this.waiter = null;
+      this.opening = null;
     }
   }
 
   /** O agente disse que tem a escala: solta quem espera em {@link sync}. */
   synced(): void {
-    this.waiter?.();
+    if (this.opening === null) return;
+    this.opening.done = true;
+    this.opening.resolve();
+  }
+
+  /** The agent answered ping `n` and still needs another one: it goes now, once; after that only {@link CLOCK_RETRY_MS} repeats. */
+  unsynced(link: Link, n: number): void {
+    const opening = this.opening;
+    if (!opening?.waiting || opening.repeated || n !== opening.last) return;
+    opening.repeated = true;
+    this.pingOpening(link, opening);
+  }
+
+  private pingOpening(link: Link, opening: Opening): void {
+    this.send(link);
+    opening.last = this.pingCount;
   }
 
   send(link: Link): void {

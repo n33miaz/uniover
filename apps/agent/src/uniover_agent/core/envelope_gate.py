@@ -22,6 +22,9 @@ _log = logging.getLogger(__name__)
 
 _ENVELOPE_FILE = "envelope.schema.json"
 _SCHEMA_SUFFIX = ".schema.json"
+# As referências do contrato: às definições do envelope, de dentro dele ou de uma mensagem.
+_DEFINITION = "#/$defs/"
+_ENVELOPE_DEFINITION = f"../{_ENVELOPE_FILE}{_DEFINITION}"
 _MAX_REPORTED_PATHS = 5
 _UUID_TEXT_LENGTH = 36
 # Os campos do corpo que identificam sessões do canal direto (um id ou uma lista deles).
@@ -104,6 +107,24 @@ def _load_schemas() -> dict[str, Mapping[str, Any]]:
         if entry.name.endswith(_SCHEMA_SUFFIX):
             schemas[entry.name] = json.loads(entry.read_text(encoding="utf-8"))
     return schemas
+
+
+def _resolved(node: Any, definitions: Mapping[str, Any], prefix: str) -> Any:
+    """O esquema com cada `$ref` às definições do envelope trocado pela própria definição.
+
+    As regras são as mesmas; sem isto o `jsonschema` resolve cada referência de novo em toda
+    mensagem, e isso custa mais que a conferência. `prefix` é como este esquema chama as definições;
+    uma referência de outra forma fica como está (o registro a resolve)."""
+    if isinstance(node, list):
+        return [_resolved(item, definitions, prefix) for item in node]
+    if not isinstance(node, Mapping):
+        return node
+    ref = node.get("$ref")
+    if len(node) == 1 and isinstance(ref, str) and ref.startswith(prefix):
+        name = ref.removeprefix(prefix)
+        if name in definitions:
+            return _resolved(definitions[name], definitions, _DEFINITION)
+    return {key: _resolved(value, definitions, prefix) for key, value in node.items()}
 
 
 @cache
@@ -192,12 +213,17 @@ class EnvelopeGate:
             [(schema["$id"], Resource.from_contents(schema)) for schema in schemas.values()]
         )
         checker = FormatChecker()
+        definitions = schemas[_ENVELOPE_FILE]["$defs"]
         self._envelope = Draft202012Validator(
-            schemas[_ENVELOPE_FILE], registry=registry, format_checker=checker
+            _resolved(schemas[_ENVELOPE_FILE], definitions, _DEFINITION),
+            registry=registry,
+            format_checker=checker,
         )
         self._by_type = {
             name.removesuffix(_SCHEMA_SUFFIX): Draft202012Validator(
-                schema, registry=registry, format_checker=checker
+                _resolved(schema, definitions, _ENVELOPE_DEFINITION),
+                registry=registry,
+                format_checker=checker,
             )
             for name, schema in schemas.items()
             if name != _ENVELOPE_FILE
