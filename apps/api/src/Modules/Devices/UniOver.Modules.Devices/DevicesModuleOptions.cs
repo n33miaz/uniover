@@ -106,6 +106,17 @@ public sealed class DevicesModuleOptions
     public bool PcClipboardRead { get; set; }
 
     /// <summary>
+    /// Liga os arquivos do PC (as rotas <c>/pc/files</c>, o escopo <c>files</c> do canal direto e a capacidade em <c>features</c>). Desligada
+    /// por padrão: nenhum agente a declara e nenhum pedido sai. Lida na partida.
+    /// </summary>
+    public bool PcFiles { get; set; }
+
+    /// <summary>Minutos sem uso até a sessão de arquivos acabar e pedir a passkey de novo.</summary>
+    public int PcFilesIdleMinutes { get; set; } = 15;
+
+    public TimeSpan PcFilesIdle => TimeSpan.FromMinutes(PcFilesIdleMinutes);
+
+    /// <summary>
     /// Quem não tem PC próprio, mas abre o app na mesma rede de um PC conectado de outra conta, fica sabendo dele (só o nome) no
     /// estado do controle do PC, para a tela explicar o próximo passo em vez de "em breve". Nunca libera o controle.
     /// </summary>
@@ -147,6 +158,7 @@ public sealed class DevicesModuleOptions
         && o.Pairing.TicketSeconds is >= 10 and <= 600
         && o.Pairing.UndoMinutes is >= 1 and <= 24 * 60
         && o.Pairing.MaxWaitSeconds is >= 0 and <= 60
+        && o.PcFilesIdleMinutes is >= 1 and <= 60
         && o.TokenCacheSeconds >= 0
         && o.TokenFailureLimit >= 1
         && o.TokenFailureWindowSeconds is >= 1 and <= 3600

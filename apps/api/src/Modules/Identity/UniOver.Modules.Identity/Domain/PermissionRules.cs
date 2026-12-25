@@ -9,8 +9,8 @@ public sealed record PermissionValidation(IReadOnlyList<string> Permissions, IRe
 }
 
 /// <summary>
-/// Regras de uma lista de permissões concedidas: só o catálogo (<see cref="AccessPermissions"/>), sem permissão
-/// desconhecida, com ao menos um módulo, e toda permissão de ação precisa do módulo dela. Funções puras: a mesma
+/// Regras de uma lista de permissões concedidas: só o que um convidado pode receber (<see cref="AccessPermissions.Grantable"/>:
+/// para ele, a que é só do administrador vale como desconhecida), sem permissão desconhecida, com ao menos um módulo, e toda permissão de ação precisa do módulo dela. Funções puras: a mesma
 /// conferência vale para criar convite, aceitar convite e editar depois.
 /// </summary>
 public static class PermissionRules
@@ -69,7 +69,7 @@ public static class PermissionRules
         var unknown = false;
         foreach (var item in requested)
         {
-            if (AccessPermissions.IsKnown(item))
+            if (AccessPermissions.IsGrantable(item))
             {
                 chosen.Add(item!);
             }
@@ -143,7 +143,7 @@ public static class PermissionRules
     }
 
     /// <summary>
-    /// As permissões que valem de fato a partir do que está gravado: só as do catálogo e só as de ação cujo módulo
+    /// As permissões que valem de fato a partir do que está gravado: só as que um convidado pode receber e só as de ação cujo módulo
     /// também está gravado. É a segunda trava (a primeira é a conferência ao gravar): uma linha editada à mão no banco
     /// não concede uma ação sem o módulo dela.
     /// </summary>
@@ -151,7 +151,7 @@ public static class PermissionRules
     {
         ArgumentNullException.ThrowIfNull(stored);
 
-        var known = stored.Where(AccessPermissions.IsKnown).ToHashSet(StringComparer.Ordinal);
+        var known = stored.Where(AccessPermissions.IsGrantable).ToHashSet(StringComparer.Ordinal);
         known.RemoveWhere(p => AccessPermissions.RequiredModule(p) is { } module && !known.Contains(module));
         return InCatalogOrder(known);
     }

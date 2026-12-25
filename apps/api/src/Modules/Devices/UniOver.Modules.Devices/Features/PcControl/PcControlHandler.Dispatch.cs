@@ -36,14 +36,14 @@ internal sealed partial class PcControlHandler
             return target.Failure;
         }
 
-        if (requiredCapability is not null && CapabilityProblem(target, requiredCapability) is { } problem)
+        if (requiredCapability is not null && CapabilityProblem(target.HelloAt, target.Capabilities, requiredCapability, time.GetUtcNow()) is { } problem)
         {
             return problem;
         }
 
         // O programa que precisa estar na frente: só um agente que o confere recebe o campo. Para um anterior o pedido é recusado (e não
         // mandado sem o campo), pois a tecla iria para a janela que estivesse na frente.
-        if (focus is not null && CapabilityProblem(target, PcMessages.TargetCapability) is { } focusProblem)
+        if (focus is not null && CapabilityProblem(target.HelloAt, target.Capabilities, PcMessages.TargetCapability, time.GetUtcNow()) is { } focusProblem)
         {
             return focusProblem;
         }
@@ -134,19 +134,20 @@ internal sealed partial class PcControlHandler
     /// agora (queda recente, API reiniciada) nada se sabe, e a resposta é "reconectando"; com o <c>hello</c> sem a capacidade,
     /// "atualize o agente" só depois de <see cref="CapabilitySettle"/>, pois antes pode ser um agente novo ainda declarando.
     /// </summary>
-    private IResult? CapabilityProblem(ReadyTarget target, string capability)
+    internal static IResult? CapabilityProblem(
+        DateTimeOffset? helloAt, IReadOnlyList<string> capabilities, string capability, DateTimeOffset now)
     {
-        if (target.HelloAt is not { } helloAt)
+        if (helloAt is not { } at)
         {
             return PcProblems.Reconnecting();
         }
 
-        if (target.Capabilities.Contains(capability, StringComparer.Ordinal))
+        if (capabilities.Contains(capability, StringComparer.Ordinal))
         {
             return null;
         }
 
-        return time.GetUtcNow() - helloAt < CapabilitySettle ? PcProblems.Reconnecting() : PcProblems.KeyUnsupported();
+        return now - at < CapabilitySettle ? PcProblems.Reconnecting() : PcProblems.KeyUnsupported();
     }
 
     /// <summary>O resultado em texto fixo para o registro: nunca o texto livre do agente, só o código estável dele.</summary>

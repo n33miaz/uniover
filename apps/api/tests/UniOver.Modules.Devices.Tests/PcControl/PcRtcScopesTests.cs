@@ -156,7 +156,7 @@ public sealed class PcRtcScopesTests
 
     // ---- o que cada mudança de acesso fecha ----
 
-    // Escopos: 1 = pc, 2 = tv, 3 = os dois, 8 = tela. Motivo: "" = nada, "revoked" ou "rescoped".
+    // Escopos: 1 = pc, 2 = tv, 3 = os dois, 8 = tela, 16 = arquivos. Motivo: "" = nada, "revoked" ou "rescoped".
     [Theory]
     [InlineData(1, UserAccessChangeKind.ModuleRemoved, "module:pc", null, "revoked")]
     [InlineData(1, UserAccessChangeKind.ModuleRemoved, "module:tv", null, "")]
@@ -175,6 +175,11 @@ public sealed class PcRtcScopesTests
     [InlineData(8, UserAccessChangeKind.PermissionRemoved, null, "tv:control", "")]
     [InlineData(1, UserAccessChangeKind.PermissionRemoved, null, "pc:screen", "")]
     [InlineData(3, UserAccessChangeKind.PermissionRemoved, null, "pc:screen", "")]
+    [InlineData(16, UserAccessChangeKind.PermissionRemoved, null, "pc:files", "revoked")]
+    [InlineData(16, UserAccessChangeKind.ModuleRemoved, "module:pc", null, "revoked")]
+    [InlineData(16, UserAccessChangeKind.PermissionRemoved, null, "pc:screen", "")]
+    [InlineData(1, UserAccessChangeKind.PermissionRemoved, null, "pc:files", "")]
+    [InlineData(8, UserAccessChangeKind.PermissionRemoved, null, "pc:files", "")]
     public void LosingAPermissionClosesOrReopensOnlyWhatUsedIt(
         int scopes, UserAccessChangeKind kind, string? module, string? permission, string expected)
     {
@@ -446,7 +451,7 @@ public sealed class PcRtcScopesTests
 
     [Theory]
     [InlineData(4)]
-    [InlineData(16)]
+    [InlineData(32)]
     [InlineData(64)]
     public void ToWireDropsBitsThatAreNotAContractScope(int bits) =>
         PcRtcScopeNames.ToWire((PcRtcScopes)bits).Should().BeEmpty();
@@ -546,6 +551,7 @@ public sealed class PcRtcScopesTests
     [InlineData(2, "tv")]
     [InlineData(3, "pc,tv")]
     [InlineData(8, "screen")]
+    [InlineData(16, "files")]
     [InlineData(0, "")]
     public void OnlyThePcAloneOffersWithoutTheScopesField(int granted, string? expected)
     {
@@ -649,6 +655,32 @@ public sealed class PcRtcScopesTests
             resolver, grants, new FixedTv(tvId, "pc-casa"), UserId, PcRtcScopes.Tv | PcRtcScopes.Screen, tvId, "pc-casa", token);
 
         valid.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StillValidAsyncKeepsTheFilesOnlyWithTheirOwnPermission(bool filesGranted)
+    {
+        var files = PcRtcScopeNames.Parse(["files"]);
+        files.Should().NotBe(PcRtcScopes.None);
+        var cache = new PcTargetCache(new FakeTimeProvider(DateTimeOffset.UnixEpoch));
+        cache.Set(UserId, [new PcAgentRow(Guid.NewGuid(), "pc-casa", UserId, DateTimeOffset.UnixEpoch)]);
+        var resolver = new PcAgentResolver(null!, new EveryPresence(), cache);
+
+        var valid = await PcRtcRights.StillValidAsync(
+            resolver, new FilesGrants(filesGranted), null, UserId, files, null, "pc-casa", TestContext.Current.CancellationToken);
+
+        valid.Should().Be(filesGranted ? files : PcRtcScopes.None);
+    }
+
+    private sealed class FilesGrants(bool files) : IAccessGrants
+    {
+        public Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default) =>
+            Task.FromResult(permission == AccessPermissions.PcModule || (files && permission == "pc:files"));
+
+        public Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
     }
 
     private sealed class ScreenGrants(bool screen) : IAccessGrants

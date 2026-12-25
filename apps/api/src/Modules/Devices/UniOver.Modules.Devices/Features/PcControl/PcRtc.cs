@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
@@ -20,7 +21,7 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// e a TV é dela, decidido pelo módulo TV agora), repassa a oferta ao agente pelo canal que já existe, devolve a resposta (com a
 /// impressão digital DTLS) e um token de uso único e vida curta, que a primeira mensagem do canal precisa apresentar. Os escopos
 /// concedidos vão na oferta e o agente só os aplica. Nenhum SDP é guardado nem vai para o registro, e o token só passa daqui para o
-/// agente e para o app. A oferta da tela recusada deixa uma linha no registro com o código fixo do motivo.
+/// agente e para o app. A oferta da tela ou dos arquivos recusada deixa uma linha no registro com o código fixo do motivo.
 /// </summary>
 internal sealed partial class PcRtcHandler(
     PcAgentResolver resolver,
@@ -37,7 +38,9 @@ internal sealed partial class PcRtcHandler(
     ITvDirectChannels? tv = null,
     PcRtcTickets? tickets = null,
     TimeProvider? time = null,
-    PcScreenFlag? screenFlag = null)
+    PcScreenFlag? screenFlag = null,
+    IOptions<DevicesModuleOptions>? options = null,
+    PcFilesSessions? files = null)
 {
     /// <summary>O agente carrega a biblioteca na primeira oferta (cerca de um segundo) e junta os candidatos; o prazo dele é de 12 s, e o desta espera é maior para a recusa dele chegar antes.</summary>
     public static readonly TimeSpan OfferTimeout = TimeSpan.FromSeconds(15);
@@ -92,9 +95,15 @@ internal sealed partial class PcRtcHandler(
             return check.Reason is null ? check.Problem! : RefuseOffer(offer, check.Reason, check.Problem!);
         }
 
+        // Os bytes só andam com a sessão de arquivos aberta (a passkey de há pouco), que as rotas de controle abrem: o app começa sempre por elas.
+        if (check.Granted == PcRtcScopes.Files && files?.Renew(userId, sessionFamily, target.AgentId) != true)
+        {
+            return RefuseOffer(offer, "files_session_missing", PcProblems.DirectForbidden());
+        }
+
         if (OpenOfferSession(offer, target, origin, check) is not { } opened)
         {
-            return offer.IsScreen
+            return offer.IsAttached
                 ? RefuseOffer(offer, "parent_not_open", PcProblems.DirectForbidden())
                 : PcProblems.DirectBusy();
         }
@@ -114,8 +123,11 @@ internal sealed partial class PcRtcHandler(
     {
         public bool IsScreen => Requested == PcRtcScopes.Screen;
 
-        /// <summary>Pede a tela, sozinha ou (o que é recusado) com outros escopos.</summary>
-        public bool AsksScreen => Requested.HasFlag(PcRtcScopes.Screen);
+        /// <summary>A tela ou os arquivos: um canal ligado ao de controle.</summary>
+        public bool IsAttached => PcRtcOfferScopes.IsAttached(Requested);
+
+        /// <summary>Pede a tela ou os arquivos, sozinhos ou (o que é recusado) com outros escopos.</summary>
+        public bool AsksAttached => (Requested & (PcRtcScopes.Screen | PcRtcScopes.Files)) != PcRtcScopes.None;
     }
 
     /// <summary>A sessão aberta para a oferta, as que ela substitui e o que as conferências do agente deixaram passar.</summary>
@@ -126,16 +138,20 @@ internal sealed partial class PcRtcHandler(
 
     private IResult RefuseOffer(OfferContext offer, string reason, IResult problem, Guid? openedId = null)
     {
-        LogScreenRefusal(offer.AsksScreen, reason, openedId, offer.Request.ParentSessionId);
+        LogAttachedRefusal(offer.Requested, reason, openedId, offer.Request.ParentSessionId);
         return problem;
     }
 
-    private void LogScreenRefusal(bool asksScreen, string reason, Guid? openedId, Guid? parentSessionId)
+    private void LogAttachedRefusal(PcRtcScopes requested, string reason, Guid? openedId, Guid? parentSessionId)
     {
-        // Só a oferta que pede a tela é anotada, e só com códigos fixos e ids curtos: nunca o SDP, o token nem o texto do agente.
-        if (asksScreen)
+        // Só a oferta que pede a tela ou os arquivos é anotada, e só com códigos fixos e ids curtos: nunca o SDP, o token nem o texto do agente.
+        if (requested.HasFlag(PcRtcScopes.Screen))
         {
             LogScreenOfferRefused(reason, ShortId(openedId), ShortId(parentSessionId));
+        }
+        else if (requested.HasFlag(PcRtcScopes.Files))
+        {
+            LogFilesOfferRefused(reason, ShortId(openedId), ShortId(parentSessionId));
         }
     }
 
@@ -150,9 +166,10 @@ internal sealed partial class PcRtcHandler(
         }
 
         // A tela só abre com a flag ligada e com a permissão própria (pc:screen, além de module:pc, conferida mais abaixo), do dono ou
-        // do convidado que a recebeu; o computador continua sendo só o que a própria conta pareou.
-        if (offer.AsksScreen
-            && await ScreenBlockAsync(
+        // do convidado que a recebeu; o computador continua sendo só o que a própria conta pareou. Os arquivos, do mesmo jeito, com a chave
+        // e a permissão deles (pc:files, só do dono).
+        if (offer.AsksAttached
+            && await AttachedBlockAsync(
                 offer.UserId, offer.SessionFamily, offer.Requested, offer.Request.ParentSessionId, cancellationToken) is { } blocked)
         {
             return RefuseOffer(offer, blocked, PcProblems.DirectForbidden());
@@ -185,7 +202,7 @@ internal sealed partial class PcRtcHandler(
         }
 
         // O PC: a permissão do módulo e o computador da própria pessoa. Se o canal já é do agente da TV, o PC só entra se for o mesmo.
-        if ((offer.Requested.HasFlag(PcRtcScopes.Pc) || offer.IsScreen)
+        if ((offer.Requested.HasFlag(PcRtcScopes.Pc) || offer.IsAttached)
             && await grants.HasAsync(offer.UserId, AccessPermissions.PcModule, cancellationToken))
         {
             allowed = true;
@@ -193,7 +210,7 @@ internal sealed partial class PcRtcHandler(
             if (pc is not null && PcRtcOfferScopes.PcJoinsTarget(target?.Slug, pc.Slug))
             {
                 target = pc;
-                granted |= PcRtcOfferScopes.PcGrant(offer.IsScreen);
+                granted |= offer.Requested == PcRtcScopes.Files ? PcRtcScopes.Files : PcRtcOfferScopes.PcGrant(offer.IsScreen);
             }
             else if (pc is null && target is null)
             {
@@ -224,10 +241,10 @@ internal sealed partial class PcRtcHandler(
         // com a TV de um computador que não é dele nunca derruba o canal de quem usa o PC.
         // A decisão "há canal vivo de outra pessoa?", a captura das sessões a substituir e a abertura são UMA operação no registro: duas
         // ofertas ao mesmo tempo não passam as duas, e a lista a fechar depois é exatamente a que estava lá no instante da abertura.
-        // Para a tela, a API confere a sessão de login e o agente confirma que o controle pai foi autenticado por este aparelho.
-        var session = offer.IsScreen
+        // Para a tela e os arquivos, a API confere a sessão de login e o agente confirma que o controle pai foi autenticado por este aparelho.
+        var session = offer.IsAttached
             ? sessions.TryOpenScreen(
-                offer.UserId, target.AgentId, target.Slug, offer.SessionFamily, offer.Request.ParentSessionId!.Value, out var previous)
+                offer.UserId, target.AgentId, target.Slug, offer.SessionFamily, offer.Request.ParentSessionId!.Value, out var previous, offer.Requested)
             : sessions.TryOpen(
                 offer.UserId, offer.IsOwner, target.AgentId, target.Slug, offer.SessionFamily, check.Granted, check.TvId, out previous);
         return session is null ? null : new OpenedOffer(session, previous, target, origin, check);
@@ -280,7 +297,7 @@ internal sealed partial class PcRtcHandler(
         var sessionId = opened.Session.Id;
         if (sessions.TakeOwned(sessionId, offer.UserId) is { } removed)
         {
-            LogScreenRefusal(offer.AsksScreen, "cancelled", sessionId, offer.Request.ParentSessionId);
+            LogAttachedRefusal(offer.Requested, "cancelled", sessionId, offer.Request.ParentSessionId);
             await CloseWithoutRequestAsync(opened.Target.Slug, sessionId);
             await AuditCancelledCloseAsync(removed, offer.Client);
         }
@@ -295,7 +312,7 @@ internal sealed partial class PcRtcHandler(
         // esquema da oferta de um agente anterior é fechado, então o campo nem sai para ele. Sem a sessão de login não há bilhete (a API
         // não teria como saber se ela ainda vale): o canal, se sobreviver a uma reinicialização, é reaberto pelo app.
         var reconcilable = PcRtcOfferScopes.IsReconcilable(
-            offer.IsScreen, tickets is not null, offer.SessionFamily, target.Capabilities);
+            offer.IsAttached, tickets is not null, offer.SessionFamily, target.Capabilities);
         var ticket = reconcilable
             ? tickets!.Issue(new PcRtcTicketClaims(
                 session.Id,
@@ -328,7 +345,7 @@ internal sealed partial class PcRtcHandler(
         OfferContext offer, OpenedOffer opened, string? errorCode, CancellationToken cancellationToken)
     {
         sessions.TakeOwned(opened.Session.Id, offer.UserId);
-        LogScreenRefusal(offer.AsksScreen, AgentReason(errorCode), opened.Session.Id, offer.Request.ParentSessionId);
+        LogAttachedRefusal(offer.Requested, AgentReason(errorCode), opened.Session.Id, offer.Request.ParentSessionId);
 
         // O agente já tinha o fechamento desta sessão (a revogação passou na frente da oferta): é a mesma resposta de quando a
         // revogação é descoberta depois, e o app não insiste.
@@ -350,7 +367,7 @@ internal sealed partial class PcRtcHandler(
 
         // `rtc_closed` é a recusa de antes da troca do par (a sessão já tinha sido fechada): as anteriores seguem. Só `rtc_failed` e
         // `rtc_unavailable` vêm depois de o agente ter lido a oferta e podido trocar o par: aí o registro acompanha (como sempre foi).
-        if (!offer.IsScreen && errorCode != RtcClosedCode)
+        if (!offer.IsAttached && errorCode != RtcClosedCode)
         {
             await ReplacePreviousAsync(opened.Previous, opened.Target.Slug, offer.Client, cancellationToken);
         }
@@ -376,7 +393,6 @@ internal sealed partial class PcRtcHandler(
         CancellationToken cancellationToken)
     {
         var granted = session.Scopes;
-        var isScreen = granted == PcRtcScopes.Screen;
 
         // O agente aceitou a oferta: agora sim as anteriores do mesmo tipo saem do registro, com o aviso e a trilha.
         await ReplacePreviousAsync(previous, target.Slug, client, cancellationToken);
@@ -388,7 +404,7 @@ internal sealed partial class PcRtcHandler(
             resolver, grants, tv, session.UserId, granted, session.TvId, target.Slug, cancellationToken) != granted)
         {
             sessions.TakeOwned(session.Id, session.UserId);
-            LogScreenRefusal(isScreen, "rights_revoked", session.Id, session.ParentSessionId);
+            LogAttachedRefusal(granted, "rights_revoked", session.Id, session.ParentSessionId);
             await CloseWithoutRequestAsync(target.Slug, session.Id);
             return PcProblems.DirectRevoked();
         }
@@ -408,7 +424,7 @@ internal sealed partial class PcRtcHandler(
 
         return TypedResults.Ok(new PcRtcOfferResponse(
             session.Id, result.Answer, token, (int)PcRtcSessions.TokenLifetime.TotalSeconds, PcRtcScopeNames.ToWire(granted),
-            (granted & (PcRtcScopes.Pc | PcRtcScopes.Screen)) != PcRtcScopes.None ? target.AgentId : null));
+            (granted & (PcRtcScopes.Pc | PcRtcScopes.Screen | PcRtcScopes.Files)) != PcRtcScopes.None ? target.AgentId : null));
     }
 
     private async Task RecordOfferOpenedAsync(
@@ -450,13 +466,14 @@ internal sealed partial class PcRtcHandler(
         CancellationToken cancellationToken)
     {
         var isScreen = session.Scopes == PcRtcScopes.Screen;
+        var isAttached = PcRtcOfferScopes.IsAttached(session.Scopes);
 
         var answer = await pending.WaitAsync(AnswerGrace, cancellationToken);
         if (answer is null)
         {
             sessions.TakeOwned(session.Id, session.UserId);
-            LogScreenRefusal(isScreen, "answer_timeout", session.Id, session.ParentSessionId);
-            if (isScreen)
+            LogAttachedRefusal(session.Scopes, "answer_timeout", session.Id, session.ParentSessionId);
+            if (isAttached)
             {
                 await CloseWithoutRequestAsync(target.Slug, session.Id);
             }
@@ -471,12 +488,12 @@ internal sealed partial class PcRtcHandler(
         // que pode ter passado na frente da oferta no agente): nada do canal chega ao app, e o agente é avisado outra vez.
         if (!sessions.FinishNegotiation(session.Id, session.UserId, issuedAt + TimeSpan.FromSeconds(maxLifetime)))
         {
-            if (isScreen)
+            if (isAttached)
             {
                 sessions.TakeOwned(session.Id, session.UserId);
             }
 
-            LogScreenRefusal(isScreen, "closed_during_negotiation", session.Id, session.ParentSessionId);
+            LogAttachedRefusal(session.Scopes, "closed_during_negotiation", session.Id, session.ParentSessionId);
             await CloseWithoutRequestAsync(target.Slug, session.Id);
             return new NegotiationResult("", true);
         }
@@ -493,20 +510,15 @@ internal sealed partial class PcRtcHandler(
     internal static int MaxLifetimeSeconds(TimeSpan lifetime, bool isScreen) =>
         (int)Math.Min(lifetime.TotalSeconds, (isScreen ? ScreenMaxLifetime : MaxLifetime).TotalSeconds);
 
-    /// <summary>A oferta da tela que a validação do pedido recusou, antes de chegar a <see cref="OfferAsync"/>.</summary>
-    public void NoteInvalidOffer(PcRtcOfferRequest? request)
-    {
-        if (PcRtcScopeNames.Parse(request?.Scopes).HasFlag(PcRtcScopes.Screen))
-        {
-            LogScreenOfferRefused("invalid_request", ShortId(null), ShortId(request?.ParentSessionId));
-        }
-    }
+    /// <summary>A oferta da tela ou dos arquivos que a validação do pedido recusou, antes de chegar a <see cref="OfferAsync"/>.</summary>
+    public void NoteInvalidOffer(PcRtcOfferRequest? request) =>
+        LogAttachedRefusal(PcRtcScopeNames.Parse(request?.Scopes), "invalid_request", null, request?.ParentSessionId);
 
-    /// <summary>O que impede a tela antes de olhar o PC, na ordem da conferência; <c>null</c> se nada impede.</summary>
-    private async Task<string?> ScreenBlockAsync(
+    /// <summary>O que impede a tela ou os arquivos antes de olhar o PC, na ordem da conferência; <c>null</c> se nada impede.</summary>
+    private async Task<string?> AttachedBlockAsync(
         Guid userId, Guid? sessionFamily, PcRtcScopes requested, Guid? parentId, CancellationToken cancellationToken)
     {
-        if (requested != PcRtcScopes.Screen)
+        if (!PcRtcOfferScopes.IsAttached(requested))
         {
             return "mixed_scopes";
         }
@@ -519,6 +531,16 @@ internal sealed partial class PcRtcHandler(
         if (parentId is null || parentId == Guid.Empty)
         {
             return "parent_missing";
+        }
+
+        if (requested == PcRtcScopes.Files)
+        {
+            if (options?.Value.PcFiles != true)
+            {
+                return "files_disabled";
+            }
+
+            return await grants.HasAsync(userId, AccessPermissions.PcFiles, cancellationToken) ? null : "files_permission_missing";
         }
 
         if (screenFlag?.Enabled != true)
@@ -540,6 +562,9 @@ internal sealed partial class PcRtcHandler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Oferta da tela recusada em /api/v1/pc/rtc/offer: motivo {Reason}; sessão {Session}; canal do PC {Parent}.")]
     private partial void LogScreenOfferRefused(string reason, string session, string parent);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Oferta dos arquivos recusada em /api/v1/pc/rtc/offer: motivo {Reason}; sessão {Session}; canal do PC {Parent}.")]
+    private partial void LogFilesOfferRefused(string reason, string session, string parent);
 
     /// <summary>32 bytes aleatórios em base64url sem preenchimento: 43 caracteres.</summary>
     private static string NewToken() =>

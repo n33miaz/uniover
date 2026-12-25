@@ -14,7 +14,7 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 
 /// <summary>
 /// O pedido do canal: a oferta SDP e o que o app quer levar por ele. <paramref name="Scopes"/> são <c>pc</c> e/ou <c>tv</c> (sem
-/// eles, só o PC, como sempre foi) e <paramref name="TvId"/> a TV (sem ela, a única ou a padrão que a pessoa vê). A API só concede o
+/// eles, só o PC, como sempre foi), ou sozinho <c>screen</c> ou <c>files</c>, e <paramref name="TvId"/> a TV (sem ela, a única ou a padrão que a pessoa vê). A API só concede o
 /// que a pessoa pode agora: o que não puder cai sem erro e a resposta diz o que ficou.
 /// </summary>
 internal sealed record PcRtcOfferRequest(string? Sdp, string[]? Scopes = null, Guid? TvId = null, Guid? ParentSessionId = null);
@@ -55,20 +55,20 @@ internal static class PcRtcValidator
 
         if (request?.Scopes is { } scopes
             && (scopes.Length is 0 or > 2 || scopes.Distinct(StringComparer.Ordinal).Count() != scopes.Length
-                || scopes.Any(name => name is not (PcRtcScopeNames.Pc or PcRtcScopeNames.Tv or PcRtcScopeNames.Screen))
-                || (scopes.Contains(PcRtcScopeNames.Screen) && scopes.Length != 1)))
+                || scopes.Any(name => name is not (PcRtcScopeNames.Pc or PcRtcScopeNames.Tv or PcRtcScopeNames.Screen or PcRtcScopeNames.Files))
+                || (scopes.Any(name => name is PcRtcScopeNames.Screen or PcRtcScopeNames.Files) && scopes.Length != 1)))
         {
-            errors["scopes"] = ["Use pc e/ou tv, sem repetir, ou apenas screen."];
+            errors["scopes"] = ["Use pc e/ou tv, sem repetir, ou apenas screen ou files."];
         }
 
-        var isScreen = PcRtcScopeNames.Parse(request?.Scopes) == PcRtcScopes.Screen;
-        if (isScreen && (request?.ParentSessionId is null || request.ParentSessionId == Guid.Empty)
-            || !isScreen && request?.ParentSessionId is not null)
+        var isAttached = PcRtcOfferScopes.IsAttached(PcRtcScopeNames.Parse(request?.Scopes));
+        if (isAttached && (request?.ParentSessionId is null || request.ParentSessionId == Guid.Empty)
+            || !isAttached && request?.ParentSessionId is not null)
         {
-            errors["parentSessionId"] = ["Informe a sessão de controle do PC somente para a tela."];
+            errors["parentSessionId"] = ["Informe a sessão de controle do PC somente para a tela ou os arquivos."];
         }
 
-        if (request?.TvId == Guid.Empty || isScreen && request?.TvId is not null)
+        if (request?.TvId == Guid.Empty || isAttached && request?.TvId is not null)
         {
             errors["tvId"] = ["Informe a TV."];
         }

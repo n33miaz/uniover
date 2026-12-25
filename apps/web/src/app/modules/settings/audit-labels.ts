@@ -161,6 +161,30 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pc-screen-opened:Tela do PC vista ao vivo`;
     case 'pc_screen_closed':
       return $localize`:@@settings.audit.action.pc-screen-closed:Tela do PC deixou de ser vista`;
+    case 'pc_files_session_opened':
+      return $localize`:@@settings.audit.action.pc-files-session-opened:Sessão de arquivos do PC aberta`;
+    case 'pc_files_session_opened_failed':
+      return $localize`:@@settings.audit.action.pc-files-session-opened-failed:Abertura da sessão de arquivos do PC falhou`;
+    case 'pc_files_session_opened_refused':
+      return $localize`:@@settings.audit.action.pc-files-session-opened-refused:Sessão de arquivos do PC não permitida`;
+    case 'pc_files_sent':
+      return $localize`:@@settings.audit.action.pc-files-sent:Envio de arquivo ao PC iniciado`;
+    case 'pc_files_sent_failed':
+      return $localize`:@@settings.audit.action.pc-files-sent-failed:Envio de arquivo ao PC falhou`;
+    case 'pc_files_sent_refused':
+      return $localize`:@@settings.audit.action.pc-files-sent-refused:Envio de arquivo ao PC recusado`;
+    case 'pc_files_received':
+      return $localize`:@@settings.audit.action.pc-files-received:Busca de arquivo do PC iniciada`;
+    case 'pc_files_received_failed':
+      return $localize`:@@settings.audit.action.pc-files-received-failed:Busca de arquivo do PC falhou`;
+    case 'pc_files_received_refused':
+      return $localize`:@@settings.audit.action.pc-files-received-refused:Busca de arquivo do PC recusada`;
+    case 'pc_files_changed':
+      return $localize`:@@settings.audit.action.pc-files-changed:Arquivos do PC alterados`;
+    case 'pc_files_changed_failed':
+      return $localize`:@@settings.audit.action.pc-files-changed-failed:Alteração de arquivos do PC falhou`;
+    case 'pc_files_changed_refused':
+      return $localize`:@@settings.audit.action.pc-files-changed-refused:Alteração de arquivos do PC recusada`;
     case 'pc_unlock_approved':
       return $localize`:@@settings.audit.action.pc-unlock-approved:Liberação da tela de bloqueio aprovada`;
     case 'pc_unlock_refused_role':

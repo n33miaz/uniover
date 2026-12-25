@@ -3,7 +3,10 @@ using UniOver.Modules.Tv.Contracts;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
-/// <summary>O que um canal direto pode levar: o PC (ponteiro, teclado, mídia) e/ou as teclas e o texto da TV do agente.</summary>
+/// <summary>
+/// O que um canal direto pode levar: o PC (ponteiro, teclado, mídia) e/ou as teclas e o texto da TV do agente. A tela e os arquivos vão
+/// cada um num canal próprio, ligado ao de controle (ver <see cref="PcRtcOfferScopes.IsAttached"/>).
+/// </summary>
 [Flags]
 internal enum PcRtcScopes
 {
@@ -11,6 +14,7 @@ internal enum PcRtcScopes
     Pc = 1,
     Tv = 2,
     Screen = 8,
+    Files = 16,
 }
 
 internal static class PcRtcScopeNames
@@ -18,6 +22,7 @@ internal static class PcRtcScopeNames
     public const string Pc = "pc";
     public const string Tv = "tv";
     public const string Screen = "screen";
+    public const string Files = "files";
 
     /// <summary>Os nomes do contrato, na ordem fixa (<c>pc</c> antes de <c>tv</c>).</summary>
     public static string[] ToWire(PcRtcScopes scopes) =>
@@ -25,6 +30,7 @@ internal static class PcRtcScopeNames
         .. scopes.HasFlag(PcRtcScopes.Pc) ? [Pc] : Array.Empty<string>(),
         .. scopes.HasFlag(PcRtcScopes.Tv) ? [Tv] : Array.Empty<string>(),
         .. scopes.HasFlag(PcRtcScopes.Screen) ? [Screen] : Array.Empty<string>(),
+        .. scopes.HasFlag(PcRtcScopes.Files) ? [Files] : Array.Empty<string>(),
     ];
 
     /// <summary>Sem a lista, o pedido é só do PC (o app anterior ao escopo); nome desconhecido vira <see cref="PcRtcScopes.None"/>.</summary>
@@ -43,6 +49,7 @@ internal static class PcRtcScopeNames
                 Pc => PcRtcScopes.Pc,
                 Tv => PcRtcScopes.Tv,
                 Screen => PcRtcScopes.Screen,
+                Files => PcRtcScopes.Files,
                 _ => PcRtcScopes.None,
             };
         }
@@ -54,6 +61,12 @@ internal static class PcRtcScopeNames
 /// <summary>As decisões puras sobre o conjunto de escopos de uma oferta, já com os fatos conferidos pelo chamador.</summary>
 internal static class PcRtcOfferScopes
 {
+    /// <summary>
+    /// O canal é da tela ou dos arquivos: exclusivo, ligado a um canal de controle já aberto pelo mesmo login, sem bilhete de reconciliação
+    /// e fora da conta de "um canal por PC" (o de controle segue ao lado).
+    /// </summary>
+    public static bool IsAttached(PcRtcScopes scopes) => scopes is PcRtcScopes.Screen or PcRtcScopes.Files;
+
     /// <summary>O escopo da TV só vai a quem declara <c>tv.rtc.v1</c>; sem ele a TV sai do conjunto (e do id) e segue pela nuvem.</summary>
     public static (PcRtcScopes Granted, Guid? TvId) WithoutUnsupportedTv(PcRtcScopes granted, Guid? tvId, bool targetHasTvCapability) =>
         granted.HasFlag(PcRtcScopes.Tv) && !targetHasTvCapability
@@ -83,9 +96,9 @@ internal static class PcRtcOfferScopes
     public static bool RetriesAsTvOnly(PcRtcScopes granted) =>
         granted.HasFlag(PcRtcScopes.Pc) && granted.HasFlag(PcRtcScopes.Tv);
 
-    /// <summary>Só o canal do PC/TV, com sessão de login e agente que declara a reconciliação, leva bilhete assinado.</summary>
-    public static bool IsReconcilable(bool isScreen, bool hasTickets, Guid? sessionFamily, IReadOnlyList<string> capabilities) =>
-        !isScreen && hasTickets
+    /// <summary>Só o canal do PC/TV (nunca o da tela nem o dos arquivos), com sessão de login e agente que declara a reconciliação, leva bilhete assinado.</summary>
+    public static bool IsReconcilable(bool isAttached, bool hasTickets, Guid? sessionFamily, IReadOnlyList<string> capabilities) =>
+        !isAttached && hasTickets
         && sessionFamily is not null
         && capabilities.Contains(PcMessages.RtcReconcileCapability, StringComparer.Ordinal);
 }
@@ -113,7 +126,7 @@ internal static class PcRtcRights
         ArgumentNullException.ThrowIfNull(grants);
 
         var valid = PcRtcScopes.None;
-        if ((scopes.HasFlag(PcRtcScopes.Pc) || scopes.HasFlag(PcRtcScopes.Screen))
+        if ((scopes & (PcRtcScopes.Pc | PcRtcScopes.Screen | PcRtcScopes.Files)) != PcRtcScopes.None
             && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken)
             && await resolver.CanControlAsync(userId, agentSlug, cancellationToken))
         {
@@ -122,6 +135,12 @@ internal static class PcRtcRights
             if (scopes.HasFlag(PcRtcScopes.Screen) && await grants.HasAsync(userId, AccessPermissions.PcScreen, cancellationToken))
             {
                 valid |= PcRtcScopes.Screen;
+            }
+
+            // Os arquivos também: a permissão é só do administrador, e o módulo do PC nunca a traz.
+            if (scopes.HasFlag(PcRtcScopes.Files) && await grants.HasAsync(userId, AccessPermissions.PcFiles, cancellationToken))
+            {
+                valid |= PcRtcScopes.Files;
             }
         }
 

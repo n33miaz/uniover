@@ -70,6 +70,18 @@ internal static class DevicesAuditActions
         (PairingEvents.PcUnlockRefusedCodes, "pc_unlock_refused_codes"),
         (PairingEvents.PcUnlockRefusedKey, "pc_unlock_refused_key"),
         (PairingEvents.PcUnlockFailed, "pc_unlock_failed"),
+        (PairingEvents.PcFilesSessionOpened, "pc_files_session_opened"),
+        (PairingEvents.PcFilesSent, "pc_files_sent"),
+        (PairingEvents.PcFilesReceived, "pc_files_received"),
+        (PairingEvents.PcFilesChanged, "pc_files_changed"),
+        (PairingEvents.PcFilesSessionOpenedFailed, "pc_files_session_opened_failed"),
+        (PairingEvents.PcFilesSentFailed, "pc_files_sent_failed"),
+        (PairingEvents.PcFilesReceivedFailed, "pc_files_received_failed"),
+        (PairingEvents.PcFilesChangedFailed, "pc_files_changed_failed"),
+        (PairingEvents.PcFilesSessionOpenedRefused, "pc_files_session_opened_refused"),
+        (PairingEvents.PcFilesSentRefused, "pc_files_sent_refused"),
+        (PairingEvents.PcFilesReceivedRefused, "pc_files_received_refused"),
+        (PairingEvents.PcFilesChangedRefused, "pc_files_changed_refused"),
     ];
 
     public static IReadOnlyList<string> All { get; } = [.. Map.Select(m => m.Action)];

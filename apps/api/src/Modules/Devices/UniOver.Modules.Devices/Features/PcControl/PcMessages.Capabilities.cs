@@ -102,6 +102,12 @@ internal static partial class PcMessages
     public const string ScreenRtcCapability = "pc.screen.v1";
 
     /// <summary>
+    /// Capacidade de quem entende <c>pc.files.*</c> e o escopo <c>files</c> do canal direto. O agente só a declara com os arquivos ligados no
+    /// PC e depois de a API a listar em <c>features</c> (<see cref="DevicesModuleOptions.PcFiles"/>).
+    /// </summary>
+    public const string FilesCapability = "pc.files.v1";
+
+    /// <summary>
     /// Capacidade de quem aceita o <c>operationId</c> no envelope dos comandos do PC (o código do pedido HTTP, para ligar o registro da API ao do
     /// agente). O envelope de um agente anterior é fechado: sem a capacidade o campo nem sai.
     /// </summary>

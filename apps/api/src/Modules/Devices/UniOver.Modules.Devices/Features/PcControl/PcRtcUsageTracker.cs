@@ -58,7 +58,7 @@ internal sealed class PcRtcUsageTracker
     {
         if (live is not null)
         {
-            return live.UserId == userId && live.Scopes != PcRtcScopes.Screen
+            return live.UserId == userId && !PcRtcOfferScopes.IsAttached(live.Scopes)
                 && now - live.OpenedAt <= PcRtcHandler.MaxLifetime + PcRtcSessions.TokenLifetime
                 ? (live.AgentSlug, live.OpenedAt)
                 : null;

@@ -10,10 +10,11 @@ public class AccessPermissionsTests
     public void TheCatalogIsClosedAndStable_TheseExactIdentifiersAreStoredInTheDatabase()
     {
         AccessPermissions.All.Should().Equal(
-            "module:tv", "tv:control", "tv:power", "tv:launch", "tv:edit-shortcuts", "tv:history", "module:training", "module:shopping", "module:pc", "pc:screen");
-        AccessPermissions.Grantable.Should().Equal(AccessPermissions.All);
+            "module:tv", "tv:control", "tv:power", "tv:launch", "tv:edit-shortcuts", "tv:history", "module:training", "module:shopping", "module:pc", "pc:screen", "pc:files");
+        AccessPermissions.Grantable.Should().Equal(AccessPermissions.All.Where(p => p != "pc:files"), "os arquivos do PC são só do administrador");
         AccessPermissions.RequiredModule("pc:screen").Should().Be("module:pc");
         AccessPermissions.IsModule("pc:screen").Should().BeFalse();
+        AccessPermissions.RequiredModule("pc:files").Should().Be("module:pc");
         AccessPermissions.Modules.Should().Equal("module:tv", "module:training", "module:shopping", "module:pc");
         AccessPermissions.All.Should().OnlyHaveUniqueItems();
     }
@@ -217,5 +218,15 @@ public class PermissionRulesTests
     {
         PermissionRules.Effective(["module:pc", "pc:screen"]).Should().Equal("module:pc", "pc:screen");
         PermissionRules.Effective(["module:tv", "pc:screen"]).Should().Equal("module:tv");
+    }
+
+    [Fact]
+    public void ThePcFiles_AreNeverGivenToAGuest_ByAListAnEditOrAStoredRow()
+    {
+        PermissionRules.Validate(["module:pc", "pc:files"]).Errors.Should().Equal(PermissionRules.ErrorUnknown);
+        PermissionRules.ValidateEdit(["module:pc", "pc:files"], ["module:pc", "pc:files"]).Errors.Should().Equal(PermissionRules.ErrorUnknown);
+        PermissionRules.Effective(["module:pc", "pc:screen", "pc:files"]).Should().Equal("module:pc", "pc:screen");
+        var grant = () => UserGrant.Create(Guid.NewGuid(), "pc:files", Guid.NewGuid(), DateTimeOffset.UnixEpoch);
+        grant.Should().Throw<ArgumentException>();
     }
 }
