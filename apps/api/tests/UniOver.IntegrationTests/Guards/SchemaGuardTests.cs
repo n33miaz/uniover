@@ -1,5 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using UniOver.BuildingBlocks.Persistence;
@@ -67,6 +70,62 @@ public sealed class SchemaGuardTests(PostgresFixture postgres)
 
         inPublic.Should().BeEmpty("nenhum objeto de módulo pode cair em public, nem o histórico de migrations");
         withoutHistory.Should().BeEmpty("cada módulo guarda o próprio __ef_migrations_history dentro do seu schema");
+    }
+
+    /// <summary>
+    /// Migrations já aplicadas que criam tabela sem repetir a concessão: valem os privilégios padrão do schema, e uma migration
+    /// aplicada não muda. A lista só diminui; migration nova nunca entra aqui.
+    /// </summary>
+    private static readonly string[] _appliedWithoutGrant =
+    [
+        "20261021160237_AddTvs",
+        "20261023235147_AddTvMembershipsAndOwnership",
+        "20261026103402_AddTvMemberOptouts",
+        "20261026145153_AddTvLayouts",
+        "20261026174703_AddTvPowerSchedules",
+        "20261031072853_AddSiriTokens",
+        "20261103101428_AddAccountRecovery",
+        "20261120195822_AddOutboxAndPredatesModuleInvites",
+        "20261120200231_AddDefaultTvFollowers",
+        "20261223181457_AddHouseholds",
+    ];
+
+    [Fact]
+    public async Task EveryMigrationThatCreatesATable_GrantsItToTheRuntimeRole()
+    {
+        await using var factory = await GuardHost.StartAsync(postgres, "Production");
+        var missing = new List<string>();
+        var checkedTables = 0;
+        foreach (var module in factory.Services.GetRequiredService<ModuleDbContextRegistry>().Registrations)
+        {
+            var optionsType = typeof(DbContextOptionsBuilder<>).MakeGenericType(module.ContextType);
+            var builder = (DbContextOptionsBuilder)Activator.CreateInstance(optionsType)!;
+            ModuleDatabase.Configure(
+                builder, "Host=localhost;Database=unused;Username=unused;Password=unused", module.Schema, module.ContextType.Assembly);
+
+            await using var context = (DbContext)Activator.CreateInstance(module.ContextType, builder.Options)!;
+            var migrations = context.GetService<IMigrationsAssembly>();
+            foreach (var (id, type) in migrations.Migrations)
+            {
+                var operations = migrations.CreateMigration(type, context.Database.ProviderName!).UpOperations.ToList();
+                var created = operations.FindLastIndex(o => o is CreateTableOperation);
+                if (created < 0)
+                {
+                    continue;
+                }
+
+                checkedTables++;
+                var grant = $"ON ALL TABLES IN SCHEMA \"{module.Schema}\" TO";
+                if (!operations.Skip(created).OfType<SqlOperation>().Any(o => o.Sql.Contains(grant, StringComparison.Ordinal)))
+                {
+                    missing.Add(id);
+                }
+            }
+        }
+
+        checkedTables.Should().BeGreaterThan(_appliedWithoutGrant.Length, "sem migrations lidas o teste passaria sem verificar nada");
+        missing.Should().BeEquivalentTo(
+            _appliedWithoutGrant, "toda migration que cria tabela chama RuntimeRoleGrants.Sql(schema) no fim do Up");
     }
 
     // Prova de que a guarda morde: o mesmo SQL contra um banco onde o problema foi criado de propósito.
