@@ -286,7 +286,11 @@
   }
   @case ('found') {
     <section class="step ui-rise">
-      @if (flow.byPhone() && flow.found().length === 0) {
+      @if (flow.allConnected()) {
+        <h3 class="step-title" tabindex="-1" i18n="@@tv.add.found.all-connected">
+          Todas as TVs desta rede já estão conectadas.
+        </h3>
+      } @else if (flow.byPhone() && flow.found().length === 0) {
         <h3 class="step-title" tabindex="-1" i18n="@@tv.add.found.title-none">
           Nenhuma TV encontrada
         </h3>
@@ -294,7 +298,9 @@
         <h3 class="step-title" tabindex="-1" i18n="@@tv.add.found.title">TVs encontradas</h3>
       }
       @if (flow.found().length === 0) {
-        @if (flow.byPhone()) {
+        @if (flow.allConnected()) {
+          <!-- The title says it all. -->
+        } @else if (flow.byPhone()) {
           <ng-container [ngTemplateOutlet]="phoneHelp" />
         } @else {
           <p i18n="@@tv.add.found.none">
@@ -345,7 +351,7 @@
           }
         }
       }
-      @if (flow.byPhone() && flow.found().length === 0) {
+      @if (flow.allConnected() || (flow.byPhone() && flow.found().length === 0)) {
         <button
           type="button"
           class="ui-btn primary go"

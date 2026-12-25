@@ -227,3 +227,23 @@ test('goes back a step and returns the focus to the TV title when closed', async
   await expect(switcherButton(page)).toBeFocused();
   await expect(page.getByRole('heading', { level: 1, name: 'Casa' })).toBeVisible();
 });
+
+test('a TV the PC already connected is not offered again', async ({ page }) => {
+  tv.nearby['pc-casa'] = { status: 'ok', items: [ANDROID, NEIGHBOR] };
+  await openAdd(page);
+  const dialog = addDialog(page);
+  await dialog.getByRole('button', { name: 'Começar' }).click();
+  await dialog.getByRole('radio', { name: /pc-de-casa/ }).click();
+  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
+  await expect(dialog.getByRole('radio')).toHaveCount(1);
+  await expect(dialog.getByRole('radio', { name: /TCL S65/ })).toBeChecked();
+
+  tv.nearby['pc-casa'] = { status: 'ok', items: [ANDROID] };
+  await dialog.getByRole('button', { name: 'Procurar de novo' }).click();
+  await expect(
+    dialog.getByRole('heading', { name: 'Todas as TVs desta rede já estão conectadas.' }),
+  ).toBeFocused();
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Procurar de novo' })).toBeVisible();
+  await expectSound(page);
+});

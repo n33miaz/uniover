@@ -59,7 +59,7 @@ class LeaseLost extends Error {}
 /**
  * O estado do passo a passo "Conectar nova TV", sem tela: vai nos `providers` do componente que o
  * mostra. Segue o caminho real do conector: escolher o PC ligado que ainda não tem TV, o PC procura as TVs da rede
- * (`tv.discover.v1`), escolher qualquer TV achada (o PC passa a controlá-la: `tv.select.v1`), criar a TV (passkey) e aceitar nela: o "Permitir"
+ * (`tv.discover.v1`), escolher qualquer TV achada que ainda não está conectada (o PC passa a controlá-la: `tv.select.v1`), criar a TV (passkey) e aceitar nela: o "Permitir"
  * da Samsung com contagem e "tentar de novo" quando vence, ou o código da Android TV (`tv.pair.v1`). No fim, o apelido
  * opcional; `finish` passa o controle para a TV nova.
  *
@@ -109,7 +109,10 @@ export class TvAddFlowState implements OnDestroy {
   readonly pcsFailed = signal(false);
   readonly pc = signal<AddPc | null>(null);
   readonly scanStatus = signal<AddScanOutcome | null>(null);
+  /** The TVs that answered and are not connected yet. */
   readonly found = signal<AddFoundTv[]>([]);
+  /** TVs answered, and every one of them is already connected. */
+  readonly allConnected = signal(false);
   readonly tv = signal<AddFoundTv | null>(null);
   readonly phase = signal<AcceptPhase>('creating');
   readonly failure = signal<AddFailure>('failed');
@@ -265,19 +268,55 @@ export class TvAddFlowState implements OnDestroy {
     const run = ++this.run;
     this.scanStatus.set(null);
     this.step.set('scan');
-    const result: { status: AddScanOutcome; items: AddFoundTv[] } = await this.send(run, () =>
-      this.within(this.api.scan(pc.slug)),
-    ).catch((error: unknown) => ({
-      status: error instanceof StepTimeout ? 'timeout' : 'failed',
-      items: [],
-    }));
+    const result: { status: AddScanOutcome; items: AddFoundTv[]; left: AddFoundTv[] } =
+      await this.send(run, async () => {
+        const seen = await this.within(this.api.scan(pc.slug));
+        return { ...seen, left: await this.notConnected(pc, seen.items) };
+      }).catch((error: unknown) => ({
+        status: error instanceof StepTimeout ? 'timeout' : 'failed',
+        items: [],
+        left: [],
+      }));
     if (run !== this.run) return;
-    this.scanStatus.set(result.status);
-    this.found.set(result.items);
-    // A TV que o PC já controla vem marcada; sem ela, a única achada. Qualquer outra pode ser escolhida.
-    const only = result.items.length === 1 ? result.items[0] : null;
-    this.tv.set(result.items.find((tv) => tv.controlled) ?? only);
-    if (result.status === 'ok') this.step.set('found');
+    const { status, items, left } = result;
+    this.scanStatus.set(status);
+    this.found.set(left);
+    this.allConnected.set(items.length > 0 && left.length === 0);
+    // A TV que o PC já controla e ainda pede algo à pessoa vem marcada; sem ela, a única que sobrou.
+    const only = left.length === 1 ? left[0] : null;
+    this.tv.set(left.find((tv) => tv.controlled) ?? only);
+    if (status === 'ok') this.step.set('found');
+  }
+
+  private async notConnected(pc: AddPc, items: readonly AddFoundTv[]): Promise<AddFoundTv[]> {
+    // The setup guide opens this flow before anyone reads the TVs of the account.
+    if (this.store.tvs() === null && !pc.tvId && items.some((tv) => tv.controlled)) {
+      await this.within(this.store.refreshTvs()).catch(() => undefined);
+    }
+    const connected = await Promise.all(items.map((tv) => this.isConnected(pc, tv)));
+    return items.filter((_, at) => !connected[at]);
+  }
+
+  /**
+   * The account has this TV by the chosen way and it asks nothing of the person. Only a proof counts, never the name: a TV
+   * nobody can tell, or whose pairing could not be read, is not connected.
+   */
+  private async isConnected(pc: AddPc, tv: AddFoundTv): Promise<boolean> {
+    if (pc.slug === PHONE_PC) {
+      const own = this.phones.find(this.phones.linkedTo(tv.id) ?? phoneTvId(tv.id));
+      return own !== null && !own.status.needsPairing;
+    }
+    const id = this.tvOf(pc);
+    // One created or switched to in this flow still waits for the accept, whatever the API says.
+    if (!tv.controlled || !id || this.creations.has(pc.slug) || this.switched.has(tv.id)) {
+      return false;
+    }
+    return (await this.forgot(id, tv.kind).catch(() => null)) === false;
+  }
+
+  /** The TV of the account this PC controls. */
+  private tvOf(pc: AddPc): string | undefined {
+    return pc.tvId ?? this.store.tvs()?.find((item) => item.agentSlug === pc.slug)?.id;
   }
 
   /** Cria a TV (uma vez por PC) e pede o aceite: a Samsung mostra "Permitir"; a Android TV, um código. */
@@ -299,14 +338,12 @@ export class TvAddFlowState implements OnDestroy {
     }
     if (!tv.controlled && !(await this.switchTo(run, pc, tv))) return;
     const fresh = this.switched.has(tv.id);
-    const known = pc.tvId
-      ? { id: pc.tvId }
-      : (this.store.tvs() ?? []).find((item) => item.agentSlug === pc.slug);
+    const known = this.tvOf(pc);
     // Uma TV criada aqui ainda espera o aceite, mesmo que a lista já a mostre.
     if (known && !this.creations.has(pc.slug)) {
-      this.created = { slug: pc.slug, id: known.id };
+      this.created = { slug: pc.slug, id: known };
       if (!fresh) {
-        await this.reconnect(run, known.id, tv.kind);
+        await this.reconnect(run, known, tv.kind);
         return;
       }
     } else {
@@ -378,13 +415,9 @@ export class TvAddFlowState implements OnDestroy {
    * esqueceu o PC não aparece conectada.
    */
   private async reconnect(run: number, id: string, kind: AddTvKind): Promise<void> {
-    let forgot: boolean | null = false;
+    let forgot: boolean | null;
     try {
-      if (kind !== 'roku') {
-        forgot = await this.send(run, () =>
-          this.within(kind === 'samsung' ? this.api.permissionNeeded(id) : this.api.notPaired(id)),
-        );
-      }
+      forgot = await this.send(run, () => this.forgot(id, kind));
     } catch (error) {
       if (run === this.run) this.fail(error instanceof StepTimeout ? 'timeout' : 'failed');
       return;
@@ -393,6 +426,12 @@ export class TvAddFlowState implements OnDestroy {
     if (forgot === null) this.fail('failed');
     else if (forgot) await this.askTv(kind);
     else this.step.set('done');
+  }
+
+  /** The TV needs the person again; `null` when the API does not list it. A Roku has nothing to forget. */
+  private async forgot(id: string, kind: AddTvKind): Promise<boolean | null> {
+    if (kind === 'roku') return false;
+    return this.within(kind === 'samsung' ? this.api.permissionNeeded(id) : this.api.notPaired(id));
   }
 
   /** O celular pede e espera o aceite na tela da TV (ou nem isso, numa TV que não pergunta nada). */
