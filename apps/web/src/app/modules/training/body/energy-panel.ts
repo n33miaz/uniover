@@ -12,15 +12,16 @@ import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import type { GoalWriteResult } from '../data/goals/goal-repository';
 import { GoalRepository } from '../data/goals/goal-repository';
 import type { EnergyState } from './body-store';
-import { formatKcalNumber, parseDecimal } from './body-text';
+import { formatFactor, formatKcalNumber, parseDecimal } from './body-text';
 import { MealRepository } from '../data/meals/meal-repository';
 import { RouterLink } from '@angular/router';
 import { CurrentDay } from '../shell/current-day';
+import { TrainingGlyph } from '../shell/training-glyph';
 import { BodyMealsSkeleton } from './body-skeleton';
 
 @Component({
   selector: 'app-body-energy-panel',
-  imports: [RouterLink, BodyMealsSkeleton],
+  imports: [RouterLink, BodyMealsSkeleton, TrainingGlyph],
   template: `
     <section class="energy" aria-labelledby="energy-title">
       <h2 id="energy-title" i18n="@@training.body.energy.title">Meta de Calorias</h2>
@@ -39,9 +40,6 @@ import { BodyMealsSkeleton } from './body-skeleton';
             <span i18n="@@training.body.energy.kcal">kcal</span>
           </p>
           @if (readyState(); as ready) {
-            <p class="muted" i18n="@@training.body.energy.of-target">
-              Meta escolhida: {{ formatKcalNumber(ready.target) }} kcal
-            </p>
             <p class="difference" [class.over]="consumed().kcal > ready.target">
               @if (consumed().kcal <= ready.target) {
                 <ng-container i18n="@@training.body.energy.remaining"
@@ -54,10 +52,6 @@ import { BodyMealsSkeleton } from './body-skeleton';
                   escolhida</ng-container
                 >
               }
-            </p>
-          } @else {
-            <p class="muted" i18n="@@training.body.energy.no-target">
-              Defina uma meta diária para comparar os valores.
             </p>
           }
           <dl class="macros" aria-label="{{ macrosLabel }}">
@@ -81,27 +75,16 @@ import { BodyMealsSkeleton } from './body-skeleton';
             </div>
           </dl>
         } @else if (mealsError()) {
-          <p class="error" role="alert">{{ mealsError() }}</p>
+          <p class="ui-notice bad" role="alert">{{ mealsError() }}</p>
         } @else {
           <app-body-meals-skeleton />
         }
-        <p class="muted" i18n="@@training.body.energy.nonprescriptive">
-          Valores para acompanhamento pessoal; não são orientação médica.
-        </p>
       </section>
       @switch (state().kind) {
         @case ('no-profile') {
           <p class="muted" i18n="@@training.body.energy.no-profile">
             Preencha seu perfil para estimar a taxa basal e o gasto diário.
           </p>
-          <button
-            class="secondary ui-btn"
-            type="button"
-            (click)="editProfile.emit()"
-            i18n="@@training.body.profile.complete"
-          >
-            Preencher Perfil
-          </button>
         }
         @case ('minor') {
           <p class="muted" role="status" i18n="@@training.body.energy.minor">
@@ -123,10 +106,13 @@ import { BodyMealsSkeleton } from './body-skeleton';
               Meta diária escolhida · estimativa, não uma recomendação
             </p>
             @if (ready.clamped) {
-              <p class="warning" role="status">{{ belowText(ready.bmr) }}</p>
+              <p class="ui-notice warn" role="status">{{ belowText(ready.bmr) }}</p>
             }
-            <details>
-              <summary i18n="@@training.body.energy.calculation">Como a Meta Foi Calculada</summary>
+            <details class="fold">
+              <summary>
+                <span i18n="@@training.body.energy.calculation">Como a Meta Foi Calculada</span>
+                <app-training-glyph name="down" />
+              </summary>
               <dl>
                 <div>
                   <dt i18n="@@training.body.energy.bmr">Taxa Basal Estimada</dt>
@@ -136,7 +122,7 @@ import { BodyMealsSkeleton } from './body-skeleton';
                 </div>
                 <div>
                   <dt i18n="@@training.body.energy.factor">Fator de Atividade</dt>
-                  <dd>{{ ready.factor }}</dd>
+                  <dd>{{ formatFactor(ready.factor) }}</dd>
                 </div>
                 <div>
                   <dt i18n="@@training.body.energy.expenditure">Gasto Diário Estimado</dt>
@@ -144,12 +130,12 @@ import { BodyMealsSkeleton } from './body-skeleton';
                     {{ formatKcalNumber(ready.expenditure) }} kcal
                   </dd>
                 </div>
-                <p class="muted" i18n="@@training.body.energy.factor-note">
-                  Fatores de atividade são uma convenção e podem errar para quem treina.
-                </p>
               </dl>
+              <p class="muted" i18n="@@training.body.energy.factor-note">
+                Fatores de atividade são uma convenção e podem errar para quem treina.
+              </p>
               <button
-                class="secondary ui-btn"
+                class="edit-factor secondary ui-btn"
                 type="button"
                 (click)="editProfile.emit()"
                 i18n="@@training.body.energy.edit-factor"
@@ -170,14 +156,17 @@ import { BodyMealsSkeleton } from './body-skeleton';
                   [value]="draft()"
                   (input)="draft.set($any($event.target).value)"
                 />
-                <p class="muted" i18n="@@training.body.energy.goal-floor">
-                  A meta nunca fica abaixo da taxa basal estimada ({{ formatKcalNumber(ready.bmr) }}
-                  kcal).
-                </p>
+                @if (error(); as message) {
+                  <p class="error" role="alert">{{ message }}</p>
+                } @else {
+                  <p class="muted" i18n="@@training.body.energy.goal-floor">
+                    A meta nunca fica abaixo da taxa basal estimada ({{
+                      formatKcalNumber(ready.bmr)
+                    }}
+                    kcal).
+                  </p>
+                }
               </div>
-              @if (error(); as message) {
-                <p class="error" role="alert">{{ message }}</p>
-              }
               <div class="actions">
                 <button
                   class="primary ui-btn"
@@ -198,7 +187,7 @@ import { BodyMealsSkeleton } from './body-skeleton';
               </div>
             } @else {
               <button
-                class="primary ui-btn"
+                class="secondary ui-btn"
                 type="button"
                 (click)="begin(ready)"
                 i18n="@@training.body.energy.choose"
@@ -211,7 +200,7 @@ import { BodyMealsSkeleton } from './body-skeleton';
       }
     </section>
   `,
-  styleUrl: './energy-panel.css',
+  styleUrls: ['./energy-panel.css', './fold.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BodyEnergyPanel {
@@ -233,6 +222,7 @@ export class BodyEnergyPanel {
   protected readonly error = signal('');
   private mealLoad = 0;
   protected formatKcalNumber = formatKcalNumber;
+  protected formatFactor = formatFactor;
   protected belowText = (bmr: number) =>
     $localize`:@@training.body.energy.below:A meta nunca fica abaixo da taxa basal estimada (${formatKcalNumber(bmr)}:bmr: kcal). Escolha pelo menos esse valor.`;
 

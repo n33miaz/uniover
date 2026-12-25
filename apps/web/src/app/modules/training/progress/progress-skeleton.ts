@@ -34,7 +34,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       display: flex;
       flex-direction: column;
       gap: var(--space-4);
-      max-width: 40rem;
+      max-width: var(--col-read);
       margin-inline: auto;
     }
     .sk-chips {

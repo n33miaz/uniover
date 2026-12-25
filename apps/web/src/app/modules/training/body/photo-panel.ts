@@ -1,14 +1,19 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import type { PhotoInfo, PhotoUsage } from '../data/photos/photo';
 import { PhotoStore } from '../data/photos/photo-store';
+import { TrainingGlyph } from '../shell/training-glyph';
+import { PrefersReducedMotion } from '../illustrations/prefers-reduced-motion';
 import { TrainingSheet } from '../shell/training-sheet';
+import { BodyGlyph } from './body-glyph';
 import { formatBytes, formatFullDate } from './body-text';
 import { BodyPhotosSkeleton } from './body-skeleton';
 
@@ -23,20 +28,13 @@ interface FullPhoto extends PhotoInfo {
 
 @Component({
   selector: 'app-body-photo-panel',
-  imports: [TrainingSheet, BodyPhotosSkeleton],
+  imports: [BodyGlyph, TrainingGlyph, TrainingSheet, BodyPhotosSkeleton],
   template: `
     <section class="photos" aria-labelledby="photos-title">
-      <h2 id="photos-title" i18n="@@training.body.photos.title">Fotos de Progresso</h2>
-      <p class="usage" aria-live="polite" i18n-aria-live="@@common.aria.polite">
-        <span i18n="@@training.body.photos.usage">Fotos: {{ photoBytesText() }}</span>
-        @if (usage()?.quotaBytes; as quota) {
-          <span i18n="@@training.body.photos.quota-used">
-            · {{ formatBytes(usage()?.usageBytes ?? 0) }} / {{ formatBytes(quota) }} do
-            aparelho</span
-          >
-        }
-      </p>
-      <p class="retention" i18n="@@training.body.photos.retention">
+      <h2 id="photos-title" class="ui-visually-hidden" i18n="@@training.body.photos.title">
+        Fotos de Progresso
+      </h2>
+      <p class="ui-notice" i18n="@@training.body.photos.retention">
         Se o navegador apagar os dados do site, as fotos somem. Salve uma cópia.
       </p>
       <label class="primary ui-btn add-photo">
@@ -49,7 +47,10 @@ interface FullPhoto extends PhotoInfo {
         />
       </label>
       @if (error(); as message) {
-        <p class="error" role="alert">{{ message }}</p>
+        <p class="ui-notice bad" role="alert">{{ message }}</p>
+      }
+      @if (message(); as status) {
+        <p class="ui-notice ok" role="status">{{ status }}</p>
       }
       @if (!loaded()) {
         <app-body-photos-skeleton />
@@ -76,9 +77,11 @@ interface FullPhoto extends PhotoInfo {
                 type="button"
                 [attr.aria-pressed]="selected().includes(photo.id)"
                 (click)="toggle(photo.id)"
-                i18n="@@training.body.photos.compare-select"
               >
-                Comparar
+                @if (selected().includes(photo.id)) {
+                  <app-training-glyph name="check" />
+                }
+                <span i18n="@@training.body.photos.compare-select">Comparar</span>
               </button>
               @if (confirmingId() === photo.id) {
                 <div class="confirm" role="group" [attr.aria-label]="deleteLabel(photo.takenOn)">
@@ -124,11 +127,23 @@ interface FullPhoto extends PhotoInfo {
             </article>
           }
         </div>
+        <p class="usage" aria-live="polite" i18n-aria-live="@@common.aria.polite">
+          <span i18n="@@training.body.photos.usage">Fotos: {{ photoBytesText() }}</span>
+          @if (usage()?.quotaBytes; as quota) {
+            <span i18n="@@training.body.photos.quota-used">
+              · {{ formatBytes(usage()?.usageBytes ?? 0) }} / {{ formatBytes(quota) }} do
+              aparelho</span
+            >
+          }
+        </p>
       } @else {
-        <p class="empty" i18n="@@training.body.photos.empty">Nenhuma foto ainda.</p>
+        <div class="empty">
+          <span class="ui-tile lg"><app-body-glyph name="camera" /></span>
+          <h3 i18n="@@training.body.photos.empty">Nenhuma Foto Ainda</h3>
+        </div>
       }
       @if (comparison().length === 2) {
-        <section class="comparison" aria-labelledby="compare-title">
+        <section #pair class="comparison ui-rise" aria-labelledby="compare-title">
           <h3 id="compare-title" i18n="@@training.body.photos.comparison">Comparação</h3>
           @for (photo of comparison(); track photo.id) {
             <figure>
@@ -139,13 +154,9 @@ interface FullPhoto extends PhotoInfo {
         </section>
       }
       @if (viewing(); as photo) {
-        <app-training-sheet [heading]="viewLabel(photo.takenOn)" (closed)="viewing.set(null)">
+        <app-training-sheet [heading]="photoAlt(photo.takenOn)" (closed)="viewing.set(null)">
           <img class="large" [src]="photo.src" [alt]="photoAlt(photo.takenOn)" />
-          <p>{{ formatDate(photo.takenOn) }}</p>
         </app-training-sheet>
-      }
-      @if (message(); as status) {
-        <p role="status" aria-live="polite" i18n-aria-live="@@common.aria.polite">{{ status }}</p>
       }
     </section>
   `,
@@ -154,6 +165,7 @@ interface FullPhoto extends PhotoInfo {
 })
 export class BodyPhotoPanel {
   private readonly store = inject(PhotoStore);
+  private readonly reducedMotion = inject(PrefersReducedMotion);
   protected readonly photos = signal<readonly DisplayPhoto[]>([]);
   /** A lista só vale depois da primeira leitura do aparelho: antes disso "nenhuma foto" seria uma afirmação falsa. */
   protected readonly loaded = signal(false);
@@ -165,7 +177,16 @@ export class BodyPhotoPanel {
   protected readonly message = signal('');
   protected readonly comparison = signal<readonly FullPhoto[]>([]);
 
+  private readonly pair = viewChild<ElementRef<HTMLElement>>('pair');
+
   constructor() {
+    // A comparação nasce depois da última foto, fora da vista de quem tocou em "Comparar": a tela vai até ela.
+    effect(() =>
+      this.pair()?.nativeElement.scrollIntoView?.({
+        behavior: untracked(this.reducedMotion.reduced) ? 'auto' : 'smooth',
+        block: 'nearest',
+      }),
+    );
     effect(() => {
       this.store.revision();
       untracked(() => void this.load());

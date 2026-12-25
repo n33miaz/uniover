@@ -11,6 +11,7 @@ import {
   type BodyMapRegion,
   type BodyMapSignal,
 } from '../domain/body/body-map-signals';
+import { ProgressSeg, type SegOption } from '../progress/progress-seg';
 import { formatCm, toFieldText } from './body-text';
 
 type MeasureKey = keyof LocalBodyEntry;
@@ -60,34 +61,17 @@ const LEVEL: Readonly<Record<BodyMapChange, 0 | 1 | 2 | 3>> = {
  */
 @Component({
   selector: 'app-body-map-panel',
-  imports: [BodyFigure],
+  imports: [BodyFigure, ProgressSeg],
   template: `
     <section class="map ui-card" aria-labelledby="body-map-title">
       <div class="heading">
         <h2 id="body-map-title" i18n="@@training.body.map.title">Mapa do Corpo</h2>
-        <div
-          class="faces"
-          role="group"
-          i18n-aria-label="@@training.body.map.face-label"
-          aria-label="Face da silhueta"
-        >
-          <button
-            type="button"
-            [attr.aria-pressed]="face() === 'front'"
-            (click)="face.set('front')"
-            i18n="@@training.body.map.front"
-          >
-            Frente
-          </button>
-          <button
-            type="button"
-            [attr.aria-pressed]="face() === 'back'"
-            (click)="face.set('back')"
-            i18n="@@training.body.map.back"
-          >
-            Costas
-          </button>
-        </div>
+        <app-progress-seg
+          [options]="faces"
+          [selected]="face()"
+          [label]="faceLabel"
+          (selectedChange)="showFace($event)"
+        />
       </div>
       <app-body-figure
         [zones]="zones()"
@@ -131,9 +115,6 @@ const LEVEL: Readonly<Record<BodyMapChange, 0 | 1 | 2 | 3>> = {
           Sem comparação ainda. Registre outra medição para ver a evolução.
         </p>
       }
-      <p class="scope" i18n="@@training.body.map.scope">
-        Cintura, Pescoço, Quadril e Dobras aparecem em Registros; não mudam a silhueta.
-      </p>
       @if (sidedSignals().length > 0) {
         <h3 class="sub" i18n="@@training.body.map.symmetry">Direito × Esquerdo</h3>
         <div class="symmetry">
@@ -176,6 +157,11 @@ export class BodyMapPanel {
   /** A região tocada, para a tela abrir o histórico dela. */
   readonly history = output<BodyMapRegion>();
   protected readonly face = signal<BodyFace>('front');
+  protected readonly faceLabel = $localize`:@@training.body.map.face-label:Face da silhueta`;
+  protected readonly faces: readonly SegOption<BodyFace>[] = [
+    { id: 'front', label: $localize`:@@training.body.map.front:Frente` },
+    { id: 'back', label: $localize`:@@training.body.map.back:Costas` },
+  ];
   protected readonly signals = computed(() => bodyMapSignals(this.entries()));
   protected readonly values = computed(() =>
     this.signals().map((item) => this.valueFor(item.region)),
@@ -207,6 +193,10 @@ export class BodyMapPanel {
       ];
     }),
   );
+
+  protected showFace(face: string): void {
+    this.face.set(face as BodyFace);
+  }
 
   protected pick(muscle: MuscleId): void {
     const region = MUSCLE_REGION.get(muscle);

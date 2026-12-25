@@ -308,7 +308,7 @@ test.describe('exercício, poucos dados e sem dados', () => {
 
     await page
       .locator('app-progress-evolution')
-      .getByRole('link', { name: 'Ir para Hoje' })
+      .getByRole('link', { name: 'Ir para o Treino' })
       .click();
     await expect(page).toHaveURL(/\/treino\/$/);
   });
@@ -317,11 +317,9 @@ test.describe('exercício, poucos dados e sem dados', () => {
     await startProgress(context, page, { history: false });
     await openTraining(page, '/treino/progresso');
 
-    await expect(
-      page.getByRole('heading', { name: 'Registre um Treino para Ver o Progresso' }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Nenhum Progresso Ainda' })).toBeVisible();
     await expect(page.locator('app-progress-evolution')).toHaveCount(0);
-    await page.getByRole('link', { name: 'Ir para Hoje' }).click();
+    await page.getByRole('link', { name: 'Ir para o Treino' }).click();
     await expect(page).toHaveURL(/\/treino\/$/);
   });
 

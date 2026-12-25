@@ -47,7 +47,6 @@ describe('BodyPage painel de sinais', () => {
       expect.stringContaining('Medidas'),
       expect.stringContaining('Gordura Corporal'),
       expect.stringContaining('Avaliações Físicas'),
-      expect.stringContaining('Fotos de Progresso'),
     ]);
     // O mapa fica dentro do Corpo; não há atalho para uma tela só do mapa.
     expect(panel.querySelector('app-body-map-panel h2')?.textContent).toContain('Mapa do Corpo');

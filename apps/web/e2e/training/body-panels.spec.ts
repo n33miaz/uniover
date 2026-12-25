@@ -10,13 +10,7 @@ test('prioriza sinais e mantém calorias e fotos acessíveis', async ({ page, co
   await page.getByRole('button', { name: 'Entendi' }).click();
 
   const signals = page.locator('.weight-card, .signal-card, .signal-row');
-  await expect(signals).toHaveText([
-    /Peso/,
-    /Medidas/,
-    /Gordura Corporal/,
-    /Avaliações Físicas/,
-    /Fotos de Progresso/,
-  ]);
+  await expect(signals).toHaveText([/Peso/, /Medidas/, /Gordura Corporal/, /Avaliações Físicas/]);
   // O mapa mora dentro do Corpo, entre os sinais e os atalhos; não há mais atalho para uma tela só do mapa.
   await expect(
     page.locator('app-body-map-panel').getByRole('heading', { name: 'Mapa do Corpo' }),

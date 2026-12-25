@@ -33,10 +33,7 @@ function todayKey(): string {
   imports: [FormsModule, AssessmentFormSkeleton],
   template: `
     <div class="page" aria-labelledby="title">
-      <header>
-        <p class="eyebrow" i18n="@@training.assessments.editor-eyebrow">Só Neste Aparelho</p>
-        <h1 id="title">{{ editing() ? editTitle : newTitle }}</h1>
-      </header>
+      <h1 id="title">{{ editing() ? editTitle : newTitle }}</h1>
       @if (recordLoading()) {
         <app-assessment-form-skeleton />
       } @else {
@@ -45,6 +42,7 @@ function todayKey(): string {
             <legend i18n="@@training.assessments.identification">Identificação do Registro</legend>
             <label for="assessedOn" i18n="@@training.assessments.date">Data da avaliação</label>
             <input
+              class="ui-input"
               id="assessedOn"
               name="assessedOn"
               type="date"
@@ -55,6 +53,7 @@ function todayKey(): string {
               >Origem / clínica / sistema</label
             >
             <input
+              class="ui-input"
               id="origin"
               name="origin"
               autocomplete="organization"
@@ -63,7 +62,12 @@ function todayKey(): string {
             <label for="professional" i18n="@@training.assessments.professional"
               >Profissional informado</label
             >
-            <input id="professional" name="professional" [(ngModel)]="draft.professional" />
+            <input
+              class="ui-input"
+              id="professional"
+              name="professional"
+              [(ngModel)]="draft.professional"
+            />
           </fieldset>
           <fieldset>
             <legend i18n="@@training.assessments.report-context">
@@ -73,6 +77,7 @@ function todayKey(): string {
               >Idade na data (se constar)</label
             >
             <input
+              class="ui-input"
               id="age"
               name="age"
               type="number"
@@ -81,13 +86,19 @@ function todayKey(): string {
               [(ngModel)]="draft.reportedAgeYears"
             />
             <label for="goal" i18n="@@training.assessments.goal">Objetivo informado</label>
-            <input id="goal" name="goal" [(ngModel)]="draft.statedGoal" />
+            <input class="ui-input" id="goal" name="goal" [(ngModel)]="draft.statedGoal" />
             <label for="activity" i18n="@@training.assessments.activity">Atividade informada</label>
-            <input id="activity" name="activity" [(ngModel)]="draft.activityStatus" />
+            <input
+              class="ui-input"
+              id="activity"
+              name="activity"
+              [(ngModel)]="draft.activityStatus"
+            />
             <label for="frequency" i18n="@@training.assessments.frequency"
               >Frequência planejada informada</label
             >
             <input
+              class="ui-input"
               id="frequency"
               name="frequency"
               type="number"
@@ -98,7 +109,7 @@ function todayKey(): string {
           </fieldset>
           <fieldset>
             <legend i18n="@@training.assessments.measurements-title">Medidas e Resultados</legend>
-            <p class="hint" i18n="@@training.assessments.measure-help">
+            <p class="muted" i18n="@@training.assessments.measure-help">
               Mantenha o valor como aparece no documento. Campos vazios não serão registrados.
             </p>
             @for (measure of measures(); track $index) {
@@ -107,6 +118,7 @@ function todayKey(): string {
                   >Medida</label
                 >
                 <input
+                  class="ui-input"
                   [id]="'type-' + $index"
                   [name]="'type-' + $index"
                   [ngModel]="measure.type"
@@ -118,12 +130,14 @@ function todayKey(): string {
                 >
                 <div class="value-line">
                   <input
+                    class="ui-input"
                     [id]="'value-' + $index"
                     [name]="'value-' + $index"
                     [ngModel]="measure.reportedValue"
                     (ngModelChange)="updateMeasure($index, 'reportedValue', $event)"
                   />
                   <input
+                    class="ui-input"
                     [attr.aria-label]="unitLabel"
                     [name]="'unit-' + $index"
                     [ngModel]="measure.unit"
@@ -134,6 +148,7 @@ function todayKey(): string {
                   >Tipo do resultado</label
                 >
                 <select
+                  class="ui-input"
                   [id]="'kind-' + $index"
                   [name]="'kind-' + $index"
                   [ngModel]="measure.kind"
@@ -151,6 +166,7 @@ function todayKey(): string {
                 </select>
                 <label [for]="'side-' + $index" i18n="@@training.assessments.side">Lado</label>
                 <select
+                  class="ui-input"
                   [id]="'side-' + $index"
                   [name]="'side-' + $index"
                   [ngModel]="measure.side ?? ''"
@@ -164,6 +180,7 @@ function todayKey(): string {
                   >Método</label
                 >
                 <input
+                  class="ui-input"
                   [id]="'method-' + $index"
                   [name]="'method-' + $index"
                   [ngModel]="measure.method ?? ''"
@@ -173,6 +190,7 @@ function todayKey(): string {
                   >Procedência deste campo</label
                 >
                 <input
+                  class="ui-input"
                   [id]="'source-' + $index"
                   [name]="'source-' + $index"
                   [ngModel]="measure.source ?? ''"
@@ -196,7 +214,7 @@ function todayKey(): string {
             </datalist>
             <button
               type="button"
-              class="secondary"
+              class="secondary ui-btn"
               (click)="addMeasure()"
               i18n="@@training.assessments.add-measure"
             >
@@ -205,28 +223,23 @@ function todayKey(): string {
           </fieldset>
           <fieldset>
             <legend i18n="@@training.assessments.attach-title">Fotos do Relatório</legend>
-            <p class="hint" i18n="@@training.assessments.attach-local">
+            <p class="muted" i18n="@@training.assessments.attach-local">
               Os arquivos selecionados ficam somente neste aparelho e não são enviados.
             </p>
-            <label for="documents" i18n="@@training.assessments.choose-images"
-              >Escolher imagens JPEG, PNG ou WebP</label
-            >
-            <input
-              id="documents"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-              i18n-accept="@@training.assessments.accept-images"
-              multiple
-              (change)="attach($event)"
-            />
+            <label class="file secondary ui-btn">
+              <span i18n="@@training.assessments.choose-images">Escolher Imagens</span>
+              <input
+                id="documents"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                i18n-accept="@@training.assessments.accept-images"
+                multiple
+                (change)="attach($event)"
+              />
+            </label>
             @if (documents() + pendingDocuments().length) {
-              <p class="hint">
+              <p class="muted">
                 {{ documents() + pendingDocuments().length }} {{ documentCountLabel }}
-              </p>
-            }
-            @if (pendingDocuments().length) {
-              <p class="hint" i18n="@@training.assessments.pending-files">
-                As novas imagens serão guardadas somente ao salvar a avaliação.
               </p>
             }
           </fieldset>
@@ -235,15 +248,21 @@ function todayKey(): string {
             <label for="notes" i18n="@@training.assessments.notes-label"
               >Observações do registro</label
             >
-            <textarea id="notes" name="notes" rows="4" [(ngModel)]="draft.notes"></textarea>
+            <textarea
+              class="ui-input"
+              id="notes"
+              name="notes"
+              rows="4"
+              [(ngModel)]="draft.notes"
+            ></textarea>
           </fieldset>
           <div class="ui-action-bar">
             <div class="ui-action-bar-inner">
               @if (status()) {
-                <p class="status" role="status">{{ status() }}</p>
+                <p class="status ui-notice" role="status">{{ status() }}</p>
               }
               <button
-                class="primary"
+                class="primary ui-btn"
                 type="button"
                 [disabled]="saveDisabled()"
                 (click)="save()"
@@ -257,121 +276,29 @@ function todayKey(): string {
       }
     </div>
   `,
+  styleUrl: './assessments.css',
   styles: `
-    :host {
-      display: block;
-    }
-    .page {
-      display: grid;
-      gap: var(--space-3);
-      padding: 0 var(--space-4) var(--space-5);
-    }
-    header {
-      display: grid;
-      gap: 4px;
-    }
-    h1,
-    p {
-      margin: 0;
-    }
-    h1 {
-      font-size: var(--fs-title, 1.5rem);
-    }
-    .back {
-      min-height: 40px;
-      display: inline-flex;
-      align-items: center;
-      color: var(--a-ink2);
-      text-decoration: none;
-    }
-    .eyebrow,
-    .hint {
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
-    }
-    form {
-      display: grid;
-      gap: var(--space-3);
-    }
-    fieldset {
-      display: grid;
-      gap: 8px;
-      min-width: 0;
-      margin: 0;
-      padding: var(--space-3);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-    }
-    legend {
-      padding: 0 5px;
-      font-weight: 700;
-    }
-    label {
-      margin-top: 3px;
-      font-size: var(--fs-small);
-      font-weight: 600;
-    }
-    input,
-    select,
-    textarea {
-      width: 100%;
-      min-height: 44px;
-      box-sizing: border-box;
-      padding: 8px 10px;
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius-sm, 8px);
-      color: var(--a-ink);
-      background: var(--a-surface);
-      font: inherit;
-    }
-    input[type='file'] {
-      height: auto;
-    }
-    textarea {
-      resize: vertical;
-    }
     .measure-row {
       display: grid;
-      gap: 5px;
-      padding: var(--space-2) 0;
+      gap: var(--space-2);
+      padding-top: var(--space-3);
       border-top: 1px solid var(--a-line);
-    }
-    .value-line {
-      display: grid;
-      grid-template-columns: 1fr 78px;
-      gap: 6px;
-    }
-    .primary,
-    .secondary,
-    .remove {
-      min-height: var(--tap);
-      padding: 8px 12px;
-      border: 0;
-      border-radius: var(--radius-sm);
-      font: inherit;
-      font-weight: 650;
-    }
-    .primary {
-      color: var(--a-on-accent, white);
-      background: var(--a-accent);
-    }
-    .secondary {
-      color: var(--a-ink);
-      background: var(--a-surface-2);
+      animation: ui-rise var(--dur-base) var(--ease-out);
     }
     .remove {
       justify-self: start;
+      min-height: var(--tap);
+      padding: 0;
+      border: 0;
       color: var(--a-bad-ink);
-      background: transparent;
+      background: none;
+      font: inherit;
+      font-weight: 650;
     }
-    .status {
-      padding: var(--space-2);
-      border-radius: var(--radius-sm);
-      background: var(--a-surface-2);
-    }
-    :focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: 2px;
+    @media (prefers-reduced-motion: reduce) {
+      .measure-row {
+        animation: none;
+      }
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -10,18 +10,12 @@ h2 {
   font-size: clamp(1.1rem, 4.8vw, 1.25rem);
 }
 .muted,
-.warning,
 .error {
   margin: 0;
   font-size: var(--fs-small);
 }
 .muted {
   color: var(--a-ink2);
-}
-.warning {
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--a-surface-2);
 }
 .error {
   color: var(--a-bad-ink);
@@ -35,15 +29,15 @@ h2 {
   font-weight: 750;
   letter-spacing: -0.04em;
 }
+.target span,
+.consumed span {
+  margin-left: var(--space-1);
+}
 .target span {
   font-size: var(--fs-body);
-  margin-left: 0.12em;
 }
-summary {
-  min-height: var(--tap);
-  display: flex;
-  align-items: center;
-  cursor: pointer;
+.edit-factor {
+  margin-top: var(--space-2);
 }
 dl {
   display: grid;
@@ -74,7 +68,7 @@ dd {
   gap: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--a-line);
-  border-radius: var(--radius-lg, 1rem);
+  border-radius: var(--radius-lg);
   background: var(--a-surface);
 }
 .consumption-head {
@@ -85,13 +79,12 @@ dd {
 }
 .consumption-head h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--fs-body);
 }
 .consumption-head a {
-  min-height: var(--tap, 44px);
+  min-height: var(--tap);
   display: inline-flex;
   align-items: center;
-  color: var(--a-accent, #276749);
 }
 .consumed {
   margin: 0;
@@ -100,15 +93,12 @@ dd {
 }
 .consumed strong {
   color: var(--a-ink);
-  font-size: 1.4rem;
+  font-size: var(--fs-title);
   font-variant-numeric: tabular-nums;
 }
 .difference {
   margin: 0;
   font-size: var(--fs-small);
-}
-.difference.over {
-  color: var(--a-ink2);
 }
 .macros {
   display: grid;
@@ -118,13 +108,8 @@ dd {
 }
 .macros div {
   display: grid;
-  gap: 0.2rem;
+  gap: var(--space-1);
 }
 .macros dt {
-  color: var(--a-ink2);
   font-size: var(--fs-small);
-}
-.macros dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
 }

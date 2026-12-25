@@ -7,7 +7,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
  * uma linha de lançamento (nome, gramas e calorias, e a faixa das ações). Um só, de propósito: o dia que mais se abre é o
  * que ainda não tem lançamento (só o recado), e um esqueleto maior que isso faria a lista pular para cima. O dia e o formulário de baixo já são
  * os reais; só a lista espera. Com `page` (a espera pelo banco antes de a tela existir) o esqueleto também desenha o que a
- * tela traz em volta: o título, o cartão do dia, os grupos de refeição e o formulário.
+ * tela traz em volta: o título, o cartão do dia, o recado e o formulário.
  */
 @Component({
   selector: 'app-food-diary-skeleton',
@@ -18,11 +18,6 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
         <span appSkeleton class="sk-page-title"></span>
         <span appSkeleton class="sk-day-card"></span>
         <span appSkeleton class="sk-note"></span>
-        <div class="sk-bars">
-          @for (bar of bars; track bar) {
-            <span appSkeleton class="sk-bar"></span>
-          }
-        </div>
         <span appSkeleton class="sk-editor"></span>
       } @else {
         <div class="sk-groups">
@@ -47,12 +42,11 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     :host {
       display: block;
     }
-    .sk-groups,
-    .sk-bars {
+    .sk-groups {
       display: grid;
       gap: var(--space-3);
     }
-    /* As medidas da tela pronta (o título, o cartão do dia, a.sk-barra de cada refeição e o formulário). */
+    /* As medidas da tela pronta (o título, o cartão do dia, o recado e o formulário). */
     .sk-page-title {
       display: block;
       width: 40%;
@@ -62,31 +56,25 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-day-card {
       display: block;
-      height: 70px;
+      height: 74px;
       min-height: 0;
       margin-bottom: var(--space-3);
-      border-radius: var(--radius-lg, 1rem);
+      border-radius: var(--radius-lg);
     }
-    /* O recado (ou a lista de lançamentos) que a tela traz entre o cartão do dia e os grupos de refeição. */
+    /* O recado (ou a lista de lançamentos) que a tela traz entre o cartão do dia e o formulário. */
     .sk-note {
       display: block;
-      height: 92px;
+      height: 72px;
       min-height: 0;
       margin-bottom: var(--space-3);
-      border-radius: var(--radius-lg, 1rem);
-    }
-    .sk-bar {
-      display: block;
-      height: 48px;
-      min-height: 0;
-      border-radius: var(--radius-lg, 1rem);
+      border-radius: var(--radius-lg);
     }
     .sk-editor {
       display: block;
-      height: 600px;
+      height: 640px;
       min-height: 0;
       margin-top: var(--space-3);
-      border-radius: var(--radius-lg, 1rem);
+      border-radius: var(--radius-lg);
     }
     /* A caixa é a do grupo de refeição da tela pronta (a mesma borda e o mesmo respiro), para nada pular na troca. */
     .sk-group {
@@ -94,7 +82,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
       gap: var(--space-2);
       padding: var(--space-3);
       border: 1px solid var(--a-line);
-      border-radius: var(--radius-lg, 1rem);
+      border-radius: var(--radius-lg);
       background: var(--a-surface);
     }
     .sk-heading {
@@ -117,7 +105,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
     }
     .sk-entry {
       display: grid;
-      gap: 0.2rem;
+      gap: var(--space-1);
       padding-top: var(--space-2);
       border-top: 1px solid var(--a-line);
     }
@@ -149,7 +137,6 @@ export class FoodDiarySkeleton {
   readonly page = input(false);
   protected readonly label = $localize`:@@training.food.loading:Carregando lançamentos…`;
   protected readonly groups = [1];
-  protected readonly bars = [1, 2, 3, 4, 5];
 }
 
 /** Os resultados da busca de alimentos enquanto a consulta volta: as mesmas linhas de 52 px da lista de resultados. */
@@ -171,7 +158,7 @@ export class FoodDiarySkeleton {
     }
     .sk-results {
       display: grid;
-      gap: 0.35rem;
+      gap: var(--space-2);
     }
     .sk-result {
       display: block;

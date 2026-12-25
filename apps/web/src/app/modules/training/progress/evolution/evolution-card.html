@@ -64,7 +64,7 @@
               <span i18n="@@training.progress.chart.failed"
                 >Não foi possível carregar o gráfico agora. Os mesmos dados estão na tabela.</span
               >
-              <button type="button" class="retry" (click)="retryChart()">
+              <button type="button" class="secondary ui-btn" (click)="retryChart()">
                 <span i18n="@@training.progress.chart.retry">Tentar de Novo</span>
               </button>
             </span>
@@ -92,7 +92,7 @@
           </p>
           <a class="secondary ui-btn" routerLink="/treino">
             <app-training-glyph name="dumbbell" />
-            <span i18n="@@training.progress.chart.go-today">Ir para Hoje</span>
+            <span i18n="@@training.progress.chart.go-today">Ir para o Treino</span>
           </a>
         </div>
       }
@@ -161,30 +161,34 @@
       </div>
 
       @if (tableOpen()) {
-        <div class="data" [id]="tableId">
-          <table>
-            <caption class="ui-visually-hidden">
-              {{
-                tableCaption()
-              }}
-            </caption>
-            <thead>
-              <tr>
-                <th [attr.scope]="'col'" i18n="@@training.progress.table.day">Dia</th>
-                <th [attr.scope]="'col'">{{ metricName() }}</th>
-                <th [attr.scope]="'col'">{{ extraHeader() }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of tableRows(); track row.key) {
-                <tr>
-                  <th [attr.scope]="'row'">{{ row.day }}</th>
-                  <td>{{ row.value }}</td>
-                  <td>{{ row.extra }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
+        <div class="ui-collapse" [animate.leave]="'leaving'" [id]="tableId">
+          <div class="ui-collapse-inner">
+            <div class="data">
+              <table>
+                <caption class="ui-visually-hidden">
+                  {{
+                    tableCaption()
+                  }}
+                </caption>
+                <thead>
+                  <tr>
+                    <th [attr.scope]="'col'" i18n="@@training.progress.table.day">Dia</th>
+                    <th [attr.scope]="'col'">{{ metricName() }}</th>
+                    <th [attr.scope]="'col'">{{ extraHeader() }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of tableRows(); track row.key) {
+                    <tr>
+                      <th [attr.scope]="'row'">{{ row.day }}</th>
+                      <td>{{ row.value }}</td>
+                      <td>{{ row.extra }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       }
 

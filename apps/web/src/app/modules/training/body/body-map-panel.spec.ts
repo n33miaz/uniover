@@ -43,7 +43,6 @@ describe('BodyMapPanel', () => {
 
     expect(el.querySelector('h2')?.textContent).toContain('Mapa do Corpo');
     expect(el.querySelector('.hint')?.textContent).toContain('Sem comparação ainda');
-    expect(el.querySelector('.scope')?.textContent).toContain('não mudam a silhueta');
     expect(el.querySelector('.map-values')?.textContent).toContain('Sem medida');
     expect(el.querySelector('.legend')).toBeNull();
     expect(el.querySelector('.symmetry')).toBeNull();
@@ -100,7 +99,7 @@ describe('BodyMapPanel', () => {
   it('switches to the back face, where arm and thigh circumferences also paint', async () => {
     await show([entry('2026-10-01', { calfRightCm: 38 })]);
 
-    Array.from(el.querySelectorAll<HTMLButtonElement>('.faces button'))
+    Array.from(el.querySelectorAll<HTMLButtonElement>('app-progress-seg button'))
       .find((b) => b.textContent?.includes('Costas'))!
       .click();
     fixture.detectChanges();

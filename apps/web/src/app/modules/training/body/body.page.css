@@ -9,7 +9,8 @@
   min-width: 0;
 }
 .page {
-  padding: 0 var(--space-4) var(--space-5);
+  max-width: var(--col-read);
+  margin-inline: auto;
 }
 .intro h1,
 h2,
@@ -19,17 +20,14 @@ p {
 .intro h1 {
   font-size: var(--fs-title);
 }
-.tabs,
-.periods {
+.tabs {
+  position: relative;
+  isolation: isolate;
   display: flex;
   gap: 3px;
   padding: 3px;
   border-radius: var(--radius-pill);
-  background: var(--a-surface-2);
-}
-.tabs {
-  position: relative;
-  isolation: isolate;
+  background: var(--a-elev);
 }
 .tab-indicator {
   position: absolute;
@@ -40,7 +38,7 @@ p {
   border-radius: inherit;
   background: var(--a-surface);
   box-shadow: var(--shadow-1);
-  transition: transform 220ms var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 .tabs:has(button:nth-of-type(2)[aria-pressed='true']) .tab-indicator {
   transform: translateX(calc(100% + 3px));
@@ -48,38 +46,33 @@ p {
 .tabs:has(button:nth-of-type(3)[aria-pressed='true']) .tab-indicator {
   transform: translateX(calc(200% + 6px));
 }
-.tabs button,
-.periods button {
+.tabs button {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--tap);
   border: 0;
   border-radius: inherit;
   color: var(--a-ink2);
   background: transparent;
   font: inherit;
   font-size: var(--fs-small);
+  font-weight: 650;
 }
-.tabs button[aria-pressed='true'],
-.periods button[aria-pressed='true'] {
+/* O fundo do botão ligado é o indicador, que desliza até ele. */
+.tabs button[aria-pressed='true'] {
   color: var(--a-ink);
-  background: var(--a-surface);
-  box-shadow: var(--shadow-1);
 }
 .tabs button:focus-visible {
   outline-offset: -3px;
 }
-.periods button {
-  min-height: 36px;
-}
 .section-content.forward,
 .section-content.backward {
-  animation: section-enter 200ms var(--ease-out) both;
+  animation: section-enter var(--dur-base) var(--ease-out) both;
 }
 .section-content.forward {
-  --from: 18px;
+  --from: var(--shift-2);
 }
 .section-content.backward {
-  --from: -18px;
+  --from: calc(-1 * var(--shift-2));
 }
 @keyframes section-enter {
   from {
@@ -93,7 +86,6 @@ p {
   padding: var(--space-3);
 }
 .card-heading,
-.latest,
 .weight-meta,
 .fat-value {
   display: flex;
@@ -109,11 +101,11 @@ h2 {
 .weight-meta,
 .chart-caption,
 .chart-detail,
+.entry-head,
 .profile-line,
 .measure-row small,
 .fat-value span,
-.signal-card small,
-.signal-row small {
+.signal-card small {
   color: var(--a-ink2);
   font-size: var(--fs-small);
 }
@@ -125,56 +117,35 @@ h2 {
 }
 .weight-value,
 .weight-meta strong,
-.stat strong,
 .entry strong {
   font-variant-numeric: tabular-nums;
 }
 .weight-meta {
   align-items: center;
 }
-.weight-meta strong,
-.stat strong {
+.weight-meta strong {
   color: var(--a-ink);
+  white-space: nowrap;
 }
 .chart-caption,
 .chart-detail {
   text-align: center;
-}
-.chart-table summary {
-  display: flex;
-  min-height: var(--tap);
-  align-items: center;
-  cursor: pointer;
 }
 .signal-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
-.signal-card,
-.signal-row,
-.entry {
-  border: 0;
-  text-align: left;
-  font: inherit;
-}
-.signal-row,
-.entry {
-  background: transparent;
-}
-.signal-card,
-.signal-row {
-  color: var(--a-ink);
-}
 .signal-card {
   display: grid;
   min-width: 0;
   min-height: 104px;
   align-content: start;
-  gap: 5px;
+  gap: var(--space-1);
   padding: var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--a-surface-2);
+  color: var(--a-ink);
+  font: inherit;
+  text-align: left;
 }
 .signal-card strong {
   overflow: hidden;
@@ -189,63 +160,42 @@ h2 {
   letter-spacing: 0;
   color: var(--a-ink2);
 }
-.signal-row {
-  display: flex;
-  width: 100%;
-  min-height: var(--tap);
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 0;
-  border-top: 1px solid var(--a-line);
-  text-decoration: none;
+.signal-row app-training-glyph {
+  color: var(--a-ink3);
 }
-.signal-row:last-child {
-  border-bottom: 1px solid var(--a-line);
-}
-.latest {
-  align-items: start;
-}
-.stat {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-.stat strong {
-  white-space: nowrap;
-}
-.stat.delta {
-  text-align: right;
-}
-.entries,
-.measure-list {
-  display: grid;
-  gap: 1px;
-}
-.entries {
+.ui-group > * + * {
   border-top: 1px solid var(--a-line);
 }
+.entry-head,
 .entry {
   display: flex;
   min-height: var(--tap);
   align-items: center;
   justify-content: space-between;
-  padding: 0 var(--space-2);
-  border-bottom: 1px solid var(--a-line);
-  color: inherit;
 }
-.notice {
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--a-surface-2);
-  font-size: var(--fs-small);
+.entry {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--a-line);
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+/* Três colunas iguais: o dia, a pesagem e a tendência alinhados com o cabeçalho. */
+.fold :is(.entry, .entry-head) > * {
+  flex: 1;
+}
+.fold :is(.entry, .entry-head) > * + * {
+  text-align: right;
 }
 .measure-row {
   display: grid;
   grid-template-columns: 1fr auto auto;
   gap: var(--space-2);
   align-items: center;
-  min-height: 44px;
+  min-height: var(--tap);
   border-bottom: 1px solid var(--a-line);
 }
 @media (prefers-reduced-motion: reduce) {

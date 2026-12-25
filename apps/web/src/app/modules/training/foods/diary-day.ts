@@ -16,6 +16,8 @@ export class DiaryDay {
   /** The "today" the diary follows: only a diary that was on it moves to the new day by itself. */
   private followedToday: string;
   private request = 0;
+  /** The day the entries on screen belong to. */
+  private shownDay: string | null = null;
 
   /** `YYYY-MM-DD`, never after today. */
   readonly day: Signal<string>;
@@ -53,14 +55,19 @@ export class DiaryDay {
   async load(): Promise<void> {
     const request = ++this.request;
     const day = this._day();
-    this._loaded.set(false);
+    // Reading the same day again (a meal was saved) keeps its entries on screen: the wait would push the page down.
+    if (day !== this.shownDay) this._loaded.set(false);
     this._loadError.set('');
     try {
       const entries = await this.meals.entriesOf(day);
-      if (this.isCurrent(request, day)) this._entries.set(entries);
+      if (this.isCurrent(request, day)) {
+        this._entries.set(entries);
+        this.shownDay = day;
+      }
     } catch {
       if (this.isCurrent(request, day)) {
         this._entries.set([]);
+        this.shownDay = null;
         this._loadError.set(
           $localize`:@@training.food.load-failed:Não foi possível ler os lançamentos deste dia. Tente novamente.`,
         );

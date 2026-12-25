@@ -29,8 +29,10 @@ import { formatCm, formatFullDate } from './body-text';
                 @for (cell of row.cells; track cell.field) {
                   <span class="cell">
                     @if (sideTag(cell); as tag) {
-                      <span class="tag" aria-hidden="true">{{ tag }}</span
-                      ><span class="ui-visually-hidden">{{ sideName(cell) }}</span>
+                      <span class="tag" aria-hidden="true">{{ tag }}</span><span
+                        class="ui-visually-hidden"
+                        >{{ sideName(cell) }}</span
+                      >
                     }
                     <strong>{{ cm(cell.valueCm) }}</strong>
                     @if (cell.deltaCm !== null && cell.deltaCm !== 0) {

@@ -153,13 +153,12 @@ describe('ProgressFrequency', () => {
     expect(next.disabled).toBe(true);
   });
 
-  it('shows the constancy of the last two weeks, and that the goal is the owner’s to define', async () => {
+  it('shows the constancy of the last two weeks, without a goal until there is one', async () => {
     const { fixture, el } = await openSection();
     await eventually(fixture, () =>
       expect(text(el)).toContain('Constância: 1 treino por semana nas duas últimas semanas'),
     );
     expect(text(el)).not.toContain('(meta:');
-    expect(text(el)).toContain('Sem meta semanal definida.');
   });
 
   it('counts the streak against the weekly goal once there is one', async () => {
@@ -171,6 +170,5 @@ describe('ProgressFrequency', () => {
         'Constância: 1 treino por semana nas duas últimas semanas (meta: 1). 3 semanas seguidas com a meta',
       );
     });
-    expect(text(el)).not.toContain('Sem meta semanal definida');
   });
 });

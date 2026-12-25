@@ -2,18 +2,17 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { LoadingFrame } from '../../../../shared/ui/skeleton/loading-frame';
 import { Skeleton } from '../../../../shared/ui/skeleton/skeleton';
 
-/** O histórico de avaliações enquanto é lido: as linhas de registro (data, origem e quantidade de medidas), sem a seta. */
+/** O histórico de avaliações enquanto é lido: as linhas de registro (a data, e a origem com a quantidade de medidas). */
 @Component({
   selector: 'app-assessments-list-skeleton',
   imports: [LoadingFrame, Skeleton],
   template: `
     <app-loading-frame [label]="label">
-      <div class="sk-history">
+      <div class="ui-group">
         @for (row of rows; track row) {
           <div class="sk-record">
             <span appSkeleton class="sk-date"></span>
             <span appSkeleton class="sk-source"></span>
-            <span appSkeleton class="sk-count"></span>
           </div>
         }
       </div>
@@ -23,18 +22,15 @@ import { Skeleton } from '../../../../shared/ui/skeleton/skeleton';
     :host {
       display: block;
     }
-    /* A mesma moldura da lista pronta: fio em cima, registros de 74 px com fio embaixo. */
-    .sk-history {
-      display: grid;
-      border-top: 1px solid var(--a-line);
-    }
     .sk-record {
       display: grid;
-      gap: 3px;
+      gap: var(--space-2);
       align-content: center;
-      min-height: 74px;
-      padding: var(--space-2) var(--space-4) var(--space-2) 0;
-      border-bottom: 1px solid var(--a-line);
+      min-height: 70px;
+      padding: var(--space-3) var(--space-4);
+    }
+    .sk-record + .sk-record {
+      border-top: 1px solid var(--a-line);
     }
     .sk-date {
       display: block;
@@ -48,12 +44,6 @@ import { Skeleton } from '../../../../shared/ui/skeleton/skeleton';
       height: 12px;
       min-height: 0;
     }
-    .sk-count {
-      display: block;
-      width: 25%;
-      height: 12px;
-      min-height: 0;
-    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -63,7 +53,7 @@ export class AssessmentsListSkeleton {
 }
 
 /**
- * Uma avaliação enquanto é lida: o cabeçalho (etiqueta, data e origem), o cartão do contexto e o das medidas. A tela
+ * Uma avaliação enquanto é lida: o cabeçalho (data e origem), o cartão do contexto e o das medidas. A tela
  * real troca a página inteira, então o esqueleto leva também o cabeçalho.
  */
 @Component({
@@ -73,7 +63,6 @@ export class AssessmentsListSkeleton {
     <app-loading-frame [label]="label">
       <div class="sk-detail">
         <div class="sk-head">
-          <span appSkeleton class="sk-eyebrow"></span>
           <span appSkeleton class="sk-title"></span>
           <span appSkeleton class="sk-origin"></span>
         </div>
@@ -93,12 +82,6 @@ export class AssessmentsListSkeleton {
     .sk-head {
       display: grid;
       gap: 4px;
-    }
-    .sk-eyebrow {
-      display: block;
-      width: 30%;
-      height: 12px;
-      min-height: 0;
     }
     .sk-title {
       display: block;

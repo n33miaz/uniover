@@ -18,20 +18,20 @@ import {
 } from './assessment-format';
 import { AssessmentBodyTransferFlow } from './assessment-body-transfer-flow';
 import { AssessmentBodyTransferPanel } from './assessment-body-transfer-panel';
+import { TrainingSheet } from '../../shell/training-sheet';
 import { AssessmentDetailSkeleton } from './assessment-skeletons';
 
 @Component({
   selector: 'app-physical-assessment-detail-page',
-  imports: [RouterLink, AssessmentBodyTransferPanel, AssessmentDetailSkeleton],
+  imports: [RouterLink, AssessmentBodyTransferPanel, AssessmentDetailSkeleton, TrainingSheet],
   template: `
     <div class="page" aria-labelledby="title">
       @if (loading()) {
         <app-assessment-detail-skeleton />
       } @else if (assessment(); as row) {
         <header>
-          <p class="eyebrow" i18n="@@training.assessments.historical">Registro histórico</p>
           <h1 id="title">{{ title(row) }}</h1>
-          <p class="origin">
+          <p class="muted">
             {{ row.origin || missingOrigin }}
             @if (row.professional) {
               · {{ row.professional }}
@@ -39,10 +39,10 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
           </p>
         </header>
         @if (row.reportedAgeYears !== null && row.reportedAgeYears !== undefined) {
-          <p class="context">{{ ageLabel }} · {{ row.reportedAgeYears }}</p>
+          <p class="muted">{{ ageLabel }} · {{ row.reportedAgeYears }}</p>
         }
         @if (row.statedGoal || row.activityStatus || row.plannedFrequencyPerWeek !== null) {
-          <section class="context-card" aria-label="{{ contextLabel }}">
+          <section class="context-card ui-card" aria-label="{{ contextLabel }}">
             <h2 i18n="@@training.assessments.report-context">Contexto Informado no Relatório</h2>
             @if (row.statedGoal) {
               <p>{{ goalLabel }} · {{ row.statedGoal }}</p>
@@ -68,14 +68,13 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
             <article class="measure">
               <div class="measure-head">
                 <strong>{{ label(measure.type) }}</strong><span
-                  class="kind"
-                  [class.calculated]="measure.kind === 'calculated'"
-                  [class.reference]="measure.kind === 'reference'"
+                  class="ui-chip"
+                  [class.accent]="measure.kind === 'calculated'"
                   >{{ kindLabel(measure.kind) }}</span
                 >
               </div>
               <p class="value">{{ valueText(measure) }}</p>
-              <div class="metadata">
+              <div class="metadata muted">
                 @if (measure.side) {
                   <span>{{ sideLabel(measure.side) }}</span>
                 }
@@ -90,23 +89,21 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
           }
         </section>
         @if (row.notes) {
-          <section class="notes">
+          <section class="context-card ui-card">
             <h2 i18n="@@training.assessments.notes-title">Observações</h2>
             <p>{{ row.notes }}</p>
           </section>
         }
         <section class="documents" aria-labelledby="documents-title">
-          <div class="section-head">
-            <h2 id="documents-title" i18n="@@training.assessments.documents-title">
-              Fotos do Relatório
-            </h2>
-            <span>{{ docs().length }}</span>
-          </div>
-          <p class="muted" i18n="@@training.assessments.documents-local">
-            Arquivos salvos apenas neste aparelho.
-          </p>
+          <h2 id="documents-title" i18n="@@training.assessments.documents-title">
+            Fotos do Relatório
+          </h2>
           @if (docs().length === 0) {
             <p class="muted" i18n="@@training.assessments.no-documents">Nenhum arquivo anexado.</p>
+          } @else {
+            <p class="muted" i18n="@@training.assessments.documents-local">
+              Arquivos salvos apenas neste aparelho.
+            </p>
           }
           @for (doc of docs(); track doc.id) {
             <div class="document-row">
@@ -130,165 +127,104 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
             [flow]="transfer"
             [measureCount]="row.measurements?.length ?? 0"
           />
+        } @else {
+          <div class="actions">
+            <a class="primary ui-btn" [routerLink]="['editar']" i18n="@@training.assessments.edit"
+              >Editar Avaliação</a
+            >
+            <button
+              class="secondary ui-btn"
+              type="button"
+              (click)="transfer.open()"
+              i18n="@@training.assessments.transfer.open"
+            >
+              Levar medidas ao Corpo…
+            </button>
+            <button
+              class="secondary ui-btn"
+              type="button"
+              (click)="export()"
+              i18n="@@training.assessments.export"
+            >
+              Exportar Avaliação
+            </button>
+            <button
+              class="delete"
+              type="button"
+              (click)="delete()"
+              i18n="@@training.assessments.delete"
+            >
+              Excluir Avaliação
+            </button>
+          </div>
         }
-        <div class="actions">
-          <a class="primary" [routerLink]="['editar']" i18n="@@training.assessments.edit"
-            >Editar Avaliação</a
-          >
-          <button
-            class="secondary"
-            type="button"
-            (click)="transfer.open()"
-            i18n="@@training.assessments.transfer.open"
-          >
-            Levar medidas ao Corpo…
-          </button>
-          <button
-            class="secondary"
-            type="button"
-            (click)="export()"
-            i18n="@@training.assessments.export"
-          >
-            Exportar Avaliação
-          </button>
-          <button
-            class="danger"
-            type="button"
-            (click)="delete()"
-            i18n="@@training.assessments.delete"
-          >
-            Excluir Avaliação
-          </button>
-        </div>
         @if (message()) {
-          <p class="status" role="status">{{ message() }}</p>
+          <p class="ui-notice ok" role="status">{{ message() }}</p>
         }
         @if (exportError()) {
-          <p class="transfer-error" role="alert">{{ exportError() }}</p>
+          <p class="ui-notice bad" role="alert">{{ exportError() }}</p>
         }
         @if (previewUrl(); as url) {
-          <dialog open class="preview" aria-labelledby="preview-title">
-            <div class="preview-bar">
-              <h2 id="preview-title">{{ previewName() }}</h2>
-              <button
-                type="button"
-                (click)="closePreview()"
-                i18n="@@training.assessments.close-preview"
-              >
-                Fechar
-              </button>
-            </div>
-            <img [src]="url" alt="{{ previewAlt }}" />
-          </dialog>
+          <app-training-sheet [heading]="previewName()" (closed)="closePreview()">
+            <img class="preview" [src]="url" alt="{{ previewAlt }}" />
+          </app-training-sheet>
         }
       } @else {
         <h1 id="title" i18n="@@training.assessments.not-found">Avaliação Não Encontrada</h1>
+        <a
+          class="secondary ui-btn"
+          routerLink="/treino/corpo/avaliacoes"
+          i18n="@@training.assessments.back-to-list"
+          >Ver Avaliações</a
+        >
       }
     </div>
   `,
+  styleUrl: './assessments.css',
   styles: `
-    :host {
-      display: block;
-    }
-    .page {
+    .context-card {
       display: grid;
-      gap: var(--space-3);
-      padding: 0 var(--space-4) var(--space-5);
-    }
-    h1,
-    h2,
-    p {
-      margin: 0;
-    }
-    h1 {
-      font-size: var(--fs-title, 1.5rem);
-    }
-    h2 {
-      font-size: 1rem;
-    }
-    .back {
-      min-height: 40px;
-      display: inline-flex;
-      align-items: center;
-      color: var(--a-ink2);
-      text-decoration: none;
-    }
-    header {
-      display: grid;
-      gap: 4px;
-    }
-    .eyebrow,
-    .origin,
-    .muted,
-    .context,
-    .metadata {
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
-    }
-    .context-card,
-    .notes {
-      display: grid;
-      gap: 7px;
+      gap: var(--space-2);
       padding: var(--space-3);
-      border-radius: var(--radius);
-      background: var(--a-surface-2);
     }
-    .measurements {
+    .measurements,
+    .actions {
       display: grid;
       gap: var(--space-2);
     }
-    .measure {
-      padding: var(--space-2) 0;
+    .measure,
+    .document-row {
+      padding-bottom: var(--space-2);
       border-bottom: 1px solid var(--a-line);
     }
     .measure-head,
-    .section-head,
     .document-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: var(--space-2);
     }
-    .kind {
-      padding: 3px 8px;
-      border-radius: var(--radius-pill, 999px);
-      background: var(--a-surface-2);
-      color: var(--a-ink2);
-      font-size: 0.75rem;
-    }
-    .kind.calculated {
-      color: var(--a-accent-ink, var(--a-accent));
-    }
-    .kind.reference {
-      border: 1px dashed var(--a-line);
-    }
     .value {
-      margin-top: 4px;
-      font-size: 1.25rem;
+      font-size: var(--fs-title);
       font-weight: 700;
     }
     .metadata {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px var(--space-3);
-      margin-top: 4px;
-    }
-    .documents {
-      display: grid;
-      gap: 8px;
-    }
-    .document-row {
-      min-height: 48px;
-      border-bottom: 1px solid var(--a-line);
+      gap: var(--space-1) var(--space-3);
     }
     .document-name,
-    .quiet {
+    .quiet,
+    .delete {
+      min-height: var(--tap);
+      padding: 0;
       border: 0;
       color: var(--a-ink);
-      background: transparent;
+      background: none;
       font: inherit;
     }
     .document-name {
+      flex: 1;
       overflow-wrap: anywhere;
       text-align: left;
       text-decoration: underline;
@@ -296,73 +232,15 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
     .quiet {
       color: var(--a-ink2);
     }
-    .actions {
-      display: grid;
-      gap: var(--space-2);
-    }
-    .actions > * {
-      min-height: var(--tap);
-      display: grid;
-      place-items: center;
-      border: 0;
-      border-radius: var(--radius-sm);
-      font: inherit;
+    .delete {
+      color: var(--a-bad-ink);
       font-weight: 650;
-      text-decoration: none;
-    }
-    .primary {
-      color: var(--a-on-accent, white);
-      background: var(--a-accent);
-    }
-    .secondary {
-      color: var(--a-ink);
-      background: var(--a-surface-2);
-    }
-    .danger {
-      color: var(--a-bad-ink);
-      background: transparent;
-    }
-    .status {
-      padding: var(--space-2);
-      background: var(--a-surface-2);
-    }
-    .transfer-error {
-      margin: 0;
-      color: var(--a-bad-ink);
-      font-size: var(--fs-small);
     }
     .preview {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100dvh;
-      max-width: none;
-      max-height: none;
-      box-sizing: border-box;
-      padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-3)
-        calc(var(--space-3) + var(--safe-bottom));
-      border: 0;
-      background: var(--a-surface);
-      color: var(--a-ink);
-      z-index: 20;
-    }
-    .preview-bar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      min-height: 48px;
-    }
-    .preview img {
       display: block;
-      max-width: 100%;
-      max-height: calc(100dvh - 80px - env(safe-area-inset-top) - var(--safe-bottom));
-      margin: 0 auto;
+      width: 100%;
+      max-height: 65vh;
       object-fit: contain;
-    }
-    button:focus-visible,
-    a:focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: 3px;
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,

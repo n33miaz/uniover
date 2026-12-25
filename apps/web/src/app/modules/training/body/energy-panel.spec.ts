@@ -68,6 +68,13 @@ describe('BodyEnergyPanel', () => {
     expect(unsaved.hasUnsaved()).toBe(false);
   });
 
+  it('writes the activity factor with a comma and the estimate and the target once each', async () => {
+    await open();
+    expect(el.querySelector('details')?.textContent).toContain('1,55');
+    expect(el.textContent?.match(/2\.635 kcal/g)).toHaveLength(1);
+    expect(el.textContent).not.toContain('Meta escolhida: ');
+  });
+
   it('adds up the meals of the new day after midnight', async () => {
     const training = await open();
     const expectConsumed = (kcal: string) =>
