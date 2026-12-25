@@ -28,6 +28,14 @@ describe('countAfter', () => {
   ])('gives null for %s', (_case, target) => {
     expect(countAfter(target, 'length')).toBeNull();
   });
+
+  it.each([
+    ['an empty value', 'length='],
+    ['a hexadecimal number', 'length=0x10'],
+    ['an exponent', 'length=1e3'],
+  ])('accepts only decimal digits, not %s', (_case, target) => {
+    expect(countAfter(target, 'length')).toBeNull();
+  });
 });
 
 describe('describeTarget, account and empty targets', () => {

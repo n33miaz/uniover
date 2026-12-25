@@ -9,8 +9,10 @@ function capitalize(text: string): string {
 export function countAfter(target: string, key: string): number | null {
   const prefix = `${key}=`;
   if (!target.startsWith(prefix)) return null;
-  const value = Number(target.slice(prefix.length));
-  return Number.isInteger(value) && value >= 0 ? value : null;
+  const digits = target.slice(prefix.length);
+  const value = Number(digits);
+  // Number() também aceita vazio, `0x10` e `1e3`; e dígitos demais viram Infinity.
+  return /^\d+$/.test(digits) && Number.isInteger(value) ? value : null;
 }
 
 /**
