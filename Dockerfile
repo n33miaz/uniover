@@ -82,6 +82,11 @@ COPY --from=retained /retained ./wwwroot
 COPY --from=web /src/apps/web/dist/web/browser ./wwwroot
 COPY --from=downloads /downloads ./wwwroot
 ENV PORT=10000
+# O commit que /health/version e a atualização dos agentes leem. O Render o injeta quando ele mesmo constrói, e o valor da
+# execução vence este; numa imagem pronta (DEPLOY_IMAGE=registry no deploy.yml) só há este. Fica depois das cópias para elas
+# seguirem no cache. Todo ARG e ENV aparece no histórico da imagem, que é pública: nunca um segredo aqui.
+ARG RENDER_GIT_COMMIT
+ENV RENDER_GIT_COMMIT=$RENDER_GIT_COMMIT
 EXPOSE 10000
 USER $APP_UID
 ENTRYPOINT ["dotnet", "UniOver.Host.dll"]

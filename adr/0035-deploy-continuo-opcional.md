@@ -1,7 +1,7 @@
 # 0035. Deploy contínuo opcional pela `develop`
 
 - **Status:** Proposto
-- **Data:** 13/12/2026 (ajustado em 14, 15 e 16/12/2026; condensado em 22/12/2026)
+- **Data:** 13/12/2026 (ajustado em 14, 15, 16 e 25/12/2026; condensado em 22/12/2026)
 
 ## Contexto
 
@@ -22,6 +22,8 @@ contínuo levava 11,9 min do push ao fim, quase metade esperando o CI; em 15/12,
 - As migrations seguem antes do código novo, e a fila de produção não cancela execuções. Um push que já não é a ponta,
   quando a ponta tem a própria execução, para verde no `gate`.
 - A imagem retém os arquivos com hash do build no ar, lidos do `sw.js`, para uma aba aberta não perder rotas.
+- `DEPLOY_IMAGE=registry` constrói a imagem no job `image`, ao lado do `migrate`, que espera por ela antes de tocar o banco.
+  O host só a baixa, pelo digest. Uma construção que falha não migra nem chama o hook. O padrão `off` deixa a construção no host.
 
 ## Operação
 
@@ -36,6 +38,8 @@ Variáveis do repositório, lidas a cada execução, sem mudança de código:
 | `DEPLOY_SKIP_UNCHANGED_MIGRATIONS` (`on`) | `off`: sempre gera e aplica os bundles |
 | `DEPLOY_REUSE_CI_TREE` (`on`) | `off`: só a execução de push vale como prova |
 | `DEPLOY_CI_POLL_SECONDS` (10), `DEPLOY_HEALTH_POLL_SECONDS` (5) | intervalos de consulta do CI e do `/health/version` |
+| `DEPLOY_IMAGE` (`off`) | `registry`: a imagem sai pronta do Actions; valor inválido avisa e vale `off` |
+| `DEPLOY_IMAGE_KEEP` (20, de 2 a 100) | imagens mais novas que ficam no registro; a que está no ar sempre fica |
 | `CI_TREE_RETENTION_DAYS` (7, de 1 a 90) | validade da prova da árvore |
 
 - A retenção do build no ar usa os argumentos do [Dockerfile](../Dockerfile) `RETAIN_LIVE_URL` (vazio desliga) e
@@ -43,6 +47,8 @@ Variáveis do repositório, lidas a cada execução, sem mudança de código:
 - **Depois de o banco voltar no tempo** (restauração no Neon, reset de branch, rollback com `efbundle`): use
   `DEPLOY_SKIP_UNCHANGED_MIGRATIONS=off` e publique (próximo push, ou "Re-run all jobs" do deploy da ponta) até um
   `migrate` terminar. A execução manual segue o caminho de release: não migra se o `VERSION` já tem tag em outro commit.
+- **Ligar e desligar a imagem pronta:** a variável e a origem do serviço no painel do host mudam juntas, sem deploy no
+  meio; os passos estão em [docs/deploy.md](../docs/deploy.md).
 - **Voltar atrás:** reverta na `develop`, ou reexecute o deploy antigo com `DEPLOY_SKIP_SUPERSEDED=off`.
 - **Deploy em cerca de cinco minutos:** integre o PR já atualizado sobre a `develop`, com o CI verde.
 
@@ -51,6 +57,8 @@ Variáveis do repositório, lidas a cada execução, sem mudança de código:
 - Um PR integrado chega ao telefone sem esperar a versão, e uma migration ruim também: expand/contract vale a cada push.
 - Com `DEPLOY_WAIT_CI=off`, um commit pode migrar e entrar no ar sem o próprio CI (um push direto, sem CI nenhum). O
   vermelho posterior não desfaz nada. Com `on`, merges mais rápidos que o CI adiam o deploy até uma pausa.
+- Com `DEPLOY_IMAGE=registry`, o deploy deixa de gastar os minutos de construção do host e passa a esperar a construção no Actions e a
+  depender do registro do GitHub. A imagem é pública: só o commit entra como argumento, e nenhum segredo entra nela.
 - A retenção é de melhor esforço e cobre um deploy para trás, além das últimas versões publicadas.
 
 ## Alternativas consideradas

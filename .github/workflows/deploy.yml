@@ -1,4 +1,6 @@
 name: Deploy
+# A build without a deploy has its own title, so auto-release-gate.mjs does not take it for the deploy of its commit.
+run-name: ${{ inputs.image_only && !inputs.alert_drill && 'Build image only' || '' }}
 
 # Política de publicação
 # - Só publica o merge de release: o push segue apenas quando o assunto do commit de head é exatamente
@@ -22,6 +24,17 @@ name: Deploy
 #   within 30 s the waiting push sees that run (or a release) in the queue and publishes at once, then the queue goes on.
 #   A value that is not a whole number from 0 to 60, or an unreadable API answer, warns and publishes. Removing the variable
 #   (or `0`) turns the grouping off for the next runs; DEPLOY_SKIP_SUPERSEDED=off turns it off too.
+# - DEPLOY_IMAGE chooses who builds the image. `off` (default, and what an invalid value means, with a warning): the host builds
+#   the Dockerfile, spending the build minutes of its plan. `registry`: the image job builds it after gate, pushes
+#   it to ghcr.io/<owner>/<repo> with the commit as the tag, and the hook sends that image by digest in imgURL instead of the
+#   commit in ref. migrate waits for it before touching the database, so a failed build neither
+#   migrates nor calls the hook. To turn it on, in this order and with no deploy in
+#   between: `gh workflow run deploy.yml --ref <production branch> -f image_only=true` (builds and pushes only; it creates the
+#   package the first time), let the host read the package, point the service at that image in the panel of the host, set the
+#   variable. To go back: point the service at the repository again in the panel and set the variable to `off`; the hook of
+#   one kind of source refuses the parameter of the other. Steps in docs/deploy.md.
+# - DEPLOY_IMAGE_KEEP (default `20`, from 2 to 100) is how many of the newest images stay in the registry; the one in the air
+#   always stays. The image is public like the repository: no secret is a build argument or a file of the build context.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -33,7 +46,7 @@ name: Deploy
 #   migrate): o banco nunca avança sem que o código novo possa ser publicado.
 # - O Release nasce em rascunho (job release), recebe o manifesto assinado (job sign-agent-manifest) e só então é
 #   publicado (job publish). Uma falha antes disso deixa o Release fora do "latest", que continua no anterior.
-# - When gate (stages gate, channel and version), migrate, deploy, dast, release, sign-agent-manifest, publish, launcher-build, launcher,
+# - When gate (stages gate, channel and version), image, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher-build, launcher,
 #   web-assets or windows-installer fail on the production branch, the notify job opens (or comments on) the "Deploy failed" issue mentioning the owner (the mention
 #   triggers a GitHub notification and e-mail even without watching the repository); the first complete publication that
 #   succeeds comments on it and closes it. No other job posts to issues.
@@ -61,18 +74,22 @@ on:
         description: "Alert drill: publishes nothing, only simulates a failure and opens the drill issue"
         type: boolean
         default: false
+      image_only:
+        description: "Only build the image and push it to the registry: no migration, no hook, no release"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   # A fila da produção recebe execuções manuais, pushes com o prefixo `chore: release ` no assunto e, com
-  # DEPLOY_MODE=continuous, todo push. Os demais pushes (modo release) usam o id da execução, e o ensaio tem grupo
-  # próprio. A fila mantém até 100 execuções pendentes por grupo.
+  # DEPLOY_MODE=continuous, todo push. Os demais pushes (modo release) usam o id da execução, e o ensaio e a execução que
+  # só constrói a imagem (image_only) têm grupo próprio. A fila mantém até 100 execuções pendentes por grupo.
   # O gate recebe a mesma triagem em PRODUCTION_QUEUE e valida o assunto inteiro antes de liberar a publicação.
   group: >-
     ${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release ') && (vars.DEPLOY_MODE || 'release') != 'continuous' && format('deploy-skip-{0}', github.run_id)
-    || inputs.alert_drill && 'deploy-alert-drill' || 'deploy-production' }}
+    || inputs.image_only && !inputs.alert_drill && 'deploy-image-only' || inputs.alert_drill && 'deploy-alert-drill' || 'deploy-production' }}
   cancel-in-progress: false
   queue: max
 
@@ -81,7 +98,7 @@ env:
   APP_URL: ${{ vars.APP_URL || 'https://uniover.onrender.com' }}
 
 jobs:
-  # The only job before migrate, with three stages in order: `gate` (does this run publish?), `channel` (is this the
+  # The only job before migrate and image, with three stages in order: `gate` (does this run publish?), `channel` (is this the
   # production branch?) and `version` (which version?). They share one runner because each separate job waited for its own.
   # The outputs keep the result of each stage, so notify still names the one that failed.
   #
@@ -110,6 +127,9 @@ jobs:
       publish: ${{ steps.new.outputs.publish }}
       version: ${{ steps.new.outputs.version }}
       kind: ${{ steps.new.outputs.kind }}
+      # off or registry (what the hook sends) and whether the image job runs. A partial re-run reuses both, as ci_required.
+      image: ${{ steps.image.outputs.image }}
+      image_build: ${{ steps.image.outputs.image_build }}
       # Whether this push waited for a green CI. A partial re-run reuses it, so the re-checks follow it, not the mode now.
       ci_required: ${{ steps.ci.conclusion == 'success' }}
       channel_result: ${{ steps.ref.outcome }}
@@ -156,9 +176,15 @@ jobs:
         env:
           RELEASE_COMMIT: ${{ steps.gate.outputs.release_commit }}
           DEPLOY_MODE: ${{ vars.DEPLOY_MODE || 'release' }}
+          IMAGE_ONLY: ${{ inputs.image_only && 'true' || 'false' }}
         run: |
           # deploy-version:begin
           set -euo pipefail
+          if [ "${IMAGE_ONLY:-false}" = true ]; then
+            echo "::notice::image_only: this run builds the image and publishes nothing."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           version=$(tr -d '[:space:]' < VERSION)
           if [ "$RELEASE_COMMIT" != true ] && [ "$DEPLOY_MODE" = continuous ]; then
             # Same validator as the release path (readVersion in scripts/release-version.mjs): plain SemVer, no leading zero.
@@ -216,25 +242,107 @@ jobs:
         id: ci
         if: steps.new.outputs.publish == 'true' && (vars.DEPLOY_MODE || 'release') == 'continuous'
         run: echo "Continuous deploy, migrate checks the ci-ok of this commit before touching the database."
+      - name: Choose who builds the image
+        id: image
+        if: steps.ref.outputs.ref == github.ref_name && !inputs.alert_drill
+        env:
+          DEPLOY_IMAGE: ${{ vars.DEPLOY_IMAGE || 'off' }}
+          PUBLISH: ${{ steps.new.outputs.publish }}
+          IMAGE_ONLY: ${{ inputs.image_only && 'true' || 'false' }}
+        run: bash .github/scripts/deploy-image-plan.sh
       # Only reached when every step above passed: its outcome is the result of the version stage.
       - name: Concluir a versão
         id: version
         if: steps.ref.outputs.ref == github.ref_name && !inputs.alert_drill
         run: echo "Versão conferida."
 
+  # Only with DEPLOY_IMAGE=registry, or in a manual run with image_only. It has no environment and reads no secret. The build is
+  # the one of the image job of nightly.yml. No publishing job has it in `needs`: a skipped job skips the whole chain below it.
+  # It runs beside migrate, which waits for it before touching the database (.github/scripts/wait-for-image.sh).
+  image:
+    name: image
+    needs: gate
+    if: needs.gate.outputs.image_build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # pushes the image and deletes the old ones; no other job has it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
+      - name: Enter the registry
+        id: registry
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - name: Build and push the image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.registry.outputs.name }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Public, and in the history of the image: the commit and nothing else.
+          build-args: |
+            RENDER_GIT_COMMIT=${{ github.sha }}
+          # One manifest per commit: an attestation would add untagged versions, which prune-images.sh never deletes.
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,ignore-error=true
+      - name: Record the image by digest
+        env:
+          IMAGE: ${{ steps.registry.outputs.name }}@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::the build gave no digest, nothing is migrated or deployed."
+            exit 1
+          fi
+          echo "$IMAGE" > image.txt
+          echo "Image of ${GITHUB_SHA:0:12}: \`$IMAGE\`" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deploy-image
+          path: image.txt
+          if-no-files-found: error
+          overwrite: true
+      - name: Delete the old images
+        if: ${{ !inputs.image_only }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
+          DEPLOY_IMAGE_KEEP: ${{ vars.DEPLOY_IMAGE_KEEP || '20' }}
+        run: bash .github/scripts/prune-images.sh
+
   migrate:
     name: migrate
     needs: gate
     if: needs.gate.outputs.publish == 'true'
     runs-on: ubuntu-latest
-    # Continuous mode waits here for the green CI (up to 50 min), after about 20 min of work at most.
-    timeout-minutes: 75
+    # Continuous mode waits here for the green CI (up to 50 min), after about 20 min of work at most. With DEPLOY_IMAGE=registry
+    # it first waits for the image job (up to 35 min).
+    timeout-minutes: 110
     environment: production
     permissions:
       contents: read
       actions: read
     outputs:
       superseded: ${{ steps.wait.outputs.superseded }}
+      image: ${{ steps.image.outputs.image }}
     env:
       EF_VERSION: 10.0.14
     steps:
@@ -302,6 +410,13 @@ jobs:
         if: steps.migrations.outputs.build == 'true'
         working-directory: apps/api
         run: bash scripts/build-bundles.sh
+      # A failed build of the image stops here, before the database.
+      - name: Wait for the image
+        id: image
+        if: needs.gate.outputs.image == 'registry'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/wait-for-image.sh
       # The CI wait of continuous mode, after the build so both run at the same time. A green ci-ok of the push run of this
       # commit, or of a same-repository CI run that tested the identical tree, releases it; a red push run fails it. With
       # DEPLOY_WAIT_CI=off an unfinished push run releases it too.
@@ -529,6 +644,8 @@ jobs:
         id: hook
         env:
           HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          IMAGE_MODE: ${{ needs.gate.outputs.image }}
+          IMAGE: ${{ needs.migrate.outputs.image }}
         run: |
           # O job migrate já barrou a falta do segredo antes de migrar; a conferência fica aqui também porque é este passo que o usa.
           if [ -z "$HOOK_URL" ]; then
@@ -537,9 +654,18 @@ jobs:
           fi
           echo "::add-mask::$HOOK_URL"
           # A URL do hook é credencial: sem -v, sem eco, e o erro do curl (que poderia citá-la) é descartado.
-          # O ref fixa o commit deste push, qualquer que seja a branch ligada ao serviço no Render.
+          # O ref fixa o commit deste push, qualquer que seja a branch ligada ao serviço no Render. A service that pulls an
+          # image refuses ref and takes imgURL, where only the tag or the digest may differ from the image set in the panel.
+          target="ref=${GITHUB_SHA}"
+          if [ "$IMAGE_MODE" = registry ]; then
+            if [[ ! "$IMAGE" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::migrate gave no image by digest, the hook was not called."
+              exit 1
+            fi
+            target="imgURL=$(jq -rn --arg image "$IMAGE" '$image | @uri')"
+          fi
           case "$HOOK_URL" in *\?*) sep='&' ;; *) sep='?' ;; esac
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 -X POST "${HOOK_URL}${sep}ref=${GITHUB_SHA}" 2>/dev/null || true)
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 -X POST "${HOOK_URL}${sep}${target}" 2>/dev/null || true)
           case "$code" in
             200)
               echo "Deploy iniciado no Render."
@@ -552,12 +678,12 @@ jobs:
               exit 1
               ;;
             *)
-              echo "::error::o deploy hook respondeu com o código '${code:-sem resposta}'. Confira o segredo RENDER_DEPLOY_HOOK_URL."
+              echo "::error::o deploy hook respondeu com o código '${code:-sem resposta}'. Confira o segredo RENDER_DEPLOY_HOOK_URL e se a origem do serviço no painel combina com DEPLOY_IMAGE."
               exit 1
               ;;
           esac
           echo "deployed=true" >> "$GITHUB_OUTPUT"
-      # O serviço antigo continua respondendo enquanto o Render constrói a imagem nova; só o commit deste push em
+      # O serviço antigo continua respondendo enquanto o Render constrói (ou baixa) a imagem nova; só o commit deste push em
       # /health/version confirma a troca, então a consulta começa logo, sem pausa fixa (a pausa de 90 s escondia quando o
       # serviço trocava). O plano grátis também pode estar dormindo: a primeira resposta demora.
       - name: Esperar o serviço publicar o commit esperado
@@ -993,7 +1119,7 @@ jobs:
           exit 1
 
   # Publication failure notice, with no external service: a "Deploy failed" issue stays open while production is broken.
-  # A failure of gate, version, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher-build, launcher or
+  # A failure of gate, version, image, migrate, deploy, dast, release, sign-agent-manifest, publish, launcher-build, launcher or
   # web-assets opens the issue (or comments on the one already open, without duplicating it); the first publication in which all of them
   # succeed comments on it and closes it. Runs cancelled or skipped for another reason leave the issue alone. It runs only
   # on the production branch (the channel one) and, as it depends on channel, only when the gate let the run proceed; a
@@ -1007,12 +1133,13 @@ jobs:
   # A good continuous deploy with no alert open skips this job (output alert_open of deploy): the production queue moves on
   # without waiting for one more runner. Any failure, an open alert, an alert that could not be read, a release and a re-run
   # still bring it here.
+  # A manual run with image_only publishes nothing, so it neither opens nor closes the issue.
   # In the drill the issue has another title ("Deploy alert drill"), is opened and closed at once and never touches the
   # real one. If issues are disabled in the repository the step fails silently (continue-on-error) and the run keeps its
   # real result.
   notify:
     name: notify
-    needs: [gate, migrate, deploy, dast, release, sign_agent_manifest, publish, launcher_build, launcher, web-assets, windows-installer, alert-drill]
+    needs: [gate, image, migrate, deploy, dast, release, sign_agent_manifest, publish, launcher_build, launcher, web-assets, windows-installer, alert-drill]
     if: ${{ always() && (needs.gate.result == 'failure' || inputs.alert_drill || needs.gate.outputs.ref == github.ref_name && (contains(needs.*.result, 'failure') || needs.deploy.outputs.alert_open != 'false' || github.run_attempt > 1)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1027,6 +1154,7 @@ jobs:
           KIND: ${{ needs.gate.outputs.kind }}
           DEPLOY_VERSION: ${{ needs.gate.outputs.version }}
           VERSION_RESULT: ${{ needs.gate.outputs.version_result }}
+          IMAGE_RESULT: ${{ needs.image.result }}
           MIGRATE_RESULT: ${{ needs.migrate.result }}
           DEPLOY_RESULT: ${{ needs.deploy.result }}
           DAST_RESULT: ${{ needs.dast.result }}
@@ -1042,9 +1170,14 @@ jobs:
           FAILED_STAGE: ${{ needs.gate.outputs.failed_stage }}
           DRILL_RESULT: ${{ needs.alert-drill.result }}
           DRILL: ${{ inputs.alert_drill && 'true' || 'false' }}
+          IMAGE_ONLY: ${{ inputs.image_only && !inputs.alert_drill && 'true' || 'false' }}
           MENTION: ${{ vars.ALERT_MENTION || github.repository_owner }}
         run: |
           set -euo pipefail
+          if [ "$IMAGE_ONLY" = true ]; then
+            echo "Only the image was built: the deploy alert stays as it is."
+            exit 0
+          fi
           title="Deploy failed"
           legacy_title="Publicação falhou"
           if [ "$DRILL" = "true" ]; then
@@ -1057,6 +1190,9 @@ jobs:
           # gate, channel and version are stages of one job: name the one that failed, not all of them.
           [ "$GATE_RESULT" = "failure" ] && failed="$failed ${FAILED_STAGE:-gate}"
           [ "$DRILL_RESULT" = "failure" ] && failed="$failed alert-drill"
+          [ "$IMAGE_RESULT" = "failure" ] && failed="$failed image"
+          # Skipped is DEPLOY_IMAGE=off: a deploy that needed no image may close an alert the image job opened.
+          [ "$IMAGE_RESULT" = skipped ] && IMAGE_RESULT=success
           pairs=("version:$VERSION_RESULT" "migrate:$MIGRATE_RESULT" "deploy:$DEPLOY_RESULT" "dast:$DAST_RESULT" "release:$RELEASE_RESULT" "sign-agent-manifest:$SIGN_AGENT_MANIFEST_RESULT" "publish:$PUBLISH_RESULT" "launcher-build:$LAUNCHER_BUILD_RESULT" "launcher:$LAUNCHER_RESULT" "web-assets:$WEB_ASSETS_RESULT" "windows-installer:$WINDOWS_INSTALLER_RESULT")
           for pair in "${pairs[@]}"; do
             job="${pair%%:*}"
@@ -1131,7 +1267,7 @@ jobs:
               gh issue create --title "$title" --body "$body"
               echo "Issue aberta."
             fi
-          elif [ "$succeeded" -eq "$required" ] && [ -n "$number" ] && alert_can_close "$number" "${pairs[@]}" "gate:$GATE_RESULT" "channel:$CHANNEL_RESULT"; then
+          elif [ "$succeeded" -eq "$required" ] && [ -n "$number" ] && alert_can_close "$number" "${pairs[@]}" "gate:$GATE_RESULT" "channel:$CHANNEL_RESULT" "image:$IMAGE_RESULT"; then
             gh issue comment "$number" --body "Deploy of commit ${GITHUB_SHA:0:12}${version_note} succeeded. Run: $run_url"
             gh issue close "$number" --reason completed
             echo "Issue #$number fechada."

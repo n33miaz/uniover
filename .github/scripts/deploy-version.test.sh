@@ -20,12 +20,12 @@ cp "$root/scripts/release-version.mjs" "$work/scripts/"
 failures=0
 total=0
 
-# run <VERSION content> <release_commit> <mode>: prints the GITHUB_OUTPUT lines, returns the step's exit status
+# run <VERSION content> <release_commit> <mode> [image_only]: prints the GITHUB_OUTPUT lines, returns the step's exit status
 run() {
   local status=0
   printf '%s' "$1" > "$work/VERSION"
   : > "$work/output"
-  (cd "$work" && env RELEASE_COMMIT="$2" DEPLOY_MODE="$3" GITHUB_RUN_NUMBER=42 GITHUB_OUTPUT="$work/output" \
+  (cd "$work" && env IMAGE_ONLY="${4:-false}" RELEASE_COMMIT="$2" DEPLOY_MODE="$3" GITHUB_RUN_NUMBER=42 GITHUB_OUTPUT="$work/output" \
     bash -c "$block") > /dev/null 2>&1 || status=$?
   cat "$work/output"
   return "$status"
@@ -68,6 +68,14 @@ refuses 'continuous push refuses a prerelease base' '1.2.3-rc.1' false continuou
 refuses 'continuous push refuses a v prefix' 'v1.2.3' false continuous
 refuses 'continuous push refuses an empty VERSION' '' false continuous
 refuses 'release mode without release_commit is a wiring error' '1.2.3' false release
+
+total=$((total + 1))
+if [ "$(run '1.2.3' true continuous true)" = 'publish=false' ]; then
+  echo "ok   - a run that only builds the image publishes no version"
+else
+  echo "FAIL - a run that only builds the image publishes no version"
+  failures=$((failures + 1))
+fi
 
 echo "$((total - failures))/$total casos passaram."
 [ "$failures" -eq 0 ]

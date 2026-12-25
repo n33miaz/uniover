@@ -94,6 +94,7 @@ const cases = [
     { prs: [{ title: 'chore: release 0.89.4' }, { title: 'chore: release 0.90.0' }] }, /release pull request/],
   ['prior release Deploy missing', { deploy: [] }, /previous release Deploy/],
   ['prior release Deploy unfinished', { deploy: [run(base, { status: 'in_progress' })] }, /previous release Deploy/],
+  ['only an image was built for the prior release', { deploy: [run(base, { event: 'workflow_dispatch', display_title: 'Build image only' })] }, /previous release Deploy/],
   ['prior release Deploy failed', { deploy: [run(base, { conclusion: 'failure' })] }, /previous release Deploy/],
   ['CI missing', { ci: [] }, /CI/],
   ['CI latest rerun failed', { ci: [run(sha, { conclusion: 'failure' }), run()] }, /CI/],
@@ -282,4 +283,9 @@ test('GitHub adapter uses read-only API calls and paginates open PRs and release
 test('a GitHub API error is propagated', () => {
   const github = readGitHub('.', 'owner/project', () => { throw new Error('API unavailable'); });
   assert.throws(() => github.tip(), /API unavailable/);
+});
+
+test('the title the gate leaves out is the one a build without a deploy gets', () => {
+  const deploy = readFileSync(new URL('../workflows/deploy.yml', import.meta.url), 'utf8');
+  assert.match(deploy, /^run-name: \$\{\{ inputs\.image_only && !inputs\.alert_drill && 'Build image only' \|\| '' \}\}$/m);
 });
