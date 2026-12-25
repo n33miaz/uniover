@@ -10,8 +10,9 @@ import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
+import { INPUT_TIMEOUT_MS, PcStoreInput, ignore, raceTimeout } from './pc-store-input';
 import { PcStoreNotices } from './pc-store-notices';
-import { MOVE_SETTLE_MS, PcStorePointer } from './pc-store-pointer';
+import { PcStorePointer } from './pc-store-pointer';
 import { PcStoreVolume } from './pc-store-volume';
 import {
   PC_CLICK_V2_CAPABILITY,
@@ -44,6 +45,7 @@ import {
 } from './pc-types';
 
 export { UP_RETRY_BACKOFF_MS } from './pc-store-held-keys';
+export { INPUT_TIMEOUT_MS } from './pc-store-input';
 export { ABANDONED_NOTICE_MS, APPROVAL_ECHO_MS } from './pc-store-notices';
 export { MAX_PENDING_ZOOM_STEPS, MOVE_SETTLE_MS } from './pc-store-pointer';
 export { VOLUME_REFRESH_MS } from './pc-store-volume';
@@ -66,34 +68,6 @@ export const HOLD_HEARTBEAT_MS = 10_000;
 
 /** O `UP` normal espera os movimentos em voo por até isto; passou, solta mesmo assim (botão preso é pior que um passo curto). */
 export const UP_DRAIN_MS = 1_500;
-
-/**
- * Quanto um texto ou uma tecla da fila de entrada espera a resposta. A API desiste em 5 s; passou disto sem resposta, o
- * resultado é incerto (pode ter sido digitado) e a fila segue, sem o que estava atrás dele.
- */
-export const INPUT_TIMEOUT_MS = 6_000;
-
-const ignore = () => undefined;
-
-/**
- * Espera o pedido por até `ms`: devolve `true` se o tempo acabou antes da resposta (o pedido em si segue; só a espera
- * acaba), `false` se ele terminou bem, e propaga o erro se ele falhou antes.
- */
-function raceTimeout(call: Promise<void>, ms: number): Promise<boolean> {
-  return new Promise<boolean>((resolve, reject) => {
-    const timer = setTimeout(() => resolve(true), ms);
-    call.then(
-      () => {
-        clearTimeout(timer);
-        resolve(false);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
 
 /**
  * - `loading`: ainda não se sabe (primeira leitura em andamento);
@@ -136,30 +110,29 @@ export class PcStore {
     reread: () => void this.reread(),
   });
   /** The movement of the finger, the scroll and the pinch zoom. */
-  private readonly pointer = new PcStorePointer({
+  private readonly pointer: PcStorePointer = new PcStorePointer({
     canSend: () => this.canSend(),
     supportsZoom: () => this.supportsZoom(),
     account: () => this.account,
     syncAccount: () => this.syncAccount(),
-    queueInput: (call) => this.queueInput(call),
+    queueInput: (call) => this.input.queue(call),
     moved: () => this.notices.moved(),
     failed: (failure, quiet) => this.notices.noteFailure(failure, quiet),
+  });
+  /** The input queue (texts and keys) and the clicks. */
+  private readonly input: PcStoreInput = new PcStoreInput({
+    canSend: () => this.canSend(),
+    account: () => this.account,
+    syncAccount: () => this.syncAccount(),
+    supportsClickV2: () => this.supportsClickV2(),
+    pointer: this.pointer,
+    notices: this.notices,
   });
   /**
    * Os pedidos do botão (`DOWN` e `UP`) saem em fila: um `UP` só parte depois que o `DOWN` anterior terminou (resposta,
    * erro ou tempo esgotado). São pedidos HTTP independentes, e um `UP` que passasse na frente do `DOWN` o deixaria apertado.
    */
   private buttonTail: Promise<unknown> = Promise.resolve();
-  /**
-   * Textos e teclas saem numa fila só: o seguinte só parte depois que o anterior terminou. São pedidos HTTP independentes e
-   * dois em paralelo podem se ultrapassar na API (um Enter passaria na frente do texto, uma senha digitada em dois pedaços
-   * chegaria embaralhada). A tela não espera: o campo esvazia na hora, e só o início do pedido seguinte é adiado (o custo é
-   * que teclas seguidas saem no ritmo de uma por ida e volta). Uma falha cancela o que já esperava atrás dela: não se
-   * digita "def" depois de "abc" ter falhado.
-   */
-  private inputTail: Promise<unknown> = Promise.resolve();
-  /** Sobe a cada falha da fila de entrada (e a cada troca de conta): o que foi pedido antes disso é cancelado. */
-  private inputGeneration = 0;
   /** Cada aperto tem o seu número: um `DOWN` atrasado só pede mais um `UP` se ainda é o último. */
   private downEpoch = 0;
   /** Depois de sair da tela ou esconder a página o sinal de vida não volta (só a próxima visita o liga). */
@@ -176,9 +149,6 @@ export class PcStore {
   /** A página foi escondida nesse meio tempo: o `UP` que segue o `DOWN` leva `keepalive`. */
   private releaseKeepalive = false;
 
-  /** Os cliques pedidos e ainda sem resposta (o aperto do botão não passa na frente deles). */
-  private readonly clicks = new Set<Promise<unknown>>();
-
   /** A última falha de um comando ou movimento (ver `PcStoreNotices.notice`). */
   readonly notice = this.notices.notice;
   /** O botão esquerdo está apertado (arrastar). */
@@ -192,8 +162,8 @@ export class PcStore {
     assertAccount: (owner) => this.assertAccount(owner),
     attended: () => this.heartbeatAllowed,
     run: (call) => this.notices.run(call),
-    queueInput: (call) => this.queueInput(call),
-    drainInput: () => raceTimeout(this.inputTail.then(ignore, ignore), UP_DRAIN_MS),
+    queueInput: (call) => this.input.queue(call),
+    drainInput: () => raceTimeout(this.input.tail.then(ignore, ignore), UP_DRAIN_MS),
     lateRelease: (up) => this.lateRelease(up),
     changed: () => this.syncHeartbeat(),
   });
@@ -252,7 +222,7 @@ export class PcStore {
     supported: this.supportsVolume,
     canSend: this.canSend,
     syncAccount: () => this.syncAccount(),
-    queueInput: (call) => this.queueInput(call),
+    queueInput: (call) => this.input.queue(call),
   });
   /**
    * O volume de agora do PC: o que ele avisou (relido com o estado), ou o que a tela acabou de pedir até a leitura confirmar.
@@ -419,63 +389,7 @@ export class PcStore {
     action?: 'CLICK' | 'DOUBLE' | 'DOWN' | 'UP',
     options?: PcClickOptions,
   ): Promise<PcFailure | null> {
-    // O aperto do botão (arrastar) espera os cliques que já saíram: um toque e, logo depois, o arrasto do toque duplo são
-    // pedidos independentes, e um clique que chegasse depois do `DOWN` soltaria o botão.
-    const sending = this.sendClick(button, action, options);
-    this.clicks.add(sending);
-    // O clique que não responde sai da lista no prazo (o do pedido de texto e tecla): um clique preso não pode barrar todo
-    // aperto de botão para sempre.
-    const forget = () => {
-      clearTimeout(expire);
-      this.clicks.delete(sending);
-    };
-    const expire = setTimeout(forget, INPUT_TIMEOUT_MS);
-    void sending.then(forget, forget);
-    return sending;
-  }
-
-  private async sendClick(
-    button: PcClickButton,
-    action?: 'CLICK' | 'DOUBLE' | 'DOWN' | 'UP',
-    options?: PcClickOptions,
-  ): Promise<PcFailure | null> {
-    this.syncAccount();
-    if (!this.canSend()) return this.notices.blocked();
-    const asked = this.account;
-    const person = this.session.accountId();
-    // Modificador e intervalo são da `pc.click.v2`: um agente que não a declarou nem os recebe (nem pelo canal direto, que
-    // recusaria a mensagem inteira); o toque sai como o de sempre.
-    const extras = this.supportsClickV2() ? options : undefined;
-    // O movimento feito depois do toque fica retido até o clique sair: do contrário um pedido de movimento mais novo
-    // poderia ultrapassá-lo e o clique cairia no alvo novo.
-    this.pointer.hold();
-    let resumed = false;
-    const resume = () => {
-      if (resumed) return;
-      resumed = true;
-      this.pointer.resume();
-    };
-    try {
-      // Só os movimentos feitos ANTES do clique: o que o dedo andar depois não o atrasa nem muda o alvo dele.
-      if (!(await this.pointer.settle())) return this.notices.abandoned();
-      // A conta ou o PC trocou enquanto o movimento saía: o clique não era para o PC de agora.
-      if (this.choice.scope() !== asked) {
-        return this.session.accountId() === person ? CANCELLED : this.notices.blocked();
-      }
-      // O pedido do clique também tem prazo: sem resposta, vira `timeout` (resultado incerto) e o aviso de falha aparece.
-      const sending = this.notices.run(async () => {
-        const call = extras
-          ? this.api.click(button, action, extras)
-          : this.api.click(button, action);
-        if (await raceTimeout(call, INPUT_TIMEOUT_MS)) {
-          throw new HttpErrorResponse({ status: 504 });
-        }
-      });
-      resume(); // o pedido já saiu: o movimento retido vem atrás dele
-      return await sending;
-    } finally {
-      resume();
-    }
+    return this.input.click(button, action, options);
   }
 
   /** Aperta o botão esquerdo e o mantém (arrastar); chamar de novo solta. Um segundo toque com o pedido a caminho é ignorado. */
@@ -509,7 +423,7 @@ export class PcStore {
       this.pointer.hold();
       if (!(await this.pointer.settle())) return this.notices.abandoned();
       // Os cliques que já saíram terminam antes do aperto (por até o mesmo prazo): o botão nunca é apertado por trás deles.
-      if (!(await this.settleClicks())) {
+      if (!(await this.input.settleClicks())) {
         return this.notices.abandoned(
           $localize`:@@pc.error.click-stuck:O PC não respondeu ao clique; o arrasto não foi enviado.`,
         );
@@ -603,7 +517,7 @@ export class PcStore {
     // Segurar e soltar têm caminho próprio: a soltura nunca pode ser cancelada pela fila de entrada.
     if (options.action === 'UP' && isHoldableKey(key)) return this.releaseKey(key);
     if (options.action === 'DOWN' && isHoldableKey(key)) return this.holdKey(key);
-    return this.queueInput(() => this.api.key(key, modifiers, options));
+    return this.input.queue(() => this.api.key(key, modifiers, options));
   }
 
   /** Holds a modifier (the Alt of Alt+Tab) until `releaseKey`, in the order of the touches. */
@@ -626,9 +540,7 @@ export class PcStore {
 
   /** `target`: só digita com este programa na frente (só para um PC que declarou `pc.target.v1`). */
   sendText(text: string, target?: PcFocusTarget): Promise<PcFailure | null> {
-    return this.queueInput(() =>
-      target === undefined ? this.api.text(text) : this.api.text(text, target),
-    );
+    return this.input.text(text, target);
   }
 
   /**
@@ -636,7 +548,7 @@ export class PcStore {
    * declarou `pc.text.v2`: quem chama confere (`supportsTextV2`).
    */
   sendTextEdit(edit: PcTextEdit): Promise<PcFailure | null> {
-    return this.queueInput(() => this.api.edit(edit));
+    return this.input.textEdit(edit);
   }
 
   /**
@@ -734,46 +646,6 @@ export class PcStore {
   }
 
   /**
-   * Põe um texto ou uma tecla na fila de entrada (ver `inputTail`). Devolve a falha do próprio pedido, ou `CANCELLED` se uma
-   * falha anterior da fila (ou a troca de conta) o cancelou antes de sair: nesse caso nada foi enviado.
-   */
-  private queueInput(call: () => Promise<void>): Promise<PcFailure | null> {
-    if (!this.canSend()) return Promise.resolve(this.notices.blocked());
-    const generation = this.inputGeneration;
-    const asked = this.choice.scope();
-    const run = this.inputTail.then(async (): Promise<PcFailure | null> => {
-      if (generation !== this.inputGeneration || this.choice.scope() !== asked) return CANCELLED;
-      // O pedido que não responde no prazo vira `timeout` (resultado incerto) e a fila segue sem o que esperava atrás.
-      const failure = await this.notices.run(async () => {
-        if (await raceTimeout(call(), INPUT_TIMEOUT_MS))
-          throw new HttpErrorResponse({ status: 504 });
-      });
-      // A late failure of the previous PC cancels nothing of the current one.
-      if (failure !== null && this.choice.scope() === asked) this.inputGeneration++;
-      return failure;
-    });
-    this.inputTail = run.then(ignore, ignore);
-    return run;
-  }
-
-  /**
-   * Espera os cliques que existem agora terminarem, por no máximo `MOVE_SETTLE_MS`. Devolve `false` se o prazo acabou antes
-   * (um clique preso): o aperto é abandonado, como no movimento que não termina, em vez de sair por trás dele.
-   */
-  private async settleClicks(): Promise<boolean> {
-    if (this.clicks.size === 0) return true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const giveUp = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), MOVE_SETTLE_MS);
-    });
-    try {
-      return await Promise.race([Promise.allSettled([...this.clicks]).then(() => true), giveUp]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  /**
    * Se a conta ou o PC mudou desde que o estado daqui foi guardado, joga fora a fila e o aguardo da taxa do movimento, a fração
    * do acelerador, o aviso e o "Arrastar" ligado. O botão apertado era no PC da conta anterior, que daqui já não se alcança
    * (um pedido sairia com a sessão nova, para o PC errado): nada é enviado, o estado é zerado para o próximo toque apertar,
@@ -787,7 +659,7 @@ export class PcStore {
     this.maybeHeld = false;
     this.releaseWanted = false;
     this.releaseKeepalive = false;
-    this.inputGeneration++;
+    this.input.discard();
     this.account = current;
     this.volumeControl.discard();
     this.pointer.discard();
@@ -805,7 +677,7 @@ export class PcStore {
     if (pc === null || this.account !== this.choice.scope()) return undefined;
     const options = { keepalive: true, pc };
     const releases = this.heldKeys().map((key) =>
-      this.inputTail.then(() => this.releaseLeft(() => this.api.keyRelease(key, options))),
+      this.input.tail.then(() => this.releaseLeft(() => this.api.keyRelease(key, options))),
     );
     if (this.maybeHeld || this.starting || this.dragging()) {
       releases.push(
