@@ -177,7 +177,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     ];
 
     /// <summary>
-    /// What an administrator of people reaches (ADR 0050): by role a guest gets in, and what stops everyone else is the
+    /// What an administrator of people reaches (ADR 0051): by role a guest gets in, and what stops everyone else is the
     /// <see cref="PeopleManagerRequirement"/>, read from the database, which the scan requires below. The sessions of a person and
     /// making another administrator stay with the owner.
     /// </summary>

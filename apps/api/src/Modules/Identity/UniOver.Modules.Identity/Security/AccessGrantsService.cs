@@ -22,7 +22,7 @@ namespace UniOver.Modules.Identity.Security;
 /// erro nunca vai para o cache).
 /// </para>
 /// <para>
-/// The limits of use (ADR 0050) are checked here too, in <see cref="HasAsync"/>: every module already asks it, in its routes, in its
+/// The limits of use (ADR 0051) are checked here too, in <see cref="HasAsync"/>: every module already asks it, in its routes, in its
 /// open streams and in its direct channels. <see cref="GetAsync"/> keeps telling what was granted, so a module out of its time is
 /// explained by the screen instead of disappearing.
 /// </para>
