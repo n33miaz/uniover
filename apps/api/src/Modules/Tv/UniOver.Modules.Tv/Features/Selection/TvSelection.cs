@@ -19,6 +19,9 @@ internal sealed record TvTarget(Guid Id, string AgentSlug, string Name, bool IsD
     public bool IsAppOnly => IsPersisted && string.IsNullOrEmpty(AgentSlug);
 }
 
+/// <summary>A TV as the list of the account shows it: whether the account owns it, and whether it is the one it opens on.</summary>
+internal sealed record ListedTv(ConfiguredTv Tv, bool IsOwner, bool IsAccountDefault);
+
 internal interface ITvCurrentSelection
 {
     TvTarget Current { get; }
@@ -55,6 +58,24 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
             .OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).Select(ToTarget).ToListAsync(cancellationToken);
 
     /// <summary>
+    /// The whole rows of the TVs the account sees, in the order of <see cref="ListVisibleAsync"/>. The one it opens on is the
+    /// one <see cref="ResolveAsync"/> gives with none asked: its choice or, without one, the first of this order.
+    /// </summary>
+    public async Task<IReadOnlyList<ListedTv>> ListAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var ownSlugs = await OwnSlugsAsync(userId, cancellationToken);
+        var rows = await VisibleTo(userId, ownSlugs)
+            .OrderByDescending(t => t.IsDefault).ThenBy(t => t.Name).ThenBy(t => t.Id)
+            .Select(t => new { Tv = t, Chosen = db.TvAccountDefaults.Any(d => d.UserId == userId && d.TvId == t.Id) })
+            .ToListAsync(cancellationToken);
+        var opensOn = (rows.Find(r => r.Chosen) ?? rows.FirstOrDefault())?.Tv.Id;
+        return [.. rows.Select(r => new ListedTv(
+            r.Tv,
+            r.Tv.AgentSlug is { } slug ? ownSlugs.Contains(slug) : r.Tv.OwnerId == userId,
+            r.Tv.Id == opensOn))];
+    }
+
+    /// <summary>
     /// The asked TV or, with none asked, the one the account opens on: its own choice, else the installation-wide default, else the
     /// first by name, always among the TVs it sees. Null (404) when it sees none, or not that one.
     /// </summary>
@@ -80,14 +101,20 @@ internal sealed class TvSelectionService(TvDbContext db, IAgentDirectory agents,
         return new TvTarget(Guid.Empty, string.Empty, ConfiguredTv.DefaultName, true);
     }
 
-    private async Task<IQueryable<ConfiguredTv>> VisibleToAsync(Guid userId, CancellationToken cancellationToken)
+    /// <summary>The TVs the account sees, for a read that filters or projects them in the same command.</summary>
+    public async Task<IQueryable<ConfiguredTv>> VisibleToAsync(Guid userId, CancellationToken cancellationToken) =>
+        VisibleTo(userId, await OwnSlugsAsync(userId, cancellationToken));
+
+    private Task<IReadOnlyList<string>> OwnSlugsAsync(Guid userId, CancellationToken cancellationToken)
     {
         gate.EnsureOpen();
-        var ownSlugs = await agents.ListSlugsPairedByAsync(userId, cancellationToken);
-        return db.Tvs.AsNoTracking()
+        return agents.ListSlugsPairedByAsync(userId, cancellationToken);
+    }
+
+    private IQueryable<ConfiguredTv> VisibleTo(Guid userId, IReadOnlyList<string> ownSlugs) =>
+        db.Tvs.AsNoTracking()
             .Where(t => ownSlugs.Contains(t.AgentSlug!) || (t.AgentSlug == null && t.OwnerId == userId)
                 || db.TvMembers.Any(m => m.TvId == t.Id && m.UserId == userId));
-    }
 
     private static readonly System.Linq.Expressions.Expression<Func<ConfiguredTv, TvTarget>> ToTarget =
         tv => new TvTarget(tv.Id, tv.AgentSlug ?? string.Empty, tv.Name, tv.IsDefault);

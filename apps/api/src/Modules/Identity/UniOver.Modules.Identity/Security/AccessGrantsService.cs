@@ -102,7 +102,13 @@ internal sealed partial class AccessGrantsService(
 
         var account = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => new { u.Role, u.DisabledAt, u.PausedAt })
+            .Select(u => new
+            {
+                u.Role,
+                u.DisabledAt,
+                u.PausedAt,
+                Granted = db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
+            })
             .SingleOrDefaultAsync(cancellationToken);
 
         // Conta que não existe (apagada à mão) ou revogada não tem nada.
@@ -122,13 +128,8 @@ internal sealed partial class AccessGrantsService(
             return None;
         }
 
-        var stored = await db.UserGrants.AsNoTracking()
-            .Where(g => g.UserId == userId)
-            .Select(g => g.Permission)
-            .ToListAsync(cancellationToken);
-
         // A segunda trava: ação sem o módulo dela e permissão que saiu do catálogo não valem, mesmo gravadas.
-        return PermissionRules.Effective(stored);
+        return PermissionRules.Effective(account.Granted);
     }
 
     private void Store(Guid userId, Entry entry, DateTimeOffset now)

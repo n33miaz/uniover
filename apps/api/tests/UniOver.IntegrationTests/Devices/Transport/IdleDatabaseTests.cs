@@ -1,21 +1,14 @@
-using System.Collections.Concurrent;
-using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Features.Agents;
-using UniOver.Modules.Devices.Persistence;
-using UniOver.Modules.Identity.Persistence;
-using UniOver.Modules.Training.Persistence;
-using UniOver.Modules.Tv.Persistence;
 
 namespace UniOver.IntegrationTests.Devices.Transport;
 
@@ -30,69 +23,11 @@ public sealed class IdleDatabaseTests(PostgresFixture postgres)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>Conta todo comando que chega ao banco, de qualquer módulo, enquanto estiver ligado, guardando o início do texto.</summary>
-    private sealed class CommandCounter : DbCommandInterceptor
-    {
-        private readonly ConcurrentQueue<string> _seen = new();
-        private volatile bool _enabled;
-
-        public bool Enabled
-        {
-            get => _enabled;
-            set => _enabled = value;
-        }
-
-        public int Count => _seen.Count;
-
-        public string Summary => string.Join(" | ", _seen.Take(8).Select(Shorten));
-
-        private static string Shorten(string text)
-        {
-            var line = text.ReplaceLineEndings(" ");
-            return line.Length <= 90 ? line : line[..90];
-        }
-
-        public override ValueTask<DbDataReader> ReaderExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
-        {
-            Observe(command);
-            return base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<int> NonQueryExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
-        {
-            Observe(command);
-            return base.NonQueryExecutedAsync(command, eventData, result, cancellationToken);
-        }
-
-        public override ValueTask<object?> ScalarExecutedAsync(
-            DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
-        {
-            Observe(command);
-            return base.ScalarExecutedAsync(command, eventData, result, cancellationToken);
-        }
-
-        private void Observe(DbCommand command)
-        {
-            if (_enabled)
-            {
-                _seen.Enqueue(command.CommandText);
-            }
-        }
-    }
-
     private static DevicesAppOptions Options(CommandCounter counter) => new()
     {
         // A graça de produção: é ela que liga o resumo de presença que a partida lê a cada 10 s nos primeiros minutos.
         PresenceGraceSeconds = 150,
-        ConfigureServices = services =>
-        {
-            services.ConfigureDbContext<DevicesDbContext>(builder => builder.AddInterceptors(counter));
-            services.ConfigureDbContext<TvDbContext>(builder => builder.AddInterceptors(counter));
-            services.ConfigureDbContext<IdentityDbContext>(builder => builder.AddInterceptors(counter));
-            services.ConfigureDbContext<TrainingDbContext>(builder => builder.AddInterceptors(counter));
-        },
+        ConfigureServices = counter.Watch,
     };
 
     private static Task KeepAliveAsync(FakeAgent agent) =>

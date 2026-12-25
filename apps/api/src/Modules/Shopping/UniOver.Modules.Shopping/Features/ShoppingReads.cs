@@ -72,13 +72,17 @@ internal static class ShoppingReads
             return ShoppingProblems.Unauthenticated();
         }
 
-        var self = await groups.GetForUserAsync(userId, cancellationToken);
         var members = await db.Members.AsNoTracking()
-            .Where(x => x.GroupId == self.GroupId && x.DeletedAt == null)
+            .Where(x => x.DeletedAt == null
+                && db.Members.Any(me => me.GroupId == x.GroupId && me.UserId == userId && me.DeletedAt == null))
             .OrderBy(x => x.CreatedAt)
             .ThenBy(x => x.UserId)
-            .Select(x => new { x.UserId, x.IsOwner })
             .ToListAsync(cancellationToken);
+        if (members.Count == 0)
+        {
+            // Primeiro acesso: o grupo nasce agora, só com a pessoa.
+            members.Add(await groups.GetForUserAsync(userId, cancellationToken));
+        }
 
         var ids = members.Select(x => x.UserId).ToList();
         var names = (await accounts.NamesAsync(ids, cancellationToken)).ToDictionary(x => x.UserId, x => x.DisplayName);
@@ -86,7 +90,7 @@ internal static class ShoppingReads
             .Select(x => new PersonResponse(x.UserId, names.GetValueOrDefault(x.UserId, string.Empty), x.IsOwner, true))
             .ToList();
 
-        if (self.IsOwner && AccountRoles.Of(http.User) == AccountRoles.Owner)
+        if (members.Exists(x => x.UserId == userId && x.IsOwner) && AccountRoles.Of(http.User) == AccountRoles.Owner)
         {
             var inGroup = ids.ToHashSet();
             var candidates = await accounts.WithPermissionAsync(AccessPermissions.ShoppingModule, cancellationToken);
@@ -122,12 +126,19 @@ internal static class ShoppingReads
             return ShoppingProblems.Invalid("limit", $"O limite deve ficar entre 1 e {MaxChangesLimit}.");
         }
 
-        var groupId = (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
-        var rows = await db.Changes.AsNoTracking()
-            .Where(x => x.GroupId == groupId && x.Sequence > cursor)
-            .OrderBy(x => x.Sequence)
-            .Take(take + 1)
-            .ToListAsync(cancellationToken);
+        // O grupo de quem chama e as mudanças dele no mesmo comando: é a leitura que o aparelho mais repete.
+        var feed = await db.Members.AsNoTracking()
+            .Where(x => x.UserId == userId && x.DeletedAt == null)
+            .Select(x => new
+            {
+                x.GroupId,
+                Rows = db.Changes.Where(c => c.GroupId == x.GroupId && c.Sequence > cursor).OrderBy(c => c.Sequence).Take(take + 1).ToList(),
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        // Sem participação ainda (primeiro acesso), o grupo nasce agora e não tem mudança nenhuma.
+        var groupId = feed?.GroupId ?? (await groups.GetForUserAsync(userId, cancellationToken)).GroupId;
+        var rows = feed?.Rows ?? [];
 
         var hasMore = rows.Count > take;
         var items = new List<ChangeResponse>(Math.Min(rows.Count, take));

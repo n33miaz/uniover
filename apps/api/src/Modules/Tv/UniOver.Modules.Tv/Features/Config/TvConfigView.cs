@@ -90,7 +90,8 @@ internal sealed class TvConfigView(IAgentDirectory directory, ITvAgentPresence p
         var status = TvAgentStatus.Unknown;
         if (binding.IsConfigured)
         {
-            current = await directory.FindAsync(binding.AgentSlug!, cancellationToken);
+            current = own.FirstOrDefault(a => a.Slug == binding.AgentSlug)
+                ?? await directory.FindAsync(binding.AgentSlug!, cancellationToken);
             status = current switch
             {
                 null => TvAgentStatus.Unknown,
