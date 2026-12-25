@@ -75,7 +75,7 @@ const outdatedText = () =>
     UnlockTrustCard,
   ],
   templateUrl: './devices.page.html',
-  styleUrl: './devices.page.css',
+  styleUrls: ['./fold.css', './devices.page.css'],
 })
 export class DevicesPage {
   private readonly api = inject(DevicesApi);
@@ -168,6 +168,11 @@ export class DevicesPage {
 
   protected pairedAt(agent: DeviceAgent): string {
     return $localize`:@@devices.paired-at:Adicionado em ${this.dateFormat.format(new Date(agent.createdAt))}:date:`;
+  }
+
+  /** O último contato só tem linha quando o resumo do cartão ainda não o disse ("Conectado agora", "Sem contato desde…"). */
+  protected showsLastSeen(agent: DeviceAgent): boolean {
+    return agent.revoked || (!agent.connected && (!!agent.presence || !agent.lastSeenAt));
   }
 
   protected lastSeen(agent: DeviceAgent): string {

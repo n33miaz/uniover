@@ -13,10 +13,6 @@ h1:focus {
   outline: none;
 }
 
-a.ui-btn {
-  text-decoration: none;
-}
-
 /* Um passo por vez. As linhas do passo são curtas: um ponto do acento e o texto. */
 .todo {
   display: flex;

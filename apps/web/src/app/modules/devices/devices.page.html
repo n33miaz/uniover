@@ -14,9 +14,6 @@
     >
       <ng-container [ngTemplateOutlet]="unlockNotice" />
     </app-own-pcs>
-    <p class="empty ui-rise" role="status" i18n="@@devices.guest-pair.intro">
-      Baixe o programa no PC e aprove aqui.
-    </p>
     @if (message(); as text) {
       <p
         class="message ui-notice ui-rise"
@@ -38,7 +35,7 @@
     </button>
     @if (windowsPc) {
       <a
-        class="download primary ui-btn"
+        class="download ui-btn"
         [attr.href]="offer().url"
         [attr.download]="offer().file"
         i18n="@@devices.connect.download"
@@ -108,17 +105,11 @@
                       <strong class="name">{{ agent.name }}</strong>
                       <span class="meta">{{ platform(agent) }}</span>
                     </div>
-                    <div class="chips">
-                      @if (agent.revoked) {
-                        <span class="chip revoked ui-chip bad" i18n="@@devices.state.revoked"
-                          >Sem acesso</span
-                        >
-                      } @else {
-                        <span class="chip active ui-chip accent" i18n="@@devices.state.active"
-                          >Ativo</span
-                        >
-                      }
-                    </div>
+                    @if (agent.revoked) {
+                      <span class="chip revoked ui-chip bad" i18n="@@devices.state.revoked"
+                        >Sem acesso</span
+                      >
+                    }
                   </div>
                   @if (agent.own && !agent.revoked) {
                     <app-own-pc-name
@@ -174,7 +165,9 @@
                     <span class="meta version">{{ text }}</span>
                   }
                   <span class="meta">{{ pairedAt(agent) }}</span>
-                  <span class="meta last-seen">{{ lastSeen(agent) }}</span>
+                  @if (showsLastSeen(agent)) {
+                    <span class="meta last-seen">{{ lastSeen(agent) }}</span>
+                  }
                   @if (uptime(agent); as text) {
                     <span class="meta uptime">{{ text }}</span>
                   }
@@ -334,17 +327,12 @@
           </ul>
         }
       } @else if (loadFailed()) {
-        <p class="empty bad ui-rise" role="alert" i18n="@@devices.load-failed">
-          Não foi possível carregar os computadores agora.
-        </p>
-        <button
-          type="button"
-          class="retry secondary ui-btn"
-          (click)="load()"
-          i18n="@@devices.retry"
-        >
-          Tentar de Novo
-        </button>
+        <div class="load-failed ui-notice bad ui-rise" role="alert">
+          <p i18n="@@devices.load-failed">Não foi possível carregar os computadores agora.</p>
+          <button type="button" class="retry ui-btn" (click)="load()" i18n="@@devices.retry">
+            Tentar de Novo
+          </button>
+        </div>
       } @else {
         <app-loading-skeleton
           [kind]="'cards'"

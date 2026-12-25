@@ -2,17 +2,12 @@
   <section class="section" aria-labelledby="own-pcs-title">
     <h2 id="own-pcs-title" class="ui-section-label" i18n="@@devices.title">Computadores</h2>
     @if (loadFailed()) {
-      <p class="empty bad ui-rise" role="alert" i18n="@@devices.load-failed">
-        Não foi possível carregar os computadores agora.
-      </p>
-      <button
-        type="button"
-        class="retry secondary ui-btn"
-        (click)="retried.emit()"
-        i18n="@@devices.retry"
-      >
-        Tentar de Novo
-      </button>
+      <div class="load-failed ui-notice bad ui-rise" role="alert">
+        <p i18n="@@devices.load-failed">Não foi possível carregar os computadores agora.</p>
+        <button type="button" class="retry ui-btn" (click)="retried.emit()" i18n="@@devices.retry">
+          Tentar de Novo
+        </button>
+      </div>
     }
     @if (pcs(); as list) {
       @if (list.length === 0) {

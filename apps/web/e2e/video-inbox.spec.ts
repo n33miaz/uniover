@@ -1,5 +1,6 @@
 import { GUEST, mockIdentityApi, OWNER } from './auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from './fixtures';
+import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
 import { exportZip } from '../src/app/modules/videos/testing/instagram-export.fixture';
 
 test.use({ serviceWorkers: 'block' });
@@ -254,3 +255,44 @@ test('restores pasted decision text with use flags and clip ranges', async ({ co
   await expect(card.getByRole('button', { name: 'Texto' })).toHaveAttribute('aria-pressed', 'true');
   await expect(clips).toHaveValue('0-12.5, 20-30');
 });
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the inbox and a shared text pass the touch and accessibility checks (${scheme})`, async ({
+    context,
+    page,
+  }) => {
+    const identity = await mockIdentityApi(context);
+    identity.loggedIn = true;
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    // The file input is hidden inside its label, which is the target.
+    const targets = async () => (await smallTargets(page)).filter((it) => it !== 'input "" 1x1');
+
+    await page.goto('/videos?url=https://www.instagram.com/reel/AbCdE12345xAbCdE12345x/');
+    await page.getByRole('button', { name: 'Salvar link' }).click();
+    const card = page.locator('.item-card');
+    await expect(card).toHaveCount(1);
+    await expect(page.locator('app-video-inbox-page .notice')).toBeVisible();
+    await page.getByText('Copiar ou restaurar decisões').click();
+    await card.getByRole('button', { name: 'Pré-visualizar' }).click();
+    await card.getByRole('button', { name: 'Texto' }).click();
+    await settle(page);
+    expect(await targets()).toEqual([]);
+    await expectNoA11yViolations(page);
+    await expectNoHorizontalScroll(page);
+
+    // The page keeps one side margin, the one of the shell.
+    const box = (await page.locator('.add-section').boundingBox())!;
+    expect(box.x).toBeCloseTo(16, 0);
+
+    // On the narrowest phone a long address ends in an ellipsis instead of widening the card.
+    await page.setViewportSize({ width: 360, height: 740 });
+    const narrow = (await card.boundingBox())!;
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(360 - 15.5);
+
+    await page.goto('/videos/compartilhar?text=Lista%20de%20compras');
+    await expect(page.getByRole('button', { name: 'Enviar para o PC' })).toBeVisible();
+    await settle(page);
+    expect(await targets()).toEqual([]);
+    await expectNoA11yViolations(page);
+  });
+}

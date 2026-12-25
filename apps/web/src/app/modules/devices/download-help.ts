@@ -93,7 +93,7 @@ function windowsSteps(kind: InstallerKind): readonly HelpStep[] {
 @Component({
   selector: 'app-download-help',
   templateUrl: './download-help.html',
-  styleUrl: './download-help.css',
+  styleUrls: ['./fold.css', './download-help.css'],
 })
 export class DownloadHelp {
   readonly from = input.required<'browser' | 'windows'>();

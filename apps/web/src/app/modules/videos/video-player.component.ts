@@ -22,6 +22,21 @@ import {
 @Component({
   selector: 'app-video-player',
   templateUrl: './video-player.component.html',
+  styles: `
+    :host {
+      display: block;
+    }
+    .player-embed {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+    }
+    .player-external {
+      flex: 1 1 auto;
+    }
+  `,
   host: { '(keydown)': 'onKeydown($event)' },
 })
 export class VideoPlayerComponent {

@@ -136,7 +136,7 @@ test.describe('dispositivos', () => {
     await expect(page.getByText('Computador PC de casa conectado.')).toBeVisible();
     await expect(sheet).toHaveCount(0);
     await expect(page.locator('.item .name')).toHaveText(['PC de casa']);
-    await expect(page.locator('.item')).toContainText('Ativo');
+    await expect(page.locator('.item .connection')).toBeVisible();
 
     const approvals = devices.requests.filter((r) => r.path === '/pairing/approve');
     expect(approvals.map((r) => r.body)).toEqual(
@@ -279,7 +279,6 @@ test.describe('dispositivos', () => {
     devices.agents.push(storedAgent());
     await openDevices(page, browserName);
     await expect(page.locator('.item .name')).toHaveText(['PC de casa']);
-    await expect(page.locator('.item .last-seen')).toContainText(/Visto (agora|há)/);
 
     await page.getByRole('button', { name: 'Tirar o acesso de PC de casa' }).click();
     await expect(
@@ -485,7 +484,7 @@ test.describe('dispositivos', () => {
     await expect(first).toContainText('Sistema: Windows 11 (10.0.26200)');
     await expect(first.locator('.tv')).toHaveText('Android TV · 192.168.0.20');
     await expect(first.locator('.connection')).toHaveText('Conectado agora');
-    await expect(first.locator('.last-seen')).toContainText(/Visto (agora|há)/);
+    await expect(page.locator('.item .last-seen')).toHaveCount(0);
     const second = page.locator('.item').nth(1);
     await expect(second.locator('.connection')).toHaveText(
       /Sem contato desde \d{2}\/\d{2}, \d{2}:\d{2}/,
@@ -499,6 +498,28 @@ test.describe('dispositivos', () => {
     await screenshot(page, info.outputPath('devices-info.png'));
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(seriousViolations(violations)).toEqual([]);
+  });
+
+  test('a dobra "Mais ações" abre pela linha toda e entra sem movimento para quem pediu menos', async ({
+    page,
+    browserName,
+  }) => {
+    devices.agents.push(storedAgent());
+    await openDevices(page, browserName, false);
+    const fold = page.locator('details.maintenance');
+    const line = fold.locator('summary');
+    const [box, outer] = [(await line.boundingBox())!, (await fold.boundingBox())!];
+    expect(box.height).toBeGreaterThanOrEqual(43.5);
+    // Fechada, a dobra é só a linha: sem sobra vazia embaixo do texto.
+    expect(outer.height - box.height).toBeLessThanOrEqual(2);
+    await expect(line).toHaveCSS('display', 'flex');
+    await page.mouse.click(box.x + box.width - 8, box.y + box.height / 2);
+    await expect(fold.getByRole('button', { name: /^Ver registro/i })).toBeVisible();
+    const motion = () =>
+      page.locator('.maintenance-body').evaluate((body) => getComputedStyle(body).animationName);
+    expect(await motion()).toBe('ui-rise');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await motion()).toBe('none');
   });
 
   test('mostra o estado da atualização: em dia, pendente, falha, voltou e agente antigo', async ({
@@ -552,9 +573,7 @@ test.describe('dispositivos', () => {
     await expect(page.locator('.item').nth(0).locator('.update-installed')).toContainText(
       'Instalada em',
     );
-    await expect(page.locator('.item').nth(0).locator('.update-newest')).toContainText(
-      'a mesma instalada',
-    );
+    await expect(page.locator('.item').nth(0).locator('.update-newest')).toHaveCount(0);
     await expect(state(1)).toContainText('Atualização pendente: próxima checagem em');
     await expect(page.locator('.item').nth(1).locator('.update-newest')).toContainText(
       'Há uma versão nova disponível',
