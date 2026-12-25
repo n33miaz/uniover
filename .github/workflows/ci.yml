@@ -87,6 +87,7 @@ jobs:
               - '.github/scripts/**'
             web:
               - 'apps/web/**'
+              - 'Dockerfile'
               - 'contracts/shopping/**'
               - '.github/workflows/ci.yml'
               - '.github/scripts/**'
@@ -313,9 +314,16 @@ jobs:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
       - name: Testes do script de retenção dos arquivos com hash
         run: node --test scripts/retained-assets.test.mjs
+      - name: Test the scripts that keep the download origins off the site
+        run: node --test scripts/download-origins.test.mjs
+      # As the web stage of the Dockerfile does. It changes the working copy: keep it after the tests that read the origins.
+      - name: Take the download origins out of the public files
+        run: node scripts/strip-download-origins.mjs
       # O build aplica o orçamento do pacote inicial (angular.json: aviso a 500 kB, erro a 1 MB) e o dos estilos por componente.
       - name: Build de produção (com o orçamento do pacote inicial)
         run: npm run build
+      - name: Check that the built site does not name the host of the releases
+        run: node scripts/check-download-origins.mjs
 
 
   # E2E de fumaça: um projeto só e só as telas críticas (.github/scripts/e2e-smoke.json: abertura e esqueletos, shell e

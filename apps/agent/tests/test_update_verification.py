@@ -534,7 +534,7 @@ def test_a_failed_update_for_network_reasons_is_not_a_rejection(tmp_path: Path) 
     installed = Installation(tmp_path / "UniOver")
 
     def offline() -> str:
-        raise SelfUpdateError("não consegui consultar o GitHub (ConnectError)")
+        raise SelfUpdateError("não consegui consultar as atualizações (ConnectError)")
 
     result = self_update(installed.source, fetch_latest=offline)
     assert result.outcome == "failed" and not result.rejected
