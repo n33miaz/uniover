@@ -4,18 +4,24 @@ import asyncio
 import contextlib
 import logging
 import sys
+import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-from uniover_agent.adapters import windows_scheduling
+from uniover_agent.adapters import pc_approval_prompt, windows_scheduling
+from uniover_agent.adapters.installation import installation_base
 from uniover_agent.adapters.local_config import update_config
 from uniover_agent.adapters.loop_lag import LagRecorder
 from uniover_agent.adapters.pc_audio import WindowsPcAudio
 from uniover_agent.adapters.pc_clipboard import WindowsPcClipboard
+from uniover_agent.adapters.pc_device_store import JsonDeviceStore
+from uniover_agent.adapters.pc_dialog import Dialog, show_dialog, uses_portuguese
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed, build_peer
+from uniover_agent.adapters.pc_files_store import Limits
+from uniover_agent.adapters.pc_files_worker import FilesProcess, open_own_inbox, runs_privileged
 from uniover_agent.adapters.pc_hotspot_windows import WindowsHotspotProbe
 from uniover_agent.adapters.pc_input_thread import (
     ExceptionHandler,
@@ -90,6 +96,10 @@ from uniover_agent.core.pc.direct import (
     RTC_SILENT_TYPES,
 )
 from uniover_agent.core.pc.direct_types import ReconcileClaim, TvCounts
+from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY, FilesEnvelopes
+from uniover_agent.core.pc.files.paths import FileRefusedError
+from uniover_agent.core.pc.files.service import FilesSettings, PcFilesService
+from uniover_agent.core.pc.files.transfer import FileStore
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.freshness import MAX_POINTER_AGE_SECONDS
 from uniover_agent.core.pc.handlers import PC_DEVICE_CAPABILITY, PC_OP_CAPABILITY, PC_SILENT_TYPES
@@ -120,6 +130,7 @@ from uniover_agent.ports import (
     TransportError,
 )
 from uniover_agent.ports.pc import PcUnsupported, PowerCountdownMarker
+from uniover_agent.ports.pc_devices import ApprovalScope
 from uniover_agent.ports.pc_hotspot import HotspotProbe
 from uniover_agent.ports.pc_media import PcClipboard, PcMediaSession
 
@@ -185,6 +196,14 @@ class PcSetup:
     # Se este PC declara a liberação da tela de bloqueio: quem monta o agente liga `on_change` ao
     # reenvio do `hello`.
     unlock: UnlockSupport | None = None
+    # A troca de arquivos com o celular; `None` se está desligada ou não há canal direto.
+    files: PcFilesSetup | None = None
+
+    def bind_files_api(self, lists: Callable[[], bool]) -> None:
+        """Liga a capacidade dos arquivos ao que a API lista em `features`. Sem esta ligação ela
+        nunca é declarada: uma API anterior recusaria o `hello` inteiro."""
+        if self.files is not None:
+            self.files.ready.api_lists = lists
 
     def present(self, capability: str) -> bool:
         """Este PC tem o que a capacidade pede? Quem monta o `hello` só pergunta depois de a API
@@ -279,12 +298,15 @@ class PcSetup:
 
     async def close_direct(self) -> None:
         """Fecha o canal direto e a pergunta ao dono no laço deles (o agente está encerrando)."""
-        if self.approvals is not None:
+        closings = [] if self.approvals is None else [self.approvals.aclose]
+        if self.files is not None:
+            closings += [self.files.approvals.aclose, self.files.service.aclose]
+        for close in closings:
             if self.host is None:
-                await self.approvals.aclose()
+                await close()
             else:
                 with contextlib.suppress(TimeoutError, RuntimeError):
-                    await self.host.call(self.approvals.aclose, wait_seconds=5.0)
+                    await self.host.call(close, wait_seconds=5.0)
         if self.direct is None:
             return
         if self.host is None:
@@ -299,6 +321,143 @@ class PcSetup:
         """Para a thread da entrada (depois de fechar o canal e a faixa)."""
         if self.host is not None:
             await asyncio.to_thread(self.host.stop)
+
+
+class FilesApprovalPrompt:
+    """A pergunta ao dono, na mesma janela das outras permissões, com o texto dos arquivos."""
+
+    def __init__(self) -> None:
+        self._asked = ("", "")
+        self._prompt = pc_approval_prompt.WindowsApprovalPrompt(message_box=self._show)
+
+    async def ask(
+        self, name: str, scope: ApprovalScope = ApprovalScope.CONTROL, code: str = ""
+    ) -> bool | None:
+        if sys.platform != "win32":
+            return None
+        self._asked = (name, code)
+        return await self._prompt.ask(name, scope, code)
+
+    async def aclose(self) -> None:
+        await self._prompt.aclose()
+
+    def _show(self, _question: str, title: str, _flags: int) -> int:
+        return show_dialog(files_dialog(*self._asked), title)
+
+
+def files_dialog(name: str, code: str) -> Dialog:
+    """O aparelho, a sessão, o usuário e os botões são os das outras permissões."""
+    deadline = time.monotonic() + pc_approval_prompt.ASK_TIMEOUT_SECONDS
+    dialog = pc_approval_prompt.approval_dialog(name, ApprovalScope.CONTROL, deadline, code)
+    details = dialog.text.partition("\n\n")[0]
+    if uses_portuguese():
+        heading = f"Permitir que {name} veja e troque arquivos com este PC?"
+        permission = (
+            "Ver os arquivos da pasta uniover, em Downloads, trazê-los para o celular e enviar "
+            "arquivos do celular para ela."
+        )
+    else:
+        heading = f"Allow {name} to see and exchange files with this PC?"
+        permission = (
+            "See the files in the uniover folder, in Downloads, bring them to the phone, and send "
+            "files from the phone to it."
+        )
+    return replace(dialog, heading=heading, text=f"{details}\n\n{permission}")
+
+
+class FilesReady:
+    """Este PC pode trocar arquivos agora? O `hello` só declara `pc.files.v1` com a API listando a
+    capacidade, o agente sem privilégio e a pasta de entrada aberta. O sim fica guardado; o não é
+    perguntado de novo no `hello` seguinte."""
+
+    def __init__(self, open_store: Callable[[], FileStore], privileged: Callable[[], bool]) -> None:
+        self.api_lists: Callable[[], bool] = lambda: False
+        self._open_store = open_store
+        self._privileged = privileged
+        self._ready = False
+
+    def __call__(self) -> bool:
+        if not self.api_lists():
+            return False
+        if not self._ready:
+            self._ready = self._ask()
+        return self._ready
+
+    def _ask(self) -> bool:
+        reason = "privileged"
+        try:
+            if not self._privileged():
+                self._open_store().clean_parts()
+                return True
+        except FileRefusedError as refusal:
+            reason = refusal.reason
+        except OSError as error:
+            reason = type(error).__name__
+        _log.info("arquivos do PC fora de oferta (%s)", reason)
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class PcFilesSetup:
+    service: PcFilesService
+    approvals: DeviceApprovals
+    ready: FilesReady
+
+
+def _files_approvals() -> DeviceApprovals:
+    """A permissão dos arquivos é outra, num registro próprio, e sempre vem de uma pergunta neste
+    PC: a dada na instalação (`pc_device_prompt` desligado) não vale para ela."""
+    return DeviceApprovals(
+        JsonDeviceStore(installation_base() / "runtime" / "pc-files-devices.json"),
+        FilesApprovalPrompt(),
+        ask_on_pc=True,
+    )
+
+
+def _attach_files(  # noqa: PLR0913 - dependências da montagem
+    *,
+    settings: Settings,
+    iso: InputIsolation,
+    agent_id: str,
+    clock_now: Clock,
+    direct: PcDirectService | None,
+    handlers: dict[str, Handler],
+    capabilities: list[str],
+    approvals: DeviceApprovals | None,
+) -> PcFilesSetup | None:
+    """Os arquivos entre o celular e o PC: só com o canal direto, que leva os bytes."""
+    if direct is None or iso.lane_gate is None or not settings.pc_files:
+        return None
+    limits = Limits(
+        max_bytes=settings.pc_files_max_bytes,
+        max_path=settings.pc_files_max_path,
+        page=settings.pc_files_page_items,
+        keep_free=settings.pc_files_keep_free_bytes,
+        part_hours=settings.pc_files_part_hours,
+    )
+    approvals = approvals or _files_approvals()
+    service = PcFilesService(
+        open_store=partial(open_own_inbox, limits),
+        channel_factory=partial(
+            FilesProcess,
+            limits=limits,
+            idle_seconds=settings.pc_files_idle_seconds,
+            extra_ranges=require_pc_direct_extra_ranges(settings),
+        ),
+        control=direct,
+        approvals=approvals,
+        sender=iso.sender,
+        envelopes=FilesEnvelopes(agent_id, iso.lane_gate, clock_now),
+        settings=FilesSettings(
+            pick_up_seconds=settings.pc_files_pick_up_seconds,
+            max_lifetime_seconds=settings.pc_direct_max_lifetime_seconds,
+            bind_to_key=settings.pc_device_prompt,
+        ),
+    )
+    service.attach(handlers)
+    capabilities.append(PC_FILES_CAPABILITY)
+    ready = FilesReady(partial(open_own_inbox, limits), runs_privileged)
+    return PcFilesSetup(service, approvals, ready)
 
 
 def _hibernation_on(read: Callable[[], bool]) -> bool:
@@ -495,6 +654,7 @@ def _build_lane(  # noqa: PLR0913
     pacer: ClickPacer,
     direct: PcDirectService | None,
     devices: DeviceApprovals | None,
+    files_devices: DeviceApprovals | None,
 ) -> PcLane:
     lane = PcLane(
         HandleCommand(handlers, clock_now),
@@ -507,6 +667,7 @@ def _build_lane(  # noqa: PLR0913
         direct_active=(lambda: direct.holds_inputs) if direct is not None else None,
         pointer_stale=lambda command: _older_than(clock, command, MAX_POINTER_AGE_SECONDS),
         devices=devices,
+        files_devices=files_devices,
         spread=(
             PointerSpread(
                 min_pixels=settings.pc_pointer_spread_min_px,
@@ -557,6 +718,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     lag_recorder: LagRecorder | None = None,
     unlock_pinned: PinnedKeys = _pinned_keys,
     unlock_probe: Callable[[], bool] | None = None,
+    files_devices: DeviceApprovals | None = None,
 ) -> PcSetup | None:
     """O controle do PC só existe quando está ligado neste PC (`pc_control`, ligado por padrão) e o
     sistema é o Windows. Desligado, nenhum comando `pc.*` é aceito e a capacidade não é declarada: a
@@ -649,6 +811,16 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     )
     if direct is not None:
         use.watch_session(lambda: direct.authenticated)
+    files = _attach_files(
+        settings=settings,
+        iso=iso,
+        agent_id=agent_id,
+        clock_now=clock_now,
+        direct=direct,
+        handlers=handlers,
+        capabilities=capabilities,
+        approvals=files_devices,
+    )
     unlock = (
         _attach_unlock(
             iso,
@@ -672,6 +844,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         pacer=pacer,
         direct=direct,
         devices=devices,
+        files_devices=files.approvals if files is not None else None,
     )
     return PcSetup(
         handlers,
@@ -703,10 +876,12 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
                 hibernation_probe or power_port.hibernation_available
             ),
             **({PC_UNLOCK_CAPABILITY: unlock} if unlock is not None else {}),
+            **({PC_FILES_CAPABILITY: files.ready} if files is not None else {}),
         },
         mouse_settings=mouse_settings or read_mouse_settings,
         power_outcomes=outcomes,
         unlock=unlock,
+        files=files,
     )
 
 
@@ -853,6 +1028,18 @@ def pc_control(settings: Settings, state: str) -> int:
         )
     else:
         print("Controle do PC desligado. Reinicie o agente para valer.")
+    return EXIT_OK
+
+
+def pc_files(settings: Settings, state: str) -> int:
+    """`pc-files on|off|status`: grava no `agent.toml` se este PC troca arquivos com o celular. Vale
+    na próxima vez que o agente iniciar."""
+    if state == "status":
+        print("ligado" if settings.pc_files else "desligado")
+        return EXIT_OK
+    enabled = state == "on"
+    update_config(config_path(), {"pc_files": enabled})
+    print(f"Arquivos do PC {'ligados' if enabled else 'desligados'}. Reinicie o agente para valer.")
     return EXIT_OK
 
 

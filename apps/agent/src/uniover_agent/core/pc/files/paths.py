@@ -16,6 +16,7 @@ RefusalReason = Literal[
     "cloud",
     "corrupt",
     "denied",
+    "exists",
     "hidden",
     "link",
     "missing",
@@ -39,9 +40,11 @@ _DEVICE: Final = re.compile(r"(?i)(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-
 class FileRefusedError(Exception):
     """Carries only the reason: a name or a path never reaches a log or the server."""
 
-    def __init__(self, reason: RefusalReason) -> None:
+    def __init__(self, reason: RefusalReason, *, missing: int = 0) -> None:
         super().__init__(reason)
         self.reason: Final = reason
+        # Only for `no_space`: how many bytes would have to be freed.
+        self.missing: Final = missing
 
 
 @dataclass(frozen=True, slots=True)

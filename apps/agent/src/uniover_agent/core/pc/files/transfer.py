@@ -1,0 +1,116 @@
+"""What the service, the store and the worker process of the files say to each other."""
+
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from typing import Any, Final, Literal, Protocol, Self
+
+from uniover_agent.core.pc.files.messages import Listed
+
+Kind = Literal["put", "get"]
+Conflict = Literal["rename", "replace", "refuse"]
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    """One accepted transfer. `stamp` is the time of change of a file being fetched."""
+
+    transfer: str
+    kind: Kind
+    path: tuple[str, ...]
+    size: int
+    offset: int
+    conflict: Conflict = "rename"
+    stamp: int = 0
+
+    def to_wire(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_wire(cls, data: dict[str, Any]) -> Self:
+        return cls(**{**data, "path": tuple(data["path"])})
+
+
+class ListedPage(Protocol):
+    @property
+    def entries(self) -> Sequence[Listed]: ...
+    @property
+    def next(self) -> int | None: ...
+
+
+class FileStore(Protocol):
+    """The confined store, as the service uses it (always in another thread)."""
+
+    def list(
+        self, path: Sequence[str] = (), after: int = 0, *, recent: bool = False
+    ) -> ListedPage: ...
+
+    def state(self, path: Sequence[str]) -> tuple[int, int]: ...
+
+    def taken(self, path: Sequence[str]) -> bool: ...
+
+    def begin(self, transfer: str, size: int) -> int: ...
+
+    def finish(
+        self,
+        transfer: str,
+        size: int,
+        path: Sequence[str],
+        *,
+        replace: bool = False,
+        refuse: bool = False,
+    ) -> str: ...
+
+    def cancel(self, transfer: str) -> None: ...
+
+    def clean_parts(self) -> int: ...
+
+
+def finish(store: FileStore, job: Job) -> None:
+    """Gives a whole received file its final name, by the rule the person chose."""
+    store.finish(
+        job.transfer,
+        job.size,
+        job.path,
+        replace=job.conflict == "replace",
+        refuse=job.conflict == "refuse",
+    )
+
+
+# The transfer that ended in the worker and whether the whole file went through.
+OnEnd = Callable[[str, bool], None]
+
+
+class FilesChannel(Protocol):
+    """The worker process that owns the `files` channel of one offer."""
+
+    async def accept_offer(
+        self, sdp: str, token: str, ttl_seconds: int, lifetime_seconds: int, job: Job
+    ) -> str: ...
+
+    async def open(self, job: Job) -> None:
+        """Another accepted transfer goes through the channel that is already open."""
+        ...
+
+    async def drop(self, transfer: str) -> None:
+        """Returns once the worker no longer touches that transfer."""
+        ...
+
+    def stop(self) -> None: ...
+
+    async def wait(self) -> None: ...
+
+
+ChannelFactory = Callable[[OnEnd], FilesChannel]
+
+
+class ControlChannel(Protocol):
+    """The direct control channel every `files` channel hangs from."""
+
+    @property
+    def session_id(self) -> str | None: ...
+    @property
+    def authenticated(self) -> bool: ...
+
+
+INBOX: Final = "inbox"
+INBOX_LABEL: Final = "Arquivos recebidos"

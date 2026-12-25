@@ -25,6 +25,7 @@ uv run uniover-agent secure-desktop status      # mostra se o serviço do deskto
 uv run uniover-agent secure-desktop lock-on     # liga ou atualiza a trava da tela de bloqueio (pede UAC uma vez)
 uv run uniover-agent secure-desktop lock-off    # desliga a trava da tela de bloqueio (pede UAC uma vez)
 uv run uniover-agent pc-control on|off|status   # liga, desliga ou mostra o controle deste PC pelo app (grava no agent.toml)
+uv run uniover-agent pc-files on|off|status     # liga, desliga ou mostra a troca de arquivos deste PC com o celular (grava no agent.toml)
 uv run uniover-agent pc-hotspot status          # só lê o que o Windows permite do hotspot móvel (precisa de UNIOVER_PC_HOTSPOT=1)
 ```
 
@@ -144,6 +145,11 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `stall_dump` | `true` | grava a pilha das threads em `logs\stalls.log` quando o laço da entrada para |
 | `pc_device_approval` | `true` | registra e anuncia à API cada aparelho que controla o PC |
 | `pc_device_prompt` | `false` | pergunta no PC antes do primeiro uso de um aparelho novo (`UNIOVER_PC_DEVICE_PROMPT=1`) |
+| `pc_files` | `true` | troca de arquivos com o celular (ver "Arquivos do PC"); cada aparelho ainda precisa da permissão dada neste PC |
+| `pc_files_max_bytes`, `pc_files_keep_free_bytes` | `2147483648`, `1073741824` | o maior arquivo, nos dois sentidos, e quanto do disco fica sempre livre |
+| `pc_files_page_items`, `pc_files_max_path` | `100`, `240` | itens por página da lista (até 100) e o caminho inteiro mais longo (até 240) |
+| `pc_files_part_hours` | `24` | depois de tanto tempo sem mexer, a parte de um envio cortado é apagada |
+| `pc_files_idle_seconds`, `pc_files_pick_up_seconds` | `40`, `30` | quanto o processo dos arquivos fica de pé sem nada chegar do celular, e quanto uma troca aceita guarda a vez à espera do canal |
 | `pc_pointer_spread_ms`, `pc_pointer_spread_min_px` | `16`, `12` | espalha saltos grandes do ponteiro em passos curtos; `0` desliga |
 | `pc_working_set_min_mb` | `64` (0 a 512) | conjunto de trabalho mínimo pedido ao Windows; `0` desliga |
 
@@ -470,6 +476,30 @@ qualquer falha ao abrir, queda ou parada do canal devolve tudo a ela, sem que o 
   uv 0.4; medido na 0.4.30), com `UV_NO_DEV=1` como reforço para uv novos. O sync é exato: num ambiente que já tinha esses
   pacotes, o primeiro `sync --no-dev` os remove (medido: de 141 MB para 56 MB). O padrão do projeto não muda: `uv sync`
   e `uv run` no repositório continuam trazendo o grupo `dev`.
+
+#### Arquivos do PC (`pc.files.v1`)
+
+O celular envia arquivos para `Downloads\uniover` e traz de volta os que estão ali. A API só leva os pedidos (listar, começar,
+cancelar); os bytes vão pelo canal WebRTC `files`, direto entre o celular e o PC. O protocolo está em `contracts/README.md`.
+
+- **O dono permite cada aparelho, neste PC.** A primeira vez de cada aparelho abre a janela de permissão, qualquer que seja o
+  `pc_device_prompt`; a resposta fica em `runtime\pc-files-devices.json`, separada da permissão de controle. Sem ela nenhum
+  `pc.files.*` passa da faixa do PC. Com `pc_device_prompt` ligado, a permissão do canal vale para a chave do aparelho, como no
+  controle, e a janela aparece mais uma vez para ela.
+- **Uma raiz só.** `inbox` é a pasta de entrada; nenhuma mensagem muda isso. Criar, renomear, mover, copiar e a Lixeira ainda não
+  existem aqui (`unsupported`). Quem abre os arquivos é só `adapters/pc_files_store.py`, que recusa links, itens ocultos e
+  qualquer nome que saia da pasta.
+- **Um processo próprio, só quando precisa.** `adapters/pc_files_worker.py` nasce com a oferta do canal de uma troca já aceita e
+  termina com o canal de controle, com o prazo, quando a API o fecha ou quando nada chega do celular. Ele recusa começar elevado
+  ou como conta do sistema.
+- **Uma troca por vez.** Outra recebe `busy` enquanto a primeira usa o canal ou espera por ele.
+- **Um corte não deixa arquivo pela metade.** Cada bloco de 1 MiB só é gravado com o SHA-256 conferido, numa parte escondida; o
+  nome final só aparece com o arquivo inteiro, e o envio continua do último bloco. Cancelar apaga a parte na hora; a que ficou
+  parada é apagada na próxima troca (ou partida do agente) depois do prazo.
+- **Memória constante.** No máximo um bloco sendo montado e outro sendo gravado, ou um sendo enviado. O disco lento segura o canal.
+- **Quando é oferecido.** `pc.files.v1` só vai ao `hello` com a opção ligada, o canal direto disponível, a pasta de entrada
+  aberta, o agente sem privilégio e a API listando a capacidade (`PcSetup.bind_files_api`; sem essa ligação ela nunca é declarada).
+- **Nomes, caminhos e conteúdo nunca vão para o registro**, nem dentro de um erro: só códigos fixos.
 
 #### Faixas extras (VPN) no canal direto
 

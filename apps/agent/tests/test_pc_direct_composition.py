@@ -98,7 +98,9 @@ def test_the_key_and_pointer_handlers_are_the_same_with_or_without_it() -> None:
     without = build(Settings(pc_direct=False))
 
     assert with_direct is not None and without is not None
-    assert {n for n in with_direct.handlers if not n.startswith("pc.rtc.")} == set(without.handlers)
+    # The files need the channel for their bytes, so they come and go with it.
+    apart = ("pc.rtc.", "pc.files.")
+    assert {n for n in with_direct.handlers if not n.startswith(apart)} == set(without.handlers)
 
 
 def test_the_hello_only_declares_it_after_the_api_lists_it() -> None:

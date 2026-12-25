@@ -32,6 +32,7 @@ from uniover_agent.core.pc.devices import (
     DeviceApprovals,
     DeviceDecision,
 )
+from uniover_agent.core.pc.files.messages import FILES_PREFIX
 from uniover_agent.core.pc.handlers import POINTER_TYPE, merge_pointer_commands
 from uniover_agent.core.pc.pointer_order import PointerSequence
 from uniover_agent.ports import Sender, TransportError
@@ -121,6 +122,7 @@ class PcLane:
         pointer_stale: Callable[[Command], bool] | None = None,
         spread: PointerSpread | None = None,
         devices: DeviceApprovals | None = None,
+        files_devices: DeviceApprovals | None = None,
     ) -> None:
         self._handle_command = handle_command
         self._envelopes = envelopes
@@ -145,6 +147,9 @@ class PcLane:
         # A aprovação de aparelho novo: todo comando passa por ela; sem `deviceId` só passa com uma
         # API que, confirmadamente, não a oferece (ver `DeviceApprovals.check`).
         self._devices = devices
+        # A permissão para os arquivos, sempre dada numa janela deste PC; `None`: nenhum
+        # `pc.files.*` passa.
+        self._files_devices = files_devices
         # Algo chegou à fila enquanto um salto era espalhado: o resto sai de uma vez.
         self._arrival = asyncio.Event()
         # O comando do canal direto que a faixa executa agora: se o canal fecha, ele é cancelado.
@@ -201,6 +206,9 @@ class PcLane:
             if decision is not DeviceDecision.APPROVED:
                 self._refuse_device(command, decision)
                 return
+        if command.type.startswith(FILES_PREFIX):
+            self._accept_files(command)
+            return
         if command.type == "pc.media.query.v1":
             if self._media_query is not None and not self._media_query.done():
                 self._reply_later(
@@ -221,6 +229,23 @@ class PcLane:
                 epoch if isinstance(epoch, str) else None,
             )
         self._enqueue(command)
+
+    def _accept_files(self, command: Command) -> None:
+        """Os arquivos têm a sua própria permissão e correm fora da fila: o disco não segura o
+        mouse, e listar ou trocar um arquivo não é entrada (o canal direto segue aberto)."""
+        if self._files_devices is None:
+            self._reply_later(
+                command,
+                CommandResult(
+                    command.id, ResultStatus.REJECTED, "arquivos desligados neste PC", "unsupported"
+                ),
+            )
+            return
+        decision = self._files_devices.check(command.device_id, command.device_name)
+        if decision is not DeviceDecision.APPROVED:
+            self._refuse_device(command, decision)
+            return
+        self._start_detached(command)
 
     def _refuse_device(self, command: Command, decision: DeviceDecision) -> None:
         """Responde `device_pending` ou `device_denied` (o movimento é descartado)."""

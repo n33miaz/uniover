@@ -300,6 +300,23 @@ class Settings(BaseSettings):
     # #1044) e o aparelho é aprovado na hora; ligue com `pc_device_prompt = true` ou
     # `UNIOVER_PC_DEVICE_PROMPT=1` para voltar à pergunta.
     pc_device_prompt: bool = False
+    # Arquivos entre o celular e este PC (`pc.files.v1`): ligados por padrão, mas cada aparelho só
+    # passa depois de o dono permitir numa janela deste PC, qualquer que seja o `pc_device_prompt`.
+    # Só valem com o canal direto; desligue com `uniover-agent pc-files off`.
+    pc_files: bool = True
+    # O maior arquivo, nos dois sentidos, e quanto do disco fica sempre livre.
+    pc_files_max_bytes: int = Field(default=2 * 1024**3, ge=1, le=2**53 - 1)
+    pc_files_keep_free_bytes: int = Field(default=1024**3, ge=0, le=2**53 - 1)
+    # Itens por página da lista (o contrato aceita até 100) e o caminho inteiro mais longo (acima
+    # de 240 alguns programas não abrem o arquivo).
+    pc_files_page_items: int = Field(default=100, ge=1, le=100)
+    pc_files_max_path: int = Field(default=240, ge=40, le=240)
+    # A parte de um envio cortado, sem mexer por tanto tempo, é apagada.
+    pc_files_part_hours: float = Field(default=24.0, gt=0, le=720)
+    # Quanto o processo dos arquivos fica de pé sem nada chegar do celular, e quanto uma troca já
+    # aceita guarda a vez à espera do canal.
+    pc_files_idle_seconds: float = Field(default=40.0, ge=5, le=300)
+    pc_files_pick_up_seconds: float = Field(default=30.0, ge=5, le=300)
     # Um salto grande do ponteiro (acima de `pc_pointer_spread_min_px` no maior eixo) sai em 2 a 4
     # passos curtos espalhados em `pc_pointer_spread_ms`, para o cursor andar em vez de pular; 0
     # desliga. Só quando nada mais espera na fila.

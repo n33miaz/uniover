@@ -1,18 +1,24 @@
 """The PC file store on real temporary folders: nothing outside the root is ever reached."""
 
+import asyncio
 import ctypes
 import hashlib
 import os
 import sys
+import uuid
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from uniover_agent.adapters import pc_files_store
 from uniover_agent.adapters.pc_files_store import BLOCK_BYTES, Limits, PcFilesStore, system_places
+from uniover_agent.adapters.pc_files_worker import FilesSession, WorkerOffer
+from uniover_agent.core.pc.files.frames import Block, BlockReceiver, ack, block_frames, parse
 from uniover_agent.core.pc.files.paths import FileRefusedError, Places, root_refused
+from uniover_agent.core.pc.files.transfer import Job
 
 if sys.platform != "win32":
     pytest.skip("precisa do Windows", allow_module_level=True)
@@ -585,3 +591,106 @@ def test_the_cleaning_removes_only_old_parts_of_its_own(root: Path) -> None:
     assert store.clean_parts() == 1
     assert parts(root) == sorted([*kept, f"{OTHER}.part"])
     assert (root / f"{TRANSFER}.part").exists()
+
+
+def test_the_inbox_is_made_in_the_downloads_and_only_in_an_allowed_place(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    downloads = home / "Downloads"
+    monkeypatch.setattr(pc_files_store, "_known_folder", lambda _: str(downloads))
+    monkeypatch.setattr(pc_files_store, "system_places", lambda _: places(home))
+    pc_files_store.open_inbox(Limits(), ()).begin(TRANSFER, 5)
+    assert part(downloads / "uniover").exists()
+    downloads = home / "AppData" / "Downloads"
+    refused("place", lambda: pc_files_store.open_inbox(Limits(), ()))
+    assert not downloads.exists()
+
+
+def test_the_newest_items_can_come_first(root: Path) -> None:
+    for number, name in enumerate(("b.txt", "c.txt", "a.txt")):
+        (root / name).touch()
+        os.utime(root / name, (number, number))
+    names = [entry.name for entry in open_store(root).list(recent=True).entries]
+    assert names == ["a.txt", "c.txt", "b.txt"]
+
+
+def test_the_state_of_a_file_changes_with_it_and_a_taken_name_is_seen(root: Path) -> None:
+    (root / "a.txt").write_bytes(b"12345")
+    store = open_store(root)
+    state = store.state(["a.txt"])
+    assert state[0] == 5
+    os.utime(root / "a.txt", (1000, 1000))
+    assert store.state(["a.txt"]) != state
+    assert store.taken(["A.TXT"])
+    assert not store.taken(["b.txt"])
+    refused("name", lambda: store.taken(["..", "a.txt"]))
+    refused("name", lambda: store.taken([]))
+
+
+def test_a_name_taken_during_the_sending_can_be_refused_and_answered_later(root: Path) -> None:
+    store = open_store(root)
+    store.begin(TRANSFER, 3)
+    send(store, b"new")
+    (root / "a.txt").write_bytes(b"old")
+    refused("exists", lambda: store.finish(TRANSFER, 3, ["a.txt"], refuse=True))
+    assert (root / "a.txt").read_bytes() == b"old"
+    assert store.finish(TRANSFER, 3, ["a.txt"], replace=True) == "a.txt"
+    assert (root / "a.txt").read_bytes() == b"new"
+
+
+def test_a_refusal_for_space_says_how_much_is_missing(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pc_files_store, "_free_bytes", lambda _: 109)
+    with pytest.raises(FileRefusedError) as error:
+        open_store(root, Limits(keep_free=100)).begin(TRANSFER, 10)
+    assert (error.value.reason, error.value.missing) == ("no_space", 1)
+
+
+async def test_the_worker_moves_a_file_both_ways_over_this_store(root: Path) -> None:
+    store, data = open_store(root), os.urandom(2 * BLOCK_BYTES + 7)
+    replies: list[dict[str, object]] = []
+    whole = asyncio.Event()
+
+    def reply(message: dict[str, object]) -> None:
+        replies.append(message)
+        whole.set()
+
+    store.begin(TRANSFER, len(data))
+    put = Job(TRANSFER, "put", ("a.bin",), len(data), 0)
+    offer = WorkerOffer("", "t", 30, 60, 30, (), Limits(), put)
+    session = FilesSession(offer, store, reply)
+    session._channel = channel = SimpleNamespace(
+        readyState="open", bufferedAmount=0, send=lambda _: None
+    )
+    session._ready.set()
+    session._begin()
+    identifier = uuid.UUID(TRANSFER).bytes
+    for offset in range(0, len(data), BLOCK_BYTES):
+        piece = data[offset : offset + BLOCK_BYTES]
+        block = Block(offset, piece, hashlib.sha256(piece).digest())
+        for message in block_frames(identifier, block):
+            session.on_message(message)
+    await asyncio.wait_for(whole.wait(), 20)
+    assert (root / "a.bin").read_bytes() == data
+    assert parts(root) == []
+
+    received, receiver = bytearray(), BlockReceiver(len(data), 0)
+    loop = asyncio.get_running_loop()
+
+    def take(message: bytes) -> None:
+        block = receiver.feed(parse(message))
+        if block is not None:
+            received.extend(block.data)
+            session.on_message(ack(identifier, len(received)))
+
+    channel.send = lambda message: loop.call_soon(take, message)
+    whole.clear()
+    size, stamp = store.state(["a.bin"])
+    await session.open(Job(TRANSFER, "get", ("a.bin",), size, 0, stamp=stamp))
+    await asyncio.wait_for(whole.wait(), 20)
+    await session.drop(TRANSFER)
+    assert received == data
+    assert [message.get("whole") for message in replies] == [True, True, None]
+    (root / "a.bin").rename(root / "free.bin")
+    session._disk.shutdown()
