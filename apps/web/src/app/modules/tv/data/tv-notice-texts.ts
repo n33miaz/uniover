@@ -16,6 +16,7 @@ export const NOTICE_LABEL_IDS = [
   'again',
   'remote',
   'adjust',
+  'session',
 ] as const;
 export type NoticeLabelId = (typeof NOTICE_LABEL_IDS)[number];
 
@@ -46,6 +47,8 @@ export function noticeLabel(id: NoticeLabelId): string {
       return $localize`:@@tv.notice.remote:Use o Controle da TV`;
     case 'adjust':
       return $localize`:@@tv.notice.adjust:Ajuste a TV`;
+    case 'session':
+      return $localize`:@@tv.notice.session:Sessão a Confirmar`;
   }
 }
 

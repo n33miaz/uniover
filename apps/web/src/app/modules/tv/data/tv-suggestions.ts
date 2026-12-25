@@ -1,3 +1,4 @@
+import { showsIcon } from '../ui/app-icon-source';
 import type { TvShortcut } from './tv-types';
 import { shortcutLabel } from './tv-types';
 
@@ -145,16 +146,22 @@ export function plainName(text: string): string {
 
 const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 
+/** Os apps com ícone e, depois deles, os que mostram a reserva; dentro de cada grupo a ordem não muda. Só para mostrar. */
+export function iconsFirst(list: readonly TvShortcut[]): TvShortcut[] {
+  return [...list.filter(showsIcon), ...list.filter((item) => !showsIcon(item))];
+}
+
 /**
- * Os apps instalados na TV, prontos para escolher: as marcas conhecidas primeiro (na ordem de `TV_KNOWN_APPS`), o
- * resto pelo nome em ordem alfabética. Desinstalados ficam de fora: não há o que abrir nem o que fixar.
+ * Os apps instalados na TV, prontos para escolher: os que têm ícone antes dos que não têm e, em cada grupo, as marcas
+ * conhecidas primeiro (na ordem de `TV_KNOWN_APPS`) e o resto pelo nome em ordem alfabética. Desinstalados ficam de fora: não há o que abrir nem o que fixar.
  */
 export function rankInstalledApps(list: readonly TvShortcut[] | null): TvShortcut[] {
-  return (list ?? [])
+  const ranked = (list ?? [])
     .filter((item) => item.installed)
     .map((item) => ({ item, rank: knownRank(item.package), name: shortcutLabel(item) }))
     .sort((a, b) => a.rank - b.rank || collator.compare(a.name, b.name))
     .map(({ item }) => item);
+  return iconsFirst(ranked);
 }
 
 /** Largura de um azulejo da faixa de atalhos e o vão entre eles (os mesmos do CSS da faixa). */

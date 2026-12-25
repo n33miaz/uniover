@@ -51,6 +51,30 @@ describe('AppsModal', () => {
     expect(root.textContent).not.toContain('Antigo');
   });
 
+  it('ends the hidden section with the apps without an icon, and leaves the remote and the order sent alone', async () => {
+    const app = (n: number, tvLabel: string, name: string, enabled = false, icon = false) =>
+      makeShortcut(n, {
+        tvLabel,
+        package: name,
+        enabled,
+        iconDataUri: icon ? pngIcon(48, 48) : null,
+      });
+    store.shortcuts.set([
+      app(1, 'Letra', 'com.exemplo.letra', true),
+      app(2, 'Plex', 'com.plexapp.android'),
+      app(3, 'Netflix', 'com.netflix.ninja', true),
+      app(4, 'Zebra', 'com.exemplo.zebra', false, true),
+      app(5, 'Rádio', 'com.exemplo.radio'),
+      app(6, 'YouTube', 'com.google.android.youtube.tv'),
+    ]);
+    await render();
+    expect(names('apps-modal-shown')).toEqual(['Letra', 'Netflix']);
+    expect(names('apps-modal-hidden')).toEqual(['Zebra', 'YouTube', 'Plex', 'Rádio']);
+    move('s1', 'down').click();
+    await render();
+    expect(store.reorder).toHaveBeenCalledWith(['s3', 's2', 's1', 's4', 's5', 's6']);
+  });
+
   it('lays out each row as handle, arrows, number, icon, name and switch', async () => {
     const parts = (id: string) =>
       [...root.querySelector(`[data-row="${id}"]`)!.children].map((el) =>

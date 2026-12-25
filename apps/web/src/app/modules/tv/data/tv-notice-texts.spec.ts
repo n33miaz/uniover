@@ -5,10 +5,10 @@ import { unsupportedKeyMessage } from './tv-store';
 const MAX_LETTERS = 22;
 
 describe('TV notice texts', () => {
-  it('has at most 12 labels, all different', () => {
+  it('has at most 13 labels, all different', () => {
     const labels = NOTICE_LABEL_IDS.map(noticeLabel);
     expect(new Set(labels).size).toBe(labels.length);
-    expect(labels.length).toBeLessThanOrEqual(12);
+    expect(labels.length).toBeLessThanOrEqual(13);
   });
 
   it.each(NOTICE_LABEL_IDS)('keeps "%s" short, without a full stop', (id) => {

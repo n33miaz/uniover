@@ -32,6 +32,15 @@ describe('OfflineGuidePage', () => {
     ]);
   });
 
+  it('says the Android app needs neither the internet nor the PC for a TV it already connected', async () => {
+    const root = await render();
+    const line = root.querySelector('[aria-labelledby="offline-a"] .phone')!;
+    expect(line.querySelector('strong')?.textContent).toBe('App no Android:');
+    expect(line.querySelector('span')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'no mesmo Wi-Fi, a TV que ele já conectou continua funcionando, sem internet e sem o PC.',
+    );
+  });
+
   it('tells the phone to copy the home network, never to change the home password', async () => {
     const root = await render();
     const text = root.querySelector('[aria-labelledby="offline-b"]')!.textContent!;

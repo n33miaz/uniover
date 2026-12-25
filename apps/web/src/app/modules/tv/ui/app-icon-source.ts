@@ -11,39 +11,79 @@ export const FALLBACK_HUES = 6;
 /** Só PNG e WebP em `data:` (o que a API entrega); qualquer outra coisa, inclusive endereço de rede, fica de fora. */
 const PREFIXES = ['data:image/png;base64,', 'data:image/webp;base64,'] as const;
 
-/** Ícones dos apps mais comuns. Alguns firmwares Samsung não devolvem o EDEN de ícones e o Roku só os dá pela rede da TV. */
-const KNOWN_ICON_PATHS: Readonly<Record<string, string>> = {
-  'samsung.app.id111299001912': '/tv/app-icons/youtube.png',
-  'samsung.app.id3201907018807': '/tv/app-icons/netflix.png',
-  'samsung.app.id3201910019365': '/tv/app-icons/prime-video.png',
-  'samsung.app.id3201901017640': '/tv/app-icons/disney-plus.png',
-  'samsung.app.id3201908019022': '/tv/app-icons/globoplay.png',
-  'samsung.app.id3202301029760': '/tv/app-icons/max.png',
-  'samsung.app.id3201601007230': '/tv/app-icons/max.png',
-  'samsung.app.id3201606009684': '/tv/app-icons/spotify.png',
-  'samsung.app.id3201807016597': '/tv/app-icons/apple-tv.png',
-  'samsung.app.id3201808016802': '/tv/app-icons/pluto-tv.png',
-  'samsung.app.id3201710014981': '/tv/app-icons/paramount-plus.png',
-  'samsung.app.id3202203026841': '/tv/app-icons/twitch.png',
-  'samsung.app.id3201608010191': '/tv/app-icons/deezer.png',
-  'samsung.app.id3201908019041': '/tv/app-icons/apple-music.svg',
-  'samsung.app.id3201611010983': '/tv/app-icons/youtube-kids.svg',
-  'samsung.app.id3202010022079': '/tv/app-icons/internet.svg',
-  'com.samsung.tv.tvPlusDeeplinker': '/tv/app-icons/samsung-tv-plus.svg',
-  // Roku: o canal tem o mesmo número em toda TV Roku (alias `roku.app.id<número>`).
-  'roku.app.id837': '/tv/app-icons/youtube.png',
-  'roku.app.id12': '/tv/app-icons/netflix.png',
-  'roku.app.id13': '/tv/app-icons/prime-video.png',
-  'roku.app.id291097': '/tv/app-icons/disney-plus.png',
-  'roku.app.id61322': '/tv/app-icons/max.png',
-  'roku.app.id22297': '/tv/app-icons/spotify.png',
-  'roku.app.id551012': '/tv/app-icons/apple-tv.png',
-  'roku.app.id74519': '/tv/app-icons/pluto-tv.png',
-  'roku.app.id31440': '/tv/app-icons/paramount-plus.png',
-  'roku.app.id50539': '/tv/app-icons/twitch.png',
+/**
+ * O desenho dos apps mais comuns e todos os ids de cada um: o pacote da Android TV, o id da Samsung e o canal da Roku (o
+ * mesmo número em toda TV Roku). Vale quando a TV não manda o ícone: alguns firmwares Samsung não devolvem o EDEN de ícones,
+ * o Roku só os dá pela rede da TV e o celular que controla a Android TV sem computador não os recebe.
+ */
+const KNOWN_ICONS: Readonly<Record<string, readonly string[]>> = {
+  '/tv/app-icons/youtube.png': [
+    'com.google.android.youtube.tv',
+    'samsung.app.id111299001912',
+    'roku.app.id837',
+  ],
+  '/tv/app-icons/netflix.png': [
+    'com.netflix.ninja',
+    'samsung.app.id3201907018807',
+    'roku.app.id12',
+  ],
+  '/tv/app-icons/prime-video.png': [
+    'com.amazon.amazonvideo.livingroom',
+    'samsung.app.id3201910019365',
+    'roku.app.id13',
+  ],
+  '/tv/app-icons/disney-plus.png': [
+    'com.disney.disneyplus',
+    'samsung.app.id3201901017640',
+    'roku.app.id291097',
+  ],
+  '/tv/app-icons/globoplay.png': ['com.globo.globotv', 'samsung.app.id3201908019022'],
+  '/tv/app-icons/max.png': [
+    'com.wbd.stream',
+    'samsung.app.id3202301029760',
+    'samsung.app.id3201601007230',
+    'roku.app.id61322',
+  ],
+  '/tv/app-icons/spotify.png': [
+    'com.spotify.tv.android',
+    'samsung.app.id3201606009684',
+    'roku.app.id22297',
+  ],
+  '/tv/app-icons/apple-tv.png': [
+    'com.apple.atve.androidtv.appletv',
+    'samsung.app.id3201807016597',
+    'roku.app.id551012',
+  ],
+  '/tv/app-icons/pluto-tv.png': [
+    'tv.pluto.android',
+    'samsung.app.id3201808016802',
+    'roku.app.id74519',
+  ],
+  '/tv/app-icons/paramount-plus.png': [
+    'com.cbs.ott',
+    'samsung.app.id3201710014981',
+    'roku.app.id31440',
+  ],
+  '/tv/app-icons/twitch.png': [
+    'tv.twitch.android.app',
+    'samsung.app.id3202203026841',
+    'roku.app.id50539',
+  ],
+  '/tv/app-icons/deezer.png': ['deezer.android.tv', 'samsung.app.id3201608010191'],
+  '/tv/app-icons/youtube-kids.svg': [
+    'com.google.android.youtube.tvkids',
+    'samsung.app.id3201611010983',
+  ],
+  '/tv/app-icons/apple-music.svg': ['samsung.app.id3201908019041'],
+  '/tv/app-icons/internet.svg': ['samsung.app.id3202010022079'],
+  '/tv/app-icons/samsung-tv-plus.svg': ['com.samsung.tv.tvPlusDeeplinker'],
   // O lançador do próprio UniOver na TV: o ícone dele é só vetor (adaptativo, sem PNG de reserva), e a marca é nossa.
-  'br.uniover.launcher': '/icons/icon-192.png',
+  '/icons/icon-192.png': ['br.uniover.launcher'],
 };
+
+const ICON_BY_PACKAGE: ReadonlyMap<string, string> = new Map(
+  Object.entries(KNOWN_ICONS).flatMap(([icon, ids]) => ids.map((id) => [id, icon] as const)),
+);
 
 /** O ícone como texto pronto para o `<img>`, ou `null` quando não há (ou não é um PNG/WebP em `data:`). */
 export function iconSource(value: unknown): string | null {
@@ -55,7 +95,7 @@ export function iconSource(value: unknown): string | null {
 
 /** Imagem local de um app conhecido (Tizen, Roku ou Android TV) quando a própria TV não mandou o ícone. */
 export function knownIconSource(packageName: string): string | null {
-  return KNOWN_ICON_PATHS[packageName] ?? null;
+  return ICON_BY_PACKAGE.get(packageName) ?? null;
 }
 
 /**
@@ -75,6 +115,15 @@ export function systemAppGlyph(packageName: string): TvIconName | null {
   const known = SYSTEM_APP_GLYPHS[packageName];
   if (known) return known;
   return SETTINGS_SUFFIXES.some((suffix) => packageName.endsWith(suffix)) ? 'settings' : null;
+}
+
+/** O azulejo deste app mostra um ícone (o da TV, o desenho do app conhecido ou o do sistema), e não a reserva. */
+export function showsIcon(app: Pick<AppIconSubject, 'package' | 'iconDataUri'>): boolean {
+  return (
+    systemAppGlyph(app.package) !== null ||
+    iconSource(app.iconDataUri) !== null ||
+    knownIconSource(app.package) !== null
+  );
 }
 
 /** Índice estável (0 a 5) da cor de reserva de um pacote: o mesmo app tem sempre a mesma cor. */

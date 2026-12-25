@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SLOW_COMMAND_CONFIG, SlowCommandWatch } from '../../core/connectivity/slow-command';
+import { SessionNotice } from '../../core/session/session-notice';
 import { SessionState } from '../../core/session/session-state';
 import { TvAdbPermission } from '../../modules/tv/data/tv-adb-permission';
 import { TvAddApi } from './data/tv-add-api';
@@ -120,6 +121,18 @@ describe('TV screen: one notice at a time', () => {
       groups: ['status', 'other'],
       raise: () => status('tv-waking'),
     },
+    {
+      name: 'the session notice',
+      label: 'Sessão a Confirmar',
+      groups: [],
+      raise: () => {
+        // A session that was valid in this page: no quiet time of the opening.
+        const session = TestBed.inject(SessionState);
+        session.setToken('t', 0);
+        TestBed.tick();
+        session.setPending();
+      },
+    },
   ];
 
   const PAIRS = SOURCES.flatMap((first, at) =>
@@ -229,6 +242,23 @@ describe('TV screen: one notice at a time', () => {
     expect(line().querySelector('[role]')?.getAttribute('role')).toBe('status');
   });
 
+  it('tells the whole session sentence, and the strip of the app stays out while the page lives', async () => {
+    const strip = TestBed.createComponent(SessionNotice);
+    const stripLine = () => (strip.nativeElement as HTMLElement).querySelector('.notice');
+    SOURCES.find((source) => source.name === 'the session notice')!.raise();
+    await settle();
+    strip.detectChanges();
+    expect(shown()).toBe('Sessão a Confirmar');
+    expect(heard()).toBe(
+      'Sessão a Confirmar Sessão a confirmar. Assim que houver conexão o app confirma sozinho; nada foi apagado.',
+    );
+    expect(line().dataset['level']).toBe('info');
+    expect(stripLine()).toBeNull();
+    fixture.destroy();
+    strip.detectChanges();
+    expect(stripLine()?.textContent).toContain('Sessão a confirmar');
+  });
+
   it('shows the notice of an open panel in the same container, before the ones behind it', async () => {
     const before = line();
     status('unresponsive');
@@ -260,14 +290,16 @@ describe('TV screen: one notice at a time', () => {
       expect(lineButton()?.textContent?.trim()).toBe(text);
     });
 
-    it.each(['the accept-on-the-TV notice', 'the offline notice', 'the TV starting notice'])(
-      'is absent on %s',
-      async (name) => {
-        SOURCES.find((source) => source.name === name)!.raise();
-        await settle();
-        expect(lineButton()).toBeNull();
-      },
-    );
+    it.each([
+      'the accept-on-the-TV notice',
+      'the offline notice',
+      'the TV starting notice',
+      'the session notice',
+    ])('is absent on %s', async (name) => {
+      SOURCES.find((source) => source.name === name)!.raise();
+      await settle();
+      expect(lineButton()).toBeNull();
+    });
 
     it('names the other TV for screen readers and switches to it', async () => {
       SOURCES.find((source) => source.name === 'the other TV offer')!.raise();

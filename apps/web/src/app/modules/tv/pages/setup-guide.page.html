@@ -8,36 +8,70 @@
     <section class="step ui-card ui-rise" aria-labelledby="guide-step-title">
       @switch (now) {
         @case (0) {
-          <h2 #stepHeading id="guide-step-title" tabindex="-1" i18n="@@tv.setup.computer.title">
-            Prepare o computador
-          </h2>
-          <p i18n="@@tv.setup.computer.body">
-            O UniOver precisa do aplicativo do computador Windows ligado na mesma rede da TV. Deixe
-            o computador e a TV ligados durante a configuração.
-          </p>
-          <a
-            class="ui-btn secondary"
-            routerLink="/ajustes/dispositivos"
-            i18n="@@tv.setup.computer.link"
-            >Ver computadores</a
-          >
-          <details class="alternative">
-            <summary i18n="@@tv.setup.no-computer.title">
-              Não tenho computador para deixar ligado
-            </summary>
-            <p i18n="@@tv.setup.no-computer.body">
-              O controle pelo UniOver ainda precisa de um computador na casa da TV. Estar no mesmo
-              Wi-Fi pelo celular, sozinho, não conecta este controle à TV. Por enquanto, use o
-              controle da própria TV.
+          @if (phoneConnects) {
+            <h2 #stepHeading id="guide-step-title" tabindex="-1" i18n="@@tv.setup.phone.title">
+              Conecte pelo celular
+            </h2>
+            <p i18n="@@tv.setup.phone.body">
+              Deixe a TV ligada e o celular no mesmo Wi-Fi da TV. Toque em Conectar nova TV, depois
+              em Começar, e escolha Este celular. Não precisa de computador.
             </p>
-          </details>
+            <button
+              #addButton
+              type="button"
+              class="ui-btn primary"
+              [attr.aria-haspopup]="'dialog'"
+              (click)="openAdd(addButton)"
+              i18n="@@tv.add.title"
+            >
+              Conectar nova TV
+            </button>
+            <details class="alternative">
+              <summary i18n="@@tv.setup.phone.computer-title">Prefiro usar um computador</summary>
+              <p i18n="@@tv.setup.phone.computer-body">
+                Com um computador Windows ligado na mesma rede da TV, o controle também funciona
+                longe de casa. Para configurar, toque em Próximo.
+              </p>
+              <a
+                class="ui-btn secondary"
+                routerLink="/ajustes/dispositivos"
+                i18n="@@tv.setup.computer.link"
+                >Ver computadores</a
+              >
+            </details>
+          } @else {
+            <h2 #stepHeading id="guide-step-title" tabindex="-1" i18n="@@tv.setup.computer.title">
+              Prepare o computador
+            </h2>
+            <p i18n="@@tv.setup.computer.body">
+              No navegador e no iPhone, o UniOver precisa de um computador Windows na mesma rede da
+              TV. Deixe o computador e a TV ligados durante a configuração.
+            </p>
+            <a
+              class="ui-btn secondary"
+              routerLink="/ajustes/dispositivos"
+              i18n="@@tv.setup.computer.link"
+              >Ver computadores</a
+            >
+            <details class="alternative">
+              <summary i18n="@@tv.setup.no-computer.title">
+                Não tenho computador para deixar ligado
+              </summary>
+              <p i18n="@@tv.setup.no-computer.body">
+                Use o app no Android: ele conecta e controla a TV pelo mesmo Wi-Fi, sem computador.
+              </p>
+              <a class="ui-btn secondary" routerLink="/instalar" i18n="@@tv.setup.no-computer.link"
+                >Instalar o App</a
+              >
+            </details>
+          }
         }
         @case (1) {
           <h2 #stepHeading id="guide-step-title" tabindex="-1" i18n="@@tv.setup.pair.title">
             Conecte o computador
           </h2>
           <p i18n="@@tv.setup.pair.body">
-            No computador Windows, abra a página Conectar e baixe o conector. Na janela que abrir,
+            No computador Windows, abra a página Conectar e baixe o uniover. Na janela que abrir,
             aprove este computador ou escaneie o QR com o celular de quem administra. Depois, toque
             em Permitir na TV.
           </p>
@@ -110,7 +144,15 @@
       Voltar
     </button>
     @if (step() < 3) {
-      <button type="button" class="ui-btn primary" (click)="next()" i18n="@@tv.setup.next">
+      <!-- Uma ação principal por etapa: na primeira do app ela é "Conectar nova TV". -->
+      <button
+        type="button"
+        class="ui-btn"
+        [class.primary]="!phoneConnects || step() > 0"
+        [class.secondary]="phoneConnects && step() === 0"
+        (click)="next()"
+        i18n="@@tv.setup.next"
+      >
         Próximo
       </button>
     } @else {
@@ -118,3 +160,9 @@
     }
   </nav>
 </div>
+
+@if (addOpen()) {
+  <app-tv-panel #addPanel [heading]="addTitle" [opener]="addOpener()" (closed)="addClosed()">
+    <app-tv-add-flow (finished)="addFinished(addPanel)" />
+  </app-tv-panel>
+}

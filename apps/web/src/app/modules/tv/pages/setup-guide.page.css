@@ -75,6 +75,10 @@ details p {
   padding-bottom: var(--space-3);
 }
 
+details .ui-btn {
+  margin-bottom: var(--space-3);
+}
+
 .steps {
   display: flex;
   justify-content: space-between;
