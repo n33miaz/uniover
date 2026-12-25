@@ -19,17 +19,23 @@ convite oferece e que a tela de Pessoas devolve inteiro a cada edição.
 2. **O alcance.** Quem administra faz com as outras contas de convidado o que o dono faz: convite, permissões, pausa,
    remoção, limites, uso e trilha, e confirma com a própria passkey o que já pedia confirmação. Não alcança o dono, outro
    administrador nem a si mesmo, e só dá permissão que tem. Um convite feito por ele morre se ele perder o poder ou a
-   permissão antes do aceite. As sessões de cada pessoa, os ajustes do sistema e os aparelhos seguem só com o dono.
+   permissão antes do aceite; perder o poder ou a conta também o retira da lista, e a pausa não. O aceite confere quem
+   convidou antes de reivindicar o convite: a conta vem sempre antes dos convites dela, na mesma ordem de quem tira o
+   poder. As sessões de cada pessoa, os ajustes do sistema e os aparelhos seguem só com o dono.
 3. **A trilha dele é a de uma pessoa por vez,** só das que administra, sem o endereço de rede nem o navegador.
 4. **Limites por pessoa e por módulo** (TV e PC), por dia da semana: minutos no dia e horários, no fuso da conta. Nenhum
    por padrão. O limite é conferido em `IAccessGrants.HasAsync`, onde toda rota, fluxo aberto e canal direto já pergunta
-   pela permissão: nenhum módulo ganha regra. A recusa é um 403 `usage-time`, com o módulo e a hora em que reabre.
+   pela permissão: nenhum módulo ganha regra. A recusa é um 403 `usage-time`, com o módulo e a hora em que reabre. Quem
+   pergunta por conta própria (a chave dos Atalhos) separa os motivos assim: `GetAsync` ainda dá a permissão e `HasAsync` a
+   recusa, então foi o tempo. A resposta leva o mesmo tipo, sem a hora, e a trilha guarda `usage_time`.
 5. **O fim.** Quando o tempo acaba, `IUserAccessListener` recebe o mesmo aviso de uma permissão de módulo retirada, e o
    que está aberto termina. `GET /me/usage` diz quando fecha e avisa alguns minutos antes. Mais minutos valem só hoje e só
    somam aos minutos: não abrem um horário fechado.
 6. **O tempo sai do que o módulo registra,** pela porta `IUsageTimeSource`, nunca da tela aberta. Cada ação vale até 5
    minutos (opção), o que se sobrepõe conta uma vez, e uma soma de canal direto vale no máximo uma janela por ação e
-   nunca mais do que o canal durou.
+   nunca mais do que o canal durou. Só conta o que chegou à TV. O fechamento de um canal fica com a abertura mais antiga que
+   pode ser dele: da mesma TV e do mesmo PC, e não mais velha que o token de acesso (`IAccessLifetime`), porque um canal
+   nunca vive mais que ele e uma renovação é outro canal, com abertura própria.
 7. **Falha a favor da pessoa.** Sem conseguir contar, ela entra e o servidor registra. Sem conseguir ler a permissão,
    segue negado, como antes.
 8. **A pessoa sempre sabe.** `GET /me/usage` mostra o que é medido, os limites, quanto resta e quem administra a conta,
@@ -48,6 +54,8 @@ ação não conta, e o que rodou sozinho fica de fora.
 - O laço que encerra por tempo dorme na memória e só consulta o banco quando alguém com limite está usando o módulo.
 - O tempo da TV é o de controlar a TV, não o de assistir. Um canal direto aberto só conta quando fecha.
 - O que o celular faz sozinho com a TV (ADR 0047) não passa pelo servidor e fica fora da conta e do limite.
+- Um canal que não levou nada não avisa que fechou. Se outro abrir dentro da vida de um token, o tempo dele pode começar na
+  abertura do que ficou calado: a diferença nunca passa dessa vida. O aviso de fechamento não diz quando o canal abriu.
 - Um desligamento agendado confere a permissão na hora de enviar: fora do tempo da pessoa que o pediu, ele é cancelado.
 - Outra instância percebe uma mudança em até 30 segundos, como nas permissões.
 - O fuso padrão tem uma diferença fixa de reserva, para um servidor sem a base de fusos.
