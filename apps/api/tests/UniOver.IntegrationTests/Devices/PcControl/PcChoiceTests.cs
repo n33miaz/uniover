@@ -21,6 +21,8 @@ public sealed class PcChoiceTests(PostgresFixture postgres)
     private const string Control = "pc.control.v1";
     private const string Rtc = "pc.rtc.v1";
     private const string Reconcile = "pc.rtc.reconcile.v1";
+    private const string HomeIp = "198.51.100.7";
+    private const string WorkIp = "203.0.113.9";
     private const string FakeSdp =
         "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 AA:BB\r\n";
 
@@ -33,9 +35,12 @@ public sealed class PcChoiceTests(PostgresFixture postgres)
 
     private static async Task<T> Within<T>(Task<T> task) => await task.WaitAsync(FakeAgent.Patience, Ct);
 
-    private static async Task<FakeAgent> ConnectAsync(TransportApp app, PairedAgent pc, params string[] capabilities)
+    private static Task<FakeAgent> ConnectAsync(TransportApp app, PairedAgent pc, params string[] capabilities) =>
+        ConnectFromAsync(app, pc, null, capabilities);
+
+    private static async Task<FakeAgent> ConnectFromAsync(TransportApp app, PairedAgent pc, string? ip, params string[] capabilities)
     {
-        var agent = await FakeAgent.ConnectAsync(app.Server, pc.Slug, pc.Token);
+        var agent = await FakeAgent.ConnectAsync(app.Server, pc.Slug, pc.Token, forwardedFor: ip);
         await agent.SendHelloAsync("0.1.0+3f2a9c1d4e5b", capabilities);
         await TransportApp.WaitUntilAsync(() => app.Presence.Get(pc.Slug)?.AgentVersion is not null, $"hello de {pc.Slug}");
         return agent;
@@ -43,6 +48,9 @@ public sealed class PcChoiceTests(PostgresFixture postgres)
 
     private static Task<HttpResponseMessage> PostAsync(TransportApp app, string path, object? body, string query = "", string? token = null) =>
         app.App.SendAsync(HttpMethod.Post, $"/api/v1/pc/{path}{query}", body, token ?? app.Login.AccessToken);
+
+    private static Task<HttpResponseMessage> SendFromAsync(TransportApp app, HttpMethod method, string path, object? body, string ip) =>
+        app.App.SendAsync(method, $"/api/v1/pc/{path}", body, app.Login.AccessToken, forwardedFor: ip);
 
     private static string Naming(PairedAgent pc) => $"?pcId={pc.Id}";
 
@@ -387,6 +395,75 @@ public sealed class PcChoiceTests(PostgresFixture postgres)
         var told = (await Within(second.ReceiveAsync()))!.Value;
         told.GetProperty("type").GetString().Should().Be("pc.rtc.close.v1");
         told.GetProperty("body").GetProperty("sessionId").GetGuid().Should().Be(control);
+        await ExpectNothingArrivedAsync(app, first, app.Agent);
+    }
+
+    /// <summary>Sem nome, o estado, a lista do cabeçalho e os comandos usam o PC da rede de quem pede; a ordem da lista não muda.</summary>
+    [Fact]
+    public async Task WithoutAName_ThePcOnTheNetworkOfThePhoneAnswers_InTheStatusAndInTheCommands()
+    {
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { ForwardedHeaders = true });
+        var newer = await app.PairAnotherAsync("Segundo PC");
+        await using var first = await ConnectFromAsync(app, app.Agent, WorkIp, Everything);
+        await using var second = await ConnectFromAsync(app, newer, HomeIp, Everything);
+        await second.SendTextAsync(second.Envelope("pc.apps.v1", new JsonObject
+        {
+            ["apps"] = new JsonArray(new JsonObject { ["id"] = "navegador", ["label"] = "Navegador" }),
+            ["at"] = "2026-11-01T14:00:00Z",
+        }));
+        await TransportApp.WaitUntilAsync(
+            async () => (await StatusAsync(app, Naming(newer))).GetProperty("apps").GetArrayLength() == 1, "favoritos do segundo PC");
+
+        foreach (var (query, ip, agent, pc) in new[]
+        {
+            (string.Empty, HomeIp, second, newer), (string.Empty, WorkIp, first, app.Agent),
+            (string.Empty, "192.0.2.55", first, app.Agent), (Naming(app.Agent), HomeIp, first, app.Agent),
+        })
+        {
+            using var response = await SendFromAsync(app, HttpMethod.Get, $"status{query}", null, ip);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            text.Should().NotContain(HomeIp).And.NotContain(WorkIp);
+            var status = await DevicesApp.JsonAsync(response);
+            status.GetProperty("agentId").GetGuid().Should().Be(pc.Id);
+            status.GetProperty("pcs").EnumerateArray()
+                .Select(item => (item.GetProperty("agentId").GetGuid(), item.GetProperty("current").GetBoolean()))
+                .Should().Equal((app.Agent.Id, pc.Id == app.Agent.Id), (newer.Id, pc.Id == newer.Id));
+
+            var press = SendFromAsync(app, HttpMethod.Post, $"key{query}", new { key = "ENTER" }, ip);
+            (await AnswerAsync(agent)).GetProperty("target").GetString().Should().Be($"agent:{pc.Slug}");
+            using var pressed = await Within(press);
+            pressed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        var launch = SendFromAsync(app, HttpMethod.Post, "apps/navegador/launch", null, HomeIp);
+        (await AnswerAsync(second)).GetProperty("type").GetString().Should().Be("pc.app.launch.v1");
+        using var launched = await Within(launch);
+        launched.StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    /// <summary>O celular sai do Wi-Fi com o canal aberto: a tela abre, segue por mais um período e os comandos vão ao PC do canal.</summary>
+    [Fact]
+    public async Task AnOpenChannelStaysOnItsPc_WhenThePhoneMovesToTheNetworkOfTheOtherOne()
+    {
+        await using var app = await TransportApp.StartAsync(postgres, new DevicesAppOptions { PcScreen = true, ForwardedHeaders = true });
+        var newer = await app.PairAnotherAsync("Segundo PC");
+        await using var first = await ConnectFromAsync(app, app.Agent, WorkIp, Everything);
+        await using var second = await ConnectFromAsync(app, newer, HomeIp, Everything);
+
+        async Task<JsonElement> PostToSecondAsync(string path, object body, string ip)
+        {
+            var posting = SendFromAsync(app, HttpMethod.Post, path, body, ip);
+            await AnswerAsync(second);
+            using var response = await Within(posting);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, path);
+            return await DevicesApp.JsonAsync(response);
+        }
+
+        var control = (await PostToSecondAsync("rtc/offer", new { sdp = FakeSdp }, HomeIp)).GetProperty("sessionId").GetGuid();
+        var screen = (await PostToSecondAsync(
+            "rtc/offer", new { sdp = FakeSdp, scopes = ScreenScopes, parentSessionId = control }, WorkIp)).GetProperty("sessionId").GetGuid();
+        await PostToSecondAsync($"rtc/{screen}/extend", new { parentSessionId = control }, WorkIp);
+
         await ExpectNothingArrivedAsync(app, first, app.Agent);
     }
 }
