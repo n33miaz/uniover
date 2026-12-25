@@ -54,6 +54,62 @@ test('the table has a line for each step and a column for each build', () => {
   assert.deepEqual(Object.keys(KINDS), ['first', 'cold', 'warm', 'return']);
 });
 
+test('the answer of a launch with no total time is shown in the error', () => {
+  for (const output of ['', 'Status: timeout\nWaitTime: 10000\n', 'Status: ok\nTotalTime: \n']) {
+    assert.throws(() => readLaunch(output), { message: `the activity did not open:\n${output}` });
+  }
+  assert.deepEqual(readLaunch('TotalTime: 640\n'), { displayed: 640, state: undefined });
+});
+
+test('a log with only the start of another app has no start', () => {
+  assert.throws(() => readLog(''), /no start/);
+  assert.throws(() => readLog('1766666700.000 I ActivityTaskManager: START u0 {cmp=com.other/.MainActivity}'), /no start/);
+});
+
+test('a line the log lost leaves its step out', () => {
+  // Only the lines of the earlier start: the process and the onCreate of the last one are not there.
+  const log = readLog(`
+--------- beginning of system
+1766666600.010 I am_proc_start: [0,900,10200,br.uniover.app]
+1766666600.090 I wm_on_create_called: [1,br.uniover.app.MainActivity]
+a line cut in the mid
+1766666700.000 I ActivityTaskManager: START u0 {cmp=br.uniover.app/.MainActivity}
+1766666700.040 I am_proc_start: [0,950,10300,com.other]
+`);
+  const steps = stepsOf({ launch, log, page: { origin: log.start + 400 } });
+  assert.equal(steps.process, undefined);
+  assert.equal(steps.created, undefined);
+  assert.equal(steps.asked, 400);
+});
+
+test('what the page did not see is left out, not counted as zero', () => {
+  const log = readLog(LOG);
+  const steps = stepsOf({ launch, log, page: { origin: log.start + 400.4, firstPaint: 0, content: NaN } });
+  assert.equal(steps.asked, 400);
+  for (const step of ['firstByte', 'firstPaint', 'content', 'answered']) assert.equal(steps[step], undefined, step);
+});
+
+test('the median takes numbers only and leaves the samples in order', () => {
+  const samples = [30, NaN, 10, Infinity, null, '5', 20];
+  assert.equal(median(samples), 20);
+  assert.deepEqual(samples, [30, NaN, 10, Infinity, null, '5', 20]);
+  assert.equal(median([]), undefined);
+});
+
+test('the table sums up only the samples it has', () => {
+  const text = table(
+    {
+      before: { warm: [{ asked: 101 }, {}, { asked: 104 }] },
+      after: { warm: [{ asked: undefined }] },
+      broken: {},
+    },
+    'warm',
+  );
+  assert.match(text, /, 3 runs/);
+  assert.match(text, /\| WebView ready, page asked \| 103 \(101 to 104\) \| - \| - \|/);
+  assert.match(text, /\| A tap is answered \| - \| - \| - \|/);
+});
+
 test('the workflow starts by hand only and reads no secret', () => {
   const workflow = read('../../.github/workflows/app-speed.yml');
   const events = workflow.slice(workflow.indexOf('\non:\n') + 5, workflow.indexOf('\npermissions:'));
