@@ -994,8 +994,9 @@ describe('TvPage', () => {
       const get = empty()?.querySelector('a');
       expect(get?.textContent?.trim()).toBe('Baixar o app');
       expect(get?.getAttribute('href')).toBe('/instalar');
-      expect(empty()?.textContent).toContain('mesma rede da casa');
-      expect(empty()?.textContent).toContain('2,4 GHz e 5 GHz do mesmo roteador são a mesma rede');
+      expect(empty()?.querySelector('p')?.textContent?.trim()).toBe(
+        'Esta TV funciona só pelo app Android, num celular na mesma rede que ela.',
+      );
     });
 
     it('pairs this phone from one button, and the sheet stays to the end', async () => {

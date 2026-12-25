@@ -174,10 +174,7 @@
         </button>
       } @else {
         <h2 id="tv-app-title" i18n="@@tv.app-only.title">Só pelo app Android</h2>
-        <p i18n="@@tv.app-only.text">
-          Esta TV funciona só pelo app Android, com o celular na mesma rede da casa. 2,4 GHz e 5 GHz
-          do mesmo roteador são a mesma rede.
-        </p>
+        <p>{{ appOnly }}</p>
         @if (store.status() === 'app-only') {
           <app-tv-get-app />
         }

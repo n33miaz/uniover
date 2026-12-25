@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, Injectable, Injector, inject } from '@angular/core';
+import { DestroyRef, Injectable, Injector, inject, linkedSignal } from '@angular/core';
 import { SessionState } from '../../../../core/session/session-state';
 import { LivrePhoneStore } from '../../livre/data/livre-phone';
 import { type AddFromPhone, TvAddApi } from '../tv-add-api';
@@ -38,10 +38,18 @@ export class PhoneTvAccount {
 
   private running: Promise<void> | null = null;
   private again = false;
+  /** Some request of this round had no answer that settles it. */
+  private late = false;
   /** By native id, how many screens still have something to ask about the TV. */
   private readonly held = new Map<string, number>();
   /** The refusals of this opening of the page, by account and TV: the next opening may try once more. */
   private readonly refused = new Set<string>();
+  /** How many times in a row a TV of this phone could not enter the account in use, for no reason of its own. */
+  private readonly _missed = linkedSignal<string | null, number>({
+    source: () => this.session.accountId(),
+    computation: () => 0,
+  });
+  readonly missed = this._missed.asReadonly();
   /** The person opened the list of TVs: the TVs with a closed question that may be asked again, until it closes. */
   private reopened: Set<string> | null = null;
 
@@ -69,11 +77,21 @@ export class PhoneTvAccount {
       this.again = false;
       const account = this.session.accountId();
       if (!account || this.waiting(account).length === 0) return;
+      this.late = false;
       await this.alone(account, async () => {
         this.follow();
         for (const tv of this.waiting(account)) await this.registerOne(account, tv, showing);
       }).catch(() => undefined);
+      if (!this.current(account)) continue;
+      if (this.late) this.miss();
+      else this._missed.set(0);
     } while (this.again);
+  }
+
+  /** The account could not be reached now. It only counts while a TV of this phone waits to enter it. */
+  miss(): void {
+    const account = this.session.accountId();
+    if (account && this.waiting(account).length > 0) this._missed.update((times) => times + 1);
   }
 
   /** The person is still connecting this TV and may say which one it is. Call the answer when that ends. */
@@ -156,6 +174,7 @@ export class PhoneTvAccount {
     if (this.current(account)) this.follow();
     if (!this.isHere(account, nativeId)) return null;
     if (result.outcome === 'added') this.settle(nativeId, result.tv, true);
+    if (result.outcome === 'later') this.late = true;
     if (result.outcome === 'refused') this.refused.add(`${account}.${nativeId}`);
     if (result.outcome !== 'known') return null;
     const known = this.selection.tvs()?.find((item) => item.id === result.tvId);

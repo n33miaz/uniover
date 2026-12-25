@@ -202,7 +202,9 @@ test('in a browser the TV says where it works and nothing is sent to it', async 
   await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
   await page.goto('/tv');
   await expect(page.getByRole('heading', { name: 'Só pelo app Android' })).toBeVisible();
-  await expect(page.locator('.empty')).toContainText('na mesma rede da casa');
+  await expect(page.locator('.empty p')).toHaveText(
+    'Esta TV funciona só pelo app Android, num celular na mesma rede que ela.',
+  );
   await expect(page.locator('.empty').getByRole('link', { name: 'Baixar o app' })).toHaveAttribute(
     'href',
     '/instalar',
@@ -210,6 +212,39 @@ test('in a browser the TV says where it works and nothing is sent to it', async 
   await expect(okButton(page)).toHaveCount(0);
   await expectNoHorizontalScroll(page);
   expect(tv.requests.filter((request) => request.method !== 'GET')).toEqual([]);
+});
+
+test('the owner of a TV without a computer has the way to share it', async ({ context, page }) => {
+  listed.push(SALA);
+  await context.route(`**/api/v1/tv/tvs/${SALA.id}/members`, (route) =>
+    route.fulfill({ json: { userIds: [], members: [] } }),
+  );
+  await context.route(`**/api/v1/tv/tvs/${SALA.id}/share-links`, (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+  await choose(context, { id: SALA.id, isDefault: false, appOnly: true });
+  await page.goto('/tv');
+  await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+  await page.getByRole('button', { name: 'Compartilhar TV' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Compartilhar TV' });
+  await expect(sheet.getByRole('button', { name: 'Criar Link' })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+});
+
+test('who accepts a TV without a computer pairs this phone with it in one tap', async ({
+  context,
+  page,
+}) => {
+  await installApp(context, {});
+  await context.route('**/api/v1/tv/share-links/accept', (route) => {
+    listed.push({ ...SALA, isOwner: false });
+    return route.fulfill({ json: { tvId: SALA.id, name: SALA.name } });
+  });
+  await page.goto('/tv/convite#segredo-de-teste-sem-computador-00000');
+  await page.getByRole('button', { name: 'Aceitar a TV' }).click();
+  await page.getByRole('button', { name: 'Parear este celular' }).click();
+  await expect(page.getByRole('dialog', { name: 'Parear este celular' })).toBeVisible();
+  expect(registered).toHaveLength(0);
 });
 
 test('the guide of an account with no TV connects one without a computer', async ({

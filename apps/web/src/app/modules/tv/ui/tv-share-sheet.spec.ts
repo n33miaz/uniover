@@ -7,6 +7,7 @@ import { SessionState } from '../../../core/session/session-state';
 import { TvSelection } from '../data/tv-selection';
 import { TvShareApi } from '../data/tv-share-api';
 import { TvStore } from '../data/tv-store';
+import type { TvSummary } from '../data/tv-types';
 import { createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvMenu } from './tv-menu';
 
@@ -41,7 +42,7 @@ describe('sharing a TV from its menu', () => {
     await settle();
   };
 
-  const mount = (agentSlug: string | null, role: 'guest' | 'owner' = 'guest') => {
+  const mount = (tv: Partial<TvSummary>, role: 'guest' | 'owner' = 'guest') => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
@@ -61,13 +62,13 @@ describe('sharing a TV from its menu', () => {
       role,
       permissions: ['module:tv', 'tv:control'],
     });
-    TestBed.inject(TvSelection).setTvs([makeTv('t1', { agentSlug })]);
+    TestBed.inject(TvSelection).setTvs([makeTv('t1', tv)]);
     fixture = TestBed.createComponent(TvMenu);
     fixture.detectChanges();
   };
 
   const open = async (role: 'guest' | 'owner' = 'guest') => {
-    mount('meu-pc', role);
+    mount({ agentSlug: 'meu-pc' }, role);
     await press('Compartilhar TV');
   };
 
@@ -92,10 +93,24 @@ describe('sharing a TV from its menu', () => {
   it.each(['guest', 'owner'] as const)(
     'has no entry for a TV the account (%s) does not own',
     (role) => {
-      mount(null, role);
+      mount({ agentSlug: null }, role);
       expect(button('Compartilhar TV')).toBeUndefined();
     },
   );
+
+  it.each(['guest', 'owner'] as const)(
+    'shares a TV without a computer that the server says is of the account (%s)',
+    async (role) => {
+      mount({ agentSlug: null, appOnly: true, isOwner: true }, role);
+      await press('Compartilhar TV');
+      expect(api.members).toHaveBeenCalledWith('t1');
+    },
+  );
+
+  it('has no entry for a TV without a computer that the account only received', () => {
+    mount({ agentSlug: null, appOnly: true, isOwner: false });
+    expect(button('Compartilhar TV')).toBeUndefined();
+  });
 
   it('shows who has the TV and the live links, with no way to remove the account itself', async () => {
     await open();

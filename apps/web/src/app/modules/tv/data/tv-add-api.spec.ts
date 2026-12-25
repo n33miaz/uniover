@@ -81,6 +81,7 @@ describe('TvAddApi', () => {
       [409, problem('tv-too-many'), { outcome: 'refused' }],
       [400, problem('validation'), { outcome: 'refused' }],
       [401, problem('session'), { outcome: 'later' }],
+      [429, problem('rate-limited'), { outcome: 'later' }],
       [503, problem('tv-access-not-ready'), { outcome: 'later' }],
       [0, null, { outcome: 'later' }],
     ])('says how it ended: %i %o', async (status, body, expected) => {

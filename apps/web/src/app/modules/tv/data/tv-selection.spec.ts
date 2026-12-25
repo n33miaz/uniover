@@ -76,6 +76,20 @@ describe('TvSelection', () => {
     expect(selection.selected()?.id).toBe('friend');
   });
 
+  it('a list from before does not take the place of a TV just received', () => {
+    const selection = fresh();
+    selection.setTvs([HOME]);
+    selection.prefer('friend');
+    selection.setTvs([HOME]);
+    expect(selection.selected()?.id).toBe('home');
+    selection.setTvs([HOME, FRIEND]);
+    expect(selection.selected()?.id).toBe('friend');
+    // From here on it is a TV like the others.
+    selection.setTvs([HOME]);
+    selection.setTvs([HOME, FRIEND]);
+    expect(selection.selected()?.id).toBe('home');
+  });
+
   it('keeps the remembered TV through an empty list, and names none meanwhile', () => {
     const selection = fresh();
     selection.setTvs([FRIEND]);

@@ -77,6 +77,49 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task ALinkOfATvWithoutPc_GivesItToWhoAccepts_AndToNobodyElse()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var owner = await app.NewGuestAsync("Dono", Person, 220);
+        var friend = await app.NewGuestAsync("Amigo", Person, 221);
+        var stranger = await app.NewGuestAsync("Outro", Person, 222);
+        var tv = await RegisterAsync(app, owner, "TV da Sala", "android", Hash('a'));
+        await TvRouteOwnership.ConfirmWithPasswordAsync(app, owner);
+
+        var secret = await CreateLinkAsync(app, owner, tv);
+        await CreateLinkAsync(app, owner, tv);
+        var links = await LinksAsync(app, owner, tv);
+        links.Should().HaveCount(2);
+        // Newest first: the one nobody received is taken back.
+        using (var revoke = await app.SendAsync(
+            HttpMethod.Delete, $"{TvsUrl}/{tv}/share-links/{links[0].GetProperty("id").GetGuid()}", bearer: owner.Login.AccessToken))
+        {
+            revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        using (var accept = await AcceptAsync(app, friend, secret))
+        {
+            accept.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await TvApp.JsonAsync(accept)).GetProperty("tvId").GetGuid().Should().Be(tv);
+        }
+
+        using (var again = await AcceptAsync(app, stranger, secret))
+        {
+            again.StatusCode.Should().Be(HttpStatusCode.Gone);
+        }
+
+        (await LinksAsync(app, owner, tv)).Should().BeEmpty();
+        var received = (await ListAsync(app, friend)).Should().ContainSingle().Subject;
+        received.GetProperty("id").GetGuid().Should().Be(tv);
+        received.GetProperty("isOwner").GetBoolean().Should().BeFalse();
+        (await ListAsync(app, owner)).Should().ContainSingle().Which.GetProperty("isOwner").GetBoolean().Should().BeTrue();
+        (await ListAsync(app, stranger)).Should().BeEmpty();
+        // Receiving the TV does not let the person pass it on.
+        using var share = await app.PostAsync($"{TvsUrl}/{tv}/share-links", bearer: friend.Login.AccessToken);
+        share.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task TwoTvsWithoutPc_Coexist_AndTheOwnerOpensOnTheOneChosen()
     {
         await using var app = await TvApp.StartAsync(postgres);
@@ -517,6 +560,13 @@ public sealed class TvWithoutPcTests(PostgresFixture postgres)
         using var create = await app.PostAsync($"{TvsUrl}/{tv}/share-links", bearer: owner.Login.AccessToken);
         create.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await TvApp.JsonAsync(create)).GetProperty("secret").GetString()!;
+    }
+
+    private static async Task<List<JsonElement>> LinksAsync(TvApp app, GuestSession owner, Guid tv)
+    {
+        using var list = await app.GetAsync($"{TvsUrl}/{tv}/share-links", owner.Login.AccessToken);
+        list.StatusCode.Should().Be(HttpStatusCode.OK);
+        return [.. (await TvApp.JsonAsync(list)).GetProperty("items").EnumerateArray()];
     }
 
     private static Task<HttpResponseMessage> AcceptAsync(TvApp app, GuestSession person, string secret) =>

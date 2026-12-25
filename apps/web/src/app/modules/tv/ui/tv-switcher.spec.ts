@@ -8,7 +8,9 @@ import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
 import { TvSelection } from '../data/tv-selection';
 import { linkLabel } from '../data/tv-status';
 import { TvStore } from '../data/tv-store';
+import { createFakeTvPlugin } from '../data/transport/fake-tv-plugin';
 import { PhoneTvAccount } from '../data/transport/phone-tv-account';
+import { PhoneTvs } from '../data/transport/phone-tvs';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvSwitcher } from './tv-switcher';
 
@@ -72,6 +74,26 @@ describe('TvSwitcher', () => {
     fixture.detectChanges();
     expect(root.querySelector('[aria-current]')?.textContent).toContain('não responde ao celular');
     expect(root.querySelector('[aria-current]')?.textContent).not.toContain('PC');
+  });
+
+  it('a TV without a PC that this phone may pair says so, and one tap opens it', async () => {
+    const plugin = createFakeTvPlugin();
+    plugin.install();
+    mount();
+    await TestBed.inject(PhoneTvs).start();
+    const lost = { appOnly: true, agentSlug: null, online: false, capabilities: [] };
+    store.tvs.set([CASA, makeTv('sala', lost), makeTv('roku', { ...lost, kind: 'roku' })]);
+    fixture.detectChanges();
+    root.querySelector<HTMLButtonElement>('.hid-toggle')!.click();
+    fixture.detectChanges();
+    const [sala, roku] = root.querySelectorAll<HTMLButtonElement>('.hid-list button');
+    expect(sala.textContent).toContain('Falta parear');
+    expect(sala.textContent).not.toContain('app');
+    // This app does not control that kind of TV.
+    expect(roku.textContent).toContain('Só pelo app Android');
+    sala.click();
+    expect(picked).toEqual(['sala']);
+    plugin.remove();
   });
 
   it('a question the person closed may come back while the list is open', () => {

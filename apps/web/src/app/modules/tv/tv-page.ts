@@ -29,7 +29,7 @@ import { TvInputs } from './data/tv-inputs';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
-import { TvStore } from './data/tv-store';
+import { TvStore, appOnlyText } from './data/tv-store';
 import { AdbPermissionNotice } from './ui/adb-permission';
 import { WakeNotice } from './ui/wake-notice';
 import { KeyboardPanel } from './panels/keyboard-panel';
@@ -230,6 +230,7 @@ export class TvPage {
     if (status === 'app-unpaired' && this.access.control()) return 'pair';
     return status === 'app-only' || status === 'app-unpaired' ? 'elsewhere' : null;
   });
+  protected readonly appOnly = appOnlyText();
   /** A TV não tem pareamento válido (recusa confirmada ou nunca pareada); quem recomeça o pareamento: `canPair`. */
   protected readonly notPaired = computed(() => this.store.status() === 'not-paired');
   /** Há um desligamento agendado (esperando ou já disparando): o botão de energia ganha o relógio miúdo. */
