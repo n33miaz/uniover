@@ -106,10 +106,10 @@ public sealed class DevicesModuleOptions
     public bool PcClipboardRead { get; set; }
 
     /// <summary>
-    /// Liga os arquivos do PC (as rotas <c>/pc/files</c>, o escopo <c>files</c> do canal direto e a capacidade em <c>features</c>). Desligada
-    /// por padrão: nenhum agente a declara e nenhum pedido sai. Lida na partida.
+    /// Liga os arquivos do PC (as rotas <c>/pc/files</c>, o escopo <c>files</c> do canal direto e a capacidade em <c>features</c>). Ligada
+    /// por padrão; com <c>false</c> nenhum agente a declara e nenhum pedido sai. Lida na partida.
     /// </summary>
-    public bool PcFiles { get; set; }
+    public bool PcFiles { get; set; } = true;
 
     /// <summary>Minutos sem uso até a sessão de arquivos acabar e pedir a passkey de novo.</summary>
     public int PcFilesIdleMinutes { get; set; } = 15;

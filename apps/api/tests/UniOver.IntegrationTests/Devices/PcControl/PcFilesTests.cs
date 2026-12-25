@@ -406,15 +406,10 @@ public sealed class PcFilesTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task TheSwitchIsOffByDefault_AndOnItOffersTheFeatureToTheAgents()
+    public async Task WithNoSetting_TheFeatureIsOfferedToTheAgents()
     {
-        await using var app = await StartAsync();
+        await using var app = await TransportApp.StartAsync(postgres);
         (await FeaturesAsync(app)).Should().Contain("pc.files.v1");
-
-        await using var normal = await TransportApp.StartAsync(postgres);
-        (await FeaturesAsync(normal)).Should().NotContain("pc.files.v1");
-        using var response = await RootsAsync(normal);
-        await ExpectProblemAsync(response, HttpStatusCode.Forbidden, "pc-files-disabled");
     }
 
     private static async Task<string?[]> FeaturesAsync(TransportApp app)
