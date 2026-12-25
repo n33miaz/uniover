@@ -34,7 +34,8 @@ age na sessão aberta de outra pessoa, e parte do que ele faz passa por um canal
    PC nunca cai no de outra pessoa. O compartilhado precisa ser nomeado (`pcId`), a não ser para quem não tem nenhum próprio.
 7. **O acesso acaba na hora.** Retirar, sair, diminuir os escopos, pausar a conta e remover o PC fecham o canal direto daquela pessoa,
    soltam as teclas e os botões que ela segurava, cancelam o desligamento que ela deixou agendado e esquecem a lista de PCs dela. Perder
-   `module:pc` faz o mesmo. Diminuir os escopos fecha com `rescoped`, e o app abre outro canal com o que sobrou; o desligamento só é
+   `module:pc` faz o mesmo, também quando são os limites de uso ([ADR 0051](0051-administracao-de-pessoas-e-tempo-de-uso.md)) que fecham
+   o PC para ela por agora. Diminuir os escopos fecha com `rescoped`, e o app abre outro canal com o que sobrou; o desligamento só é
    cancelado se `power` saiu. A tecla que estava a caminho é solta de novo no fim do pedido que a apertou, também quando o app o larga.
 8. **No canal direto quem manda é a dona do PC,** qualquer que seja o papel: ela toma o canal de quem o estiver usando. Quem recebeu o PC,
    mesmo o administrador, nunca o toma de ninguém, nem com uma oferta só da TV daquele PC. Num PC que não foi compartilhado com ele, o
@@ -52,7 +53,8 @@ um link), `UseMinutes` (10, o intervalo entre duas gravações do último uso) e
 
 - **`control` alcança muito.** Quem tem mouse e teclado pode abrir o menu do Windows e desligar o PC, ou abrir um arquivo na tela dele. Os
   escopos limitam o que o app oferece e o que a API manda, não o que uma pessoa faz com um teclado. A dona compartilha com quem confia.
-- **Conta da dona pausada.** Como na TV, quem recebeu continua usando, e ninguém administra o compartilhamento até a conta voltar.
+- **Conta da dona pausada.** Como na TV, quem recebeu continua usando, e ninguém administra o compartilhamento até a conta voltar. O mesmo
+  vale para a dona fora do tempo de uso dela.
 - **Reinstalar o agente** cria um PC novo ([ADR 0030](0030-reinstalacao-do-agente-no-mesmo-pc.md)): as TVs passam para ele, os
   compartilhamentos não. A dona compartilha de novo.
 - **Desligamento agendado.** O PC guarda a contagem (até um dia) e só aceita o cancelamento do aparelho que a pediu. Por isso ela é gravada
