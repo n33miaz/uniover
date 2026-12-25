@@ -253,8 +253,8 @@ export class AuthService {
    * token de acesso fica em memória, a renovação é agendada e a conta é lida. O cookie de refresh já veio na resposta.
    */
   async signInWithTokens(tokens: TokenResponse): Promise<void> {
-    // Sessão nova (família nova): a incerteza de uma renovação da sessão anterior não vale mais.
-    this.marker.clear();
+    // Sessão nova (família nova): a dúvida de uma renovação anterior não vale mais; fica a de o cookie novo ser gravado.
+    this.marker.settle();
     this.session.setToken(tokens.accessToken, tokens.expiresIn);
     this.scheduleRenewal(tokens.expiresIn);
     this.stopPendingRetry();
@@ -613,7 +613,7 @@ export class AuthService {
     // não existe mais e não pode recriá-la nem apagar o que veio depois.
     const epoch = this.sessionEpoch;
     // Só a primeira falha sem resposta ganha a repetição rápida; depois dela, só o intervalo do estado "a confirmar".
-    const firstAttempt = !this.marker.isSet();
+    const firstAttempt = !this.marker.isPending();
     try {
       const tokens = await this.exchange.refreshOnce(this.config.conflictRetryMs);
       if (epoch !== this.sessionEpoch) return 'unauthenticated';
