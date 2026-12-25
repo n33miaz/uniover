@@ -682,6 +682,13 @@ describe('PcDirect commands', () => {
     connection.connectionState = 'disconnected';
     connection.dispatchEvent(new Event('connectionstatechange'));
 
+    // A short network failure is not a drop: the open channel waits for it to pass.
+    expect(lost).not.toHaveBeenCalled();
+    expect(direct.mode()).toBe('direct');
+
+    connection.connectionState = 'failed';
+    connection.dispatchEvent(new Event('connectionstatechange'));
+
     expect(lost).toHaveBeenCalledTimes(1);
     expect(direct.mode()).toBe('cloud');
   });
