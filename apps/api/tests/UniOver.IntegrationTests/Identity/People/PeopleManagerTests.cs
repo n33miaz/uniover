@@ -231,6 +231,66 @@ public sealed class PeopleManagerTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnInviteAcceptedWhileItsCreatorLosesThePower_WaitsForTheChange_AndIsRefused()
+    {
+        await using var app = await StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var manager = await ManagerAsync(app, owner, "Alice", AccessPermissions.TvModule);
+        var token = await InviteAsync(app, manager);
+
+        // The change, mid-flight: the account is locked and the invites are not withdrawn yet (the order of PeopleManagerChangeHandler).
+        await using var change = app.Db();
+        await using var transaction = await change.Database.BeginTransactionAsync(Ct);
+        await change.Database.ExecuteSqlAsync($"SELECT 1 FROM identity.users WHERE id = {manager.UserId} FOR NO KEY UPDATE", Ct);
+
+        var accept = GuestSeed.AcceptAsync(app.Client, token, GuestSeed.NewEmail(), GuestSeed.NewPassword());
+        await WaitForALockAsync(app, accept);
+
+        var now = app.Time.GetUtcNow();
+        await change.GuestInvites.Where(i => i.CreatedBy == manager.UserId).ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), Ct);
+        await change.Users.Where(u => u.Id == manager.UserId)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.PeopleManagerSince, (DateTimeOffset?)null), Ct);
+        await transaction.CommitAsync(Ct);
+
+        using var accepted = await accept.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        ((int)accepted.StatusCode).Should().BeInRange(400, 499);
+        await using var db = app.Db();
+        (await db.Users.CountAsync(Ct)).Should().Be(2);
+    }
+
+    private static async Task<string?> InviteAsync(IdentityApp app, GuestSession manager)
+    {
+        await ConfirmAsync(app, manager.Login, "identity.guest-invite");
+        using var invite = await app.SendAsync(
+            HttpMethod.Post, Invites, new { displayName = "Caio", permissions = new[] { AccessPermissions.TvModule } }, manager.Login.AccessToken);
+        return (await IdentityApp.JsonAsync(invite)).GetProperty("token").GetString();
+    }
+
+    /// <summary>Until <paramref name="request"/> waits for a lock of another transaction (or ends, which the caller then sees).</summary>
+    private static async Task WaitForALockAsync(IdentityApp app, Task request)
+    {
+        await using var db = app.Db();
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!request.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            var waiting = await db.Database.SqlQuery<int>(
+                $"""
+                SELECT count(*)::int AS "Value" FROM pg_stat_activity
+                WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
+                """).SingleAsync(Ct);
+            if (waiting > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(20, Ct);
+        }
+
+        request.IsCompleted.Should().BeFalse("the acceptance has to wait for the change that is already running");
+        throw new TimeoutException("The acceptance never waited for the lock.");
+    }
+
+    [Fact]
     public async Task TheTrailOfTheAdministrator_IsAboutOnePerson_WithoutTheNetworkAddress()
     {
         await using var app = await StartAsync(postgres);

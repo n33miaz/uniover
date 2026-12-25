@@ -81,6 +81,15 @@ internal sealed class AcceptGuestInviteHandler(
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+        // An administrator who lost the power, or a permission of the list, gives nothing any more: their link dies with it. The
+        // owner always may, and an account that no longer exists keeps what it left, as before. Before the invite is claimed: whoever
+        // takes the power away locks the account and then the invites, and the lock taken here keeps the answer true until the commit.
+        if (await db.Users.AnyAsync(u => u.Id == invite.CreatedBy, cancellationToken)
+            && !await PeopleAuthority.MayGiveAsync(db, invite.CreatedBy, permissions.Permissions, cancellationToken))
+        {
+            return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
+        }
+
         // Quem encontra o convite ainda livre o reivindica; o outro, ao reavaliar a condição, encontra zero linhas.
         var inviteId = invite.Id;
         var claimed = await db.GuestInvites
@@ -89,14 +98,6 @@ internal sealed class AcceptGuestInviteHandler(
                 s => s.SetProperty(i => i.UsedAt, now).SetProperty(i => i.UsedBy, user.Id),
                 cancellationToken);
         if (claimed != 1)
-        {
-            return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
-        }
-
-        // An administrator who lost the power, or a permission of the list, gives nothing any more: their link dies with it. The
-        // owner always may, and an account that no longer exists keeps what it left, as before.
-        if (await db.Users.AnyAsync(u => u.Id == invite.CreatedBy, cancellationToken)
-            && !await PeopleAuthority.MayGiveAsync(db, invite.CreatedBy, permissions.Permissions, cancellationToken))
         {
             return new AcceptGuestInviteResult(AcceptGuestInviteStatus.InvalidInvite);
         }
