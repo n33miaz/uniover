@@ -347,6 +347,32 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
             .GetProperty("minutesUsedToday").GetInt32().Should().Be(61);
     }
 
+    /// <summary>The next channel of the computer may be recorded after the closing, and for another TV or account.</summary>
+    [Theory]
+    [InlineData(1, false, false)]
+    [InlineData(1, true, false)]
+    [InlineData(-1, true, false)]
+    [InlineData(1, false, true)]
+    [InlineData(-1, false, true)]
+    public async Task AShortReplacedChannel_StartsAtItsOwnOpening(int nextAfter, bool otherTv, bool otherAccount)
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia");
+        var start = app.Time.GetUtcNow().AddHours(-1);
+        var tvId = Guid.NewGuid();
+        var opened = start.AddMinutes(9);
+        var closed = opened.AddSeconds(5);
+        await AuditKit.AddAsync(
+            app.Database,
+            Opened(person.UserId, tvId, start),
+            Opened(person.UserId, tvId, opened),
+            Closed(person.UserId, tvId, closed, 3, "replaced"),
+            Opened(otherAccount ? Guid.NewGuid() : person.UserId, otherTv ? Guid.NewGuid() : tvId, closed.AddSeconds(nextAfter)));
+
+        (await StretchesAsync(app, person.UserId, start)).Should().Equal(
+            new UsageStretch(person.UserId, opened, closed, 3, null));
+    }
+
     private static CommandAuditEntry Opened(Guid person, Guid tvId, DateTimeOffset at) => Direct(person, tvId, "via=direct opened", at);
 
     private static CommandAuditEntry Closed(Guid person, Guid tvId, DateTimeOffset at, int count, string reason = "idle") =>

@@ -56,9 +56,11 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
             .Select(r => new DirectLine(r.TvId, r.AgentId, r.Detail, r.OccurredAt))
             .ToListAsync(cancellationToken);
 
+        var openings = await NextOpeningsAsync(direct, options.Value.DirectOverlap, cancellationToken);
+
         var stretches = minutes
             .Select(m => (m.TvId, From: m.First, To: m.Last, m.Actions))
-            .Concat(Channels(direct, access.Longest, options.Value.DirectOverlap).Where(c => c.To >= since))
+            .Concat(Channels(direct, openings, access.Longest, options.Value.DirectOverlap).Where(c => c.To >= since))
             .ToList();
         var ids = stretches.Select(s => s.TvId).Distinct().ToArray();
         var names = await db.Tvs.AsNoTracking().Where(t => ids.Contains(t.Id))
@@ -68,14 +70,39 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
     }
 
     /// <summary>
+    /// The openings around the closings that say they were replaced, of every TV and account of those computers: the next channel
+    /// may be any of them. Only the computer and the instant are read.
+    /// </summary>
+    private async Task<ILookup<string?, DateTimeOffset>> NextOpeningsAsync(
+        IReadOnlyList<DirectLine> lines, TimeSpan overlap, CancellationToken cancellationToken)
+    {
+        var replaced = lines.Where(l => l.Detail!.EndsWith(DirectReplaced, StringComparison.Ordinal)).ToList();
+        if (replaced.Count == 0)
+        {
+            return Array.Empty<DirectLine>().ToLookup(l => l.AgentId, l => l.At);
+        }
+
+        var agents = replaced.Select(l => l.AgentId).Distinct().ToArray();
+        var from = replaced[0].At - overlap;
+        var to = replaced[^1].At + overlap;
+        var openings = await db.CommandAudit.AsNoTracking()
+            .Where(r => r.OccurredAt >= from && r.OccurredAt <= to && agents.Contains(r.AgentId) && r.Detail == DirectOpened)
+            .Select(r => new { r.AgentId, r.OccurredAt })
+            .ToListAsync(cancellationToken);
+        return openings.ToLookup(o => o.AgentId, o => o.OccurredAt);
+    }
+
+    /// <summary>
     /// Joins each closing (one line for the keys and another for the texts, at the same instant) with the last opening before it, of
     /// the same TV and computer, and not older than a channel can live: a channel never outlives the access token that opened it. The
     /// computer keeps one channel at a time: a new one closes the one before, whose closing says so and may arrive within
-    /// <paramref name="overlap"/> of the new opening, so that closing takes the opening before the last. A channel that carried nothing
+    /// <paramref name="overlap"/> of the new opening, so that closing takes the opening before the last. Unless the computer has another
+    /// opening after that last one, up to <paramref name="overlap"/> after the closing: then the other one is the new channel, not yet
+    /// recorded or of another TV or account, and the last one is the channel that closed. A channel that carried nothing
     /// leaves no closing: its opening is dropped with the one taken after it. A closing without an opening is worth its own instant.
     /// </summary>
     private static IEnumerable<(Guid TvId, DateTimeOffset From, DateTimeOffset To, int Actions)> Channels(
-        IEnumerable<DirectLine> lines, TimeSpan longest, TimeSpan overlap)
+        IEnumerable<DirectLine> lines, ILookup<string?, DateTimeOffset> openings, TimeSpan longest, TimeSpan overlap)
     {
         foreach (var tv in lines.GroupBy(l => (l.TvId, l.AgentId)))
         {
@@ -88,7 +115,8 @@ internal sealed partial class TvUsageTimeSource(TvDbContext db, IAccessLifetime 
                 {
                     var own = open.Count - 1;
                     if (own > 0 && instant.Key - open[own] <= overlap
-                        && instant.Any(l => l.Detail!.EndsWith(DirectReplaced, StringComparison.Ordinal)))
+                        && instant.Any(l => l.Detail!.EndsWith(DirectReplaced, StringComparison.Ordinal))
+                        && !openings[tv.Key.AgentId].Any(o => o > open[own] && o - instant.Key <= overlap))
                     {
                         own--;
                     }
