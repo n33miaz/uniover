@@ -472,8 +472,14 @@ export class PcPage {
   protected readonly switchHeight = signal<number | null>(null);
   /** The focus of a keyboard is on the switch. */
   protected readonly switchFocused = signal(false);
-  /** The page on the outlet needs the switch on show (it types, or has a sheet of its own open). */
+  /** The page on the outlet needs the switch on show (it has a sheet of its own open). */
   private readonly pageNeedsSwitch = signal<(() => boolean) | null>(null);
+  private readonly pageTyping = signal<(() => boolean) | null>(null);
+  /** The phone keyboard types on the PC, in the tab on show: the switch and the bottom keys give their room. */
+  private readonly phoneTyping = computed(() =>
+    this.onScreen() ? this.screenTyping() : (this.pageTyping()?.() ?? false),
+  );
+  private readonly screenTyping = computed(() => this.screenLayer()?.typing() ?? false);
   /** Something other than the mouse is in use: the switch keeps its place whatever the fingers do. */
   private readonly switchNeeded = computed(
     () =>
@@ -519,8 +525,7 @@ export class PcPage {
   /** The bottom keys whose sheet, or the phone keyboard of the screen, is open now: they stay lit. */
   protected readonly openedKeys = computed<readonly PcBottomKey[]>(() => {
     const open: Readonly<Record<PcBottomKey, boolean>> = {
-      // `typing` belongs to the screen page's own template; on the mouse the bar steps aside while the keyboard is open.
-      keyboard: this.onScreen() && (this.screenLayer()?.['typing']() ?? false),
+      keyboard: this.onScreen() && this.screenTyping(),
       shortcuts: this.shortcutsOpen(),
       media: this.mediaOpen(),
       clipboard: this.clipboardOpen(),
@@ -617,10 +622,19 @@ export class PcPage {
       const needed = this.switchNeeded();
       untracked(() => this.switchAway.hold(needed));
     });
+    // On the screen the fingers move the mouse only with the touchpad on.
+    effect(() => {
+      const moves = !this.onScreen() || (this.screenLayer()?.padOn() ?? false);
+      untracked(() => this.switchAway.allowMoves(moves));
+    });
+    effect(() => {
+      const typing = this.phoneTyping();
+      untracked(() => this.switchAway.typing(typing));
+    });
     // The other tab starts with the switch in its place.
     effect(() => {
       this.onScreen();
-      untracked(() => this.switchAway.show());
+      untracked(() => this.switchAway.reset());
     });
     effect(() => {
       if (!this.switchAway.away()) return;
@@ -636,7 +650,7 @@ export class PcPage {
     destroy.onDestroy(() => {
       this.doc.removeEventListener('visibilitychange', onVisibility);
       this.doc.defaultView?.removeEventListener('pagehide', show);
-      show();
+      this.switchAway.reset();
     });
     // Another PC: whatever was open was about the previous one.
     effect(() => {
@@ -680,6 +694,8 @@ export class PcPage {
     this.pageToastShown.set(typeof shown === 'function' ? () => Boolean(shown()) : null);
     const needs = 'needsSwitch' in page ? page.needsSwitch : null;
     this.pageNeedsSwitch.set(typeof needs === 'function' ? () => Boolean(needs()) : null);
+    const typing = 'typing' in page ? page.typing : null;
+    this.pageTyping.set(typeof typing === 'function' ? () => Boolean(typing()) : null);
   }
 
   protected onDeactivate(): void {
@@ -687,6 +703,7 @@ export class PcPage {
     this.fill.set(false);
     this.pageToastShown.set(null);
     this.pageNeedsSwitch.set(null);
+    this.pageTyping.set(null);
   }
 
   /** Whoever gets to the switch without a finger (a keyboard, a screen reader) finds it in its place. */

@@ -129,15 +129,16 @@ describe('MousePage', () => {
       expect(away()).toBe(false);
     });
 
-    it('is needed while the phone types or a sheet of this page is open', () => {
+    it('is needed by a sheet of this page, and not by the phone that types', () => {
       const page = fixture.componentInstance;
       expect(page.needsSwitch()).toBe(false);
       tapKeyboard();
       fixture.detectChanges();
-      expect(page.needsSwitch()).toBe(true);
+      expect(page.typing()).toBe(true);
+      expect(page.needsSwitch()).toBe(false);
       tapKeyboard();
       fixture.detectChanges();
-      expect(page.needsSwitch()).toBe(false);
+      expect(page.typing()).toBe(false);
       root.querySelector<HTMLButtonElement>('.settings')!.click();
       expect(page.needsSwitch()).toBe(true);
     });

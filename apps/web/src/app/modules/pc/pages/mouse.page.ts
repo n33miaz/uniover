@@ -271,12 +271,10 @@ export class MousePage {
   protected readonly panelOpen = signal(false);
   protected readonly shortcutsOpen = signal(false);
   /** O teclado do celular está aberto (o campo escondido tem o foco). */
-  protected readonly typing = signal(false);
+  readonly typing = signal(false);
   private readonly switchAway = inject(PcSwitchAway);
-  /** The Mouse/Screen switch keeps its place: the phone types, or a sheet of this page is open. */
-  readonly needsSwitch = computed(
-    () => this.typing() || this.settingsOpen() || this.shortcutsOpen(),
-  );
+  /** The Mouse/Screen switch keeps its place: a sheet of this page is open. */
+  readonly needsSwitch = computed(() => this.settingsOpen() || this.shortcutsOpen());
   private readonly cornerKeys = inject(PC_KEYS_DESIGN) === 'corner';
   private readonly keysOpen = inject(PcKeysOpen);
   /** The bottom keys are closed and their arrow lies over the bottom left corner (while typing they are not drawn). */

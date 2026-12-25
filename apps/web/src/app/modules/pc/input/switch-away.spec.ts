@@ -100,4 +100,87 @@ describe('PcSwitchAway', () => {
     place.moved();
     expect(place.away()).toBe(true);
   });
+
+  describe('while the phone types', () => {
+    it('is away the whole time, with the slide, and back with no wait when the keyboard closes', () => {
+      place.typing(true);
+      expect(place.away()).toBe(true);
+      expect(place.atOnce()).toBe(false);
+      vi.advanceTimersByTime(BACK_MS * 10);
+      expect(place.away()).toBe(true);
+      place.typing(false);
+      expect(place.away()).toBe(false);
+      expect(place.atOnce()).toBe(false);
+    });
+
+    it('a drag that ends does not bring it back, and leaves no wait for after the keyboard', () => {
+      place.typing(true);
+      drag();
+      vi.advanceTimersByTime(BACK_MS);
+      expect(place.away()).toBe(true);
+      drag();
+      place.typing(false);
+      expect(place.away()).toBe(false);
+    });
+
+    it('a finger still moving when the keyboard closes keeps it away until its own wait is over', () => {
+      place.typing(true);
+      place.touched();
+      place.moved();
+      place.typing(false);
+      expect(place.away()).toBe(true);
+      place.released();
+      vi.advanceTimersByTime(BACK_MS);
+      expect(place.away()).toBe(false);
+    });
+
+    it('comes back at once for whatever needs it, and leaves again if the phone still types', () => {
+      place.typing(true);
+      place.hold(true);
+      expect(place.away()).toBe(false);
+      expect(place.atOnce()).toBe(true);
+      place.hold(false);
+      expect(place.away()).toBe(true);
+      expect(place.atOnce()).toBe(false);
+    });
+
+    it('stays at once when the keyboard closes because something needs the switch', () => {
+      place.typing(true);
+      place.typing(false);
+      place.hold(true);
+      expect(place.atOnce()).toBe(true);
+      place.hold(false);
+      place.typing(true);
+      place.hold(true);
+      place.typing(false);
+      expect(place.away()).toBe(false);
+      expect(place.atOnce()).toBe(true);
+    });
+
+    it('reset forgets the typing and the movement at once', () => {
+      place.typing(true);
+      place.touched();
+      place.moved();
+      place.reset();
+      expect(place.away()).toBe(false);
+      expect(place.atOnce()).toBe(true);
+    });
+  });
+
+  it('where the fingers cannot hide it only typing does, and losing the touchpad brings it back at once', () => {
+    place.allowMoves(false);
+    drag();
+    expect(place.away()).toBe(false);
+    place.typing(true);
+    expect(place.away()).toBe(true);
+    place.typing(false);
+    expect(place.atOnce()).toBe(false);
+    place.allowMoves(true);
+    place.touched();
+    place.moved();
+    expect(place.away()).toBe(true);
+    place.allowMoves(false);
+    expect(place.away()).toBe(false);
+    expect(place.atOnce()).toBe(true);
+  });
 });

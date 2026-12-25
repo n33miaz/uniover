@@ -354,8 +354,8 @@ router-outlet {
 .bottom.collapsed:not(.side) {
   margin-top: calc(-1 * (var(--pc-arrow-h) + var(--pc-frame-gap)));
 }
-/* While the phone keyboard types on the PC the action bar sits on the keyboard: the bottom keys step aside. */
-:host(:has(app-pc-mouse-page[data-typing])) .bottom {
+/* While the phone keyboard types on the PC the bottom keys step aside, in both tabs, and come back as the arrow left them. */
+:host(:has(:is(app-pc-mouse-page, app-pc-screen-page)[data-typing])) .bottom {
   display: none;
 }
 

@@ -95,7 +95,7 @@ const COMMON = {
   'live text': '.echo',
 } as const;
 type Common = keyof typeof COMMON;
-/** While typing the Mouse trades the row of keys for its action bar, which the Screen does not have. */
+/** While typing the row of keys is away in both tabs, and the Mouse has its action bar, which the Screen does not have. */
 const NOT_WHILE_TYPING: readonly Common[] = [
   'frame',
   'row of keys',
@@ -555,18 +555,17 @@ for (const { width, height, keyboard } of SIZES) {
         const caret = await boxOf(page.locator('.echo-caret'));
         expect(caret.x).toBeGreaterThanOrEqual(letter.right - 0.5);
         expect(caret.right).toBeLessThanOrEqual(row.right);
-        // Only the row of keys stands between the text and the phone keyboard, and neither covers the other.
-        const bar = await boxOf(
-          page.locator(tab === 'mouse' ? 'app-pc-action-bar' : 'app-pc-bottom-keys .pill'),
-        );
-        // A window the keyboard left wider than tall has the keys of the screen in a column, beside the text.
-        const beside = (await page.locator('app-pc-bottom-keys.side').count()) > 0;
-        if (!beside) {
+        if (tab === 'mouse') {
+          // Only the action bar stands between the text and the phone keyboard, and neither covers the other.
+          const bar = await boxOf(page.locator('app-pc-action-bar'));
           expect(row.bottom).toBeLessThanOrEqual(bar.y + 0.5);
-          // On the screen the text keeps the height it has on the Mouse, whose bar is taller by one row of keys.
-          expect(bar.y - row.bottom).toBeLessThanOrEqual(tab === 'mouse' ? 24 : 64);
-        } else expect(row.right).toBeLessThanOrEqual(bar.x);
-        expect(bar.bottom).toBeLessThanOrEqual(visibleBottom + 0.5);
+          expect(bar.y - row.bottom).toBeLessThanOrEqual(24);
+          expect(bar.bottom).toBeLessThanOrEqual(visibleBottom + 0.5);
+        } else {
+          await expect(page.locator('app-pc-bottom-keys')).toBeHidden();
+          // The text keeps the height it has on the Mouse, where the action bar is under it.
+          expect(visibleBottom - row.bottom).toBeLessThanOrEqual(124);
+        }
         const middle = { x: letter.right - 2, y: (letter.top + letter.bottom) / 2 };
         const onTop = await line.evaluate((element, { x, y }) => {
           // The floating line lets touches through: it takes them only to ask what is painted on top.
