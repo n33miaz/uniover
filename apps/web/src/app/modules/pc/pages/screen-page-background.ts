@@ -14,6 +14,8 @@ export interface ScreenBackgroundSources {
   /** Closes the session and moves to `next`; with `keepView` the last frame stays. */
   readonly close: (next: 'idle' | 'paused', keepView?: boolean) => void;
   readonly reopen: (monitorId: number | null) => void;
+  /** Back with the direct channel away: hands the screen over to the reconnect; `false` when it is not one to reconnect. */
+  readonly reconnect: () => boolean;
 }
 
 /**
@@ -72,13 +74,14 @@ export class ScreenPageBackground {
     const { doc, state, canOpen, graceMs, lockedRetry } = this.sources;
     const hidden = doc.visibilityState === 'hidden';
     this.shown.set(!hidden);
+    // The time counts from the last time the page was hidden, and never runs with the page on show.
+    clearTimeout(this.graceTimer);
     if (hidden) {
       // Nothing reopens in the background: a locked PC is checked again when the page comes back.
       lockedRetry.cancel();
       // A short trip away (another app, the notification shade) keeps the session with the frames paused; only a long
       // one closes it, keeping the last frame for the return.
       state.link?.loop.stop();
-      clearTimeout(this.graceTimer);
       const grace = graceMs();
       if (grace > 0 && state.link !== null) {
         this.graceTimer = setTimeout(() => this.pause(), grace);
@@ -86,11 +89,14 @@ export class ScreenPageBackground {
         this.pause();
       }
     } else if (state.link !== null) {
-      clearTimeout(this.graceTimer);
       if (state.phase() === 'live' && !state.link.ended) state.link.loop.start();
     } else if (this.resumePending()) {
-      // The reopen waits in `resumePending` until the direct channel is ready (see the effect above).
       if (canOpen()) this.resume();
+      // Not one to reconnect: the reopen waits in `resumePending` until the direct channel is ready (see the effect above).
+      else if (this.sources.reconnect()) {
+        this.resumePending.set(false);
+        state.phase.set('connecting');
+      }
     } else if (state.phase() === 'locked') {
       // A new round, even after the previous one gave up.
       lockedRetry.resume();

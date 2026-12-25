@@ -115,6 +115,27 @@ describe('ScreenPageLink', () => {
       expect(state.failure()).toBe(cause);
     });
 
+    it('lost while hidden, pauses without a failure', () => {
+      const { state, background, canOpen, reconnection, telemetry, finish } = setup();
+      background.pauseIfHidden.mockReturnValue(true);
+      canOpen.set(false);
+      TestBed.tick();
+      expect(background.pauseIfHidden).toHaveBeenCalledOnce();
+      expect(state.failure()).toBeNull();
+      expect(reconnection.schedule).not.toHaveBeenCalled();
+      expect(telemetry.record).not.toHaveBeenCalled();
+      expect(finish).not.toHaveBeenCalled();
+    });
+
+    it('lost with the permission while hidden, still fails', () => {
+      const { state, background, allowed, canOpen } = setup();
+      background.pauseIfHidden.mockReturnValue(true);
+      allowed.set(false);
+      canOpen.set(false);
+      TestBed.tick();
+      expect(state.failure()).toBe('access-lost');
+    });
+
     it('fails an ended session when the renewal that explained it did not come to be', () => {
       const { state, link, life, renewing, finish } = setup();
       renewing.set(true);

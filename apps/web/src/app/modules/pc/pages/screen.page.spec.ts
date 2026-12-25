@@ -18,6 +18,7 @@ import { PcStore } from '../data/pc-store';
 import {
   LOCKED_RETRY_DELAYS_MS,
   LOCKED_RETRY_LIMIT_MS,
+  RECONNECT_LIMIT_MS,
   RENEW_MS,
   START_TIMEOUT_MS,
 } from '../data/screen-connection-state';
@@ -3488,6 +3489,15 @@ describe('Tela do PC (página)', () => {
     it.each<[string, (h: Awaited<ReturnType<typeof warmLive>>) => unknown]>([
       ['the session drops', (h) => h.peer.channel.dispatchEvent(new Event('close'))],
       ['the direct channel is renewed', (h) => h.parent.set('sessao-pc-2')],
+      [
+        'the direct channel drops',
+        (h) => {
+          h.parent.set(null);
+          h.fixture.detectChanges();
+          expect(h.badge()).toBeNull();
+          h.parent.set('sessao-pc-2');
+        },
+      ],
       ['the renewal is due', () => vi.advanceTimersByTimeAsync(RENEW_MS)],
     ])(
       'in the background, when %s the session closes without a failure and reopens on return',
@@ -3517,6 +3527,95 @@ describe('Tela do PC (página)', () => {
         expect(harness.canvas().width).toBe(640);
       },
     );
+
+    /** Hides or shows the page. */
+    function turn(harness: Awaited<ReturnType<typeof warmLive>>, state: DocumentVisibilityState) {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+      harness.fixture.detectChanges();
+    }
+
+    it('a session opened on return is not closed when the time of the hidden page would end', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const next = new FakeConnection();
+      const harness = await warmLive();
+      harness.createPeer.mockReturnValueOnce(next);
+      turn(harness, 'hidden');
+      harness.parent.set(null);
+      harness.fixture.detectChanges();
+      vi.advanceTimersByTime(10_000);
+      turn(harness, 'visible');
+      harness.parent.set('sessao-pc-2');
+      harness.fixture.detectChanges();
+      vi.advanceTimersByTime(1_000);
+      harness.fixture.detectChanges();
+      await flush(60);
+      next.channel.receive(JSON.stringify(MONITOR));
+      // The PC answers every request until after the 30 s counted from the moment the page was hidden.
+      for (let second = 12; second <= 32; second++) {
+        next.channel.receive(jpegFrame(second));
+        await flush();
+        vi.advanceTimersByTime(1_000);
+      }
+      harness.fixture.detectChanges();
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+      expect(harness.peer.close).toHaveBeenCalledOnce();
+      expect(next.close).not.toHaveBeenCalled();
+      expect(harness.badge()).toBeNull();
+    });
+
+    it('back after a long time with the channel away, reconnects with the frame kept, no notice and no button', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = await warmLive();
+      harness.createPeer.mockReturnValueOnce(new FakeConnection());
+      turn(harness, 'hidden');
+      vi.advanceTimersByTime(31_000);
+      harness.parent.set(null);
+      turn(harness, 'visible');
+      expect(harness.root.querySelector('.notice')).toBeNull();
+      expect(harness.action()).toBeNull();
+      expect(harness.badge()).not.toBeNull();
+      expect(harness.canvas().width).toBe(640);
+
+      vi.advanceTimersByTime(5_000);
+      harness.parent.set('sessao-pc-2');
+      harness.fixture.detectChanges();
+      await flush(60);
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+    });
+
+    it('back after a long time with a channel that stays away, ends in the state with a working button', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = await warmLive();
+      turn(harness, 'hidden');
+      vi.advanceTimersByTime(31_000);
+      harness.parent.set(null);
+      turn(harness, 'visible');
+      vi.advanceTimersByTime(RECONNECT_LIMIT_MS);
+      harness.fixture.detectChanges();
+      expect(harness.badge()).toBeNull();
+      expect(harness.root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+      expect(harness.action().disabled).toBe(false);
+    });
+
+    it('back without the permission, reconnects nothing', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = await warmLive();
+      turn(harness, 'hidden');
+      vi.advanceTimersByTime(31_000);
+      harness.allowed.set(false);
+      turn(harness, 'visible');
+      expect(harness.fixture.componentInstance['reconnecting']()).toBe(false);
+    });
+
+    it('the reconnecting status waits before it shows', async () => {
+      const harness = await warmLive();
+      harness.parent.set(null);
+      harness.fixture.detectChanges();
+      const style = getComputedStyle(harness.badge()!);
+      expect(style.animationDelay).toBe('1.2s');
+      expect(style.animationFillMode).toBe('backwards');
+    });
 
     it('a reconnect under way stops in the background and opens at once on return', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
