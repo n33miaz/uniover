@@ -5,12 +5,10 @@ import {
   AUTO_APPLY_RETRY_MS,
   AUTO_RECOVERY_GUARD_MS,
   CHUNK_RECOVERY_KEY,
-  CONTROLLER_CHANGE_KEY,
   FIRST_CONTENT_WATCHDOG_MS,
   LEAVING_GRACE_MS,
   PWA_ENABLED,
   PwaUpdateService,
-  RELOAD_OLD_PAGE_ON_ENTRY,
   TAB_LOCK_NAME,
   UPDATE_ACTIVATE_TIMEOUT_MS,
   UPDATE_CACHE_CLEAR_TIMEOUT_MS,
@@ -20,8 +18,6 @@ import {
   UPDATE_REFRESHING_KEY,
   UPDATE_WRITES_WAIT_MS,
   UPDATE_WATCHDOG_KEY,
-  AUTO_APPLY_ON_ARRIVAL,
-  AUTO_APPLY_SINGLE_WINDOW_ONLY,
   SHOW_UPDATE_NOTICE,
 } from './pwa-update.service';
 import { registerServiceWorker } from './register-sw';
@@ -29,17 +25,8 @@ import { OTHER_TABS_ANSWER_TIMEOUT_MS, answerTabBusyQueries } from './tab-busy';
 import { FakeBroadcastChannel, installFakeBroadcastChannel } from './tab-busy-test-kit';
 import { AUTO_REQUEST_MAX_AGE_MS, UnsavedWork } from './unsaved-work';
 
-/**
- * Estes testes cobrem o caminho do toque no aviso: o aviso ligado e a troca automática só com uma janela (a regra antiga,
- * que segue valendo por parâmetro). O padrão novo (sem aviso, troca com outras janelas) tem testes próprios em
- * `pwa-update.auto-apply.spec.ts`.
- */
-const TAP_RULES = [
-  { provide: SHOW_UPDATE_NOTICE, useValue: true },
-  { provide: AUTO_APPLY_SINGLE_WINDOW_ONLY, useValue: true },
-  { provide: AUTO_APPLY_ON_ARRIVAL, useValue: false },
-  { provide: RELOAD_OLD_PAGE_ON_ENTRY, useValue: false },
-];
+/** O caminho do toque no aviso; o padrão (sem aviso, troca sozinha) está em `pwa-update.auto-apply.spec.ts`. */
+const TAP_RULES = [{ provide: SHOW_UPDATE_NOTICE, useValue: true }];
 
 class FakeWorker extends EventTarget {
   state = 'installing';
@@ -649,7 +636,9 @@ describe('PwaUpdateService', () => {
           search: url.search,
           hash: url.hash,
         } as unknown as Location);
-        const replace = vi.spyOn(window.history, 'replaceState').mockImplementation(() => undefined);
+        const replace = vi
+          .spyOn(window.history, 'replaceState')
+          .mockImplementation(() => undefined);
 
         expect(service.recoverFromStaleShell(failed)).toBe(true);
         await flush();
@@ -1235,7 +1224,6 @@ describe('PwaUpdateService', () => {
 
         expect(reload).toHaveBeenCalledTimes(1);
         expect(service.applyingUpdate()).toBe(false);
-        expect(sessionStorage.getItem(CONTROLLER_CHANGE_KEY)).not.toBeNull();
       });
 
       it('defers a tab with unsaved work to the next safe moment and keeps the notice up', async () => {

@@ -14,67 +14,20 @@ export const UPDATE_CHECK_THROTTLE_MS = 60_000;
 export const UPDATE_CHECK_RETRY_MS = 5_000;
 /** Com a aba à vista, a busca de versão nova se repete neste intervalo (a resposta é um 304 sem corpo quando nada mudou). */
 export const UPDATE_POLL_MS = 60_000;
-/**
- * Troca automática do worker novo (sem toque): liga e desliga a regra. Ligada, o worker que espera assume a página no
- * primeiro momento seguro (ver `PwaUpdateService.applyWhenIdle`); desligada, só o toque no aviso e a abertura a frio trocam.
- */
-export const AUTO_APPLY_UPDATES = new InjectionToken<boolean>('AUTO_APPLY_UPDATES', {
-  providedIn: 'root',
-  factory: () => true,
-});
 /** Depois de uma troca automática, outra só vale passada esta janela: uma troca que não pega nunca vira laço de recarga. */
 export const AUTO_APPLY_GUARD_MS = 2 * 60_000;
-/**
- * Com a aba à vista numa tela só, o worker que espera é conferido de novo a cada intervalo destes (a troca não depende de
- * navegar nem de sair do app): assume no primeiro momento seguro.
- */
+/** Enquanto a versão nova espera por algo sem hora para acabar, a decisão se repete a cada intervalo destes. */
 export const AUTO_APPLY_RETRY_MS = 3_000;
-/** Com a aba à vista, a chegada e o intervalo acima só trocam depois de a pessoa ficar este tempo sem tocar nem rolar a tela. */
+/** Com a aba à vista, a tela conta como parada depois deste tempo sem toque, tecla nem rolagem. */
 export const AUTO_APPLY_IDLE_MS = 10_000;
-export const AUTO_APPLY_IDLE_WAIT_MS = new InjectionToken<number>('AUTO_APPLY_IDLE_WAIT_MS', {
-  providedIn: 'root',
-  factory: () => AUTO_APPLY_IDLE_MS,
-});
 /**
  * Uma navegação segurada por trabalho em curso abre sozinha quando o trabalho acaba, mas só até este tempo depois do toque.
  * Mais tarde, a recarga fica na tela atual: pular para uma tela tocada há minutos surpreenderia a pessoa.
  */
 export const HELD_NAVIGATION_RESUME_MS = 60_000;
-/** Ligada, a troca automática só acontece na tela inicial (as outras telas esperam a volta a ela). Desligada por padrão. */
-export const AUTO_APPLY_HOME_ONLY = new InjectionToken<boolean>('AUTO_APPLY_HOME_ONLY', {
-  providedIn: 'root',
-  factory: () => false,
-});
 /**
- * Ligada, a troca automática só acontece com o app aberto numa janela só (a regra antiga). Desligada por padrão: no celular
- * cada app instalado do UniOver (o principal, o da TV, o do Treino) é uma janela que fica viva em segundo plano, e a regra
- * antiga deixava a versão nova esperando para sempre. Desligada, a troca pergunta às outras janelas se alguma tem trabalho em
- * curso: qualquer "ocupada" segura a troca; o silêncio (janela congelada em segundo plano) conta como livre, e essa janela,
- * ao voltar, recarrega sozinha com a tela limpa ou espera um momento seguro (`onControllerChange`).
- */
-export const AUTO_APPLY_SINGLE_WINDOW_ONLY = new InjectionToken<boolean>(
-  'AUTO_APPLY_SINGLE_WINDOW_ONLY',
-  { providedIn: 'root', factory: () => tapNoticeRequested() },
-);
-/**
- * Ligada (padrão), o worker novo troca no instante em que chega, se o momento é seguro, com a aba à vista ou não: o mais
- * rápido possível. Desligada (a regra antiga), com a aba à vista a primeira conferência espera `AUTO_APPLY_RETRY_MS`.
- */
-export const AUTO_APPLY_ON_ARRIVAL = new InjectionToken<boolean>('AUTO_APPLY_ON_ARRIVAL', {
-  providedIn: 'root',
-  factory: () => !tapNoticeRequested(),
-});
-/**
- * Ligada (padrão), abrir o app ou voltar a ele compara a página aberta com a do servidor e, se ela é velha, recarrega na hora,
- * sem esperar o worker novo baixar o precache inteiro (`reloadIfPageIsOld`).
- */
-export const RELOAD_OLD_PAGE_ON_ENTRY = new InjectionToken<boolean>('RELOAD_OLD_PAGE_ON_ENTRY', {
-  providedIn: 'root',
-  factory: () => !tapNoticeRequested(),
-});
-/**
- * Ligada, a faixa de versão nova aparece (com o botão "Atualizar") enquanto a troca espera, e diz por que uma navegação não
- * aconteceu. Desligada por padrão: a atualização é totalmente automática e nunca aparece aviso nem diálogo de atualização.
+ * Ligada, a faixa de versão nova aparece (com o botão "Atualizar"), diz por que uma navegação não aconteceu e a versão nova só
+ * entra pelo toque. Desligada por padrão: a atualização é totalmente automática e nunca aparece aviso nem diálogo de atualização.
  * Uma navegação que a casca velha não pôde fazer espera o trabalho em curso acabar e abre sozinha (`retryDeferred`).
  */
 export const SHOW_UPDATE_NOTICE = new InjectionToken<boolean>('SHOW_UPDATE_NOTICE', {
@@ -103,7 +56,6 @@ export const UPDATE_WRITES_WAIT_MS = 5_000;
 export const UPDATE_REFRESHING_KEY = 'uniover.update.refreshing';
 export const UPDATE_WATCHDOG_KEY = 'uniover.update.watchdog';
 export const CHUNK_RECOVERY_KEY = 'uniover.update.chunk-recovery';
-export const CONTROLLER_CHANGE_KEY = 'uniover.update.controller-change';
 /**
  * Quando esta janela se recarregou pela última vez, por qualquer motivo. Uma abertura recarrega no máximo uma vez: outra
  * recarga por versão nova (página velha, worker novo, troca pedida por outra janela) espera a guarda.

@@ -10,28 +10,21 @@ import { PageLeaving } from './page-leaving';
 import {
   type UpdateConfirmation,
   differsOnlyInFragment,
-  guardActive,
+  guardLeftMs,
   readStamp,
   removeKey,
   writeStamp,
 } from './pwa-update-helpers';
 import {
   AUTO_APPLY_GUARD_MS,
-  AUTO_APPLY_HOME_ONLY,
-  AUTO_APPLY_IDLE_WAIT_MS,
   AUTO_APPLY_KEY,
-  AUTO_APPLY_ON_ARRIVAL,
   AUTO_APPLY_RETRY_MS,
-  AUTO_APPLY_SINGLE_WINDOW_ONLY,
-  AUTO_APPLY_UPDATES,
   AUTO_RECOVERY_GUARD_MS,
   CHUNK_RECOVERY_KEY,
-  CONTROLLER_CHANGE_KEY,
   FIRST_CONTENT_WATCHDOG_MS,
   HELD_NAVIGATION_RESUME_MS,
   LAST_RELOAD_KEY,
   PWA_ENABLED,
-  RELOAD_OLD_PAGE_ON_ENTRY,
   SHOW_UPDATE_NOTICE,
   TAB_LOCK_NAME,
   UPDATE_CACHE_CLEAR_TIMEOUT_MS,
@@ -48,7 +41,6 @@ import {
   answerTabBusyQueries,
   askOtherTabs,
   askOtherTabsInUse,
-  askOtherTabsStrict,
 } from './tab-busy';
 import {
   type TimeLimit,
@@ -57,6 +49,7 @@ import {
   pendingWorkerOutcome,
 } from './stale-worker-cleanup';
 import { UnsavedWork } from './unsaved-work';
+import { type UpdateCause, type UpdateDecision, decideUpdate, idleLeftMs } from './update-decision';
 import { takeOverNewWorker } from './worker-takeover';
 
 export { UPDATE_TAP_NOTICE_KEY } from './pwa-update-helpers';
@@ -69,40 +62,40 @@ const OLD_PAGE_CHECK_TIMEOUT_MS = 8_000;
 const USE_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 const WRITES_POLL_MS = 100;
 
+/** O que recarrega esta página sem ativar worker nenhum. */
+type ReloadCause = Exclude<UpdateCause, 'worker' | 'entry'>;
+
+/** A guarda contra laço de cada causa; a de `worker` ainda soma a da última recarga (`look`). */
+const GUARDS: Record<UpdateCause, readonly [key: string, ms: number]> = {
+  worker: [AUTO_APPLY_KEY, AUTO_APPLY_GUARD_MS],
+  entry: [LAST_RELOAD_KEY, AUTO_APPLY_GUARD_MS],
+  takeover: [LAST_RELOAD_KEY, AUTO_RECOVERY_GUARD_MS],
+  missing: [CHUNK_RECOVERY_KEY, AUTO_RECOVERY_GUARD_MS],
+  blank: [UPDATE_WATCHDOG_KEY, AUTO_RECOVERY_GUARD_MS],
+};
+
 /**
  * Cuida do ciclo de vida do service worker: registra, avisa quando há versão nova esperando e, quando o
  * usuário aceita, troca de verdade: espera o worker novo assumir a página, limpa os caches de execução que podem ter
  * conteúdo velho e só então recarrega, uma vez. O mesmo caminho serve para se recuperar de uma casca antiga que pede
  * um pedaço de código que já não existe (ver `chunk-error.ts`).
  *
- * Um worker novo ativa por três caminhos, todos com a tela limpa (`UnsavedWork`) e as outras abas conferidas:
- * - o toque no aviso (com confirmação se esta aba tem texto digitado, ver `applyUpdate`);
- * - o primeiro momento seguro depois de o worker chegar (`applyWhenIdle`): a próxima navegação concluída ou a aba indo para
- *   segundo plano, sem esperar a pessoa parar nem um intervalo mínimo; com trabalho em curso (editor sujo, escrita em voo,
- *   treino aberto, fila enviando) o aviso fica à vista e a troca espera;
- * - a próxima abertura a frio, que é do navegador: sem nenhuma aba aberta o worker que espera ativa sozinho (o worker nunca
- *   chama `skipWaiting` por conta própria, ver `sw.ts`).
- * Os caminhos de recuperação (pedaço ausente, primeira pintura atrasada, outra aba que trocou o worker) só recarregam esta
- * página com a tela limpa; havendo trabalho, adiam e deixam o aviso à vista até um momento seguro. Eles nunca ativam um worker
- * que espera, e o último recurso (desfazer registro e precache) só roda com uma única aba aberta.
+ * Quando a versão nova entra é decisão de `decideUpdate`; aqui só se observa a situação e se age. O worker que espera ativa pela
+ * decisão (`applyWorker`), pelo toque no aviso, quando ligado (`applyUpdate`), ou na próxima abertura a frio, que é do navegador
+ * (o worker nunca chama `skipWaiting` por conta própria, ver `sw.ts`). As recargas de recuperação (`reloadFor`) nunca ativam um
+ * worker que espera, e o último recurso (desfazer registro e precache) só roda com uma única aba aberta.
  */
 @Injectable({ providedIn: 'root' })
 export class PwaUpdateService {
   private readonly win = inject(DOCUMENT).defaultView;
   private readonly enabled = inject(PWA_ENABLED);
   private readonly unsaved = inject(UnsavedWork);
-  private readonly autoApply = inject(AUTO_APPLY_UPDATES);
-  private readonly homeOnly = inject(AUTO_APPLY_HOME_ONLY);
-  private readonly singleWindowOnly = inject(AUTO_APPLY_SINGLE_WINDOW_ONLY);
   private readonly showNotice = inject(SHOW_UPDATE_NOTICE);
-  private readonly onArrival = inject(AUTO_APPLY_ON_ARRIVAL);
-  private readonly reloadOldPage = inject(RELOAD_OLD_PAGE_ON_ENTRY);
-  private readonly idleWaitMs = inject(AUTO_APPLY_IDLE_WAIT_MS);
-  /** O último toque, tecla ou rolagem nesta aba (`null`: nenhum desde a abertura). */
-  private lastUseAt: number | null = null;
+  /** O último toque, tecla ou rolagem nesta aba (nenhum desde a abertura: nunca). */
+  private lastUseAt = -Infinity;
   /** Conta os toques, teclas e rolagens: diz se a tela foi usada desde um instante, sem depender do relógio. */
   private useCount = 0;
-  private autoApplyTimer: number | undefined;
+  private workerTimer: number | undefined;
   private readonly destroyRef = inject(DestroyRef);
   private registration: ServiceWorkerRegistration | undefined;
   private started = false;
@@ -114,12 +107,11 @@ export class PwaUpdateService {
   private lastUpdateCheckAt: number | null = null;
   private checkRetryTimer: number | undefined;
   private watchdogTimer: number | undefined;
-  /** Recarga automática adiada por trabalho não salvo (`undefined`: nada adiado); a guarda de laço só é gravada quando ela acontece. */
-  private deferred:
-    { key: string; escalate: boolean; afterGuard?: boolean; whenIdle?: boolean } | undefined;
+  /** A causa da recarga que espera (`undefined`: nenhuma espera). */
+  private deferred: ReloadCause | undefined;
   /** Um pedaço de código falhou durante uma troca em curso; se ela terminar sem recarregar, a recuperação acontece depois. */
   private missedInSwap: { target: string | undefined } | undefined;
-  private guardRetryTimer: number | undefined;
+  private deferredTimer: number | undefined;
   /** O aviso de versão nova foi aceso só por um adiamento (nenhum worker novo o pediu). */
   private noticeFromDeferral = false;
   /** Já há uma espera pelo fim das escritas para tentar a recarga adiada de novo. */
@@ -130,9 +122,8 @@ export class PwaUpdateService {
   private deciding = false;
   /** A página já tinha um worker no comando (a primeira instalação, que assume a página, não é troca). */
   private controlled = false;
-  private visibilityBound = false;
-  /** Conferindo se é seguro trocar o worker sozinho (uma conferência por vez). */
-  private autoApplying = false;
+  /** Perguntando ao worker e às outras janelas antes de trocar sozinho (uma pergunta por vez). */
+  private asking = false;
   /** Navegações concluídas até agora: a primeira é a abertura do app, não um momento para trocar a casca. */
   private navigationsSeen = 0;
   /** A saída da página (`beforeunload`, `pagehide`, `pageshow`); sem janela, não há o que observar. */
@@ -182,10 +173,6 @@ export class PwaUpdateService {
   /** A faixa de atualização está à vista: só com o aviso ligado (`SHOW_UPDATE_NOTICE`). No padrão ela nunca aparece. */
   readonly noticeVisible = computed(() => this.showNotice && this.updateReady());
 
-  private get leaving(): boolean {
-    return this.pageLeaving?.gone ?? false;
-  }
-
   constructor() {
     this.destroyRef.onDestroy(() => (this.destroyed = true));
     const win = this.win;
@@ -199,7 +186,16 @@ export class PwaUpdateService {
     const navigations = this.router.events.subscribe((event) => {
       if (event instanceof NavigationEnd) this.onNavigated();
     });
-    this.destroyRef.onDestroy(() => navigations.unsubscribe());
+    const onReturn = () => {
+      if (win.document.visibilityState === 'visible') void this.retryDeferred(true);
+    };
+    win.document.addEventListener('visibilitychange', onReturn);
+    this.destroyRef.onDestroy(() => {
+      navigations.unsubscribe();
+      win.document.removeEventListener('visibilitychange', onReturn);
+      win.clearTimeout(this.workerTimer);
+      win.clearTimeout(this.deferredTimer);
+    });
     this.pageLeaving = new PageLeaving(
       win,
       this.bootScripts,
@@ -211,10 +207,7 @@ export class PwaUpdateService {
     removeKey(win, UPDATE_REFRESHING_KEY);
     if (at !== null && Date.now() - at < UPDATE_FLAG_MAX_AGE_MS) {
       this.bootRefreshing.set(true);
-      this.watchdogTimer = win.setTimeout(
-        () => this.firstContentLate(win),
-        FIRST_CONTENT_WATCHDOG_MS,
-      );
+      this.watchdogTimer = win.setTimeout(() => this.firstContentLate(), FIRST_CONTENT_WATCHDOG_MS);
     }
   }
 
@@ -225,8 +218,6 @@ export class PwaUpdateService {
     this.started = true;
     this.holdTabLock(win);
     this.destroyRef.onDestroy(() => {
-      win.clearTimeout(this.autoApplyTimer);
-      win.clearTimeout(this.guardRetryTimer);
       win.clearTimeout(this.checkRetryTimer);
     });
     const onUse = () => {
@@ -240,13 +231,10 @@ export class PwaUpdateService {
     });
     // As outras abas perguntam, antes de um toque delas, se esta tem trabalho não salvo.
     // A pergunta do toque só conta o que pede confirmação; a da troca automática (`strict`) conta qualquer trabalho em curso
-    // e também a janela à vista em uso: a troca pedida por outra janela recarrega esta na hora (`onControllerChange`), então
-    // vale para todas a mesma regra de esperar `AUTO_APPLY_IDLE_WAIT_MS` sem uso.
+    // e também a janela à vista em uso.
     this.destroyRef.onDestroy(
       answerTabBusyQueries(win, (strict) =>
-        strict
-          ? this.unsaved.hasUnsaved() || !this.screenIdle(win)
-          : this.unsaved.needsConfirmation(),
+        strict ? this.unsaved.hasUnsaved() || this.inUse() : this.unsaved.needsConfirmation(),
       ),
     );
     const container = win.navigator.serviceWorker;
@@ -267,7 +255,7 @@ export class PwaUpdateService {
     const onVisibility = () => {
       if (win.document.visibilityState === 'visible') enter();
       // A aba saindo de cena é o melhor momento para trocar a casca: ninguém vê a recarga.
-      else void this.applyWhenIdle();
+      else void this.applyWorker(false);
     };
     win.document.addEventListener('visibilitychange', onVisibility);
     // Uma aba que fica aberta o dia todo também acha a versão nova (a volta à aba e a conexão não bastam).
@@ -282,122 +270,118 @@ export class PwaUpdateService {
     });
   }
 
-  /**
-   * Troca automática do worker novo: sem toque, mas só num momento seguro e sem derrubar o uso. Chamada na próxima navegação
-   * concluída (a primeira, a abertura do app, não vale), quando a aba sai de cena e, com `byTimer`, na chegada do worker e no
-   * intervalo de conferência (esses dois, com a tela à vista, esperam a pessoa parar de usá-la). Só age se há um
-   * worker esperando que é mais novo que o do comando e se: esta aba não tem trabalho em curso (editor sujo, escrita em voo,
-   * treino aberto, fila enviando); nenhuma outra aba aberta tem (pergunta estrita pelo canal entre abas); e não houve outra troca
-   * automática nos últimos `AUTO_APPLY_GUARD_MS` (uma troca que não pega nunca vira laço de recarga). Numa janela que acabou de
-   * recarregar, só entra o worker da versão que ela já mostra (não pede outra recarga); os outros esperam a mesma guarda. O
-   * resto é o caminho do toque (`proceed`): o worker assume a página, os caches de execução saem e a página recarrega uma vez.
-   */
-  private async applyWhenIdle(byTimer = false): Promise<void> {
+  /** O que se vê agora, para a decisão. `seen`: o que só se sabe perguntando (sem ele, conta como livre). */
+  private look(
+    cause: UpdateCause,
+    atPause: boolean,
+    seen: { sameVersion?: boolean; windowBusy?: boolean } = {},
+  ): UpdateDecision {
     const win = this.win;
-    const registration = this.registration;
-    if (!win || !registration || !this.autoApply || this.autoApplying) return;
-    const waiting = registration.waiting;
-    const safe = () =>
-      registration.waiting === waiting &&
-      this.canAutoApply(win, registration) &&
-      (!byTimer || this.screenIdle(win));
-    if (!waiting || !safe()) return;
-    this.autoApplying = true;
-    try {
-      if (
-        guardActive(win, LAST_RELOAD_KEY, AUTO_APPLY_GUARD_MS) &&
-        !(await this.workerServesThisPage(waiting))
-      )
-        return;
-      // Pergunta estrita: cada outra janela aberta precisa dizer que está livre. Quantas existem vem do worker que vai ser
-      // ativado (a lista autoritativa: enxerga até a janela de uma versão anterior, que não segura o bloqueio de abas); o
-      // bloqueio só soma, nunca reduz. Sem a lista (worker que não responde, sem MessageChannel), sem canal, com silêncio de
-      // alguma janela ou com "ocupada", não troca sozinho; o aviso fica à vista para o toque.
-      if (this.singleWindowOnly) {
-        const windows = await askWorkerForOtherWindows(win, waiting);
-        if (windows === null) return;
-        const locks = await this.otherTabCount();
-        // Só troca sozinho com o app aberto numa janela só: uma outra janela que respondeu "livre" pode começar um treino ou
-        // uma edição entre a resposta e a ativação, e o worker novo a tomaria no meio.
-        if (Math.max(windows, locks ?? 0) > 0) return;
-        if (await askOtherTabsStrict(win, 0)) return;
-      } else {
-        // Com outras janelas: qualquer uma com trabalho em curso segura a troca; quantas há serve só para não esperar o
-        // prazo inteiro quando todas já disseram "livre".
-        const windows = await askWorkerForOtherWindows(win, waiting);
-        const locks = await this.otherTabCount();
-        const expected = Math.max(windows ?? 0, locks ?? 0);
-        // Com a conta certa de que não há outra janela, não há a quem perguntar (nem prazo a esperar).
-        const alone = (windows !== null || locks !== null) && expected === 0;
-        if (!alone && (await askOtherTabsInUse(win, expected))) return;
+    const waiting = this.registration?.waiting ?? null;
+    const controller = win?.navigator.serviceWorker?.controller ?? null;
+    const guard = ([key, ms]: readonly [string, number]) => (win ? guardLeftMs(win, key, ms) : 0);
+    const newer = {
+      // Sem worker no comando é a primeira instalação; com o próprio worker esperando no comando, ele é a versão atual.
+      worker: waiting !== null && controller !== null && controller !== waiting,
+      entry: controller !== null,
+      takeover: seen.sameVersion !== true,
+      missing: true,
+      blank: true,
+    };
+    return decideUpdate({
+      cause,
+      newer: !this.destroyed && newer[cause],
+      tapOnly: this.showNotice,
+      leaving: this.pageLeaving?.gone ?? false,
+      stepRunning:
+        this.applying ||
+        this.deciding ||
+        this.reloading ||
+        this.checking ||
+        this.confirmingUpdate() !== null,
+      opening: this.bootRefreshing(),
+      // Uma janela que acabou de recarregar só recebe na hora o worker da versão que ela já mostra (não pede outra recarga).
+      guardMs: Math.max(
+        guard(GUARDS[cause]),
+        cause === 'worker' && seen.sameVersion === false ? guard(GUARDS.entry) : 0,
+      ),
+      working: this.unsaved.hasUnsaved(),
+      atPause,
+      windowBusy: seen.windowBusy ?? false,
+      ...this.screen(),
+    });
+  }
+
+  private screen() {
+    return {
+      visible: this.win?.document.visibilityState === 'visible',
+      sinceUseMs: Date.now() - this.lastUseAt,
+    };
+  }
+
+  private inUse(): boolean {
+    return idleLeftMs(this.screen()) > 0;
+  }
+
+  /**
+   * Troca sozinha o worker que espera, se a decisão deixa, ou confere de novo no prazo que ela dá. O resto é o caminho do toque
+   * (`proceed`): o worker assume a página, os caches de execução saem e a página recarrega uma vez.
+   */
+  private async applyWorker(atPause: boolean): Promise<void> {
+    const win = this.win;
+    const waiting = this.registration?.waiting;
+    if (!win || this.asking) return;
+    let decision = this.look('worker', atPause);
+    if (decision.act === 'apply' && waiting) {
+      this.asking = true;
+      try {
+        const sameVersion =
+          guardLeftMs(win, ...GUARDS.entry) === 0 || (await this.workerServesThisPage(waiting));
+        decision = this.look('worker', atPause, { sameVersion });
+        if (decision.act === 'apply') {
+          const windowBusy = await this.otherWindowInUse(win, waiting);
+          // A página seguiu usável durante a consulta: decide de novo. Daqui até o `SKIP_WAITING` não há `await`, então nenhum
+          // toque, tecla ou pedido entra entre os dois.
+          decision = this.look('worker', atPause, { sameVersion, windowBusy });
+        }
+        if (decision.act === 'apply' && this.registration?.waiting === waiting) {
+          writeStamp(win, AUTO_APPLY_KEY);
+          this.proceed(true);
+        }
+      } finally {
+        this.asking = false;
       }
-      // A página seguiu usável durante a consulta: confere de novo logo antes de trocar (o trabalho e, pelo relógio, um toque,
-      // tecla ou rolagem durante a consulta). Daqui até o `SKIP_WAITING` não há `await` (`proceed` -> `refreshByTap` ->
-      // `takeOverNewWorker` com o worker já esperando): a conferência e o pedido de troca correm na mesma tarefa, então nenhum
-      // toque, tecla ou pedido entra entre os dois.
-      if (!safe()) return;
-      writeStamp(win, AUTO_APPLY_KEY);
-      this.proceed(true);
-    } finally {
-      this.autoApplying = false;
     }
+    win.clearTimeout(this.workerTimer);
+    if (decision.act === 'never' || this.destroyed) return;
+    this.workerTimer = win.setTimeout(
+      () => void this.applyWorker(false),
+      decision.act === 'wait' ? decision.maxMs : AUTO_APPLY_RETRY_MS,
+    );
+  }
+
+  /**
+   * Outra janela do app tem trabalho em curso ou está em uso? Quantas existem vem do worker que vai ser ativado (enxerga até a
+   * janela de uma versão anterior, que não segura o bloqueio de abas) e do bloqueio; a conta serve só para não esperar o prazo
+   * inteiro quando todas já disseram "livre" e, sem outra janela, para nem perguntar.
+   */
+  private async otherWindowInUse(win: Window, waiting: ServiceWorker): Promise<boolean> {
+    const windows = await askWorkerForOtherWindows(win, waiting);
+    const locks = await this.otherTabCount();
+    const expected = Math.max(windows ?? 0, locks ?? 0);
+    const alone = (windows !== null || locks !== null) && expected === 0;
+    return !alone && (await askOtherTabsInUse(win, expected));
   }
 
   /**
    * Na abertura do app e na volta a ele: se o servidor já entrega outra página, recarrega na hora. O worker antigo busca a
-   * página na rede (ver sw-navigation.ts), e o novo assume depois sem outra recarga. Só com a tela limpa: com trabalho em
-   * curso a troca segue pelo worker (`applyWhenIdle`). Um toque ou uma rolagem não a seguram: a pessoa acabou de entrar e quem
-   * usa a tela sem parar ficaria na versão antiga. Nunca nos `AUTO_APPLY_GUARD_MS` depois de outra recarga desta janela.
+   * página na rede (ver sw-navigation.ts), e o novo assume depois sem outra recarga.
    */
   private async reloadIfPageIsOld(win: Window): Promise<void> {
-    if (!this.reloadOldPage || !this.autoApply) return;
-    const safe = () =>
-      !this.destroyed &&
-      !(this.applying || this.deciding || this.reloading || this.checking || this.leaving) &&
-      !this.bootRefreshing() &&
-      this.confirmingUpdate() === null &&
-      win.navigator.serviceWorker?.controller != null &&
-      !this.unsaved.hasUnsaved() &&
-      (!this.homeOnly || this.onHomeScreen()) &&
-      !guardActive(win, LAST_RELOAD_KEY, AUTO_APPLY_GUARD_MS);
-    if (!safe()) return;
+    if (this.look('entry', true).act !== 'apply') return;
     const paths = this.bootScripts.map((src) => new URL(src, win.location.href).pathname);
     if (!(await serverHasNewerPage(win, paths, OLD_PAGE_CHECK_TIMEOUT_MS))) return;
-    if (!safe() || win.document.visibilityState !== 'visible') return;
-    this.reload();
-  }
-
-  /** A aba está fora de vista, ou à vista sem toque, tecla nem rolagem há pelo menos `AUTO_APPLY_IDLE_WAIT_MS`. */
-  private screenIdle(win: Window): boolean {
-    if (win.document.visibilityState !== 'visible') return true;
-    const at = this.lastUseAt;
-    return at === null || Date.now() - at >= this.idleWaitMs;
-  }
-
-  /** A tela inicial é a raiz do app (a query e o fragmento não contam). */
-  private onHomeScreen(): boolean {
-    return this.router.url.split(/[?#]/)[0] === '/';
-  }
-
-  /**
-   * Nada impede a troca automática agora: nenhuma outra troca, conferência ou pergunta em curso, um worker esperando que é mais
-   * novo que o do comando, fora da janela de guarda, sem trabalho em curso nesta aba (e na tela inicial, com
-   * `AUTO_APPLY_HOME_ONLY`).
-   */
-  private canAutoApply(win: Window, registration: ServiceWorkerRegistration): boolean {
-    if (this.destroyed) return false;
-    if (this.applying || this.deciding || this.reloading || this.checking) return false;
-    if (this.bootRefreshing() || this.confirmingUpdate() !== null) return false;
-    // Com o aviso à vista, uma troca que já falhou nesta página só se repete pelo toque em "Tentar de Novo"; sem aviso não há
-    // toque, então ela se repete sozinha passada a janela de guarda (`AUTO_APPLY_GUARD_MS`).
-    if (this.updateError() && this.showNotice) return false;
-    const waiting = registration.waiting;
-    const controller = win.navigator.serviceWorker?.controller ?? null;
-    // Sem worker no comando é a primeira instalação; com o próprio worker esperando no comando, ele é a versão atual.
-    if (!waiting || controller === null || controller === waiting) return false;
-    if (guardActive(win, AUTO_APPLY_KEY, AUTO_APPLY_GUARD_MS)) return false;
-    if (this.unsaved.hasUnsaved()) return false;
-    return !this.homeOnly || this.onHomeScreen();
+    if (this.look('entry', true).act === 'apply') this.reload();
   }
 
   /**
@@ -517,9 +501,9 @@ export class PwaUpdateService {
     this.missedInSwap = undefined;
     this.navigationBlocked.set(false);
     this.navigationHeld.set(false);
-    void this.runDeferred();
+    void this.retryDeferred(true);
     // A abertura do app não é um momento para trocar a casca: só as navegações seguintes.
-    if (++this.navigationsSeen > 1) void this.applyWhenIdle();
+    if (++this.navigationsSeen > 1) void this.applyWorker(true);
   }
 
   /**
@@ -540,7 +524,7 @@ export class PwaUpdateService {
     const win = this.win;
     if (!win) return false;
     // A página está saindo: o pedaço que falhou foi abortado pela navegação da pessoa, não perdido pelo deploy.
-    if (this.leaving) return true;
+    if (this.pageLeaving?.gone) return true;
     if (this.pageLeaving?.started) {
       this.pageLeaving.confirmBeforeRecovering(target);
       return true;
@@ -551,25 +535,12 @@ export class PwaUpdateService {
   /** A recuperação em si, já sem dúvida de que a página fica: guarda de laço, trabalho não salvo e recarga. */
   private recoverNow(target: string | undefined): boolean {
     if (this.leftToSwap(target)) return true;
-    const win = this.win;
-    if (!win) return false;
-    // Uma recarga que só espera a guarda do deploy não adia a recuperação: o pedaço ausente já falhou e tem guarda própria.
-    const waitingGuardOnly = this.deferred?.afterGuard === true;
-    if (
-      (this.deferred === undefined || waitingGuardOnly) &&
-      guardActive(win, CHUNK_RECOVERY_KEY, AUTO_RECOVERY_GUARD_MS)
-    )
-      return false;
+    // Uma recarga que só espera por outra versão no comando não adia a recuperação: o pedaço ausente já falhou.
+    const held = this.deferred;
+    const cause = held === undefined || held === 'takeover' ? 'missing' : held;
+    if (!this.win || this.look(cause, true).act === 'never') return false;
     this.rememberTarget(target);
-    if (this.deferred !== undefined && !waitingGuardOnly) {
-      // Outra tentativa de navegar, vinda da pessoa: é um momento seguro para conferir. Se ainda assim há trabalho, a
-      // navegação não vai acontecer e o aviso diz por quê.
-      void this.runDeferred().then(() => {
-        if (this.deferred !== undefined) this.explainBlockedNavigation();
-      });
-      return true;
-    }
-    void this.reloadAutomatically(CHUNK_RECOVERY_KEY, false).then((started) => {
+    void this.reloadFor(cause, true).then((started) => {
       if (!started) this.explainBlockedNavigation();
     });
     return true;
@@ -589,7 +560,7 @@ export class PwaUpdateService {
   private leftToSwap(target: string | undefined): boolean {
     if (this.reloading) return true;
     if (!this.applying && !this.checking) return false;
-    if (!this.leaving) {
+    if (!this.pageLeaving?.gone) {
       this.missedInSwap = { target: target ?? this.missedInSwap?.target };
       this.rememberTarget(target);
     }
@@ -607,7 +578,7 @@ export class PwaUpdateService {
   markContentReady(): void {
     // O vigia adiou (outra aba aberta, trabalho não salvo) e o conteúdo apareceu mesmo assim: não há mais o que recuperar. O
     // adiamento cai, e o aviso cai com ele se foi só ele que o acendeu.
-    if (this.deferred?.key === UPDATE_WATCHDOG_KEY) {
+    if (this.deferred === 'blank') {
       this.deferred = undefined;
       this.navigationBlocked.set(false);
       this.navigationHeld.set(false);
@@ -626,14 +597,10 @@ export class PwaUpdateService {
    * Tenta de novo, uma única vez, escalando para o último recurso (desfazer o worker velho); na segunda desiste e libera a
    * tela para a pessoa ver o que houver.
    */
-  private firstContentLate(win: Window): void {
+  private firstContentLate(): void {
     this.watchdogTimer = undefined;
     if (!this.bootRefreshing()) return;
-    if (guardActive(win, UPDATE_WATCHDOG_KEY, AUTO_RECOVERY_GUARD_MS)) {
-      this.bootRefreshing.set(false);
-      return;
-    }
-    void this.reloadAutomatically(UPDATE_WATCHDOG_KEY, true).then((started) => {
+    void this.reloadFor('blank', true).then((started) => {
       // Adiada: a tela volta para a pessoa enquanto espera um momento seguro.
       if (!started) this.bootRefreshing.set(false);
     });
@@ -642,204 +609,95 @@ export class PwaUpdateService {
   /**
    * Um worker novo assumiu a página sem que esta aba o tivesse pedido (a pessoa tocou no aviso em outra aba, ou outra aba
    * abriu a frio). Se esta página já é da versão dele (abriu pela rede, ou recarregou na entrada), fica como está. Senão a
-   * casca dela é velha e o precache antigo já saiu, então o próximo pedaço de código vai falhar: recarrega já se a tela está
-   * limpa e parada, ou no próximo momento seguro. A primeira instalação (sem controlador antes) não é troca.
+   * casca dela é velha e o precache antigo já saiu, então o próximo pedaço de código vai falhar: recarrega. A primeira
+   * instalação (sem controlador antes) não é troca.
    */
   private onControllerChange(win: Window): void {
     const wasControlled = this.controlled;
     const controller = win.navigator.serviceWorker.controller;
     this.controlled = controller !== null;
     if (!wasControlled || this.applying || this.reloading) return;
-    void this.workerServesThisPage(controller).then((serves) => {
+    void this.workerServesThisPage(controller).then((sameVersion) => {
       // While the worker answered: another one took over (its own event decides), or a reload already started.
       if (win.navigator.serviceWorker?.controller !== controller) return;
       if (this.destroyed || this.applying || this.reloading) return;
-      if (!serves) this.reloadForNewWorker(win);
+      if (!sameVersion) void this.reloadFor('takeover', false);
       else if (!this.deferred && !this.registration?.waiting) this.updateReady.set(false);
     });
   }
 
-  /** The worker in control is of another version than this page: reloads now or at the next safe moment. */
-  private reloadForNewWorker(win: Window): void {
-    if (guardActive(win, LAST_RELOAD_KEY, AUTO_RECOVERY_GUARD_MS)) {
-      // Esta aba acabou de recarregar: não recarrega de novo dentro da guarda (nada de laço), mas está com a casca velha e
-      // o worker novo já está no comando (nada esperando para trocar): a recarga fica adiada e roda quando a guarda vence,
-      // num momento seguro (tela limpa), sem depender do aviso.
-      this.raiseForNewWorker();
-      // Uma recarga já adiada por outro motivo (pedaço ausente, trabalho em curso) segue como está: ela não espera a guarda.
-      // Uma que já esperava a guarda (outra troca dentro da mesma janela) continua esperando.
-      const waitsForGuard = this.deferred === undefined || this.deferred.afterGuard === true;
-      this.deferReload(win, CONTROLLER_CHANGE_KEY, false);
-      if (waitsForGuard && this.deferred) this.deferred.afterGuard = true;
-      this.scheduleGuardRetry(win);
-      return;
-    }
-    // A swap whose wait expired, or one asked by another window, can take over while this screen is in use.
-    if (!this.screenIdle(win)) {
-      this.deferUntilIdle(win, CONTROLLER_CHANGE_KEY);
-      return;
-    }
-    void this.reloadAutomatically(CONTROLLER_CHANGE_KEY, false);
-  }
-
-  /** Holds a reload while the screen is in use: it runs on the next navigation or once the screen has been idle. */
-  private deferUntilIdle(win: Window, key: string): void {
-    this.deferReload(win, key, false);
-    if (this.deferred) this.deferred.whenIdle = true;
-    this.armDeferredRetry(win, AUTO_APPLY_RETRY_MS);
-  }
-
   /**
-   * Recarga automática (sem toque). Só com a tela limpa: trabalho não salvo adia, e a guarda de laço (`key`) só é gravada
-   * quando a recarga acontece. Nunca ativa um worker que espera (isso é do toque ou da próxima abertura a frio). O modo
-   * `escalate` é o último recurso (desfazer o registro e apagar o precache, para a página vir da rede): só com esta aba limpa
-   * e nenhuma outra aba aberta, porque desfazer o precache quebra os pedaços das outras. Devolve `true` se a recarga começou.
+   * Recarrega esta página sem ativar worker nenhum, se a decisão deixa; senão a recarga espera (`defer`). A guarda de laço só é
+   * gravada quando a recarga acontece. A causa `blank` é o último recurso (desfazer o registro e apagar o precache, para a página
+   * vir da rede): só sem outra aba aberta, porque desfazer o precache quebra os pedaços das outras. Devolve `true` se começou.
    */
-  private async reloadAutomatically(key: string, escalate: boolean): Promise<boolean> {
+  private async reloadFor(cause: ReloadCause, atPause: boolean): Promise<boolean> {
     const win = this.win;
-    if (!win || this.destroyed) return false;
-    if (this.unsaved.hasUnsaved()) {
-      this.deferReload(win, key, escalate);
+    if (!win) return false;
+    let decision = this.look(cause, atPause);
+    const lastResort = cause === 'blank' && decision.act === 'apply';
+    if (lastResort) {
+      this.checking = true;
+      const windowBusy = await this.otherTabsMayBeOpen().finally(() => (this.checking = false));
+      decision = this.look(cause, atPause, { windowBusy });
+    }
+    if (decision.act !== 'apply') {
+      if (decision.act === 'wait') this.defer(win, cause, decision);
+      if (lastResort) this.recoverMissed();
       return false;
     }
-    if (!escalate) {
-      writeStamp(win, key);
-      this.clearPendingReload();
-      this.reload();
-      return true;
+    this.cancelDeferral();
+    // A guarda de `takeover` é a da própria recarga, que `reload` grava.
+    if (cause !== 'takeover') writeStamp(win, GUARDS[cause][0]);
+    if (lastResort) {
+      // Agora é de verdade: o esqueleto só entra daqui em diante.
+      this.applying = true;
+      this.applyingUpdate.set(true);
+      await clearRuntimeCaches(this.win, this.limit);
+      await this.dropStaleWorker();
     }
-    this.checking = true;
-    const others = await this.otherTabsMayBeOpen().finally(() => (this.checking = false));
-    if (others || this.unsaved.hasUnsaved()) {
-      this.deferReload(win, key, escalate, !this.unsaved.hasUnsaved());
-      this.recoverMissed();
-      return false;
-    }
-    writeStamp(win, key);
-    this.clearPendingReload();
-    // Agora é de verdade: o esqueleto só entra daqui em diante.
-    this.applying = true;
-    this.applyingUpdate.set(true);
-    await clearRuntimeCaches(this.win, this.limit);
-    await this.dropStaleWorker();
     this.reload();
     return true;
   }
 
   /**
-   * Deixa o aviso de versão nova à vista e guarda de onde veio a recarga (a guarda de laço `key` e se é o último recurso).
-   * A recarga adiada confere nos momentos seguros (navegação concluída, nova tentativa de navegar, volta à aba), nunca no meio
-   * de uma digitação. Só a que espera a guarda de laço, outra aba aberta ou a tela parar de ser usada tem relógio
-   * (`retryDeferred`): nada que a pessoa faça a destrava, e o aviso fica escondido por padrão. Nada disso liga o esqueleto.
+   * Guarda a recarga que espera e acende o aviso de versão nova (escondido por padrão). Ela é conferida de novo nos momentos em
+   * que a pessoa segue em frente (navegação concluída ou tentada, volta à aba) e no prazo da decisão.
    */
-  private deferReload(win: Window, key: string, escalate: boolean, heldByTabs = false): void {
+  private defer(
+    win: Window,
+    cause: ReloadCause,
+    { until, maxMs }: Extract<UpdateDecision, { act: 'wait' }>,
+  ): void {
     // Se o aviso só aparece por causa deste adiamento, ele sai junto com o adiamento.
-    if (!this.updateReady()) this.noticeFromDeferral = true;
+    if (cause === 'takeover') this.noticeFromDeferral = false;
+    else if (!this.updateReady()) this.noticeFromDeferral = true;
     this.updateReady.set(true);
     this.mandatoryReload.set(true);
-    this.reloadHeldByTabs.set(heldByTabs);
-    if (heldByTabs) this.armDeferredRetry(win, AUTO_APPLY_RETRY_MS);
-    if (this.deferred !== undefined) {
-      const { escalate: before, whenIdle } = this.deferred;
-      this.deferred = { key, escalate: before || escalate, whenIdle };
-      return;
-    }
-    this.deferred = { key, escalate };
-    if (this.visibilityBound) return;
-    this.visibilityBound = true;
-    const onVisibility = () => {
-      if (win.document.visibilityState === 'visible') void this.runDeferred();
-    };
-    win.document.addEventListener('visibilitychange', onVisibility);
-    this.destroyRef.onDestroy(() =>
-      win.document.removeEventListener('visibilitychange', onVisibility),
-    );
+    this.reloadHeldByTabs.set(until === 'windows-free');
+    // Outra versão no comando não tira a vez de uma recuperação que já esperava.
+    if (cause !== 'takeover' || this.deferred === undefined) this.deferred = cause;
+    win.clearTimeout(this.deferredTimer);
+    this.deferredTimer = win.setTimeout(() => void this.retryDeferred(false), maxMs);
   }
 
-  /** Num momento seguro: se a tela está limpa, faz a recarga que estava adiada. */
-  private async runDeferred(): Promise<void> {
-    const deferred = this.deferred;
-    if (!deferred || this.applying || this.checking || this.reloading) return;
-    if (this.unsaved.hasUnsaved()) return;
-    // Adiada por causa da guarda de laço: só roda depois que ela vence (o relógio de `scheduleGuardRetry` ou a próxima volta).
-    if (
-      deferred.afterGuard &&
-      this.win &&
-      guardActive(this.win, LAST_RELOAD_KEY, AUTO_RECOVERY_GUARD_MS)
-    )
-      return;
-    this.deferred = undefined;
-    await this.reloadAutomatically(deferred.key, deferred.escalate);
+  /** Decide de novo sobre a recarga que espera, se há uma. */
+  private async retryDeferred(atPause: boolean): Promise<void> {
+    if (this.deferred) await this.reloadFor(this.deferred, atPause);
   }
 
-  /** Tenta a recarga adiada de novo quando a janela da guarda de laço acaba. */
-  private scheduleGuardRetry(win: Window): void {
-    const at = readStamp(win, LAST_RELOAD_KEY) ?? Date.now();
-    this.armDeferredRetry(win, Math.max(0, at + AUTO_RECOVERY_GUARD_MS - Date.now()) + 50);
-  }
-
-  /** Um só relógio armado para a nova tentativa da recarga adiada. */
-  private armDeferredRetry(win: Window, wait: number): void {
-    if (this.destroyed || this.guardRetryTimer !== undefined) return;
-    this.guardRetryTimer = win.setTimeout(() => {
-      this.guardRetryTimer = undefined;
-      void this.retryDeferred(win);
-    }, wait);
-  }
-
-  /**
-   * Nova tentativa da recarga adiada que nenhum momento seguro destravaria sozinho: a que esperava a guarda de laço, outra
-   * aba aberta ou a tela parar de ser usada, e a de uma navegação que não aconteceu (sem aviso, a pessoa não sabe que precisa tocar de novo). Com a tela à
-   * vista, só depois de `AUTO_APPLY_IDLE_WAIT_MS` sem uso; enquanto o adiamento durar, confere de novo a cada
-   * `AUTO_APPLY_RETRY_MS`.
-   */
-  private async retryDeferred(win: Window): Promise<void> {
-    if (this.screenIdle(win)) await this.runDeferred();
-    const deferred = this.deferred;
-    if (!deferred || this.applying || this.reloading || this.leaving) return;
-    if (
-      deferred.afterGuard ||
-      deferred.whenIdle ||
-      this.reloadHeldByTabs() ||
-      this.navigationHeld() ||
-      this.navigationBlocked()
-    )
-      this.armDeferredRetry(win, AUTO_APPLY_RETRY_MS);
-  }
-
-  /** Um worker novo (ou uma troca de worker) acendeu o aviso: ele não depende mais de nenhum adiamento. */
+  /** Um worker novo acendeu o aviso: ele não depende mais de nenhum adiamento. */
   private raiseForNewWorker(): void {
     this.noticeFromDeferral = false;
     this.updateReady.set(true);
-    // O worker novo troca já, se o momento é seguro (o mais rápido possível, com a aba à vista ou não); senão a conferência
-    // se repete a cada `AUTO_APPLY_RETRY_MS` enquanto ele espera. Pela regra antiga, só a aba em segundo plano troca na hora.
-    if (this.onArrival || this.win?.document.visibilityState === 'hidden')
-      void this.applyWhenIdle(true);
-    this.scheduleAutoApply();
-  }
-
-  private scheduleAutoApply(): void {
-    const win = this.win;
-    if (!win || this.destroyed || !this.autoApply || this.autoApplyTimer !== undefined) return;
-    this.autoApplyTimer = win.setTimeout(() => {
-      this.autoApplyTimer = undefined;
-      const waiting = this.registration?.waiting;
-      // Sem worker esperando, com a página saindo ou recarregando: para. Com o aviso à vista, uma troca já falha também para
-      // (só o toque tenta de novo); sem aviso segue conferindo, e a janela de guarda espaça as tentativas.
-      if (!waiting || this.leaving || this.reloading) return;
-      if (this.updateError() && this.showNotice) return;
-      void this.applyWhenIdle(true).finally(() => this.scheduleAutoApply());
-    }, AUTO_APPLY_RETRY_MS);
+    void this.applyWorker(false);
   }
 
   /**
    * Depois de uma navegação que falhou com a recarga adiada: se a tela tem algo a salvar ou descartar, o aviso (quando ligado)
-   * diz por quê, e a recarga para a tela pedida é tentada de novo a cada `AUTO_APPLY_RETRY_MS` até o trabalho acabar. Se só
-   * há uma escrita em voo, não há nada a salvar: a recarga é tentada de novo quando ela terminar.
+   * diz por quê. Se só há uma escrita em voo, não há nada a salvar: a recarga é tentada de novo assim que ela terminar.
    */
   private explainBlockedNavigation(): void {
-    if (this.win && this.deferred !== undefined)
-      this.armDeferredRetry(this.win, AUTO_APPLY_RETRY_MS);
     if (this.unsaved.needsConfirmation()) {
       this.navigationBlocked.set(true);
       return;
@@ -851,7 +709,7 @@ export class PwaUpdateService {
     this.waitingForWrites = true;
     this.unsaved.afterWrites(() => {
       this.waitingForWrites = false;
-      void this.runDeferred();
+      void this.retryDeferred(true);
     });
   }
 
@@ -956,18 +814,11 @@ export class PwaUpdateService {
     // tela parada); sem ele, o worker novo segue esperando e a troca automática tenta de novo depois da guarda. O toque numa
     // tela que não abriu não conta como uso: é a recarga que a abre.
     const usedMeanwhile = () =>
-      this.win !== null &&
-      this.useCount !== usesBefore &&
-      this.missedInSwap?.target === undefined &&
-      !this.screenIdle(this.win);
+      this.useCount !== usesBefore && this.missedInSwap?.target === undefined && this.inUse();
     const busyMeanwhile = () => automatic && (this.unsaved.hasUnsaved() || usedMeanwhile());
     const holdForUse = (newShellReady: boolean): void => {
-      const used = usedMeanwhile();
       this.applying = false;
-      if ((newShellReady || tookOverLate()) && this.win) {
-        if (used) this.deferUntilIdle(this.win, AUTO_APPLY_KEY);
-        else this.deferReload(this.win, AUTO_APPLY_KEY, false);
-      }
+      if (newShellReady || tookOverLate()) void this.reloadFor('takeover', false);
       // O registro já saiu e a recarga ficou para depois: sem worker o app não abre offline, então registra de novo.
       if (this.win && this.enabled && !this.registration) void this.register(this.win);
       this.recoverMissed();

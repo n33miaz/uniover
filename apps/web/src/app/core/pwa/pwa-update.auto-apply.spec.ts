@@ -1,18 +1,13 @@
-import { DestroyRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import {
   AUTO_APPLY_GUARD_MS,
-  AUTO_APPLY_HOME_ONLY,
   AUTO_APPLY_IDLE_MS,
   AUTO_APPLY_RETRY_MS,
   HELD_NAVIGATION_RESUME_MS,
   LAST_RELOAD_KEY,
   AUTO_APPLY_KEY,
-  AUTO_APPLY_ON_ARRIVAL,
-  AUTO_APPLY_SINGLE_WINDOW_ONLY,
-  AUTO_APPLY_UPDATES,
   AUTO_RECOVERY_GUARD_MS,
   PWA_ENABLED,
   PwaUpdateService,
@@ -26,12 +21,7 @@ import {
 } from './pwa-update.service';
 import { LIST_CLIENTS_TIMEOUT_MS } from './sw-clients';
 import { SHELL_QUERY_TIMEOUT_MS } from './sw-shell';
-import {
-  OTHER_TABS_ANSWER_TIMEOUT_MS,
-  OTHER_TABS_STRICT_TIMEOUT_MS,
-  answerTabBusyQueries,
-  askOtherTabsInUse,
-} from './tab-busy';
+import { OTHER_TABS_ANSWER_TIMEOUT_MS, answerTabBusyQueries, askOtherTabsInUse } from './tab-busy';
 import { installFakeMessageChannel } from './sw-clients-test-kit';
 import { installFakeBroadcastChannel } from './tab-busy-test-kit';
 import { UnsavedWork } from './unsaved-work';
@@ -81,13 +71,6 @@ class FakeRegistration extends EventTarget {
   unregister = vi.fn().mockResolvedValue(true);
 }
 
-/** A regra antiga, que segue valendo por parâmetro. O padrão novo tem o bloco próprio no fim do arquivo. */
-const LEGACY_RULES = [
-  { provide: SHOW_UPDATE_NOTICE, useValue: true },
-  { provide: AUTO_APPLY_SINGLE_WINDOW_ONLY, useValue: true },
-  { provide: AUTO_APPLY_ON_ARRIVAL, useValue: false },
-];
-
 /** The wait for the new worker has expired and the steps after it had time to run. */
 const ACTIVATE_WAIT_OVER_MS =
   UPDATE_ACTIVATE_TIMEOUT_MS + SHELL_QUERY_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS;
@@ -135,16 +118,12 @@ describe('PwaUpdateService: troca automática do worker', () => {
   /** Aba aberta sob um worker (`controller`) com outro esperando, como logo depois de um deploy. */
   function setup(
     options: {
-      autoApply?: boolean;
       waiting?: boolean;
       controller?: object | null;
-      homeOnly?: boolean;
       /** Um worker já ativo quando o registro resolve (o app já tinha sido aberto antes). */
       active?: boolean;
-      /** A regra antiga (aviso à vista, troca só com uma janela, sem trocar na chegada); os testes antigos a usam. */
-      legacy?: boolean;
-      /** Swaps by itself only with the app open in a single window (`AUTO_APPLY_SINGLE_WINDOW_ONLY`), outside the old rule. */
-      singleWindowOnly?: boolean;
+      /** `SHOW_UPDATE_NOTICE`: a versão nova entra pelo toque. */
+      notice?: boolean;
     } = {},
   ) {
     const registration = new FakeRegistration();
@@ -163,12 +142,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: PWA_ENABLED, useValue: true },
-        { provide: AUTO_APPLY_UPDATES, useValue: options.autoApply ?? true },
-        { provide: AUTO_APPLY_HOME_ONLY, useValue: options.homeOnly ?? false },
-        ...(options.legacy === false ? [] : LEGACY_RULES),
-        ...(options.singleWindowOnly
-          ? [{ provide: AUTO_APPLY_SINGLE_WINDOW_ONLY, useValue: true }]
-          : []),
+        { provide: SHOW_UPDATE_NOTICE, useValue: options.notice ?? false },
       ],
     });
     const service = TestBed.inject(PwaUpdateService);
@@ -180,15 +154,6 @@ describe('PwaUpdateService: troca automática do worker', () => {
     (TestBed.inject(Router).events as unknown as Subject<unknown>).next(
       new NavigationEnd(1, '/a', '/a'),
     );
-  }
-
-  /** A abertura do app (a primeira navegação) não é um momento de troca. */
-  async function booted() {
-    const made = setup();
-    await flush();
-    navigate();
-    await settle();
-    return made;
   }
 
   function stubReload() {
@@ -207,12 +172,22 @@ describe('PwaUpdateService: troca automática do worker', () => {
     await settle();
   }
 
-  describe('na próxima navegação concluída', () => {
-    it('ignores the opening navigation and swaps on the next one, with the page clean', async () => {
-      const { container, waiting, service } = await booted();
+  describe('quando pergunta à decisão', () => {
+    /** A pessoa toca na tela antes de o worker novo chegar: só um momento de pausa o deixa entrar. */
+    async function touched() {
+      const made = setup();
+      window.dispatchEvent(new Event('pointerdown'));
+      await settle();
+      expect(made.waiting.skips).not.toHaveBeenCalled();
+      return made;
+    }
+
+    it('ignores the opening navigation and swaps on the next one', async () => {
+      const { container, waiting } = await touched();
       const reload = stubReload();
+      navigate();
+      await settle();
       expect(waiting.skips).not.toHaveBeenCalled();
-      expect(service.updateReady()).toBe(true);
 
       navigate();
       await settle();
@@ -222,134 +197,49 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(sessionStorage.getItem(AUTO_APPLY_KEY)).not.toBeNull();
     });
 
-    it('does nothing when no worker is waiting', async () => {
-      const made = setup({ waiting: false });
-      await flush();
-      navigate();
-      navigate();
+    it('swaps on a hidden tab right after a tap: nobody sees the reload', async () => {
+      const { waiting } = await touched();
+      visibility('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
       await settle();
-      expect(made.service.updateReady()).toBe(false);
-      expect(made.waiting.skips).not.toHaveBeenCalled();
+      expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+    });
+
+    it('waits while the person is tapping or scrolling and swaps once the screen has been idle', async () => {
+      vi.useFakeTimers();
+      const { waiting } = setup();
+      for (let elapsed = 0; elapsed < AUTO_APPLY_IDLE_MS * 2; elapsed += 2_000) {
+        window.dispatchEvent(new Event(elapsed % 4_000 === 0 ? 'pointerdown' : 'scroll'));
+        await vi.advanceTimersByTimeAsync(2_000);
+      }
+      expect(waiting.skips).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_IDLE_MS);
+      expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
     });
 
     it('does nothing on the first install (no worker was in control before)', async () => {
-      const made = setup({ controller: null });
+      const { waiting } = setup({ controller: null });
       await flush();
       navigate();
       navigate();
       await settle();
-      expect(made.waiting.skips).not.toHaveBeenCalled();
+      expect(waiting.skips).not.toHaveBeenCalled();
     });
 
-    it('does nothing when the rule is switched off, leaving the tap and the cold open', async () => {
-      const made = setup({ autoApply: false });
+    it('leaves the new version to the tap when the notice is on', async () => {
+      const { waiting, service } = setup({ notice: true });
       await flush();
       navigate();
       navigate();
       await settle();
-      expect(made.waiting.skips).not.toHaveBeenCalled();
-      expect(made.service.updateReady()).toBe(true);
-    });
-
-    it('does not swap again inside the guard window, so a swap that did not take never loops', async () => {
-      const { waiting } = await booted();
-      sessionStorage.setItem(AUTO_APPLY_KEY, String(Date.now()));
-      navigate();
-      await settle();
       expect(waiting.skips).not.toHaveBeenCalled();
-    });
-
-    it('swaps again once the guard window has passed', async () => {
-      const { waiting } = await booted();
-      sessionStorage.setItem(AUTO_APPLY_KEY, String(Date.now() - AUTO_APPLY_GUARD_MS - 1));
-      stubReload();
-      navigate();
-      await settle();
-      expect(waiting.skips).toHaveBeenCalledTimes(1);
-    });
-
-    it('never retries by itself after an update that did not finish: only the tap on "Tentar de Novo" does', async () => {
-      // A guarda da troca automática segura a primeira navegação: o pedido de troca vem só do toque.
-      const { waiting, service } = await booted();
-      const reload = stubReload();
-      // A rede não responde: o worker novo não assume e o registro não pode ser desfeito.
-      Object.defineProperty(window, 'fetch', {
-        value: vi.fn().mockResolvedValue({ ok: false }),
-        configurable: true,
-      });
-      sessionStorage.setItem(AUTO_APPLY_KEY, String(Date.now()));
-      vi.useFakeTimers();
-      await service.applyUpdate();
-      await vi.advanceTimersByTimeAsync(UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
-      expect(service.updateError()).toBe(true);
-      expect(waiting.skips).toHaveBeenCalledTimes(1);
-
-      // Passada a janela da guarda, nem a navegação nem a aba indo para o fundo pedem a troca de novo.
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_GUARD_MS + 1);
-      navigate();
-      await vi.advanceTimersByTimeAsync(5_000);
-      visibility('hidden');
-      document.dispatchEvent(new Event('visibilitychange'));
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(waiting.skips).toHaveBeenCalledTimes(1);
-      expect(reload).not.toHaveBeenCalled();
-      expect(service.updateError()).toBe(true);
-    });
-  });
-
-  describe('com trabalho em curso nesta aba', () => {
-    it('waits while an editor is dirty and swaps on the first navigation after it is clean', async () => {
-      const { waiting, unsaved, service } = await booted();
-      let dirty = true;
-      unsaved.register(() => dirty);
-      stubReload();
-
-      navigate();
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-      expect(service.updateReady()).toBe(true);
-      expect(service.confirmingUpdate()).toBeNull();
-
-      dirty = false;
-      navigate();
-      await settle();
-      expect(waiting.skips).toHaveBeenCalledTimes(1);
-    });
-
-    it.each(['session', 'sync'] as const)('waits while the %s is in use', async (reason) => {
-      const { waiting, unsaved } = await booted();
-      let inUse = true;
-      unsaved.register(() => inUse, reason);
-      stubReload();
-
-      navigate();
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-
-      inUse = false;
-      navigate();
-      await settle();
-      expect(waiting.skips).toHaveBeenCalledTimes(1);
-    });
-
-    it('waits for a write in flight', async () => {
-      const { waiting, unsaved } = await booted();
-      const end = unsaved.beginRequest();
-      stubReload();
-      navigate();
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-      end();
-      navigate();
-      await settle();
-      expect(waiting.skips).toHaveBeenCalledTimes(1);
+      expect(service.noticeVisible()).toBe(true);
     });
 
     it('re-checks right before swapping: work that appears while asking the other tabs holds the swap', async () => {
-      const { waiting, unsaved } = await booted();
+      const { waiting, unsaved } = setup();
       let busy = false;
       unsaved.register(() => busy);
-      stubReload();
       // A consulta às outras abas é assíncrona (Web Locks): o trabalho aparece no meio dela.
       const query = vi.fn().mockImplementation(() => {
         busy = true;
@@ -359,14 +249,13 @@ describe('PwaUpdateService: troca automática do worker', () => {
         value: { request: vi.fn().mockResolvedValue(undefined), query },
         configurable: true,
       });
-      navigate();
       await settle();
       expect(query).toHaveBeenCalled();
       expect(waiting.skips).not.toHaveBeenCalled();
     });
 
     it('asks for the swap in the same task as the last check, so no work can start in between', async () => {
-      const { waiting, unsaved } = await booted();
+      const { waiting, unsaved } = setup();
       // Each check schedules a microtask; it can only have run if something awaited between the check and the swap.
       let lastCheckSettled = true;
       unsaved.register(() => {
@@ -376,186 +265,8 @@ describe('PwaUpdateService: troca automática do worker', () => {
       });
       const settledAtSwap: boolean[] = [];
       waiting.skips.mockImplementation(() => settledAtSwap.push(lastCheckSettled));
-      stubReload();
-      navigate();
       await settle();
       expect(settledAtSwap).toEqual([false]);
-    });
-  });
-
-  describe('com a aba indo para segundo plano', () => {
-    it('swaps when the tab goes hidden and nothing is in progress', async () => {
-      const { container, waiting } = await booted();
-      const reload = stubReload();
-      visibility('hidden');
-      document.dispatchEvent(new Event('visibilitychange'));
-      await settle();
-      expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-      await takeOver(container);
-      expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it('holds the swap while an editor is dirty even in the background', async () => {
-      const { waiting, unsaved } = await booted();
-      unsaved.register(() => true);
-      visibility('hidden');
-      document.dispatchEvent(new Event('visibilitychange'));
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-    });
-
-    it('does not swap at the moment the tab comes back to the foreground', async () => {
-      const { waiting } = await booted();
-      visibility('visible');
-      document.dispatchEvent(new Event('visibilitychange'));
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-    });
-
-    it('swaps right away when the new worker arrives while the tab is already in the background', async () => {
-      visibility('hidden');
-      const { waiting } = setup();
-      await settle();
-      expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-    });
-  });
-
-  describe('com outras abas abertas', () => {
-    let restoreChannel: () => void;
-    const stops: (() => void)[] = [];
-
-    beforeEach(() => {
-      restoreChannel = installFakeBroadcastChannel();
-    });
-
-    afterEach(() => {
-      for (const stop of stops.splice(0)) stop();
-      restoreChannel();
-    });
-
-    it('holds the swap when another tab has any work in progress, even one that never asks for confirmation', async () => {
-      // A outra aba só tem um treino aberto: não pede confirmação (toque), mas a troca automática espera.
-      stops.push(answerTabBusyQueries(window, (strict) => strict, 'tab-b'));
-      const { waiting, service } = await booted();
-      waiting.windows = 2;
-      stubLocks(2);
-      stubReload();
-
-      navigate();
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-      expect(service.updateReady()).toBe(true);
-    });
-
-    it('holds the swap with other tabs open even when each says it is free (one could start work before the swap)', async () => {
-      stops.push(answerTabBusyQueries(window, () => false, 'tab-b'));
-      stops.push(answerTabBusyQueries(window, () => false, 'tab-c'));
-      const { waiting, service } = await booted();
-      waiting.windows = 3;
-      stubLocks(3);
-      stubReload();
-
-      navigate();
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-      expect(service.updateReady()).toBe(true);
-    });
-
-    it('holds the swap when one of the other tabs stays silent (frozen in the background, or of an older version)', async () => {
-      stops.push(answerTabBusyQueries(window, () => false, 'tab-b'));
-      const { waiting, service } = await booted();
-      // Três janelas existem, só uma outra responde.
-      waiting.windows = 3;
-      stubLocks(3);
-      stubReload();
-
-      navigate();
-      await new Promise((resolve) => setTimeout(resolve, OTHER_TABS_STRICT_TIMEOUT_MS + 200));
-      expect(waiting.skips).not.toHaveBeenCalled();
-      expect(service.updateReady()).toBe(true);
-    });
-
-    it('holds the swap without BroadcastChannel when another tab is open', async () => {
-      const { waiting } = await booted();
-      waiting.windows = 2;
-      Object.defineProperty(window, 'BroadcastChannel', { value: undefined, configurable: true });
-      stubLocks(2);
-      stubReload();
-
-      navigate();
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-    });
-
-    it('holds the swap for a window of an older version that holds no tab lock and cannot answer: the worker sees it, the lock count does not', async () => {
-      const { waiting, service } = await booted();
-      // Só esta aba segura o bloqueio (a outra é de antes dele, com um formulário sujo), mas o worker conta duas janelas.
-      waiting.windows = 2;
-      stubLocks(1);
-      stubReload();
-
-      navigate();
-      await new Promise((resolve) => setTimeout(resolve, OTHER_TABS_STRICT_TIMEOUT_MS + 200));
-      expect(waiting.asked).toHaveBeenCalled();
-      expect(waiting.skips).not.toHaveBeenCalled();
-      expect(service.updateReady()).toBe(true);
-    });
-
-    it('uses the larger of the worker count and the lock count', async () => {
-      const { waiting } = await booted();
-      waiting.windows = 1;
-      stubLocks(2);
-      stubReload();
-
-      navigate();
-      await new Promise((resolve) => setTimeout(resolve, OTHER_TABS_STRICT_TIMEOUT_MS + 200));
-      expect(waiting.skips).not.toHaveBeenCalled();
-    });
-
-    it('swaps with no Web Locks at all when the worker says this is the only window', async () => {
-      const { waiting } = await booted();
-      Reflect.deleteProperty(window.navigator, 'locks');
-      stubReload();
-
-      navigate();
-      await settle();
-      expect(waiting.skips).toHaveBeenCalledTimes(1);
-    });
-
-    it('holds the swap when the waiting worker does not answer (a version that does not understand the question), and the tap still goes through', async () => {
-      const { waiting, service } = await booted();
-      waiting.windows = null;
-      stubReload();
-
-      navigate();
-      await new Promise((resolve) => setTimeout(resolve, LIST_CLIENTS_TIMEOUT_MS + 200));
-      expect(waiting.asked).toHaveBeenCalled();
-      expect(waiting.skips).not.toHaveBeenCalled();
-      expect(service.updateReady()).toBe(true);
-
-      await service.applyUpdate();
-      expect(waiting.skips).toHaveBeenCalledTimes(1);
-    });
-
-    it('holds the swap when the worker does not list this window, since the count cannot be trusted', async () => {
-      const { waiting } = await booted();
-      waiting.selfListed = false;
-      stubReload();
-
-      navigate();
-      await settle();
-      expect(waiting.skips).not.toHaveBeenCalled();
-    });
-
-    it('holds the swap without MessageChannel, as nothing can ask the worker', async () => {
-      const { waiting } = await booted();
-      Reflect.deleteProperty(window, 'MessageChannel');
-      stubReload();
-
-      navigate();
-      await settle();
-      expect(waiting.asked).not.toHaveBeenCalled();
-      expect(waiting.skips).not.toHaveBeenCalled();
     });
   });
 
@@ -579,7 +290,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
     it('swaps the moment the new worker arrives, with the tab visible and no navigation, and shows no notice', async () => {
       stubReload();
-      const { waiting, service } = setup({ legacy: false });
+      const { waiting, service } = setup();
       await settle();
       expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
       expect(service.noticeVisible()).toBe(false);
@@ -588,7 +299,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     it('swaps with another app window open that says it is free', async () => {
       stops.push(answerTabBusyQueries(window, () => false, 'tab-b'));
       stubReload();
-      const { waiting, service } = setup({ legacy: false });
+      const { waiting, service } = setup();
       waiting.windows = 2;
       stubLocks(2);
       await settle();
@@ -598,7 +309,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
     it('swaps when another window stays silent (frozen in the background), once the short wait ends', async () => {
       stubReload();
-      const { waiting } = setup({ legacy: false });
+      const { waiting } = setup();
       waiting.windows = 3;
       stubLocks(3);
       await settle();
@@ -611,7 +322,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     it('holds the swap, without any notice, while another window has work in progress', async () => {
       stops.push(answerTabBusyQueries(window, (strict) => strict, 'tab-b'));
       stubReload();
-      const { waiting, service } = setup({ legacy: false });
+      const { waiting, service } = setup();
       waiting.windows = 2;
       stubLocks(2);
       await settle();
@@ -620,22 +331,14 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(service.noticeVisible()).toBe(false);
     });
 
-    it('holds the swap while this screen is dirty and swaps once it is clean, without any notice', async () => {
-      stubReload();
-      let dirty = true;
-      const made = setup({ legacy: false });
-      made.unsaved.register(() => dirty);
-      await settle();
-      expect(made.waiting.skips).not.toHaveBeenCalled();
-      expect(made.service.noticeVisible()).toBe(false);
-      // A abertura do app (a primeira navegação) não é momento de troca; a seguinte é.
-      navigate();
-      await settle();
-
-      dirty = false;
-      navigate();
-      await settle();
-      expect(made.waiting.skips).toHaveBeenCalledTimes(1);
+    it('still asks the other windows when neither the worker nor the locks can count them', async () => {
+      stops.push(answerTabBusyQueries(window, (strict) => strict, 'tab-b'));
+      const { waiting } = setup();
+      waiting.windows = null;
+      Reflect.deleteProperty(window.navigator, 'locks');
+      await new Promise((resolve) => setTimeout(resolve, LIST_CLIENTS_TIMEOUT_MS + 200));
+      expect(waiting.asked).toHaveBeenCalled();
+      expect(waiting.skips).not.toHaveBeenCalled();
     });
 
     it('tries again by itself after an automatic swap that did not finish (there is no button to tap)', async () => {
@@ -644,7 +347,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
-      const made = setup({ legacy: false });
+      const made = setup();
       // Outra janela aberta e livre: a troca segue, mas o worker novo não assume e o registro não pode ser desfeito.
       made.waiting.windows = 2;
       stubLocks(2);
@@ -671,7 +374,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
-      const made = setup({ legacy: false });
+      const made = setup();
       made.waiting.windows = 2;
       stubLocks(2);
       await vi.advanceTimersByTimeAsync(OTHER_TABS_ANSWER_TIMEOUT_MS + 100);
@@ -684,7 +387,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
     it('covers the screen with the skeleton only once the new worker took over, right before the reload', async () => {
       const reload = stubReload();
-      const made = setup({ legacy: false });
+      const made = setup();
       await settle();
       expect(made.waiting.skips).toHaveBeenCalledTimes(1);
       expect(made.service.showSkeleton()).toBe(false);
@@ -696,7 +399,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     it('holds the reload when the person types while the new worker is taking over, and reloads once the screen is clean', async () => {
       const reload = stubReload();
       let dirty = false;
-      const made = setup({ legacy: false });
+      const made = setup();
       made.unsaved.register(() => dirty);
       await settle();
       expect(made.waiting.skips).toHaveBeenCalledTimes(1);
@@ -722,7 +425,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
       let dirty = false;
-      const made = setup({ legacy: false });
+      const made = setup();
       made.unsaved.register(() => dirty);
       await vi.advanceTimersByTimeAsync(100);
       expect(made.waiting.skips).toHaveBeenCalledTimes(1);
@@ -741,7 +444,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
       vi.useFakeTimers({
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
-      const made = setup({ legacy: false });
+      const made = setup();
       await vi.advanceTimersByTimeAsync(100);
       expect(made.waiting.skips).toHaveBeenCalledTimes(1);
       window.dispatchEvent(new Event('scroll'));
@@ -767,7 +470,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
         vi.useFakeTimers({
           toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
         });
-        const made = setup({ legacy: false });
+        const made = setup();
         await vi.advanceTimersByTimeAsync(100);
         expect(made.waiting.skips).toHaveBeenCalledTimes(1);
         return { ...made, reload, fetch };
@@ -862,7 +565,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
       it('opens the requested screen when the swap reloads the page', async () => {
         const { assign, reload } = stubLocation();
-        const made = setup({ legacy: false });
+        const made = setup();
         await settle();
         expect(made.waiting.skips).toHaveBeenCalledTimes(1);
         // The tap that asked for the screen is not a reason to hold the reload that opens it.
@@ -881,7 +584,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
         vi.useFakeTimers({
           toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
         });
-        const made = setup({ legacy: false });
+        const made = setup();
         made.waiting.windows = 2;
         stubLocks(2);
         await vi.advanceTimersByTimeAsync(OTHER_TABS_ANSWER_TIMEOUT_MS + 100);
@@ -898,7 +601,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
         vi.useFakeTimers({
           toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
         });
-        const made = setup({ legacy: false });
+        const made = setup();
         let working = false;
         made.unsaved.register(() => working, 'live');
         await vi.advanceTimersByTimeAsync(100);
@@ -916,7 +619,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
       it('forgets the failed navigation when the person goes elsewhere before the swap ends', async () => {
         const { assign, reload } = stubLocation();
-        const made = setup({ legacy: false });
+        const made = setup();
         await settle();
         made.service.recoverFromStaleShell('/ajustes');
         navigate();
@@ -936,7 +639,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
       let dirty = false;
-      const made = setup({ legacy: false });
+      const made = setup();
       made.unsaved.register(() => dirty);
       // O registro sai e, logo depois, a pessoa começa a digitar.
       made.registration.unregister.mockImplementation(() => {
@@ -966,7 +669,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
         ),
       );
       stubReload();
-      const { waiting } = setup({ legacy: false });
+      const { waiting } = setup();
       waiting.windows = 2;
       stubLocks(2);
       await settle();
@@ -984,14 +687,14 @@ describe('PwaUpdateService: troca automática do worker', () => {
         configurable: true,
       });
       const reload = stubReload();
-      const abandoned = setup({ legacy: false });
+      const abandoned = setup();
       await vi.advanceTimersByTimeAsync(100);
       expect(abandoned.waiting.skips).toHaveBeenCalledTimes(1);
       TestBed.resetTestingModule();
       sessionStorage.clear();
 
       // Another app instance, with another worker in control: the abandoned swap must not take it for its own new worker.
-      setup({ legacy: false, waiting: false });
+      setup({ waiting: false });
       await vi.advanceTimersByTimeAsync(UPDATE_ACTIVATE_TIMEOUT_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
       expect(reload).not.toHaveBeenCalled();
       expect(sessionStorage.getItem(UPDATE_REFRESHING_KEY)).toBeNull();
@@ -1003,7 +706,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     async function afterFirstReload() {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       sessionStorage.setItem(LAST_RELOAD_KEY, String(Date.now()));
-      const made = setup({ legacy: false, waiting: false });
+      const made = setup({ waiting: false });
       await vi.advanceTimersByTimeAsync(0);
       const reload = stubReload();
       return { ...made, reload };
@@ -1067,16 +770,18 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps waiting after the guard while the page has work in progress', async () => {
-      const { container, reload, unsaved } = await afterFirstReload();
+    it('reloads by itself once the work ends when another window swapped the worker, with no navigation', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const { container, unsaved } = setup({ waiting: false });
+      await vi.advanceTimersByTimeAsync(0);
+      const reload = stubReload();
       let working = true;
-      unsaved.register(() => working, 'secret');
+      unsaved.register(() => working, 'live');
       container.dispatchEvent(new Event('controllerchange'));
-      await vi.advanceTimersByTimeAsync(AUTO_RECOVERY_GUARD_MS + 1_000);
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
       expect(reload).not.toHaveBeenCalled();
       working = false;
-      navigate();
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS);
       expect(reload).toHaveBeenCalledTimes(1);
     });
   });
@@ -1099,10 +804,9 @@ describe('PwaUpdateService: troca automática do worker', () => {
     afterEach(() => script.remove());
 
     async function swapUntouched(servesShell: boolean | null) {
-      const made = await booted();
       const reload = stubReload();
+      const made = setup();
       made.waiting.servesShell = servesShell;
-      navigate();
       await settle();
       expect(made.waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
       made.container.controller = made.waiting;
@@ -1129,12 +833,8 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
     it('reloads once when the new worker does not answer in time (an older worker that does not know the question)', async () => {
       vi.useFakeTimers();
-      const made = setup();
-      await vi.advanceTimersByTimeAsync(0);
-      navigate();
-      await vi.advanceTimersByTimeAsync(0);
       const reload = stubReload();
-      navigate();
+      const made = setup();
       await vi.advanceTimersByTimeAsync(0);
       expect(made.waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
       made.container.controller = made.waiting;
@@ -1147,16 +847,12 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
     it('reloads through the fallback when the worker that did not take over does not say it serves this page', async () => {
       vi.useFakeTimers();
-      const made = setup();
-      await vi.advanceTimersByTimeAsync(0);
-      navigate();
-      await vi.advanceTimersByTimeAsync(0);
       const reload = stubReload();
+      const made = setup();
       Object.defineProperty(window, 'fetch', {
         value: vi.fn().mockResolvedValue({ ok: true }),
         configurable: true,
       });
-      navigate();
       await vi.advanceTimersByTimeAsync(ACTIVATE_WAIT_OVER_MS);
       expect(made.waiting.shellAsked).toHaveBeenCalledTimes(1);
       expect(made.registration.unregister).toHaveBeenCalledTimes(1);
@@ -1183,7 +879,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
       let answer = () => page('main-OLD12345.js');
       const fetchSpy = vi.fn().mockImplementation(async () => answer());
       Object.defineProperty(window, 'fetch', { value: fetchSpy, configurable: true });
-      const { unsaved } = setup({ waiting: false, legacy: false });
+      const { unsaved } = setup({ waiting: false });
       await settle();
       const reload = stubReload();
       answer = () => page(served);
@@ -1209,13 +905,6 @@ describe('PwaUpdateService: troca automática do worker', () => {
         window.dispatchEvent(new Event('pointerdown')),
       );
       expect(reload).toHaveBeenCalledTimes(1);
-    });
-
-    it('stays while there is work in progress', async () => {
-      const { reload } = await comeBack('main-NEW12345.js', (unsaved) =>
-        unsaved.register(() => true),
-      );
-      expect(reload).not.toHaveBeenCalled();
     });
 
     it('does not reload twice inside the guard window', async () => {
@@ -1262,7 +951,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
         }),
         configurable: true,
       });
-      const made = setup({ legacy: false, waiting });
+      const made = setup({ waiting });
       made.waiting.servesShell = page === served;
       // The page the reload brings starts covered: its first content ends the opening.
       made.service.markContentReady();
@@ -1489,6 +1178,10 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(registration.update).toHaveBeenCalledTimes(2);
     });
 
+    it('checks for a new version every minute', () => {
+      expect(UPDATE_POLL_MS).toBe(60_000);
+    });
+
     it('skips the search while the tab is hidden', async () => {
       const { registration } = await pollingSetup();
       visibility('hidden');
@@ -1531,7 +1224,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     it.each(['secret', 'live'] as const)(
       'holds the reload, with no notice, while %s work is on screen (automatic default)',
       async (reason) => {
-        const { service, unsaved } = setup({ waiting: false, legacy: false });
+        const { service, unsaved } = setup({ waiting: false });
         await flush();
         const reload = stubReload();
         unsaved.register(() => true, reason);
@@ -1545,7 +1238,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
     );
 
     it('shows no notice for a navigation held by a dirty editor either (automatic default)', async () => {
-      const { service, unsaved } = setup({ waiting: false, legacy: false });
+      const { service, unsaved } = setup({ waiting: false });
       await flush();
       unsaved.register(() => true);
       expect(service.recoverFromStaleShell('/ajustes')).toBe(true);
@@ -1560,7 +1253,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
       });
       stubReload();
       let working = true;
-      const made = setup({ legacy: false });
+      const made = setup();
       made.unsaved.register(() => working, 'live');
       await vi.advanceTimersByTimeAsync(0);
       expect(made.service.updateReady()).toBe(true);
@@ -1576,19 +1269,6 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(made.service.noticeVisible()).toBe(false);
     });
 
-    it('shows no notice when only the guard window holds the waiting worker, with nobody using the app', async () => {
-      vi.useFakeTimers({
-        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
-      });
-      stubReload();
-      sessionStorage.setItem(AUTO_APPLY_KEY, String(Date.now()));
-      const made = setup({ legacy: false });
-      await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 3);
-      expect(made.waiting.skips).not.toHaveBeenCalled();
-      expect(made.service.updateReady()).toBe(true);
-      expect(made.service.noticeVisible()).toBe(false);
-    });
-
     it.each([
       ['work in use', 'live'],
       ['a dirty editor', 'form'],
@@ -1596,7 +1276,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
       'opens the held screen by itself once %s ends, with no new tap',
       async (_label, reason) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-        const { service, unsaved } = setup({ waiting: false, legacy: false });
+        const { service, unsaved } = setup({ waiting: false });
         await vi.advanceTimersByTimeAsync(0);
         const assign = vi.fn();
         vi.spyOn(window, 'location', 'get').mockReturnValue({
@@ -1622,7 +1302,7 @@ describe('PwaUpdateService: troca automática do worker', () => {
 
     it('reloads in place instead of jumping to a screen tapped long ago once the work ends', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      const { service, unsaved } = setup({ waiting: false, legacy: false });
+      const { service, unsaved } = setup({ waiting: false });
       await vi.advanceTimersByTimeAsync(0);
       const assign = vi.fn();
       const reload = vi.fn();
@@ -1655,130 +1335,13 @@ describe('PwaUpdateService: troca automática do worker', () => {
       expect(service.navigationHeld()).toBe(false);
     });
   });
-});
-
-describe('PwaUpdateService: troca automática com a aba à vista', () => {
-  let restoreMessageChannel: () => void;
-
-  beforeEach(() => {
-    restoreMessageChannel = installFakeMessageChannel();
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    restoreMessageChannel();
-    Reflect.deleteProperty(window.navigator, 'serviceWorker');
-    Reflect.deleteProperty(window, 'caches');
-    Reflect.deleteProperty(window.navigator, 'locks');
-    sessionStorage.clear();
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  function boot(homeOnly = false, url = '/') {
-    const registration = new FakeRegistration();
-    const waiting = new FakeWorker();
-    registration.waiting = waiting;
-    const container = Object.assign(new EventTarget(), {
-      controller: {},
-      register: vi.fn().mockResolvedValue(registration),
-    });
-    Object.defineProperty(window.navigator, 'serviceWorker', {
-      value: container,
-      configurable: true,
-    });
-    Object.defineProperty(window.navigator, 'locks', {
-      value: {
-        request: vi.fn().mockResolvedValue(undefined),
-        query: vi.fn().mockResolvedValue({ held: [{ name: TAB_LOCK_NAME }], pending: [] }),
-      },
-      configurable: true,
-    });
-    TestBed.configureTestingModule({
-      providers: [
-        { provide: PWA_ENABLED, useValue: true },
-        { provide: AUTO_APPLY_HOME_ONLY, useValue: homeOnly },
-        ...LEGACY_RULES,
-      ],
-    });
-    vi.spyOn(TestBed.inject(Router), 'url', 'get').mockReturnValue(url);
-    const service = TestBed.inject(PwaUpdateService);
-    service.start();
-    return { waiting, service, unsaved: TestBed.inject(UnsavedWork) };
-  }
-
-  it('swaps by itself while the app stays visible on one screen and nothing is being written', async () => {
-    const { waiting } = boot();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(waiting.skips).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS + UPDATE_CACHE_CLEAR_TIMEOUT_MS);
-    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-  });
-
-  it('waits while an editor is dirty and swaps once it is clean', async () => {
-    const { waiting, unsaved } = boot();
-    let dirty = true;
-    unsaved.register(() => dirty);
-    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 3);
-    expect(waiting.skips).not.toHaveBeenCalled();
-    dirty = false;
-    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
-    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-  });
-
-  it('waits while the person is tapping or scrolling the visible screen and swaps once it has been idle', async () => {
-    const { waiting } = boot();
-    // Toques e rolagem a cada 2 s (o controle remoto em uso entre um comando e outro): nada em voo, mas a tela está em uso.
-    for (let elapsed = 0; elapsed < AUTO_APPLY_IDLE_MS * 2; elapsed += 2_000) {
-      window.dispatchEvent(new Event(elapsed % 4_000 === 0 ? 'pointerdown' : 'scroll'));
-      await vi.advanceTimersByTimeAsync(2_000);
-    }
-    expect(waiting.skips).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(AUTO_APPLY_IDLE_MS + AUTO_APPLY_RETRY_MS);
-    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-  });
-
-  it('swaps on a hidden tab right after a tap: nobody sees the reload', async () => {
-    const { waiting } = boot();
-    await vi.advanceTimersByTimeAsync(0);
-    window.dispatchEvent(new Event('pointerdown'));
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    document.dispatchEvent(new Event('visibilitychange'));
-    await vi.advanceTimersByTimeAsync(UPDATE_CACHE_CLEAR_TIMEOUT_MS);
-    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-  });
-
-  it('does not pile up a teardown per retry while a held worker waits', async () => {
-    const { unsaved } = boot();
-    unsaved.register(() => true);
-    const teardowns = vi.spyOn(TestBed.inject(DestroyRef), 'onDestroy');
-    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS);
-    const afterFirst = teardowns.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 20);
-    expect(teardowns.mock.calls.length).toBe(afterFirst);
-  });
-
-  it('with the home-only option, holds the swap away from the home screen', async () => {
-    const { waiting } = boot(true, '/treino/hoje');
-    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 4);
-    expect(waiting.skips).not.toHaveBeenCalled();
-  });
-
-  it('with the home-only option, swaps on the home screen', async () => {
-    const { waiting } = boot(true, '/?x=1');
-    await vi.advanceTimersByTimeAsync(AUTO_APPLY_RETRY_MS * 2);
-    expect(waiting.skips).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
-  });
-
-  it('checks for a new version every minute by default', () => {
-    expect(UPDATE_POLL_MS).toBe(60_000);
-  });
 
   it('answers busy to an automatic swap from another window while this visible window is in use, and free once idle or hidden', async () => {
     const restoreChannel = installFakeBroadcastChannel();
     try {
-      // Fora da tela inicial com a opção só-na-inicial: esta janela não troca sozinha, só responde.
-      boot(true, '/tv');
+      vi.useFakeTimers();
+      // Com o aviso ligado esta janela não troca sozinha, só responde.
+      setup({ notice: true });
       await vi.advanceTimersByTimeAsync(0);
       // Um botão do controle remoto, sem comando em voo: nada a salvar, mas a pessoa está usando esta janela.
       window.dispatchEvent(new Event('pointerdown'));
