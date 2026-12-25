@@ -180,10 +180,14 @@ for (const [width, height, safe] of [
 
     const gaps = await page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-      const [head, tabs, pad, key] = ['.back', '.seg', 'app-pc-mouse-page .pad', '.round'].map(
-        (selector) => box(`app-pc-page ${selector}`),
-      );
-      return [tabs.top - head.bottom, pad.top - tabs.bottom, key.top - pad.bottom];
+      // Down to the row that is seen: the circle of a key has no colour of its own.
+      const [head, tabs, pad, row] = [
+        '.back',
+        '.seg',
+        'app-pc-mouse-page .pad',
+        'app-pc-bottom-keys .pill',
+      ].map((selector) => box(`app-pc-page ${selector}`));
+      return [tabs.top - head.bottom, pad.top - tabs.bottom, row.top - pad.bottom];
     });
     for (const gap of gaps) expect(Math.abs(gap - gaps[0]), gaps.join(' ')).toBeLessThanOrEqual(1);
     if (SHOTS)
