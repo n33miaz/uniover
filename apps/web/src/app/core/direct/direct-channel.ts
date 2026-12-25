@@ -896,8 +896,18 @@ export class DirectChannel {
     link.pointer.addEventListener('close', lost);
     link.connection.addEventListener('connectionstatechange', () => {
       const state = link.connection.connectionState;
-      if (state === 'failed' || state === 'closed' || state === 'disconnected') lost();
+      if (state === 'failed' || state === 'closed') lost();
+      else if (state === 'disconnected' && !this.ridesOut(link)) lost();
     });
+  }
+
+  /**
+   * `disconnected` é passageiro (o próprio WebRTC se recupera): o canal em uso com o escopo do PC espera, para a tela do PC não
+   * fechar, e só o sinal de vida o dá por parado. Sem esse escopo a nuvem assume na hora: as teclas da TV não esperam. Um canal
+   * que ainda abre também não espera: o sinal de vida só conta de um canal aberto.
+   */
+  private ridesOut(link: Link): boolean {
+    return this.link === link && this.open() && this.grantedScopes().includes('pc');
   }
 
   private onOpen(lifeSeconds: number): void {
