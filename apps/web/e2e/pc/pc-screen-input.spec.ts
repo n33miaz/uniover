@@ -33,7 +33,7 @@ test.beforeEach(async ({ context, page }) => {
 
 /** Abre a tela do PC com dois monitores e um quadro do principal (16:9, como o monitor). */
 async function openPcScreen(page: Page): Promise<void> {
-  // The screen opens by itself (no "Ver a Tela" while nothing failed).
+  // The screen opens by itself.
   await page.goto('/pc/tela');
   await injectRtcScreenMonitors(page, TWO_MONITORS);
   await injectRtcScreenFrame(page, 640, 360, 1);

@@ -50,17 +50,34 @@
       (pointerup)="onUp($event)"
       (pointercancel)="onCancel()"
     >
-      @if (loading()) {
-        <!-- The TV ring's light (shared border sweep) laps the border of the screen area until the first image. -->
-        <div class="loading" role="status">
+      @if (loadingLight.shown()) {
+        <!-- No image: the whole area is the button. The TV ring's light (shared border sweep) laps its border while the screen
+             opens and once for each tap; the icon only comes when the image does not. -->
+        <div class="loading">
           <span class="edge" aria-hidden="true"
             ><span
-              class="ui-sweep sweep-still"
-              [class.sweep]="!sweepResting()"
-              (animationend)="sweepLap($event)"
+              class="ui-sweep"
+              [class.sweep-still]="loadingLight.lit()"
+              [class.sweep]="loadingLight.sweeping()"
+              (animationend)="loadingLight.sweepLap($event)"
             ></span
           ></span>
-          <span class="loading-text" i18n="@@pc.screen.loading">Abrindo a tela do PC</span>
+          @if (!hasFrame()) {
+            <button
+              type="button"
+              class="ask"
+              aria-label="Tentar abrir a tela do PC"
+              i18n-aria-label="@@pc.screen.ask"
+              (click)="ask()"
+            >
+              @if (loadingLight.unavailable()) {
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="12" rx="2" />
+                  <path [attr.d]="'M9 20h6M12 16v4M3 2l18 20'" />
+                </svg>
+              }
+            </button>
+          }
         </div>
       }
       <div #stage class="stage" [hidden]="!hasFrame()">
@@ -88,7 +105,7 @@
           <!-- The zoom value, at the top centre of the image only while the fingers pinch. -->
           <span class="zoom-badge" aria-hidden="true">{{ zoom }}</span>
         }
-        @if (reconnecting()) {
+        @if (hasFrame() && reconnecting()) {
           <!-- The last frame stays; this small status says a new session is on its way. Touch waits for it. -->
           <span class="reconnecting" role="status" i18n="@@pc.screen.reconnecting"
             >Reconectando</span
@@ -111,7 +128,7 @@
             </svg>
           </button>
         }
-        @if (monitors().length > 1 && (hasFrame() || loading())) {
+        @if (monitors().length > 1 && hasFrame()) {
           <div
             class="monitors"
             role="group"
@@ -132,6 +149,7 @@
         }
       </div>
     </div>
+    <p class="ui-visually-hidden" role="status">{{ loadingLight.status() }}</p>
     @if (notice(); as text) {
       <p class="note notice" role="status">{{ text }}</p>
     }
@@ -141,48 +159,6 @@
     <!-- O aviso de falha do módulo (uma tecla que não chegou, o PC que caiu) fica fora da tela cheia: aqui ele aparece. -->
     @if (fullscreen() !== 'off' && store.notice(); as failure) {
       <p class="note notice fullscreen-notice" role="alert">{{ failure.message }}</p>
-    }
-    @if (idleNotice(); as text) {
-      <p
-        class="note"
-        [class.notice]="directBlock() === 'device-denied' || directBlock() === 'forbidden'"
-        role="status"
-      >
-        {{ text }}
-      </p>
-    }
-    @if (slowOpen()) {
-      <p class="note slow-open" role="status" i18n="@@pc.screen.slow-open">
-        A tela do PC está demorando para abrir. Confira se o PC está ligado; a página continua
-        tentando.
-      </p>
-    }
-    @if (showApprovalRetry() && (idleNotice() || reopenBlock())) {
-      <button
-        type="button"
-        class="ui-btn retry"
-        [disabled]="retryingApproval()"
-        (click)="retryApproval()"
-      >
-        <span i18n="@@pc.screen.approval-retry">Tentar de Novo</span>
-      </button>
-    }
-    @if (phase() === 'live' || phase() === 'connecting') {
-      @if (!warm()) {
-        <button type="button" class="action ui-btn" (click)="stop()" i18n="@@pc.screen.stop">
-          Parar
-        </button>
-      }
-    } @else if (!loading() && !slowOpen()) {
-      <button
-        type="button"
-        class="action ui-btn"
-        [disabled]="!canOpen() && !stillTrying()"
-        (click)="openByHand()"
-        i18n="@@pc.screen.open"
-      >
-        Ver a Tela
-      </button>
     }
     @if (tipsOpen()) {
       <app-pc-screen-tips-sheet [tips]="tips()" (closed)="tipsOpen.set(false)" />

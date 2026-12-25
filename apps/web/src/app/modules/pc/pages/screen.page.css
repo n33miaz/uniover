@@ -81,6 +81,9 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  border: 1px solid var(--a-line);
+  overflow: hidden;
+  background: var(--a-surface);
 }
 .shell.grow .frame {
   flex: 1 1 auto;
@@ -110,40 +113,32 @@
   max-height: 100%;
   aspect-ratio: var(--ratio);
 }
-/* Nothing to show (no image and not loading) and the keys on the page: no empty box. */
-.frame:has(> .loading, > .stage:not([hidden])),
-.shell.grow .frame {
-  border: 1px solid var(--a-line);
-  overflow: hidden;
-  background: var(--a-surface);
-}
 /*
- * Loading: the box fills the frame, whatever its height, and the TV ring's light (the shared border sweep, `ui-sweep` in
- * styles.css) laps its border, again and again with a short rest, until the first image. `.edge` is the border band the
- * light shows through. The `::before` keeps the image's shape (or 16:9 before the first one) at the top: it gives the frame
- * its own height and holds the label where the image will be. Reduced motion: the light stands still on the border.
+ * No image: the box fills the frame, whatever its height, and is one button. The TV ring's light (the shared border sweep,
+ * `ui-sweep` in styles.css) laps its border while the screen opens and for each tap. `.edge` is the border band the light
+ * shows through. The `::before` keeps the image's shape (or 16:9 before the first one) at the top: it gives the frame its
+ * own height. Reduced motion: the light stands still on the border.
  */
 .loading {
   position: relative;
-  display: grid;
   flex: 1 0 auto;
-  align-content: start;
-  justify-items: center;
   overflow: hidden;
   border-radius: calc(var(--pc-frame-radius) - 1px);
   background: var(--a-frame);
 }
 .loading::before {
   content: '';
-  grid-area: 1 / 1;
+  display: block;
   width: 100%;
   aspect-ratio: var(--ratio, 16 / 9);
 }
+/* The image came before the lap of a tap ended: only the light stays over it. */
 .loading:has(~ .stage:not([hidden])) {
   position: absolute;
   inset: 0;
   z-index: 1;
-  background: rgb(0 0 0 / 0.35);
+  background: none;
+  pointer-events: none;
 }
 .edge {
   position: absolute;
@@ -161,22 +156,39 @@
   position: absolute;
   inset: 0;
 }
-.loading-text {
-  position: relative;
-  grid-area: 1 / 1;
-  align-self: end;
-  margin-bottom: var(--space-4);
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-pill);
-  background: var(--a-surface);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-  font-weight: 650;
-  line-height: 1.4;
+.ask {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--a-ink3);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+/* The area cuts what goes past its edge. */
+.ask:focus-visible {
+  outline-offset: -6px;
+}
+.ask svg {
+  width: 64px;
+  height: 64px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 @media (prefers-reduced-motion: no-preference) {
   .loading {
     animation: pc-loading-in 240ms var(--ease-out) both;
+  }
+  .ask svg {
+    animation: pc-loading-in 600ms var(--ease-out) both;
   }
 }
 @keyframes pc-loading-in {
@@ -216,7 +228,7 @@
   border: 1px solid var(--a-line);
   border-radius: var(--pc-frame-radius);
 }
-/* Before the first frame the loading light takes the place the image will have, not just the width of its label. */
+/* Before the first frame the area takes the place the image will have. */
 .shell.full .loading:not(:has(~ .stage:not([hidden]))),
 .shell.fit .loading:not(:has(~ .stage:not([hidden]))) {
   flex: none;
@@ -372,11 +384,11 @@ canvas {
   flex: 1 1 auto;
   min-height: 0;
 }
-.shell.under-arrow:has(> .frame ~ :is(.note, .retry, .action)) {
+.shell.under-arrow:has(> .frame ~ .note) {
   padding-bottom: var(--pc-corner-room);
 }
 /* While the phone types the paste button stands where the arrow was. */
-:host([data-typing]) .shell:has(> .frame ~ :is(.note, .retry, .action)) {
+:host([data-typing]) .shell:has(> .frame ~ .note) {
   padding-bottom: calc(var(--pc-paste-bottom) + var(--pc-corner-size) + var(--pc-corner-gap));
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -77,7 +77,7 @@ describe('screen page regressions', () => {
     const fixture = TestBed.createComponent(ScreenPage);
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
-    root.querySelector<HTMLButtonElement>('button.action')!.click();
+    root.querySelector<HTMLButtonElement>('button.ask')!.click();
     await vi.advanceTimersByTimeAsync(0);
     const receive = (message: unknown) =>
       connection.channel.dispatchEvent(

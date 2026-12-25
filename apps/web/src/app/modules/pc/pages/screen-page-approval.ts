@@ -1,4 +1,4 @@
-import { computed, signal, type Signal } from '@angular/core';
+import { computed, type Signal } from '@angular/core';
 import type { DirectOfferRefusal } from '../../../core/direct/direct-channel';
 import type { PcFailure } from '../data/pc-failure';
 
@@ -12,10 +12,9 @@ export interface ScreenApprovalSources {
   readonly requestApproval: () => Promise<unknown>;
 }
 
-/** The approval of this device on the PC: what blocks the direct channel and the button that asks for it again. */
+/** The approval of this device on the PC: what blocks the direct channel, and the request for it again. */
 export class ScreenPageApproval {
-  private readonly requesting = signal(false);
-  readonly retrying = this.requesting.asReadonly();
+  private requesting = false;
 
   readonly directBlock = computed<DirectOfferRefusal | null>(() => {
     const storeKind = this.sources.storeNotice()?.kind;
@@ -31,29 +30,21 @@ export class ScreenPageApproval {
     return offerKind;
   });
 
-  /** A casca (`PcPage`) já mostra o botão "Tentar de Novo" quando `store.notice()` está pendente; aqui evita duplicar. */
-  readonly showRetry = computed(() => {
-    const block = this.directBlock();
-    if (block !== 'device-pending' && block !== 'device-unknown') return false;
-    const kind = this.sources.storeNotice()?.kind;
-    return kind !== 'device-pending' && kind !== 'device-unknown';
-  });
-
   constructor(private readonly sources: ScreenApprovalSources) {}
 
   async retry(): Promise<void> {
-    if (this.requesting()) return;
+    if (this.requesting) return;
     const account = this.sources.accountId();
-    this.requesting.set(true);
+    this.requesting = true;
     try {
       await this.sources.requestApproval();
     } finally {
-      if (this.sources.accountId() === account) this.requesting.set(false);
+      if (this.sources.accountId() === account) this.requesting = false;
     }
   }
 
-  /** The account changed: the button is free again, and a request of the previous account no longer touches it. */
+  /** The account changed: it may ask, and a request of the previous account no longer counts. */
   reset(): void {
-    this.requesting.set(false);
+    this.requesting = false;
   }
 }

@@ -34,19 +34,17 @@ export const MIN_WIDTH = 128;
  * Windows secure desktop). Each attempt starts a screen worker on the PC, so they back off; the last value repeats.
  */
 export const LOCKED_RETRY_DELAYS_MS: readonly number[] = [3_000, 6_000, 12_000, 20_000];
-/** Total waiting time after which the automatic reopen stops; the "Ver a tela" button keeps working. */
-export const LOCKED_RETRY_LIMIT_MS = 10 * 60_000;
 
 /**
  * Waits between the automatic reconnect attempts after a dropped screen session (frame timeout, closed channel, failed
- * connection, direct channel back): the first is almost at once, then they back off; the last value repeats.
+ * connection, direct channel back): the first is at once, then they back off; the last value repeats.
  */
-export const RECONNECT_DELAYS_MS: readonly number[] = [500, 1_000, 2_000, 4_000, 8_000, 15_000];
-/** Attempts in a row without a frame after which the page stops and offers the manual reconnect. */
-export const RECONNECT_FALLBACK_AFTER = 8;
-/** Total time "Reconectando" may stay on screen: then one state with a button, and the attempts go on quietly. */
+export const RECONNECT_DELAYS_MS: readonly number[] = [
+  0, 500, 1_000, 2_000, 4_000, 8_000, 15_000, 20_000,
+];
+/** How long the last image may wait under "Reconectando": then it gives way to the icon, and the attempts go on. */
 export const RECONNECT_LIMIT_MS = 45_000;
-/** Wait between the quiet attempts after that. */
+/** Wait between the attempts after that, with no end, and between two requests for a direct channel that is away. */
 export const QUIET_RETRY_MS = 20_000;
 /** How long a tap refused by a session being replaced waits for the new one before it is given up. */
 export const TAP_RESEND_LIMIT_MS = 3_000;

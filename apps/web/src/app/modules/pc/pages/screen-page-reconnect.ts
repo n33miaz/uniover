@@ -1,6 +1,10 @@
 import { type Signal, effect, signal, untracked } from '@angular/core';
 import type { ScreenConnectionState } from '../data/screen-connection-state';
-import { type ScreenFailureCause, retryableScreenFailure } from '../data/screen-failure';
+import {
+  type ScreenFailureCause,
+  refusedScreenFailure,
+  retryableScreenFailure,
+} from '../data/screen-failure';
 
 /** What the reconnect reads from the page and how it asks for a new session; each is read at the time of use. */
 export interface ScreenReconnectSources {
@@ -15,22 +19,20 @@ export interface ScreenReconnectSources {
   readonly warm: Signal<boolean>;
   /** Waits (ms) between the attempts after a drop; the last value repeats. */
   readonly delaysMs: Signal<readonly number[]>;
-  /** Attempts in a row without a frame after which the page stops. */
-  readonly fallbackAfter: Signal<number>;
-  /** How long (ms) "Reconectando" may stay on screen. */
+  /** How long (ms) the last image may wait under "Reconectando". */
   readonly limitMs: Signal<number>;
   /** Wait (ms) between the quiet attempts. */
   readonly quietRetryMs: Signal<number>;
   readonly reopen: (monitorId: number | null) => void;
   /** Opens a session behind what is on show. */
   readonly openBehind: (monitorId: number | null) => void;
-  /** The time for "Reconectando" ran out: the page ends in the state with the button. */
+  /** That time ran out: the last image gives way to the icon, and the quiet attempts take over. */
   readonly giveUp: (cause: ScreenFailureCause) => void;
 }
 
 /**
- * When the screen opens again after a drop: attempts in a row with a growing wait, keeping the last frame, and, once they
- * gave up, a quiet attempt from time to time behind the state with the button. What each drop means stays with the page.
+ * When the screen opens again after a drop or a try that failed: attempts in a row with a growing wait, keeping the last
+ * frame if there is one, and then a quiet attempt from time to time, with no end. What each drop means stays with the page.
  */
 export class ScreenPageReconnect {
   /** Automatic reconnect after a drop: attempts in a row without a frame and the pending wait. */
@@ -38,11 +40,13 @@ export class ScreenPageReconnect {
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** The wait between two attempts is over: the next one opens as soon as the channel is up and the page is visible. */
   private readonly due = signal(false);
-  /** The end of the time "Reconectando" may stay on screen, and the cause it ends with. */
+  /** The end of the time the last image may wait, and the cause it ends with. */
   private limit: ReturnType<typeof setTimeout> | undefined;
+  /** That time ended with an attempt open, which is not cut: only if it fails the image goes. */
+  private overdue = false;
   private lastDrop: ScreenFailureCause = 'channel-closed';
   private readonly trying = signal(false);
-  /** The reconnect ended in the state with the button, and quiet attempts go on behind it. */
+  /** Quiet attempts go on behind the icon. */
   readonly stillTrying = this.trying.asReadonly();
   private readonly quietDue = signal(false);
   private quietTimer: ReturnType<typeof setTimeout> | undefined;
@@ -68,7 +72,20 @@ export class ScreenPageReconnect {
           this.sources.reopen(state.monitorId());
         });
     });
-    // After the reconnect gave up: a quiet attempt from time to time, and at once when the channel is back.
+    // What was waiting for its time goes at once when the page is on show again or the channel is back.
+    let away = false;
+    effect(() => {
+      const here = canOpen() && this.sources.visible();
+      if (here && away) untracked(() => this.hurry());
+      away = !here;
+    });
+    // Whatever ended the page here, it goes on being tried, unless the person has to act.
+    effect(() => {
+      if (!this.sources.warm() || state.phase() !== 'failed' || this.trying()) return;
+      const cause = state.failure();
+      if (cause !== null && !refusedScreenFailure(cause)) untracked(() => this.planQuiet());
+    });
+    // The quiet attempt: from time to time, and at once when the channel is back.
     effect(() => {
       if (!this.trying()) return;
       if (!canOpen()) {
@@ -86,21 +103,21 @@ export class ScreenPageReconnect {
 
   /**
    * Plans the next automatic attempt after `cause`; `false` when this drop is not retried (not warm, a refusal, the page
-   * going away, a first open with no frame to keep) or the attempts in a row reached `fallbackAfter`.
+   * going away) or the last image waited long enough (`limitMs`).
    */
   schedule(cause: ScreenFailureCause): boolean {
-    const { state, warm, leaving, fallbackAfter, delaysMs, limitMs, giveUp } = this.sources;
-    if (!warm() || leaving() || !retryableScreenFailure(cause)) return false;
-    // Only a session that was on show is replaced by itself: a first open that fails says why at once.
-    if (!state.hasFrame() && !state.reconnecting()) return false;
-    if (this.attempt >= fallbackAfter()) return false;
+    const { state, warm, leaving, delaysMs, limitMs, giveUp } = this.sources;
+    if (!warm() || leaving() || this.overdue || !retryableScreenFailure(cause)) return false;
     const delays = delaysMs();
     const delay = delays[Math.min(this.attempt, delays.length - 1)] ?? 0;
     clearTimeout(this.timer);
     this.due.set(false);
     state.reconnecting.set(true);
     this.lastDrop = cause;
-    this.limit ??= setTimeout(() => giveUp(this.lastDrop), limitMs());
+    this.limit ??= setTimeout(() => {
+      if (state.link) this.overdue = true;
+      else giveUp(this.lastDrop);
+    }, limitMs());
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.due.set(true);
@@ -113,9 +130,21 @@ export class ScreenPageReconnect {
     this.timer = undefined;
     clearTimeout(this.limit);
     this.limit = undefined;
+    this.overdue = false;
     this.attempt = 0;
     this.due.set(false);
     this.sources.state.reconnecting.set(false);
+  }
+
+  /** The next attempt does not wait for its time, and the waits start again. */
+  hurry(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+      this.attempt = 0;
+      this.due.set(true);
+    }
+    if (this.trying()) this.hurryQuiet();
   }
 
   /** Plans a quiet attempt for after `quietRetryMs`. */

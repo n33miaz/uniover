@@ -3,7 +3,7 @@ import { PcChoice } from '../../../core/direct/pc-choice';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import type { PcPrefs } from '../data/pc-prefs';
-import type { ScreenConnectionState } from '../data/screen-connection-state';
+import { QUIET_RETRY_MS, type ScreenConnectionState } from '../data/screen-connection-state';
 import type { PcScreenProbeLease } from '../data/screen-probe-lease';
 import type { ScreenInput } from '../input/screen-input';
 import type { ScreenPageApproval } from './screen-page-approval';
@@ -36,6 +36,10 @@ export interface ScreenLifecycleSources {
   readonly linkLife: ScreenPageLink;
   readonly loadingLight: ScreenPageLoading;
   readonly pinchZoom: ScreenPageZoomBadge;
+  /** The server or the PC refused the direct channel: asking for it again waits for the person. */
+  readonly channelRefused: () => boolean;
+  /** Asks for the direct channel now. */
+  readonly retryChannel: () => void;
   readonly open: () => void;
   readonly stop: () => void;
   /** Closes the session and goes back to idle, without touching the pending retries. */
@@ -89,7 +93,8 @@ export function watchScreenLifecycle(sources: ScreenLifecycleSources): void {
   effect(() => {
     if (sources.probeLease.probing()) untracked(() => sources.stop());
   });
-  // Warm: the screen opens as soon as it can, without the button (a failure or a stop on the PC waits for the button).
+  // Warm: the screen opens as soon as it can, without a tap (what follows a failure is up to the reconnect, and a stop on
+  // the PC waits for a tap).
   effect(() => {
     if (
       sources.warm() &&
@@ -102,6 +107,35 @@ export function watchScreenLifecycle(sources: ScreenLifecycleSources): void {
   });
   sources.reconnection.watch();
   background.watch();
+  // Still locked, with no attempt under way (the channel went away with the lock, for instance): asks once it can.
+  effect(() => {
+    if (
+      state.phase() === 'locked' &&
+      sources.canOpen() &&
+      background.visible() &&
+      !background.leaving() &&
+      !state.autoResume()
+    )
+      untracked(() => sources.lockedRetry.resume());
+  });
+  // The direct channel waits up to a minute between its own attempts: with the screen on show it is asked for sooner.
+  const channelWanted = () =>
+    sources.warm() &&
+    !sources.canOpen() &&
+    background.visible() &&
+    !background.leaving() &&
+    !sources.channelRefused();
+  effect((onCleanup) => {
+    if (!channelWanted()) return;
+    const timer = setInterval(() => sources.retryChannel(), QUIET_RETRY_MS);
+    onCleanup(() => clearInterval(timer));
+  });
+  const online = () => {
+    if (channelWanted()) sources.retryChannel();
+    sources.reconnection.hurry();
+    if (state.autoResume() && state.phase() === 'locked') sources.lockedRetry.resume();
+  };
+  doc.defaultView?.addEventListener('online', online);
   // Shown again: the next frame is asked now instead of at the slow pace.
   effect(() => {
     if (sources.active()) untracked(() => state.link?.loop.restart());
@@ -112,8 +146,7 @@ export function watchScreenLifecycle(sources: ScreenLifecycleSources): void {
   effect(() => {
     const showing =
       state.phase() === 'live' ||
-      state.reconnecting() ||
-      (state.phase() === 'connecting' && state.hasFrame());
+      (state.hasFrame() && (state.reconnecting() || state.phase() === 'connecting'));
     if (showing && sources.active() && sources.prefs.keepAwake()) wakeLock.start();
     else wakeLock.stop();
   });
@@ -127,6 +160,7 @@ export function watchScreenLifecycle(sources: ScreenLifecycleSources): void {
     wakeLock.stop();
     sources.loadingLight.destroy();
     sources.pinchZoom.destroy();
+    doc.defaultView?.removeEventListener('online', online);
     doc.removeEventListener('fullscreenchange', fullscreenChange);
     doc.removeEventListener('webkitfullscreenchange', fullscreenChange);
     // Leaving the page ends the full screen (the API one would stay bound to an element that no longer exists).

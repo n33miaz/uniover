@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
-import { mockPcApi } from './pc-mock';
+import { mockPcApi, type PcMock } from './pc-mock';
 import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from './rtc-fake';
 
 // The API is mocked by the Playwright routes, which do not see what goes through the service worker.
@@ -26,10 +26,12 @@ interface Sample {
   lap: number | null;
 }
 
+let pc: PcMock;
+
 test.beforeEach(async ({ context, page }) => {
   const identity = await mockIdentityApi(context);
   identity.loggedIn = true;
-  const pc = await mockPcApi(context, identity);
+  pc = await mockPcApi(context, identity);
   pc.status = { ...pc.status, capabilities: ['pc.rtc.v1', 'pc.screen.v1', 'pc.abs.v1'] };
   await mockTvApi(context, identity);
   await installFakeEventSource(page);
@@ -178,6 +180,7 @@ test('with reduced motion the screen area and the keys change at once and the li
 });
 
 test('the notes under the screen area stay clear of the arrow', async ({ page }) => {
+  pc.screenOfferFailure = { status: 403, kind: 'pc-device-denied' };
   await openLoading(page);
   const note = await page.locator('app-pc-screen-page .shell > .note').first().boundingBox();
   const arrow = await page.getByRole('button', { name: 'Mostrar as teclas' }).boundingBox();

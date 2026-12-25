@@ -184,7 +184,7 @@ describe('screenTips', () => {
 });
 
 describe('ScreenPage hosted warm by the module shell', () => {
-  it('opens by itself, without the "Ver a Tela" tap', () => {
+  it('opens by itself, without a tap', () => {
     const { factory } = setup({ warm: true });
     expect(factory).toHaveBeenCalledTimes(1);
   });
@@ -194,9 +194,8 @@ describe('ScreenPage hosted warm by the module shell', () => {
     expect(factory).not.toHaveBeenCalled();
   });
 
-  it('leaves the gestures and stop buttons to the bottom keys and the menu', () => {
-    const { root, button } = setup({ warm: true });
+  it('leaves the gestures button to the bottom keys and the menu', () => {
+    const { button } = setup({ warm: true });
     expect(button()).toBeNull();
-    expect(root.textContent).not.toContain('Parar');
   });
 });

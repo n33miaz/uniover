@@ -1,77 +1,100 @@
 import { type Signal, computed, effect, signal } from '@angular/core';
 import { type ScreenPhase } from '../data/screen-connection-state';
 
-/** What the loading light reads from the page. */
+/** What the area without an image reads from the page. */
 export interface ScreenLoadingSources {
   readonly phase: Signal<ScreenPhase>;
   readonly hasFrame: Signal<boolean>;
   readonly autoResume: Signal<boolean>;
-  readonly reopenBlock: Signal<unknown>;
-  readonly idleNotice: Signal<unknown>;
+  readonly reconnecting: Signal<boolean>;
+  /** The refusal written under the area. */
+  readonly refusal: Signal<string | null>;
   readonly canOpen: Signal<boolean>;
   readonly warm: Signal<boolean>;
+  readonly reducedMotion: Signal<boolean>;
   /** The pause (ms) between two laps of the light. */
   readonly sweepGapMs: Signal<number>;
-  /** How long (ms) the warm screen waits for the direct channel with the light before it explains the wait. */
+  /** How long (ms) the first image may take with only the light on show. */
   readonly openingPatienceMs: Signal<number>;
 }
 
-/** The light that laps the screen area until the first image, and the "slow to open" state that replaces it. */
+/** The area while it has no image: the light that laps its border and, when the image does not open, the icon. */
 export class ScreenPageLoading {
   /** Between two laps the light's class comes off for `sweepGapMs`, so the next lap starts again. */
-  readonly sweepResting = signal(false);
+  private readonly resting = signal(false);
   private sweepTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The wait for the direct channel went past `openingPatienceMs`. */
-  private readonly waitedLong = signal(false);
+  /** Laps still to end because of a tap: the one that starts with it, after the one in progress if there is one. */
+  private readonly owed = signal(0);
+  private readonly late = signal(false);
 
   constructor(private readonly sources: ScreenLoadingSources) {}
 
-  /** The loading light: opening, reopening after a lock, or (warm) waiting for the direct channel. */
-  readonly loading = computed(() => {
-    // A frame on show stays while a new session replaces the old one (renewal or reconnect): no light over it.
-    if (this.sources.hasFrame()) return false;
+  private readonly failed = computed(() => {
     const phase = this.sources.phase();
-    // A reopen that waits for the person (approve this phone) shows the reason and the button, not the light.
-    if (this.sources.reopenBlock() !== null) return false;
-    // The monitor list marks the session live, but the image is only there with the first frame.
-    if (phase === 'connecting' || this.sources.autoResume() || phase === 'live') return true;
-    return this.waitingDirect() && !this.waitedLong();
+    return (
+      phase === 'failed' ||
+      phase === 'stopped' ||
+      phase === 'locked' ||
+      this.sources.reconnecting() ||
+      this.sources.refusal() !== null
+    );
   });
 
-  /** Warm, with nothing to tell yet: the page waits for the direct channel of the PC to come up and keeps trying. */
-  private readonly waitingDirect = computed(
-    () =>
-      this.sources.warm() &&
-      this.sources.phase() === 'idle' &&
-      !this.sources.canOpen() &&
-      this.sources.idleNotice() === null &&
-      this.sources.reopenBlock() === null,
-  );
+  /** The first try failed or took too long: the icon stays until an image comes. */
+  readonly unavailable = computed(() => !this.sources.hasFrame() && (this.late() || this.failed()));
 
-  /** The wait went past `openingPatienceMs`: the light stops and the page says the screen is slow to open. */
-  readonly slowOpen = computed(() => this.waitingDirect() && this.waitedLong());
+  /** The light is on: a session is being opened or, until the icon shows, waited for. */
+  readonly lit = computed(() => {
+    const { hasFrame, phase, autoResume, warm, canOpen } = this.sources;
+    if (hasFrame()) return false;
+    if (phase() === 'connecting' || phase() === 'live') return true;
+    return !this.unavailable() && (autoResume() || (warm() && phase() === 'idle' && !canOpen()));
+  });
 
-  /** Counts the patience time while the page waits. Call it from an injection context. */
+  /** The light is in a lap. */
+  readonly sweeping = computed(() => !this.resting() && (this.lit() || this.owed() > 0));
+
+  /** The area is there: no image yet, or the lap of a tap still going round the image that came. */
+  readonly shown = computed(() => !this.sources.hasFrame() || this.owed() > 0);
+
+  /** For a screen reader only; empty while the image or the refusal under the area says it. */
+  readonly status = computed(() => {
+    if (this.sources.hasFrame() || this.sources.refusal() !== null) return '';
+    if (this.sources.phase() === 'stopped') {
+      return $localize`:@@pc.screen.stopped:A tela foi encerrada no PC.`;
+    }
+    return this.unavailable()
+      ? $localize`:@@pc.screen.still-trying:A tela do PC não abriu. O app continua tentando.`
+      : $localize`:@@pc.screen.loading:Abrindo a tela do PC`;
+  });
+
+  /** Counts the patience time while there is no image. Call it from an injection context. */
   watchPatience(): void {
     effect((onCleanup) => {
-      if (!this.waitingDirect()) return;
-      const timer = setTimeout(() => this.waitedLong.set(true), this.sources.openingPatienceMs());
-      onCleanup(() => {
-        clearTimeout(timer);
-        this.waitedLong.set(false);
-      });
+      if (this.sources.hasFrame() || this.failed()) {
+        this.late.set(!this.sources.hasFrame());
+        return;
+      }
+      const timer = setTimeout(() => this.late.set(true), this.sources.openingPatienceMs());
+      onCleanup(() => clearTimeout(timer));
     });
+  }
+
+  /** A tap on the area: at least one whole lap answers it, whatever comes of the request. */
+  tapped(): void {
+    if (!this.sources.reducedMotion()) this.owed.set(this.sweeping() ? 2 : 1);
   }
 
   /** One lap of the light ended: rest a moment and, if the image is still on its way, lap again. */
   sweepLap(event: AnimationEvent): void {
     if (event.target !== event.currentTarget || !event.animationName.endsWith('ring-sweep-out'))
       return;
-    this.sweepResting.set(true);
+    this.owed.update((laps) => Math.max(0, laps - 1));
+    this.resting.set(true);
     if (this.sweepTimer !== null) clearTimeout(this.sweepTimer);
     this.sweepTimer = setTimeout(() => {
       this.sweepTimer = null;
-      this.sweepResting.set(false);
+      this.resting.set(false);
     }, this.sources.sweepGapMs());
   }
 
