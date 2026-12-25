@@ -17,7 +17,7 @@ using UniOver.Modules.Identity.Persistence;
 namespace UniOver.IntegrationTests.Devices.PcControl;
 
 /// <summary>
-/// Os arquivos do PC (<c>/api/v1/pc/files</c>) e o canal direto <c>files</c>: só o administrador, no PC que ele pareou, com a chave da API
+/// Os arquivos do PC (<c>/api/v1/pc/files</c>) e o canal direto <c>files</c>: a conta com <c>pc:files</c>, só no PC que ela pareou, com a chave da API
 /// ligada, a passkey de há pouco e um agente que declara a capacidade. Nome e caminho nunca vão ao registro nem à trilha.
 /// </summary>
 [Collection(PostgresGroup.Name)]
@@ -39,6 +39,10 @@ public sealed class PcFilesTests(PostgresFixture postgres)
     private static readonly string[] NoDeviceCapabilities = ["transport.keepalive.v1", "pc.control.v1", "pc.files.v1"];
 
     private static readonly string[] FilesScopes = ["files"];
+
+    private static readonly string[] PcWithoutFiles = ["module:pc", "pc:screen"];
+
+    private static readonly string[] PcWithFiles = ["module:pc", "pc:files"];
 
     private static readonly string[] MixedScopes = ["pc", "files"];
 
@@ -180,9 +184,10 @@ public sealed class PcFilesTests(PostgresFixture postgres)
             .OrderBy(a => a.OccurredAt).ThenBy(a => a.Id).Select(a => a.Event).ToArrayAsync(Ct);
     }
 
-    private static async Task<(GuestSession Guest, Guid AgentId, FakeAgent Agent)> GuestWithPcAsync(TransportApp app, string label)
+    private static async Task<(GuestSession Guest, Guid AgentId, FakeAgent Agent)> GuestWithPcAsync(
+        TransportApp app, string label, string[] permissions)
     {
-        var guest = await app.App.NewGuestAsync(["module:pc", "pc:screen"], label);
+        var guest = await app.App.NewGuestAsync(permissions, label);
         var started = await app.App.StartAsync($"PC de {label}");
         await app.App.ConfirmWithPasswordAsync(guest);
         using var approved = await app.App.ApproveOwnRawAsync(guest.Login, new { userCode = started.UserCode });
@@ -198,16 +203,29 @@ public sealed class PcFilesTests(PostgresFixture postgres)
     // ---- quem entra ----
 
     [Fact]
-    public async Task AGuestWithTheirOwnPc_IsRefusedOnEveryRoute_EvenWithTheGrantWrittenByHand()
+    public async Task AGuestWithTheGrant_PassesThePermissionOnEveryRoute_AndIsAskedForThePasskey()
     {
         await using var app = await StartAsync();
-        var (guest, _, agent) = await GuestWithPcAsync(app, "Alice");
+        var (guest, _, agent) = await GuestWithPcAsync(app, "Alice", PcWithFiles);
         await using var _ = agent;
-        await using (var db = Identity.IdentityApp.CreateContext(app.App.Database.OwnerConnection))
+
+        // A permissão não dispensa a passkey: sem a sessão de arquivos aberta por ela, nada chega ao PC.
+        foreach (var (method, path, body) in EveryRoute)
         {
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO identity.user_grants (user_id, permission, granted_by, granted_at) VALUES ({guest.UserId}, 'pc:files', {guest.UserId}, now())", Ct);
+            using var asked = await SendAsync(app, method, path, body, guest.Login.AccessToken);
+            (await ExpectProblemAsync(asked, HttpStatusCode.Forbidden, "step-up-required")).GetProperty("action").GetString().Should().Be(StepUpAction);
         }
+
+        await NothingReachedAsync(app, agent, guest.Login.AccessToken);
+        (await FilesTrailAsync(app)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AGuestWithoutTheGrant_IsRefusedOnEveryRoute_OnTheirOwnPc()
+    {
+        await using var app = await StartAsync();
+        var (guest, _, agent) = await GuestWithPcAsync(app, "Alice", PcWithoutFiles);
+        await using var _ = agent;
 
         foreach (var (method, path, body) in EveryRoute)
         {
@@ -221,10 +239,10 @@ public sealed class PcFilesTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task AGuest_NeverGetsTheFilesScope_OnTheirOwnPc()
+    public async Task AGuestWithoutTheGrant_DoesNotGetTheFilesScope_OnTheirOwnPc()
     {
         await using var app = await StartAsync();
-        var (guest, _, agent) = await GuestWithPcAsync(app, "Bruno");
+        var (guest, _, agent) = await GuestWithPcAsync(app, "Bruno", PcWithoutFiles);
         await using var _ = agent;
         var parent = await OpenDirectAsync(app, agent, guest.Login.AccessToken);
 
@@ -239,14 +257,17 @@ public sealed class PcFilesTests(PostgresFixture postgres)
     {
         await using var app = await StartAsync();
         await using var own = await ConnectAsync(app);
-        var (guest, otherId, other) = await GuestWithPcAsync(app, "Carla");
+        var (guest, otherId, other) = await GuestWithPcAsync(app, "Carla", PcWithFiles);
         await using var _ = other;
         await OpenSessionAsync(app, own);
 
+        // Nos dois sentidos, com a permissão dos dois lados: o PC de outra conta não existe para ninguém.
         foreach (var (method, path, body) in EveryRoute)
         {
             using var response = await SendAsync(app, method, path, body, query: $"?pcId={otherId}");
             response.StatusCode.Should().Be(HttpStatusCode.NotFound, path);
+            using var fromGuest = await SendAsync(app, method, path, body, guest.Login.AccessToken, $"?pcId={app.Agent.Id}");
+            fromGuest.StatusCode.Should().Be(HttpStatusCode.NotFound, path);
         }
 
         await NothingReachedAsync(app, other, guest.Login.AccessToken);

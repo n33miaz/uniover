@@ -20,7 +20,7 @@ export function permissionErrors(requested: unknown): string[] | null {
   if (list.some((p) => TV_ACTIONS.includes(p)) && !list.includes('module:tv')) {
     errors.push('Uma permissão da TV precisa do módulo da TV na lista.');
   }
-  if (list.includes('pc:screen') && !list.includes('module:pc')) {
+  if ((list.includes('pc:screen') || list.includes('pc:files')) && !list.includes('module:pc')) {
     errors.push('A tela do PC precisa do módulo PC na lista.');
   }
   return errors.length > 0 ? errors : null;

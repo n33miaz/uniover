@@ -58,6 +58,9 @@ export function permissionLabels(permissions: readonly string[]): readonly strin
   }
   if (has('module:pc')) labels.push($localize`:@@settings.permission.pc:Controlar o PC`);
   if (has('pc:screen')) labels.push($localize`:@@settings.permission.pc-screen:Ver a tela do PC`);
+  if (has('pc:files')) {
+    labels.push($localize`:@@settings.permission.pc-files:Trocar arquivos com o PC`);
+  }
   const known = new Set([
     'module:tv',
     ...tvActions,
@@ -66,6 +69,7 @@ export function permissionLabels(permissions: readonly string[]): readonly strin
     'module:shopping',
     'module:pc',
     'pc:screen',
+    'pc:files',
   ]);
   if (permissions.some((permission) => !known.has(permission))) {
     labels.push($localize`:@@settings.permission.additional:Permissão adicional`);

@@ -288,7 +288,7 @@ describe('GuestsSection', () => {
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
       // O convite abre completo: a conta nova usa as próprias coisas sem o administrador editar nada depois.
       expect(toggle.textContent).toContain(
-        'Controlar a TV · Desligar a TV · Abrir apps · Editar atalhos · Usar o Treino · Usar as Compras · Controlar o PC · Ver a tela do PC',
+        'Controlar a TV · Desligar a TV · Abrir apps · Editar atalhos · Usar o Treino · Usar as Compras · Controlar o PC · Ver a tela do PC · Trocar arquivos com o PC',
       );
       expect(el.querySelector('app-people-permission-picker')).toBeNull();
 
