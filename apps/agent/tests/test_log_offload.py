@@ -142,10 +142,11 @@ def test_drain_does_not_leave_a_thread_behind_per_call() -> None:
     target = Blocked()
     handler = OffloadHandler(target, drain=0.1)
     handler.handle(record("presa"))
-    before = threading.active_count()
+    # By thread, not by count: one left by an earlier test may end meanwhile.
+    before = set(threading.enumerate())
     for _ in range(20):
         assert not handler.drain(0.01)
-    assert threading.active_count() == before
+    assert set(threading.enumerate()) <= before
     target.unblock.set()
     handler.close()
 
