@@ -375,6 +375,7 @@ Limits of the TV remote, in `TvLimits`. The page cannot change them:
 | Silence that ends an Android TV session; a Samsung TV is checked after half of it | 16 s | `silenceMs` |
 | Wait to confirm that the TV turned off | 4 s | `powerOffConfirmMs` |
 | Session closes after hiding the app, after no use | 30 s, 5 min | `hiddenCloseMs`, `idleCloseMs` |
+| The TV opens again when the app comes back, if it was used in the last | 150 s | `frontUsedMs` |
 | Longest text, longest app name | 200, 255 characters | `textMax`, `appMax` |
 | State changes sent to the page | 20 per second | `statesPerSecond` |
 | Pause after which an unrelated text starts a new field | 20 s | `textIdleMs` |

@@ -430,6 +430,20 @@ public class TvSessionsTest {
         assertEquals("ok", code(key(tv, "OK")));
     }
 
+    /** The closing goes on in another thread: it neither drops the next command nor lends it the old connection. */
+    @Test
+    public void aCommandRightAfterANetworkChangeOpensAConnectionOfItsOwn() throws Exception {
+        String tv = connected();
+        int before = family.openings.get();
+        for (int change = 1; change <= 50; change++) {
+            now.addAndGet(1_000);
+            sessions.networkChanged();
+            assertEquals("ok", code(key(tv, "OK")));
+            assertEquals(before + change, family.openings.get());
+        }
+        until(() -> family.links.stream().filter(link -> link.open).count() == 1);
+    }
+
     @Test
     public void asksToPairWhenTheTvIsNotTheOneThatWasPaired() throws Exception {
         String tv = connected();
