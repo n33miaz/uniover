@@ -1,5 +1,6 @@
 package br.uniover.app.tv.core;
 
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -18,10 +19,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
@@ -58,7 +61,6 @@ public final class TvSessions implements AutoCloseable {
 
     private static final int NAME_MAX = 60;
     private static final long TURN_POLL_MS = 10;
-    private static final long IDLE_CHECK_MS = 30_000;
 
     private final TvFamilies families;
     private final PairedTvs tvs;
@@ -73,7 +75,9 @@ public final class TvSessions implements AutoCloseable {
         return thread;
     };
     final ExecutorService pool = Executors.newCachedThreadPool(threads);
-    final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(threads);
+    final ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1, threads);
+    private final AtomicBoolean idleCheck = new AtomicBoolean();
+    WakePacket.Sockets wakeSockets = DatagramSocket::new;
     private final Map<String, Lane> lanes = new ConcurrentHashMap<>();
     private final Map<String, Seen> seen = new HashMap<>();
     private final SlidingLimit pairStarts;
@@ -101,7 +105,6 @@ public final class TvSessions implements AutoCloseable {
         this.clock = clock;
         this.events = events;
         pairStarts = new SlidingLimit(limits.pairStarts, limits.pairWindowMs, clock);
-        timer.scheduleWithFixedDelay(this::closeIdle, IDLE_CHECK_MS, IDLE_CHECK_MS, TimeUnit.MILLISECONDS);
     }
 
     // --- what there is --------------------------------------------------------------------------
@@ -375,7 +378,10 @@ public final class TvSessions implements AutoCloseable {
             running = search;
             endPairing(TvError.CANCELLED);
         }
-        lanes.values().forEach(Lane::endQuestion);
+        for (Lane lane : lanes.values()) {
+            lane.endQuestion();
+            lane.endWait();
+        }
         if (running != null) {
             running.end(new TvError(TvError.CANCELLED));
         }
@@ -383,19 +389,32 @@ public final class TvSessions implements AutoCloseable {
 
     // --- commands -------------------------------------------------------------------------------
 
-    /** Opens the session. With {@code power} the person asked to turn the TV on, so a TV off the network gets the wake packet. */
+    /**
+     * Opens the session. With {@code power} the person asked to turn the TV on: a TV off the network gets the wake packet and
+     * some time to start, and one that is on the network and off gets its button pressed.
+     */
     public CompletableFuture<TvStatus> wake(String id, boolean power) {
-        return submit(id, lane -> {
-            if (power && !lane.isOpen()) {
-                LocalNetwork now = network.current();
-                PairedTv tv = tvs.get(id);
-                if (now != null && tv != null) {
-                    WakePacket.send(tv.mac(), now.broadcast(), limits.wakePorts, network::bind);
-                }
+        return submit(id, power, (lane, turn) -> {
+            if (!power) {
+                lane.ensureOpen();
+                return lane.status();
             }
-            lane.ensureOpen();
+            if (!lane.isOpen() && sendWakePacket(id)) {
+                lane.awaitStart(turn);
+            }
+            lane.turnOn();
             return lane.status();
         });
+    }
+
+    private boolean sendWakePacket(String id) throws TvError {
+        LocalNetwork now = network.current();
+        PairedTv tv = tvs.get(id);
+        return (
+            now != null &&
+            tv != null &&
+            WakePacket.sendWide(tv.mac(), now.broadcast(), limits.wakePorts, network::bind, wakeSockets)
+        );
     }
 
     public CompletableFuture<Void> key(String id, String key, TvLink.Direction direction, long maxAgeMs) {
@@ -583,13 +602,23 @@ public final class TvSessions implements AutoCloseable {
         T run(Lane lane) throws TvError;
     }
 
+    private interface OnTurn<T> {
+        T run(Lane lane, int turn) throws TvError;
+    }
+
     private <T> CompletableFuture<T> submit(String id, OnLane<T> work) {
+        return submit(id, true, (lane, turn) -> work.run(lane));
+    }
+
+    /** {@code asked}: a command of the person, for which a {@link #wake} that waits for the same TV gives way. */
+    private <T> CompletableFuture<T> submit(String id, boolean asked, OnTurn<T> work) {
         try {
             if (!visible) {
                 throw new TvError(TvError.HIDDEN);
             }
             Lane lane = lane(id);
-            Task<T> task = new Task<>(() -> work.run(lane));
+            int turn = asked ? lane.endWait() : 0;
+            Task<T> task = new Task<>(() -> work.run(lane, turn));
             lane.execute(task);
             return task.answer;
         } catch (TvError e) {
@@ -655,6 +684,7 @@ public final class TvSessions implements AutoCloseable {
         for (Lane lane : lanes.values()) {
             lane.empty();
             lane.endQuestion();
+            lane.endWait();
         }
         hiding = timer.schedule(
             () -> {
@@ -675,12 +705,30 @@ public final class TvSessions implements AutoCloseable {
         pool.execute(() -> closeLinks(lanes.values()));
     }
 
+    /** Runs only while there is a connection to close: nothing wakes the phone up for nothing. */
+    private void checkIdleLater() {
+        if (!idleCheck.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            timer.schedule(this::closeIdle, limits.idleCheckMs, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            // The app is closing, and the connections with it.
+        }
+    }
+
     private void closeIdle() {
+        idleCheck.set(false);
         long now = clock.getAsLong();
+        boolean open = false;
         for (Lane lane : lanes.values()) {
             if (now - lane.usedAt > limits.idleCloseMs) {
                 lane.closeLink();
             }
+            open |= lane.isOpen();
+        }
+        if (open) {
+            checkIdleLater();
         }
     }
 
@@ -694,11 +742,15 @@ public final class TvSessions implements AutoCloseable {
     @Override
     public void close() {
         cancelPending();
-        closeLinks(lanes.values());
         for (Lane lane : lanes.values()) {
+            lane.empty();
             lane.executor.shutdownNow();
         }
         timer.shutdownNow();
+        if (!pool.isShutdown()) {
+            // Closing writes to the TV, and this runs on the thread of the page.
+            pool.execute(() -> closeLinks(lanes.values()));
+        }
         pool.shutdown();
     }
 
@@ -711,7 +763,7 @@ public final class TvSessions implements AutoCloseable {
         final ThreadPoolExecutor executor = new ThreadPoolExecutor(
             1,
             1,
-            0,
+            limits.laneIdleMs,
             TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(limits.queue),
             threads
@@ -731,10 +783,13 @@ public final class TvSessions implements AutoCloseable {
         private final SlidingLimit states = new SlidingLimit(limits.statesPerSecond, 1000, clock);
         /** A state above the limit waits for its turn: {@link #publishLater} sends the newest one. */
         private boolean late;
+        /** Goes up when a wake that waits for this TV must give up: another command, or the person left. */
+        private final AtomicInteger turn = new AtomicInteger();
 
         Lane(String id, TvFamily family) {
             this.id = id;
             this.family = family;
+            executor.allowCoreThreadTimeOut(true);
         }
 
         List<TvApp> readApps(TvLink link) throws TvError {
@@ -809,6 +864,57 @@ public final class TvSessions implements AutoCloseable {
             refuseLate(asked, limit, direction);
         }
 
+        /** Ends the wait of a wake given before this one. */
+        int endWait() {
+            return turn.incrementAndGet();
+        }
+
+        /** Opens the session of a TV that got the wake packet. Only a TV that is not there yet is tried again. */
+        void awaitStart(int mine) throws TvError {
+            long until = clock.getAsLong() + limits.wakeWaitMs;
+            while (true) {
+                try {
+                    ensureOpen();
+                    return;
+                } catch (TvError e) {
+                    if (!TvError.UNREACHABLE.equals(e.code) || clock.getAsLong() >= until || !rest(mine)) {
+                        throw e;
+                    }
+                }
+            }
+        }
+
+        /** {@code false} when nobody waits any more. */
+        private boolean rest(int mine) {
+            long until = clock.getAsLong() + limits.wakeRetryMs;
+            while (visible && turn.get() == mine) {
+                if (clock.getAsLong() >= until) {
+                    return true;
+                }
+                try {
+                    Thread.sleep(TURN_POLL_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        /** A family without this button only opens. */
+        void turnOn() throws TvError {
+            try {
+                on(link -> {
+                    link.powerOn();
+                    return null;
+                });
+            } catch (TvError e) {
+                if (!TvError.UNSUPPORTED.equals(e.code)) {
+                    throw e;
+                }
+            }
+        }
+
         /** Runs on an open connection. A connection found closed before the first byte is opened again, once. */
         <T> T on(OnLink<T> work) throws TvError {
             TvLink link = ensureOpen();
@@ -876,6 +982,7 @@ public final class TvSessions implements AutoCloseable {
             if (!link.tv().equals(tv)) {
                 tvs.put(link.tv());
             }
+            checkIdleLater();
             publish();
             link.kept();
             return link;
@@ -944,6 +1051,7 @@ public final class TvSessions implements AutoCloseable {
             synchronized (this) {
                 ended = true;
             }
+            endWait();
             empty();
             closeLink();
             executor.shutdown();

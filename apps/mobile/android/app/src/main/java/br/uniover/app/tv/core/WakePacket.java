@@ -5,15 +5,23 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Pattern;
 
-/** Wake-on-LAN: six full bytes and the hardware address sixteen times, to the broadcast address of the network. */
+/** Wake-on-LAN: six full bytes and the hardware address sixteen times, to a broadcast address. */
 final class WakePacket {
 
     private static final Pattern MAC = Pattern.compile("([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}");
 
+    /** 255.255.255.255: some TVs and access points only let this one through. */
+    private static final InetAddress LIMITED_BROADCAST = LocalNetwork.toAddress(-1);
+
     interface Binder {
         void bind(DatagramSocket socket) throws IOException;
+    }
+
+    interface Sockets {
+        DatagramSocket open() throws IOException;
     }
 
     private WakePacket() {}
@@ -41,14 +49,33 @@ final class WakePacket {
         if (packet == null) {
             return;
         }
-        try (DatagramSocket socket = new DatagramSocket()) {
+        send(packet, List.of(target), ports, network, DatagramSocket::new);
+    }
+
+    /** To the broadcast address of the network and to the limited one. {@code false} when no packet left. */
+    static boolean sendWide(String mac, InetAddress broadcast, int[] ports, Binder network, Sockets sockets) {
+        byte[] packet = of(mac);
+        return packet != null && send(packet, List.of(broadcast, LIMITED_BROADCAST), ports, network, sockets);
+    }
+
+    private static boolean send(byte[] packet, List<InetAddress> targets, int[] ports, Binder network, Sockets sockets) {
+        boolean sent = false;
+        try (DatagramSocket socket = sockets.open()) {
             network.bind(socket);
             socket.setBroadcast(true);
-            for (int port : ports) {
-                socket.send(new DatagramPacket(packet, packet.length, target, port));
+            for (InetAddress target : targets) {
+                for (int port : ports) {
+                    try {
+                        socket.send(new DatagramPacket(packet, packet.length, target, port));
+                        sent = true;
+                    } catch (IOException e) {
+                        // The other ones may still go.
+                    }
+                }
             }
         } catch (IOException e) {
             // The connection attempt that follows tells whether the TV is up.
         }
+        return sent;
     }
 }
