@@ -1,16 +1,10 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  effect,
-  inject,
-  signal,
-  untracked,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { FoodRepository } from '../data/foods/food-repository';
 import { MealRepository } from '../data/meals/meal-repository';
 import { type LocalMealEntry, type MealType } from '../data/meals/meal';
 import { CurrentDay } from '../shell/current-day';
+import { DiaryDay } from './diary-day';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
 import { FoodSearch } from './food-search';
 import { MealEntryForm } from './meal-entry-form';
@@ -457,12 +451,11 @@ export class FoodDiaryPage {
   protected readonly foodSearch = new FoodSearch(this.foodRepository);
   protected readonly form = new MealEntryForm();
   protected readonly today = inject(CurrentDay).today;
-  protected readonly day = signal(this.today());
-  /** O "hoje" que o diário acompanha: só muda de dia sozinho quem estava nele. */
-  private followedToday = this.day();
-  protected readonly loaded = signal(false);
-  protected readonly loadError = signal('');
-  protected readonly entries = signal<LocalMealEntry[]>([]);
+  private readonly diaryDay = new DiaryDay(this.meals, this.today, () => this.formInUse());
+  protected readonly day = this.diaryDay.day;
+  protected readonly loaded = this.diaryDay.loaded;
+  protected readonly loadError = this.diaryDay.loadError;
+  protected readonly entries = this.diaryDay.entries;
   protected readonly editingId = signal<string | null>(null);
   protected readonly confirmDelete = signal<string | null>(null);
   protected readonly formError = signal('');
@@ -490,49 +483,16 @@ export class FoodDiaryPage {
   protected readonly saving = signal(false);
   protected readonly savingFood = signal(false);
   protected readonly deletingId = signal<string | null>(null);
-  private dayLoad = 0;
   private editRequest = 0;
 
   constructor() {
     // Lançamento com algo digitado ou escolhido que ainda não foi registrado: a recarga automática de atualização espera.
     // O ponto de partida é o formulário vazio, ou os valores que "Editar" carregou (abrir sem mudar nada não é trabalho a perder).
     registerUnsavedWork(() => this.form.changed());
-    effect(() => {
-      this.meals.revision();
-      void this.loadDay();
-    });
-    // O dia virou com o diário em "hoje": ele acompanha, assim que não houver nada sendo digitado. Um dia que a pessoa
-    // escolheu fica.
-    effect(() => {
-      const today = this.today();
-      const inUse = this.formInUse();
-      untracked(() => {
-        const following = this.day() === this.followedToday;
-        if (following && inUse) return;
-        this.followedToday = today;
-        if (following) this.day.set(today);
-      });
-    });
   }
 
-  protected async loadDay(): Promise<void> {
-    const request = ++this.dayLoad;
-    const day = this.day();
-    this.loaded.set(false);
-    this.loadError.set('');
-    try {
-      const entries = await this.meals.entriesOf(day);
-      if (request === this.dayLoad && day === this.day()) this.entries.set(entries);
-    } catch {
-      if (request === this.dayLoad && day === this.day()) {
-        this.entries.set([]);
-        this.loadError.set(
-          $localize`:@@training.food.load-failed:Não foi possível ler os lançamentos deste dia. Tente novamente.`,
-        );
-      }
-    } finally {
-      if (request === this.dayLoad && day === this.day()) this.loaded.set(true);
-    }
+  protected loadDay(): Promise<void> {
+    return this.diaryDay.load();
   }
 
   /** Há um lançamento sendo digitado, uma busca escrita ou uma refeição aberta para edição. */
@@ -543,29 +503,23 @@ export class FoodDiaryPage {
   }
 
   protected async changeDay(event: Event): Promise<void> {
-    const requested = (event.target as HTMLInputElement).value;
-    this.day.set(requested && requested <= this.today() ? requested : this.today());
+    this.diaryDay.choose((event.target as HTMLInputElement).value);
     this.resetForm();
     await this.loadDay();
   }
 
   protected async moveDay(offset: number): Promise<void> {
-    const date = new Date(`${this.day()}T12:00:00`);
-    date.setDate(date.getDate() + offset);
-    const next = localDate(date);
-    if (next > this.today()) return;
-    this.day.set(next);
+    if (!this.diaryDay.move(offset)) return;
     this.resetForm();
     await this.loadDay();
   }
 
   protected groupEntries(type: MealType): LocalMealEntry[] {
-    return this.entries().filter((entry) => entry.mealType === type);
+    return this.diaryDay.entriesOf(type);
   }
 
   protected groupKcal(type: MealType): number {
-    const total = this.groupEntries(type).reduce((sum, entry) => sum + entry.kcal, 0);
-    return Math.round(total * 100) / 100;
+    return this.diaryDay.kcalOf(type);
   }
 
   protected async saveOwnFood(): Promise<void> {
@@ -699,8 +653,4 @@ export class FoodDiaryPage {
       ? $localize`:@@training.food.storage-full:Sem espaço no aparelho para guardar a alteração. Libere espaço e tente de novo.`
       : $localize`:@@training.food.invalid:Confira os campos e os limites indicados e tente novamente.`;
   }
-}
-
-function localDate(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
