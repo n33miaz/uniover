@@ -9,7 +9,7 @@ import { SessionState } from '../session/session-state';
 import { QUIET_DROP_MS } from '../status/quiet-drop';
 import { ApiProblem, networkProblem } from './api-problem';
 import { AuthApi, TokenResponse } from './auth-api';
-import { AuthService, SESSION_CHANNEL } from './auth.service';
+import { AUTH_CONFIG, AuthService, SESSION_CHANNEL } from './auth.service';
 import { DEVICE_KEYS, WebCryptoDeviceKeys } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
 import { SignOutMark } from './sign-out-mark';
@@ -548,6 +548,154 @@ describe('AuthService', () => {
       await vi.advanceTimersByTimeAsync(2_000);
       expect(service().status()).toBe('anonymous');
       expect(session().bearer()).toBeNull();
+    });
+  });
+
+  describe('a renewal the server holds without an answer', () => {
+    const CHECKED = 'jwt-1';
+    let answer!: (value: TokenResponse) => void;
+    let refuse!: (reason: unknown) => void;
+
+    beforeEach(async () => {
+      api.refresh.mockResolvedValueOnce(tokens(CHECKED, 100));
+      await service().init();
+      api.refresh.mockReturnValue(
+        new Promise<TokenResponse>((resolve, reject) => {
+          answer = resolve;
+          refuse = reject;
+        }),
+      );
+    });
+
+    const limit = () => TestBed.inject(AUTH_CONFIG).renewWaitMs;
+    /** The token is over, so every call needs the renewal. */
+    const expire = () => session().setToken(CHECKED, 0);
+    /** What the caller got so far: nothing while it still waits. */
+    function follow(run: Promise<unknown>) {
+      const seen: { result?: unknown; error?: unknown } = {};
+      run.then(
+        (result) => (seen.result = result),
+        (error: unknown) => (seen.error = error),
+      );
+      return seen;
+    }
+
+    it('stops the wait at the limit as "no answer", with one refresh sent, and a late answer still counts', async () => {
+      expire();
+      const call = vi.fn().mockResolvedValue('ok');
+      const seen = follow(service().authorized(call));
+      await vi.advanceTimersByTimeAsync(limit() - 1);
+      expect(seen).toEqual({});
+      await vi.advanceTimersByTimeAsync(1);
+      expect(seen.error).toMatchObject({ status: 0 });
+      expect(call).not.toHaveBeenCalled();
+
+      // Every trigger there is: none of them sends a second one while the first is open.
+      window.dispatchEvent(new Event('online'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      const again = follow(service().authorized(call));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(again.error).toMatchObject({ status: 0 });
+      expect(api.refresh).toHaveBeenCalledTimes(2);
+      expect(api.refreshChallenge).not.toHaveBeenCalled();
+
+      answer(tokens('jwt-late'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(service().status()).toBe('authenticated');
+      expect(await service().authorized((token) => Promise.resolve(token))).toBe('jwt-late');
+    });
+
+    it('never ends the session: the quiet time runs, then it waits for confirmation where the person is', async () => {
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl('/tv');
+      const clear = vi.spyOn(session(), 'clear');
+      expire();
+      const seen = follow(service().authorized(vi.fn()));
+      await vi.advanceTimersByTimeAsync(limit());
+      expect(seen.error).toMatchObject({ status: 0 });
+      expect(service().status()).toBe('authenticated');
+      await vi.advanceTimersByTimeAsync(QUIET_DROP_MS - 1);
+      expect(service().status()).toBe('authenticated');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(service().status()).toBe('pending');
+      expect(clear).not.toHaveBeenCalled();
+      expect(router.url).toBe('/tv');
+    });
+
+    it('a cut that comes after the limit is tried again by itself', async () => {
+      expire();
+      follow(service().authorized(vi.fn()));
+      await vi.advanceTimersByTimeAsync(limit());
+      refuse(networkProblem());
+      api.refresh.mockResolvedValue(tokens('jwt-2'));
+      await vi.advanceTimersByTimeAsync(TestBed.inject(AUTH_CONFIG).lostResponseRetryMs);
+      expect(session().bearer()).toBe('jwt-2');
+    });
+
+    it('a call refused with 401 stops waiting too, and keeps the token', async () => {
+      const seen = follow(service().authorized(vi.fn().mockRejectedValue(problem(401))));
+      await vi.advanceTimersByTimeAsync(limit());
+      expect(seen.error).toMatchObject({ status: 0 });
+      expect(session().bearer()).toBe(CHECKED);
+    });
+
+    it('uses the token that still lasts when the wait ends', async () => {
+      session().setToken(CHECKED, limit() / 1_000 + 5);
+      const seen = follow(service().authorized((token) => Promise.resolve(token)));
+      await vi.advanceTimersByTimeAsync(limit());
+      expect(seen.result).toBe(CHECKED);
+    });
+
+    it('a new token whose account read is held counts as renewed, with no quiet time left behind', async () => {
+      openPage();
+      api.me.mockReturnValue(new Promise(() => undefined));
+      api.refresh.mockResolvedValue(tokens('jwt-2'));
+      const seen = follow(service().renew());
+      await vi.advanceTimersByTimeAsync(limit());
+      expect(seen.result).toBe('renewed');
+      await vi.advanceTimersByTimeAsync(QUIET_DROP_MS);
+      expect(service().status()).toBe('authenticated');
+    });
+
+    it('the lock between tabs stays held until the request ends', async () => {
+      let released = false;
+      const request = vi.fn((_name: string, run: () => Promise<unknown>) =>
+        run().finally(() => (released = true)),
+      );
+      Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+      expire();
+      const seen = follow(service().authorized(vi.fn()));
+      await vi.advanceTimersByTimeAsync(limit());
+      expect(seen.error).toMatchObject({ status: 0 });
+      expect(released).toBe(false);
+      answer(tokens('jwt-late'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(released).toBe(true);
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['the request to leave', () => api.logout.mockReturnValue(new Promise(() => undefined))],
+      ['the renewal that leaving needs', () => expire()],
+    ])('leaving clears the screen when %s is held, and finishes later', async (_label, hold) => {
+      hold();
+      const seen = follow(service().logout());
+      await vi.advanceTimersByTimeAsync(TestBed.inject(AUTH_CONFIG).logoutWaitMs);
+      expect(seen.result).toBe(false);
+      expect(service().status()).toBe('anonymous');
+      expect(session().bearer()).toBeNull();
+      expect(TestBed.inject(Router).url).toBe('/entrar');
+      expect(TestBed.inject(SignOutMark).isSet()).toBe(true);
+
+      openPage();
+      api.refresh.mockResolvedValue(tokens('only-to-leave'));
+      api.refreshChallenge.mockResolvedValue({ challenge: null, familyId: null, expiresIn: 0 });
+      api.logout.mockResolvedValue(undefined);
+      await service().init();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.logout).toHaveBeenLastCalledWith('only-to-leave');
+      expect(TestBed.inject(SignOutMark).isSet()).toBe(false);
+      expect(service().status()).toBe('anonymous');
     });
   });
 

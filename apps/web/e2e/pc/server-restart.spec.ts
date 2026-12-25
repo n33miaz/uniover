@@ -29,7 +29,9 @@ const UNKNOWN: PcStatusBody = { available: false, online: false, apps: [], capab
 
 let identity: IdentityMock;
 let pc: PcMock;
-let server: { mode: 'up' | 'cut' | 'proxy' };
+let server: { mode: 'up' | 'cut' | 'proxy' | 'held' };
+/** The requests the proxy keeps open: how many renewals are among them, and what lets them all go on. */
+let held: { renewals: number; release: () => void; released: Promise<void> };
 
 /** The access token has little life left, so the renewal falls inside the drop. */
 async function shortTokens(context: BrowserContext): Promise<void> {
@@ -45,7 +47,7 @@ async function shortTokens(context: BrowserContext): Promise<void> {
   });
 }
 
-/** Between the page and the API: no answer at all, or the page of the proxy. */
+/** Between the page and the API: no answer at all, the page of the proxy, or a request that stays open. */
 async function placeServer(context: BrowserContext): Promise<void> {
   await context.route(/\/(api|health)\//, async (route) => {
     if (server.mode === 'cut') return route.abort('connectionreset');
@@ -55,6 +57,10 @@ async function placeServer(context: BrowserContext): Promise<void> {
         headers: { 'content-type': 'text/html' },
         body: '<html><body>Service Unavailable</body></html>',
       });
+    }
+    if (server.mode === 'held') {
+      if (route.request().url().includes('/auth/refresh')) held.renewals++;
+      await held.released;
     }
     return route.fallback();
   });
@@ -84,6 +90,9 @@ const said = (page: Page) =>
 
 test.beforeEach(async ({ context, page }) => {
   server = { mode: 'up' };
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  held = { renewals: 0, release, released };
   identity = await mockIdentityApi(context);
   identity.loggedIn = true;
   await shortTokens(context);
@@ -152,6 +161,36 @@ for (const seconds of [5, 40]) {
     expect((await said(page))!.filter(({ at }) => at < QUIET_MS)).toEqual([]);
   });
 }
+
+test('a renewal the proxy holds open does not stop the page, and its late answer still counts', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/pc');
+  await expect(page.locator('.pad')).toBeVisible();
+  await watchTexts(page);
+
+  // The token asks to be renewed 10 s after it came: from there on every call needs the renewal.
+  server.mode = 'held';
+  await expect.poll(() => held.renewals, { timeout: 70_000 }).toBe(1);
+  server.mode = 'up';
+  const asked = pc.requests.length;
+  // Only that renewal is still open. The calls stop waiting for it and go with the token that still lasts.
+  await expect.poll(() => pc.requests.length, { timeout: 40_000 }).toBeGreaterThan(asked);
+  expect(held.renewals).toBe(1);
+  expect(new URL(page.url()).pathname).toMatch(/^\/pc\/?$/);
+
+  const issued = identity.issuedTokens.length;
+  held.release();
+  await expect.poll(() => identity.issuedTokens.length).toBe(issued + 1);
+  const renewed = pc.requests.length;
+  await page.locator('.pad').click();
+  await expect.poll(() => pc.requests.length, { timeout: 15_000 }).toBeGreaterThan(renewed);
+  expect(new URL(page.url()).pathname).toMatch(/^\/pc\/?$/);
+  expect(await page.evaluate(() => (window as unknown as { __page?: string }).__page)).toBe(
+    'the same page',
+  );
+});
 
 test('a session that ended during the drop still goes to the sign-in', async ({
   page,

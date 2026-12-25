@@ -35,6 +35,12 @@ const ACCEPT_INVITE_PATH = '/guest-invites/accept';
 const REFRESH_PATH = '/auth/refresh';
 const PROBLEM_TYPE = 'application/problem+json';
 
+/**
+ * Quanto o pedido de sair espera a resposta. Passado o limite ele é cortado: a resposta apaga o cookie de refresh e, atrasada,
+ * apagaria o da entrada seguinte. A renovação nunca tem corte: o cookie que ela girou se perderia.
+ */
+export const LOGOUT_WAIT_MS = 5_000;
+
 const IDENTITY_BASE = `${APP_CONFIG.apiBase}/v1/identity`;
 
 /** Resposta de login e de renovação: token de acesso e validade em segundos. */
@@ -74,6 +80,7 @@ interface RequestOptions {
   readonly token?: string | null;
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
 }
 
 /**
@@ -147,8 +154,15 @@ export class AuthApi {
     return this.send('POST', '/auth/refresh/challenge');
   }
 
-  logout(token: string): Promise<void> {
-    return this.send('POST', '/auth/logout', { token });
+  /** Encerra a sessão do token; sem resposta em `LOGOUT_WAIT_MS`, o pedido é cortado e vale como falta de rede. */
+  async logout(token: string): Promise<void> {
+    const controller = new AbortController();
+    const cut = setTimeout(() => controller.abort(), LOGOUT_WAIT_MS);
+    try {
+      await this.send('POST', '/auth/logout', { token, signal: controller.signal });
+    } finally {
+      clearTimeout(cut);
+    }
   }
 
   me(token: string): Promise<MeResponse> {
@@ -319,6 +333,7 @@ export class AuthApi {
       this.connectivity.reportRequestFailure();
       throw networkProblem();
     }
+    if (isFromProxy(response)) throw networkProblem();
     this.connectivity.reportRequestSuccess();
 
     if (!response.ok) {
@@ -443,10 +458,15 @@ export class AuthApi {
         body,
         cache: 'no-store',
         credentials: 'same-origin',
+        signal: options.signal,
       });
     } catch {
       // Sem resposta: o serviço de conexão decide entre "offline" e "servidor acordando".
       this.connectivity.reportRequestFailure();
+      ticket.settle(0);
+      throw networkProblem();
+    }
+    if (isFromProxy(response)) {
       ticket.settle(0);
       throw networkProblem();
     }
@@ -479,6 +499,14 @@ export class AuthApi {
 /** Seis dígitos são o código do aplicativo; qualquer outro texto é tratado como código de recuperação. */
 function secondFactorOf(factor: string): { totpCode: string } | { recoveryCode: string } {
   return /^\d{6}$/.test(factor) ? { totpCode: factor } : { recoveryCode: factor };
+}
+
+/** Um 502, 503 ou 504 sem JSON foi escrito no caminho (o proxy, com o servidor fora): não é sinal de que ele voltou. */
+function isFromProxy(response: Response): boolean {
+  return (
+    [502, 503, 504].includes(response.status) &&
+    !response.headers.get('Content-Type')?.includes('json')
+  );
 }
 
 async function readJson(response: Response): Promise<unknown> {
