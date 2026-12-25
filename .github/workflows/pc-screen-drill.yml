@@ -1,0 +1,99 @@
+name: PC screen drill
+
+# The screen of the PC on the real link: the API on Kestrel with Postgres, the agent with its real WebRTC library and a
+# synthetic picture, and the built app in Chromium. The link drops, is renewed, waits in the background, is opened again
+# and loses the agent; a new picture has to arrive after each one. The measured times are in the summary of the run.
+# Not a required check. The drill is apps/web/e2e/pc/pc-screen-drill.spec.ts.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 5 * * *"
+  pull_request:
+    branches: [develop]
+    # `closed` runs no job (and takes no runner): it enters the group of the pull request and cancels what is still running.
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - ".github/workflows/pc-screen-drill.yml"
+      - "apps/agent/uv.lock"
+      - "apps/agent/src/uniover_agent/adapters/pc_direct*.py"
+      - "apps/agent/src/uniover_agent/adapters/pc_screen*.py"
+      - "apps/agent/src/uniover_agent/composition/connection.py"
+      - "apps/agent/src/uniover_agent/composition/pc.py"
+      - "apps/agent/src/uniover_agent/core/pc/direct*.py"
+      - "apps/agent/src/uniover_agent/core/pc/lan.py"
+      - "apps/agent/src/uniover_agent/ports/pc_direct.py"
+      - "apps/agent/tests/screen_drill*.py"
+      - "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcRtc*.cs"
+      - "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/PcScreenDrillHost.cs"
+      - "apps/web/src/app/core/direct/**"
+      - "apps/web/src/app/modules/pc/data/pc-direct.ts"
+      - "apps/web/src/app/modules/pc/data/screen-*.ts"
+      - "apps/web/src/app/modules/pc/pages/screen*"
+      - "apps/web/src/app/modules/pc/pc-page.ts"
+      - "apps/web/e2e/pc/agent-process.ts"
+      - "apps/web/e2e/pc/pc-screen-drill.spec.ts"
+      - "apps/web/e2e/pc/real-screen-rtc.ts"
+      - "contracts/agent/screen/**"
+      - "contracts/agent/messages/pc.rtc.*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pc-screen-drill-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  drill:
+    name: pc-screen-drill
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: apps/api/global.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('apps/api/Directory.Packages.props', 'apps/api/global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: apps/agent/uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Build the API and its test host
+        working-directory: apps/api
+        run: dotnet build tests/UniOver.IntegrationTests/UniOver.IntegrationTests.csproj
+      - name: Install the agent
+        working-directory: apps/agent
+        run: uv sync --locked
+      - name: Install the web packages
+        working-directory: apps/web
+        run: npm ci
+      - name: Install the browser
+        working-directory: apps/web
+        run: bash ../../.github/scripts/install-playwright-browser.sh chromium
+      # Playwright builds the app before the test, and the API of the drill serves that build.
+      - name: Run the drill
+        working-directory: apps/web
+        env:
+          UNIOVER_E2E_SCREEN_DRILL: "1"
+        run: npx playwright test e2e/pc/pc-screen-drill.spec.ts --project=s23-fe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: pc-screen-drill-report
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          if-no-files-found: ignore
