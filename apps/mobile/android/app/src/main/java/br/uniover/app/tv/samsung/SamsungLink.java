@@ -218,17 +218,20 @@ final class SamsungLink implements TvLink {
      */
     @Override
     public String powerOff() throws TvError {
-        SamsungInfo now = family.info(address);
-        if (now == null || "unknown".equals(now.power())) {
-            throw new TvError(TvError.UNCERTAIN);
-        }
-        power(now.power());
-        if (SamsungInfo.OFF.equals(now.power())) {
-            return "already_off";
+        SamsungInfo now = toldPower();
+        if (now != null) {
+            power(now.power());
+            if (SamsungInfo.OFF.equals(now.power())) {
+                return "already_off";
+            }
         }
         Long pressed = family.powerPresses.get(address);
         if (pressed != null && System.nanoTime() - pressed < options.powerRepeatMs * 1_000_000) {
             throw new TvError(TvError.UNCERTAIN);
+        }
+        if (now == null) {
+            // Nothing was sent.
+            throw new TvError(TvError.UNREACHABLE);
         }
         try {
             channel.key(SamsungKeys.POWER, "Click");
@@ -253,6 +256,25 @@ final class SamsungLink implements TvLink {
             Thread.currentThread().interrupt();
         }
         return "sent";
+    }
+
+    /** What the TV says before the button, asked a few times; {@code null} when it does not tell its power. */
+    private SamsungInfo toldPower() {
+        try {
+            for (int read = 1; ; read++) {
+                SamsungInfo now = family.info(address);
+                if (now != null && !"unknown".equals(now.power())) {
+                    return now;
+                }
+                if (read >= options.powerReads) {
+                    return null;
+                }
+                Thread.sleep(options.powerPollMs);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
     }
 
     @Override

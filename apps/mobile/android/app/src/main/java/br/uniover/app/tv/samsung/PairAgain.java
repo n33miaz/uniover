@@ -8,20 +8,38 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.LongSupplier;
 
 /**
  * The TVs, by certificate, that did not accept the token of this phone. Another opening could put "Allow" on the screen
- * again, so they are left alone, also after the app restarts, until somebody pairs.
+ * again, so they are left alone, also after the app restarts, until somebody pairs. One that only says nothing rests in
+ * memory between a few more openings first: it may be starting.
  */
 final class PairAgain {
 
+    /** The openings in a row without an answer. */
+    private static final class Silence {
+
+        int openings;
+        int whileOn;
+        long restUntil;
+    }
+
     private final SealedFile file;
+    private final SamsungOptions options;
+    /** In milliseconds. Only goes forward, also while the phone sleeps. */
+    private final LongSupplier clock;
+    private final Map<String, Silence> silences = new HashMap<>();
     private Set<String> certificates;
 
-    PairAgain(File file, Vault vault) {
+    PairAgain(File file, Vault vault, SamsungOptions options, LongSupplier clock) {
         this.file = new SealedFile(file, vault);
+        this.options = options;
+        this.clock = clock;
     }
 
     synchronized boolean has(String certificate) throws TvError {
@@ -34,7 +52,31 @@ final class PairAgain {
         }
     }
 
+    synchronized boolean rests(String certificate) {
+        Silence silence = silences.get(certificate);
+        return silence != null && clock.getAsLong() < silence.restUntil;
+    }
+
+    /** One more opening without an answer. {@code true} when it was the last one before a new pairing. */
+    synchronized boolean silent(String certificate, boolean on) throws TvError {
+        Silence silence = silences.computeIfAbsent(certificate, any -> new Silence());
+        if (on && ++silence.whileOn >= options.silentOpenings) {
+            silences.remove(certificate);
+            add(certificate);
+            return true;
+        }
+        long[] rests = options.silentRestMs;
+        silence.restUntil = clock.getAsLong() + rests[Math.min(silence.openings, rests.length - 1)];
+        silence.openings++;
+        return false;
+    }
+
+    synchronized void accepted(String certificate) {
+        silences.remove(certificate);
+    }
+
     synchronized void remove(String certificate) throws TvError {
+        silences.remove(certificate);
         if (loaded().remove(certificate)) {
             save();
         }

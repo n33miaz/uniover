@@ -16,11 +16,17 @@ final class SamsungOptions {
     int messageMax = 256 * 1024;
     /** How long a TV that answered the connection may take to accept the token. */
     long acceptMs = 30_000;
+    /** The rest after each opening in a row that the TV accepted and left without an answer; the last one repeats. */
+    long[] silentRestMs = { 0, 60_000 };
+    /** After this many of them in a row, by a TV that is on, only a new pairing opens it again. */
+    int silentOpenings = 3;
     /** How long a text waits for a sign of the keyboard when the TV has not told whether it is open. */
     long textAnswerMs = 1_000;
     long appListMs = 5_000;
     int appProbes = 8;
     long powerPollMs = 500;
+    /** How many times the power is asked before the button; without an answer it is not pressed. */
+    int powerReads = 3;
     /** The button is a toggle: a second request this soon after a press repeats the first one. */
     long powerRepeatMs = 10_000;
     /** How long the volume takes to settle after a key. */

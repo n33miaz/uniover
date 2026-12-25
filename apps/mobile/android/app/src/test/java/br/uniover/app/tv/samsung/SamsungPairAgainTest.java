@@ -1,0 +1,129 @@
+package br.uniover.app.tv.samsung;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import br.uniover.app.tv.core.PairedTv;
+import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvPairing;
+import java.io.File;
+import java.io.IOException;
+import java.util.concurrent.TimeUnit;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.ConscryptMode;
+
+/** Pairing a TV that is already in the list. */
+@RunWith(RobolectricTestRunner.class)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+public class SamsungPairAgainTest {
+
+    private static final String WITH_TOKEN = "&token=" + FakeSamsungTv.TOKEN + " ";
+
+    @Rule
+    public final TemporaryFolder folder = new TemporaryFolder();
+
+    private SamsungBench bench;
+
+    @Before
+    public void setUp() throws Exception {
+        bench = new SamsungBench(folder.getRoot());
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        bench.close();
+    }
+
+    /** From here on a new phone gets the question, and nobody answers it. */
+    private void onlyTheTokenPasses() {
+        bench.accepts();
+        bench.tv.allow = FakeSamsungTv.Allow.SILENCE;
+        bench.limits.pairWaitMs = 5_000;
+    }
+
+    @Test
+    public void aTvThatStillKnowsThePhoneAsksNothing() throws Exception {
+        bench.answers(FakeSamsungTv.Allow.REFUSE);
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        bench.opening();
+        onlyTheTokenPasses();
+        assertEquals(TvError.NOT_PAIRED, bench.result());
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+            assertEquals(FakeSamsungTv.TOKEN, pairing.finish(null).data().get(SamsungFamily.TOKEN));
+        }
+        assertTrue(bench.opening().contains(WITH_TOKEN));
+        assertEquals("one connection was enough", 0, bench.openings());
+        assertEquals("open", bench.result());
+    }
+
+    @Test
+    public void theTokenStaysWhenTheTvGivesNoOther() throws Exception {
+        onlyTheTokenPasses();
+        bench.tv.givenToken = "";
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+            assertEquals(FakeSamsungTv.TOKEN, pairing.finish(null).data().get(SamsungFamily.TOKEN));
+        }
+    }
+
+    @Test
+    public void anotherCertificateIsAskedWithoutTheToken() throws Exception {
+        try (FakeSamsungTv other = new FakeSamsungTv(FakeSamsungTv.keys(new File(folder.getRoot(), "other")))) {
+            other.ports(bench.options);
+            try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+                PairedTv accepted = pairing.finish(null);
+                String before = bench.tvs.get(SamsungBench.ID).data().get(PairedTv.CERTIFICATE);
+                assertFalse(before.equals(accepted.data().get(PairedTv.CERTIFICATE)));
+            }
+            assertFalse(other.openings.poll(5, TimeUnit.SECONDS).contains("token="));
+            assertEquals(0, other.openings.size());
+        }
+    }
+
+    @Test
+    public void anotherDeviceIsAskedWithoutTheToken() throws Exception {
+        bench.tv.identity = "\"duid\":\"uuid:0a1b2c3d-0000-4000-8000-000000000002\",";
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+            pairing.finish(null);
+        }
+        assertFalse(bench.opening().contains("token="));
+    }
+
+    @Test
+    public void aTvThatTurnsTheTokenDownIsAskedAnew() throws Exception {
+        bench.answers(FakeSamsungTv.Allow.SILENCE);
+        try (TvPairing pairing = bench.family.pair(SamsungBench.HERE)) {
+            assertTrue(bench.opening().contains(WITH_TOKEN));
+            // The pong proves that the TV is done with what it says at the start of this connection.
+            do {
+                try {
+                    bench.tv.frame(0x89, "read");
+                } catch (IOException e) {
+                    // The fake still has only the connection before this one.
+                }
+            } while (bench.tv.pongs.poll(50, TimeUnit.MILLISECONDS) == null);
+            bench.tv.allow = FakeSamsungTv.Allow.ACCEPT;
+            bench.tv.givenToken = "50607080";
+            bench.tv.say("{\"event\":\"ms.channel.unauthorized\"}");
+            assertEquals("50607080", pairing.finish(null).data().get(SamsungFamily.TOKEN));
+        }
+        assertFalse(bench.opening().contains("token="));
+    }
+
+    @Test
+    public void aPairingGivenUpAsksNothingAnew() throws Exception {
+        bench.answers(FakeSamsungTv.Allow.SILENCE);
+        TvPairing pairing = bench.family.pair(SamsungBench.HERE);
+        bench.opening();
+        pairing.close();
+        assertEquals(TvError.PAIR_CLOSED, assertThrows(TvError.class, () -> pairing.finish(null)).code);
+        assertEquals(0, bench.openings());
+    }
+}
