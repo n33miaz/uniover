@@ -5,10 +5,11 @@
  */
 :host {
   --pc-frame-radius: 24px;
-  /* The space above the frame, and between the parts under it. */
+  /* The space above the frame, under it and between the parts there. */
   --pc-frame-gap: var(--space-2);
-  /* The open row of the bottom keys with the space above it (pc-bottom-keys-corner.css). */
-  --pc-keys-room: calc(62px + var(--space-1));
+  /* The open row of the bottom keys, and the row with the space above it (pc-bottom-keys-corner.css). */
+  --pc-row: 62px;
+  --pc-keys-room: calc(var(--pc-row) + var(--pc-frame-gap));
   /* Where the typed text ends, from the bottom of the column: one gap above the two rows of the action bar. */
   --pc-live-room: calc(2 * var(--key) + var(--space-1) + var(--pc-frame-gap));
 }
@@ -23,6 +24,31 @@
 @media (prefers-reduced-motion: no-preference) {
   .pc-frame.holding {
     animation: pad-grab var(--dur-base) var(--ease-out);
+  }
+}
+/*
+ * The Mouse leaves at once when the Screen comes: the Screen starts under the empty look of the Mouse area, which fades,
+ * so neither the page nor the black behind the image flashes. The way back is the fade of the layer in pc-page.css.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  :host(.screen-layer) .pc-frame::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border: 2px solid transparent;
+    border-radius: inherit;
+    background:
+      linear-gradient(var(--a-surface) 0 0) padding-box,
+      var(--a-rim) border-box;
+    opacity: 0;
+    pointer-events: none;
+    animation: pc-veil var(--dur-base) var(--ease-out);
+  }
+}
+@keyframes pc-veil {
+  from {
+    opacity: 1;
   }
 }
 @keyframes pad-grab {

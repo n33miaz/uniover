@@ -2565,11 +2565,38 @@ describe('Tela do PC (página)', () => {
       root.querySelector<HTMLButtonElement>('.corner .mouse')!;
 
     for (const mode of ['direct', 'pad'] as const) {
-      it(`a finger on the empty part moves the image and sends nothing to the PC (${mode})`, async () => {
+      const what =
+        mode === 'direct'
+          ? 'moves the image and sends nothing to the PC'
+          : 'moves the pointer and leaves the image in its place';
+      it(`a finger on the empty part ${what} (${mode})`, async () => {
         const { fire, direct, store, fixture, root } = await touching();
         const frame = tallFrame(root);
         expect(frame.classList).toContain('live');
-        if (mode === 'pad') mouseKey(root).click();
+        const view = root.querySelector<HTMLElement>('.view')!;
+        if (mode === 'pad') {
+          mouseKey(root).click();
+          fire('pointerdown', 200, 300);
+          fire('pointermove', 240, 450);
+          fire('pointerup', 240, 450);
+          vi.advanceTimersByTime(1000);
+          fixture.detectChanges();
+          expect(store.beginGesture).toHaveBeenCalledOnce();
+          expect(store.movePointer).toHaveBeenCalled();
+          expect(store.endGesture).toHaveBeenCalledOnce();
+          expect(store.click).not.toHaveBeenCalled();
+
+          // A tap there is a click, as on the image.
+          fire('pointerdown', 200, 500);
+          fire('pointerup', 200, 500);
+          vi.advanceTimersByTime(1000);
+          fixture.detectChanges();
+          expect(store.click).toHaveBeenCalledExactlyOnceWith('LEFT');
+          expect(view.style.transform).toBe('');
+          expect(direct.command).not.toHaveBeenCalled();
+          expect(direct.sendAbsolute).not.toHaveBeenCalled();
+          return;
+        }
         fire('pointerdown', 200, 300);
         fire('pointerup', 200, 300);
         vi.advanceTimersByTime(1000);
@@ -2578,7 +2605,6 @@ describe('Tela do PC (página)', () => {
         fire('pointerup', 240, 450);
         vi.advanceTimersByTime(1000);
         fixture.detectChanges();
-        const view = root.querySelector<HTMLElement>('.view')!;
         expect(view.style.transform).toBe('translate(40px, 150px) scale(1)');
         expect(direct.command).not.toHaveBeenCalled();
         expect(direct.sendAbsolute).not.toHaveBeenCalled();

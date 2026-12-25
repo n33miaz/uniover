@@ -267,27 +267,29 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           </div>
         }
         @default {
-          <router-outlet (activate)="onActivate($event)" (deactivate)="onDeactivate()" />
-          @if (screenReady()) {
-            <!-- Mounted from the start and kept: the screen is already open (slowly refreshed) when the person switches to it. -->
-            @defer (on immediate) {
-              <app-pc-screen-page
-                #screenLayer
-                class="screen-layer"
-                [class.shown]="onScreen()"
-                [active]="onScreen()"
-                [warm]="true"
-                [fit]="landscape()"
-                [grow]="onScreen() && keysHidden() && !landscape()"
-              />
+          <div class="area">
+            <router-outlet (activate)="onActivate($event)" (deactivate)="onDeactivate()" />
+            @if (screenReady()) {
+              <!-- Mounted from the start and kept: the screen is already open (slowly refreshed) when the person switches to it. -->
+              @defer (on immediate) {
+                <!-- It keeps the full height off the screen too: its frame must not shrink while it fades. -->
+                <app-pc-screen-page
+                  #screenLayer
+                  class="screen-layer"
+                  [class.shown]="onScreen()"
+                  [active]="onScreen()"
+                  [warm]="true"
+                  [fit]="landscape()"
+                  [grow]="(!onScreen() || keysHidden()) && !landscape()"
+                />
+              }
             }
-          }
+          </div>
         }
       }
       @if (remote() && store.phase() === 'ready') {
         <app-pc-bottom-keys
           class="bottom"
-          [class.near]="!onScreen()"
           [keys]="bottomKeys()"
           [opened]="openedKeys()"
           [marked]="gesturesFresh() ? ['gestures'] : []"
@@ -391,7 +393,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       <app-slow-command-notice [module]="'pc'" />
     </section>
   `,
-  styleUrls: ['../../shared/ui/remote-header.css', './pc-page.css'],
+  styleUrls: ['../../shared/ui/remote-header.css', './ui/pc-frame.css', './pc-page.css'],
 })
 export class PcPage {
   protected readonly store = inject(PcStore);

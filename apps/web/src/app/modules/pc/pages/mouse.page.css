@@ -6,6 +6,10 @@
   gap: var(--pc-frame-gap);
   min-height: 0;
 }
+/* The keys bring their own space, as on the Screen: this page runs over the gap of the shell, down to their row. */
+:host(:not([data-typing])) {
+  margin-bottom: calc(-1 * var(--pc-frame-gap));
+}
 
 /* A superfície com o botão de ajustes no canto: o botão é irmão do touchpad (um toque nele não vira gesto). */
 .stage,

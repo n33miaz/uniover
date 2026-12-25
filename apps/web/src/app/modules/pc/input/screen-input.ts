@@ -107,14 +107,13 @@ export class ScreenInput {
     if (!at) return;
     const id = event.pointerId ?? 0;
     const moved = this.syncStage();
-    const onImage = this.view.contains(at);
-    // In touchpad mode the image is the touchpad; a gesture that starts on the empty part moves the image, as in direct touch.
-    if (this.mode() === 'pad' && !this.touch.active && (onImage || this.pad.active)) {
+    // In touchpad mode the whole frame is the touchpad; in direct touch a gesture from the empty part moves the image.
+    if (this.mode() === 'pad') {
       if (!this.pad.active) this.options.store.beginGesture();
       this.pad.down(id, at.x, at.y, event.timeStamp);
     } else {
       if (moved || !this.options.touchReady()) return;
-      this.touch.down(id, at.x, at.y, event.timeStamp, onImage);
+      this.touch.down(id, at.x, at.y, event.timeStamp, this.view.contains(at));
     }
   }
 
@@ -122,13 +121,13 @@ export class ScreenInput {
     const at = this.pointOf(event);
     if (!at) return;
     const id = event.pointerId ?? 0;
-    if (this.padOwnsTouch()) this.pad.move(id, at.x, at.y, event.timeStamp);
+    if (this.mode() === 'pad') this.pad.move(id, at.x, at.y, event.timeStamp);
     else this.touch.move(id, at.x, at.y);
   }
 
   onUp(event: PointerEvent): void {
     const id = event.pointerId ?? 0;
-    if (this.padOwnsTouch()) {
+    if (this.mode() === 'pad') {
       this.pad.up(id, event.timeStamp);
       if (!this.pad.active) this.options.store.endGesture();
     } else {
@@ -155,10 +154,6 @@ export class ScreenInput {
     this.syncZoom();
     if (moved) this.settleTouch();
     return moved;
-  }
-
-  private padOwnsTouch(): boolean {
-    return this.mode() === 'pad' && !this.touch.active;
   }
 
   /** The inside of the frame, seen from the top left corner of the image at rest. */

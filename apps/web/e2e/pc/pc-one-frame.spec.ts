@@ -196,6 +196,130 @@ for (const { width, height } of SIZES) {
   }
 }
 
+for (const { width, height } of SIZES) {
+  test(`the frame is as far from the switch as from the row of keys at ${width}x${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const tab of ['mouse', 'screen'] as const) {
+      await open(page, tab);
+      await setKeys(page, true);
+      const { header, switcher, frame, bar } = await commonBoxes(page);
+      const above = frame!.y - (switcher!.y + switcher!.height);
+      const below = bar!.y - (frame!.y + frame!.height);
+      expect(above, tab).toBeGreaterThan(0);
+      expect(Math.abs(above - below), `${tab}: ${above} above, ${below} below`).toBeLessThanOrEqual(
+        1,
+      );
+
+      // With the row put away the frame ends as far from the bottom as the header is from the top.
+      await setKeys(page, false);
+      const { frame: tall } = await commonBoxes(page);
+      const end = height - (tall!.y + tall!.height);
+      expect(Math.abs(end - header!.y), `${tab}: ${end} under the frame`).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+/** What the two tabs keep in place while one gives way to the other. */
+const STILL: readonly Common[] = ['header', 'switcher', 'frame', 'row of keys', 'bar', 'arrow'];
+
+interface Frame {
+  /** The boxes of every element of `STILL` on show: two for the frame while one tab fades over the other. */
+  readonly boxes: Record<string, Record<(typeof SIDES)[number], number>[]>;
+  /** The opacity of the layer of the screen and of the veil over its frame; null when it is not on show. */
+  readonly layer: number | null;
+  readonly veil: number | null;
+}
+
+/** Goes to the other tab and looks at every painted frame until nothing moves any more. */
+const watchChange = (page: Page, to: Tab): Promise<Frame[]> =>
+  page.evaluate(
+    async ({ selectors, tab }) => {
+      const seen: Frame[] = [];
+      const look = () => {
+        const boxes: Frame['boxes'] = {};
+        for (const [name, selector] of selectors)
+          boxes[name] = [...document.querySelectorAll(selector)]
+            .filter((element) => element.getClientRects().length > 0)
+            .map((element) => {
+              const { x, y, width, height } = element.getBoundingClientRect();
+              return { x, y, width, height };
+            });
+        const layer = document.querySelector('.screen-layer')!;
+        const shown = layer.getClientRects().length > 0;
+        const veil = getComputedStyle(layer.querySelector('.frame')!, '::before');
+        seen.push({
+          boxes,
+          layer: shown ? Number(getComputedStyle(layer).opacity) : null,
+          veil: shown && veil.content !== 'none' ? Number(veil.opacity) : null,
+        });
+      };
+      const painted = () => new Promise((done) => requestAnimationFrame(done));
+      const moving = () =>
+        document
+          .querySelector('app-pc-page')!
+          .getAnimations({ subtree: true })
+          .some((one) => one.effect?.getComputedTiming().iterations !== Infinity);
+      const link = document.querySelector<HTMLElement>(tab)!;
+      link.click();
+      while (link.getAttribute('aria-current') !== 'page') {
+        await painted();
+        look();
+      }
+      do {
+        await painted();
+        look();
+      } while (moving());
+      return seen;
+    },
+    {
+      selectors: STILL.map((name) => [name, COMMON[name]] as const),
+      tab: COMMON[`switcher ${to}`],
+    },
+  );
+
+for (const { width, height } of SIZES) {
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    test(`changing tab moves nothing around the frame at ${width}x${height} (motion: ${reducedMotion})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion });
+      await open(page, 'mouse');
+      await setKeys(page, true);
+      await open(page, 'screen');
+      await setKeys(page, true);
+      await settle(page);
+      const rest = await commonBoxes(page);
+      for (const tab of ['mouse', 'screen', 'mouse'] as const) {
+        const seen = await watchChange(page, tab);
+        const apart = new Set<string>();
+        for (const { boxes } of seen)
+          for (const name of STILL) {
+            if (boxes[name].length === 0) apart.add(`${name}: gone`);
+            for (const box of boxes[name])
+              for (const side of SIDES)
+                if (Math.abs(box[side] - rest[name]![side]) > 1)
+                  apart.add(`${name} ${side}: ${box[side]} and not ${rest[name]![side]}`);
+          }
+        expect([...apart], `to the ${tab}`).toEqual([]);
+
+        // Only with motion something fades, and it is over when the change is.
+        const fading = seen.filter(({ layer, veil }) =>
+          [layer, veil].some((value) => value !== null && value > 0 && value < 1),
+        );
+        if (reducedMotion === 'reduce') expect(fading, `to the ${tab}`).toEqual([]);
+        else expect(fading.length, `to the ${tab}`).toBeGreaterThan(0);
+        const last = seen.at(-1)!;
+        expect(last.layer).toBe(tab === 'screen' ? 1 : null);
+        expect(last.veil ?? 0).toBe(0);
+      }
+    });
+  }
+}
+
 type Spot = [number, number];
 
 /** The green the touchpad puts over black, `strength` in %. */
@@ -283,22 +407,31 @@ for (const { name, width, height, full } of [
     const rim: Spot[] = [[key.x + 4, key.y + key.height / 2]];
     expect(await worstOff(page, info, rim, own), 'the key').toBeLessThanOrEqual(3);
 
-    // A finger on the empty part still moves the image: the colour takes no touch, and stays where it was.
+    // The black is touchpad too: a finger there leaves the image in its place.
     const image = page.locator('app-pc-screen-page canvas');
     const home = (await image.boundingBox())!;
-    const spots = await blackSpots(page);
-    const [x, y] = spots[Math.floor(spots.length / 2)];
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x + 30, y + 30, { steps: 4 });
-    await page.mouse.up();
-    await afterFrames(page, 3);
-    expect((await image.boundingBox())!.x).toBeGreaterThan(home.x + 20);
+    const dragBlack = async () => {
+      const spots = await blackSpots(page);
+      const [x, y] = spots[Math.floor(spots.length / 2)];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 30, y + 30, { steps: 4 });
+      await page.mouse.up();
+      await afterFrames(page, 3);
+      return (await image.boundingBox())!;
+    };
+    expect(await dragBlack()).toEqual(home);
+
+    // In direct touch the same finger moves the image, and the colour stays where it was.
+    await mouse.click();
+    expect((await dragBlack()).x).toBeGreaterThan(home.x + 20);
+    await mouse.click();
+    await page.mouse.move(1, 1);
     await check('with the image moved');
 
-    // A held touch on the image: the same area, stronger.
-    const now = (await image.boundingBox())!;
-    await page.mouse.move(now.x + now.width / 2, now.y + now.height / 2);
+    // A held touch, on the black as on the image: the same area, stronger.
+    const [heldX, heldY] = (await blackSpots(page))[0];
+    await page.mouse.move(heldX, heldY);
     await page.mouse.down();
     await expect(page.locator(AREA.screen)).toHaveClass(/holding/);
     await check('held', await greenOnBlack(page, 32));
