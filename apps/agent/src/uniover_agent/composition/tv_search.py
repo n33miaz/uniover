@@ -1,0 +1,123 @@
+"""Finding TVs on the network and choosing one, from the app or the `tv-find` command."""
+
+import asyncio
+import sys
+from collections.abc import Awaitable, Callable, Sequence
+
+from uniover_agent.adapters.known_tvs import (
+    TvRecord,
+    current_tv,
+    load_known_tvs,
+    tv_ids,
+)
+from uniover_agent.adapters.maintenance_signals import RuntimeFlagSignals
+from uniover_agent.adapters.tv_discovery import DiscoveredTv, TvKindName
+from uniover_agent.adapters.tv_nearby import (
+    PendingSwitch,
+    SharedSearch,
+    build_finder,
+    build_selector,
+    point_at,
+)
+from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
+from uniover_agent.composition.tv_setup import TvSetup
+from uniover_agent.config import Settings, config_path
+from uniover_agent.core import DISCOVERY_CAPABILITY, tv_discover_handler
+from uniover_agent.core.tv.discovery import SELECT_CAPABILITY, tv_select_handler
+from uniover_agent.core.tv.locator import normalize_id
+
+
+def attach_discovery(setup: TvSetup, settings: Settings) -> None:
+    """Acrescenta `tv.discover.v1`: ao adicionar uma TV, o app mostra as que estão na rede."""
+    pending = PendingSwitch()
+    search = SharedSearch()
+    finder = build_finder(settings.tv_host, setup.known, pending=pending, search=search)
+    setup.handlers["tv.discover.v1"] = tv_discover_handler(finder, setup.transport, setup.envelopes)
+    setup.background_commands.add("tv.discover.v1")
+    setup.capabilities.append(DISCOVERY_CAPABILITY)
+    # Any found TV can be chosen from the app: the agent points at it and restarts to use it.
+    selector = build_selector(
+        settings.tv_host,
+        setup.known,
+        config_path(),
+        RuntimeFlagSignals().request_restart,
+        pending=pending,
+        search=search,
+    )
+    setup.handlers["tv.select.v1"] = tv_select_handler(selector)
+    setup.background_commands.add("tv.select.v1")
+    setup.capabilities.append(SELECT_CAPABILITY)
+
+
+async def ask_line(prompt: str) -> str:
+    try:
+        return await asyncio.to_thread(input, prompt)
+    except EOFError:
+        return ""
+
+
+def _known_among(tvs: Sequence[DiscoveredTv], known: Sequence[TvRecord]) -> DiscoveredTv | None:
+    """The first found TV this PC drove before, in `known` order (the current TV comes first)."""
+    for record in known:
+        ids = tv_ids(record)
+        match = next((tv for tv in tvs if ids & {normalize_id(i) for i in tv.ids}), None)
+        if match is not None:
+            return match
+    return None
+
+
+def _describe(tv: DiscoveredTv) -> str:
+    label = {"samsung": "Samsung", "roku": "Roku"}.get(tv.kind, "Android TV")
+    return f"{label} {tv.name} em {tv.host}" if tv.name else f"{label} em {tv.host}"
+
+
+async def search_and_save(
+    kind: TvKindName | None,
+    *,
+    find: Callable[[TvKindName | None], Awaitable[list[DiscoveredTv]]],
+    ask: Callable[[str], Awaitable[str]],
+    interactive: bool | None,
+) -> int:
+    """Search, choose one TV (asking if there are several) and write it to the config."""
+    print("Procurando a TV na rede (leva alguns segundos)...")
+    tvs = await find(kind)
+    if not tvs:
+        print(
+            "Não encontrei nenhuma TV. Confira se ela está ligada e no mesmo Wi-Fi deste PC.",
+            file=sys.stderr,
+        )
+        return EXIT_FAILURE
+    config = config_path()
+    previous = current_tv(config)
+    chosen = tvs[0]
+    if len(tvs) > 1:
+        if interactive is None:
+            interactive = sys.stdin.isatty()
+        # Without a terminal, a TV this PC drove before is the answer nobody is there to give.
+        mine = None if interactive else _known_among(tvs, [previous, *load_known_tvs(config)])
+        if mine is not None:
+            chosen = mine
+        elif not interactive:
+            print(
+                "Há mais de uma TV na rede; rode `uniover-agent tv-find` num terminal para "
+                "escolher, ou informe o tipo com --kind.",
+                file=sys.stderr,
+            )
+            return EXIT_FAILURE
+        else:
+            print("Encontrei mais de uma TV:")
+            for number, tv in enumerate(tvs, start=1):
+                print(f"  {number}) {_describe(tv)}")
+            answer = (await ask(f"Qual é a sua? (1-{len(tvs)}): ")).strip()
+            if not answer.isdigit() or not 1 <= int(answer) <= len(tvs):
+                print("Escolha inválida.", file=sys.stderr)
+                return EXIT_FAILURE
+            chosen = tvs[int(answer) - 1]
+    point_at(config, chosen)
+    print(f"TV encontrada: {_describe(chosen)}.")
+    if chosen.id_hint is None:
+        print(
+            "Aviso: esta TV não informa um identificador; se o endereço dela mudar, "
+            "rode `uniover-agent tv-find` de novo."
+        )
+    return EXIT_OK
