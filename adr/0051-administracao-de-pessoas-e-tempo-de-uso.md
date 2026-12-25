@@ -33,9 +33,10 @@ convite oferece e que a tela de Pessoas devolve inteiro a cada edição.
    somam aos minutos: não abrem um horário fechado.
 6. **O tempo sai do que o módulo registra,** pela porta `IUsageTimeSource`, nunca da tela aberta. Cada ação vale até 5
    minutos (opção), o que se sobrepõe conta uma vez, e uma soma de canal direto vale no máximo uma janela por ação e
-   nunca mais do que o canal durou. Só conta o que chegou à TV. O fechamento de um canal fica com a abertura mais antiga que
-   pode ser dele: da mesma TV e do mesmo PC, e não mais velha que o token de acesso (`IAccessLifetime`), porque um canal
-   nunca vive mais que ele e uma renovação é outro canal, com abertura própria.
+   nunca mais do que o canal durou. Só conta o que chegou à TV. O PC mantém um canal de controle por vez, então o fechamento
+   fica com a última abertura antes dele, da mesma TV e do mesmo PC. Só o fechamento de um canal trocado (`replaced`) pode
+   chegar logo depois da abertura do seguinte (`DirectOverlapSeconds`), e aí fica com a anterior a ela. Uma abertura mais
+   velha que o token de acesso (`IAccessLifetime`) não é usada, porque um canal nunca vive mais que ele.
 7. **Falha a favor da pessoa.** Sem conseguir contar, ela entra e o servidor registra. Sem conseguir ler a permissão,
    segue negado, como antes.
 8. **A pessoa sempre sabe.** `GET /me/usage` mostra o que é medido, os limites, quanto resta e quem administra a conta,
@@ -54,8 +55,9 @@ ação não conta, e o que rodou sozinho fica de fora.
 - O laço que encerra por tempo dorme na memória e só consulta o banco quando alguém com limite está usando o módulo.
 - O tempo da TV é o de controlar a TV, não o de assistir. Um canal direto aberto só conta quando fecha.
 - O que o celular faz sozinho com a TV (ADR 0047) não passa pelo servidor e fica fora da conta e do limite.
-- Um canal que não levou nada não avisa que fechou. Se outro abrir dentro da vida de um token, o tempo dele pode começar na
-  abertura do que ficou calado: a diferença nunca passa dessa vida. O aviso de fechamento não diz quando o canal abriu.
+- Um canal que não levou nada não avisa que fechou, e o aviso de fechamento não diz quando o canal abriu. A abertura do que
+  ficou calado sai quando um canal seguinte fecha, então não muda o tempo dos outros. Se um canal fecha por outro motivo e
+  o aviso só chega depois de o seguinte abrir, os dois contam a menos, a favor da pessoa.
 - Um desligamento agendado confere a permissão na hora de enviar: fora do tempo da pessoa que o pediu, ele é cancelado.
 - Outra instância percebe uma mudança em até 30 segundos, como nas permissões.
 - O fuso padrão tem uma diferença fixa de reserva, para um servidor sem a base de fusos.
