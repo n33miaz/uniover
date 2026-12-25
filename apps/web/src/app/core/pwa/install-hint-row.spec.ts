@@ -35,19 +35,6 @@ describe('InstallHintRow', () => {
     expect(button()?.getAttribute('type')).toBe('button');
   });
 
-  it('sem o subtítulo, a linha traz só o título (como as outras linhas de Configurações)', async () => {
-    TestBed.configureTestingModule({
-      providers: [{ provide: INSTALL_ENV, useValue: { userAgent: SAFARI } }],
-    });
-    TestBed.inject(InstallHintService).start();
-    const fixture = TestBed.createComponent(InstallHintRow);
-    fixture.componentRef.setInput('subtitle', false);
-    await fixture.whenStable();
-    const host = fixture.nativeElement as HTMLElement;
-    expect(host.querySelector('.ui-row-title')?.textContent).toBe('Adicionar à Tela de Início');
-    expect(host.querySelector('.ui-row-sub')).toBeNull();
-  });
-
   it('esconde o host inteiro quando não há o que oferecer (para não deixar um vão no contêiner)', async () => {
     const { host } = await render({ userAgent: DESKTOP });
     expect(host.hidden).toBe(true);

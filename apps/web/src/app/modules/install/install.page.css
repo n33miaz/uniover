@@ -12,6 +12,11 @@ main {
     calc(var(--space-8) + var(--safe-bottom)) var(--module-left);
 }
 
+/* The bar already keeps the distance from the top of the screen. */
+.under-bar {
+  padding-top: var(--space-4);
+}
+
 header {
   text-align: center;
 }

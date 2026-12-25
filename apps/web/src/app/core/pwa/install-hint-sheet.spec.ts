@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { InstallEnvInput } from './install-env';
 import { InstallHintSheet } from './install-hint-sheet';
 import { LiveScreenWork } from './live-screen-work';
@@ -12,6 +13,8 @@ const UA = {
   instagram: `${IPHONE} Mobile/21F90 Instagram 340.0.0.28.101 (iPhone14,5; iOS 17_5; pt_BR)`,
   android:
     'Mozilla/5.0 (Linux; Android 14; SM-S711B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+  windows:
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
 };
 
 const stored = () => JSON.parse(localStorage.getItem(INSTALL_HINT_KEY) ?? 'null');
@@ -150,6 +153,32 @@ describe('InstallHintSheet', () => {
     });
   });
 
+  describe('o app, no navegador do Android', () => {
+    it('a ação principal, com o foco, fecha a folha e abre a página de instalar', async () => {
+      const { button, buttons, fixture, closed } = await render({ userAgent: UA.android });
+      const go = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      expect(buttons().map((b) => b.textContent?.trim())).toEqual([
+        'Instalar o App',
+        'Agora Não',
+        'Não Mostrar de Novo',
+      ]);
+      expect(button('Instalar o App').classList).toContain('primary');
+      expect(document.activeElement).toBe(button('Instalar o App'));
+      button('Instalar o App').click();
+      button('Instalar o App').click(); // toque repetido
+      await fixture.whenStable();
+      expect(closed()).toBe(1);
+      expect(go).toHaveBeenCalledExactlyOnceWith('/instalar');
+      // Não é uma resposta à dica: nada além do que a abertura já gravou.
+      expect(stored()).toBeNull();
+    });
+
+    it.each([UA.safari, UA.chrome, UA.instagram])('no iPhone não aparece (%s)', async (ua) => {
+      const { button } = await render({ userAgent: ua });
+      expect(button('Instalar o App')).toBeUndefined();
+    });
+  });
+
   describe('Android na janela instalada de outro app UniOver', () => {
     afterEach(() => {
       sessionStorage.removeItem('uniover.app-window');
@@ -170,6 +199,8 @@ describe('InstallHintSheet', () => {
           `Você está na janela de outro app UniOver. Abra o endereço ${name} no navegador para instalar o atalho próprio.`,
         );
         expect(button('Copiar Endereço')).toBeTruthy();
+        // Dentro de uma janela instalada a folha não oferece o app.
+        expect(button('Instalar o App')).toBeUndefined();
       });
     }
 
@@ -275,19 +306,29 @@ describe('InstallHintSheet', () => {
         { beforeCreate: () => window.dispatchEvent(nativeEvent(outcome)) },
       );
 
-    it('oferece só o botão Instalar, sem passos', async () => {
+    it('no Android, instalar o app vem primeiro e o atalho do navegador depois, sem passos', async () => {
       const { el, buttons } = await renderNative();
       expect(el.querySelector('ol')).toBeNull();
       expect(buttons().map((b) => b.textContent?.trim())).toEqual([
-        'Instalar',
+        'Instalar o App',
+        'Criar um Atalho',
         'Agora Não',
         'Não Mostrar de Novo',
       ]);
     });
 
-    it('Instalar mostra o pedido do navegador e, aceito, a folha sai', async () => {
+    it('no computador segue só o botão Instalar', async () => {
+      const { buttons, el } = await render(
+        { userAgent: UA.windows },
+        { manual: true, beforeCreate: () => window.dispatchEvent(nativeEvent('accepted')) },
+      );
+      expect(buttons().map((b) => b.textContent?.trim())).toEqual(['Instalar', 'Fechar']);
+      expect(el.querySelector('#install-intro')?.textContent).toContain('é só um atalho');
+    });
+
+    it('Criar um Atalho mostra o pedido do navegador e, aceito, a folha sai', async () => {
       const { button, fixture, dialog, closed } = await renderNative('accepted');
-      button('Instalar').click();
+      button('Criar um Atalho').click();
       await fixture.whenStable();
       expect(closed()).toBe(1);
       expect(dialog.hasAttribute('open')).toBe(false);
@@ -297,14 +338,14 @@ describe('InstallHintSheet', () => {
     it('com o pedido de outro app, a página recarrega: a folha fica como está, sem erro e sem fechar', async () => {
       const { button, fixture, hint, dialog, closed, el } = await renderNative('accepted');
       const prompt = vi.spyOn(hint, 'prompt').mockResolvedValue('reloading');
-      button('Instalar').click();
+      button('Criar um Atalho').click();
       await fixture.whenStable();
       expect(prompt).toHaveBeenCalledTimes(1);
       expect(closed()).toBe(0);
       expect(dialog.hasAttribute('open')).toBe(true);
       expect(el.querySelector('[role="alert"]')).toBeNull();
       // Segue ocupada (a página está saindo): um segundo toque não pede outra vez.
-      expect(button('Instalar').disabled).toBe(true);
+      expect(button('Criar um Atalho').disabled).toBe(true);
       expect(stored()).toBeNull();
     });
 
@@ -312,11 +353,11 @@ describe('InstallHintSheet', () => {
       const { button, fixture, dialog, closed, el } = await renderNative('accepted');
       const finishAnimation = holdExitAnimation(dialog);
 
-      button('Instalar').click();
+      button('Criar um Atalho').click();
       await fixture.whenStable();
       expect(dialog.classList.contains('closing')).toBe(true);
       expect(el.querySelector('ol')).toBeNull();
-      expect(button('Instalar')).toBeDefined();
+      expect(button('Criar um Atalho')).toBeDefined();
       expect(closed()).toBe(0);
 
       finishAnimation();
@@ -326,7 +367,7 @@ describe('InstallHintSheet', () => {
 
     it('recusado no pedido do navegador, a folha sai e o adiamento de 30 dias vale', async () => {
       const { button, fixture, closed } = await renderNative('dismissed');
-      button('Instalar').click();
+      button('Criar um Atalho').click();
       await fixture.whenStable();
       expect(closed()).toBe(1);
       expect(stored().dismissedAt).toEqual(expect.any(Number));

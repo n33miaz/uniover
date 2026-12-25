@@ -2,7 +2,6 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { SessionState } from '../../core/session/session-state';
-import { InstallHintRow } from '../../core/pwa/install-hint-row';
 import { offeredTours } from './offered-tours';
 import { SettingsGlyph, SettingsGlyphName } from './settings-glyph';
 import { SETTINGS_TITLES } from './settings-titles';
@@ -19,7 +18,7 @@ interface SettingsEntry {
 
 /**
  * Configurações: o seletor de tema (a única porta do tema) e a lista das telas, cada uma com ícone, nome e a seta; no bloco
- * Aplicativo, o atalho de instalar quando há o que oferecer. Todos veem a área pessoal e
+ * Aplicativo, a página de instalar vem primeiro. Todos veem a área pessoal, essa página e
  * Sobre; o administrador vê também a administração da casa.
  *
  * Só esconde o que o servidor também recusa, e nunca chama a API: nenhuma linha daqui faz pedido, então quem não é
@@ -35,7 +34,6 @@ interface SettingsEntry {
     SettingsGlyph,
     ThemeSegment,
     SettingsPageSkeleton,
-    InstallHintRow,
   ],
   templateUrl: './settings.page.html',
   styleUrl: './settings.page.css',
@@ -125,9 +123,17 @@ export class SettingsPage {
   /** Os Tours só entram com um tour que a conta possa ver; com o papel desconhecido, esperam como a Segurança. */
   protected readonly application = computed<readonly SettingsEntry[]>(() =>
     this.session.role() !== null && this.tours().length > 0
-      ? [this.toursEntry, this.about]
-      : [this.about],
+      ? [this.installEntry, this.toursEntry, this.about]
+      : [this.installEntry, this.about],
   );
+
+  /** Para todos e em todo aparelho: dentro do app Android a página diz se há uma versão mais nova. */
+  private readonly installEntry: SettingsEntry = {
+    id: 'install',
+    link: '/instalar',
+    glyph: 'download',
+    title: SETTINGS_TITLES.install,
+  };
 
   private readonly toursEntry: SettingsEntry = {
     id: 'tours',

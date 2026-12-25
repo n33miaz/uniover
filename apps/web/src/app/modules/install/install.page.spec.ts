@@ -1,12 +1,16 @@
+import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import published from '../../../../public/instalar/app.json';
 import { routes } from '../../app.routes';
 import { BRAND_MARK } from '../../core/brand/brand-mark';
 import { InstallEnvInput } from '../../core/pwa/install-env';
 import { INSTALL_ENV } from '../../core/pwa/install-hint.service';
+import { SessionState } from '../../core/session/session-state';
 import { InstallPage } from './install.page';
 
 const WEBKIT = 'AppleWebKit/605.1.15 (KHTML, like Gecko)';
@@ -312,5 +316,86 @@ describe('install page on a computer', () => {
     await fixture.whenStable();
     expect(prompt).toHaveBeenCalledOnce();
     expect(text(here(fixture))).toContain('Já está instalado');
+  });
+});
+
+describe('the way back', () => {
+  @Component({ template: '' })
+  class Blank {}
+
+  const ACCOUNT = '00000000-0000-4000-8000-000000000001';
+
+  /** Goes through `urls` in order; the last one is the page. */
+  async function visit(...urls: string[]) {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: 'instalar', component: InstallPage },
+          { path: '**', component: Blank },
+        ]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: INSTALL_ENV, useValue: { userAgent: UA.android } },
+      ],
+    });
+    const harness = await RouterTestingHarness.create();
+    const router = TestBed.inject(Router);
+    // The back of the browser reaches the router, as in the app.
+    router.setUpLocationChangeListener();
+    for (const url of urls) await harness.navigateByUrl(url);
+    const el = () => harness.fixture.nativeElement as HTMLElement;
+    const back = () => el().querySelector<HTMLButtonElement>('button[aria-label="Voltar"]');
+    const arrive = async (url: string) => {
+      await vi.waitFor(() => expect(router.url).toBe(url));
+      await harness.fixture.whenStable();
+    };
+    return { harness, router, el, back, arrive };
+  }
+
+  it('is not there without a session: the page keeps its own title', async () => {
+    const { el, back } = await visit('/ajustes', '/instalar');
+    expect(back()).toBeNull();
+    expect([...el().querySelectorAll('h1')].map(text)).toEqual(['Instale o UniOver']);
+  });
+
+  describe('with a session', () => {
+    beforeEach(() => localStorage.setItem('uniover.account-id', ACCOUNT));
+
+    it('shows the bar of the other screens, with one title', async () => {
+      const { el, back } = await visit('/instalar');
+      expect(back()).not.toBeNull();
+      expect([...el().querySelectorAll('h1')].map(text)).toEqual(['Instalar o uniover']);
+    });
+
+    it('returns to the screen it came from', async () => {
+      const { router, back, arrive } = await visit('/ajustes', '/instalar');
+      const go = vi.spyOn(router, 'navigateByUrl');
+      back()!.click();
+      await arrive('/ajustes');
+      // A step back in the history, not one more entry.
+      expect(go).not.toHaveBeenCalledWith('/');
+    });
+
+    it('goes to the start of the app when the page was opened by its address', async () => {
+      const { back, arrive } = await visit('/instalar');
+      back()!.click();
+      await arrive('/');
+    });
+
+    it('goes to the start also after a visit to another screen and the back of the browser', async () => {
+      const { back, arrive } = await visit('/instalar', '/conectar');
+      TestBed.inject(Location).back();
+      await arrive('/instalar');
+      back()!.click();
+      await arrive('/');
+    });
+
+    it('goes away when the session turns out to be over', async () => {
+      const { el, back, harness } = await visit('/instalar');
+      TestBed.inject(SessionState).clear();
+      await harness.fixture.whenStable();
+      expect(back()).toBeNull();
+      expect(text(el().querySelector('h1'))).toBe('Instale o UniOver');
+    });
   });
 });

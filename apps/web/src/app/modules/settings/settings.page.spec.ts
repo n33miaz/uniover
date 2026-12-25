@@ -5,7 +5,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { networkProblem } from '../../core/auth/api-problem';
 import { AuthApi } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
-import { INSTALL_ENV, InstallHintService } from '../../core/pwa/install-hint.service';
+import { INSTALL_ENV } from '../../core/pwa/install-hint.service';
 import { THEME_PREFERENCE_KEY } from '../../core/session/appearance.service';
 import { SettingsPage } from './settings.page';
 
@@ -71,21 +71,21 @@ describe('SettingsPage (a list of screens)', () => {
       href: a.getAttribute('href'),
     }));
 
-  describe('the install shortcut', () => {
-    const SAFARI =
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+  describe('the install entry', () => {
+    const PHONE = 'Mozilla/5.0 (Linux; Android 14) Chrome/126.0.0.0 Mobile Safari/537.36';
 
-    it('sits in the Aplicativo block, above Sobre, and only when there is something to offer', async () => {
-      TestBed.overrideProvider(INSTALL_ENV, { useValue: { userAgent: SAFARI } });
-      TestBed.inject(InstallHintService).start();
+    it.each([
+      ['a browser', PHONE],
+      ['the Android app', `${PHONE} UniOverApp/0.89.3`],
+    ])('opens the install page from the Aplicativo block, in %s', async (_, userAgent) => {
+      TestBed.overrideProvider(INSTALL_ENV, { useValue: { userAgent } });
       const { el } = await render();
       const block = el.querySelector('section[aria-labelledby="app-title"]')!;
-      const row = block.querySelector('app-install-hint-row')!;
-      expect(row.hasAttribute('hidden')).toBe(false);
-      expect(row.querySelector('.ui-row-title')?.textContent).toBe('Adicionar à Tela de Início');
-      expect(row.querySelector('.ui-row-sub')).toBeNull();
-      expect(row.nextElementSibling?.querySelector('a[href="/ajustes/sobre"]')).not.toBeNull();
-      expect(headings(el)).not.toContain('Aparência');
+      const row = block.querySelector('a.ui-row')!;
+      expect(row.getAttribute('href')).toBe('/instalar');
+      expect(row.querySelector('.ui-row-title')?.textContent).toBe('Instalar o uniover');
+      // One entry, not two that look the same.
+      expect(el.querySelector('app-install-hint-row')).toBeNull();
     });
   });
 
@@ -120,6 +120,7 @@ describe('SettingsPage (a list of screens)', () => {
           href: '/ajustes/sistema',
         },
         { title: 'Atividades', href: '/ajustes/auditoria' },
+        { title: 'Instalar o uniover', href: '/instalar' },
         { title: 'Tours', href: '/ajustes/tours' },
         { title: 'Sobre', href: '/ajustes/sobre' },
       ]);
@@ -207,6 +208,7 @@ describe('SettingsPage (a list of screens)', () => {
           title: 'Dispositivos',
           href: '/ajustes/dispositivos',
         },
+        { title: 'Instalar o uniover', href: '/instalar' },
         { title: 'Tours', href: '/ajustes/tours' },
         { title: 'Sobre', href: '/ajustes/sobre' },
       ]);
@@ -219,6 +221,7 @@ describe('SettingsPage (a list of screens)', () => {
         'Perfil',
         'Segurança',
         'Dispositivos',
+        'Instalar o uniover',
         'Tours',
         'Sobre',
       ]);
@@ -233,6 +236,7 @@ describe('SettingsPage (a list of screens)', () => {
         'Perfil',
         'Segurança',
         'Dispositivos',
+        'Instalar o uniover',
         'Sobre',
       ]);
     });
@@ -264,7 +268,7 @@ describe('SettingsPage (a list of screens)', () => {
     it('shows only what is for everyone: the administrator rows wait for the role', async () => {
       api.refresh.mockRejectedValue(networkProblem());
       const { el } = await render();
-      expect(rows(el).map((r) => r.title)).toEqual(['Perfil', 'Sobre']);
+      expect(rows(el).map((r) => r.title)).toEqual(['Perfil', 'Instalar o uniover', 'Sobre']);
     });
   });
 

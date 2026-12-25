@@ -14,6 +14,7 @@ export const SETTINGS_TITLES = {
   system: $localize`:@@settings.route.system:Sistema`,
   tvPeople: $localize`:@@settings.route.tv-people:TVs por Pessoa`,
   tvHistory: $localize`:@@settings.route.tv-history:Histórico`,
+  install: $localize`:@@install.page.name:Instalar o uniover`,
   tours: $localize`:@@settings.route.tours:Tours`,
   about: $localize`:@@settings.route.about:Sobre`,
 } as const;

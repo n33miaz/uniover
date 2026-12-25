@@ -292,11 +292,12 @@ test.describe('no ambiente de fábrica do projeto', () => {
     await page.clock.fastForward(AFTER_DELAY_MS - 1000);
     await expect(sheet).toBeVisible({ timeout: 10_000 });
     await expect(sheet.getByRole('heading', { level: 2 })).toHaveText('Atalho na Tela de Início');
-    await expect(sheet).toContainText('Não ocupa espaço no aparelho: é só um atalho');
     if (native) {
-      await expect(sheet.getByRole('button', { name: 'Instalar' })).toBeFocused();
+      await expect(sheet).toContainText('Instale o app do Android');
+      await expect(sheet.getByRole('button', { name: 'Instalar o App' })).toBeFocused();
       await expect(sheet.getByRole('listitem')).toHaveCount(0);
     } else {
+      await expect(sheet).toContainText('Não ocupa espaço no aparelho: é só um atalho');
       await expect(sheet.getByRole('listitem')).toHaveCount(3);
       await expect(sheet.getByRole('button').first()).toBeFocused();
       await expect(sheet.getByRole('button').first()).toHaveText('Agora Não');
@@ -366,9 +367,9 @@ test.describe('no ambiente de fábrica do projeto', () => {
     await rowOf(page).click();
     const sheet = sheetOf(page);
     await expect(sheet).toBeVisible();
-    // No Chromium (s23-fe) o modo é nativo: a folha traz também o botão Instalar.
+    // No Chromium (s23-fe) o modo é nativo: a folha traz também o app e o atalho.
     await expect(sheet.getByRole('button')).toHaveText(
-      info.project.name === 's23-fe' ? ['Instalar', 'Fechar'] : ['Fechar'],
+      info.project.name === 's23-fe' ? ['Instalar o App', 'Criar um Atalho', 'Fechar'] : ['Fechar'],
     );
     await sheet.getByRole('button', { name: 'Fechar' }).click();
     await expectSheetClosed(page);
@@ -558,7 +559,12 @@ const MODES = [
   { name: 'ios-safari', ua: UA.safari, native: false, buttons: ['Fechar'] },
   { name: 'ios-chrome', ua: UA.chrome, native: false, buttons: ['Fechar'] },
   { name: 'ios-in-app', ua: UA.instagram, native: false, buttons: ['Copiar Endereço', 'Fechar'] },
-  { name: 'native', ua: UA.android, native: true, buttons: ['Instalar', 'Fechar'] },
+  {
+    name: 'native',
+    ua: UA.android,
+    native: true,
+    buttons: ['Instalar o App', 'Criar um Atalho', 'Fechar'],
+  },
 ] as const;
 
 for (const mode of MODES) {
@@ -613,10 +619,10 @@ for (const mode of MODES) {
   });
 }
 
-test.describe('modo native: o botão Instalar', () => {
+test.describe('modo native: o app e o atalho', () => {
   test.use({ userAgent: UA.android });
 
-  test('a folha automática mostra Instalar; tocar chama o pedido do navegador e fecha a folha', async ({
+  test('a folha automática mostra o app e o atalho; Criar um Atalho chama o pedido do navegador e fecha a folha', async ({
     page,
   }, info) => {
     await simulateInstallPrompt(page);
@@ -625,29 +631,55 @@ test.describe('modo native: o botão Instalar', () => {
     const sheet = sheetOf(page);
     await expect(sheet).toBeVisible({ timeout: 10_000 });
     await expect(sheet.getByRole('button')).toHaveText([
-      'Instalar',
+      'Instalar o App',
+      'Criar um Atalho',
       'Agora Não',
       'Não Mostrar de Novo',
     ]);
-    await expect(sheet.getByRole('button', { name: 'Instalar' })).toBeFocused();
+    await expect(sheet.getByRole('button', { name: 'Instalar o App' })).toBeFocused();
     await settleAnimations(page);
     for (const scheme of ['light', 'dark'] as const) {
       await useScheme(page, scheme);
       await screenshot(page, `${SHOTS}/native-auto-${scheme}-${info.project.name}.png`);
     }
 
-    await sheet.getByRole('button', { name: 'Instalar' }).click();
+    await sheet.getByRole('button', { name: 'Criar um Atalho' }).click();
     await expectSheetClosed(page);
     expect(
       await page.evaluate(
         () => (window as unknown as { __installPrompted?: boolean }).__installPrompted,
       ),
     ).toBe(true);
-    // Aceito: o pedido do navegador valeu uma vez e a linha de Configurações some. A navegação é por dentro do app: recarregar
+    // Aceito: o pedido do navegador valeu uma vez e a linha de Aparência some. A navegação é por dentro do app: recarregar
     // a página faria o script de teste disparar o pedido de novo, o que um navegador real não faz depois de instalar.
-    await page.getByRole('link', { name: 'Configurações', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Configurações' })).toBeVisible();
+    await page.evaluate(() => {
+      history.pushState(null, '', '/ajustes/aparencia');
+      dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    });
+    await expect(page.getByRole('heading', { level: 1, name: 'Aparência' })).toBeVisible();
     await expect(rowOf(page)).toHaveCount(0);
+  });
+
+  test('a ação principal da folha automática leva à página do app, e a folha não volta', async ({
+    page,
+  }) => {
+    await signInAsOwner();
+    await showHome(page);
+    const sheet = sheetOf(page);
+    await expect(sheet).toBeVisible({ timeout: 10_000 });
+    await expect(sheet.getByRole('button')).toHaveText([
+      'Instalar o App',
+      'Agora Não',
+      'Não Mostrar de Novo',
+    ]);
+    await sheet.getByRole('button', { name: 'Instalar o App' }).click();
+    await expect(page).toHaveURL(/\/instalar$/);
+    await expect(page.getByRole('link', { name: 'Baixar o app' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Voltar', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Bom dia|Boa tarde|Boa noite/);
+    await page.clock.fastForward(AFTER_DELAY_MS);
+    await expectSheetClosed(page);
   });
 });
 
@@ -775,7 +807,7 @@ test.describe('cada módulo é um app: a memória e o pedido de instalação sã
     // O pedido guardado ainda é o da raiz: instalar a TV recarrega a página inteira no escopo dela.
     const sheet = sheetOf(page);
     await expect(sheet).toBeVisible();
-    await sheet.getByRole('button', { name: 'Instalar' }).click();
+    await sheet.getByRole('button', { name: 'Criar um Atalho' }).click();
 
     // Carga completa: o documento mudou, o marcador saiu do endereço e a folha reabre com o pedido da TV.
     await expect
@@ -790,7 +822,7 @@ test.describe('cada módulo é um app: a memória e o pedido de instalação sã
       '/tv/manifest.webmanifest',
     );
     await expect(sheet).toBeVisible({ timeout: 10_000 });
-    await sheet.getByRole('button', { name: 'Instalar' }).click();
+    await sheet.getByRole('button', { name: 'Criar um Atalho' }).click();
     await expectSheetClosed(page);
     // O pedido do navegador só foi usado depois da carga em /tv/.
     expect(

@@ -403,6 +403,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
       'Perfil',
       'Segurança',
       'Dispositivos',
+      'Instalar o uniover',
       'Tours',
       'Sobre',
     ]);
