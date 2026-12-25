@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Page, TestInfo } from '@playwright/test';
+import { acceptInvite } from '../auth/accept-invite';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle, smallTargets } from '../screens/screen-helpers';
@@ -110,11 +111,7 @@ const TRAINING_TOUCH_ICON = (
 async function acceptTrainingInvite(page: Page) {
   const invite = identity.seedInvite(RAPHAEL.name, TRAINING_ONLY);
   identity.guestsStartUnconfirmed = true;
-  await page.goto(`/convite#${invite.token}`);
-  await page.getByLabel('E-mail').fill(RAPHAEL.email);
-  await page.getByLabel('Senha', { exact: true }).fill(RAPHAEL.password);
-  await page.getByLabel('Repita a senha').fill(RAPHAEL.password);
-  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+  await acceptInvite(page, invite.token, RAPHAEL);
 }
 
 test.describe('convidado que só tem o Treino', () => {

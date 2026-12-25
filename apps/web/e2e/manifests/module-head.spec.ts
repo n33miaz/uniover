@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Page } from '@playwright/test';
+import { finishInvite, openInvite } from '../auth/accept-invite';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
@@ -190,17 +191,14 @@ test.describe('head por módulo no cliente', () => {
     page,
   }) => {
     const invite = identity.seedInvite();
-    await page.goto(`/convite#${invite.token}`);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Criar Conta', exact: true }),
-    ).toBeVisible();
+    await openInvite(page, invite.token);
     await expectHead(page, ROOT);
     await markDocument(page);
 
     await page.getByLabel('E-mail').fill(GUEST.email);
     await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
     await page.getByLabel('Repita a senha').fill(GUEST.password);
-    await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+    await finishInvite(page);
 
     await expect(page).toHaveURL(/\/$/);
     await expectHead(page, ROOT);

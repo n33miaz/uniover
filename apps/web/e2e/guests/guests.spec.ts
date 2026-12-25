@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { Page } from '@playwright/test';
+import { acceptInvite, finishInvite, openInvite } from '../auth/accept-invite';
 import {
   COMPLETE_ACCESS,
   GUEST,
@@ -79,17 +80,6 @@ async function showTv(page: Page) {
   await emitSse(page, 'tv.state', HOT_STATE);
   await emitSse(page, 'tv.shortcuts', tv.shortcuts);
   await expect(page.getByRole('heading', { level: 1, name: 'TV' })).toBeVisible();
-}
-
-async function acceptInvite(page: Page, token: string) {
-  await page.goto(`/convite#${token}`);
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Criar Conta', exact: true }),
-  ).toBeVisible();
-  await page.getByLabel('E-mail').fill(GUEST.email);
-  await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
-  await page.getByLabel('Repita a senha').fill(GUEST.password);
-  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
 }
 
 test.describe('convite do dono (passkey)', () => {
@@ -193,10 +183,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     };
     tv.shortcuts = [...SHORTCUTS, outOfControl, gone];
     const invite = identity.seedInvite();
-    await page.goto(`/convite#${invite.token}`);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Criar Conta', exact: true }),
-    ).toBeVisible();
+    await openInvite(page, invite.token);
 
     // O segredo sai do endereço assim que a tela o lê, e nunca aparece na tela.
     await expect(page).toHaveURL(/\/convite$/);
@@ -226,7 +213,7 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
 
     await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
     await page.getByLabel('Repita a senha').fill(GUEST.password);
-    await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+    await finishInvite(page);
 
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('article.card h3')).toHaveText([
