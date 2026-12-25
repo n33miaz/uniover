@@ -2,12 +2,16 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  Injectable,
   InjectionToken,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
   input,
   output,
+  signal,
   untracked,
   viewChild,
   viewChildren,
@@ -24,6 +28,21 @@ export const PC_BOTTOM_KEYS = new InjectionToken<readonly PcBottomKey[]>('PC_BOT
   providedIn: 'root',
   factory: () => ['keyboard', 'shortcuts', 'media', 'clipboard'],
 });
+
+/** The typing asks the bar of the PC screen to come back with its keys out. */
+@Injectable({ providedIn: 'root' })
+export class PcKeysRecall {
+  private readonly asked = signal(false);
+  readonly pending = this.asked.asReadonly();
+
+  ask(): void {
+    this.asked.set(true);
+  }
+
+  done(): void {
+    this.asked.set(false);
+  }
+}
 
 interface KeyLook {
   readonly icon: PcIconName;
@@ -72,10 +91,10 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
         class="toggle"
         [appPressFx]="corner ? 'pop' : arrow()"
         [pressHoldMs]="0"
-        aria-controls="pc-bottom-keys-row"
+        [attr.aria-controls]="arrowOnly() ? null : 'pc-bottom-keys-row'"
         [attr.aria-expanded]="!folded()"
         [attr.aria-label]="folded() ? showLabel : hideLabel"
-        (click)="fold(!folded())"
+        (click)="arrowOnly() ? called.emit() : fold(!folded())"
       >
         <!-- In the corner it is one arrow that turns; in the bar each direction has its drawing. -->
         <span class="turn"><app-pc-icon [name]="corner ? 'up' : arrow()" /></span>
@@ -85,33 +104,35 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
       @if (corner) {
         <span class="pill" aria-hidden="true"></span>
       }
-      <div
-        id="pc-bottom-keys-row"
-        class="keys"
-        role="group"
-        [attr.aria-label]="groupLabel"
-        [attr.inert]="folded() ? '' : null"
-      >
-        @for (key of keys(); track key) {
-          <button
-            #keyLight
-            type="button"
-            class="key"
-            [class.open]="opened().includes(key)"
-            [attr.aria-expanded]="opened().includes(key)"
-            [attr.data-key]="key"
-            [class.fresh]="marked().includes(key)"
-            [attr.aria-label]="look[key].label"
-            [appPressFx]="look[key].fx"
-            [disabled]="disabled()"
-            (pointerdown)="pressing.emit(key)"
-            (click)="chosen.emit(key)"
-          >
-            <span class="round"><app-pc-icon [name]="look[key].icon" /></span>
-            <span class="label ui-visually-hidden">{{ look[key].label }}</span>
-          </button>
-        }
-      </div>
+      @if (!arrowOnly()) {
+        <div
+          id="pc-bottom-keys-row"
+          class="keys"
+          role="group"
+          [attr.aria-label]="groupLabel"
+          [attr.inert]="folded() ? '' : null"
+        >
+          @for (key of keys(); track key) {
+            <button
+              #keyLight
+              type="button"
+              class="key"
+              [class.open]="opened().includes(key)"
+              [attr.aria-expanded]="opened().includes(key)"
+              [attr.data-key]="key"
+              [class.fresh]="marked().includes(key)"
+              [attr.aria-label]="look[key].label"
+              [appPressFx]="look[key].fx"
+              [disabled]="disabled()"
+              (pointerdown)="pressing.emit(key)"
+              (click)="chosen.emit(key)"
+            >
+              <span class="round"><app-pc-icon [name]="look[key].icon" /></span>
+              <span class="label ui-visually-hidden">{{ look[key].label }}</span>
+            </button>
+          }
+        </div>
+      }
     </div>
   `,
   styleUrls: ['./pc-bottom-keys.css', './pc-bottom-keys-corner.css'],
@@ -122,6 +143,9 @@ export class PcBottomKeys {
   readonly collapsible = input(false);
   readonly collapsed = input(false);
   readonly side = input(false);
+  /** Only the arrow, with no row: the one the typing shows, whose tap is the caller's (`called`). */
+  readonly arrowOnly = input(false);
+  readonly called = output<void>();
   /** Keys that carry the first-visit dot. */
   readonly marked = input<readonly PcBottomKey[]>([]);
   /** Keys whose sheet, or the phone keyboard, is open now. */
@@ -151,9 +175,24 @@ export class PcBottomKeys {
   protected readonly hideLabel = $localize`:@@pc.keys.hide:Esconder as teclas`;
 
   constructor() {
+    // A request made before this bar existed is not replayed.
+    const recall = inject(PcKeysRecall);
+    recall.done();
+    const injector = inject(Injector);
+    effect(() => {
+      if (!recall.pending() || this.arrowOnly() || !this.collapsible()) return;
+      untracked(() => {
+        recall.done();
+        if (this.folded()) this.fold(false);
+        // After the render: until then the bar may still be out of sight, where it takes no focus.
+        afterNextRender(() => this.toggle()?.nativeElement.focus({ preventScroll: true }), {
+          injector,
+        });
+      });
+    });
     // The page puts the keys away on every visit to the screen: the ones left open there come back.
     effect(() => {
-      if (!this.corner || this.place() !== 'screen') return;
+      if (this.arrowOnly() || !this.corner || this.place() !== 'screen') return;
       untracked(() => {
         if (this.remembered.isOpen('screen') === this.collapsed()) this.flip.emit();
       });
