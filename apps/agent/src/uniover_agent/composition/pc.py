@@ -20,8 +20,14 @@ from uniover_agent.adapters.pc_clipboard import WindowsPcClipboard
 from uniover_agent.adapters.pc_device_store import JsonDeviceStore
 from uniover_agent.adapters.pc_dialog import Dialog, show_dialog, uses_portuguese
 from uniover_agent.adapters.pc_direct_aiortc import aiortc_installed, build_peer
-from uniover_agent.adapters.pc_files_store import Limits
-from uniover_agent.adapters.pc_files_worker import FilesProcess, open_own_inbox, runs_privileged
+from uniover_agent.adapters.pc_files_changes import open_manager
+from uniover_agent.adapters.pc_files_store import MANAGER_IDS, Limits
+from uniover_agent.adapters.pc_files_worker import (
+    FilesProcess,
+    open_own_inbox,
+    own_folders,
+    runs_privileged,
+)
 from uniover_agent.adapters.pc_hotspot_windows import WindowsHotspotProbe
 from uniover_agent.adapters.pc_input_thread import (
     ExceptionHandler,
@@ -97,10 +103,11 @@ from uniover_agent.core.pc.direct import (
     RTC_SILENT_TYPES,
 )
 from uniover_agent.core.pc.direct_types import ReconcileClaim, TvCounts
+from uniover_agent.core.pc.files.changes import Manager
 from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY, FilesEnvelopes
 from uniover_agent.core.pc.files.paths import FileRefusedError
 from uniover_agent.core.pc.files.service import FilesSettings, PcFilesService
-from uniover_agent.core.pc.files.transfer import FileStore
+from uniover_agent.core.pc.files.transfer import INBOX, FileStore
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.freshness import MAX_POINTER_AGE_SECONDS
 from uniover_agent.core.pc.handlers import (
@@ -314,10 +321,13 @@ class PcSetup:
             self.host.post(callback)
 
     async def close_direct(self) -> None:
-        """Fecha o canal direto e a pergunta ao dono no laço deles (o agente está encerrando)."""
+        """Fecha o canal direto e as perguntas ao dono no laço deles (o agente está encerrando)."""
         closings = [] if self.approvals is None else [self.approvals.aclose]
         if self.files is not None:
-            closings += [self.files.approvals.aclose, self.files.service.aclose]
+            closings.append(self.files.approvals.aclose)
+            if self.files.manager_approvals is not None:
+                closings.append(self.files.manager_approvals.aclose)
+            closings.append(self.files.service.aclose)
         for close in closings:
             if self.host is None:
                 await close()
@@ -341,9 +351,11 @@ class PcSetup:
 
 
 class FilesApprovalPrompt:
-    """A pergunta ao dono, na mesma janela das outras permissões, com o texto dos arquivos."""
+    """A pergunta ao dono, na mesma janela das outras permissões, com o texto dos arquivos ou, com
+    `manager`, o do gerenciador."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, manager: bool = False) -> None:
+        self._manager = manager
         self._asked = ("", "")
         self._prompt = pc_approval_prompt.WindowsApprovalPrompt(message_box=self._show)
 
@@ -359,15 +371,30 @@ class FilesApprovalPrompt:
         await self._prompt.aclose()
 
     def _show(self, _question: str, title: str, _flags: int) -> int:
-        return show_dialog(files_dialog(*self._asked), title)
+        return show_dialog(files_dialog(*self._asked, manager=self._manager), title)
 
 
-def files_dialog(name: str, code: str) -> Dialog:
+def files_dialog(name: str, code: str, *, manager: bool = False) -> Dialog:
     """O aparelho, a sessão, o usuário e os botões são os das outras permissões."""
     deadline = time.monotonic() + pc_approval_prompt.ASK_TIMEOUT_SECONDS
     dialog = pc_approval_prompt.approval_dialog(name, ApprovalScope.CONTROL, deadline, code)
     details = dialog.text.partition("\n\n")[0]
-    if uses_portuguese():
+    pt = uses_portuguese()
+    if pt and manager:
+        heading = f"Permitir que {name} organize os arquivos deste PC?"
+        permission = (
+            "Ver, abrir, trazer, enviar, renomear, copiar, mover e mandar para a Lixeira os "
+            "arquivos da Área de trabalho, Documentos, Downloads, Imagens, Músicas e Vídeos. Nada "
+            "é apagado de vez."
+        )
+    elif manager:
+        heading = f"Allow {name} to organize the files on this PC?"
+        permission = (
+            "View, open, bring, send, rename, copy, move, and send to the Recycle Bin the files in "
+            "Desktop, Documents, Downloads, Pictures, Music, and Videos. Nothing is permanently "
+            "deleted."
+        )
+    elif pt:
         heading = f"Permitir que {name} veja e troque arquivos com este PC?"
         permission = (
             "Ver os arquivos da pasta uniover, em Downloads, trazê-los para o celular e enviar "
@@ -419,16 +446,25 @@ class PcFilesSetup:
     service: PcFilesService
     approvals: DeviceApprovals
     ready: FilesReady
+    # A segunda permissão, a do gerenciador; `None` com ele desligado.
+    manager_approvals: DeviceApprovals | None = None
 
 
-def _files_approvals() -> DeviceApprovals:
+def _files_approvals(*, manager: bool = False) -> DeviceApprovals:
     """A permissão dos arquivos é outra, num registro próprio, e sempre vem de uma pergunta neste
-    PC: a dada na instalação (`pc_device_prompt` desligado) não vale para ela."""
+    PC: a dada na instalação (`pc_device_prompt` desligado) não vale para ela. A do gerenciador é
+    ainda outra: a primeira só promete a pasta de entrada."""
+    name = "pc-files-manager-devices.json" if manager else "pc-files-devices.json"
     return DeviceApprovals(
-        JsonDeviceStore(installation_base() / "runtime" / "pc-files-devices.json"),
-        FilesApprovalPrompt(),
+        JsonDeviceStore(installation_base() / "runtime" / name),
+        FilesApprovalPrompt(manager=manager),
         ask_on_pc=True,
     )
+
+
+def _open_own_manager(limits: Limits) -> Manager:
+    """As raízes do gerenciador, com as pastas do próprio agente fora de alcance."""
+    return open_manager(limits, own_folders())
 
 
 def _attach_files(  # noqa: PLR0913 - dependências da montagem
@@ -441,6 +477,7 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
     handlers: dict[str, Handler],
     capabilities: list[str],
     approvals: DeviceApprovals | None,
+    manager_approvals: DeviceApprovals | None,
 ) -> PcFilesSetup | None:
     """Os arquivos entre o celular e o PC: só com o canal direto, que leva os bytes."""
     if direct is None or iso.lane_gate is None or not settings.pc_files:
@@ -453,6 +490,11 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
         part_hours=settings.pc_files_part_hours,
     )
     approvals = approvals or _files_approvals()
+    if settings.pc_files_manager:
+        manager_approvals = manager_approvals or _files_approvals(manager=True)
+    else:
+        manager_approvals = None
+    managed = manager_approvals is not None
     service = PcFilesService(
         open_store=partial(open_own_inbox, limits),
         channel_factory=partial(
@@ -460,9 +502,12 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
             limits=limits,
             idle_seconds=settings.pc_files_idle_seconds,
             extra_ranges=require_pc_direct_extra_ranges(settings),
+            roots=MANAGER_IDS if managed else (INBOX,),
         ),
         control=direct,
         approvals=approvals,
+        manager_approvals=manager_approvals,
+        open_manager=partial(_open_own_manager, limits) if managed else None,
         sender=iso.sender,
         envelopes=FilesEnvelopes(agent_id, iso.lane_gate, clock_now),
         settings=FilesSettings(
@@ -474,7 +519,7 @@ def _attach_files(  # noqa: PLR0913 - dependências da montagem
     service.attach(handlers)
     capabilities.append(PC_FILES_CAPABILITY)
     ready = FilesReady(partial(open_own_inbox, limits), runs_privileged)
-    return PcFilesSetup(service, approvals, ready)
+    return PcFilesSetup(service, approvals, ready, manager_approvals)
 
 
 def _hibernation_on(read: Callable[[], bool]) -> bool:
@@ -748,6 +793,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     unlock_pinned: PinnedKeys = _pinned_keys,
     unlock_probe: Callable[[], bool] | None = None,
     files_devices: DeviceApprovals | None = None,
+    files_manager_devices: DeviceApprovals | None = None,
     lid: PcLid | None = None,
     defer_power: bool = False,
 ) -> PcSetup | None:
@@ -877,6 +923,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         handlers=handlers,
         capabilities=capabilities,
         approvals=files_devices,
+        manager_approvals=files_manager_devices,
     )
     unlock = (
         _attach_unlock(
@@ -1102,6 +1149,21 @@ def pc_files(settings: Settings, state: str) -> int:
     enabled = state == "on"
     update_config(config_path(), {"pc_files": enabled})
     print(f"Arquivos do PC {'ligados' if enabled else 'desligados'}. Reinicie o agente para valer.")
+    return EXIT_OK
+
+
+def pc_files_manager(settings: Settings, state: str) -> int:
+    """`pc-files manager on|off|status`: o mesmo para o gerenciador, que só vale com os arquivos
+    ligados."""
+    if state == "status":
+        idle = settings.pc_files_manager and not settings.pc_files
+        shown = "ligado" if settings.pc_files_manager else "desligado"
+        print(f"{shown}, mas sem efeito: os arquivos do PC estão desligados" if idle else shown)
+        return EXIT_OK
+    enabled = state == "on"
+    update_config(config_path(), {"pc_files_manager": enabled})
+    shown = "ligado" if enabled else "desligado"
+    print(f"Gerenciador de arquivos do PC {shown}. Reinicie o agente para valer.")
     return EXIT_OK
 
 

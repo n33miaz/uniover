@@ -136,6 +136,9 @@ class FolderDisk:
         # refuses: always (`unkept`) or only when their turn comes (`stuck`).
         self.elsewhere: set[str] = set()
         self.cloud: set[str] = set()
+        # The names that the phone never sees.
+        self.hidden: set[str] = set()
+        self.links: set[str] = set()
         self.unkept: set[str] = set()
         self.stuck: set[str] = set()
         self.room = 1024**4
@@ -179,10 +182,18 @@ class FolderDisk:
     def tree(self, item: Place) -> Generator[Found]:
         top = self._item(item)
         for path in (top, *(sorted(top.rglob("*")) if top.is_dir() else ())):
+            below = path.relative_to(top).parts
+            if not (self.hidden | self.links).isdisjoint(below[:-1]):
+                continue
+            if path.name in self.hidden:
+                yield Found(below, folder=path.is_dir(), apart="hidden")
+                continue
+            if path.name in self.links:
+                yield Found(below, folder=path.is_dir(), apart="link")
+                continue
             if path.name in self.cloud:
                 raise FileRefusedError("cloud")
             info = path.stat()
-            below = path.relative_to(top).parts
             if path.is_dir():
                 yield Found(below, folder=True)
             else:

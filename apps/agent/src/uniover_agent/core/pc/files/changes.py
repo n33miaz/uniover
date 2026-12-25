@@ -24,6 +24,8 @@ ChangeKind = Literal["folder", "rename", "move", "copy", "recycle"]
 MAX_COPY_ENTRIES: Final = 10_000
 MAX_COPY_BYTES: Final = 20 * 1024**3
 MAX_NUMBER: Final = 1000
+# What Windows itself writes, hidden, to show a folder, and writes again when it is gone.
+VIEW_FILES: Final = frozenset({"desktop.ini", "thumbs.db"})
 # Transfers, sessions and changes remembered after they end.
 MAX_REMEMBERED: Final = 64
 Stopped = Callable[[], bool]
@@ -73,12 +75,14 @@ class Change:
 
 @dataclass(frozen=True, slots=True)
 class Found:
-    """What a copy would take: `path` goes from the item down, empty for the item itself."""
+    """What a copy would take, or leave out (`apart` says why): `path` goes from the item down,
+    empty for the item itself."""
 
     path: tuple[str, ...]
     folder: bool
     size: int = 0
     stamp: int = 0
+    apart: Literal["hidden", "link"] | None = None
 
 
 # Gives the whole copy its name, replacing the file there or not; `False` if the name is taken.
@@ -109,7 +113,8 @@ class ChangeDisk(Protocol):
     def taken(self, item: Place) -> bool: ...
 
     def tree(self, item: Place) -> Generator[Found]:
-        """The item and what is inside it, each folder before its content."""
+        """The item and what is inside it, each folder before its content. What the phone cannot
+        see comes marked (`apart`), without its content."""
         ...
 
     def reserve(self, folder: Place, size: int) -> None: ...
@@ -143,6 +148,10 @@ def inside(folder: str, target: str) -> bool:
     """Whether `target` is `folder` or is below it; both are real paths."""
     folder, target = folder.casefold(), target.casefold()
     return target == folder or target.startswith(f"{folder}\\")
+
+
+def _is_view_file(found: Found) -> bool:
+    return found.apart == "hidden" and not found.folder and found.path[-1].casefold() in VIEW_FILES
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,7 +234,7 @@ class _Run:
                 continue
             self._copy(plan, to, verify=moves)
             if moves:
-                if set(disk.tree(plan.item)) != set(plan.tree):
+                if set(self._tree(plan.item)) != set(plan.tree):
                     raise FileRefusedError("changed")
                 self._go_on()
                 disk.recycle(plan.item)
@@ -242,9 +251,20 @@ class _Run:
             disk.check_bin(item)
         return plan
 
-    def _count(self, item: Place) -> Iterator[Found]:
+    def _tree(self, item: Place) -> Generator[Found]:
+        """What a copy takes. A copy leaves out what the phone cannot see; a move, whose source
+        goes to the bin, would leave it behind and is refused."""
+        moves = self._change.kind == "move"
         # Closed here: a refusal does not leave a folder open.
         with closing(self._disk.tree(item)) as tree:
+            for found in tree:
+                if found.apart is None:
+                    yield found
+                elif moves and not _is_view_file(found):
+                    raise FileRefusedError(found.apart)
+
+    def _count(self, item: Place) -> Iterator[Found]:
+        with closing(self._tree(item)) as tree:
             for found in tree:
                 self._go_on()
                 self._entries += 1

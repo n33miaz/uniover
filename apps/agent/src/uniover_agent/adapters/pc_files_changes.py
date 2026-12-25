@@ -43,6 +43,7 @@ from uniover_agent.core.pc.files.transfer import Root
 _BIN_SETTINGS: Final = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume"
 _BIN_POLICY: Final = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"
 _VOLUME_NAME: Final = 50
+_HIDDEN: Final = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
 # The smaller reading of the unit, on purpose.
 _MEGABYTE: Final = 1000**2
 _MAX_PATH: Final = 260
@@ -163,8 +164,9 @@ class PcFilesChanges:
     # ---- copying ------------------------------------------------------------------------------
 
     def tree(self, item: Place) -> Generator[Found]:
-        """What the phone cannot see (links, hidden and system items) is left out. A visible item
-        that cannot be copied refuses the whole copy, before anything is written."""
+        """What the phone cannot see (links, hidden and system items) comes only marked, and is
+        never opened. A visible item that cannot be copied refuses the whole copy, before anything
+        is written."""
         if not self.is_folder(item, leaves=False):
             with self._held(item) as path:
                 yield self._file((), path)
@@ -181,14 +183,19 @@ class PcFilesChanges:
             ):
                 for entry in items:
                     info = entry.stat(follow_symlinks=False)
-                    reason = apart(info.st_file_attributes, info.st_reparse_tag)
-                    if reason in {"hidden", "link"}:
-                        continue
-                    if reason is not None:
-                        raise FileRefusedError(reason)
+                    attributes, tag = info.st_file_attributes, info.st_reparse_tag
+                    reason = apart(attributes, tag)
                     inner = (*below, entry.name)
+                    is_folder = bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
+                    if reason == "hidden" and apart(attributes & ~_HIDDEN, tag) == "link":
+                        reason = "link"
+                    if reason == "cloud":
+                        raise FileRefusedError(reason)
+                    if reason is not None:
+                        yield Found(inner, folder=is_folder, apart=reason)
+                        continue
                     self.check(item.below(*inner))
-                    if info.st_file_attributes & stat.FILE_ATTRIBUTE_DIRECTORY:
+                    if is_folder:
                         waiting.append(inner)
                     else:
                         yield self._file(inner, f"{folder}\\{entry.name}")
