@@ -35,6 +35,7 @@ import { ECHO_LINGER_MS, TypedEcho, type EchoSegment } from '../input/typed-echo
 import { belowVisibleArea } from '../input/viewport-fit';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { PcIcon } from './pc-icon';
+import { PcBottomKeys, PcKeysRecall } from './pc-bottom-keys';
 
 /**
  * O que o campo escondido guarda antes de qualquer coisa digitada: alguns espaços de largura zero. Sem eles, apagar com o
@@ -47,6 +48,10 @@ export const SENTINEL = PADDING_CHAR.repeat(6);
 const MIN_SENTINEL = 2;
 /** O campo não cresce sem fim: passou disto, é refeito no próximo silêncio (o PC já tem o texto). */
 const MAX_FIELD = 150;
+/** The window this close to its full height again has no phone keyboard over it (px). */
+const KEYBOARD_GONE_MARGIN_PX = 80;
+/** A phone that never says the keyboard left gets the row of keys after this long. */
+export const KEYS_AFTER_KEYBOARD_MS = 600;
 
 /**
  * Falhas em que o texto pode ter sido digitado, ao menos em parte: o campo não o recebe de volta (não há texto guardado).
@@ -87,7 +92,7 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
  */
 @Component({
   selector: 'app-pc-live-keyboard',
-  imports: [NgTemplateOutlet, PcIcon, PressFx],
+  imports: [NgTemplateOutlet, PcBottomKeys, PcIcon, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- O que se digitou no PC nesta sessão, só na memória (pode ser uma senha), com o cursor no fim; sai pouco depois da
@@ -101,6 +106,18 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
           [style.--covered.px]="covered()"
         >
           <ng-container [ngTemplateOutlet]="line" />
+        </div>
+      }
+      @if (typingMode() && keysArrow()) {
+        <!-- The arrow of the bottom keys, which are away while the phone types, in its own place above the keyboard. -->
+        <div class="keys-back" [style.--covered.px]="covered()" (pointerdown)="holdForKeys($event)">
+          <app-pc-bottom-keys
+            [arrowOnly]="true"
+            [collapsible]="true"
+            [collapsed]="true"
+            [keys]="[]"
+            (called)="callKeys()"
+          />
         </div>
       }
       @if (typingMode()) {
@@ -209,6 +226,8 @@ export class PcLiveKeyboard {
   readonly disabled = input(false);
   /** The echo floats at the bottom of the area, above the keys and the phone keyboard (the PC screen), instead of being a row of the page (the mouse). */
   readonly floating = input(false);
+  /** Floating and typing: the arrow that leaves the keyboard for the row of keys at the bottom. */
+  readonly keysArrow = input(false);
   /** O modo teclado ligou ou desligou (o botão do teclado abriu ou fechou o campo). */
   readonly typing = output<boolean>();
   /**
@@ -273,6 +292,10 @@ export class PcLiveKeyboard {
   protected readonly hideTypedLabel = $localize`:@@pc.echo.hide:Esconder o que digito`;
   protected readonly showTypedLabel = $localize`:@@pc.echo.show:Mostrar o que digito`;
 
+  private readonly keysRecall = inject(PcKeysRecall);
+  /** Stops waiting for the keyboard to leave before the keys are asked for. */
+  private stopKeysWait: (() => void) | null = null;
+
   private readonly maybeLost = $localize`:@@pc.live.maybe-lost:Parte do texto pode não ter chegado.`;
   private readonly notSent = $localize`:@@pc.live.not-sent:O texto não foi enviado.`;
 
@@ -335,6 +358,7 @@ export class PcLiveKeyboard {
       win?.removeEventListener('orientationchange', onRotate);
       clearTimeout(rotation);
       this.releaseHold();
+      this.cancelKeysWait();
     });
   }
 
@@ -388,6 +412,7 @@ export class PcLiveKeyboard {
 
   /** Abre o teclado do celular. Chamar dentro do manipulador do toque (no iOS, fora dele o teclado não abre). */
   open(): void {
+    this.cancelKeysWait();
     if (!this.wanted) {
       this.wanted = true;
       this.shrunk = false;
@@ -400,6 +425,45 @@ export class PcLiveKeyboard {
   close(): void {
     this.endMode();
     this.field().nativeElement.blur();
+  }
+
+  /** The finger landed on the arrow: the field keeps the focus until the tap is whole. */
+  protected holdForKeys(event: Event): void {
+    event.preventDefault();
+    this.holdFocus();
+  }
+
+  /** Closes the phone keyboard and asks for the row of keys once it is gone, so that the image does not jump. */
+  protected callKeys(): void {
+    // Read before closing: with the mode off, every resize is taken as the new full height.
+    const full = this.fullHeight;
+    this.releaseHold();
+    this.close();
+    this.cancelKeysWait();
+    const viewport = this.doc.defaultView?.visualViewport;
+    const gone = () => !viewport || viewport.height >= full - KEYBOARD_GONE_MARGIN_PX;
+    if (gone()) {
+      this.keysRecall.ask();
+      return;
+    }
+    const ask = () => {
+      this.cancelKeysWait();
+      this.keysRecall.ask();
+    };
+    const onResize = () => {
+      if (gone()) ask();
+    };
+    const timer = setTimeout(ask, KEYS_AFTER_KEYBOARD_MS);
+    viewport!.addEventListener('resize', onResize);
+    this.stopKeysWait = () => {
+      clearTimeout(timer);
+      viewport!.removeEventListener('resize', onResize);
+    };
+  }
+
+  private cancelKeysWait(): void {
+    this.stopKeysWait?.();
+    this.stopKeysWait = null;
   }
 
   /**
@@ -548,7 +612,7 @@ export class PcLiveKeyboard {
     if (height < this.fullHeight - 120) {
       this.shrunk = true;
     } else if (
-      (this.shrunk && height >= this.fullHeight - 80) ||
+      (this.shrunk && height >= this.fullHeight - KEYBOARD_GONE_MARGIN_PX) ||
       // A base ficou baixa (o aparelho girou com o teclado aberto) e a janela cresceu: o teclado fechou.
       height > this.fullHeight + 120
     ) {
@@ -687,6 +751,7 @@ export class PcLiveKeyboard {
    * teclado aberto o que se digita vai ao PC e tem de aparecer no eco.
    */
   protected onFocus(): void {
+    this.cancelKeysWait();
     this.handedOver = false;
     if (!this.wanted && !this.disabled()) {
       this.wanted = true;
