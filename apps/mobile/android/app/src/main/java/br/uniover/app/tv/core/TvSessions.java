@@ -5,6 +5,7 @@ import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -188,6 +189,9 @@ public final class TvSessions implements AutoCloseable {
 
         final CompletableFuture<List<FoundTv>> answer = new CompletableFuture<>();
         private final Map<InetAddress, Seen> found = new LinkedHashMap<>();
+        /** The id of the paired TV that proved itself at each address. */
+        private final Map<InetAddress, String> known = new HashMap<>();
+        /** The families still searching and the TVs still asked who they are. */
         private int running;
         private volatile boolean stopped;
 
@@ -206,13 +210,17 @@ public final class TvSessions implements AutoCloseable {
 
                         @Override
                         public void found(String name, InetAddress address) {
-                            add(family.id(), name, address);
+                            add(family, name, address);
                         }
                     }
                 );
             } catch (TvError | RuntimeException e) {
                 // A family that cannot search does not hide what the others found.
             }
+            done();
+        }
+
+        private void done() {
             synchronized (this) {
                 running--;
                 if (running > 0) {
@@ -222,14 +230,52 @@ public final class TvSessions implements AutoCloseable {
             end(null);
         }
 
-        private synchronized void add(String family, String name, InetAddress address) {
+        private synchronized void add(TvFamily family, String name, InetAddress address) {
             if (stopped || !rule.allows(address)) {
                 return;
             }
-            Seen known = found.get(address);
-            if (known == null || (known.name() == null && known.family().equals(family))) {
-                found.put(address, new Seen(family, address, cleanName(name), clock.getAsLong()));
+            Seen before = found.get(address);
+            if (before == null || (before.name() == null && before.family().equals(family.id()))) {
+                found.put(address, new Seen(family.id(), address, cleanName(name), clock.getAsLong()));
             }
+            if (before == null) {
+                running++;
+                pool.execute(() -> recognize(family, address));
+            }
+        }
+
+        /** Beside the search, which still ends at its limit: a TV that did not prove itself by then is a new one. */
+        private void recognize(TvFamily family, InetAddress address) {
+            try {
+                String id = pairedAt(family, address);
+                synchronized (this) {
+                    if (id != null && !stopped) {
+                        known.put(address, id);
+                    }
+                }
+            } catch (TvError | RuntimeException e) {
+                // Nobody can tell which one it is: it stays in the list as a new one.
+            }
+            done();
+        }
+
+        private String pairedAt(TvFamily family, InetAddress address) throws TvError {
+            List<PairedTv> candidates = new ArrayList<>();
+            for (PairedTv tv : tvs.all()) {
+                if (tv.family().equals(family.id()) && family.identity(tv) != null) {
+                    // The address proves nothing, it only says which one to ask about first.
+                    candidates.add(address.getHostAddress().equals(tv.address()) ? 0 : candidates.size(), tv);
+                }
+            }
+            for (PairedTv tv : candidates) {
+                if (stopped) {
+                    return null;
+                }
+                if (family.proves(tv, address)) {
+                    return tv.id();
+                }
+            }
+            return null;
         }
 
         void end(TvError why) {
@@ -245,8 +291,14 @@ public final class TvSessions implements AutoCloseable {
                 if (why == null) {
                     forgetOld();
                     List<FoundTv> list = new ArrayList<>();
+                    Set<String> listed = new HashSet<>();
                     for (Seen tv : found.values()) {
-                        String id = UUID.randomUUID().toString();
+                        String paired = known.get(tv.address());
+                        String id = paired == null ? UUID.randomUUID().toString() : paired;
+                        if (!listed.add(id)) {
+                            // The same TV by another address, as one on the cable and on the Wi-Fi.
+                            continue;
+                        }
                         seen.put(id, tv);
                         list.add(new FoundTv(id, tv.family(), tv.name()));
                     }

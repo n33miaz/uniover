@@ -54,6 +54,11 @@ public class FakeFamily implements TvFamily {
     }
 
     @Override
+    public boolean proves(PairedTv tv, InetAddress address) {
+        return certificate.equals(identity(tv));
+    }
+
+    @Override
     public boolean isApp(String id) {
         return !id.contains(";");
     }
