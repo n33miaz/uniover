@@ -13,8 +13,9 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * The paired TVs and the families that talk to them, one of each per process. The page and the timers share them: two
- * lists over one file would undo each other, and a family remembers the last press of a button that is a toggle.
+ * The paired TVs, the families that talk to them and the network of the phone, one of each per process. The page, the
+ * timers and the wake packet of a PC share them: two lists over one file would undo each other, and a family remembers the
+ * last press of a button that is a toggle.
  */
 final class TvStack {
 
