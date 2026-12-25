@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What shows from the end of the splash to the first paint of the site: the background of the site, `theme-color` in
+         apps/web/src/index.html. -->
+    <color name="page_background">#F2F5F1</color>
+</resources>

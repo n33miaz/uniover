@@ -54,6 +54,8 @@ public class MainActivity extends BridgeActivity {
         Bridge bridge = getBridge();
         if (bridge != null) {
             bridge.setWebViewClient(new OfflinePageClient(bridge));
+            // White by default, which flashes between the splash and the first paint of the site.
+            bridge.getWebView().setBackgroundColor(getColor(R.color.page_background));
             enablePasskeys(bridge.getWebView().getSettings());
         }
     }
