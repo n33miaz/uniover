@@ -15,6 +15,7 @@ describe('actionLabel', () => {
     ['identity.password-change', 'trocar a senha'],
     ['tv.bind-agent', 'conectar um computador'],
     ['identity.permissions-change', 'mudar as permissões de uma pessoa'],
+    ['identity.people-manager-change', 'mudar quem administra as pessoas'],
     ['identity.qr-login-approve', 'liberar a entrada de um computador'],
     ['devices.pc-unlock', 'liberar a tela de bloqueio de um computador'],
     ['devices.pair-self', 'conectar o seu computador'],
