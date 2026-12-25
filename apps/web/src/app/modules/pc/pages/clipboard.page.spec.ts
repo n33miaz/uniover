@@ -146,6 +146,7 @@ describe('ClipboardPage', () => {
     button('write').click();
     await settle();
     expect(store.writeClipboard).toHaveBeenCalledExactlyOnceWith('para colar no PC');
+    expect(store.sendKey).not.toHaveBeenCalled();
     expect(draft().value).toBe('');
     expect(root.querySelector('[role="status"]')?.textContent).toContain('colar no PC');
   });
@@ -265,11 +266,57 @@ describe('ClipboardPage', () => {
       readText.mockResolvedValueOnce('https://example.test/a');
       render({ readText });
       expect(readText).not.toHaveBeenCalled();
-      expect(button('paste').textContent?.trim()).toBe('Colar do Celular e Enviar');
+      expect(button('paste').textContent?.trim()).toBe('Colar no PC');
       await paste();
       expect(store.writeClipboard).toHaveBeenCalledExactlyOnceWith('https://example.test/a');
       expect(draft().value).toBe('');
-      expect(root.querySelector('[role="status"]')?.textContent).toContain('colar no PC');
+    });
+
+    it('one tap writes the text and then sends the paste keys, and says it was pasted', async () => {
+      readText.mockResolvedValueOnce('colado');
+      render({ readText });
+      await paste();
+      expect(store.sendKey.mock.calls).toEqual([['V', ['CTRL']]]);
+      expect(store.writeClipboard.mock.invocationCallOrder[0]).toBeLessThan(
+        store.sendKey.mock.invocationCallOrder[0],
+      );
+      expect(root.querySelector('[role="status"]')?.textContent).toContain('Colado no PC.');
+    });
+
+    it('sends no paste keys when the text did not reach the PC', async () => {
+      readText.mockResolvedValueOnce('colado');
+      store.writeClipboard.mockResolvedValueOnce(FAILURE);
+      render({ readText });
+      await paste();
+      expect(store.sendKey).not.toHaveBeenCalled();
+      expect(store.sendText).not.toHaveBeenCalled();
+    });
+
+    it('says that the text is on the PC when only the paste keys failed', async () => {
+      readText.mockResolvedValueOnce('colado');
+      store.sendKey.mockResolvedValueOnce(FAILURE);
+      render({ readText });
+      type('rascunho');
+      await paste();
+      const alert = root.querySelector('[role="alert"]')?.textContent;
+      expect(alert).toContain('O PC está desconectado.');
+      expect(alert).toContain('O texto já está no PC');
+      expect(alert).not.toContain('Nada foi enviado.');
+      expect(draft().value).toBe('rascunho');
+    });
+
+    it('reads the phone inside the tap, before anything is awaited', () => {
+      readText.mockReturnValueOnce(new Promise(() => undefined));
+      render({ readText });
+      button('paste').click();
+      expect(readText).toHaveBeenCalledOnce();
+    });
+
+    it('does not paste while a key is held on the PC', () => {
+      render({ readText });
+      store.heldKeys.set(['ALT']);
+      fixture.detectChanges();
+      expect(button('paste').disabled).toBe(true);
     });
 
     it('offers no paste button when the browser cannot read the clipboard', () => {
@@ -313,7 +360,7 @@ describe('ClipboardPage', () => {
       await paste();
       expect(store.writeClipboard).toHaveBeenCalledExactlyOnceWith('https://example.test/a');
       expect(draft().value).toBe('rascunho');
-      expect(root.querySelector('[role="status"]')?.textContent).toContain('colar no PC');
+      expect(root.querySelector('[role="status"]')?.textContent).toContain('Colado no PC.');
     });
 
     it('keeps what was typed when the pasted text does not fit', async () => {

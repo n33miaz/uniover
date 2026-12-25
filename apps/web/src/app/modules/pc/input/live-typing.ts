@@ -1,4 +1,4 @@
-import type { PcFailure } from '../data/pc-failure';
+import { CANCELLED, type PcFailure } from '../data/pc-failure';
 import {
   PC_TEXT_ERASE_CHUNK,
   type PcKey,
@@ -74,7 +74,12 @@ export function fieldDiff(
 ): { diff: TextDiff; after: FieldState } {
   const after = fieldState(value);
   const diff = diffText(before.typed, after.typed);
-  if (countPaddingDeletes && diff.erase === 0 && diff.insert === '' && after.padding < before.padding) {
+  if (
+    countPaddingDeletes &&
+    diff.erase === 0 &&
+    diff.insert === '' &&
+    after.padding < before.padding
+  ) {
     return { diff: { erase: before.padding - after.padding, insert: '' }, after };
   }
   return { diff, after };
@@ -191,9 +196,7 @@ export function editRequests(diff: TextDiff, lines = false): PcTextEdit[] {
  * de controle saem.
  */
 export function lineText(insert: string): string {
-  return insert
-    .replace(/\r\n?/g, '\n')
-    .replace(/[^\P{Cc}\n\t]/gu, '');
+  return insert.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '');
 }
 
 /**
@@ -274,9 +277,22 @@ export interface TyperEvents {
   idle(): void;
 }
 
+/** How a paste asked by a button ended. `written`: the text is on the clipboard of the PC, pasted or not. */
+export interface PasteOutcome {
+  readonly failure: PcFailure | null;
+  readonly written: boolean;
+}
+
+const NOT_PASTED: PasteOutcome = { failure: CANCELLED, written: false };
+
 type Op =
   | { readonly kind: 'edit'; readonly diff: TextDiff }
   | { readonly kind: 'paste'; readonly diff: TextDiff }
+  | {
+      readonly kind: 'paste-text';
+      readonly text: string;
+      readonly ended: (outcome: PasteOutcome) => void;
+    }
   | {
       readonly kind: 'key';
       readonly key: PcKey;
@@ -335,6 +351,17 @@ export class LiveTyper {
   }
 
   /**
+   * A text pasted by a button, in the order of the line. Unlike `paste` it is never typed instead: whoever asked hears how it
+   * ended, always, even when the line is cleared. The caller has already checked `canPaste`.
+   */
+  pasteText(text: string): Promise<PasteOutcome> {
+    return new Promise((ended) => {
+      this.queue.push({ kind: 'paste-text', text, ended });
+      void this.pump();
+    });
+  }
+
+  /**
    * Uma tecla na ordem da fila. `options.repeat` aperta várias vezes num pedido só; `options.action` `DOWN` segura um
    * modificador (o `DOWN` entra na fila para nunca passar na frente do texto digitado antes dele).
    */
@@ -354,8 +381,14 @@ export class LiveTyper {
 
   /** Descarta o que ainda não saiu (a tela foi fechada); o passo em voo termina sozinho. */
   clear(): void {
-    this.queue = [];
+    this.dropQueue();
     this.generation++;
+  }
+
+  private dropQueue(): void {
+    const dropped = this.queue;
+    this.queue = [];
+    for (const op of dropped) if (op.kind === 'paste-text') op.ended(NOT_PASTED);
   }
 
   private async pump(): Promise<void> {
@@ -367,10 +400,14 @@ export class LiveTyper {
         const op = this.queue.shift()!;
         const failure = await this.run(op, generation);
         if (failure !== null && generation === this.generation) {
+          const dropped = this.queue.length > 0;
           const droppedEdits = this.queue.some((waiting) => waiting.kind !== 'key');
-          this.queue = [];
+          this.dropQueue();
           this.generation++;
-          this.events.failed(failure, op.kind === 'key' ? 'key' : 'edit', droppedEdits);
+          // Whoever asked for a button paste has already heard of it: the others only when something of theirs was dropped.
+          if (op.kind !== 'paste-text' || dropped) {
+            this.events.failed(failure, op.kind === 'key' ? 'key' : 'edit', droppedEdits);
+          }
           break;
         }
       }
@@ -411,18 +448,29 @@ export class LiveTyper {
    */
   private async runPaste(diff: TextDiff, generation: number): Promise<PcFailure | null> {
     const text = lineText(diff.insert);
-    const clipboard = this.sender.clipboard?.bind(this.sender);
-    if (clipboard === undefined || text === '' || this.sender.canPaste?.(text) !== true) {
+    if (
+      this.sender.clipboard === undefined ||
+      text === '' ||
+      this.sender.canPaste?.(text) !== true
+    ) {
       return this.runEdit(diff, generation);
     }
     if (diff.erase > 0) {
       const failure = await this.runEdit({ erase: diff.erase, insert: '' }, generation);
       if (failure || generation !== this.generation) return failure;
     }
-    const wrote = await clipboard(text);
+    const { failure, written } = await this.writeAndPaste(text, generation);
     if (generation !== this.generation) return null;
-    if (wrote !== null) return this.runEdit({ erase: 0, insert: diff.insert }, generation);
-    return this.sender.key('V', this.sender.pasteModifiers?.() ?? ['CTRL']);
+    return written ? failure : this.runEdit({ erase: 0, insert: diff.insert }, generation);
+  }
+
+  /** The text on the clipboard of the PC and, only once it is there, the paste keys. */
+  private async writeAndPaste(text: string, generation: number): Promise<PasteOutcome> {
+    const failure = (await this.sender.clipboard?.(text)) ?? null;
+    if (failure !== null) return { failure, written: false };
+    if (generation !== this.generation) return { failure: CANCELLED, written: true };
+    const modifiers = this.sender.pasteModifiers?.() ?? ['CTRL'];
+    return { failure: await this.sender.key('V', modifiers), written: true };
   }
 
   private async run(op: Op, generation: number): Promise<PcFailure | null> {
@@ -432,6 +480,11 @@ export class LiveTyper {
         : this.sender.key(op.key, op.modifiers, op.options);
     }
     if (op.kind === 'paste') return this.runPaste(op.diff, generation);
+    if (op.kind === 'paste-text') {
+      const outcome = await this.writeAndPaste(op.text, generation);
+      op.ended(outcome);
+      return outcome.failure;
+    }
     return this.runEdit(op.diff, generation);
   }
 

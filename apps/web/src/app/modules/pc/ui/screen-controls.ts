@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { PressFx } from '../../../shared/ui/press-fx';
 
 export type FullscreenMode = 'off' | 'api' | 'css';
 
 @Component({
   selector: 'app-pc-screen-controls',
+  imports: [PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
@@ -18,6 +20,8 @@ export type FullscreenMode = 'off' | 'api' | 'css';
         <button
           type="button"
           class="keyboard ui-btn"
+          appPressFx
+          [pressHoldMs]="0"
           [attr.aria-pressed]="typing()"
           [disabled]="!canSend()"
           (click)="toggleKeyboard.emit(); keepKeyboard.emit()"
@@ -29,6 +33,7 @@ export type FullscreenMode = 'off' | 'api' | 'css';
         <button
           type="button"
           class="save ui-btn"
+          appPressFx
           [disabled]="!canSave()"
           (click)="saveImage.emit(); keepKeyboard.emit()"
         >
@@ -38,6 +43,8 @@ export type FullscreenMode = 'off' | 'api' | 'css';
       <button
         type="button"
         class="fullscreen ui-btn"
+        appPressFx
+        [pressHoldMs]="0"
         [attr.aria-pressed]="fullscreen() !== 'off'"
         (click)="toggleFullscreen.emit(); keepKeyboard.emit()"
       >
@@ -49,6 +56,7 @@ export type FullscreenMode = 'off' | 'api' | 'css';
       </button>
     </div>
   `,
+  styleUrl: './press-light.css',
   styles: `
     .controls {
       display: flex;

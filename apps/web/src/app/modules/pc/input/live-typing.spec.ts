@@ -1,4 +1,4 @@
-import type { PcFailure } from '../data/pc-failure';
+import { CANCELLED, type PcFailure } from '../data/pc-failure';
 import {
   PC_TEXT_ERASE_CHUNK,
   type PcKey,
@@ -961,5 +961,51 @@ describe('LiveTyper: a long paste goes through the PC clipboard in one go', () =
     typer.edit({ erase: 0, insert: 'x' });
     await flush();
     expect(failures).toEqual([[LOST, 'edit', true]]);
+  });
+
+  it('a paste asked by a button goes in the order of the line and tells how it ended', async () => {
+    const { typer, steps, failures, flush } = lab();
+    typer.edit({ erase: 0, insert: 'oi ' });
+    const ended = typer.pasteText('curto');
+    await flush();
+    expect(steps).toEqual(['edit:{"text":"oi "}', 'clipboard', 'key:CTRL+V']);
+    expect(await ended).toEqual({ failure: null, written: true });
+    expect(failures).toEqual([]);
+  });
+
+  it('a button paste that could not be written is not typed instead, and only its owner hears of it', async () => {
+    const { typer, steps, failures, flush } = lab({ clipboard: LOST });
+    const ended = typer.pasteText('curto');
+    await flush();
+    expect(steps).toEqual(['clipboard']);
+    expect(await ended).toEqual({ failure: LOST, written: false });
+    expect(failures).toEqual([]);
+  });
+
+  it('a button paste whose keys failed says that the text is on the PC, and drops what waited', async () => {
+    const { typer, steps, failures, flush } = lab({ key: LOST });
+    const ended = typer.pasteText('curto');
+    typer.edit({ erase: 0, insert: 'x' });
+    await flush();
+    expect(await ended).toEqual({ failure: LOST, written: true });
+    expect(steps).toEqual(['clipboard', 'key:CTRL+V']);
+    expect(failures).toEqual([[LOST, 'edit', true]]);
+  });
+
+  it('a button paste always ends: the line cleared, or dropped by a failure before it', async () => {
+    const cleared = lab();
+    const running = cleared.typer.pasteText('um');
+    const waiting = cleared.typer.pasteText('dois');
+    cleared.typer.clear();
+    await cleared.flush();
+    expect((await running).failure?.kind).toBe('cancelled');
+    expect(await waiting).toEqual({ failure: CANCELLED, written: false });
+    expect(cleared.steps).toEqual(['clipboard']);
+
+    const dropped = lab({ key: LOST });
+    dropped.typer.paste({ erase: 0, insert: TEXT });
+    const behind = dropped.typer.pasteText('dois');
+    await dropped.flush();
+    expect(await behind).toEqual({ failure: CANCELLED, written: false });
   });
 });

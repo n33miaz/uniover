@@ -12,6 +12,7 @@ import {
 import { PcArmed } from '../data/pc-armed';
 import { PC_MODIFIERS, type PcKey, type PcModifier } from '../data/pc-types';
 import { tick } from '../input/haptics';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { PcRepeat } from './pc-repeat';
 
 interface PanelKey {
@@ -71,7 +72,7 @@ const FUNCTION_KEYS = [
  */
 @Component({
   selector: 'app-pc-key-panel',
-  imports: [PcRepeat],
+  imports: [PcRepeat, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="panel" role="group" aria-label="Mais teclas" i18n-aria-label="@@pc.bar.more-keys">
@@ -85,6 +86,8 @@ const FUNCTION_KEYS = [
           <button
             type="button"
             class="key"
+            appPressFx
+            [pressHoldMs]="0"
             [class.on]="armed.has(mod)"
             [attr.aria-pressed]="armed.has(mod)"
             [disabled]="disabled()"
@@ -96,6 +99,8 @@ const FUNCTION_KEYS = [
         <button
           type="button"
           class="key"
+          appPressFx
+          [pressHoldMs]="0"
           [class.on]="functionRow()"
           [attr.aria-expanded]="functionRow()"
           (click)="functionRow.set(!functionRow())"
@@ -107,6 +112,8 @@ const FUNCTION_KEYS = [
           <button
             type="button"
             class="key"
+            appPressFx
+            [pressHoldMs]="0"
             data-more-toggle
             [class.on]="showMore()"
             [attr.aria-expanded]="showMore()"
@@ -127,7 +134,13 @@ const FUNCTION_KEYS = [
           i18n-aria-label="@@pc.keyboard.fkeys"
         >
           @for (item of functionKeys; track item) {
-            <button type="button" class="key" [disabled]="disabled()" (click)="press(item)">
+            <button
+              type="button"
+              class="key"
+              appPressFx
+              [disabled]="disabled()"
+              (click)="press(item)"
+            >
               {{ item }}
             </button>
           }
@@ -145,6 +158,7 @@ const FUNCTION_KEYS = [
             <button
               type="button"
               class="key"
+              appPressFx
               [attr.data-key]="item.key"
               [disabled]="disabled()"
               [attr.aria-label]="item.key === 'WIN' ? systemKeyAria(item.aria) : item.aria"
@@ -156,6 +170,8 @@ const FUNCTION_KEYS = [
           <button
             type="button"
             class="key"
+            appPressFx
+            [pressHoldMs]="0"
             data-switch-window
             [class.on]="switching()"
             [attr.aria-pressed]="switching()"
@@ -178,6 +194,7 @@ const FUNCTION_KEYS = [
             <button
               type="button"
               class="key"
+              appPressFx
               [attr.data-key]="item.key"
               [style.grid-area]="item.cell"
               [disabled]="disabled()"
@@ -194,7 +211,7 @@ const FUNCTION_KEYS = [
       }
     </div>
   `,
-  styleUrls: ['./key-button.css', './key-panel.css'],
+  styleUrls: ['./press-light.css', './key-button.css', './key-panel.css'],
 })
 export class PcKeyPanel {
   protected readonly armed = inject(PcArmed);

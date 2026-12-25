@@ -1,0 +1,62 @@
+/*
+ * The press light of the TV keys ("Luz de toque" in styles.css) for the buttons of the PC control: the palette colour grows
+ * from the centre of the button, stays while it is `lit` (`appPressFx`) and fades slowly. A button whose template has no
+ * `appPressFx` (the keys over the image, play and pause) lights while it is pressed. It only follows: the command has left
+ * with the touch. With reduced motion the colour goes on and off, and nothing moves.
+ */
+[data-fx],
+.corner button,
+.round {
+  position: relative;
+  isolation: isolate;
+}
+[data-fx]::after,
+.corner button::after,
+.round::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--press-tone, var(--a-accent-soft));
+  opacity: 0;
+  pointer-events: none;
+}
+.lit[data-fx]::after,
+[data-fx]:active::after,
+.corner button:active::after,
+.round:active::after {
+  opacity: 1;
+}
+/* A button that is already painted: the same light, in a tone that shows on it and keeps its text readable. */
+.primary,
+.big {
+  --press-tone: color-mix(in srgb, var(--a-ink) 18%, var(--a-accent));
+}
+[aria-pressed='true'],
+.on {
+  --press-tone: color-mix(in srgb, var(--a-accent) 18%, var(--a-accent-soft));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-fx]::after,
+  .corner button::after,
+  .round::after {
+    transform: scale(0.2);
+    transition:
+      opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
+      transform 0s linear var(--press-fade-ms, 900ms);
+  }
+  .lit[data-fx]::after,
+  [data-fx]:active::after,
+  .corner button:active::after,
+  .round:active::after {
+    transform: none;
+    transition:
+      opacity var(--press-show-ms, 140ms) ease-out,
+      transform var(--press-grow-ms, 280ms) var(--ease-out);
+  }
+  [data-fx].fx app-pc-icon {
+    animation: fx-pop 320ms var(--ease-out);
+  }
+}

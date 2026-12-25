@@ -71,6 +71,7 @@ export const PC_ALL_KEYS = Object.keys(PC_KEY_LOOK) as readonly PcBottomKey[];
         type="button"
         class="toggle"
         [appPressFx]="corner ? 'pop' : arrow()"
+        [pressHoldMs]="0"
         aria-controls="pc-bottom-keys-row"
         [attr.aria-expanded]="!folded()"
         [attr.aria-label]="folded() ? showLabel : hideLabel"

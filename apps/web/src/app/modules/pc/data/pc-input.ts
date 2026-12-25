@@ -3,7 +3,7 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { tick } from '../input/haptics';
-import { LiveTyper, type TextDiff } from '../input/live-typing';
+import { LiveTyper, type PasteOutcome, type TextDiff } from '../input/live-typing';
 import { PcArmed } from './pc-armed';
 import { CANCELLED, type PcFailure } from './pc-failure';
 import { slideKeys } from './pc-slides';
@@ -110,6 +110,16 @@ export class PcInput {
    */
   paste(diff: TextDiff): void {
     this.typer.paste(diff);
+  }
+
+  /**
+   * A paste asked by a button: the text on the clipboard of the PC and the paste keys, whole and in the order of the line. The
+   * answer says how it ended. Only with `canPaste`; the caller checks.
+   */
+  pasteText(text: string): Promise<PasteOutcome> {
+    const ended = this.typer.pasteText(text);
+    this.diverge();
+    return ended;
   }
 
   /** O PC declarou a área de transferência e este texto (como chegará nela) cabe ali. */

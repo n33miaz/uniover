@@ -81,6 +81,18 @@ describe('PcInput', () => {
     await flush();
   });
 
+  it('pasteText writes the text and pastes it, and tells the typing field that the PC changed', async () => {
+    const diverged = vi.fn();
+    input.onDiverge(diverged);
+    const ended = input.pasteText('um\ndois');
+    await flush();
+    expect(await ended).toEqual({ failure: null, written: true });
+    // The PC here did not say its system: line breaks go as Windows takes them.
+    expect(store.writeClipboard.mock.calls).toEqual([['um\r\ndois']]);
+    expect(store.sendKey.mock.calls).toEqual([['V', ['CTRL']]]);
+    expect(diverged).toHaveBeenCalledOnce();
+  });
+
   it('with a modifier held (the Alt of the window switcher) plain and gotoSlide send nothing, and held says so', async () => {
     expect(input.held()).toBe(false);
     store.heldKeys.set(['ALT']);

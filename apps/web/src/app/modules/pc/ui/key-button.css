@@ -1,4 +1,4 @@
-/* O botão de tecla do controle do PC: a barra de ações, o painel de teclas e a grade de atalhos usam este mesmo. */
+/* O botão de tecla do controle do PC: a barra de ações, o painel de teclas e a grade de atalhos usam este mesmo. A luz do toque é a de press-light.css. */
 .key {
   display: grid;
   place-items: center;
@@ -19,11 +19,6 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  transition: transform var(--dur-fast) var(--ease-out);
-}
-.key:active:not(:disabled) {
-  transform: scale(0.97);
-  background: var(--a-accent-soft);
 }
 /* Ligada (tecla armada, painel aberto): cor e contorno, não só a cor. */
 .key.on {
@@ -44,4 +39,12 @@
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .key {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .key:active:not(:disabled) {
+    transform: scale(0.97);
+  }
 }

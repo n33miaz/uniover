@@ -1,10 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { SessionState } from '../../../core/session/session-state';
 import type { PcFailure, PcFailureKind } from '../data/pc-failure';
+import { PcInput } from '../data/pc-input';
 import { PcStore } from '../data/pc-store';
 import { PC_CLIPBOARD_MAX, PC_FILES_CAPABILITY, clipboardTextFits } from '../data/pc-types';
 import { takePendingPcText } from '../data/pending-pc-text';
 import { tick } from '../input/haptics';
+import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { PcFilesSection } from '../ui/files-section';
 
 /**
@@ -31,14 +34,14 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
 
 /**
  * Transferência com o PC, nos dois sentidos e sempre a pedido, num cartão só: a leitura mostra o texto copiado no PC
- * (com o botão de copiar para o celular), e "Enviar ao PC" põe o texto escrito aqui na área do PC, pronto para colar. Os arquivos ficam
- * num cartão próprio (`PcFilesSection`), só com um PC que declara a troca deles.
+ * (com o botão de copiar para o celular), "Enviar ao PC" põe o texto escrito aqui na área do PC, pronto para colar, e "Colar no
+ * PC" cola lá, num toque, o que foi copiado no celular. Os arquivos ficam num cartão próprio (`PcFilesSection`), só com um PC que declara a troca deles.
  * O texto que passa por aqui pode ser uma senha: fica só na memória desta tela, nunca é guardado, e some ao sair dela ou em
  * "Limpar". O texto compartilhado de outro app só enche a caixa: quem envia é o toque da pessoa. Só existe para um PC que declarou `pc.clipboard.v1`.
  */
 @Component({
   selector: 'app-pc-clipboard-page',
-  imports: [PcFilesSection],
+  imports: [PcFilesSection, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.supportsClipboard()) {
@@ -59,6 +62,7 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
           <button
             type="button"
             class="ui-btn primary"
+            appPressFx
             [attr.data-action]="'write'"
             [disabled]="!store.canSend() || busy() || !draftFits()"
             (click)="write()"
@@ -69,6 +73,7 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
             <button
               type="button"
               class="ui-btn"
+              appPressFx
               [attr.data-action]="'read'"
               [disabled]="!store.canSend() || busy()"
               (click)="read()"
@@ -81,11 +86,12 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
           <button
             type="button"
             class="ui-btn"
+            appPressFx
             [attr.data-action]="'paste'"
-            [disabled]="!store.canSend() || busy()"
+            [disabled]="!store.canSend() || busy() || input.held()"
             (click)="pasteAndSend()"
           >
-            <span i18n="@@pc.clipboard.paste-send">Colar do Celular e Enviar</span>
+            <span i18n="@@pc.clipboard.paste-send">Colar no PC</span>
           </button>
         }
         @if (!canRead()) {
@@ -105,12 +111,19 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
             <button
               type="button"
               class="ui-btn"
+              appPressFx
               [attr.data-action]="'copy'"
               (click)="copyHere(text)"
             >
               <span i18n="@@pc.clipboard.copy-here">Copiar Neste Aparelho</span>
             </button>
-            <button type="button" class="ui-btn" [attr.data-action]="'forget'" (click)="forget()">
+            <button
+              type="button"
+              class="ui-btn"
+              appPressFx
+              [attr.data-action]="'forget'"
+              (click)="forget()"
+            >
               <span i18n="@@pc.clipboard.forget">Limpar</span>
             </button>
           </div>
@@ -139,7 +152,7 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
       </p>
     }
   `,
-  styleUrl: '../ui/transfer-card.css',
+  styleUrls: ['../ui/press-light.css', '../ui/transfer-card.css'],
   styles: `
     :host {
       display: flex;
@@ -166,8 +179,9 @@ export class ClipboardPage {
   /** This page shows its own failures: the shell does not repeat them. */
   readonly tellsFailures = true;
   protected readonly store = inject(PcStore);
+  protected readonly input = inject(PcInput);
   protected readonly max = PC_CLIPBOARD_MAX;
-  protected readonly canPaste = typeof navigator.clipboard?.readText === 'function';
+  protected readonly canPaste = canReadPhoneText();
   protected readonly hasFiles = computed(() =>
     this.store.capabilities().includes(PC_FILES_CAPABILITY),
   );
@@ -218,14 +232,15 @@ export class ClipboardPage {
     if (!failure && this.draft() === text) this.draft.set('');
   }
 
-  /** Lê o que foi copiado neste aparelho e envia; o navegador só deixa ler dentro do toque. */
+  /**
+   * Lê o que foi copiado neste aparelho e cola no PC, onde o cursor está. A leitura vem antes de qualquer espera: o navegador e
+   * o app só deixam ler dentro do toque.
+   */
   protected async pasteAndSend(): Promise<void> {
     tick();
     this.start();
-    let text: string;
-    try {
-      text = await navigator.clipboard.readText();
-    } catch {
+    const text = await readPhoneText();
+    if (text === null) {
       this.busy.set(false);
       this.error.set(
         $localize`:@@pc.clipboard.paste-failed:Não foi possível ler o que foi copiado. Cole à mão na caixa acima.`,
@@ -237,14 +252,24 @@ export class ClipboardPage {
       this.notice.set($localize`:@@pc.clipboard.paste-empty:Nada copiado no celular.`);
       return;
     }
-    if (!clipboardTextFits(text)) {
+    if (!this.input.canPaste(text)) {
       this.busy.set(false);
       this.error.set(this.unfitMessage());
       if (!this.keepUnsent(text)) this.addNothingSent();
       return;
     }
-    const failure = await this.send(text);
-    if (!failure) return;
+    const { failure, written } = await this.input.pasteText(text);
+    this.busy.set(false);
+    if (!failure) {
+      this.notice.set($localize`:@@pc.clipboard.pasted:Colado no PC.`);
+      return;
+    }
+    this.error.set(failure.message);
+    if (written && failure.kind !== 'cancelled') {
+      const there = $localize`:@@pc.clipboard.paste-by-hand:O texto já está no PC. Se não apareceu, é só colar lá.`;
+      this.error.update((message) => `${message} ${there}`);
+      return;
+    }
     const kept = this.keepUnsent(text);
     // Sem conta ou PC para quem avisar: o pedido foi abandonado.
     if (failure.kind === 'cancelled') return;
