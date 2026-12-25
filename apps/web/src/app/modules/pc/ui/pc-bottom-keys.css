@@ -82,7 +82,11 @@
  * The TV press light: the palette colour grows from the centre and fades slowly (`--press-fade-ms`). It stays on while what
  * the key opened is open (`open`).
  */
-.round::after {
+.toggle {
+  isolation: isolate;
+}
+.round::after,
+.toggle::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -93,7 +97,8 @@
   pointer-events: none;
 }
 .key:is(.lit, .open) .round::after,
-.key:active .round::after {
+.key:active .round::after,
+.toggle:is(.lit, :active)::after {
   opacity: 1;
 }
 .key:is(.lit, .open) .round {
@@ -115,6 +120,7 @@
   }
 }
 :host(.bar) .toggle {
+  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
@@ -158,14 +164,16 @@
       grid-template-rows var(--pc-slide-ms) var(--ease-out),
       margin-top var(--pc-slide-ms) var(--ease-out);
   }
-  .round::after {
+  .round::after,
+  .toggle::after {
     transform: scale(0.2);
     transition:
       opacity var(--press-fade-ms, 900ms) cubic-bezier(0.4, 0, 0.2, 1),
       transform 0s linear var(--press-fade-ms, 900ms);
   }
   .key:is(.lit, .open) .round::after,
-  .key:active .round::after {
+  .key:active .round::after,
+  .toggle:is(.lit, :active)::after {
     transform: none;
     transition:
       opacity 140ms ease-out,

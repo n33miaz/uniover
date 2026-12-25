@@ -75,6 +75,7 @@
   font-size: 0.85em;
   line-height: 1.5;
 }
+.echo-paste,
 .echo-toggle {
   display: grid;
   flex: none;
@@ -85,11 +86,18 @@
   border: 0;
   cursor: pointer;
   touch-action: manipulation;
-  margin-inline-start: auto;
   border-radius: var(--radius);
   background: transparent;
   color: var(--a-ink3);
 }
+.echo-paste {
+  --pc-icon: 20px;
+}
+.echo-paste:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.echo-paste:focus-visible,
 .echo-toggle:focus-visible {
   outline-offset: -3px;
 }

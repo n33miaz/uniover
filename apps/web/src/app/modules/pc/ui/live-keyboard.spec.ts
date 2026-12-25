@@ -1111,6 +1111,73 @@ describe('PcLiveKeyboard: round two', () => {
     });
   });
 
+  describe('the paste button of the line', () => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const readText = vi.fn<() => Promise<string>>();
+    const button = () => fixture.nativeElement.querySelector('.echo-paste') as HTMLButtonElement;
+    function open(clipboard: unknown): void {
+      Object.defineProperty(navigator, 'clipboard', { value: clipboard, configurable: true });
+      fixture.destroy();
+      fixture = TestBed.createComponent(PcLiveKeyboard);
+      fixture.componentInstance.failed.subscribe((message) => notices.push(message));
+      fixture.detectChanges();
+      field = fixture.nativeElement.querySelector('textarea');
+      fixture.componentInstance.open();
+      fixture.detectChanges();
+    }
+    async function tap(): Promise<void> {
+      button().dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      button().click();
+      await flush();
+      await flush();
+    }
+
+    beforeEach(() => {
+      readText.mockReset();
+      store.capabilities.set([PC_CLIPBOARD_CAPABILITY]);
+    });
+    afterEach(() => {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    });
+
+    it('pastes even a short text through the clipboard of the PC, in one tap', async () => {
+      readText.mockResolvedValueOnce('curto');
+      open({ readText });
+      expect(button().getAttribute('aria-label')).toBe('Colar no PC');
+      await tap();
+      expect(store.writeClipboard.mock.calls).toEqual([['curto']]);
+      expect(store.sendKey.mock.calls).toEqual([['V', ['CTRL']]]);
+      expect(fixture.componentInstance.active).toBe(true);
+      expect(notices).toEqual([]);
+    });
+
+    it('types the text on a PC that does not declare the clipboard', async () => {
+      store.capabilities.set([]);
+      readText.mockResolvedValueOnce('curto');
+      open({ readText });
+      await tap();
+      expect(store.writeClipboard).not.toHaveBeenCalled();
+      expect(store.sendText.mock.calls).toEqual([['curto']]);
+    });
+
+    it('says what to do when the phone refuses the read, and when nothing is copied', async () => {
+      open({ readText });
+      readText.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
+      await tap();
+      expect(notices.at(-1)).toContain('Toque de novo');
+      readText.mockResolvedValueOnce('');
+      await tap();
+      expect(notices.at(-1)).toContain('Nada copiado');
+      expect(store.sendKey).not.toHaveBeenCalled();
+    });
+
+    it('is not there when the phone cannot be read', () => {
+      open({});
+      expect(button()).toBeNull();
+    });
+  });
+
   describe('a text pasted with several lines', () => {
     it('is typed line by line, with Enter between them (the field takes line breaks)', async () => {
       expect(field.tagName).toBe('TEXTAREA');

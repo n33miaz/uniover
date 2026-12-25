@@ -12,6 +12,7 @@ import {
 import { PcArmed } from '../data/pc-armed';
 import { PC_MODIFIERS, type PcKey, type PcModifier } from '../data/pc-types';
 import { tick } from '../input/haptics';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { PcRepeat } from './pc-repeat';
 
 /**
@@ -21,7 +22,7 @@ import { PcRepeat } from './pc-repeat';
  */
 @Component({
   selector: 'app-pc-action-bar',
-  imports: [PcRepeat],
+  imports: [PcRepeat, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (typing()) {
@@ -36,6 +37,8 @@ import { PcRepeat } from './pc-repeat';
           <button
             type="button"
             class="key"
+            appPressFx
+            [pressHoldMs]="0"
             [class.on]="armed.has(mod)"
             [attr.aria-pressed]="armed.has(mod)"
             [disabled]="disabled()"
@@ -50,6 +53,8 @@ import { PcRepeat } from './pc-repeat';
       <button
         type="button"
         class="key"
+        appPressFx
+        [pressHoldMs]="0"
         [class.on]="typing()"
         [attr.aria-pressed]="typing()"
         [disabled]="disabled()"
@@ -66,6 +71,7 @@ import { PcRepeat } from './pc-repeat';
       <button
         type="button"
         class="key"
+        appPressFx
         [disabled]="disabled()"
         aria-label="Enter"
         i18n-aria-label="@@pc.key.enter"
@@ -78,6 +84,7 @@ import { PcRepeat } from './pc-repeat';
       <button
         type="button"
         class="key"
+        appPressFx
         [disabled]="disabled()"
         aria-label="Apagar"
         i18n-aria-label="@@pc.key.backspace"
@@ -95,6 +102,7 @@ import { PcRepeat } from './pc-repeat';
       <button
         type="button"
         class="key"
+        appPressFx
         [disabled]="disabled()"
         aria-label="Esc (Escape)"
         i18n-aria-label="@@pc.key.escape"
@@ -105,6 +113,7 @@ import { PcRepeat } from './pc-repeat';
       <button
         type="button"
         class="key"
+        appPressFx
         [disabled]="disabled()"
         aria-label="Tab"
         i18n-aria-label="@@pc.key.tab"
@@ -116,6 +125,8 @@ import { PcRepeat } from './pc-repeat';
         #more
         type="button"
         class="key"
+        appPressFx
+        [pressHoldMs]="0"
         [class.on]="panelOpen()"
         [attr.aria-expanded]="panelOpen()"
         [disabled]="disabled() || panelDisabled()"
@@ -132,6 +143,8 @@ import { PcRepeat } from './pc-repeat';
       <button
         type="button"
         class="key"
+        appPressFx
+        [pressHoldMs]="0"
         [class.on]="shortcutsOpen()"
         [attr.aria-expanded]="shortcutsOpen()"
         [disabled]="disabled()"
@@ -145,7 +158,7 @@ import { PcRepeat } from './pc-repeat';
       </button>
     </div>
   `,
-  styleUrls: ['./key-button.css', './action-bar.css'],
+  styleUrls: ['./press-light.css', './key-button.css', './action-bar.css'],
 })
 export class PcActionBar {
   protected readonly armed = inject(PcArmed);

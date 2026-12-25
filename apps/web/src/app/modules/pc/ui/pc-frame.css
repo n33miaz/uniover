@@ -7,14 +7,57 @@
   --pc-frame-radius: 24px;
   /* The space above the frame, under it and between the parts there. */
   --pc-frame-gap: var(--space-2);
+  /*
+   * The round icons over the area (preferences, arrow, mouse key, monitors, and the keys the arrow opens): one size, one
+   * distance to the two edges and one calm look, in both tabs. The circle fills the touch target. The surface is almost
+   * whole, so the icon stays readable over any picture, in both themes.
+   */
+  --pc-corner-size: 48px;
+  --pc-corner-icon: 24px;
+  --pc-corner-gap: var(--space-2);
+  --pc-corner-fill: color-mix(in srgb, var(--a-surface) 92%, transparent);
+  --pc-corner-line: color-mix(in srgb, var(--a-ink3) 45%, var(--a-line));
+  --pc-corner-ink: var(--a-ink2);
+  /* What one of them takes of a side, with the space around it. */
+  --pc-corner-room: calc(var(--pc-corner-size) + 2 * var(--pc-corner-gap));
   /* The open row of the bottom keys, and the row with the space above it (pc-bottom-keys-corner.css). */
-  --pc-row: 62px;
+  --pc-row: var(--pc-corner-room);
   --pc-keys-room: calc(var(--pc-row) + var(--pc-frame-gap));
   /* Where the typed text ends, from the bottom of the column: one gap above the two rows of the action bar. */
   --pc-live-room: calc(2 * var(--key) + var(--space-1) + var(--pc-frame-gap));
 }
 .pc-frame {
   border-radius: var(--pc-frame-radius);
+}
+/* The round icons that the two pages draw; the arrow is in pc-bottom-keys-corner.css, with the same numbers. */
+.settings,
+.corner button {
+  --pc-icon: var(--pc-corner-icon);
+  box-sizing: border-box;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--pc-corner-size);
+  height: var(--pc-corner-size);
+  padding: 0;
+  border: 1px solid var(--pc-corner-line);
+  border-radius: 50%;
+  background: var(--pc-corner-fill);
+  color: var(--pc-corner-ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+/* On: the touchpad, the monitor on show. Border and ink too, not only the fill. */
+.corner button[aria-pressed='true'] {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+}
+@media (hover: hover) {
+  .settings:hover,
+  .corner button:not([aria-pressed='true']):hover {
+    color: var(--a-ink);
+  }
 }
 /* A held touch. The outline grows and the area keeps its size, so its colour reaches the border from the first frame. */
 .pc-frame.holding {

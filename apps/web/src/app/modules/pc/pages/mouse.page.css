@@ -22,11 +22,6 @@
   min-height: 0;
 }
 
-.pad,
-.settings {
-  color: var(--a-ink2);
-}
-
 .pad {
   flex: 1;
   align-items: center;
@@ -40,6 +35,7 @@
   /* Sem isto o navegador rola ou dá zoom em vez de entregar o deslize. */
   touch-action: none;
   overflow: hidden;
+  color: var(--a-ink2);
   cursor: pointer;
 }
 .pad.active,
@@ -103,44 +99,18 @@
 }
 
 .settings {
-  display: grid;
-  place-items: center;
-  width: var(--tap);
-  height: var(--tap);
-  padding: 0;
-  border: 0;
-  cursor: pointer;
-  touch-action: manipulation;
   position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-  border-radius: 50%;
-  /* Sobre a área de toque o cinza-claro sem fundo sumia: o disco de superfície e o tom do texto de apoio a destacam. */
-  background: color-mix(in srgb, var(--a-surface) 88%, transparent);
-  box-shadow: inset 0 0 0 1px var(--a-line);
-}
-svg {
-  width: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 1.8;
-  stroke-linejoin: round;
+  top: var(--pc-corner-gap);
+  right: var(--pc-corner-gap);
 }
 .hints svg {
   width: 40px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
   stroke-width: 1.5;
+  stroke-linejoin: round;
 }
-.settings svg {
-  width: 22px;
-  stroke-linejoin: miter;
-}
-@media (hover: hover) {
-  .settings:hover {
-    color: var(--a-ink);
-  }
-}
-
 /* O painel de teclas abre sobre a parte de baixo da superfície; o aviso de falha, logo acima da barra de ações. */
 .overlay,
 .toast {
@@ -187,7 +157,7 @@ svg {
 }
 /* The bottom keys closed: their round arrow stands in this corner, over the bottom edge. */
 .buttons.beside-arrow {
-  padding-inline-start: 52px;
+  padding-inline-start: var(--pc-corner-room);
 }
 .buttons > button {
   min-height: var(--key);

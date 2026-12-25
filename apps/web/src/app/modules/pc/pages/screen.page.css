@@ -1,3 +1,5 @@
+@import '../ui/press-light.css';
+
 :host {
   display: flex;
   flex-direction: column;
@@ -31,11 +33,11 @@
   --pc-frame-radius: var(--radius);
   --pc-live-bottom: var(--space-2);
   --pc-live-width: fit-content;
-  --pc-live-max: min(100% - 2 * 48px, 36rem);
+  --pc-live-max: min(100% - 2 * var(--pc-corner-room), 36rem);
 }
 /* The row of the monitors is wider than the room beside the text, which goes above it. */
 :host .shell:is(.full, .fit):has(.monitors) {
-  --pc-live-bottom: calc(var(--tap) + var(--space-3));
+  --pc-live-bottom: var(--pc-corner-room);
 }
 /* What the typed text covers of the end of the image: the page reads it to keep the place of the typing above it. */
 .shell {
@@ -264,64 +266,35 @@ canvas {
   stroke-width: 1.5;
   pointer-events: none;
 }
-/* The mouse key and the monitor dots: one line in the bottom right corner of the screen area, over whatever is there. */
+/*
+ * The mouse key and the monitors: one line in the bottom right corner of the screen area, over whatever is there. Their look
+ * is the shared one (pc-frame.css). The distance counts from the outside of the border of the frame, as on the Mouse. Many
+ * monitors on a narrow phone go up in a second line instead of under the arrow of the other corner.
+ */
 .corner {
   position: absolute;
-  right: 0;
-  bottom: 0;
+  right: calc(var(--pc-corner-gap) - 1px);
+  bottom: calc(var(--pc-corner-gap) - 1px);
   z-index: 2;
+  max-width: calc(100% - var(--pc-corner-room) - var(--pc-corner-gap));
 }
 .corner,
 .monitors {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: var(--space-1);
 }
-/* A whole touch target around the small circle that is seen (`::before`). */
 .corner button {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--tap);
-  height: var(--tap);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: #fff;
   font: inherit;
-  font-size: var(--fs-label);
+  font-size: var(--fs-body);
   font-weight: 700;
   line-height: 1;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.corner button:focus-visible {
-  outline-offset: -5px;
-}
-.corner button::before {
-  --tone: rgb(0 0 0 / 0.45);
-  content: '';
-  position: absolute;
-  inset: 10px;
-  z-index: -1;
-  border: 1px solid rgb(255 255 255 / 0.7);
-  border-radius: 50%;
-  background: var(--tone);
-}
-.corner button[aria-pressed='true'] {
-  color: var(--a-on-accent);
-}
-.corner button[aria-pressed='true']::before {
-  --tone: var(--a-accent);
-  border-color: var(--tone);
-}
-.corner .mouse[aria-pressed='true']::before {
-  --tone: var(--a-ok);
 }
 .mouse svg {
-  width: 16px;
-  height: 16px;
+  width: var(--pc-corner-icon);
+  height: var(--pc-corner-icon);
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -387,7 +360,7 @@ canvas {
   min-height: 0;
 }
 .shell.under-arrow:has(> .frame ~ :is(.note, .retry, .action)) {
-  padding-bottom: calc(48px + var(--space-2));
+  padding-bottom: var(--pc-corner-room);
 }
 @media (prefers-reduced-motion: no-preference) {
   .shell {

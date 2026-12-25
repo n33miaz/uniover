@@ -12,19 +12,13 @@
    */
   --pc-arrow-h: calc(-1 * var(--pc-frame-gap));
   /*
-   * The arrow's left side with the row open, and the arrow's room: the same in both tabs. The keys stand where the loading
-   * shapes were, so the arrow stands close to the side. The row is as wide as the frame above it.
+   * The arrow never leaves its place: as far from the two edges closed, over the frame, as open, inside the row, which is as
+   * wide as the frame above it. The keys start after it. Size, distance and look are the ones of pc-frame.css.
    */
-  --pc-open-x: -10px;
-  --pc-lead: 19px;
+  --pc-lead: calc(var(--pc-corner-size) + var(--pc-corner-gap));
   display: block;
   /* The row and the space between it and the frame (pc-frame.css). */
   height: var(--pc-keys-room);
-}
-@media (max-width: 380px) {
-  :host(.corner) {
-    --pc-lead: 27px;
-  }
 }
 /* Closed, only the arrow takes the touch: everything around it still belongs to the area under it. */
 :host(.corner.collapsed) {
@@ -48,43 +42,32 @@
   background: var(--a-surface);
 }
 :host(.corner.collapsed) .pill {
-  bottom: 4px;
-  left: 2px;
-  width: 40px;
-  height: 40px;
+  bottom: var(--pc-corner-gap);
+  left: var(--pc-corner-gap);
+  width: var(--pc-corner-size);
+  height: var(--pc-corner-size);
+  border-color: var(--pc-corner-line);
+  background: var(--pc-corner-fill);
 }
 :host(.corner) .toggle {
-  --pc-icon: 22px;
+  --pc-icon: var(--pc-corner-icon);
   position: absolute;
-  bottom: 9px;
-  left: var(--pc-open-x);
+  bottom: var(--pc-corner-gap);
+  left: var(--pc-corner-gap);
   z-index: 2;
   display: grid;
   place-items: center;
-  width: var(--tap);
-  height: var(--tap);
+  width: var(--pc-corner-size);
+  height: var(--pc-corner-size);
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: none;
-  color: var(--a-ink);
+  color: var(--pc-corner-ink);
   cursor: pointer;
 }
 :host(.corner.collapsed) .toggle {
-  bottom: 2px;
-  left: 0;
   pointer-events: auto;
-}
-/* Over the image and its black ground the circle is dark in both themes. */
-:host(.corner.collapsible.collapsed) .pill {
-  border-color: rgb(255 255 255 / 0.55);
-  background: rgb(24 31 26 / 0.92);
-}
-:host(.corner.collapsible.collapsed) .toggle {
-  color: #e9efea;
-}
-:host(.corner.collapsible.collapsed) .toggle:focus-visible {
-  outline-color: #e9efea;
 }
 /* The arrow points to where the row opens from and, open, back to the corner. */
 :host(.corner) .turn {
@@ -114,8 +97,15 @@
   flex: 0 1 80px;
   min-width: var(--tap);
   min-height: var(--tap);
+  --pc-icon: var(--pc-corner-icon);
+  color: var(--pc-corner-ink);
 }
 :host(.corner) .round {
+  box-sizing: border-box;
+  width: var(--pc-corner-size);
+  height: var(--pc-corner-size);
+}
+:host(.corner) .key:not(.lit, .open) .round {
   border-color: transparent;
 }
 /* Closed, the row has no box: nothing (the guided tour included) can point at keys that are not there. */
@@ -137,7 +127,7 @@
   width: 0;
 }
 :host(.corner.side) .tray {
-  inset: 4px 0 4px auto;
+  inset: 0 0 0 auto;
   width: var(--pc-row);
   height: auto;
 }
@@ -145,13 +135,14 @@
   inset: 0 0 auto auto;
 }
 :host(.corner.side.collapsed) .pill {
-  inset: 10px 18px auto auto;
+  /* The frame ends one gap before the edge of the window. */
+  inset: var(--pc-corner-gap) calc(var(--pc-corner-gap) + var(--pc-frame-gap)) auto auto;
 }
 :host(.corner.side) .toggle {
-  inset: 12px 9px auto auto;
+  inset: var(--pc-corner-gap) var(--pc-corner-gap) auto auto;
 }
 :host(.corner.side.collapsed) .toggle {
-  inset: 12px 16px auto auto;
+  inset: var(--pc-corner-gap) calc(var(--pc-corner-gap) + var(--pc-frame-gap)) auto auto;
 }
 :host(.corner.side) .turn {
   transform: none;
@@ -164,7 +155,7 @@
 }
 :host(.corner.side) .keys::before {
   min-width: 0;
-  min-height: 48px;
+  min-height: var(--pc-lead);
 }
 :host(.corner.side) .key {
   flex-basis: 72px;

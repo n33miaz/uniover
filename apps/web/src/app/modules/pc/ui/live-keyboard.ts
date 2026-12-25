@@ -30,8 +30,11 @@ import {
   lineText,
   type FieldState,
 } from '../input/live-typing';
+import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
 import { ECHO_LINGER_MS, TypedEcho, type EchoSegment } from '../input/typed-echo';
 import { belowVisibleArea } from '../input/viewport-fit';
+import { PressFx } from '../../../shared/ui/press-fx';
+import { PcIcon } from './pc-icon';
 
 /**
  * O que o campo escondido guarda antes de qualquer coisa digitada: alguns espaços de largura zero. Sem eles, apagar com o
@@ -84,7 +87,7 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
  */
 @Component({
   selector: 'app-pc-live-keyboard',
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, PcIcon, PressFx],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- O que se digitou no PC nesta sessão, só na memória (pode ser uma senha), com o cursor no fim; sai pouco depois da
@@ -106,9 +109,26 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
         } @else {
           <p class="echo-hint" i18n="@@pc.echo.empty">O que você digitar aparece aqui</p>
         }
+        @if (canRead) {
+          <!-- The field takes no touch, so the paste menu of the phone does not open on it: this is the way to paste here. -->
+          <button
+            type="button"
+            class="echo-paste"
+            appPressFx
+            [disabled]="disabled()"
+            aria-label="Colar no PC"
+            i18n-aria-label="@@pc.live.paste"
+            (pointerdown)="holdFocus()"
+            (click)="pasteFromPhone()"
+          >
+            <app-pc-icon name="clipboard" />
+          </button>
+        }
         <button
           type="button"
           class="echo-toggle"
+          appPressFx
+          [pressHoldMs]="0"
           [attr.aria-label]="prefs.showTyped() ? hideTypedLabel : showTypedLabel"
           [attr.aria-pressed]="prefs.showTyped()"
           (pointerdown)="holdFocus()"
@@ -164,7 +184,7 @@ const NOTED_FAILURES: ReadonlySet<string> = new Set([
       </p>
     </ng-template>
   `,
-  styleUrl: './live-keyboard.css',
+  styleUrls: ['./press-light.css', './live-keyboard.css'],
 })
 export class PcLiveKeyboard {
   private readonly store = inject(PcStore);
@@ -235,11 +255,15 @@ export class PcLiveKeyboard {
   private lingerTimer: ReturnType<typeof setTimeout> | undefined;
   /** How much of the area the echo floats over is behind the phone keyboard now (px). */
   protected readonly covered = signal(0);
+  protected readonly canRead = canReadPhoneText();
   protected readonly hideTypedLabel = $localize`:@@pc.echo.hide:Esconder o que digito`;
   protected readonly showTypedLabel = $localize`:@@pc.echo.show:Mostrar o que digito`;
 
   private readonly maybeLost = $localize`:@@pc.live.maybe-lost:Parte do texto pode não ter chegado.`;
   private readonly notSent = $localize`:@@pc.live.not-sent:O texto não foi enviado.`;
+
+  private readonly unreadable = $localize`:@@pc.live.paste-refused:Não foi possível ler o que foi copiado. Toque de novo e permita a leitura.`;
+  private readonly nothingCopied = $localize`:@@pc.clipboard.paste-empty:Nada copiado no celular.`;
 
   constructor() {
     afterNextRender(() => this.reset());
@@ -464,6 +488,28 @@ export class PcLiveKeyboard {
     const area = this.field().nativeElement.offsetParent?.getBoundingClientRect();
     const visibleBottom = win.innerHeight - belowVisibleArea(win);
     this.covered.set(area ? Math.max(0, Math.ceil(area.bottom - visibleBottom)) : 0);
+  }
+
+  /**
+   * Pastes on the PC, in one tap, what was copied on this phone: by the clipboard of the PC and the paste keys, or typed on a PC
+   * without it. The read comes before anything else (see `readPhoneText`), and the phone keyboard stays open.
+   */
+  protected async pasteFromPhone(): Promise<void> {
+    tick();
+    const read = readPhoneText();
+    this.restore();
+    const text = await read;
+    // The keyboard was closed, or the PC left, while the phone asked for permission.
+    if (!this.wanted || !this.store.canSend()) return;
+    if (text === null) this.failed.emit(this.unreadable);
+    else if (text === '') this.failed.emit(this.nothingCopied);
+    else {
+      const diff = { erase: 0, insert: text };
+      this.armed.clear();
+      this.input.paste(diff);
+      this.recordEcho((echo) => echo.edit(diff));
+      this.reset();
+    }
   }
 
   /** Esconde ou mostra o eco do que se digita. Só a escolha fica guardada; o texto nunca. */

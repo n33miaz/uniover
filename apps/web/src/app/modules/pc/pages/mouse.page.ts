@@ -33,9 +33,11 @@ import { PcActionBar } from '../ui/action-bar';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PcKeyPanel } from '../ui/key-panel';
 import { PC_KEYS_DESIGN, PcKeysOpen } from '../ui/pc-bottom-keys-state';
+import { PcIcon } from '../ui/pc-icon';
 import { PcPadSettingsSheet } from '../ui/pad-settings-sheet';
 import { PcScreenProbe } from '../ui/screen-probe';
 import { PcShortcutSheet } from '../ui/shortcut-sheet';
+import { PressFx } from '../../../shared/ui/press-fx';
 import { ScreenWakeLock } from '../../../shared/input/screen-wake-lock';
 import { MousePageRings } from './mouse-page-rings';
 
@@ -63,11 +65,13 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
   },
   imports: [
     PcActionBar,
+    PcIcon,
     PcKeyPanel,
     PcLiveKeyboard,
     PcPadSettingsSheet,
     PcScreenProbe,
     PcShortcutSheet,
+    PressFx,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -131,15 +135,12 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
       <button
         type="button"
         class="settings"
+        appPressFx
         aria-label="Ajustes do touchpad"
         i18n-aria-label="@@pc.pad.settings"
         (click)="openSheet('settings')"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path [attr.d]="'M4 7h9M17 7h3M4 17h3M11 17h9'" />
-          <circle cx="15" cy="7" r="2" />
-          <circle cx="9" cy="17" r="2" />
-        </svg>
+        <app-pc-icon name="options" />
       </button>
 
       @if (panelOpen()) {
@@ -174,6 +175,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
         <button
           type="button"
           class="ui-btn"
+          appPressFx
           [disabled]="!store.canSend()"
           (click)="press('LEFT')"
           i18n="@@pc.pad.left"
@@ -183,6 +185,8 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
         <button
           type="button"
           class="ui-btn"
+          appPressFx
+          [pressHoldMs]="0"
           [attr.aria-pressed]="store.dragging()"
           [class.on]="store.dragging()"
           [disabled]="!store.canSend() && !store.dragging()"
@@ -194,6 +198,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
         <button
           type="button"
           class="ui-btn"
+          appPressFx
           [disabled]="!store.canSend()"
           (click)="press('RIGHT')"
           i18n="@@pc.pad.right"
@@ -237,7 +242,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
       <app-pc-pad-settings-sheet [quick]="true" (closed)="settingsOpen.set(false)" />
     }
   `,
-  styleUrls: ['../ui/pc-frame.css', './mouse.page.css'],
+  styleUrls: ['../ui/press-light.css', '../ui/pc-frame.css', './mouse.page.css'],
 })
 export class MousePage {
   /** A casca do módulo dá a esta tela a altura toda que sobra (as outras abas crescem com o conteúdo). */
