@@ -106,8 +106,10 @@ test.describe('tela do PC: digitar e tela cheia', () => {
     );
     expect(stored.some((value) => value.includes('xqz7'))).toBe(false);
 
-    // Tocar de novo fecha o teclado.
-    await key.click();
+    // Com o teclado aberto as teclas de baixo dão o lugar; o aparelho o fecha e elas voltam como estavam.
+    await expect(key).toBeHidden();
+    await field.blur();
+    await expect(key).toBeVisible();
     await expect(field).not.toBeFocused();
   });
 

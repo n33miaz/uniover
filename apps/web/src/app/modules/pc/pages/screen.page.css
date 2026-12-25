@@ -12,25 +12,34 @@
   min-width: 0;
 }
 /* The keys bring their own space, as on the Mouse: the image runs over the gap of the page, down to their row. */
-.shell.near-keys:not(.full) {
+:host(:not([data-typing])) .shell.near-keys:not(.full) {
   margin-bottom: calc(-1 * var(--pc-frame-gap));
 }
 /* The typed text stands where the Mouse has it, whether the row of keys is under the image or put away. */
 .shell {
   --pc-live-bottom: calc(var(--pc-live-room) - var(--pc-keys-room));
 }
-.shell.under-arrow {
+.shell.under-arrow,
+:host([data-typing]) .shell {
   --pc-live-bottom: var(--pc-live-room);
 }
 /*
  * Alone on the display there is no other tab to match: the image keeps the smaller corner, and the typed text is only as
  * wide as it needs, near the bottom edge, clear of the keys over the corners of the image.
  */
-.shell:is(.full, .fit) {
+:host .shell:is(.full, .fit) {
   --pc-frame-radius: var(--radius);
   --pc-live-bottom: var(--space-2);
   --pc-live-width: fit-content;
   --pc-live-max: min(100% - 2 * 48px, 36rem);
+}
+/* The row of the monitors is wider than the room beside the text, which goes above it. */
+:host .shell:is(.full, .fit):has(.monitors) {
+  --pc-live-bottom: calc(24px + 3 * var(--space-2));
+}
+/* What the typed text covers of the end of the image: the page reads it to keep the place of the typing above it. */
+.shell {
+  scroll-padding-bottom: calc(var(--pc-live-bottom) + var(--tap));
 }
 /*
  * Fixa a tela sobre a página inteira em qualquer modo: na Fullscreen API isso não muda nada; sem ela (iPhone), ou com um
@@ -61,8 +70,11 @@
 .shell.grow .frame {
   flex: 1 1 auto;
 }
-/* The switch above stepped aside and the frame took its room: the image stays where it was. */
-.shell:not(.full, .fit) .frame {
+/*
+ * The switch above stepped aside for a finger and the frame took its room: the image stays where it was. While the phone
+ * types the image takes that room too.
+ */
+:host(:not([data-typing])) .shell:not(.full, .fit) .frame {
   padding-top: var(--pc-uncovered, 0px);
 }
 /*
@@ -208,6 +220,8 @@
 /* Where the image rests. The image may leave it (the frame cuts it), but the zoom value stays here. */
 .stage {
   position: relative;
+  /* The phone types and its keyboard would cover the place of the typing (screen.page.ts). */
+  top: calc(-1 * var(--pc-image-lift, 0px));
   flex: none;
   line-height: 0;
 }
@@ -308,7 +322,7 @@ canvas {
 /* The zoom value: top centre of the image, only while the fingers pinch. */
 .zoom-badge {
   position: absolute;
-  top: var(--space-2);
+  top: calc(var(--space-2) + var(--pc-image-lift, 0px));
   left: 50%;
   z-index: 2;
   padding: 2px var(--space-2);
@@ -330,7 +344,7 @@ canvas {
   --pc-reconnecting-wait-ms: 1200ms;
   animation: pc-reconnecting-wait 1ms var(--pc-reconnecting-wait-ms) backwards;
   position: absolute;
-  top: var(--space-2);
+  top: calc(var(--space-2) + var(--pc-image-lift, 0px));
   left: var(--space-2);
   z-index: 2;
   padding: 2px var(--space-2);

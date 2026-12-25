@@ -2202,7 +2202,7 @@ describe('Tela do PC (página)', () => {
 
       it('never moves in direct touch, with one finger or two', async () => {
         const { fire, fixture } = await touching();
-        expect(fixture.componentInstance.needsSwitch()).toBe(true);
+        expect(fixture.componentInstance.padOn()).toBe(false);
         fire('pointerdown', 200, 100);
         fire('pointermove', 260, 100);
         fire('pointerdown', 100, 100, 2);
@@ -2214,7 +2214,7 @@ describe('Tela do PC (página)', () => {
       it('steps aside for a movement on the touchpad, and comes back after the wait', async () => {
         const { fire, fixture, root } = await touching();
         touchpad(root);
-        expect(fixture.componentInstance.needsSwitch()).toBe(false);
+        expect(fixture.componentInstance.padOn()).toBe(true);
         fire('pointerdown', 200, 100);
         fire('pointermove', 203, 100);
         expect(away()).toBe(false);
@@ -2237,7 +2237,7 @@ describe('Tela do PC (página)', () => {
         expect(away()).toBe(false);
       });
 
-      it('is needed while the phone types, over a sheet and in full screen', async () => {
+      it('is needed over a sheet and in full screen, and not by the phone that types', async () => {
         const { fixture, root } = await touching();
         touchpad(root);
         const page = fixture.componentInstance as unknown as {
@@ -2248,7 +2248,7 @@ describe('Tela do PC (página)', () => {
         };
         expect(page.needsSwitch()).toBe(false);
         page.typing.set(true);
-        expect(page.needsSwitch()).toBe(true);
+        expect(page.needsSwitch()).toBe(false);
         page.typing.set(false);
         page.tipsOpen.set(true);
         expect(page.needsSwitch()).toBe(true);
@@ -2954,6 +2954,68 @@ describe('Tela do PC (página)', () => {
         Array.from({ length: area.length }, (_, index) => area.getItem(area.key(index)!) ?? ''),
       );
       expect(stored.some((value) => value.includes('segredo123'))).toBe(false);
+    });
+
+    describe('the place where the person types', () => {
+      const FRAME = { top: 100, height: 600 };
+      const IMAGE_HEIGHT = 900;
+
+      /** Gives the frame and the enlarged image a box, and the PC cursor a place at `percent` of the image. */
+      async function typingAt(percent: number) {
+        const kit = await live();
+        const { root, fixture, peer } = kit;
+        const cursorY = Math.round((1080 * percent) / 100);
+        peer.channel.receive(JSON.stringify({ k: 's.cur', x: 960, y: cursorY }));
+        const host = root.querySelector('.shell')!.parentElement!;
+        const lift = () => Number.parseFloat(host.style.getPropertyValue('--pc-image-lift')) || 0;
+        let height = FRAME.height;
+        root.querySelector('.frame')!.getBoundingClientRect = () =>
+          ({ top: FRAME.top, bottom: FRAME.top + height, height }) as DOMRect;
+        root.querySelector('canvas')!.getBoundingClientRect = () =>
+          ({ top: FRAME.top - lift(), height: IMAGE_HEIGHT }) as DOMRect;
+        const keyboard = (left: number) => {
+          height = left;
+          window.dispatchEvent(new Event('resize'));
+        };
+        const typing = (on: boolean) => {
+          (fixture.componentInstance as unknown as { typing: WritableSignal<boolean> }).typing.set(
+            on,
+          );
+          fixture.detectChanges();
+        };
+        const spot = () => FRAME.top - lift() + (IMAGE_HEIGHT * percent) / 100;
+        return { ...kit, host, lift, keyboard, typing, spot };
+      }
+
+      it('rises above the keyboard, and the image goes back when it closes', async () => {
+        const { typing, keyboard, lift, spot, host } = await typingAt(50);
+        typing(true);
+        expect(host.hasAttribute('data-typing')).toBe(true);
+        keyboard(300);
+        expect(spot()).toBeLessThan(FRAME.top + 300);
+        expect(spot()).toBeGreaterThan(FRAME.top);
+        const risen = lift();
+        // Measured again with nothing new, it stays.
+        keyboard(300);
+        expect(lift()).toBe(risen);
+        typing(false);
+        expect(lift()).toBe(0);
+        expect(host.hasAttribute('data-typing')).toBe(false);
+      });
+
+      it('leaves the image where it is when that place is in sight anyway', async () => {
+        const { typing, keyboard, lift } = await typingAt(10);
+        typing(true);
+        keyboard(300);
+        expect(lift()).toBe(0);
+      });
+
+      it('does not chase a place the person had moved out of sight', async () => {
+        const { typing, keyboard, lift } = await typingAt(90);
+        typing(true);
+        keyboard(300);
+        expect(lift()).toBe(0);
+      });
     });
 
     it('typing follows the input access: no keyboard while the PC cannot take input', async () => {

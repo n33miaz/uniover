@@ -11,6 +11,7 @@ import { createFakePcStore } from './pc-test-kit';
 class Blank {
   readonly fillsScreen = true;
   readonly needsSwitch = signal(false);
+  readonly typing = signal(false);
 }
 
 type Sheet =
@@ -117,7 +118,7 @@ describe('PcPage: the switch steps aside while the mouse is in use', () => {
     expect(pc()).not.toContain('switch-away');
   });
 
-  it('is back at once when the open page needs it (the phone keyboard, a sheet of its own)', async () => {
+  it('is back at once when the open page needs it (a sheet of its own)', async () => {
     const { fixture, page, pc, move } = await open();
     move();
     page.activePage!.needsSwitch.set(true);
@@ -173,6 +174,88 @@ describe('PcPage: the switch steps aside while the mouse is in use', () => {
     const { pc, move } = await open('/pc/tela');
     move();
     expect(pc()).not.toContain('switch-away');
+  });
+
+  describe.each(['/pc', '/pc/tela'])('while the phone types on %s', (url) => {
+    async function type() {
+      const kit = await open(url);
+      const layer = () =>
+        (
+          kit.fixture.componentInstance as unknown as { screenLayer(): Blank | undefined }
+        ).screenLayer();
+      if (url === '/pc/tela')
+        await vi.waitFor(() => {
+          kit.fixture.detectChanges();
+          expect(layer()).toBeDefined();
+        });
+      const typing = (on: boolean) => {
+        (url === '/pc' ? kit.page.activePage! : layer()!).typing.set(on);
+        kit.fixture.detectChanges();
+      };
+      typing(true);
+      return { ...kit, typing };
+    }
+
+    it('is away, and comes back with the slide when the keyboard closes', async () => {
+      const { pc, typing } = await type();
+      expect(pc()).toContain('switch-away');
+      expect(pc()).not.toContain('switch-at-once');
+      typing(false);
+      expect(pc()).not.toContain('switch-away');
+      expect(pc()).not.toContain('switch-at-once');
+    });
+
+    it.each(['menuOpen', 'powerOpen', 'pcsOpen', 'shortcutsOpen', 'mediaOpen'] as const)(
+      'is back at once with %s',
+      async (sheet) => {
+        const { fixture, page, pc } = await type();
+        page[sheet].set(true);
+        fixture.detectChanges();
+        expect(pc()).not.toContain('switch-away');
+        expect(pc()).toContain('switch-at-once');
+      },
+    );
+
+    it('is back when the connection is lost', async () => {
+      const { fixture, store, pc } = await type();
+      store.phase.set('offline');
+      fixture.detectChanges();
+      expect(pc()).not.toContain('switch-away');
+      expect(pc()).toContain('switch-at-once');
+    });
+
+    it('is back at once when the focus of a keyboard enters it', async () => {
+      const { fixture, pc, root } = await type();
+      const link = root.querySelector<HTMLElement>('.seg a')!;
+      // jsdom does not tell a focus that came from a keyboard.
+      vi.spyOn(link, 'matches').mockReturnValue(true);
+      link.focus();
+      fixture.detectChanges();
+      expect(pc()).not.toContain('switch-away');
+      expect(pc()).toContain('switch-at-once');
+    });
+
+    it('leaves the bottom keys as the arrow had them', async () => {
+      const { fixture, root, typing } = await type();
+      const arrow = () => root.querySelector<HTMLButtonElement>('.bottom .toggle')!;
+      const expanded = () => arrow().getAttribute('aria-expanded');
+      for (let turn = 0; turn < 2; turn++) {
+        typing(false);
+        arrow().click();
+        fixture.detectChanges();
+        const left = expanded();
+        typing(true);
+        typing(false);
+        expect(expanded()).toBe(left);
+      }
+    });
+
+    it('leaving the module puts it back', async () => {
+      const { fixture, place } = await type();
+      expect(place.away()).toBe(true);
+      fixture.destroy();
+      expect(place.away()).toBe(false);
+    });
   });
 
   it('leaving the module puts it back', async () => {
