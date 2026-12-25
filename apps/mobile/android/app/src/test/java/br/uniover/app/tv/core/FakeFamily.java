@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** A family with no network: the test decides what is found, how a TV accepts the phone and what each command does. */
 public class FakeFamily implements TvFamily {
@@ -16,6 +17,8 @@ public class FakeFamily implements TvFamily {
     public final List<FakeLink> links = Collections.synchronizedList(new ArrayList<>());
     public volatile TvPairing.Method method = TvPairing.Method.CODE;
     public volatile TvError openError;
+    /** How many times a session was asked for, whatever came of it. */
+    public final AtomicInteger openings = new AtomicInteger();
     public volatile TvError keyError;
     public volatile CountDownLatch gate = new CountDownLatch(0);
     public volatile CountDownLatch openGate = new CountDownLatch(0);
@@ -120,6 +123,7 @@ public class FakeFamily implements TvFamily {
 
     @Override
     public TvLink open(PairedTv tv, TvLink.Listener listener) throws TvError {
+        openings.incrementAndGet();
         try {
             openGate.await(5, TimeUnit.SECONDS);
         } catch (InterruptedException e) {

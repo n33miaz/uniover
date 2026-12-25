@@ -322,6 +322,103 @@ public class TvSessionsTest {
         assertEquals(List.of("OK"), family.sent);
     }
 
+    /** Leaves the app for long enough to close the connections. */
+    private void hideAndClose() throws Exception {
+        limits.hiddenCloseMs = 1;
+        sessions.setVisible(false);
+        until(() -> family.links.stream().noneMatch(link -> link.open));
+    }
+
+    @Test
+    public void comingBackOpensTheTvInUseBeforeThePageAsks() throws Exception {
+        String tv = connected();
+        int before = family.openings.get();
+        hideAndClose();
+        sessions.setVisible(true);
+        until(() -> told.reachable);
+        assertEquals(before + 1, family.openings.get());
+        assertEquals("ok", code(key(tv, "OK")));
+        assertEquals("the key pays no opening", before + 1, family.openings.get());
+    }
+
+    @Test
+    public void aTvThatEndedTheSessionWithTheAppHiddenIsOpenedToo() throws Exception {
+        connected();
+        int before = family.openings.get();
+        sessions.setVisible(false);
+        link().drop();
+        sessions.setVisible(true);
+        until(() -> told.reachable);
+        assertEquals(before + 1, family.openings.get());
+    }
+
+    @Test
+    public void onlyTheTvUsedLastIsOpenedAgain() throws Exception {
+        connected();
+        family.certificate = "c2";
+        family.address = "192.168.40.51";
+        now.addAndGet(limits.searchGapMs);
+        String last = connected();
+        hideAndClose();
+        int before = family.links.size();
+        sessions.setVisible(true);
+        until(() -> family.links.size() > before && told.reachable);
+        assertEquals(last, link().tv().id());
+        assertEquals(before + 1, family.links.size());
+    }
+
+    /** Hides the app with a session open, does {@code meanwhile} and comes back: how many openings that made. */
+    private int openedByComingBackAfter(Runnable meanwhile) throws Exception {
+        String tv = connected();
+        hideAndClose();
+        meanwhile.run();
+        int before = family.openings.get();
+        sessions.setVisible(true);
+        // An opening of its own would be ahead of this command in the queue of the TV.
+        family.openError = new TvError(TvError.NOT_PAIRED);
+        code(sessions.wake(tv, true));
+        return family.openings.get() - before - 1;
+    }
+
+    @Test
+    public void nothingOpensByItselfAfterThePageIsGone() throws Exception {
+        assertEquals(0, openedByComingBackAfter(() -> sessions.cancelPending()));
+    }
+
+    @Test
+    public void nothingOpensByItselfOnAnotherNetwork() throws Exception {
+        assertEquals(0, openedByComingBackAfter(() -> sessions.networkChanged()));
+    }
+
+    @Test
+    public void nothingOpensByItselfWhenTheRemoteWasLeftBeforeTheApp() throws Exception {
+        String tv = connected();
+        int before = family.openings.get();
+        now.addAndGet(limits.frontUsedMs + 1);
+        hideAndClose();
+        sessions.setVisible(true);
+        family.openError = new TvError(TvError.NOT_PAIRED);
+        code(sessions.wake(tv, true));
+        assertEquals(before + 1, family.openings.get());
+    }
+
+    @Test
+    public void aWakeOfThePageDoesNotRepeatAnOpeningThatJustFailed() throws Exception {
+        String tv = connected();
+        int before = family.openings.get();
+        hideAndClose();
+        family.openGate = new CountDownLatch(1);
+        sessions.setVisible(true);
+        until(() -> family.openings.get() == before + 1);
+        CompletableFuture<TvStatus> asked = sessions.wake(tv, false);
+        family.openError = new TvError(TvError.UNREACHABLE);
+        family.openGate.countDown();
+        assertEquals(TvError.UNREACHABLE, code(asked));
+        assertEquals(before + 1, family.openings.get());
+        assertEquals("the next one tries again", TvError.UNREACHABLE, code(sessions.wake(tv, false)));
+        assertEquals(before + 2, family.openings.get());
+    }
+
     @Test
     public void aNetworkChangeClosesTheConnection() throws Exception {
         String tv = connected();

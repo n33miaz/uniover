@@ -258,7 +258,10 @@ class RokuDriver:
         return self._connected
 
     async def connect(self) -> None:
-        info = await fetch_roku_info(self._host, port=self._port, call=self._http)
+        # As duas perguntas juntas: a primeira tecla não espera uma resposta depois da outra.
+        info, app_id = await asyncio.gather(
+            fetch_roku_info(self._host, port=self._port, call=self._http), self._app_in_front()
+        )
         if info is None:
             raise TvUnreachable("o Roku não respondeu")
         if roku_blocked(info):
@@ -279,15 +282,18 @@ class RokuDriver:
             except Exception:
                 _log.exception("falha ao registrar a identidade do Roku")
         self._connected = True
-        try:  # o app aberto é um extra: sem ele o controle segue funcionando
-            status, body = await self._http(self._base + "/query/active-app")
-        except TvUnreachable:
-            return
-        root = parse_xml(body, "active-app") if status == httpx.codes.OK else None
-        app = root.find("app") if root is not None else None
-        app_id = app.get("id") if app is not None else None
         for callback in self._app if app_id else ():
             callback(str(app_id))
+
+    async def _app_in_front(self) -> str | None:
+        """Um extra: sem ele o controle segue funcionando."""
+        try:
+            status, body = await self._http(self._base + "/query/active-app")
+        except TvUnreachable:
+            return None
+        root = parse_xml(body, "active-app") if status == httpx.codes.OK else None
+        app = root.find("app") if root is not None else None
+        return app.get("id") if app is not None else None
 
     async def disconnect(self) -> None:
         self._connected = False

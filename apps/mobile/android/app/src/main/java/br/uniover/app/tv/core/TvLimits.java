@@ -23,6 +23,11 @@ public final class TvLimits {
     public int silenceMs = 16_000;
     public long powerOffConfirmMs = 4_000;
     public long hiddenCloseMs = 30_000;
+    /**
+     * A session used this long before the app was hidden had the remote on the screen, and opens again when the app comes
+     * back. The remote asks for its session every 2 minutes, so this is a little more.
+     */
+    public long frontUsedMs = 150_000;
     /** Without a command or a wake for this long the connection closes. */
     public long idleCloseMs = 5 * 60_000;
     /** Between two looks for idle connections, only while there is one. */

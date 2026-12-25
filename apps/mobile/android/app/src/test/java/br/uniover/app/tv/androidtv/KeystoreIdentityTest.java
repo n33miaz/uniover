@@ -49,7 +49,7 @@ public class KeystoreIdentityTest {
     }
 
     /** Answers as the one of Android does when its service fails: no alias, no certificate, and an error for the key. */
-    public static final class FailingStore extends KeyStoreSpi {
+    public static class FailingStore extends KeyStoreSpi {
 
         @Override
         public Key engineGetKey(String alias, char[] password) throws UnrecoverableKeyException {

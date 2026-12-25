@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -174,6 +175,43 @@ public class RokuFamilyTest {
             assertTrue(link.isOpen());
         }
         assertFalse(listener.closed.contains("closed"));
+    }
+
+    /** The answer about the device waits for the other question: one after the other, it would never come in time. */
+    @Test
+    public void asksWhichOneItIsAndTheAppInFrontTogether() throws Exception {
+        PairedTv tv = pair();
+        CountDownLatch askedTheApp = new CountDownLatch(1);
+        AtomicBoolean together = new AtomicBoolean();
+        FakeRoku.Reply device = roku.replies.get("/query/device-info");
+        FakeRoku.Reply app = roku.replies.get("/query/active-app");
+        roku.replies.put("/query/active-app", out -> {
+            askedTheApp.countDown();
+            app.write(out);
+        });
+        roku.replies.put("/query/device-info", out -> {
+            try {
+                together.set(askedTheApp.await(2, TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            device.write(out);
+        });
+        roku.requests.clear();
+        try (TvLink link = family.open(tv, listener)) {
+            link.key("OK", Direction.SHORT);
+        }
+        assertTrue(together.get());
+        assertEquals("nothing is asked twice", 3, roku.requests.size());
+        assertEquals("roku.app.id837", listener.states.get(0).app());
+    }
+
+    @Test
+    public void whatAnotherDeviceHasInFrontIsNotTold() throws Exception {
+        PairedTv tv = pair();
+        roku.info("X000000TEST2", "");
+        assertEquals(TvError.NOT_PAIRED, code(() -> family.open(tv, listener)));
+        assertTrue(listener.states.isEmpty());
     }
 
     @Test

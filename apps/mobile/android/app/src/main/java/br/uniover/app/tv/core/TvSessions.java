@@ -89,6 +89,8 @@ public final class TvSessions implements AutoCloseable {
     private PairingAttempt pairing;
     private Future<?> hiding;
     private volatile boolean visible = true;
+    /** The TV the remote was using when the app was hidden, or {@code null}. */
+    private String front;
 
     public TvSessions(
         TvFamilies families,
@@ -412,8 +414,15 @@ public final class TvSessions implements AutoCloseable {
         public void onClosed(TvError why) {}
     }
 
-    /** The page is gone: nobody waits for a search or a pairing any more. */
+    /** The page is gone: nobody waits for a search or a pairing any more, and no TV is in use. */
     public void cancelPending() {
+        synchronized (this) {
+            front = null;
+        }
+        endPending();
+    }
+
+    private void endPending() {
         Search running;
         synchronized (this) {
             running = search;
@@ -435,9 +444,11 @@ public final class TvSessions implements AutoCloseable {
      * some time to start, and one that is on the network and off gets its button pressed.
      */
     public CompletableFuture<TvStatus> wake(String id, boolean power) {
+        Lane known = id == null ? null : lanes.get(id);
+        boolean reopening = known != null && known.reopening;
         return submit(id, power, lane -> {
             if (!power) {
-                lane.ensureOpen();
+                lane.ensureOpen(reopening ? lane.notReopened : null);
                 return lane.status();
             }
             if (!lane.isOpen() && sendWakePacket(id)) {
@@ -711,14 +722,22 @@ public final class TvSessions implements AutoCloseable {
 
     // --- the life of the connections --------------------------------------------------------------
 
-    /** Hidden, the app sends nothing: what waited is dropped at once and the connections close a little later. */
+    /**
+     * Hidden, the app sends nothing: what waited is dropped at once and the connections close a little later. Back on the
+     * screen, the TV that was in use opens at once, while the page still wakes up to ask for it.
+     */
     public synchronized void setVisible(boolean now) {
+        if (visible && !now) {
+            front = inUse();
+        }
         visible = now;
         if (hiding != null) {
             hiding.cancel(false);
             hiding = null;
         }
         if (now) {
+            reopen(front);
+            front = null;
             return;
         }
         for (Lane lane : lanes.values()) {
@@ -728,12 +747,36 @@ public final class TvSessions implements AutoCloseable {
         }
         hiding = timer.schedule(
             () -> {
-                cancelPending();
+                endPending();
                 closeLinks(lanes.values());
             },
             limits.hiddenCloseMs,
             TimeUnit.MILLISECONDS
         );
+    }
+
+    /** The open TV used last, if the remote was on the screen until now. */
+    private String inUse() {
+        Lane last = null;
+        for (Lane lane : lanes.values()) {
+            if (lane.isOpen() && (last == null || lane.usedAt > last.usedAt)) {
+                last = lane;
+            }
+        }
+        return last == null || clock.getAsLong() - last.usedAt > limits.frontUsedMs ? null : last.id;
+    }
+
+    /** One try, at the address the TV had: looking for it elsewhere is left for the page to ask. */
+    private void reopen(String id) {
+        Lane lane = id == null ? null : lanes.get(id);
+        if (lane == null || lane.isOpen()) {
+            return;
+        }
+        lane.reopening = true;
+        submit(id, false, same -> {
+            same.reopen();
+            return null;
+        }).whenComplete((done, error) -> lane.reopening = false);
     }
 
     /** Another network, or a VPN: an address means nothing there until the TV proves again who it is. */
@@ -811,6 +854,10 @@ public final class TvSessions implements AutoCloseable {
         /** The ids of the last app list the TV gave. */
         volatile Set<String> apps = Set.of();
         volatile boolean connecting;
+        /** The app came back and opens this TV by itself. A wake asked meanwhile takes its result. */
+        volatile boolean reopening;
+        /** Why that did not work, or {@code null}. Only the thread of this TV uses it. */
+        private TvError notReopened;
         volatile long usedAt = clock.getAsLong();
         /** Goes up when the connections must end, so one that was still opening is not kept. */
         private int round;
@@ -1003,9 +1050,29 @@ public final class TvSessions implements AutoCloseable {
             }
         }
 
-        /** A TV that does not answer may have got another address: it is looked for, and opened there. */
-        TvLink ensureOpen() throws TvError {
+        void reopen() throws TvError {
+            notReopened = null;
             try {
+                open();
+            } catch (TvError e) {
+                notReopened = e;
+                throw e;
+            }
+        }
+
+        TvLink ensureOpen() throws TvError {
+            return ensureOpen(null);
+        }
+
+        /**
+         * A TV that does not answer may have got another address: it is looked for, and opened there. {@code failed}: how an
+         * opening that just ended failed, so that the same one is not made twice.
+         */
+        TvLink ensureOpen(TvError failed) throws TvError {
+            try {
+                if (failed != null && !isOpen()) {
+                    throw failed;
+                }
                 return open();
             } catch (TvError e) {
                 if (!findAgain(e)) {
