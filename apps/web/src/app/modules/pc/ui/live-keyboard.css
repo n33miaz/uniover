@@ -147,6 +147,18 @@
   border: 1px solid var(--a-line);
   pointer-events: none;
 }
+/*
+ * The arrow of the keys over the PC screen. The bar draws it one gap inside its own box, so the box starts one gap before
+ * the place the page gives.
+ */
+.keys-back {
+  position: absolute;
+  bottom: calc(
+    var(--covered, 0px) + var(--pc-recall-bottom, var(--pc-corner-gap)) - var(--pc-corner-gap)
+  );
+  left: calc(var(--pc-recall-left, var(--pc-corner-gap)) - var(--pc-corner-gap));
+  z-index: 3;
+}
 /* Room at the end of the line for the paste button, which the line runs under: the box is as wide as it may be. */
 .echo.floating.with-paste {
   width: var(--pc-live-max, auto);

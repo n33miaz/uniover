@@ -167,6 +167,7 @@
        celular, que cobre a parte da imagem onde o texto costuma aparecer. -->
     <app-pc-live-keyboard
       [floating]="true"
+      [keysArrow]="warm() && fullscreen() === 'off'"
       [disabled]="!store.canSend()"
       (typing)="typing.set($event)"
       (failed)="touchNotice.set($event)"
