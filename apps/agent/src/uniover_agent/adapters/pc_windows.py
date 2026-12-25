@@ -6,6 +6,7 @@ testes montarem o agente) e recusam com `PcUnsupported`. Os eventos já chegam p
 """
 
 import logging
+import math
 import ntpath
 import os
 import subprocess
@@ -42,6 +43,7 @@ from uniover_agent.core.pc.lid import (
 from uniover_agent.ports.pc import (
     CAUSE_ELEVATED_WINDOW,
     CAUSE_UNKNOWN,
+    MAX_SCHEDULE_SECONDS,
     PcInputRefused,
     PcUnsupported,
     PowerCountdownMarker,
@@ -761,6 +763,15 @@ def _start_power_timer(delay: float, callback: Callable[[], None]) -> _Cancelabl
     return _start_timer(delay, callback)
 
 
+# De quanto em quanto tempo um desligamento agendado confere a hora: o temporizador não anda com o
+# PC dormindo, e ao acordar a hora marcada pode já ter passado.
+SCHEDULE_CHECK_SECONDS: Final = 30.0
+# Atraso além do qual o PC que acordou depois da hora marcada não desliga mais.
+SCHEDULE_LATE_SECONDS: Final = 10 * 60.0
+# A menor contagem com o aviso na tela.
+MIN_COUNTDOWN_SECONDS: Final = 10
+
+
 def _run_shutdown(arguments: list[str]) -> int:
     """Roda o `shutdown.exe` e devolve o código de saída: quem chama decide o que é falha."""
     if sys.platform != "win32":
@@ -838,6 +849,11 @@ class PowerCountdown:
         # Quem abriu o aviso desta contagem: só ele o fecha.
         self.notice: PowerNotice | None = None
         self.owner: WindowsPcPower | None = None
+        # Só num desligamento agendado: a hora marcada (segundos desde a época), quanto dura a
+        # última parte (a do aviso na tela) e quando ela termina, depois de aberta.
+        self.due: float | None = None
+        self.notice_seconds = 0
+        self.ends_at: float | None = None
 
 
 _PROCESS_COUNTDOWN = PowerCountdown()
@@ -850,6 +866,9 @@ def process_countdown() -> PowerCountdown:
 
 # Quem avisa a API do desfecho: id da contagem, ação do contrato, desfecho e código de saída.
 OutcomeReport = Callable[[str, str, str, int | None], None]
+# Quem avisa a API do agendamento: id da contagem e a hora marcada, ou `None` se ele deixou de
+# esperar.
+ScheduleReport = Callable[[str, float | None], None]
 
 
 class WindowsPcPower:
@@ -869,12 +888,18 @@ class WindowsPcPower:
         on_outcome: OutcomeReport | None = None,
         marker: PowerCountdownMarker | None = None,
         countdown: PowerCountdown | None = None,
+        on_schedule: ScheduleReport | None = None,
+        now: Callable[[], float] = time.time,
     ) -> None:
         self._run = run or _run_shutdown
         # O aviso na tela do PC durante a contagem; sem ele (testes, outro sistema), só o app avisa.
         self._notice = notice
         # Quem avisa a API quando a contagem não termina no pedido (recusada ou cancelada no PC).
         self._on_outcome = on_outcome
+        # Quem avisa a API do desligamento agendado, quando ele começa e quando deixa de esperar.
+        self._on_schedule = on_schedule
+        # A hora do relógio do PC: é ela que vale num agendamento, não a soma dos segundos.
+        self._now = now
         # A marca em disco que diz ao próximo agente que esta contagem se perdeu num reinício.
         self._marker = marker
         self._can_schedule = run is not None or sys.platform == "win32"
@@ -910,41 +935,158 @@ class WindowsPcPower:
         state = self._state
         action = _POWER_ACTIONS[flag]
         identifier = countdown_id or str(uuid.uuid4())
-
-        def request_power() -> None:
-            with state.lock:
-                if state.pending is not timer:
-                    return
-                state.pending = None
-                state.requested = True
-                owner = state.owner or self
-                # Antes de pedir: um desligamento que deu certo nunca parece perdido no logon.
-                owner._clear_marker()
-                _close_notice(state, identifier)
-            try:
-                code = owner._run([flag, "/t", "0"])
-            except OSError, subprocess.TimeoutExpired:
-                code = None
-                _log.exception("Falha ao pedir a ação de energia %s ao Windows.", flag)
-            if code != 0:
-                if code is not None:
-                    _log.error("O Windows recusou a ação de energia %s (código %d).", flag, code)
-                with state.lock:
-                    state.requested = False
-                owner._report(identifier, action, "refused", code)
-
         with state.lock:
-            if state.pending is not None:
-                raise OSError("já há uma ação de energia agendada")
-            state.requested = False
-            seconds = max(10, delay_seconds)
-            timer = _start_power_timer(seconds, request_power)
-            state.pending = timer
+            self._replace_schedule_locked()
+            seconds = max(MIN_COUNTDOWN_SECONDS, delay_seconds)
+            self._arm_locked(seconds, partial(self._request_power, flag, identifier))
             state.countdown_id, state.action = identifier, action
             # Dentro da trava: um cancelamento que chegue junto nunca deixa um aviso órfão aberto.
             self._show_notice(identifier, action, seconds)
             if self._marker is not None:
                 self._marker.save(action, identifier)
+
+    def schedule_shutdown(
+        self, wait_seconds: int, notice_seconds: int, countdown_id: str = ""
+    ) -> None:
+        if not self._can_schedule:
+            raise PcUnsupported(_UNSUPPORTED)
+        identifier = countdown_id or str(uuid.uuid4())
+        # O aviso nunca dura mais que a espera pedida: o PC desliga na hora marcada.
+        notice = min(max(MIN_COUNTDOWN_SECONDS, notice_seconds), wait_seconds)
+        with self._state.lock:
+            self._replace_schedule_locked()
+            self._wait_until_locked(identifier, self._now() + wait_seconds, notice)
+
+    def resume_schedule(self, notice_seconds: int) -> str | None:
+        """Retoma o desligamento agendado que o agente anterior deixou marcado, se a hora ainda está
+        por vir. Devolve o id dele."""
+        if self._marker is None or not self._can_schedule:
+            return None
+        with self._state.lock:
+            left = self._marker.take_schedule() if self._state.pending is None else None
+            if left is None:
+                return None
+            identifier, due = left
+            self._wait_until_locked(identifier, due, max(MIN_COUNTDOWN_SECONDS, notice_seconds))
+            return identifier
+
+    def _replace_schedule_locked(self) -> None:
+        """Dá lugar a uma contagem nova: o agendamento que espera sai; a contagem imediata que já
+        corre, não."""
+        state = self._state
+        if state.pending is not None:
+            if state.due is None:
+                raise OSError("já há uma ação de energia agendada")
+            self._cancel_locked()
+        state.requested = False
+
+    def _wait_until_locked(self, identifier: str, due: float, notice_seconds: int) -> None:
+        state = self._state
+        state.requested = False
+        state.countdown_id, state.action = identifier, "SHUTDOWN"
+        state.due, state.notice_seconds, state.ends_at = due, notice_seconds, None
+        if self._marker is not None:
+            self._marker.save("SHUTDOWN", identifier, due)
+        self._announce_schedule(identifier, due)
+        self._advance_locked(identifier)
+
+    def _arm_locked(self, delay: float, step: Callable[[_Cancelable], None]) -> None:
+        """Arma o próximo passo da contagem. `step` recebe o próprio temporizador, para saber se a
+        contagem ainda é a dele."""
+        state = self._state
+
+        def fire() -> None:
+            with state.lock:  # quem arma segura a trava: daqui em diante `timer` já existe
+                armed = timer
+            step(armed)
+
+        timer = _start_power_timer(delay, fire)
+        state.pending = timer
+
+    def _check_schedule(self, identifier: str, timer: _Cancelable) -> None:
+        state = self._state
+        with state.lock:
+            if state.pending is not timer:
+                return
+            owner = state.owner or self
+            ready = owner._advance_locked(identifier)
+            missed = state.pending is None
+        if ready:
+            owner._request_power("/s", identifier, timer)
+        elif missed:
+            _log.warning("a hora do desligamento agendado já passou: o PC não vai desligar")
+            owner._report(identifier, "SHUTDOWN", "lost", None)
+
+    def _advance_locked(self, identifier: str) -> bool:
+        """Confere a hora e arma o próximo passo do agendamento; `True` se é hora de desligar. Tarde
+        demais, a contagem sai (`pending` fica `None`)."""
+        state = self._state
+        now, due, notice = self._now(), state.due or 0.0, state.notice_seconds
+        step = partial(self._check_schedule, identifier)
+        if state.ends_at is not None:
+            if now < state.ends_at:
+                self._arm_locked(min(state.ends_at - now, SCHEDULE_CHECK_SECONDS), step)
+                return False
+            if now - state.ends_at <= notice:
+                return True
+            # O PC dormiu com o aviso aberto: quem o acordou ganha um aviso inteiro.
+            _close_notice(state, identifier)
+            state.ends_at = None
+        # Muito antes da hora também não vale: só um relógio atrasado de repente chega aqui.
+        if not -SCHEDULE_LATE_SECONDS <= due - now <= MAX_SCHEDULE_SECONDS + SCHEDULE_LATE_SECONDS:
+            state.pending = None
+            self._end_schedule_locked()
+            self._clear_marker()
+            return False
+        if due - now > notice:
+            self._arm_locked(min(due - notice - now, SCHEDULE_CHECK_SECONDS), step)
+            return False
+        state.ends_at = max(due, now + notice)
+        self._show_notice(identifier, "SHUTDOWN", math.ceil(state.ends_at - now))
+        self._arm_locked(min(state.ends_at - now, SCHEDULE_CHECK_SECONDS), step)
+        return False
+
+    def _request_power(self, flag: str, identifier: str, timer: _Cancelable) -> None:
+        """O fim da contagem: pede ao Windows, se ela ainda é a de `timer`."""
+        state = self._state
+        with state.lock:
+            if state.pending is not timer:
+                return
+            state.pending = None
+            state.requested = True
+            owner = state.owner or self
+            owner._end_schedule_locked()
+            # Antes de pedir: um desligamento que deu certo nunca parece perdido no logon.
+            owner._clear_marker()
+            _close_notice(state, identifier)
+        try:
+            code = owner._run([flag, "/t", "0"])
+        except OSError, subprocess.TimeoutExpired:
+            code = None
+            _log.exception("Falha ao pedir a ação de energia %s ao Windows.", flag)
+        if code != 0:
+            if code is not None:
+                _log.error("O Windows recusou a ação de energia %s (código %d).", flag, code)
+            with state.lock:
+                state.requested = False
+            owner._report(identifier, _POWER_ACTIONS[flag], "refused", code)
+
+    def _end_schedule_locked(self) -> None:
+        """O agendamento, se era um, deixou de esperar: a API fica sabendo."""
+        state = self._state
+        if state.due is None:
+            return
+        state.due = state.ends_at = None
+        if state.countdown_id is not None:
+            self._announce_schedule(state.countdown_id, None)
+
+    def _announce_schedule(self, countdown_id: str, due: float | None) -> None:
+        if self._on_schedule is None:
+            return
+        try:
+            self._on_schedule(countdown_id, due)
+        except Exception:
+            _log.warning("não consegui avisar o agendamento à API", exc_info=True)
 
     def _clear_marker(self) -> None:
         if self._marker is not None:
@@ -1001,7 +1143,9 @@ class WindowsPcPower:
         elif state.requested:
             # A contagem acabou e o pedido foi ao Windows: "cancelado" seria mentira.
             raise OSError("a contagem já terminou e o Windows já recebeu o pedido")
-        (state.owner or self)._clear_marker()
+        owner = state.owner or self
+        owner._end_schedule_locked()
+        owner._clear_marker()
         if state.countdown_id is not None:
             _close_notice(state, state.countdown_id)
 

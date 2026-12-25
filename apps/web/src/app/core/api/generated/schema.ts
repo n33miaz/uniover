@@ -20311,9 +20311,19 @@ export interface components {
       confirm: null | boolean;
       /** Format: uuid */
       countdownId?: null | string;
+      /** Format: int32 */
+      delaySeconds?: null | number | string;
       forcedCloseWarned?: null | boolean;
     };
+    PcPowerSchedule: {
+      /** Format: date-time */
+      at: string;
+      /** Format: uuid */
+      countdownId: string;
+    };
     PcPowerScheduled: {
+      /** Format: date-time */
+      at?: null | string;
       /** Format: uuid */
       countdownId: string;
     };
@@ -20366,6 +20376,7 @@ export interface components {
       online: boolean;
       pcs?: null | components['schemas']['PcSummary'][];
       power?: null | components['schemas']['PcPowerNotice'];
+      schedule?: null | components['schemas']['PcPowerSchedule'];
       system?: null | string;
       volume?: null | components['schemas']['PcVolumeState'];
     };

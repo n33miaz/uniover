@@ -9,7 +9,6 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import type { TvPowerSchedule } from '../data/tv-api';
 import { TvAccess } from '../data/tv-access';
 import { TvPowerSchedules } from '../data/tv-power-schedule';
 import { TvStore } from '../data/tv-store';
@@ -22,6 +21,7 @@ import {
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
+import { type PendingPowerOff, PowerSchedule } from '../../../shared/ui/power-schedule';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { leaveSheet } from './sheet-motion';
 import { TvIcon } from '../../../shared/ui/tv-icon';
@@ -40,8 +40,87 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
  */
 @Component({
   selector: 'app-power-sheet',
-  imports: [PressFx, TvIcon],
-  templateUrl: './power-sheet.html',
+  imports: [PowerSchedule, PressFx, TvIcon],
+  template: `
+    <dialog
+      #dialog
+      class="modal"
+      tabindex="-1"
+      [attr.aria-label]="dialogLabel()"
+      (cancel)="cancel($event)"
+    >
+      @if (error(); as text) {
+        <p class="error" role="alert">{{ text }}</p>
+      }
+
+      @if (canPower()) {
+        <div class="opt danger">
+          <button
+            type="button"
+            class="opt-head danger now"
+            appPressFx="power"
+            [disabled]="busy() || !store.canSend()"
+            (click)="confirm()"
+          >
+            <span class="opt-icon" aria-hidden="true"><app-tv-icon name="power" /></span>
+            <span class="opt-title" i18n="@@tv.power.confirm">Desligar</span>
+          </button>
+        </div>
+
+        @if (schedules.keeper() || schedules.active() || schedules.missing()) {
+          <app-power-schedule
+            [active]="active()"
+            [canChoose]="schedules.keeper() !== null"
+            [busy]="busy()"
+            [now]="now()"
+            [(chosen)]="chosen"
+            (chosenChange)="error.set(null)"
+            (requested)="saveSchedule($event)"
+            (cancelled)="cancelSchedule()"
+          >
+            @if (keeperNote(); as note) {
+              <p class="schedule-keeper">{{ note }}</p>
+            }
+            @if (schedules.last(); as last) {
+              @if (
+                last.status === 'completed' ||
+                (last.status === 'cancelled' && last.reason !== 'requested')
+              ) {
+                <p class="schedule-result" i18n="@@tv.power.schedule.last-result">
+                  Último agendamento: {{ lastResult(last.reason ?? last.result) }}
+                </p>
+              }
+            }
+          </app-power-schedule>
+        }
+      }
+
+      @if (showSleep()) {
+        <!--
+          Está sempre aqui numa TV Android: sem o TV Livre na TV, o computador o instala antes. Para o convidado com um agente
+          antigo fica desligado, e só então uma linha diz o que fazer.
+        -->
+        <div class="opt sleep-opt">
+          <button
+            type="button"
+            class="opt-head sleep"
+            appPressFx="moon"
+            [disabled]="busy() || !store.canSend() || sleepNeedsUpdate()"
+            [attr.aria-busy]="sleeping() ? 'true' : null"
+            (click)="blackOut()"
+          >
+            <span class="opt-icon" aria-hidden="true"><app-tv-icon name="moon" /></span>
+            <span class="opt-text">
+              <span class="opt-title sleep-title" i18n="@@tv.power.black-out">Modo dormir</span>
+              @if (sleepNeedsUpdate()) {
+                <span class="sleep-hint">{{ sleepUpdateHint }}</span>
+              }
+            </span>
+          </button>
+        </div>
+      }
+    </dialog>
+  `,
   styleUrl: './power-sheet.css',
 })
 export class PowerSheet {
@@ -58,8 +137,6 @@ export class PowerSheet {
   readonly closed = output<void>();
 
   protected readonly busy = signal(false);
-  /** A opção Agendar desligamento aberta (os tempos, o horário e o agendamento que vale). Começa fechada. */
-  protected readonly scheduleOpen = signal(false);
   /** O nome da janela para o leitor de tela: sem título visível, ele diz o que ela faz. */
   protected readonly dialogLabel = computed(() =>
     this.canPower()
@@ -85,18 +162,15 @@ export class PowerSheet {
   protected readonly sleeping = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly chosen = signal<Date | null>(null);
-  /** O tempo pronto escolhido (em minutos), ou "personalizar" (o horário do dia), ou nada. */
-  protected readonly selected = signal<number | 'custom' | null>(null);
-  /** Os tempos prontos do agendamento. */
-  protected readonly chips: readonly { readonly minutes: number; readonly label: string }[] = [
-    { minutes: 15, label: $localize`:@@tv.power.schedule.quarter-hour:15 min` },
-    { minutes: 30, label: $localize`:@@tv.power.schedule.half-hour:30 min` },
-    { minutes: 60, label: $localize`:@@tv.power.schedule.one-hour:1 h` },
-    { minutes: 120, label: $localize`:@@tv.power.schedule.two-hours:2 h` },
-  ];
+  /** O agendamento que vale, para a linha "Agendar desligamento". */
+  protected readonly active = computed<PendingPowerOff | null>(() => {
+    const active = this.schedules.active();
+    if (!active) return null;
+    const { dueAtUtc: at, timeZone, status } = active;
+    return { at, timeZone, cancellable: status === 'pending' };
+  });
   /** O relógio da folha: o "em 25 min" se renova com a leitura periódica do agendamento. */
-  private readonly now = signal(Date.now());
-  protected readonly dayTime = signal('22:00');
+  protected readonly now = signal(Date.now());
   protected readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   /** A saída já começou: nem um segundo toque nem um segundo pedido valem mais. */
   private leaving = false;
@@ -164,48 +238,6 @@ export class PowerSheet {
     }
   }
 
-  protected toggleSchedule(): void {
-    this.scheduleOpen.update((open) => !open);
-  }
-
-  protected chooseMinutes(minutes: number): void {
-    this.error.set(null);
-    this.selected.set(minutes);
-    this.chosen.set(new Date(Date.now() + minutes * 60_000));
-  }
-
-  /** "Escolher horário": mostra o campo do horário do dia e já propõe o horário que ele traz. */
-  protected chooseCustom(): void {
-    this.error.set(null);
-    this.selected.set('custom');
-    this.chooseDayTime();
-  }
-
-  /** "Desliga às 21:40" do agendamento que vale: só a hora no dia de hoje; com a data quando é outro dia. */
-  protected activeTime(active: TvPowerSchedule): string {
-    const due = new Date(active.dueAtUtc);
-    const sameDay = due.toDateString() === new Date().toDateString();
-    return new Intl.DateTimeFormat('pt-BR', {
-      ...(sameDay ? {} : { dateStyle: 'short' as const }),
-      timeStyle: 'short',
-      timeZone: active.timeZone,
-    }).format(due);
-  }
-
-  /** O tempo que falta para o desligamento agendado ("em 25 min", "em 1 h 5 min"); vazio se já passou. */
-  protected readonly remaining = computed<string | null>(() => {
-    const active = this.schedules.active();
-    if (!active) return null;
-    const minutes = Math.round((new Date(active.dueAtUtc).getTime() - this.now()) / 60_000);
-    if (minutes <= 0) return null;
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    if (hours === 0) return $localize`:@@tv.power.schedule.in-minutes:em ${minutes}:minutes: min`;
-    return rest === 0
-      ? $localize`:@@tv.power.schedule.in-hours:em ${hours}:hours: h`
-      : $localize`:@@tv.power.schedule.in-hours-minutes:em ${hours}:hours: h ${rest}:minutes: min`;
-  });
-
   /** Quem desliga a TV na hora: o do agendamento que vale ou, com outro horário escolhido, o do próximo. */
   protected readonly keeperNote = computed<string | null>(() => {
     const next = this.schedules.keeper();
@@ -223,25 +255,6 @@ export class PowerSheet {
         return null;
     }
   });
-
-  /** Só a hora (HH:MM) de um instante, no fuso do aparelho. */
-  protected clock(date: Date): string {
-    return new Intl.DateTimeFormat('pt-BR', { timeStyle: 'short' }).format(date);
-  }
-
-  protected chooseDayTime(): void {
-    const [hours, minutes] = this.dayTime().split(':').map(Number);
-    if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return;
-    const next = new Date();
-    next.setHours(hours, minutes, 0, 0);
-    if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
-    this.chosen.set(next);
-  }
-
-  protected updateDayTime(event: Event): void {
-    this.dayTime.set((event.target as HTMLInputElement).value);
-    this.chooseDayTime();
-  }
 
   protected localTime(date: Date | string, timeZone = this.zone): string {
     return new Intl.DateTimeFormat('pt-BR', {
@@ -278,18 +291,14 @@ export class PowerSheet {
     }
   }
 
-  protected async saveSchedule(): Promise<void> {
-    const chosen = this.chosen();
-    if (!chosen || this.busy() || this.leaving) return;
+  protected async saveSchedule(chosen: Date): Promise<void> {
+    if (this.busy() || this.leaving) return;
     this.busy.set(true);
     this.error.set(null);
     try {
       const failure = await this.schedules.save(chosen.toISOString(), this.zone);
       if (failure) this.error.set(failure.message);
-      else {
-        this.chosen.set(null);
-        this.selected.set(null);
-      }
+      else this.chosen.set(null);
     } finally {
       this.busy.set(false);
     }

@@ -5,6 +5,7 @@ import { PcHttp, type PcRequestOptions } from '../../../core/direct/pc-http';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { PcDirect, DirectNotSent, type DirectCommandType } from './pc-direct';
 import { OPERATION_HEADER, newOperationId } from './pc-operation';
+import { type PcPowerSchedule, parsePcPowerSchedule } from './pc-power-schedule';
 import {
   PC_TEXT_MAX_ERASE,
   clampClickGap,
@@ -217,22 +218,39 @@ export class PcApi {
     confirm = false,
     countdownId?: string,
   ): Promise<string | null> {
+    const reply = await this.requestPower(action, {
+      ...(confirm ? { confirm: true } : {}),
+      ...(countdownId !== undefined ? { countdownId } : {}),
+    });
+    const id: unknown = reply?.countdownId;
+    return typeof id === 'string' && id.length > 0 ? id : null;
+  }
+
+  /**
+   * Agenda o desligamento (já confirmado na folha) para daqui a `delaySeconds`, só para um PC que declarou `pc.power.schedule.v1`.
+   * Devolve o que o PC aceitou, com a hora marcada; `null` se a resposta não a trouxe.
+   */
+  async schedulePowerOff(delaySeconds: number): Promise<PcPowerSchedule | null> {
+    return parsePcPowerSchedule(
+      await this.requestPower('SHUTDOWN', { confirm: true, delaySeconds }),
+    );
+  }
+
+  private async requestPower(
+    action: PcPowerAction,
+    fields: Partial<PowerRequest>,
+  ): Promise<PowerScheduled | null> {
     const unwarned =
       (action === 'SHUTDOWN' || action === 'RESTART') &&
       this.availability.capabilities().includes(PC_POWER_CANCEL_CAPABILITY);
     const body: Partial<PowerRequest> = {
       action,
       ...(unwarned ? { forcedCloseWarned: false } : {}),
-      ...(confirm ? { confirm: true } : {}),
-      ...(countdownId !== undefined ? { countdownId } : {}),
+      ...fields,
     };
     // Always names the PC the screen shows: the default of the API may have moved since the last reading.
     const pc = this.availability.inUse() ?? undefined;
-    const reply = (await this.cloud(
-      this.commandPost('power', body, { pc }),
-    )) as PowerScheduled | null;
-    const id: unknown = reply?.countdownId;
-    return typeof id === 'string' && id.length > 0 ? id : null;
+    return (await this.cloud(this.commandPost('power', body, { pc }))) as PowerScheduled | null;
   }
 
   /**

@@ -5954,6 +5954,15 @@
               "string"
             ]
           },
+          "delaySeconds": {
+            "format": "int32",
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ]
+          },
           "forcedCloseWarned": {
             "type": [
               "null",
@@ -5967,8 +5976,32 @@
         ],
         "type": "object"
       },
+      "PcPowerSchedule": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "countdownId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "countdownId",
+          "at"
+        ],
+        "type": "object"
+      },
       "PcPowerScheduled": {
         "properties": {
+          "at": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "countdownId": {
             "format": "uuid",
             "type": "string"
@@ -6203,6 +6236,16 @@
               },
               {
                 "$ref": "#/components/schemas/PcPowerNotice"
+              }
+            ]
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PcPowerSchedule"
               }
             ]
           },

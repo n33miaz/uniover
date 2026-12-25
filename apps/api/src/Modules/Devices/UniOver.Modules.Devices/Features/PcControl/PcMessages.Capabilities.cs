@@ -67,6 +67,12 @@ internal static partial class PcMessages
     public const string PowerOutcomeAckCapability = "pc.power.outcome.ack.v1";
 
     /// <summary>
+    /// Capacidade do <c>hello</c> de quem agenda o desligamento (<c>delaySeconds</c> no <c>SHUTDOWN</c> da <c>pc.power.v1</c>) e avisa o que
+    /// está esperando. Sem ela nada é enviado (o corpo de um agente anterior é fechado) e o app nem mostra a escolha.
+    /// </summary>
+    public const string PowerScheduleCapability = "pc.power.schedule.v1";
+
+    /// <summary>
     /// Capacidade do <c>hello</c> de quem lê e troca o que o PC faz ao fechar a tampa (<c>pc.power.lid.v1</c>, respondida por
     /// <c>pc.power.lid.state.v1</c>). O agente só a declara num PC com tampa: sem ela nada é enviado e o app nem mostra a escolha.
     /// </summary>

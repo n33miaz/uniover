@@ -637,6 +637,20 @@ public sealed class PcControlEdgeTests
         }
     }
 
+    [Theory]
+    [InlineData("SHUTDOWN", 59, false)]
+    [InlineData("SHUTDOWN", 60, true)]
+    [InlineData("SHUTDOWN", 86400, true)]
+    [InlineData("SHUTDOWN", 86401, false)]
+    [InlineData("RESTART", 3600, false)]
+    [InlineData("CANCEL_SHUTDOWN", 3600, false)]
+    public void Power_OnlyAShutdownIsScheduled_FromAMinuteToADay(string action, int delay, bool valid)
+    {
+        var errors = PcValidator.Power(new PcPowerRequest(action, true, DelaySeconds: delay));
+        errors.ContainsKey("delaySeconds").Should().Be(!valid);
+        errors.Count.Should().Be(valid ? 0 : 1);
+    }
+
     [Fact]
     public void ACountdownOnlyTravelsWithTheCancellationAndMustNotBeEmpty()
     {

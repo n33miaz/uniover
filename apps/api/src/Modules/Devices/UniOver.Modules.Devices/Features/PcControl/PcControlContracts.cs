@@ -6,6 +6,7 @@ namespace UniOver.Modules.Devices.Features.PcControl;
 /// <c>Capabilities</c>: as capacidades <c>pc.*</c> opcionais que o agente declarou (<c>pc.key.v2</c>, <c>pc.text.v2</c>, <c>pc.click.v2</c>...), para a tela
 /// esconder o que o PC não entende. Vazio com agente antigo, sem PC ou sem conexão ainda.
 /// <c>AgentId</c>: o PC em uso, o mesmo que os comandos alcançam; o app o compara com o da oferta do canal direto.
+/// <c>Schedule</c>: o desligamento agendado que espera no PC, o mesmo para todos os celulares da pessoa.
 /// </summary>
 internal sealed record PcStatusResponse(
     bool Available,
@@ -19,7 +20,8 @@ internal sealed record PcStatusResponse(
     string? Name = null,
     IReadOnlyList<PcSummary>? Pcs = null,
     IReadOnlyList<PcNearbySummary>? Nearby = null,
-    Guid? AgentId = null);
+    Guid? AgentId = null,
+    PcPowerSchedule? Schedule = null);
 
 /// <summary>Um PC da pessoa, para o seletor do cabeçalho: o nome que ela deu (ou o do computador) e qual deles atende este pedido. <c>AgentId</c> é o que o app manda em <c>pcId</c> para escolhê-lo.</summary>
 internal sealed record PcSummary(Guid AgentId, string Name, bool Online, bool Current);
@@ -125,8 +127,18 @@ internal sealed record PcVolumeRequest(
 /// é cancelada; sem ele, a que estiver em andamento.
 /// <c>ForcedCloseWarned</c> (só lido em <c>SHUTDOWN</c> e <c>RESTART</c>): se a folha avisou que os programas podem fechar à força. Com
 /// <c>false</c>, um agente que pode forçar não recebe o pedido; sem o campo (um cliente anterior), o pedido segue como antes.
+/// <c>DelaySeconds</c> (só com <c>SHUTDOWN</c>, de 60 a 86400, número JSON): agenda o desligamento para daqui a tantos segundos; troca o
+/// agendamento que estiver esperando.
 /// </summary>
-internal sealed record PcPowerRequest(string? Action, bool? Confirm, Guid? CountdownId = null, bool? ForcedCloseWarned = null);
+internal sealed record PcPowerRequest(
+    string? Action,
+    bool? Confirm,
+    Guid? CountdownId = null,
+    bool? ForcedCloseWarned = null,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int? DelaySeconds = null);
 
-/// <summary>Desligar ou reiniciar aceito pelo agente: <c>CountdownId</c> identifica a contagem (para cancelá-la e reconhecer o desfecho dela).</summary>
-internal sealed record PcPowerScheduled(Guid CountdownId);
+/// <summary>
+/// Desligar ou reiniciar aceito pelo agente: <c>CountdownId</c> identifica a contagem (para cancelá-la e reconhecer o desfecho dela) e
+/// <c>At</c>, só num desligamento agendado, a hora marcada.
+/// </summary>
+internal sealed record PcPowerScheduled(Guid CountdownId, DateTimeOffset? At = null);

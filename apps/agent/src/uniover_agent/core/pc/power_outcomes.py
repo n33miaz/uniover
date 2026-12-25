@@ -15,6 +15,11 @@ já gravou, e o confirma de novo. Só depois da confirmação ele sai daqui e qu
 (a marca da contagem perdida) é avisado (`on_settled`). Uma API anterior, que não confirma, recebe
 cada desfecho uma vez, como antes: ele sai assim que a escrita termina.
 
+O desligamento agendado que espera no PC vai pela mesma mensagem (`scheduled`, com a hora marcada em
+`at`; `unscheduled` quando ele deixa de esperar), a cada conexão e a cada mudança: a API o guarda só
+na memória, e sem isto o esqueceria ao reiniciar. Não é desfecho: vale só o de agora, não há
+confirmação nem reenvio, e só vai a uma API que lista `pc.power.schedule.v1`.
+
 O desfecho nasce fora do laço do agente (o temporizador da contagem roda numa thread): `report` só
 guarda e pede o envio ao laço por `post`. O envio espera a API listar `pc.power.outcome.v1` (uma
 anterior recusaria o tipo) e a conexão. O guardado mora em `PendingOutcomes`, que quem monta o
@@ -28,6 +33,7 @@ import logging
 import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Final
 
 from uniover_agent.core.envelopes import EnvelopeFactory
@@ -43,6 +49,8 @@ PC_POWER_OUTCOME_ACK_FEATURE: Final = "pc.power.outcome.ack.v1"
 # A confirmação que a API manda (sem resposta).
 PC_POWER_OUTCOME_ACK_TYPE: Final = "pc.power.outcome.ack.v1"
 OUTCOME_LOST: Final = "lost"
+SCHEDULED: Final = "scheduled"
+UNSCHEDULED: Final = "unscheduled"
 KEEP_SECONDS: Final = 10 * 60.0
 # Com a confirmação, o desfecho espera por ela até um dia (o agente pode ficar sem a API horas).
 ACKED_KEEP_SECONDS: Final = 24 * 60 * 60.0
@@ -63,13 +71,24 @@ class _Outcome:
     sent_at: float | None = None
 
 
+@dataclass(slots=True)
+class _Schedule:
+    """O agendamento de agora, ou o último que deixou de esperar."""
+
+    countdown_id: str
+    state: str
+    at: str
+    sent: bool = False
+
+
 class PendingOutcomes:
-    """O que ainda não foi entregue (ou confirmado): a lista e a trava dela. Quem monta o agente
-    mantém um por processo."""
+    """O que ainda não foi entregue (ou confirmado), o agendamento de agora e a trava deles. Quem
+    monta o agente mantém um por processo."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.items: list[_Outcome] = []
+        self.schedule: _Schedule | None = None
 
 
 class PowerOutcomes:
@@ -93,6 +112,7 @@ class PowerOutcomes:
         self._on_settled = on_settled
         self._enabled: Callable[[], bool] = lambda: False
         self._acks: Callable[[], bool] = lambda: False
+        self._schedules: Callable[[], bool] = lambda: False
         self._tasks: set[asyncio.Future[None]] = set()
         # Um envio por vez: o passo do `hello` e o pedido de `soon` nunca mandam o mesmo item duas
         # vezes (criada no laço, na primeira vez).
@@ -108,12 +128,25 @@ class PowerOutcomes:
         """Liga a espera da confirmação ao que a API listou em `features`."""
         self._acks = acks
 
+    def bind_schedule(self, schedules: Callable[[], bool]) -> None:
+        """Liga o aviso do agendamento ao que a API listou em `features`."""
+        self._schedules = schedules
+
+    def schedule(self, countdown_id: str, due: float | None) -> None:
+        """O desligamento `countdown_id` espera a hora `due` (segundos desde a época), ou deixou de
+        esperar (`None`). Só o último vale. Chamado de qualquer thread."""
+        moment = self._clock.now() if due is None else datetime.fromtimestamp(due, UTC)
+        state = UNSCHEDULED if due is None else SCHEDULED
+        with self._pending.lock:
+            self._pending.schedule = _Schedule(countdown_id, state, _timestamp(moment))
+        self._post_soon()
+
     def report(self, countdown_id: str, action: str, outcome: str, code: int | None = None) -> None:
         """Guarda o desfecho da contagem `countdown_id` (com a hora em que aconteceu) e pede o envio
         ao laço do agente. O mesmo desfecho da mesma contagem, já guardado, não entra de novo.
         Chamado de qualquer thread."""
         now = self._clock.monotonic()
-        at = self._clock.now().isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        at = _timestamp(self._clock.now())
         item = _Outcome(countdown_id, action, outcome, code, at, now)
         pending = self._pending
         with pending.lock:
@@ -121,6 +154,9 @@ class PowerOutcomes:
             if not any(_same(kept, countdown_id, outcome) for kept in fresh):
                 fresh = [*fresh, item][-CAPACITY:]
             pending.items = fresh
+        self._post_soon()
+
+    def _post_soon(self) -> None:
         if self._post is not None:
             try:
                 self._post(self.soon)
@@ -155,6 +191,8 @@ class PowerOutcomes:
         with self._pending.lock:
             for item in self._pending.items:
                 item.sent_at = None
+            if self._pending.schedule is not None:
+                self._pending.schedule.sent = False
         await self.flush()
 
     async def flush(self) -> None:
@@ -166,6 +204,24 @@ class PowerOutcomes:
             self._sending = asyncio.Lock()
         async with self._sending:
             await self._send_queued()
+            await self._send_schedule()
+
+    async def _send_schedule(self) -> None:
+        """Depois dos desfechos: o cancelamento no PC explica por que o agendamento acabou."""
+        while self._schedules():
+            with self._pending.lock:
+                current = self._pending.schedule
+            if current is None or current.sent:
+                return
+            envelope = self._envelopes.pc_power_outcome(
+                current.countdown_id, "SHUTDOWN", current.state, None, current.at
+            )
+            try:
+                await self._sender.send(envelope)
+            except TransportError as exc:
+                _log.debug("agendamento não avisado (%s); fica para a próxima", exc)
+                return
+            current.sent = True
 
     async def _send_queued(self) -> None:
         acks = self._acks()
@@ -215,6 +271,10 @@ class PowerOutcomes:
             self._on_settled(item.countdown_id, item.outcome)
         except Exception:
             _log.warning("não consegui esquecer o desfecho já entregue da contagem", exc_info=True)
+
+
+def _timestamp(moment: datetime) -> str:
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _same(item: _Outcome, countdown_id: str, outcome: str) -> bool:

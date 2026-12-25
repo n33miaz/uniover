@@ -22,15 +22,21 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
     /// contagem o Windows recusou o pedido (política, permissão; `code` é o código de saída do
     /// `shutdown.exe`, quando houve); `lost`: o agente reiniciou no meio da contagem, que vivia
     /// só na memória dele, e o PC não vai desligar nem reiniciar; `cancelled`: quem está no PC
-    /// cancelou no aviso da tela. `at` é quando aconteceu, no relógio do agente. A API grava na
-    /// auditoria a falha (`pc_shutdown_failed`/`pc_restart_failed`) ou o cancelamento
-    /// (`pc_shutdown_cancelled`), uma vez por contagem, com quem pediu se ela ainda lembra
-    /// daquela contagem, e devolve o desfecho em `GET /api/v1/pc/status` (`power`) só enquanto
-    /// ele for da contagem mais recente, para o app parar de oferecer o cancelamento. Só vai a
-    /// uma API que listou `pc.power.outcome.v1` em `features` (uma anterior recusaria o tipo).
-    /// Ao agente que declarou `pc.power.outcome.ack.v1`, a API responde com
-    /// `pc.power.outcome.ack.v1` depois de gravar (ou se já tinha gravado); até essa confirmação
-    /// o agente guarda o desfecho e o reenvia. Sem a capacidade, sem resposta.
+    /// cancelou no aviso da tela. Num desligamento agendado, `lost` também é a hora que passou
+    /// com o PC dormindo ou desligado. `at` é quando aconteceu, no relógio do agente. Dois
+    /// valores não são desfecho, e sim o agendamento de agora (`pc.power.v1` com
+    /// `delaySeconds`), mandado a cada conexão e a cada mudança: `scheduled` (o PC vai desligar
+    /// em `at`, a hora marcada) e `unscheduled` (aquele agendamento não espera mais). A API só
+    /// os guarda na memória, sem auditoria nem confirmação, e eles só vão a uma API que listou
+    /// `pc.power.schedule.v1`. A API grava na auditoria a falha
+    /// (`pc_shutdown_failed`/`pc_restart_failed`) ou o cancelamento (`pc_shutdown_cancelled`),
+    /// uma vez por contagem, com quem pediu se ela ainda lembra daquela contagem, e devolve o
+    /// desfecho em `GET /api/v1/pc/status` (`power`) só enquanto ele for da contagem mais
+    /// recente, para o app parar de oferecer o cancelamento. Só vai a uma API que listou
+    /// `pc.power.outcome.v1` em `features` (uma anterior recusaria o tipo). Ao agente que
+    /// declarou `pc.power.outcome.ack.v1`, a API responde com `pc.power.outcome.ack.v1` depois
+    /// de gravar (ou se já tinha gravado); até essa confirmação o agente guarda o desfecho e o
+    /// reenvia. Sem a capacidade, sem resposta.
     /// </summary>
     public partial class PcPowerOutcomeV1Message
     {
@@ -80,7 +86,7 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
 
     public enum PcPowerOutcomeV1BodyAction { Restart, Shutdown };
 
-    public enum PcPowerOutcomeV1BodyOutcome { Cancelled, Lost, Refused };
+    public enum PcPowerOutcomeV1BodyOutcome { Cancelled, Lost, Refused, Scheduled, Unscheduled };
 
     public partial class PcPowerOutcomeV1Message
     {
@@ -154,6 +160,10 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                     return PcPowerOutcomeV1BodyOutcome.Lost;
                 case "refused":
                     return PcPowerOutcomeV1BodyOutcome.Refused;
+                case "scheduled":
+                    return PcPowerOutcomeV1BodyOutcome.Scheduled;
+                case "unscheduled":
+                    return PcPowerOutcomeV1BodyOutcome.Unscheduled;
             }
             throw new Exception("Cannot unmarshal type PcPowerOutcomeV1BodyOutcome");
         }
@@ -170,6 +180,12 @@ namespace UniOver.BuildingBlocks.AgentProtocol.Generated
                     return;
                 case PcPowerOutcomeV1BodyOutcome.Refused:
                     JsonSerializer.Serialize(writer, "refused", options);
+                    return;
+                case PcPowerOutcomeV1BodyOutcome.Scheduled:
+                    JsonSerializer.Serialize(writer, "scheduled", options);
+                    return;
+                case PcPowerOutcomeV1BodyOutcome.Unscheduled:
+                    JsonSerializer.Serialize(writer, "unscheduled", options);
                     return;
             }
             throw new Exception("Cannot marshal type PcPowerOutcomeV1BodyOutcome");

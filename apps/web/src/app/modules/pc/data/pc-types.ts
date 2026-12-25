@@ -214,6 +214,13 @@ export const PC_POWER_CANCEL_CAPABILITY = 'pc.power.cancel.v1';
 /** A capacidade que só um PC com tampa declara: o agente lê e troca o que o Windows faz quando ela fecha. */
 export const PC_LID_CAPABILITY = 'pc.power.lid.v1';
 
+/** A capacidade do PC que agenda o desligamento. Sem ela a tela nem mostra a escolha. */
+export const PC_POWER_SCHEDULE_CAPABILITY = 'pc.power.schedule.v1';
+
+/** Os limites do agendamento, em segundos (os da API): um minuto e um dia. */
+export const MIN_POWER_DELAY_SECONDS = 60;
+export const MAX_POWER_DELAY_SECONDS = 86_400;
+
 /** O que o PC faz ao fechar a tampa: seguir ligado, suspender ou hibernar. */
 export type PcLidAction = 'nothing' | 'sleep' | 'hibernate';
 

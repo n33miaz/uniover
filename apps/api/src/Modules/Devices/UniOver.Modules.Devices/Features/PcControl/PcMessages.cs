@@ -30,6 +30,14 @@ internal static partial class PcMessages
         return message with { Body = JsonSerializer.SerializeToElement(body) };
     }
 
+    /// <summary>O desligamento agendado para daqui a <paramref name="delaySeconds"/>. Só para um agente que declarou <see cref="PowerScheduleCapability"/>.</summary>
+    public static OutboundMessage ScheduledShutdown(int delaySeconds) =>
+        Live(AgentMessageTypes.PcPowerV1, JsonSerializer.SerializeToElement(new JsonObject
+        {
+            ["action"] = "SHUTDOWN",
+            ["delaySeconds"] = delaySeconds,
+        }));
+
     /// <summary>Os programas que o agente sabe reconhecer na frente (o <c>target</c> do contrato).</summary>
     public static FrozenSet<string> Targets { get; } = new[] { "browser", "spotify", "vlc" }.ToFrozenSet(StringComparer.Ordinal);
 

@@ -28,7 +28,8 @@ internal sealed partial class PcControlHandler
         string? focus = null,
         Func<string, Guid, IResult>? onSuccess = null,
         Func<IReadOnlyList<string>, OutboundMessage, OutboundMessage>? adapt = null,
-        Func<string, IReadOnlyList<string>, IResult?>? refuse = null)
+        Func<string, IReadOnlyList<string>, IResult?>? refuse = null,
+        TimeSpan? delay = null)
     {
         var target = await ReadyTargetAsync(userId, cancellationToken);
         if (target.Failure is not null)
@@ -104,7 +105,7 @@ internal sealed partial class PcControlHandler
             await db.SaveChangesAsync(CancellationToken.None);
         }
 
-        RememberCountdown(auditEvent, target, userId, client, reply.Value.CorrelationId);
+        RememberCountdown(auditEvent, target, userId, client, reply.Value.CorrelationId, delay is { } after ? time.GetUtcNow() + after : null);
 
         // Os comandos que devolvem dados (o que toca, o texto da área de transferência) montam a resposta com o que o agente mandou antes do
         // resultado, achado pelo agente e pelo identificador deste pedido.
@@ -116,7 +117,8 @@ internal sealed partial class PcControlHandler
     /// pedido, o agente avisa depois, com o identificador dela (o id do comando que a agendou), e a falha vai à auditoria com essa pessoa.
     /// O cancelamento aceito a esquece (ver <see cref="PowerAsync"/>).
     /// </summary>
-    private void RememberCountdown(string? auditEvent, ReadyTarget target, Guid userId, ClientInfo client, Guid commandId)
+    private void RememberCountdown(
+        string? auditEvent, ReadyTarget target, Guid userId, ClientInfo client, Guid commandId, DateTimeOffset? due)
     {
         if (auditEvent == PairingEvents.PcShutdown || auditEvent == PairingEvents.PcRestart)
         {
@@ -125,7 +127,11 @@ internal sealed partial class PcControlHandler
             countdowns.Scheduled(
                 target.Slug,
                 commandId,
-                new PcPowerCountdown(target.AgentId, userId, client, auditEvent == PairingEvents.PcShutdown ? "SHUTDOWN" : "RESTART"));
+                new PcPowerCountdown(target.AgentId, userId, client, auditEvent == PairingEvents.PcShutdown ? "SHUTDOWN" : "RESTART", Due: due));
+            if (due is { } at)
+            {
+                LogSchedule(commandId, at);
+            }
         }
     }
 
@@ -162,6 +168,10 @@ internal sealed partial class PcControlHandler
     /// </summary>
     [LoggerMessage(Level = LogLevel.Information, Message = "Operação {OperationId}: {Type} via {Path}; {ElapsedMs} ms; resultado {Outcome}.")]
     private partial void LogOperation(string operationId, string type, string path, long elapsedMs, string outcome);
+
+    /// <summary>A hora do desligamento agendado, junto da linha da trilha (que não tem coluna para ela).</summary>
+    [LoggerMessage(Level = LogLevel.Information, Message = "Desligamento {CountdownId} agendado para {At:O}.")]
+    private partial void LogSchedule(Guid countdownId, DateTimeOffset at);
 
     /// <summary>Grava a tentativa que o agente recusou ou deixou sem resposta; só as ações auditadas têm linha.</summary>
     private async Task AuditFailedAttemptAsync(string? auditEvent, ClientInfo client, Guid agentId, Guid userId)

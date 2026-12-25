@@ -87,6 +87,10 @@ class FakePower:
         self.calls.append(("sleep",))
         self.slept.set()
 
+    def schedule_shutdown(
+        self, wait_seconds: int, notice_seconds: int, countdown_id: str = ""
+    ) -> None: ...
+
     def shutdown(self, delay_seconds: int, countdown_id: str = "") -> None:
         self.calls.append(("shutdown", delay_seconds))
         self.countdowns.append(countdown_id)

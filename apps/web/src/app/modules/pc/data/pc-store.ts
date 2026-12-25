@@ -9,6 +9,7 @@ import { GrowingRetry } from '../../../core/status/quiet-drop';
 import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
+import type { PcPowerSchedule } from './pc-power-schedule';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
 import { INPUT_TIMEOUT_MS, PcStoreInput, ignore, raceTimeout } from './pc-store-input';
 import { PcStoreNotices } from './pc-store-notices';
@@ -613,6 +614,17 @@ export class PcStore {
       countdownId = await this.api.power(action, true);
     });
     return { failure, countdownId };
+  }
+
+  /** Agenda o desligamento (já confirmado na folha) e devolve o que o PC aceitou: a contagem e a hora marcada. */
+  async schedulePowerOff(
+    delaySeconds: number,
+  ): Promise<{ readonly failure: PcFailure | null; readonly schedule: PcPowerSchedule | null }> {
+    let schedule: PcPowerSchedule | null = null;
+    const failure = await this.notices.powerCommand(async () => {
+      schedule = await this.api.schedulePowerOff(delaySeconds);
+    });
+    return { failure, schedule };
   }
 
   /** O que o PC faz ao fechar a tampa: lê ou, com `change`, troca. Devolve o que o Windows diz valer agora. */

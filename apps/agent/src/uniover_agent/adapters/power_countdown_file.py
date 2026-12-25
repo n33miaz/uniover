@@ -10,6 +10,10 @@ A marca leva o número do processo: o agente recomeça `run` no mesmo processo (
 endereço), e o temporizador da montagem anterior segue vivo nele e ainda vai pedir ao Windows. Uma
 marca do próprio processo não é contagem perdida: fica, e quem a apaga é esse temporizador.
 
+O desligamento agendado leva também a hora marcada (`due`): o agente que sobe com ela ainda por vir
+o retoma (`take_schedule`), em vez de dá-lo por perdido. Sem hora válida (a marca de uma versão
+anterior), ou com ela já passada, a contagem é perdida como as outras.
+
 A contagem perdida achada na partida passa para a sua própria lista (`power-countdown-lost.json`)
 antes de a marca sair: uma contagem nova regrava a marca, e o aviso da perdida não pode sumir com
 isso. Ela sai da lista só quando a API confirma que gravou o aviso (`confirm_lost`); até lá, cada
@@ -32,6 +36,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
+
+from uniover_agent.ports.pc import MAX_SCHEDULE_SECONDS
 
 _log = logging.getLogger(__name__)
 
@@ -65,11 +71,12 @@ class PowerCountdownFile:
         self._now = now
         self._max_ahead = max_ahead
 
-    def save(self, action: str, countdown_id: str) -> None:
+    def save(self, action: str, countdown_id: str, due: float | None = None) -> None:
+        mark: dict[str, object] = {"action": action, "id": countdown_id, "pid": self._pid()}
+        if due is not None:
+            mark["due"] = due
         with _LOST_LOCK:
-            saved = self._write(
-                self._path, {"action": action, "id": countdown_id, "pid": self._pid()}
-            )
+            saved = self._write(self._path, mark)
         if not saved:
             _log.warning(
                 "não consegui marcar a contagem de energia; um reinício no meio dela não será "
@@ -81,6 +88,25 @@ class PowerCountdownFile:
             self._path.unlink(missing_ok=True)
         except OSError:
             _log.warning("não consegui apagar a marca da contagem de energia", exc_info=True)
+
+    def take_schedule(self) -> tuple[str, float] | None:
+        """O id e a hora do desligamento agendado por outro processo, se ela ainda está por vir."""
+        with _LOST_LOCK:
+            running = self._read_running()
+            if running is None or running[0] != "SHUTDOWN":
+                return None
+            try:
+                data = self._load(self._path)
+            except OSError, ValueError:
+                return None
+        due = data.get("due") if isinstance(data, dict) else None
+        if isinstance(due, bool) or not isinstance(due, int | float):
+            return None
+        now = self._now()
+        # Comparar sem converter: um inteiro gigante não cabe num float. NaN fica fora.
+        if not now < due <= now + MAX_SCHEDULE_SECONDS:
+            return None
+        return running[1], float(due)
 
     def take_lost(self) -> list[tuple[str, str]]:
         """A ação e o id de cada contagem perdida cujo aviso a API ainda não confirmou: as de
