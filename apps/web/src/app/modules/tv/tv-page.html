@@ -125,9 +125,17 @@
   } @else if (noPcEver()) {
     <section class="empty ui-rise" aria-labelledby="tv-no-pc-title">
       <app-tv-icon name="tv" />
-      <h2 id="tv-no-pc-title" i18n="@@tv.no-pc.title">Nenhum PC Conectado</h2>
-      <p i18n="@@tv.no-pc.text">Conecte o PC para usar o controle da TV.</p>
-      <a class="ui-btn primary" routerLink="/conectar" i18n="@@tv.no-pc.action">Conectar o PC</a>
+      <h2 id="tv-no-pc-title" i18n="@@tv.no-pc.title">Nenhuma TV Conectada</h2>
+      <button
+        #firstTv
+        type="button"
+        class="ui-btn primary"
+        [attr.aria-haspopup]="'dialog'"
+        (click)="openFirstAdd(firstTv)"
+        i18n="@@tv.add.title"
+      >
+        Conectar nova TV
+      </button>
     </section>
   } @else if (unconfigured()) {
     <!--
@@ -167,8 +175,12 @@
       } @else {
         <h2 id="tv-app-title" i18n="@@tv.app-only.title">Só pelo app Android</h2>
         <p i18n="@@tv.app-only.text">
-          Esta TV funciona só pelo app Android, num celular na mesma rede que ela.
+          Esta TV funciona só pelo app Android, com o celular na mesma rede da casa. 2,4 GHz e 5 GHz
+          do mesmo roteador são a mesma rede.
         </p>
+        @if (store.status() === 'app-only') {
+          <app-tv-get-app />
+        }
       }
     </section>
   } @else {

@@ -41,16 +41,16 @@ describe('TvOwnPcs', () => {
     expect(pcs).not.toHaveBeenCalled();
   });
 
-  it('leads to the flow until the list is known to be empty, then to connecting a PC', async () => {
-    signIn('guest');
-    expect(own.entry()).toBe('flow');
-    pcs.mockResolvedValue([]);
-    await own.load();
-    expect(own.entry()).toBe('connect');
-    pcs.mockResolvedValue([EMPTY]);
-    await own.load();
-    expect(own.entry()).toBe('flow');
-  });
+  it.each([[[]], [[EMPTY]], [[PC]]])(
+    'leads to the flow whatever PCs there are: %j',
+    async (list) => {
+      signIn('guest');
+      expect(own.entry()).toBe('flow');
+      pcs.mockResolvedValue(list);
+      await own.load();
+      expect(own.entry()).toBe('flow');
+    },
+  );
 
   it('knows which TV an own PC drives, and no other', async () => {
     signIn('guest');
@@ -90,7 +90,6 @@ describe('TvOwnPcs', () => {
     await own.load();
     answer([]);
     await older;
-    expect(own.entry()).toBe('flow');
     expect(own.drives('tv-ana')).toBe(true);
   });
 });

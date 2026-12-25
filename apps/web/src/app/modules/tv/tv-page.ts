@@ -41,7 +41,7 @@ import { CustomizeSheet } from './ui/customize-sheet';
 import { SuggestionSheet } from './ui/suggestion-sheet';
 import { TvHelp } from './ui/tv-help';
 import { TvMenu, TvMenuChoice } from './ui/tv-menu';
-import { TvAddFlow } from './ui/tv-add-flow';
+import { TvAddFlow, TvGetApp } from './ui/tv-add-flow';
 import { TvSwitcher } from './ui/tv-switcher';
 import { PowerSheet, showsSleep } from './ui/power-sheet';
 import { PairSheet } from './ui/pair-sheet';
@@ -117,6 +117,7 @@ const HANDOVER_CONTROLS =
     TvHelp,
     TvSwitcher,
     TvAddFlow,
+    TvGetApp,
     SuggestionSheet,
     KeyboardPanel,
     MoreKeysPanel,
@@ -157,7 +158,7 @@ export class TvPage {
   /** A folha que troca de TV, e o título que a abriu (o foco volta a ele). */
   protected readonly switchOpen = signal(false);
   protected readonly switchOpener = signal<HTMLElement | null>(null);
-  /** O passo a passo "Conectar nova TV", aberto pela folha de trocar de TV ou pelo menu. */
+  /** O passo a passo "Conectar nova TV", aberto pela folha de trocar de TV, pelo menu ou pela tela sem TV nenhuma. */
   protected readonly addOpen = signal(false);
   /** Quem abriu o passo a passo (o título, pela folha de trocar de TV, ou os três pontos, pelo menu): o foco volta a ele. */
   protected readonly addOpener = signal<HTMLElement | null>(null);
@@ -511,6 +512,12 @@ export class TvPage {
   protected openAdd(sheet: TvPanel): void {
     this.addWanted = true;
     sheet.close();
+  }
+
+  /** The empty state opens the step by step at once: there is no sheet to leave first. */
+  protected openFirstAdd(opener: HTMLElement): void {
+    this.addOpener.set(opener);
+    this.addOpen.set(true);
   }
 
   protected switchClosed(): void {

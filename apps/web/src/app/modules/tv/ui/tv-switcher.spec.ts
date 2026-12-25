@@ -486,7 +486,7 @@ describe('TvSwitcher', () => {
       root = fixture.nativeElement;
     };
 
-    it('opens the add flow for another account, and leads to connecting a PC when it has none', async () => {
+    it('opens the add flow for another account, with or without a PC of its own', async () => {
       mountAs('guest', ['module:tv']);
       let added = 0;
       fixture.componentInstance.add.subscribe(() => added++);
@@ -496,10 +496,9 @@ describe('TvSwitcher', () => {
       vi.spyOn(TestBed.inject(TvAddApi), 'pcs').mockResolvedValue([]);
       await TestBed.inject(TvOwnPcs).load();
       fixture.detectChanges();
-      expect(root.querySelector('button.add')).toBeNull();
-      const link = root.querySelector<HTMLAnchorElement>('a.add')!;
-      expect(link.getAttribute('href')).toBe('/conectar');
-      expect(link.textContent?.trim()).toBe('Conectar nova TV');
+      root.querySelector<HTMLButtonElement>('button.add')!.click();
+      expect(added).toBe(2);
+      expect(root.querySelector('a[href="/conectar"]')).toBeNull();
     });
 
     it('opens the add flow for the owner instead of leaving the remote', () => {

@@ -1,4 +1,7 @@
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { readNativeShell } from '../../../core/native/native-shell';
+import { isAndroid } from '../../../core/pwa/install-env';
+import { INSTALL_ENV } from '../../../core/pwa/install-hint.service';
 import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
@@ -80,6 +83,12 @@ export class TvAddFlowState implements OnDestroy {
   private readonly pairing = inject(PhonePairing);
   private readonly askLink = inject(TV_LINK_QUESTION);
   private readonly account = inject(PhoneTvAccount);
+  private readonly env = inject(INSTALL_ENV);
+
+  /** An Android device: the app is what connects a TV on it, with no PC. */
+  readonly android = isAndroid(this.env);
+  /** The page is already inside the app. */
+  readonly inApp = readNativeShell(this.env.userAgent) !== null;
 
   /** Quantos segundos a contagem do "Permitir" mostra e espera. */
   allowSeconds = ALLOW_SECONDS;
@@ -120,7 +129,7 @@ export class TvAddFlowState implements OnDestroy {
     return tv !== null && !tv.controlled && !this.mayAsk(tv.kind);
   });
   /** Quem conecta a TV é este celular. */
-  private readonly byPhone = computed(() => this.pc()?.slug === PHONE_PC);
+  readonly byPhone = computed(() => this.pc()?.slug === PHONE_PC);
   /** A TV que este celular conecta fica também na conta: dito antes de qualquer coisa sair. */
   readonly savesInAccount = computed(() => this.byPhone() && this.phones.savesInAccount());
   /** A TV que aceitou este celular neste passo a passo. */
@@ -203,6 +212,20 @@ export class TvAddFlowState implements OnDestroy {
 
   /** Some PC of the list has a TV (or may get one), so turning a PC on helps. */
   readonly anyWithTv = computed(() => (this.pcs() ?? []).some((pc) => pc.tvId !== null));
+
+  /** The list was read and nothing in it can connect a TV now: the step says what works on this device. */
+  readonly noWay = computed(() => this.pcs() !== null && !this.anyChoosable());
+
+  /**
+   * What the intro tells: `phone` the phone connects the TV alone (in the app, or in an Android browser of an account without
+   * a PC), `pc` a PC of the home does it, `any` either one, on a device that cannot. A list not read yet counts as `pc`.
+   */
+  readonly way = computed<'phone' | 'pc' | 'any'>(() => {
+    const list = this.pcs();
+    if (list ? list.some((pc) => pc.slug === PHONE_PC) : this.phones.present) return 'phone';
+    if (!list || this.anyWithTv()) return 'pc';
+    return this.android ? 'phone' : 'any';
+  });
 
   /** O nome de cada TV achada na tela: os iguais levam um número, na ordem do `id` (a mesma em toda procura). */
   private readonly labels = computed(() => foundTvLabels(this.found()));

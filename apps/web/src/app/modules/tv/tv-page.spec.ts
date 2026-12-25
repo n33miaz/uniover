@@ -12,6 +12,7 @@ import {
   AppHandover,
 } from '../../core/native/app-handover/app-handover.service';
 import { collectShellData } from '../../core/layout/route-data';
+import { INSTALL_ENV } from '../../core/pwa/install-hint.service';
 import { SessionState } from '../../core/session/session-state';
 import { TvAddApi } from './data/tv-add-api';
 import { TvApi } from './data/tv-api';
@@ -649,17 +650,16 @@ describe('TvPage', () => {
       store.linkState.set('pc_offline');
     };
 
-    it('offers PC connection when no TV or paired PC exists', async () => {
+    it('offers to connect a TV when no TV or paired PC exists', async () => {
       reportNoTv('agent-off');
       await render();
 
       const empty = root.querySelector('.empty');
-      expect(empty?.querySelector('h2')?.textContent?.trim()).toBe('Nenhum PC Conectado');
-      expect(empty?.textContent).toContain('Conecte o PC para usar o controle da TV.');
+      expect(empty?.querySelector('h2')?.textContent?.trim()).toBe('Nenhuma TV Conectada');
       const actions = empty?.querySelectorAll('a, button');
       expect(actions).toHaveLength(1);
-      expect(actions?.[0].textContent?.trim()).toBe('Conectar o PC');
-      expect(actions?.[0].getAttribute('href')).toBe('/conectar');
+      expect(actions?.[0].textContent?.trim()).toBe('Conectar nova TV');
+      expect(actions?.[0].classList.contains('primary')).toBe(true);
       expect(
         root.querySelector(
           'app-tv-control, app-tv-view-only, app-status-indicator, .power, .tv-notice.shown, .notice-room, .link-state, .seal',
@@ -669,10 +669,25 @@ describe('TvPage', () => {
       expect(pairApi.hasPcPairingHistory).toHaveBeenCalledTimes(1);
     });
 
+    it('opens the step by step from the empty state, and it stays when the TV arrives', async () => {
+      reportNoTv('agent-off');
+      await render();
+      root.querySelector<HTMLButtonElement>('.empty button')!.click();
+      await render();
+      expect(root.querySelector('app-tv-panel h2')?.textContent?.trim()).toBe('Conectar nova TV');
+      expect(root.querySelector('app-tv-add-flow')).not.toBeNull();
+
+      store.tvs.set([makeTv('tv1')]);
+      store.status.set('hot');
+      await render();
+      expect(root.querySelector('.empty')).toBeNull();
+      expect(root.querySelector('app-tv-add-flow')).not.toBeNull();
+    });
+
     it('restores the controls when the TV and its PC become available', async () => {
       reportNoTv('agent-off');
       await render();
-      expect(root.querySelector('.empty a')?.getAttribute('href')).toBe('/conectar');
+      expect(root.querySelector('.empty button')).not.toBeNull();
 
       store.tvs.set([makeTv('tv1')]);
       store.status.set('hot');
@@ -685,11 +700,11 @@ describe('TvPage', () => {
       expect(root.querySelector('app-tv-control')).not.toBeNull();
     });
 
-    it('offers PC connection when the API reports no TV configuration and no paired PC', async () => {
+    it('offers to connect a TV when the API reports no TV configuration and no paired PC', async () => {
       reportNoTv('unconfigured');
       await render();
 
-      expect(root.querySelector('.empty a')?.getAttribute('href')).toBe('/conectar');
+      expect(root.querySelector('.empty button')?.textContent?.trim()).toBe('Conectar nova TV');
     });
 
     it('keeps TV setup available when a PC is paired but no TV is configured', async () => {
@@ -960,6 +975,27 @@ describe('TvPage', () => {
       expect(line()).toBeNull();
       // The other TVs are still one tap away.
       expect(titleButton().getAttribute('aria-label')).toContain('trocar de TV');
+    });
+
+    it('offers the app in an Android browser, and tells which network the phone needs', async () => {
+      fixture.destroy();
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter([]),
+          { provide: TvStore, useValue: store },
+          { provide: TvApi, useValue: pairApi },
+          { provide: INSTALL_ENV, useValue: { userAgent: 'Linux; Android 14' } },
+        ],
+      });
+      fixture = TestBed.createComponent(TvPage);
+      root = fixture.nativeElement;
+      await show('app-only');
+      const get = empty()?.querySelector('a');
+      expect(get?.textContent?.trim()).toBe('Baixar o app');
+      expect(get?.getAttribute('href')).toBe('/instalar');
+      expect(empty()?.textContent).toContain('mesma rede da casa');
+      expect(empty()?.textContent).toContain('2,4 GHz e 5 GHz do mesmo roteador são a mesma rede');
     });
 
     it('pairs this phone from one button, and the sheet stays to the end', async () => {
@@ -2085,16 +2121,17 @@ describe('TvPage', () => {
         expect(root.querySelector('h1 .chevron')).not.toBeNull();
       });
 
-      it('leads a guest without an own PC to connecting one, from the menu', async () => {
+      it('opens the add flow for a guest without a PC of its own, from the menu', async () => {
         await showTvs([CASA]);
         becomeGuest();
         await render();
         await render();
         menuButton().click();
         await render();
-        expect(root.querySelector('app-tv-menu a[href="/conectar"]')?.textContent?.trim()).toBe(
-          'Conectar nova TV',
-        );
+        menuRow('Conectar nova TV').click();
+        await render();
+        await render();
+        expect(addFlow()).not.toBeNull();
       });
 
       it('closes the add flow when another account takes the session', async () => {

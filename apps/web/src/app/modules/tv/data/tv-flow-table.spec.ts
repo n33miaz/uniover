@@ -595,7 +595,7 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
     ],
   },
   'add:pc': {
-    shows: 'Qual PC vai conectar a TV?',
+    shows: 'Por onde conectar a TV?',
     tap: 'Procurar TVs',
     ways: [
       { how: 'a PC is on', reach: (tv) => tv.toPcs() },
