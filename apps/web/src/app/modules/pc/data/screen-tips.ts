@@ -53,11 +53,18 @@ const FULL_TIP: ScreenTip = {
   result: $localize`:@@pc.screen.tips.full.result:Imagem maior, com o celular deitado`,
 };
 
-/** The empty part around the image belongs to the image in both modes (see `ScreenTouch`). */
+/** In direct touch the empty part around the image belongs to the image (see `ScreenTouch`). */
 const EMPTY_TIP: ScreenTip = {
   icon: 'pan',
   gesture: $localize`:@@pc.screen.tips.empty:Começar na parte preta`,
   result: $localize`:@@pc.screen.tips.empty.result:Mover a imagem com um dedo, zoom com dois`,
+};
+
+/** With the touchpad on the empty part is touchpad too: what moves the image is direct touch. */
+const PAD_EMPTY_TIP: ScreenTip = {
+  icon: 'move',
+  gesture: $localize`:@@pc.screen.tips.empty:Começar na parte preta`,
+  result: $localize`:@@pc.screen.tips.pad.empty.result:Também é touchpad. Para mover a imagem, desligue-o`,
 };
 
 /** Direct touch: the finger is the mouse where it touches (gestures read by `ScreenTouch`). */
@@ -134,7 +141,7 @@ const PAD_TIPS: readonly ScreenTip[] = [
     gesture: $localize`:@@pc.screen.tips.pad.hold:Segurar e mover`,
     result: $localize`:@@pc.screen.tips.drag.result:Arrastar janelas e arquivos`,
   },
-  EMPTY_TIP,
+  PAD_EMPTY_TIP,
   KEYBOARD_TIP,
   FULL_TIP,
 ];
@@ -147,5 +154,5 @@ export function screenTips(
 ): readonly ScreenTip[] {
   const tips = !touch ? [KEYBOARD_TIP, FULL_TIP] : mode === 'pad' ? PAD_TIPS : DIRECT_TIPS;
   // The image and the full screen exist only on the PC screen: the mouse surface must not advertise them.
-  return fullscreen ? tips : tips.filter((tip) => tip !== FULL_TIP && tip !== EMPTY_TIP);
+  return fullscreen ? tips : tips.filter((tip) => tip !== FULL_TIP && tip !== PAD_EMPTY_TIP);
 }

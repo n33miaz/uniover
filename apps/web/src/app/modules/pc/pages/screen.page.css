@@ -11,10 +11,6 @@
   gap: var(--space-3);
   min-width: 0;
 }
-/* The route of this tab is an empty page above this one, with a gap of its own: the frame starts where the Mouse's does. */
-.shell:not(.full, .fit) {
-  margin-top: calc(-1 * var(--pc-frame-gap));
-}
 /* The keys bring their own space, as on the Mouse: the image runs over the gap of the page, down to their row. */
 .shell.near-keys:not(.full) {
   margin-bottom: calc(-1 * var(--pc-frame-gap));

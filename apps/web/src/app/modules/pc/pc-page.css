@@ -14,7 +14,7 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--pc-frame-gap);
   min-height: var(--pc-h, calc(100dvh - 170px - var(--safe-bottom)));
 }
 /*
@@ -238,9 +238,21 @@ app-slow-command-notice {
 .title.waiting .chevron {
   visibility: hidden;
 }
-/* The outlet only marks the place of the page: as an item it would open a second gap above the pad. */
+/* The outlet only marks the place of the page: as an item it would open a second gap above the other pages. */
 router-outlet {
   display: none;
+}
+/* Where the open page goes. Only the remote gives it a box: the Mouse and the Screen take the same one. */
+.area {
+  display: contents;
+}
+.pc.fill .area {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 /* The state dot in the 44 px box of the TV's state button, with the same nudge towards power (a status, not a button). */
 .head .status[data-phase] {
@@ -265,7 +277,7 @@ router-outlet {
   outline-offset: 2px;
 }
 
-/* The switch: the white pill slides under the chosen side in 200 ms (none with reduced motion). */
+/* The switch: the white pill slides under the chosen side (not with reduced motion). */
 .seg {
   position: relative;
   display: grid;
@@ -309,37 +321,37 @@ router-outlet {
 }
 @media (prefers-reduced-motion: no-preference) {
   .seg::before {
-    transition: transform 200ms var(--ease-out);
+    transition: transform var(--dur-base) var(--ease-out);
   }
 }
 
-/* The warm screen: always mounted, shown only on Tela. */
+/* The warm screen: always mounted over the area of the page, shown only on Tela. */
+.screen-layer {
+  position: absolute;
+  inset: 0;
+}
 .screen-layer:not(.shown) {
   display: none;
+  opacity: 0;
+  pointer-events: none;
 }
-/* On the screen (portrait) the screen takes what is left above the bottom keys. */
-.screen-layer.shown {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-.bottom {
-  margin-top: auto;
+/* Back to the Mouse, the screen stays over the pad until it has faded, in the time of the switch. */
+@media (prefers-reduced-motion: no-preference) {
+  .pc.fill .screen-layer {
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      display var(--dur-base) allow-discrete;
+  }
 }
 /*
- * On the screen the area above takes all the free space, so the bar keeps its place without an `auto` margin (which cannot
- * be animated). Keys put away: only the arrow stays, glued to the bottom edge over the screen area, which grows down to that
- * edge (`grow` on the screen page); the negative margin takes back the arrow's height and the gap above it.
+ * The area above takes all the free space. Keys put away: only the arrow stays, glued to the bottom edge over that area,
+ * which grows down to the edge; the negative margin takes back the arrow's height and the gap above it.
  */
-.screen-layer.shown ~ .bottom {
+.bottom {
   z-index: 2;
-  margin-top: 0;
 }
-.screen-layer.shown ~ .bottom.collapsed:not(.side) {
-  margin-top: calc(-1 * (var(--pc-arrow-h) + var(--space-2)));
-}
-/* Mouse: the keys bring their own space, so the pad is as far from them as from the switch. */
-.bottom.near {
-  margin-top: calc(var(--space-2) * -1);
+.bottom.collapsed:not(.side) {
+  margin-top: calc(-1 * (var(--pc-arrow-h) + var(--pc-frame-gap)));
 }
 /* While the phone keyboard types on the PC the action bar sits on the keyboard: the bottom keys step aside. */
 :host(:has(app-pc-mouse-page[data-typing])) .bottom {
@@ -405,10 +417,6 @@ router-outlet {
 :host(.landscape) .head,
 :host(.landscape) .seg {
   display: none;
-}
-:host(.landscape) .screen-layer {
-  flex: 1 1 auto;
-  min-width: 0;
 }
 :host(.landscape) .bottom {
   margin: 0;

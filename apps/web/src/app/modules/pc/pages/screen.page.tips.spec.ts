@@ -164,11 +164,14 @@ describe('screenTips', () => {
     expect(tips.map((tip) => tip.gesture).join()).not.toContain('Rolar desligado');
   });
 
-  it('tells in both modes that the empty part moves the image, but not on the mouse surface', () => {
-    const gestures = (tips: ReturnType<typeof screenTips>) => tips.map((tip) => tip.gesture);
-    expect(gestures(screenTips('direct', true))).toContain('Começar na parte preta');
-    expect(gestures(screenTips('pad', true))).toContain('Começar na parte preta');
-    expect(gestures(screenTips('pad', true, false))).not.toContain('Começar na parte preta');
+  it('tells what the empty part does in each mode, and nothing of it on the mouse surface', () => {
+    const empty = (tips: ReturnType<typeof screenTips>) =>
+      tips.find((tip) => tip.gesture === 'Começar na parte preta')?.result;
+    expect(empty(screenTips('direct', true))).toBe('Mover a imagem com um dedo, zoom com dois');
+    expect(empty(screenTips('pad', true))).toBe(
+      'Também é touchpad. Para mover a imagem, desligue-o',
+    );
+    expect(empty(screenTips('pad', true, false))).toBeUndefined();
   });
 
   it('keeps only the buttons when the PC does not take touch', () => {

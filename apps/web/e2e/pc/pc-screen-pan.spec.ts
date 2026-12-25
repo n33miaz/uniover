@@ -332,23 +332,24 @@ test('two fingers on the image still scroll the PC; from the empty part they mov
   expect(await taps(page)).toEqual([]);
 });
 
-test('in touchpad mode the empty part moves the image and the image stays the touchpad', async ({
+test('in touchpad mode the empty part is touchpad too and the image stays in its place', async ({
   page,
 }) => {
   await openImage(page);
-  await page.getByRole('button', { name: 'Touchpad' }).click();
   const home = await imageRect(page);
-
   await drag(page, await emptyPoint(page), 25, 100);
   const moved = await imageRect(page);
-  expect(moved.x - home.x).toBeCloseTo(25, 0);
   expect(moved.y - home.y).toBeCloseTo(100, 0);
   expect(await pointerMessages(page)).toEqual([]);
 
-  await drag(page, { x: moved.x + 100, y: moved.y + 60 }, 60, 40);
+  const touchpad = page.getByRole('button', { name: 'Touchpad' });
+  await touchpad.click();
+  await drag(page, await emptyPoint(page), 25, 60);
   await expect.poll(async () => (await pointerMessages(page)).length).toBeGreaterThan(0);
-  expect((await imageRect(page)).y).toBeCloseTo(moved.y, 0);
+  expect(await imageRect(page)).toEqual(moved);
 
+  // The way to the image is direct touch: two taps on the empty part bring it back.
+  await touchpad.click();
   await page.mouse.dblclick(home.x + home.width / 2, home.y + 20);
   expect((await imageRect(page)).y).toBeCloseTo(home.y, 0);
 });
