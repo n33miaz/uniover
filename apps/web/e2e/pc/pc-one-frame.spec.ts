@@ -401,11 +401,16 @@ for (const { name, width, height, full } of [
     };
     await check('at rest');
 
-    // The small key is over the colour: its own green is whole.
+    // The key is over the colour: its own soft fill is whole.
     const key = (await mouse.boundingBox())!;
-    const own = await greenOnBlack(page, 100);
-    // The circle that is seen is 24 px, in the middle of the touch target.
-    const rim: Spot[] = [[key.x + key.width / 2 - 8, key.y + key.height / 2]];
+    const own = await mouse.evaluate((button) => {
+      const canvas = document.createElement('canvas').getContext('2d')!;
+      canvas.fillStyle = getComputedStyle(button).backgroundColor;
+      canvas.fillRect(0, 0, 1, 1);
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    });
+    // Between the drawing and the border of the circle, which fills the touch target.
+    const rim: Spot[] = [[key.x + key.width / 2 - 15, key.y + key.height / 2]];
     expect(await worstOff(page, info, rim, own), 'the key').toBeLessThanOrEqual(3);
 
     // The black is touchpad too: a finger there leaves the image in its place.

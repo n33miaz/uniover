@@ -12,7 +12,8 @@
    * distance to the two edges and one calm look, in both tabs. The circle fills the touch target. The surface is almost
    * whole, so the icon stays readable over any picture, in both themes.
    */
-  --pc-corner-size: 48px;
+  /* With the space around it, the 62 px of the row that the loading drawings already have. */
+  --pc-corner-size: 46px;
   --pc-corner-icon: 24px;
   --pc-corner-gap: var(--space-2);
   --pc-corner-fill: color-mix(in srgb, var(--a-surface) 92%, transparent);
