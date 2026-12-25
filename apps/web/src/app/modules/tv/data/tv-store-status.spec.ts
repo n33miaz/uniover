@@ -35,6 +35,7 @@ describe('TvStoreStatus', () => {
     notConfigured: boolean;
     agentUnavailable: boolean;
     readTimedOut: boolean;
+    wakingTimedOut: boolean;
     seenAt: string | null;
     carries: boolean;
     only: boolean;
@@ -66,6 +67,7 @@ describe('TvStoreStatus', () => {
     notConfigured: () => world.notConfigured,
     agentUnavailable: () => world.agentUnavailable,
     readTimedOut: () => world.readTimedOut,
+    wakingTimedOut: () => world.wakingTimedOut,
     seenAtText: () => world.seenAt,
     phone,
   };
@@ -89,6 +91,7 @@ describe('TvStoreStatus', () => {
       notConfigured: false,
       agentUnavailable: false,
       readTimedOut: false,
+      wakingTimedOut: false,
       seenAt: null,
       carries: false,
       only: false,
@@ -211,6 +214,11 @@ describe('TvStoreStatus', () => {
       ['a first read past its deadline', { state: null, readTimedOut: true }, 'unresponsive'],
       ['a sleeping session', { state: tvState({ connection: 'hibernating' }) }, 'hot'],
       ['a TV turning on', { state: tvState({ connection: 'waking' }) }, 'tv-waking'],
+      [
+        'a TV turning on for too long',
+        { state: tvState({ connection: 'waking' }), wakingTimedOut: true },
+        'unresponsive',
+      ],
     ])('reads %s', (_, over, expected) => {
       expect(make(over).status()).toBe(expected);
     });
