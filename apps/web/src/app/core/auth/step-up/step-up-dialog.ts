@@ -37,6 +37,8 @@ export function actionLabel(action: string | null): string {
       return $localize`:@@auth.step-up.action.tv-bind-agent:conectar um computador`;
     case 'identity.permissions-change':
       return $localize`:@@auth.step-up.action.permissions-change:mudar as permissões de uma pessoa`;
+    case 'identity.people-manager-change':
+      return $localize`:@@auth.step-up.action.people-manager-change:mudar quem administra as pessoas`;
     case 'identity.qr-login-approve':
       return $localize`:@@auth.step-up.action.qr-login-approve:liberar a entrada de um computador`;
     case 'devices.pc-unlock':
