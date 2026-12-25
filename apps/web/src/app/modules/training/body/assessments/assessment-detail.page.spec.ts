@@ -117,6 +117,28 @@ describe('PhysicalAssessmentDetailPage', () => {
     expect(el.querySelector('a')?.getAttribute('href')).toBe('/treino/corpo/avaliacoes');
   });
 
+  it.each(['get', 'documents'] as const)(
+    'reports a failed %s apart from not found and loads on retry',
+    async (read) => {
+      vi.spyOn(PhysicalAssessmentRepository.prototype, read).mockRejectedValueOnce(
+        new Error('database unavailable'),
+      );
+      const { el, view, button, text } = await open();
+
+      expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível ler esta avaliação neste aparelho.',
+      );
+      expect(text()).not.toContain('Avaliação Não Encontrada');
+
+      button('Tentar de Novo').click();
+
+      await eventually(view, () =>
+        expect(el.querySelector('#title')?.textContent).toContain('12 de janeiro de 2026'),
+      );
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+    },
+  );
+
   it('does not read the database when the route has no id', async () => {
     await setupScreen(
       [],

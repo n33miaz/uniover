@@ -28,6 +28,27 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
     <div class="page" aria-labelledby="title">
       @if (loading()) {
         <app-assessment-detail-skeleton />
+      } @else if (failed()) {
+        <h1 id="title" i18n="@@training.assessments.detail-title">Avaliação Física</h1>
+        <section class="failed ui-notice bad" role="alert">
+          <p i18n="@@training.assessments.detail-failed">
+            Não foi possível ler esta avaliação neste aparelho.
+          </p>
+          <button
+            type="button"
+            class="secondary ui-btn"
+            (click)="load()"
+            i18n="@@training.assessments.retry"
+          >
+            Tentar de Novo
+          </button>
+        </section>
+        <a
+          class="secondary ui-btn"
+          routerLink="/treino/corpo/avaliacoes"
+          i18n="@@training.assessments.back-to-list"
+          >Ver Avaliações</a
+        >
       } @else if (assessment(); as row) {
         <header>
           <h1 id="title">{{ title(row) }}</h1>
@@ -182,6 +203,9 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
   `,
   styleUrl: './assessments.css',
   styles: `
+    .failed {
+      flex-direction: column;
+    }
     .context-card {
       display: grid;
       gap: var(--space-2);
@@ -256,6 +280,7 @@ export class PhysicalAssessmentDetailPage {
   protected readonly assessment = signal<LocalPhysicalAssessment | null>(null);
   protected readonly docs = signal<AssessmentDocumentInfo[]>([]);
   protected readonly loading = signal(true);
+  protected readonly failed = signal(false);
   protected readonly message = signal('');
   protected readonly exportError = signal('');
   protected readonly transfer = new AssessmentBodyTransferFlow(this.assessment, () =>
@@ -364,12 +389,14 @@ export class PhysicalAssessmentDetailPage {
     await this.router.navigateByUrl('/treino/corpo/avaliacoes');
   }
 
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
     const id = this.route.snapshot.paramMap.get('id');
     if (!id) {
       this.loading.set(false);
       return;
     }
+    this.loading.set(true);
+    this.failed.set(false);
     try {
       const [row, documents] = await Promise.all([
         this.repository.get(id),
@@ -377,6 +404,9 @@ export class PhysicalAssessmentDetailPage {
       ]);
       this.assessment.set(row ?? null);
       this.docs.set(documents);
+    } catch {
+      // A failed read does not mean the assessment is missing.
+      this.failed.set(true);
     } finally {
       this.loading.set(false);
     }
