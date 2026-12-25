@@ -1,4 +1,5 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
@@ -338,5 +339,66 @@ describe('PairSheet', () => {
 
   it('opens no lease without the tap', () => {
     expect(leases.hold).not.toHaveBeenCalled();
+  });
+
+  it('ends the lease and the pairing once when the page removes the sheet', async () => {
+    await showCode();
+    fixture.destroy();
+    expect(release).toHaveBeenCalledOnce();
+    expect(api.cancelPair).toHaveBeenCalledOnce();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it('does not end the pairing again when the sheet closes and then leaves the page', async () => {
+    await showCode();
+    named('Cancelar').click();
+    fixture.destroy();
+    expect(release).toHaveBeenCalledOnce();
+    expect(api.cancelPair).toHaveBeenCalledOnce();
+  });
+
+  it('asks nothing from the TV when the page removes a sheet that asked for nothing', () => {
+    fixture.destroy();
+    expect(release).not.toHaveBeenCalled();
+    expect(api.cancelPair).not.toHaveBeenCalled();
+  });
+
+  it('stops renewing the lease when the page removes the sheet', async () => {
+    const LEASE_URL = '/api/v1/tv/permission/lease';
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: TvApi, useValue: api },
+        { provide: TvStore, useValue: store },
+        { provide: WAIT_FOR_PAINT, useValue: async () => fixture.detectChanges() },
+      ],
+    });
+    vi.useFakeTimers();
+    try {
+      const http = TestBed.inject(HttpTestingController);
+      const calls = () => http.match((request) => request.url === LEASE_URL);
+      fixture = TestBed.createComponent(PairSheet);
+      fixture.detectChanges();
+      root = fixture.nativeElement;
+      named('Mostrar Código').click();
+      await vi.advanceTimersByTimeAsync(0);
+      const [opened] = calls();
+      opened.flush({ supported: true, seconds: 15 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.pair).toHaveBeenCalledOnce();
+
+      fixture.destroy();
+      const ended = calls();
+      expect(ended.map((call) => call.request.body.active)).toEqual([false]);
+      ended[0].flush({ supported: true, seconds: 0 });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(calls()).toEqual([]);
+      expect(api.cancelPair).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

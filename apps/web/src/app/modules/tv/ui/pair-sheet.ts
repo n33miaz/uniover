@@ -1,5 +1,6 @@
 import {
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
   computed,
@@ -119,6 +120,8 @@ export class PairSheet {
   );
 
   constructor() {
+    // Folha tirada da tela por fora (troca de conta, de rota): o pareamento acaba como em uma saída.
+    inject(DestroyRef).onDestroy(() => this.endPairing());
     afterNextRender(() => {
       const dialog = this.dialog().nativeElement;
       // showModal prende o foco na folha e deixa o resto da tela inerte; o Esc cancela, como "Cancelar".
@@ -311,7 +314,18 @@ export class PairSheet {
   }
 
   private leave(): void {
-    if (this.leaving) return;
+    if (!this.endPairing()) return;
+    const dialog = this.dialog().nativeElement;
+    leaveDialog(dialog, () => {
+      closeDialog(dialog);
+      restoreDialogFocus(this.opener);
+      this.closed.emit();
+    });
+  }
+
+  /** Larga o código, o aval e o pareamento em andamento na TV. Vale uma vez só: devolve se foi esta. */
+  private endPairing(): boolean {
+    if (this.leaving) return false;
     this.leaving = true;
     this.code.set('');
     this.dropLease();
@@ -323,11 +337,6 @@ export class PairSheet {
       // A TV mostra o código até o computador desistir: avisa que a folha fechou, sem esperar e sem barulho.
       void this.api.cancelPair().catch(() => undefined);
     }
-    const dialog = this.dialog().nativeElement;
-    leaveDialog(dialog, () => {
-      closeDialog(dialog);
-      restoreDialogFocus(this.opener);
-      this.closed.emit();
-    });
+    return true;
   }
 }

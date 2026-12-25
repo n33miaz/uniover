@@ -446,6 +446,7 @@ export class TvStore {
     this._streamStatus.set('connecting');
     this.discardLegacyCaches();
     this.resolvedId = this.selection.tvId();
+    this.forgetOldState();
     this.hydrate();
     this.direct.start();
     this.doc.addEventListener('visibilitychange', this.onVisibility);
@@ -1298,6 +1299,15 @@ export class TvStore {
   private disarmWake(): void {
     clearInterval(this.wakeTimer);
     this.wakeTimer = undefined;
+  }
+
+  /** O estado de uma visita antiga não volta à tela como se fosse o de agora: a primeira leitura é esperada de novo. */
+  private forgetOldState(): void {
+    const seenAt = this._seenAt();
+    if (seenAt === null || Date.now() - seenAt <= this.config.stateFreshMs) return;
+    this._state.set(null);
+    this._seenAt.set(null);
+    this._agentUnavailable.set(false);
   }
 
   private hydrate(): void {
