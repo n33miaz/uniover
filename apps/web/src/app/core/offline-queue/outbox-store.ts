@@ -19,12 +19,11 @@ export class QueueStorageFullError extends Error {
   }
 }
 
+/** O Dexie pode entregar a falha do commit como `AbortError`, com a de cota em `inner`. */
 function isQuotaError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { name?: unknown }).name === 'QuotaExceededError'
-  );
+  if (typeof error !== 'object' || error === null) return false;
+  const { name, inner } = error as { name?: unknown; inner?: unknown };
+  return name === 'QuotaExceededError' || isQuotaError(inner);
 }
 
 const LAST_SYNC_KEY = 'lastSyncAt';
