@@ -81,6 +81,7 @@ describe('CustomizeSheet', () => {
       expect(dialog.hasAttribute('open')).toBe(true);
       expect(root.querySelector('h2')?.textContent).toBe('Personalizar');
       expect(dialog.getAttribute('aria-labelledby')).toBe('tv-custom-title');
+      expect(dialog.closest('app-customize-frame')).not.toBeNull();
     });
 
     it('starts the focus on Concluir, so the keyboard of the phone does not open by itself', () => {

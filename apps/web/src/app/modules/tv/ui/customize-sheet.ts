@@ -1,22 +1,8 @@
-import {
-  Component,
-  DestroyRef,
-  ElementRef,
-  afterNextRender,
-  computed,
-  inject,
-  output,
-  viewChild,
-} from '@angular/core';
+import { Component, DestroyRef, computed, inject, output, viewChild } from '@angular/core';
 import { InstallHintRow } from '../../../core/pwa/install-hint-row';
 import { TvAccess } from '../data/tv-access';
 import { TvExtraKey } from '../data/tv-extras';
-import {
-  closeDialog,
-  leaveDialog,
-  onDialogBackdropClick,
-  restoreDialogFocus,
-} from '../../../shared/ui/dialog-motion';
+import { CustomizeFrame } from '../../../shared/ui/customize-frame';
 import {
   TV_PAD_SPEEDS,
   TvButtonSize,
@@ -36,24 +22,25 @@ interface Choice<T extends string> {
 /**
  * Folha "Personalizar": o tamanho dos botões, a disposição das pílulas de volume e canal, que grupos
  * de teclas aparecem, os botões extras da tela principal (os que não cabem nela se apertam em "Mais botões", no menu), a volta das sugestões de atalhos dispensadas, a vibração, as páginas do palco (teclado numérico e touchpad, desligadas de início e só deste aparelho), a página com
- * que o palco abre e a sensibilidade do touchpad (as duas últimas só com as páginas ligadas). Sobe de baixo como a de
- * desligar. Cada mudança vale na hora. O apelido da TV não mora aqui: renomear é pelo seletor de TV. O dono grava a base comum; a convidada guarda ajustes pessoais nesta TV.
- * Por isso não há "Aplicar", só "Concluir".
+ * que o palco abre e a sensibilidade do touchpad (as duas últimas só com as páginas ligadas). Cada mudança vale na hora. O apelido da TV não mora aqui: renomear é pelo seletor de TV. O dono grava a base comum; a convidada guarda ajustes pessoais nesta TV.
  */
 @Component({
   selector: 'app-tv-customize-sheet',
-  imports: [InstallHintRow],
+  imports: [CustomizeFrame, InstallHintRow],
   templateUrl: './customize-sheet.html',
-  styleUrl: './customize-sheet.css',
+  styleUrls: ['./customize-sheet.css', '../../../shared/ui/customize-block.css'],
 })
 export class CustomizeSheet {
   protected readonly prefs = inject(TvPrefs);
   protected readonly roundKeys = inject(TvRoundKeys);
-  protected readonly isGuest = inject(SessionState).isGuest;
+  private readonly isGuest = inject(SessionState).isGuest;
+  protected readonly restoreLabel = computed(() =>
+    this.isGuest()
+      ? $localize`:@@tv.custom.restore-tv:Voltar ao padrão da TV`
+      : $localize`:@@tv.custom.restore:Restaurar padrão`,
+  );
   private readonly access = inject(TvAccess);
-  private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-  private readonly doneButton = viewChild.required<ElementRef<HTMLButtonElement>>('done');
-  private opener: Element | null = null;
+  private readonly frame = viewChild.required(CustomizeFrame);
 
   readonly closed = output<void>();
 
@@ -109,15 +96,6 @@ export class CustomizeSheet {
   constructor() {
     // A folha fechou com o apelido ainda esperando a digitação parar: ele vai agora.
     inject(DestroyRef).onDestroy(() => this.prefs.flush());
-    afterNextRender(() => {
-      // showModal prende o foco na folha (em "Concluir", para o teclado do aparelho não abrir sozinho), deixa o resto
-      // inerte e trata o Esc.
-      const dialog = this.dialog().nativeElement;
-      this.opener = document.activeElement;
-      dialog.showModal();
-      // O fundo escurecido é o próprio <dialog>; só fecha se o toque começou e terminou fora da folha.
-      onDialogBackdropClick(dialog, () => this.close());
-    });
   }
 
   /** O extra está na tela principal agora (escolhido, ou posto pela grade para fechar a última fileira). */
@@ -137,22 +115,6 @@ export class CustomizeSheet {
   protected restoreSuggestions(): void {
     this.prefs.set({ dismissedSuggestions: [] });
     // A linha some junto com o toque: o foco não pode se perder com ela.
-    this.doneButton().nativeElement.focus();
-  }
-
-  protected restore(): void {
-    this.prefs.reset();
-    // O botão acabou de ficar desligado (já está no padrão): o foco não pode se perder junto com ele.
-    this.doneButton().nativeElement.focus();
-  }
-
-  protected close(event?: Event): void {
-    event?.preventDefault(); // quem tira a folha do DOM é a página; evita o fechamento duplo do navegador
-    const dialog = this.dialog().nativeElement;
-    leaveDialog(dialog, () => {
-      closeDialog(dialog);
-      restoreDialogFocus(this.opener);
-      this.closed.emit();
-    });
+    this.frame().focusDone();
   }
 }

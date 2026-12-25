@@ -93,6 +93,29 @@ function writePermissionsHint(permissions: readonly string[] | null): void {
 }
 
 /**
+ * Dica do nome da última conta, pelo mesmo motivo das outras: sem resposta do servidor a Início perderia o nome da pessoa.
+ * Só o nome de exibição, e só para mostrar; some junto com as outras dicas e assim que o token é de outra conta.
+ */
+const NAME_HINT_KEY = 'uniover.account-name';
+
+function readNameHint(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(NAME_HINT_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeNameHint(name: string | null): void {
+  try {
+    if (name) globalThis.localStorage?.setItem(NAME_HINT_KEY, name);
+    else globalThis.localStorage?.removeItem(NAME_HINT_KEY);
+  } catch {
+    // Sem armazenamento (modo privado): a dica é só conforto.
+  }
+}
+
+/**
  * A conta a quem um token de acesso pertence: o `sub` do payload (a API o emite igual ao id do usuário). Só LEITURA do
  * payload, sem validar a assinatura (quem valida é a API): serve para o app saber de quem é o token que tem na mão e nunca
  * mandar uma escrita de uma conta com o token de outra. `null` se o token não tem `sub` legível.
@@ -157,6 +180,7 @@ export class SessionState {
   private readonly _paused = signal(false);
   private readonly _roleHint = signal<AccountRole | null>(readRoleHint());
   private readonly _permissionsHint = signal<readonly string[] | null>(readPermissionsHint());
+  private readonly _nameHint = signal<string | null>(readNameHint());
   private readonly _accountHint = signal<string | null>(readAccountHint());
   /** A conta a quem o token em memória pertence (o `sub` dele); `null` sem token ou com token sem `sub` legível. */
   private readonly _tokenAccount = signal<string | null>(null);
@@ -179,6 +203,11 @@ export class SessionState {
     if (user) return user.role === 'guest' ? 'guest' : 'owner';
     return this._roleHint();
   });
+
+  /** O nome conhecido: o do usuário carregado; sem ele, o da última conta neste aparelho; `null` se não há nenhum dos dois. */
+  readonly displayName = computed<string | null>(
+    () => this._user()?.displayName ?? this._nameHint(),
+  );
 
   /**
    * A conta cujos dados locais valem: a do usuário carregado (`/me`); sem ele, a dica da última sessão; `null` se não há
@@ -293,6 +322,8 @@ export class SessionState {
       writeRoleHint(null);
       writePermissionsHint(null);
     }
+    // Também antes de qualquer `/me`: o app abriu com o nome de uma conta e o cookie já era de outra.
+    if (subject !== null && subject !== this._accountHint()) this.rememberName(null);
     this._tokenAccount.set(subject);
     this._paused.set(false);
     this._expiresAt.set(nowMs + expiresInSeconds * 1000);
@@ -315,6 +346,7 @@ export class SessionState {
     const permissions = user.permissions ?? null;
     this._permissionsHint.set(permissions);
     writePermissionsHint(permissions);
+    this.rememberName(user.displayName);
     const accountId = isValidAccountId(user.id) ? user.id : null;
     if (accountId) this.rememberAccount(accountId);
     else this.forgetAccountHint();
@@ -323,6 +355,11 @@ export class SessionState {
     if (accountId && user.role !== 'guest') this._legacyOwner.set(claimLegacyOwner(accountId));
     else this._legacyOwner.set(readLegacyOwner());
     return changed;
+  }
+
+  private rememberName(name: string | null): void {
+    this._nameHint.set(name);
+    writeNameHint(name);
   }
 
   private rememberAccount(accountId: string): void {
@@ -346,7 +383,7 @@ export class SessionState {
     this._paused.set(true);
   }
 
-  /** Esquece token e usuário da memória (e a dica da conta). Não toca em IndexedDB nem em filas locais. */
+  /** Esquece token e usuário da memória (e as dicas da conta). Não toca em IndexedDB nem em filas locais. */
   clear(status: 'anonymous' | 'unknown' = 'anonymous'): void {
     this.#accessToken = null;
     this._tokenAccount.set(null);
@@ -356,6 +393,7 @@ export class SessionState {
     writeRoleHint(null);
     this._permissionsHint.set(null);
     writePermissionsHint(null);
+    this.rememberName(null);
     this._accountHint.set(null);
     writeAccountHint(null);
     this.#accountHintStored = false;

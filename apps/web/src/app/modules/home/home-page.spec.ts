@@ -147,11 +147,15 @@ describe('HomePage', () => {
     expect((await render()).el.querySelector('h1')?.textContent).toBe('Boa noite, Neemias');
   });
 
-  it('shows the current agent state in the accessible indicator only when there is a state', async () => {
+  it('keeps the mark in the corner while the state is not known, with the look of connecting', async () => {
     const { el } = await render();
     expect(el.querySelector('.chips')).toBeNull();
-    expect(el.querySelector('.agent-status')).toBeNull();
+    const mark = el.querySelector<HTMLElement>('.agent-status.connecting')!;
+    expect(mark.getAttribute('aria-label')).toBe('Conectando ao computador');
+    expect(mark.getAttribute('data-state')).toBe('unknown');
+  });
 
+  it('shows the current agent state in the accessible indicator', async () => {
     status.set({ ...status(), agent: 'online' });
     const online = (await render()).el.querySelector<HTMLElement>('.agent-status')!;
     expect(online.classList.contains('ok')).toBe(true);
@@ -592,7 +596,7 @@ describe('HomePage', () => {
     expect(el.querySelector('dialog')?.hasAttribute('open')).toBe(true);
   });
 
-  it('opens the edit sheet, where Esc discards and Concluir saves', async () => {
+  it('opens the edit sheet, where each change is valid at once, with Concluir and with Esc', async () => {
     // Com PC conectado, o cartão "Conectar o PC" some, mas "Controle do PC" aparece.
     setPc(true);
     const { fixture, el } = await render();
@@ -608,17 +612,20 @@ describe('HomePage', () => {
     expect(sheet.querySelector('.done')?.textContent?.trim()).toBe('Concluir');
 
     await press('.moves .down'); // desce a TV
+    // A Início já mudou, atrás da folha aberta. Com PC conectado, "Controle do PC" aparece na grade.
+    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras', 'Vídeos', 'PC']);
+    expect(JSON.parse(localStorage.getItem(KEY)!)[0].id).toBe('training');
+    expect(el.querySelector('app-home-edit-sheet')).not.toBeNull();
     sheet.dispatchEvent(new Event('cancel', { cancelable: true }));
     await fixture.whenStable();
     expect(el.querySelector('app-home-edit-sheet')).toBeNull();
-    // Com PC conectado, "Controle do PC" está disponível e aparece na grade.
-    expect(titles(el)).toEqual([...WORKING, 'PC']);
+    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras', 'Vídeos', 'PC']);
 
     await press('button.edit');
-    await press('.moves .down');
+    await press('.restore');
     await press('.done'); // Concluir
-    expect(titles(el)).toEqual(['Treino', 'TV', 'Compras', 'Vídeos', 'PC']);
-    expect(JSON.parse(localStorage.getItem(KEY)!)[0].id).toBe('training');
+    expect(el.querySelector('app-home-edit-sheet')).toBeNull();
+    expect(titles(el)).toEqual([...WORKING, 'PC']);
   });
 
   it('saving the sheet keeps the choice of a module it does not show', async () => {
@@ -634,12 +641,20 @@ describe('HomePage', () => {
 
     el.querySelector<HTMLButtonElement>('button.edit')!.click();
     await fixture.whenStable();
-    el.querySelector<HTMLButtonElement>('.done')!.click();
+    el.querySelector<HTMLInputElement>('.show input')!.click();
     await fixture.whenStable();
 
     const saved = JSON.parse(localStorage.getItem(KEY)!) as { id: string; enabled: boolean }[];
     expect(saved).toHaveLength(order.length);
+    expect(saved[0]).toMatchObject({ id: tv, enabled: false });
     expect(saved[1]).toMatchObject({ id: 'pc', enabled: false });
+  });
+
+  it('titles the modules like the other sections of the app, with the edit beside it', async () => {
+    const { el } = await render();
+    const head = el.querySelector('.section-head')!;
+    expect(head.querySelector('h2.ui-section-label')?.textContent?.trim()).toBe('Módulos');
+    expect(head.querySelector('button.edit')?.textContent?.trim()).toBe('Editar');
   });
 
   describe('the PC control card', () => {

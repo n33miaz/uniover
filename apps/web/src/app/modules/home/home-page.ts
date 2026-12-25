@@ -198,14 +198,13 @@ export class HomePage {
   );
 
   /**
-   * Estado curto do agente DESTA conta: sem agente vinculado ou sem estado confirmado não há ponto (nem reserva de espaço
-   * que sugira um computador pareado). Só a leitura em andamento, ainda sem estado, mostra a bolinha pulsando.
+   * Estado curto do agente DESTA conta: sem agente vinculado não há ponto (nem reserva de espaço que sugira um computador
+   * pareado). Enquanto não se sabe (leitura em andamento, sessão a confirmar) ele fica no lugar, com a cara de "conectando".
    */
-
   protected readonly agentIndicator = computed<InfoChip | null>(() => {
     const status = this.status();
     if (status.agentLinked === false) return null;
-    if (this.loading() && status.agent === 'unknown') {
+    if (status.agent === 'unknown' && (this.loading() || !status.serviceDown)) {
       return {
         id: 'agent',
         label: $localize`:@@home.agent-connecting:Conectando ao computador`,
@@ -220,13 +219,11 @@ export class HomePage {
         label: $localize`:@@home.agent-unresponsive:Computador sem resposta`,
         tone: 'warn',
       };
-    if (status.agent === 'offline')
-      return {
-        id: 'agent',
-        label: $localize`:@@home.chip.agent-off:Computador desligado`,
-        tone: 'warn',
-      };
-    return null;
+    return {
+      id: 'agent',
+      label: $localize`:@@home.chip.agent-off:Computador desligado`,
+      tone: 'warn',
+    };
   });
 
   /** Sem resposta do serviço, o app segue tentando sozinho: setas vermelhas girando, e não o selo vermelho parado. */
@@ -261,7 +258,6 @@ export class HomePage {
     this.prefs.apply(
       this.prefs.widgets().map((pref) => (listed.has(pref.id) ? next[taken++] : pref)),
     );
-    this.closeEditor();
   }
 
   protected closeEditor(): void {

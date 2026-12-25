@@ -108,6 +108,64 @@ describe('SessionState', () => {
     });
   });
 
+  describe('the name of the last known account', () => {
+    const NAME_KEY = 'uniover.account-name';
+    const user = { id: 'conta-a', email: 'a@b.c', displayName: 'Ana Paula' };
+    /** A token of the given account: only the `sub` of the payload is read. */
+    const tokenOf = (sub: string) => `h.${btoa(JSON.stringify({ sub }))}.s`;
+    const reopen = () => {
+      TestBed.resetTestingModule();
+      return state();
+    };
+    beforeEach(() => localStorage.clear());
+    afterEach(() => localStorage.clear());
+
+    it('is kept on the device and is there before the session is confirmed', () => {
+      state().setUser(user);
+      expect(state().displayName()).toBe('Ana Paula');
+      const opened = reopen();
+      opened.setPending();
+      expect(opened.user()).toBeNull();
+      expect(opened.displayName()).toBe('Ana Paula');
+    });
+
+    it('follows a change of name', () => {
+      state().setUser(user);
+      state().setUser({ ...user, displayName: 'Bia' });
+      expect(state().displayName()).toBe('Bia');
+      expect(reopen().displayName()).toBe('Bia');
+    });
+
+    it('is erased when the session is cleared', () => {
+      state().setUser(user);
+      state().clear();
+      expect(state().displayName()).toBeNull();
+      expect(localStorage.getItem(NAME_KEY)).toBeNull();
+    });
+
+    it('is erased when the token is of another account, before its `/me` answers', () => {
+      state().setUser(user);
+      state().setToken(tokenOf('conta-b'), 600);
+      expect(state().displayName()).toBeNull();
+      expect(localStorage.getItem(NAME_KEY)).toBeNull();
+    });
+
+    it('is erased the same way when the app has just opened and no account was loaded', () => {
+      state().setUser(user);
+      const opened = reopen();
+      opened.setToken(tokenOf('conta-b'), 600);
+      expect(opened.displayName()).toBeNull();
+      expect(localStorage.getItem(NAME_KEY)).toBeNull();
+    });
+
+    it('stays when the token is of the same account and `/me` did not answer', () => {
+      state().setUser(user);
+      const opened = reopen();
+      opened.setToken(tokenOf('conta-a'), 600);
+      expect(opened.displayName()).toBe('Ana Paula');
+    });
+  });
+
   describe('name and permissions', () => {
     const user = { id: '1', email: 'a@b.c', displayName: 'A' };
     beforeEach(() => localStorage.clear());

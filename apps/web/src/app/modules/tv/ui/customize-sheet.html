@@ -1,12 +1,10 @@
-<dialog
-  #dialog
-  class="sheet ui-dialog brief"
-  aria-labelledby="tv-custom-title"
-  (cancel)="close($event)"
+<app-customize-frame
+  [titleId]="'tv-custom-title'"
+  [restoreLabel]="restoreLabel()"
+  [customized]="prefs.customized()"
+  (restored)="prefs.reset()"
+  (closed)="closed.emit()"
 >
-  <span class="grabber" aria-hidden="true"></span>
-  <h2 id="tv-custom-title" class="sheet-title" i18n="@@tv.custom.title">Personalizar</h2>
-
   <div class="block">
     <span id="tv-custom-size-label" class="label" i18n="@@tv.custom.size">Tamanho dos botões</span>
     <div class="choices three" role="group" aria-labelledby="tv-custom-size-label">
@@ -222,29 +220,4 @@
   }
 
   <app-install-hint-row />
-
-  <div class="footer sheet-bar sheet-buttons">
-    <button
-      type="button"
-      class="secondary ui-btn"
-      [disabled]="!prefs.customized()"
-      (click)="restore()"
-    >
-      @if (isGuest()) {
-        <span i18n="@@tv.custom.restore-tv">Voltar ao padrão da TV</span>
-      } @else {
-        <span i18n="@@tv.custom.restore">Restaurar padrão</span>
-      }
-    </button>
-    <button
-      #done
-      type="button"
-      class="primary ui-btn"
-      autofocus
-      (click)="close()"
-      i18n="@@tv.custom.done"
-    >
-      Concluir
-    </button>
-  </div>
-</dialog>
+</app-customize-frame>

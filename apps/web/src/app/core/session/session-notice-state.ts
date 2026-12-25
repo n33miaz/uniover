@@ -4,7 +4,7 @@ import { ResumeGrace } from '../connectivity/resume-grace';
 import { QUIET_DROP_MS } from '../status/quiet-drop';
 import { SessionState } from './session-state';
 
-/** A frase do aviso "sessão a confirmar": a da faixa do app e a da linha de aviso de quem desenha a sua. */
+/** A frase do aviso "sessão a confirmar" na linha de aviso de quem desenha a sua (a da faixa do app está em `SessionNotice`). */
 export function sessionPendingText(): string {
   return $localize`:@@session.pending:Sessão a confirmar. Assim que houver conexão o app confirma sozinho; nada foi apagado.`;
 }

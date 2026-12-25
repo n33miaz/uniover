@@ -1,6 +1,6 @@
 import { Component, computed, inject } from '@angular/core';
 import { UsageTime, usageWarningText } from '../usage/usage-time';
-import { SessionNoticeState, sessionPendingText } from './session-notice-state';
+import { SessionNoticeState } from './session-notice-state';
 
 /**
  * Aviso "sessão a confirmar": aparece enquanto o app não conseguiu confirmar a sessão (sem rede, servidor
@@ -41,7 +41,8 @@ export class SessionNotice {
   private readonly state = inject(SessionNoticeState);
   private readonly usage = inject(UsageTime);
   protected readonly text = computed(() => {
-    if (this.state.due() && !this.state.hosted()) return sessionPendingText();
+    if (this.state.due() && !this.state.hosted())
+      return $localize`:@@session.no-answer:Sem resposta do servidor. O app tenta de novo sozinho.`;
     const warning = this.usage.warning();
     return warning && usageWarningText(warning);
   });

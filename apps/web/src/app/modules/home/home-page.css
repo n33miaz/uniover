@@ -68,43 +68,35 @@
   }
 }
 
-/* Cabeçalho da seção: o título tem peso próprio, e a ação não concorre com ele. */
+/* Cabeçalho da seção, numa linha só: o rótulo das outras seções do app (`ui-section-label`) e, alinhada à borda dos cartões,
+   a ação calma de editar. */
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   margin-top: var(--space-1);
-  padding-inline: var(--space-1);
-}
-
-.section-head h2 {
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  white-space: nowrap;
 }
 
 .edit {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: var(--tap);
   min-height: var(--tap);
   flex: none;
-  padding: 0;
+  padding: 0 var(--space-1);
   border: 0;
   background: transparent;
   color: var(--a-accent-ink);
   font: inherit;
   font-size: var(--fs-small);
-  font-weight: 700;
+  font-weight: 650;
   cursor: pointer;
 }
 
 .edit app-home-glyph {
-  --glyph-size: 18px;
+  --glyph-size: 16px;
 }
 
 /* Grade de módulos: os pequenos ocupam meia linha; os largos guardados na preferência usam a linha inteira. */

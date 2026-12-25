@@ -140,12 +140,11 @@ test.describe('Início', () => {
       await page.getByRole('button', { name: 'Editar' }).click();
       const sheet = page.getByRole('dialog', { name: 'Personalizar' });
       await expect(sheet).toBeVisible();
-      await expect(sheet.locator('.head .done')).toHaveText('Concluir');
-      await expect(sheet.locator('.footer')).toHaveCount(0);
+      await expect(sheet.locator('.footer .done')).toHaveText('Concluir');
       await expect(sheet.locator('.grip')).toHaveCount(10);
       await settle(page);
-      // O foco inicial é o título (nenhuma seta ganha anel sem a pessoa ter tocado) e cada nome cabe numa linha, sem corte.
-      await expect(sheet.getByRole('heading', { name: 'Personalizar' })).toBeFocused();
+      // O foco inicial é o "Concluir", como na folha do controle da TV, e cada nome cabe numa linha, sem corte.
+      await expect(sheet.getByRole('button', { name: 'Concluir' })).toBeFocused();
       const names = await sheet.locator('.name').evaluateAll((items) =>
         items.map((item) => ({
           text: item.textContent?.trim(),

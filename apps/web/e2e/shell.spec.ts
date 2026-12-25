@@ -48,7 +48,7 @@ test.describe('início e navegação', () => {
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('lang', 'pt-BR');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Bom dia|Boa tarde|Boa noite/);
-    await expect(agentIndicator(page)).toHaveCount(0);
+    await expect(agentIndicator(page)).toHaveAttribute('aria-label', 'Conectando ao computador');
     await expect(blocks(page)).toHaveCount(MODULE_COUNT);
     await expect(page.getByRole('navigation', { name: 'Abas do módulo' })).toHaveCount(0);
     await expectNoHorizontalScroll(page);
@@ -337,7 +337,9 @@ test.describe('início e navegação', () => {
     expect(outline).not.toBe('none');
   });
 
-  test('folha de edição: reordena, cancela e aplica', async ({ page }, info) => {
+  test('folha de edição: reordena e esconde, com cada mudança valendo na hora', async ({
+    page,
+  }, info) => {
     // A escolha da Início é guardada por conta, e sem conta conhecida nada é gravado. Aqui não há API: o aparelho abre
     // como numa partida sem rede de quem já entrou antes, com a dica da conta da última sessão.
     await page.addInitScript(() => localStorage.setItem('uniover.account-id', 'u1'));
@@ -360,7 +362,7 @@ test.describe('início e navegação', () => {
     await screenshot(page, `test-results/sheet-${info.project.name}.png`);
     await expectNoSeriousA11yViolations(page);
 
-    // O título fica no centro real da folha, o "Concluir" não o empurra; e as setas só existem para teclado e leitor de tela.
+    // O título fica no centro real da folha, e as setas só existem para teclado e leitor de tela.
     const box = async (locator: Locator) => (await locator.boundingBox())!;
     const sheetBox = await box(sheet);
     const titleBox = await box(sheet.getByRole('heading', { name: 'Personalizar' }));
@@ -382,25 +384,11 @@ test.describe('início e navegação', () => {
     await page.getByRole('button', { name: 'Editar' }).click();
     await expect(sheet).toBeVisible();
 
-    // Esc descarta o que foi feito na folha.
+    // A Início muda atrás da folha ainda aberta, e Esc só fecha: a ordem nova fica.
     await sheet.getByRole('button', { name: 'Descer TV' }).focus();
     await page.keyboard.press('Enter');
+    await expect(titles.nth(1)).toHaveText('Treino');
     await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
-    await expect(titles).toHaveText([
-      'Conectar o PC',
-      'TV',
-      'Treino',
-      'Compras',
-      'Vídeos',
-      ...PLANNED,
-    ]);
-
-    // Concluir guarda a nova ordem.
-    await page.getByRole('button', { name: 'Editar' }).click();
-    await sheet.getByRole('button', { name: 'Descer TV' }).focus();
-    await page.keyboard.press('Enter');
-    await sheet.getByRole('button', { name: 'Concluir' }).click();
     await expect(sheet).toBeHidden();
     await expect(titles).toHaveText([
       'Conectar o PC',
@@ -473,9 +461,9 @@ test.describe('casca offline e service worker', () => {
 
     await context.setOffline(true);
     await page.reload();
-    // Sem rede e sem estado lembrado a casca abre com a marca e sem ponto: não há o que afirmar sobre o agente.
+    // Sem rede e sem estado lembrado a casca abre com o ícone no lugar, em "conectando": não há o que afirmar sobre o agente.
     await expect(page.locator('.brand')).toBeVisible();
-    await expect(agentIndicator(page)).toHaveCount(0);
+    await expect(agentIndicator(page)).toHaveAttribute('aria-label', 'Conectando ao computador');
     await expect(blocks(page)).toHaveCount(MODULE_COUNT);
     // Sem faixa de conexão no topo: a falta de rede só aparece na tela que precisa do servidor.
     await expect(status(page, 'Sem conexão')).toHaveCount(0);

@@ -1,71 +1,73 @@
-<dialog #dialog class="sheet ui-dialog" aria-labelledby="sheet-title" (cancel)="cancel($event)">
-  <div class="top">
-    <span class="grabber" aria-hidden="true"></span>
-    <header class="head">
-      <h2 id="sheet-title" tabindex="-1" i18n="@@home.sheet.title">Personalizar</h2>
-      <button type="button" class="done ui-btn primary" (click)="apply()" i18n="@@home.sheet.done">
-        Concluir
-      </button>
-    </header>
-  </div>
-
-  <ul
-    #list
-    class="rows"
-    (pointermove)="dragOver($event)"
-    (pointerup)="drag.end($event)"
-    (pointercancel)="drag.end($event)"
-    (lostpointercapture)="drag.end($event)"
-  >
-    @for (item of draft(); track item.id; let first = $first; let last = $last) {
-      <li
-        class="row"
-        [attr.data-id]="item.id"
-        [class.dragging]="drag.dragging() === item.id"
-        [class.off]="!item.enabled"
+<app-customize-frame
+  [titleId]="'home-edit-title'"
+  [restoreLabel]="restoreLabel"
+  [customized]="customized()"
+  (restored)="set(defaults())"
+  (closed)="leave()"
+>
+  @for (group of groups(); track group.id) {
+    <div class="block">
+      <span [id]="'home-edit-' + group.id" class="label">{{ group.label }}</span>
+      <ul
+        #list
+        class="rows ui-group"
+        [attr.aria-labelledby]="'home-edit-' + group.id"
+        (pointermove)="dragOver($event, group.items)"
+        (pointerup)="drop($event)"
+        (pointercancel)="drop($event)"
+        (lostpointercapture)="drop($event)"
       >
-        <span class="grip" aria-hidden="true" (pointerdown)="drag.start($event, item.id, list)"
-          ><app-home-glyph name="grip"
-        /></span>
-        <app-module-app-icon class="ico" [planned]="isPlanned(item.id)" [icon]="iconOf(item.id)" />
-        <span class="name">{{ title(item.id) }}</span>
-
-        <div class="moves">
-          <button
-            type="button"
-            class="icon-button up"
-            [disabled]="first"
-            [attr.aria-label]="upLabel(item.id)"
-            (click)="move(item.id, -1)"
+        @for (item of group.items; track item.id; let first = $first; let last = $last) {
+          <li
+            class="row"
+            [attr.data-id]="item.id"
+            [class.dragging]="drag.dragging() === item.id"
+            [class.off]="!item.enabled"
           >
-            <app-home-glyph name="up" />
-          </button>
-          <button
-            type="button"
-            class="icon-button down"
-            [disabled]="last"
-            [attr.aria-label]="downLabel(item.id)"
-            (click)="move(item.id, 1)"
-          >
-            <app-home-glyph name="down" />
-          </button>
-        </div>
+            <span class="grip" aria-hidden="true" (pointerdown)="drag.start($event, item.id, list)"
+              ><app-home-glyph name="grip"
+            /></span>
+            <app-module-app-icon
+              class="ico"
+              [planned]="group.id === 'planned'"
+              [icon]="iconOf(item.id)"
+            />
+            <!-- Como nas linhas da folha da TV: o nome também liga e desliga. -->
+            <label class="show">
+              <span class="name ui-row-title">{{ title(item.id) }}</span>
+              <input
+                type="checkbox"
+                role="switch"
+                class="ui-switch"
+                [attr.aria-label]="showLabel(item.id)"
+                [checked]="item.enabled"
+                (change)="setEnabled(item.id, $any($event.target).checked)"
+              />
+            </label>
 
-        <label class="show">
-          <input
-            type="checkbox"
-            role="switch"
-            class="ui-switch"
-            [attr.aria-label]="showLabel(item.id)"
-            [checked]="item.enabled"
-            (change)="setEnabled(item.id, $any($event.target).checked)"
-          />
-        </label>
-      </li>
-    }
-  </ul>
-
-  <button type="button" class="restore" (click)="restoreDefaults()" i18n="@@home.sheet.restore">
-    Voltar ao Padrão
-  </button>
-</dialog>
+            <div class="moves">
+              <button
+                type="button"
+                class="icon-button up"
+                [disabled]="first"
+                [attr.aria-label]="upLabel(item.id)"
+                (click)="move(item.id, -1)"
+              >
+                <app-home-glyph name="up" />
+              </button>
+              <button
+                type="button"
+                class="icon-button down"
+                [disabled]="last"
+                [attr.aria-label]="downLabel(item.id)"
+                (click)="move(item.id, 1)"
+              >
+                <app-home-glyph name="down" />
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+</app-customize-frame>

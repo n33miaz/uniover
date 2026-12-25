@@ -112,6 +112,33 @@ describe('LiveHomeStatus', () => {
       expect(open).not.toHaveBeenCalled();
     });
 
+    it('still tells the name of the last account while the session is not confirmed', () => {
+      signIn();
+      const name = session.user()?.displayName;
+      TestBed.resetTestingModule();
+      const opened = TestBed.inject(SessionState);
+      opened.setPending();
+      expect(opened.user()).toBeNull();
+      expect(TestBed.inject(LiveHomeStatus).status().userName).toBe(name);
+    });
+
+    it.each([
+      ['none', false],
+      ['online', null],
+    ])(
+      'with "%s" remembered for the last account, a pending session says linked = %s and no state',
+      (remembered, linked) => {
+        localStorage.setItem('uniover.home.agent.v2.1', remembered);
+        localStorage.setItem('uniover.account-id', '1');
+        TestBed.resetTestingModule();
+        TestBed.inject(SessionState).setPending();
+        expect(TestBed.inject(LiveHomeStatus).status()).toMatchObject({
+          agent: 'unknown',
+          agentLinked: linked,
+        });
+      },
+    );
+
     it('never calls for a guest without the TV', () => {
       signIn('guest', { permissions: ['module:training'] });
       watch();
