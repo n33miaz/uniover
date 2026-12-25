@@ -36,7 +36,7 @@ internal sealed class UpsertCustomExerciseHandler(TrainingDbContext db, TimeProv
                 // Os ids do catálogo são UUID v5 calculados sobre dados públicos (semente e wger). Se um id v5 ainda sem linha
                 // pudesse virar exercício próprio, um membro tomaria o lugar do catálogo antes da semente ou da importação
                 // chegarem e travaria as duas para todo mundo. Linha que já existe segue as regras abaixo (catálogo = 403).
-                if (command.Id.Version != 7)
+                if (!IsUuidV7(command.Id))
                 {
                     return new UpsertCustomExerciseResult(UpsertOutcome.InvalidId);
                 }
@@ -81,6 +81,9 @@ internal sealed class UpsertCustomExerciseHandler(TrainingDbContext db, TimeProv
 
         throw new InvalidOperationException("Não foi possível gravar o exercício: muitas escritas concorrentes no mesmo registro.");
     }
+
+    /// <summary>Versão 7 e a variante do RFC 9562: os dois bits altos do campo são <c>10</c> (8, 9, a ou b no texto).</summary>
+    private static bool IsUuidV7(Guid id) => id.Version == 7 && (id.Variant & 0b1100) == 0b1000;
 
     private async Task<UpsertCustomExerciseResult> RespondAsync(Exercise row, Guid userId, CancellationToken cancellationToken)
     {

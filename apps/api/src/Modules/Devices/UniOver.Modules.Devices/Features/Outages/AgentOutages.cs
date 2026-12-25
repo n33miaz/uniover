@@ -359,8 +359,10 @@ internal static class AgentAlertsEndpoint
                 return TypedResults.NoContent();
             })
             .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         group.MapPost("/agent-alerts/{id:guid}/seen", async (Guid id, AgentAlertsHandler handler, CancellationToken cancellationToken) =>
             {
@@ -368,7 +370,9 @@ internal static class AgentAlertsEndpoint
                 return TypedResults.NoContent();
             })
             .RequireAuthorization(UniOverAuth.OwnerPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden);
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 }

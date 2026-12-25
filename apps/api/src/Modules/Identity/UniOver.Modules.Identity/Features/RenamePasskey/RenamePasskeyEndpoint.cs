@@ -15,11 +15,13 @@ internal static class RenamePasskeyEndpoint
 {
     public static void MapRenamePasskey(this IEndpointRouteBuilder group) =>
         group.MapPatch("/passkeys/{id:guid}", HandleAsync).RequireAuthorization(IdentityAuth.ActiveAccountSessionPolicy)
+            .RequireRateLimiting(RateLimitPolicies.Commands)
             .RequireIdempotency<IdentityDbContext>()
             .Produces<PasskeySummary>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> HandleAsync(
         Guid id,

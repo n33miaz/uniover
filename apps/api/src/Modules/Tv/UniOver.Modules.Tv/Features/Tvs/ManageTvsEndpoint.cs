@@ -13,14 +13,22 @@ internal static class ManageTvsEndpoint
     public static void MapTvs(this IEndpointRouteBuilder group)
     {
         group.MapGet("/tvs", ListAsync).RequireAuthorization(TvAuth.Module).Produces<TvListResponse>();
-        group.MapPost("/tvs", CreateAsync).RequireAuthorization(TvAuth.Module).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapPatch("/tvs/{id:guid}", UpdateAsync).RequireTvOwner().Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapDelete("/tvs/{id:guid}", DeleteAsync).RequireTvOwner().Produces(StatusCodes.Status204NoContent);
+        group.MapPost("/tvs", CreateAsync).RequireAuthorization(TvAuth.Module)
+            .RequireRateLimiting(RateLimitPolicies.Commands).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+        group.MapPatch("/tvs/{id:guid}", UpdateAsync).RequireTvOwner()
+            .RequireRateLimiting(RateLimitPolicies.Commands).Produces<TvSummary>().ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+        group.MapDelete("/tvs/{id:guid}", DeleteAsync).RequireTvOwner()
+            .RequireRateLimiting(RateLimitPolicies.Commands).Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapGet("/tvs/{id:guid}/members", MembersAsync).RequireTvOwner().Produces<TvMembersResponse>();
         group.MapGet("/tvs/{id:guid}/cleanup-reports", CleanupReportsAsync).RequireTvOwner().Produces<TvCleanupReportsResponse>();
         group.MapGet("/tvs/{id:guid}/apps", AppsAsync).RequireTvOwner().Produces<TvAppsResponse>();
         group.MapGet("/tvs/{id:guid}/focus-catalog", FocusCatalogAsync).RequireTvOwner().Produces<TvFocusCatalogResponse>();
-        group.MapPut("/tvs/{id:guid}/members", ReplaceMembersAsync).RequireTvOwner().Produces<TvMembersResponse>();
+        group.MapPut("/tvs/{id:guid}/members", ReplaceMembersAsync).RequireTvOwner()
+            .RequireRateLimiting(RateLimitPolicies.Commands).Produces<TvMembersResponse>()
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
     private static async Task<IResult> ListAsync(ICurrentUser current, TvSelectionService selection, ManageTvsHandler handler, CancellationToken ct)
