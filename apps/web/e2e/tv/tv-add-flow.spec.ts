@@ -203,7 +203,7 @@ test('explains a TV that does not answer and asks again on retry', async ({ page
 
   await expect(dialog.getByRole('alert')).toContainText('A TV não respondeu ao PC');
   tv.permissionAnswer = 'asked';
-  await dialog.getByRole('button', { name: 'Tentar de novo' }).click();
+  await dialog.getByRole('button', { name: 'Tentar de Novo' }).click();
   await expect(dialog.getByRole('button', { name: 'Já apertei Permitir' })).toBeVisible();
   expect(tv.requests.filter((r) => r.method === 'POST' && r.path === '/tvs')).toHaveLength(1);
   expect(tv.count('/permission/request')).toBe(2);

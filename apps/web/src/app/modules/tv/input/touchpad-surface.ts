@@ -39,7 +39,7 @@ import { vibrate } from './key-button';
         >Deslize para mover · toque para OK</span
       >
     </div>
-    <p id="pad-help" class="sr-only" i18n="@@tv.pad.help">
+    <p id="pad-help" class="ui-visually-hidden" i18n="@@tv.pad.help">
       Touchpad: deslize para mover o cursor da TV e toque rápido para OK. Se preferir, volte ao modo
       Botões.
     </p>

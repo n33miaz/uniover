@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink, UrlTree } from '@angular/router';
 import { skip } from 'rxjs';
@@ -6,6 +6,7 @@ import { problemOf } from '../../../core/auth/api-problem';
 import { AuthLayout } from '../../../core/auth/auth-layout';
 import { AuthService } from '../../../core/auth/auth.service';
 import { SessionState } from '../../../core/session/session-state';
+import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 import { TvSelection } from '../data/tv-selection';
 import { TvShareApi } from '../data/tv-share-api';
 import { SHARE_JOIN_PATH, TvShareSecret } from '../data/tv-share-secret';
@@ -25,7 +26,7 @@ type JoinState =
  */
 @Component({
   selector: 'app-tv-share-join-page',
-  imports: [AuthLayout, RouterLink],
+  imports: [AuthLayout, RouterLink, Skeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     h1 {
@@ -43,6 +44,13 @@ type JoinState =
     .text {
       color: var(--a-ink2);
       text-align: center;
+      text-wrap: balance;
+    }
+    .bone {
+      display: block;
+      height: var(--tap);
+      margin-bottom: var(--space-3);
+      border-radius: var(--radius);
     }
   `,
   template: `
@@ -50,7 +58,9 @@ type JoinState =
       <h1 i18n="@@tv.join.title">Uma TV para Você</h1>
       @switch (state()) {
         @case ('opening') {
-          <p class="text" role="status" i18n="@@tv.join.opening">Abrindo…</p>
+          <p class="ui-visually-hidden" role="status" i18n="@@tv.join.opening">Abrindo…</p>
+          <span appSkeleton class="ui-wait bone"></span>
+          <span appSkeleton class="ui-wait bone"></span>
         }
         @case ('ask') {
           <p class="text" i18n="@@tv.join.ask">
@@ -58,7 +68,10 @@ type JoinState =
           </p>
         }
         @case ('joining') {
-          <p class="text" role="status" i18n="@@tv.join.joining">Aceitando…</p>
+          <p class="text" i18n="@@tv.join.ask">
+            Alguém compartilhou uma TV com você. Aceite para usar o controle com a sua conta.
+          </p>
+          <p class="ui-visually-hidden" role="status" i18n="@@tv.join.joining">Aceitando…</p>
         }
         @case ('missing') {
           <p class="ui-notice warn" role="alert" i18n="@@tv.join.missing">
@@ -81,33 +94,42 @@ type JoinState =
           </p>
         }
         @case ('failed') {
-          <p class="ui-notice warn" role="alert" i18n="@@tv.join.failed">
+          <p class="ui-notice bad" role="alert" i18n="@@tv.join.failed">
             Não deu certo. Tente de novo.
           </p>
         }
       }
-      @if (state() === 'ask') {
+      <!-- O mesmo botão do pedido ao fim dele: enquanto aceita ele fica no lugar, e o cartão não pula. -->
+      @if (canAccept()) {
         <button
           type="button"
           class="ui-btn primary block"
+          [disabled]="state() === 'joining'"
+          [attr.aria-busy]="state() === 'joining'"
           (click)="accept()"
-          i18n="@@tv.join.accept"
         >
-          Aceitar a TV
+          @switch (state()) {
+            @case ('joining') {
+              <span class="ui-spinner" aria-hidden="true"></span>
+              <span i18n="@@tv.join.joining">Aceitando…</span>
+            }
+            @case ('ask') {
+              <span i18n="@@tv.join.accept">Aceitar a TV</span>
+            }
+            @default {
+              <span i18n="@@tv.join.retry">Tentar de Novo</span>
+            }
+          }
         </button>
       }
-      @if (state() === 'offline' || state() === 'failed') {
-        <button
-          type="button"
-          class="ui-btn primary block"
-          (click)="accept()"
-          i18n="@@tv.join.retry"
+      @if (state() !== 'opening') {
+        <a
+          class="ui-btn block"
+          routerLink="/"
+          [style.visibility]="state() === 'joining' ? 'hidden' : null"
+          i18n="@@tv.join.home"
+          >Ir para o Início</a
         >
-          Tentar de Novo
-        </button>
-      }
-      @if (state() !== 'opening' && state() !== 'joining') {
-        <a class="ui-btn block" routerLink="/" i18n="@@tv.join.home">Ir para o Início</a>
       }
     </app-auth-layout>
   `,
@@ -120,6 +142,9 @@ export class ShareJoinPage {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly state = signal<JoinState>('opening');
+  protected readonly canAccept = computed(() =>
+    ['ask', 'joining', 'offline', 'failed'].includes(this.state()),
+  );
   private readonly secret = inject(TvShareSecret);
   /** A tentativa atual: a resposta de uma anterior (de outro link, por exemplo) não mexe mais na tela nem no segredo. */
   #attempt = 0;

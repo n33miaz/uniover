@@ -42,9 +42,9 @@ describe('OfflineGuidePage', () => {
     expect(text).not.toMatch(/troque a senha|mude a senha|altere a senha/i);
   });
 
-  it('is only text: no button sends anything to the TV, and the way back is a link', async () => {
+  it('is only text: no button sends anything to the TV, and the way back is the arrow of the page', async () => {
     const root = await render();
     expect(root.querySelectorAll('button')).toHaveLength(0);
-    expect(root.querySelector('a[href="/tv"]')).not.toBeNull();
+    expect(root.querySelectorAll('a')).toHaveLength(0);
   });
 });

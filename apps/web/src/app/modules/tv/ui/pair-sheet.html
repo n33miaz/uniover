@@ -40,7 +40,7 @@
       <p id="pair-text" class="text" i18n="@@tv.pair.choose">Qual é a TV que você quer parear?</p>
       <div class="choices">
         @for (tv of found(); track tv.id) {
-          <button type="button" class="secondary" (click)="choose(tv)">
+          <button type="button" class="ui-btn secondary" (click)="choose(tv)">
             {{ tv.name || 'Android TV' }}
           </button>
         }
@@ -130,26 +130,31 @@
   <div class="footer sheet-buttons">
     @switch (phase()) {
       @case ('intro') {
-        <button type="button" class="secondary" (click)="cancel()" i18n="@@tv.pair.cancel">
+        <button type="button" class="ui-btn secondary" (click)="cancel()" i18n="@@tv.pair.cancel">
           Cancelar
         </button>
         @if (first) {
-          <button type="button" class="primary" (click)="ask()" i18n="@@tv.pair.phone.search">
+          <button
+            type="button"
+            class="ui-btn primary"
+            (click)="ask()"
+            i18n="@@tv.pair.phone.search"
+          >
             Procurar a TV
           </button>
         } @else {
-          <button type="button" class="primary" (click)="ask()" i18n="@@tv.pair.show">
+          <button type="button" class="ui-btn primary" (click)="ask()" i18n="@@tv.pair.show">
             Mostrar Código
           </button>
         }
       }
       @case ('entry') {
-        <button type="button" class="secondary" (click)="cancel()" i18n="@@tv.pair.cancel">
+        <button type="button" class="ui-btn secondary" (click)="cancel()" i18n="@@tv.pair.cancel">
           Cancelar
         </button>
         <button
           type="button"
-          class="primary"
+          class="ui-btn primary"
           [disabled]="!canPair()"
           (click)="pair()"
           i18n="@@tv.pair.confirm"
@@ -158,16 +163,16 @@
         </button>
       }
       @case ('done') {
-        <button type="button" class="primary" (click)="cancel()" i18n="@@tv.pair.ready">
+        <button type="button" class="ui-btn primary" (click)="cancel()" i18n="@@tv.pair.ready">
           Pronto
         </button>
       }
       @default {
-        <button type="button" class="secondary" (click)="cancel()" i18n="@@tv.pair.close">
+        <button type="button" class="ui-btn secondary" (click)="cancel()" i18n="@@tv.pair.close">
           Fechar
         </button>
         @if (canRetry()) {
-          <button type="button" class="primary" (click)="ask()" i18n="@@tv.pair.retry">
+          <button type="button" class="ui-btn primary" (click)="ask()" i18n="@@tv.pair.retry">
             Tentar de Novo
           </button>
         }

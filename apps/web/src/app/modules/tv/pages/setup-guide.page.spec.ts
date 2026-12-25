@@ -16,6 +16,8 @@ describe('SetupGuidePage', () => {
     const root = fixture.nativeElement as HTMLElement;
     const next = () => root.querySelector<HTMLButtonElement>('.steps .primary')!.click();
 
+    // O título da tela é o da casca, uma vez só.
+    expect(root.querySelector('h2')?.textContent?.trim()).toBe('Prepare o computador');
     expect(root.querySelector('a[href="/ajustes/dispositivos"]')).not.toBeNull();
     next();
     await fixture.whenStable();
@@ -46,6 +48,9 @@ describe('SetupGuidePage', () => {
       Array.from(root.querySelectorAll('.diagnostics summary')).map((item) => item.textContent),
     ).toEqual(['Serviço Desatualizado', 'Serviços Parados', 'Caixa de TV']);
     expect(root.textContent).toContain('não consegue determinar sozinho');
-    expect(root.querySelector('a[href="/tv"]')).not.toBeNull();
+    // Uma saída só no último passo.
+    expect(
+      Array.from(root.querySelectorAll('a[href="/tv"]')).map((link) => link.textContent?.trim()),
+    ).toEqual(['Concluir']);
   });
 });

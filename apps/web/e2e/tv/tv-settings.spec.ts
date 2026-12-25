@@ -210,7 +210,7 @@ test.describe('Se a internet cair', () => {
     await screenshot(page, join(SHOTS, `se-a-internet-cair-${info.project.name}.png`));
     await expectSound(page);
 
-    await page.getByRole('link', { name: 'Voltar ao Controle' }).last().click();
+    await page.getByRole('button', { name: 'Voltar ao Controle' }).click();
     await expect(page).toHaveURL(/\/tv\/$/);
   });
 });

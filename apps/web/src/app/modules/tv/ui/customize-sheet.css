@@ -206,8 +206,3 @@
   flex: none;
   margin-top: 0;
 }
-
-/* Os botões extras que sobram são teclas de verdade: uma grade compacta, no mesmo estilo do controle. */
-.block app-tv-more-keys {
-  display: block;
-}

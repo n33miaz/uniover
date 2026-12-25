@@ -78,9 +78,10 @@ describe('InputSheet', () => {
     list.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     await open();
     expect(root.querySelector('[role="status"]')?.textContent).toContain('Lendo as entradas da TV');
+    expect(root.querySelectorAll('app-loading-frame .ui-skeleton').length).toBeGreaterThan(0);
     answer(LIST);
     await render();
-    expect(root.querySelector('[role="status"]')?.textContent?.trim()).toBe('');
+    expect(root.querySelector('app-loading-frame')).toBeNull();
   });
 
   it('changes with one tap, once, and closes', async () => {
@@ -104,7 +105,7 @@ describe('InputSheet', () => {
     await render();
     expect(alert()).toBe('A TV não respondeu. Veja se está ligada.');
     expect(rows()).toHaveLength(3);
-    button('Tentar de novo')!.click();
+    button('Tentar de Novo')!.click();
     await render();
     expect(select.mock.calls).toEqual([['tvinput.dtv'], ['tvinput.dtv']]);
     expect(done).toHaveBeenCalledTimes(1);
@@ -115,7 +116,7 @@ describe('InputSheet', () => {
     await open();
     expect(alert()).toBe('A TV ainda não liberou o app.');
     expect(button('Abrir o menu na TV')).toBeDefined();
-    button('Tentar de novo')!.click();
+    button('Tentar de Novo')!.click();
     await render();
     expect(alert()).toBeUndefined();
     expect(rows()).toHaveLength(3);

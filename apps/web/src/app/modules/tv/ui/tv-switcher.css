@@ -140,18 +140,18 @@
 }
 
 .problem {
-  color: var(--danger, inherit);
+  color: var(--a-bad-ink);
 }
 
 .rename {
   display: grid;
-  gap: 6px;
-  padding: 4px 16px 14px;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-4) var(--space-4);
 }
 
 .rename label {
-  font-size: 0.84rem;
-  font-weight: 600;
+  font-size: var(--fs-small);
+  font-weight: 650;
 }
 
 .rename small {
@@ -160,7 +160,7 @@
 
 .rename-line {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .rename-line .ui-input {

@@ -280,7 +280,9 @@ export function parseLivreView(value: unknown): TvLivreView | null {
         : null,
     applyDeferred: dto['applyDeferred'] === true,
     notice:
-      typeof dto['notice'] === 'string' && dto['notice'].trim() !== '' ? dto['notice'].trim() : null,
+      typeof dto['notice'] === 'string' && dto['notice'].trim() !== ''
+        ? dto['notice'].trim()
+        : null,
   };
 }
 

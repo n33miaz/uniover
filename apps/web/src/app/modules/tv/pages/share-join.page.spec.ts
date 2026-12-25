@@ -191,6 +191,19 @@ describe('ShareJoinPage', () => {
     expect(url()).toBe(SHARE_JOIN_PATH);
   });
 
+  it('keeps the button in its place while it accepts, so the card does not jump', async () => {
+    outcome = networkProblem();
+    const root = await open(`/tv/convite#${SECRET}`);
+    const button = root.querySelector<HTMLButtonElement>('button')!;
+    button.click();
+    harness.detectChanges();
+    expect(root.querySelector('button')).toBe(button);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(button.disabled).toBe(true);
+    expect(root.querySelector('[role="status"]')?.textContent).toContain('Aceitando');
+    await settle();
+  });
+
   it('without a secret, or with something else in its place, it asks nothing of the server', async () => {
     const root = await open('/tv/convite#<script>');
     expect(root.textContent).toContain('não vale mais');

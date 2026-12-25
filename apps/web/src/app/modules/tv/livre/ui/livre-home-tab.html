@@ -93,14 +93,16 @@
           </svg>
         </button>
         @if (factoryOpen()) {
-          <ul id="livre-factory" class="ui-group ui-plain">
-            @for (row of groups.factory; track row.package) {
-              <li class="app" [attr.data-package]="row.package">
-                <ng-container *ngTemplateOutlet="rowHead; context: { $implicit: row }" />
-                <ng-container *ngTemplateOutlet="rowSwitch; context: { $implicit: row }" />
-              </li>
-            }
-          </ul>
+          <div class="ui-collapse" [animate.leave]="'leaving'">
+            <ul id="livre-factory" class="ui-group ui-plain ui-collapse-inner">
+              @for (row of groups.factory; track row.package) {
+                <li class="app" [attr.data-package]="row.package">
+                  <ng-container *ngTemplateOutlet="rowHead; context: { $implicit: row }" />
+                  <ng-container *ngTemplateOutlet="rowSwitch; context: { $implicit: row }" />
+                </li>
+              }
+            </ul>
+          </div>
         }
       </section>
     }

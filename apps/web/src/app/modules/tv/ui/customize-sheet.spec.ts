@@ -66,6 +66,16 @@ describe('CustomizeSheet', () => {
   describe('as it opens', () => {
     beforeEach(open);
 
+    it('has no title over an empty list when the TV declares no extra key', () => {
+      // Com a lista de entradas a tecla Entradas tem o botão dela, e uma TV sem outras não declara nenhuma.
+      TestBed.inject(TvSelection).setTvs([
+        makeTv('tv', { isDefault: true, capabilities: ['tv.remote', 'tv.inputs.v1'] }),
+      ]);
+      fixture.detectChanges();
+      expect([...root.querySelectorAll('.chip')]).toEqual([]);
+      expect(root.textContent).not.toContain('Botões extras');
+    });
+
     it('is a modal sheet titled Personalizar', () => {
       const dialog = root.querySelector('dialog')!;
       expect(dialog.hasAttribute('open')).toBe(true);
@@ -196,12 +206,9 @@ describe('CustomizeSheet', () => {
       await open();
     });
 
-    it('shows the keys left off the main screen as real keys, instead of sending to another screen', () => {
-      const keys = [...root.querySelectorAll('app-tv-more-keys .key .name')].map((n) =>
-        n.textContent?.trim(),
-      );
-      expect(keys).toEqual(['Entradas', 'Guia', 'Informações', 'Vermelho']);
-      expect(root.textContent).not.toContain('Mais botões, no menu');
+    it('only chooses the extra keys: the ones left off the main screen are pressed from "Mais botões"', () => {
+      expect(chips().length).toBeGreaterThan(0);
+      expect(root.querySelector('app-tv-more-keys')).toBeNull();
     });
 
     it('lists only the keys the TV declares, none on by default: the six-key grid is already full', () => {

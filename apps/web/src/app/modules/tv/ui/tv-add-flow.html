@@ -71,10 +71,7 @@
   @case ('pc') {
     <section class="step ui-rise">
       <h3 class="step-title" tabindex="-1" i18n="@@tv.add.pc.title">Qual PC vai conectar a TV?</h3>
-      <p i18n="@@tv.add.pc.how">
-        O celular fala com o PC pela internet, e o PC fala com a TV pela rede da casa: use o PC
-        ligado e na mesma rede da TV.
-      </p>
+      <p i18n="@@tv.add.pc.how">Use um PC ligado e na mesma rede da TV.</p>
       @if (flow.pcs()?.length === 0) {
         <p i18n="@@tv.add.pc.none">Nenhum PC desta conta está pronto para conectar uma TV.</p>
         <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.pc.reload">
@@ -126,12 +123,17 @@
       } @else if (flow.pcsFailed()) {
         <p class="bad" role="alert" i18n="@@tv.add.pc.failed">Não deu para ler os PCs agora.</p>
         <button type="button" class="ui-btn" (click)="flow.loadPcs()" i18n="@@tv.add.retry">
-          Tentar de novo
+          Tentar de Novo
         </button>
       } @else {
-        <p class="wait" role="status">
-          <span class="ui-spinner"></span><span i18n="@@tv.add.pc.loading">Lendo os PCs...</span>
-        </p>
+        <app-loading-frame
+          label="Lendo os PCs…"
+          i18n-label="@@tv.add.pc.loading"
+          [reload]="false"
+          (retried)="flow.loadPcs()"
+        >
+          <span appSkeleton class="bone"></span>
+        </app-loading-frame>
       }
       <p class="note">
         @if (flow.ownOnly()) {
@@ -364,7 +366,7 @@
             (click)="flow.askAllow()"
             i18n="@@tv.add.retry"
           >
-            Tentar de novo
+            Tentar de Novo
           </button>
         }
         @case ('show-code') {
@@ -432,7 +434,7 @@
               (click)="flow.accept()"
               i18n="@@tv.add.retry"
             >
-              Tentar de novo
+              Tentar de Novo
             </button>
           }
         }

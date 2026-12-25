@@ -1876,7 +1876,7 @@ test.describe('painel flutuante: comportamento comum', () => {
       await page
         .locator('dialog.panel')
         .evaluate((el) => getComputedStyle(el, '::backdrop').backgroundColor),
-    ).toMatch(/rgba?\(0, 0, 0, 0\.4\d*\)/);
+    ).toBe('rgba(8, 16, 10, 0.52)');
   });
 
   test('a animação some para quem pediu menos movimento: sem transição, sem escalonado, e o painel sai na hora', async ({

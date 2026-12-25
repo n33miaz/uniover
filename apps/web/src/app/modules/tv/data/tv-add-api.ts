@@ -15,7 +15,12 @@ const BASE = `${APP_CONFIG.apiBase}/v1/tv`;
  * How long each step waits for the API before it shows an error instead of a spinner. The scan and the Android pairing
  * wait longer than the API waits for the PC (30 s, plus 2 s for the list), so a late PC answer still arrives.
  */
-export const TV_ADD_DEADLINES_MS = { scan: 45_000, pair: 45_000, create: 30_000, read: 15_000 } as const;
+export const TV_ADD_DEADLINES_MS = {
+  scan: 45_000,
+  pair: 45_000,
+  create: 30_000,
+  read: 15_000,
+} as const;
 
 /** Ends the request with an error (and cancels it) when the API does not answer in `ms`. */
 const within = <T>(request: Observable<T>, ms: number): Observable<T> => request.pipe(timeout(ms));
@@ -113,7 +118,11 @@ export class TvAddApi {
   async pcs(): Promise<AddPc[]> {
     if (this.phones.present) await this.phones.start();
     if (!this.phones.available()) return this.agents();
-    const phone = { slug: PHONE_PC, name: $localize`:@@tv.add.pc.phone:Este celular`, online: true };
+    const phone = {
+      slug: PHONE_PC,
+      name: $localize`:@@tv.add.pc.phone:Este celular`,
+      online: true,
+    };
     return [phone, ...(await this.agents().catch(() => []))];
   }
 
@@ -148,11 +157,16 @@ export class TvAddApi {
   }
 
   /** `ms` ends (and cancels) the request sooner, for a search that is retried instead of awaited. */
-  async scan(slug: string, ms: number = TV_ADD_DEADLINES_MS.scan): Promise<{ status: AddScanStatus; items: AddFoundTv[] }> {
+  async scan(
+    slug: string,
+    ms: number = TV_ADD_DEADLINES_MS.scan,
+  ): Promise<{ status: AddScanStatus; items: AddFoundTv[] }> {
     if (slug === PHONE_PC) return { status: 'ok', items: await this.nearPhone() };
     const dto = await firstValueFrom(
       this.http
-        .get<{ status?: unknown; items?: unknown }>(`${BASE}/tvs/nearby`, { params: { agent: slug } })
+        .get<{ status?: unknown; items?: unknown }>(`${BASE}/tvs/nearby`, {
+          params: { agent: slug },
+        })
         .pipe(timeout(ms)),
     );
     const known = ['ok', 'offline', 'unsupported', 'busy'] as const;
@@ -186,7 +200,10 @@ export class TvAddApi {
   async select(slug: string, tvId: string): Promise<AddSelectStatus> {
     const dto = await firstValueFrom(
       within(
-        this.http.post<{ status?: unknown }>(`${BASE}/tvs/nearby/select`, { agentSlug: slug, tvId }),
+        this.http.post<{ status?: unknown }>(`${BASE}/tvs/nearby/select`, {
+          agentSlug: slug,
+          tvId,
+        }),
         TV_ADD_DEADLINES_MS.scan,
       ),
     );

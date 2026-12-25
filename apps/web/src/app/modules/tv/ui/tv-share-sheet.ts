@@ -14,6 +14,8 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { TvMember, TvShareApi, TvShareLink } from '../data/tv-share-api';
+import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
+import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
 /** A confirmação que a API aceita com a senha, de quem não é administrador (as outras pedem a passkey). */
 const PASSWORD_ACTION = 'devices.pair-self';
@@ -26,6 +28,7 @@ const PASSWORD_ACTION = 'devices.pair-self';
  */
 @Component({
   selector: 'app-tv-share-sheet',
+  imports: [LoadingFrame, Skeleton],
   templateUrl: './tv-share-sheet.html',
   styleUrl: './tv-share-sheet.css',
 })

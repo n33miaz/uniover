@@ -58,16 +58,16 @@
 
   <div class="footer sheet-buttons">
     @if (finished()) {
-      <button type="button" class="primary" (click)="cancel()" i18n="@@tv.cleanup.close">
+      <button type="button" class="ui-btn primary" (click)="cancel()" i18n="@@tv.cleanup.close">
         Fechar
       </button>
     } @else {
-      <button type="button" class="secondary" (click)="cancel()" i18n="@@tv.cleanup.cancel">
+      <button type="button" class="ui-btn secondary" (click)="cancel()" i18n="@@tv.cleanup.cancel">
         Cancelar
       </button>
       <button
         type="button"
-        class="primary"
+        class="ui-btn primary"
         [disabled]="!store.canSend() || running()"
         (click)="confirm()"
         i18n="@@tv.cleanup.confirm"

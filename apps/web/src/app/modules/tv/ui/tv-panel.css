@@ -29,12 +29,12 @@
   align-items: flex-start;
 }
 .panel::backdrop {
-  background-color: rgb(0 0 0 / 0.45);
+  background-color: rgb(8 16 10 / 0.52);
   transition: background-color var(--dur-base) var(--ease-out);
 }
 /* O diálogo cobre os controles até sair do DOM, inclusive durante a animação de fechamento. */
 .panel.leaving::backdrop {
-  background-color: rgb(0 0 0 / 0);
+  background-color: rgb(8 16 10 / 0);
 }
 
 /*
@@ -50,9 +50,9 @@
   max-height: 100%;
   min-height: 0;
   border: 1px solid var(--a-line);
-  border-radius: 24px;
+  border-radius: var(--radius-xl);
   background: var(--a-surface);
-  box-shadow: 0 12px 36px rgb(0 0 0 / 0.3);
+  box-shadow: var(--shadow-3);
   overflow: hidden;
   transition:
     transform var(--dur-base) var(--ease-out),
@@ -66,7 +66,7 @@
 }
 @starting-style {
   .panel[open]::backdrop {
-    background-color: rgb(0 0 0 / 0);
+    background-color: rgb(8 16 10 / 0);
   }
   .panel[open] .card {
     transform: translateY(24px);
@@ -95,7 +95,7 @@
   width: 40px;
   height: 5px;
   margin: 0 auto 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: var(--a-ink3);
   opacity: 0.6;
 }

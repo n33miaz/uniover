@@ -77,7 +77,14 @@
     Tentar de Novo
   </button>
 } @else if (members() === null) {
-  <p class="hint" role="status" i18n="@@tv.share.loading">Carregando…</p>
+  <app-loading-frame
+    label="Carregando…"
+    i18n-label="@@tv.share.loading"
+    [reload]="false"
+    (retried)="load()"
+  >
+    <span appSkeleton class="bone"></span>
+  </app-loading-frame>
 }
 
 @if (members(); as people) {

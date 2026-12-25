@@ -151,7 +151,9 @@ describe('LivrePage', () => {
     it('starts with installation alone until the launcher is installed', async () => {
       api.get.mockResolvedValue(view({ installed: false }));
       await render();
-      expect(qa('[role="tab"]').map((t) => t.textContent?.trim())).toEqual(['Instalação']);
+      // Uma aba só não é escolha nenhuma: a fileira nem aparece.
+      expect(qa('[role="tab"]')).toEqual([]);
+      expect(el.querySelector('[role="tablist"], [role="tabpanel"]')).toBeNull();
       expect(el.querySelector('app-livre-install-tab')).not.toBeNull();
       expect(el.querySelector('app-livre-home-tab')).toBeNull();
       expect(button('Aplicar na TV')).toBeUndefined();
@@ -204,7 +206,6 @@ describe('LivrePage', () => {
       api.get.mockResolvedValue(view({ installed: false }));
       await render();
       expect(button('Aplicar na TV')).toBeUndefined();
-      expect(tab('Instalação').getAttribute('aria-selected')).toBe('true');
       expect(button('Instalar')).toBeDefined();
       expect(api.saveConfig).not.toHaveBeenCalled();
       expect(api.apply).not.toHaveBeenCalled();
@@ -338,7 +339,7 @@ describe('LivrePage', () => {
       await render();
       expect(q('.ui-notice.warn').textContent).toContain('Esta TV não é compatível');
       expect(button('Aplicar na TV')).toBeUndefined();
-      expect(button('Verificar novamente')).toBeDefined();
+      expect(button('Tentar de Novo')).toBeDefined();
       await open('Instalação');
       expect(button('Voltar ao Original')).toBeUndefined();
       expect(button('Instalar')).toBeUndefined();
@@ -904,7 +905,8 @@ describe('LivrePage', () => {
     async function openInstall(overrides: Partial<TvLivreView> = {}) {
       api.get.mockResolvedValue(view(overrides));
       await render();
-      await open('Instalação');
+      // Sem o launcher na TV a Instalação já é a tela, sem abas.
+      if (overrides.installed !== false) await open('Instalação');
     }
 
     it('shows the state of the TV Livre in the TV', async () => {

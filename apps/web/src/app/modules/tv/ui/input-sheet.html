@@ -1,9 +1,15 @@
-<p class="wait" role="status">
-  @if (loading()) {
-    <span class="ui-spinner" aria-hidden="true"></span>
-    <span i18n="@@tv.inputs.loading">Lendo as entradas da TV…</span>
-  }
-</p>
+@if (loading()) {
+  <app-loading-frame
+    label="Lendo as entradas da TV…"
+    i18n-label="@@tv.inputs.loading"
+    [reload]="false"
+    (retried)="retry()"
+  >
+    <span appSkeleton class="bone"></span>
+    <span appSkeleton class="bone"></span>
+    <span appSkeleton class="bone"></span>
+  </app-loading-frame>
+}
 
 @if (list(); as now) {
   @if (now.inputs.length > 0) {
@@ -48,7 +54,7 @@
 @if (failure(); as why) {
   <p class="text" role="alert">{{ why }}</p>
   <button type="button" class="ui-btn primary block" (click)="retry()" i18n="@@tv.inputs.retry">
-    Tentar de novo
+    Tentar de Novo
   </button>
 }
 @if (menuKey() && (failure() !== null || list()?.inputs?.length === 0)) {

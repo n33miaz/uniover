@@ -26,6 +26,11 @@ ul {
   font-size: var(--fs-small);
 }
 
+.bone {
+  display: block;
+  height: 60px;
+}
+
 .actions {
   display: flex;
   gap: var(--space-2);

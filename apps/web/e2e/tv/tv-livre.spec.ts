@@ -80,10 +80,15 @@ const applyBar = (page: Page) => page.locator('.ui-action-bar');
 async function openLivre(page: Page, tabName = 'Home da TV') {
   await page.goto('/tv/livre');
   await expect(page.getByRole('heading', { level: 1, name: 'TV Livre' })).toBeVisible();
-  await expect(tabs(page)).toBeVisible();
-  const expected = livre.view.installed ? tabName : 'Instalação';
-  if (expected !== 'Home da TV' && livre.view.installed) await tab(page, expected).click();
-  await expect(tab(page, expected)).toHaveAttribute('aria-selected', 'true');
+  if (livre.view.installed) {
+    await expect(tabs(page)).toBeVisible();
+    if (tabName !== 'Home da TV') await tab(page, tabName).click();
+    await expect(tab(page, tabName)).toHaveAttribute('aria-selected', 'true');
+  } else {
+    // Sem o launcher só há a Instalação, sem a fileira de abas.
+    await expect(page.locator('#livre-panel')).toBeAttached();
+    await expect(tabs(page)).toHaveCount(0);
+  }
   await settle(page);
 }
 
@@ -557,8 +562,6 @@ test.describe('Instalação', () => {
     livre.view = livreView({ installed: false });
     await openLivre(page);
     await expect(button(applyBar(page), 'Aplicar na TV')).toHaveCount(0);
-    await expect(tabs(page).getByRole('tab')).toHaveCount(1);
-    await expect(tab(page, 'Instalação')).toHaveAttribute('aria-selected', 'true');
     await expect(button(page, 'Instalar')).toBeVisible();
     expect(livre.to('POST', '/apply')).toHaveLength(0);
   });
@@ -713,7 +716,6 @@ test.describe('erros', () => {
     await openLivre(page);
     await expect(page.getByText('Esta TV não é compatível com o TV Livre.')).toBeVisible();
     await expect(button(page, 'Aplicar na TV')).toHaveCount(0);
-    await tab(page, 'Instalação').click();
     await expect(button(page, 'Voltar ao Original')).toHaveCount(0);
     await expect(button(page, 'Instalar')).toHaveCount(0);
   });
@@ -728,7 +730,7 @@ test.describe('erros', () => {
     livre.view = livreView({ supported: true, installed: false });
     await page.clock.fastForward(15_000);
     await expect(page.getByText('Esta TV não é compatível com o TV Livre.')).toHaveCount(0);
-    await expect(tab(page, 'Instalação')).toBeVisible();
+    await expect(button(page, 'Instalar')).toBeVisible();
     expect(livre.to('POST', '/refresh')).toHaveLength(1);
   });
 
@@ -739,7 +741,6 @@ test.describe('erros', () => {
     await openLivre(page);
     await expect(page.getByText('O computador que controla a TV está desligado.')).toBeVisible();
     await expect(button(applyBar(page), 'Aplicar na TV')).toHaveCount(0);
-    await tab(page, 'Instalação').click();
     await expect(button(page, 'Voltar ao Original')).toBeVisible();
     await expect(button(page, 'Voltar ao Original')).toBeDisabled();
     await expect(button(page, 'Instalar')).toBeDisabled();

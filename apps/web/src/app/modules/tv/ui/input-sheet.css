@@ -8,18 +8,17 @@ ul {
   padding: 0;
   list-style: none;
 }
-.wait,
 .text {
   margin: 0;
   color: var(--a-ink2);
 }
-.wait {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
+/* A espera tem a altura das linhas que vêm no lugar dela. */
+.bone {
+  display: block;
+  height: 60px;
 }
-.wait:empty {
-  display: none;
+.bone + .bone {
+  margin-top: var(--space-1);
 }
 .ui-row-title {
   overflow-wrap: anywhere;

@@ -183,7 +183,7 @@
 }
 
 :host([data-animation='ring-seal']) .chip.go::after {
-  animation: livre-sleep-ripple 0.55s ease-out;
+  animation: livre-sleep-ripple var(--dur-slow) var(--ease-out);
 }
 
 :host([data-animation='ring-seal']) .chip .bar {
@@ -192,7 +192,7 @@
   inset-inline: 14px;
   bottom: 5px;
   height: 3px;
-  border-radius: 9px;
+  border-radius: var(--radius-pill);
   background: var(--a-accent);
   opacity: 0;
   transform: scaleX(0);
@@ -217,13 +217,13 @@
   border-radius: 50%;
   background: var(--a-ok);
   transform: scale(0);
-  transition: transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
 :host([data-animation='ring-seal']) .chip .seal svg {
   width: 11px;
   height: 11px;
-  stroke: #fff;
+  stroke: var(--a-on-accent);
   stroke-width: 3.2;
 }
 

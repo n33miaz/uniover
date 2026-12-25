@@ -104,29 +104,23 @@
     </label>
   </div>
 
-  <div class="block">
-    <span id="tv-custom-extras-label" class="label" i18n="@@tv.custom.extras">Botões extras</span>
-    <div class="chips" role="group" aria-labelledby="tv-custom-extras-label">
-      @for (extra of roundKeys.supported(); track extra.key) {
-        <button
-          type="button"
-          class="chip"
-          [class.auto]="isShown(extra) && !isChosen(extra)"
-          [attr.aria-pressed]="isShown(extra)"
-          [disabled]="!roundKeys.canToggle(extra.key)"
-          (click)="roundKeys.toggle(extra.key)"
-        >
-          {{ extra.label }}
-        </button>
-      }
-    </div>
-  </div>
-
-  <!-- Os botões que não cabem na tela principal: teclas de verdade, que se apertam daqui mesmo (antes ficavam em "Mais botões"). -->
-  @if (roundKeys.more().length > 0) {
+  @if (roundKeys.supported().length > 0) {
     <div class="block">
-      <span class="label" i18n="@@tv.custom.more-keys">Outros botões</span>
-      <app-tv-more-keys />
+      <span id="tv-custom-extras-label" class="label" i18n="@@tv.custom.extras">Botões extras</span>
+      <div class="chips" role="group" aria-labelledby="tv-custom-extras-label">
+        @for (extra of roundKeys.supported(); track extra.key) {
+          <button
+            type="button"
+            class="chip"
+            [class.auto]="isShown(extra) && !isChosen(extra)"
+            [attr.aria-pressed]="isShown(extra)"
+            [disabled]="!roundKeys.canToggle(extra.key)"
+            (click)="roundKeys.toggle(extra.key)"
+          >
+            {{ extra.label }}
+          </button>
+        }
+      </div>
     </div>
   }
 

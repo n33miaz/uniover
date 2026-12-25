@@ -3,6 +3,8 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
 import { describeFailure } from '../data/tv-errors';
 import { type TvInput, type TvInputList, TvInputs, inputLabel, inputPort } from '../data/tv-inputs';
 import { TvStore } from '../data/tv-store';
+import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
+import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
 /**
  * A folha "Entradas" (vai dentro de um `TvPanel`): as entradas que a TV disse ter, com a da tela marcada quando ela diz.
@@ -10,7 +12,7 @@ import { TvStore } from '../data/tv-store';
  */
 @Component({
   selector: 'app-tv-input-sheet',
-  imports: [TvIcon],
+  imports: [LoadingFrame, Skeleton, TvIcon],
   templateUrl: './input-sheet.html',
   styleUrl: './input-sheet.css',
 })
