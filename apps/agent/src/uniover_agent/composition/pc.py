@@ -35,6 +35,7 @@ from uniover_agent.adapters.pc_windows import (
     WindowsPcForeground,
     WindowsPcInput,
     WindowsPcLauncher,
+    WindowsPcLid,
     WindowsPcPower,
     read_mouse_settings,
 )
@@ -104,6 +105,14 @@ from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.freshness import MAX_POINTER_AGE_SECONDS
 from uniover_agent.core.pc.handlers import PC_DEVICE_CAPABILITY, PC_OP_CAPABILITY, PC_SILENT_TYPES
 from uniover_agent.core.pc.lane import PcLane, PointerSpread
+from uniover_agent.core.pc.lid import (
+    PC_LID_CAPABILITY,
+    PC_LID_TYPE,
+    LidEnvelopes,
+    LidPresence,
+    PcLid,
+    pc_lid_handler,
+)
 from uniover_agent.core.pc.power_outcomes import (
     OUTCOME_LOST,
     PC_POWER_OUTCOME_ACK_FEATURE,
@@ -185,7 +194,7 @@ class PcSetup:
     # Solta os modificadores e botões que a execução anterior do agente deixou apertados (a que esta
     # substitui numa passagem sem queda); roda no laço da entrada, por `on_lane`.
     release_orphans: Callable[[], None] | None = None
-    # As capacidades que dependem do que este PC tem (hoje, só a hibernação ligada): cada uma só vai
+    # As capacidades que dependem do que este PC tem (a hibernação ligada, a tampa): cada uma só vai
     # ao `hello` se a sua pergunta responde sim (ver `present`).
     conditions: dict[str, Callable[[], bool]] = field(default_factory=dict)
     # Os ajustes do mouse do Windows (só lidos), para o `hello` (`pcMouse`); `None` sem leitor.
@@ -470,6 +479,17 @@ def _hibernation_on(read: Callable[[], bool]) -> bool:
         return False
 
 
+def _lid_handlers(
+    lid: PcLid, iso: InputIsolation, agent_id: str, clock_now: Clock, use: PcUseTracker
+) -> dict[str, Handler]:
+    """A escolha do que a tampa faz. A resposta com dados precisa do portão da faixa do PC: sem ele
+    (montagens parciais) o comando não existe."""
+    if iso.lane_gate is None:
+        return {}
+    envelopes = LidEnvelopes(agent_id, iso.lane_gate, clock_now)
+    return {PC_LID_TYPE: use.noting(pc_lid_handler(lid, iso.sender, envelopes))}
+
+
 class HibernationProbe:
     """A hibernação está ligada neste PC? O `hello` só declara `pc.power.hibernate.v1` com ela, e o
     app só mostra "Hibernar" com a capacidade.
@@ -719,6 +739,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     unlock_pinned: PinnedKeys = _pinned_keys,
     unlock_probe: Callable[[], bool] | None = None,
     files_devices: DeviceApprovals | None = None,
+    lid: PcLid | None = None,
 ) -> PcSetup | None:
     """O controle do PC só existe quando está ligado neste PC (`pc_control`, ligado por padrão) e o
     sistema é o Windows. Desligado, nenhum comando `pc.*` é aceito e a capacidade não é declarada: a
@@ -765,6 +786,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
     # O toque na imagem da tela do PC: o adaptador do Windows sabe; os handlers só são alcançados
     # pelo canal direto com a tela aberta (a faixa recusa os dois tipos pela nuvem).
     absolute = pc_input if isinstance(pc_input, PcPointerAbsolute) else None
+    lid = lid or WindowsPcLid()
+    lid_handlers = _lid_handlers(lid, iso, agent_id, clock_now, use)
     handlers = pc_handlers(
         pc_input,
         # O mesmo adaptador responde, mais abaixo, se a hibernação está ligada.
@@ -779,7 +802,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         audio=audio,
         volume_changed=volume_changed,
         foreground=foreground or WindowsPcForeground(),
-        extra=_reply_handlers(
+        extra=lid_handlers
+        | _reply_handlers(
             media_session or WindowsPcMediaSession(),
             clipboard or WindowsPcClipboard(),
             iso.sender,
@@ -790,6 +814,8 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
         absolute=absolute,
     )
     capabilities = _capabilities()
+    if lid_handlers:
+        capabilities.append(PC_LID_CAPABILITY)
     if devices is not None:
         capabilities.append(PC_DEVICE_CAPABILITY)
     silent_types = set(PC_SILENT_TYPES) | {ABS_POINTER_TYPE}
@@ -875,6 +901,7 @@ def build_pc(  # noqa: PLR0913 - portas trocáveis para os testes, todas com pad
             PC_HIBERNATE_CAPABILITY: HibernationProbe(
                 hibernation_probe or power_port.hibernation_available
             ),
+            PC_LID_CAPABILITY: LidPresence(lid.present),
             **({PC_UNLOCK_CAPABILITY: unlock} if unlock is not None else {}),
             **({PC_FILES_CAPABILITY: files.ready} if files is not None else {}),
         },

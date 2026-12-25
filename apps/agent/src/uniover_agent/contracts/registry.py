@@ -46,6 +46,8 @@ from .pc_media_v1 import PcMediaV1Message
 from .pc_pointer_abs_v1 import PcPointerAbsV1Message
 from .pc_pointer_v1 import PcPointerV1Message
 from .pc_pointer_zoom_v1 import PcPointerZoomV1Message
+from .pc_power_lid_state_v1 import PcPowerLidStateV1Message
+from .pc_power_lid_v1 import PcPowerLidV1Message
 from .pc_power_outcome_ack_v1 import PcPowerOutcomeAckV1Message
 from .pc_power_outcome_v1 import PcPowerOutcomeV1Message
 from .pc_power_v1 import PcPowerV1Message
@@ -148,6 +150,8 @@ MESSAGE_MODELS: dict[str, type[BaseModel]] = {
     "pc.pointer.abs.v1": PcPointerAbsV1Message,
     "pc.pointer.v1": PcPointerV1Message,
     "pc.pointer.zoom.v1": PcPointerZoomV1Message,
+    "pc.power.lid.state.v1": PcPowerLidStateV1Message,
+    "pc.power.lid.v1": PcPowerLidV1Message,
     "pc.power.outcome.ack.v1": PcPowerOutcomeAckV1Message,
     "pc.power.outcome.v1": PcPowerOutcomeV1Message,
     "pc.power.v1": PcPowerV1Message,

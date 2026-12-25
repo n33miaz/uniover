@@ -32,6 +32,13 @@ from uniover_agent.adapters.pc_input_refusal import (
 from uniover_agent.adapters.pc_inputs import RawInput
 from uniover_agent.adapters.process import run_hidden
 from uniover_agent.core.pc.absolute import AbsoluteTarget, LayoutChanged, MonitorArea, locate
+from uniover_agent.core.pc.lid import (
+    LidAction,
+    LidState,
+    apply_lid_action,
+    lid_query,
+    parse_lid_state,
+)
 from uniover_agent.ports.pc import (
     CAUSE_ELEVATED_WINDOW,
     CAUSE_UNKNOWN,
@@ -59,10 +66,12 @@ __all__ = [
     "WindowsPcForeground",
     "WindowsPcInput",
     "WindowsPcLauncher",
+    "WindowsPcLid",
     "WindowsPcPower",
     "classify_refusal",
     "hiber_file_present",
     "integrity_name",
+    "lid_present",
     "process_countdown",
     "read_mouse_settings",
     "read_physical_layout",
@@ -339,12 +348,13 @@ if sys.platform == "win32":
         # Suspender (não hibernar), sem forçar: um app que recusa o aviso segura a suspensão.
         return bool(ctypes.windll.powrprof.SetSuspendState(False, False, False))
 
-    def _hibernation_enabled() -> bool:
+    def _power_capabilities() -> bytes:
         # Só leitura (`GetPwrCapabilities`): preenche uma estrutura e nada mais.
         buffer = ctypes.create_string_buffer(256)
-        if not ctypes.windll.powrprof.GetPwrCapabilities(buffer):
-            return False
-        return hiber_file_present(buffer.raw)
+        return buffer.raw if ctypes.windll.powrprof.GetPwrCapabilities(buffer) else b""
+
+    def _hibernation_enabled() -> bool:
+        return hiber_file_present(_power_capabilities())
 
     def _monitor_off() -> bool:
         # `PostMessage` e não `SendMessage` para todas as janelas: um programa travado não segura o
@@ -386,6 +396,9 @@ else:
         raise PcUnsupported(_UNSUPPORTED)
 
     def _suspend() -> bool:
+        raise PcUnsupported(_UNSUPPORTED)
+
+    def _power_capabilities() -> bytes:
         raise PcUnsupported(_UNSUPPORTED)
 
     def _hibernation_enabled() -> bool:
@@ -733,6 +746,15 @@ _NO_SHUTDOWN_IN_PROGRESS = 1116
 _POWER_ACTIONS: Final = {"/s": "SHUTDOWN", "/r": "RESTART"}
 
 
+# Posição de `LidPresent` na mesma estrutura (depois dos botões de ligar e de suspender).
+_LID_PRESENT = 2
+
+
+def lid_present(capabilities: bytes) -> bool:
+    """O PC tem tampa, pela mesma estrutura. Curta demais conta como sem tampa."""
+    return len(capabilities) > _LID_PRESENT and bool(capabilities[_LID_PRESENT])
+
+
 def _start_power_timer(delay: float, callback: Callable[[], None]) -> _Cancelable:
     """A contagem de desligar ou reiniciar. Separada de `_start_timer` para os testes a trocarem sem
     mexer nos temporizadores da entrada."""
@@ -745,6 +767,55 @@ def _run_shutdown(arguments: list[str]) -> int:
         raise PcUnsupported(_UNSUPPORTED)
     # Executável do sistema e argumentos montados aqui (nunca texto vindo da rede).
     return run_hidden(["shutdown", *arguments], capture_output=True, timeout=10).returncode
+
+
+# O prazo de cada `powercfg`: um pedido roda até quatro (dois lados, reaplicar e reler), e a API
+# espera 10 segundos pela resposta inteira.
+POWERCFG_TIMEOUT_SECONDS: Final = 2.0
+
+
+def _run_powercfg(argv: Sequence[str]) -> tuple[int, str]:
+    """Roda o `powercfg.exe` e devolve o código de saída e o que ele escreveu (só os números são
+    lidos: o texto muda com o idioma e a página de códigos do Windows)."""
+    if sys.platform != "win32":
+        raise PcUnsupported(_UNSUPPORTED)
+    # Executável do sistema e argumentos montados em `core/pc/lid.py` (nunca texto vindo da rede).
+    try:
+        done = run_hidden(
+            list(argv),
+            capture_output=True,
+            encoding="ascii",
+            timeout=POWERCFG_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise OSError("o powercfg não respondeu a tempo") from None
+    return done.returncode, done.stdout
+
+
+class WindowsPcLid:
+    """A tampa do notebook: se existe, o que o Windows faz quando ela fecha e a troca disso. As
+    primitivas do sistema são trocáveis nos testes."""
+
+    def __init__(
+        self,
+        run: Callable[[Sequence[str]], tuple[int, str]] | None = None,
+        capabilities: Callable[[], bytes] | None = None,
+    ) -> None:
+        self._run = run or _run_powercfg
+        self._capabilities = capabilities or _power_capabilities
+        self._powercfg = ntpath.join(
+            os.environ.get("SystemRoot", r"C:\Windows"), "System32", "powercfg.exe"
+        )
+
+    def present(self) -> bool:
+        return lid_present(self._capabilities())
+
+    def read(self) -> LidState | None:
+        code, output = self._run(lid_query(self._powercfg))
+        return parse_lid_state(output) if code == 0 else None
+
+    def apply(self, ac: LidAction | None, dc: LidAction | None) -> list[str]:
+        return apply_lid_action(lambda argv: self._run(argv)[0], self._powercfg, ac, dc)
 
 
 class PowerCountdown:

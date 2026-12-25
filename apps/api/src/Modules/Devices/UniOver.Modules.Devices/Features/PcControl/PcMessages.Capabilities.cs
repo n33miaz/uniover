@@ -66,6 +66,12 @@ internal static partial class PcMessages
     /// </summary>
     public const string PowerOutcomeAckCapability = "pc.power.outcome.ack.v1";
 
+    /// <summary>
+    /// Capacidade do <c>hello</c> de quem lê e troca o que o PC faz ao fechar a tampa (<c>pc.power.lid.v1</c>, respondida por
+    /// <c>pc.power.lid.state.v1</c>). O agente só a declara num PC com tampa: sem ela nada é enviado e o app nem mostra a escolha.
+    /// </summary>
+    public const string LidCapability = "pc.power.lid.v1";
+
     /// <summary>A capacidade que uma ação da <c>pc.power.v2</c> exige: hibernar pede a sua; as outras, a da v2.</summary>
     public static string PowerV2CapabilityFor(PcPowerV2BodyAction action) =>
         action == PcPowerV2BodyAction.Hibernate ? HibernateCapability : PowerV2Capability;

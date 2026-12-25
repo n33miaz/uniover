@@ -39,6 +39,8 @@ export * from './pc_media_v1';
 export * from './pc_pointer_abs_v1';
 export * from './pc_pointer_v1';
 export * from './pc_pointer_zoom_v1';
+export * from './pc_power_lid_state_v1';
+export * from './pc_power_lid_v1';
 export * from './pc_power_outcome_ack_v1';
 export * from './pc_power_outcome_v1';
 export * from './pc_power_v1';

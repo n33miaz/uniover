@@ -70,6 +70,9 @@ export const ELEVATED_WINDOW_CODE = 'elevated_window';
 /** Código do agente para a hibernação desligada neste PC (o Windows não tem o arquivo de hibernação). */
 export const HIBERNATION_UNAVAILABLE_CODE = 'hibernation_unavailable';
 
+/** Código do agente para a escolha da tampa que o Windows não aceitou (ou que outra regra dele desfaz). */
+export const LID_NOT_APPLIED_CODE = 'lid_not_applied';
+
 /**
  * Código do agente para a tecla de um controle por programa que não saiu porque outro programa estava na frente (`target`). Quem
  * mostra troca o "programa" pelo nome do controle ("Abra o YouTube no PC e deixe-o na frente.").
@@ -226,6 +229,12 @@ export function pcFailureOf(error: unknown): PcFailure {
     return {
       kind: 'failed',
       message: $localize`:@@pc.error.hibernation-unavailable:A hibernação está desligada neste PC. Use Suspender.`,
+    };
+  }
+  if (code === LID_NOT_APPLIED_CODE) {
+    return {
+      kind: 'failed',
+      message: $localize`:@@pc.error.lid-not-applied:O Windows não aceitou esta escolha.`,
     };
   }
   return {

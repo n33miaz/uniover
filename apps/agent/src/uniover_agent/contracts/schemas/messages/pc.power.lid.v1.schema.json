@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/pc.power.lid.v1.schema.json",
+  "title": "pc.power.lid.v1",
+  "description": "API para agente: o que o PC faz quando a tampa do notebook fecha. `ac` (na tomada) e `dc` (na bateria) trocam a escolha do plano de energia em uso; os dois são opcionais, e o que não vem fica como está. Sem nenhum dos dois, só lê. `nothing`: o PC segue ligado (a tela apaga com a tampa fechada); `sleep`: suspende; `hibernate`: hiberna. O agente manda `pc.power.lid.state.v1` com o que o Windows diz valer agora (com o `correlationId` deste pedido) e só depois responde `command.result.v1`; erros: `unsupported`, `invalid_lid_action`, `lid_not_applied` (o Windows não aceitou, ou outra regra dele prevalece), `lid_not_read` e `failed`. Nada muda antes de a pessoa escolher. A API só a usa para o agente que declarou a capacidade `pc.power.lid.v1`, que ele só declara num PC com tampa e depois de a API listá-la em `features`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "pc.power.lid.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "oneOf": [
+        {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "operationId": {
+      "$ref": "../envelope.schema.json#/$defs/operationId"
+    },
+    "deviceId": {
+      "$ref": "../envelope.schema.json#/$defs/deviceId"
+    },
+    "deviceName": {
+      "$ref": "../envelope.schema.json#/$defs/deviceName"
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ac": {
+          "title": "PcPowerLidV1BodyAction",
+          "enum": [
+            "nothing",
+            "sleep",
+            "hibernate"
+          ]
+        },
+        "dc": {
+          "title": "PcPowerLidV1BodyAction",
+          "enum": [
+            "nothing",
+            "sleep",
+            "hibernate"
+          ]
+        }
+      }
+    }
+  }
+}

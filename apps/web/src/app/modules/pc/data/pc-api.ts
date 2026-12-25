@@ -23,6 +23,8 @@ import {
   type PcKeyOptions,
   playbackStatusOf,
   PC_POWER_CANCEL_CAPABILITY,
+  type PcLidChange,
+  type PcLidState,
   type PcMediaAction,
   type PcModifier,
   type PcNowPlaying,
@@ -34,6 +36,7 @@ import {
 type NowPlayingResponse = components['schemas']['PcNowPlaying'];
 type ClipboardResponse = components['schemas']['PcClipboardText'];
 type ClipboardWriteRequest = components['schemas']['PcClipboardWriteRequest'];
+type LidResponse = components['schemas']['PcLidState'];
 type PowerRequest = components['schemas']['PcPowerRequest'];
 type PowerScheduled = components['schemas']['PcPowerScheduled'];
 
@@ -230,6 +233,19 @@ export class PcApi {
     )) as PowerScheduled | null;
     const id: unknown = reply?.countdownId;
     return typeof id === 'string' && id.length > 0 ? id : null;
+  }
+
+  /**
+   * O que o PC faz ao fechar a tampa: sem `change` só lê; com ela troca os lados que vieram e devolve o que ficou valendo. Só
+   * para um PC que declarou `pc.power.lid.v1`.
+   */
+  async lid(change?: PcLidChange): Promise<PcLidState> {
+    const { ac, dc } = (await this.cloud(
+      change === undefined
+        ? this.http.get<LidResponse>('power/lid')
+        : this.commandPost('power/lid', change),
+    )) as LidResponse;
+    return { ac, dc } as PcLidState;
   }
 
   async launch(appId: string): Promise<void> {

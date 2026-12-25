@@ -35,6 +35,7 @@ public class DevicesAuditNormalizerTests
     [InlineData(PairingEvents.PcLogoff, "pc_logoff", AuditOutcome.Success)]
     [InlineData(PairingEvents.PcHibernate, "pc_hibernate", AuditOutcome.Success)]
     [InlineData(PairingEvents.PcMonitorOff, "pc_monitor_off", AuditOutcome.Success)]
+    [InlineData(PairingEvents.PcLidChanged, "pc_lid_changed", AuditOutcome.Success)]
     [InlineData(PairingEvents.PcClipboardRead, "pc_clipboard_read", AuditOutcome.Success)]
     [InlineData(PairingEvents.PcClipboardWrite, "pc_clipboard_write", AuditOutcome.Success)]
     [InlineData(PairingEvents.PcAppLaunch, "pc_app_launch", AuditOutcome.Success)]
@@ -48,6 +49,7 @@ public class DevicesAuditNormalizerTests
     [InlineData(PairingEvents.PcLogoffFailed, "pc_logoff_failed", AuditOutcome.Failure)]
     [InlineData(PairingEvents.PcHibernateFailed, "pc_hibernate_failed", AuditOutcome.Failure)]
     [InlineData(PairingEvents.PcMonitorOffFailed, "pc_monitor_off_failed", AuditOutcome.Failure)]
+    [InlineData(PairingEvents.PcLidChangeFailed, "pc_lid_change_failed", AuditOutcome.Failure)]
     [InlineData(PairingEvents.PcClipboardReadFailed, "pc_clipboard_read_failed", AuditOutcome.Failure)]
     [InlineData(PairingEvents.PcClipboardWriteFailed, "pc_clipboard_write_failed", AuditOutcome.Failure)]
     [InlineData(PairingEvents.PcAppLaunchFailed, "pc_app_launch_failed", AuditOutcome.Failure)]
@@ -133,6 +135,6 @@ public class DevicesAuditNormalizerTests
     {
         PairingEvents.PcFailureOf(PairingEvents.Approved).Should().BeNull();
         PairingEvents.PcFailureOf("pc_text").Should().BeNull();
-        PairingEvents.PcFailures.Should().HaveCount(12).And.OnlyHaveUniqueItems();
+        PairingEvents.PcFailures.Should().HaveCount(13).And.OnlyHaveUniqueItems();
     }
 }

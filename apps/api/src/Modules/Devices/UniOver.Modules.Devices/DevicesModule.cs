@@ -160,6 +160,9 @@ public static class DevicesModule
         services.AddScoped<PcNearbyFinder>();
         services.AddScoped<PcOriginReader>();
         services.AddScoped<PcControlHandler>();
+        services.AddSingleton<PcLidInbox>();
+        services.AddScoped<IAgentMessageHandler, PcLidMessageHandler>();
+        services.AddScoped<PcLidHandler>();
 
         // Arquivos do PC, desligados por padrão: a API só leva os pedidos de controle; os bytes vão pelo canal direto.
         services.AddSingleton<PcFilesSessions>();
@@ -227,6 +230,7 @@ public static class DevicesModule
         group.MapUnlockApproval(unlockKeys);
         group.MapUnlockTrust(unlockKeys);
         endpoints.MapPcControl();
+        endpoints.MapPcLid();
         endpoints.MapPcFiles();
         endpoints.MapPcRtc();
         return endpoints;

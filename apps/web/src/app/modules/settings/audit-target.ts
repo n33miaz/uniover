@@ -132,6 +132,7 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pc_logoff':
     case 'pc_hibernate':
     case 'pc_monitor_off':
+    case 'pc_lid_changed':
     case 'pc_clipboard_read':
     case 'pc_clipboard_write':
     case 'pc_lock_failed':
@@ -142,6 +143,7 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pc_logoff_failed':
     case 'pc_hibernate_failed':
     case 'pc_monitor_off_failed':
+    case 'pc_lid_change_failed':
     case 'pc_clipboard_read_failed':
     case 'pc_clipboard_write_failed':
     case 'pc_app_launch_failed':

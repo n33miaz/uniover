@@ -117,6 +117,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pc-hibernate:Pedido de hibernação do PC aceito`;
     case 'pc_monitor_off':
       return $localize`:@@settings.audit.action.pc-monitor-off:Monitor do PC desligado`;
+    case 'pc_lid_changed':
+      return $localize`:@@settings.audit.action.pc-lid-changed:Ação da tampa do PC trocada`;
     case 'pc_clipboard_read':
       return $localize`:@@settings.audit.action.pc-clipboard-read:Área de transferência do PC lida`;
     case 'pc_clipboard_write':
@@ -141,6 +143,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.pc-hibernate-failed:Hibernação do PC falhou`;
     case 'pc_monitor_off_failed':
       return $localize`:@@settings.audit.action.pc-monitor-off-failed:Desligar o monitor do PC falhou`;
+    case 'pc_lid_change_failed':
+      return $localize`:@@settings.audit.action.pc-lid-change-failed:Troca da ação da tampa do PC falhou`;
     case 'pc_clipboard_read_failed':
       return $localize`:@@settings.audit.action.pc-clipboard-read-failed:Leitura da área de transferência do PC falhou`;
     case 'pc_clipboard_write_failed':

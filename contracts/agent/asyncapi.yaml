@@ -270,6 +270,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.power.v1.schema.json'
+      pcPowerLid:
+        name: pc.power.lid.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.power.lid.v1.schema.json'
       pcMediaQuery:
         name: pc.media.query.v1
         contentType: application/json
@@ -459,6 +464,11 @@ channels:
         contentType: application/json
         payload:
           $ref: './messages/pc.volume.state.v1.schema.json'
+      pcPowerLidState:
+        name: pc.power.lid.state.v1
+        contentType: application/json
+        payload:
+          $ref: './messages/pc.power.lid.state.v1.schema.json'
       pcMediaState:
         name: pc.media.state.v1
         contentType: application/json
@@ -1065,6 +1075,13 @@ operations:
     summary: A API confirma ao agente que gravou (ou já tinha gravado) o desfecho de uma contagem de energia; só então o agente o esquece.
     messages:
       - $ref: '#/channels/agentCommands/messages/pcPowerOutcomeAck'
+  sendPcPowerLid:
+    action: send
+    channel:
+      $ref: '#/channels/agentCommands'
+    summary: A API lê ou troca o que o PC faz quando a tampa fecha; o agente responde com pc.power.lid.state.v1 e depois com o resultado.
+    messages:
+      - $ref: '#/channels/agentCommands/messages/pcPowerLid'
   sendPcMediaQuery:
     action: send
     channel:
@@ -1126,6 +1143,13 @@ operations:
       - $ref: '#/channels/agentEvents/messages/pcMediaState'
       - $ref: '#/channels/agentEvents/messages/pcClipboard'
       - $ref: '#/channels/agentEvents/messages/pcDeviceState'
+  receivePcPowerLidState:
+    action: receive
+    channel:
+      $ref: '#/channels/agentEvents'
+    summary: A API recebe o que o PC faz agora quando a tampa fecha, na tomada e na bateria.
+    messages:
+      - $ref: '#/channels/agentEvents/messages/pcPowerLidState'
   receivePcPowerOutcome:
     action: receive
     channel:

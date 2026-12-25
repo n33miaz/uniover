@@ -19,6 +19,7 @@ import {
   PC_CLIPBOARD_CAPABILITY,
   PC_HIBERNATE_CAPABILITY,
   PC_KEY_V2_CAPABILITY,
+  PC_LID_CAPABILITY,
   PC_MEDIA_STATE_CAPABILITY,
   PC_POWER_CANCEL_CAPABILITY,
   PC_POWER_V2_CAPABILITY,
@@ -35,6 +36,8 @@ import {
   type PcHoldableKey,
   type PcKey,
   type PcKeyOptions,
+  type PcLidChange,
+  type PcLidState,
   type PcMediaAction,
   type PcModifier,
   type PcNowPlaying,
@@ -203,6 +206,8 @@ export class PcStore {
   readonly supportsHibernate = computed(
     () => this.supportsPowerV2() && this.capabilities().includes(PC_HIBERNATE_CAPABILITY),
   );
+  /** O PC tem tampa, e o agente lê e troca o que acontece quando ela fecha. */
+  readonly supportsLid = computed(() => this.capabilities().includes(PC_LID_CAPABILITY));
   /** O agente cancela só a contagem que o app mostra (e, por consequência, desliga ou reinicia sem forçar). */
   readonly supportsPowerCancel = computed(() =>
     this.capabilities().includes(PC_POWER_CANCEL_CAPABILITY),
@@ -608,6 +613,19 @@ export class PcStore {
       countdownId = await this.api.power(action, true);
     });
     return { failure, countdownId };
+  }
+
+  /** O que o PC faz ao fechar a tampa: lê ou, com `change`, troca. Devolve o que o Windows diz valer agora. */
+  async lid(change?: PcLidChange): Promise<PcRead<PcLidState>> {
+    let state: PcLidState | null = null;
+    const asked = this.choice.scope();
+    const failure = await this.notices.command(async () => {
+      state = await this.api.lid(change);
+    });
+    if (this.choice.scope() !== asked || state === null) {
+      return { ok: false, failure: failure ?? CANCELLED };
+    }
+    return { ok: true, value: state };
   }
 
   launch(appId: string): Promise<PcFailure | null> {
