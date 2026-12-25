@@ -45,7 +45,7 @@ internal sealed partial class TvLinkWatcher(
 
         lock (_gate)
         {
-            if (!IsCurrentAgent(tvId, agentSlug) || IsWatching(tvId, agentSlug))
+            if (!IsCurrentAgent(tvId, agentSlug) || _watch.IsWatching(tvId, agentSlug))
             {
                 return;
             }
@@ -92,7 +92,7 @@ internal sealed partial class TvLinkWatcher(
                 stream.PublishState(tvId, view);
             }
 
-            if (!string.IsNullOrWhiteSpace(agentSlug) && (changed || !IsWatching(tvId, agentSlug)))
+            if (!string.IsNullOrWhiteSpace(agentSlug) && (changed || !_watch.IsWatching(tvId, agentSlug)))
             {
                 Note(tvId, agentSlug, view);
             }
@@ -105,8 +105,8 @@ internal sealed partial class TvLinkWatcher(
         lock (_gate)
         {
             _bindings[tvId] = new Binding(agentSlug);
-            RemoveOtherAgents(tvId, agentSlug);
-            DetachOtherTv(tvId, agentSlug);
+            _watch.RemoveOtherAgents(tvId, agentSlug);
+            _watch.DetachOtherTv(tvId, agentSlug);
         }
     }
 
@@ -116,7 +116,7 @@ internal sealed partial class TvLinkWatcher(
         lock (_gate)
         {
             _bindings[tvId] = new Binding(null);
-            RemoveOtherAgents(tvId, null);
+            _watch.RemoveOtherAgents(tvId, null);
         }
     }
 
@@ -147,7 +147,7 @@ internal sealed partial class TvLinkWatcher(
             if (ReferenceEquals(before, _bindings.GetValueOrDefault(tvId)))
             {
                 _bindings[tvId] = new Binding(null, NeedsRefresh: true);
-                RemoveOtherAgents(tvId, null);
+                _watch.RemoveOtherAgents(tvId, null);
                 if (saved.IsDefault)
                 {
                     resolver.Invalidate();
@@ -193,8 +193,6 @@ internal sealed partial class TvLinkWatcher(
         !_bindings.TryGetValue(tvId, out var current)
         || (current.AgentSlug is not null && string.Equals(current.AgentSlug, agentSlug, StringComparison.Ordinal));
 
-    private bool IsWatching(Guid tvId, string agentSlug) => _watch.IsWatching(tvId, agentSlug);
-
     private void Note(Guid tvId, string agentSlug, TvState view)
     {
         if (!_watch.TryUpdateKnownLink(tvId, agentSlug, view.Link?.State))
@@ -202,10 +200,6 @@ internal sealed partial class TvLinkWatcher(
             _watch.Watch(tvId, agentSlug, view.Link?.State);
         }
     }
-
-    private void RemoveOtherAgents(Guid tvId, string? agentSlug) => _watch.RemoveOtherAgents(tvId, agentSlug);
-
-    private void DetachOtherTv(Guid tvId, string agentSlug) => _watch.DetachOtherTv(tvId, agentSlug);
 
     /// <summary>Uma passada: recalcula o elo de cada TV vigiada e publica as que mudaram.</summary>
     public void Check()
