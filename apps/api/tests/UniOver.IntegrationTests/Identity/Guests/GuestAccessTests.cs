@@ -83,7 +83,7 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
     /// <summary>
     /// As rotas do controle do PC: por papel o convidado entra, e o que o barra é a permissão <c>module:pc</c> de cada rota (o dono
     /// tem por padrão, o convidado só se concedida), que a varredura confere abaixo; a tabela vive aqui porque o controle do PC
-    /// tem um conjunto fixo de rotas, todas com a mesma permissão.
+    /// tem um conjunto fixo de rotas, todas com a mesma permissão. As dos arquivos pedem <c>pc:files</c> no lugar dela.
     /// </summary>
     private static readonly string[] GuestPcRoutes =
     [
@@ -101,6 +101,12 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/pc/now-playing",
         "/api/v1/pc/clipboard/read",
         "/api/v1/pc/clipboard/write",
+        "/api/v1/pc/files/roots",
+        "/api/v1/pc/files/list",
+        "/api/v1/pc/files/change",
+        "/api/v1/pc/files/put",
+        "/api/v1/pc/files/get",
+        "/api/v1/pc/files/cancel",
         "/api/v1/pc/rtc/offer",
         "/api/v1/pc/rtc/{sessionId:guid}/candidates",
         "/api/v1/pc/rtc/{sessionId:guid}/close",
@@ -356,16 +362,19 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
                 .Should().Equal([AccessPermissions.ShoppingModule], RouteInspector.Describe(endpoint));
         }
 
-        // No controle do PC o convidado entra por papel em todas as rotas, e cada uma só abre com a permissão module:pc (e com
-        // nenhuma outra, como o resto do módulo).
+        // No controle do PC o convidado entra por papel em todas as rotas, e cada uma só abre com a permissão module:pc, ou
+        // pc:files nas dos arquivos (e com nenhuma outra, como o resto do módulo).
         allowed.Where(p => p.StartsWith("/api/v1/pc/", StringComparison.Ordinal)).Distinct()
             .Should().BeEquivalentTo(GuestPcRoutes);
         foreach (var endpoint in app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => RouteInspector.Pattern(e).StartsWith("/api/v1/pc/", StringComparison.Ordinal) && RouteInspector.Pattern(e) != PcRtcUsageRoute))
         {
             var pcPolicy = (await AuthorizationPolicy.CombineAsync(policies, endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()))!;
+            var permission = RouteInspector.Pattern(endpoint).StartsWith("/api/v1/pc/files/", StringComparison.Ordinal)
+                ? AccessPermissions.PcFiles
+                : AccessPermissions.PcModule;
             pcPolicy.Requirements.OfType<PermissionRequirement>().Select(r => r.Permission)
-                .Should().Equal([AccessPermissions.PcModule], RouteInspector.Describe(endpoint));
+                .Should().Equal([permission], RouteInspector.Describe(endpoint));
         }
         allowed.Count(p => p.StartsWith("/api/v1/tv/", StringComparison.Ordinal)).Should().BeGreaterThanOrEqualTo(10);
 
