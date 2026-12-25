@@ -41,6 +41,8 @@ internal static partial class ShoppingWrites
 
     private static RouteHandlerBuilder Write<TResponse>(this RouteHandlerBuilder builder) =>
         builder
+            // Tag fixa do contrato OpenAPI, qualquer que seja a classe do handler.
+            .WithTags("ShoppingWrites")
             .RequireAuthorization(ShoppingAuth.Module)
             .RequireRateLimiting(RateLimitPolicies.Commands)
             .Produces<TResponse>()
