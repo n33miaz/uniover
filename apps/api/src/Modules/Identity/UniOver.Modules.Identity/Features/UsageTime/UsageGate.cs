@@ -24,7 +24,7 @@ namespace UniOver.Modules.Identity.Features.UsageTime;
 /// A failure to count lets the person in and is logged: a limit is a rule of the house, not a lock.
 /// </summary>
 internal sealed partial class UsageGate(
-    IServiceScopeFactory scopes, TimeProvider time, IOptions<IdentityModuleOptions> options, ILogger<UsageGate> logger)
+    IServiceScopeFactory scopes, TimeProvider time, IOptions<IdentityModuleOptions> options, ILogger<UsageGate> logger) : IDisposable
 {
     private const int PruneAbove = 512;
 
@@ -38,6 +38,9 @@ internal sealed partial class UsageGate(
     private readonly ConcurrentDictionary<(Guid UserId, string Module), DateTimeOffset?> _closed = new();
     private readonly ConcurrentQueue<(Guid UserId, string Module)> _toEnd = new();
 
+    // Closings are rare (one for each day, person and module), so one gate for all of them is enough.
+    private readonly SemaphoreSlim _closing = new(1, 1);
+
     // As in AccessGrantsService: a read that began before a change does not store what it saw.
     private long _epoch;
 
@@ -46,6 +49,8 @@ internal sealed partial class UsageGate(
     private sealed record Followed(DateTimeOffset At, DateTimeOffset? HoursEndAt, DateTimeOffset SeenAt);
 
     public WakeSignal Wake { get; } = new();
+
+    public void Dispose() => _closing.Dispose();
 
     public async Task<UsageVerdict> CheckAsync(Guid userId, string module, CancellationToken cancellationToken)
     {
@@ -150,20 +155,42 @@ internal sealed partial class UsageGate(
         }
     }
 
-    /// <summary>The first time a module closes for the person: the trail gets it once for the day and the reason, and what is open ends.</summary>
+    /// <summary>
+    /// The first time a module closes for the person: the trail gets it once for the day and the reason, and what is open ends. One
+    /// question at a time gets past the first check: reading the trail and writing to it is one step inside the instance.
+    /// </summary>
     private async Task CloseAsync(
         IdentityDbContext db, (Guid UserId, string Module) key, UsageVerdict verdict, DateTimeOffset now, CancellationToken cancellationToken)
     {
         _followed.TryRemove(key, out _);
-        if (_closed.TryGetValue(key, out var opensAt) && opensAt == verdict.OpensAt)
+        if (IsKnownClosed(key, verdict))
         {
             return;
         }
 
-        _closed[key] = verdict.OpensAt;
-        _toEnd.Enqueue(key);
-        Wake.Notify();
+        await _closing.WaitAsync(cancellationToken);
+        try
+        {
+            if (!IsKnownClosed(key, verdict))
+            {
+                _closed[key] = verdict.OpensAt;
+                _toEnd.Enqueue(key);
+                Wake.Notify();
+                await RecordClosedAsync(db, key, verdict, now, cancellationToken);
+            }
+        }
+        finally
+        {
+            _closing.Release();
+        }
+    }
 
+    private bool IsKnownClosed((Guid UserId, string Module) key, UsageVerdict verdict) =>
+        _closed.TryGetValue(key, out var opensAt) && opensAt == verdict.OpensAt;
+
+    private async Task RecordClosedAsync(
+        IdentityDbContext db, (Guid UserId, string Module) key, UsageVerdict verdict, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var detail = $"{key.Module}|{verdict.Reason}";
         var zone = options.Value.Usage.ZoneOf(
             await db.Users.Where(u => u.Id == key.UserId).Select(u => u.TimeZone).SingleOrDefaultAsync(cancellationToken));

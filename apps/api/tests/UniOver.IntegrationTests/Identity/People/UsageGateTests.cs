@@ -37,13 +37,23 @@ public sealed class UsageGateTests(PostgresFixture postgres)
     {
         public int Reads { get; private set; }
 
+        /// <summary>When set, every reading waits for the others, so that all of them reach the end of the time at the same instant.</summary>
+        public Barrier? Together { get; set; }
+
         public string ModulePermission => AccessPermissions.PcModule;
 
-        public Task<IReadOnlyList<UsageStretch>> ReadAsync(
+        public async Task<IReadOnlyList<UsageStretch>> ReadAsync(
             Guid userId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
         {
             Reads++;
-            return Task.FromResult<IReadOnlyList<UsageStretch>>([new UsageStretch(userId, start, until, 100_000, "PC")]);
+            if (Together is { } together)
+            {
+                await Task.Factory.StartNew(
+                    () => together.SignalAndWait(TimeSpan.FromSeconds(30), cancellationToken),
+                    cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            }
+
+            return [new UsageStretch(userId, start, until, 100_000, "PC")];
         }
     }
 
@@ -123,6 +133,31 @@ public sealed class UsageGateTests(PostgresFixture postgres)
 
         world.Heard.Changes.Should().ContainSingle().Which.Module.Should().Be(AccessPermissions.PcModule);
         (await ClosedAsync(world)).Should().Equal("module:pc|minutes");
+    }
+
+    [Fact]
+    public async Task ManyQuestionsAtTheEndOfTheTime_LeaveOneLineForEachDay_AndEndWhatIsOpenOnce()
+    {
+        const int Days = 8;
+        const int Questions = 16;
+        await using var world = await StartAsync(20);
+        using var together = new Barrier(Questions);
+        world.Time.Advance(TimeSpan.FromMinutes(20));
+        for (var day = 1; day <= Days; day++)
+        {
+            world.Computer.Together = together;
+            var verdicts = await Race.RunTogetherAsync(
+                Questions, _ => world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct), Ct);
+            world.Computer.Together = null;
+            await world.Gate.RunDueAsync(Ct);
+
+            verdicts.Should().OnlyContain(v => v.Reason == UsageClosed.Minutes);
+            (await ClosedAsync(world)).Should().HaveCount(day);
+            world.Heard.Changes.Should().HaveCount(day);
+
+            // The same day of the next week: the limit is of one day of the week.
+            world.Time.Advance(TimeSpan.FromDays(7));
+        }
     }
 
     [Fact]
