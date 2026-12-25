@@ -1,5 +1,4 @@
 import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
-import { TimeoutError } from 'rxjs';
 import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
@@ -10,8 +9,9 @@ import { PhoneTvAccount } from './transport/phone-tv-account';
 import { PhoneTvs, isDeviceTv, phoneTvId } from './transport/phone-tvs';
 import { TV_LINK_QUESTION } from './transport/tv-link-question';
 import type { UniOverTvRef } from '../../../core/native/native-plugins';
-import { AddFoundTv, AddPc, AddSelectStatus, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
+import { AddFoundTv, AddPc, AddTvKind, PHONE_PC, TvAddApi } from './tv-add-api';
 import { AddFailure, addFailureText, addPermissionText, createFailureOf } from './tv-add-failure';
+import { StepTimeout, SwitchOutcome, switchPcTv, withDeadline } from './tv-add-flow-switch';
 import {
   ADD_KIND_ACCEPT,
   ADD_SHOW_INTRO,
@@ -47,9 +47,6 @@ export {
   ALLOW_SECONDS,
 } from './tv-add-steps';
 export type { AcceptPhase, AddScanOutcome, AddStep } from './tv-add-steps';
-
-/** O pedido passou de `waitMs` sem resposta. */
-class StepTimeout extends Error {}
 
 /** O aval abriu já perdido (a tela foi para o fundo): nada foi pedido à TV. */
 class LeaseLost extends Error {}
@@ -323,36 +320,11 @@ export class TvAddFlowState implements OnDestroy {
     this.phase.set('switching');
     // Marked before asking: the PC may finish the switch after this step gives up or the person goes back.
     this.switched.add(tv.id);
-    let outcome: Exclude<AddSelectStatus, 'ok'> | 'timeout' | 'switch' | 'done';
+    let outcome: SwitchOutcome | 'timeout';
     try {
-      outcome = await this.send(run, async () => {
-        const status = await this.within(this.api.select(pc.slug, tv.id));
-        if (status !== 'ok') return status;
-        const until = Date.now() + this.switchMs;
-        let limit = this.switchScanMs;
-        for (;;) {
-          if (run !== this.run) return 'failed';
-          const left = until - Date.now();
-          if (left <= 0) return 'switch';
-          const ms = Math.min(limit, left);
-          const seen = await this.within(this.api.scan(pc.slug, ms), ms).catch((error: unknown) => {
-            // Só uma procura que passou do prazo pede mais tempo; a recusada na hora se repete com o mesmo.
-            if (error instanceof StepTimeout || error instanceof TimeoutError) {
-              limit = Math.min(limit * 2, this.switchScanMaxMs);
-            }
-            return null;
-          });
-          if (
-            seen?.status === 'ok' &&
-            seen.items.some((item) => item.id === tv.id && item.controlled)
-          ) {
-            return 'done';
-          }
-          const rest = until - Date.now();
-          if (rest <= 0) return 'switch';
-          await new Promise((done) => setTimeout(done, Math.min(this.switchPollMs, rest)));
-        }
-      });
+      outcome = await this.send(run, () =>
+        switchPcTv(this.api, pc.slug, tv.id, this, () => run === this.run),
+      );
     } catch (error) {
       outcome = error instanceof StepTimeout ? 'timeout' : 'failed';
     }
@@ -683,16 +655,9 @@ export class TvAddFlowState implements OnDestroy {
     };
   }
 
-  /**
-   * O pedido, mas com prazo: sem resposta em `ms` (`waitMs` por padrão) ele falha com `StepTimeout` e o passo mostra o
-   * que fazer. A resposta que chega depois é ignorada (quem esperava já seguiu).
-   */
-  private within<T>(request: Promise<T>, ms = this.waitMs): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const limit = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new StepTimeout()), ms);
-    });
-    return Promise.race([request, limit]).finally(() => clearTimeout(timer));
+  /** O pedido com o prazo de cada passo (`waitMs`): sem resposta a tempo ele falha com `StepTimeout`. */
+  private within<T>(request: Promise<T>): Promise<T> {
+    return withDeadline(request, this.waitMs);
   }
 
   /** Manda um pedido por vez: marca `busy` na ida e só a vez que mandou o libera na volta. */
