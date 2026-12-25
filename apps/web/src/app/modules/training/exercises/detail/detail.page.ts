@@ -87,7 +87,7 @@ export function historyRows(points: readonly DailyPoint[], limit = HISTORY_DAYS)
     ExerciseDetailSkeleton,
   ],
   templateUrl: './detail.page.html',
-  styleUrl: './detail.page.css',
+  styleUrls: ['../../shell/form-parts.css', './detail.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExerciseDetailPage {

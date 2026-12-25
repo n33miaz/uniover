@@ -127,7 +127,7 @@ const SCREENS: readonly Screen[] = [
       await beginWorkout(page);
       await tap(page, 'Aumentar a carga');
       await concludeSet(page);
-      await menu(page, /Terminar Treino/);
+      await menu(page, /Concluir Treino/);
       await expect(page.getByRole('heading', { level: 1, name: 'Treino Concluído' })).toBeVisible();
     },
   },

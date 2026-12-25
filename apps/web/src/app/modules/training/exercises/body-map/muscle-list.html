@@ -1,7 +1,4 @@
-<section class="list" aria-labelledby="muscle-list-title">
-  <h3 id="muscle-list-title" class="title ui-section-label" i18n="@@training.map.list-title">
-    Ou escolha pela lista
-  </h3>
+<section class="list" aria-label="Lista de músculos" i18n-aria-label="@@training.map.list-title">
   @for (group of groups(); track group.id) {
     <div class="group" role="group" [attr.aria-label]="group.label">
       <span class="group-name" aria-hidden="true">{{ group.label }}</span>

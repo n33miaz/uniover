@@ -411,7 +411,7 @@ describe('RoutineEditorPage', () => {
     it('turns the routine off the sequence and saves it', async () => {
       const { fixture, el, router, routineId } = await open('/treino/rotinas/:id');
       await loaded(fixture, el);
-      el.querySelector<HTMLInputElement>('.options input[role="switch"]')!.click();
+      el.querySelector<HTMLInputElement>('.option input[role="switch"]')!.click();
       fixture.detectChanges();
       button(el, 'Salvar Rotina').click();
       await vi.waitFor(() => expect(router.url).toBe('/treino/rotinas'), { timeout: 3000 });

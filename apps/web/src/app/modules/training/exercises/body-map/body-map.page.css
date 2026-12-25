@@ -16,11 +16,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  max-width: 40rem;
+  max-width: var(--col-read);
   margin-inline: auto;
 }
 
-/* Voltar, o título e o seletor Frente | Costas numa linha só (se faltar largura, o seletor desce). */
+/* O título e o seletor Frente | Costas numa linha só (se faltar largura, o seletor desce). */
 .head {
   display: flex;
   flex-wrap: wrap;
@@ -28,31 +28,12 @@
   gap: var(--space-2);
 }
 
-.back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--tap);
-  height: var(--tap);
-  margin-left: calc(-1 * var(--space-2));
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--a-ink);
-  cursor: pointer;
-}
-
-.back:active {
-  background: var(--a-elev);
-}
-
 .title {
   flex: 1 1 auto;
   min-width: 0;
   margin: 0;
-  font-size: 1.125rem;
+  /* Cabe ao lado do seletor já em 360 px. */
+  font-size: clamp(1rem, 4.5vw, 1.125rem);
   font-weight: 750;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
@@ -82,7 +63,7 @@
   background: var(--a-surface);
   box-shadow: var(--shadow-1);
   content: '';
-  transition: transform 240ms var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
 .faces[data-face='back']::before {
@@ -178,33 +159,6 @@ app-body-panel {
 
 .hint app-training-glyph {
   flex: none;
-}
-
-/* Primeira abertura sem catálogo: um cartão calmo que diz o que fazer (o mesmo texto da lista de Exercícios). */
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-6) var(--space-4);
-  text-align: center;
-}
-
-.empty h3 {
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 750;
-  letter-spacing: -0.01em;
-}
-
-.empty p {
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-.empty .ui-btn.block {
-  margin-top: var(--space-1);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -17,7 +17,7 @@
         i18n-aria-label="@@training.today.calendar.previous-week"
         (click)="moveWeek(-1)"
       >
-        <span aria-hidden="true">‹</span>
+        <app-training-glyph class="prev" name="next" />
       </button>
       <button
         type="button"
@@ -26,7 +26,7 @@
         i18n-aria-label="@@training.today.calendar.next-week"
         (click)="moveWeek(1)"
       >
-        <span aria-hidden="true">›</span>
+        <app-training-glyph name="next" />
       </button>
     </div>
   </div>
@@ -52,8 +52,9 @@
         [attr.aria-current]="isToday(day.key) ? 'date' : null"
         (click)="openDay(day)"
       >
-        <span class="weekday">{{ weekdays[index] }}</span
-        >&ngsp;<span class="number">{{ day.day }}</span>
+        <span class="weekday">{{ weekdays[index] }}</span>&ngsp;<span class="number">{{
+          day.day
+        }}</span>
       </button>
     }
   </div>
@@ -98,7 +99,7 @@
         i18n-aria-label="@@training.today.calendar.previous-month"
         (click)="moveCalendarMonth(-1)"
       >
-        <span aria-hidden="true">‹</span>
+        <app-training-glyph class="prev" name="next" />
       </button>
       <p class="streak">{{ streakLine() }}</p>
       <button
@@ -108,7 +109,7 @@
         i18n-aria-label="@@training.today.calendar.next-month"
         (click)="moveCalendarMonth(1)"
       >
-        <span aria-hidden="true">›</span>
+        <app-training-glyph name="next" />
       </button>
     </div>
     <div

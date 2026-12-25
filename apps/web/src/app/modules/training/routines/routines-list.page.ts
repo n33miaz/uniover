@@ -29,7 +29,7 @@ import { RoutinesListSkeleton } from './routines-list-skeleton';
   selector: 'app-routines-list-page',
   imports: [RouterLink, ExercisesSwitch, TrainingGlyph, TemplatesSheet, RoutinesListSkeleton],
   templateUrl: './routines-list.page.html',
-  styleUrl: './routines-list.page.css',
+  styleUrls: ['../shell/empty-card.css', './routines-list.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RoutinesListPage {
@@ -77,21 +77,18 @@ export class RoutinesListPage {
     const open = this.activeSession();
     return next !== null && open !== undefined && open.routineId === next.routine.id;
   });
-  protected readonly showingAll = computed(() => this.expanded() || this.featured() === null);
-  protected readonly hasMore = computed(
-    () => this.featured() !== null && this.entries().length > 1,
-  );
-  protected readonly moreLabel = computed(() => {
-    const count = this.entries().length;
-    if (this.showingAll()) return $localize`:@@training.routines.show-less:Ver Menos`;
-    return $localize`:@@training.routines.show-more-many:Ver Mais ${count}:count: Rotinas`;
+  /** O que a lista mostra: a próxima já está no cartão, então só as outras. */
+  protected readonly listed = computed(() => {
+    const next = this.featured();
+    return this.entries().filter((entry) => entry !== next);
   });
-
-  protected readonly countText = computed(() => {
-    const count = this.entries().length;
-    return count === 1
-      ? $localize`:@@training.routines.count-one:1 rotina · na ordem da sequência`
-      : $localize`:@@training.routines.count-many:${count}:count: rotinas · na ordem da sequência`;
+  protected readonly showingAll = computed(() => this.expanded() || this.featured() === null);
+  protected readonly hasMore = computed(() => this.featured() !== null && this.listed().length > 0);
+  protected readonly moreLabel = computed(() => {
+    const count = this.listed().length;
+    if (this.showingAll()) return $localize`:@@training.routines.show-less:Ver Menos`;
+    if (count === 1) return $localize`:@@training.routines.show-more-one:Ver Mais 1 Rotina`;
+    return $localize`:@@training.routines.show-more-many:Ver Mais ${count}:count: Rotinas`;
   });
 
   constructor() {

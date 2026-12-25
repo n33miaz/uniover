@@ -37,18 +37,16 @@
         <h3 id="map-empty-title" i18n="@@training.map.empty-title">O Catálogo Ainda Não Chegou</h3>
         @if (online()) {
           <p i18n="@@training.map.empty-online">
-            Na primeira abertura o aparelho baixa os exercícios. Depois disso eles funcionam sem
-            rede.
+            Depois de baixados, os exercícios funcionam sem rede.
           </p>
         } @else {
           <p i18n="@@training.map.empty-offline">
-            Sem rede, o aparelho ainda não tem os exercícios. Conecte-se uma vez para baixar; depois
-            disso eles funcionam sem rede.
+            Conecte-se uma vez para baixar os exercícios. Depois eles funcionam sem rede.
           </p>
         }
         <button type="button" class="primary ui-btn block" (click)="retryDownload()">
           <app-training-glyph name="refresh" />
-          <span i18n="@@training.map.retry">Tentar Baixar</span>
+          <span i18n="@@training.map.retry">Tentar de Novo</span>
         </button>
       }
     </section>
@@ -76,6 +74,7 @@
     @if (selected(); as current) {
       <app-body-panel
         #panel
+        class="ui-rise"
         [muscle]="current"
         [exercises]="data.exercises(current)"
         [weekSets]="data.weekSets(current)"

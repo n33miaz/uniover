@@ -47,7 +47,7 @@ import { TrainingFormSkeleton } from '../../shell/training-form-skeleton';
   selector: 'app-exercise-form-page',
   imports: [TrainingGlyph, TrainingChips, TrainingSheet, TrainingFormSkeleton],
   templateUrl: './exercise-form.page.html',
-  styleUrl: './exercise-form.page.css',
+  styleUrls: ['../../shell/form-parts.css', './exercise-form.page.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ExerciseFormPage {

@@ -45,13 +45,15 @@
   />
 
   @if (equipmentOpen()) {
-    <div id="equipment-filter">
-      <app-training-chips
-        [options]="equipmentOptions()"
-        [selected]="equipment()"
-        [label]="equipmentFilterLabel"
-        (selectedChange)="pickEquipment($event)"
-      />
+    <div id="equipment-filter" class="equipment ui-collapse" [animate.leave]="'leaving'">
+      <div class="ui-collapse-inner">
+        <app-training-chips
+          [options]="equipmentOptions()"
+          [selected]="equipment()"
+          [label]="equipmentFilterLabel"
+          (selectedChange)="pickEquipment($event)"
+        />
+      </div>
     </div>
   }
 
@@ -70,7 +72,7 @@
   }
 
   <div class="meta">
-    <div class="count">
+    <div class="count" [class.ui-visually-hidden]="results().length === 0">
       <!-- Antes da primeira leitura ou sem catálogo no aparelho (a primeira abertura baixando), "0 exercícios" seria falso: sem contagem até ele chegar. -->
       @if (ready() && !failed() && !catalogEmpty()) {
         <p class="number" role="status">{{ countText() }}</p>
@@ -93,7 +95,7 @@
         i18n-aria-label="@@training.library.map-label"
       >
         <app-training-glyph name="target" />
-        <span i18n="@@training.library.map">Mapa do Treino</span>
+        <span i18n="@@training.library.map">Mapa</span>
       </a>
     </div>
   </div>
@@ -124,18 +126,16 @@
         <h3 id="empty-title" i18n="@@training.library.empty-title">O Catálogo Ainda Não Chegou</h3>
         @if (online()) {
           <p i18n="@@training.library.empty-online">
-            Na primeira abertura o aparelho baixa os exercícios. Depois disso eles funcionam sem
-            rede.
+            Depois de baixados, os exercícios funcionam sem rede.
           </p>
         } @else {
           <p i18n="@@training.library.empty-offline">
-            Sem rede, o aparelho ainda não tem os exercícios. Conecte-se uma vez para baixar; depois
-            disso eles funcionam sem rede.
+            Conecte-se uma vez para baixar os exercícios. Depois eles funcionam sem rede.
           </p>
         }
         <button type="button" class="primary ui-btn block" (click)="retryDownload()">
           <app-training-glyph name="refresh" />
-          <span i18n="@@training.library.retry">Tentar Baixar</span>
+          <span i18n="@@training.library.retry">Tentar de Novo</span>
         </button>
       }
     </section>

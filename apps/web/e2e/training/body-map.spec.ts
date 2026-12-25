@@ -46,7 +46,7 @@ test.describe('mapa do corpo: da figura à lista', () => {
     ]);
 
     await panel(page)
-      .getByRole('link', { name: /^Ver todos \(2\)/ })
+      .getByRole('link', { name: /^Ver Todos \(2\)/ })
       .click();
     await expect(page).toHaveURL(/\/treino\/exercicios\?muscle=lats$/);
     await expect(libraryRows(page)).toHaveText([
@@ -67,7 +67,7 @@ test.describe('mapa do corpo: da figura à lista', () => {
     await showFace(page, 'Costas');
     await tapZone(page, 'lats');
     await panel(page)
-      .getByRole('link', { name: /^Ver todos \(2\)/ })
+      .getByRole('link', { name: /^Ver Todos \(2\)/ })
       .click();
     await expect(page).toHaveURL(/\/treino\/exercicios\?muscle=lats$/);
 
@@ -89,7 +89,7 @@ test.describe('mapa do corpo: da figura à lista', () => {
     await openMap(page);
     await tapZone(page, 'chest');
     await expect(panelRows(page)).toHaveCount(3);
-    const all = panel(page).getByRole('link', { name: 'Ver todos (5)' });
+    const all = panel(page).getByRole('link', { name: 'Ver Todos (5)' });
     await expect(all).toHaveAttribute('href', '/treino/exercicios?muscle=chest');
     await all.click();
     await expect(libraryRows(page)).toHaveCount(5);
@@ -121,7 +121,7 @@ test.describe('mapa do corpo: da figura à lista', () => {
     await listChip(page, 'biceps').click();
     await expect(panel(page).getByRole('heading', { name: 'Bíceps' })).toBeVisible();
     await expect(zone(page, 'biceps')).toHaveAttribute('aria-pressed', 'true');
-    await panel(page).getByRole('link', { name: 'Ver todos (1)' }).click();
+    await panel(page).getByRole('link', { name: 'Ver Todos (1)' }).click();
     await expect(libraryRows(page)).toHaveText(['Rosca direta com barra']);
     await page.goBack();
 
@@ -148,7 +148,7 @@ test.describe('mapa do corpo: da figura à lista', () => {
     await expect(
       panel(page).getByText('Nenhum exercício deste músculo no catálogo.'),
     ).toBeVisible();
-    await expect(panel(page).getByRole('link', { name: /Ver todos/ })).toHaveCount(0);
+    await expect(panel(page).getByRole('link', { name: /Ver Todos/ })).toHaveCount(0);
   });
 
   test('o endereço traz a face e o músculo: abrir direto já mostra o painel', async ({
@@ -311,11 +311,11 @@ test.describe('mapa do corpo: sem rede', () => {
     await openTraining(page, '/treino/exercicios/mapa');
     await expect(page.getByText('O Catálogo Ainda Não Chegou')).toBeVisible();
     await expect(
-      page.getByText('Na primeira abertura o aparelho baixa os exercícios.'),
+      page.getByText('Depois de baixados, os exercícios funcionam sem rede.'),
     ).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-    await expect(page.getByText('Sem rede, o aparelho ainda não tem os exercícios.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Tentar Baixar' })).toBeVisible();
+    await expect(page.getByText('Conecte-se uma vez para baixar os exercícios.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Tentar de Novo' })).toBeVisible();
     await expect(page.locator('.figure')).toHaveCount(0);
   });
 });

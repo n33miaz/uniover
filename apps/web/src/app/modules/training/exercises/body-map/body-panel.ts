@@ -14,7 +14,7 @@ import { TrainingGlyph } from '../../shell/training-glyph';
 import { LastSetLabels } from '../last-set-labels';
 import { weekSetsText } from './body-map-text';
 
-/** Quantos exercícios o painel lista; o resto está atrás do "Ver todos". */
+/** Quantos exercícios o painel lista; o resto está atrás do "Ver Todos". */
 export const PANEL_ROWS = 3;
 
 let nextPanelId = 0;
@@ -49,7 +49,7 @@ export class BodyPanel {
 
   protected readonly allText = computed(() => {
     const total = this.exercises().length;
-    return $localize`:@@training.map.all:Ver todos (${total}:total:)`;
+    return $localize`:@@training.map.all:Ver Todos (${total}:total:)`;
   });
 
   protected readonly labels = this.lastSets.labels;

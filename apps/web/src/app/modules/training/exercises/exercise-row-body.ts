@@ -6,7 +6,7 @@ import { ExerciseThumb } from './exercise-thumb';
 /**
  * O miolo de uma linha da lista de exercícios: o nome e uma linha de apoio curta ("Peito · Barra · seu último: 42,5
  * kg × 8"). Quem usa envolve com o link ou o botão da linha e põe o que vai à direita. `last`: texto da última vez,
- * `null` = sem registro, `undefined` = ainda lendo (a linha não mostra nada até saber, para não piscar).
+ * `null` = sem registro, `undefined` = ainda lendo; nos dois casos a linha não diz nada.
  */
 @Component({
   selector: 'app-exercise-row-body',
@@ -39,12 +39,8 @@ export class ExerciseRowBody {
       equipmentLabel(exercise.equipment),
     ].filter(Boolean);
     const last = this.last();
-    if (this.withLast() && last !== undefined) {
-      parts.push(
-        last === null
-          ? $localize`:@@training.exercise.no-record:sem registro`
-          : $localize`:@@training.exercise.last:seu último: ${last}:last:`,
-      );
+    if (this.withLast() && last) {
+      parts.push($localize`:@@training.exercise.last:seu último: ${last}:last:`);
     }
     return parts.join(' · ');
   });

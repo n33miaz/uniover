@@ -191,6 +191,8 @@ test.describe('Hoje', () => {
     await expect(week.locator('.stats div').nth(1)).toHaveText(/^Sériess*2$/);
     // 25 kg × 12 × 2 séries = 600 kg.
     await expect(week.locator('.stats div').nth(2)).toHaveText(/^Volumes*600 kg$/);
+    // A semana lê sozinha e pode chegar antes do cartão do dia.
+    await expect(routine).toBeVisible();
 
     const weekBox = (await week.boundingBox())!;
     const routineBox = (await routine.boundingBox())!;
@@ -341,7 +343,7 @@ test.describe('treino ao vivo', () => {
     await expect(day.locator('.exercise.suggested')).toContainText('Supino reto com barra');
   });
 
-  test('ao concluir um exercício volta à escolha e o descanso oferece os atalhos de encerramento', async ({
+  test('ao concluir um exercício volta à escolha e o descanso oferece os atalhos para concluir', async ({
     page,
     context,
   }) => {
@@ -352,8 +354,8 @@ test.describe('treino ao vivo', () => {
     await concludeSet(page);
     const rest = page.locator('.rest');
     await expect(rest).toBeVisible();
-    await expect(rest.getByRole('button', { name: 'Encerrar exercício' })).toBeVisible();
-    await expect(rest.getByRole('button', { name: 'Encerrar treino' })).toBeVisible();
+    await expect(rest.getByRole('button', { name: 'Concluir Exercício' })).toBeVisible();
+    await expect(rest.getByRole('button', { name: 'Concluir Treino' })).toBeVisible();
     await expect(rest).toContainText('Última carga');
     await expect(rest).toContainText('Próxima');
     await rest.getByRole('button', { name: 'Pular Descanso' }).click();
@@ -369,14 +371,14 @@ test.describe('treino ao vivo', () => {
     // Halteres e polia começam sem carga: o + dá o primeiro valor.
     await tap(page, 'Aumentar a carga');
     await concludeSet(page);
-    await page.getByRole('button', { name: 'Encerrar exercício' }).click();
+    await page.getByRole('button', { name: 'Concluir Exercício' }).click();
     await expect(day).toBeVisible();
     await expect(day.locator('.exercise.suggested')).toContainText('Tríceps na polia com corda');
 
     await day.locator('.exercise.suggested').click();
     await tap(page, 'Aumentar a carga');
     await concludeSet(page);
-    await page.getByRole('button', { name: 'Encerrar treino' }).click();
+    await page.getByRole('button', { name: 'Concluir Treino' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Treino Concluído' })).toBeVisible();
   });
 
@@ -450,7 +452,7 @@ test.describe('treino ao vivo', () => {
     await expect(rest).toBeVisible();
     await expect(page.getByRole('button', { name: 'Concluir Série' })).toBeHidden();
     // Nada cobre os atalhos: o clique chega neles.
-    await expect(rest.getByRole('button', { name: 'Encerrar treino' })).toBeInViewport({
+    await expect(rest.getByRole('button', { name: 'Concluir Treino' })).toBeInViewport({
       ratio: 1,
     });
     await rest.getByRole('button', { name: 'Pular Descanso' }).click();
@@ -964,7 +966,7 @@ test.describe('treino ao vivo', () => {
     await concludeSet(page);
     await concludeSet(page);
     await page.clock.fastForward(25 * 60_000);
-    await menu(page, /Terminar Treino/);
+    await menu(page, /Concluir Treino/);
 
     await expect(page.getByRole('heading', { level: 1, name: 'Treino Concluído' })).toBeVisible();
     const stats = page.locator('.stat');
@@ -993,8 +995,8 @@ test.describe('treino ao vivo', () => {
     // 42,5 × 7 + 42,5 × 8 = 637,5 kg.
     await expect(stats.nth(0)).toContainText('637,5 kg');
 
-    // "Concluir Treino" volta a Hoje, e a sequência passou para a rotina B.
-    await page.getByRole('button', { name: 'Concluir Treino' }).click();
+    // "Voltar ao Treino" leva a Hoje, e a sequência passou para a rotina B.
+    await page.getByRole('button', { name: 'Voltar ao Treino' }).click();
     await expect(page.getByRole('heading', { name: 'Treino B · Costas e bíceps' })).toBeVisible();
     await expect(page.locator('.week .stats div').nth(0)).toHaveText(/^Treinoss*1$/);
   });

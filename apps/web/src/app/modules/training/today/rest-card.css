@@ -51,15 +51,9 @@
 
 .references {
   width: 100%;
-  text-align: start;
-}
-
-.references summary {
-  min-height: var(--tap);
-  align-content: center;
-  cursor: pointer;
   font-size: var(--fs-small);
   font-weight: 650;
+  text-align: start;
 }
 
 /* A ação principal do descanso é seguir: pular o que falta ou fechar o aviso. "+15 s" fica ao lado, secundário. */
@@ -174,6 +168,6 @@
     border-radius: inherit;
     background: var(--a-accent);
     pointer-events: none;
-    animation: done 200ms var(--ease-out) both;
+    animation: done var(--dur-base) var(--ease-out) both;
   }
 }

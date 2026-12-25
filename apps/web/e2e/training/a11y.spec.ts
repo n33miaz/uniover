@@ -38,7 +38,7 @@ const SCREENS: readonly Screen[] = [
       await waitForCatalog(page);
       await page.getByRole('button', { name: 'Equipamento' }).click();
       await page.getByRole('button', { name: 'Barra', exact: true }).click();
-      await expect(page.getByText('achado')).toBeVisible();
+      await expect(page.getByText(/^\d+ exercícios?$/)).toBeVisible();
     },
   },
   {
@@ -124,7 +124,9 @@ const SCREENS: readonly Screen[] = [
     name: 'tela provisória de Hoje',
     open: async (page) => {
       await openTraining(page, '/treino');
-      await expect(page.getByRole('heading', { level: 2, name: 'Treino', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 2, name: 'Treino', exact: true }),
+      ).toBeVisible();
     },
   },
 ];

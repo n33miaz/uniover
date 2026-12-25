@@ -127,7 +127,7 @@ export type MenuAction =
             <button type="button" class="ui-row" (click)="action.emit('finish')">
               <span class="ui-tile ok"><app-training-glyph name="check" /></span>
               <span class="ui-row-text">
-                <span class="ui-row-title" i18n="@@training.menu.finish">Terminar Treino</span>
+                <span class="ui-row-title" i18n="@@training.menu.finish">Concluir Treino</span>
               </span>
             </button>
           </li>
@@ -150,7 +150,7 @@ export type MenuAction =
         </li>
       </ul>
       @if (confirming()) {
-        <div class="ui-notice warn" role="group" [attr.aria-label]="confirmLabel">
+        <div class="ui-notice warn ui-rise" role="group" [attr.aria-label]="confirmLabel">
           <app-training-glyph name="alert" />
           <div class="confirm">
             <p i18n="@@training.menu.discard-confirm">

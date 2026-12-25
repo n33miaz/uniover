@@ -267,7 +267,7 @@ test.describe('primeira parte do exercício', () => {
     await expect(rest).toContainText('1RM estimado');
     await expect(page.locator('.art')).toBeHidden();
     const viewport = page.viewportSize()!;
-    for (const name of ['Pular Descanso', '+15 s', 'Encerrar Exercício', 'Encerrar Treino']) {
+    for (const name of ['Pular Descanso', '+15 s', 'Concluir Exercício', 'Concluir Treino']) {
       const target = (await rest.getByRole('button', { name, exact: true }).boundingBox())!;
       expect(target.y, name).toBeGreaterThanOrEqual(0);
       expect(target.y + target.height, name).toBeLessThanOrEqual(viewport.height);

@@ -11,10 +11,6 @@
   background: var(--a-surface);
 }
 
-.title {
-  margin: 0;
-}
-
 /* Cada grupo ocupa uma faixa. Os botões seguem a mesma grade, mesmo quando os nomes têm tamanhos diferentes. */
 .group {
   display: grid;

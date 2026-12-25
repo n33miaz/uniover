@@ -195,7 +195,7 @@
           <span class="ui-tile ok lg"><app-training-glyph name="check" /></span>
           <h2 id="calm-title" i18n="@@training.live.plan-done-title">A Rotina de Hoje Acabou</h2>
           <p i18n="@@training.live.plan-done-text">
-            Faça mais uma série, acrescente outro exercício ou termine.
+            Faça mais uma série, acrescente outro exercício ou conclua.
           </p>
           <div class="calm-actions">
             <button type="button" class="secondary ui-btn" (click)="sheet.set('plan')">
@@ -235,7 +235,7 @@
           <span i18n="@@training.live.complete">Concluir Série</span>
         } @else if (live.plan().planDone) {
           <app-training-glyph name="check" />
-          <span i18n="@@training.live.finish">Terminar Treino</span>
+          <span i18n="@@training.live.finish">Concluir Treino</span>
         } @else {
           <app-training-glyph name="plus" />
           <span i18n="@@training.live.choose">Escolher Exercício</span>

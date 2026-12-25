@@ -11,46 +11,6 @@
   border: 0;
 }
 
-.head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-/* Voltar da tela de segundo nível: só a seta (o círculo é do cabeçalho do módulo, que leva à Início). */
-.back {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: var(--tap);
-  height: var(--tap);
-  margin-left: calc(-1 * var(--space-2));
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--a-ink);
-  cursor: pointer;
-}
-
-.back:active {
-  background: var(--a-elev);
-}
-
-.title {
-  min-width: 0;
-  font-size: 1.375rem;
-  font-weight: 750;
-  letter-spacing: -0.01em;
-}
-
-.lead {
-  margin: calc(-1 * var(--space-2)) 0 0;
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
 .ui-field {
   min-width: 0;
 }
@@ -59,13 +19,6 @@ textarea.ui-input {
   min-height: 96px;
   padding: var(--space-3);
   resize: vertical;
-}
-
-.error {
-  margin: 0;
-  color: var(--a-bad-ink);
-  font-size: var(--fs-small);
-  font-weight: 650;
 }
 
 /* Tipo de registro: três opções de escolha única, como botões de rádio de verdade (teclado e leitor de tela). */
@@ -145,25 +98,6 @@ textarea.ui-input {
   font: inherit;
   font-weight: 650;
   cursor: pointer;
-}
-
-.leave-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
-}
-
-.actions {
-  display: grid;
-  grid-template-columns: 1fr 1.5fr;
-  gap: var(--space-2);
 }
 
 /* Músculo principal: um campo que abre a lista por grupo. Não é o seletor nativo: o formulário fica igual em qualquer aparelho. */

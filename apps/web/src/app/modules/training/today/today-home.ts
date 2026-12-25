@@ -35,7 +35,7 @@ import { ProgramSuggestion } from './program-suggestion';
 import { RoutinePickerSheet } from './routine-picker-sheet';
 import { TodayGlyph } from './today-glyph';
 import { TodayStore } from './today-store';
-import { ageLabel, dayLabel, routineSummary } from './today-text';
+import { ageLabel, shortDayLabel, routineSummary } from './today-text';
 import { TodaySkeleton } from './today-skeleton';
 import { WeekCalendar } from './week-calendar';
 
@@ -179,7 +179,7 @@ export class TodayHome {
         }
       : {
           title: $localize`:@@training.today.last-workout:Último Treino`,
-          sub: dayLabel(new Date(`${previous.dayKey}T12:00:00`).getTime()),
+          sub: shortDayLabel(new Date(`${previous.dayKey}T12:00:00`).getTime()),
         };
   });
   protected readonly progressText = computed(() => {

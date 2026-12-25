@@ -170,6 +170,7 @@ export class LiveSetFields {
       -->
       <div
         class="rpe"
+        [class.ui-rise]="collapsible()"
         role="group"
         [id]="rpeId"
         [hidden]="collapsible() && !rpeOpen()"
@@ -200,7 +201,7 @@ export class LiveSetFields {
       </div>
 
       @if (noteOpen()) {
-        <div class="note">
+        <div class="note" [class.ui-rise]="collapsible()">
           <label [for]="noteId" class="note-label" i18n="@@training.live.note-label"
             >Anotação da série</label
           >

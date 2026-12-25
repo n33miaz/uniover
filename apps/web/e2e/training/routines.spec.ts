@@ -20,13 +20,11 @@ test.describe('rotinas: lista e modelos', () => {
     await expect(next).toContainText('Treino A · Peito e tríceps');
     await expect(next).toContainText('Próxima');
     await expect(next).toContainText('3 exercícios · 10 séries');
-    await page.getByRole('button', { name: 'Ver Mais 2 Rotinas' }).click();
+    await page.getByRole('button', { name: 'Ver Mais 1 Rotina' }).click();
     const rows = page.locator('.list .ui-row');
-    await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0)).toContainText('Treino A · Peito e tríceps');
-    await expect(rows.nth(1)).toContainText('Treino B · Costas e bíceps');
-    await expect(page.locator('.routine-line .edit')).toHaveCount(2);
-    await rows.nth(1).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('Treino B · Costas e bíceps');
+    await rows.click();
     await expect(page).toHaveURL(new RegExp(`/treino/rotinas/${SEED_ROUTINE_IDS.b}$`));
     await expect(page.getByRole('heading', { name: 'Editar Rotina' })).toBeVisible();
   });

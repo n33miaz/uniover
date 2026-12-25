@@ -56,10 +56,12 @@ export interface TemplateCreated {
               >
                 <span class="ui-tile"><app-training-glyph name="list" /></span>
                 <span class="ui-row-text">
-                  <span class="ui-row-title">{{ template.name }}</span>
+                  <span class="template-name">
+                    <span class="ui-row-title">{{ template.name }}</span>
+                    <span class="ui-chip">{{ daysText(template) }}</span>
+                  </span>
                   <span class="ui-row-sub">{{ summary(template) }}</span>
                 </span>
-                <span class="ui-chip">{{ daysText(template) }}</span>
                 <app-training-glyph
                   class="template-chevron"
                   [class.expanded]="expandedTemplate() === template.id"
@@ -67,7 +69,7 @@ export interface TemplateCreated {
                 />
               </button>
               @if (expandedTemplate() === template.id) {
-                <div class="template-details" [id]="'template-details-' + template.id">
+                <div class="template-details ui-rise" [id]="'template-details-' + template.id">
                   <p class="weekly-plan">{{ weeklyPlan(template) }}</p>
                   <ul class="routine-preview ui-plain">
                     @for (routine of template.routines; track routine.name) {
@@ -104,6 +106,12 @@ export interface TemplateCreated {
           <app-training-glyph name="alert" />
           <span>{{ message }}</span>
         </p>
+        @if (templates().length === 0) {
+          <button type="button" class="secondary ui-btn block" (click)="load()">
+            <app-training-glyph name="refresh" />
+            <span i18n="@@training.templates.retry">Tentar de Novo</span>
+          </button>
+        }
       }
     </app-training-sheet>
   `,
@@ -112,6 +120,13 @@ export interface TemplateCreated {
       margin: 0;
       color: var(--a-ink2);
       font-size: var(--fs-small);
+    }
+    /* A quantidade ao lado do nome: a descrição fica com a largura toda. */
+    .template-name {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1) var(--space-2);
     }
     .template-details {
       display: grid;
@@ -150,13 +165,6 @@ export interface TemplateCreated {
     }
     .template-chevron.expanded {
       rotate: 90deg;
-    }
-    .create-draft {
-      width: 100%;
-    }
-    .create-draft:disabled {
-      opacity: 0.6;
-      cursor: default;
     }
     button.ui-row:disabled {
       opacity: 0.6;
@@ -265,7 +273,9 @@ export class TemplatesSheet {
 
   private readonly unavailable = $localize`:@@training.templates.unavailable:Não deu para carregar os modelos agora. Tente de novo com rede.`;
 
-  private async load(): Promise<void> {
+  protected async load(): Promise<void> {
+    this.loading.set(true);
+    this.error.set('');
     try {
       this.templates.set(await this.routines.templates());
     } catch {

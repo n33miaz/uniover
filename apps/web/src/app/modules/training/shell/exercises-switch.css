@@ -25,7 +25,7 @@
   box-shadow: var(--shadow-1);
   content: '';
   transform: translateX(0);
-  transition: transform 220ms var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
 .seg.routines-active::before {

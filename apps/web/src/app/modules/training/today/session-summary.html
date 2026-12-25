@@ -10,9 +10,6 @@
       <span class="ui-tile ok lg"><app-training-glyph name="check" /></span>
       <p class="sub">
         {{ summary.routineName ?? freeName }}
-        @if (minutes() !== null) {
-          · <span i18n="@@training.summary.minutes">{{ minutes() }} min</span>
-        }
       </p>
       <p class="saved">
         <app-training-glyph name="check" />
@@ -84,7 +81,7 @@
     }
 
     @if (showSets() || editing()) {
-      <section class="sets" aria-labelledby="sets-title">
+      <section class="sets ui-rise" aria-labelledby="sets-title">
         <h2 id="sets-title" class="ui-section-label" i18n="@@training.summary.sets-title">
           Séries do Treino
         </h2>
@@ -117,7 +114,7 @@
 
   <div class="dock">
     <button type="button" class="primary ui-btn block go" (click)="done.emit()">
-      <span i18n="@@training.summary.done">Concluir Treino</span>
+      <span i18n="@@training.summary.done">Voltar ao Treino</span>
     </button>
   </div>
 

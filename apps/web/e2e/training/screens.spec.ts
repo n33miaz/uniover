@@ -64,7 +64,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Peito', exact: true }).click();
       await page.getByRole('button', { name: 'Equipamento' }).click();
       await page.getByRole('button', { name: 'Barra', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: 'achado' })).toBeVisible();
+      await expect(page.getByRole('status').filter({ hasText: /^1 exercício$/ })).toBeVisible();
       await shot(page, info, 'biblioteca-filtros', scheme);
     });
 
@@ -73,7 +73,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await openTraining(page, '/treino/exercicios');
       await waitForCatalog(page);
       await page.getByRole('searchbox', { name: 'Buscar exercício' }).fill('supino');
-      await expect(page.getByText('3 exercícios achados')).toBeVisible();
+      await expect(page.getByText('3 exercícios')).toBeVisible();
       await shot(page, info, 'biblioteca-busca', scheme);
       await page.getByRole('searchbox', { name: 'Buscar exercício' }).fill('zzzz');
       await expect(page.getByText('Nenhum Exercício Achado')).toBeVisible();
@@ -264,7 +264,9 @@ for (const scheme of ['light', 'dark'] as const) {
     shotTest('Hoje: a tela provisória', async ({ page, context }, info) => {
       await startTraining(context, page);
       await openTraining(page, '/treino');
-      await expect(page.getByRole('heading', { level: 2, name: 'Treino', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { level: 2, name: 'Treino', exact: true }),
+      ).toBeVisible();
       await shot(page, info, 'hoje', scheme);
     });
 
