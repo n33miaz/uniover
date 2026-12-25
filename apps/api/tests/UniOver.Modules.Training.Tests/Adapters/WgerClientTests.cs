@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Training.Adapters;

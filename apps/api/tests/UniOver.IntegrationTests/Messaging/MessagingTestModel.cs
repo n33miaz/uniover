@@ -89,8 +89,6 @@ public sealed class DeliveryProbe
     public bool AlwaysFail { get; set; }
 
     public TimeSpan Delay { get; set; }
-
-    public int TotalDelivered => Delivered.Values.Sum();
 }
 
 public sealed class ProbeHandler(DeliveryProbe probe) : IIntegrationEventHandler<OrderCreated>

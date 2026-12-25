@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Training.Contracts;
 using UniOver.Modules.Training.Domain;

@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Identity.Contracts;
-using UniOver.Modules.Training;
 using UniOver.Modules.Training.Ports.Foods;
 
 namespace UniOver.Modules.Training.Adapters.Foods;

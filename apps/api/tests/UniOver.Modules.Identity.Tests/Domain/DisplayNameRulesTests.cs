@@ -242,13 +242,12 @@ public class DisplayNameRulesTests
     {
         var now = new DateTimeOffset(2026, 10, 21, 12, 0, 0, TimeSpan.Zero);
         var user = User.CreateGuest("alice@uniover.test", "Convite", "hash", now);
-        user.IsDisplayNameConfirmed.Should().BeFalse("o nome veio do convite, a pessoa ainda não escolheu");
+        user.DisplayNameConfirmedAt.Should().BeNull("o nome veio do convite, a pessoa ainda não escolheu");
 
         user.SetDisplayName("  Alice   Souza ", now.AddMinutes(1));
 
         user.DisplayName.Should().Be("Alice Souza");
         user.DisplayNameConfirmedAt.Should().Be(now.AddMinutes(1));
-        user.IsDisplayNameConfirmed.Should().BeTrue();
     }
 
     [Fact]

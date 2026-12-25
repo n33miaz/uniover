@@ -96,10 +96,4 @@ public sealed class Passkey
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
     }
-
-    public void RegisterUse(long signCount, DateTimeOffset now)
-    {
-        SignCount = signCount;
-        LastUsedAt = now;
-    }
 }

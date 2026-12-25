@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using UniOver.IntegrationTests.Guards;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.Modules.Training.Catalog;
 using UniOver.Modules.Training.Contracts;
 using UniOver.Modules.Training.Domain;
 using UniOver.Modules.Training.Domain.Routines;

@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using UniOver.Modules.Identity.Contracts;
-using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Persistence;
 
 namespace UniOver.Modules.Identity.Features.SystemSettings;

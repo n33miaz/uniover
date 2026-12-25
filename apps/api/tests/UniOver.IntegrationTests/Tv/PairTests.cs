@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using UniOver.IntegrationTests.Devices.Transport;

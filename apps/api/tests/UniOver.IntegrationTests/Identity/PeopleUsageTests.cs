@@ -7,7 +7,6 @@ using UniOver.IntegrationTests.Audit;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.IntegrationTests.Training;
-using UniOver.IntegrationTests.Tv;
 using UniOver.Modules.Tv.Domain;
 using UniOver.Modules.Training.Domain.Sessions;
 

@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Http.HttpResults;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Shopping.Domain;
 using UniOver.Modules.Shopping.Persistence;

@@ -2,7 +2,6 @@ using System.Net;
 using AwesomeAssertions;
 using Microsoft.Extensions.Options;
 using UniOver.Modules.Identity.Contracts;
-using UniOver.Modules.Training;
 using UniOver.Modules.Training.Adapters.Foods;
 
 namespace UniOver.Modules.Training.Tests.Foods;

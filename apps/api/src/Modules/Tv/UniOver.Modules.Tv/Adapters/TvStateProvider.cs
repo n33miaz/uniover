@@ -14,7 +14,7 @@ internal sealed class TvStateProvider(
     ITvCurrentSelection selection, ITvStateStore state, ITvAgentPresence presence,
     IOptions<TvModuleOptions> options, TvLinkWatcher watcher)
 {
-    public async ValueTask<TvState> CurrentAsync(CancellationToken cancellationToken)
+    public async ValueTask<TvState> CurrentAsync()
     {
         return Current(selection.Current);
     }

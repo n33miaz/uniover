@@ -36,8 +36,6 @@ internal sealed record TvRoute(string Method, string Pattern, string Permission,
 /// </summary>
 internal sealed record TvAdminRoute(string Method, string Pattern, string? StepUpAction = null, object? Body = null)
 {
-    public HttpMethod HttpMethod => new(Method);
-
     /// <summary>O caminho com uma TV de exemplo no lugar do parâmetro.</summary>
     public string Url(Guid? id = null) => Pattern.Replace("{id:guid}", (id ?? Guid.NewGuid()).ToString(), StringComparison.Ordinal);
 

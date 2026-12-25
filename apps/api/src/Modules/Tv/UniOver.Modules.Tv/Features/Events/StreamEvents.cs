@@ -19,7 +19,7 @@ internal sealed class StreamEventsHandler(TvStateProvider provider, ITvShortcutR
     /// </summary>
     public async Task<SseSubscription<object>> OpenAsync(Guid userId, CancellationToken cancellationToken)
     {
-        var state = await provider.CurrentAsync(cancellationToken);
+        var state = await provider.CurrentAsync();
         var list = await shortcuts.ListAsync(selection.Current.Id, cancellationToken);
         return stream.Subscribe(
             selection.Current.Id,

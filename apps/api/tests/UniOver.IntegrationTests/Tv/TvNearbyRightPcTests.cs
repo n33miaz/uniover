@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
-using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Infrastructure;
 

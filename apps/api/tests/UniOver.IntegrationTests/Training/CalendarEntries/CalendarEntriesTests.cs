@@ -3,7 +3,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Training.Domain;
 using static UniOver.IntegrationTests.Training.Sessions.SessionHelpers;

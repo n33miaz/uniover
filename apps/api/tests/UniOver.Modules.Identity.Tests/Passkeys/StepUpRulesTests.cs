@@ -194,16 +194,4 @@ public sealed class PasskeyRulesTests
         PasskeyRules.NormalizeName(new string('a', PasskeyRules.MaxNameLength)).Should().NotBeNull();
         PasskeyRules.NormalizeName(new string('a', PasskeyRules.MaxNameLength + 1)).Should().BeNull();
     }
-
-    [Fact]
-    public void RegisterUse_UpdatesCounterAndLastUse()
-    {
-        var now = new DateTimeOffset(2026, 10, 18, 12, 0, 0, TimeSpan.Zero);
-        var passkey = Passkey.Create(Guid.NewGuid(), [1], [2], 0, Guid.Empty, "Chave", null, now);
-
-        passkey.RegisterUse(3, now.AddMinutes(1));
-
-        passkey.SignCount.Should().Be(3);
-        passkey.LastUsedAt.Should().Be(now.AddMinutes(1));
-    }
 }

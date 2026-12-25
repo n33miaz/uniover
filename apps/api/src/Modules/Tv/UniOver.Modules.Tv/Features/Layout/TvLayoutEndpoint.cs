@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
-using UniOver.Modules.Tv.Contracts;
 using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Features.Tvs;
 using UniOver.Modules.Tv.Persistence;

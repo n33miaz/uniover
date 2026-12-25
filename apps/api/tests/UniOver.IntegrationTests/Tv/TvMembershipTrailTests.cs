@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using UniOver.BuildingBlocks.Messaging;
 using UniOver.IntegrationTests.Audit;
 using UniOver.IntegrationTests.Devices.Pairing;
-using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.Modules.Identity.Contracts;

@@ -58,7 +58,6 @@ public sealed class TvAuditQueueTests
     public void AFullQueueDropsTheNewLines_AndCountsThem_InsteadOfGrowingWithoutLimit()
     {
         var queue = new TvAuditQueue(NullLogger<TvAuditQueue>.Instance);
-        var log = new CapturingLogger<TvAuditWriter>();
 
         for (var i = 0; i < TvAuditQueue.Capacity + 25; i++)
         {

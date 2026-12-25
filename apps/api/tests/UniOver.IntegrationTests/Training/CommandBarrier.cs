@@ -76,28 +76,6 @@ internal sealed class CommandBarrier(Func<string, bool> match) : DbCommandInterc
     }
 }
 
-/// <summary>Faz o primeiro comando que casa falhar (enquanto armado), para provar o que o código faz quando o banco recusa.</summary>
-internal sealed class FailingCommand(Func<string, bool> match) : DbCommandInterceptor
-{
-    private int _armed;
-
-    public void Arm() => Volatile.Write(ref _armed, 1);
-
-    public void Disarm() => Volatile.Write(ref _armed, 0);
-
-    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
-        Volatile.Read(ref _armed) != 0 && match(command.CommandText)
-            ? throw new InvalidOperationException("falha injetada pelo teste")
-            : ValueTask.FromResult(result);
-
-    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-        DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
-        Volatile.Read(ref _armed) != 0 && match(command.CommandText)
-            ? throw new InvalidOperationException("falha injetada pelo teste")
-            : ValueTask.FromResult(result);
-}
-
 internal static class SqlCommandText
 {
     /// <summary>Confere o verbo SQL, ignorando espaço e comentários que o provedor possa colocar antes do comando.</summary>

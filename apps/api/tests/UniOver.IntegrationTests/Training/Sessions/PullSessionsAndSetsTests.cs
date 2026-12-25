@@ -1,9 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
-using Microsoft.EntityFrameworkCore;
 using UniOver.IntegrationTests.Infrastructure;
-using UniOver.Modules.Training.Domain.Sessions;
 using static UniOver.IntegrationTests.Training.Sessions.SessionHelpers;
 
 namespace UniOver.IntegrationTests.Training.Sessions;
