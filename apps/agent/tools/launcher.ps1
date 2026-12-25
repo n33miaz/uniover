@@ -39,32 +39,69 @@ if ($anchor -ieq $realBase) {
 # Este lancador e o unico dono do agente. Qualquer agente que sobrou (layout antigo com
 # agent-src/venv/run-agent.ps1 na raiz, ou um supervisor orfao) sai antes: dois agentes com a
 # mesma identidade disputariam a conexao com o servidor.
-function Get-FullPath([string]$Path) {
-    return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
-}
-
-# Same rule as install-windows.ps1 and uninstall-windows.ps1 (a test compares them).
 function Get-OwnedItemPattern {
     # Not the program, launcher.ps1 or launcher.vbs: they are what started this launcher.
     return '^(app(\.(previous|staging|new))?|runtime|agent-src|venv|run-agent(\.fallback)?\.ps1)$'
 }
 
+# --- install-rules.ps1: start ---
+function Get-FullPath([string]$Path) {
+    return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+}
+
+function Test-InsideRoot([string]$Path, [string]$Root) {
+    # Strictly below $Root: both resolved first (`..`), then compared up to the separator, so C:\a\UniOver2 is not inside
+    # C:\a\UniOver. A relative path, or one that cannot be resolved, is outside.
+    try {
+        if (-not $Path -or -not $Root) { return $false }
+        if (-not [System.IO.Path]::IsPathRooted($Path) -or -not [System.IO.Path]::IsPathRooted($Root)) { return $false }
+        return (Get-FullPath $Path).StartsWith((Get-FullPath $Root) + '\', [System.StringComparison]::OrdinalIgnoreCase)
+    } catch { return $false }
+}
+
+function Resolve-InsideRoot([string]$Relative, [string]$Root) {
+    # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
+    try {
+        if (-not $Relative -or $Relative.Length -gt 260) { return $null }
+        if ([System.IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.([\\/]|$)') { return $null }
+        $full = [System.IO.Path]::GetFullPath((Join-Path $Root $Relative))
+        if (Test-InsideRoot $full $Root) { return $full }
+    } catch { }
+    return $null
+}
+
+function Assert-InsideRoot([string]$Path, [string]$Root) {
+    # For a folder about to be removed whole: the resolved path, or an error if it is not below $Root or is reached through a
+    # link: what is behind it is not ours. $Root itself may be a link, as when the installation was moved to another disk. A
+    # level that cannot be read counts as a link.
+    if (-not (Test-InsideRoot $Path $Root)) { throw "fora da pasta ${Root}: $Path" }
+    $full = Get-FullPath $Path
+    $top = Get-FullPath $Root
+    $level = [System.IO.Path]::GetDirectoryName($full)
+    while ($level -and $level.Length -gt $top.Length) {
+        $linked = $true
+        try { $linked = [bool]([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) } catch { }
+        if ($linked) { throw "a pasta $level e um link ou nao pode ser lida" }
+        $level = [System.IO.Path]::GetDirectoryName($level)
+    }
+    return $full
+}
+
 function Test-OwnedPath([string]$Path, [string]$Base) {
     # A program or script of this install: the first name below $Base decides, compared whole and without wildcards.
-    try {
-        if (-not $Path -or -not [System.IO.Path]::IsPathRooted($Path)) { return $false }
-        $full = Get-FullPath $Path
-        $root = (Get-FullPath $Base) + '\'
-    } catch { return $false }
-    if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
-    return $full.Substring($root.Length).Split('\')[0] -match (Get-OwnedItemPattern)
+    if (-not (Test-InsideRoot $Path $Base)) { return $false }
+    return (Get-FullPath $Path).Substring((Get-FullPath $Base).Length + 1).Split('\')[0] -match (Get-OwnedItemPattern)
+}
+
+function Get-CommandWords([string]$CommandLine) {
+    return @([regex]::Matches($CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
 }
 
 function Test-OwnProcess($Process, [string]$Base) {
     # The process runs a program of this install, or a host (PowerShell, Script Host, uv) opened to run one of its scripts.
     # A path of ours in any other argument proves nothing: an editor or a backup may have it open.
     if (Test-OwnedPath $Process.ExecutablePath $Base) { return $true }
-    $words = @([regex]::Matches([string]$Process.CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
+    $words = @(Get-CommandWords $Process.CommandLine)
     if ($words.Count -eq 0) { return $false }
     # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
     if (Test-OwnedPath $words[0] $Base) { return $true }
@@ -87,6 +124,7 @@ function Test-OwnProcess($Process, [string]$Base) {
     }
     return $false
 }
+# --- install-rules.ps1: end ---
 
 function Stop-Leftovers {
     $leftovers = Get-CimInstance Win32_Process -OperationTimeoutSec 30 -ErrorAction SilentlyContinue |
@@ -126,14 +164,11 @@ function Get-CurrentRunner {
     try {
         Add-Type -AssemblyName System.Web.Extensions
         $pointer = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($text)
-        $root = [System.IO.Path]::GetFullPath($base).TrimEnd('\') + '\'
         foreach ($name in @('current', 'previous')) {
             $slot = $pointer[$name]
             if ($null -eq $slot) { continue }
-            $relative = [string]$slot['app']
-            if (-not $relative -or [System.IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[\\/])\.\.([\\/]|$)') { continue }
-            $full = [System.IO.Path]::GetFullPath((Join-Path $base $relative))
-            if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            $full = Resolve-InsideRoot ([string]$slot['app']) $base
+            if (-not $full) { continue }
             if (Test-AppFolder $full $false) { return (Join-Path $full 'tools\run-agent.ps1') }
         }
     } catch { }
@@ -291,6 +326,8 @@ function Set-RecoveryState([hashtable]$Changes) {
 function Move-Folder([string]$From, [string]$To) {
     # Renomeacao de verdade (Directory.Move): ou troca o nome inteiro ou falha sem tocar em nada. O Move-Item, quando ha um
     # arquivo aberto dentro da pasta, cai para copiar-e-apagar e deixa metade dos arquivos em cada lugar.
+    # Uma renomeacao nao toca no que esta atras de um link, entao aqui basta os dois lados serem da instalacao.
+    foreach ($path in @($From, $To)) { if (-not (Test-InsideRoot $path $base)) { throw "fora da pasta da instalacao: $path" } }
     [System.IO.Directory]::Move([System.IO.Path]::GetFullPath($From), [System.IO.Path]::GetFullPath($To))
 }
 

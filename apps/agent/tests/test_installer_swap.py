@@ -34,6 +34,12 @@ NATIVE = (
     "Show-Retry",
     "Invoke-NetworkStep",
     "Invoke-UvSync",
+    # As regras de caminho, usadas por quem apaga, move ou extrai.
+    "Get-FullPath",
+    "Test-InsideRoot",
+    "Resolve-InsideRoot",
+    "Assert-InsideRoot",
+    "Remove-InstallFolder",
 )
 
 PRELUDE = r"""
@@ -47,8 +53,13 @@ foreach ($name in $env:UNIOVER_TEST_FUNCTIONS.Split(',')) {
 }
 $taskName = 'UniOver agente teste'
 $source = $env:UNIOVER_TEST_DEST
+$base = Split-Path $source -Parent
 # O registro tecnico da instalacao (Write-InstallLog) vai para uma pasta so do teste, fora da instalacao falsa.
-$base = Join-Path $env:TEMP 'base'
+$realLog = ${function:Write-InstallLog}
+function Write-InstallLog([string]$Message) {
+    $base = Join-Path $env:TEMP 'base'
+    if ($realLog) { & $realLog $Message }
+}
 # A rede do teste: o commit e o zip vem do ambiente.
 function Invoke-RestMethod { param([switch]$UseBasicParsing, [string]$Uri, $Headers) [pscustomobject]@{ sha = $env:UNIOVER_TEST_SHA } }
 function Invoke-WebRequest { param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile) Copy-Item -LiteralPath $env:UNIOVER_TEST_ZIP -Destination $OutFile }
@@ -247,7 +258,7 @@ function Start-Sleep {
 Move-Folder $from $to
 "$script:waits $(Test-Path -LiteralPath $to)"
 """
-    done = run(tmp_path, body, b"", "Move-Folder")
+    done = run(tmp_path, "$base = $env:TEMP\n" + body, b"", "Move-Folder")
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "1 True"
 

@@ -634,20 +634,6 @@ Stop-Agent
     assert stopped(tmp_path, INSTALLER, agent + body) == expected
 
 
-def test_the_three_scripts_share_one_ownership_rule() -> None:
-    def rule(script: Path) -> list[str]:
-        text = script.read_text(encoding="utf-8-sig")
-        found = []
-        for name in ("Get-FullPath", "Test-OwnedPath", "Test-OwnProcess"):
-            match = re.search(rf"(?ms)^function {name}\b.*?^}}$", text)
-            assert match, f"{name} missing from {script.name}"
-            found.append(match[0])
-        return found
-
-    assert rule(INSTALLER) == rule(UNINSTALL)
-    assert rule(LAUNCHER) == rule(UNINSTALL)
-
-
 @pytest.mark.parametrize(
     ("options", "expected"),
     [

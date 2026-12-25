@@ -264,32 +264,68 @@ function Open-Page {
     catch { }
 }
 
-function Get-FullPath([string]$Path) {
-    return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
-}
-
-# The ownership rule below is the same text in uninstall-windows.ps1 and launcher.ps1 (a test compares them): each
-# script runs on its own.
 function Get-OwnedItemPattern {
     return '^(app(\.(previous|staging|new))?|runtime|agent-src|venv|launcher\.(ps1|vbs)|run-agent(\.fallback)?\.ps1|uniover\.exe(\.(old|new))?)$'
 }
 
+# --- install-rules.ps1: start ---
+function Get-FullPath([string]$Path) {
+    return [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+}
+
+function Test-InsideRoot([string]$Path, [string]$Root) {
+    # Strictly below $Root: both resolved first (`..`), then compared up to the separator, so C:\a\UniOver2 is not inside
+    # C:\a\UniOver. A relative path, or one that cannot be resolved, is outside.
+    try {
+        if (-not $Path -or -not $Root) { return $false }
+        if (-not [System.IO.Path]::IsPathRooted($Path) -or -not [System.IO.Path]::IsPathRooted($Root)) { return $false }
+        return (Get-FullPath $Path).StartsWith((Get-FullPath $Root) + '\', [System.StringComparison]::OrdinalIgnoreCase)
+    } catch { return $false }
+}
+
+function Resolve-InsideRoot([string]$Relative, [string]$Root) {
+    # The full path of a relative one that came from a file or a package. Nothing if it is absolute, has `..` or leaves $Root.
+    try {
+        if (-not $Relative -or $Relative.Length -gt 260) { return $null }
+        if ([System.IO.Path]::IsPathRooted($Relative) -or $Relative -match '(^|[\\/])\.\.([\\/]|$)') { return $null }
+        $full = [System.IO.Path]::GetFullPath((Join-Path $Root $Relative))
+        if (Test-InsideRoot $full $Root) { return $full }
+    } catch { }
+    return $null
+}
+
+function Assert-InsideRoot([string]$Path, [string]$Root) {
+    # For a folder about to be removed whole: the resolved path, or an error if it is not below $Root or is reached through a
+    # link: what is behind it is not ours. $Root itself may be a link, as when the installation was moved to another disk. A
+    # level that cannot be read counts as a link.
+    if (-not (Test-InsideRoot $Path $Root)) { throw "fora da pasta ${Root}: $Path" }
+    $full = Get-FullPath $Path
+    $top = Get-FullPath $Root
+    $level = [System.IO.Path]::GetDirectoryName($full)
+    while ($level -and $level.Length -gt $top.Length) {
+        $linked = $true
+        try { $linked = [bool]([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) } catch { }
+        if ($linked) { throw "a pasta $level e um link ou nao pode ser lida" }
+        $level = [System.IO.Path]::GetDirectoryName($level)
+    }
+    return $full
+}
+
 function Test-OwnedPath([string]$Path, [string]$Base) {
     # A program or script of this install: the first name below $Base decides, compared whole and without wildcards.
-    try {
-        if (-not $Path -or -not [System.IO.Path]::IsPathRooted($Path)) { return $false }
-        $full = Get-FullPath $Path
-        $root = (Get-FullPath $Base) + '\'
-    } catch { return $false }
-    if (-not $full.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
-    return $full.Substring($root.Length).Split('\')[0] -match (Get-OwnedItemPattern)
+    if (-not (Test-InsideRoot $Path $Base)) { return $false }
+    return (Get-FullPath $Path).Substring((Get-FullPath $Base).Length + 1).Split('\')[0] -match (Get-OwnedItemPattern)
+}
+
+function Get-CommandWords([string]$CommandLine) {
+    return @([regex]::Matches($CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
 }
 
 function Test-OwnProcess($Process, [string]$Base) {
     # The process runs a program of this install, or a host (PowerShell, Script Host, uv) opened to run one of its scripts.
     # A path of ours in any other argument proves nothing: an editor or a backup may have it open.
     if (Test-OwnedPath $Process.ExecutablePath $Base) { return $true }
-    $words = @([regex]::Matches([string]$Process.CommandLine, '(?:"[^"]*"?|[^\s"])+') | ForEach-Object { $_.Value.Replace('"', '') })
+    $words = @(Get-CommandWords $Process.CommandLine)
     if ($words.Count -eq 0) { return $false }
     # The Python of a venv shows the image of the base Python, and the path of the venv only as its first word.
     if (Test-OwnedPath $words[0] $Base) { return $true }
@@ -311,6 +347,21 @@ function Test-OwnProcess($Process, [string]$Base) {
         } else { return $false }
     }
     return $false
+}
+# --- install-rules.ps1: end ---
+
+function Remove-InstallFolder([string]$Path, [string]$Root = $base, [switch]$Required) {
+    # Removes a folder whole, only below $Root and never through a link (Assert-InsideRoot). What does not leave stays and the
+    # caller goes on, unless it is $Required.
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    try { $full = Assert-InsideRoot $Path $Root }
+    catch {
+        if ($Required) { throw }
+        Write-InstallLog ('Nao apaguei uma pasta: ' + $_.Exception.Message)
+        return
+    }
+    if ($Required) { Remove-Item -LiteralPath $full -Recurse -Force }
+    else { Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 function Stop-Agent {
@@ -341,7 +392,7 @@ function Backup-Environment {
     $backup = Join-Path $base 'runtime\venv.previous'
     if (-not (Test-Path -LiteralPath $venv)) { return }
     try {
-        Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $backup
         if (Test-Path -LiteralPath $backup) { throw 'a copia antiga do ambiente nao saiu do lugar' }
         Move-Folder $venv $backup
         $script:environmentBackup = $backup
@@ -355,7 +406,7 @@ function Backup-Environment {
 function Remove-EnvironmentBackup {
     # A instalacao deu certo: o ambiente guardado nao serve mais e libera o espaco.
     if ($script:environmentBackup) {
-        Remove-Item -LiteralPath $script:environmentBackup -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $script:environmentBackup
         $script:environmentBackup = $null
     }
 }
@@ -367,7 +418,7 @@ function Restore-PreviousVersion {
     try {
         if ($script:environmentBackup -and (Test-Path -LiteralPath $script:environmentBackup)) {
             $venv = Join-Path $base 'runtime\venv'
-            Remove-Item -LiteralPath $venv -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-InstallFolder $venv
             Move-Folder $script:environmentBackup $venv
             Write-InstallLog 'O ambiente Python anterior voltou ao lugar.'
             $script:environmentBackup = $null
@@ -378,7 +429,7 @@ function Restore-PreviousVersion {
     }
     try {
         if ($script:swappedOut -and (Test-Path -LiteralPath $script:swappedOut) -and (Test-Path -LiteralPath $source)) {
-            Remove-Item -LiteralPath $source -Recurse -Force
+            Remove-InstallFolder $source -Required
             Move-Folder $script:swappedOut $source
             Write-InstallLog 'A versao nova falhou depois da troca; a anterior voltou ao lugar.'
             $script:swappedOut = $null
@@ -579,8 +630,8 @@ function Invoke-UvSync([string]$What, [string]$Failure, [scriptblock]$Sync) {
             $env:UV_PYTHON_PREFERENCE = 'only-managed'
             $env:UV_PYTHON_DOWNLOADS = 'automatic'
             $started = $env:UV_PROJECT_ENVIRONMENT
-            if ($started -and $started.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase)) {
-                Remove-Item -LiteralPath $started -Recurse -Force -ErrorAction SilentlyContinue
+            if ($started -and (Test-InsideRoot $started $base)) {
+                Remove-InstallFolder $started
             }
         }
         $result = Invoke-Native $Sync
@@ -705,7 +756,7 @@ function Install-Adb {
         $zip = Join-Path $temporary 'platform-tools.zip'
         Invoke-WebRequest -UseBasicParsing -Uri 'https://dl.google.com/android/repository/platform-tools-latest-windows.zip' -OutFile $zip
         New-Item -ItemType Directory -Path $target -Force | Out-Null
-        Remove-Item -LiteralPath $candidate -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $candidate
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $candidate)
         $adb = Join-Path $candidate 'platform-tools\adb.exe'
@@ -714,7 +765,7 @@ function Install-Adb {
             throw ('assinatura do adb nao confere: ' + $signature.Status)
         }
         $final = Join-Path $target 'platform-tools'
-        Remove-Item -LiteralPath $final -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $final
         Move-Folder (Join-Path $candidate 'platform-tools') $final
         return (Join-Path $final 'adb.exe')
     }
@@ -723,8 +774,8 @@ function Install-Adb {
         return $null
     }
     finally {
-        Remove-Item -LiteralPath $candidate -Recurse -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $candidate
+        Remove-InstallFolder $temporary $env:TEMP
     }
 }
 
@@ -775,6 +826,8 @@ function Get-MoveFailureReason([Exception]$Exception) {
 function Move-Folder([string]$From, [string]$To) {
     # Renomeacao de verdade (Directory.Move): ou troca o nome inteiro ou falha sem tocar em nada. O Move-Item, quando ha um
     # arquivo aberto dentro da pasta, cai para copiar-e-apagar e deixa metade dos arquivos em cada lugar.
+    # Uma renomeacao nao toca no que esta atras de um link, entao aqui basta os dois lados serem da instalacao.
+    foreach ($path in @($From, $To)) { if (-not (Test-InsideRoot $path $base)) { throw "fora da pasta da instalacao: $path" } }
     $fromFull = [System.IO.Path]::GetFullPath($From)
     $toFull = [System.IO.Path]::GetFullPath($To)
     $fromVolume = [System.IO.Path]::GetPathRoot($fromFull)
@@ -869,11 +922,10 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
         # So apps/agent sai do zip: o repositorio inteiro tem caminhos (da API) que passam do limite de 260
         # caracteres do Windows e derrubam a extracao completa.
         if (Test-Path -LiteralPath $candidate) {
-            Remove-Item -LiteralPath $candidate -Recurse -Force
+            Remove-InstallFolder $candidate -Required
         }
         New-Item -ItemType Directory -Path $candidate -Force | Out-Null
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $root = [System.IO.Path]::GetFullPath($candidate).TrimEnd('\') + '\'
         $bundle = [System.IO.Compression.ZipFile]::OpenRead($zip)
         $extracted = 0
         try {
@@ -886,8 +938,8 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
                     continue
                 }
                 $relative = if ($isAgent) { $parts[3] -replace '/', '\' } else { 'assets\uniover.png' }
-                $target = [System.IO.Path]::GetFullPath((Join-Path $root $relative))
-                if (-not $target.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+                $target = Resolve-InsideRoot $relative $candidate
+                if (-not $target) {
                     throw 'O pacote baixado tem um caminho invalido.'
                 }
                 if ($entry.FullName.EndsWith('/')) {
@@ -927,7 +979,7 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
         # Agora sim, a troca. A anterior que sobrou de outra vez sai primeiro (se nao sair, nada
         # e movido: renomear uma pasta para cima de outra existente poria uma dentro da outra).
         if (Test-Path -LiteralPath $Destination) {
-            Remove-Item -LiteralPath $oldFolder -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-InstallFolder $oldFolder
             if (Test-Path -LiteralPath $oldFolder) {
                 throw 'Nao consegui liberar a pasta da versao anterior do UniOver. A instalacao atual ficou como estava.'
             }
@@ -955,11 +1007,11 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
         }
     }
     catch {
-        Remove-Item -LiteralPath $candidate -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $candidate
         throw
     }
     finally {
-        Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $temporary $env:TEMP
     }
 }
 
@@ -1150,7 +1202,6 @@ function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
                 $names += $saved
             }
         } catch { }
-        $inside = [System.IO.Path]::GetFullPath($base).TrimEnd('\') + '\'
         $shell = New-Object -ComObject WScript.Shell
         foreach ($name in $names | Select-Object -Unique) {
             if (-not $name -or (-not $IncludeCurrent -and $name -ieq $startupAppName)) { continue }
@@ -1161,9 +1212,8 @@ function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
                     $link = $shell.CreateShortcut($path)
                     if ([System.IO.Path]::GetFileName($link.TargetPath) -ine 'wscript.exe') { continue }
                     if ($link.Arguments -notmatch '^"([^"]+)"$') { continue }
-                    # GetFullPath resolve os `..` antes de comparar com a pasta de instalacao.
                     $script = [System.IO.Path]::GetFullPath($Matches[1])
-                    if (-not $script.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase)) { continue }
+                    if (-not (Test-InsideRoot $script $base)) { continue }
                     if ([System.IO.Path]::GetFileName($script) -ine 'tray-open.vbs') { continue }
                     Remove-Item -LiteralPath $path -Force
                 }
@@ -1577,7 +1627,7 @@ function Test-Candidate([string]$Uv, [string]$Candidate) {
     $candidateEnvironment = $Candidate + '.venv'
     $saved = $env:UV_PROJECT_ENVIRONMENT
     try {
-        Remove-Item -LiteralPath $candidateEnvironment -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $candidateEnvironment
         $env:UV_PROJECT_ENVIRONMENT = $candidateEnvironment
         Invoke-UvSync 'uv sync da candidata' 'Nao consegui preparar a versao nova do UniOver.' { & $Uv sync --frozen --project $Candidate --no-dev }
         $result = Invoke-Native { & $Uv run --no-sync --project $Candidate --no-dev python -m uniover_agent.selfcheck }
@@ -1588,7 +1638,7 @@ function Test-Candidate([string]$Uv, [string]$Candidate) {
     }
     finally {
         $env:UV_PROJECT_ENVIRONMENT = $saved
-        Remove-Item -LiteralPath $candidateEnvironment -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-InstallFolder $candidateEnvironment
     }
 }
 
