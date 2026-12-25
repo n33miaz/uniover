@@ -26,7 +26,7 @@ public final class LocalWake {
     private final SlidingLimit bursts;
 
     public LocalWake(Context context) {
-        this(new AndroidNetwork(context), PRIVATE, PORTS, GAP_MS, SystemClock::elapsedRealtime);
+        this(TvStack.of(context).network, PRIVATE, PORTS, GAP_MS, SystemClock::elapsedRealtime);
     }
 
     /** {@code rule} decides on which networks, by the address of the phone there, the app may send. */

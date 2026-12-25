@@ -70,7 +70,8 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
 
     private final TvLimits limits = new TvLimits();
     private final Supplier<Activity> screen = this::getActivity;
-    private AndroidNetwork network;
+    AndroidNetwork network;
+    private AndroidNetwork.Watch watch;
     private TvSessions sessions;
     private CommandCounter counter;
     TvTools tools;
@@ -81,7 +82,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
         Context context = getContext();
         TvStack stack = TvStack.of(context);
         stack.showOn(screen);
-        network = new AndroidNetwork(context);
+        network = stack.network;
         tools = AdbTools.create(
             context,
             stack.adb,
@@ -99,7 +100,7 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
             SystemClock::elapsedRealtime,
             this
         );
-        network.watch(made::networkChanged);
+        watch = network.watch(made::networkChanged);
         return made;
     }
 
@@ -610,8 +611,8 @@ public class UniOverTv extends Plugin implements TvSessions.Events {
 
     @Override
     protected void handleOnDestroy() {
-        if (network != null) {
-            network.stop();
+        if (watch != null) {
+            watch.stop();
             TvStack.of(getContext()).leave(screen);
         }
         sessions.close();

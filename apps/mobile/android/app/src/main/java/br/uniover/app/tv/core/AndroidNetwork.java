@@ -6,6 +6,7 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.RouteInfo;
 import java.io.IOException;
 import java.net.DatagramSocket;
@@ -16,22 +17,68 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-/** The network Android uses now, when it is Wi-Fi or cable and no VPN is over it. */
+/**
+ * The Wi-Fi or cable network the phone is on, even when Android uses mobile data for the internet because that network has
+ * none. When there are two, the default one of Android comes first.
+ */
 final class AndroidNetwork implements NetworkAccess {
 
+    /** With a VPN over the app there is no local network, even when the VPN would let it through. */
+    static final boolean UNDER_VPN = false;
+
     private final ConnectivityManager manager;
-    private ConnectivityManager.NetworkCallback watching;
-    private LocalNetwork last;
+    private final boolean underVpn;
+
+    /** The network of Android and what the app needs to know about it, read together. */
+    private record Home(Network network, LocalNetwork local) {}
 
     AndroidNetwork(Context context) {
+        this(context, UNDER_VPN);
+    }
+
+    AndroidNetwork(Context context, boolean underVpn) {
         manager = context.getSystemService(ConnectivityManager.class);
+        this.underVpn = underVpn;
     }
 
     @Override
     public LocalNetwork current() {
-        Network network = manager.getActiveNetwork();
-        NetworkCapabilities kind = network == null ? null : manager.getNetworkCapabilities(network);
-        LinkProperties link = network == null ? null : manager.getLinkProperties(network);
+        return local(null);
+    }
+
+    private LocalNetwork local(Network gone) {
+        Home home = home(gone);
+        return home == null ? null : home.local();
+    }
+
+    /** {@code gone}: a network Android may still list although it already said that it ended. */
+    @SuppressWarnings("deprecation") // The replacement answers later, and a timer asks as soon as the app starts.
+    private Home home(Network gone) {
+        Network active = manager.getActiveNetwork();
+        NetworkCapabilities kind = active == null ? null : manager.getNetworkCapabilities(active);
+        if (!underVpn && kind != null && kind.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+            return null;
+        }
+        Home home = homeOn(active, gone);
+        if (home != null) {
+            return home;
+        }
+        for (Network other : manager.getAllNetworks()) {
+            home = homeOn(other, gone);
+            if (home != null) {
+                return home;
+            }
+        }
+        return null;
+    }
+
+    /** {@code null} when {@code network} is not Wi-Fi or cable, or has no IPv4 address. */
+    private Home homeOn(Network network, Network gone) {
+        if (network == null || network.equals(gone)) {
+            return null;
+        }
+        NetworkCapabilities kind = manager.getNetworkCapabilities(network);
+        LinkProperties link = manager.getLinkProperties(network);
         if (
             kind == null ||
             link == null ||
@@ -48,7 +95,7 @@ final class AndroidNetwork implements NetworkAccess {
         }
         for (LinkAddress own : link.getLinkAddresses()) {
             if (own.getAddress() instanceof Inet4Address) {
-                return new LocalNetwork(own.getAddress(), own.getPrefixLength(), gateways);
+                return new Home(network, new LocalNetwork(own.getAddress(), own.getPrefixLength(), gateways));
             }
         }
         return null;
@@ -56,51 +103,87 @@ final class AndroidNetwork implements NetworkAccess {
 
     @Override
     public void bind(Socket socket) throws IOException {
-        active().bindSocket(socket);
+        connected().bindSocket(socket);
     }
 
     @Override
     public void bind(DatagramSocket socket) throws IOException {
-        active().bindSocket(socket);
+        connected().bindSocket(socket);
     }
 
-    private Network active() throws IOException {
-        Network network = manager.getActiveNetwork();
-        if (network == null) {
+    private Network connected() throws IOException {
+        Home home = home(null);
+        if (home == null) {
             throw new IOException("no network");
         }
-        return network;
+        return home.network();
     }
 
-    /** Calls {@code changed} when the phone moves to another network or loses it, not for what is already there. */
-    void watch(Runnable changed) {
-        last = current();
-        watching = new ConnectivityManager.NetworkCallback() {
+    /**
+     * Calls {@code changed} when the phone moves to another network, loses it or gets it back, not for what is already there.
+     * Each page has its own watch, because a new page may start before the old one ends.
+     */
+    Watch watch(Runnable changed) {
+        return new Watch(changed);
+    }
+
+    final class Watch {
+
+        private final Runnable changed;
+        private LocalNetwork last = current();
+        private volatile boolean stopped;
+        /** The default network tells when a VPN starts or ends. */
+        private final ConnectivityManager.NetworkCallback byDefault = new ConnectivityManager.NetworkCallback() {
             @Override
             public void onLinkPropertiesChanged(Network network, LinkProperties properties) {
-                compare(changed);
+                compare(null);
             }
 
             @Override
             public void onLost(Network network) {
-                compare(changed);
+                compare(null);
             }
         };
-        manager.registerDefaultNetworkCallback(watching);
-    }
+        /** Wi-Fi and cable, which come and go without a word to the default network when that is mobile data. */
+        private final ConnectivityManager.NetworkCallback byKind = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onLinkPropertiesChanged(Network network, LinkProperties properties) {
+                compare(null);
+            }
 
-    private synchronized void compare(Runnable changed) {
-        LocalNetwork now = current();
-        if (!Objects.equals(now, last)) {
-            last = now;
-            changed.run();
+            @Override
+            public void onLost(Network network) {
+                compare(network);
+            }
+        };
+
+        private Watch(Runnable changed) {
+            this.changed = changed;
+            manager.registerDefaultNetworkCallback(byDefault);
+            manager.registerNetworkCallback(
+                new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build(),
+                byKind
+            );
         }
-    }
 
-    void stop() {
-        if (watching != null) {
-            manager.unregisterNetworkCallback(watching);
-            watching = null;
+        private synchronized void compare(Network gone) {
+            LocalNetwork now = local(gone);
+            if (!stopped && !Objects.equals(now, last)) {
+                last = now;
+                changed.run();
+            }
+        }
+
+        void stop() {
+            if (!stopped) {
+                stopped = true;
+                manager.unregisterNetworkCallback(byDefault);
+                manager.unregisterNetworkCallback(byKind);
+            }
         }
     }
 }
