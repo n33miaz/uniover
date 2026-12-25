@@ -166,7 +166,7 @@ internal static class IdentityProblems
             type: ProblemDetailsExtensions.TypeBase + InviteNotPendingType);
 
     /// <summary>The module is out of its time of use (see <see cref="StepUpAuthorizationResponder"/>, which writes the answer).</summary>
-    public const string UsageTimeType = "usage-time";
+    public const string UsageTimeType = UniOver.SharedKernel.Usage.UsageTimeRefusal.ProblemType;
 
     public const string PersonProtectedType = "person-protected";
     public const string PersonBlockedType = "person-blocked";

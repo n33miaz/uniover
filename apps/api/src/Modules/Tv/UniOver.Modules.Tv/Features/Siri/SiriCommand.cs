@@ -12,6 +12,7 @@ using UniOver.Modules.Tv.Features.Selection;
 using UniOver.Modules.Tv.Features.SendKey;
 using UniOver.Modules.Tv.Persistence;
 using UniOver.Modules.Tv.Ports;
+using UniOver.SharedKernel.Usage;
 
 namespace UniOver.Modules.Tv.Features.Siri;
 
@@ -41,6 +42,9 @@ internal enum SiriStatus
     /// <summary>A chave existe mas não tem direito a isto: ação fora da lista, outra TV ou permissão perdida.</summary>
     Denied,
 
+    /// <summary>The account has the permission, but the limits of use closed the TV for now.</summary>
+    OutOfTime,
+
     TvNotFound,
 
     /// <summary>Which TVs the account sees is not known yet; nothing was sent.</summary>
@@ -62,6 +66,7 @@ internal static class SiriDenials
     public const string OutOfScope = "out_of_scope";
     public const string OtherTv = "other_tv";
     public const string PermissionLost = "permission_lost";
+    public const string OutOfTime = UsageTimeRefusal.AuditReason;
 }
 
 internal sealed class SiriCommandHandler(
@@ -121,10 +126,15 @@ internal sealed class SiriCommandHandler(
         }
 
         // A conta pode ter perdido o direito depois de criar a chave (ou ter sido desativada): a chave nunca vale mais que ela.
+        var permission = SiriActions.PermissionOf(code);
         if (!await grants.HasAsync(token.UserId, AccessPermissions.TvModule, cancellationToken)
-            || !await grants.HasAsync(token.UserId, SiriActions.PermissionOf(code), cancellationToken))
+            || !await grants.HasAsync(token.UserId, permission, cancellationToken))
         {
-            return await DenyAsync(token, code, SiriDenials.PermissionLost, client, now);
+            // What was granted does not count the limits of use: with both granted, the time is what refused.
+            var granted = await grants.GetAsync(token.UserId, cancellationToken);
+            return granted.Contains(AccessPermissions.TvModule, StringComparer.Ordinal) && granted.Contains(permission, StringComparer.Ordinal)
+                ? await DenyAsync(token, code, SiriDenials.OutOfTime, client, now, SiriStatus.OutOfTime)
+                : await DenyAsync(token, code, SiriDenials.PermissionLost, client, now);
         }
 
         // The key works only while the account that created it sees the TV: it may have been deleted, or stopped being shared.
@@ -173,14 +183,14 @@ internal sealed class SiriCommandHandler(
         return new SiriResult(SiriStatus.Ran, KeyMessage(code), sent);
     }
 
-    private async Task<SiriResult> DenyAsync(SiriToken token, string code, string reason, ClientInfo client, DateTimeOffset now)
+    private async Task<SiriResult> DenyAsync(SiriToken token, string code, string reason, ClientInfo client, DateTimeOffset now, SiriStatus status = SiriStatus.Denied)
     {
         // A recusa também é rastro: alguém tentou usar a chave para o que ela não permite.
         await audit.RecordAsync(
             CommandAuditEntry.Create(
                 token.UserId, null, TvCommandNames.SiriDenied, code, ok: false, errorCode: reason, latencyMs: null, client, now, token.TvId),
             CancellationToken.None);
-        return new SiriResult(SiriStatus.Denied);
+        return new SiriResult(status);
     }
 
     private async Task TouchAsync(SiriToken token, DateTimeOffset now, CancellationToken cancellationToken)
@@ -256,6 +266,10 @@ internal static class SiriCommandEndpoint
                 statusCode: StatusCodes.Status401Unauthorized, title: "Atalho sem permissão. Gere uma nova chave no app."),
             SiriStatus.Denied => Results.Problem(
                 statusCode: StatusCodes.Status403Forbidden, title: "Este atalho não tem permissão para isso."),
+            SiriStatus.OutOfTime => Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "O tempo de uso da TV acabou ou está fora do horário permitido.",
+                type: ProblemDetailsExtensions.TypeBase + UsageTimeRefusal.ProblemType),
             SiriStatus.NotReady => TvProblems.AccessNotReady(),
             SiriStatus.TvNotFound or SiriStatus.ShortcutNotFound => TypedResults.NotFound(),
             SiriStatus.ShortcutNotInstalled => Results.Problem(

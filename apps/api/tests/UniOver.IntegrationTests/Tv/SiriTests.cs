@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using UniOver.IntegrationTests.Devices.Transport;
 using UniOver.IntegrationTests.Identity.Passkeys;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Tv;
 using UniOver.Modules.Tv.Domain;
 
@@ -666,6 +667,44 @@ public sealed class SiriTests(PostgresFixture postgres)
         await TvApp.ReplyAsync(agent, command);
         using var volume = await Within(request);
         volume.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task AKeyOfAnAccountOutOfItsTime_SaysSo_InTheAnswerAndInTheTrail()
+    {
+        await using var app = await TvApp.StartAsync(postgres);
+        var setup = await SetUpAsync(app);
+        var guest = await app.NewHouseGuestAsync("sem tempo", ["module:tv", "tv:control"], ipSuffix: 73);
+        var now = app.Time.GetUtcNow();
+        var (secret, hash) = SiriSecrets.New();
+        await using (var db = app.Db())
+        {
+            db.SiriTokens.Add(SiriToken.Create(guest.UserId, setup.TvId, "convidado", hash, ["power_off", "volume_up"], now, expiresAt: null));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await using (var identity = app.Identity())
+        {
+            identity.UsageLimits.Add(UsageLimit.Create(
+                guest.UserId, "module:tv", [.. Enum.GetValues<DayOfWeek>().Select(day => new DayUsageRule(day, 0, []))], setup.OwnerId, now));
+            await identity.SaveChangesAsync(Ct);
+        }
+
+        // Past the short cache of the account, which may have been read before the limit.
+        app.Time.Advance(TimeSpan.FromSeconds(31));
+
+        using var volume = await TriggerAsync(app, secret, new { action = "volume_up" });
+        volume.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await TvApp.JsonAsync(volume)).GetProperty("type").GetString().Should().EndWith("/usage-time");
+
+        // Without the permission of the action, the time is not the reason.
+        using var power = await TriggerAsync(app, secret, new { action = "power_off" });
+        power.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await power.Content.ReadAsStringAsync(Ct)).Should().NotContain("usage-time");
+
+        await using var check = app.Db();
+        var denied = await check.CommandAudit.AsNoTracking().Where(a => a.Command == TvCommandNames.SiriDenied).ToListAsync(Ct);
+        denied.Select(a => (a.Detail, a.ErrorCode)).Should().BeEquivalentTo([("volume_up", "usage_time"), ("power_off", "permission_lost")]);
     }
 
     [Fact]
