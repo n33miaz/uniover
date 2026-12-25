@@ -5,13 +5,10 @@ import {
   ElementRef,
   Injector,
   LOCALE_ID,
-  afterNextRender,
   computed,
-  effect,
   input,
   inject,
   signal,
-  untracked,
   viewChild,
 } from '@angular/core';
 import {
@@ -40,10 +37,8 @@ import { ScreenExtension } from '../data/screen-extension';
 import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
 import { PcScreenTipsSeen } from '../data/screen-tips-seen';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
-import { MIN_ZOOM } from '../data/screen-touch';
 import { ScreenInput } from '../input/screen-input';
 import { PcSwitchAway } from '../input/switch-away';
-import { belowVisibleArea } from '../input/viewport-fit';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
 import { PC_KEYS_DESIGN } from '../ui/pc-bottom-keys-state';
 import { PcScreenControls } from '../ui/screen-controls';
@@ -61,9 +56,7 @@ import { ScreenPageReconnect } from './screen-page-reconnect';
 import { ScreenPageSaveFrame, offersFrameSaving } from './screen-page-save-frame';
 import { ScreenPageZoomBadge } from './screen-page-zoom-badge';
 import { ScreenPageSession } from './screen-page-session';
-
-/** How far (px) from the edges of the image area in sight the place where the person types stays: a line of text. */
-const TYPING_SPOT_MARGIN_PX = 24;
+import { watchScreenTypingSpot } from './screen-page-typing-spot';
 
 /**
  * A tela do PC ao vivo, em "foto ao vivo": pede um JPEG de cada vez ao PC (`s.get`), desenha e só então pede o próximo.
@@ -347,81 +340,18 @@ export class ScreenPage {
       close: () => this.finish('idle'),
       hideLayer: () => this.resetHiddenLayer(),
     });
-    effect((onCleanup) => {
-      if (this.typing() && this.hasFrame())
-        onCleanup(untracked(() => this.keepTypingSpotInSight()));
+    watchScreenTypingSpot({
+      doc: this.doc,
+      host: this.host.nativeElement,
+      injector: this.injector,
+      typing: this.typing,
+      hasFrame: this.hasFrame,
+      image: () => this.surface()?.nativeElement,
+      frame: () => this.frame()?.nativeElement,
+      shell: () => this.shell()?.nativeElement,
+      spot: this.pointer,
+      screenInput: this.screenInput,
     });
-    effect(() => {
-      if (!this.zoomed()) untracked(() => this.typingSpot?.zoomEnded());
-    });
-  }
-
-  private readonly zoomed = computed(() => this.screenInput.scale() > MIN_ZOOM);
-  private typingSpot: { zoomEnded(): void } | null = null;
-
-  /**
-   * The phone types: the image rises, with its zoom, as much as it takes for the place of the PC cursor (where the person
-   * clicked to type) to stay above the phone keyboard and the line with the typed text. The result undoes it.
-   */
-  private keepTypingSpotInSight(): () => void {
-    const win = this.doc.defaultView;
-    const image = this.surface()?.nativeElement;
-    const frame = this.frame()?.nativeElement;
-    const shell = this.shell()?.nativeElement;
-    const spot = this.pointer();
-    if (!win || !image || !frame || !shell || !spot) return () => undefined;
-    const { style } = this.host.nativeElement;
-    let lift = 0;
-    let over = false;
-    /** Where the spot is with the image in its place. */
-    const place = () => {
-      const { top, height } = image.getBoundingClientRect();
-      return top + (height * spot.top) / 100 + lift;
-    };
-    const area = frame.getBoundingClientRect();
-    // Out of sight already: the person moved the image to look at something else.
-    if (place() < area.top || place() > area.bottom) return () => undefined;
-    const raise = (px: number) => {
-      if (px === lift) return;
-      lift = px;
-      if (px > 0) style.setProperty('--pc-image-lift', `${px}px`);
-      else style.removeProperty('--pc-image-lift');
-      // The next touch uses the image where it is now.
-      this.screenInput.syncStage();
-    };
-    const measure = () => {
-      if (over) return;
-      const { top, bottom } = frame.getBoundingClientRect();
-      // The room of the typed text comes from the stylesheet, which knows where that line stands.
-      const text = Number.parseFloat(win.getComputedStyle(shell).scrollPaddingBottom) || 0;
-      const start = Math.max(top, win.visualViewport?.offsetTop ?? 0) + TYPING_SPOT_MARGIN_PX;
-      const end =
-        Math.min(bottom, win.innerHeight - belowVisibleArea(win)) - text - TYPING_SPOT_MARGIN_PX;
-      raise(Math.max(0, Math.round(place() - Math.max(start, end))));
-    };
-    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-    sizes?.observe(frame);
-    this.typingSpot = {
-      // The height was for the enlarged image: the small one rests in its place and is measured there, once drawn.
-      zoomEnded: () => {
-        raise(0);
-        if (!this.screenInput.touching) this.resetZoom();
-        afterNextRender(measure, { injector: this.injector });
-      },
-    };
-    const viewport = win.visualViewport;
-    win.addEventListener('resize', measure);
-    viewport?.addEventListener('resize', measure);
-    viewport?.addEventListener('scroll', measure);
-    return () => {
-      over = true;
-      this.typingSpot = null;
-      sizes?.disconnect();
-      win.removeEventListener('resize', measure);
-      viewport?.removeEventListener('resize', measure);
-      viewport?.removeEventListener('scroll', measure);
-      raise(0);
-    };
   }
 
   /** O botão do teclado abre e fecha o teclado do aparelho; o foco tem de nascer neste toque (regra do iOS). */
