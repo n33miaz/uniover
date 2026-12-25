@@ -335,11 +335,16 @@ export interface ScreenFrameLoopOptions {
   readonly timeoutMs?: number;
   /** Espera entre pedidos enquanto a tela está bloqueada. */
   readonly slowMs?: number;
+  /** The round trip to the PC now (ms), or `null` when unknown: while high, the requests go at the slow pace. */
+  readonly rttMs?: () => number | null;
 }
 
 export const SCREEN_FPS = 6;
 const SCREEN_TIMEOUT_MS = 10_000;
 const SCREEN_SLOW_MS = 1_000;
+/** A round trip this long or more slows the requests; only one this short or less brings the normal pace back. */
+export const SCREEN_HIGH_RTT_MS = 300;
+export const SCREEN_NORMAL_RTT_MS = 180;
 
 /**
  * O laço da foto ao vivo: um `s.get` por vez. O próximo só sai depois que o anterior foi respondido (e desenhado),
@@ -353,6 +358,7 @@ export class ScreenFrameLoop {
   private pending = false;
   private refresh = false;
   private reset = true;
+  private highRtt = false;
   private lastAt = Number.NEGATIVE_INFINITY;
   private running = false;
   private wait: ReturnType<typeof setTimeout> | undefined;
@@ -413,7 +419,10 @@ export class ScreenFrameLoop {
     if (!this.running || !this.pending) return false;
     this.pending = false;
     clearTimeout(this.watchdog);
-    const gap = this.refresh ? 0 : slow ? this.slowMs : 1000 / this.fps;
+    const rtt = this.options.rttMs?.() ?? null;
+    if (rtt !== null && rtt >= SCREEN_HIGH_RTT_MS) this.highRtt = true;
+    else if (rtt === null || rtt <= SCREEN_NORMAL_RTT_MS) this.highRtt = false;
+    const gap = this.refresh ? 0 : slow || this.highRtt ? this.slowMs : 1000 / this.fps;
     this.refresh = false;
     const delay = Math.max(0, this.lastAt + gap - performance.now());
     clearTimeout(this.wait);

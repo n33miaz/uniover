@@ -5,9 +5,9 @@ import type { DirectScope } from './direct-messages';
 export const OPEN_TIMEOUT_MS = 12_000;
 /**
  * Quanto o par fica aberto depois do `bye` (o aviso do motivo ao agente): fechar a conexão na mesma hora costuma levar a
- * mensagem junto, e o agente ficaria sem saber por que o canal caiu.
+ * mensagem junto, e o agente ficaria sem saber por que o canal caiu. Longer than a slow round trip.
  */
-export const BYE_FLUSH_MS = 100;
+export const BYE_FLUSH_MS = 1_000;
 
 export interface Link {
   readonly connection: RTCPeerConnection;
