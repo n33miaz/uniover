@@ -118,6 +118,8 @@ public sealed class RouteGuardTests(PostgresFixture postgres)
         ("POST", "/api/v1/pc/zoom", RateLimitPolicies.PcInput),
         ("POST", "/api/v1/pc/volume", RateLimitPolicies.PcInput),
         ("POST", "/api/v1/pc/power", RateLimitPolicies.PcPower),
+        ("GET", "/api/v1/pc/power/lid", RateLimitPolicies.PcPower),
+        ("POST", "/api/v1/pc/power/lid", RateLimitPolicies.PcPower),
         ("POST", "/api/v1/pc/apps/{appId}/launch", RateLimitPolicies.PcPower),
         // O que toca é lido a cada poucos segundos com a tela da mídia aberta: o balde da entrada. A área de transferência pode ter uma senha:
         // o balde baixo da energia.

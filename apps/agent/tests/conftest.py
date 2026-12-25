@@ -178,6 +178,7 @@ def no_real_power_actions(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pc_power_notice, "_windows_close", refuse_notice)
     # Só leitura, mas também fora dos testes: a resposta vem sempre de quem monta o cenário.
     monkeypatch.setattr(pc_windows, "_hibernation_enabled", refuse)
+    monkeypatch.setattr(pc_windows, "_power_capabilities", refuse)
     # Os ajustes do mouse do Windows (só leitura): fixos nos testes, iguais em qualquer máquina.
     monkeypatch.setattr(pc_windows, "_mouse_parameters", lambda: (1, 10))
 

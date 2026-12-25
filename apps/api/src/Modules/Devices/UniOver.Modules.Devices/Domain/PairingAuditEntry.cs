@@ -47,6 +47,7 @@ public static class PairingEvents
     public const string PcLogoff = "pc_logoff";
     public const string PcHibernate = "pc_hibernate";
     public const string PcMonitorOff = "pc_monitor_off";
+    public const string PcLidChanged = "pc_lid_changed";
     public const string PcClipboardRead = "pc_clipboard_read";
     public const string PcClipboardWrite = "pc_clipboard_write";
     public const string PcAppLaunch = "pc_app_launch";
@@ -71,6 +72,7 @@ public static class PairingEvents
     public const string PcLogoffFailed = "pc_logoff_failed";
     public const string PcHibernateFailed = "pc_hibernate_failed";
     public const string PcMonitorOffFailed = "pc_monitor_off_failed";
+    public const string PcLidChangeFailed = "pc_lid_change_failed";
     public const string PcClipboardReadFailed = "pc_clipboard_read_failed";
     public const string PcClipboardWriteFailed = "pc_clipboard_write_failed";
     public const string PcAppLaunchFailed = "pc_app_launch_failed";
@@ -80,7 +82,7 @@ public static class PairingEvents
     public static readonly string[] PcFailures =
         [
             PcLockFailed, PcSleepFailed, PcShutdownFailed, PcShutdownCancelFailed, PcRestartFailed, PcLogoffFailed, PcHibernateFailed,
-            PcMonitorOffFailed, PcClipboardReadFailed, PcClipboardWriteFailed, PcAppLaunchFailed, PcWakeFailed,
+            PcMonitorOffFailed, PcLidChangeFailed, PcClipboardReadFailed, PcClipboardWriteFailed, PcAppLaunchFailed, PcWakeFailed,
         ];
 
     // Aprovação para agir na tela de bloqueio (ADR 0041): uma linha por aprovação e por recusa, com o motivo no próprio código.
@@ -140,6 +142,7 @@ public static class PairingEvents
         PcLogoff => PcLogoffFailed,
         PcHibernate => PcHibernateFailed,
         PcMonitorOff => PcMonitorOffFailed,
+        PcLidChanged => PcLidChangeFailed,
         PcClipboardRead => PcClipboardReadFailed,
         PcClipboardWrite => PcClipboardWriteFailed,
         PcAppLaunch => PcAppLaunchFailed,

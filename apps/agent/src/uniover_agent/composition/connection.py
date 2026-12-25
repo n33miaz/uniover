@@ -180,6 +180,7 @@ from uniover_agent.core.pc.direct import PC_SCREEN_CAPABILITY
 from uniover_agent.core.pc.files.messages import PC_FILES_CAPABILITY
 from uniover_agent.core.pc.focus import PC_TARGET_CAPABILITY
 from uniover_agent.core.pc.handlers import PC_DEVICE_CAPABILITY, PC_OP_CAPABILITY
+from uniover_agent.core.pc.lid import PC_LID_CAPABILITY
 from uniover_agent.core.pc.power_outcomes import (
     PC_POWER_OUTCOME_ACK_FEATURE,
     PC_POWER_OUTCOME_ACK_TYPE,
@@ -275,6 +276,7 @@ API_LISTED_CAPABILITIES = frozenset(
         PC_POWER_CANCEL_CAPABILITY,
         PC_POWER_OUTCOME_ACK_FEATURE,
         PC_HIBERNATE_CAPABILITY,
+        PC_LID_CAPABILITY,
         PC_MEDIA_STATE_CAPABILITY,
         PC_CLIPBOARD_CAPABILITY,
         PC_VOLUME_CAPABILITY,

@@ -33,6 +33,7 @@ const CALLERS: Record<PcRoute, () => unknown> = {
   '/api/v1/pc/now-playing': () => api().nowPlaying(),
   '/api/v1/pc/pointer': () => api().pointer(1, 1),
   '/api/v1/pc/power': () => api().power('LOCK'),
+  '/api/v1/pc/power/lid': () => api().lid(),
   '/api/v1/pc/rtc/offer': () => http().offer({}, true).subscribe(),
   '/api/v1/pc/rtc/{sessionId}/candidates': () => session('candidates'),
   '/api/v1/pc/rtc/{sessionId}/close': () => session('close'),

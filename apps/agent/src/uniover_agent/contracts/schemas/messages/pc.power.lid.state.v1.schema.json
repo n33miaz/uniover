@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://uniover.dev/contracts/agent/messages/pc.power.lid.state.v1.schema.json",
+  "title": "pc.power.lid.state.v1",
+  "description": "Agente para API: o que o PC faz agora quando a tampa fecha, lido do plano de energia em uso do Windows, na tomada (`ac`) e na bateria (`dc`), e quando foi lido (`at`). Responde a `pc.power.lid.v1`: `correlationId` é o do pedido. `shutdown` (desligar) pode ter sido escolhido no próprio Windows: o agente o conta, mas o app não o oferece. A API o entrega a quem fez o pedido e o esquece. O agente só o manda a uma API que listou `pc.power.lid.v1` em `features`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "type",
+    "source",
+    "target",
+    "ts",
+    "correlationId",
+    "body"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "../envelope.schema.json#/$defs/uuid"
+    },
+    "type": {
+      "const": "pc.power.lid.state.v1"
+    },
+    "source": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "target": {
+      "$ref": "../envelope.schema.json#/$defs/endpoint"
+    },
+    "ts": {
+      "$ref": "../envelope.schema.json#/$defs/timestamp"
+    },
+    "correlationId": {
+      "oneOf": [
+        {
+          "$ref": "../envelope.schema.json#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ac",
+        "dc",
+        "at"
+      ],
+      "properties": {
+        "ac": {
+          "title": "PcPowerLidStateV1BodyAction",
+          "enum": [
+            "nothing",
+            "sleep",
+            "hibernate",
+            "shutdown"
+          ]
+        },
+        "dc": {
+          "title": "PcPowerLidStateV1BodyAction",
+          "enum": [
+            "nothing",
+            "sleep",
+            "hibernate",
+            "shutdown"
+          ]
+        },
+        "at": {
+          "$ref": "../envelope.schema.json#/$defs/timestamp"
+        }
+      }
+    }
+  }
+}

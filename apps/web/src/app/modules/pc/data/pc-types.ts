@@ -211,6 +211,21 @@ export const PC_HIBERNATE_CAPABILITY = 'pc.power.hibernate.v1';
  */
 export const PC_POWER_CANCEL_CAPABILITY = 'pc.power.cancel.v1';
 
+/** A capacidade que só um PC com tampa declara: o agente lê e troca o que o Windows faz quando ela fecha. */
+export const PC_LID_CAPABILITY = 'pc.power.lid.v1';
+
+/** O que o PC faz ao fechar a tampa: seguir ligado, suspender ou hibernar. */
+export type PcLidAction = 'nothing' | 'sleep' | 'hibernate';
+
+/** Os dois lados da escolha: na tomada (`ac`) e na bateria (`dc`). */
+export type PcLidSide = 'ac' | 'dc';
+
+/** O que vale agora em cada lado. `shutdown` só se lê: quem o escolheu foi no próprio Windows. */
+export type PcLidState = Readonly<Record<PcLidSide, PcLidAction | 'shutdown'>>;
+
+/** Uma troca: só os lados escolhidos. */
+export type PcLidChange = Readonly<Partial<Record<PcLidSide, PcLidAction>>>;
+
 /** A capacidade que o PC declara quando o agente diz o que o Windows está tocando ("Tocando agora"). */
 export const PC_MEDIA_STATE_CAPABILITY = 'pc.media.state.v1';
 

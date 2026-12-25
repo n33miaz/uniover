@@ -121,6 +121,12 @@ public static class AgentMessageTypes
     /// <summary>Tipo de mensagem <c>pc.pointer.zoom.v1</c>.</summary>
     public const string PcPointerZoomV1 = "pc.pointer.zoom.v1";
 
+    /// <summary>Tipo de mensagem <c>pc.power.lid.state.v1</c>.</summary>
+    public const string PcPowerLidStateV1 = "pc.power.lid.state.v1";
+
+    /// <summary>Tipo de mensagem <c>pc.power.lid.v1</c>.</summary>
+    public const string PcPowerLidV1 = "pc.power.lid.v1";
+
     /// <summary>Tipo de mensagem <c>pc.power.outcome.ack.v1</c>.</summary>
     public const string PcPowerOutcomeAckV1 = "pc.power.outcome.ack.v1";
 
@@ -342,6 +348,8 @@ public static class AgentMessageTypes
         PcPointerAbsV1,
         PcPointerV1,
         PcPointerZoomV1,
+        PcPowerLidStateV1,
+        PcPowerLidV1,
         PcPowerOutcomeAckV1,
         PcPowerOutcomeV1,
         PcPowerV1,

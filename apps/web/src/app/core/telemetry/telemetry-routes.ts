@@ -194,6 +194,7 @@ export const API_ROUTES: readonly string[] = [
   'pc/now-playing',
   'pc/pointer',
   'pc/power',
+  'pc/power/lid',
   'pc/rtc/:id/candidates',
   'pc/rtc/:id/close',
   'pc/rtc/:id/extend',

@@ -49,6 +49,8 @@ export interface PcMock {
   status: PcStatusBody;
   /** The answer for a request that names a PC; `null` is a PC the account does not have (404). Default: `status`. */
   statusOf: ((pcId: string) => PcStatusBody | null) | null;
+  /** O que o PC faz ao fechar a tampa, na tomada e na bateria (`pc.power.lid.v1`). */
+  readonly lid: { ac: string; dc: string };
   /** Falha dos comandos (não da leitura do estado). */
   commandFailure: PcFailure | null;
   /** Se definida, a falha acima vale só para os comandos que ela aceita (ex.: só o `DOWN` do botão). */
@@ -112,6 +114,7 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
     denied: [],
     status: { ...READY, apps: [...READY.apps] },
     statusOf: null,
+    lid: { ac: 'sleep', dc: 'sleep' },
     commandFailure: null,
     failOnly: null,
     commandDelayMs: 0,
@@ -165,6 +168,16 @@ export async function mockPcApi(context: BrowserContext, identity: IdentityMock)
         status: 200,
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(named),
+      });
+    }
+    // A escolha da tampa: ler e trocar devolvem o que vale agora.
+    if (path === '/power/lid') {
+      if (mock.commandFailure) return problem(route, mock.commandFailure);
+      Object.assign(mock.lid, body);
+      return route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...mock.lid, at: '2026-11-14T12:00:00Z' }),
       });
     }
     if (method !== 'POST') return problem(route, { status: 404, kind: 'not-found' });

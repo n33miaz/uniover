@@ -31,7 +31,7 @@ public sealed class DevicesCrossAccountTests(PostgresFixture postgres)
     private static readonly string[] AllPcCapabilities =
     [
         .. BaseCapabilities, "pc.key.v2", "pc.text.v2", "pc.click.v2", "pc.pointer.zoom.v1", "pc.volume.v1", "pc.power.v2",
-        "pc.media.state.v1", "pc.clipboard.v1",
+        "pc.media.state.v1", "pc.clipboard.v1", "pc.power.lid.v1",
     ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -143,6 +143,8 @@ public sealed class DevicesCrossAccountTests(PostgresFixture postgres)
             (HttpMethod.Post, "zoom", new { steps = 1 }),
             (HttpMethod.Post, "volume", new { level = 10 }),
             (HttpMethod.Post, "power", new { action = "LOCK" }),
+            (HttpMethod.Get, "power/lid", null),
+            (HttpMethod.Post, "power/lid", new { ac = "sleep" }),
         ];
         foreach (var (method, route, body) in routes)
         {

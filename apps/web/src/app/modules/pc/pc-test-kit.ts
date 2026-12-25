@@ -11,6 +11,7 @@ import {
   PC_CLIPBOARD_CAPABILITY,
   PC_HIBERNATE_CAPABILITY,
   PC_KEY_V2_CAPABILITY,
+  PC_LID_CAPABILITY,
   PC_MEDIA_STATE_CAPABILITY,
   PC_TARGET_CAPABILITY,
   PC_TEXT_V2_CAPABILITY,
@@ -30,6 +31,8 @@ import type {
   PcHoldableKey,
   PcKey,
   PcKeyOptions,
+  PcLidChange,
+  PcLidState,
   PcMediaAction,
   PcModifier,
   PcNowPlaying,
@@ -79,6 +82,10 @@ export function createFakePcStore(initial: PcPhase = 'ready') {
         capabilities().includes(PC_POWER_V2_CAPABILITY) &&
         capabilities().includes(PC_HIBERNATE_CAPABILITY),
     ),
+    supportsLid: computed(() => capabilities().includes(PC_LID_CAPABILITY)),
+    lid: vi.fn<(change?: PcLidChange) => Promise<PcRead<PcLidState>>>(() =>
+      Promise.resolve({ ok: true, value: { ac: 'sleep', dc: 'sleep' } }),
+    ),
     supportsPowerCancel: computed(() => capabilities().includes(PC_POWER_CANCEL_CAPABILITY)),
     supportsNowPlaying: computed(() => capabilities().includes(PC_MEDIA_STATE_CAPABILITY)),
     supportsClipboard: computed(() => capabilities().includes(PC_CLIPBOARD_CAPABILITY)),
@@ -117,8 +124,8 @@ export function createFakePcStore(initial: PcPhase = 'ready') {
     sendMedia: vi.fn<(action: PcMediaAction, steps?: number) => Outcome>(() =>
       Promise.resolve(null),
     ),
-    power: vi.fn<(action: PcPowerAction, confirm?: boolean, countdownId?: string) => Outcome>(
-      () => Promise.resolve(null),
+    power: vi.fn<(action: PcPowerAction, confirm?: boolean, countdownId?: string) => Outcome>(() =>
+      Promise.resolve(null),
     ),
     startCountdown: vi.fn<(action: 'SHUTDOWN' | 'RESTART') => Promise<PcCountdownStart>>(() =>
       Promise.resolve({ failure: null, countdownId: null }),
