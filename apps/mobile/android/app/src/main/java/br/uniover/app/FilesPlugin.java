@@ -8,13 +8,22 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Base64;
 import android.widget.Toast;
 import androidx.annotation.RequiresApi;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewFeature;
+import br.uniover.app.files.DownloadsStorage;
+import br.uniover.app.files.FolderStorage;
+import br.uniover.app.files.PieceSaves;
+import br.uniover.app.files.PieceStorage;
+import br.uniover.app.files.SaveError;
 import com.getcapacitor.Bridge;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -31,7 +40,8 @@ import java.util.Set;
 /**
  * Saves a file the site built in memory: a WebView does nothing with a blob download. From Android 10 it goes to
  * Downloads; before that, writing there needs a storage permission, so it goes to the app's own folder and the share
- * sheet lets the person keep it elsewhere.
+ * sheet lets the person keep it elsewhere. {@code save} takes a small file at once; {@code begin}, {@code append},
+ * {@code finish} and {@code cancel} take a file of any type in pieces, and refuse with a code of {@link SaveError}.
  */
 @CapacitorPlugin(name = "UniOverFiles")
 public class FilesPlugin extends Plugin {
@@ -42,6 +52,111 @@ public class FilesPlugin extends Plugin {
 
     private static final String SAVED = "Arquivo salvo em Downloads.";
     private static final String FAILED = "Não foi possível salvar o arquivo.";
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private PieceSaves pieces;
+    private final Runnable dropIdle = () -> execute(() -> pieces.dropIdle());
+
+    @Override
+    public void load() {
+        PieceStorage storage = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            ? new DownloadsStorage(getContext())
+            : new FolderStorage(() -> getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), this::share);
+        pieces = new PieceSaves(storage, SystemClock::uptimeMillis);
+        execute(pieces::removeLeftovers);
+    }
+
+    // --- in pieces ----------------------------------------------------------------------------------
+
+    /** {@code name}, {@code mimeType} and the exact {@code size} in bytes. Answers the {@code id} of the save. */
+    @PluginMethod
+    public void begin(PluginCall call) {
+        inPieces(call, () -> {
+            String name = FileRules.fittingName(call.getString("name"));
+            String type = FileRules.anyType(call.getString("mimeType"));
+            JSObject answer = new JSObject().put("id", pieces.begin(name, type, sizeOf(call)));
+            waitForPiece();
+            return answer;
+        });
+    }
+
+    /** One piece of the save {@code id}: its {@code index}, from 0, and its bytes in {@code base64}. */
+    @PluginMethod
+    public void append(PluginCall call) {
+        inPieces(call, () -> {
+            pieces.append(call.getString("id"), call.getInt("index", -1), call.getString("base64"));
+            waitForPiece();
+            return new JSObject();
+        });
+    }
+
+    /** Resolves when the file is whole and in its place. */
+    @PluginMethod
+    public void finish(PluginCall call) {
+        inPieces(call, () -> {
+            pieces.finish(call.getString("id"));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                show(SAVED);
+            }
+            return new JSObject();
+        });
+    }
+
+    /** The page gave the save {@code id} up. */
+    @PluginMethod
+    public void cancel(PluginCall call) {
+        inPieces(call, () -> {
+            pieces.cancel(call.getString("id"));
+            return new JSObject();
+        });
+    }
+
+    private interface Step {
+        JSObject run() throws SaveError;
+    }
+
+    // The page hears of every refusal and tells it, so the app shows nothing.
+    private void inPieces(PluginCall call, Step step) {
+        try {
+            if (!isOriginBound(getBridge())) {
+                throw new SaveError(SaveError.ORIGIN);
+            }
+            call.resolve(step.run());
+        } catch (SaveError e) {
+            call.reject(e.code, e.code);
+        }
+    }
+
+    /** JSON has one kind of number, and the bridge several. -1 when it is not a whole one. */
+    private static long sizeOf(PluginCall call) {
+        Object size = call.getData().opt("size");
+        if (!(size instanceof Number)) {
+            return -1;
+        }
+        long whole = ((Number) size).longValue();
+        return whole == ((Number) size).doubleValue() ? whole : -1;
+    }
+
+    private void waitForPiece() {
+        main.removeCallbacks(dropIdle);
+        main.postDelayed(dropIdle, PieceSaves.IDLE_MS);
+    }
+
+    // Capacitor calls it when the WebView starts another page, a reload included. In the queue, so that it comes after the
+    // calls the page before left there.
+    @Override
+    public void removeAllListeners() {
+        super.removeAllListeners();
+        execute(pieces::drop);
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        main.removeCallbacks(dropIdle);
+        execute(pieces::drop);
+    }
+
+    // --- at once ------------------------------------------------------------------------------------
 
     @PluginMethod
     public void save(PluginCall call) {
@@ -115,6 +230,11 @@ public class FilesPlugin extends Plugin {
         try (OutputStream out = new FileOutputStream(file)) {
             out.write(bytes);
         }
+        share(name, type, file);
+    }
+
+    private void share(String name, String type, File file) {
+        Context context = getContext();
         Uri shared = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", file);
         Intent send = new Intent(Intent.ACTION_SEND)
             .setType(type)

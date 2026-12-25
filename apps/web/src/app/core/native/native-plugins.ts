@@ -1,6 +1,20 @@
 /** The plugins the Android app adds to its WebView. The web does not bundle Capacitor: it only reads the global. */
 export interface UniOverFilesPlugin {
   save(options: { name: string; mimeType: string; base64: string }): Promise<unknown>;
+  /**
+   * Saves a file of any type in pieces, one save at a time; `size` is exact. An older app does not have these four. They
+   * reject with a closed `code` (`full` when the phone has no room), and then nothing of the file stays in the phone.
+   */
+  begin?(options: {
+    name: string;
+    mimeType: string;
+    size: number;
+  }): Promise<{ readonly id: string }>;
+  /** `index` counts the pieces from 0. */
+  append?(options: { id: string; index: number; base64: string }): Promise<unknown>;
+  /** Resolves when the file is whole and in its place. */
+  finish?(options: { id: string }): Promise<unknown>;
+  cancel?(options: { id: string }): Promise<unknown>;
 }
 
 /** One press of a volume button of the phone; `repeat` marks the ones a held button makes. */
@@ -247,6 +261,13 @@ function plugins(win: Window): CapacitorGlobal['Plugins'] {
 /** `null` in a browser and in an app version that does not have the plugin. */
 export function readUniOverFiles(win: Window): UniOverFilesPlugin | null {
   return plugins(win)?.UniOverFiles ?? null;
+}
+
+/** Whether this version of the app saves a file of any type, in pieces. */
+export function savesInPieces(files: UniOverFilesPlugin): files is Required<UniOverFilesPlugin> {
+  return [files.begin, files.append, files.finish, files.cancel].every(
+    (method) => typeof method === 'function',
+  );
 }
 
 /** `null` in a browser and in an app version that does not hand over the volume buttons. */
