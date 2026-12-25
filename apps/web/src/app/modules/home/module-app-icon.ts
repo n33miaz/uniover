@@ -32,18 +32,13 @@ const APP_ICONS: Partial<Record<ModuleIconName, AppIconDefinition>> = {
     ],
   },
   video: {
-    transform: 'translate(87 138.5) scale(0.66)',
     parts: [
       {
         kind: 'line',
-        d: 'M64 96H448A80 80 0 0 1 528 176V336A80 80 0 0 1 448 416H64A80 80 0 0 1 -16 336V176A80 80 0 0 1 64 96Z',
-        width: 39,
+        d: 'M144 144H368A40 40 0 0 1 408 184V328A40 40 0 0 1 368 368H144A40 40 0 0 1 104 328V184A40 40 0 0 1 144 144Z',
       },
-      { kind: 'line', d: 'M184 256a48 48 0 1 0 96 0a48 48 0 1 0 -96 0Z', width: 36 },
-      { kind: 'solid', d: 'M184 256a16 16 0 1 0 32 0a16 16 0 1 0 -32 0Z' },
-      { kind: 'solid', d: 'M352 256a18 18 0 1 0 36 0a18 18 0 1 0 -36 0Z' },
-      { kind: 'line', d: 'M200.59 39.08A90 90 0 0 1 311.41 39.08', width: 39 },
-      { kind: 'line', d: 'M151.34 -23.96A170 170 0 0 1 360.66 -23.96', width: 39 },
+      { kind: 'solid', d: 'M234 214L302 256L234 298Z' },
+      { kind: 'line', d: 'M234 214L302 256L234 298Z', width: 20 },
     ],
   },
   activity: {

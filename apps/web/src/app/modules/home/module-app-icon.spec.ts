@@ -92,13 +92,12 @@ describe('ModuleAppIcon drawings', () => {
     return (fixture.nativeElement as HTMLElement).querySelector('svg')!;
   }
 
-  it.each(ICONS)('keeps the whole %s drawing, stroke included, inside the viewBox', (icon) => {
-    const svg = draw(icon);
-    expect(svg.getAttribute('viewBox')).toBe('0 0 512 512');
+  /** Caixa ocupada pelos caminhos dados, já posicionados, com a espessura do traço. */
+  function boundsOf(svg: SVGSVGElement, paths: Iterable<SVGPathElement>) {
     const { place, scale } = placement(svg.querySelector('g')!.getAttribute('transform') ?? '');
     const bounds = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
 
-    for (const path of svg.querySelectorAll('path')) {
+    for (const path of paths) {
       const stroked = path.getAttribute('class') === 'line';
       const reach = stroked ? (Number(path.getAttribute('stroke-width')) * scale) / 2 : 0;
       for (const [x, y] of pathPoints(path.getAttribute('d')!).map(place)) {
@@ -108,10 +107,32 @@ describe('ModuleAppIcon drawings', () => {
         bounds.bottom = Math.max(bounds.bottom, y + reach);
       }
     }
+    return bounds;
+  }
+
+  it.each(ICONS)('keeps the whole %s drawing, stroke included, inside the viewBox', (icon) => {
+    const svg = draw(icon);
+    expect(svg.getAttribute('viewBox')).toBe('0 0 512 512');
+    const bounds = boundsOf(svg, svg.querySelectorAll('path'));
 
     expect(bounds.left).toBeGreaterThanOrEqual(0);
     expect(bounds.top).toBeGreaterThanOrEqual(0);
     expect(bounds.right).toBeLessThanOrEqual(512);
     expect(bounds.bottom).toBeLessThanOrEqual(512);
+  });
+
+  it('draws videos as a centred screen with one full play mark in the middle', () => {
+    const svg = draw('video');
+    const marks = [...svg.querySelectorAll<SVGPathElement>('path.solid')];
+    expect(marks).toHaveLength(1);
+    expect(new Set(pathPoints(marks[0].getAttribute('d')!).map(String)).size).toBe(3);
+
+    const screen = boundsOf(svg, svg.querySelectorAll('path'));
+    const mark = boundsOf(svg, marks);
+    for (const box of [screen, mark]) {
+      // A ponta do triângulo pesa menos que a base: o centro dele pode ficar até uma dezena de unidades à direita.
+      expect(Math.abs((box.left + box.right) / 2 - 256)).toBeLessThanOrEqual(12);
+      expect((box.top + box.bottom) / 2).toBeCloseTo(256);
+    }
   });
 });
