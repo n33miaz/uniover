@@ -527,6 +527,9 @@ class Windows:
 async def test_ending_one_question_never_answers_the_other(
     monkeypatch: pytest.MonkeyPatch, ends: str, ending: bool
 ) -> None:
+    # The windows are told apart by their words: the language of the machine does not count.
+    monkeypatch.setattr(pc_module, "uses_portuguese", lambda: True)
+    monkeypatch.setattr(pc_approval_prompt, "uses_portuguese", lambda: True)
     windows = Windows(monkeypatch)
     words = {False: "veja e troque", True: "organize"}
     prompts = {manager: FilesApprovalPrompt(manager=manager) for manager in (False, True)}
