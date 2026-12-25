@@ -258,6 +258,27 @@ public sealed class PeopleManagerTests(PostgresFixture postgres)
         (await db.Users.CountAsync(Ct)).Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("revoke", "revoked", 0)]
+    [InlineData("pause", "pending", 1)]
+    public async Task ThePendingInvitesOfAnAdministrator_EndWithTheAccount_ButNotWithAPause(string change, string status, int pending)
+    {
+        await using var app = await StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var manager = await ManagerAsync(app, owner, "Alice", AccessPermissions.TvModule);
+        await InviteAsync(app, manager);
+
+        using (var changed = await app.SendAsync(HttpMethod.Post, $"{GuestsRoute}/{manager.UserId}/{change}", bearer: owner.AccessToken))
+        {
+            changed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        (await JsonAsync(app, Invites, owner)).EnumerateArray().Single(i => i.GetProperty("displayName").GetString() == "Caio")
+            .GetProperty("status").GetString().Should().Be(status);
+        await using var db = app.Db();
+        (await db.GuestInvites.CountAsync(i => i.UsedAt == null && i.RevokedAt == null, Ct)).Should().Be(pending);
+    }
+
     private static async Task<string?> InviteAsync(IdentityApp app, GuestSession manager)
     {
         await ConfirmAsync(app, manager.Login, "identity.guest-invite");

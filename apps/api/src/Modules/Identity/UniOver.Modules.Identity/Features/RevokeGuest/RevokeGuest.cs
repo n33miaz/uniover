@@ -38,6 +38,9 @@ internal sealed class RevokeGuestHandler(
         // Repetir a revogação também limpa o que sobrou (uma sessão aberta no meio do caminho): é idempotente.
         await AccountSessions.EndAllAsync(db, guestId, RevokeReasons.GuestRevoked, now, cancellationToken);
 
+        // The links of an administrator end with the account, and stop counting as pending.
+        await PeopleAuthority.WithdrawInvitesAsync(db, guestId, now, cancellationToken);
+
         await households.RemoveAccountAsync(ownerId, guestId, client, cancellationToken);
         audit.Add(ownerId, AuditEvents.GuestRevoked, client, guestId.ToString("N"));
         await db.SaveChangesAsync(cancellationToken);

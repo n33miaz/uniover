@@ -64,6 +64,15 @@ internal static class PeopleAuthority
         return permissions.All(p => held.Contains(p, StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// Withdraws the pending invites of an account that gives nothing any more. The caller already holds the lock of the account in the
+    /// same transaction: the account first and its invites after, the order the acceptance follows too.
+    /// </summary>
+    public static Task WithdrawInvitesAsync(IdentityDbContext db, Guid creatorId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        db.GuestInvites
+            .Where(i => i.CreatedBy == creatorId && i.UsedAt == null && i.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.RevokedAt, now), cancellationToken);
+
     private static bool IsOwner(User? actor) => actor?.Role == AccountRoles.Owner;
 
     private static bool Manages(User? actor) => actor is { IsPeopleManager: true, IsBlocked: false };
