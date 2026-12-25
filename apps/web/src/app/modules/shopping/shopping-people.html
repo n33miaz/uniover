@@ -1,20 +1,24 @@
 @switch (state()) {
   @case ('loading') {
-    <div class="ui-group" aria-hidden="true">
-      <div class="ui-row"><span class="ui-skeleton ui-wait line"></span></div>
-      <div class="ui-row"><span class="ui-skeleton ui-wait line"></span></div>
-    </div>
-    <p class="ui-visually-hidden" role="status" i18n="@@shopping.people.loading">
-      Abrindo as pessoas
-    </p>
+    <app-loading-frame
+      label="Abrindo as pessoas"
+      i18n-label="@@shopping.people.loading"
+      [reload]="false"
+      (retried)="load()"
+    >
+      <div class="ui-group">
+        <div class="ui-row"><span appSkeleton class="bone"></span></div>
+        <div class="ui-row"><span appSkeleton class="bone"></span></div>
+      </div>
+    </app-loading-frame>
   }
   @case ('failed') {
-    <p class="ui-notice warn" role="alert" i18n="@@shopping.people.load-failed">
-      Não deu para abrir as pessoas.
+    <p class="ui-notice bad failed" role="alert">
+      <span i18n="@@shopping.people.load-failed">Não deu para abrir as pessoas.</span>
+      <button type="button" class="ui-btn" (click)="load()" i18n="@@shopping.people.retry">
+        Tentar de Novo
+      </button>
     </p>
-    <button type="button" class="ui-btn block" (click)="load()" i18n="@@shopping.people.retry">
-      Tentar de Novo
-    </button>
   }
   @case ('ready') {
     @if (notice(); as text) {
@@ -43,28 +47,22 @@
       </ul>
     </section>
 
-    @if (canAdd()) {
+    @if (canAdd() && candidates().length > 0) {
       <section class="block">
         <h2 class="ui-section-label" i18n="@@shopping.people.candidates">Adicionar</h2>
-        @if (candidates().length > 0) {
-          <ul class="ui-group candidates">
-            @for (person of candidates(); track person.userId) {
-              <li class="ui-row">
-                <span class="ui-row-text">
-                  <span class="ui-row-title">{{ name(person) }}</span>
-                </span>
-                <button type="button" class="ui-btn" [disabled]="busy()" (click)="add(person)">
-                  <ng-container i18n="@@shopping.people.add">Adicionar</ng-container>
-                  <span class="ui-visually-hidden">: {{ name(person) }}</span>
-                </button>
-              </li>
-            }
-          </ul>
-        } @else {
-          <p class="hint" i18n="@@shopping.people.no-candidates">
-            Ninguém para adicionar. Dê acesso às Compras em Ajustes, Pessoas.
-          </p>
-        }
+        <ul class="ui-group candidates">
+          @for (person of candidates(); track person.userId) {
+            <li class="ui-row">
+              <span class="ui-row-text">
+                <span class="ui-row-title">{{ name(person) }}</span>
+              </span>
+              <button type="button" class="ui-btn" [disabled]="busy()" (click)="add(person)">
+                <ng-container i18n="@@shopping.people.add">Adicionar</ng-container>
+                <span class="ui-visually-hidden">: {{ name(person) }}</span>
+              </button>
+            </li>
+          }
+        </ul>
       </section>
     } @else if (!owner()) {
       <button type="button" class="ui-btn block" [disabled]="busy()" (click)="leave()">
@@ -73,11 +71,13 @@
             >Sair mesmo? Toque de novo</ng-container
           >
         } @else {
-          <ng-container i18n="@@shopping.people.leave">Sair do grupo</ng-container>
+          <ng-container i18n="@@shopping.people.leave">Sair do Grupo</ng-container>
         }
       </button>
       @if (leaving()) {
-        <p class="hint" i18n="@@shopping.people.leave-hint">Você fica com uma lista nova, vazia.</p>
+        <p class="hint ui-rise" i18n="@@shopping.people.leave-hint">
+          Você fica com uma lista nova, vazia.
+        </p>
       }
     }
   }

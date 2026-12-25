@@ -4,14 +4,10 @@
   [attr.data-screen-ready]="'shopping'"
 >
   @if (!actions.store()) {
-    <app-shopping-opening />
+    <app-shopping-opening [shape]="'market'" />
   } @else {
-    @if (notice(); as text) {
-      <p class="ui-notice warn" role="alert">{{ text }}</p>
-    }
-
     @if (purchase(); as current) {
-      <div class="totals" [class.over]="(budget()?.over ?? 0) > 0">
+      <div class="totals ui-card" [class.over]="(budget()?.over ?? 0) > 0">
         <p class="total">
           <span class="ui-section-label" i18n="@@shopping.total">Total</span>
           <strong class="money">{{ money(total()) }}</strong>
@@ -20,17 +16,25 @@
           }
         </p>
         @if (editingBudget()) {
-          <form class="budget-form" (submit)="$event.preventDefault(); saveBudget(budgetInput)">
-            <input
-              #budgetInput
-              class="ui-input"
-              [attr.inputmode]="'decimal'"
-              autocomplete="off"
-              [value]="budgetField()"
-              aria-label="Teto"
-              i18n-aria-label="@@shopping.budget"
-            />
-            <button type="submit" class="ui-btn" i18n="@@shopping.budget.save">Guardar</button>
+          <form
+            class="budget-form block ui-rise"
+            (submit)="$event.preventDefault(); saveBudget(budgetInput)"
+          >
+            <div class="inline">
+              <input
+                #budgetInput
+                class="ui-input"
+                [attr.inputmode]="'decimal'"
+                autocomplete="off"
+                [value]="budgetField()"
+                aria-label="Teto"
+                i18n-aria-label="@@shopping.budget"
+              />
+              <button type="submit" class="ui-btn" i18n="@@shopping.budget.save">Guardar</button>
+            </div>
+            @if (badMoney() === 'budget') {
+              <ng-container [ngTemplateOutlet]="moneyHint" />
+            }
           </form>
         } @else {
           <button type="button" class="ui-btn budget" (click)="editingBudget.set(true)">
@@ -93,11 +97,23 @@
       }
 
       @if (rows().length === 0) {
-        <p class="empty" i18n="@@shopping.market.empty">Digite embaixo o que pegar, com o preço.</p>
+        <p class="empty ui-rise">
+          <span class="ui-tile lg" aria-hidden="true"
+            ><svg viewBox="0 0 24 24">
+              <path
+                [attr.d]="'M3 4h2l2.4 11h10.2L20 8H6.2 M9 19.5a1 1 0 1 0 0 .1 M17 19.5a1 1 0 1 0 0 .1'"
+              /></svg
+          ></span>
+          <ng-container i18n="@@shopping.market.empty">Carrinho Vazio</ng-container>
+        </p>
       }
 
       @if (closing()) {
-        <form class="ui-card finish" (submit)="$event.preventDefault(); finish(paid, place)">
+        <form
+          #finishForm
+          class="ui-card finish ui-rise"
+          (submit)="$event.preventDefault(); finish(paid, place)"
+        >
           <div class="ui-field">
             <label for="shopping-paid" i18n="@@shopping.paid">Total pago</label>
             <input
@@ -108,6 +124,9 @@
               autocomplete="off"
               [placeholder]="money(total())"
             />
+            @if (badMoney() === 'paid') {
+              <ng-container [ngTemplateOutlet]="moneyHint" />
+            }
           </div>
           <div class="ui-field">
             <label for="shopping-store" i18n="@@shopping.store">Loja</label>
@@ -121,7 +140,7 @@
         <button
           type="button"
           class="ui-btn block"
-          (click)="closing.set(true)"
+          (click)="openClosing()"
           i18n="@@shopping.finish.open"
         >
           Terminei
@@ -139,7 +158,7 @@
               }
             </div>
           } @else if (preview(); as text) {
-            <p class="preview" [attr.aria-live]="'polite'">{{ text }}</p>
+            <p class="preview hint" [attr.aria-live]="'polite'">{{ text }}</p>
           } @else if (variantRow(); as row) {
             <div class="chips" aria-label="Qual tipo?" i18n-aria-label="@@shopping.sheet.variant">
               <span class="chip quiet" aria-hidden="true">{{ row.product.name }}:</span>
@@ -175,7 +194,12 @@
               aria-label="Item e preço"
               i18n-aria-label="@@shopping.entry.label"
             />
-            <button type="submit" class="ui-btn primary" i18n="@@shopping.entry.submit">
+            <button
+              type="submit"
+              class="ui-btn"
+              [class.primary]="!closing()"
+              i18n="@@shopping.entry.submit"
+            >
               Adicionar
             </button>
           </div>
@@ -193,34 +217,42 @@
         (closed)="open.set(null)"
       />
     } @else {
-      <div class="choose">
+      <div class="paths ui-rise">
         <button
           type="button"
-          class="choice primary"
+          class="path choice ui-card ui-press"
+          [class.primary]="listCount() > 0"
           [disabled]="listCount() === 0"
           (click)="start(true)"
         >
-          <span class="choice-title" i18n="@@shopping.market.use-list">Usar a Lista</span>
-          <span class="choice-sub">
-            @if (listCount() > 0) {
-              <ng-container i18n="@@shopping.market.list-count"
-                >{{ listCount() }} itens para pegar</ng-container
-              >
-            } @else {
-              <ng-container i18n="@@shopping.market.list-empty">A lista está vazia</ng-container>
-            }
+          <span class="text">
+            <span class="title" i18n="@@shopping.market.use-list">Usar a Lista</span>
+            <span class="sub">
+              @if (listCount() > 0) {
+                <ng-container i18n="@@shopping.market.list-count"
+                  >{{ listCount() }} para pegar</ng-container
+                >
+              } @else {
+                <ng-container i18n="@@shopping.hub.list-empty">Vazia</ng-container>
+              }
+            </span>
           </span>
         </button>
-        <button type="button" class="choice" (click)="start(false)">
-          <span class="choice-title" i18n="@@shopping.market.scratch">Começar do Zero</span>
-          <span class="choice-sub" i18n="@@shopping.market.scratch-hint"
-            >Digite o que for pegando</span
-          >
+        <button
+          type="button"
+          class="path choice ui-card ui-press"
+          [class.primary]="listCount() === 0"
+          (click)="start(false)"
+        >
+          <span class="text">
+            <span class="title" i18n="@@shopping.market.scratch">Começar do Zero</span>
+            <span class="sub" i18n="@@shopping.market.cart-empty">Carrinho vazio</span>
+          </span>
         </button>
       </div>
       @if (listCount() === 0) {
         <a class="ui-btn block" routerLink="/compras/lista" i18n="@@shopping.market.make-list"
-          >Fazer a lista antes</a
+          >Fazer a Lista Antes</a
         >
       }
     }
@@ -228,32 +260,40 @@
 </section>
 
 <ng-template #line let-row>
-  <li class="row" [class.picked]="row.picked">
-    <button type="button" class="pick" [attr.aria-pressed]="row.picked" (click)="toggle(row)">
-      <span class="check" aria-hidden="true"></span>
-      <app-shopping-item-icon [product]="row.product" />
-      <span class="ui-row-text">
-        <span class="ui-row-title">{{ row.product.name }}</span>
-        @if (sub(row); as text) {
-          <span class="ui-row-sub">{{ text }}</span>
+  <li class="row" [class.picked]="row.picked" [animate.leave]="'ui-collapse leaving'">
+    <div class="ui-collapse-inner line ui-rise">
+      <button type="button" class="pick" [attr.aria-pressed]="row.picked" (click)="toggle(row)">
+        <span class="check" aria-hidden="true"></span>
+        <app-shopping-item-icon [product]="row.product" />
+        <span class="ui-row-text">
+          <span class="ui-row-title">{{ row.product.name }}</span>
+          @if (sub(row); as text) {
+            <span class="ui-row-sub">{{ text }}</span>
+          }
+        </span>
+      </button>
+      <button
+        type="button"
+        class="price"
+        [class.empty-price]="row.unitPrice === null"
+        (click)="openSheet(row)"
+      >
+        @if (row.unitPrice !== null) {
+          <span class="money">{{ money(row.unitPrice) }}</span>
+          @if (row.regularPrice !== null && row.regularPrice > row.unitPrice) {
+            <s class="was money">{{ money(row.regularPrice) }}</s>
+          }
+        } @else {
+          <ng-container i18n="@@shopping.price.add">Preço</ng-container>
         }
-      </span>
-    </button>
-    <button
-      type="button"
-      class="price"
-      [class.empty-price]="row.unitPrice === null"
-      (click)="openSheet(row)"
-    >
-      @if (row.unitPrice !== null) {
-        <span class="money">{{ money(row.unitPrice) }}</span>
-        @if (row.regularPrice !== null && row.regularPrice > row.unitPrice) {
-          <s class="was money">{{ money(row.regularPrice) }}</s>
-        }
-      } @else {
-        <ng-container i18n="@@shopping.price.add">Preço</ng-container>
-      }
-      <span class="ui-visually-hidden" i18n="@@shopping.price.of">de {{ row.product.name }}</span>
-    </button>
+        <span class="ui-visually-hidden" i18n="@@shopping.price.of">de {{ row.product.name }}</span>
+      </button>
+    </div>
   </li>
+</ng-template>
+
+<ng-template #moneyHint>
+  <p class="ui-notice warn" role="alert" i18n="@@shopping.notice.money">
+    Digite um valor como 12,50.
+  </p>
 </ng-template>

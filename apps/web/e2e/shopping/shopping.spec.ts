@@ -1,8 +1,8 @@
 import { join } from 'node:path';
-import { Page, TestInfo } from '@playwright/test';
+import { Locator, Page, TestInfo } from '@playwright/test';
 import { IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
-import { settle } from '../screens/screen-helpers';
+import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { ShoppingMock, mockShoppingApi } from './shopping-mock';
 
@@ -33,7 +33,7 @@ async function shot(page: Page, testInfo: TestInfo, name: string) {
 const listField = (page: Page) => page.getByRole('textbox', { name: 'Adicionar à lista' });
 const entryField = (page: Page) => page.getByRole('textbox', { name: 'Item e preço' });
 const line = (page: Page, name: string) =>
-  page.locator('li.row', {
+  page.locator('li.row:not(.leaving)', {
     has: page.locator('.ui-row-title', { hasText: new RegExp(`^${name}$`) }),
   });
 const pick = (page: Page, name: string) => line(page, name).locator('button.pick');
@@ -149,7 +149,7 @@ test.describe('Compras: da lista ao mercado', () => {
     await synced(page);
     await page.goto('/compras/mercado');
     await page.getByRole('button', { name: /^Começar do Zero/ }).click();
-    await expect(page.getByText('Digite embaixo o que pegar')).toBeVisible();
+    await expect(page.getByText('Carrinho Vazio')).toBeVisible();
     await put(page, 'café 15,90');
     await expect(page.locator('li.row')).toHaveCount(1);
     await synced(page);
@@ -301,7 +301,7 @@ test.describe('Compras: Detalhes', () => {
     ]);
     await expect(page.getByRole('button', { name: /^Tirar/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Gerar Convite' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Sair do grupo' }).click();
+    await page.getByRole('button', { name: 'Sair do Grupo' }).click();
     expect(shopping.memberCalls).toEqual([]);
     await page.getByRole('button', { name: 'Sair mesmo? Toque de novo' }).click();
     await expect(page.locator('.members').locator('.ui-row-title')).toHaveText(['Neemias']);
@@ -435,4 +435,196 @@ test.describe('Compras: voltar ao app', () => {
     ).toBe(false);
     expect(shopping.rows('product').map((row) => row.payload['name'])).toContain('Pão');
   });
+});
+
+/** O servidor já tem uma lista e, se pedido, uma compra em andamento com metade no carrinho. */
+function seedShopping(open: boolean) {
+  const names = ['Leite', 'Pão francês', 'Detergente', 'Banana', 'Café', 'Sabonete'];
+  names.forEach((name, at) => {
+    shopping.put('product', `p${at}`, { name, section: '', unit: null, deleted: false });
+    shopping.put('listItem', `l${at}`, {
+      productId: `p${at}`,
+      quantity: 1,
+      needed: true,
+      deleted: false,
+    });
+  });
+  if (!open) return;
+  shopping.put('purchase', 'open', {
+    status: 'open',
+    fromList: true,
+    startedAt: '2026-11-12T12:00:00Z',
+    budget: 60,
+    deleted: false,
+  });
+  names.forEach((_, at) =>
+    shopping.put('purchaseItem', `i${at}`, {
+      purchaseId: 'open',
+      productId: `p${at}`,
+      quantity: 1,
+      unitPrice: at < 3 ? 5.49 : null,
+      regularPrice: at === 0 ? 6.99 : null,
+      picked: at < 3,
+      deleted: false,
+    }),
+  );
+}
+
+const boxOf = async (target: Locator) => (await target.boundingBox())!;
+
+/** O que toda tela do módulo cumpre: alvos de 44 px, nada do axe e nada de lado. */
+async function expectStandard(page: Page) {
+  await settle(page);
+  expect(await smallTargets(page)).toEqual([]);
+  await expectNoHorizontalScroll(page);
+  await expectNoA11yViolations(page);
+}
+
+test.describe('Compras: o padrão das telas', () => {
+  test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: 'reduce' }));
+
+  for (const width of [360, 390]) {
+    test(`os títulos dos cartões grandes cabem dentro deles em ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 664 });
+      for (const [path, last] of [
+        ['/compras', 'Mercado Agora'],
+        ['/compras/mercado', 'Começar do Zero'],
+      ]) {
+        await page.goto(path);
+        const title = page.locator('.path .title', { hasText: last });
+        await expect(title).toBeVisible();
+        const room = await title.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const card = element.closest('.path')!;
+          const inside =
+            card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight);
+          return inside - range.getBoundingClientRect().right;
+        });
+        expect(room).toBeGreaterThanOrEqual(-1);
+      }
+    });
+  }
+
+  test('a lista: alvos de 44 px, e o último item fica acima da barra com as sugestões', async ({
+    page,
+  }) => {
+    seedShopping(false);
+    await openList(page);
+    await expect(page.locator('li.item')).toHaveCount(6);
+    await expectStandard(page);
+    await listField(page).fill('lei');
+    await expect(page.locator('.ui-action-bar .chip').first()).toBeVisible();
+    await expectStandard(page);
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const last = await boxOf(page.locator('li.item').last());
+    const bar = await boxOf(page.locator('form.ui-action-bar'));
+    expect(last.y + last.height).toBeLessThanOrEqual(bar.y);
+  });
+
+  test('a folha do item mostra a categoria dele, e tirar da lista fica só na linha', async ({
+    page,
+  }) => {
+    seedShopping(false);
+    await openList(page);
+    await page.locator('button.open', { hasText: 'Sabonete' }).click();
+    const chosen = page.locator('dialog .chip[aria-pressed="true"]');
+    await expect(chosen).toHaveText(/Higiene/);
+    await expect(chosen).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Tirar da Lista' })).toHaveCount(0);
+    await expectStandard(page);
+  });
+
+  test('o mercado: o teto não cobre o total, e o valor errado avisa ao lado do campo', async ({
+    page,
+  }) => {
+    seedShopping(true);
+    await page.goto('/compras/mercado');
+    await expect(page.locator('li.row')).toHaveCount(6);
+    await expectStandard(page);
+
+    await page.locator('button.budget').click();
+    const total = await boxOf(page.locator('.total strong'));
+    const field = await boxOf(page.getByRole('textbox', { name: 'Teto' }));
+    expect(field.y).toBeGreaterThanOrEqual(total.y + total.height);
+    await page.getByRole('textbox', { name: 'Teto' }).fill('60');
+    await page.getByRole('button', { name: 'Guardar' }).click();
+
+    await page.getByRole('button', { name: 'Terminei' }).click();
+    await expect(page.getByRole('button', { name: 'Fechar a Compra' })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(page.locator('.ui-btn.primary')).toHaveCount(1);
+    await page.getByLabel('Total pago').fill('abc');
+    await page.getByRole('button', { name: 'Fechar a Compra' }).click();
+    await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    await expectStandard(page);
+  });
+
+  test('o estado do envio aparece sem empurrar a tela', async ({ context, page }) => {
+    seedShopping(true);
+    await page.goto('/compras/mercado');
+    await expect(page.locator('li.row')).toHaveCount(6);
+    const before = await boxOf(page.locator('.totals'));
+    await context.setOffline(true);
+    identity.offline = true;
+    await pick(page, 'Banana').click();
+    await expect(page.getByText('Sem sinal')).toBeVisible();
+    expect((await boxOf(page.locator('.totals'))).y).toBe(before.y);
+    const chip = await boxOf(page.getByText('Sem sinal'));
+    expect(chip.y).toBeGreaterThanOrEqual(0);
+    expect(chip.y + chip.height).toBeLessThanOrEqual(before.y);
+  });
+
+  test('o histórico vazio leva ao mercado', async ({ page }) => {
+    await page.goto('/compras/historico');
+    await expect(page.getByText('Nenhuma Compra Ainda')).toBeVisible();
+    await expectStandard(page);
+    await page.locator('.empty').getByRole('link', { name: 'Mercado Agora' }).click();
+    await expect(page).toHaveURL(/\/compras\/mercado$/);
+  });
+
+  test('Detalhes: alvos de 44 px, com o convite à vista', async ({ page }) => {
+    await page.goto('/compras/detalhes');
+    await page.getByRole('button', { name: 'Gerar Convite' }).click();
+    await expect(page.getByRole('img', { name: 'QR do convite para as Compras' })).toBeVisible();
+    // As pessoas e o convite usam a mesma largura.
+    expect((await boxOf(page.locator('.members'))).width).toBe(
+      (await boxOf(page.locator('.invite'))).width,
+    );
+    await expectStandard(page);
+  });
+
+  test('o convite recusado: o aviso e o botão não se encostam', async ({ page }) => {
+    await page.goto('/compras/convite#convite-que-ninguem-criou-0000000');
+    const alert = await boxOf(page.getByRole('alert'));
+    const home = await boxOf(page.getByRole('link', { name: 'Ir para o Início' }));
+    expect(home.y - (alert.y + alert.height)).toBeGreaterThanOrEqual(8);
+    await expectStandard(page);
+  });
+});
+
+test('Compras: o item que sai da lista recolhe, e com menos movimento some na hora', async ({
+  page,
+}) => {
+  seedShopping(false);
+  await openList(page);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as Record<string, unknown>)['motions'] = seen;
+    document.addEventListener('animationstart', (event) => seen.push(event.animationName));
+  });
+  const motions = () =>
+    page.evaluate(() => (window as unknown as Record<string, string[]>)['motions']);
+  await rowButton(page, 'Já Tenho', 'Leite').click();
+  await expect(page.locator('li.item')).toHaveCount(5);
+  expect(await motions()).toContain('ui-collapse-out');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => {
+    (window as unknown as Record<string, string[]>)['motions'].length = 0;
+  });
+  await rowButton(page, 'Já Tenho', 'Banana').click();
+  await expect(page.locator('li.item')).toHaveCount(4);
+  expect(await motions()).toEqual([]);
 });

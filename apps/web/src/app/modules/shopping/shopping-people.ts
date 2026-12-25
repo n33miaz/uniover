@@ -9,6 +9,8 @@ import {
 import { problemOf } from '../../core/auth/api-problem';
 import { SessionState } from '../../core/session/session-state';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
+import { LoadingFrame } from '../../shared/ui/skeleton/loading-frame';
+import { Skeleton } from '../../shared/ui/skeleton/skeleton';
 import { ShoppingPeopleApi, type ShoppingPerson } from './shopping-people-api';
 
 /** O `type` (sufixo) da recusa de incluir quem já tem a própria lista com itens ou outras pessoas. */
@@ -23,7 +25,14 @@ const GROUP_CHANGED = 'shopping-group-changed';
 @Component({
   selector: 'app-shopping-people',
   templateUrl: './shopping-people.html',
-  styleUrl: './shopping-people.css',
+  imports: [LoadingFrame, Skeleton],
+  host: { class: 'screen' },
+  styleUrl: './shopping-screen.css',
+  styles: `
+    .bone {
+      width: 60%;
+    }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ShoppingPeople {

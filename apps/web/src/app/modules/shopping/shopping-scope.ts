@@ -32,7 +32,7 @@ import { ShoppingSession } from './shopping-session';
       }
     </div>
     @if (syncNotice(); as text) {
-      <p class="ui-notice warn sync-notice" role="alert">
+      <p class="ui-notice warn sync-notice ui-rise" role="alert">
         <span>{{ text }}</span>
         <button type="button" class="ui-btn" (click)="dismiss()" i18n="@@shopping.notice.dismiss">
           Entendi
@@ -44,22 +44,31 @@ import { ShoppingSession } from './shopping-session';
   styles: `
     :host {
       display: block;
+      position: relative;
     }
-    /* Discreto: some quando está tudo enviado e não empurra a tela quando aparece. */
-    .sync {
+    /* Discreto: fica à direita do título, então não empurra a tela quando aparece nem quando some. */
+    .sync .ui-chip {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + var(--gutter) + var(--space-3));
+      padding-inline: var(--space-2);
+      font-size: var(--fs-label);
+    }
+    .sync .ui-btn {
       display: flex;
-      justify-content: center;
-      margin-bottom: var(--space-3);
+      margin: 0 auto var(--space-3);
     }
-    .sync:empty {
-      display: none;
+    /* Estreito: ao lado do título não cabe. */
+    @media (max-width: 359px) {
+      .sync .ui-chip {
+        position: static;
+        margin-bottom: var(--space-3);
+      }
     }
     .sync-notice {
-      display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--space-3);
-      max-width: 40rem;
+      max-width: var(--col-read);
       margin: 0 auto var(--space-3);
     }
   `,

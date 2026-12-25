@@ -1,11 +1,3 @@
-.ui-group > li + li {
-  border-top: 1px solid var(--a-line);
-}
-
-.trip {
-  min-height: 56px;
-}
-
 .lines {
   display: flex;
   flex-direction: column;

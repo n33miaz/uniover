@@ -1,13 +1,10 @@
-.left {
-  text-align: start;
-}
-
 .invite {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-4);
+  text-align: center;
 }
 
 .invite app-qr-code {
@@ -15,47 +12,34 @@
   width: min(100%, 180px);
 }
 
-.invite .hint {
-  text-align: center;
-}
-
 .row {
   display: flex;
-  flex-wrap: wrap;
   gap: var(--space-2);
   width: 100%;
 }
 
 .row .ui-btn {
   flex: 1 1 0;
+  padding-inline: var(--space-2);
 }
 
-.waiting {
-  margin: 0;
-  padding: 0 var(--space-4);
-  list-style: none;
-}
-
-.waiting li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-height: 48px;
-}
-
-.waiting li + li {
-  border-top: 1px solid var(--a-line);
-}
-
-.plain-bad {
-  border-color: transparent;
-  background: none;
-  color: var(--a-bad-ink);
-}
-
+/* O campo de arquivo cobre o botão, invisível: o alvo de toque e o foco são os do botão inteiro. */
 .file {
+  position: relative;
+}
+
+.file input {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  opacity: 0;
   cursor: pointer;
+}
+
+.file:has(:focus-visible) {
+  border-color: var(--a-accent);
+  box-shadow: var(--a-ring);
 }
 
 .file.disabled {

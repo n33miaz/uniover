@@ -103,7 +103,7 @@ describe('ShoppingPeople', () => {
     expect(names('members')).toEqual(['Neemias', 'Raphael']);
     expect(names('candidates')).toEqual(['Carla']);
     expect(el.textContent).toContain('Criou o grupo');
-    expect(el.textContent).not.toContain('Sair do grupo');
+    expect(el.textContent).not.toContain('Sair do Grupo');
   });
 
   it('adds and removes a person, and tells the list to read the group again', async () => {
@@ -111,7 +111,7 @@ describe('ShoppingPeople', () => {
 
     await click('Adicionar: Carla');
     expect(names('members')).toEqual(['Neemias', 'Raphael', 'Carla']);
-    expect(el.textContent).toContain('Ninguém para adicionar');
+    expect(el.querySelector('.candidates')).toBeNull();
 
     await click('Tirar: Raphael');
     expect(names('members')).toEqual(['Neemias', 'Carla']);
@@ -168,11 +168,10 @@ describe('ShoppingPeople', () => {
     expect(names('members')).toEqual(['Neemias', 'Raphael']);
     expect(el.querySelector('.candidates')).toBeNull();
     expect(el.textContent).not.toContain('Adicionar');
-    expect(el.textContent).not.toContain('Sair do grupo');
+    expect(el.textContent).not.toContain('Sair do Grupo');
 
     await click('Tirar: Raphael');
     expect(names('members')).toEqual(['Neemias']);
-    expect(el.textContent).not.toContain('Ajustes, Pessoas');
   });
 
   it('a member only sees the people and can leave, after a second tap', async () => {
@@ -184,7 +183,7 @@ describe('ShoppingPeople', () => {
     expect(el.querySelector('.candidates')).toBeNull();
     expect(el.textContent).not.toContain('Tirar');
 
-    await click('Sair do grupo');
+    await click('Sair do Grupo');
     expect(api.calls).toEqual([]);
     expect(el.textContent).toContain('Você fica com uma lista nova, vazia.');
 
@@ -199,7 +198,7 @@ describe('ShoppingPeople', () => {
     api.group = () => Promise.reject(networkProblem());
     await render();
 
-    expect(alert()).toBe('Não deu para abrir as pessoas.');
+    expect(alert()).toContain('Não deu para abrir as pessoas.');
     api.group = async () => ({ id: 'group-1', isOwner: true });
     await click('Tentar de Novo');
     expect(names('members')).toEqual(['Neemias', 'Raphael']);

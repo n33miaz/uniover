@@ -20,7 +20,12 @@ describe('Compras: the list that has not opened', () => {
         { provide: ShoppingSession, useValue: { store: signal(null), failed, retry } },
         {
           provide: ShoppingActions,
-          useValue: { store: signal(null), snapshot: signal(null), purchase: signal(null), rows: signal([]) },
+          useValue: {
+            store: signal(null),
+            snapshot: signal(null),
+            purchase: signal(null),
+            rows: signal([]),
+          },
         },
       ],
     });
@@ -38,6 +43,18 @@ describe('Compras: the list that has not opened', () => {
     const el = mount(ShoppingOpening);
     expect(el.querySelector('[role="status"]')?.textContent).toContain('Abrindo a lista');
     expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it.each([
+    ['Lista', ShoppingListPage, 1, 3],
+    ['Mercado Agora', ShoppingMarketPage, 1, 3],
+    ['Histórico', ShoppingHistoryPage, 0, 0],
+    ['a entrada', ShoppingHubPage, 2, 3],
+  ])('%s waits in its own shape', (_name, page, blocks, tiles) => {
+    const el = mount(page);
+    expect(el.querySelector('app-loading-frame')?.getAttribute('aria-busy')).toBe('true');
+    expect(el.querySelectorAll('div.ui-skeleton')).toHaveLength(blocks);
+    expect(el.querySelectorAll('.ui-tile.ui-skeleton')).toHaveLength(tiles);
   });
 
   it('says in plain words that it did not open, with a button that tries again', () => {
