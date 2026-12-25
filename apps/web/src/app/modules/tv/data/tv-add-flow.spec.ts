@@ -220,7 +220,9 @@ describe('TvAddFlowState', () => {
     });
 
     it('chooses no TV on finish when the account changed while the list was read', async () => {
-      await mountOwn([{ ...SAMSUNG, kind: 'roku' }]);
+      const roku: AddFoundTv = { ...SAMSUNG, kind: 'roku' };
+      await mountOwn([roku]);
+      api.scan.mockResolvedValueOnce({ status: 'ok', items: [{ ...roku, controlled: false }] });
       await acceptAll();
       expect(flow.step()).toBe('done');
       store.refreshTvs.mockImplementation(async () => {
@@ -304,6 +306,91 @@ describe('TvAddFlowState', () => {
     expect(flow.step()).toBe('found');
   });
 
+  describe('a TV that is already connected', () => {
+    const ROKU: AddFoundTv = { id: 'r1', kind: 'roku', name: null, controlled: true };
+    const scanWith = async (found: AddFoundTv[]) => {
+      await mount(found);
+      api.permissionNeeded.mockResolvedValue(false);
+      flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
+    };
+
+    it.each([
+      ['Samsung', SAMSUNG],
+      ['Android TV', ANDROID],
+      ['Roku', ROKU],
+    ])('leaves the list and the choice: %s', async (_, connected) => {
+      await scanWith([connected, OTHER, { ...OTHER, id: 'n9' }]);
+      await flow.scan();
+      expect(flow.found().map((tv) => tv.id)).toEqual(['n2', 'n9']);
+      expect(flow.tv()).toBeNull();
+      expect(flow.allConnected()).toBe(false);
+    });
+
+    it('leaves the only other TV chosen, even with the same name', async () => {
+      const twin = { ...OTHER, name: ANDROID.name };
+      await scanWith([ANDROID, twin]);
+      await flow.scan();
+      expect(flow.found()).toEqual([twin]);
+      expect(flow.tv()).toEqual(twin);
+    });
+
+    it('tells when every TV that answered is connected, and not when none answered', async () => {
+      await scanWith([SAMSUNG]);
+      await flow.scan();
+      expect(flow.step()).toBe('found');
+      expect(flow.found()).toEqual([]);
+      expect(flow.tv()).toBeNull();
+      expect(flow.allConnected()).toBe(true);
+      api.scan.mockResolvedValue({ status: 'ok', items: [] });
+      await flow.scan();
+      expect(flow.allConnected()).toBe(false);
+    });
+
+    it.each([
+      ['the TV forgot the PC', SAMSUNG, () => api.permissionNeeded.mockResolvedValue(true)],
+      ['the code was never finished', ANDROID, () => api.notPaired.mockResolvedValue(true)],
+      ['the API does not list the TV', SAMSUNG, () => api.permissionNeeded.mockResolvedValue(null)],
+      ['the API does not say', ANDROID, () => api.notPaired.mockRejectedValue(new Error('500'))],
+    ])('stays, chosen, when %s', async (_, tv, given) => {
+      await scanWith([tv, OTHER]);
+      given();
+      await flow.scan();
+      expect(flow.found()).toEqual([tv, OTHER]);
+      expect(flow.tv()).toEqual(tv);
+    });
+
+    it('reads the TVs of the account when nobody did it yet', async () => {
+      await scanWith([SAMSUNG]);
+      const list = store.tvs();
+      store.tvs.set(null);
+      store.refreshTvs.mockImplementation(async () => store.tvs.set(list));
+      await flow.scan();
+      expect(flow.allConnected()).toBe(true);
+      store.tvs.set(null);
+      store.refreshTvs.mockRejectedValue(new Error('offline'));
+      await flow.scan();
+      expect(flow.found()).toEqual([SAMSUNG]);
+    });
+
+    it('stays when the account has no TV with this PC yet', async () => {
+      await mount([ROKU]);
+      await flow.scan();
+      expect(flow.found()).toEqual([ROKU]);
+    });
+
+    it('stays when it was created here and still waits for the accept', async () => {
+      await mount();
+      permission.waitForGrant.mockReturnValue(new Promise(() => undefined));
+      await toAccept();
+      store.tvs.set([makeTv('nova', { agentSlug: 'pc-casa' })]);
+      api.permissionNeeded.mockResolvedValue(false);
+      flow.back();
+      await flow.scan();
+      expect(flow.tv()).toEqual(SAMSUNG);
+      flow.ngOnDestroy();
+    });
+  });
+
   it('ignores a scan answer that arrives after the person went back', async () => {
     await mount();
     let resolve!: (value: unknown) => void;
@@ -376,7 +463,8 @@ describe('TvAddFlowState', () => {
 
   it('reconnects the TV a PC already has without creating another or asking the TV', async () => {
     await mount();
-    api.permissionNeeded.mockResolvedValue(false);
+    // It asked for the accept during the search, and no longer does when the person taps.
+    api.permissionNeeded.mockResolvedValueOnce(true).mockResolvedValue(false);
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     await acceptAll();
     expect(api.create).not.toHaveBeenCalled();
@@ -398,7 +486,7 @@ describe('TvAddFlowState', () => {
 
   it('shows a retryable failure, not done, when a known Samsung permission cannot be read', async () => {
     await mount();
-    api.permissionNeeded.mockRejectedValueOnce(new Error('500'));
+    api.permissionNeeded.mockRejectedValue(new Error('500'));
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     await acceptAll();
     expect(flow.step()).toBe('accept');
@@ -412,7 +500,7 @@ describe('TvAddFlowState', () => {
   it('shows a retryable failure, not done, when a known Samsung permission status is unavailable', async () => {
     await mount();
     // The TV is not in the account's list: the API cannot tell whether it still waits for "Allow".
-    api.permissionNeeded.mockResolvedValueOnce(null);
+    api.permissionNeeded.mockResolvedValue(null);
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     await acceptAll();
     expect(flow.step()).toBe('accept');
@@ -424,17 +512,18 @@ describe('TvAddFlowState', () => {
     expect(flow.step()).toBe('done');
   });
 
-  it('reconnects a known Roku without reading any status', async () => {
+  it('knows a Roku is connected without reading any status', async () => {
     await mount([{ id: 'r1', kind: 'roku', name: null, controlled: true }]);
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
-    await acceptAll();
+    await flow.scan();
     expect(api.permissionNeeded).not.toHaveBeenCalled();
     expect(api.notPaired).not.toHaveBeenCalled();
-    expect(flow.step()).toBe('done');
+    expect(flow.allConnected()).toBe(true);
   });
 
   it('reconnects a known Android TV without a new code', async () => {
     await mount([ANDROID]);
+    api.notPaired.mockResolvedValueOnce(true);
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     await acceptAll();
     expect(api.create).not.toHaveBeenCalled();
@@ -455,10 +544,11 @@ describe('TvAddFlowState', () => {
 
   it('shows a retryable failure, not done, when a known Android TV state cannot be read', async () => {
     await mount([ANDROID]);
-    api.notPaired.mockRejectedValueOnce(new Error('500'));
+    api.notPaired.mockRejectedValue(new Error('500'));
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     await acceptAll();
     expect(flow.phase()).toBe('failed');
+    api.notPaired.mockResolvedValue(false);
     await flow.accept();
     expect(flow.step()).toBe('done');
   });
@@ -1262,7 +1352,7 @@ describe('TvAddFlowState', () => {
       await mount([SAMSUNG]);
       store.tvs.set([makeTv('casa', { agentSlug: 'pc-casa', kind: 'samsung' })]);
       flow.waitMs = 10;
-      api.permissionNeeded.mockImplementationOnce(never);
+      api.permissionNeeded.mockImplementation(never);
       await acceptAll();
       expect(flow.phase()).toBe('failed');
       expect(flow.failure()).toBe('timeout');

@@ -11,6 +11,7 @@ import { SessionState } from '../../../core/session/session-state';
 import { WAIT_FOR_PAINT } from '../../../core/tv-permission/after-paint';
 import { TvPromptLease } from '../../../core/tv-permission/tv-prompt-lease';
 import { TvPermissionService } from '../../../core/tv-permission/tv-permission.service';
+import { type PhoneTv, PhoneTvs } from '../data/transport/phone-tvs';
 import { AddFoundTv, PHONE_PC, TvAddApi } from '../data/tv-add-api';
 import { TvPrefs } from '../data/tv-prefs';
 import { TvStore } from '../data/tv-store';
@@ -208,7 +209,9 @@ describe('TvAddFlow', () => {
     });
 
     it('says the nickname is only for the account', async () => {
-      await mountOwn([OWN], [{ ...SAMSUNG, kind: 'roku' }]);
+      const roku: AddFoundTv = { ...SAMSUNG, kind: 'roku' };
+      await mountOwn([OWN], [roku]);
+      api.scan.mockResolvedValueOnce({ status: 'ok', items: [{ ...roku, controlled: false }] });
       await toAccept();
       expect(text()).toContain('Só você vê.');
       expect(text()).not.toContain('Todos que usam esta TV veem');
@@ -408,6 +411,32 @@ describe('TvAddFlow', () => {
     expect(radios.map((item) => item.disabled)).toEqual([false, false]);
     expect(radios[0].getAttribute('aria-checked')).toBe('true');
     expect(button('Conectar esta TV')?.disabled).toBe(false);
+  });
+
+  it.each([
+    ['a PC', 'agente-casa'],
+    ['this phone', PHONE_PC],
+  ])('says in one sentence that every TV is connected, searching by %s', async (_, slug) => {
+    api.pcs.mockResolvedValue([{ slug, name: 'aparelho', online: true }]);
+    await mount([{ ...SAMSUNG, kind: 'roku' }]);
+    if (slug === PHONE_PC) {
+      vi.spyOn(TestBed.inject(PhoneTvs), 'find').mockReturnValue({
+        status: { needsPairing: false },
+      } as PhoneTv);
+    }
+    button('Procurar TVs')?.click();
+    await settle();
+    const step = root.querySelector('.step')!;
+    expect(step.querySelector('.step-title')?.textContent?.trim()).toBe(
+      'Todas as TVs desta rede já estão conectadas.',
+    );
+    expect(step.querySelectorAll('p, li')).toHaveLength(0);
+    expect([...step.querySelectorAll('button')].map((item) => item.textContent?.trim())).toEqual([
+      'Procurar de novo',
+    ]);
+    button('Procurar de novo')?.click();
+    await settle();
+    expect(api.scan).toHaveBeenCalledTimes(2);
   });
 
   it('tells apart two found TVs with the same name', async () => {

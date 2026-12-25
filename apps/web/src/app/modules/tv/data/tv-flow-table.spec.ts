@@ -710,6 +710,7 @@ const TABLE: Readonly<Record<FlowState, Row>> = {
         how: 'the API does not say if the TV of the PC still knows it',
         given: finds(ANDROID, {
           'GET /config': { agents: [{ slug: 'pc-casa', name: 'pc-de-casa', online: true }] },
+          'GET /state': NOT_PAIRED,
         }),
         reach: async (tv) => {
           await tv.toFound();

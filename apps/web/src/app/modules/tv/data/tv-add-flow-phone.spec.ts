@@ -110,6 +110,41 @@ describe('TvAddFlowState in the app', () => {
     expect(lease).not.toHaveBeenCalled();
   });
 
+  describe('a TV this phone already paired', () => {
+    const near = { id: 'f1', family: 'android', name: 'Sala' };
+    const paired = async (tvId: string | null) => {
+      await mount();
+      plugin.has('n1');
+      await phones.keep({ id: 'n1', family: 'android', name: 'Sala' }, tvId);
+      plugin.discover.mockResolvedValue({ tvs: [{ ...near, id: 'n1' }, near] });
+    };
+
+    it.each([
+      ['only of the phone', null],
+      ['of the account', 'casa'],
+    ])('leaves the list when the search tells it is that one: %s', async (_, tvId) => {
+      await paired(tvId);
+      await flow.scan();
+      expect(flow.found().map((tv) => tv.id)).toEqual(['f1']);
+      expect(flow.tv()?.id).toBe('f1');
+    });
+
+    it('stays when it forgot the phone', async () => {
+      await paired(null);
+      plugin.state('n1', { reachable: false, needsPairing: true });
+      await flow.scan();
+      expect(flow.found().map((tv) => tv.id)).toEqual(['n1', 'f1']);
+    });
+
+    it('stays when only the name is the same', async () => {
+      await paired('casa');
+      plugin.discover.mockResolvedValue({ tvs: [near] });
+      await flow.scan();
+      expect(flow.found().map((tv) => tv.id)).toEqual(['f1']);
+      expect(flow.allConnected()).toBe(false);
+    });
+  });
+
   it('says that the TV is saved in the account, when the app can do it', async () => {
     await mount();
     expect(flow.savesInAccount()).toBe(true);
