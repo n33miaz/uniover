@@ -251,7 +251,7 @@ public final class TvSessions implements AutoCloseable {
         }
     }
 
-    static String cleanName(String name) {
+    public static String cleanName(String name) {
         if (name == null) {
             return null;
         }
@@ -525,14 +525,26 @@ public final class TvSessions implements AutoCloseable {
     }
 
     public CompletableFuture<TvInput.Listed> inputs(String id) {
-        return command(id, TvLink::inputs);
+        return onInputs(id, TvLink::inputs);
     }
 
     public CompletableFuture<Void> selectInput(String id, String input) {
-        return command(id, link -> {
+        return onInputs(id, link -> {
             link.selectInput(input);
             return null;
         });
+    }
+
+    private <T> CompletableFuture<T> onInputs(String id, OnLink<T> work) {
+        return submit(id, lane -> {
+            TvLink link = lane.ensureOpen();
+            if (!link.listsInputsAside()) {
+                return CompletableFuture.completedFuture(lane.on(work));
+            }
+            Task<T> aside = new Task<>(() -> lane.checked(work, link));
+            pool.execute(aside);
+            return aside.answer;
+        }).thenCompose(answer -> answer);
     }
 
     public CompletableFuture<String> powerOff(String id) {
@@ -865,6 +877,7 @@ public final class TvSessions implements AutoCloseable {
                 tvs.put(link.tv());
             }
             publish();
+            link.kept();
             return link;
         }
 

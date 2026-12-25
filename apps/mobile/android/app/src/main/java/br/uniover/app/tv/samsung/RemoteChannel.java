@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
@@ -32,9 +31,7 @@ final class RemoteChannel implements AutoCloseable {
         SILENT,
     }
 
-    /** The name the TV shows and ties the permission to. Another name would make every TV ask again: it never changes. */
-    static final String CLIENT_NAME = "UniOver Phone";
-    private static final String PATH = "/api/v2/channels/samsung.remote.control?name=";
+    private static final String CHANNEL = "samsung.remote.control";
     private static final int TOKEN_MAX = 128;
 
     private final Socket plain;
@@ -60,19 +57,10 @@ final class RemoteChannel implements AutoCloseable {
         TvLimits limits,
         SamsungOptions options
     ) throws TvError {
-        plain = dialer.open(address, options.remotePort, limits.connectMs);
-        PinnedConnection secure = PinnedConnection.over(plain, pin, limits.exchangeMs);
-        certificate = secure.certificate();
-        try (Deadline whole = new Deadline(plain, limits.exchangeMs)) {
-            String name = Base64.getEncoder().encodeToString(CLIENT_NAME.getBytes(StandardCharsets.UTF_8));
-            String path = PATH + name + (token == null ? "" : "&token=" + URLEncoder.encode(token, "UTF-8"));
-            String host = address.getHostAddress() + ":" + options.remotePort;
-            socket = new WebSocket(secure.socket(), host, path, options.messageMax);
-            secure.socket().setSoTimeout(limits.silenceMs / 2);
-        } catch (IOException e) {
-            Dialer.closeQuietly(plain);
-            throw new TvError(TvError.UNREACHABLE);
-        }
+        PinnedChannel channel = PinnedChannel.open(dialer, address, CHANNEL, pin, token, limits, options);
+        plain = channel.plain();
+        socket = channel.socket();
+        certificate = channel.certificate();
         Deadline.daemon(this::read, "tv-samsung-read").start();
     }
 

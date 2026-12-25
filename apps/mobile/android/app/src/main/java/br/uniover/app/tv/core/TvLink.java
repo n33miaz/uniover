@@ -25,6 +25,9 @@ public interface TvLink extends AutoCloseable {
 
     boolean isOpen();
 
+    /** The TV is in the list and this is the session in use: what the link reads by itself may start, aside. */
+    default void kept() {}
+
     default void key(String key, Direction direction) throws TvError {
         throw new TvError(TvError.UNSUPPORTED);
     }
@@ -58,6 +61,11 @@ public interface TvLink extends AutoCloseable {
 
     default void openSettings(String screen) throws TvError {
         throw new TvError(TvError.UNSUPPORTED);
+    }
+
+    /** The inputs have a way of their own, so reading and changing them does not hold the commands of this session. */
+    default boolean listsInputsAside() {
+        return false;
     }
 
     /** Only what the TV says it has. */

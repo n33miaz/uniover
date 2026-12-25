@@ -37,6 +37,17 @@ final class SamsungOptions {
     int volumeStillReadings = 3;
     /** A TV that keeps turning on and off gets new readings no more often than this. */
     long volumeWokeGapMs = 60_000;
+    /**
+     * Lists and changes the inputs by a channel that the TV maker does not document. Off: nobody saw it work on a real TV of
+     * this project yet, and nothing is opened, sent, shown or stored for it.
+     */
+    boolean inputs = false;
+    /** A TV that knows the token accepts that channel at once: past this, its question may be on the screen. */
+    long inputsAcceptMs = 5_000;
+    long inputsListMs = 5_000;
+    /** How long the TV may take to point to the new input, and the rest between two readings meanwhile. */
+    long inputsConfirmMs = 8_000;
+    long inputsPollMs = 500;
     long ssdpListenMs = 1_500;
     int ssdpAnswers = 8;
 }

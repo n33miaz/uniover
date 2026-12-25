@@ -3,6 +3,7 @@ package br.uniover.app.tv.samsung;
 import br.uniover.app.tv.core.PairedTv;
 import br.uniover.app.tv.core.TvApp;
 import br.uniover.app.tv.core.TvError;
+import br.uniover.app.tv.core.TvInput;
 import br.uniover.app.tv.core.TvLink;
 import br.uniover.app.tv.core.TvState;
 import java.net.InetAddress;
@@ -29,6 +30,8 @@ final class SamsungLink implements TvLink {
     private final RemoteChannel channel;
     private final SamsungFamily family;
     private final SamsungVolume volume;
+    /** {@code null} with the option off. */
+    private final SamsungInputs inputs;
     private final SamsungOptions options;
     private final Listener listener;
     private final ScheduledExecutorService side = Executors.newSingleThreadScheduledExecutor(work ->
@@ -49,6 +52,7 @@ final class SamsungLink implements TvLink {
         this.listener = listener;
         options = family.options;
         volume = family.volume(address);
+        inputs = options.inputs ? new SamsungInputs(tv, address, channel, family) : null;
         side.execute(() -> {
             volume.opened();
             SamsungInfo now = family.info(address);
@@ -60,6 +64,9 @@ final class SamsungLink implements TvLink {
         readVolumeIn(0, true);
         channel.whenClosed(() -> {
             side.shutdownNow();
+            if (inputs != null) {
+                inputs.close();
+            }
             listener.onClosed(null);
         });
     }
@@ -72,6 +79,13 @@ final class SamsungLink implements TvLink {
     @Override
     public boolean isOpen() {
         return channel.isOpen();
+    }
+
+    @Override
+    public void kept() {
+        if (inputs != null) {
+            Deadline.daemon(inputs::learn, "tv-samsung-inputs").start();
+        }
     }
 
     private void power(String power) {
@@ -295,6 +309,27 @@ final class SamsungLink implements TvLink {
             }
         }
         channel.launch(app);
+    }
+
+    // --- inputs -----------------------------------------------------------------------------------
+
+    @Override
+    public boolean listsInputsAside() {
+        return inputs != null;
+    }
+
+    @Override
+    public TvInput.Listed inputs() throws TvError {
+        return inputs == null ? TvLink.super.inputs() : inputs.list();
+    }
+
+    @Override
+    public void selectInput(String input) throws TvError {
+        if (inputs == null) {
+            TvLink.super.selectInput(input);
+        } else {
+            inputs.select(input);
+        }
     }
 
     @Override
