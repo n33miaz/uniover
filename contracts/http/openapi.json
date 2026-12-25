@@ -18043,7 +18043,7 @@
             }
           },
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -18156,7 +18156,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -18285,7 +18285,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -18395,7 +18395,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -18524,7 +18524,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -18653,7 +18653,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -18782,7 +18782,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -18918,7 +18918,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -19054,7 +19054,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -19190,7 +19190,7 @@
       "get": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -19300,7 +19300,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -19429,7 +19429,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -19558,7 +19558,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -19687,7 +19687,7 @@
       "get": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -19797,7 +19797,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -19926,7 +19926,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20065,7 +20065,7 @@
       "get": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20173,7 +20173,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20309,7 +20309,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20454,7 +20454,7 @@
             }
           },
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20562,7 +20562,7 @@
             }
           },
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20624,7 +20624,7 @@
             }
           },
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20769,7 +20769,7 @@
             }
           },
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20858,7 +20858,7 @@
       "get": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -20918,7 +20918,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -21047,7 +21047,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
@@ -21176,7 +21176,7 @@
       "post": {
         "parameters": [
           {
-            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+            "description": "O PC da pr\u00F3pria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
             "in": "query",
             "name": "pcId",
             "schema": {
