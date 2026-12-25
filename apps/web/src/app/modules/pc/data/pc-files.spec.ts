@@ -11,7 +11,7 @@ import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { PC_FILES_LIMITS, PcFiles, nameForPc, type PcFilesProgress } from './pc-files';
 import { PcFilesApi } from './pc-files-api';
-import { PcFilesDelivery } from './pc-files-deliver';
+import { PcFilesDelivery, type SaveOptions } from './pc-files-deliver';
 import { BLOCK, FakeFilesPc, patterned, phoneFile } from './pc-files-test-kit';
 
 const PERSON = {
@@ -43,7 +43,8 @@ function setup(limits: Partial<{ receiveBytes: number; retryMs: readonly number[
   const delivered: File[] = [];
   const delivery = {
     maxBytes: Number.POSITIVE_INFINITY,
-    deliver: vi.fn(async (file: File) => {
+    refusal: vi.fn<(name: string) => string | null>(() => null),
+    deliver: vi.fn<(file: File, options?: SaveOptions) => Promise<boolean>>(async (file) => {
       delivered.push(file);
       return true;
     }),
@@ -376,6 +377,121 @@ describe('PcFiles', () => {
     expect(files.ready().map((file) => file.name)).toEqual(['a']);
     await files.save(files.ready()[0]);
     expect(files.ready()).toEqual([]);
+  });
+
+  describe('the phone does not save', () => {
+    it('tells it, keeps the bytes, and trying again does not ask the PC', async () => {
+      const { pc, files, delivery, delivered, ended } = setup();
+      pc.folder.set('a.pdf', patterned(BLOCK + 5));
+      delivery.deliver.mockRejectedValueOnce({ code: 'full' }).mockRejectedValueOnce(new Error());
+      files.bring({ name: 'a.pdf', size: BLOCK + 5, onPc: true });
+      await vi.waitFor(() => expect(files.door()?.text).toContain('Falta espaço no celular.'));
+      expect(files.door()?.kind).toBe('person');
+      expect(files.busy()).toBe(true);
+      const asked = [...pc.calls];
+
+      files.retry();
+      await vi.waitFor(() => expect(files.door()?.text).toBe('O celular não salvou o arquivo.'));
+      files.retry();
+      await ended();
+      expect(files.door()).toBeNull();
+      expect(files.failures()).toEqual([]);
+      expect(delivery.deliver).toHaveBeenCalledTimes(3);
+      const bytes = new Uint8Array(await delivered[0].arrayBuffer());
+      expect(sameBytes(bytes, patterned(BLOCK + 5))).toBe(true);
+      expect(pc.calls).toEqual(asked);
+    });
+
+    it('stays told when the channel comes back: only the person can solve it', async () => {
+      const { pc, files, session, delivery } = setup();
+      pc.folder.set('a.pdf', patterned(5));
+      delivery.deliver.mockImplementationOnce(async () => {
+        session.set(null);
+        throw new Error();
+      });
+      files.bring({ name: 'a.pdf', size: 5, onPc: true });
+      await vi.waitFor(() => expect(files.door()?.kind).toBe('person'));
+      session.set('control-2');
+      TestBed.tick();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(files.door()?.kind).toBe('person');
+      expect(delivery.deliver).toHaveBeenCalledOnce();
+    });
+
+    it('cancel gives the file up, and the PC has nothing to throw away', async () => {
+      const { pc, files, delivery } = setup();
+      pc.folder.set('a.pdf', patterned(5));
+      delivery.deliver.mockRejectedValueOnce(new Error());
+      files.bring({ name: 'a.pdf', size: 5, onPc: true });
+      await vi.waitFor(() => expect(files.door()).not.toBeNull());
+      files.cancel();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(files.busy()).toBe(false);
+      expect(files.door()).toBeNull();
+      expect(files.failures()).toEqual([]);
+      expect(pc.api.cancel).not.toHaveBeenCalled();
+    });
+
+    it('cancel in the middle of the save reaches the app', async () => {
+      const { pc, files, delivery } = setup();
+      pc.folder.set('a.pdf', patterned(5));
+      delivery.deliver.mockImplementationOnce(
+        (_file, options) =>
+          new Promise((_resolve, reject) =>
+            options!.signal!.addEventListener('abort', () => reject(new Error())),
+          ),
+      );
+      files.bring({ name: 'a.pdf', size: 5, onPc: true });
+      await vi.waitFor(() => expect(delivery.deliver).toHaveBeenCalled());
+      files.cancel();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(files.door()).toBeNull();
+      expect(files.failures()).toEqual([]);
+    });
+
+    it('a file saved from a tap stays to be tapped again, and one tap saves it once', async () => {
+      const { files, delivery } = setup();
+      const file = phoneFile('a.csv', patterned(5));
+      files.ready.set([file]);
+      delivery.deliver.mockRejectedValueOnce(new Error());
+      await files.save(file);
+      expect(files.ready()).toEqual([file]);
+      expect(files.failures()).toEqual(['a.csv: O celular não salvou o arquivo.']);
+      await Promise.all([files.save(file), files.save(file)]);
+      expect(files.ready()).toEqual([]);
+      expect(files.failures()).toEqual([]);
+      expect(delivery.deliver).toHaveBeenCalledTimes(2);
+    });
+
+    it('says before the transfer that this phone cannot receive the file', () => {
+      const { pc, files, delivery } = setup();
+      delivery.refusal.mockReturnValue('Atualize o app para trazer arquivos.');
+      files.bring({ name: 'a.pdf', size: 5, onPc: true });
+      expect(files.failures()).toEqual(['a.pdf: Atualize o app para trazer arquivos.']);
+      expect(files.busy()).toBe(false);
+      expect(pc.calls).toEqual([]);
+    });
+  });
+
+  it('the progress goes on while the phone writes', async () => {
+    const { pc, files, delivery, ended } = setup();
+    pc.folder.set('a.pdf', patterned(10));
+    const told: unknown[] = [];
+    delivery.deliver.mockImplementationOnce(async (_file, options) => {
+      for (const bytes of [0, 4, 10]) {
+        options!.progress!(bytes);
+        const { name, percent } = files.progress()!;
+        told.push([name, percent]);
+      }
+      return true;
+    });
+    files.bring({ name: 'a.pdf', size: 10, onPc: true });
+    await ended();
+    expect(told).toEqual([
+      ['Salvando a.pdf', 0],
+      ['Salvando a.pdf', 40],
+      ['Salvando a.pdf', 100],
+    ]);
   });
 
   it('asks before more than 20 files or 500 MB', () => {

@@ -17,7 +17,7 @@ import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { pcFailureOf } from './pc-failure';
 import { PC_INBOX, PcFilesApi } from './pc-files-api';
-import { PcFilesDelivery, typeOfName } from './pc-files-deliver';
+import { PcFilesDelivery, saveTrouble, typeOfName } from './pc-files-deliver';
 import {
   PcFilesError,
   channelTrouble,
@@ -91,6 +91,8 @@ interface Item {
   done: number;
   /** The PC may have something of it. */
   begun: boolean;
+  /** How much of it the phone wrote, once it tells. */
+  saved?: number;
 }
 
 /** The files picked together, plus the ones added before they ended. */
@@ -153,6 +155,8 @@ export class PcFiles {
   private readonly moving = signal<PcFilesProgress | null>(null);
   private readonly trouble = signal<PcFilesTrouble | null>(null);
   private resume: (() => void) | null = null;
+  /** On their way to the phone from a tap: a second one does not save them twice. */
+  private readonly saving = new Set<File>();
   /** The list was refused: asking again reads it. */
   private listWanted = false;
   private lastControlAt = 0;
@@ -229,7 +233,7 @@ export class PcFiles {
   }
 
   bring(file: PcInboxFile): void {
-    const refused = this.tooLarge(file.size);
+    const refused = this.delivery.refusal(file.name) ?? this.tooLarge(file.size);
     if (refused !== null) {
       this.failures.set([failureLine(file.name, refused)]);
       return;
@@ -249,8 +253,19 @@ export class PcFiles {
 
   /** A tap on a file that already arrived. */
   async save(file: File): Promise<void> {
-    if (await this.delivery.deliver(file)) {
-      this.ready.update((files) => files.filter((other) => other !== file));
+    if (this.saving.has(file)) return;
+    this.saving.add(file);
+    const line = failureLine(file.name, saveTrouble(null).text);
+    this.failures.update((lines) => lines.filter((other) => other !== line));
+    try {
+      if (await this.delivery.deliver(file)) {
+        this.ready.update((files) => files.filter((other) => other !== file));
+      }
+    } catch {
+      // It stays in the list, with its button.
+      this.failures.update((lines) => [...lines, line]);
+    } finally {
+      this.saving.delete(file);
     }
   }
 
@@ -352,7 +367,7 @@ export class PcFiles {
       try {
         await this.move(run, item);
         if (item.source) run.sent++;
-        else await this.arrived(item);
+        else await this.arrived(run, item);
       } catch (error) {
         this.dropOnPc(run, item);
         if (gone.aborted) break;
@@ -397,7 +412,9 @@ export class PcFiles {
           this.show(run, true);
           await this.pause(run, wait);
         } else {
-          await this.askPerson(run, trouble);
+          // Without the control channel, its return is enough to go on.
+          const away = this.direct.pcSessionId() === null;
+          await this.askPerson(run, trouble, () => away && this.direct.pcSessionId() !== null);
           tries = 0;
         }
         this.show(run);
@@ -456,10 +473,26 @@ export class PcFiles {
     else await receiveFile(run.link, (block) => item.received.push(new Blob([block])), options);
   }
 
-  private async arrived(item: Item): Promise<void> {
+  /** The bytes stay here until the phone has the file: trying again asks nothing of the PC. */
+  private async arrived(run: Run, item: Item): Promise<void> {
     const file = new File(item.received, item.name, { type: typeOfName(item.name) });
     item.received = [];
-    if (!(await this.delivery.deliver(file))) this.ready.update((files) => [...files, file]);
+    item.begun = false;
+    const { signal } = run.abort;
+    const progress = (bytes: number) => {
+      item.saved = bytes;
+      this.show(run);
+    };
+    for (;;) {
+      try {
+        const saved = await this.delivery.deliver(file, { signal, progress });
+        if (!saved) this.ready.update((files) => [...files, file]);
+        return;
+      } catch (error) {
+        if (signal.aborted) throw error;
+        await this.askPerson(run, saveTrouble(error), () => false);
+      }
+    }
   }
 
   /** The PC throws away what it has of a transfer that nobody will finish. */
@@ -491,11 +524,10 @@ export class PcFiles {
     throw new PcFilesError({ kind: kind === 'closed' ? kind : 'person', text });
   }
 
-  /** Tells why the transfer stopped and waits for the person, or for the control channel to come back. */
-  private async askPerson(run: Run, trouble: PcFilesTrouble): Promise<void> {
+  /** Tells why the transfer stopped and waits for the person, or until `solved` holds. */
+  private async askPerson(run: Run, trouble: PcFilesTrouble, solved: () => boolean): Promise<void> {
     this.trouble.set(trouble);
-    const away = this.direct.pcSessionId() === null;
-    await this.pause(run, null, () => away && this.direct.pcSessionId() !== null);
+    await this.pause(run, null, solved);
     this.trouble.set(null);
   }
 
@@ -527,9 +559,10 @@ export class PcFiles {
   private show(run: Run, cut = false): void {
     if (this.run !== run) return;
     const item = run.items[run.index];
+    const { name, size, saved } = item;
     this.moving.set({
-      name: item.name,
-      percent: item.size === 0 ? 0 : Math.floor((item.done / item.size) * 100),
+      name: saved === undefined ? name : $localize`:@@pc.files.saving:Salvando ${name}:name:`,
+      percent: size === 0 ? 0 : Math.floor(((saved ?? item.done) / size) * 100),
       position: run.index + 1,
       total: run.items.length,
       cut,

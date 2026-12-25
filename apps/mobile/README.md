@@ -45,10 +45,30 @@ installed over the old one. That keeps the account and the settings: the app id 
 
 ## Saving files
 
-A WebView ignores blob downloads, so `FilesPlugin` (`UniOverFiles.save`) writes the files the site builds. Capacitor
+A WebView ignores blob downloads, so `FilesPlugin` (`UniOverFiles`) writes the files the site builds. Capacitor
 exposes it to the site's origin and the packaged offline page only; on a WebView too old to restrict that, the
 plugin refuses to save. From Android 10 the file goes to Downloads; on 8 and 9 it goes to the app's own folder and
-the share sheet opens. No permission is requested.
+the share sheet opens. No permission is requested, and the app never opens what it saved.
+
+- **At once.** `save` takes the whole file as one base64 string: JSON, CSV, JPEG, PNG or WebP. The exports of the site use it.
+- **In pieces.** The files that come from the PC, of any type. The bytes go straight to their place, never the whole file in
+  memory. A type that is not well formed becomes `application/octet-stream`, and a name too long is cut before its extension.
+
+| Method | What it does |
+|---|---|
+| `begin` | `name`, `mimeType` and the exact `size`; answers the `id` of the save |
+| `append` | One piece: `id`, `index` (from 0) and `base64` |
+| `finish` | Shows the file; refused when a byte is missing |
+| `cancel` | Gives the save up |
+
+- **One at a time**, and whatever goes wrong ends it. The refusals are `origin`, `invalid`, `too_large`, `busy`, `full` (no room in
+  the phone), `failed` (Android did not write it) and `broken`: an unknown `id`, a piece out of order, more bytes than declared
+  or fewer at the end.
+- **Nothing is left behind.** Until it is whole, the file is a hidden entry of Downloads, or a partial file in the app's folder.
+  It is removed on a cancel, on a failure, when the page reloads or navigates away, when no piece comes for some time and, if
+  the app was killed, at its next opening.
+- **An older app** has only `save`. There the files of the PC go to the share sheet when it takes them, then to `save`; one that
+  neither takes is refused before the transfer. An older site keeps using `save` in a newer app.
 
 ## Volume buttons
 
@@ -276,9 +296,10 @@ before the build and fails when none ran.
 ### On an emulator
 
 `android/app/src/androidTest` has the tests that need a real Android system: the keys and the encrypted files of the Android
-Keystore, the TLS handshake with those keys, one pairing and one key press per TV family, and the first opening without
-network. The TVs are the fake ones of `src/test`, compiled from the same files, on loopback inside the app. The workflow
-`app-device.yml` runs them on the oldest supported API level and on a recent one; it is a check of its own.
+Keystore, the TLS handshake with those keys, one pairing and one key press per TV family, the first opening without
+network, and a 30 MB file saved in pieces. The TVs are the fake ones of `src/test`, compiled from the same files, on loopback
+inside the app. The workflow `app-device.yml` runs them on the oldest supported API level and on a recent one; it is a check
+of its own.
 
 - **The build.** The tests run on the release build, signed with the debug key. The shrinker does not see the tests, so
   `-PdeviceTests` adds `src/androidTest/keep.pro`, which keeps only the classes they name; one that is missing there fails as
@@ -321,7 +342,11 @@ Never run the workflow again with a tag that `app.json` already names: it replac
 | App id | `br.uniover.app` | `capacitor.config.js`, `android/app/build.gradle` |
 | User agent token | ` UniOverApp/<VERSION>` | `capacitor.config.js` (`android.appendUserAgent`) |
 | Passkeys in the WebView | `true` | `android/app/src/main/res/values/bools.xml` (`passkeys_in_webview`) |
-| Largest file saved from the site | 20 MB | `NATIVE_SAVE_MAX_BYTES` (web) |
+| Largest file saved at once from the site | 20 MB | `NATIVE_SAVE_MAX_BYTES` (web) |
+| Largest file saved in pieces (the site brings up to 200 MB from the PC, `receiveBytes`) | 1 GB | `PieceSaves.MAX_FILE_BYTES`, same as `NATIVE_SAVE_PIECES_MAX_BYTES` (web) |
+| Largest piece | 1 MB | `PieceSaves.MAX_PIECE_BYTES`, same as `NATIVE_SAVE_PIECE_BYTES` (web) |
+| Time without a piece that ends a save | 2 min | `PieceSaves.IDLE_MS` |
+| Saves in pieces at the same time | 1 | `PieceSaves` |
 | Share page | `/videos/compartilhar` | `ShareRules.SHARE_PATH`, same as `share_target` in the web manifest |
 | Longest shared field | 4096 characters | `ShareRules.MAX_FIELD_LENGTH`, same as `MAX_SHARE_PARAM_LENGTH` (web) |
 | Shortest time between two events of a held volume button | 250 ms (100 to 2,000) | `VolumeKeys.DEFAULT_REPEAT_MS`; the page may send `repeatMs`, and the TV remote sends its `repeatIntervalMs` |
@@ -383,6 +408,8 @@ Changing the origin also means updating the three addresses in `android/app/src/
 - The phone functions were tested in the JVM and with a simulated WebView. Still to see on a phone: the vibration, the share
   sheet with a photo in other apps, the screen staying on, the notice Android shows when the clipboard is read, and the photo
   of the camera app reaching the page.
+- Saving in pieces was tested in the JVM, on emulators and in a browser with a simulated plugin. Still to see on a phone: a
+  large file of the PC, a full disk and the app killed in the middle of a save.
 - App Links are verified only in an APK signed with the certificate listed in
   [`assetlinks.json`](../web/public/.well-known/assetlinks.json). One signed with another key, such as the debug key, is not.
 - Passkeys inside the app need that same certificate, plus a WebView version with web authentication support.

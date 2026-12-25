@@ -6,6 +6,7 @@ import {
   readUniOverTv,
   readUniOverVolume,
   readUniOverWake,
+  savesInPieces,
 } from './native-plugins';
 
 describe('readUniOverFiles', () => {
@@ -18,6 +19,14 @@ describe('readUniOverFiles', () => {
     ['the app', { Capacitor: { Plugins: { UniOverFiles: plugin } } }, plugin],
   ])('reads the global: %s', (_name, win, expected) => {
     expect(readUniOverFiles(win as Window)).toBe(expected);
+  });
+
+  it('knows an app that saves in pieces by all of its methods', () => {
+    const method = () => Promise.resolve({ id: '' });
+    const pieces = { ...plugin, begin: method, append: method, finish: method, cancel: method };
+    expect(savesInPieces(plugin)).toBe(false);
+    expect(savesInPieces({ ...pieces, finish: undefined })).toBe(false);
+    expect(savesInPieces(pieces)).toBe(true);
   });
 });
 

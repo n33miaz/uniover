@@ -1,5 +1,11 @@
 # Used only with -PdeviceTests. The shrinker sees the app without its tests: it renames, joins and removes what only they
 # call. These are the classes the tests and the fake TVs name; everything else is shrunk as in the build that ships.
+-keep class br.uniover.app.files.DownloadsStorage { *; }
+-keep class br.uniover.app.files.FolderStorage { *; }
+-keep class br.uniover.app.files.FolderStorage$Handover { *; }
+-keep class br.uniover.app.files.PieceSaves { *; }
+-keep class br.uniover.app.files.PieceStorage { *; }
+-keep class br.uniover.app.files.SaveError { *; }
 -keep class br.uniover.app.tv.adb.AdbKey { *; }
 -keep class br.uniover.app.tv.adb.AdbTvs { *; }
 -keep class br.uniover.app.tv.adb.KeystoreAdbKey { *; }
