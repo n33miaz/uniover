@@ -66,10 +66,10 @@ export class TvMenu {
   );
   /** The same entry for the other accounts: a block of its own, not "Para todos". */
   protected readonly ownEntry = computed(() => (this.isGuest() ? this.ownPcs.entry() : null));
-  /** A TV em uso, se é desta conta: a API só diz o PC da TV a quem é dono dela. */
+  /** A TV em uso, se é desta conta: a API diz isso, com ou sem computador. A de antes só dizia o computador, e só ao dono. */
   protected readonly ownedTv = computed(() => {
     const tv = this.selection.selected();
-    return tv?.agentSlug ? tv.id : null;
+    return tv && (tv.isOwner ?? tv.agentSlug !== null) ? tv.id : null;
   });
   private readonly shareOf = computed(() => `${this.session.accountId()} ${this.ownedTv()}`);
   /** A folha de compartilhar, sobre o menu. Fecha se a conta ou a TV mudar: o link novo é só de quem o criou. */

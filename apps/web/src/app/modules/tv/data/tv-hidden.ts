@@ -34,8 +34,15 @@ export function controllableTv(tv: TvSummary): boolean {
   }
 }
 
-/** A TV without a PC: the phone that paired it tells how it is, and nobody else can. */
-function withoutPcInfo(tv: TvSummary): TvHiddenInfo {
+/** A TV without a PC: the phone that paired it tells how it is, and nobody else can. `pairs`: this one may pair with it. */
+function withoutPcInfo(tv: TvSummary, pairs: boolean): TvHiddenInfo {
+  if (!tv.link && pairs) {
+    return {
+      reason: 'tv-unreachable',
+      title: $localize`:@@tv.app-only.pair-title:Falta parear`,
+      fix: $localize`:@@tv.switcher.hidden.pair-fix:Escolha esta TV para parear este celular.`,
+    };
+  }
   return tv.link
     ? {
         reason: 'tv-unreachable',
@@ -55,8 +62,8 @@ function withoutPcInfo(tv: TvSummary): TvHiddenInfo {
  * levam a "PC desligado" por causa de `online` falso (a lista pode estar um passo atrás do estado). `unknown` e a falta de
  * `link` não confirmam nada: aí `online` decide.
  */
-export function hiddenInfo(tv: TvSummary): TvHiddenInfo {
-  if (tv.appOnly) return withoutPcInfo(tv);
+export function hiddenInfo(tv: TvSummary, pairs = false): TvHiddenInfo {
+  if (tv.appOnly) return withoutPcInfo(tv, pairs);
   if (tv.link === 'pc_offline') {
     return {
       reason: 'pc-off',

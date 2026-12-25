@@ -90,7 +90,12 @@ export type AddRegistration =
 
 function registrationFailure(error: unknown): AddRegistration {
   const problem = problemOf(error);
-  if (!problem || problem.isNetwork || problem.status >= 500 || problem.status === 401) {
+  if (
+    !problem ||
+    problem.isNetwork ||
+    problem.status >= 500 ||
+    [401, 429].includes(problem.status)
+  ) {
     return { outcome: 'later' };
   }
   const tvId = (error as { error?: { tvId?: unknown } | null }).error?.tvId;

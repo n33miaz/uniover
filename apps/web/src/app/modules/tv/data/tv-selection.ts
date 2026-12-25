@@ -67,6 +67,9 @@ export class TvSelection {
     computation: (accountId) => this.read(accountId),
   });
 
+  /** The TV `prefer` asked for, until a list brings it. */
+  private received: string | null = null;
+
   /** As TVs que a conta vê; `null` enquanto a lista não chegou (ou se a rota falhou). */
   readonly tvs = this._tvs.asReadonly();
 
@@ -124,7 +127,12 @@ export class TvSelection {
   setTvs(list: readonly TvSummary[] | null): void {
     this._tvs.set(list);
     const inUse = this.selected();
-    if (inUse) this.remember(inUse);
+    // A TV just received may not be in a list from before: it is still the one wanted.
+    const waiting = this.received !== null && this.received === this.stored()?.id;
+    if (inUse && !(waiting && inUse.id !== this.received)) {
+      this.received = null;
+      this.remember(inUse);
+    }
     this.tellWithoutPc();
   }
 
@@ -174,6 +182,7 @@ export class TvSelection {
 
   /** Uma TV que a conta acabou de receber: fica em uso assim que a lista a trouxer, mesmo que ainda não esteja nela. */
   prefer(id: string): void {
+    this.received = id;
     this.remember(this._tvs()?.find((item) => item.id === id) ?? { id, isDefault: false });
   }
 

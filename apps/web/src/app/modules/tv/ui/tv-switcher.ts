@@ -22,6 +22,8 @@ import {
   TvPhase,
 } from '../data/tv-status';
 import { PhoneTvAccount } from '../data/transport/phone-tv-account';
+import { PhoneTvs } from '../data/transport/phone-tvs';
+import { TvAccess } from '../data/tv-access';
 import { TvOwnPcs } from '../data/tv-own-pcs';
 import { TvStatus, TvStore } from '../data/tv-store';
 import { TV_NAME_MAX, TvPrefs } from '../data/tv-prefs';
@@ -61,6 +63,8 @@ export class TvSwitcher {
   private readonly store = inject(TvStore);
   private readonly elementRef = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly session = inject(SessionState);
+  private readonly access = inject(TvAccess);
+  private readonly phones = inject(PhoneTvs);
   protected readonly prefs = inject(TvPrefs);
   private readonly injector = inject(Injector);
   protected readonly nameMax = TV_NAME_MAX;
@@ -83,7 +87,6 @@ export class TvSwitcher {
   );
   protected readonly hiddenOpen = signal(false);
   protected readonly hardware = tvHardware;
-  protected readonly hiddenInfo = hiddenInfo;
   /** This account may connect a TV. */
   protected readonly entry = inject(TvOwnPcs).entry;
   /** O apelido do administrador vale para todos; o das outras contas, só para elas. */
@@ -202,9 +205,13 @@ export class TvSwitcher {
     return shown;
   }
 
+  protected hiddenInfo(tv: TvSummary): TvHiddenInfo {
+    return hiddenInfo(tv, this.access.control() && this.phones.pairs(tv.kind));
+  }
+
   /** O que aconteceu e o que fazer, para a TV em uso que não está disponível (nulo quando está tudo certo). */
   protected problem(tv: TvSummary): TvHiddenInfo | null {
-    return controllableTv(tv) ? null : hiddenInfo(tv);
+    return controllableTv(tv) ? null : this.hiddenInfo(tv);
   }
 
   /** Tocar na TV em uso abre o apelido logo abaixo dela; tocar em outra troca para ela. */
@@ -264,7 +271,7 @@ export class TvSwitcher {
 
   /** O estado em palavras, para o leitor de tela (o ponto é só desenho). */
   protected stateText(tv: TvSummary): string {
-    if (tv.appOnly) return tv.online ? statusLabel('hot') : hiddenInfo(tv).title;
+    if (tv.appOnly) return tv.online ? statusLabel('hot') : this.hiddenInfo(tv).title;
     if (tv.link) return linkLabel(tv.link);
     return statusLabel(tv.online ? 'hot' : 'agent-off');
   }

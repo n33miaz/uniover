@@ -11,8 +11,9 @@ import { PhoneTvs, phoneTvsStorageKey } from './transport/phone-tvs';
 import { TV_SAME_QUESTION } from './transport/tv-link-question';
 import { type AddRegistration, TvAddApi } from './tv-add-api';
 import { TvApi, phoneState } from './tv-api';
-import { tvSelectedStorageKey } from './tv-selection';
+import { TvSelection, tvSelectedStorageKey } from './tv-selection';
 import { TvStore } from './tv-store';
+import { ENTRY_RETRY_MAX_MS, ENTRY_RETRY_MS } from './tv-store-phone';
 import type { TvSummary } from './tv-types';
 
 const CASA = makeTv('casa', { isDefault: true });
@@ -162,6 +163,87 @@ describe('TvStore with the TVs of the phone in the account', () => {
     expect(register).toHaveBeenCalledTimes(1);
     expect(store.selectedTv()?.id).toBe('sala');
     expect(store.status()).toBe('hot');
+  });
+
+  describe('tries again by itself', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('when the account could not take the TV, which goes on working', async () => {
+      register.mockResolvedValue({ outcome: 'later' });
+      await start('phone:n1', { n1: null });
+      expect(register).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(ENTRY_RETRY_MS);
+      await settle();
+      expect(register).toHaveBeenCalledTimes(2);
+      expect(store.status()).toBe('hot');
+      expect(await store.sendKey('OK')).toBe(true);
+      // Each wait is longer than the one before.
+      await vi.advanceTimersByTimeAsync(ENTRY_RETRY_MS);
+      await settle();
+      expect(register).toHaveBeenCalledTimes(2);
+      register.mockResolvedValue({ outcome: 'added', tv: SALA });
+      await vi.advanceTimersByTimeAsync(ENTRY_RETRY_MS);
+      await settle();
+      expect(register).toHaveBeenCalledTimes(3);
+      expect(store.selectedTv()?.id).toBe('sala');
+      await vi.advanceTimersByTimeAsync(ENTRY_RETRY_MAX_MS * 2);
+      expect(register).toHaveBeenCalledTimes(3);
+    });
+
+    it('when the list of the account did not come', async () => {
+      api.tvs.mockRejectedValue(new Error('503'));
+      await start('phone:n1', { n1: null });
+      expect(store.status()).toBe('hot');
+      expect(register).not.toHaveBeenCalled();
+      api.tvs.mockResolvedValue([CASA]);
+      await vi.advanceTimersByTimeAsync(ENTRY_RETRY_MS);
+      await settle();
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(store.selectedTv()?.id).toBe('sala');
+    });
+
+    it('but not after a refusal', async () => {
+      register.mockResolvedValue({ outcome: 'refused' });
+      await start('phone:n1', { n1: null });
+      const lists = api.tvs.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(ENTRY_RETRY_MS * 2);
+      await settle();
+      expect(register).toHaveBeenCalledTimes(1);
+      expect(api.tvs).toHaveBeenCalledTimes(lists);
+    });
+  });
+
+  it('a TV just paired shows up in the open list by itself and enters the account', async () => {
+    plugin.remove();
+    plugin = createFakeTvPlugin();
+    plugin.tellsAccount();
+    plugin.install();
+    await start('casa');
+    expect(store.tvs()?.map((tv) => tv.id)).toEqual(['casa']);
+    plugin.has('n1');
+    await TestBed.inject(PhoneTvs).keep({ id: 'n1', family: 'android' }, null);
+    await settle();
+    expect(store.tvs()?.map((tv) => tv.id)).toEqual(['casa', 'phone:n1']);
+    await store.refreshTvs();
+    await settle();
+    expect(store.tvs()?.map((tv) => tv.id)).toEqual(['casa', 'sala']);
+  });
+
+  it('opens on a TV just received, even with a list from before on the screen', async () => {
+    await start('casa', { n1: 'casa' });
+    store.stop();
+    TestBed.inject(TvSelection).prefer('sala');
+    let answer!: (list: TvSummary[]) => void;
+    api.tvs.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    store.start();
+    await settle();
+    plugin.state('n1', { volume: 30, reachable: false });
+    await settle();
+    answer([CASA, SALA]);
+    await settle();
+    expect(store.selectedTv()?.id).toBe('sala');
+    expect(store.status()).toBe('app-unpaired');
   });
 
   it('opens without internet on the TV that entered the account', async () => {

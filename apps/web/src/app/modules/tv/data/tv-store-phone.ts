@@ -13,6 +13,10 @@ import { phoneState } from './tv-api';
 import { TvSelection } from './tv-selection';
 import type { TvState, TvSummary } from './tv-types';
 
+/** The first wait before trying again to put a TV of this phone in the account; each one after it doubles, up to the last. */
+export const ENTRY_RETRY_MS = 5_000;
+export const ENTRY_RETRY_MAX_MS = 300_000;
+
 /**
  * What `TvStore` needs to know about the TVs the app controls from the phone itself, with no PC: whether the phone carries
  * the TV in use, what that changes in the state shown, and the TVs only this phone knows in the list of the account.
@@ -155,6 +159,7 @@ export class TvStorePhone {
       if (this.unread() && !listFirst()) return null;
       return [...this.phones.dress(list), ...this.phones.deviceTvs()];
     } catch {
+      if (account === this.session.accountId()) this.account.miss();
       return this.selection.tvs() === null ? this.knownTvs(true) : null;
     }
   }
@@ -171,6 +176,20 @@ export class TvStorePhone {
   /** The list of the server is on the screen: a TV only of this phone may enter the account now. */
   listed(): void {
     if (this.phones.any()) void this.account.register(this.showing);
+  }
+
+  /**
+   * A TV of this phone that could not enter the account tries again by itself: `relist` reads the list, which ends in
+   * `listed`. Without internet nothing is asked, and its return reads the list anyway.
+   */
+  keepEntering(relist: () => void): void {
+    effect((onCleanup) => {
+      const missed = this.account.missed();
+      if (missed === 0) return;
+      const wait = Math.min(ENTRY_RETRY_MS * 2 ** (missed - 1), ENTRY_RETRY_MAX_MS);
+      const timer = setTimeout(relist, wait);
+      onCleanup(() => clearTimeout(timer));
+    });
   }
 
   /** Both ids are of the same TV, reached only by this phone, that just entered the account: nothing else changes. */

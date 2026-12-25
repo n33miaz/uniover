@@ -193,6 +193,9 @@ export class TvAddFlowState implements OnDestroy {
     this.dropPair();
     this.code.set('');
     this.release();
+    // Left before "Concluir": the TV already paired enters the account with the next list, asked for now.
+    if (this.accepted && this.phones.find(phoneTvId(this.accepted.id)))
+      void this.store.refreshTvs();
   }
 
   pcState(pc: AddPc): 'ready' | 'off' | 'taken' | 'no-tv' {

@@ -432,6 +432,7 @@ export class TvStore {
     });
     // Uma TV pareada (ou esquecida) neste celular entra (ou sai) da lista na hora, sem esperar o servidor.
     this.phone.keepListed(() => this.reconcile());
+    this.phone.keepEntering(() => void this.refreshTvs());
     // A folha "Permissão da TV" diz a causa de verdade: a de ajuda que já estava aberta sai, e nunca ficam duas.
     effect(() => {
       if (this.permission.current() !== null) untracked(() => this.help.close());

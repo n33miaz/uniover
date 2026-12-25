@@ -307,6 +307,13 @@ describe('TvAddFlowState in the app', () => {
       expect(register).toHaveBeenCalledTimes(1);
     });
 
+    it('leaving before the end reads the list again, which puts it in the account', async () => {
+      await paired();
+      store.refreshTvs.mockClear();
+      flow.ngOnDestroy();
+      expect(store.refreshTvs).toHaveBeenCalledTimes(1);
+    });
+
     it('asks nothing when the account has no TV it could be', async () => {
       await paired();
       store.tvs.set([makeTv('roku', { kind: 'roku' })]);
