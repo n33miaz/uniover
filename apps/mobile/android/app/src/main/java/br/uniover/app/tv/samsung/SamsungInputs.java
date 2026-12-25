@@ -88,11 +88,13 @@ final class SamsungInputs implements AutoCloseable {
 
     /** Reads the list and, with {@code wanted}, changes to that input of it. */
     private synchronized TvInput.Listed use(String wanted) throws TvError {
+        checkSession();
         if (leftAlone()) {
             throw new TvError(TvError.UNSUPPORTED);
         }
         try {
             Sources now = read();
+            checkSession();
             mark(now.listed().inputs().isEmpty() ? null : LISTED);
             if (wanted != null) {
                 now.listed().find(wanted);
@@ -101,6 +103,13 @@ final class SamsungInputs implements AutoCloseable {
             return now.listed();
         } finally {
             hangUp();
+        }
+    }
+
+    /** Before anything is answered, stored or sent for this session: once it ended, that is the only answer. */
+    private void checkSession() throws TvError {
+        if (ended || !remote.isOpen()) {
+            throw new TvError(TvError.UNREACHABLE);
         }
     }
 
@@ -124,10 +133,11 @@ final class SamsungInputs implements AutoCloseable {
             }
         } catch (Refused e) {
             hangUp();
+            checkSession();
             mark(REFUSED);
         } catch (IOException | TvError e) {
             hangUp();
-            if (ended || !remote.isOpen()) {
+            if (ended || remote.endsWithin(options.inputsEndMs)) {
                 throw new TvError(TvError.UNREACHABLE);
             }
             family.silentInputs.add(remote.certificate());
@@ -213,6 +223,7 @@ final class SamsungInputs implements AutoCloseable {
 
     /** Sent once. Only the list proves the change: the TV may answer "ok" and stay where it was. */
     private void change(String wanted, String source) throws TvError {
+        checkSession();
         try (Deadline whole = new Deadline(channel.plain(), options.inputsConfirmMs)) {
             send(Request.CHANGE, Map.of("requestId", source));
             while (!wanted.equals(ask().listed().current())) {

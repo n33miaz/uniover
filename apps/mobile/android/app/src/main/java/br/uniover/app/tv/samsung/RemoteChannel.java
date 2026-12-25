@@ -79,6 +79,12 @@ final class RemoteChannel implements AutoCloseable {
         return open;
     }
 
+    /** Whether the connection ended, or ends in the next {@code ms}. */
+    synchronized boolean endsWithin(long ms) {
+        waitFor(() -> false, ms);
+        return !open;
+    }
+
     /** Runs once, when the connection ends; at once if it already did. */
     void whenClosed(Runnable work) {
         synchronized (this) {

@@ -54,6 +54,8 @@ final class SamsungOptions {
     /** How long the TV may take to point to the new input, and the rest between two readings meanwhile. */
     long inputsConfirmMs = 8_000;
     long inputsPollMs = 500;
+    /** After that connection failed, how long the end of the remote may take to arrive: a TV that turns off ends both. */
+    long inputsEndMs = 500;
     long ssdpListenMs = 1_500;
     int ssdpAnswers = 8;
 }
