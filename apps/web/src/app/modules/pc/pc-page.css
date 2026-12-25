@@ -216,8 +216,10 @@ app-slow-command-notice {
 .pc.fill > .head {
   padding-top: var(--space-2);
 }
-/* On wide screens the header keeps the width of the TV's, in the middle. */
+/* On wide screens the header keeps the width of the TV's, in the middle. The switch leaves behind it. */
 .head {
+  position: relative;
+  z-index: 5;
   box-sizing: border-box;
   width: 100%;
   max-width: 36rem;
@@ -282,7 +284,6 @@ router-outlet {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  align-self: center;
   width: min(100%, 22rem);
   padding: 4px;
   border: 1px solid var(--a-line);
@@ -415,7 +416,7 @@ router-outlet {
   background: var(--a-bg);
 }
 :host(.landscape) .head,
-:host(.landscape) .seg {
+:host(.landscape) .switch-place {
   display: none;
 }
 :host(.landscape) .bottom {

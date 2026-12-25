@@ -63,6 +63,7 @@ type PcMenuItem = PcBottomKey | 'tour' | 'apps' | 'fullscreen' | 'reconnect' | '
 /** How many letters of the name fit whole and at the middle size: the TV header's limits. */
 const TITLE_SHORT_MAX = 6;
 const TITLE_MEDIUM_MAX = 12;
+import { PcSwitchAway } from './input/switch-away';
 import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 
 /**
@@ -110,6 +111,9 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       #screen
       class="pc"
       [class.fill]="filled()"
+      [class.switch-away]="switchAway.away()"
+      [class.switch-at-once]="switchAway.atOnce()"
+      [style.--pc-switch-h.px]="switchHeight()"
       [attr.data-phase]="store.phase()"
       [style.--pc-h]="height() === null ? null : height() + 'px'"
       [style.--pc-tabs]="tabsHeight() === null ? null : tabsHeight() + 'px'"
@@ -187,26 +191,35 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           </div>
         </header>
         @if (screenReady()) {
-          <nav
-            class="seg"
-            [class.right]="onScreen()"
-            [attr.data-touch]="access.touch() ? '' : null"
-            aria-label="Mouse ou tela"
-            i18n-aria-label="@@pc.switch.label"
-          >
-            <a
-              routerLink="/pc"
-              [attr.aria-current]="onScreen() ? null : 'page'"
-              i18n="@@pc.switch.mouse"
-              >Mouse</a
-            >
-            <a
-              routerLink="/pc/tela"
-              [attr.aria-current]="onScreen() ? 'page' : null"
-              i18n="@@pc.switch.screen"
-              >Tela</a
-            >
-          </nav>
+          <!-- Its place, which the area takes while the mouse is in use, and the piece that slides out of it. -->
+          <div class="switch-place">
+            <div #switchSlide class="switch-slide">
+              <nav
+                class="seg"
+                [class.right]="onScreen()"
+                [attr.data-touch]="access.touch() ? '' : null"
+                aria-label="Mouse ou tela"
+                i18n-aria-label="@@pc.switch.label"
+                (focusin)="onSwitchFocus($event)"
+                (focusout)="switchFocused.set(false)"
+              >
+                <a
+                  routerLink="/pc"
+                  [attr.tabindex]="switchAway.away() ? -1 : null"
+                  [attr.aria-current]="onScreen() ? null : 'page'"
+                  i18n="@@pc.switch.mouse"
+                  >Mouse</a
+                >
+                <a
+                  routerLink="/pc/tela"
+                  [attr.tabindex]="switchAway.away() ? -1 : null"
+                  [attr.aria-current]="onScreen() ? 'page' : null"
+                  i18n="@@pc.switch.screen"
+                  >Tela</a
+                >
+              </nav>
+            </div>
+          </div>
         }
       } @else {
         <p
@@ -393,7 +406,12 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       <app-slow-command-notice [module]="'pc'" />
     </section>
   `,
-  styleUrls: ['../../shared/ui/remote-header.css', './ui/pc-frame.css', './pc-page.css'],
+  styleUrls: [
+    '../../shared/ui/remote-header.css',
+    './ui/pc-frame.css',
+    './pc-page.css',
+    './input/switch-away.css',
+  ],
 })
 export class PcPage {
   protected readonly store = inject(PcStore);
@@ -448,6 +466,31 @@ export class PcPage {
   protected readonly screenLayer = viewChild<ScreenPage>('screenLayer');
   /** On the screen the bottom keys start hidden every time; the arrow brings them back. */
   protected readonly keysHidden = signal(true);
+  protected readonly switchAway = inject(PcSwitchAway);
+  private readonly switchSlide = viewChild<ElementRef<HTMLElement>>('switchSlide');
+  /** The height of the switch, measured as it leaves: the room the area takes. `null` until the first time. */
+  protected readonly switchHeight = signal<number | null>(null);
+  /** The focus of a keyboard is on the switch. */
+  protected readonly switchFocused = signal(false);
+  /** The page on the outlet needs the switch on show (it types, or has a sheet of its own open). */
+  private readonly pageNeedsSwitch = signal<(() => boolean) | null>(null);
+  /** Something other than the mouse is in use: the switch keeps its place whatever the fingers do. */
+  private readonly switchNeeded = computed(
+    () =>
+      !this.screenReady() ||
+      !this.store.canSend() ||
+      this.landscape() ||
+      this.switchFocused() ||
+      this.menuOpen() ||
+      this.powerOpen() ||
+      this.pcsOpen() ||
+      this.shortcutsOpen() ||
+      this.padTipsOpen() ||
+      this.overPage() ||
+      (this.onScreen()
+        ? (this.screenLayer()?.needsSwitch() ?? true)
+        : (this.pageNeedsSwitch()?.() ?? false)),
+  );
   protected readonly menuOpen = signal(false);
   protected readonly powerOpen = signal(false);
   protected readonly pcsOpen = signal(false);
@@ -570,6 +613,31 @@ export class PcPage {
         untracked(() => void this.router.navigateByUrl('/pc'));
       }
     });
+    effect(() => {
+      const needed = this.switchNeeded();
+      untracked(() => this.switchAway.hold(needed));
+    });
+    // The other tab starts with the switch in its place.
+    effect(() => {
+      this.onScreen();
+      untracked(() => this.switchAway.show());
+    });
+    effect(() => {
+      if (!this.switchAway.away()) return;
+      const height = this.switchSlide()?.nativeElement.getBoundingClientRect().height;
+      if (height) untracked(() => this.switchHeight.set(height));
+    });
+    const show = () => this.switchAway.show();
+    const onVisibility = () => {
+      if (this.doc.visibilityState === 'hidden') show();
+    };
+    this.doc.addEventListener('visibilitychange', onVisibility);
+    this.doc.defaultView?.addEventListener('pagehide', show);
+    destroy.onDestroy(() => {
+      this.doc.removeEventListener('visibilitychange', onVisibility);
+      this.doc.defaultView?.removeEventListener('pagehide', show);
+      show();
+    });
     // Another PC: whatever was open was about the previous one.
     effect(() => {
       this.choice.scope();
@@ -610,12 +678,21 @@ export class PcPage {
     this.fill.set('fillsScreen' in page && page.fillsScreen === true);
     const shown = 'toastShown' in page ? page.toastShown : null;
     this.pageToastShown.set(typeof shown === 'function' ? () => Boolean(shown()) : null);
+    const needs = 'needsSwitch' in page ? page.needsSwitch : null;
+    this.pageNeedsSwitch.set(typeof needs === 'function' ? () => Boolean(needs()) : null);
   }
 
   protected onDeactivate(): void {
     this.activePage = null;
     this.fill.set(false);
     this.pageToastShown.set(null);
+    this.pageNeedsSwitch.set(null);
+  }
+
+  /** Whoever gets to the switch without a finger (a keyboard, a screen reader) finds it in its place. */
+  protected onSwitchFocus(event: FocusEvent): void {
+    this.switchAway.show();
+    this.switchFocused.set((event.target as Element).matches(':focus-visible'));
   }
 
   /**

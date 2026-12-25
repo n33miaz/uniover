@@ -1,0 +1,81 @@
+/*
+ * The mouse is in use: the switch slides up behind the header and the area takes its room. Only the slide is animated; the
+ * area changes size once, at the start of the way out and at the end of the way back (`--pc-switch-wait`). In between a
+ * piece of page as wide as the area, with the shape of its corners, goes along with the switch and covers what it did not
+ * leave yet.
+ */
+.pc {
+  /* The switch (measured, see pc-page.ts) and the space under it: what the area gets. */
+  --pc-switch-room: calc(var(--pc-switch-h, calc(var(--tap) + 10px)) + var(--pc-frame-gap));
+  --pc-switch-ms: 0s;
+  --pc-switch-wait: 0s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pc:not(.switch-at-once) {
+    --pc-switch-ms: var(--dur-slow);
+    --pc-switch-wait: var(--dur-slow);
+  }
+  .pc.switch-away {
+    --pc-switch-ms: var(--dur-base);
+    --pc-switch-wait: 0s;
+  }
+}
+.switch-place {
+  position: relative;
+  /* Over whatever the area lays on itself (the colour of the touchpad, the veil), and under the header. */
+  z-index: 4;
+  pointer-events: none;
+  transition: margin-bottom 0s var(--pc-switch-wait);
+}
+.switch-slide {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  transition: transform var(--pc-switch-ms) var(--ease-out);
+}
+.switch-slide::before {
+  --r: var(--pc-frame-radius);
+  --corner: #0000 calc(var(--r) - 0.5px), #000 var(--r);
+  content: '';
+  position: absolute;
+  inset: 0 0 calc(-1 * var(--pc-frame-gap) - var(--r));
+  background: var(--a-bg);
+  mask:
+    radial-gradient(circle at 100% 100%, var(--corner)) 0 100% / var(--r) var(--r) no-repeat,
+    radial-gradient(circle at 0 100%, var(--corner)) 100% 100% / var(--r) var(--r) no-repeat,
+    linear-gradient(#000 0 0) 0 0 / 100% calc(100% - var(--r) + 1px) no-repeat;
+  visibility: hidden;
+  animation: pc-switch-back var(--pc-switch-ms);
+}
+.seg {
+  pointer-events: auto;
+  transition: opacity var(--pc-switch-ms) var(--ease-out);
+}
+.switch-away {
+  /* The Screen keeps its image where it was by this much (screen.page.css). */
+  --pc-uncovered: var(--pc-switch-room);
+}
+.switch-away .switch-place {
+  margin-bottom: calc(-1 * var(--pc-switch-room));
+}
+.switch-away .switch-slide {
+  transform: translateY(calc(-1 * var(--pc-switch-room)));
+}
+.switch-away .switch-slide::before {
+  animation-name: pc-switch-out;
+}
+.switch-away .seg {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Two names, so that each way starts its own: the piece of page is there only while the switch moves. */
+@keyframes pc-switch-out {
+  to {
+    visibility: visible;
+  }
+}
+@keyframes pc-switch-back {
+  to {
+    visibility: visible;
+  }
+}

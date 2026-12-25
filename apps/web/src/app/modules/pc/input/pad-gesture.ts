@@ -39,6 +39,11 @@ export interface PadHandlers {
    * `zoom`: sem ele (ou com `threeFingerGestures` desligado) três dedos se comportam exatamente como antes.
    */
   threeFingerSwipe?(direction: SwipeDirection): void;
+  /**
+   * The fingers of this gesture went past the tremor (`slopPx`): from here on it is a movement and not a tap or a still press.
+   * Once per gesture, just before what the movement does.
+   */
+  moveStart?(): void;
 }
 
 /** A direção de um deslize de três dedos (na tela do celular: `up` é para cima, `right` para a direita). */
@@ -266,7 +271,7 @@ export class PadGesture {
       if (Math.hypot(center.x - this.origin.x, center.y - this.origin.y) <= this.config.slopPx) {
         return;
       }
-      this.displaced = true;
+      this.startMove();
       this.clearPress();
       // Segundo toque do toque duplo que anda: aperta o botão antes do primeiro passo (o ponteiro só anda com ele apertado).
       if (this.doubleArmed && this.config.doubleTapDrag && this.fingers.size === 1) {
@@ -390,7 +395,7 @@ export class PadGesture {
     const travel = Math.hypot(center.x - this.origin.x, center.y - this.origin.y);
     this.intent = classifyTwoFingers(spread - this.spreadStart, travel, this.config.slopPx);
     if (this.intent !== 'pinch') return false;
-    this.displaced = true;
+    this.startMove();
     this.clearPress();
     this.chain = null;
     const steps = this.pinch.update(spread);
@@ -415,14 +420,14 @@ export class PadGesture {
     const dy = center.y - this.origin.y;
     if (Math.hypot(dx, dy) < this.config.threeFingerSwipePx) {
       if (Math.hypot(dx, dy) > this.config.slopPx) {
-        this.displaced = true;
+        this.startMove();
         this.clearPress();
         this.chain = null;
       }
       return true;
     }
     this.swiped = true;
-    this.displaced = true;
+    this.startMove();
     this.clearPress();
     this.chain = null;
     swipe.call(
@@ -430,6 +435,13 @@ export class PadGesture {
       Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up',
     );
     return true;
+  }
+
+  /** The gesture is a movement from here on. */
+  private startMove(): void {
+    if (this.displaced) return;
+    this.displaced = true;
+    this.handlers.moveStart?.();
   }
 
   private longPress(): void {

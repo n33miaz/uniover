@@ -27,6 +27,7 @@ import { PC_MODIFIERS, type PcClickModifier, type PcKey, type PcModifier } from 
 import { tick } from '../input/haptics';
 import { PadButton, PadGesture, SwipeDirection } from '../input/pad-gesture';
 import { ScrollInertia } from '../input/scroll-inertia';
+import { PcSwitchAway } from '../input/switch-away';
 import { belowVisibleArea } from '../input/viewport-fit';
 import { PcActionBar } from '../ui/action-bar';
 import { PcLiveKeyboard } from '../ui/live-keyboard';
@@ -271,6 +272,11 @@ export class MousePage {
   protected readonly shortcutsOpen = signal(false);
   /** O teclado do celular está aberto (o campo escondido tem o foco). */
   protected readonly typing = signal(false);
+  private readonly switchAway = inject(PcSwitchAway);
+  /** The Mouse/Screen switch keeps its place: the phone types, or a sheet of this page is open. */
+  readonly needsSwitch = computed(
+    () => this.typing() || this.settingsOpen() || this.shortcutsOpen(),
+  );
   private readonly cornerKeys = inject(PC_KEYS_DESIGN) === 'corner';
   private readonly keysOpen = inject(PcKeysOpen);
   /** The bottom keys are closed and their arrow lies over the bottom left corner (while typing they are not drawn). */
@@ -353,6 +359,7 @@ export class MousePage {
     scrollEnd: (vx, vy) => this.inertia.start(vx, vy),
     zoom: (steps) => this.store.zoomPointer(steps),
     threeFingerSwipe: (direction) => this.swipe(direction),
+    moveStart: () => this.switchAway.moved(),
   });
 
   constructor() {
@@ -450,6 +457,7 @@ export class MousePage {
 
   protected onDown(event: PointerEvent): void {
     if (!this.store.canSend()) return;
+    this.switchAway.touched();
     // Um toque novo para a rolagem que seguia sozinha, na hora. Esse toque só a parou: não clica, não começa pressão longa e
     // não move nada (os dedos que pousarem junto com ele também). Só vale enquanto a rolagem ainda é visível: depois de ela quase
     // parar, o toque é um toque comum. O gesto seguinte, depois de todos saírem, é normal.
@@ -476,7 +484,10 @@ export class MousePage {
   }
 
   protected onUp(event: PointerEvent): void {
-    if (this.swallowed.delete(event.pointerId)) return;
+    if (this.swallowed.delete(event.pointerId)) {
+      if (this.swallowed.size === 0) this.switchAway.released();
+      return;
+    }
     if (!this.active()) return;
     this.tapReleasedAt = event.timeStamp;
     this.gesture.up(event.pointerId, event.timeStamp);
@@ -649,6 +660,7 @@ export class MousePage {
   private finish(): void {
     this.active.set(false);
     this.store.endGesture();
+    this.switchAway.released();
   }
 
   /** Follows the visible part of the window while the action bar is there: its bottom never goes behind the keyboard. */

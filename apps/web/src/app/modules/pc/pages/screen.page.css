@@ -61,6 +61,10 @@
 .shell.grow .frame {
   flex: 1 1 auto;
 }
+/* The switch above stepped aside and the frame took its room: the image stays where it was. */
+.shell:not(.full, .fit) .frame {
+  padding-top: var(--pc-uncovered, 0px);
+}
 /*
  * The image never runs past the area it has (a wide window, where the full width would make it taller than the free
  * height): the screen area shrinks to the free height and the image keeps its shape inside it, centred on the black. On a
@@ -392,6 +396,7 @@ button:disabled {
   .frame {
     transition:
       flex-grow var(--pc-slide-ms) var(--ease-out),
-      flex-shrink var(--pc-slide-ms) var(--ease-out);
+      flex-shrink var(--pc-slide-ms) var(--ease-out),
+      padding-top 0s var(--pc-switch-wait, 0s);
   }
 }

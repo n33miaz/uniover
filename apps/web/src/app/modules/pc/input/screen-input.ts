@@ -15,6 +15,7 @@ import {
 } from '../data/screen-touch';
 import type { ScreenFrameView } from '../data/screen-connection-state';
 import { PadGesture } from './pad-gesture';
+import type { PcSwitchAway } from './switch-away';
 
 interface ScreenInputOptions {
   readonly access: PcScreenAccess;
@@ -29,6 +30,8 @@ interface ScreenInputOptions {
   readonly painted: () => ScreenFrameView | null;
   /** Call before a tap; the result says, after a refusal, whether a new session took over and the tap can go once more. */
   readonly watchRenewal: () => () => Promise<boolean>;
+  /** Hears what the fingers do on the touchpad; direct touch tells it nothing. */
+  readonly switchAway: PcSwitchAway;
 }
 
 type TouchMode = 'direct' | 'pad';
@@ -77,6 +80,7 @@ export class ScreenInput {
     tap: (button) => void this.options.store.click(button),
     dragStart: () => void this.options.store.startDrag(),
     dragEnd: () => void this.options.store.release({ persistent: true }),
+    moveStart: () => this.options.switchAway.moved(),
   });
 
   constructor(private readonly options: ScreenInputOptions) {}
@@ -110,7 +114,8 @@ export class ScreenInput {
     // In touchpad mode the whole frame is the touchpad; in direct touch a gesture from the empty part moves the image.
     if (this.mode() === 'pad') {
       if (!this.pad.active) this.options.store.beginGesture();
-      this.pad.down(id, at.x, at.y, event.timeStamp);
+      this.options.switchAway.touched();
+      this.pad.down(id, event.clientX, event.clientY, event.timeStamp);
     } else {
       if (moved || !this.options.touchReady()) return;
       this.touch.down(id, at.x, at.y, event.timeStamp, this.view.contains(at));
@@ -118,18 +123,24 @@ export class ScreenInput {
   }
 
   onMove(event: PointerEvent): void {
-    const at = this.pointOf(event);
-    if (!at) return;
     const id = event.pointerId ?? 0;
-    if (this.mode() === 'pad') this.pad.move(id, at.x, at.y, event.timeStamp);
-    else this.touch.move(id, at.x, at.y);
+    // The touchpad only wants steps, measured on the window: the area may grow or shrink under the finger.
+    if (this.mode() === 'pad') {
+      this.pad.move(id, event.clientX, event.clientY, event.timeStamp);
+      return;
+    }
+    const at = this.pointOf(event);
+    if (at) this.touch.move(id, at.x, at.y);
   }
 
   onUp(event: PointerEvent): void {
     const id = event.pointerId ?? 0;
     if (this.mode() === 'pad') {
       this.pad.up(id, event.timeStamp);
-      if (!this.pad.active) this.options.store.endGesture();
+      if (!this.pad.active) {
+        this.options.store.endGesture();
+        this.options.switchAway.released();
+      }
     } else {
       this.touch.up(id, event.timeStamp);
     }
@@ -141,6 +152,7 @@ export class ScreenInput {
 
   settleTouch(): void {
     this.touch.cancel();
+    if (this.pad.active) this.options.switchAway.released();
     this.pad.cancel();
   }
 
@@ -152,7 +164,8 @@ export class ScreenInput {
     if (this.view.fits(width, height, frame)) return false;
     const moved = this.view.resize(width, height, frame);
     this.syncZoom();
-    if (moved) this.settleTouch();
+    // A direct touch would now fall on another point of the image; a gesture of the touchpad has nothing to do with it.
+    if (moved && this.mode() === 'direct') this.settleTouch();
     return moved;
   }
 
