@@ -69,7 +69,7 @@ public static class TvModule
         // Sem nenhuma TV salva a API sobe normalmente e os comandos respondem 503.
         services.AddOptions<TvModuleOptions>()
             .Bind(configuration.GetSection(TvModuleOptions.SectionName))
-            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas).")
+            .Validate(TvModuleOptions.IsValid, "Modules:Tv tem valor fora do permitido (tempos positivos; reabertura não menor que o comando; desligar não menor que a reabertura; inbox guardado de 31 a 3650 dias; link de compartilhar de 1 a 720 horas; sobreposição de canais de 1 a 60 segundos).")
             .ValidateOnStart();
 
         // Cada rota da TV cita a política da sua permissão (catálogo do BuildingBlocks, lida do banco com cache curto); só o

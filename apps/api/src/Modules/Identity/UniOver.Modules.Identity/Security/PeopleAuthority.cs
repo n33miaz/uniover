@@ -32,10 +32,17 @@ internal static class PeopleAuthority
             return PersonAccess.NotFound;
         }
 
+        // Refused before the account that acts is locked: two administrators acting on each other would each hold their target and wait
+        // for the other.
+        if (target.IsPeopleManager || target.Id == actorId)
+        {
+            return await db.Users.AnyAsync(u => u.Id == actorId && u.Role == AccountRoles.Owner, cancellationToken)
+                ? PersonAccess.Allowed
+                : PersonAccess.Protected;
+        }
+
         var actor = await ActorAsync(db, actorId, cancellationToken);
-        return IsOwner(actor) || (Manages(actor) && !target.IsPeopleManager && target.Id != actorId)
-            ? PersonAccess.Allowed
-            : PersonAccess.Protected;
+        return IsOwner(actor) || Manages(actor) ? PersonAccess.Allowed : PersonAccess.Protected;
     }
 
     public static async Task<PersonAccess> CheckAsync(IdentityDbContext db, Guid actorId, Guid targetId, CancellationToken cancellationToken) =>

@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -57,13 +58,32 @@ public sealed class UsageGateTests(PostgresFixture postgres)
         }
     }
 
-    private sealed record World(UsageGate Gate, FakeTimeProvider Time, Heard Heard, Computer Computer, Guid Person, TestDatabase Database, ServiceProvider Services)
+    /// <summary>Runs <see cref="Next"/> once, in the place of the saving of the closing line.</summary>
+    private sealed class SaveTrap : SaveChangesInterceptor
+    {
+        public Action? Next { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            var next = Next;
+            Next = null;
+            next?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed record World(UsageGate Gate, FakeTimeProvider Time, Heard Heard, Computer Computer, SaveTrap Save, Guid Person, TestDatabase Database, ServiceProvider Services)
         : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Services.DisposeAsync();
     }
 
-    private async Task<World> StartAsync(int? minutes, params HourRange[] hours)
+    private Task<World> StartAsync(int? minutes, params HourRange[] hours) =>
+        StartWithAsync([new DayUsageRule(DayOfWeek.Wednesday, minutes, hours)]);
+
+    private async Task<World> StartWithAsync(IReadOnlyList<DayUsageRule> rules)
     {
         var database = await postgres.CreateMigratedDatabaseAsync(IdentityApp.CreateContext);
         var time = new FakeTimeProvider(PeopleKit.Wednesday);
@@ -72,16 +92,18 @@ public sealed class UsageGateTests(PostgresFixture postgres)
         {
             db.Users.Add(person);
             db.UsageLimits.Add(UsageLimit.Create(
-                person.Id, AccessPermissions.PcModule, [new DayUsageRule(DayOfWeek.Wednesday, minutes, hours)], person.Id, time.GetUtcNow()));
+                person.Id, AccessPermissions.PcModule, rules, person.Id, time.GetUtcNow()));
             await db.SaveChangesAsync(Ct);
         }
 
         var heard = new Heard();
         var computer = new Computer(time.GetUtcNow());
+        var save = new SaveTrap();
         var options = Options.Create(new IdentityModuleOptions());
         var services = new ServiceCollection()
             .AddLogging()
-            .AddScoped(_ => IdentityApp.CreateContext(database.RuntimeConnection))
+            .AddScoped(_ => new IdentityDbContext(
+                new DbContextOptionsBuilder<IdentityDbContext>(IdentityApp.ContextOptions(database.RuntimeConnection)).AddInterceptors(save).Options))
             .AddSingleton<IOptions<IdentityModuleOptions>>(options)
             .AddSingleton<IUsageTimeSource>(computer)
             .AddSingleton<IUserAccessListener>(heard)
@@ -89,7 +111,7 @@ public sealed class UsageGateTests(PostgresFixture postgres)
             .AddScoped<UsageTimeReader>()
             .BuildServiceProvider();
         var gate = new UsageGate(services.GetRequiredService<IServiceScopeFactory>(), time, options, NullLogger<UsageGate>.Instance);
-        return new World(gate, time, heard, computer, person.Id, database, services);
+        return new World(gate, time, heard, computer, save, person.Id, database, services);
     }
 
     private static async Task<List<string?>> ClosedAsync(World world)
@@ -158,6 +180,67 @@ public sealed class UsageGateTests(PostgresFixture postgres)
             // The same day of the next week: the limit is of one day of the week.
             world.Time.Advance(TimeSpan.FromDays(7));
         }
+    }
+
+    [Fact]
+    public async Task AClosingLineThatIsNotSaved_IsSavedLater_WithoutAnyRequest()
+    {
+        await using var world = await StartAsync(0);
+        world.Save.Next = () => throw new InvalidOperationException("the database is away");
+
+        (await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct)).Reason.Should().Be(UsageClosed.Minutes);
+        await world.Gate.RunDueAsync(Ct);
+        (await ClosedAsync(world)).Should().BeEmpty();
+
+        world.Time.Advance(UsageGate.MaxSleep);
+        await world.Gate.RunDueAsync(Ct);
+        await world.Gate.RunDueAsync(Ct);
+        (await ClosedAsync(world)).Should().Equal("module:pc|minutes");
+        world.Heard.Changes.Should().ContainSingle("what was open already ended the first time");
+        world.Gate.UntilNext().Should().Be(UsageGate.MaxSleep);
+    }
+
+    [Fact]
+    public async Task AClosingLineOfARequestThatIsCancelled_IsSavedByTheNextOne()
+    {
+        await using var world = await StartAsync(0);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        world.Save.Next = request.Cancel;
+
+        var cancelled = () => world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, request.Token);
+        await cancelled.Should().ThrowAsync<OperationCanceledException>();
+        (await ClosedAsync(world)).Should().BeEmpty();
+
+        (await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct)).Reason.Should().Be(UsageClosed.Minutes);
+        (await ClosedAsync(world)).Should().Equal("module:pc|minutes");
+    }
+
+    [Fact]
+    public async Task TwoDaysInARowWithoutMinutes_LeaveALineEach()
+    {
+        await using var world = await StartWithAsync([new DayUsageRule(DayOfWeek.Wednesday, 0, []), new DayUsageRule(DayOfWeek.Thursday, 0, [])]);
+        var first = await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct);
+        world.Time.Advance(TimeSpan.FromDays(1));
+        var second = await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct);
+
+        second.OpensAt.Should().Be(first.OpensAt, "both days open on Friday");
+        (await ClosedAsync(world)).Should().Equal("module:pc|minutes", "module:pc|minutes");
+    }
+
+    [Fact]
+    public async Task TheSameDayClosedForAnotherReason_LeavesALineForEachReason()
+    {
+        // The hours end at 15:00, and an open channel then spends the minutes: both open again at 08:00 of the next Wednesday.
+        await using var world = await StartWithAsync(
+            [new DayUsageRule(DayOfWeek.Wednesday, 30, [new HourRange(8 * 60, 15 * 60)]), .. Enum.GetValues<DayOfWeek>()
+                .Where(d => d != DayOfWeek.Wednesday).Select(d => new DayUsageRule(d, 0, []))]);
+        var hours = await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct);
+        world.Time.Advance(TimeSpan.FromMinutes(40));
+        var minutes = await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct);
+
+        (hours.Reason, minutes.Reason).Should().Be((UsageClosed.Hours, UsageClosed.Minutes));
+        minutes.OpensAt.Should().Be(hours.OpensAt);
+        (await ClosedAsync(world)).Should().BeEquivalentTo("module:pc|hours", "module:pc|minutes");
     }
 
     [Fact]

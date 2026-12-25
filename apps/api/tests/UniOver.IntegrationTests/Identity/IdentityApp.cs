@@ -169,11 +169,13 @@ internal sealed class IdentityApp : IAsyncDisposable
         return app;
     }
 
-    public static IdentityDbContext CreateContext(string connection)
+    public static IdentityDbContext CreateContext(string connection) => new(ContextOptions(connection));
+
+    public static DbContextOptions<IdentityDbContext> ContextOptions(string connection)
     {
         var builder = new DbContextOptionsBuilder<IdentityDbContext>();
         ModuleDatabase.Configure(builder, connection, IdentityDbContext.SchemaName, typeof(IdentityDbContext).Assembly);
-        return new IdentityDbContext(builder.Options);
+        return builder.Options;
     }
 
     /// <summary>Contexto com o papel dono, só para o teste inspecionar o banco.</summary>
