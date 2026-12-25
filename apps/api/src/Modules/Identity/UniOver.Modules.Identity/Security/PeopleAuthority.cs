@@ -19,7 +19,7 @@ internal enum PersonAccess
 }
 
 /// <summary>
-/// The reach of who manages people (ADR 0050), read from the database at the moment of the change. The owner manages every guest
+/// The reach of who manages people (ADR 0051), read from the database at the moment of the change. The owner manages every guest
 /// account. An administrator manages the guest accounts that are neither administrators nor themselves, and gives only what they have.
 /// </summary>
 internal static class PeopleAuthority

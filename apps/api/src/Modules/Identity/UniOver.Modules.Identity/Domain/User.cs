@@ -64,7 +64,7 @@ public sealed class User
     public bool PredatesModuleInvites { get; private set; }
 
     /// <summary>
-    /// Since when this guest account manages the other people (ADR 0050); null = it does not. Not a role and not a permission of the
+    /// Since when this guest account manages the other people (ADR 0051); null = it does not. Not a role and not a permission of the
     /// catalog: only the owner gives it, one account at a time, and no invite carries it.
     /// </summary>
     public DateTimeOffset? PeopleManagerSince { get; private set; }
