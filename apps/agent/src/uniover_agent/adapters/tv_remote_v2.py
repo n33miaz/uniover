@@ -264,7 +264,7 @@ def volume_percent(info: VolumeInfo) -> int | None:
 
 
 class AndroidTvRemoteV2:
-    """Implementa `TvRemote` por Android TV Remote v2."""
+    """Implementa `TvDriver` por Android TV Remote v2."""
 
     def __init__(  # noqa: PLR0913 - parâmetros de sessão e injeções para o teste
         self,

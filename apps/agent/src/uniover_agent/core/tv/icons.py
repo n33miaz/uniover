@@ -139,7 +139,6 @@ class _Tally:
 
     tried: int = 0
     absent: int = 0  # fora do APK, ou acima do limite de tamanho
-    unusable: int = 0  # não é PNG/WebP legível
     adaptive: bool = False  # o app declara o ícone em XML adaptativo
     # Imagens não quadradas: só valem se nenhum APK der uma quadrada.
     wide: list[_Image] = field(default_factory=list)
@@ -300,7 +299,6 @@ class IconResolver:
                 continue
             info = image_info(data)
             if info is None:
-                tally.unusable += 1
                 continue
             image = _Image(AppIcon(info.mime, data), info.width, info.height, name)
             (found if info.is_square else tally.wide).append(image)

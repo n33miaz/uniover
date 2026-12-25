@@ -105,8 +105,7 @@ class Session:
     tv_texts: int = 0
     tv_refused: int = 0
     watchdog: asyncio.Task[None] | None = None
-    # Quando os dois canais de dados abriram e quando o app se autenticou (monotônico).
-    opened_at: float | None = None
+    # Quando o app se autenticou (monotônico).
     ready_at: float | None = None
     # A oferta que abriu a sessão e a resposta dada a ela: a mesma oferta entregue de novo recebe a
     # mesma resposta, sem mexer no canal. `answered`: a resposta já saiu para a API.

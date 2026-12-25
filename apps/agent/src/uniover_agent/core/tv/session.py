@@ -26,7 +26,6 @@ Gentileza com a TV: uma TV com a pilha de rede engasgada piora com cada tentativ
 import asyncio
 import logging
 import random
-from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any, Final, NoReturn, TypeVar
 
@@ -96,7 +95,6 @@ VOLUME_SETTLE_SECONDS: Final = 0.8
 VOLUME_KEYS: Final = frozenset({"VOLUME_UP", "VOLUME_DOWN", "MUTE"})
 # De quanto em quanto tempo o vigia de inatividade confere; a hibernação atrasa no máximo isso.
 DEFAULT_POLL_SECONDS: Final = 5.0
-_WARMUP_HISTORY: Final = 100
 POWER_KEY: Final = "POWER"
 # Modo Dormir aberto sem prazo: a saída pelo controle físico para a tela inicial do mesmo pacote
 # (ou a TV desligada no botão) não chega ao agente com o controle hibernando. Sem prova de que a
@@ -252,7 +250,6 @@ class TvSessionManager:
         self._repair_callbacks: list[tuple[Callable[[], None], Callable[[], None]]] = []
         self._last_emitted: TvState | None = None
         self._tasks: set[asyncio.Task[None]] = set()
-        self.warmups: deque[float] = deque(maxlen=_WARMUP_HISTORY)
         remote.on_power(self._on_power)
         remote.on_app(self._on_app)
         remote.on_volume(self._on_remote_volume)
@@ -273,11 +270,6 @@ class TvSessionManager:
     def offline(self) -> bool:
         """A TV não atendeu à última abertura e o agente está esperando para tentar de novo."""
         return self._offline_since is not None
-
-    @property
-    def last_warmup_seconds(self) -> float | None:
-        """Duração do último aquecimento (para a medição de religação)."""
-        return self.warmups[-1] if self.warmups else None
 
     def snapshot(self) -> TvState:
         """O que se publica agora. `power` exige uma leitura da sessão quente atual."""
@@ -1105,7 +1097,6 @@ class TvSessionManager:
             await self._channels.close()
             self._raise_if_repairing()
         elapsed = self._clock.monotonic() - started
-        self.warmups.append(elapsed)
         _log.info("sessão da TV aberta em %.2f s", elapsed)
         self._note_online()
         self._state = SessionState.HOT

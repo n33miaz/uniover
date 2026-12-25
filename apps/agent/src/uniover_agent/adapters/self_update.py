@@ -54,7 +54,6 @@ from uniover_agent.adapters.update_basics import (
     read_version,
 )
 from uniover_agent.adapters.update_in_use import PC_LAST_USE_FILE as PC_LAST_USE_FILE  # noqa: PLC0414 - reexport
-from uniover_agent.adapters.update_in_use import TV_AGAIN_FLAG as TV_AGAIN_FLAG  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_in_use import TV_IDLE_SECONDS as TV_IDLE_SECONDS  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_in_use import TV_LAST_USE_FILE as TV_LAST_USE_FILE  # noqa: PLC0414 - reexport
 from uniover_agent.adapters.update_in_use import TV_MAX_DEFER_SECONDS as TV_MAX_DEFER_SECONDS  # noqa: PLC0414 - reexport

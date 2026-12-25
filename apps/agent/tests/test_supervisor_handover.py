@@ -32,7 +32,6 @@ class HandoverPc(Pc):
         super().__init__(tmp_path)
         self.old_stop = tmp_path / "old-stop"
         self.handovers = tmp_path / "passagens.txt"
-        self.new_grew = tmp_path / "novo-vivo.txt"
         self.launched = tmp_path / "agente-ambiente.txt"
         # A versão de sempre (`app` + `runtime\\venv`) inteira: é para onde a volta atrás vai.
         (self.base / "app" / "tools").mkdir(parents=True, exist_ok=True)

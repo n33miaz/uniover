@@ -27,7 +27,6 @@ from uniover_agent.adapters.startup_trace import (
     REPEAT_SECONDS,
     describe_exception,
     log_once,
-    log_only,
     mark_session_started,
     process_alive,
     record_startup_failure,
@@ -588,7 +587,6 @@ def test_the_clock_or_the_install_folder_failing_never_raises(
 
     monkeypatch.setattr(startup_trace, "installation_base", broken_base)
     assert record_startup_failure("cofre", "a") is False
-    log_only("a")
     log_once("cofre", "a")
 
 
@@ -598,13 +596,11 @@ def test_the_default_base_is_the_installation_folder(
     monkeypatch.setattr(startup_trace, "installation_base", lambda: tmp_path)
 
     assert record_startup_failure("cofre", "a", clock=lambda: 1000.0)
-    log_only("so log")
     log_once("outro", "uma vez", clock=lambda: 1000.0)
 
     text = (tmp_path / "logs" / LOG_FILE).read_text(encoding="utf-8")
     assert [line.split("startup: ")[1] for line in text.splitlines()] == [
         "cofre: a",
-        "so log",
         "uma vez",
     ]
 
@@ -730,40 +726,33 @@ def test_the_startup_log_rotates_only_past_the_exact_size(tmp_path: Path) -> Non
     log = logs / LOG_FILE
     log.write_bytes(b"x" * LOG_LIMIT)
 
-    log_only("no limite", base=tmp_path)
+    log_once("limite", "no limite", base=tmp_path)
     assert not (logs / (LOG_FILE + ".1")).exists()
     assert log.stat().st_size > LOG_LIMIT
 
     log.write_bytes(b"y" * (LOG_LIMIT + 1))
-    log_only("passou", base=tmp_path)
+    log_once("passou", "passou", base=tmp_path)
     assert (logs / (LOG_FILE + ".1")).stat().st_size == LOG_LIMIT + 1
     assert log.read_text(encoding="utf-8").endswith("ERROR startup: passou\n")
 
 
-def test_log_only_leaves_the_queue_and_the_runtime_folder_alone(tmp_path: Path) -> None:
-    log_only("só log", base=tmp_path)
-
-    assert (tmp_path / "logs" / LOG_FILE).exists()
-    assert not (tmp_path / "runtime").exists()
+def log_lines(base: Path) -> list[str]:
+    path = base / "logs" / LOG_FILE
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
 
-def test_log_only_sanitizes_an_empty_and_a_secret_detail(tmp_path: Path) -> None:
-    log_only("", base=tmp_path)
-    log_only("senha=hunter2", base=tmp_path)
+def test_log_once_sanitizes_an_empty_and_a_secret_detail(tmp_path: Path) -> None:
+    log_once("vazio", "", base=tmp_path)
+    log_once("segredo", "senha=hunter2", base=tmp_path)
 
     text = (tmp_path / "logs" / LOG_FILE).read_text(encoding="utf-8")
     assert "hunter2" not in text
     assert text.splitlines()[0].endswith("ERROR startup: ")
 
 
-def test_log_only_with_a_logs_folder_that_is_a_file_does_not_raise(tmp_path: Path) -> None:
+def test_log_once_with_a_logs_folder_that_is_a_file_does_not_raise(tmp_path: Path) -> None:
     (tmp_path / "logs").write_text("não é pasta", encoding="utf-8")
-    log_only("x", base=tmp_path)
-
-
-def log_lines(base: Path) -> list[str]:
-    path = base / "logs" / LOG_FILE
-    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    log_once("x", "x", base=tmp_path)
 
 
 def test_log_once_repeats_only_at_exactly_the_repeat_interval(tmp_path: Path) -> None:

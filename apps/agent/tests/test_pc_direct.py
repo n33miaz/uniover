@@ -36,8 +36,8 @@ from uniover_agent.core.pc.direct import (
     REFUSED_UNAVAILABLE,
     RTC_SILENT_TYPES,
     RTC_TYPES,
-    _press_cost,
 )
+from uniover_agent.core.pc.direct_protocol import press_cost
 from uniover_agent.core.pc.direct_rate import Bucket, Rate
 from uniover_agent.core.pc.direct_types import DirectRefused
 from uniover_agent.core.pc.lan import ExtraRanges
@@ -2217,9 +2217,9 @@ async def test_the_v3_text_with_lines_goes_through_the_channel_and_pays_each_lin
 
     assert peer.acks() == [{"k": "ack", "i": "t", "ok": True}]
     assert lab.pc.calls == [("edit", 0, "a\n\tb", "ENTER")]
-    assert _press_cost("pc.text.v3", {"text": "a\n\tb", "key": "ENTER"}) == 3
+    assert press_cost("pc.text.v3", {"text": "a\n\tb", "key": "ENTER"}) == 3
     # Na v2 o texto não tem quebra: só o `erase` e o `key` contam.
-    assert _press_cost("pc.text.v2", {"erase": 2, "text": "ab"}) == 2
+    assert press_cost("pc.text.v2", {"erase": 2, "text": "ab"}) == 2
 
 
 # o balde das teclas: o pedido mais pesado do contrato nunca é recusado só pelo canal

@@ -80,7 +80,6 @@ from uniover_agent.core.tv.session import TV_UNREACHABLE, TvSessionError
 from uniover_agent.core.tv.text_edit_plan import (
     CHANNEL_ADB,
     CHANNEL_KEYS,
-    CHANNEL_NONE,
     CHANNEL_REMOTE,
     # Reexportado para manter a superfície pública do módulo.
     TYPING_KEYS,
@@ -106,7 +105,6 @@ from uniover_agent.ports import (
 __all__ = [
     "CHANNEL_ADB",
     "CHANNEL_KEYS",
-    "CHANNEL_NONE",
     "CHANNEL_REMOTE",
     "TYPING_KEYS",
     "TextEdit",

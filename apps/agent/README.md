@@ -1749,7 +1749,7 @@ nunca trazem token, `deviceCode`, cabeçalhos nem corpo completo (as bibliotecas
 - `core/`: casos de uso (`HandleCommand`, `ProcessMessage`, `ConnectionSupervisor`, `PairAgent`) e o `EnvelopeGate`;
   em `core/tv/`, o `TvSessionManager` (sessão quente, hibernação, reconexão), os handlers dos comandos da TV e o
   publicador de `tv.state.v1`, o vigia do serviço do controle (`TvWatchdog`) e a fila dos seus eventos.
-- `ports/`: `Transport`, `SecretStore`, `PairingClient`, `Clock`, `TvChannel`, `TvRemote`, `TvAdb`, `TvAdbCleanup` como `typing.Protocol`.
+- `ports/`: `Transport`, `SecretStore`, `PairingClient`, `Clock`, `TvChannel`, `TvDriver`, `TvAdb`, `TvAdbCleanup` como `typing.Protocol`.
 - `adapters/`: `transport_ws`, `secret_store_keyring`, `pairing_http`, `system_clock`, `local_config`,
   `tv_remote_v2`, `tv_pairing` e dublês de teste.
 - `contracts/`: modelos e esquemas gerados, não editar.

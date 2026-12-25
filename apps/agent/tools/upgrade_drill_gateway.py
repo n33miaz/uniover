@@ -377,19 +377,6 @@ class Gateway:
         with self._lock:
             return self._current is not None
 
-    def disconnections_since(self, since: float) -> list[Event]:
-        """Os instantes, depois de `since`, em que a API ficou sem nenhum agente conectado."""
-        found: list[Event] = []
-        live: set[int] = set()
-        for event in self.snapshot():
-            if event.kind == "connect":
-                live.add(event.session)
-            elif event.kind == "disconnect":
-                live.discard(event.session)
-                if not live and event.at >= since:
-                    found.append(event)
-        return found
-
     def longest_gap_since(self, since: float) -> float:
         """O maior intervalo, depois de `since`, sem nenhuma conexão de agente (0 se não houve)."""
         longest = 0.0
