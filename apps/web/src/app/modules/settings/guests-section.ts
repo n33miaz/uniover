@@ -32,6 +32,7 @@ import {
   permissionSummary,
 } from './people-permissions';
 import { PeopleTvShare } from './people-tv-share';
+import { SlideSwitch } from '../../shared/ui/slide-switch';
 import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { SessionsSection } from './sessions-section';
@@ -53,7 +54,9 @@ interface Note {
   readonly isError: boolean;
 }
 
-type PeopleTab = 'people' | 'invites';
+/** As abas, na ordem da tela. */
+const TABS = ['people', 'invites'] as const;
+type PeopleTab = (typeof TABS)[number];
 
 /**
  * Pessoas: quem já entrou, os convites ainda abertos e o convite de uma nova pessoa. O dono decide, ao convidar, o que a
@@ -72,11 +75,12 @@ type PeopleTab = 'people' | 'invites';
     PeoplePermissionsSheet,
     PeopleTvShare,
     SettingsGlyph,
+    SlideSwitch,
     LoadingSkeleton,
     SessionsSection,
   ],
   templateUrl: './guests-section.html',
-  styleUrl: './guests-section.css',
+  styleUrls: ['../../shared/ui/slide-switch.css', './settings-shared.css', './guests-section.css'],
 })
 export class GuestsSection {
   private readonly auth = inject(AuthService);
@@ -87,6 +91,7 @@ export class GuestsSection {
   private readonly registry = inject(ModuleRegistry);
   private readonly injector = inject(Injector);
 
+  private readonly tabList = viewChild.required<ElementRef<HTMLElement>>('tabList');
   private readonly nameInput = viewChild<ElementRef<HTMLInputElement>>('nameInput');
   private readonly inviteButton = viewChild<ElementRef<HTMLButtonElement>>('inviteButton');
   private readonly linkBox = viewChild<ElementRef<HTMLElement>>('linkBox');
@@ -108,6 +113,8 @@ export class GuestsSection {
   protected readonly inviteOpen = signal(false);
   /** Pessoas e convites dividem a mesma tela para manter a ação perto de quem a receberá. */
   protected readonly activeTab = signal<PeopleTab>('people');
+  protected readonly tabs = TABS;
+  protected readonly tabIndex = computed(() => TABS.indexOf(this.activeTab()));
   protected readonly newName = signal('');
   /** O que o convite novo concede: começa completo, para a conta nova usar as próprias coisas sem pedir a ninguém. */
   protected readonly permissions = signal<readonly string[]>([...COMPLETE_ACCESS]);
@@ -183,6 +190,15 @@ export class GuestsSection {
         untracked(() => void this.load());
       }
     });
+  }
+
+  /** As setas trocam de aba e levam o foco junto: só a aba escolhida entra na ordem do Tab. */
+  protected stepTab(step: number): void {
+    const next = this.tabIndex() + step;
+    if (next < 0 || next >= TABS.length) return;
+    this.activeTab.set(TABS[next]);
+    const tabs = this.tabList().nativeElement.querySelectorAll<HTMLElement>('[role="tab"]');
+    tabs[next].focus();
   }
 
   protected summary(permissions: readonly string[]): string {
@@ -463,6 +479,7 @@ export class GuestsSection {
 
   protected async load(): Promise<void> {
     void this.loadTvs();
+    this.loadFailed.set(false);
     try {
       const [invites, guests] = await Promise.all([
         this.auth.authorized((token) => this.api.guestInvites(token)),
@@ -470,7 +487,6 @@ export class GuestsSection {
       ]);
       this.invites.set(invites);
       this.guests.set(guests);
-      this.loadFailed.set(false);
     } catch {
       this.loadFailed.set(true);
       return;

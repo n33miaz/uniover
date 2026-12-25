@@ -32,7 +32,7 @@ let nextPicker = 0;
   selector: 'app-people-permission-picker',
   imports: [SettingsGlyph],
   templateUrl: './people-permission-picker.html',
-  styleUrl: './people-permission-picker.css',
+  styleUrls: ['./settings-shared.css', './people-permission-picker.css'],
 })
 export class PeoplePermissionPicker {
   /** A lista escolhida, em duas vias: quem hospeda a lê e recebe de volta cada mudança, já normalizada. */

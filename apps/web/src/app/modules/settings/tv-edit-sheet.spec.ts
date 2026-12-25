@@ -1042,7 +1042,7 @@ describe('TvEditSheet', () => {
       ['the default TV', DEFAULT_TV, []],
     ])('says who sees %s', async (_label, tv, members) => {
       const { el } = await render(tv, members);
-      expect(el.querySelector('.hint')?.textContent).toBe(
+      expect(Array.from(el.querySelectorAll('.hint')).map((hint) => hint.textContent)).toContain(
         'Além de você, só quem estiver marcado vê esta TV.',
       );
     });
@@ -1198,5 +1198,24 @@ describe('TvEditSheet', () => {
       await settle();
       expect(closed).toEqual([true]);
     });
+  });
+
+  it('reads the people and the last cleanups again on request after a failure', async () => {
+    authApi.guests.mockRejectedValueOnce(problem(500));
+    api.tvCleanupReports.mockRejectedValueOnce(problem(500));
+    const { el, settle } = await render(TV, [OWN]);
+    const notice = (text: string) =>
+      Array.from(el.querySelectorAll<HTMLElement>('.ui-notice.bad')).find((item) =>
+        item.textContent?.includes(text),
+      );
+
+    notice('Não foi possível carregar as pessoas agora.')!.querySelector('button')!.click();
+    await settle();
+    expect(el.querySelectorAll('label.option')).toHaveLength(2);
+
+    notice('Não foi possível carregar as limpezas agora.')!.querySelector('button')!.click();
+    await settle();
+    expect(el.textContent).toContain('Nenhuma limpeza ainda.');
+    expect(el.querySelector('.ui-notice.bad')).toBeNull();
   });
 });

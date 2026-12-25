@@ -22,7 +22,7 @@ type CodeSource = 'app' | 'recovery';
 @Component({
   selector: 'app-password-section',
   templateUrl: './password-section.html',
-  styleUrl: './password-section.css',
+  styleUrls: ['./settings-shared.css', './password-section.css'],
 })
 export class PasswordSection {
   private readonly auth = inject(AuthService);

@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { WritableSignal, signal } from '@angular/core';
 import { ApiProblem, networkProblem } from '../../core/auth/api-problem';
 import { TestBed } from '@angular/core/testing';
 import { AuthApi } from '../../core/auth/auth-api';
@@ -14,6 +14,8 @@ describe('TotpSection', () => {
     confirmTotp: vi.fn(),
   };
 
+  let status: WritableSignal<string>;
+
   beforeEach(() => {
     for (const fn of Object.values(api)) fn.mockReset();
     api.totpStatus.mockResolvedValue({ active: false, available: true, recoveryCodesRemaining: 0 });
@@ -22,6 +24,7 @@ describe('TotpSection', () => {
       expiresAt: new Date(Date.now() + 600_000).toISOString(),
     });
     api.confirmTotp.mockResolvedValue({ recoveryCodes: ['aaaa-bbbb', 'cccc-dddd'] });
+    status = signal('authenticated');
     TestBed.configureTestingModule({
       providers: [
         { provide: AuthApi, useValue: api },
@@ -29,7 +32,7 @@ describe('TotpSection', () => {
           provide: AuthService,
           useValue: { authorized: (call: (token: string) => unknown) => call('t') },
         },
-        { provide: SessionState, useValue: { status: signal('authenticated') } },
+        { provide: SessionState, useValue: { status } },
       ],
     });
   });
@@ -158,5 +161,34 @@ describe('TotpSection', () => {
 
     expect(el.querySelector('[role="alert"]')).not.toBeNull();
     expect(restartButton(el)).toBeUndefined();
+  });
+
+  it('says only that the check failed, never that the authenticator is unavailable, and checks again', async () => {
+    api.totpStatus.mockRejectedValueOnce(networkProblem());
+    const { fixture, el } = await render();
+    expect(el.textContent).toContain('Não foi possível verificar o autenticador agora.');
+    expect(el.textContent).not.toContain('ainda não está disponível');
+
+    Array.from(el.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Tentar de Novo')!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.querySelector('#totp-password')).not.toBeNull();
+  });
+
+  it('keeps the QR on screen when the session is confirmed again and the status cannot be read', async () => {
+    const { fixture, el } = await startSetup();
+    api.totpStatus.mockRejectedValue(networkProblem());
+    status.set('pending');
+    fixture.detectChanges();
+    status.set('authenticated');
+    fixture.detectChanges();
+    expect(el.querySelector('app-qr-code')).not.toBeNull();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.totpStatus).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('app-qr-code')).not.toBeNull();
   });
 });

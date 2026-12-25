@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { SessionState } from '../../core/session/session-state';
+import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import {
   formatBytes,
@@ -31,9 +32,9 @@ const SPARK_HEIGHT = 40;
  */
 @Component({
   selector: 'app-system-capacity-section',
-  imports: [LoadingSkeleton],
+  imports: [SettingsGlyph, LoadingSkeleton],
   templateUrl: './system-capacity-section.html',
-  styleUrl: './system-capacity-section.css',
+  styleUrls: ['./settings-shared.css', './system-capacity-section.css'],
 })
 export class SystemCapacitySection {
   private readonly system = inject(SystemApi);

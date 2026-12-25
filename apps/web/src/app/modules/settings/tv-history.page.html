@@ -12,7 +12,7 @@
     @if (list.length === 0) {
       <div class="empty ui-rise">
         <app-settings-glyph name="audit" />
-        <p i18n="@@settings.tv-history.empty">Nada por aqui ainda.</p>
+        <span i18n="@@settings.tv-history.empty">Nada por aqui ainda.</span>
       </div>
     } @else {
       <ul class="history ui-group ui-rise">
@@ -38,23 +38,28 @@
       </ul>
     }
   } @else if (failed(); as problem) {
-    <p class="empty bad ui-rise" role="alert">
-      @if (problem === 'missing') {
-        <span i18n="@@settings.tv-history.missing">Essa TV não existe mais.</span>
-      } @else {
-        <span i18n="@@settings.tv-history.failed">Não foi possível carregar agora.</span>
+    <div class="failed ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" />
+      <span role="alert">
+        @if (problem === 'missing') {
+          <ng-container i18n="@@settings.tv-history.missing">Essa TV não existe mais.</ng-container>
+        } @else {
+          <ng-container i18n="@@settings.tv-history.failed"
+            >Não foi possível carregar agora.</ng-container
+          >
+        }
+      </span>
+      @if (problem === 'load') {
+        <button
+          type="button"
+          class="retry secondary ui-btn"
+          (click)="load()"
+          i18n="@@settings.retry"
+        >
+          Tentar de Novo
+        </button>
       }
-    </p>
-    @if (problem === 'load') {
-      <button
-        type="button"
-        class="retry secondary ui-btn"
-        (click)="load()"
-        i18n="@@settings.tv-history.retry"
-      >
-        Tentar de Novo
-      </button>
-    }
+    </div>
   } @else {
     <app-loading-skeleton
       [kind]="'group'"

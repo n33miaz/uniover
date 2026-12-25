@@ -104,7 +104,7 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
     .group {
       overflow: hidden;
       border: 1px solid var(--a-line);
-      border-radius: var(--radius);
+      border-radius: var(--radius-lg);
       background: var(--a-surface);
     }
     .group > div {
@@ -139,7 +139,7 @@ import { Skeleton } from '../../shared/ui/skeleton/skeleton';
       gap: var(--space-3);
       padding: var(--space-4);
       border: 1px solid var(--a-line);
-      border-radius: var(--radius);
+      border-radius: var(--radius-lg);
       background: var(--a-surface);
     }
     .identity {

@@ -15,7 +15,7 @@ import { SettingsGlyph } from './settings-glyph';
   selector: 'app-about-page',
   imports: [RouterLink, RouterOutlet, SettingsGlyph],
   templateUrl: './about.page.html',
-  styleUrl: './about.page.css',
+  styleUrls: ['./settings-shared.css', './about.page.css'],
 })
 export class AboutPage {
   private readonly api = inject(AuthApi);

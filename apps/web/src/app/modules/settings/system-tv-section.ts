@@ -42,7 +42,7 @@ interface OpenSheet {
   selector: 'app-system-tv-section',
   imports: [NgTemplateOutlet, RouterLink, SettingsGlyph, LoadingSkeleton, TvEditSheet],
   templateUrl: './system-tv-section.html',
-  styleUrl: './system-tv-section.css',
+  styleUrls: ['./settings-shared.css', './system-tv-section.css'],
 })
 export class SystemTvSection {
   private readonly api = inject(SystemApi);

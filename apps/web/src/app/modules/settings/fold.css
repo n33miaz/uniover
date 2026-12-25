@@ -1,0 +1,39 @@
+/* A dobra das telas de Configurações: a linha toda abre, com a seta à direita, e o que ela guarda entra com `ui-rise`. */
+summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::after {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: auto var(--space-1);
+  border: solid var(--a-ink3);
+  border-width: 0 2px 2px 0;
+  content: '';
+  transform: translateY(-2px) rotate(45deg);
+}
+
+[open] > summary::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+[open] > summary ~ * {
+  animation: ui-rise var(--dur-base) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [open] > summary ~ * {
+    animation: none;
+  }
+}

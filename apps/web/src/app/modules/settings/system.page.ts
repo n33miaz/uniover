@@ -10,6 +10,7 @@ import {
 import { isStepUpRequired, problemOf } from '../../core/auth/api-problem';
 import { registerUnsavedWork } from '../../core/pwa/unsaved-work';
 import { SessionState } from '../../core/session/session-state';
+import { SettingsGlyph } from './settings-glyph';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { ModuleRegistry } from '../../core/modules/module-registry';
 import { SystemApi, SystemSettingData, SystemSettingKey, SystemSettingValue } from './system-api';
@@ -26,6 +27,7 @@ import { SystemHealthSection } from './system-health-section';
   selector: 'app-system-page',
   host: { 'data-screen-ready': 'settings-data' },
   imports: [
+    SettingsGlyph,
     LoadingSkeleton,
     SystemAgentErrorsSection,
     SystemCapacitySection,
@@ -33,14 +35,7 @@ import { SystemHealthSection } from './system-health-section';
     SystemTvSection,
   ],
   templateUrl: './system.page.html',
-  styleUrl: './system.page.css',
-  styles: `
-    :host {
-      display: block;
-      max-width: 40rem;
-      margin-inline: auto;
-    }
-  `,
+  styleUrls: ['./settings-shared.css', './system.page.css'],
 })
 export class SystemPage {
   private readonly api = inject(SystemApi);
@@ -128,10 +123,6 @@ export class SystemPage {
       );
     } catch {
       this.configFailed.set(true);
-      this.error.set(
-        $localize`:@@settings.system.config.load-error:Não foi possível carregar as configurações.`,
-      );
-      return;
     } finally {
       this.configLoading.set(false);
     }

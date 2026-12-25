@@ -41,7 +41,7 @@ interface ActionGroup {
   host: { 'data-screen-ready': 'detail' },
   imports: [SettingsGlyph, LoadingSkeleton, SiriSteps],
   templateUrl: './siri.page.html',
-  styleUrl: './siri.page.css',
+  styleUrls: ['./settings-shared.css', './siri.page.css'],
 })
 export class SiriPage {
   private readonly api = inject(SiriApi);
@@ -140,13 +140,13 @@ export class SiriPage {
   }
 
   protected async load(): Promise<void> {
+    this.loadFailed.set(false);
     try {
       const [keys, tvs] = await Promise.all([this.api.keys(), this.tvApi.tvs()]);
       this.keys.set(keys);
       this.tvs.set(tvs);
       if (this.tvId() === null && tvs.length > 0)
         this.tvId.set((tvs.find((tv) => tv.isDefault) ?? tvs[0]).id);
-      this.loadFailed.set(false);
     } catch {
       this.loadFailed.set(true);
     }

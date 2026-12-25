@@ -8,10 +8,6 @@ form {
   margin-top: calc(-1 * var(--space-2));
 }
 
-.messages:empty {
-  display: none;
-}
-
 /* O resumo ao pé da folha: a mesma frase do resumo do seletor, mas sempre à vista. */
 .summary {
   overflow-wrap: anywhere;
@@ -25,11 +21,6 @@ form {
 .summary.warn strong {
   color: var(--a-warn-ink);
   font-weight: 650;
-}
-
-.error app-settings-glyph {
-  --glyph-size: 20px;
-  margin-top: 1px;
 }
 
 .footer {

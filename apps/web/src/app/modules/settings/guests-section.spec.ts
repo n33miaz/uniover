@@ -165,7 +165,7 @@ describe('GuestsSection', () => {
       fixture.detectChanges();
       expect(tabs[1].getAttribute('aria-selected')).toBe('true');
       expect(el.querySelector<HTMLElement>('[aria-labelledby="people-tab"]')?.hidden).toBe(true);
-      expect(el.querySelector('.subhead')?.textContent).toContain('Convites Pendentes');
+      expect(el.querySelector('#pending-title')?.textContent).toContain('Convites Pendentes');
     });
 
     it('shows who has access first, then the pending invites, and drops invites that are not pending', async () => {
@@ -174,7 +174,7 @@ describe('GuestsSection', () => {
       expect(names).toEqual(['Bia', 'Caio', 'Alice', 'Raphael']);
       expect(el.textContent).toContain('Vale até');
       expect(el.textContent).toContain('bia@exemplo.com');
-      expect(el.querySelector('.subhead')?.textContent).toContain('Convites Pendentes');
+      expect(el.querySelector('#pending-title')?.textContent).toContain('Convites Pendentes');
     });
 
     it('summarizes what each person and each pending invite can do, in plain words', async () => {
@@ -204,8 +204,8 @@ describe('GuestsSection', () => {
         row.textContent?.includes('Bia'),
       )!;
       expect(Array.from(bia.querySelectorAll('button')).map((b) => b.textContent?.trim())).toEqual([
-        'Acessos',
         'Permissões',
+        'Acessos',
         'Pausar',
         'Tirar o Acesso',
       ]);
@@ -237,7 +237,7 @@ describe('GuestsSection', () => {
     it('draws no empty block: with no pending invite there is no pending heading and no empty line', async () => {
       api.guestInvites.mockResolvedValue([]);
       const { el } = await render();
-      expect(el.querySelector('.subhead')).toBeNull();
+      expect(el.querySelector('#pending-title')).toBeNull();
       expect(el.querySelector('.empty')).toBeNull();
       expect(el.textContent).not.toContain('Nenhum convite pendente');
     });
@@ -1012,5 +1012,43 @@ describe('GuestsSection', () => {
       expect(el.querySelector('app-loading-skeleton')).toBeNull();
     });
     expect(el.textContent).toContain('Bia');
+  });
+
+  it('says the list could not be read in one notice, with the way to read it again', async () => {
+    api.guests.mockRejectedValueOnce(new ApiProblem(500, '', 'x'));
+    const { fixture, el } = await render();
+    const notice = el.querySelector<HTMLElement>('.ui-notice.bad')!;
+    expect(notice.textContent).toContain('Não foi possível carregar os convidados agora.');
+
+    button(notice, 'Tentar de Novo')!.click();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('.person')).not.toBeNull();
+    });
+    expect(el.querySelector('.ui-notice.bad')).toBeNull();
+  });
+
+  it('moves between the tabs with the arrow keys, taking the focus along', async () => {
+    const { fixture, el } = await render();
+    document.body.append(el);
+    const [people_, invites] = Array.from(el.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    people_.focus();
+    people_.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+    expect(invites.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(invites);
+
+    invites.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    fixture.detectChanges();
+    expect(people_.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(people_);
+  });
+
+  it('keeps every action of a person in one group', async () => {
+    const { el } = await render();
+    const actions = el.querySelector('.person .actions')!;
+    expect(
+      Array.from(actions.querySelectorAll('button')).map((b) => b.textContent?.trim()),
+    ).toEqual(['Permissões', 'Acessos', 'Pausar', 'Tirar o Acesso']);
   });
 });

@@ -25,7 +25,6 @@ import { DeviceData, ERASE_BY_DEFAULT, type LossCounts } from '../../core/sessio
 import { SessionState } from '../../core/session/session-state';
 import { closeDialog, leaveDialog, onDialogBackdropClick } from '../../shared/ui/dialog-motion';
 import { SettingsGlyph } from './settings-glyph';
-import { SessionsSection } from './sessions-section';
 import { permissionLabels, roleLabel } from './settings-titles';
 import { SettingsPageSkeleton } from './settings-page-skeleton';
 
@@ -39,9 +38,9 @@ import { SettingsPageSkeleton } from './settings-page-skeleton';
  */
 @Component({
   selector: 'app-profile-page',
-  imports: [SettingsGlyph, SessionsSection, SettingsPageSkeleton],
+  imports: [SettingsGlyph, SettingsPageSkeleton],
   templateUrl: './profile.page.html',
-  styleUrl: './profile.page.css',
+  styleUrls: ['./settings-shared.css', './profile.page.css'],
 })
 export class ProfilePage {
   private readonly auth = inject(AuthService);

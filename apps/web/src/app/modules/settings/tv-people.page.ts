@@ -36,7 +36,7 @@ interface PersonRow {
   selector: 'app-tv-people-page',
   imports: [LoadingSkeleton, SettingsGlyph],
   templateUrl: './tv-people.page.html',
-  styleUrl: './tv-people.page.css',
+  styleUrls: ['./settings-shared.css', './tv-people.page.css'],
 })
 export class TvPeoplePage {
   private readonly api = inject(SystemApi);

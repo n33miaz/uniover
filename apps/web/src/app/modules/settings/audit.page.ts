@@ -103,7 +103,7 @@ function fallbackFilename(now: Date): string {
   host: { 'data-screen-ready': 'settings-data' },
   imports: [AuditFilterSheet, SettingsGlyph, LoadingSkeleton],
   templateUrl: './audit.page.html',
-  styleUrl: './audit.page.css',
+  styleUrls: ['./settings-shared.css', './audit.page.css'],
 })
 export class AuditPage {
   private readonly api = inject(AuditApi);

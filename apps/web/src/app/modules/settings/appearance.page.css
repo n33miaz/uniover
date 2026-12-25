@@ -1,54 +1,10 @@
-:host {
-  display: block;
-}
-
 /* Uma coluna legível; em tablet e computador ela não estica. */
 .appearance {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 40rem;
+  max-width: var(--col-read);
   margin-inline: auto;
-}
-
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.hint {
-  margin: 0;
-  padding: 0 var(--space-1);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-/* Módulos: ladrilho, nome, chip e o interruptor; a linha toda liga e desliga pelo rótulo. */
-.list .row {
-  min-height: 64px;
-}
-
-.module {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: var(--tap);
-  cursor: pointer;
-}
-
-.module-text {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-}
-
-.module-name {
-  font-weight: 650;
 }
 
 /* Tema: três amostras do que cada escolha mostra, com a pílula sob a escolhida. */

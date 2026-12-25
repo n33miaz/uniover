@@ -13,7 +13,7 @@ import { GuestsSection } from './guests-section';
   styles: `
     :host {
       display: block;
-      max-width: 40rem;
+      max-width: var(--col-read);
       margin-inline: auto;
     }
   `,

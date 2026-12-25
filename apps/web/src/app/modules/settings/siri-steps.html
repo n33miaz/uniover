@@ -1,7 +1,7 @@
 <div class="steps">
-  <div class="note" [attr.aria-live]="'polite'">
+  <div class="messages" [attr.aria-live]="'polite'">
     @if (note(); as current) {
-      <p class="ui-notice" [class.ok]="!current.error" [class.bad]="current.error">
+      <p class="ui-notice ui-rise" [class.ok]="!current.error" [class.bad]="current.error">
         <span>{{ current.text }}</span>
       </p>
     }
@@ -81,7 +81,7 @@
                 </li>
               }
             </ul>
-            <button type="button" class="primary ui-btn block" (click)="copyAll(card)">
+            <button type="button" class="secondary ui-btn block" (click)="copyAll(card)">
               <app-settings-glyph name="copy" />
               <span i18n="@@settings.siri.copy-all">Copiar Tudo</span>
             </button>

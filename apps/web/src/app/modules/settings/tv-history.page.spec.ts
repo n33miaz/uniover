@@ -150,7 +150,8 @@ describe('TvHistoryPage', () => {
       'Não foi possível carregar agora.',
     );
 
-    el.querySelector<HTMLButtonElement>('button.retry')!.click();
+    // O aviso e a saída ficam na mesma caixa.
+    el.querySelector<HTMLButtonElement>('.ui-notice.bad button.retry')!.click();
     await settle();
     expect(el.querySelectorAll('li.entry')).toHaveLength(3);
   });

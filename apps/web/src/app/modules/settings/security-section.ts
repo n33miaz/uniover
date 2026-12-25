@@ -23,7 +23,7 @@ const MAX_NAME = 60;
   selector: 'app-security-section',
   imports: [SettingsGlyph, LoadingSkeleton],
   templateUrl: './security-section.html',
-  styleUrl: './security-section.css',
+  styleUrls: ['./settings-shared.css', './security-section.css'],
 })
 export class SecuritySection {
   private readonly auth = inject(AuthService);
@@ -186,9 +186,9 @@ export class SecuritySection {
   }
 
   protected async load(): Promise<void> {
+    this.loadFailed.set(false);
     try {
       this.passkeys.set(await this.auth.authorized((token) => this.api.passkeys(token)));
-      this.loadFailed.set(false);
     } catch {
       this.loadFailed.set(true);
     }

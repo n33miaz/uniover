@@ -102,43 +102,45 @@
       />
     }
     @case ('offline') {
-      <div class="state ui-rise">
+      <div class="failed ui-notice warn ui-rise">
         <app-settings-glyph name="network" />
-        <p i18n="@@settings.audit.offline">Sem internet. A lista volta quando a conexão voltar.</p>
+        <span role="status" i18n="@@settings.audit.offline"
+          >Sem internet. A lista volta quando a conexão voltar.</span
+        >
+        <button
+          type="button"
+          class="retry secondary ui-btn"
+          (click)="load()"
+          i18n="@@settings.retry"
+        >
+          Tentar de Novo
+        </button>
       </div>
-      <button
-        type="button"
-        class="retry secondary ui-btn"
-        (click)="load()"
-        i18n="@@settings.audit.retry"
-      >
-        Tentar de Novo
-      </button>
     }
     @case ('error') {
-      <p class="state bad ui-rise" role="alert">
+      <div class="failed ui-notice bad ui-rise">
         <app-settings-glyph name="alert" />
-        <span i18n="@@settings.audit.load-failed"
+        <span role="alert" i18n="@@settings.audit.load-failed"
           >Não foi possível carregar os registros agora.</span
         >
-      </p>
-      <button
-        type="button"
-        class="retry secondary ui-btn"
-        (click)="load()"
-        i18n="@@settings.audit.retry"
-      >
-        Tentar de Novo
-      </button>
+        <button
+          type="button"
+          class="retry secondary ui-btn"
+          (click)="load()"
+          i18n="@@settings.retry"
+        >
+          Tentar de Novo
+        </button>
+      </div>
     }
     @default {
       @if (rows().length === 0) {
-        <div class="state ui-rise">
+        <div class="empty ui-rise">
           <app-settings-glyph name="audit" />
           @if (filterCount() > 0) {
-            <p i18n="@@settings.audit.empty-filtered">Nenhum registro com esses filtros.</p>
+            <span i18n="@@settings.audit.empty-filtered">Nenhum registro com esses filtros.</span>
           } @else {
-            <p i18n="@@settings.audit.empty">Ainda não há registros.</p>
+            <span i18n="@@settings.audit.empty">Ainda não há registros.</span>
           }
         </div>
         @if (filterCount() > 0) {
@@ -218,9 +220,9 @@
               <span class="ui-spinner" aria-hidden="true"></span>
               <span i18n="@@settings.audit.loading-more">Carregando…</span>
             } @else if (moreFailed()) {
-              <span i18n="@@settings.audit.retry">Tentar de Novo</span>
+              <span i18n="@@settings.retry">Tentar de Novo</span>
             } @else {
-              <span i18n="@@settings.audit.more">Carregar mais</span>
+              <span i18n="@@settings.audit.more">Carregar Mais</span>
             }
           </button>
         }

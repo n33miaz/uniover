@@ -36,7 +36,7 @@ interface HistoryRow {
   selector: 'app-tv-history-page',
   imports: [LoadingSkeleton, SettingsGlyph],
   templateUrl: './tv-history.page.html',
-  styleUrl: './tv-history.page.css',
+  styleUrls: ['./settings-shared.css', './tv-history.page.css'],
 })
 export class TvHistoryPage {
   private readonly api = inject(SystemApi);

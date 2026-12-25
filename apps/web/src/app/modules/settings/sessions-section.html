@@ -1,11 +1,11 @@
-<section class="session-section" aria-labelledby="sessions-title">
+<section class="section" aria-labelledby="sessions-title">
   <h2 id="sessions-title" class="ui-section-label">{{ title() }}</h2>
   @if (note(); as text) {
-    <p class="ui-notice" role="status">{{ text }}</p>
+    <p class="ui-notice ui-rise" role="status">{{ text }}</p>
   }
   @if (sessions(); as list) {
     @if (list.length === 0) {
-      <p class="ui-card empty" i18n="@@settings.sessions.empty">Nenhum acesso ativo.</p>
+      <p class="empty" i18n="@@settings.sessions.empty">Nenhum acesso ativo.</p>
     } @else {
       <ul class="sessions">
         @for (item of list; track item.id) {
@@ -25,30 +25,34 @@
                 <span class="detail">{{ lastUsed(item) }}</span>
                 @if (confirmingId() === item.id) {
                   <div
-                    class="confirm ui-notice bad"
+                    class="confirm ui-notice bad ui-rise"
                     role="group"
                     aria-label="Confirmar encerramento"
                     i18n-aria-label="@@settings.sessions.confirm-label"
                   >
-                    <p i18n="@@settings.sessions.confirm">Encerrar este acesso?</p>
-                    <div class="actions">
-                      <button
-                        type="button"
-                        class="secondary ui-btn"
-                        (click)="confirmingId.set(null)"
-                        i18n="@@settings.cancel"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="button"
-                        class="danger ui-btn"
-                        [disabled]="busy()"
-                        (click)="revoke(item)"
-                        i18n="@@settings.sessions.end"
-                      >
-                        Encerrar
-                      </button>
+                    <div class="confirm-body">
+                      <p class="question" i18n="@@settings.sessions.confirm">
+                        Encerrar este acesso?
+                      </p>
+                      <div class="actions">
+                        <button
+                          type="button"
+                          class="secondary ui-btn"
+                          (click)="confirmingId.set(null)"
+                          i18n="@@settings.cancel"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          class="danger ui-btn"
+                          [disabled]="busy()"
+                          (click)="revoke(item)"
+                          i18n="@@settings.sessions.end"
+                        >
+                          Encerrar
+                        </button>
+                      </div>
                     </div>
                   </div>
                 } @else {
@@ -70,30 +74,34 @@
       @if (guestId() === null && hasOthers()) {
         @if (confirmingOthers()) {
           <div
-            class="confirm ui-notice bad"
+            class="confirm ui-notice bad ui-rise"
             role="group"
             aria-label="Confirmar outros acessos"
             i18n-aria-label="@@settings.sessions.confirm-others-label"
           >
-            <p i18n="@@settings.sessions.confirm-others">Encerrar todos os outros acessos?</p>
-            <div class="actions">
-              <button
-                type="button"
-                class="secondary ui-btn"
-                (click)="confirmingOthers.set(false)"
-                i18n="@@settings.cancel"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                class="danger ui-btn"
-                [disabled]="busy()"
-                (click)="revokeOthers()"
-                i18n="@@settings.sessions.end-others"
-              >
-                Encerrar os Outros
-              </button>
+            <div class="confirm-body">
+              <p class="question" i18n="@@settings.sessions.confirm-others">
+                Encerrar todos os outros acessos?
+              </p>
+              <div class="actions">
+                <button
+                  type="button"
+                  class="secondary ui-btn"
+                  (click)="confirmingOthers.set(false)"
+                  i18n="@@settings.cancel"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  class="danger ui-btn"
+                  [disabled]="busy()"
+                  (click)="revokeOthers()"
+                  i18n="@@settings.sessions.end-others"
+                >
+                  Encerrar os Outros
+                </button>
+              </div>
             </div>
           </div>
         } @else {
@@ -109,9 +117,17 @@
       }
     }
   } @else if (failed()) {
-    <div class="ui-notice bad" role="alert">
-      <span i18n="@@settings.sessions.load-failed">Não foi possível carregar os acessos.</span>
-      <button type="button" class="secondary ui-btn" (click)="retry()" i18n="@@settings.retry">
+    <div class="failed ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" />
+      <span role="alert" i18n="@@settings.sessions.load-failed"
+        >Não foi possível carregar os acessos.</span
+      >
+      <button
+        type="button"
+        class="retry secondary ui-btn"
+        (click)="retry()"
+        i18n="@@settings.retry"
+      >
         Tentar de Novo
       </button>
     </div>

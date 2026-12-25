@@ -12,15 +12,11 @@ fieldset {
 }
 
 .group legend {
-  margin-bottom: var(--space-2);
   padding: 0;
 }
 
-.hint,
-.cleanup-hint {
-  margin: 0 0 var(--space-2);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
+.group > * + * {
+  margin-top: var(--space-2);
 }
 
 /* Computador: a linha toda é o alvo de toque, e a escolhida ganha o tom do acento. */
@@ -82,8 +78,8 @@ fieldset {
   font-size: var(--fs-small);
 }
 
-.reports-title {
-  margin: var(--space-3) 0 var(--space-2);
+.group > .reports-title {
+  margin-top: var(--space-4);
   padding: 0;
 }
 
@@ -110,40 +106,6 @@ fieldset {
   overflow-wrap: anywhere;
 }
 
-/* Vazio, erro e carregando: uma linha discreta (não é um erro, salvo o que vem marcado). */
-.empty {
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 2px dashed var(--a-line);
-  border-radius: var(--radius-lg);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-.empty.bad {
-  border-color: color-mix(in srgb, var(--a-bad) 45%, var(--a-line));
-  color: var(--a-bad-ink);
-}
-
-.confirm {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-.confirm p {
-  margin: 0;
-  font-weight: 650;
-}
-
-.messages:empty {
-  display: none;
-}
-
-.error app-settings-glyph {
-  --glyph-size: 20px;
-  margin-top: 1px;
-}
-
 .footer {
   display: flex;
   flex-direction: column;
@@ -155,4 +117,10 @@ fieldset {
   .choice {
     transition: none;
   }
+}
+
+.searching {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }

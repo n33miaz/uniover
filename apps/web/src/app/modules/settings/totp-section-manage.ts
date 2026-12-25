@@ -33,7 +33,12 @@ export const LOW_RECOVERY_CODES = 3;
       </p>
     }
     @if (action(); as current) {
-      <form (submit)="submit($event, current)" novalidate aria-labelledby="totp-manage-title">
+      <form
+        class="ui-rise"
+        (submit)="submit($event, current)"
+        novalidate
+        aria-labelledby="totp-manage-title"
+      >
         <h3 id="totp-manage-title">
           @switch (current) {
             @case ('change') {
@@ -49,7 +54,7 @@ export const LOW_RECOVERY_CODES = 3;
             }
           }
         </h3>
-        <p id="totp-manage-effect">
+        <p id="totp-manage-effect" class="hint">
           @switch (current) {
             @case ('change') {
               <ng-container i18n="@@settings.totp.manage.change-effect"
@@ -105,7 +110,7 @@ export const LOW_RECOVERY_CODES = 3;
           />
         </div>
         @if (message(); as text) {
-          <p class="ui-notice bad" role="alert">{{ text }}</p>
+          <p class="ui-notice bad ui-rise" role="alert">{{ text }}</p>
         }
         <button
           type="submit"
@@ -174,6 +179,7 @@ export const LOW_RECOVERY_CODES = 3;
       </div>
     }
   `,
+  styleUrl: './settings-shared.css',
   styles: `
     :host,
     form,
@@ -188,10 +194,6 @@ export const LOW_RECOVERY_CODES = 3;
     }
     h3 {
       font-size: var(--fs-body);
-    }
-    p {
-      line-height: 1.5;
-      text-wrap: pretty;
     }
   `,
 })

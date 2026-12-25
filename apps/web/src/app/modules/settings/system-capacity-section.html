@@ -1,5 +1,5 @@
-<section class="capacity ui-rise" aria-labelledby="capacity-title">
-  <div class="capacity-head">
+<section class="capacity section ui-rise" aria-labelledby="capacity-title">
+  <div class="capacity-head section-head">
     <h2 id="capacity-title" class="ui-section-label" i18n="@@settings.system.capacity.title">
       Capacidade
     </h2>
@@ -136,8 +136,13 @@
       }
     </section>
   } @else if (failed()) {
-    <p class="error" role="alert" i18n="@@settings.system.capacity.failed">
-      Não foi possível carregar a capacidade.
+    <p class="ui-notice bad ui-rise">
+      <app-settings-glyph name="alert" /><span
+        role="alert"
+        i18n="@@settings.system.capacity.failed"
+      >
+        Não foi possível carregar a capacidade.
+      </span>
     </p>
   } @else {
     <app-loading-skeleton

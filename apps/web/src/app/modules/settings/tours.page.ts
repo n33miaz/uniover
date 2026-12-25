@@ -31,10 +31,8 @@ import { SettingsGlyph } from './settings-glyph';
       </div>
     }
   `,
+  styleUrl: './settings-shared.css',
   styles: `
-    :host {
-      display: block;
-    }
     .tours {
       display: flex;
       flex-direction: column;
@@ -42,16 +40,8 @@ import { SettingsGlyph } from './settings-glyph';
       max-width: var(--col-read);
       margin-inline: auto;
     }
-    .chev {
-      --glyph-size: 20px;
-      margin-left: auto;
-      color: var(--a-ink3);
-    }
     .hint {
-      margin: 0;
       padding-inline: var(--space-1);
-      color: var(--a-ink2);
-      font-size: var(--fs-small);
     }
   `,
 })
