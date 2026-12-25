@@ -1,6 +1,7 @@
 import { Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { settle, smallTargets } from '../screens/screen-helpers';
+import { acceptInvite } from './accept-invite';
 import { dropConnection, expectNoA11yViolations, failWith } from './entry-helpers';
 import { GUEST, IdentityMock, OWNER, mockIdentityApi } from './identity-mock';
 
@@ -27,15 +28,6 @@ async function signIn(page: Page) {
   await page.getByLabel('E-mail').fill(OWNER.email);
   await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
-}
-
-async function acceptInvite(page: Page) {
-  const invite = mock.seedInvite();
-  await page.goto(`/convite#${invite.token}`);
-  await page.getByLabel('E-mail').fill(GUEST.email);
-  await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
-  await page.getByLabel('Repita a senha').fill(GUEST.password);
-  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
 }
 
 function shot(info: { project: { name: string } }, name: string, scheme: string) {
@@ -83,7 +75,7 @@ test.describe('primeiro acesso: como devemos te chamar', () => {
 
   test('a convidada responde antes da Início e depois cai nela', async ({ page }) => {
     mock.guestsStartUnconfirmed = true;
-    await acceptInvite(page);
+    await acceptInvite(page, mock.seedInvite().token);
     await expect(page).toHaveURL(/\/boas-vindas$/);
     // O nome que veio no convite já vem preenchido.
     await expect(nameField(page)).toHaveValue(GUEST.displayName);
@@ -95,7 +87,7 @@ test.describe('primeiro acesso: como devemos te chamar', () => {
   });
 
   test('a convidada que já escolheu o nome vai direto à Início', async ({ page }) => {
-    await acceptInvite(page);
+    await acceptInvite(page, mock.seedInvite().token);
     await expect(page).toHaveURL(/\/$/);
     await page.goto('/boas-vindas');
     await expect(page).toHaveURL(/\/$/);
