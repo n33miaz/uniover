@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using UniOver.BuildingBlocks.Persistence;
 
 namespace UniOver.Modules.Identity.Persistence.Migrations;
 
@@ -79,6 +80,9 @@ public partial class AddPeopleManagerAndUsageLimits : Migration
             schema: "identity",
             table: "usage_extras",
             columns: ["user_id", "day"]);
+
+        // New tables: the runtime role needs DML on them (the grant is idempotent and does not touch what already exists).
+        migrationBuilder.Sql(RuntimeRoleGrants.Sql("identity"));
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
