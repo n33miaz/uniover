@@ -260,6 +260,24 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
         ]);
     }
 
+    [Fact]
+    public async Task ACommandThatDidNotReachTheTv_UsesNoMinutes()
+    {
+        await using var app = await StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var person = await GuestAsync(app, "Bia");
+        var now = app.Time.GetUtcNow();
+        await SetAsync(app, owner, person.UserId, Limits(AccessPermissions.TvModule, 30));
+        await AuditKit.AddAsync(app.Database, [.. Enumerable.Range(0, 60).Select(i =>
+            AuditKit.Command(person.UserId, TvCommandNames.Key, "OK", false, now.AddMinutes(i - 90)))]);
+        await UseTvAsync(app, person.UserId, now.AddMinutes(-20), 1);
+
+        (await StatusAsync(app, TvRoute, person.Login.AccessToken)).Should().NotBe(HttpStatusCode.Forbidden);
+        var tv = Module(await JsonAsync(app, MyUsage, person.Login), AccessPermissions.TvModule);
+        tv.GetProperty("minutesUsedToday").GetInt32().Should().Be(5);
+        tv.GetProperty("minutesLeftToday").GetInt32().Should().Be(25);
+    }
+
     private static async Task<IReadOnlyList<UsageStretch>> StretchesAsync(IdentityApp app, Guid person, DateTimeOffset since)
     {
         await using var scope = app.Services.CreateAsyncScope();
