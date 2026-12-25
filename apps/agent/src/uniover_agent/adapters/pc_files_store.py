@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
+from uniover_agent.core.pc.files import frames
 from uniover_agent.core.pc.files.paths import (
     MAX_PATH_UNITS,
     PARTS_FOLDER,
@@ -33,7 +34,7 @@ from uniover_agent.core.pc.files.paths import (
     root_refused,
 )
 
-BLOCK_BYTES: Final = 1024 * 1024
+BLOCK_BYTES: Final = frames.BLOCK_BYTES
 _READ_DATA: Final = 0x1  # listing, for a folder
 _READ_ATTRIBUTES: Final = 0x80
 _WRITE: Final = 0x40000000
@@ -64,6 +65,8 @@ _MAX_NUMBER: Final = 1000
 # The mark that makes Windows warn before running a file that came from another computer.
 _MARK_STREAM: Final = ":Zone.Identifier"
 _MARK: Final = b"[ZoneTransfer]\r\nZoneId=3\r\n"
+_DOWNLOADS: Final = "{374DE290-123F-4565-9164-39C4925E467B}"
+INBOX_NAME: Final = "uniover"
 _PROFILES: Final = "{0762D272-C50A-4BB0-A382-697DCD729B80}"
 _PROFILE: Final = "{5E6C858F-0E22-4760-9AFE-EA3317B67173}"
 _FORBIDDEN: Final = (
@@ -175,6 +178,17 @@ def _refuse_place(folder: str, places: Places) -> None:
         raise FileRefusedError("place")
 
 
+def open_inbox(limits: Limits, own: Iterable[Path]) -> PcFilesStore:
+    """The one root of the simple level, inside the downloads of this user; made if missing."""
+    downloads = _known_folder(_DOWNLOADS)
+    if not downloads:
+        raise FileRefusedError("missing")
+    folder, places = Path(downloads) / INBOX_NAME, system_places(own)
+    _refuse_place(str(folder), places)
+    folder.mkdir(parents=True, exist_ok=True)
+    return PcFilesStore(folder, places, limits)
+
+
 def _create(path: str, mode: _Mode) -> int:
     """A file descriptor over a handle that follows no link."""
     import msvcrt  # noqa: PLC0415 - only exists on Windows
@@ -260,7 +274,7 @@ class OpenedFile:
     def __init__(self, descriptor: int) -> None:
         self._descriptor = descriptor
         self._state = self._current()
-        self.size: Final = self._state[0]
+        self.size, self.stamp = self._state
 
     def _current(self) -> tuple[int, int]:
         info = os.fstat(self._descriptor)
@@ -316,12 +330,15 @@ class PcFilesStore:
         folder = bool(attributes & stat.FILE_ATTRIBUTE_DIRECTORY)
         return Entry(found.name, folder, info.st_size, info.st_mtime, not cloud)
 
-    def list(self, path: Sequence[str] = (), after: int = 0) -> Page:
-        """One page of a folder, folders first; `after` is the `next` of the page before."""
+    def list(self, path: Sequence[str] = (), after: int = 0, *, recent: bool = False) -> Page:
+        """One page of a folder, folders first or the newest first; `after` is the `next` of the
+        page before."""
         self._check(path)
         with self._folder(path) as folder, os.scandir(folder) as found:
             entries = [entry for item in found if (entry := self._entry(path, item))]
         entries.sort(key=lambda entry: (not entry.folder, entry.name.casefold(), entry.name))
+        if recent:
+            entries.sort(key=lambda entry: entry.modified, reverse=True)
         end = after + self._limits.page
         return Page(tuple(entries[after:end]), end if end < len(entries) else None)
 
@@ -338,6 +355,19 @@ class PcFilesStore:
             if file.size > self._limits.max_bytes:
                 raise FileRefusedError("too_big")
             yield file
+
+    def state(self, path: Sequence[str]) -> tuple[int, int]:
+        """The size and the time of change of a file that can be read."""
+        with self.read(path) as file:
+            return file.size, file.stamp
+
+    def taken(self, path: Sequence[str]) -> bool:
+        """Whether something in the folder, even hidden, already has this name."""
+        if not path:
+            raise FileRefusedError("name")
+        self._check(path)
+        with self._folder(path[:-1]) as folder:
+            return os.path.lexists(f"{folder}\\{path[-1]}")
 
     @contextmanager
     def _parts(self, *, create: bool = False) -> Iterator[str]:
@@ -368,8 +398,9 @@ class PcFilesStore:
         return name
 
     def _reserve(self, size: int) -> None:
-        if _free_bytes(self._root) - size < self._limits.keep_free:
-            raise FileRefusedError("no_space")
+        missing = size + self._limits.keep_free - _free_bytes(self._root)
+        if missing > 0:
+            raise FileRefusedError("no_space", missing=missing)
 
     def _check_size(self, size: int) -> None:
         if not 0 <= size <= self._limits.max_bytes:
@@ -406,9 +437,16 @@ class PcFilesStore:
         return offset + len(data)
 
     def finish(
-        self, transfer: str, size: int, path: Sequence[str], *, replace: bool = False
+        self,
+        transfer: str,
+        size: int,
+        path: Sequence[str],
+        *,
+        replace: bool = False,
+        refuse: bool = False,
     ) -> str:
-        """Gives the whole file its name in one step; the name changes if it is already taken."""
+        """Gives the whole file its name in one step. A name already taken gets a number, unless it
+        is to `replace` the file there or to `refuse` (`exists`, and the part stays)."""
         if not path:
             raise FileRefusedError("name")
         self._check(path)
@@ -430,6 +468,8 @@ class PcFilesStore:
                 self._check((*path[:-1], name))
                 if _rename(descriptor, f"{folder}\\{name}", replace):
                     return name
+                if refuse:
+                    raise FileRefusedError("exists")
         raise FileRefusedError("denied")
 
     @staticmethod

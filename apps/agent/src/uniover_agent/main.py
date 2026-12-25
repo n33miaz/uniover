@@ -147,6 +147,12 @@ def _parser() -> argparse.ArgumentParser:
     pc_parser.add_argument(
         "state", choices=("on", "off", "status"), help="`on` liga, `off` desliga, `status` mostra"
     )
+    files_parser = sub.add_parser(
+        "pc-files", help="liga ou desliga a troca de arquivos deste PC com o celular"
+    )
+    files_parser.add_argument(
+        "state", choices=("on", "off", "status"), help="`on` liga, `off` desliga, `status` mostra"
+    )
     hotspot_parser = sub.add_parser(
         "pc-hotspot", help="consulta o hotspot móvel do Windows (só leitura, ADR 0032)"
     )
@@ -412,6 +418,10 @@ def main(  # noqa: PLR0911, PLR0912, PLR0915 - um retorno e uma importação por
             from uniover_agent.composition import pc  # noqa: PLC0415
 
             return pc.pc_control(settings, args.state)
+        if command == "pc-files":
+            from uniover_agent.composition import pc  # noqa: PLC0415
+
+            return pc.pc_files(settings, args.state)
         if command == "pc-hotspot":
             from uniover_agent.composition import pc  # noqa: PLC0415
 
