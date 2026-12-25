@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
   computed,
@@ -12,6 +13,7 @@ import {
 } from '@angular/core';
 import {
   closeDialog,
+  leaveDialog,
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
@@ -125,30 +127,29 @@ type SwitchName =
       </div>
 
       @if (showAll()) {
-        @for (item of visibleSwitches(); track item.name) {
-          <label class="row">
-            <span>{{ item.label }}</span>
-            <input
-              type="checkbox"
-              role="switch"
-              class="ui-switch"
-              [checked]="prefs[item.name]()"
-              (change)="onSwitch(item.name, $event)"
-            />
-          </label>
-        }
+        <div [class.ui-collapse]="expanded()">
+          <div class="switches ui-collapse-inner">
+            @for (item of visibleSwitches(); track item.name) {
+              <label class="row">
+                <span>{{ item.label }}</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="ui-switch"
+                  [checked]="prefs[item.name]()"
+                  (change)="onSwitch(item.name, $event)"
+                />
+              </label>
+            }
+          </div>
+        </div>
       } @else {
-        <button
-          type="button"
-          class="ui-btn more"
-          (click)="expanded.set(true)"
-          i18n="@@pc.settings.more"
-        >
+        <button type="button" class="ui-btn" (click)="expanded.set(true)" i18n="@@pc.settings.more">
           Mais Ajustes
         </button>
       }
 
-      <div class="footer sheet-buttons">
+      <div class="footer sheet-bar sheet-buttons">
         <button type="button" class="ui-btn" (click)="dismiss()" i18n="@@pc.settings.close">
           Fechar
         </button>
@@ -178,20 +179,23 @@ type SwitchName =
       width: 100%;
       min-height: var(--tap);
       margin: 0;
-      accent-color: var(--a-accent);
       cursor: pointer;
-    }
-    .slider:focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: 2px;
-    }
-    .more {
-      justify-self: start;
     }
     .pc-mouse {
       margin: 0;
       color: var(--a-ink2);
       font-size: var(--fs-small);
+    }
+    .switches {
+      display: grid;
+      gap: 10px;
+    }
+    /* The way out stays at hand at the end of the sheet, which leaves that space to it. */
+    .sheet {
+      padding-bottom: 0;
+    }
+    .footer {
+      background: inherit;
     }
     .row {
       display: flex;
@@ -257,8 +261,10 @@ export class PcPadSettingsSheet {
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
+  private gone = false;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.gone = true));
     afterNextRender(() => {
       const dialog = this.dialog().nativeElement;
       this.opener = document.activeElement;
@@ -283,8 +289,12 @@ export class PcPadSettingsSheet {
   /** Fecha a folha (o navegador também chega aqui pelo Esc: quem tira a folha do DOM é a página). */
   protected dismiss(event?: Event): void {
     event?.preventDefault();
-    closeDialog(this.dialog().nativeElement);
-    restoreDialogFocus(this.opener);
-    this.closed.emit();
+    const dialog = this.dialog().nativeElement;
+    leaveDialog(dialog, () => {
+      if (this.gone) return;
+      closeDialog(dialog);
+      restoreDialogFocus(this.opener);
+      this.closed.emit();
+    });
   }
 }

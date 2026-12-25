@@ -184,7 +184,7 @@ describe('screenTips', () => {
 });
 
 describe('ScreenPage hosted warm by the module shell', () => {
-  it('opens by itself, without the "Ver a tela" tap', () => {
+  it('opens by itself, without the "Ver a Tela" tap', () => {
     const { factory } = setup({ warm: true });
     expect(factory).toHaveBeenCalledTimes(1);
   });

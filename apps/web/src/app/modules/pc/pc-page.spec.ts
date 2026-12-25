@@ -44,8 +44,7 @@ describe('PcPage', () => {
     open('loading');
     expect(status().textContent?.trim()).toBe('Conectando');
     expect(root.querySelector('.loading')?.getAttribute('aria-busy')).toBe('true');
-    expect(root.querySelector('.loading .pad .surface.ui-skeleton')).not.toBeNull();
-    expect(root.querySelector('.loading .edge .ui-sweep.sweep-still')).not.toBeNull();
+    expect(root.querySelectorAll('.loading .ui-group .ui-skeleton').length).toBeGreaterThan(0);
     expect(root.querySelector('router-outlet')).toBeNull();
   });
 
@@ -113,6 +112,18 @@ describe('PcPage', () => {
     expect(root.querySelector('.notice')).not.toBeNull();
   });
 
+  it('a page that tells its own failures is not repeated, but the button that asks again stays', () => {
+    open('ready');
+    const page = fixture.componentInstance as unknown as { onActivate(page: object): void };
+    page.onActivate({ tellsFailures: true });
+    store.notice.set(FAILURE);
+    fixture.detectChanges();
+    expect(root.querySelector('.notice')).toBeNull();
+    store.notice.set({ kind: 'device-pending', message: 'Clique em Sim no computador.' });
+    fixture.detectChanges();
+    expect(root.querySelector('.notice button')?.textContent?.trim()).toBe('Tentar de Novo');
+  });
+
   it('explains the PC confirmation and can ask for it again', () => {
     open('ready');
     store.notice.set({
@@ -159,8 +170,8 @@ describe('PcPage', () => {
   it('connected, the state is a dot with the word kept for the screen reader', () => {
     open('ready');
     expect(status().dataset['phase']).toBe('ready');
-    expect(status().querySelector('.dot')).not.toBeNull();
-    expect(status().querySelector('.label')?.textContent).toBe('Conectado');
+    expect(status().querySelector('app-status-dot')).not.toBeNull();
+    expect(status().querySelector('.ui-visually-hidden')?.textContent).toBe('Conectado');
   });
 
   it('measures the height that is left, so the screen never sits behind the tab bar', () => {
@@ -206,11 +217,6 @@ describe('PcPage', () => {
     page.onActivate({});
     fixture.detectChanges();
     expect(section.classList.contains('fill')).toBe(false);
-  });
-
-  it('while loading, the skeleton also fills the height (the screen does not jump)', () => {
-    open('loading');
-    expect(root.querySelector('.pc')?.classList.contains('fill')).toBe(true);
   });
 
   it('floats the failure over the surface on the mouse screen instead of pushing the bar down', () => {

@@ -1,10 +1,12 @@
 @if (!access.allowed()) {
   @if (!access.accountCanView()) {
-    <p class="note" i18n="@@pc.screen.permission-needed">
+    <p class="note ui-notice" i18n="@@pc.screen.permission-needed">
       A visualização da tela não foi liberada para esta conta neste PC.
     </p>
   } @else {
-    <p class="note" i18n="@@pc.screen.unavailable">A tela do PC não está disponível aqui.</p>
+    <p class="note ui-notice" i18n="@@pc.screen.unavailable">
+      A tela do PC não está disponível aqui.
+    </p>
   }
 } @else {
   <!-- O que entra na tela cheia: os controles, a imagem, os avisos e o campo escondido do teclado (o que fica fora do
@@ -158,7 +160,7 @@
     @if (showApprovalRetry() && (idleNotice() || reopenBlock())) {
       <button
         type="button"
-        class="secondary ui-btn retry"
+        class="ui-btn retry"
         [disabled]="retryingApproval()"
         (click)="retryApproval()"
       >
@@ -167,17 +169,19 @@
     }
     @if (phase() === 'live' || phase() === 'connecting') {
       @if (!warm()) {
-        <button type="button" class="action" (click)="stop()" i18n="@@pc.screen.stop">Parar</button>
+        <button type="button" class="action ui-btn" (click)="stop()" i18n="@@pc.screen.stop">
+          Parar
+        </button>
       }
     } @else if (!loading() && !slowOpen()) {
       <button
         type="button"
-        class="action"
+        class="action ui-btn"
         [disabled]="!canOpen() && !stillTrying()"
         (click)="openByHand()"
         i18n="@@pc.screen.open"
       >
-        Ver a tela
+        Ver a Tela
       </button>
     }
     @if (tipsOpen()) {

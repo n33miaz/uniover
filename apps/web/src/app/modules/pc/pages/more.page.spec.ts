@@ -22,13 +22,13 @@ describe('MorePage', () => {
   afterEach(() => fixture.destroy());
 
   it('has one wide row per subject, with no explanatory text', () => {
-    const rows = [...root.querySelectorAll('.row')].map((row) => row.textContent?.trim());
-    expect(rows).toEqual(['Controles', 'Energia', 'Ajustes']);
+    const rows = [...root.querySelectorAll('.ui-row')].map((row) => row.textContent?.trim());
+    expect(rows).toEqual(['Controles de Apps', 'Energia', 'Ajustes']);
     expect(root.querySelectorAll('p')).toHaveLength(0);
   });
 
   it('Controls and Power are links to their own screens', () => {
-    expect([...root.querySelectorAll('a.row')].map((a) => a.getAttribute('href'))).toEqual([
+    expect([...root.querySelectorAll('a.ui-row')].map((a) => a.getAttribute('href'))).toEqual([
       '/pc/controles',
       '/pc/energia',
     ]);
@@ -37,8 +37,8 @@ describe('MorePage', () => {
   it('shows the clipboard row only for a PC that declared it', () => {
     store.capabilities.set(['pc.clipboard.v1']);
     fixture.detectChanges();
-    expect([...root.querySelectorAll('.row')].map((row) => row.textContent?.trim())).toEqual([
-      'Controles',
+    expect([...root.querySelectorAll('.ui-row')].map((row) => row.textContent?.trim())).toEqual([
+      'Controles de Apps',
       'Energia',
       'Área de Transferência',
       'Ajustes',
@@ -48,7 +48,7 @@ describe('MorePage', () => {
 
   it('Settings opens the settings sheet', async () => {
     expect(root.querySelector('dialog')).toBeNull();
-    root.querySelector<HTMLButtonElement>('button.row')!.click();
+    root.querySelector<HTMLButtonElement>('button.ui-row')!.click();
     await fixture.whenStable();
     fixture.detectChanges();
     expect(root.querySelector('dialog')?.hasAttribute('open')).toBe(true);

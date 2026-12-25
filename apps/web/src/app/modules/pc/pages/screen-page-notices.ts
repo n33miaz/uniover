@@ -104,6 +104,6 @@ export class ScreenPageNotices {
   }
 
   private stoppedText(): string {
-    return $localize`:@@pc.screen.stopped:O compartilhamento da tela foi encerrado no PC. Toque em "Ver a tela" para pedir de novo.`;
+    return $localize`:@@pc.screen.stopped:O compartilhamento da tela foi encerrado no PC. Toque em "Ver a Tela" para pedir de novo.`;
   }
 }

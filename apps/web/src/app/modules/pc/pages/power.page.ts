@@ -311,16 +311,20 @@ export class PcLidLine {
     </div>
 
     @if (countdown(); as kind) {
-      <div class="cancel" role="status">
-        <p>{{ kind === 'RESTART' ? restartCounting : shutdownCounting }}</p>
-        <button
-          type="button"
-          class="ui-btn"
-          [disabled]="!store.canSend() || busy()"
-          (click)="cancelCountdown()"
-        >
-          {{ kind === 'RESTART' ? cancelRestartLabel : cancelShutdownLabel }}
-        </button>
+      <div class="cancel ui-collapse" role="status" [animate.leave]="'leaving'">
+        <div class="ui-collapse-inner">
+          <div class="ui-notice warn">
+            <span>{{ kind === 'RESTART' ? restartCounting : shutdownCounting }}</span>
+            <button
+              type="button"
+              class="ui-btn block"
+              [disabled]="!store.canSend() || busy()"
+              (click)="cancelCountdown()"
+            >
+              {{ kind === 'RESTART' ? cancelRestartLabel : cancelShutdownLabel }}
+            </button>
+          </div>
+        </div>
       </div>
     }
     @if (message(); as text) {
@@ -348,6 +352,8 @@ export class PcLidLine {
 export class PowerPage {
   /** Inside the header's power sheet: round keys with icons only, like the TV power sheet (the name is the aria-label). */
   readonly compact = input(false);
+  /** This page shows its own failures: the shell does not repeat them. */
+  readonly tellsFailures = true;
   protected readonly store = inject(PcStore);
   private readonly availability = inject(PcAvailability);
   private readonly choice = inject(PcChoice);

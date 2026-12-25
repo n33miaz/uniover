@@ -27,11 +27,11 @@ test.beforeEach(async ({ context, page }) => {
 const status = (page: Page) => page.getByRole('status').filter({ hasText: /Conectado|Sem/ });
 /** The app header title of the remotes pages (the list and each remote). */
 const remotesTitle = (page: Page) =>
-  page.getByRole('heading', { level: 1, name: 'Controles de apps', exact: true });
+  page.getByRole('heading', { level: 1, name: 'Controles de Apps', exact: true });
 
 async function openPc(page: Page, path: string) {
   await page.goto(path);
-  const title = path === '/pc/mais' ? 'Mais opções' : 'Controles de apps';
+  const title = path === '/pc/mais' ? 'Mais opções' : 'Controles de Apps';
   await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
   await expect(status(page)).toHaveText('Conectado');
   await settle(page);
@@ -111,7 +111,7 @@ test.describe('Controles', () => {
     await openPc(page, '/pc/mais');
     await page.getByRole('link', { name: 'Controles' }).click();
     await expect(page).toHaveURL(/\/pc\/controles$/);
-    await expect(page.locator('a.row')).toHaveText(CASES.map((item) => item.name));
+    await expect(page.locator('a.ui-row')).toHaveText(CASES.map((item) => item.name));
     await expect(remotesTitle(page)).toBeVisible();
   });
 
@@ -203,7 +203,7 @@ test.describe('Controles', () => {
   }) => {
     pc.status = { ...READY, apps: [...READY.apps] };
     await openPc(page, '/pc/controles');
-    await expect(page.locator('a.row')).toHaveCount(5);
+    await expect(page.locator('a.ui-row')).toHaveCount(5);
     await expect(page.getByRole('link', { name: 'Teclado Numérico' })).toHaveCount(0);
     await page.getByRole('link', { name: 'Navegador', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Voltar', exact: true })).toBeVisible();

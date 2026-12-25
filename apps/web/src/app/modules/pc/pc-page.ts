@@ -43,6 +43,7 @@ import { TOUR_CONFIG } from '../../shared/ui/tour/tour-step';
 import { TourService } from '../../shared/ui/tour/tour.service';
 import { PcListSheet } from './ui/pc-list-sheet';
 import { PcOptions, hasOtherPc } from './ui/pc-options';
+import { PcPadSettingsSheet } from './ui/pad-settings-sheet';
 import { PcLoading } from './ui/pc-loading';
 import { PcSheet } from './ui/pc-sheet';
 import { PcPhoneWake } from './ui/pc-phone-wake';
@@ -59,18 +60,20 @@ import { PC_TOUR } from './tour/pc-tour';
 import type { PcIconName } from './ui/pc-icon';
 
 /** The three-dots menu: what the bottom keys leave out, plus the rarely used pages. */
-type PcMenuItem = PcBottomKey | 'tour' | 'apps' | 'fullscreen' | 'reconnect' | 'options';
+type PcMenuItem = PcBottomKey | 'tour' | 'apps' | 'fullscreen' | 'reconnect' | 'settings';
 /** How many letters of the name fit whole and at the middle size: the TV header's limits. */
 const TITLE_SHORT_MAX = 6;
 const TITLE_MEDIUM_MAX = 12;
+/** How many rows a page of the control draws while the first answer has not arrived. */
+const SUB_PAGE_ROWS = 4;
 import { PcSwitchAway } from './input/switch-away';
 import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 
 /**
- * Casca do módulo: o estado do PC e, embaixo, a aba aberta. Conectado, o estado é um ponto de 10 px no canto de cima
- * (cheio e verde); nos outros casos é a pílula com a palavra. Sem PC conectado nenhuma aba mostraria um controle que não
+ * Casca do módulo: o estado do PC e, embaixo, a aba aberta. O estado é o ponto do cabeçalho, com a palavra para o leitor de
+ * tela; nas páginas com o cabeçalho do app ele fica à direita, acima do conteúdo. Sem PC conectado nenhuma aba mostraria um controle que não
  * leva a lugar nenhum, então no lugar dela ficam uma frase curta e o botão. Enquanto a primeira leitura não chega,
- * o esqueleto tem a forma da tela do mouse (a tela não pula quando o estado chega).
+ * o esqueleto tem a forma da tela do mouse, ou das linhas de uma página (a tela não pula quando o estado chega).
  *
  * A altura é medida (ver `watchAvailableHeight`): a tela do mouse ocupa exatamente o que sobra entre o cabeçalho e a barra
  * de abas, com ou sem o aviso de versão nova, e as outras abas têm no mínimo essa altura e crescem com o conteúdo.
@@ -85,6 +88,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
     RouterOutlet,
     PcListSheet,
     PcOptions,
+    PcPadSettingsSheet,
     PcLoading,
     PcSwitcherBar,
     SlowCommandNotice,
@@ -165,16 +169,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             </h1>
           </div>
           <div class="actions">
-            <p
-              class="status"
-              role="status"
-              [attr.data-phase]="store.phase()"
-              [attr.data-transport]="store.phase() === 'ready' ? direct.mode() : null"
-              [attr.title]="statusHint()"
-            >
-              <app-status-dot [phase]="dotPhase()" />
-              <span class="ui-visually-hidden">{{ statusLabel() }}</span>
-            </p>
+            <ng-container [ngTemplateOutlet]="state" />
             <button
               type="button"
               class="circle power"
@@ -222,6 +217,11 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           </div>
         }
       } @else {
+        <ng-container [ngTemplateOutlet]="state" />
+      }
+
+      <!-- The state: a dot in both headers, with its word for the screen reader. -->
+      <ng-template #state>
         <p
           class="status"
           role="status"
@@ -229,21 +229,22 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           [attr.data-transport]="store.phase() === 'ready' ? direct.mode() : null"
           [attr.title]="statusHint()"
         >
-          <span class="dot" aria-hidden="true"></span>
-          <span class="label">{{ statusLabel() }}</span>
+          <app-status-dot [phase]="dotPhase()" />
+          <span class="ui-visually-hidden">{{ statusLabel() }}</span>
         </p>
-      }
+      </ng-template>
 
       @switch (store.phase()) {
         @case ('loading') {
           <app-pc-loading
             class="loading"
+            [rows]="remote() ? 0 : SUB_PAGE_ROWS"
             [withSwitch]="remote() && look.expectsSwitch()"
             [keys]="remote() && !onScreen() ? bottomKeys() : []"
           />
         }
         @case ('unavailable') {
-          <div class="empty">
+          <div class="empty ui-rise">
             <svg viewBox="0 0 24 24" aria-hidden="true" class="art">
               <rect x="3" y="4" width="18" height="12" rx="2" />
               <path [attr.d]="'M8 20h8M12 16v4'" />
@@ -252,13 +253,13 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             <p i18n="@@pc.unavailable.text">
               Conecte o PC com um link e um QR: o controle já vem ligado.
             </p>
-            <a routerLink="/conectar" class="ui-btn" i18n="@@pc.unavailable.install">
+            <a routerLink="/conectar" class="ui-btn primary" i18n="@@pc.unavailable.install">
               Conectar o PC
             </a>
           </div>
         }
         @case ('offline') {
-          <div class="empty">
+          <div class="empty ui-rise">
             <svg viewBox="0 0 24 24" aria-hidden="true" class="art asleep">
               <rect x="3" y="4" width="18" height="12" rx="2" />
               <path [attr.d]="'M8 20h8M12 16v4'" />
@@ -361,6 +362,9 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           <div class="sheet-foot"><ng-container [ngTemplateOutlet]="alerts" /></div>
         </app-pc-sheet>
       }
+      @if (settingsOpen()) {
+        <app-pc-pad-settings-sheet (closed)="settingsOpen.set(false)" />
+      }
       @if (padTipsOpen()) {
         <app-pc-screen-tips-sheet [tips]="padTips" (closed)="padTipsOpen.set(false)" />
       }
@@ -387,7 +391,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               Entendi
             </button>
           </div>
-        } @else if (!pageToast() && store.notice(); as notice) {
+        } @else if (shellNotice(); as notice) {
           <div class="notice ui-notice bad" role="alert" [class.float]="filled() && !overPage()">
             <span>{{ notice.message }}</span>
             @if (canRetryDeviceApproval(notice.kind)) {
@@ -415,6 +419,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 })
 export class PcPage {
   protected readonly store = inject(PcStore);
+  protected readonly SUB_PAGE_ROWS = SUB_PAGE_ROWS;
   protected readonly direct = inject(PcDirect);
   protected readonly look = inject(PcLook);
   protected readonly choice = inject(PcChoice);
@@ -428,6 +433,18 @@ export class PcPage {
   /** A aba aberta mostra agora um aviso próprio no mesmo lugar (o do mouse): um aviso por vez, o dela é o mais novo. */
   private readonly pageToastShown = signal<(() => boolean) | null>(null);
   protected readonly pageToast = computed(() => this.pageToastShown()?.() ?? false);
+  /** The page or the sheet on show tells its own failures. */
+  private readonly pageTellsFailures = signal(false);
+  /**
+   * The failure the shell tells: not the one that is already told where the person looks. One that waits for a yes on the
+   * PC always shows, because the button that asks again is here.
+   */
+  protected readonly shellNotice = computed(() => {
+    const notice = this.store.notice();
+    if (notice === null || this.pageToast()) return null;
+    const told = this.clipboardOpen() || this.pageTellsFailures();
+    return told && !this.canRetryDeviceApproval(notice.kind) ? null : notice;
+  });
   /** A altura que sobra entre o cabeçalho e a barra de abas, em pixels; `null` até a primeira medida. */
   protected readonly height = signal<number | null>(null);
   /** A altura medida da barra de abas (a folga da barra do "Trocar janela" acima dela); `null` até a primeira medida. */
@@ -448,9 +465,7 @@ export class PcPage {
     return `/${primary?.segments.map((segment) => segment.path).join('/') ?? ''}`;
   });
   /** The remote has the full height from its first frame, before the page inside it says so. */
-  protected readonly filled = computed(
-    () => this.fill() || this.remote() || this.store.phase() === 'loading',
-  );
+  protected readonly filled = computed(() => this.fill() || this.remote());
   /** The PC screen is the area on show (its layer is visible and refreshes at full rate). */
   protected readonly onScreen = computed(() => this.path() === '/pc/tela');
   /** Mouse or screen: the remote with its own header, switch and bottom keys. Sub-pages use the app header. */
@@ -492,6 +507,7 @@ export class PcPage {
       this.pcsOpen() ||
       this.shortcutsOpen() ||
       this.padTipsOpen() ||
+      this.settingsOpen() ||
       this.overPage() ||
       (this.onScreen()
         ? (this.screenLayer()?.needsSwitch() ?? true)
@@ -518,6 +534,7 @@ export class PcPage {
   protected readonly switchHint = $localize`:@@pc.header.switch:Ver seus PCs`;
   protected readonly shortcutsOpen = signal(false);
   protected readonly padTipsOpen = signal(false);
+  protected readonly settingsOpen = signal(false);
   protected readonly mediaOpen = signal(false);
   protected readonly clipboardOpen = signal(false);
   /** Media or the clipboard is open over the page, with the notices inside it. */
@@ -549,7 +566,7 @@ export class PcPage {
 
   protected readonly menuHeading = $localize`:@@pc.menu.title:Mais opções`;
   protected readonly mediaHeading = PC_KEY_LOOK.media.label;
-  protected readonly clipboardHeading = $localize`:@@pc.menu.clipboard:Área de transferência`;
+  protected readonly clipboardHeading = $localize`:@@pc.menu.clipboard:Área de Transferência`;
   protected readonly powerHeading = $localize`:@@pc.power.sheet-title:Energia do PC`;
   protected readonly menuLook: Readonly<Record<PcMenuItem, { icon: PcIconName; label: string }>> = {
     keyboard: { icon: 'keyboard', label: PC_KEY_LOOK.keyboard.label },
@@ -558,10 +575,10 @@ export class PcPage {
     clipboard: { icon: 'clipboard', label: this.clipboardHeading },
     gestures: { icon: 'gestures', label: PC_KEY_LOOK.gestures.label },
     tour: { icon: 'tour', label: $localize`:@@pc.menu.tour:Ver o Tour` },
-    apps: { icon: 'apps', label: $localize`:@@pc.menu.apps:Controles de apps` },
-    fullscreen: { icon: 'fullscreen', label: $localize`:@@pc.menu.fullscreen:Tela cheia` },
-    reconnect: { icon: 'reconnect', label: $localize`:@@pc.menu.reconnect:Reconectar a tela` },
-    options: { icon: 'options', label: $localize`:@@pc.menu.options:Mais opções` },
+    apps: { icon: 'apps', label: $localize`:@@pc.menu.apps:Controles de Apps` },
+    fullscreen: { icon: 'fullscreen', label: $localize`:@@pc.menu.fullscreen:Tela Cheia` },
+    reconnect: { icon: 'reconnect', label: $localize`:@@pc.menu.reconnect:Reconectar a Tela` },
+    settings: { icon: 'options', label: $localize`:@@pc.more.settings:Ajustes` },
   };
   /** What the bottom keys do not have; full screen only makes sense on the screen. */
   protected readonly menuItems = computed<readonly PcMenuItem[]>(() => {
@@ -572,7 +589,7 @@ export class PcPage {
     items.push('apps');
     if (this.onScreen()) items.push('fullscreen');
     if (this.onScreen() && this.screenLayer()?.canReconnect()) items.push('reconnect');
-    items.push('options');
+    items.push('settings');
     return items;
   });
 
@@ -661,6 +678,7 @@ export class PcPage {
           this.powerOpen,
           this.shortcutsOpen,
           this.padTipsOpen,
+          this.settingsOpen,
           this.mediaOpen,
           this.clipboardOpen,
         ]) {
@@ -690,6 +708,7 @@ export class PcPage {
   protected onActivate(page: object): void {
     this.activePage = page;
     this.fill.set('fillsScreen' in page && page.fillsScreen === true);
+    this.pageTellsFailures.set('tellsFailures' in page && page.tellsFailures === true);
     const shown = 'toastShown' in page ? page.toastShown : null;
     this.pageToastShown.set(typeof shown === 'function' ? () => Boolean(shown()) : null);
     const needs = 'needsSwitch' in page ? page.needsSwitch : null;
@@ -702,6 +721,7 @@ export class PcPage {
     this.activePage = null;
     this.fill.set(false);
     this.pageToastShown.set(null);
+    this.pageTellsFailures.set(false);
     this.pageNeedsSwitch.set(null);
     this.pageTyping.set(null);
   }
@@ -769,8 +789,8 @@ export class PcPage {
       case 'apps':
         void this.router.navigateByUrl('/pc/controles');
         return;
-      case 'options':
-        void this.router.navigateByUrl('/pc/mais');
+      case 'settings':
+        this.settingsOpen.set(true);
         return;
       case 'fullscreen':
         this.screenLayer()?.toggleFullscreen();

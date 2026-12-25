@@ -162,7 +162,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
         <p class="toast ui-notice bad" role="alert">{{ message }}</p>
       }
     </div>
-    <p id="pad-help" class="sr-only" i18n="@@pc.pad.help">
+    <p id="pad-help" class="ui-visually-hidden" i18n="@@pc.pad.help">
       Touchpad: deslize um dedo para mover o ponteiro do PC, toque para clicar, mantenha o dedo
       parado para arrastar, deslize dois dedos para rolar e toque com dois dedos para o botão
       direito. Enter, Esc, Tab e as outras teclas aparecem com o teclado aberto. Com um teclado

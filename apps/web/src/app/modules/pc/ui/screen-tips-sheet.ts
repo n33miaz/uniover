@@ -1,14 +1,17 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
+  inject,
   input,
   output,
   viewChild,
 } from '@angular/core';
 import {
   closeDialog,
+  leaveDialog,
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
@@ -85,8 +88,10 @@ export class ScreenTipsSheet {
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
+  private gone = false;
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.gone = true));
     afterNextRender(() => {
       const dialog = this.dialog().nativeElement;
       this.opener = document.activeElement;
@@ -99,8 +104,12 @@ export class ScreenTipsSheet {
   /** Closes the sheet (Esc lands here too; the page takes it out of the DOM). */
   protected dismiss(event?: Event): void {
     event?.preventDefault();
-    closeDialog(this.dialog().nativeElement);
-    restoreDialogFocus(this.opener);
-    this.closed.emit();
+    const dialog = this.dialog().nativeElement;
+    leaveDialog(dialog, () => {
+      if (this.gone) return;
+      closeDialog(dialog);
+      restoreDialogFocus(this.opener);
+      this.closed.emit();
+    });
   }
 }

@@ -190,7 +190,7 @@ describe('PC tour', () => {
       ]);
       await openMenu(screen);
       const names = lines(screen.root).map(({ name }) => name);
-      expect(names.slice(0, 2)).toEqual(['Área de transferência', 'Ver o Tour']);
+      expect(names.slice(0, 2)).toEqual(['Área de Transferência', 'Ver o Tour']);
     });
 
     it('goes to the mouse first when asked from the screen', async () => {

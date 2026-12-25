@@ -123,7 +123,7 @@ describe('ClipboardPage', () => {
     button('read').click();
     await settle();
     expect(writeText).not.toHaveBeenCalled();
-    expect(button('copy').textContent?.trim()).toBe('Copiar neste aparelho');
+    expect(button('copy').textContent?.trim()).toBe('Copiar Neste Aparelho');
     button('copy').click();
     await settle();
     expect(writeText).toHaveBeenCalledExactlyOnceWith('texto do PC');
@@ -265,7 +265,7 @@ describe('ClipboardPage', () => {
       readText.mockResolvedValueOnce('https://example.test/a');
       render({ readText });
       expect(readText).not.toHaveBeenCalled();
-      expect(button('paste').textContent?.trim()).toBe('Colar do celular e enviar');
+      expect(button('paste').textContent?.trim()).toBe('Colar do Celular e Enviar');
       await paste();
       expect(store.writeClipboard).toHaveBeenCalledExactlyOnceWith('https://example.test/a');
       expect(draft().value).toBe('');

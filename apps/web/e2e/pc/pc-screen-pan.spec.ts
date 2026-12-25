@@ -186,7 +186,7 @@ async function enterFullscreen(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Mais opções' })
-    .getByRole('button', { name: 'Tela cheia', exact: true })
+    .getByRole('button', { name: 'Tela Cheia', exact: true })
     .click();
   await expect(page.locator('.shell')).toHaveClass(/full/);
   await expect(page.getByRole('dialog', { name: 'Mais opções' })).toHaveCount(0);

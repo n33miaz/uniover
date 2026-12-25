@@ -531,7 +531,7 @@ describe('Tela do PC (página)', () => {
     expect(action().disabled).toBe(true);
     store.notice.set(null);
     fixture.detectChanges();
-    // Still waiting for the channel: no note, and "Ver a tela" stays off until it arrives.
+    // Still waiting for the channel: no note, and "Ver a Tela" stays off until it arrives.
     expect(root.querySelector('.note')).toBeNull();
     expect(action().disabled).toBe(true);
     expect(root.textContent).not.toContain('rede local');
@@ -1139,9 +1139,9 @@ describe('Tela do PC (página)', () => {
       await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
       expect(signaling.offer).toHaveBeenCalledTimes(attempts);
       fixture.detectChanges();
-      // Given up: the loading light goes and "Ver a tela" opens it again, with no extra sentence.
+      // Given up: the loading light goes and "Ver a Tela" opens it again, with no extra sentence.
       expect(root.querySelector('.loading')).toBeNull();
-      expect(harness.action().textContent).toContain('Ver a tela');
+      expect(harness.action().textContent).toContain('Ver a Tela');
       expect(root.querySelector('.notice')).toBeNull();
     });
 
@@ -1248,7 +1248,7 @@ describe('Tela do PC (página)', () => {
 
       await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
       expect(signaling.offer).toHaveBeenCalledTimes(2);
-      expect(action().textContent).toContain('Ver a tela');
+      expect(action().textContent).toContain('Ver a Tela');
     });
   });
 
@@ -1263,7 +1263,7 @@ describe('Tela do PC (página)', () => {
     expect(root.querySelector('.notice')?.textContent).toContain('encerrado no PC');
     expect(root.textContent).not.toContain('Não foi possível');
     expect(signaling.close).toHaveBeenCalledWith('sessao-tela', true);
-    expect(action().textContent).toContain('Ver a tela');
+    expect(action().textContent).toContain('Ver a Tela');
     expect(action().disabled).toBe(false);
 
     // A renovação automática não sai depois da parada.
@@ -1691,7 +1691,7 @@ describe('Tela do PC (página)', () => {
     // While it waits to reopen, the only way to stop it is the owner's latency probe taking the screen (the "Parar" button
     // only shows while a session is open). Once stopped, neither the channel coming back nor the probe ending reopens it.
     fixture.detectChanges();
-    expect(action().textContent).toContain('Ver a tela');
+    expect(action().textContent).toContain('Ver a Tela');
     const lease = TestBed.inject(PcScreenProbeLease);
     lease.begin();
     fixture.detectChanges();
@@ -1702,7 +1702,7 @@ describe('Tela do PC (página)', () => {
     fixture.detectChanges();
     await flush();
     fixture.detectChanges();
-    expect(action().textContent).toContain('Ver a tela');
+    expect(action().textContent).toContain('Ver a Tela');
     expect(action().disabled).toBe(false);
     expect(createPeer).toHaveBeenCalledOnce();
   });
@@ -3046,7 +3046,7 @@ describe('Tela do PC (página)', () => {
       expect(api.request.mock.contexts[0]).toBe(shell());
       expect(shell().classList).toContain('full');
       expect(shell().classList).not.toContain('pseudo');
-      expect(fullscreenButton().textContent).toContain('Sair da tela cheia');
+      expect(fullscreenButton().textContent).toContain('Sair da Tela Cheia');
       expect(fullscreenButton().getAttribute('aria-pressed')).toBe('true');
       // A sessão segue a mesma: nenhuma oferta nova, nenhum fechamento, o monitor escolhido continua.
       expect(createPeer).toHaveBeenCalledOnce();
@@ -3056,7 +3056,7 @@ describe('Tela do PC (página)', () => {
       click(fullscreenButton());
       expect(api.exit).toHaveBeenCalledOnce();
       expect(shell().classList).not.toContain('full');
-      expect(fullscreenButton().textContent).toContain('Tela cheia');
+      expect(fullscreenButton().textContent).toContain('Tela Cheia');
       expect(monitorButtons[0].getAttribute('aria-pressed')).toBe('true');
       expect(createPeer).toHaveBeenCalledOnce();
     });
@@ -3136,7 +3136,7 @@ describe('Tela do PC (página)', () => {
       shell().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       fixture.detectChanges();
       expect(shell().classList).not.toContain('full');
-      expect(fullscreenButton().textContent).toContain('Tela cheia');
+      expect(fullscreenButton().textContent).toContain('Tela Cheia');
       expect(fullscreenButton().getAttribute('aria-pressed')).toBe('false');
     });
 

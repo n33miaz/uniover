@@ -277,7 +277,7 @@ test.describe('tela do PC com navegador e worker reais (/pc/tela)', () => {
     tray?.process.stdin?.write('stop\n');
     await rehearsal.tray.line(/^stop-sent$/);
     // O worker fecha o canal; o app volta a oferecer a tela.
-    await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Ver a Tela' })).toBeVisible({
       timeout: STEP_TIMEOUT_MS,
     });
     await expectCleanEnd(rehearsal);

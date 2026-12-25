@@ -35,7 +35,7 @@ test.beforeEach(async ({ context, page }) => {
 
 async function openSheet(page: Page) {
   await page.locator('app-pc-bottom-keys [data-key="clipboard"]').click();
-  const sheet = page.getByRole('dialog', { name: 'Área de transferência' });
+  const sheet = page.getByRole('dialog', { name: 'Área de Transferência' });
   await expect(sheet.getByRole('heading', { name: 'Arquivos' })).toBeVisible();
   return sheet;
 }
@@ -224,6 +224,14 @@ for (const viewport of SIZES) {
       await card.getByRole('button', { name: 'Arquivos Recebidos' }).click();
       await expect(card.getByText('Passa do limite de 200 MB.')).toBeVisible();
       await look('recebidos');
+      // A long name gives way: the size and the button stay whole inside the card.
+      const { right } = await card
+        .locator('.card')
+        .evaluate((node) => node.getBoundingClientRect().toJSON());
+      for (const part of await card.locator('.inbox .size, .inbox button').all()) {
+        const box = (await part.boundingBox())!;
+        expect(box.x + box.width).toBeLessThan(right);
+      }
 
       files.failure = {
         status: 409,

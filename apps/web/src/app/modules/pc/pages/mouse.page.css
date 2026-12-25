@@ -54,8 +54,7 @@
   color: var(--a-accent-ink);
 }
 /* Vazia, a região segue na árvore de acessibilidade (o leitor de tela só anuncia o texto novo), mas não ocupa lugar. */
-.holding-label:empty,
-.sr-only {
+.holding-label:empty {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -79,7 +78,7 @@
   pointer-events: none;
 }
 .hints {
-  gap: var(--space-5, 24px);
+  gap: var(--space-5);
   color: var(--a-ink3);
 }
 
