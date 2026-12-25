@@ -6,17 +6,19 @@ export type System = 'Android' | 'iPhone' | 'Windows' | 'Mac';
 export interface Guide {
   readonly name: System;
   readonly icon: string;
-  readonly lead?: string;
+  readonly lead: string;
   /** The file to download: straight from the site, or on the page (`route`) that hands it over. */
   readonly download?: { readonly label: string } & (
     | { readonly route: string }
     | { readonly url: string; readonly file: string; readonly sha256: string }
   );
+  /** The one action of the page: the label of the download, or the title of the steps when there is no file. */
+  readonly main?: string;
+  /** What to do after the download; without a file, how to install (on the Mac, one way for each browser). */
   readonly steps?: readonly { readonly icon: string; readonly text: string }[];
   readonly note?: string;
   /** The button that opens the install dialog, where the browser of the system may hand it over. */
   readonly action?: string;
-  readonly ways?: readonly string[];
   /** The second way, when the main one is the download. */
   readonly shortcut?: string;
 }
@@ -25,7 +27,9 @@ export interface Guide {
 export const ANDROID_GUIDE = {
   name: 'Android',
   icon: 'M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM12 5.5h.01M10 18.5h4',
+  lead: $localize`:@@install.page.intro-devices:No celular e no computador, com as telas sempre atualizadas.`,
   download: { label: $localize`:@@install.page.android.action:Baixar o app`, ...app.android },
+  main: $localize`:@@install.page.android.main:Baixar o app para Android`,
   steps: [
     {
       icon: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14',
@@ -42,13 +46,14 @@ export const ANDROID_GUIDE = {
   ],
   note: $localize`:@@install.page.android.note:É o aviso de sempre para apps de fora da loja.`,
   action: $localize`:@@install.page.android.shortcut-action:Criar um atalho`,
-  shortcut: $localize`:@@install.page.android.shortcut:Prefere não baixar? Crie um atalho: no menu do navegador, escolha instalar ou adicionar à tela inicial.`,
+  shortcut: $localize`:@@install.page.android.shortcut:Crie um atalho: no menu do navegador, escolha instalar ou adicionar à tela inicial.`,
 } satisfies Guide;
 
 const IPHONE: Guide = {
   name: 'iPhone',
   icon: 'M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2zM10.5 5.5h3',
-  lead: $localize`:@@install.page.iphone.lead:No iPhone não há app para baixar: o Safari cria um atalho, em três toques.`,
+  lead: $localize`:@@install.page.iphone.lead:O Safari cria o atalho em três toques.`,
+  main: $localize`:@@install.page.iphone.title:Adicionar à Tela de Início`,
   steps: [
     {
       icon: 'M12 15V3M8 7l4-4 4 4M8 11H5.5v10h13V11H16',
@@ -76,20 +81,26 @@ const WINDOWS: Guide = {
   note: $localize`:@@install.page.windows.note:O Windows pode mostrar um aviso de editor desconhecido. Toque em Mais informações e depois em Executar assim mesmo.`,
 };
 
+const MAC_ICON = 'M5.5 5h13a1 1 0 0 1 1 1v9h-15V6a1 1 0 0 1 1-1zM2.5 19h19';
+
 const MAC: Guide = {
   name: 'Mac',
-  icon: 'M5.5 5h13a1 1 0 0 1 1 1v9h-15V6a1 1 0 0 1 1-1zM2.5 19h19',
+  icon: MAC_ICON,
   lead: $localize`:@@install.page.mac.lead:Use o UniOver no Mac pelo navegador.`,
   action: $localize`:@@install.page.mac.browser:Instalar pelo Chrome ou Edge`,
-  ways: [
-    $localize`:@@install.page.mac.browser:Instalar pelo Chrome ou Edge`,
-    $localize`:@@install.page.mac.safari:No Safari: Arquivo > Adicionar ao Dock.`,
+  main: $localize`:@@install.page.mac.title:Instalar pelo navegador`,
+  steps: [
+    {
+      icon: 'M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14',
+      text: $localize`:@@install.page.mac.browser:Instalar pelo Chrome ou Edge`,
+    },
+    {
+      icon: MAC_ICON,
+      text: $localize`:@@install.page.mac.safari:No Safari: Arquivo > Adicionar ao Dock`,
+    },
   ],
   note: $localize`:@@install.page.mac.note:Ainda não há programa para controlar o Mac.`,
 };
 
-/** The two kinds of device the page keeps apart. */
-export const GROUPS: readonly { readonly label: string; readonly guides: readonly Guide[] }[] = [
-  { label: $localize`:@@install.page.phone:Celular`, guides: [ANDROID_GUIDE, IPHONE] },
-  { label: $localize`:@@install.page.computer:Computador`, guides: [WINDOWS, MAC] },
-];
+/** Every system, phones first. */
+export const GUIDES: readonly Guide[] = [ANDROID_GUIDE, IPHONE, WINDOWS, MAC];
