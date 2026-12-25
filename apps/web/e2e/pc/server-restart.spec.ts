@@ -15,7 +15,7 @@ const QUIET_MS = 20_000;
 const PC_RETURN_MS = 3_000;
 /** Everything the app says when it lost the server, the session or the PC. */
 const RECONNECT_TEXT =
-  'reconect|sem conexão|sem rede|desconectad|desligad|sessão a confirmar|sua sessão|entre de novo|nenhum pc|conectar o pc|serviço fora';
+  'reconect|sem conexão|sem rede|desconectad|desligad|sessão a confirmar|sem resposta do servidor|sua sessão|entre de novo|nenhum pc|conectar o pc|serviço fora';
 
 const CONNECTED: PcStatusBody = {
   available: true,

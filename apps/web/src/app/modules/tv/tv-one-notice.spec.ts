@@ -256,7 +256,7 @@ describe('TV screen: one notice at a time', () => {
     expect(stripLine()).toBeNull();
     fixture.destroy();
     strip.detectChanges();
-    expect(stripLine()?.textContent).toContain('Sessão a confirmar');
+    expect(stripLine()?.textContent).toContain('Sem resposta do servidor');
   });
 
   it('shows the notice of an open panel in the same container, before the ones behind it', async () => {
