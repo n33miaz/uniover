@@ -23,12 +23,13 @@ export function countAfter(target: string, key: string): number | null {
 export function describeTarget(
   item: Pick<AuditItem, 'action' | 'target' | 'targetAccount'>,
 ): string | null {
-  if (item.targetAccount) {
-    return (
-      item.targetAccount.displayName ?? $localize`:@@settings.audit.actor.deleted:Conta apagada`
-    );
-  }
   const target = item.target?.trim();
+  if (item.targetAccount) {
+    const person =
+      item.targetAccount.displayName ?? $localize`:@@settings.audit.actor.deleted:Conta apagada`;
+    // Quem perdeu ou teve o acesso mudado num computador compartilhado: a pessoa e o nome do computador.
+    return target && PC_MEMBER_ACTIONS.has(item.action) ? `${person} · ${target}` : person;
+  }
   if (!target) return null;
 
   // As teclas e os textos que o canal direto levou não passam pela API um a um: a trilha guarda a abertura e a soma ao fechar.
@@ -44,6 +45,8 @@ export function describeTarget(
   }
   return describeBaseTarget(item.action, target);
 }
+
+const PC_MEMBER_ACTIONS = new Set(['pc_member_changed', 'pc_member_removed']);
 
 const SIRI_SUFFIX = ' via=siri';
 
@@ -179,6 +182,12 @@ function describeBaseTarget(action: string, target: string): string | null {
     case 'pc_unlock_refused_codes':
     case 'pc_unlock_refused_key':
     case 'pc_unlock_failed':
+    case 'pc_share_created':
+    case 'pc_share_revoked':
+    case 'pc_share_accepted':
+    case 'pc_member_changed':
+    case 'pc_member_removed':
+    case 'pc_member_left':
       // Nesta fonte o alvo é o nome do aparelho no cadastro (texto de gente).
       return target;
     default:

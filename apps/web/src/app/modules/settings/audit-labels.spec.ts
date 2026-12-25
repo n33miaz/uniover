@@ -266,6 +266,10 @@ describe('describeTarget', () => {
     'pc_unlock_refused_codes',
     'pc_unlock_refused_key',
     'pc_unlock_failed',
+    'pc_share_created',
+    'pc_share_revoked',
+    'pc_share_accepted',
+    'pc_member_left',
   ])('shows the device name as the target of %s', (action) => {
     expect(describeTarget(item({ action, target: 'PC da sala' }))).toBe('PC da sala');
   });
@@ -296,6 +300,28 @@ describe('describeTarget', () => {
     expect(describeTarget(added)).toBeNull();
     expect(describeTarget(removed)).toBeNull();
   });
+
+  it.each(['pc_member_changed', 'pc_member_removed'])(
+    'names the person and the computer in %s',
+    (action) => {
+      const entry = item({ module: 'devices', action, target: 'PC da sala' });
+
+      expect(describeTarget({ ...entry, targetAccount: { id: 'g1', displayName: 'Bruno' } })).toBe(
+        'Bruno · PC da sala',
+      );
+      expect(describeTarget({ ...entry, targetAccount: { id: 'g2', displayName: null } })).toBe(
+        'Conta apagada · PC da sala',
+      );
+      expect(
+        describeTarget({
+          ...entry,
+          target: null,
+          targetAccount: { id: 'g1', displayName: 'Bruno' },
+        }),
+      ).toBe('Bruno');
+      expect(describeTarget(entry)).toBe('PC da sala');
+    },
+  );
 
   it('says in words what the direct channel carried, and never reads the sum as a key', () => {
     expect(describeTarget(item({ action: 'tv.key', target: 'via=direct opened' }))).toBe(
