@@ -30,6 +30,8 @@ const switcher = (page: Page) => page.getByRole('navigation', { name: 'Mouse ou 
 /** The round keys at the bottom of the remote. */
 const bottomKeys = (page: Page) => page.locator('app-pc-bottom-keys .key .label');
 const BOTTOM_KEYS = ['Teclado', 'Atalhos', 'Mídia', 'Transferência'];
+/** The screen area while it has no image: all of it is the button. */
+const askArea = (page: Page) => page.getByRole('button', { name: 'Tentar abrir a tela do PC' });
 /** The screen session opened (the offer that hangs from the direct channel). */
 const screenOffered = () => pc.sent('/rtc/offer').some((body) => body['parentSessionId']);
 
@@ -78,7 +80,6 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(switcher(page).getByRole('link')).toHaveText(['Mouse', 'Tela']);
     await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Mouse');
     await expect(bottomKeys(page)).toHaveText(BOTTOM_KEYS);
-    await expect(page.getByRole('button', { name: 'Ver a Tela' })).toHaveCount(0);
 
     await switcher(page).getByRole('link', { name: 'Tela' }).click();
     await expect(page).toHaveURL(/\/pc\/tela$/);
@@ -182,49 +183,48 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(page.getByRole('group', { name: 'Toque na tela' })).toHaveCount(0);
   });
 
-  test('a Tela explica a aprovação pendente e abre sozinha após a aprovação', async ({ page }) => {
+  test('a Tela explica a aprovação pendente, sem botão, e abre sozinha após a aprovação', async ({
+    page,
+  }) => {
     pc.rtcOfferFailure = { status: 403, kind: 'pc-device-pending' };
     pc.commandFailure = { status: 403, kind: 'pc-device-pending' };
     pc.failOnly = (request) => request.path === '/pointer';
     await page.goto('/pc/tela');
     await expect(page).toHaveURL(/\/pc\/tela$/);
-    const openButton = page.getByRole('button', { name: 'Ver a Tela' });
-    const retry = page.getByRole('button', { name: 'Tentar de Novo' });
+    const retry = page
+      .locator('app-pc-screen-page')
+      .getByRole('button', { name: 'Tentar de Novo' });
     const hint = page.getByText('Para ver a tela, aprove este aparelho no PC.');
     await expect(hint).toBeVisible();
-    await expect(openButton).toBeDisabled();
-    await retry.click();
+    await expect(retry).toHaveCount(0);
+    // A tap on the area asks the PC again.
+    await askArea(page).click();
     await expect.poll(() => pc.sent('/pointer').length).toBe(1);
     await expect(hint).toBeVisible();
-    await expect(retry).toHaveCount(1);
     expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(false);
 
     pc.commandFailure = null;
     pc.rtcOfferFailure = null;
-    await retry.click();
+    await askArea(page).click();
     await expect(hint).toHaveCount(0);
-    await expect(retry).toHaveCount(0);
     await expect.poll(screenOffered).toBe(true);
   });
 
-  for (const { name, kind, text, retry } of [
+  for (const { name, kind, text } of [
     {
       name: 'o aparelho ainda é desconhecido',
       kind: 'pc-device-unknown',
       text: 'O PC ainda não reconheceu este aparelho. Tente novamente.',
-      retry: true,
     },
     {
       name: 'o aparelho foi recusado no PC',
       kind: 'pc-device-denied',
       text: 'O PC não permitiu este aparelho a ver a tela. Aguarde uma hora e tente novamente.',
-      retry: false,
     },
     {
       name: 'o servidor recusou o acesso',
       kind: 'pc-direct-forbidden',
       text: 'O servidor não liberou a visualização da tela do PC para esta conta.',
-      retry: false,
     },
   ]) {
     test(`explica a recusa do canal direto quando ${name}`, async ({ page }) => {
@@ -232,8 +232,8 @@ test.describe('tela do PC (/pc/tela)', () => {
       await page.goto('/pc/tela');
 
       await expect(page.getByText(text, { exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Ver a Tela' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Tentar de Novo' })).toHaveCount(retry ? 1 : 0);
+      await expect(page.locator('app-pc-screen-page .shell > button')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Tentar de Novo' })).toHaveCount(0);
     });
   }
 
@@ -253,11 +253,6 @@ test.describe('tela do PC (/pc/tela)', () => {
       failure: { status: 403, kind: 'pc-device-pending' },
       text: 'Para ver a tela, aprove este aparelho no PC.',
     },
-    {
-      name: 'a recusa é de outro tipo',
-      failure: { status: 409, kind: 'pc-direct-revoked' },
-      text: 'Não foi possível mostrar a tela do PC.',
-    },
   ];
 
   for (const refusal of refusals) {
@@ -267,10 +262,24 @@ test.describe('tela do PC (/pc/tela)', () => {
       await expect(page.locator('.notice')).toContainText(refusal.text);
       await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeHidden();
       expect(screenOffered()).toBe(true);
-      // After a failure the screen waits for the person: "Ver a Tela" comes back.
-      await expect(page.getByRole('button', { name: 'Ver a Tela' })).toBeVisible();
+      await expect(askArea(page)).toBeVisible();
     });
   }
+
+  test('uma oferta que falha não escreve nada e é pedida de novo sozinha', async ({ page }) => {
+    pc.screenOfferFailure = { status: 409, kind: 'pc-direct-revoked' };
+    await page.goto('/pc/tela');
+    await expect(askArea(page).locator('svg')).toBeVisible();
+    await expect(page.locator('app-pc-screen-page .note')).toHaveCount(0);
+    const offers = () => pc.sent('/rtc/offer').filter((body) => body['parentSessionId']).length;
+    await expect.poll(offers).toBeGreaterThan(2);
+
+    pc.screenOfferFailure = null;
+    await injectRtcScreenMonitors(page, TWO_MONITORS);
+    await injectRtcScreenFrame(page, 640, 360, 1);
+    await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
+    await expect(askArea(page)).toHaveCount(0);
+  });
 
   test('mostra os gestos da tela no modo em uso, pelo menu do controle', async ({ page }) => {
     await openPcScreen(page);
@@ -317,7 +326,6 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(monitor2).toHaveAttribute('aria-pressed', 'false');
     await expect(mouse).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('app-pc-screen-page .tools')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Parar' })).toHaveCount(0);
 
     // Seleciona o segundo monitor.
     await monitor2.click();

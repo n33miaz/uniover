@@ -17,7 +17,6 @@ import { PcPrefs } from '../data/pc-prefs';
 import { PcStore } from '../data/pc-store';
 import {
   LOCKED_RETRY_DELAYS_MS,
-  LOCKED_RETRY_LIMIT_MS,
   RECONNECT_LIMIT_MS,
   RENEW_MS,
   START_TIMEOUT_MS,
@@ -30,6 +29,9 @@ import { PC_SWITCH_AWAY, PcSwitchAway } from '../input/switch-away';
 import { createFakePcStore } from '../pc-test-kit';
 import { SENTINEL } from '../ui/live-keyboard';
 import { ScreenPage } from './screen.page';
+
+/** Past the time the page used to stop trying at. */
+const LONG_MS = 10 * 60_000;
 
 const OLD_SERVER = new HttpErrorResponse({ status: 404 });
 
@@ -215,7 +217,16 @@ function setup({
   const fixture = TestBed.createComponent(ScreenPage);
   fixture.detectChanges();
   const root: HTMLElement = fixture.nativeElement;
-  const action = () => root.querySelector<HTMLButtonElement>('button.action')!;
+  /** The screen area itself, while it has no image. */
+  const action = () => root.querySelector<HTMLButtonElement>('button.ask')!;
+  const icon = () => root.querySelector('button.ask svg');
+  /** What the screen reader hears about the image. */
+  const status = () => root.querySelector('.ui-visually-hidden[role="status"]')!.textContent.trim();
+  /** As the latency probe or another PC does. */
+  const stop = () => {
+    fixture.componentInstance['stop']();
+    fixture.detectChanges();
+  };
   const requests = (connection = peer) =>
     connection.channel.send.mock.calls
       .map(([text]) => JSON.parse(text) as Record<string, unknown>)
@@ -236,6 +247,9 @@ function setup({
     accountId,
     parent,
     action,
+    icon,
+    status,
+    stop,
     requests,
     open,
     direct,
@@ -528,50 +542,34 @@ describe('Tela do PC (página)', () => {
     store.notice.set({ kind: 'device-pending', message: '' });
     fixture.detectChanges();
     expect(root.querySelector('.note')?.textContent).toContain('aprove este aparelho no PC');
-    expect(action().disabled).toBe(true);
     store.notice.set(null);
     fixture.detectChanges();
-    // Still waiting for the channel: no note, and "Ver a Tela" stays off until it arrives.
+    // Still waiting for the channel: no note.
     expect(root.querySelector('.note')).toBeNull();
-    expect(action().disabled).toBe(true);
+    expect(action()).not.toBeNull();
     expect(root.textContent).not.toContain('rede local');
   });
 
-  it.each<[NonNullable<ReturnType<DirectChannel['pcOpenFailure']>>, string]>([
-    ['setup', 'O navegador não conseguiu preparar a conexão.'],
-    ['local-offer', 'O navegador não conseguiu preparar a conexão.'],
-    ['offer-network', 'Sem conexão com o servidor.'],
-    ['offer-session', 'O servidor não reconheceu a sessão deste aparelho.'],
-    ['offer-unavailable', 'O servidor está indisponível no momento.'],
-    ['offer-failed', 'O pedido para abrir o canal direto não foi concluído.'],
-    ['access-lost', 'O acesso ao canal direto deste PC deixou de valer.'],
-    ['remote-answer', 'O navegador não aceitou a resposta do PC.'],
-    ['auth-send', 'O pedido não pôde ser enviado ao PC.'],
-    ['start-timeout', 'O PC não confirmou o canal direto a tempo.'],
-    ['clock-timeout', 'O PC não respondeu ao teste do canal direto.'],
-  ])('shows why the direct channel did not open (%s)', (cause, detail) => {
+  it.each<NonNullable<ReturnType<DirectChannel['pcOpenFailure']>>>([
+    'setup',
+    'offer-network',
+    'offer-session',
+    'offer-unavailable',
+    'offer-failed',
+    'access-lost',
+    'start-timeout',
+    'clock-timeout',
+    'connection-failed',
+    'open-timeout',
+  ])('writes nothing when the direct channel did not open (%s)', (cause) => {
     const { direct, parent, fixture, root, telemetry } = setup();
     parent.set(null);
     direct.pcOpenFailure.set(cause);
     fixture.detectChanges();
-    expect(root.querySelector('.note')?.textContent).toContain(
-      `Não foi possível abrir o canal direto com o PC. ${detail}`,
-    );
+    expect(root.querySelector('.note')).toBeNull();
     // O canal direto já registra a causa: a página não conta a mesma falha outra vez.
     expect(telemetry.record).not.toHaveBeenCalled();
   });
-
-  it.each(['connection-failed', 'open-timeout'] as const)(
-    'shows no away-from-home text when the phone never reached the PC (%s)',
-    (cause) => {
-      const { direct, parent, fixture, root } = setup();
-      parent.set(null);
-      direct.pcOpenFailure.set(cause);
-      fixture.detectChanges();
-      expect(root.querySelector('.note')).toBeNull();
-      expect(root.textContent).not.toContain('mesma rede');
-    },
-  );
 
   it('keeps the refusal guidance ahead of the direct channel failure', () => {
     const { direct, parent, fixture, root } = setup();
@@ -583,37 +581,31 @@ describe('Tela do PC (página)', () => {
     expect(root.textContent).not.toContain('Não foi possível abrir o canal direto');
   });
 
-  it('keeps waiting when only a cleared refusal remains as the failure', () => {
-    const { direct, parent, fixture, root } = setup();
-    parent.set(null);
-    direct.pcOpenFailure.set('forbidden');
-    fixture.detectChanges();
-    expect(root.textContent).not.toContain('rede local');
-  });
-
   it.each([
-    ['device-pending', 'Para ver a tela, aprove este aparelho no PC.', true],
-    ['device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.', true],
-    ['device-denied', 'O PC não permitiu este aparelho a ver a tela.', false],
-    ['forbidden', 'O servidor não liberou a visualização da tela', false],
-  ] as const)('shows the guidance for a direct offer refused as %s', (kind, text, canRetry) => {
-    const { direct, parent, action, fixture, root } = setup();
+    ['device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
+    ['device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+    ['device-denied', 'O PC não permitiu este aparelho a ver a tela.'],
+    ['forbidden', 'O servidor não liberou a visualização da tela'],
+  ] as const)('shows the guidance for a direct offer refused as %s', (kind, text) => {
+    const { direct, parent, icon, status, fixture, root } = setup();
     parent.set(null);
     direct.pcOfferRefusal.set(kind);
     fixture.detectChanges();
 
     expect(root.querySelector('.note[role="status"]')?.textContent).toContain(text);
-    expect(root.querySelector('button.retry') !== null).toBe(canRetry);
-    expect(action().disabled).toBe(true);
+    // One announcement at a time, and no button other than the screen area.
+    expect(status()).toBe('');
+    expect(root.querySelectorAll('.shell > button')).toHaveLength(0);
+    expect(icon()).not.toBeNull();
   });
 
   it.each([
-    ['device-pending', 'Para ver a tela, aprove este aparelho no PC.', true],
-    ['device-denied', 'O PC não permitiu este aparelho a ver a tela.', false],
+    ['device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
+    ['device-denied', 'O PC não permitiu este aparelho a ver a tela.'],
   ] as const)(
     'gives a guest with the screen permission the same guidance when this device is %s on the PC',
-    (kind, text, canRetry) => {
-      const { direct, parent, action, fixture, root } = setup({
+    (kind, text) => {
+      const { direct, parent, fixture, root } = setup({
         guest: { permissions: ['module:pc', 'pc:screen'] },
       });
       parent.set(null);
@@ -621,37 +613,37 @@ describe('Tela do PC (página)', () => {
       fixture.detectChanges();
 
       expect(root.querySelector('.note[role="status"]')?.textContent).toContain(text);
-      expect(root.querySelector('button.retry') !== null).toBe(canRetry);
-      expect(action().disabled).toBe(true);
     },
   );
 
-  it('probes for approval once and enables viewing once the direct channel is ready', async () => {
-    const { direct, parent, store, action, fixture, root } = setup();
+  it('a tap asks the PC for the approval once, and the image opens alone when it arrives', async () => {
+    const { direct, parent, store, action, createPeer, fixture, root } = setup({
+      connected: false,
+    });
+    fixture.componentRef.setInput('warm', true);
     let approve!: () => void;
     store.requestApproval.mockReturnValueOnce(
       new Promise<null>((resolve) => {
         approve = () => resolve(null);
       }),
     );
-    parent.set(null);
     direct.pcOfferRefusal.set('device-pending');
     fixture.detectChanges();
 
-    const retry = root.querySelector<HTMLButtonElement>('button.retry')!;
-    retry.click();
-    retry.click();
+    action().click();
+    action().click();
     fixture.detectChanges();
-    expect(retry.disabled).toBe(true);
     expect(store.requestApproval).toHaveBeenCalledTimes(1);
+    expect(createPeer).not.toHaveBeenCalled();
 
     approve();
     direct.pcOfferRefusal.set(null);
     parent.set('sessao-aprovada');
+    fixture.detectChanges();
     await flush();
     fixture.detectChanges();
-    expect(root.querySelector('button.retry')).toBeNull();
-    expect(action().disabled).toBe(false);
+    expect(root.querySelector('.note')).toBeNull();
+    expect(createPeer).toHaveBeenCalledOnce();
   });
 
   it('opens the screen channel, authenticates and asks for the first frame as soon as the monitor size arrives', async () => {
@@ -751,7 +743,7 @@ describe('Tela do PC (página)', () => {
     { width: 641, height: 400 },
     { width: 640, height: 401 },
   ])('rejects a pending frame of $width × $height after a monitor resize', async (size) => {
-    const { fixture, peer, root, requests, open } = setup();
+    const { fixture, peer, requests, open } = setup();
     await open({ ...MONITOR, monitors: [{ ...MONITOR.monitors[0], width: 640, height: 360 }] });
     peer.channel.receive(
       JSON.stringify({
@@ -767,7 +759,7 @@ describe('Tela do PC (página)', () => {
     fixture.detectChanges();
 
     expect(createImageBitmap).not.toHaveBeenCalled();
-    expect(root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+    expect(fixture.componentInstance['phase']()).toBe('failed');
   });
 
   it('shows no selector with a single monitor', async () => {
@@ -781,6 +773,8 @@ describe('Tela do PC (página)', () => {
     action().click();
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
+    peer.channel.receive(jpegFrame(1));
+    await flush();
     fixture.detectChanges();
     root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
     fixture.detectChanges();
@@ -811,6 +805,8 @@ describe('Tela do PC (página)', () => {
     action().click();
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
+    peer.channel.receive(jpegFrame(1));
+    await flush();
     fixture.detectChanges();
 
     const group = root.querySelector('.monitors')!;
@@ -823,36 +819,35 @@ describe('Tela do PC (página)', () => {
     expect(requests()[0]['monitor']).toBe(7);
   });
 
-  it('keeps the monitor dots in one place of the screen area, while loading and with the image', async () => {
+  it('shows the monitor dots only with the image: nothing else stands in the area without one', async () => {
     const { fixture, peer, root, action } = setup();
     action().click();
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
     fixture.detectChanges();
-    const dots = root.querySelector('.frame > .corner > .monitors');
-    expect(dots).not.toBeNull();
+    expect(root.querySelector('.monitors')).toBeNull();
 
     peer.channel.receive(jpegFrame(1));
     await flush();
     fixture.detectChanges();
-    expect(root.querySelector('.loading')).toBeNull();
+    expect(root.querySelector('button.ask')).toBeNull();
     expect(root.querySelectorAll('.monitors')).toHaveLength(1);
-    expect(root.querySelector('.frame > .corner > .monitors')).toBe(dots);
+    expect(root.querySelector('.frame > .corner > .monitors')).not.toBeNull();
   });
 
   it('switching monitor resets the frame, uses that monitor width and keeps a single request in flight', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { fixture, peer, root, requests, action } = setup();
+    const { fixture, peer, requests, action } = setup();
     action().click();
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
     fixture.detectChanges();
 
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+    fixture.componentInstance['selectMonitor'](3);
     fixture.detectChanges();
     vi.advanceTimersByTime(2_000);
     expect(requests()).toHaveLength(1);
-    expect(root.querySelectorAll('.monitors button')[0].getAttribute('aria-pressed')).toBe('true');
+    expect(fixture.componentInstance['monitorId']()).toBe(3);
 
     peer.channel.receive(jpegFrame(1));
     await flush();
@@ -875,7 +870,7 @@ describe('Tela do PC (página)', () => {
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
     fixture.detectChanges();
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+    fixture.componentInstance['selectMonitor'](3);
     peer.channel.receive(JSON.stringify(MONITOR));
     fixture.detectChanges();
     peer.channel.receive(jpegFrame(1));
@@ -923,7 +918,7 @@ describe('Tela do PC (página)', () => {
       }),
     );
     fixture.detectChanges();
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[1].click();
+    fixture.componentInstance['selectMonitor'](1);
     fixture.detectChanges();
 
     peer.channel.receive('{"k":"s.cur","x":2880,"y":540}');
@@ -950,7 +945,7 @@ describe('Tela do PC (página)', () => {
       }),
     );
     fixture.detectChanges();
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[1].click();
+    fixture.componentInstance['selectMonitor'](1);
     fixture.detectChanges();
 
     peer.channel.receive('{"k":"s.cur","x":960,"y":540}');
@@ -979,7 +974,7 @@ describe('Tela do PC (página)', () => {
       }),
     );
     fixture.detectChanges();
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+    fixture.componentInstance['selectMonitor'](1);
     fixture.detectChanges();
 
     peer.channel.receive('{"k":"s.cur","x":-960,"y":270}');
@@ -995,7 +990,7 @@ describe('Tela do PC (página)', () => {
 
     expect(root.querySelector<SVGElement>('.cursor')).toBeNull();
 
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[1].click();
+    fixture.componentInstance['selectMonitor'](0);
     fixture.detectChanges();
 
     const primaryCursor = root.querySelector<SVGElement>('.cursor')!;
@@ -1069,7 +1064,7 @@ describe('Tela do PC (página)', () => {
 
     it('reopens the screen by itself once the secure desktop goes away', async () => {
       const harness = await lockedAfterOpen();
-      const { fixture, root, signaling, createPeer, action } = harness;
+      const { fixture, root, signaling, createPeer } = harness;
       expectReopening(root);
       const next = new FakeConnection();
       createPeer.mockImplementation(() => next);
@@ -1090,7 +1085,7 @@ describe('Tela do PC (página)', () => {
       await flush();
       fixture.detectChanges();
       expect(root.querySelector('.notice')).toBeNull();
-      expect(action().textContent).toContain('Parar');
+      expect(root.querySelector('button.ask')).toBeNull();
     });
 
     it('waits longer between attempts while the PC stays on the secure desktop', async () => {
@@ -1116,7 +1111,7 @@ describe('Tela do PC (página)', () => {
       expect(signaling.offer).toHaveBeenCalledTimes(3);
     });
 
-    it('gives up after the limit and tells the user to open it again', async () => {
+    it('never gives up: it goes on trying at the longest wait, with only the icon on show', async () => {
       const harness = await lockedAfterOpen();
       const { fixture, root, signaling, createPeer } = harness;
       createPeer.mockImplementation(() => {
@@ -1132,16 +1127,16 @@ describe('Tela do PC (página)', () => {
         return peer;
       });
 
-      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS + 60_000);
+      await vi.advanceTimersByTimeAsync(LONG_MS + 60_000);
       await flush();
       const attempts = signaling.offer.mock.calls.length;
-      expect(attempts).toBeGreaterThan(2);
-      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
-      expect(signaling.offer).toHaveBeenCalledTimes(attempts);
+      await vi.advanceTimersByTimeAsync(LONG_MS);
+      await flush();
+      expect(signaling.offer.mock.calls.length).toBeGreaterThanOrEqual(
+        attempts + Math.floor(LONG_MS / 20_000) - 1,
+      );
       fixture.detectChanges();
-      // Given up: the loading light goes and "Ver a Tela" opens it again, with no extra sentence.
-      expect(root.querySelector('.loading')).toBeNull();
-      expect(harness.action().textContent).toContain('Ver a Tela');
+      expect(harness.icon()).not.toBeNull();
       expect(root.querySelector('.notice')).toBeNull();
     });
 
@@ -1150,10 +1145,13 @@ describe('Tela do PC (página)', () => {
       document.dispatchEvent(new Event('visibilitychange'));
     };
 
-    it('starts the recovery again when the page comes back after giving up', async () => {
+    it('stops while the page is hidden and tries at once when it comes back', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const { root, peer: first, signaling, createPeer, open } = setup();
+      const { fixture, root, peer: first, signaling, createPeer, open } = setup();
       await open(TWO_MONITORS);
+      first.channel.receive(jpegFrame(1));
+      await flush();
+      fixture.detectChanges();
       root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
       first.channel.receive('{"k":"s.state","state":"locked"}');
       first.channel.dispatchEvent(new Event('close'));
@@ -1168,18 +1166,18 @@ describe('Tela do PC (página)', () => {
         };
         return peer;
       });
-      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS + 60_000);
+      await vi.advanceTimersByTimeAsync(LONG_MS + 60_000);
       await flush();
       const attempts = signaling.offer.mock.calls.length;
 
       setVisibility('hidden');
-      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+      await vi.advanceTimersByTimeAsync(LONG_MS);
       expect(signaling.offer).toHaveBeenCalledTimes(attempts);
 
       const next = new FakeConnection();
       createPeer.mockImplementation(() => next);
       setVisibility('visible');
-      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_DELAYS_MS[0]);
+      await vi.advanceTimersByTimeAsync(0);
       await flush();
       expect(signaling.offer).toHaveBeenCalledTimes(attempts + 1);
       next.channel.receive(JSON.stringify(TWO_MONITORS));
@@ -1190,6 +1188,9 @@ describe('Tela do PC (página)', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const { fixture, root, peer, createPeer, open } = setup();
       await open(TWO_MONITORS);
+      peer.channel.receive(jpegFrame(1));
+      await flush();
+      fixture.detectChanges();
       root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
       peer.channel.receive('{"k":"s.state","state":"locked"}');
       peer.channel.dispatchEvent(new Event('close'));
@@ -1209,6 +1210,22 @@ describe('Tela do PC (página)', () => {
       });
     });
 
+    it('tries at once when the direct channel that went away with the lock is back', async () => {
+      const harness = await lockedAfterOpen();
+      const { fixture, parent, signaling } = harness;
+      parent.set(null);
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(LONG_MS);
+      fixture.detectChanges();
+      expect(signaling.offer).toHaveBeenCalledTimes(1);
+
+      parent.set('sessao-pc-2');
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(0);
+      await flush();
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+    });
+
     it('cancels the recovery when the page is left after coming back', async () => {
       const harness = await lockedAfterOpen();
       const { signaling } = harness;
@@ -1218,7 +1235,7 @@ describe('Tela do PC (página)', () => {
       window.dispatchEvent(new Event('pagehide'));
       setVisibility('hidden');
       setVisibility('visible');
-      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+      await vi.advanceTimersByTimeAsync(LONG_MS);
 
       expect(signaling.offer).toHaveBeenCalledTimes(1);
     });
@@ -1230,44 +1247,42 @@ describe('Tela do PC (página)', () => {
       peer.channel.receive('{"k":"s.state","state":"stopped"}');
       peer.channel.dispatchEvent(new Event('close'));
 
-      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+      await vi.advanceTimersByTimeAsync(LONG_MS);
       expect(signaling.offer).toHaveBeenCalledTimes(1);
     });
 
-    it('stops trying when the user taps Parar during an automatic attempt', async () => {
+    it('stops trying when the screen is stopped during an automatic attempt', async () => {
       const harness = await lockedAfterOpen();
-      const { fixture, signaling, createPeer, action } = harness;
+      const { signaling, createPeer, stop } = harness;
       createPeer.mockImplementation(() => new FakeConnection());
 
       await vi.advanceTimersByTimeAsync(LOCKED_RETRY_DELAYS_MS[0]);
       await flush();
-      fixture.detectChanges();
-      expect(action().textContent).toContain('Parar');
-      action().click();
-      fixture.detectChanges();
+      stop();
 
-      await vi.advanceTimersByTimeAsync(LOCKED_RETRY_LIMIT_MS);
+      await vi.advanceTimersByTimeAsync(LONG_MS);
       expect(signaling.offer).toHaveBeenCalledTimes(2);
-      expect(action().textContent).toContain('Ver a Tela');
     });
   });
 
-  it('shows the stop from the PC tray as its own notice and offers to ask again, without renewing', async () => {
+  it('respects a stop made at the PC: only the icon, no new session by itself, and a tap asks again', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { fixture, peer, root, action, signaling, open } = setup();
+    const { fixture, peer, root, action, icon, status, signaling, open } = setup();
+    fixture.componentRef.setInput('warm', true);
     await open();
 
     peer.channel.receive('{"k":"s.state","state":"stopped"}');
     peer.channel.dispatchEvent(new Event('close'));
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('encerrado no PC');
-    expect(root.textContent).not.toContain('Não foi possível');
+    expect(root.querySelector('.note')).toBeNull();
+    expect(icon()).not.toBeNull();
+    expect(status()).toContain('encerrada no PC');
     expect(signaling.close).toHaveBeenCalledWith('sessao-tela', true);
-    expect(action().textContent).toContain('Ver a Tela');
-    expect(action().disabled).toBe(false);
 
     // A renovação automática não sai depois da parada.
-    vi.advanceTimersByTime(120_000);
+    vi.advanceTimersByTime(LONG_MS);
+    window.dispatchEvent(new Event('online'));
+    fixture.detectChanges();
     await flush();
     expect(signaling.offer).toHaveBeenCalledTimes(1);
 
@@ -1276,24 +1291,23 @@ describe('Tela do PC (página)', () => {
     await flush();
     fixture.detectChanges();
     expect(signaling.offer).toHaveBeenCalledTimes(2);
-    expect(root.textContent).not.toContain('encerrado no PC');
+    expect(status()).not.toContain('encerrada no PC');
   });
 
   it('treats a renewal that the PC tray already stopped as stopped, even before any monitor list', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { fixture, peer, root, action, signaling } = setup();
+    const { fixture, peer, action, status, signaling } = setup();
     action().click();
     await flush();
 
     // A renovação de uma visualização parada só traz o aviso, sem `s.mon`, e o PC fecha a sessão.
     peer.channel.receive('{"k":"s.state","state":"stopped"}');
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('encerrado no PC');
+    expect(status()).toContain('encerrada no PC');
     vi.advanceTimersByTime(30_000);
     await flush();
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('encerrado no PC');
-    expect(root.textContent).not.toContain('Não foi possível');
+    expect(status()).toContain('encerrada no PC');
     expect(signaling.offer).toHaveBeenCalledTimes(1);
   });
 
@@ -1302,7 +1316,8 @@ describe('Tela do PC (página)', () => {
     await open();
     peer.channel.dispatchEvent(new Event('close'));
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+    expect(fixture.componentInstance['phase']()).toBe('failed');
+    expect(root.querySelector('.note')).toBeNull();
   });
 
   it('treats the pending request as lost when the monitor in use disappears from s.mon', async () => {
@@ -1360,7 +1375,7 @@ describe('Tela do PC (página)', () => {
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
     fixture.detectChanges();
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+    fixture.componentInstance['selectMonitor'](3);
 
     // O PC responde aos pedidos até a renovação automática aos 75 s.
     for (let second = 0; second < 74; second++) {
@@ -1408,7 +1423,7 @@ describe('Tela do PC (página)', () => {
 
   it('judges a lost request by the requested monitor, not the selected one', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { fixture, peer, root, requests, action } = setup();
+    const { fixture, peer, requests, action } = setup();
     action().click();
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
@@ -1416,7 +1431,7 @@ describe('Tela do PC (página)', () => {
     expect(requests().map((r) => r['monitor'])).toEqual([7]);
 
     // Pedido pendente do monitor 7; o usuário escolhe o 3, que some: o pedido do 7 continua valendo.
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+    fixture.componentInstance['selectMonitor'](3);
     peer.channel.receive(
       JSON.stringify({
         k: 's.mon',
@@ -1432,14 +1447,14 @@ describe('Tela do PC (página)', () => {
 
   it('drops the pending request when the requested monitor disappears even if another is selected', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { fixture, peer, root, requests, action } = setup();
+    const { fixture, peer, requests, action } = setup();
     action().click();
     await flush();
     peer.channel.receive(JSON.stringify(TWO_MONITORS));
     fixture.detectChanges();
 
     // Pedido pendente do monitor 7; o usuário escolhe o 3 e o 7 some: o PC descartou o pedido, que é dado como perdido.
-    root.querySelectorAll<HTMLButtonElement>('.monitors button')[0].click();
+    fixture.componentInstance['selectMonitor'](3);
     peer.channel.receive(
       JSON.stringify({
         k: 's.mon',
@@ -1450,12 +1465,11 @@ describe('Tela do PC (página)', () => {
     expect(requests()[1]['reset']).toBe(true);
   });
 
-  it('does not reopen after the user stops', async () => {
+  it('does not reopen after the screen was stopped', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { fixture, signaling, action, open } = setup();
+    const { signaling, stop, open } = setup();
     await open();
-    action().click();
-    fixture.detectChanges();
+    stop();
     vi.advanceTimersByTime(120_000);
     await flush();
     expect(signaling.offer).toHaveBeenCalledTimes(1);
@@ -1466,23 +1480,23 @@ describe('Tela do PC (página)', () => {
       'createImageBitmap',
       vi.fn(async () => ({ width: 8000, height: 6000, close: vi.fn() })),
     );
-    const { fixture, peer, root, open } = setup();
+    const { fixture, peer, open } = setup();
     await open();
     peer.channel.receive(jpegFrame(1));
     await flush();
     fixture.detectChanges();
     expect(drawImage).not.toHaveBeenCalled();
-    expect(root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+    expect(fixture.componentInstance['phase']()).toBe('failed');
   });
 
   it('recusa dimensões divergentes no SOF antes de chamar o decodificador', async () => {
-    const { fixture, peer, root, open } = setup();
+    const { fixture, peer, open } = setup();
     await open();
     peer.channel.receive(jpegFrame(1, { jpegWidth: 641 }));
     await flush();
     fixture.detectChanges();
     expect(createImageBitmap).not.toHaveBeenCalled();
-    expect(root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+    expect(fixture.componentInstance['phase']()).toBe('failed');
   });
 
   it.each([
@@ -1492,7 +1506,7 @@ describe('Tela do PC (página)', () => {
   ])(
     'rejects $width × $height before decoding for a $monitorWidth × $monitorHeight monitor',
     async ({ monitorWidth, monitorHeight, width, height }) => {
-      const { fixture, peer, root, action } = setup();
+      const { fixture, peer, action } = setup();
       action().click();
       await flush();
       peer.channel.receive(
@@ -1508,7 +1522,7 @@ describe('Tela do PC (página)', () => {
 
       expect(createImageBitmap).not.toHaveBeenCalled();
       expect(drawImage).not.toHaveBeenCalled();
-      expect(root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+      expect(fixture.componentInstance['phase']()).toBe('failed');
     },
   );
 
@@ -1543,6 +1557,11 @@ describe('Tela do PC (página)', () => {
     await open();
     peer.channel.receive('{"k":"s.state","state":"elevated"}');
     fixture.detectChanges();
+    // Nothing is written because the image did not open yet.
+    expect(root.querySelector('.note')).toBeNull();
+    peer.channel.receive(jpegFrame(1));
+    await flush();
+    fixture.detectChanges();
     expect(root.querySelector('.notice')?.textContent).toContain('administrador');
   });
 
@@ -1571,37 +1590,108 @@ describe('Tela do PC (página)', () => {
     peer.channel.receive(jpegFrame(1));
     await flush();
     fixture.detectChanges();
-    expect(root.querySelector('.loading')).toBeNull();
+    expect(root.querySelector('button.ask')).toBeNull();
   });
 
-  it('warm, stops the loading light and explains the wait when the direct channel takes longer than openingPatienceMs', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { root, fixture, parent, createPeer } = setup({ connected: false });
-    fixture.componentRef.setInput('warm', true);
-    fixture.componentRef.setInput('openingPatienceMs', 5_000);
-    fixture.detectChanges();
-    expect(root.querySelector('.loading')).not.toBeNull();
-    expect(root.querySelector('.slow-open')).toBeNull();
+  describe('the area without an image', () => {
+    it('shows only the light at first, and the icon when the image takes longer than openingPatienceMs', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { root, fixture, parent, peer, createPeer, action, icon, status } = setup({
+        connected: false,
+      });
+      fixture.componentRef.setInput('warm', true);
+      fixture.detectChanges();
+      vi.advanceTimersByTime(3_999);
+      fixture.detectChanges();
+      expect(icon()).toBeNull();
+      expect(root.querySelector('.ui-sweep.sweep')).not.toBeNull();
+      expect(status()).toBe('Abrindo a tela do PC');
 
-    vi.advanceTimersByTime(4_999);
-    fixture.detectChanges();
-    expect(root.querySelector('.loading')).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      fixture.detectChanges();
+      expect(icon()).not.toBeNull();
+      expect(action().getAttribute('aria-label')).toBe('Tentar abrir a tela do PC');
+      expect(status()).toContain('continua tentando');
+      // Nothing to read and nothing else to press.
+      expect(root.querySelector('.frame')!.textContent.trim()).toBe('');
+      expect(root.querySelectorAll('.shell button')).toHaveLength(1);
+      expect(root.querySelector('.note')).toBeNull();
 
-    vi.advanceTimersByTime(1);
-    fixture.detectChanges();
-    expect(root.querySelector('.loading')).toBeNull();
-    expect(root.querySelector('.slow-open')?.textContent).toContain('demorando');
-    // The button could not be pressed here: the notice stands alone.
-    expect(root.querySelector('button.action')).toBeNull();
+      parent.set('sessao-pc');
+      fixture.detectChanges();
+      await flush();
+      expect(createPeer).toHaveBeenCalledOnce();
+      peer.channel.receive(JSON.stringify(MONITOR));
+      peer.channel.receive(jpegFrame(1));
+      await flush();
+      fixture.detectChanges();
+      expect(root.querySelector('.loading')).toBeNull();
+      expect(status()).toBe('');
+    });
 
-    // The page kept trying: the channel comes up and the screen opens by itself, with the light again.
-    parent.set('sessao-pc');
-    fixture.detectChanges();
-    await flush();
-    fixture.detectChanges();
-    expect(createPeer).toHaveBeenCalledOnce();
-    expect(root.querySelector('.slow-open')).toBeNull();
-    expect(root.querySelector('.loading')).not.toBeNull();
+    it('a quick opening never shows the icon', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const { fixture, peer, icon, open } = setup();
+      await open();
+      vi.advanceTimersByTime(3_000);
+      fixture.detectChanges();
+      expect(icon()).toBeNull();
+      peer.channel.receive(jpegFrame(1));
+      await flush();
+      vi.advanceTimersByTime(3_000);
+      fixture.detectChanges();
+      expect(icon()).toBeNull();
+    });
+
+    it('a tap replaces the attempt that does not answer, at once and with the wait back to the start', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      const { fixture, signaling, action } = harness;
+      signaling.offer.mockRejectedValue(new HttpErrorResponse({ status: 503 }));
+      fixture.componentRef.setInput('warm', true);
+      fixture.componentRef.setInput('reconnectDelaysMs', [1_000, 15_000]);
+      const step = async (ms: number) => {
+        vi.advanceTimersByTime(ms);
+        fixture.detectChanges();
+        await flush(60);
+      };
+      await step(0);
+      await step(1_000);
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+      await step(5_000);
+      expect(signaling.offer).toHaveBeenCalledTimes(2);
+
+      action().click();
+      await flush(60);
+      expect(signaling.offer).toHaveBeenCalledTimes(3);
+      await step(1_000);
+      expect(signaling.offer).toHaveBeenCalledTimes(4);
+    });
+
+    it('a tap with the channel away asks for the channel now', () => {
+      const { action, direct } = setup({ connected: false });
+      action().click();
+      expect(direct.retryNow).toHaveBeenCalledOnce();
+    });
+
+    it('a tap gives a whole lap of the light even when the image comes at once', async () => {
+      const { root, fixture, peer, action } = setup();
+      const light = () => root.querySelector<HTMLElement>('.loading .edge .ui-sweep');
+      action().click();
+      await flush();
+      peer.channel.receive(JSON.stringify(MONITOR));
+      peer.channel.receive(jpegFrame(1));
+      await flush();
+      fixture.detectChanges();
+      expect(action()).toBeNull();
+      expect(light()!.classList).toContain('sweep');
+
+      const event = new Event('animationend');
+      Object.defineProperty(event, 'animationName', { value: 'ring-sweep-out' });
+      light()!.dispatchEvent(event);
+      fixture.detectChanges();
+      expect(light()).toBeNull();
+    });
   });
 
   it('rests the loading light for sweepGapMs after each lap and then starts the next lap', async () => {
@@ -1679,7 +1769,7 @@ describe('Tela do PC (página)', () => {
 
   it('does not reopen after the background once the latency probe stopped it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const { fixture, createPeer, parent, action, open } = setup();
+    const { fixture, createPeer, parent, open } = setup();
     await open();
     const visibility = vi.spyOn(document, 'visibilityState', 'get');
     visibility.mockReturnValue('hidden');
@@ -1688,10 +1778,9 @@ describe('Tela do PC (página)', () => {
     fixture.detectChanges();
     visibility.mockReturnValue('visible');
     document.dispatchEvent(new Event('visibilitychange'));
-    // While it waits to reopen, the only way to stop it is the owner's latency probe taking the screen (the "Parar" button
-    // only shows while a session is open). Once stopped, neither the channel coming back nor the probe ending reopens it.
+    // While it waits to reopen, the owner's latency probe takes the screen. Once stopped, neither the channel coming back nor
+    // the probe ending reopens it.
     fixture.detectChanges();
-    expect(action().textContent).toContain('Ver a Tela');
     const lease = TestBed.inject(PcScreenProbeLease);
     lease.begin();
     fixture.detectChanges();
@@ -1701,9 +1790,6 @@ describe('Tela do PC (página)', () => {
     lease.end();
     fixture.detectChanges();
     await flush();
-    fixture.detectChanges();
-    expect(action().textContent).toContain('Ver a Tela');
-    expect(action().disabled).toBe(false);
     expect(createPeer).toHaveBeenCalledOnce();
   });
 
@@ -1723,13 +1809,14 @@ describe('Tela do PC (página)', () => {
     expect(peer.close).toHaveBeenCalled();
   });
 
-  it('fails with a message when the PC does not answer in time', async () => {
+  it('fails, with nothing written, when the PC does not answer in time', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { fixture, root, open } = setup();
     await open();
     vi.advanceTimersByTime(10_500);
     fixture.detectChanges();
-    expect(root.querySelector('.notice')?.textContent).toContain('Não foi possível');
+    expect(fixture.componentInstance['phase']()).toBe('failed');
+    expect(root.querySelector('.note')).toBeNull();
   });
 
   describe('failure causes', () => {
@@ -1752,34 +1839,30 @@ describe('Tela do PC (página)', () => {
     function expectFailure(
       harness: Harness,
       code: string,
-      detail: string,
       transport: 'cloud' | 'direct' = 'direct',
     ): void {
       expect(harness.telemetry.record.mock.calls).toEqual([
         [{ kind: 'command-failure', module: 'pc', code, transport }],
       ]);
       expect(safeCode(code)).toBe(code);
-      expect(notice(harness)).toContain(`Não foi possível mostrar a tela do PC. ${detail}`);
+      // The cause goes to the telemetry; on the page only the icon says it.
+      expect(notice(harness)).toBe('');
+      expect(harness.icon()).not.toBeNull();
     }
 
-    it.each<[string, string, (h: Harness) => void]>([
-      ['screen.channel-closed', 'A conexão com o PC caiu.', (h) => emit(h, 'close')],
-      ['screen.channel-error', 'A conexão com o PC caiu.', (h) => emit(h, 'error')],
-      ['screen.connection-failed', 'A conexão com o PC caiu.', (h) => connection(h, 'failed')],
-      [
-        'screen.invalid-message',
-        'O PC enviou dados que o app não entendeu.',
-        (h) => h.peer.channel.receive('SEGREDO'),
-      ],
+    it.each<[string, (h: Harness) => void]>([
+      ['screen.channel-closed', (h) => emit(h, 'close')],
+      ['screen.channel-error', (h) => emit(h, 'error')],
+      ['screen.connection-failed', (h) => connection(h, 'failed')],
+      ['screen.invalid-message', (h) => h.peer.channel.receive('SEGREDO')],
       [
         'screen.direct-lost',
-        'O canal direto com o PC caiu.',
         (h) => {
           h.parent.set(null);
           h.fixture.detectChanges();
         },
       ],
-    ])('reports %s once for the active session', async (code, detail, breakIt) => {
+    ])('reports %s once for the active session', async (code, breakIt) => {
       const harness = setup();
       await harness.open();
       breakIt(harness);
@@ -1787,20 +1870,7 @@ describe('Tela do PC (página)', () => {
       emit(harness, 'close');
       connection(harness, 'failed');
 
-      expectFailure(harness, code, detail);
-    });
-
-    it('shows why the direct channel does not come back after it dropped', async () => {
-      const harness = setup();
-      await harness.open();
-      harness.parent.set(null);
-      harness.fixture.detectChanges();
-      harness.direct.pcOpenFailure.set('offer-network');
-
-      expect(notice(harness)).toContain(
-        'Não foi possível abrir o canal direto com o PC. Sem conexão com o servidor.',
-      );
-      expect(codes(harness)).toEqual(['screen.direct-lost']);
+      expectFailure(harness, code);
     });
 
     it.each([
@@ -1817,7 +1887,8 @@ describe('Tela do PC (página)', () => {
         harness.direct.pcOpenFailure.set(kind);
 
         expect(notice(harness)).toContain(text);
-        harness.root.querySelector<HTMLButtonElement>('button.retry')!.click();
+        harness.fixture.detectChanges();
+        harness.action().click();
         expect(harness.store.requestApproval).toHaveBeenCalledTimes(1);
         expect(codes(harness)).toEqual(['screen.direct-lost']);
       },
@@ -1833,7 +1904,6 @@ describe('Tela do PC (página)', () => {
       harness.direct.pcOpenFailure.set('device-pending');
 
       expect(notice(harness)).toContain('Para ver a tela, aprove este aparelho no PC.');
-      expect(harness.root.querySelector('button.retry')).not.toBeNull();
       expect(codes(harness)).toEqual(['screen.channel-closed']);
     });
 
@@ -1843,7 +1913,7 @@ describe('Tela do PC (página)', () => {
       ['locked', 'device-pending', 'aprove este aparelho no PC'],
       ['locked', 'device-unknown', 'ainda não reconheceu este aparelho'],
     ] as const)(
-      'offers the approval retry when %s and the reopen is refused as %s',
+      'a tap asks for the approval when %s and the reopen is refused as %s',
       async (state, kind, text) => {
         const harness = setup();
         await harness.open();
@@ -1854,24 +1924,10 @@ describe('Tela do PC (página)', () => {
         harness.direct.pcOpenFailure.set(kind);
 
         expect(notice(harness)).toContain(text);
-        expect(harness.action().disabled).toBe(true);
-        const retry = harness.root.querySelector<HTMLButtonElement>('button.retry');
-        expect(retry).not.toBeNull();
-        retry!.click();
+        harness.action().click();
         expect(harness.store.requestApproval).toHaveBeenCalledTimes(1);
       },
     );
-
-    it.each(['connecting', 'live'] as const)('hides the approval retry while %s', async (phase) => {
-      const harness = setup();
-      if (phase === 'live') await harness.open();
-      else await click(harness);
-      harness.direct.pcOfferRefusal.set('device-pending');
-      harness.fixture.detectChanges();
-
-      expect(harness.action().textContent).toContain('Parar');
-      expect(harness.root.querySelector('button.retry')).toBeNull();
-    });
 
     function emit({ peer }: Harness, type: 'close' | 'error'): void {
       peer.channel.dispatchEvent(new Event(type));
@@ -1885,16 +1941,16 @@ describe('Tela do PC (página)', () => {
       expect(codes(harness)).toEqual(['screen.access-lost']);
     });
 
-    it.each<[string, string, number]>([
-      ['screen.start-timeout', 'O PC não começou a enviar a imagem a tempo.', 20_000],
-      ['screen.frame-timeout', 'O PC parou de responder.', 10_000],
-    ])('reports %s', async (code, detail, wait) => {
+    it.each<[string, number]>([
+      ['screen.start-timeout', 20_000],
+      ['screen.frame-timeout', 10_000],
+    ])('reports %s', async (code, wait) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const harness = setup();
       if (code === 'screen.frame-timeout') await harness.open();
       else await click(harness);
       vi.advanceTimersByTime(wait + 500);
-      expectFailure(harness, code, detail);
+      expectFailure(harness, code);
     });
 
     it('reports a frame that cannot be drawn without the decoder message', async () => {
@@ -1903,13 +1959,12 @@ describe('Tela do PC (página)', () => {
       await harness.open();
       harness.peer.channel.receive(jpegFrame(1));
       await flush();
-      expectFailure(harness, 'screen.frame-paint', 'A imagem recebida não pôde ser desenhada.');
+      expectFailure(harness, 'screen.frame-paint');
     });
 
-    it.each<[string, string, string, (h: Harness) => void]>([
+    it.each<[string, string, (h: Harness) => void]>([
       [
         'screen.setup',
-        'O navegador não conseguiu preparar a conexão.',
         'factory',
         (h) =>
           h.createPeer.mockImplementationOnce(() => {
@@ -1918,13 +1973,11 @@ describe('Tela do PC (página)', () => {
       ],
       [
         'screen.local-offer',
-        'O navegador não conseguiu preparar a conexão.',
         'offer creation',
         (h) => vi.spyOn(h.peer, 'createOffer').mockRejectedValueOnce(new Error('SEGREDO')),
       ],
       [
         'screen.scope-missing',
-        'O servidor não incluiu a tela nesta sessão.',
         'granted scopes',
         (h) =>
           h.signaling.offer.mockResolvedValueOnce({
@@ -1936,24 +1989,22 @@ describe('Tela do PC (página)', () => {
       ],
       [
         'screen.remote-answer',
-        'O navegador não aceitou a resposta do PC.',
         'remote answer',
         (h) => vi.spyOn(h.peer, 'setRemoteDescription').mockRejectedValueOnce(new Error('SEGREDO')),
       ],
       [
         'screen.auth-send',
-        'O pedido não pôde ser enviado ao PC.',
         'authorization',
         (h) =>
           h.peer.channel.send.mockImplementationOnce(() => {
             throw new Error('SEGREDO');
           }),
       ],
-    ])('reports %s when the %s step fails', async (code, detail, _step, arrange) => {
+    ])('reports %s when the %s step fails', async (code, _step, arrange) => {
       const harness = setup();
       arrange(harness);
       await click(harness);
-      expectFailure(harness, code, detail);
+      expectFailure(harness, code);
     });
 
     it('reports a frame request that cannot be sent', async () => {
@@ -1963,19 +2014,19 @@ describe('Tela do PC (página)', () => {
         throw new Error('SEGREDO');
       });
       harness.peer.channel.receive(JSON.stringify(MONITOR));
-      expectFailure(harness, 'screen.request-send', 'O pedido não pôde ser enviado ao PC.');
+      expectFailure(harness, 'screen.request-send');
     });
 
-    it.each<[string, number, string]>([
-      ['screen.offer-offline', 503, 'O pedido para abrir a tela não foi concluído.'],
-      ['screen.offer-network', 0, 'Sem conexão com o servidor.'],
-    ])('reports %s when the offer request fails', async (code, status, detail) => {
+    it.each<[string, number]>([
+      ['screen.offer-offline', 503],
+      ['screen.offer-network', 0],
+    ])('reports %s when the offer request fails', async (code, status) => {
       const harness = setup();
       harness.signaling.offer.mockRejectedValueOnce(
         new HttpErrorResponse({ status, error: { detail: 'SEGREDO' } }),
       );
       await click(harness);
-      expectFailure(harness, code, detail, 'cloud');
+      expectFailure(harness, code, 'cloud');
     });
 
     it.each<[string, string]>([
@@ -2006,7 +2057,7 @@ describe('Tela do PC (página)', () => {
       expect(codes(harness)).toEqual(['screen.offer-network', 'screen.offer-network']);
     });
 
-    it('ignores an offer that fails after the user stopped', async () => {
+    it('ignores an offer that fails after the screen was stopped', async () => {
       const harness = setup();
       let reject!: (error: unknown) => void;
       harness.signaling.offer.mockReturnValueOnce(
@@ -2015,8 +2066,7 @@ describe('Tela do PC (página)', () => {
         }),
       );
       await click(harness);
-      harness.fixture.detectChanges();
-      harness.action().click();
+      harness.stop();
       reject(new HttpErrorResponse({ status: 503 }));
       await flush();
       expect(harness.telemetry.record).not.toHaveBeenCalled();
@@ -2024,13 +2074,7 @@ describe('Tela do PC (página)', () => {
     });
 
     it.each<[string, (h: Harness) => void]>([
-      [
-        'the user stops',
-        (h) => {
-          h.fixture.detectChanges();
-          h.action().click();
-        },
-      ],
+      ['the screen is stopped', (h) => h.stop()],
       ['the page is destroyed', (h) => h.fixture.destroy()],
       ['the page is left', () => window.dispatchEvent(new Event('pagehide'))],
       [
@@ -2087,7 +2131,7 @@ describe('Tela do PC (página)', () => {
 
       expect(drawImage).toHaveBeenCalledTimes(1);
       expect(notice(harness)).toBe('');
-      expect(harness.action().textContent).toContain('Parar');
+      expect(harness.fixture.componentInstance['phase']()).toBe('live');
       expect(harness.telemetry.record).not.toHaveBeenCalled();
     });
   });
@@ -2114,7 +2158,6 @@ describe('Tela do PC (página)', () => {
     it('says the server did not release the screen on pc-direct-forbidden', async () => {
       const { root, peer } = await openRefused(refusal(403, 'pc-direct-forbidden'));
       expect(notice(root)).toContain('O servidor não liberou a visualização da tela');
-      expect(notice(root)).not.toContain('Não foi possível');
       expect(peer.close).toHaveBeenCalled();
     });
 
@@ -2122,6 +2165,7 @@ describe('Tela do PC (página)', () => {
       ['pc-device-denied', 'O PC não permitiu este aparelho'],
       ['pc-device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
       ['pc-device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+      ['forbidden', 'O servidor não liberou a visualização da tela'],
     ])('explains the device approval state on %s', async (kind, text) => {
       const { root } = await openRefused(refusal(403, kind));
       expect(notice(root)).toContain(text);
@@ -2139,14 +2183,14 @@ describe('Tela do PC (página)', () => {
     });
 
     it.each([
-      ['an unknown 403', refusal(403, 'forbidden')],
       ['a 409 revoked', refusal(409, 'pc-direct-revoked')],
       ['a 503', refusal(503, 'agent-offline')],
       ['a network error', new HttpErrorResponse({ status: 0 })],
       ['a non-HTTP error', new Error('falhou')],
-    ])('keeps the generic message on %s', async (_name, error) => {
-      const { root } = await openRefused(error);
-      expect(notice(root)).toContain('Não foi possível mostrar a tela do PC.');
+    ])('writes nothing on %s', async (_name, error) => {
+      const { root, icon } = await openRefused(error);
+      expect(notice(root)).toBe('');
+      expect(icon()).not.toBeNull();
     });
 
     it('clears the refusal when the screen is opened again and fails for another reason', async () => {
@@ -2157,7 +2201,7 @@ describe('Tela do PC (página)', () => {
       action().click();
       await flush();
       fixture.detectChanges();
-      expect(notice(root)).toContain('Não foi possível mostrar a tela do PC.');
+      expect(notice(root)).toBe('');
     });
   });
 
@@ -3195,9 +3239,9 @@ describe('Tela do PC (página)', () => {
     });
 
     it('keeps the way out of full screen when the screen stops', async () => {
-      const { fullscreenButton, shell, click, action } = await live();
+      const { fullscreenButton, shell, click, stop } = await live();
       click(fullscreenButton());
-      click(action());
+      stop();
       expect(shell().classList).toContain('full');
       click(fullscreenButton());
       expect(shell().classList).not.toContain('full');
@@ -3424,7 +3468,7 @@ describe('Tela do PC (página)', () => {
       expect(harness.fixture.componentInstance['touchNotice']()).toContain('não chegou');
     });
 
-    it('reconnecting ends in one state with a button when the channel stays away, and opens by itself when it is back', async () => {
+    it('the last image gives way to the icon when the channel stays away, and the screen opens at once when it is back', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const next = new FakeConnection();
       const harness = await warmLive();
@@ -3436,12 +3480,11 @@ describe('Tela do PC (página)', () => {
       await flush(60);
       harness.fixture.detectChanges();
       expect(harness.badge()).toBeNull();
-      expect(harness.root.querySelector('.notice')?.textContent).toContain('Não foi possível');
-      expect(harness.action().disabled).toBe(false);
+      expect(harness.root.querySelector('.note')).toBeNull();
+      expect(harness.icon()).not.toBeNull();
 
       harness.parent.set('sessao-pc-2');
       harness.fixture.detectChanges();
-      vi.advanceTimersByTime(20_000);
       await flush(60);
       expect(harness.createPeer).toHaveBeenCalledTimes(2);
     });
@@ -3498,38 +3541,49 @@ describe('Tela do PC (página)', () => {
       expect(harness.createPeer).toHaveBeenCalledTimes(3);
     });
 
-    it('warm, gives up after reconnectFallbackAfter failed attempts and then offers the manual reconnect', async () => {
+    it('warm, never gives up: past the time of the last image it goes on trying every 20 s', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const harness = await warmLive();
-      harness.fixture.componentRef.setInput('reconnectFallbackAfter', 2);
-      harness.fixture.componentRef.setInput('reconnectDelaysMs', [100]);
-      harness.createPeer.mockImplementation(() => new FakeConnection());
+      harness.signaling.offer.mockRejectedValue(new HttpErrorResponse({ status: 503 }));
 
       harness.peer.channel.dispatchEvent(new Event('close'));
-      for (let attempt = 0; attempt < 2; attempt++) {
-        vi.advanceTimersByTime(100);
-        await flush(60);
-        // The PC never answers this attempt.
-        vi.advanceTimersByTime(20_000);
-        await flush(60);
-      }
-      const gaveUp = () => {
+      const pass = async (ms: number) => {
+        for (let spent = 0; spent < ms; spent += 500) {
+          vi.advanceTimersByTime(500);
+          harness.fixture.detectChanges();
+          await flush(60);
+        }
         harness.fixture.detectChanges();
-        expect(harness.badge()).toBeNull();
-        expect(harness.root.querySelector('.notice')?.textContent).toContain('Não foi possível');
-        expect(harness.fixture.componentInstance.canReconnect()).toBe(true);
       };
-      vi.advanceTimersByTime(1_000);
-      await flush(60);
-      expect(harness.createPeer).toHaveBeenCalledTimes(3);
-      gaveUp();
+      await pass(RECONNECT_LIMIT_MS + 20_000);
+      expect(harness.badge()).toBeNull();
+      expect(harness.icon()).not.toBeNull();
+      const offers = harness.signaling.offer.mock.calls.length;
+      await pass(LONG_MS);
+      expect(harness.signaling.offer.mock.calls.length - offers).toBeGreaterThanOrEqual(
+        LONG_MS / 20_000 - 1,
+      );
+      expect(harness.root.querySelector('.note')).toBeNull();
+    });
 
-      // The attempts go on behind that state, which does not change until one of them works.
-      vi.advanceTimersByTime(20_000);
+    it('warm, an attempt still open when the time of the last image ends is not cut', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const slow = new FakeConnection();
+      const harness = await warmLive();
+      harness.fixture.componentRef.setInput('reconnectLimitMs', 5_000);
+      harness.createPeer.mockReturnValueOnce(slow);
+      harness.peer.channel.dispatchEvent(new Event('close'));
+      vi.advanceTimersByTime(0);
       harness.fixture.detectChanges();
       await flush(60);
-      expect(harness.createPeer).toHaveBeenCalledTimes(4);
-      gaveUp();
+      vi.advanceTimersByTime(6_000);
+      expect(slow.close).not.toHaveBeenCalled();
+      slow.channel.receive(JSON.stringify(MONITOR));
+      slow.channel.receive(jpegFrame(2));
+      await flush();
+      harness.fixture.detectChanges();
+      expect(harness.badge()).toBeNull();
+      expect(harness.canvas().width).toBe(640);
     });
 
     it('warm, does not retry a refusal by itself', async () => {
@@ -3553,46 +3607,111 @@ describe('Tela do PC (página)', () => {
       expect(harness.signaling.offer).toHaveBeenCalledTimes(2);
     });
 
-    it('warm, a first offer refused with a 409 shows the message at once, with no attempt after it', async () => {
+    it.each([409, 503])(
+      'warm, a first offer that fails with a %i is asked again',
+      async (status) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const harness = setup();
+        harness.signaling.offer.mockRejectedValueOnce(new HttpErrorResponse({ status }));
+        harness.fixture.componentRef.setInput('warm', true);
+        harness.fixture.detectChanges();
+        await flush(60);
+        harness.fixture.detectChanges();
+        expect(harness.root.querySelector('.note')).toBeNull();
+        expect(harness.icon()).not.toBeNull();
+        expect(harness.root.querySelector('.frame')!.textContent.trim()).toBe('');
+        vi.advanceTimersByTime(0);
+        harness.fixture.detectChanges();
+        await flush(60);
+        expect(harness.signaling.offer).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('warm, a first open the PC never answers is asked again after the start wait, one session at a time', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const harness = setup();
-      harness.signaling.offer.mockRejectedValue(
+      const peers: FakeConnection[] = [];
+      harness.createPeer.mockImplementation(() => {
+        expect(peers.every((peer) => peer.close.mock.calls.length > 0)).toBe(true);
+        const peer = new FakeConnection();
+        peers.push(peer);
+        return peer;
+      });
+      harness.fixture.componentRef.setInput('warm', true);
+      harness.fixture.detectChanges();
+      for (let spent = 0; spent < 6 * START_TIMEOUT_MS; spent += 500) {
+        await flush(60);
+        vi.advanceTimersByTime(500);
+        harness.fixture.detectChanges();
+      }
+      expect(peers.length).toBeGreaterThanOrEqual(4);
+      expect(harness.icon()).not.toBeNull();
+      expect(harness.root.querySelector('.note')).toBeNull();
+    });
+
+    it('warm, opens alone when the approval of a refused screen offer arrives', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const harness = setup();
+      harness.signaling.offer.mockRejectedValueOnce(
         new HttpErrorResponse({
-          status: 409,
-          error: {
-            type: 'https://uniover.dev/problems/pc-direct-revoked',
-            title: 'recusada',
-            status: 409,
-          },
+          status: 403,
+          error: { type: 'https://uniover.dev/problems/pc-device-pending' },
         }),
       );
       harness.fixture.componentRef.setInput('warm', true);
       harness.fixture.detectChanges();
       await flush(60);
       harness.fixture.detectChanges();
-      expect(harness.root.querySelector('.notice')?.textContent).toContain(
-        'Não foi possível mostrar a tela do PC.',
-      );
-      expect(harness.root.querySelector('.reconnecting')).toBeNull();
-      vi.advanceTimersByTime(60_000);
+      expect(harness.root.querySelector('.note')?.textContent).toContain('aprove este aparelho');
+      vi.advanceTimersByTime(20_000);
+      harness.fixture.detectChanges();
       await flush(60);
-      expect(harness.signaling.offer).toHaveBeenCalledTimes(1);
+      expect(harness.signaling.offer).toHaveBeenCalledTimes(2);
+      harness.peer.channel.receive(JSON.stringify(MONITOR));
+      harness.peer.channel.receive(jpegFrame(1));
+      await flush();
+      harness.fixture.detectChanges();
+      expect(harness.root.querySelector('.note')).toBeNull();
+      expect(harness.root.querySelector('canvas')!.width).toBe(640);
     });
 
-    it('warm, a first open the PC never answers says so after the start wait, with nothing kept to reconnect', async () => {
+    it('warm, the network coming back tries at once', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const harness = setup();
-      harness.fixture.componentRef.setInput('warm', true);
+      const harness = await warmLive();
+      harness.fixture.componentRef.setInput('reconnectDelaysMs', [15_000]);
+      harness.createPeer.mockReturnValueOnce(new FakeConnection());
+      harness.peer.channel.dispatchEvent(new Event('close'));
+      vi.advanceTimersByTime(1_000);
+      expect(harness.createPeer).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new Event('online'));
       harness.fixture.detectChanges();
       await flush(60);
-      vi.advanceTimersByTime(START_TIMEOUT_MS + 500);
-      await flush(60);
-      harness.fixture.detectChanges();
-      expect(harness.root.querySelector('.notice')?.textContent).toContain(
-        'Não foi possível mostrar a tela do PC.',
-      );
-      expect(harness.root.querySelector('.loading')).toBeNull();
-      expect(harness.signaling.offer).toHaveBeenCalledTimes(1);
+      expect(harness.createPeer).toHaveBeenCalledTimes(2);
+    });
+
+    it('warm, asks for the direct channel again every 20 s while it is away, on show and not refused', () => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      });
+      const { fixture, direct } = setup({ connected: false });
+      fixture.componentRef.setInput('warm', true);
+      fixture.detectChanges();
+      vi.advanceTimersByTime(60_000);
+      expect(direct.retryNow).toHaveBeenCalledTimes(3);
+
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      fixture.detectChanges();
+      vi.advanceTimersByTime(60_000);
+      expect(direct.retryNow).toHaveBeenCalledTimes(3);
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      direct.pcOfferRefusal.set('forbidden');
+      fixture.detectChanges();
+      vi.advanceTimersByTime(60_000);
+      window.dispatchEvent(new Event('online'));
+      expect(direct.retryNow).toHaveBeenCalledTimes(3);
     });
 
     it('warm, waits for the direct channel to come back and reconnects with the frame kept', async () => {
@@ -3747,7 +3866,6 @@ describe('Tela do PC (página)', () => {
       harness.parent.set(null);
       turn(harness, 'visible');
       expect(harness.root.querySelector('.notice')).toBeNull();
-      expect(harness.action()).toBeNull();
       expect(harness.badge()).not.toBeNull();
       expect(harness.canvas().width).toBe(640);
 
@@ -3758,7 +3876,7 @@ describe('Tela do PC (página)', () => {
       expect(harness.createPeer).toHaveBeenCalledTimes(2);
     });
 
-    it('back after a long time with a channel that stays away, ends in the state with a working button', async () => {
+    it('back after a long time with a channel that stays away, ends in the icon', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const harness = await warmLive();
       turn(harness, 'hidden');
@@ -3768,8 +3886,8 @@ describe('Tela do PC (página)', () => {
       vi.advanceTimersByTime(RECONNECT_LIMIT_MS);
       harness.fixture.detectChanges();
       expect(harness.badge()).toBeNull();
-      expect(harness.root.querySelector('.notice')?.textContent).toContain('Não foi possível');
-      expect(harness.action().disabled).toBe(false);
+      expect(harness.root.querySelector('.note')).toBeNull();
+      expect(harness.icon()).not.toBeNull();
     });
 
     it('back without the permission, reconnects nothing', async () => {

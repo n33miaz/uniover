@@ -20,11 +20,11 @@ import { BrowserFileDownload } from '../../../core/download/browser-file-downloa
 import { NativeShell } from '../../../core/native/native-shell';
 import { AccountScope } from '../../../core/session/account-scope';
 import { ClientTelemetry } from '../../../core/telemetry/client-telemetry';
+import { PrefersReducedMotion } from '../../../shared/ui/prefers-reduced-motion';
 import {
   HIDDEN_GRACE_MS,
   QUIET_RETRY_MS,
   RECONNECT_DELAYS_MS,
-  RECONNECT_FALLBACK_AFTER,
   RECONNECT_LIMIT_MS,
   ScreenConnectionState,
   type ScreenLink,
@@ -35,6 +35,7 @@ import { PcStore } from '../data/pc-store';
 import { PcScreenAccess } from '../data/screen-access';
 import { ScreenExtension } from '../data/screen-extension';
 import { SCREEN_TIPS_CONFIG, screenTips } from '../data/screen-tips';
+import { refusedScreenFailure } from '../data/screen-failure';
 import { PcScreenTipsSeen } from '../data/screen-tips-seen';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { ScreenInput } from '../input/screen-input';
@@ -172,17 +173,15 @@ export class ScreenPage {
   );
   /** The pause (ms) between two laps of the loading light. */
   readonly sweepGapMs = input(400);
-  /** How long (ms) the warm screen waits for the direct channel with the loading light before it explains the wait. */
-  readonly openingPatienceMs = input(20_000);
+  /** How long (ms) the first image may take with only the light on show, before the icon says it did not open. */
+  readonly openingPatienceMs = input(4_000);
   /** How long (ms) the zoom value stays after the last pinch move. */
   readonly zoomBadgeMs = input(900);
   /** Waits (ms) between the automatic reconnect attempts after a drop (warm); the last value repeats. */
   readonly reconnectDelaysMs = input<readonly number[]>(RECONNECT_DELAYS_MS);
-  /** Attempts in a row without a frame after which the page stops and offers the manual reconnect. */
-  readonly reconnectFallbackAfter = input(RECONNECT_FALLBACK_AFTER);
-  /** How long (ms) "Reconectando" may stay on screen before the state with the button. */
+  /** How long (ms) the last image may wait under "Reconectando" before the icon takes its place. */
   readonly reconnectLimitMs = input(RECONNECT_LIMIT_MS);
-  /** Wait (ms) between the quiet attempts that go on behind that state. */
+  /** Wait (ms) between the attempts that go on behind the icon. */
   readonly quietRetryMs = input(QUIET_RETRY_MS);
   /** How long (ms) a hidden page keeps the session with the frames paused; 0 closes it at once. */
   readonly hiddenGraceMs = input(HIDDEN_GRACE_MS);
@@ -209,9 +208,6 @@ export class ScreenPage {
     accountId: this.accountId,
     requestApproval: () => this.store.requestApproval(),
   });
-  protected readonly retryingApproval = this.approval.retrying;
-  protected readonly directBlock = this.approval.directBlock;
-  protected readonly showApprovalRetry = this.approval.showRetry;
   protected readonly canOpen = computed(
     () => this.access.allowed() && this.factory !== null && this.direct.pcSessionId() !== null,
   );
@@ -219,13 +215,10 @@ export class ScreenPage {
     phase: this.phase,
     state: this.state,
     failure: this.failure,
-    directBlock: this.directBlock,
+    directBlock: this.approval.directBlock,
     canOpen: this.canOpen,
-    openFailure: this.direct.pcOpenFailure,
-    autoResume: this.autoResume,
+    hasFrame: this.hasFrame,
   });
-  protected readonly reopenBlock = this.notices.reopenBlock;
-  protected readonly idleNotice = this.notices.idleNotice;
   protected readonly notice = this.notices.notice;
   /** Reopens the screen by itself while the PC stays on the Windows secure desktop. */
   private readonly lockedRetry = new ScreenPageLockedRetry({
@@ -246,7 +239,7 @@ export class ScreenPage {
     reopen: (monitorId) => void this.open(monitorId),
     reconnect: (): boolean => this.access.allowed() && this.reconnection.schedule('direct-lost'),
   });
-  /** Opens the screen again after a drop, and quietly once that gave up. */
+  /** Opens the screen again after a drop, for as long as it takes. */
   private readonly reconnection = new ScreenPageReconnect({
     state: this.connectionState,
     canOpen: this.canOpen,
@@ -255,31 +248,24 @@ export class ScreenPage {
     probing: this.probeLease.probing,
     warm: this.warm,
     delaysMs: this.reconnectDelaysMs,
-    fallbackAfter: this.reconnectFallbackAfter,
     limitMs: this.reconnectLimitMs,
     quietRetryMs: this.quietRetryMs,
     reopen: (monitorId) => void this.open(monitorId),
     openBehind: (monitorId) => this.linkLife.openBehind(monitorId),
     giveUp: (cause) => this.linkLife.giveUp(cause),
   });
-  protected readonly stillTrying = this.reconnection.stillTrying;
-  private readonly loadingLight = new ScreenPageLoading({
+  protected readonly loadingLight = new ScreenPageLoading({
     phase: this.phase,
     hasFrame: this.hasFrame,
     autoResume: this.autoResume,
-    reopenBlock: this.reopenBlock,
-    idleNotice: this.idleNotice,
+    reconnecting: this.reconnecting,
+    refusal: this.notices.refusal,
     canOpen: this.canOpen,
     warm: this.warm,
+    reducedMotion: inject(PrefersReducedMotion).reduced,
     sweepGapMs: this.sweepGapMs,
     openingPatienceMs: this.openingPatienceMs,
   });
-  protected readonly loading = this.loadingLight.loading;
-  protected readonly slowOpen = this.loadingLight.slowOpen;
-  protected readonly sweepResting = this.loadingLight.sweepResting;
-  protected sweepLap(event: AnimationEvent): void {
-    this.loadingLight.sweepLap(event);
-  }
   private readonly session = new ScreenPageSession({
     state: this.connectionState,
     signaling: this.signaling,
@@ -335,6 +321,11 @@ export class ScreenPage {
       linkLife: this.linkLife,
       loadingLight: this.loadingLight,
       pinchZoom: this.pinchZoom,
+      channelRefused: () => {
+        const block = this.approval.directBlock();
+        return !this.access.allowed() || (block !== null && refusedScreenFailure(block));
+      },
+      retryChannel: () => this.direct.retryNow(),
       open: () => void this.open(),
       stop: () => this.stop(),
       close: () => this.finish('idle'),
@@ -379,7 +370,7 @@ export class ScreenPage {
 
   /**
    * Whether the manual reconnect is offered: the direct channel is up and no approval is pending. Warm, the page reconnects
-   * by itself, so it is only the fallback once the automatic attempts gave up (or a drop that is never retried).
+   * by itself, so it is only for a screen that is not open nor about to be.
    */
   readonly canReconnect = computed(
     () =>
@@ -426,10 +417,6 @@ export class ScreenPage {
     this.finish('idle');
   }
 
-  protected retryApproval(): Promise<void> {
-    return this.approval.retry();
-  }
-
   protected async open(preferredMonitorId: number | null = null): Promise<void> {
     const parentSessionId = this.direct.pcSessionId();
     if (this.link || !this.factory || !this.canOpen() || !parentSessionId) return;
@@ -440,13 +427,22 @@ export class ScreenPage {
     await this.session.open(this.factory, parentSessionId, preferredMonitorId);
   }
 
-  /** The button: with the channel away it asks for the channel now, and the screen opens when it is up. */
-  protected openByHand(): void {
-    if (this.canOpen() || !this.stillTrying()) {
-      void this.open();
+  /**
+   * A tap on the area without an image: asks again now, with the waits from the start. While the usual first try is still
+   * within its time there is nothing better to ask for, and it goes on.
+   */
+  protected ask(): void {
+    this.loadingLight.tapped();
+    if (this.link && !this.loadingLight.unavailable()) return;
+    const block = this.canOpen() ? this.failure() : this.approval.directBlock();
+    if (block === 'device-pending' || block === 'device-unknown') void this.approval.retry();
+    const monitor = this.monitorId();
+    this.stop();
+    if (this.canOpen()) {
+      void this.open(monitor);
       return;
     }
-    this.linkLife.stopTrying();
+    // The screen opens by itself when the channel is up.
     this.failure.set(null);
     this.phase.set('idle');
     this.direct.retryNow();

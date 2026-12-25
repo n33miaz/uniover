@@ -106,11 +106,12 @@ test.describe('phone (390x844)', () => {
     expect(after.top).toBeCloseTo(before.top, 0);
   });
 
-  test('says it is opening the screen once, inside the loading area', async ({ page }) => {
+  test('says it is opening the screen once, to a screen reader only', async ({ page }) => {
     await openLoading(page);
-    await expect(page.locator('app-pc-screen-page').getByText(/Abrindo a tela do PC/)).toHaveCount(
-      1,
+    await expect(page.locator('app-pc-screen-page').getByRole('status')).toHaveText(
+      'Abrindo a tela do PC',
     );
+    await expect(page.locator('app-pc-screen-page .frame')).toHaveText('');
   });
 });
 

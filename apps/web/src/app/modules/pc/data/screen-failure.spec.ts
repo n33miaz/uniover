@@ -3,66 +3,61 @@ import {
   ScreenFailureCause,
   directOpenDetail,
   offerFailureCause,
+  refusedScreenFailure,
   retryableScreenFailure,
   screenFailureCode,
-  screenFailureDetail,
 } from './screen-failure';
 
 const BROWSER = 'O navegador não conseguiu preparar a conexão.';
-const SEND = 'O pedido não pôde ser enviado ao PC.';
-const CONNECTION = 'A conexão com o PC caiu.';
 const GENERIC = 'O pedido para abrir a tela não foi concluído.';
 
-/** Typed by the whole union, so a new cause does not compile until it has an expectation here. */
-const CAUSES: Readonly<Record<ScreenFailureCause, readonly [retryable: boolean, detail: string]>> =
-  {
-    forbidden: [false, GENERIC],
-    'device-pending': [false, GENERIC],
-    'device-denied': [false, GENERIC],
-    'device-unknown': [false, GENERIC],
-    'offer-network': [true, 'Sem conexão com o servidor.'],
-    'offer-session': [false, GENERIC],
-    'offer-forbidden': [false, GENERIC],
-    'offer-unavailable': [true, GENERIC],
-    'offer-offline': [true, GENERIC],
-    'offer-reconnecting': [true, GENERIC],
-    'offer-timeout': [true, GENERIC],
-    'offer-rate-limited': [true, GENERIC],
-    'offer-failed': [true, GENERIC],
-    'offer-locked': [false, GENERIC],
-    'offer-elevated': [false, GENERIC],
-    'offer-not-in-front': [false, GENERIC],
-    'offer-device-pending': [false, GENERIC],
-    'offer-device-denied': [false, GENERIC],
-    'offer-device-unknown': [false, GENERIC],
-    'offer-not-found': [false, GENERIC],
-    'offer-invalid': [false, GENERIC],
-    'offer-key-unsupported': [false, GENERIC],
-    'offer-countdown-gone': [false, GENERIC],
-    'offer-cancelled': [false, GENERIC],
-    'offer-unknown': [true, GENERIC],
-    'access-lost': [false, 'A visualização da tela deixou de estar disponível.'],
-    setup: [false, BROWSER],
-    'local-offer': [true, BROWSER],
-    'scope-missing': [false, 'O servidor não incluiu a tela nesta sessão.'],
-    'remote-answer': [true, 'O navegador não aceitou a resposta do PC.'],
-    'auth-send': [true, SEND],
-    'request-send': [true, SEND],
-    'open-timeout': [false, 'O canal direto com o PC não abriu a tempo.'],
-    'clock-timeout': [false, 'O PC não respondeu ao teste do canal direto.'],
-    'start-timeout': [true, 'O PC não começou a enviar a imagem a tempo.'],
-    'frame-timeout': [true, 'O PC parou de responder.'],
-    'channel-closed': [true, CONNECTION],
-    'channel-error': [true, CONNECTION],
-    'connection-failed': [true, CONNECTION],
-    'invalid-message': [true, 'O PC enviou dados que o app não entendeu.'],
-    'frame-paint': [true, 'A imagem recebida não pôde ser desenhada.'],
-    'direct-lost': [true, 'O canal direto com o PC caiu.'],
-  };
+/** Typed by the whole union, so a new cause does not compile until it says here whether it is asked again by itself. */
+const CAUSES: Readonly<Record<ScreenFailureCause, boolean>> = {
+  forbidden: false,
+  'device-pending': false,
+  'device-denied': false,
+  'device-unknown': false,
+  'offer-network': true,
+  'offer-session': true,
+  'offer-forbidden': false,
+  'offer-unavailable': true,
+  'offer-offline': true,
+  'offer-reconnecting': true,
+  'offer-timeout': true,
+  'offer-rate-limited': true,
+  'offer-failed': true,
+  'offer-locked': true,
+  'offer-elevated': true,
+  'offer-not-in-front': true,
+  'offer-device-pending': true,
+  'offer-device-denied': true,
+  'offer-device-unknown': true,
+  'offer-not-found': true,
+  'offer-invalid': true,
+  'offer-key-unsupported': true,
+  'offer-countdown-gone': true,
+  'offer-cancelled': true,
+  'offer-unknown': true,
+  'access-lost': false,
+  setup: true,
+  'local-offer': true,
+  'scope-missing': true,
+  'remote-answer': true,
+  'auth-send': true,
+  'request-send': true,
+  'open-timeout': true,
+  'clock-timeout': true,
+  'start-timeout': true,
+  'frame-timeout': true,
+  'channel-closed': true,
+  'channel-error': true,
+  'connection-failed': true,
+  'invalid-message': true,
+  'frame-paint': true,
+  'direct-lost': true,
+};
 
-const EVERY_CAUSE = Object.entries(CAUSES).map(
-  ([cause, [retryable, detail]]) => [cause as ScreenFailureCause, retryable, detail] as const,
-);
+const EVERY_CAUSE = Object.entries(CAUSES) as [ScreenFailureCause, boolean][];
 
 /** Values outside the closed union, as an older or newer build could hand them over. */
 const UNKNOWN_CODES = ['', 'offer-', 'something-new', 'Frame-Timeout', 'toString'].map(
@@ -81,9 +76,14 @@ describe('screen-failure', () => {
       expect(retryableScreenFailure(cause)).toBe(retryable);
     });
 
-    it.each(UNKNOWN_CODES)('does not retry the unknown code "%s"', (cause) => {
-      expect(retryableScreenFailure(cause)).toBe(false);
+    it.each(UNKNOWN_CODES)('retries the unknown code "%s"', (cause) => {
+      expect(retryableScreenFailure(cause)).toBe(true);
     });
+  });
+
+  it.each(EVERY_CAUSE)('leaves %s to the person only when it is a refusal', (cause) => {
+    const refused = ['forbidden', 'offer-forbidden', 'device-denied'].includes(cause);
+    expect(refusedScreenFailure(cause)).toBe(refused);
   });
 
   describe('screenFailureCode', () => {
@@ -94,16 +94,6 @@ describe('screen-failure', () => {
     it('keeps an empty or unknown cause as it came', () => {
       expect(screenFailureCode('' as ScreenFailureCause)).toBe('screen.');
       expect(screenFailureCode('something-new' as ScreenFailureCause)).toBe('screen.something-new');
-    });
-  });
-
-  describe('screenFailureDetail', () => {
-    it.each(EVERY_CAUSE)('explains %s', (cause, _retryable, detail) => {
-      expect(screenFailureDetail(cause)).toBe(detail);
-    });
-
-    it.each(UNKNOWN_CODES)('falls back to the generic text for "%s"', (cause) => {
-      expect(screenFailureDetail(cause)).toBe(GENERIC);
     });
   });
 
@@ -120,17 +110,17 @@ describe('screen-failure', () => {
       expect(directOpenDetail(cause)).toBe(detail);
     });
 
-    it.each<Cause>([
-      'offer-network',
-      'setup',
-      'local-offer',
-      'remote-answer',
-      'auth-send',
-      'connection-failed',
-      'open-timeout',
-      'clock-timeout',
-    ])('shares the screen text for %s', (cause) => {
-      expect(directOpenDetail(cause)).toBe(CAUSES[cause][1]);
+    it.each<[Cause, string]>([
+      ['offer-network', 'Sem conexão com o servidor.'],
+      ['setup', BROWSER],
+      ['local-offer', BROWSER],
+      ['remote-answer', 'O navegador não aceitou a resposta do PC.'],
+      ['auth-send', 'O pedido não pôde ser enviado ao PC.'],
+      ['connection-failed', 'A conexão com o PC caiu.'],
+      ['open-timeout', 'O canal direto com o PC não abriu a tempo.'],
+      ['clock-timeout', 'O PC não respondeu ao teste do canal direto.'],
+    ])('explains %s', (cause, detail) => {
+      expect(directOpenDetail(cause)).toBe(detail);
     });
 
     it('falls back to the generic text for an unknown code', () => {

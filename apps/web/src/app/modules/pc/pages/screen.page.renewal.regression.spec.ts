@@ -95,7 +95,11 @@ class FakePc {
 
   private readonly checkServer = () => {
     if (this.serverDown) throw new HttpErrorResponse({ status: 0 });
-    if (!this.allowed) throw new HttpErrorResponse({ status: 403 });
+    if (!this.allowed)
+      throw new HttpErrorResponse({
+        status: 403,
+        error: { type: 'https://uniover.dev/problems/pc-direct-forbidden' },
+      });
   };
 
   readonly offer = async () => {
@@ -219,7 +223,7 @@ async function setup(pc = new FakePc()) {
       ['reconnecting', '.reconnecting'],
       ['notice', '.notice'],
       ['loading', '.loading'],
-      ['button', 'button.action'],
+      ['button', 'button.ask'],
     ]) {
       if (root.querySelector(selector)) seen.add(name);
     }

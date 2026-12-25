@@ -19,46 +19,44 @@ function setup() {
 const failure = (kind: PcFailureKind): PcFailure => ({ kind, message: 'text' });
 
 describe('ScreenPageApproval', () => {
-  it.each<[DirectOfferRefusal | null, PcFailureKind | null, DirectOfferRefusal | null, boolean]>([
-    [null, null, null, false],
-    ['device-pending', null, 'device-pending', true],
-    ['device-unknown', null, 'device-unknown', true],
-    ['device-denied', null, 'device-denied', false],
-    ['forbidden', 'device-pending', 'forbidden', false],
-    [null, 'device-pending', 'device-pending', false],
-    [null, 'device-unknown', 'device-unknown', false],
-    ['device-pending', 'device-denied', 'device-denied', false],
-  ])('offer %s and module notice %s block as %s, retry %s', (offer, notice, block, retry) => {
+  it.each<[DirectOfferRefusal | null, PcFailureKind | null, DirectOfferRefusal | null]>([
+    [null, null, null],
+    ['device-pending', null, 'device-pending'],
+    ['device-unknown', null, 'device-unknown'],
+    ['device-denied', null, 'device-denied'],
+    ['forbidden', 'device-pending', 'forbidden'],
+    [null, 'device-pending', 'device-pending'],
+    [null, 'device-unknown', 'device-unknown'],
+    ['device-pending', 'device-denied', 'device-denied'],
+  ])('offer %s and module notice %s block as %s', (offer, notice, block) => {
     const { sources, approval } = setup();
     sources.offerRefusal.set(offer);
     sources.storeNotice.set(notice === null ? null : failure(notice));
 
     expect(approval.directBlock()).toBe(block);
-    expect(approval.showRetry()).toBe(retry);
   });
 
   it('asks once while a request is under way and again after it ends', async () => {
     const { sources, pending, approval } = setup();
     const first = approval.retry();
     await approval.retry();
-    expect(approval.retrying()).toBe(true);
     expect(sources.requestApproval).toHaveBeenCalledTimes(1);
 
     pending[0]!.resolve();
     await first;
-    expect(approval.retrying()).toBe(false);
 
     void approval.retry();
     expect(sources.requestApproval).toHaveBeenCalledTimes(2);
   });
 
-  it('frees the button and passes the error on when the request fails', async () => {
-    const { pending, approval } = setup();
+  it('can ask again and passes the error on when the request fails', async () => {
+    const { sources, pending, approval } = setup();
     const request = approval.retry();
     pending[0]!.reject(new Error('failed'));
 
     await expect(request).rejects.toThrow('failed');
-    expect(approval.retrying()).toBe(false);
+    void approval.retry();
+    expect(sources.requestApproval).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the new account request when the previous one ends after a reset', async () => {
@@ -66,15 +64,17 @@ describe('ScreenPageApproval', () => {
     const previous = approval.retry();
     sources.accountId.set('account-b');
     approval.reset();
-    expect(approval.retrying()).toBe(false);
 
     const current = approval.retry();
     pending[0]!.resolve();
     await previous;
-    expect(approval.retrying()).toBe(true);
+    // Still the one of the new account: another tap asks nothing.
+    await approval.retry();
+    expect(sources.requestApproval).toHaveBeenCalledTimes(2);
 
     pending[1]!.resolve();
     await current;
-    expect(approval.retrying()).toBe(false);
+    void approval.retry();
+    expect(sources.requestApproval).toHaveBeenCalledTimes(3);
   });
 });
