@@ -785,7 +785,13 @@ public final class TvSessions implements AutoCloseable {
         synchronized (this) {
             seen.clear();
         }
-        pool.execute(() -> closeLinks(lanes.values()));
+        // Let go of now, so that a command given from here on opens its own; closing writes to the TV, on another thread.
+        List<Runnable> closings = new ArrayList<>();
+        for (Lane lane : lanes.values()) {
+            lane.empty();
+            closings.add(lane.letGo());
+        }
+        pool.execute(() -> closings.forEach(Runnable::run));
     }
 
     /** Runs only while there is a connection to close: nothing wakes the phone up for nothing. */
@@ -1198,6 +1204,11 @@ public final class TvSessions implements AutoCloseable {
         }
 
         void closeLink() {
+            letGo().run();
+        }
+
+        /** The connection is in use no more. What it returns closes it. */
+        Runnable letGo() {
             TvLink link;
             synchronized (this) {
                 round++;
@@ -1205,10 +1216,12 @@ public final class TvSessions implements AutoCloseable {
                 watcher = null;
             }
             endQuestion();
-            if (link != null) {
-                link.close();
-            }
-            publish();
+            return () -> {
+                if (link != null) {
+                    link.close();
+                }
+                publish();
+            };
         }
 
         private void forgetLink(TvLink link) {
