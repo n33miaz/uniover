@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { isUuid } from '../../../../core/offline-queue/uuid-v7';
-import { networkError } from '../../../../core/offline-queue/queue-test-kit';
+import { QUEUE_BOUND_ACCOUNT } from '../../../../core/offline-queue/queue-account';
+import { TEST_ACCOUNT, networkError } from '../../../../core/offline-queue/queue-test-kit';
 import { TrainingSync } from '../sync/training-sync';
 import { closeBeforeQueue, localExercise, setupTraining } from '../sync/training-test-kit';
 import type { TrainingDb } from '../training-db';
@@ -18,7 +19,13 @@ const DRAFT: CustomExerciseDraft = {
 
 const quota = () => Object.assign(new Error('cheio'), { name: 'QuotaExceededError' });
 
-function setup(db?: TrainingDb) {
+/** `boundTo` amarra a fila a uma conta, como a casca do Treino faz. */
+function setup(db?: TrainingDb, boundTo?: string) {
+  if (boundTo !== undefined) {
+    TestBed.configureTestingModule({
+      providers: [{ provide: QUEUE_BOUND_ACCOUNT, useValue: boundTo }],
+    });
+  }
   const t = setupTraining(db);
   // Sem sessão a fila não envia: o teste enxerga o que ficou guardado.
   t.pause();
@@ -28,6 +35,17 @@ function setup(db?: TrainingDb) {
     repository: TestBed.inject(CatalogRepository),
     outbox: () => t.db.outbox.orderBy('createdAt').toArray(),
   };
+}
+
+/** Abre o app de novo sobre o banco do Treino da conta de teste, com `signedIn` na sessão, e espera a partida e o envio. */
+async function reopen(db: TrainingDb, signedIn = TEST_ACCOUNT) {
+  TestBed.resetTestingModule();
+  const t = setup(db, TEST_ACCOUNT);
+  t.account.signInAs(signedIn);
+  t.resume();
+  await TestBed.inject(TrainingSync).start();
+  await t.engine().drain();
+  return t;
 }
 
 describe('CatalogWriter', () => {
@@ -257,12 +275,45 @@ describe('CatalogWriter', () => {
       expect(row.name).toBe('Mudou no meio');
     });
 
-    it('rethrows any other failure, after undoing the local write', async () => {
+    it('keeps the write after any other failure, and the next start sends it once', async () => {
       const t = setup();
-      vi.spyOn(t.db.outbox, 'add').mockRejectedValue(new Error('outro erro'));
+      vi.spyOn(t.db.outbox, 'add').mockRejectedValueOnce(new Error('outro erro'));
 
-      await expect(t.writer.saveCustomExercise(DRAFT)).rejects.toThrow('outro erro');
-      expect(await t.trainingDb.exercises.count()).toBe(0);
+      const result = await t.writer.saveCustomExercise(DRAFT);
+
+      expect(result.status).toBe('saved');
+      const { id } = (result as { exercise: { id: string } }).exercise;
+      expect(await t.repository.get(id)).toMatchObject({ name: 'Remada na polia' });
+      expect(await t.outbox()).toEqual([]);
+
+      // Duas aberturas do app: a primeira envia e a segunda já não tem o que enviar.
+      const first = await reopen(t.trainingDb);
+      expect(first.transport.requests.map((r) => r.url)).toEqual([
+        `/api/v1/training/exercises/${id}`,
+      ]);
+      const second = await reopen(t.trainingDb);
+      expect(second.transport.requests).toEqual([]);
+      expect(await second.repository.get(id)).toBeDefined();
+    });
+
+    it('keeps the write when the account changed in between, and only its own account sends it', async () => {
+      const t = setup(undefined, TEST_ACCOUNT);
+      t.account.signInAs('outra-conta');
+
+      const result = await t.writer.saveCustomExercise(DRAFT);
+
+      expect(result.status).toBe('saved');
+      const { id } = (result as { exercise: { id: string } }).exercise;
+      const other = await reopen(t.trainingDb, 'outra-conta');
+      expect(other.transport.requests).toEqual([]);
+      expect(await other.dbOf('outra-conta').outbox.toArray()).toEqual([]);
+
+      const own = await reopen(t.trainingDb);
+      expect(own.transport.requests.map((r) => r.url)).toEqual([
+        `/api/v1/training/exercises/${id}`,
+      ]);
+      expect(own.transport.requests[0].accountId).toBe(TEST_ACCOUNT);
+      expect(own.transport.sentAs).toEqual([TEST_ACCOUNT]);
     });
   });
 

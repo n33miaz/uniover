@@ -143,10 +143,7 @@ describe('SyncEngine', () => {
 
   it('retries a server-waking response and delivers the item once on recovery', async () => {
     const kit = setupQueue();
-    kit.transport.script = [
-      ok(503, { 'x-render-routing': 'hibernate-wake' }),
-      ok(201),
-    ];
+    kit.transport.script = [ok(503, { 'x-render-routing': 'hibernate-wake' }), ok(201)];
     const id = await kit.queue().enqueue(NEW_ITEM);
     await settle(kit);
     kit.runtime.advance(5 * 60_000);
@@ -752,6 +749,71 @@ describe('SyncEngine', () => {
     second.transport.gate = new Promise(() => undefined); // não termina: observa o estado hidratado
     void second.engine().start();
     await vi.waitFor(() => expect(second.queue().pendingCount()).toBe(1));
+  });
+
+  describe('a start that failed', () => {
+    /** Um item de uma abertura anterior e o banco falhando uma vez, na primeira leitura desta. */
+    async function setupFailingOnce() {
+      const db = createTestDb();
+      const before = setupQueue(db);
+      before.pause();
+      const id = await before.queue().enqueue(NEW_ITEM);
+      await settle(before);
+
+      TestBed.resetTestingModule();
+      const kit = setupQueue(db);
+      const refresh = vi
+        .spyOn(kit.store(), 'refresh')
+        .mockRejectedValueOnce(new Error('banco falhou'));
+      return { kit, id, refresh };
+    }
+
+    it('can be tried again, and the next start sends what was pending', async () => {
+      const { kit, id } = await setupFailingOnce();
+
+      await expect(kit.engine().start()).rejects.toThrow('banco falhou');
+      expect(kit.transport.keys).toEqual([]);
+      await kit.engine().start();
+
+      expect(kit.transport.keys).toEqual([id]);
+      expect(await listOf(kit.db)).toEqual([]);
+    });
+
+    it('is shared by the calls made at the same time, and so is the next one', async () => {
+      const { kit, id, refresh } = await setupFailingOnce();
+
+      const failed = await Promise.allSettled([kit.engine().start(), kit.engine().start()]);
+      expect(failed.map((result) => result.status)).toEqual(['rejected', 'rejected']);
+      expect(refresh).toHaveBeenCalledTimes(1);
+
+      const again = kit.engine().start();
+      expect(kit.engine().start()).toBe(again);
+      await again;
+      expect(kit.engine().start()).toBe(again);
+      expect(kit.transport.keys).toEqual([id]);
+    });
+
+    it('does not break the queue for who waits for it: start() and syncNow() work on the next call', async () => {
+      const { kit, id } = await setupFailingOnce();
+
+      // O que o puxador do Treino faz: `start()` da fila na partida e, no botão, `start()` de novo e `syncNow()`.
+      await expect(kit.queue().start()).rejects.toThrow('banco falhou');
+      await kit.queue().start();
+      await kit.queue().syncNow();
+
+      expect(kit.transport.keys).toEqual([id]);
+      expect(kit.queue().pendingCount()).toBe(0);
+    });
+
+    it('is tried again when the connection returns, without anyone calling start()', async () => {
+      const { kit, id } = await setupFailingOnce();
+      await expect(kit.engine().start()).rejects.toThrow('banco falhou');
+
+      window.dispatchEvent(new Event('online'));
+
+      await vi.waitFor(async () => expect(await listOf(kit.db)).toEqual([]));
+      expect(kit.transport.keys).toEqual([id]);
+    });
   });
 
   it('a transport that throws is treated as a network failure and the item stays', async () => {

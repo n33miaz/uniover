@@ -80,7 +80,10 @@ export class SyncEngine {
   /** Verdadeiro enquanto esta aba envia. */
   readonly syncing = this._syncing.asReadonly();
 
+  /** A partida em andamento ou já feita; volta a `null` quando falha, para a próxima chamada tentar de novo. */
   private started: Promise<void> | null = null;
+  /** A última partida falhou: quem acorda o motor (rede, volta ao app, token novo) refaz a partida. */
+  private startFailed = false;
   private draining: Promise<void> | null = null;
   private requested = false;
   private forceRequested = false;
@@ -127,11 +130,13 @@ export class SyncEngine {
   }
 
   /**
-   * Hidrata (lê o IndexedDB) e faz a primeira passagem. Idempotente. Chamado na partida do app; quem grava na
+   * Hidrata (lê o IndexedDB) e faz a primeira passagem. Idempotente, e chamadas simultâneas dividem a mesma partida; uma
+   * partida que falhou rejeita para quem a esperava e a próxima chamada tenta de novo. Chamado na partida do app; quem grava na
    * fila também o chama, então nada fica esperando por uma chamada que ninguém fez.
    */
   start(): Promise<void> {
     this.started ??= (async () => {
+      this.startFailed = false;
       try {
         // O banco antigo, se for a vez desta conta, é adotado antes de qualquer leitura ou envio.
         await this.ready;
@@ -141,7 +146,10 @@ export class SyncEngine {
         await this.drain({ force: true });
       } catch (error) {
         // A conta saiu de cena no meio da partida: o banco dela vai ser fechado, e o que sobrou dela não é erro do app.
-        if (!this.stopped) throw error;
+        if (this.stopped) return;
+        this.started = null;
+        this.startFailed = true;
+        throw error;
       }
     })();
     return this.started;
@@ -171,8 +179,10 @@ export class SyncEngine {
   }
 
   private kick(options: DrainOptions): Promise<void> {
+    if (this.stopped) return Promise.resolve();
+    if (this.startFailed) return this.start();
     // Antes de `start()` o banco ainda não foi hidratado: quem chama `start()` já faz a primeira passagem.
-    return this.started && !this.stopped ? this.drain(options) : Promise.resolve();
+    return this.started ? this.drain(options) : Promise.resolve();
   }
 
   private async loop(): Promise<void> {

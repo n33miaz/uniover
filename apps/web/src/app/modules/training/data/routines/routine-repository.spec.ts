@@ -42,13 +42,13 @@ function savedRoutine(result: RoutineWriteResult) {
   return result.routine;
 }
 
-/** Deixa a primeira entrada na fila passar e faz a segunda falhar por falta de espaço. */
-function failSecondEnqueue(t: ReturnType<typeof setupRoutines>) {
+/** Deixa a primeira entrada na fila passar e faz a segunda falhar (por falta de espaço, se o teste não disser outra coisa). */
+function failSecondEnqueue(t: ReturnType<typeof setupRoutines>, error: Error = quota()) {
   const original = t.db.outbox.add.bind(t.db.outbox) as (...args: unknown[]) => Promise<unknown>;
   let calls = 0;
   vi.spyOn(t.db.outbox, 'add').mockImplementation(((...args: unknown[]) => {
     calls++;
-    return calls === 2 ? Promise.reject(quota()) : original(...args);
+    return calls === 2 ? Promise.reject(error) : original(...args);
   }) as never);
 }
 
@@ -300,13 +300,36 @@ describe('RoutineRepository', () => {
       expect((await t.repository.get(created.id))?.name).toBe('Outra aba');
     });
 
-    it('rethrows an error that is not about space, after undoing the local write', async () => {
+    it('keeps the local write after an error that is not about space', async () => {
       const t = setupRoutines();
       vi.spyOn(t.db.outbox, 'add').mockRejectedValue(new Error('quebrou'));
 
-      await expect(t.repository.save(DRAFT)).rejects.toThrow('quebrou');
+      const routine = savedRoutine(await t.repository.save(DRAFT));
 
-      expect(await t.trainingDb.routines.count()).toBe(0);
+      expect(await t.repository.get(routine.id)).toEqual(routine);
+      expect(await t.outbox()).toEqual([]);
+    });
+
+    it('queues on the next start only the requests the queue had not accepted', async () => {
+      const t = setupRoutines();
+      await seedCatalog(t.trainingDb, ['supino', 'crucifixo', 'rosca', 'triceps']);
+      failSecondEnqueue(t, new Error('quebrou'));
+
+      await t.repository.selectProgram('duplo');
+
+      const routines = await t.repository.listAll();
+      expect(routines).toHaveLength(2);
+      const urls = [
+        ...routines.map((row) => `/api/v1/training/routines/${row.id}`),
+        '/api/v1/training/program',
+      ];
+      expect((await t.outbox()).map((item) => item.url)).toEqual(urls.slice(0, 1));
+
+      TestBed.resetTestingModule();
+      const reopened = setupRoutines(t.trainingDb);
+      await TestBed.inject(TrainingSync).start();
+
+      expect((await reopened.outbox()).map((item) => item.url)).toEqual(urls.slice(1));
     });
   });
 
