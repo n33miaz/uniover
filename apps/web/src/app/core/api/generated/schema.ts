@@ -7114,7 +7114,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -7233,7 +7233,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -7354,7 +7354,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -7464,7 +7464,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -7585,7 +7585,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -7706,7 +7706,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -7827,7 +7827,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -7950,7 +7950,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -8073,7 +8073,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -8194,7 +8194,7 @@ export interface paths {
     get: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -8306,7 +8306,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -8427,7 +8427,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -8548,7 +8548,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -8667,7 +8667,7 @@ export interface paths {
     get: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -8779,7 +8779,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -8900,7 +8900,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9028,7 +9028,7 @@ export interface paths {
     get: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9124,7 +9124,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9247,7 +9247,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9343,7 +9343,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9408,7 +9408,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9533,7 +9533,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9620,7 +9620,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9741,7 +9741,7 @@ export interface paths {
     get: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9808,7 +9808,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -9929,7 +9929,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;
@@ -10050,7 +10050,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo. */
+          /** @description O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo. */
           pcId?: string;
         };
         header?: never;

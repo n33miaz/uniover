@@ -33,7 +33,7 @@ internal static class PcSelectionFilter
                 Name = Parameter,
                 In = ParameterLocation.Query,
                 Required = false,
-                Description = "O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, o conectado mais antigo.",
+                Description = "O PC da própria conta que atende o pedido (o agentId do estado). Sem ele, um PC conectado: o do canal aberto por este login, depois o da mesma rede, depois o mais antigo.",
                 Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" },
             });
             return Task.CompletedTask;
