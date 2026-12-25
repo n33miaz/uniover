@@ -282,7 +282,7 @@ for (const { name, width, height, full } of [
     await expect(page.locator(PARTS.image)).toBeVisible();
     if (full) {
       await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-      await page.getByRole('button', { name: 'Tela cheia', exact: true }).click();
+      await page.getByRole('button', { name: 'Tela Cheia', exact: true }).click();
       await expect(page.locator('app-pc-screen-page .shell')).toHaveClass(/full/);
     }
     await field(page).focus();

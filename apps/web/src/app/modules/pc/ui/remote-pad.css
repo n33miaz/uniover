@@ -26,10 +26,6 @@
 .field::placeholder {
   color: var(--a-ink3);
 }
-.field:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
-}
 .go {
   display: grid;
   place-items: center;
@@ -46,10 +42,6 @@
 .go:disabled {
   opacity: 0.55;
   cursor: default;
-}
-.go:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
 }
 
 /* A grade: três colunas de largura igual, desenho em cima e o rótulo curto embaixo (o mesmo ladrilho dos atalhos). */
@@ -86,10 +78,6 @@
 .cell:disabled {
   opacity: 0.55;
   cursor: default;
-}
-.cell:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
 }
 .name {
   display: -webkit-box;

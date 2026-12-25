@@ -25,8 +25,13 @@ import {
   selector: 'app-pc-sheet',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <dialog #dialog class="pc-sheet" [attr.aria-label]="heading()" (cancel)="dismiss($event)">
-      <span class="grab" aria-hidden="true"></span>
+    <dialog
+      #dialog
+      class="sheet ui-dialog flat"
+      [attr.aria-label]="heading()"
+      (cancel)="dismiss($event)"
+    >
+      <span class="grabber" aria-hidden="true"></span>
       @if (showHeading()) {
         <h2 #title tabindex="-1">{{ heading() }}</h2>
       }
@@ -34,75 +39,22 @@ import {
     </dialog>
   `,
   styles: `
-    .pc-sheet {
-      box-sizing: border-box;
-      width: min(100%, 32rem);
-      max-width: 100%;
-      margin: auto auto 0;
-      padding: var(--space-2) var(--space-4) calc(var(--space-5) + var(--safe-bottom, 0px));
-      border: 0;
-      border-radius: var(--radius-sheet, 22px) var(--radius-sheet, 22px) 0 0;
-      background: var(--a-surface);
-      color: var(--a-ink);
+    /* The shared sheet (shared/ui/sheet.css), closer to the top because of the grabber; the content brings its own gaps. */
+    .sheet {
+      width: min(100%, 34rem);
+      margin-inline: auto;
+      padding-top: var(--space-2);
     }
-    .pc-sheet::backdrop {
-      background: rgb(8 16 10 / 0.5);
-    }
-    .grab {
-      display: block;
-      width: 36px;
-      height: 4px;
-      margin: 0 auto var(--space-3);
-      border-radius: 4px;
-      background: var(--a-line);
+    .sheet[open] {
+      gap: 0;
     }
     h2 {
       margin: 0 0 var(--space-3);
-      font-size: var(--fs-body);
       text-align: center;
     }
     /* Focused only by code: no outline. */
     h2:focus {
       outline: none;
-    }
-    .pc-sheet.closing {
-      pointer-events: none;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .pc-sheet[open] {
-        animation: pc-sheet-rise 200ms var(--ease-out) both;
-      }
-      .pc-sheet[open]::backdrop {
-        animation: pc-sheet-shade 200ms var(--ease-out) both;
-      }
-      .pc-sheet.closing[open] {
-        animation: pc-sheet-fall 200ms var(--ease-out) both;
-      }
-      .pc-sheet.closing[open]::backdrop {
-        animation: pc-sheet-clear 200ms var(--ease-out) both;
-      }
-    }
-    @keyframes pc-sheet-rise {
-      from {
-        transform: translateY(24px);
-        opacity: 0;
-      }
-    }
-    @keyframes pc-sheet-fall {
-      to {
-        transform: translateY(24px);
-        opacity: 0;
-      }
-    }
-    @keyframes pc-sheet-shade {
-      from {
-        opacity: 0;
-      }
-    }
-    @keyframes pc-sheet-clear {
-      to {
-        opacity: 0;
-      }
     }
   `,
 })

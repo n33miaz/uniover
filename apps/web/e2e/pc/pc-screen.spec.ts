@@ -78,7 +78,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(switcher(page).getByRole('link')).toHaveText(['Mouse', 'Tela']);
     await expect(switcher(page).locator('[aria-current="page"]')).toHaveText('Mouse');
     await expect(bottomKeys(page)).toHaveText(BOTTOM_KEYS);
-    await expect(page.getByRole('button', { name: 'Ver a tela' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Ver a Tela' })).toHaveCount(0);
 
     await switcher(page).getByRole('link', { name: 'Tela' }).click();
     await expect(page).toHaveURL(/\/pc\/tela$/);
@@ -97,8 +97,8 @@ test.describe('tela do PC (/pc/tela)', () => {
       ['/pc/midia', 'Mídia'],
       ['/pc/mais', 'Mais opções'],
       ['/pc/energia', 'Energia do PC'],
-      ['/pc/area-de-transferencia', 'Área de transferência'],
-      ['/pc/controles', 'Controles de apps'],
+      ['/pc/area-de-transferencia', 'Área de Transferência'],
+      ['/pc/controles', 'Controles de Apps'],
     ];
     for (const [path, title] of directLinks) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
@@ -188,7 +188,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     pc.failOnly = (request) => request.path === '/pointer';
     await page.goto('/pc/tela');
     await expect(page).toHaveURL(/\/pc\/tela$/);
-    const openButton = page.getByRole('button', { name: 'Ver a tela' });
+    const openButton = page.getByRole('button', { name: 'Ver a Tela' });
     const retry = page.getByRole('button', { name: 'Tentar de Novo' });
     const hint = page.getByText('Para ver a tela, aprove este aparelho no PC.');
     await expect(hint).toBeVisible();
@@ -232,7 +232,7 @@ test.describe('tela do PC (/pc/tela)', () => {
       await page.goto('/pc/tela');
 
       await expect(page.getByText(text, { exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Ver a Tela' })).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Tentar de Novo' })).toHaveCount(retry ? 1 : 0);
     });
   }
@@ -267,8 +267,8 @@ test.describe('tela do PC (/pc/tela)', () => {
       await expect(page.locator('.notice')).toContainText(refusal.text);
       await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeHidden();
       expect(screenOffered()).toBe(true);
-      // After a failure the screen waits for the person: "Ver a tela" comes back.
-      await expect(page.getByRole('button', { name: 'Ver a tela' })).toBeVisible();
+      // After a failure the screen waits for the person: "Ver a Tela" comes back.
+      await expect(page.getByRole('button', { name: 'Ver a Tela' })).toBeVisible();
     });
   }
 
@@ -362,7 +362,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await expect(
       page
         .getByRole('dialog', { name: 'Mais opções' })
-        .getByRole('button', { name: 'Reconectar a tela' }),
+        .getByRole('button', { name: 'Reconectar a Tela' }),
     ).toHaveCount(0);
   });
 

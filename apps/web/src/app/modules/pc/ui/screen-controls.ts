@@ -17,7 +17,7 @@ export type FullscreenMode = 'off' | 'api' | 'css';
         <!-- O foco do campo tem de nascer neste toque (no iPhone, fora dele o teclado não abre). -->
         <button
           type="button"
-          class="keyboard"
+          class="keyboard ui-btn"
           [attr.aria-pressed]="typing()"
           [disabled]="!canSend()"
           (click)="toggleKeyboard.emit(); keepKeyboard.emit()"
@@ -28,23 +28,23 @@ export type FullscreenMode = 'off' | 'api' | 'css';
       @if (offerSave()) {
         <button
           type="button"
-          class="save"
+          class="save ui-btn"
           [disabled]="!canSave()"
           (click)="saveImage.emit(); keepKeyboard.emit()"
         >
-          <span i18n="@@pc.screen.save-image">Salvar imagem</span>
+          <span i18n="@@pc.screen.save-image">Salvar Imagem</span>
         </button>
       }
       <button
         type="button"
-        class="fullscreen"
+        class="fullscreen ui-btn"
         [attr.aria-pressed]="fullscreen() !== 'off'"
         (click)="toggleFullscreen.emit(); keepKeyboard.emit()"
       >
         @if (fullscreen() === 'off') {
-          <span i18n="@@pc.screen.fullscreen.enter">Tela cheia</span>
+          <span i18n="@@pc.screen.fullscreen.enter">Tela Cheia</span>
         } @else {
-          <span i18n="@@pc.screen.fullscreen.exit">Sair da tela cheia</span>
+          <span i18n="@@pc.screen.fullscreen.exit">Sair da Tela Cheia</span>
         }
       </button>
     </div>
@@ -52,32 +52,17 @@ export type FullscreenMode = 'off' | 'api' | 'css';
   styles: `
     .controls {
       display: flex;
-      flex-wrap: wrap;
       justify-content: center;
-      gap: var(--space-2);
+      gap: var(--space-1);
     }
-    .controls button {
-      min-height: 44px;
-      padding: 0 var(--space-4);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-      background: var(--a-surface);
-      color: var(--a-ink);
-      font: inherit;
-      font-weight: 650;
-      cursor: pointer;
-      touch-action: manipulation;
+    /* One row, whatever the width: the height goes to the image. */
+    .ui-btn {
+      padding: 0 var(--space-2);
+      font-size: var(--fs-small);
     }
-    .controls button[aria-pressed='true'] {
-      background: var(--a-accent-soft);
+    .ui-btn[aria-pressed='true'] {
       border-color: var(--a-accent);
-    }
-    button:focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: 2px;
-    }
-    button:disabled {
-      opacity: 0.5;
+      background: var(--a-accent-soft);
     }
   `,
 })

@@ -67,8 +67,3 @@
 .release:active:not(:disabled) {
   transform: scale(0.97);
 }
-.step:focus-visible,
-.release:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
-}

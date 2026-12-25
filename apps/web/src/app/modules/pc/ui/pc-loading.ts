@@ -19,32 +19,46 @@ import type { PcBottomKey } from './pc-bottom-keys';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { 'aria-busy': 'true' },
   template: `
-    @if (withSwitch()) {
-      <span appSkeleton class="switch"></span>
-    }
-    <span class="pad" aria-hidden="true">
-      <span appSkeleton class="surface"></span>
-      <span class="edge"
-        ><span
-          class="ui-sweep sweep-still"
-          [class.sweep]="!resting()"
-          (animationend)="lap($event)"
-        ></span
-      ></span>
-    </span>
-    @if (keys().length > 0) {
-      <span class="keys" aria-hidden="true">
-        @for (key of keys(); track key) {
-          <span class="key">
-            <span appSkeleton class="round"></span>
-          </span>
+    @if (rows().length > 0) {
+      <ul class="ui-group" aria-hidden="true">
+        @for (row of rows(); track row) {
+          <li>
+            <div class="ui-row"><span appSkeleton class="line"></span></div>
+          </li>
         }
+      </ul>
+    } @else {
+      @if (withSwitch()) {
+        <span appSkeleton class="switch"></span>
+      }
+      <span class="pad" aria-hidden="true">
+        <span appSkeleton class="surface"></span>
+        <span class="edge"
+          ><span
+            class="ui-sweep sweep-still"
+            [class.sweep]="!resting()"
+            (animationend)="lap($event)"
+          ></span
+        ></span>
       </span>
+      @if (keys().length > 0) {
+        <span class="keys" aria-hidden="true">
+          @for (key of keys(); track key) {
+            <span class="key">
+              <span appSkeleton class="round"></span>
+            </span>
+          }
+        </span>
+      }
     }
   `,
   styleUrl: './pc-loading.css',
 })
 export class PcLoading {
+  /** A page of the control instead of the remote: this many rows of a list, still, in their place. */
+  readonly rows = input([], {
+    transform: (count: number) => Array.from({ length: count }, (_, index) => index),
+  });
   readonly withSwitch = input(true);
   readonly keys = input.required<readonly PcBottomKey[]>();
   /** The rest between two laps of the light, in milliseconds. */

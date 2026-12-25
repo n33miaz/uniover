@@ -40,14 +40,14 @@ async function openKeys(page: Page) {
   await expect(page.locator('app-pc-action-bar')).toBeVisible();
 }
 
-/** Leaves the mouse for the "Mais opções" page, by the menu of the header. */
-async function openMoreOptions(page: Page) {
+/** Leaves the mouse for the page of the remotes, by the menu of the header. */
+async function openRemotes(page: Page) {
   await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Mais opções' })
-    .getByRole('button', { name: 'Mais opções', exact: true })
+    .getByRole('button', { name: 'Controles de Apps', exact: true })
     .click();
-  await expect(page).toHaveURL(/\/pc\/mais$/);
+  await expect(page).toHaveURL(/\/pc\/controles$/);
 }
 
 /** Closes the phone keyboard: the row goes away and the bottom keys come back. */
@@ -67,8 +67,8 @@ const PAGE_TITLES: Readonly<Record<string, string>> = {
   '/pc/midia': 'Mídia',
   '/pc/mais': 'Mais opções',
   '/pc/energia': 'Energia do PC',
-  '/pc/area-de-transferencia': 'Área de transferência',
-  '/pc/controles': 'Controles de apps',
+  '/pc/area-de-transferencia': 'Área de Transferência',
+  '/pc/controles': 'Controles de Apps',
 };
 
 async function openPc(page: Page, path = '/pc') {
@@ -254,7 +254,7 @@ test.describe('Mouse', () => {
       'aria-pressed',
       'true',
     );
-    await openMoreOptions(page);
+    await openRemotes(page);
     await expect
       .poll(() => pc.sent('/click').map((body) => body['action']))
       .toEqual(['DOWN', 'UP']);
@@ -344,7 +344,7 @@ test.describe('Mouse', () => {
     for (const [key, name] of [
       ['shortcuts', 'Atalhos'],
       ['media', 'Mídia'],
-      ['clipboard', 'Área de transferência'],
+      ['clipboard', 'Área de Transferência'],
     ] as const) {
       await bottomKey(page, key).click();
       const sheet = page.getByRole('dialog', { name, exact: true });
@@ -490,7 +490,7 @@ test.describe('Tela do mouse', () => {
     for (const route of ['/pc', '/pc/atalhos', '/pc/midia', '/pc/mais', '/pc/energia']) {
       await openPc(page, route);
       const covered = await page.evaluate(() => {
-        const dot = document.querySelector('.status .dot')!.getBoundingClientRect();
+        const dot = document.querySelector('.status app-status-dot')!.getBoundingClientRect();
         const hits: string[] = [];
         for (const element of document.querySelectorAll<HTMLElement>(
           'app-pc-page button, app-pc-page a',
@@ -641,7 +641,7 @@ test.describe('Tela do mouse', () => {
     await openPc(page);
     const log = () => page.evaluate(() => (window as unknown as { wakeLog: string[] }).wakeLog);
     await expect.poll(log).toEqual(['request:screen']);
-    await openMoreOptions(page);
+    await openRemotes(page);
     await expect.poll(log).toEqual(['request:screen', 'release']);
   });
 
@@ -2210,7 +2210,7 @@ test.describe('Teclas do pc.key.v2', () => {
     }) => {
       await openPc(page);
       await holdAlt(page);
-      await openMoreOptions(page);
+      await openRemotes(page);
       await expect(bar(page)).toBeVisible();
       // A folga da barra acima das abas vem da altura medida delas (um quadro depois): espera a medida assentar. Uma barra que
       // de fato fica fora (atrás das abas ou além da borda da tela) continua reprovando ao fim do prazo.

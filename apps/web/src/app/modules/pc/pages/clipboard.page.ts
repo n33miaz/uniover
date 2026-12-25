@@ -42,10 +42,10 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (store.supportsClipboard()) {
-      <section class="card" aria-labelledby="pc-clipboard-text">
+      <section class="card ui-card" aria-labelledby="pc-clipboard-text">
         <h2 id="pc-clipboard-text" i18n="@@pc.transfer.text">Texto</h2>
         <textarea
-          class="text"
+          class="text ui-input"
           rows="3"
           placeholder="Digite ou cole aqui"
           i18n-placeholder="@@pc.transfer.placeholder"
@@ -85,7 +85,7 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
             [disabled]="!store.canSend() || busy()"
             (click)="pasteAndSend()"
           >
-            <span i18n="@@pc.clipboard.paste-send">Colar do celular e enviar</span>
+            <span i18n="@@pc.clipboard.paste-send">Colar do Celular e Enviar</span>
           </button>
         }
         @if (!canRead()) {
@@ -94,7 +94,7 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
           </p>
         } @else if (fromPc(); as text) {
           <textarea
-            class="text"
+            class="text ui-input"
             readonly
             rows="4"
             aria-label="Texto da área de transferência do PC"
@@ -108,7 +108,7 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
               [attr.data-action]="'copy'"
               (click)="copyHere(text)"
             >
-              <span i18n="@@pc.clipboard.copy-here">Copiar neste aparelho</span>
+              <span i18n="@@pc.clipboard.copy-here">Copiar Neste Aparelho</span>
             </button>
             <button type="button" class="ui-btn" [attr.data-action]="'forget'" (click)="forget()">
               <span i18n="@@pc.clipboard.forget">Limpar</span>
@@ -119,6 +119,12 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
             A área de transferência do PC não tem texto.
           </p>
         }
+        @if (notice(); as text) {
+          <p class="ui-notice" role="status">{{ text }}</p>
+        }
+        @if (error(); as text) {
+          <p class="error ui-notice bad" role="alert">{{ text }}</p>
+        }
       </section>
 
       @if (hasFiles()) {
@@ -127,56 +133,22 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
           <app-pc-files-section />
         }
       }
-
-      @if (notice(); as text) {
-        <p class="ui-notice" role="status">{{ text }}</p>
-      }
-      @if (error(); as text) {
-        <p class="error ui-notice bad" role="alert">{{ text }}</p>
-      }
     } @else {
-      <p class="hint" i18n="@@pc.clipboard.unsupported">
+      <p class="ui-notice" i18n="@@pc.clipboard.unsupported">
         Este PC ainda não troca a área de transferência. Atualize o agente do PC.
       </p>
     }
   `,
+  styleUrl: '../ui/transfer-card.css',
   styles: `
     :host {
       display: flex;
       flex-direction: column;
       gap: var(--space-4);
     }
-    .card {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-3);
-      padding: var(--space-4);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-      background: var(--a-surface);
-    }
-    h2 {
-      margin: 0;
-      font-size: 1rem;
-    }
     .text {
-      box-sizing: border-box;
-      width: 100%;
-      padding: var(--space-2) var(--space-3);
-      border: 1px solid var(--a-line);
-      border-radius: var(--radius);
-      background: var(--a-surface);
-      color: var(--a-ink);
-      font: inherit;
+      padding-block: var(--space-2);
       resize: vertical;
-    }
-    .text:focus-visible {
-      outline: 3px solid var(--a-accent);
-      outline-offset: 2px;
-    }
-    .text::placeholder {
-      color: var(--a-ink3);
-      opacity: 1;
     }
     /* Dois botões iguais lado a lado; um sozinho toma a linha. */
     .row {
@@ -188,13 +160,11 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
     .row .ui-btn {
       padding: 0 var(--space-2);
     }
-    .hint {
-      margin: 0;
-      color: var(--a-ink3);
-    }
   `,
 })
 export class ClipboardPage {
+  /** This page shows its own failures: the shell does not repeat them. */
+  readonly tellsFailures = true;
   protected readonly store = inject(PcStore);
   protected readonly max = PC_CLIPBOARD_MAX;
   protected readonly canPaste = typeof navigator.clipboard?.readText === 'function';
@@ -258,7 +228,7 @@ export class ClipboardPage {
     } catch {
       this.busy.set(false);
       this.error.set(
-        $localize`:@@pc.clipboard.paste-failed:Não foi possível ler o que foi copiado. Cole à mão na caixa abaixo.`,
+        $localize`:@@pc.clipboard.paste-failed:Não foi possível ler o que foi copiado. Cole à mão na caixa acima.`,
       );
       return;
     }

@@ -105,17 +105,17 @@ export const PC_ROUTES: Routes = [
       },
       {
         path: 'area-de-transferencia',
-        data: subPage($localize`:@@pc.menu.clipboard:Área de transferência`),
+        data: subPage($localize`:@@pc.menu.clipboard:Área de Transferência`),
         loadComponent: () => import('./pages/clipboard.page').then((m) => m.ClipboardPage),
       },
       {
         path: 'controles',
-        data: { title: $localize`:@@pc.menu.apps:Controles de apps`, back: REMOTES_LIST_BACK },
+        data: { title: $localize`:@@pc.menu.apps:Controles de Apps`, back: REMOTES_LIST_BACK },
         loadComponent: () => import('./pages/remotes.page').then((m) => m.RemotesPage),
       },
       {
         path: 'controles/:app',
-        data: { title: $localize`:@@pc.menu.apps:Controles de apps`, back: REMOTE_BACK },
+        data: { title: $localize`:@@pc.menu.apps:Controles de Apps`, back: REMOTE_BACK },
         loadComponent: () => import('./pages/remotes.page').then((m) => m.RemotePage),
       },
     ],

@@ -17,12 +17,12 @@ import { PcRemotePad } from '../ui/remote-pad';
   imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <ul class="list" aria-label="Controles" i18n-aria-label="@@pc.remotes.title">
+    <ul class="ui-group" aria-label="Controles de Apps" i18n-aria-label="@@pc.remotes.title">
       @for (item of items(); track item.id) {
         <li>
-          <a class="row" [routerLink]="['/pc/controles', item.id]" [attr.data-remote]="item.id">
+          <a class="ui-row" [routerLink]="['/pc/controles', item.id]" [attr.data-remote]="item.id">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="item.icon" /></svg>
-            <span>{{ item.name }}</span>
+            <span class="ui-row-text ui-row-title">{{ item.name }}</span>
             <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
               <path [attr.d]="'M9 6l6 6-6 6'" />
             </svg>
@@ -31,7 +31,7 @@ import { PcRemotePad } from '../ui/remote-pad';
       }
     </ul>
   `,
-  styleUrl: './remotes.page.css',
+  styleUrl: '../ui/pc-rows.css',
 })
 export class RemotesPage {
   private readonly store = inject(PcStore);

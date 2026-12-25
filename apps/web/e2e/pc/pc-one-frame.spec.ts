@@ -382,7 +382,7 @@ for (const { name, width, height, full } of [
     await open(page, 'screen');
     if (full) {
       await page.getByRole('button', { name: 'Mais opções' }).click();
-      await page.getByRole('button', { name: 'Tela cheia' }).click();
+      await page.getByRole('button', { name: 'Tela Cheia' }).click();
       await expect(page.locator('app-pc-screen-page .shell')).toHaveClass(/full/);
       await settle(page);
     }
@@ -404,7 +404,8 @@ for (const { name, width, height, full } of [
     // The small key is over the colour: its own green is whole.
     const key = (await mouse.boundingBox())!;
     const own = await greenOnBlack(page, 100);
-    const rim: Spot[] = [[key.x + 4, key.y + key.height / 2]];
+    // The circle that is seen is 24 px, in the middle of the touch target.
+    const rim: Spot[] = [[key.x + key.width / 2 - 8, key.y + key.height / 2]];
     expect(await worstOff(page, info, rim, own), 'the key').toBeLessThanOrEqual(3);
 
     // The black is touchpad too: a finger there leaves the image in its place.

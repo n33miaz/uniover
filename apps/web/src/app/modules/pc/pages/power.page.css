@@ -7,7 +7,6 @@
 .actions {
   display: grid;
   gap: var(--space-3);
-  padding-top: var(--space-4);
 }
 
 .action {
@@ -35,10 +34,6 @@
   opacity: 0.55;
   cursor: default;
 }
-.action:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
-}
 .action.danger {
   border-color: color-mix(in srgb, var(--a-bad) 45%, var(--a-line));
   color: var(--a-bad-ink);
@@ -57,7 +52,6 @@
 /* Com as ações novas são sete: ladrilhos em duas colunas, para caberem na altura de um celular sem rolar. */
 .actions.tiles {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding-top: var(--space-3);
 }
 .tiles .action {
   flex-direction: column;
@@ -72,19 +66,8 @@
   grid-column: 1 / -1;
 }
 
-.cancel {
-  display: flex;
+.cancel .ui-notice {
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid color-mix(in srgb, var(--a-warn) 45%, var(--a-line));
-  border-radius: var(--radius);
-  background: var(--a-warn-soft);
-  color: var(--a-warn-ink);
-}
-.cancel p {
-  margin: 0;
-  font-weight: 650;
 }
 
 /*
@@ -96,7 +79,6 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-4);
-  padding-top: 0;
 }
 .actions.compact .action {
   position: relative;

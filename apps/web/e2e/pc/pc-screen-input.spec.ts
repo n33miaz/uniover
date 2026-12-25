@@ -33,7 +33,7 @@ test.beforeEach(async ({ context, page }) => {
 
 /** Abre a tela do PC com dois monitores e um quadro do principal (16:9, como o monitor). */
 async function openPcScreen(page: Page): Promise<void> {
-  // The screen opens by itself (no "Ver a tela" while nothing failed).
+  // The screen opens by itself (no "Ver a Tela" while nothing failed).
   await page.goto('/pc/tela');
   await injectRtcScreenMonitors(page, TWO_MONITORS);
   await injectRtcScreenFrame(page, 640, 360, 1);
@@ -67,10 +67,10 @@ async function enterFullscreen(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
   await page
     .getByRole('dialog', { name: 'Mais opções' })
-    .getByRole('button', { name: 'Tela cheia', exact: true })
+    .getByRole('button', { name: 'Tela Cheia', exact: true })
     .click();
 }
-const exitButton = (page: Page) => page.getByRole('button', { name: 'Sair da tela cheia' });
+const exitButton = (page: Page) => page.getByRole('button', { name: 'Sair da Tela Cheia' });
 
 /** A moldura que vai para a tela cheia ocupa a janela inteira. */
 async function expectCoversViewport(page: Page): Promise<void> {

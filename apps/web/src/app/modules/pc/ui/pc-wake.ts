@@ -36,26 +36,7 @@ import { PcWakeApi, type WakeOutcome, type WakePc } from '../data/pc-wake';
       </div>
     }
   `,
-  styles: `
-    :host {
-      display: grid;
-      gap: var(--space-2);
-      width: min(100%, 24rem);
-    }
-    :host([hidden]) {
-      display: none;
-    }
-    p {
-      margin: 0;
-      overflow-wrap: anywhere;
-    }
-    p:not(.ui-notice) {
-      color: var(--a-ink2);
-    }
-    .ui-notice {
-      text-align: start;
-    }
-  `,
+  styleUrl: './pc-wake.css',
 })
 export class PcWake {
   private readonly api = inject(PcWakeApi);

@@ -27,7 +27,7 @@ describe('Controles', () => {
     store.capabilities.set([PC_KEY_V2_CAPABILITY]);
     const harness = await RouterTestingHarness.create('/pc/controles');
     const root = harness.routeNativeElement!;
-    const rows = [...root.querySelectorAll('a.row')];
+    const rows = [...root.querySelectorAll('a.ui-row')];
     expect(rows.map((row) => row.textContent?.trim())).toEqual([
       'Navegador',
       'YouTube',
@@ -49,7 +49,7 @@ describe('Controles', () => {
 
   it('without pc.key.v2 the number pad is not on the list', async () => {
     const harness = await RouterTestingHarness.create('/pc/controles');
-    const names = [...harness.routeNativeElement!.querySelectorAll('a.row')].map((row) =>
+    const names = [...harness.routeNativeElement!.querySelectorAll('a.ui-row')].map((row) =>
       row.textContent?.trim(),
     );
     expect(names).not.toContain('Teclado Numérico');

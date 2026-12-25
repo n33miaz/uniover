@@ -24,7 +24,7 @@ const SHOWN_FAILURES = 3;
   imports: [PcConfirmSheet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="card" [attr.data-section]="'files'" aria-labelledby="pc-transfer-files">
+    <section class="card ui-card" [attr.data-section]="'files'" aria-labelledby="pc-transfer-files">
       <h2 id="pc-transfer-files" i18n="@@pc.transfer.files">Arquivos</h2>
 
       @if (files.progress(); as now) {
@@ -104,32 +104,34 @@ const SHOWN_FAILURES = 3;
           Arquivos Recebidos
         </button>
         @if (files.inbox(); as inbox) {
-          <ul class="inbox">
-            @for (file of inbox; track $index) {
-              <li>
-                <p class="file">
-                  <span class="name">{{ file.name }}</span>
-                  <span class="size">{{ sizeOf(file.size) }}</span>
-                </p>
-                @if (closedFor(file); as reason) {
-                  <p class="hint">{{ reason }}</p>
-                } @else {
-                  <button
-                    type="button"
-                    class="ui-btn"
-                    [attr.data-action]="'bring'"
-                    [attr.aria-label]="bringLabel(file)"
-                    (click)="bring(file)"
-                    i18n="@@pc.files.bring"
-                  >
-                    Trazer para o Celular
-                  </button>
-                }
-              </li>
-            } @empty {
-              <li class="hint" i18n="@@pc.files.inbox-empty">Nenhum arquivo recebido ainda.</li>
-            }
-          </ul>
+          <div class="ui-collapse" [animate.leave]="'leaving'">
+            <ul class="inbox ui-collapse-inner ui-plain">
+              @for (file of inbox; track $index) {
+                <li>
+                  <p class="file">
+                    <span class="name">{{ file.name }}</span>
+                    <span class="size">{{ sizeOf(file.size) }}</span>
+                  </p>
+                  @if (closedFor(file); as reason) {
+                    <p class="hint">{{ reason }}</p>
+                  } @else {
+                    <button
+                      type="button"
+                      class="ui-btn"
+                      [attr.data-action]="'bring'"
+                      [attr.aria-label]="bringLabel(file)"
+                      (click)="bring(file)"
+                      i18n="@@pc.files.bring"
+                    >
+                      Trazer para o Celular
+                    </button>
+                  }
+                </li>
+              } @empty {
+                <li class="hint" i18n="@@pc.files.inbox-empty">Nenhum arquivo recebido ainda.</li>
+              }
+            </ul>
+          </div>
         }
       }
 
@@ -173,7 +175,7 @@ const SHOWN_FAILURES = 3;
       />
     }
   `,
-  styleUrl: './files-section.css',
+  styleUrls: ['./transfer-card.css', './files-section.css'],
 })
 export class PcFilesSection {
   protected readonly files = inject(PcFiles);

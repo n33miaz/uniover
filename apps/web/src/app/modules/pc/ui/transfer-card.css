@@ -1,0 +1,17 @@
+/* The two cards of the transfer (the text and the files): the card of the app with the same inside. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+h2 {
+  margin: 0;
+  font-size: var(--fs-body);
+}
+p {
+  margin: 0;
+}
+.hint {
+  color: var(--a-ink3);
+}

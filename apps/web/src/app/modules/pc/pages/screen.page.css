@@ -35,7 +35,7 @@
 }
 /* The row of the monitors is wider than the room beside the text, which goes above it. */
 :host .shell:is(.full, .fit):has(.monitors) {
-  --pc-live-bottom: calc(24px + 3 * var(--space-2));
+  --pc-live-bottom: calc(var(--tap) + var(--space-3));
 }
 /* What the typed text covers of the end of the image: the page reads it to keep the place of the typing above it. */
 .shell {
@@ -267,49 +267,57 @@ canvas {
 /* The mouse key and the monitor dots: one line in the bottom right corner of the screen area, over whatever is there. */
 .corner {
   position: absolute;
-  right: var(--space-2);
-  bottom: var(--space-2);
+  right: 0;
+  bottom: 0;
   z-index: 2;
 }
 .corner,
 .monitors {
   display: flex;
-  gap: var(--space-2);
 }
+/* A whole touch target around the small circle that is seen (`::before`). */
 .corner button {
   position: relative;
+  isolation: isolate;
   display: grid;
   flex: none;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: var(--tap);
+  height: var(--tap);
   padding: 0;
-  border: 1px solid rgb(255 255 255 / 0.7);
+  border: 0;
   border-radius: 50%;
-  background: rgb(0 0 0 / 0.45);
+  background: none;
   color: #fff;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--fs-label);
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
   touch-action: manipulation;
 }
-/* A 40 px touch target around the small dot. */
+.corner button:focus-visible {
+  outline-offset: -5px;
+}
 .corner button::before {
+  --tone: rgb(0 0 0 / 0.45);
   content: '';
   position: absolute;
-  inset: -8px;
+  inset: 10px;
+  z-index: -1;
+  border: 1px solid rgb(255 255 255 / 0.7);
+  border-radius: 50%;
+  background: var(--tone);
 }
 .corner button[aria-pressed='true'] {
-  border-color: var(--a-accent);
-  background: var(--a-accent);
-  color: var(--a-on-accent, #fff);
+  color: var(--a-on-accent);
 }
-.corner .mouse[aria-pressed='true'] {
-  border-color: var(--a-ok);
-  background: var(--a-ok);
-  color: var(--a-surface);
+.corner button[aria-pressed='true']::before {
+  --tone: var(--a-accent);
+  border-color: var(--tone);
+}
+.corner .mouse[aria-pressed='true']::before {
+  --tone: var(--a-ok);
 }
 .mouse svg {
   width: 16px;
@@ -362,31 +370,9 @@ canvas {
     visibility: hidden;
   }
 }
-.action {
-  min-height: 44px;
-  padding: 0 var(--space-4);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  color: var(--a-ink);
-  font: inherit;
-  font-weight: 650;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-button:focus-visible {
-  outline: 3px solid var(--a-accent);
-  outline-offset: 2px;
-}
-button:disabled {
-  opacity: 0.5;
-}
 .note {
   margin: 0;
   color: var(--a-ink2);
-}
-.retry {
-  align-self: flex-start;
 }
 
 /*

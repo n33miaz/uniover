@@ -91,12 +91,12 @@ describe('PcPage remote', () => {
         withStore(pcStore([PC_CLIPBOARD_CAPABILITY])),
       ]);
       const labels = menuLabels(fixture);
-      const wanted = removed === 'clipboard' ? 'Área de transferência' : PC_KEY_LOOK[removed].label;
+      const wanted = removed === 'clipboard' ? 'Área de Transferência' : PC_KEY_LOOK[removed].label;
       expect(labels).toContain(wanted);
     },
   );
 
-  it.each(['Teclado', 'Atalhos', 'Mídia', 'Transferência', 'Área de transferência'])(
+  it.each(['Teclado', 'Atalhos', 'Mídia', 'Transferência', 'Área de Transferência'])(
     'does not list the bar key %s again in the menu',
     async (label) => {
       const { fixture } = await open('/pc/mouse');
@@ -112,7 +112,7 @@ describe('PcPage remote', () => {
     it('is in neither the bar nor the menu on a PC without pc.clipboard.v1', async () => {
       const { fixture, root } = await open('/pc/mouse', [withStore(pcStore())]);
       expect(barKeys(root)).toEqual(['keyboard', 'shortcuts', 'media']);
-      expect(menuLabels(fixture)).not.toContain('Área de transferência');
+      expect(menuLabels(fixture)).not.toContain('Área de Transferência');
     });
 
     it('is in the bar on a PC with pc.clipboard.v1', async () => {
@@ -124,7 +124,7 @@ describe('PcPage remote', () => {
       const store = pcStore();
       const { fixture, root } = await open('/pc/mouse', [custom, withStore(store)]);
       expect(barKeys(root)).toEqual(['keyboard', 'media']);
-      expect(menuLabels(fixture)).not.toContain('Área de transferência');
+      expect(menuLabels(fixture)).not.toContain('Área de Transferência');
 
       store.capabilities.set([PC_CLIPBOARD_CAPABILITY]);
       fixture.detectChanges();
@@ -332,6 +332,13 @@ describe('PcPage remote', () => {
       fixture.detectChanges();
       expect(root.querySelector('app-pc-media-page')).toBeNull();
     });
+  });
+
+  it('fills the height from the first frame, with the shape of the mouse (nothing jumps)', async () => {
+    const { root } = await open('/pc/mouse', [withStore(pcStore([], 'loading'))]);
+    expect(root.querySelector('.pc')?.classList.contains('fill')).toBe(true);
+    expect(root.querySelector('.loading .pad .surface.ui-skeleton')).not.toBeNull();
+    expect(root.querySelector('.loading .edge .ui-sweep.sweep-still')).not.toBeNull();
   });
 
   it('keeps the keyboard key lit while the screen has the phone keyboard open', async () => {
