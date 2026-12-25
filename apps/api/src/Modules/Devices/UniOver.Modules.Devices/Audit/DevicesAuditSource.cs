@@ -48,6 +48,12 @@ internal static class DevicesAuditActions
         (PairingEvents.PcDirectClosed, "pc_direct_closed"),
         (PairingEvents.PcScreenOpened, "pc_screen_opened"),
         (PairingEvents.PcScreenClosed, "pc_screen_closed"),
+        (PairingEvents.PcShareCreated, "pc_share_created"),
+        (PairingEvents.PcShareRevoked, "pc_share_revoked"),
+        (PairingEvents.PcShareAccepted, "pc_share_accepted"),
+        (PairingEvents.PcMemberChanged, "pc_member_changed"),
+        (PairingEvents.PcMemberRemoved, "pc_member_removed"),
+        (PairingEvents.PcMemberLeft, "pc_member_left"),
         (PairingEvents.PcLockFailed, "pc_lock_failed"),
         (PairingEvents.PcSleepFailed, "pc_sleep_failed"),
         (PairingEvents.PcShutdownFailed, "pc_shutdown_failed"),
@@ -122,7 +128,7 @@ internal static class DevicesAuditNormalizer
             DevicesAuditActions.ToAction(entry.Event),
             entry.UserId,
             agentName,
-            null,
+            entry.SubjectUserId,
             OutcomeOf(entry.Event),
 
             // O id do pedido liga os passos do mesmo pareamento (começou, aprovou, entregou o token).
@@ -173,10 +179,10 @@ internal sealed class DevicesAuditSource(DevicesDbContext db) : IAuditSource
             };
         }
 
-        // Aqui só a conta que agiu: os passos do agente (sem login) não têm conta e ficam de fora de um filtro por pessoa.
+        // A conta que agiu ou a conta sobre a qual a dona do PC agiu: os passos do agente (sem login) não têm conta e ficam de fora de um filtro por pessoa.
         if (query.PersonId is { } person)
         {
-            rows = rows.Where(r => r.UserId == person);
+            rows = rows.Where(r => r.UserId == person || r.SubjectUserId == person);
         }
 
         if (query.After is { } cursor)

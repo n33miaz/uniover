@@ -6,7 +6,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Security;
 
@@ -138,7 +140,7 @@ internal static class PcRtcEndpoints
 
         var group = endpoints.MapGroup("/api/v1/pc/rtc").WithPcSelection();
 
-        group.MapPost("/offer", OfferAsync)
+        group.MapPost("/offer", OfferAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcRtc)
             .Produces<PcRtcOfferResponse>()
@@ -151,7 +153,7 @@ internal static class PcRtcEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
 
-        group.MapPost("/{sessionId:guid}/candidates", CandidateAsync)
+        group.MapPost("/{sessionId:guid}/candidates", CandidateAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcRtc)
             .Produces(StatusCodes.Status204NoContent)
@@ -162,7 +164,7 @@ internal static class PcRtcEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         // O uso do canal (só a contagem de segundos, nada do que foi digitado): memória só, sem banco e sem o agente.
-        group.MapPost("/{sessionId:guid}/usage", Usage)
+        group.MapPost("/{sessionId:guid}/usage", Usage).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(UsagePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcRtc)
             .Produces(StatusCodes.Status204NoContent)
@@ -173,7 +175,7 @@ internal static class PcRtcEndpoints
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         // A tela aberta segue por mais um período, com as conferências da oferta e sem oferta nova.
-        group.MapPost("/{sessionId:guid}/extend", ExtendAsync)
+        group.MapPost("/{sessionId:guid}/extend", ExtendAsync).ForMembersWith(PcMemberScopes.Screen)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcRtc)
             .Produces<PcRtcExtendResponse>()
@@ -186,7 +188,7 @@ internal static class PcRtcEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout);
 
-        group.MapPost("/{sessionId:guid}/close", CloseAsync)
+        group.MapPost("/{sessionId:guid}/close", CloseAsync).ForMembersWith(PcMemberScopes.Control)
             .RequireAuthorization(ModulePolicy)
             .RequireRateLimiting(RateLimitPolicies.PcRtc)
             .Produces(StatusCodes.Status204NoContent)

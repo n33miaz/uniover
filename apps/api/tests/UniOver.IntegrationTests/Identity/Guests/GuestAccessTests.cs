@@ -114,6 +114,14 @@ public sealed class GuestAccessTests(PostgresFixture postgres)
         "/api/v1/pc/rtc/{sessionId:guid}/close",
         "/api/v1/pc/rtc/{sessionId:guid}/extend",
         PcRtcUsageRoute,
+        // The PC shared by link: the permission opens the route, and the ones of the owner only answer about a PC the account paired.
+        "/api/v1/pc/pcs/{id:guid}/share-links",
+        "/api/v1/pc/pcs/{id:guid}/share-links/{linkId:guid}",
+        "/api/v1/pc/pcs/{id:guid}/members",
+        "/api/v1/pc/pcs/{id:guid}/members/{userId:guid}",
+        "/api/v1/pc/pcs/{id:guid}/history",
+        "/api/v1/pc/pcs/{id:guid}/membership",
+        "/api/v1/pc/share-links/accept",
     ];
 
     /// <summary>

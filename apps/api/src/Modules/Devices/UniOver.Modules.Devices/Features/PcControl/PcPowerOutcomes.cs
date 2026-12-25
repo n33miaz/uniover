@@ -252,6 +252,8 @@ internal sealed class PcPowerOutcomeRecorder(
     /// <summary>O agendamento que espera no PC, ou que deixou de esperar: vai na mesma mensagem dos desfechos, sem ser um.</summary>
     public static bool IsScheduleState(string outcome) => outcome is Scheduled or Unscheduled;
 
+    public static bool IsWaiting(string outcome) => outcome == Scheduled;
+
     /// <summary>
     /// Grava o desfecho, se ainda não foi gravado. Ao voltar, ele está resolvido (gravado agora, já gravado antes, ou sem como gravar,
     /// como um agente que não existe mais) e o agente pode esquecê-lo. Falha do banco sobe, sem nada gravado.

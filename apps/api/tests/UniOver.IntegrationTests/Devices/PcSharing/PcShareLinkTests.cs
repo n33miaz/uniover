@@ -1,0 +1,339 @@
+using System.Net;
+using System.Text.Json;
+using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using UniOver.IntegrationTests.Devices.Pairing;
+using UniOver.IntegrationTests.Devices.Transport;
+using UniOver.IntegrationTests.Devices.UnlockApproval;
+using UniOver.IntegrationTests.Infrastructure;
+
+namespace UniOver.IntegrationTests.Devices.PcSharing;
+
+/// <summary>The account that paired a PC gives it to another account by a single-use link (ADR 0050).</summary>
+[Collection(PostgresGroup.Name)]
+public sealed class PcShareLinkTests(PostgresFixture postgres)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task WhoAcceptsTheLink_SeesThePcAsShared_AndControlsIt()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        (await app.StatusAsync(bruno.Login.AccessToken)).GetProperty("available").GetBoolean().Should().BeFalse();
+
+        var (id, secret) = await app.CreateLinkAsync(alice, "screen");
+        secret.Should().HaveLength(43);
+        var listed = (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "share-links")).Should().ContainSingle().Subject;
+        listed.GetProperty("id").GetGuid().Should().Be(id);
+        listed.Texts("scopes").Should().Equal("control", "screen");
+        listed.GetRawText().Should().NotContain(secret);
+
+        using (var accepted = await app.AcceptAsync(bruno.Login.AccessToken, secret))
+        {
+            accepted.StatusCode.Should().Be(HttpStatusCode.OK);
+            var body = await DevicesApp.JsonAsync(accepted);
+            body.GetProperty("pcId").GetGuid().Should().Be(alice.Pc.Id);
+            body.GetProperty("name").GetString().Should().Be("PC de Alice");
+            body.Texts("scopes").Should().Equal("control", "screen");
+        }
+
+        var shared = (await app.StatusAsync(bruno.Login.AccessToken)).GetProperty("pcs").EnumerateArray().Should().ContainSingle().Subject;
+        shared.GetProperty("agentId").GetGuid().Should().Be(alice.Pc.Id);
+        shared.GetProperty("shared").GetBoolean().Should().BeTrue();
+        shared.GetProperty("ownerName").GetString().Should().Be(await NameAsync(app, alice.Session.UserId));
+        shared.Texts("scopes").Should().Equal("control", "screen");
+        var own = (await app.StatusAsync(alice.Bearer)).GetProperty("pcs").EnumerateArray().Should().ContainSingle().Subject;
+        own.GetProperty("shared").GetBoolean().Should().BeFalse();
+        own.GetProperty("ownerName").ValueKind.Should().Be(JsonValueKind.Null);
+        own.Texts("scopes").Should().Equal("control", "screen", "power");
+
+        var (command, status, _) = await app.RunAsync(alice.Agent, "key", new { key = "ENTER" }, bruno.Login.AccessToken);
+        status.Should().Be(HttpStatusCode.NoContent);
+        command.GetProperty("target").GetString().Should().Be($"agent:{alice.Pc.Slug}");
+    }
+
+    [Fact]
+    public async Task ALinkThatCannotBeAccepted_AnswersAsAnUnknownOne()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        var carla = await app.PersonAsync("Carla");
+        using var unknown = await app.AcceptAsync(carla.Login.AccessToken, new string('A', 43));
+        unknown.StatusCode.Should().Be(HttpStatusCode.Gone);
+
+        var (_, used) = await app.CreateLinkAsync(alice);
+        using (var accepted = await app.AcceptAsync(bruno.Login.AccessToken, used))
+        {
+            accepted.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        await ShouldBeAsUnknownAsync(carla.Login.AccessToken, used, "used");
+        await ShouldBeAsUnknownAsync(bruno.Login.AccessToken, used, "used by the same account");
+
+        var (expiredId, expired) = await app.CreateLinkAsync(alice);
+        await using (var db = app.App.Db())
+        {
+            await db.PcShareLinks.Where(l => l.Id == expiredId)
+                .ExecuteUpdateAsync(set => set.SetProperty(l => l.ExpiresAt, app.App.Time.GetUtcNow()), Ct);
+        }
+
+        await ShouldBeAsUnknownAsync(carla.Login.AccessToken, expired, "expired");
+
+        var (revokedId, revoked) = await app.CreateLinkAsync(alice);
+        using (var revoke = await app.SendAsync(
+            HttpMethod.Delete, PcSharingApp.PcUrl(alice.Pc.Id, $"share-links/{revokedId}"), alice.Bearer))
+        {
+            revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        await ShouldBeAsUnknownAsync(carla.Login.AccessToken, revoked, "revoked");
+        var (_, open) = await app.CreateLinkAsync(alice);
+        await ShouldBeAsUnknownAsync(alice.Bearer, open, "the own link");
+        await ShouldBeAsUnknownAsync(carla.Login.AccessToken, "not a secret", "malformed");
+        await ShouldBeAsUnknownAsync(carla.Login.AccessToken, null, "missing");
+        using (var removed = await app.App.RevokeRawAsync(app.Login, alice.Pc.Id))
+        {
+            removed.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        await ShouldBeAsUnknownAsync(carla.Login.AccessToken, open, "the PC was removed");
+
+        async Task ShouldBeAsUnknownAsync(string bearer, string? secret, string why)
+        {
+            using var actual = await app.AcceptAsync(bearer, secret);
+            (await UnlockTrustTests.ShapeAsync(actual)).Should().Be(await UnlockTrustTests.ShapeAsync(unknown), why);
+        }
+    }
+
+    [Fact]
+    public async Task TwoAccountsAcceptingAtOnce_OnlyOneGetsThePc()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        var carla = await app.PersonAsync("Carla");
+        var (_, secret) = await app.CreateLinkAsync(alice);
+
+        var answers = await Task.WhenAll(
+            app.AcceptAsync(bruno.Login.AccessToken, secret), app.AcceptAsync(carla.Login.AccessToken, secret));
+
+        answers.Select(a => a.StatusCode).Should().BeEquivalentTo([HttpStatusCode.OK, HttpStatusCode.Gone]);
+        (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "members")).Should().ContainSingle();
+        foreach (var answer in answers)
+        {
+            answer.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Accepting_NeedsThePcModule_AndGrowsNoPermission()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var without = await app.PersonAsync("Bruno", "module:tv");
+        var moduleOnly = await app.PersonAsync("Carla", "module:pc");
+        var (_, secret) = await app.CreateLinkAsync(alice, "screen", "power");
+
+        using (var refused = await app.AcceptAsync(without.Login.AccessToken, secret))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        using (var accepted = await app.AcceptAsync(moduleOnly.Login.AccessToken, secret))
+        {
+            accepted.StatusCode.Should().Be(HttpStatusCode.OK, "the refused attempt did not use the link up");
+        }
+
+        var (control, _) = await app.OpenChannelAsync(alice, moduleOnly.Login.AccessToken);
+        using var screen = await app.SendAsync(
+            HttpMethod.Post, $"{PcSharingApp.Prefix}/rtc/offer?pcId={alice.Pc.Id}", moduleOnly.Login.AccessToken,
+            PcSharingApp.AttachedOffer("screen", control));
+        screen.StatusCode.Should().Be(HttpStatusCode.Forbidden, "the share has the screen and the account does not have pc:screen");
+        await app.NothingReachedAsync(alice);
+    }
+
+    [Fact]
+    public async Task CreatingALink_AsksForTheConfirmation_AndRefusesWhatCannotBeShared()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        foreach (var scopes in new[] { new[] { "files" }, ["control", "unlock"], ["Screen"] })
+        {
+            using var invalid = await app.CreateLinkRawAsync(alice.Bearer, alice.Pc.Id, scopes);
+            invalid.StatusCode.Should().Be(HttpStatusCode.BadRequest, string.Join(',', scopes));
+        }
+
+        using (var missing = await app.SendAsync(HttpMethod.Post, PcSharingApp.PcUrl(alice.Pc.Id, "share-links"), alice.Bearer, new { }))
+        {
+            missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        var fresh = await app.App.LoginAsync(alice.Session);
+        using (var unconfirmed = await app.CreateLinkRawAsync(fresh.AccessToken, alice.Pc.Id, "control"))
+        {
+            (await unconfirmed.ShouldBeProblemAsync(HttpStatusCode.Forbidden, "step-up-required")).GetProperty("action").GetString().Should().Be("devices.pair-self");
+        }
+
+        using (var administrator = await app.CreateLinkRawAsync(app.Login.AccessToken, app.Agent.Id, "control"))
+        {
+            (await administrator.ShouldBeProblemAsync(HttpStatusCode.Forbidden, "step-up-required")).GetProperty("action").GetString().Should().Be("tv.bind-agent");
+        }
+
+        (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "share-links")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheLiveLinksOfAPcAreLimited_AndTheSecretIsStoredOnlyAsAHash()
+    {
+        await using var app = await PcSharingApp.StartAsync(
+            postgres, new() { ["Modules:Devices:PcSharing:MaxLinksPerPc"] = "2", ["Modules:Devices:PcSharing:LinkHours"] = "3" });
+        await using var alice = await app.OwnerAsync("Alice");
+        var (firstId, secret) = await app.CreateLinkAsync(alice);
+        await app.CreateLinkAsync(alice);
+
+        using (var refused = await app.CreateLinkRawAsync(alice.Bearer, alice.Pc.Id, "control"))
+        {
+            await refused.ShouldBeProblemAsync(HttpStatusCode.Conflict, "pc-too-many-share-links");
+        }
+
+        using (var revoke = await app.SendAsync(
+            HttpMethod.Delete, PcSharingApp.PcUrl(alice.Pc.Id, $"share-links/{firstId}"), alice.Bearer))
+        {
+            revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        await app.CreateLinkAsync(alice);
+        await using var db = app.App.Db();
+        var stored = await db.PcShareLinks.AsNoTracking().SingleAsync(l => l.Id == firstId, Ct);
+        stored.SecretHash.Should().Equal(System.Security.Cryptography.SHA256.HashData(System.Buffers.Text.Base64Url.DecodeFromChars(secret)));
+        (stored.ExpiresAt - stored.CreatedAt).Should().Be(TimeSpan.FromHours(3));
+        app.App.Logs.Lines.Should().NotContain(line => line.Contains(secret));
+    }
+
+    [Fact]
+    public async Task WhoDoesNotOwnThePc_GetsNotFound_OnEveryRouteOfTheOwner()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        await using var bruno = await app.OwnerAsync("Bruno");
+        await app.ShareAsync(alice, bruno.Bearer, "screen", "power");
+        var (linkId, _) = await app.CreateLinkAsync(alice);
+        (HttpMethod Method, string Path, object? Body)[] routes =
+        [
+            (HttpMethod.Post, "share-links", PcSharingApp.Scopes("control")),
+            (HttpMethod.Get, "share-links", null),
+            (HttpMethod.Delete, $"share-links/{linkId}", null),
+            (HttpMethod.Get, "members", null),
+            (HttpMethod.Put, $"members/{bruno.Session.UserId}", PcSharingApp.Scopes("control")),
+            (HttpMethod.Delete, $"members/{bruno.Session.UserId}", null),
+            (HttpMethod.Get, "history", null),
+        ];
+
+        foreach (var bearer in new[] { bruno.Bearer, app.Login.AccessToken })
+        {
+            foreach (var (method, rest, body) in routes)
+            {
+                using var actual = await app.SendAsync(method, PcSharingApp.PcUrl(alice.Pc.Id, rest), bearer, body);
+                using var expected = await app.SendAsync(method, PcSharingApp.PcUrl(Guid.NewGuid(), rest), bearer, body);
+                actual.StatusCode.Should().Be(HttpStatusCode.NotFound, rest);
+                (await UnlockTrustTests.ShapeAsync(actual)).Should().Be(await UnlockTrustTests.ShapeAsync(expected), rest);
+            }
+        }
+
+        using var throughOwn = await app.SendAsync(
+            HttpMethod.Delete, PcSharingApp.PcUrl(bruno.Pc.Id, $"share-links/{linkId}"), bruno.Bearer);
+        throughOwn.StatusCode.Should().Be(HttpStatusCode.NotFound, "a link of another PC is not revoked through an own one");
+        (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "share-links")).Should().ContainSingle();
+        (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "members")).Should().ContainSingle()
+            .Which.Texts("scopes").Should().Equal("control", "screen", "power");
+    }
+
+    [Fact]
+    public async Task ALinkOlderThanTheRemoval_IsRefusedToWhoWasRemoved_AndServesAnotherAccount()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        var carla = await app.PersonAsync("Carla");
+        await app.ShareAsync(alice, bruno.Login.AccessToken);
+        var (_, older) = await app.CreateLinkAsync(alice);
+        app.App.Time.Advance(TimeSpan.FromSeconds(1));
+        using (var removed = await app.SendAsync(
+            HttpMethod.Delete, PcSharingApp.PcUrl(alice.Pc.Id, $"members/{bruno.UserId}"), alice.Bearer))
+        {
+            removed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        using (var refused = await app.AcceptAsync(bruno.Login.AccessToken, older))
+        {
+            refused.StatusCode.Should().Be(HttpStatusCode.Gone);
+        }
+
+        using (var accepted = await app.AcceptAsync(carla.Login.AccessToken, older))
+        {
+            accepted.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        app.App.Time.Advance(TimeSpan.FromSeconds(1));
+        await app.ShareAsync(alice, bruno.Login.AccessToken, "power");
+        (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "members"))
+            .Single(m => m.GetProperty("userId").GetGuid() == bruno.UserId).Texts("scopes").Should().Equal("control", "power");
+    }
+
+    [Fact]
+    public async Task AMemberWhoAcceptsAnotherLink_AddsItsScopesAndLosesNone()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        await app.ShareAsync(alice, bruno.Login.AccessToken, "power");
+
+        await app.ShareAsync(alice, bruno.Login.AccessToken, "screen");
+
+        (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "members")).Should().ContainSingle()
+            .Which.Texts("scopes").Should().Equal("control", "screen", "power");
+        (await app.ItemsAsync(alice.Bearer, alice.Pc.Id, "share-links")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TheDailyCleanup_DeletesOnlyWhatEndedLongAgo()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var bruno = await app.PersonAsync("Bruno");
+        var carla = await app.PersonAsync("Carla");
+        await app.ShareAsync(alice, bruno.Login.AccessToken);
+        await app.ShareAsync(alice, carla.Login.AccessToken);
+        using (var removed = await app.SendAsync(
+            HttpMethod.Delete, PcSharingApp.PcUrl(alice.Pc.Id, $"members/{bruno.UserId}"), alice.Bearer))
+        {
+            removed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        app.App.Time.Advance(TimeSpan.FromDays(29));
+        (await CleanAsync()).Should().Be(0);
+        app.App.Time.Advance(TimeSpan.FromDays(2));
+        (await CleanAsync()).Should().Be(3, "the two used links and the membership that ended");
+
+        await using var db = app.App.Db();
+        (await db.PcMembers.IgnoreQueryFilters().Select(m => m.UserId).ToListAsync(Ct)).Should().Equal(carla.UserId);
+
+        async Task<long> CleanAsync()
+        {
+            await using var scope = app.App.Services.CreateAsyncScope();
+            var job = scope.ServiceProvider.GetServices<UniOver.BuildingBlocks.Persistence.AuditPurgeJob>()
+                .Single(j => j.Name == "devices_pc_sharing");
+            return await job.RunAsync(scope.ServiceProvider, Ct);
+        }
+    }
+
+    private static async Task<string> NameAsync(TransportApp app, Guid userId)
+    {
+        await using var identity = Identity.IdentityApp.CreateContext(app.App.Database.OwnerConnection);
+        return await identity.Users.Where(u => u.Id == userId).Select(u => u.DisplayName).SingleAsync(Ct);
+    }
+}

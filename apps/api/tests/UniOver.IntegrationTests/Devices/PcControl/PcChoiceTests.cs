@@ -194,6 +194,8 @@ public sealed class PcChoiceTests(PostgresFixture postgres)
         var (session, _) = await OpenAsync(app, own, app.Agent);
         var routes = app.App.Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
             .Where(route => ("/" + route.RoutePattern.RawText!.TrimStart('/')).StartsWith("/api/v1/pc/", StringComparison.Ordinal))
+            // Accepting a link names no PC: the secret does (PcShareLinkTests).
+            .Where(route => !route.RoutePattern.RawText!.EndsWith("/share-links/accept", StringComparison.Ordinal))
             .SelectMany(route => route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method => (method, route.RoutePattern.RawText!)))
             .Distinct()
             .ToList();
@@ -203,7 +205,10 @@ public sealed class PcChoiceTests(PostgresFixture postgres)
         foreach (var (method, pattern) in routes)
         {
             var path = pattern.Replace("{sessionId:guid}", session.ToString(), StringComparison.Ordinal)
-                .Replace("{appId}", "navegador", StringComparison.Ordinal);
+                .Replace("{appId}", "navegador", StringComparison.Ordinal)
+                .Replace("{id:guid}", guestPc.ToString(), StringComparison.Ordinal)
+                .Replace("{linkId:guid}", Guid.NewGuid().ToString(), StringComparison.Ordinal)
+                .Replace("{userId:guid}", guest.UserId.ToString(), StringComparison.Ordinal);
             path.Should().NotContain("{", "a rota nova precisa de um valor de verdade aqui");
 
             using var response = await Within(app.App.SendAsync(

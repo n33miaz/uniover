@@ -8,6 +8,7 @@ using UniOver.BuildingBlocks.AgentProtocol.Generated;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
@@ -357,6 +358,9 @@ internal sealed partial class PcControlHandler(
     IOptions<DevicesModuleOptions> options,
     ILogger<PcControlHandler> logger,
     IHostApplicationLifetime lifetime,
+    PcHeldInputs held,
+    PcMemberAccessEnder ender,
+    PcMemberShutdowns shutdowns,
     PcNearbyFinder? nearby = null)
 {
     /// <summary>
@@ -380,12 +384,17 @@ internal sealed partial class PcControlHandler(
         // O PC nomeado pode estar com o controle desligado e a pessoa ter outro ligado: a lista vai junto, para o app poder trocar.
         PcSummary[]? pcs = candidates.Count == 0
             ? null
-            : [.. candidates.Select(c => new PcSummary(c.AgentId, c.Name, c.Connected, c.AgentId == target?.AgentId))];
+            : [.. candidates.Select(c => new PcSummary(
+                c.AgentId, c.Name, c.Connected, c.AgentId == target?.AgentId, c.Shared is not null, c.OwnerName,
+                PcMemberScopeNames.ToWire(c.Shared ?? PcMemberScopes.All)))];
+
+        // A energia (o desfecho e o agendamento) só é contada a quem pode mexer nela.
+        var power = target?.Allows(PcMemberScopes.Power) == true;
         return TypedResults.Ok(target is null
             ? new PcStatusResponse(false, false, [], [], Pcs: pcs, Nearby: nearby is null ? null : await nearby.FindAsync(userId, callerIp, cancellationToken))
             : new PcStatusResponse(true, target.Connected, apps.Get(target.Slug), OptionalCapabilities(target), VolumeOf(target), SystemFamily(target.Os),
-                target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, powerNotices.Get(target.Slug),
-                target.Name, pcs, AgentId: target.AgentId, Schedule: countdowns.ScheduleOf(target.Slug)));
+                target.Mouse is { } mouse ? new PcMouseSettings(mouse.Acceleration, mouse.Speed) : null, power ? powerNotices.Get(target.Slug) : null,
+                target.Name, pcs, AgentId: target.AgentId, Schedule: power ? countdowns.ScheduleOf(target.Slug) : null));
     }
 
     /// <summary>
@@ -451,7 +460,10 @@ internal sealed partial class PcControlHandler(
     /// </summary>
     private PcVolumeState? VolumeOf(PcTarget target) => target.Connected && target.HelloAt is not null ? volume.Get(target.Slug) : null;
 
-    /// <summary>As capacidades opcionais do agente e a permissão de leitura configurada para o app.</summary>
+    /// <summary>
+    /// As capacidades opcionais do agente e a permissão de leitura configurada para o app. No PC compartilhado, só as do que a pessoa pode: a
+    /// tela esconde o resto sem precisar conhecer os escopos.
+    /// </summary>
     private IReadOnlyList<string> OptionalCapabilities(PcTarget target)
     {
         if (target.HelloAt is null)
@@ -459,11 +471,22 @@ internal sealed partial class PcControlHandler(
             return [];
         }
 
-        var capabilities = target.Capabilities.Where(c => c.StartsWith("pc.", StringComparison.Ordinal) && c != PcMessages.Capability);
-        return options.Value.PcClipboardRead && target.Capabilities.Contains(PcMessages.ClipboardCapability, StringComparer.Ordinal)
+        var capabilities = target.Capabilities.Where(c =>
+            c.StartsWith("pc.", StringComparison.Ordinal) && c != PcMessages.Capability && ReachesCapability(target, c));
+        return options.Value.PcClipboardRead && !target.IsShared && target.Capabilities.Contains(PcMessages.ClipboardCapability, StringComparer.Ordinal)
             ? [.. capabilities, "pc.clipboard.read.v1"]
             : [.. capabilities];
     }
+
+    private static bool ReachesCapability(PcTarget target, string capability) => capability switch
+    {
+        PcMessages.FilesCapability or PcMessages.LidCapability or PcUnlockCapability => !target.IsShared,
+        PcMessages.ScreenRtcCapability => target.Allows(PcMemberScopes.Screen),
+        _ when capability.StartsWith("pc.power.", StringComparison.Ordinal) => target.Allows(PcMemberScopes.Power),
+        _ => true,
+    };
+
+    private const string PcUnlockCapability = UnlockApproval.UnlockApprovalHandler.Capability;
 
     /// <summary>
     /// Energia do PC. Desligar e reiniciar devolvem o identificador da contagem aceita (<see cref="PcPowerScheduled"/>); o cancelamento com
@@ -593,14 +616,14 @@ internal sealed partial class PcControlHandler(
         var target = await resolver.ResolveAsync(userId, cancellationToken);
         if (target is null)
         {
-            return new ReadyTarget(Guid.Empty, string.Empty, [], null, PcProblems.Unavailable());
+            return new ReadyTarget(Guid.Empty, string.Empty, [], null, false, resolver.Missing());
         }
 
         return target.Connected
-            ? new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, null)
-            : new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, RemoteCareProblems.Offline());
+            ? new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, target.IsShared, null)
+            : new ReadyTarget(target.AgentId, target.Slug, target.Capabilities, target.HelloAt, target.IsShared, RemoteCareProblems.Offline());
     }
 
     private readonly record struct ReadyTarget(
-        Guid AgentId, string Slug, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, IResult? Failure);
+        Guid AgentId, string Slug, IReadOnlyList<string> Capabilities, DateTimeOffset? HelloAt, bool IsShared, IResult? Failure);
 }

@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using UniOver.BuildingBlocks.Web;
+using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PcSharing;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Security;
 
@@ -12,14 +14,15 @@ internal static class PcLidEndpoints
 {
     /// <summary>
     /// Mapeia a escolha da tampa do notebook em <c>/api/v1/pc/power/lid</c>, com a permissão (<c>module:pc</c>) e o balde das rotas de energia.
+    /// É um ajuste do PC, que continua valendo depois: só a conta que o pareou o lê e o muda.
     /// </summary>
     public static void MapPcLid(this IEndpointRouteBuilder endpoints)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
         var group = endpoints.MapGroup("/api/v1/pc/power").WithPcSelection();
-        group.MapGet("/lid", ReadAsync).Protected();
-        group.MapPost("/lid", ChangeAsync).Protected().ProducesProblem(StatusCodes.Status400BadRequest);
+        group.MapGet("/lid", ReadAsync).OnlyForTheOwner().Protected();
+        group.MapPost("/lid", ChangeAsync).OnlyForTheOwner().Protected().ProducesProblem(StatusCodes.Status400BadRequest);
     }
 
     private static RouteHandlerBuilder Protected(this RouteHandlerBuilder builder) =>

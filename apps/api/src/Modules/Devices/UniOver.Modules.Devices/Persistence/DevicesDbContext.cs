@@ -32,6 +32,10 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
 
     public DbSet<PcPowerOutcomeReceipt> PcPowerOutcomeReceipts => Set<PcPowerOutcomeReceipt>();
 
+    public DbSet<PcShareLink> PcShareLinks => Set<PcShareLink>();
+
+    public DbSet<PcMember> PcMembers => Set<PcMember>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -202,6 +206,31 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
 
             // A limpeza diária apaga pelo tempo.
             e.HasIndex(x => x.RecordedAt);
+            e.HasOne<Agent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PcShareLink>(e =>
+        {
+            e.ToTable("pc_share_links");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.SecretHash).HasColumnType("bytea").IsRequired();
+            // The secret presented is looked up by its hash.
+            e.HasIndex(x => x.SecretHash).IsUnique();
+            e.HasIndex(x => x.AgentId);
+            e.HasOne<Agent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PcMember>(e =>
+        {
+            e.ToTable("pc_members");
+            e.HasKey(x => new { x.AgentId, x.UserId });
+
+            // Every reading leaves out the access that ended, without having to remember to; only accepting a link and the cleanup see it.
+            e.HasQueryFilter(x => x.RemovedAt == null);
+            e.Property(x => x.ShutdownDeviceId).HasMaxLength(64);
+            e.Property(x => x.ShutdownDeviceName).HasMaxLength(100);
+            e.HasIndex(x => x.UserId);
             e.HasOne<Agent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
 
