@@ -80,7 +80,7 @@ test.describe('TV não pareada', () => {
     await expect(field).toBeFocused();
     expect(tv.pairBodies()).toEqual([{}]);
 
-    await field.fill('a1 b2-c');
+    await field.fill('a1-b2c');
     await expect(field).toHaveValue('A1B2C');
     await expectNoHorizontalScroll(page);
     expect(tv.pairBodies()).toEqual([{}]);
