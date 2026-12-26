@@ -72,6 +72,8 @@ export function nativeStandIns() {
     UniOverTv: {
       info: async () => ({
         version: 2,
+        // The highest Android `versionCode`: without a current build the site covers every screen to ask for an update.
+        build: 2_100_000_000,
         needsPermission: false,
         families: [{ id: 'android', features: ['key', 'text', 'launch', 'powerOff', 'wake'] }],
       }),

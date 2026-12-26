@@ -152,6 +152,18 @@ for (const order of ['before', 'after']) {
   });
 }
 
+test('the stand-in of the app is not taken for an old app, which the site covers', async () => {
+  const source = readFileSync(
+    new URL('../../../web/src/app/core/pwa/outdated-install.ts', import.meta.url),
+    'utf8',
+  );
+  const lastOld = Number(/LAST_OLD_NAME_BUILD = ([\d_]+)/.exec(source)?.[1].replaceAll('_', ''));
+  assert.ok(lastOld > 0);
+  await page.evaluate(nativeStandIns);
+  const { build } = await page.evaluate(() => window.Capacitor.Plugins.UniOverTv.info());
+  assert.ok(build > lastOld, `build ${build} is not newer than ${lastOld}`);
+});
+
 test('there is a stand-in for each plugin that the site reads', async () => {
   const source = readFileSync(
     new URL('../../../web/src/app/core/native/native-plugins.ts', import.meta.url),
