@@ -12,7 +12,9 @@ import { leavePcModule } from './real-screen-rtc';
  * them is mocked; only the Windows desktop is: the picture is synthetic and carries the time it was taken.
  *
  * The screen opens once and goes through five interruptions, one after the other. After each, a picture counts only when
- * it was taken after the interruption and in a screen session opened after it, so a frozen last frame never passes.
+ * it was taken after the interruption, so a frozen last frame never passes. In four of them it also has to come from a
+ * screen session opened after the interruption. The renewal keeps the session it finds: there the pictures are watched
+ * until past the time the agent keeps a screen without a channel, and the app must not open the screen again.
  *
  * Opt-in with `UNIOVER_E2E_SCREEN_DRILL=1` (`pc-screen-drill.yml` sets it). Needs `uv sync` in `apps/agent`, the built
  * integration tests of the API, and Docker or a local Postgres (`UNIOVER_TEST_POSTGRES`). Once asked for, a missing part
@@ -32,6 +34,13 @@ const WEB_ROOT = resolve(__dirname, '../../dist/web/browser');
 /** The shortest life the agent accepts for the direct channel; the app renews it 30 s before the end. */
 const CHANNEL_LIFE_SECONDS = 60;
 const RENEWAL_WITHIN_MS = 45_000;
+/** How long the agent keeps a screen without a channel (`DirectSettings.screen_keep_seconds`). */
+const SCREEN_KEEP_MS = 20_000;
+/**
+ * How long the pictures are watched past that time: more than the limit of the renewal, so a screen that ends only then
+ * fails too. The whole window ends before the next renewal, about 30 s after this one.
+ */
+const PAST_KEEP_MS = 7_000;
 /** Longer than the 30 s after which a hidden page closes the channel and the screen (`DIRECT_HIDDEN_GRACE_MS`). */
 const HIDDEN_MS = 35_000;
 const AWAY_MS = 3_000;
@@ -200,6 +209,15 @@ function longestWait(seen: readonly Picture[], from: number, first: Picture): nu
   return Math.max(...times.slice(1).map((at, index) => at - (times[index] ?? at)));
 }
 
+/** The longest time without a new picture from `from` to `end`, the wait after the last picture included. */
+function longestGap(seen: readonly Picture[], from: number, end: number): number {
+  const shown = seen
+    .filter((picture) => picture.taken > from && picture.shown <= end)
+    .map((picture) => picture.shown);
+  const times = [from, ...shown, end];
+  return Math.max(...times.slice(1).map((at, index) => at - (times[index] ?? at)));
+}
+
 test.describe('the PC screen on the real link', () => {
   test.skip(
     ({ browserName }) => !ASKED || browserName !== 'chromium',
@@ -262,18 +280,22 @@ test.describe('the PC screen on the real link', () => {
     expect(await newPicture(0, PATIENCE_MS), 'the screen never opened').not.toBeNull();
 
     const results: { step: Step; ms: number | null }[] = [];
-    const run = async (step: Step, interrupt: () => Promise<number>): Promise<void> => {
-      const from = await interrupt();
-      const first = await newPicture(from, step.limitMs + PATIENCE_MS);
-      const ms = first && longestWait(await pictures(page), from, first);
+    /** Keeps the result; `works` tells whether the screen still brings pictures. */
+    const finish = async (step: Step, ms: number | null, works: boolean): Promise<void> => {
       results.push({ step, ms });
       const took = ms === null ? 'no new picture' : `${ms} ms`;
       console.log(`[drill] ${step.name}: ${took} (limit ${step.limitMs} ms)`);
-      if (first) return;
+      if (works) return;
       // The next step starts from a screen that works.
       const again = Date.now();
       await page.reload();
       expect(await newPicture(again, PATIENCE_MS), `no screen after "${step.name}"`).not.toBeNull();
+    };
+    const run = async (step: Step, interrupt: () => Promise<number>): Promise<void> => {
+      const from = await interrupt();
+      const first = await newPicture(from, step.limitMs + PATIENCE_MS);
+      const ms = first && longestWait(await pictures(page), from, first);
+      await finish(step, ms, first !== null);
     };
 
     await run(STEPS.drop, async () => {
@@ -281,15 +303,20 @@ test.describe('the PC screen on the real link', () => {
       return Date.now();
     });
 
-    await run(STEPS.renewal, async () => {
-      const open = offers.length;
-      const renewal = await until(
-        () => offers.slice(open).find(({ screen }) => !screen) ?? null,
-        RENEWAL_WITHIN_MS,
-      );
-      expect(renewal, 'the app did not renew the channel').not.toBeNull();
-      return renewal!.asked;
-    });
+    const open = offers.length;
+    const renewal = await until(
+      () => offers.slice(open).find(({ screen }) => !screen) ?? null,
+      RENEWAL_WITHIN_MS,
+    );
+    expect(renewal, 'the app did not renew the channel').not.toBeNull();
+    const { asked, answered } = renewal!;
+    const end = answered + SCREEN_KEEP_MS + PAST_KEEP_MS;
+    await page.waitForTimeout(end - Date.now());
+    const seen = await pictures(page);
+    const reopened = offers.filter((offer) => offer.screen && offer.asked >= asked).length;
+    const works = longestGap(seen, end - STEPS.renewal.limitMs, end) < STEPS.renewal.limitMs;
+    await finish(STEPS.renewal, longestGap(seen, asked, end), works);
+    expect.soft(reopened, 'the app opened the screen again at the renewal').toBe(0);
 
     await run(STEPS.background, async () => {
       await setHidden(page, true);
