@@ -503,8 +503,8 @@ describe('ScreenFrameLoop on a slow path', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('slows down while the round trip is high and comes back only when it is low', () => {
-    let rtt: number | null = SCREEN_HIGH_RTT_MS;
+  /** A running loop; `soon` answers the request in flight and returns whether the next one left at the normal pace. */
+  const setup = (rttMs: () => number | null) => {
     const send = vi.fn();
     const loop = new ScreenFrameLoop({
       send,
@@ -512,9 +512,8 @@ describe('ScreenFrameLoop on a slow path', () => {
       onTimeout: vi.fn(),
       fps: 5,
       slowMs: 1_000,
-      rttMs: () => rtt,
+      rttMs,
     });
-    /** Answers the request in flight; returns whether the next one left at the normal pace. */
     const soon = () => {
       const before = send.mock.calls.length;
       loop.answered();
@@ -524,12 +523,27 @@ describe('ScreenFrameLoop on a slow path', () => {
       return left;
     };
     loop.start();
+    return { loop, soon };
+  };
+
+  it('slows down while the round trip is high and comes back only when it is low', () => {
+    let rtt: number | null = SCREEN_HIGH_RTT_MS;
+    const { loop, soon } = setup(() => rtt);
     expect(soon()).toBe(false);
     rtt = SCREEN_NORMAL_RTT_MS + 1;
     expect(soon()).toBe(false);
     rtt = SCREEN_NORMAL_RTT_MS;
     expect(soon()).toBe(true);
     rtt = SCREEN_HIGH_RTT_MS - 1;
+    expect(soon()).toBe(true);
+    loop.stop();
+  });
+
+  it('returns to the normal pace after one peak on a path of about 200 ms', () => {
+    let rtt = 320;
+    const { loop, soon } = setup(() => rtt);
+    expect(soon()).toBe(false);
+    rtt = 200;
     expect(soon()).toBe(true);
     loop.stop();
   });

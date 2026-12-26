@@ -344,7 +344,7 @@ const SCREEN_TIMEOUT_MS = 10_000;
 const SCREEN_SLOW_MS = 1_000;
 /** A round trip this long or more slows the requests; only one this short or less brings the normal pace back. */
 export const SCREEN_HIGH_RTT_MS = 300;
-export const SCREEN_NORMAL_RTT_MS = 180;
+export const SCREEN_NORMAL_RTT_MS = 250;
 
 /**
  * O laço da foto ao vivo: um `s.get` por vez. O próximo só sai depois que o anterior foi respondido (e desenhado),
