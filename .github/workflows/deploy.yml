@@ -30,11 +30,18 @@ run-name: ${{ inputs.image_only && !inputs.alert_drill && 'Build image only' || 
 #   commit in ref. migrate waits for it before touching the database, so a failed build neither
 #   migrates nor calls the hook. To turn it on, in this order and with no deploy in
 #   between: `gh workflow run deploy.yml --ref <production branch> -f image_only=true` (builds and pushes only; it creates the
-#   package the first time), let the host read the package, point the service at that image in the panel of the host, set the
-#   variable. To go back: point the service at the repository again in the panel and set the variable to `off`; the hook of
-#   one kind of source refuses the parameter of the other. Steps in docs/deploy.md.
+#   package the first time), let the host read the package, point the service at that image in the panel of the host, set
+#   DEPLOY_IMAGE_PANEL to its tag, set the variable. To go back: point the service at the repository again in the panel and
+#   set the variable to `off`; the hook of one kind of source refuses the parameter of the other. Steps in docs/deploy.md.
 # - DEPLOY_IMAGE_KEEP (default `20`, from 2 to 100) is how many of the newest images stay in the registry; the one in the air
-#   always stays. The image is public like the repository: no secret is a build argument or a file of the build context.
+#   and the one of DEPLOY_IMAGE_PANEL always stay. The image is public like the repository: no secret is a build argument
+#   or a file of the build context.
+# - DEPLOY_IMAGE_PANEL (no default) is the tag, a full commit, of the image set in the panel of the host. Change it together with
+#   that image: the hook answers 400 to every deploy once the image of the panel is gone from the registry. Empty, not valid
+#   or naming a tag the registry does not have, no old image is deleted and the run warns. To bring a deleted image back, run
+#   the image-only run of its commit again (`gh run rerun <run>`, up to 30 days after it). A run on another branch does not
+#   build (gate, step image), so without that run build a new image on the production branch (image_only=true) and change the
+#   panel and this variable to it.
 # - As migrations rodam ANTES do código novo entrar no ar. Por alguns minutos o código antigo roda sobre o schema novo.
 # - Por isso toda migration deve ser retrocompatível com a versão anterior da API: acrescentar primeiro; remover ou
 #   renomear coluna só em duas etapas, depois que nenhum código a usa.
@@ -326,6 +333,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           OWNER_TYPE: ${{ github.event.repository.owner.type }}
           DEPLOY_IMAGE_KEEP: ${{ vars.DEPLOY_IMAGE_KEEP || '20' }}
+          DEPLOY_IMAGE_PANEL: ${{ vars.DEPLOY_IMAGE_PANEL }}
         run: bash .github/scripts/prune-images.sh
 
   migrate:
@@ -678,7 +686,11 @@ jobs:
               exit 1
               ;;
             *)
-              echo "::error::o deploy hook respondeu com o código '${code:-sem resposta}'. Confira o segredo RENDER_DEPLOY_HOOK_URL e se a origem do serviço no painel combina com DEPLOY_IMAGE."
+              hint=""
+              if [ "$code" = 400 ] && [ "$IMAGE_MODE" = registry ]; then
+                hint=" Confira também se a imagem definida no painel ainda existe no registro (DEPLOY_IMAGE_PANEL, docs/deploy.md)."
+              fi
+              echo "::error::o deploy hook respondeu com o código '${code:-sem resposta}'. Confira o segredo RENDER_DEPLOY_HOOK_URL e se a origem do serviço no painel combina com DEPLOY_IMAGE.${hint}"
               exit 1
               ;;
           esac
