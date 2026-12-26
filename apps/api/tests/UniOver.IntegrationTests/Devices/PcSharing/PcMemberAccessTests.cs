@@ -361,6 +361,82 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
         Task TellAsync(string outcome) => back.SendTextAsync(OutcomeOf(app, back, countdown, outcome));
     }
 
+    /// <summary>The access ended with the PC off and came back before the PC did: the shutdown from before is still to be cancelled.</summary>
+    [Fact]
+    public async Task AnAccessGivenBackBeforeThePcReturns_StillCancelsTheShutdownFromBefore()
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var member = await app.PersonAsync("Bruno");
+        await app.ShareAsync(alice, member.Login.AccessToken, "power");
+        var (countdown, device) = await ScheduleAsync(app, alice, member.Login.AccessToken);
+        await alice.Agent.DisposeAsync();
+        await TransportApp.WaitUntilAsync(() => app.Presence.Get(alice.Pc.Slug)?.Connected == false, "queda registrada");
+        using (var ended = await PassTimeAsync(app, EndAsync(app, alice, member, "remove")))
+        {
+            ended.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        // A link only brings back who was removed when it is newer than the removal.
+        app.App.Time.Advance(TimeSpan.FromSeconds(1));
+        await app.ShareAsync(alice, member.Login.AccessToken, "power");
+
+        await using var back = await app.ConnectAsync(alice.Pc);
+        await back.SendTextAsync(OutcomeOf(app, back, countdown, "scheduled"));
+        ShouldCancel(await back.NextAsync(), countdown, device);
+        await back.SendTextAsync(OutcomeOf(app, back, countdown, "unscheduled"));
+        await using var db = app.App.Db();
+        await TransportApp.WaitUntilAsync(async () => !await db.PcMemberShutdowns.AnyAsync(Ct), "cancelamento");
+
+        // What the account asks for with the access it has now is left alone.
+        var online = alice with { Agent = back };
+        var (latest, _) = await ScheduleAsync(app, online, member.Login.AccessToken);
+        await back.SendTextAsync(OutcomeOf(app, back, latest, "scheduled"));
+        await app.NothingReachedAsync(online);
+    }
+
+    /// <summary>The PC gets the cancellation before the shutdown and says that nothing counts: the shutdown that arrives next is cancelled.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AShutdownStillOnItsWay_IsCancelledOnceThePcTakesIt(bool givenBack)
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var member = await app.PersonAsync("Bruno");
+        await app.ShareAsync(alice, member.Login.AccessToken, "power");
+        var asking = app.SendAsync(
+            HttpMethod.Post, $"{PcSharingApp.Prefix}/power?pcId={alice.Pc.Id}", member.Login.AccessToken,
+            new { action = "SHUTDOWN", confirm = true, delaySeconds = 3600 });
+        var command = await alice.Agent.NextAsync();
+        var countdown = command.GetProperty("id").GetGuid();
+        var device = command.GetProperty("deviceId").GetString();
+
+        var ending = EndAsync(app, alice, member, "remove");
+        ShouldCancel(await alice.Agent.AnswerAsync("power_countdown_gone"), countdown, device);
+        using (var ended = await ending.WaitAsync(FakeAgent.Patience, Ct))
+        {
+            ended.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        if (givenBack)
+        {
+            app.App.Time.Advance(TimeSpan.FromSeconds(1));
+            await app.ShareAsync(alice, member.Login.AccessToken, "power");
+        }
+
+        await alice.Agent.SendTextAsync(alice.Agent.Envelope("command.result.v1", new JsonObject { ["ok"] = true }, countdown));
+        ShouldCancel(await alice.Agent.AnswerAsync(), countdown, device);
+        using var asked = await asking.WaitAsync(FakeAgent.Patience, Ct);
+
+        asked.StatusCode.Should().Be(HttpStatusCode.OK);
+        await using var db = app.App.Db();
+        (await db.PcMemberShutdowns.AnyAsync(Ct)).Should().BeFalse("the PC confirmed the cancellation");
+        (await db.PairingAudit.CountAsync(a => a.Event == "pc_shutdown_cancelled", Ct)).Should().Be(1);
+        (await app.StatusAsync(alice.Bearer)).GetProperty("schedule").ValueKind.Should().Be(JsonValueKind.Null, "nothing counts there any more");
+        await app.NothingReachedAsync(alice);
+    }
+
     /// <summary>A second request that fails leaves the first one counting in the PC, and the API may not know which of them runs there.</summary>
     [Theory]
     [InlineData("refused", true)]

@@ -243,6 +243,9 @@ public sealed class DevicesDbContext(DbContextOptions<DevicesDbContext> options)
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.DeviceId).HasMaxLength(64);
             e.Property(x => x.DeviceName).HasMaxLength(100);
+
+            // The default is for the previous API version, which does not know the column.
+            e.Property(x => x.AwaitingReply).HasDefaultValue(false);
             e.HasIndex(x => new { x.AgentId, x.UserId });
             e.HasOne<PcMember>().WithMany().HasForeignKey(x => new { x.AgentId, x.UserId }).OnDelete(DeleteBehavior.Cascade);
         });

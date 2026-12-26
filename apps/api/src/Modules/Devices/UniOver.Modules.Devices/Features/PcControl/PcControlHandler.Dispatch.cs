@@ -101,8 +101,15 @@ internal sealed partial class PcControlHandler
         if (countsDown)
         {
             var countdown = outbound.RequestId!.Value;
+            if (reply.IsSuccess)
+            {
+                await shutdowns.AnsweredAsync(countdown);
+            }
+
             if (reply.IsSuccess && reply.Value.Ok)
             {
+                // Antes do cancelamento logo abaixo, que precisa saber qual contagem corre lá e tira da lembrança a que cancelar.
+                RememberCountdown(auditEvent, target, userId, client, reply.Value.CorrelationId, DueAfter(delay));
                 await shutdowns.AcceptedAsync(userId, target.AgentId, countdown);
             }
             else if (reply.IsSuccess && PcProblems.IsDeviceRefusal(reply.Value.Error?.Code))
@@ -157,12 +164,17 @@ internal sealed partial class PcControlHandler
             await db.SaveChangesAsync(CancellationToken.None);
         }
 
-        RememberCountdown(auditEvent, target, userId, client, reply.Value.CorrelationId, delay is { } after ? time.GetUtcNow() + after : null);
+        if (!countsDown)
+        {
+            RememberCountdown(auditEvent, target, userId, client, reply.Value.CorrelationId, DueAfter(delay));
+        }
 
         // Os comandos que devolvem dados (o que toca, o texto da área de transferência) montam a resposta com o que o agente mandou antes do
         // resultado, achado pelo agente e pelo identificador deste pedido.
         return onSuccess is null ? TypedResults.NoContent() : onSuccess(target.Slug, reply.Value.CorrelationId);
     }
+
+    private DateTimeOffset? DueAfter(TimeSpan? delay) => delay is { } after ? time.GetUtcNow() + after : null;
 
     /// <summary>
     /// O acesso acabou com o comando a caminho: o que ele apertou pode ter chegado depois da soltura, que já o tirou da lista. Anota de novo e
