@@ -69,6 +69,8 @@ internal sealed partial class PcControlHandler
         // Quem segura uma tecla ou um botão fica anotado antes de sair, para o fim do acesso soltar: a conta que recebeu o PC e também a que
         // o pareou, que perde o acesso com o módulo ou com o tempo de uso.
         var holds = held.Observe(userId, target.AgentId, target.Slug, outbound);
+        // A soltura só é esquecida quando o PC a confirma: até lá o fim do acesso a repete.
+        var released = held.Releasing(userId, target.AgentId, outbound);
         // O desligamento de quem recebeu o PC é gravado antes de sair: se o acesso acabar, a qualquer momento, dá para cancelá-lo.
         var countsDown = target.IsShared && (auditEvent is PairingEvents.PcShutdown or PairingEvents.PcRestart);
         if (countsDown)
@@ -119,6 +121,11 @@ internal sealed partial class PcControlHandler
 
             // O acesso pode ter acabado com o comando a caminho. Quem ainda pode desligar o PC fica como está.
             await shutdowns.CancelAsync(userId, target.AgentId, ended: false);
+        }
+
+        if (reply.IsSuccess && reply.Value.Ok)
+        {
+            released?.Invoke();
         }
 
         var elapsedMs = (long)time.GetElapsedTime(started).TotalMilliseconds;

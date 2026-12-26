@@ -22,6 +22,7 @@ from uniover_agent.core.pc.lane import (
     LATE_POINTER_WARNING,
     MAX_PENDING_PC,
     MAX_PENDING_RESULTS,
+    CloudInput,
     PcLane,
 )
 from uniover_agent.core.power_ids import PowerIds
@@ -122,7 +123,7 @@ class ProcessMessage:
         release_inputs: Callable[[], None] | None = None,
         observe_timestamp: Callable[[str | None], None] | None = None,
         timestamp_age: Callable[[str | None], float | None] | None = None,
-        on_cloud_pc_input: Callable[[str, int | None, str | None], None] | None = None,
+        on_cloud_pc_input: CloudInput | None = None,
         on_release_queued: Callable[[], None] | None = None,
         pc_lane: PcLane | None = None,
         pc_host: LaneHost | None = None,

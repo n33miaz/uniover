@@ -40,6 +40,9 @@ from uniover_agent.ports.pc_devices import ApprovalScope
 
 _log = logging.getLogger(__name__)
 
+# O tipo, o `seq`, o `epoch` e o aparelho do comando de entrada que chegou pela nuvem.
+CloudInput = Callable[[str, int | None, str | None, str | None], None]
+
 # Os comandos do PC que têm `UP`.
 _RELEASE_TYPES = frozenset({"pc.click.v1", "pc.key.v2", TAP_TYPE})
 # Recusa de um comando que só existe pelo canal direto (o toque na tela do PC) e chegou pela nuvem.
@@ -116,7 +119,7 @@ class PcLane:
         silent_types: Collection[str] = (),
         monotonic: Callable[[], float] = time.monotonic,
         release_inputs: Callable[[], None] | None = None,
-        on_cloud_pc_input: Callable[[str, int | None, str | None], None] | None = None,
+        on_cloud_pc_input: CloudInput | None = None,
         on_release_queued: Callable[[], None] | None = None,
         direct_active: Callable[[], bool] | None = None,
         pointer_stale: Callable[[Command], bool] | None = None,
@@ -130,9 +133,9 @@ class PcLane:
         self._silent_types = frozenset(silent_types)
         self._monotonic = monotonic
         self._release_inputs = release_inputs
-        # Chamado com o tipo e o `seq` (se veio) de cada comando `pc.*` que chega pela API (nunca
-        # pelo canal direto), antes de ele entrar na fila: o canal direto fecha primeiro, e nada
-        # dele cai depois do que a nuvem faz.
+        # Chamado com o tipo, o `seq`, o `epoch` e o aparelho (se vieram) de cada
+        # comando `pc.*` que chega pela API (nunca pelo canal direto), antes de ele entrar na
+        # fila: o canal direto fecha primeiro, e nada dele cai depois do que a nuvem faz.
         self._on_cloud_pc_input = on_cloud_pc_input
         # Chamado quando uma soltura (`UP`) entra na fila: quem espera um intervalo de clique para
         # de esperar (a soltura nunca espera por ele).
@@ -227,6 +230,7 @@ class PcLane:
                 command.type,
                 seq if isinstance(seq, int) and not isinstance(seq, bool) else None,
                 epoch if isinstance(epoch, str) else None,
+                command.device_id,
             )
         self._enqueue(command)
 

@@ -128,6 +128,10 @@ public sealed class PcSharingUnitTests
         held.Observe(User, SharedPc, "pc-da-alice", Key("ALT", "DOWN")).Should().BeTrue();
         held.Observe(User, SharedPc, "pc-da-alice", Key("SHIFT", "DOWN")).Should().BeTrue();
         held.Observe(User, SharedPc, "pc-da-alice", Key("SHIFT", "UP")).Should().BeFalse();
+        held.Releasing(User, SharedPc, Key("SHIFT", "UP"))!.Invoke();
+        var late = held.Releasing(User, SharedPc, Key("ALT", "UP"))!;
+        held.Observe(User, SharedPc, "pc-da-alice", Key("ALT", "DOWN"));
+        late();
         held.Observe(User, SharedPc, "pc-da-alice", PcMessages.ClickFor(new PcClickRequest("LEFT", "DOWN"))).Should().BeTrue();
         held.Observe(User, SharedPc, "pc-da-alice", PcMessages.ClickFor(new PcClickRequest("RIGHT", null))).Should().BeFalse();
         held.Observe(User, SharedPc, "pc-da-alice", PcMessages.Pointer(1, 1, 0, 0)).Should().BeFalse();
