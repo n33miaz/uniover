@@ -68,7 +68,10 @@ describe('PcBottomKeys: asked back from the typing', () => {
   });
 
   it('leaves the mouse keys as they are', async () => {
-    const { host, ask } = setup(false, true, false);
+    const { fixture, host, ask } = setup(false, true, false);
+    // The mouse starts open whatever was stored: here the person has closed it.
+    TestBed.inject(PcKeysOpen).set('mouse', false);
+    fixture.detectChanges();
     await ask();
     expect(host.flips).toBe(0);
     expect(TestBed.inject(PcKeysOpen).isOpen('mouse')).toBe(false);
