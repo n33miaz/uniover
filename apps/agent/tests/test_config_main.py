@@ -359,6 +359,7 @@ async def test_run_connects_with_vault_token_and_stops_on_revocation(
         "agent.logs.v1",
         "agent.maintenance.v1",
         "agent.diagnostics.v1",
+        "tv.discovery.v1",
     ]
     # Sem aparelhos habilitados, o comando válido é recusado pelo núcleo e informado à API.
     assert result["type"] == "command.result.v1"
