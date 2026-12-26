@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using UniOver.BuildingBlocks.Persistence;
 
 namespace UniOver.Modules.Tv.Domain;
 
@@ -25,7 +26,7 @@ public readonly record struct LabelTextResult(string Value, LabelTextProblem Pro
 /// Como um texto livre da TV (o nome da TV e o rótulo próprio de um atalho) é conferido e normalizado. Esses textos
 /// aparecem nas telas e na trilha, então não podem trazer caracteres que enganam o olho:
 /// <list type="number">
-/// <item>Normaliza em NFC (letra com acento vira um caractere só).</item>
+/// <item>Junta a letra e o acento que vem separado num caractere só, nas letras que <see cref="PlainLetter"/> cobre.</item>
 /// <item>Recusa caractere de controle (inclusive tabulação e quebra de linha) e separador de linha ou de parágrafo
 /// (U+2028 e U+2029).</item>
 /// <item>Recusa caractere de FORMATO (categoria Cf): marcas de direção do texto (U+202E e todas as de bidirecional, que
@@ -61,17 +62,7 @@ public static class LabelText
             return Refused(LabelTextProblem.TooLong);
         }
 
-        string composed;
-        try
-        {
-            composed = raw.Normalize(NormalizationForm.FormC);
-        }
-        catch (ArgumentException)
-        {
-            // Substituto solto (meio emoji): não é texto Unicode válido.
-            return Refused(LabelTextProblem.InvalidCharacters);
-        }
-
+        var composed = PlainLetter.Compose(raw);
         var runes = new List<Rune>(composed.Length);
         foreach (var rune in composed.EnumerateRunes())
         {
@@ -135,7 +126,7 @@ public static class LabelText
         0x17B4 or 0x17B5 => true,                       // vogais inerentes do khmer (não desenham nada)
         >= 0x180B and <= 0x180D => true,                // seletores de variação mongóis
         0x2800 => true,                                 // braille em branco
-        0xFFFC or 0xFFFD => true,                       // objeto e substituto: não são texto
+        0xFFFC or 0xFFFD => true,                       // objeto e substituto (o meio emoji é lido como U+FFFD): não são texto
         >= 0xFE00 and <= 0xFE0D => true,                // seletores de variação que não são os de emoji
         >= 0xE0100 and <= 0xE01EF => true,              // seletores de variação suplementares
         _ => false,
