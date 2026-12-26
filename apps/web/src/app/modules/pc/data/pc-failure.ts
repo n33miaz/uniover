@@ -122,7 +122,7 @@ export function pcFailureOf(error: unknown): PcFailure {
   if (problem.status === 403 && problem.kind === DEVICE_PENDING_PROBLEM) {
     return {
       kind: 'device-pending',
-      message: $localize`:@@pc.error.device-pending:Clique em Sim na pergunta aberta no PC. Se ela sumiu (dura 2 minutos), toque em Tentar de Novo.`,
+      message: $localize`:@@pc.error.device-pending:Clique em Sim na pergunta aberta no PC (dura 2 minutos). Se sumiu, toque em Tentar de Novo.`,
     };
   }
   if (problem.status === 403 && problem.kind === DEVICE_UNKNOWN_PROBLEM) {
