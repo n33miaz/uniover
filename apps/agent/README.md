@@ -486,8 +486,15 @@ também usa e organiza as pastas do usuário. A API só leva os pedidos (listar,
 
 - **O dono permite cada aparelho, neste PC.** A primeira vez de cada aparelho abre a janela de permissão, qualquer que seja o
   `pc_device_prompt`; a resposta fica em `runtime\pc-files-devices.json`, separada da permissão de controle. Sem ela nenhum
-  `pc.files.*` passa da faixa do PC. Com `pc_device_prompt` ligado, a permissão do canal vale para a chave do aparelho, como no
-  controle, e a janela aparece mais uma vez para ela.
+  `pc.files.*` passa da faixa do PC.
+- **O canal confere a chave do aparelho.** A primeira chave que um aparelho permitido prova ter na oferta fica guardada com a
+  permissão. Daí em diante, outra chave com o mesmo identificador abre a janela de novo e uma oferta sem prova é recusada
+  (`device_unknown`). Um app que nunca assinou continua valendo pelo identificador. Com `pc_device_prompt` ligado, a prova é
+  sempre exigida e a janela aparece também para a primeira chave.
+- **Limite: os pedidos não levam prova.** Listar, mudar, começar e cancelar chegam pela API só com o identificador do aparelho.
+  Uma API comprometida pode mandá-los em nome de um aparelho permitido: vê nomes e, com a segunda permissão, organiza os
+  arquivos e os manda para a Lixeira. O conteúdo só passa pelo canal. Fechar isso exige assinar cada pedido, uma mudança do
+  protocolo.
 - **O gerenciador tem uma segunda permissão.** A primeira só promete a pasta de entrada e nunca vale para o resto. Ao abrir uma
   pasta do gerenciador ou pedir uma mudança (também dentro da pasta de entrada), outra janela pergunta neste PC, com o texto
   dela; a resposta fica em `runtime\pc-files-manager-devices.json`. Até o sim, o pedido volta `device_pending` (ou
@@ -1656,8 +1663,9 @@ Decisão e modelo de ameaça no [ADR 0036](../../adr/0036-controle-e-tela-no-des
   `lock-off` desliga; o item do menu da bandeja faz o mesmo e só aparece com o serviço instalado e o recurso
   oferecido pelo servidor. Para ligar ou atualizar, o código que o app mostra é digitado só na janela aberta no PC.
 - **Atualização:** o serviço roda uma cópia própria em `%ProgramFiles%\UniOver\desktop`, que a atualização do agente
-  não renova. Depois de atualizar, rode `uniover-agent secure-desktop install` de novo; com versões de protocolo
-  diferentes a ponte não é usada.
+  não renova. O agente compara as duas (`adapters/installed_helper.py`); quando a instalada é anterior, o ícone da bandeja
+  avisa uma vez por versão desse código, e o registro e `secure-desktop status` dizem o mesmo: rode
+  `uniover-agent secure-desktop install` de novo. Com versões de protocolo diferentes a ponte não é usada.
 - **Verificação pendente:** o lançamento do ajudante pelo serviço ainda não foi conferido numa tela de bloqueio real;
   até o teste manual abaixo passar no PC, trate o controle nessas telas como não confirmado.
 - **Parâmetro:** `secure_desktop_helper = false` no `agent.toml` desliga o uso da ponte sem tirar o serviço.

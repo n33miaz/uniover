@@ -15,6 +15,8 @@ quando avisar.
 - A trava da tela de bloqueio que precisa ser ligada de novo (ADR 0042) é a exceção: um balão por
   mudança, com ou sem `automatic_balloons`. O agente deixa a mudança em `LOCK_CHANGE_FILE`; a
   lembrança do aviso fica em `LOCK_WARNED_FILE` e vale também depois de reabrir o ícone.
+- O ajudante da tela de bloqueio instalado antes do código deste agente é outra: um balão por versão
+  do código (`HELPER_CHANGE_FILE` e `HELPER_WARNED_FILE`), com o comando que o instala de novo.
 - O item da trava liga, atualiza ou desliga, conforme o que o agente deixou em `LOCK_CHANGE_FILE`, e
   só existe com o serviço instalado. O pedido de administrador só nasce do clique, um por vez e fora
   da thread do menu; a recusa e a falha viram um balão curto. O código nunca passa por aqui.
@@ -34,6 +36,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
 
+from uniover_agent.adapters.installed_helper import HELPER_CHANGE_FILE, HELPER_MESSAGE
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
     LOCK_OFF,
@@ -60,6 +63,9 @@ _log = logging.getLogger(__name__)
 CLOSED_FLAG: Final = "tray-closed"
 NOTIFIED_FILE: Final = "tray-notified.json"
 LOCK_WARNED_FILE: Final = "unlock-warned"
+HELPER_WARNED_FILE: Final = "helper-warned"
+HELPER_TITLE: Final = "Controle na Tela de Bloqueio"
+_DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 _LOCK_CHANGE: Final = re.compile(rf"{LOCK_UP_TO_DATE}|[0-9a-f]{{64}}")
 LOCK_TITLE: Final = "Trava da Tela de Bloqueio"
 _LOCK_REASON: Final = (
@@ -117,6 +123,8 @@ class TrayController:
         self._announced: str | None = None
         # O mesmo para a trava da tela de bloqueio.
         self._lock_warned: str | None = None
+        # E para o ajudante da tela de bloqueio.
+        self._helper_warned: str | None = None
         # Preso enquanto um pedido da trava está aberto: outro clique não faz nada.
         self._lock_busy = threading.Lock()
         # Quando a visualização já avisada foi vista pela última vez (nulo: a próxima é nova).
@@ -223,11 +231,12 @@ class TrayController:
         env = self._env
         now = env.now()
         inputs = env.read_inputs(now)
-        change = self._lock_change()
+        change = self._note(LOCK_CHANGE_FILE)
         view = replace(view_of(inputs), lock=self._lock_step(change))
         self.inputs, self.view = inputs, view
         if announce:
             self._maybe_warn_lock(change, LOCK_MENU_MESSAGE if view.lock else LOCK_MESSAGE)
+            self._maybe_warn_helper()
         if not env.automatic_balloons:
             return view
         if announce:
@@ -251,11 +260,25 @@ class TrayController:
             self._viewing_seen = now
             self._viewing_session = session
 
-    def _lock_change(self) -> str | None:
+    def _note(self, name: str) -> str | None:
         try:
-            return (self._env.base / "runtime" / LOCK_CHANGE_FILE).read_text(encoding="ascii")
+            return (self._env.base / "runtime" / name).read_text(encoding="ascii")
         except OSError, ValueError:
             return None
+
+    def _maybe_warn_helper(self) -> None:
+        change = self._note(HELPER_CHANGE_FILE)
+        if change is None or change == self._helper_warned or not _DIGEST.fullmatch(change):
+            return
+        if change != self._note(HELPER_WARNED_FILE):
+            if not self._env.notify(HELPER_MESSAGE, HELPER_TITLE):
+                return
+            try:
+                path = self._env.base / "runtime" / HELPER_WARNED_FILE
+                path.write_text(change, encoding="ascii")
+            except OSError:
+                _log.warning("não consegui lembrar do aviso do ajudante")
+        self._helper_warned = change
 
     def _lock_step(self, change: str | None) -> LockStep | None:
         step: LockStep
