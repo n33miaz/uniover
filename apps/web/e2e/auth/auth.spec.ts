@@ -339,6 +339,7 @@ test.describe('entrada e sessão', () => {
   });
 
   test('sem rede a sessão fica a confirmar, a casca abre e nada é apagado', async ({ page }) => {
+    await page.clock.install();
     await page.goto('/entrar');
     await signIn(page);
     await expect(page).toHaveURL(/\/$/);
@@ -350,9 +351,11 @@ test.describe('entrada e sessão', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Bom dia|Boa tarde|Boa noite/);
     await page.goto('/ajustes/perfil');
     await expect(page).toHaveURL(/\/ajustes\/perfil$/);
-    // O aviso global (raiz do app) e o texto do Perfil mostram o mesmo estado.
-    await expect(page.locator('app-session-notice .notice')).toBeVisible();
+    // O texto do Perfil diz o estado na hora; o aviso global (raiz do app) de uma página recém-aberta espera o silêncio
+    // de uma queda (`QUIET_DROP_MS`, 20 s) antes de dizer o mesmo.
     await expect(page.locator('.session')).toContainText('Acesso a confirmar');
+    await page.clock.fastForward('00:21');
+    await expect(page.locator('app-session-notice .notice')).toBeVisible();
     expect(await page.evaluate((key) => localStorage.getItem(key), MODULE_PREFS_KEY)).toBe('[]');
 
     // A rede volta: a sessão é confirmada sozinha, sem digitar nada.

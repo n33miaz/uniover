@@ -122,26 +122,38 @@
   height: 2px;
   background: var(--level, var(--a-accent));
 }
-/* On a phone the text needs the room of the icon, and a second button also takes the one of the menu. */
+/*
+ * On a phone the text needs the room of the icon and of the menu, which stays touchable under the line. The status point
+ * stays clear: a button of the line over it would take its touch, and the point is the way to the status panel.
+ */
 @media (max-width: 519px) {
+  .tv-notice {
+    --from: 1;
+    --to: 2;
+  }
   .lead {
     display: none;
   }
   .tv-notice:has(.later) {
-    --from: 1;
     gap: var(--space-1);
   }
   .tv-notice:has(.later) .act {
     padding: 0 var(--space-1);
   }
 }
-@media (max-width: 359px) {
+@media (max-width: 389px) {
   .tv-notice {
-    --from: 1;
+    font-size: 0.875rem;
   }
   .tv-notice:has(.later) {
     padding: 0 var(--space-1);
     font-size: 0.8rem;
+  }
+}
+/* The narrowest phones have no room for the text beside the status point, so the line takes that room too. */
+@media (max-width: 359px) {
+  .tv-notice {
+    --to: 1;
   }
 }
 /* With room to spare the line sits in the middle of the header. */

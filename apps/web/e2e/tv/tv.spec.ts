@@ -1157,6 +1157,7 @@ test.describe('ponto de estado clicável', () => {
   test('o vigia que religou o serviço, o reparo que falhou e o "reconectando" ficam no painelzinho', async ({
     page,
   }) => {
+    await page.clock.install();
     await openTv(page);
     await emitSse(page, 'tv.watchdog', {
       kind: 'repaired',
@@ -1191,10 +1192,11 @@ test.describe('ponto de estado clicável', () => {
     expect(box!.y + box!.height).toBeLessThanOrEqual(size!.height);
     await page.keyboard.press('Escape');
 
-    // A volta do fluxo cortado é rápida (de 200 a 500 ms): a conexão nova fica segura em "conectando" para o
-    // "Reconectando…" ser visto com o painel aberto, e só some quando ela abre.
+    // Uma queda curta não diz nada: o "Reconectando…" só aparece depois do silêncio (`QUIET_DROP_MS`, 20 s). A conexão
+    // nova fica segura em "conectando" para ele ser visto com o painel aberto, e só some quando ela abre.
     await failSse(page, { holdReconnect: true });
     await statusDot(page).click();
+    await page.clock.fastForward('00:21');
     await expect(statusPanel(page)).toContainText('Reconectando…');
     await expect.poll(() => sseUrls(page)).toHaveLength(2);
     await expect(statusPanel(page)).toContainText('Reconectando…');
@@ -2246,7 +2248,7 @@ test.describe('painel Apps', () => {
   test('nome embaixo do ícone e logo inteiro: desligados de início, valem na hora e ficam guardados', async ({
     page,
   }) => {
-    tv.shortcuts[0] = { ...tv.shortcuts[0], tvLabel: 'CineVS', iconDataUri: ICONS.banner };
+    tv.shortcuts[0] = { ...tv.shortcuts[0], tvLabel: 'CineVS', iconDataUri: ICONS.square };
     await openTv(page);
     const row = page.getByRole('list', { name: 'Atalhos de apps' });
     const image = row.locator('app-tv-app-icon img').first();
@@ -3273,9 +3275,9 @@ test.describe('ícones dos apps', () => {
     expect(new Set(radii).size, 'um só raio de canto').toBe(1);
     expect(parseFloat(radii[0])).toBeGreaterThan(8);
 
-    // O ícone enche o azulejo de ponta a ponta (`cover`, sem folga interna), em qualquer formato: o banner 16:9 perde um
-    // pouco dos lados em vez de deixar faixas, e a caixa da imagem é a do azulejo (o recorte da margem do próprio ícone
-    // é um `transform`, que não muda a caixa de layout).
+    // O ícone quadrado enche o azulejo de ponta a ponta (`cover`, sem folga interna). O banner 16:9 daqui tem desenho até
+    // os lados, então aparece inteiro (`contain`) em vez de perdê-los. Nos dois a caixa da imagem é a do azulejo (o
+    // recorte da margem do próprio ícone é um `transform`, que não muda a caixa de layout).
     const fits = await chips.evaluateAll((els) =>
       els.flatMap((el) => {
         const image = el.querySelector('img');
@@ -3296,8 +3298,8 @@ test.describe('ícones dos apps', () => {
     );
     expect(fits).toHaveLength(3);
     const [banner, square] = fits;
+    expect(fits.map((fit) => fit.objectFit)).toEqual(['contain', 'cover', 'cover']);
     for (const fit of fits) {
-      expect(fit.objectFit).toBe('cover');
       expect(fit.objectPosition).toBe('50% 50%');
       expect(fit.padding, 'sem folga interna').toBe('0px');
       for (const gap of [fit.widthGap, fit.heightGap]) {

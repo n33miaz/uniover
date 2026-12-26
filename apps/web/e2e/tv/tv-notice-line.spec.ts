@@ -80,7 +80,7 @@ const CASES: readonly {
   },
 ];
 
-for (const width of [320, 390]) {
+for (const width of [320, 360, 390]) {
   for (const scheme of ['light', 'dark'] as const) {
     test(`cada aviso cabe inteiro por cima do cabeçalho, sem mexer no controle (${width} px, ${scheme})`, async ({
       page,
@@ -92,7 +92,10 @@ for (const width of [320, 390]) {
       const quiet = (await control.boundingBox())!;
       const head = (await page.locator('.head').boundingBox())!;
       const back = (await page.locator('.head .back').boundingBox())!;
-      const power = (await page.locator('.head .power').boundingBox())!;
+      const status = page.locator('.head app-status-indicator button').first();
+      // O ponto de estado abre o painel da conexão, e o botão do aviso por cima dele tomaria o toque. Só abaixo de 360 px,
+      // onde o texto não caberia, o aviso vai até o desligar.
+      const after = (await (width < 360 ? page.locator('.head .power') : status).boundingBox())!;
 
       for (const { label, button, raise } of CASES) {
         await raise(page);
@@ -112,12 +115,15 @@ for (const width of [320, 390]) {
         expect(text.cut, label).toBeLessThanOrEqual(0);
 
         const box = (await line(page).boundingBox())!;
-        // Na altura do cabeçalho, entre o voltar e o desligar, e sem tocar nos atalhos.
+        // Na altura do cabeçalho, entre o voltar e o ponto de estado, e sem tocar nos atalhos.
         expect(box.y + box.height / 2, label).toBeCloseTo(head.y + head.height / 2, 0);
         expect(box.y + box.height, label).toBeLessThanOrEqual(quiet.y);
         expect(box.x, label).toBeGreaterThanOrEqual(back.x + back.width);
-        expect(box.x + box.width, label).toBeLessThanOrEqual(power.x);
+        expect(box.x + box.width, label).toBeLessThanOrEqual(after.x);
         expect(await control.boundingBox(), label).toEqual(quiet);
+
+        // O menu fica por baixo do aviso, mas o toque ainda é dele.
+        await page.getByRole('button', { name: 'Mais opções' }).click({ trial: true });
 
         const buttons = line(page).getByRole('button');
         if (button) {
@@ -150,8 +156,8 @@ for (const width of [320, 390]) {
 }
 
 /** O aviso mais comprido com a ação e o "Agora não" ao lado: o que deixa menos lugar para o texto. */
-async function raiseFailureWithTwoButtons(page: Page): Promise<void> {
-  await page.setViewportSize({ width: 320, height: 664 });
+async function raiseFailureWithTwoButtons(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 664 });
   await openTv(page);
   tv.commandFailure = {
     status: 502,
@@ -167,42 +173,49 @@ async function raiseFailureWithTwoButtons(page: Page): Promise<void> {
   await expect(line(page).getByRole('button')).toHaveCount(2);
 }
 
-test('"Falha ao Conectar" com dois botões também cabe em 320 px', async ({ page }) => {
-  await raiseFailureWithTwoButtons(page);
-  const cut = await line(page)
-    .locator('.label')
-    .evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight));
-  expect(cut).toBeLessThanOrEqual(0);
-});
-
 /** Um pouco acima da largura de "Falha ao Conectar" em DejaVu Sans Bold, uma letra de sistema larga, a 15,2 px. */
 const WIDE_LABEL_PX = 156;
 
-test('com uma letra de sistema larga os dois botões ainda deixam o texto inteiro em 320 px', async ({
-  page,
-}) => {
-  await raiseFailureWithTwoButtons(page);
-  // A letra depende da máquina: o espaço entre as letras leva o texto e o botão à largura da letra larga em qualquer uma.
-  const cut = await line(page).evaluate((notice, wide) => {
-    const label = notice.querySelector<HTMLElement>('.label')!;
-    const range = document.createRange();
-    range.selectNodeContents(label);
-    // A largura numa linha só, e a da letra larga no tamanho que o aviso usa aqui (a medida é a de 15,2 px).
-    label.style.whiteSpace = 'nowrap';
-    const size = parseFloat(getComputedStyle(label).fontSize);
-    const missing = (wide * size) / 15.2 - range.getBoundingClientRect().width;
-    label.style.whiteSpace = '';
-    const spacing = `${Math.max(0, missing / label.textContent!.length)}px`;
-    label.style.letterSpacing = spacing;
-    notice.querySelector<HTMLElement>('.act')!.style.letterSpacing = spacing;
-    return Math.max(label.scrollWidth - label.clientWidth, label.scrollHeight - label.clientHeight);
-  }, WIDE_LABEL_PX);
-  expect(cut).toBeLessThanOrEqual(0);
-  for (const button of await line(page).getByRole('button').all()) {
-    const target = (await button.boundingBox())!;
-    expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
-  }
-});
+for (const width of [320, 360, 390]) {
+  test(`"Falha ao Conectar" com dois botões também cabe em ${width} px`, async ({ page }) => {
+    await raiseFailureWithTwoButtons(page, width);
+    const cut = await line(page)
+      .locator('.label')
+      .evaluate((el) =>
+        Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight),
+      );
+    expect(cut).toBeLessThanOrEqual(0);
+  });
+
+  test(`com uma letra de sistema larga os dois botões ainda deixam o texto inteiro em ${width} px`, async ({
+    page,
+  }) => {
+    await raiseFailureWithTwoButtons(page, width);
+    // A letra depende da máquina: o espaço entre as letras leva o texto e o botão à largura da letra larga em qualquer uma.
+    const cut = await line(page).evaluate((notice, wide) => {
+      const label = notice.querySelector<HTMLElement>('.label')!;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      // A largura numa linha só, e a da letra larga no tamanho que o aviso usa aqui (a medida é a de 15,2 px).
+      label.style.whiteSpace = 'nowrap';
+      const size = parseFloat(getComputedStyle(label).fontSize);
+      const missing = (wide * size) / 15.2 - range.getBoundingClientRect().width;
+      label.style.whiteSpace = '';
+      const spacing = `${Math.max(0, missing / label.textContent!.length)}px`;
+      label.style.letterSpacing = spacing;
+      notice.querySelector<HTMLElement>('.act')!.style.letterSpacing = spacing;
+      return Math.max(
+        label.scrollWidth - label.clientWidth,
+        label.scrollHeight - label.clientHeight,
+      );
+    }, WIDE_LABEL_PX);
+    expect(cut).toBeLessThanOrEqual(0);
+    for (const button of await line(page).getByRole('button').all()) {
+      const target = (await button.boundingBox())!;
+      expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
+    }
+  });
+}
 
 test('"Ver" abre a instrução inteira, e "Ok" cala o aviso', async ({ page }) => {
   await openTv(page);

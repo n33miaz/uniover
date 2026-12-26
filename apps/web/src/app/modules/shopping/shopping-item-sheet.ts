@@ -218,10 +218,11 @@ export class ShoppingItemSheet {
           onDialogBackdropClick(dialog, () => this.close());
         }
         // A categoria do item pode estar no fim da fileira: a folha abre com ela à vista.
-        dialog.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({
-          inline: 'center',
-          block: 'nearest',
-        });
+        const chosen = dialog.querySelector<HTMLElement>('[aria-pressed="true"]');
+        chosen?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+        // O Safari volta a fileira ao começo ao revelar o primeiro chip, que a folha focou ao abrir: no quadro seguinte a
+        // fileira (só ela, para não tirar o campo de preço da vista) é centrada de novo.
+        if (chosen) requestAnimationFrame(() => centreInRow(chosen));
         if (this.focusPrice() && this.mode() === 'market') this.priceInput()?.nativeElement.focus();
       },
       { injector: this.injector },
@@ -296,6 +297,15 @@ export class ShoppingItemSheet {
     }
     return { unitPrice: typed };
   }
+}
+
+/** Centra o chip na fileira que rola de lado, sem mexer na rolagem da folha. */
+function centreInRow(chip: HTMLElement): void {
+  const row = chip.parentElement;
+  if (!row) return;
+  const own = chip.getBoundingClientRect();
+  const box = row.getBoundingClientRect();
+  row.scrollLeft += own.left - box.left - (box.width - own.width) / 2;
 }
 
 function samePrice(price: PriceChange, opened: PriceChange | string | null): boolean {

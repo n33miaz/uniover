@@ -392,7 +392,7 @@ test.describe('com o teclado aberto o que fica embaixo sobe com ele', () => {
     await expectClearOfBottom(page, save, KEYBOARD);
   });
 
-  test('o aviso passageiro da TV fica logo abaixo do cabeçalho, longe do teclado', async ({
+  test('o aviso passageiro da TV fica na altura do cabeçalho, longe do teclado', async ({
     context,
     page,
   }) => {
@@ -420,10 +420,10 @@ test.describe('com o teclado aberto o que fica embaixo sobe com ele', () => {
     const toast = page.locator('.tv-notice.shown');
     await expect(toast).toBeVisible();
     await expectClearOfBottom(page, toast, KEYBOARD, false);
-    // O aviso mora em cima (logo abaixo do cabeçalho): o teclado, que sobe de baixo, nem chega perto dele.
+    // O aviso mora em cima (por cima do cabeçalho): o teclado, que sobe de baixo, nem chega perto dele.
     const head = (await page.locator('header.head').boundingBox())!;
     const box = (await toast.boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(head.y + head.height);
+    expect(box.y + box.height / 2).toBeCloseTo(head.y + head.height / 2, 0);
     expect(box.y + box.height).toBeLessThan(page.viewportSize()!.height / 2);
   });
 });

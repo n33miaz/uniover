@@ -203,6 +203,8 @@ for (const screen of SCREENS) {
       await expect(row).toContainText('O computador que controla a TV está desligado');
       const retry = row.getByRole('button', { name: 'Tentar', exact: true });
       await expect(retry).toBeVisible();
+      // Com o aviso ainda deslizando a medida sai com a sobra da conta (43,999998).
+      await settle(page);
       expect((await box(retry)).height).toBeGreaterThanOrEqual(44);
 
       // Nenhum botão de comando parece pronto: tudo o que manda algo à TV está apagado.
