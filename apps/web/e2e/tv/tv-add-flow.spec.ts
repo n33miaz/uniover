@@ -306,3 +306,130 @@ test('with reduced motion nothing in the drawings moves', async ({ page }) => {
   await expect(dialog.getByRole('heading', { name: 'Aceite na TV' })).toBeVisible();
   expect(await moving()).toBe(0);
 });
+
+/** Made-up TVs, with a long name, accents and two equal names among them. */
+const ROOMS = [
+  'Sala',
+  'Televisão do Sótão',
+  'Sala',
+  'Samsung Crystal UHD 50 da varanda dos fundos',
+];
+const manyTvs = (count: number) =>
+  Array.from({ length: count }, (_, at) => ({
+    id: `m${String(at).padStart(2, '0')}`,
+    kind: at % 2 ? 'samsung' : 'android',
+    name: ROOMS[at] ?? `Aparelho ${at + 1}`,
+    controlled: false,
+  }));
+
+test.describe('many TVs on a small phone', () => {
+  test.use({ viewport: { width: 320, height: 568 } });
+
+  const rowsOf = (page: Page) =>
+    addDialog(page).getByRole('list', { name: 'TVs encontradas' }).getByRole('button');
+  const edges = (page: Page) =>
+    addDialog(page)
+      .locator('.frame')
+      .evaluate((frame) =>
+        ['::before', '::after'].map((side) => getComputedStyle(frame, side).opacity),
+      );
+
+  for (const count of [3, 20]) {
+    test(`${count} TVs scroll in their own list, between the title and the control`, async ({
+      page,
+    }) => {
+      tv.nearby['pc-sala'] = { status: 'ok', items: manyTvs(count) };
+      await openAdd(page);
+      const dialog = addDialog(page);
+      const heading = dialog.getByRole('heading', { name: 'Toque na sua TV' });
+      await expect(heading).toBeFocused();
+      await expect(rowsOf(page)).toHaveCount(count);
+      await expectSound(page);
+      const last = rowsOf(page).last();
+      await last.scrollIntoViewIfNeeded();
+      // Half a pixel may stay out: the scroll stops on whole pixels.
+      await expect(last).toBeInViewport({ ratio: 0.98 });
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(way(page)).toBeInViewport({ ratio: 1 });
+      const sizes = await dialog.evaluate((root) => {
+        const over = (item: Element) => [
+          item.scrollWidth - item.clientWidth,
+          item.scrollHeight - item.clientHeight,
+        ];
+        const heights = [...root.querySelectorAll('app-tv-found-list li button')].map(
+          (row) => row.getBoundingClientRect().height,
+        );
+        return {
+          sheet: over(root.querySelector('.body')!),
+          sideways: over(root.querySelector('app-tv-found-list ul')!)[0],
+          lowest: Math.min(...heights),
+        };
+      });
+      expect(sizes.sheet).toEqual([0, 0]);
+      expect(sizes.sideways).toBe(0);
+      expect(sizes.lowest).toBeGreaterThanOrEqual(56);
+      await expectSound(page);
+    });
+  }
+
+  test('fades only the side that has more rows', async ({ page }) => {
+    tv.nearby['pc-sala'] = { status: 'ok', items: manyTvs(20) };
+    await openAdd(page);
+    const rows = rowsOf(page);
+    await expect.poll(() => edges(page)).toEqual(['0', '1']);
+    await rows.nth(10).scrollIntoViewIfNeeded();
+    await expect.poll(() => edges(page)).toEqual(['1', '1']);
+    await rows.last().scrollIntoViewIfNeeded();
+    await expect.poll(() => edges(page)).toEqual(['1', '0']);
+  });
+
+  test('the last row is in place within half a second', async ({ page }) => {
+    tv.nearby['pc-sala'] = { status: 'ok', items: manyTvs(20) };
+    await openAdd(page);
+    await expect(rowsOf(page)).toHaveCount(20);
+    const ends = await rowsOf(page)
+      .last()
+      .evaluate((row) => {
+        const { animationDelay, animationDuration } = getComputedStyle(row.closest('li')!);
+        return (parseFloat(animationDelay) + parseFloat(animationDuration)) * 1000;
+      });
+    expect(ends).toBeGreaterThan(0);
+    expect(ends).toBeLessThanOrEqual(500);
+  });
+
+  test('a touch on a row goes to the next step', async ({ page }) => {
+    tv.nearby['pc-sala'] = { status: 'ok', items: manyTvs(20) };
+    await openAdd(page);
+    await rowsOf(page).nth(12).tap();
+    await expect(
+      addDialog(page).getByRole('heading', { name: 'Digite o código da TV' }),
+    ).toBeVisible();
+    await expect(rowsOf(page)).toHaveCount(0);
+    expect(tv.requests.filter((r) => r.path === '/tvs/nearby/select')).toEqual([
+      expect.objectContaining({ body: { agentSlug: 'pc-sala', tvId: 'm12' } }),
+    ]);
+  });
+
+  test('the keyboard filters, clears and chooses, with reduced motion too', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    tv.nearby['pc-sala'] = { status: 'ok', items: manyTvs(20) };
+    await openAdd(page);
+    const dialog = addDialog(page);
+    const field = dialog.getByRole('searchbox', { name: 'Filtrar pelo nome' });
+    await field.focus();
+    await page.keyboard.type('garagem');
+    await expect(dialog.getByText('Nenhuma TV com esse nome.')).toBeVisible();
+    await expectSound(page);
+    await dialog.getByRole('button', { name: 'Limpar' }).press('Enter');
+    await expect(field).toBeFocused();
+    await expect(rowsOf(page)).toHaveCount(20);
+    await page.keyboard.type('SOTAO');
+    await expect(rowsOf(page)).toHaveCount(1);
+    expect(tv.requests.filter((r) => r.path === '/tvs/nearby')).toHaveLength(1);
+    const row = rowsOf(page).first();
+    await expect(row).toHaveAccessibleName('Televisão do Sótão Samsung');
+    await row.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByRole('heading', { name: 'Aceite na TV' })).toBeFocused();
+  });
+});

@@ -7,6 +7,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   viewChild,
@@ -32,6 +33,7 @@ import { TvStore } from '../data/tv-store';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 import { AddScene, TvAddScene } from './tv-add-scene';
 import { TvAddWay } from './tv-add-way';
+import { FOUND_CARDS_MAX, FoundTvPick, TvFoundList } from './tv-found-list';
 import { TvPeopleList } from './tv-people-list';
 
 /** What the person sees: a step of the flow, with its phases and the ways it may stop told apart. */
@@ -50,8 +52,8 @@ type AddView =
   | 'done'
   | 'people';
 
-/** The big TV of the drawing: its size on the list, and where its middle is from the top of the scene. */
-const CARD_TV_SCALE = 0.32;
+/** The big TV of the drawing: its width, and where its middle is from the top of the scene. */
+const BIG_TV_WIDTH = 262;
 const BIG_TV_MIDDLE = 95;
 
 /**
@@ -94,10 +96,11 @@ export class TvGetApp {
  */
 @Component({
   selector: 'app-tv-add-flow',
-  imports: [RouterLink, TvAddScene, TvAddWay, TvGetApp, TvIcon, TvPeopleList],
+  imports: [RouterLink, TvAddScene, TvAddWay, TvFoundList, TvGetApp, TvIcon, TvPeopleList],
   providers: [TvAddFlowState],
   templateUrl: './tv-add-flow.html',
   styleUrl: './tv-add-flow.css',
+  host: { '[class.many]': 'many()' },
 })
 export class TvAddFlow {
   protected readonly flow = inject(TvAddFlowState);
@@ -150,6 +153,27 @@ export class TvAddFlow {
         return flow.step() as 'swap' | 'done';
     }
   });
+
+  /** The found TVs. Within one search, those already shown keep their place and a late one goes to the end. */
+  protected readonly found = linkedSignal<
+    { searching: boolean; list: readonly AddFoundTv[] },
+    readonly AddFoundTv[]
+  >({
+    source: () => ({ searching: this.flow.step() === 'scan', list: this.flow.found() }),
+    computation: ({ searching, list }, before) => {
+      if (searching) return [];
+      const shown = (before?.value ?? []).flatMap(
+        (old) => list.find((tv) => tv.id === old.id) ?? [],
+      );
+      return [...shown, ...list.filter((tv) => !shown.includes(tv))];
+    },
+  });
+  /** More TVs than fit side by side: a list. */
+  protected readonly many = computed(
+    () => this.view() === 'found' && this.found().length > FOUND_CARDS_MAX,
+  );
+  /** The list took the place of the cards of the same search. */
+  protected readonly fromCards = signal(false);
 
   /** Why the flow stopped, and what the main button does about it. */
   protected readonly trouble = computed(() => {
@@ -228,6 +252,18 @@ export class TvAddFlow {
         );
       }
     });
+    effect(() => {
+      const many = this.many();
+      if (this.view() !== 'found') this.fromCards.set(false);
+      else if (!many) this.fromCards.set(true);
+      this.found();
+      // Runs before the screen changes: the card with the focus is still there, in the place its row will have.
+      const at = many ? this.buttons('.card').findIndex((card) => card.matches(':focus')) : -1;
+      if (at < 0) return;
+      afterNextRender(() => this.buttons('app-tv-found-list li button')[at]?.focus(), {
+        injector: this.injector,
+      });
+    });
     // O primeiro passo fica com o foco que o painel deu ao abrir; os seguintes levam o foco ao próprio título.
     let shown: AddStep | null = null;
     effect(() => {
@@ -287,15 +323,20 @@ export class TvAddFlow {
 
   /** A TV of the list was touched: it grows from its place while the flow connects it. */
   protected choose(event: Event, tv: AddFoundTv): void {
-    const card = (event.currentTarget as HTMLElement).querySelector('.tv');
+    const card = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.tv');
     const small = card?.getBoundingClientRect();
     const scene = (this.drawing() as ElementRef<HTMLElement>).nativeElement.getBoundingClientRect();
-    if (small) {
+    if (card && small) {
       const x = small.left + small.width / 2 - scene.left - scene.width / 2;
       const y = small.top + small.height / 2 - scene.top - BIG_TV_MIDDLE;
-      this.from.set(`translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${CARD_TV_SCALE})`);
+      const scale = (card.offsetWidth / BIG_TV_WIDTH).toFixed(2);
+      this.from.set(`translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${scale})`);
     }
     void this.flow.choose(tv);
+  }
+
+  protected chooseRow({ event, tv }: FoundTvPick): void {
+    this.choose(event, tv);
   }
 
   /** O código completo já segue sozinho para a TV. */
@@ -346,6 +387,10 @@ export class TvAddFlow {
     }
     this.nameFailed.set(true);
     this.finishing.set(false);
+  }
+
+  private buttons(selector: string): HTMLElement[] {
+    return [...this.host.nativeElement.querySelectorAll<HTMLElement>(selector)];
   }
 
   private focusTitle(): void {

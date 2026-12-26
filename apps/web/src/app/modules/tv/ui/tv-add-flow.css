@@ -13,12 +13,21 @@
   --tv-ok: #98c4a3;
   --tv-bad: #f0736b;
 
-  display: flex;
-  min-height: min(
+  --sheet: min(
     34rem,
     calc(100dvh - 7.5rem - env(safe-area-inset-top) - var(--safe-bottom) - var(--kb-inset))
   );
+
+  position: relative;
+  display: flex;
+  min-height: var(--sheet);
   flex-direction: column;
+  isolation: isolate;
+}
+
+/* With many TVs the rows scroll inside the sheet, which does not grow. */
+:host(.many) {
+  height: var(--sheet);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -82,11 +91,22 @@ app-tv-add-scene.short {
   height: 210px;
 }
 
+/* The list takes the room of the drawing, whose rings end softly at its edges. */
+app-tv-add-scene.many {
+  height: 100px;
+  mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+}
+
 .view {
   display: flex;
   flex: 1;
   flex-direction: column;
   padding-bottom: var(--space-2);
+}
+
+/* On a very low screen the sheet scrolls, with room for the title, the field and two rows. */
+:host(.many) .view {
+  min-height: 15rem;
 }
 
 .step-title {
@@ -329,12 +349,25 @@ p[data-focus]:focus {
     animation: rise 0.45s var(--ease-out) backwards;
   }
 
+  /* The sheet has its height at once and the drawing goes up to its place, so the rows enter where they stay. */
+  app-tv-add-scene.many {
+    transition: none;
+  }
+
+  app-tv-add-scene.landing {
+    animation: land 0.4s var(--ease-out);
+  }
+
   .rise:nth-child(2) {
     animation-delay: 70ms;
   }
 
   .rise:nth-child(n + 3) {
     animation-delay: 0.2s;
+  }
+
+  :host(.many) .rise {
+    animation-delay: 0s;
   }
 
   .cards li,
@@ -361,5 +394,12 @@ p[data-focus]:focus {
 @keyframes pop {
   from {
     transform: scale(0.6);
+  }
+}
+
+/* From the middle of the drawing of the search to the middle of the one of the list. */
+@keyframes land {
+  from {
+    transform: translateY(100px);
   }
 }

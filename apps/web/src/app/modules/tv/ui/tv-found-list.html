@@ -1,0 +1,54 @@
+@if (filters()) {
+  <input
+    #field
+    type="search"
+    class="ui-input"
+    autocomplete="off"
+    spellcheck="false"
+    i18n-aria-label="@@tv.add.found.filter"
+    aria-label="Filtrar pelo nome"
+    i18n-placeholder="@@tv.add.found.filter"
+    placeholder="Filtrar pelo nome"
+    [value]="typed()"
+    (input)="filter(field.value)"
+  />
+}
+@if (matches().length > 0) {
+  <div #frame class="frame ui-group" [class.above]="above()" [class.below]="below()">
+    <ul
+      #rows
+      [class.entered]="entered()"
+      i18n-aria-label="@@tv.add.found.list"
+      aria-label="TVs encontradas"
+      (scroll)="measure()"
+    >
+      @for (tv of matches(); track tv.id; let at = $index) {
+        <li [style.animation-delay.ms]="delay(at)">
+          <button
+            type="button"
+            class="ui-row"
+            [class.chosen]="chosen() === tv.id"
+            (click)="pick($event, tv)"
+          >
+            <span class="tv" aria-hidden="true"></span>
+            <span class="ui-row-text">
+              <strong class="ui-row-title">{{ flow.tvName(tv) }}</strong>
+              @if (kindOf(tv); as kind) {
+                <span class="ui-row-sub">{{ kind }}</span>
+              }
+            </span>
+            <app-tv-icon name="right" />
+          </button>
+        </li>
+      }
+    </ul>
+  </div>
+}
+<div class="none" [attr.aria-live]="'polite'">
+  @if (matches().length === 0) {
+    <p i18n="@@tv.add.found.no-match">Nenhuma TV com esse nome.</p>
+  }
+</div>
+@if (matches().length === 0) {
+  <button type="button" class="ui-btn" (click)="clear()" i18n="@@tv.add.found.clear">Limpar</button>
+}

@@ -22,6 +22,8 @@
 
 <app-tv-add-scene
   [class.short]="view() === 'no-way'"
+  [class.many]="many()"
+  [class.landing]="many() && !fromCards()"
   [style.display]="view() === 'people' ? 'none' : null"
   [scene]="scene()"
   [byPhone]="drawsPhone()"
@@ -67,16 +69,24 @@
     }
     @case ('found') {
       <h3 class="step-title rise" tabindex="-1" i18n="@@tv.add.found.title">Toque na sua TV</h3>
-      <ul class="cards" i18n-aria-label="@@tv.add.found.list" aria-label="TVs encontradas">
-        @for (item of flow.found(); track item.id) {
-          <li>
-            <button type="button" class="card" (click)="choose($event, item)">
-              <span class="tv" aria-hidden="true"></span>
-              <b>{{ flow.tvName(item) }}</b>
-            </button>
-          </li>
-        }
-      </ul>
+      @if (many()) {
+        <app-tv-found-list
+          [tvs]="found()"
+          (picked)="chooseRow($event)"
+          [animate.leave]="'leaving'"
+        />
+      } @else {
+        <ul class="cards" i18n-aria-label="@@tv.add.found.list" aria-label="TVs encontradas">
+          @for (item of found(); track item.id) {
+            <li>
+              <button type="button" class="card" (click)="choose($event, item)">
+                <span class="tv" aria-hidden="true"></span>
+                <b>{{ flow.tvName(item) }}</b>
+              </button>
+            </li>
+          }
+        </ul>
+      }
       @if (flow.savesInAccount()) {
         <p class="note rise" i18n="@@tv.add.found.account">A TV fica salva na sua conta.</p>
       }

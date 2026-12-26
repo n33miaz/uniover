@@ -1,0 +1,160 @@
+/* As tall as its rows, up to the room the step gives: then the rows scroll inside. */
+:host {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+  margin-top: var(--space-3);
+}
+
+.ui-input {
+  flex: none;
+  margin-bottom: var(--space-2);
+}
+
+.frame {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+ul {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* A row reached by the keyboard stops clear of the fade. */
+  scroll-padding-block: var(--space-6);
+}
+
+li + li {
+  border-top: 1px solid var(--a-line);
+}
+
+/* The list cuts what is outside it: the ring stays inside the row. */
+.ui-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.ui-row-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ui-row app-tv-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  color: var(--a-ink3);
+}
+
+.ui-row.chosen {
+  background: var(--a-accent-soft);
+}
+
+/* The drawing of the card, smaller. */
+.tv {
+  position: relative;
+  box-sizing: border-box;
+  width: 42px;
+  height: 25px;
+  flex: none;
+  margin-bottom: 5px;
+  border: 2px solid var(--a-ink);
+  border-radius: 5px;
+  background: var(--tv-screen);
+}
+
+.tv::after {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 28%;
+  width: 44%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--a-ink);
+  content: '';
+}
+
+/* There is more on this side. */
+.frame::before,
+.frame::after {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  left: 0;
+  height: var(--space-6);
+  background: var(--a-surface);
+  mask-image: linear-gradient(var(--fade-to, to top), #000, transparent);
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+}
+
+.frame::before {
+  --fade-to: to bottom;
+
+  top: 0;
+}
+
+.frame::after {
+  bottom: 0;
+}
+
+.frame.above::before,
+.frame.below::after {
+  opacity: 1;
+}
+
+.none p {
+  margin: var(--space-3) 0;
+  color: var(--a-ink2);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .frame::before,
+  .frame::after {
+    transition: opacity var(--dur-base) var(--ease-out);
+  }
+
+  ul:not(.entered) li {
+    animation: enter 0.28s var(--ease-out) backwards;
+  }
+
+  /* The next step is already in place: the list leaves over it, from where it was. */
+  :host(.leaving) {
+    position: absolute;
+    z-index: -1;
+    top: var(--top);
+    right: 0;
+    left: 0;
+    height: var(--height);
+    margin: 0;
+    animation: leave var(--dur-exit) var(--ease-out) forwards;
+    pointer-events: none;
+  }
+
+  /* The TV that was touched is the big one now. */
+  :host(.leaving) .chosen .tv {
+    opacity: 0;
+  }
+}
+
+/* Nothing starts transparent: the names can be read from the first frame. */
+@keyframes enter {
+  from {
+    transform: translateY(14px);
+  }
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
