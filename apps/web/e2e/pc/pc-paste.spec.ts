@@ -178,12 +178,12 @@ async function keysSent(page: Page): Promise<unknown[]> {
   return [...direct.map((message) => message['b']), ...pc.sent('/key')];
 }
 
-/** The write waits for `release`, so what leaves before its answer can be seen. */
-async function holdWrite(page: Page, status?: number) {
+/** The request (the write, by default) waits for `release`, so what leaves before its answer can be seen. */
+async function holdWrite(page: Page, status?: number, path = '/clipboard/write') {
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   const seen = { writes: 0 };
-  await page.context().route('**/clipboard/write', async (route) => {
+  await page.context().route(`**${path}`, async (route) => {
     seen.writes += 1;
     await held;
     if (status === undefined) return route.fallback();
@@ -324,12 +324,17 @@ test('typing on the Screen: a message under the image is not covered by the past
 test('typing on the Screen: a refused write sends no paste keys', async ({ page }) => {
   await copyOnPhone(page, 'curto');
   await typeOnScreen(page);
-  const { seen, release } = await holdWrite(page, 500);
+  const write = await holdWrite(page, 500);
+  // The refused text goes typed, and that success takes the notice away: it is held while the notice is looked at.
+  const typing = await holdWrite(page, undefined, '/text');
   await page.locator('app-pc-screen-page .echo-paste').click();
-  await expect.poll(() => seen.writes).toBe(1);
-  const answered = page.waitForResponse('**/clipboard/write');
-  release();
-  await answered;
+  await expect.poll(() => write.seen.writes).toBe(1);
+  write.release();
+  await expect.poll(() => typing.seen.writes).toBe(1);
   await expect(page.getByRole('alert').first()).toBeVisible();
+  expect(await keysSent(page)).toEqual([]);
+  typing.release();
+  await expect.poll(typed).toBe('curto');
+  await expect(page.getByRole('alert')).toHaveCount(0);
   expect(await keysSent(page)).toEqual([]);
 });
