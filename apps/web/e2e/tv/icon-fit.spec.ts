@@ -1,7 +1,8 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Locator, Page, TestInfo } from '@playwright/test';
-import { GUEST, IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
+import { acceptInvite } from '../auth/accept-invite';
+import { IdentityMock, OWNER, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { FIT_CASES, FitCase, sideDrawingBanner } from './icon-fit-icons';
 import { toDataUri } from './synthetic-icons';
@@ -484,14 +485,7 @@ test.describe('atalhos maiores e centralizados', () => {
   }) => {
     tv.shortcuts = shortcutsFor(FIT_CASES.slice(0, 4));
     const invite = identity.seedInvite();
-    await page.goto(`/convite#${invite.token}`);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Criar Conta', exact: true }),
-    ).toBeVisible();
-    await page.getByLabel('E-mail').fill(GUEST.email);
-    await page.getByLabel('Senha', { exact: true }).fill(GUEST.password);
-    await page.getByLabel('Repita a senha').fill(GUEST.password);
-    await page.getByRole('button', { name: 'Continuar', exact: true }).click();
+    await acceptInvite(page, invite.token);
     // Toda conta entra pela Início; a convidada abre a TV pelo cartão dela.
     await expect(page).toHaveURL(/\/$/);
     await page.locator('article[data-module="tv"] a.card-link').click();
