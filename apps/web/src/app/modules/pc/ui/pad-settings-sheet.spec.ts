@@ -137,12 +137,21 @@ describe('PcPadSettingsSheet', () => {
     expect(prefs.sensitivity()).toBe(4);
   });
 
-  it('the gesture switches apply at once: double-tap drag is off, the middle click is on', () => {
-    expect(switchOf('Toque duplo arrasta').checked).toBe(false);
+  it('the double tap for the right button comes right after the drag, off, and applies at once', () => {
+    const labels = [...root.querySelectorAll('label.row')].map((row) => row.textContent?.trim());
+    const drag = labels.indexOf('Toque duplo arrasta');
+    expect(labels[drag + 1]).toBe('Toque duplo é o botão direito');
+    expect(switchOf('Toque duplo é o botão direito').checked).toBe(false);
+    switchOf('Toque duplo é o botão direito').click();
+    expect(prefs.doubleTapRight()).toBe(true);
+  });
+
+  it('the gesture switches apply at once: double-tap drag and the middle click are on', () => {
+    expect(switchOf('Toque duplo arrasta').checked).toBe(true);
     expect(switchOf('Clique do meio com três dedos').checked).toBe(true);
     switchOf('Toque duplo arrasta').click();
     switchOf('Clique do meio com três dedos').click();
-    expect(prefs.doubleTapDrag()).toBe(true);
+    expect(prefs.doubleTapDrag()).toBe(false);
     expect(prefs.middleClick()).toBe(false);
   });
 

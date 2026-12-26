@@ -106,6 +106,8 @@ const NOT_WHILE_TYPING: readonly Common[] = [
   'media',
   'clipboard',
 ];
+/** Between the typed text and each side of the image (`--space-2`). */
+const TEXT_ROOM = 8;
 const SIDES = ['x', 'y', 'width', 'height'] as const;
 /** What the two tabs have in common in an element: its box and how round its corners are. */
 const SHAPE = [...SIDES, 'radius'] as const;
@@ -205,7 +207,13 @@ for (const { width, height } of SIZES) {
       const names = (Object.keys(COMMON) as Common[]).filter((name) =>
         state === 'typing' ? !NOT_WHILE_TYPING.includes(name) : name !== 'live text',
       );
-      expectSameBoxes(seen[0], seen[1], names);
+      const [mouse, screen] = seen;
+      // The text lies over the image, one space inside its edges; on the Mouse it is a row as wide as the ones around it.
+      if (state === 'typing') {
+        screen['live text']!.x -= TEXT_ROOM;
+        screen['live text']!.width += 2 * TEXT_ROOM;
+      }
+      expectSameBoxes(mouse, screen, names);
     });
   }
 }
@@ -246,16 +254,18 @@ const STILL: readonly Common[] = ['header', 'switcher', 'frame', 'row of keys', 
 interface Frame {
   /** The boxes of every element of `STILL` on show: two for the frame while one tab fades over the other. */
   readonly boxes: Record<string, Record<(typeof SIDES)[number], number>[]>;
-  /** Where the Mouse ends and the Screen starts, in % of the width: 0 is all Screen, 100 is all Mouse. */
-  readonly edge: number;
-  /** What the clip of the leaving Screen takes of the height of its frame, in px. */
-  readonly cutBelow: number;
+  /** How much of the Screen is seen, in %: 0 is all Mouse, 100 is all Screen. */
+  readonly screen: number;
+  /** Neither tab covers the area: what is behind both of them shows. */
+  readonly bare: boolean;
+  /** Something of the Screen is cut on the way. */
+  readonly cut: boolean;
 }
 
 /** Goes to the other tab and looks at every painted frame until nothing moves any more. */
 const watchChange = (page: Page, to: Tab): Promise<Frame[]> =>
   page.evaluate(
-    async ({ selectors, tab }) => {
+    async ({ selectors, tab, mouse }) => {
       const seen: Frame[] = [];
       const look = () => {
         const boxes: Frame['boxes'] = {};
@@ -267,30 +277,16 @@ const watchChange = (page: Page, to: Tab): Promise<Frame[]> =>
               return { x, y, width, height };
             });
         const layer = document.querySelector('.screen-layer')!;
-        /** What a clip takes of the right and of the left side, in %, and of the bottom, in px. */
-        const cut = ({ clipPath }: CSSStyleDeclaration) => {
-          const [, right = 0, bottom = 0, left = 0] = (/^inset\((.*)\)$/.exec(clipPath)?.[1] ?? '')
-            .split(' ')
-            .map(parseFloat);
-          return { right, bottom, left };
-        };
+        const style = getComputedStyle(layer);
+        const layerOpacity = layer.getClientRects().length > 0 ? Number(style.opacity) : 0;
+        // On the way in the empty look of the Mouse lies over the Screen.
         const veil = getComputedStyle(layer.querySelector('.frame')!, '::before');
-        const veiled = veil.content !== 'none' && Number(veil.opacity) > 0;
-        const { bottom } = cut(getComputedStyle(layer));
-        const clipEnd = layer.getBoundingClientRect().bottom - bottom;
-        const leaving = getComputedStyle(layer).clipPath !== 'none';
+        const veilOpacity = veil.content === 'none' ? 0 : Number(veil.opacity);
         seen.push({
           boxes,
-          cutBelow: leaving
-            ? Math.max(0, layer.querySelector('.frame')!.getBoundingClientRect().bottom - clipEnd)
-            : 0,
-          // The Screen leaves from its left side; on the way in the look of the Mouse over it leaves from its right side.
-          edge:
-            layer.getClientRects().length === 0
-              ? 100
-              : veiled
-                ? 100 - cut(veil).right
-                : cut(getComputedStyle(layer)).left,
+          screen: layerOpacity * (1 - veilOpacity) * 100,
+          bare: !document.querySelector(mouse)?.getClientRects().length && layerOpacity < 1,
+          cut: style.clipPath !== 'none' || veil.clipPath !== 'none',
         });
       };
       const painted = () => new Promise((done) => requestAnimationFrame(done));
@@ -314,6 +310,7 @@ const watchChange = (page: Page, to: Tab): Promise<Frame[]> =>
     {
       selectors: STILL.map((name) => [name, COMMON[name]] as const),
       tab: COMMON[`switcher ${to}`],
+      mouse: AREA.mouse,
     },
   );
 
@@ -349,20 +346,25 @@ for (const { width, height } of SIZES) {
           }
         expect([...apart], `to the ${tab}`).toEqual([]);
 
-        expect(Math.max(...seen.map(({ cutBelow }) => cutBelow)), 'cut below').toBeLessThanOrEqual(
-          1,
-        );
-        // One movement for both ways, from side to side as the chosen side of the switch does; none with reduced motion.
-        const edges = seen.map(({ edge }) => edge);
-        const between = edges.filter((edge) => edge > 0 && edge < 100);
+        expect(
+          seen.filter(({ bare }) => bare),
+          `both gone, to the ${tab}`,
+        ).toEqual([]);
+        expect(
+          seen.filter(({ cut }) => cut),
+          `cut, to the ${tab}`,
+        ).toEqual([]);
+        // One fade for both ways, which never goes back; none with reduced motion.
+        const shares = seen.map(({ screen }) => screen);
+        const between = shares.filter((share) => share > 0 && share < 100);
         if (reducedMotion === 'reduce') expect(between, `to the ${tab}`).toEqual([]);
         else expect(between.length, `to the ${tab}`).toBeGreaterThan(0);
-        const onTheWay = edges.slice(edges.findIndex((edge) => edge === between[0]));
+        const onTheWay = shares.slice(shares.findIndex((share) => share === between[0]));
         const inOrder = [...onTheWay].sort((one, other) =>
-          tab === 'mouse' ? one - other : other - one,
+          tab === 'mouse' ? other - one : one - other,
         );
         if (between.length > 0) expect(onTheWay, `to the ${tab}`).toEqual(inOrder);
-        expect(edges.at(-1), `to the ${tab}`).toBe(tab === 'screen' ? 0 : 100);
+        expect(shares.at(-1), `to the ${tab}`).toBe(tab === 'screen' ? 100 : 0);
       }
     });
   }

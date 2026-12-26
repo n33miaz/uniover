@@ -1489,12 +1489,17 @@ describe('MousePage', () => {
       expect(root.querySelector('.ring')).toBeNull();
     });
 
-    describe('double tap and drag', () => {
-      beforeEach(() => {
-        prefs.set({ doubleTapDrag: true });
-        TestBed.tick();
-      });
+    it('with the choice on, the second quick tap clicks with the right button', () => {
+      prefs.set({ doubleTapRight: true });
+      TestBed.tick();
+      for (const start of [0, 200]) {
+        pointer('pointerdown', 1, 100, 100, start);
+        pointer('pointerup', 1, 100, 100, start + 60);
+      }
+      expect(store.click.mock.calls.map(([button]) => button)).toEqual(['LEFT', 'RIGHT']);
+    });
 
+    describe('double tap and drag', () => {
       it('the first tap clicks, the second touch walking presses the button, and lifting releases', () => {
         pointer('pointerdown', 1, 100, 100, 0);
         pointer('pointerup', 1, 100, 100, 60);
@@ -1508,7 +1513,7 @@ describe('MousePage', () => {
         expect(store.click).toHaveBeenCalledTimes(1);
       });
 
-      it('is off by default', () => {
+      it('can be turned off', () => {
         prefs.set({ doubleTapDrag: false });
         TestBed.tick();
         pointer('pointerdown', 1, 100, 100, 0);

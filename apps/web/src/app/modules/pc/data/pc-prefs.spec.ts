@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { PcAvailability, type PcStatus } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { tick } from '../input/haptics';
+import { DEFAULT_PAD_GESTURE } from '../input/pad-gesture';
 import { PC_PREFS_DEFAULTS, PcPrefs, pcPrefsStorageKey } from './pc-prefs';
 
 describe('PcPrefs', () => {
@@ -105,18 +106,21 @@ describe('PcPrefs', () => {
   it('the gesture choices start the way the owner asked and are kept', () => {
     const prefs = fresh();
     expect(prefs.scrollSensitivity()).toBe(4);
-    expect(prefs.doubleTapDrag()).toBe(false);
+    expect(prefs.doubleTapDrag()).toBe(true);
+    expect(prefs.doubleTapRight()).toBe(false);
     expect(prefs.middleClick()).toBe(true);
     expect(prefs.haptics()).toBe(true);
     prefs.set({
       scrollSensitivity: 6,
-      doubleTapDrag: true,
+      doubleTapDrag: false,
+      doubleTapRight: true,
       middleClick: false,
       haptics: false,
     });
     const next = fresh();
     expect(next.scrollSensitivity()).toBe(6);
-    expect(next.doubleTapDrag()).toBe(true);
+    expect(next.doubleTapDrag()).toBe(false);
+    expect(next.doubleTapRight()).toBe(true);
     expect(next.middleClick()).toBe(false);
     expect(next.haptics()).toBe(false);
     expect(next.customized()).toBe(true);
@@ -292,6 +296,47 @@ describe('PcPrefs', () => {
     fresh().set({ showTyped: false });
     expect(fresh().showTyped()).toBe(false);
     expect(saved()).toMatchObject({ showTyped: false, showTypedChecked: true });
+  });
+
+  describe('double tap and drag turned on for everyone', () => {
+    const stored = (value: object) =>
+      localStorage.setItem(pcPrefsStorageKey('pc-user'), JSON.stringify(value));
+
+    it('is on with no saved choices, and nothing is written', () => {
+      expect(fresh().doubleTapDrag()).toBe(true);
+      expect(saved()).toBeNull();
+    });
+
+    it('turns on once for choices saved before, and stays off when turned off afterwards', () => {
+      stored({
+        showTyped: false,
+        showTypedChecked: true,
+        doubleTapDrag: false,
+        middleClick: false,
+      });
+      const prefs = fresh();
+      expect(prefs.doubleTapDrag()).toBe(true);
+      // The other choices stay, the typed text hidden after its own turn included.
+      expect(prefs.showTyped()).toBe(false);
+      expect(prefs.middleClick()).toBe(false);
+      expect(saved()).toMatchObject({ doubleTapDrag: true, doubleTapDragChecked: true });
+
+      prefs.set({ doubleTapDrag: false });
+      expect(fresh().doubleTapDrag()).toBe(false);
+      expect(fresh().doubleTapDrag()).toBe(false);
+    });
+
+    it('turned off by who had nothing saved, stays off', () => {
+      fresh().set({ doubleTapDrag: false });
+      expect(fresh().doubleTapDrag()).toBe(false);
+    });
+
+    it('the gesture on its own starts as the preferences do', () => {
+      expect(DEFAULT_PAD_GESTURE).toMatchObject({
+        doubleTapDrag: PC_PREFS_DEFAULTS.doubleTapDrag,
+        doubleTapRight: PC_PREFS_DEFAULTS.doubleTapRight,
+      });
+    });
   });
 
   it('reset returns to the defaults', () => {
