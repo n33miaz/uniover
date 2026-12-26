@@ -256,6 +256,103 @@ def test_a_reinstall_in_a_chosen_folder_protects_it_too(short: Path) -> None:
     protected_only_for_the_owner(short, existing)
 
 
+# O instalador inteiro, com substitutos para o que e do Windows ou da internet: cada chamada fica anotada.
+WHOLE = r"""
+$log = $env:UNIOVER_TEST_CALLS
+foreach ($name in 'Get-ScheduledTask', 'Start-ScheduledTask', 'Stop-ScheduledTask', 'Register-ScheduledTask',
+    'Unregister-ScheduledTask', 'Get-CimInstance', 'Start-Process', 'Invoke-WebRequest', 'Invoke-RestMethod', 'uv', 'winget') {
+    Set-Item -Path "function:$name" -Value ([scriptblock]::Create("Add-Content -LiteralPath '$log' -Value '$name'; throw 'ensaio'"))
+}
+# A pasta do ponteiro com outro dono: mudar o dono de verdade pede administrador.
+function Get-Item {
+    param([string]$LiteralPath, [switch]$Force)
+    $item = Microsoft.PowerShell.Management\Get-Item @PSBoundParameters
+    if ($LiteralPath -ne $env:UNIOVER_TEST_EXISTING) { return $item }
+    return $item | Add-Member -Force -PassThru -MemberType ScriptMethod -Name GetAccessControl -Value {
+        $acl = New-Object System.Security.AccessControl.DirectorySecurity
+        $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier 'S-1-5-21-1-2-3-1001'))
+        return $acl
+    }
+}
+$splat = @{ NoBrowser = $true; Package = $env:UNIOVER_TEST_PACKAGE; Commit = ('c' * 40); NetworkAttempts = 1 }
+if ($env:UNIOVER_TEST_MODE -eq 'manual') { $splat['TvHost'] = '192.0.2.1' }
+try { & $env:UNIOVER_TEST_INSTALLER @splat } catch { Write-Host ('Falha: ' + $_.Exception.Message); exit 1 }
+exit $LASTEXITCODE
+"""
+OTHER_ACCOUNT = "Essa pasta pertence a outra conta deste computador. Escolha outra."
+
+
+@pytest.mark.parametrize("mode", ["automatic", "manual"])
+def test_a_reinstall_stops_when_the_folder_belongs_to_another_account(
+    short: Path, mode: str
+) -> None:
+    local = short / "l"
+    anchor = local / "UniOver"
+    existing = short / "Antiga" / "UniOver"
+    script = existing / "app" / "tools" / "run-agent.ps1"
+    script.parent.mkdir(parents=True)
+    script.write_text("exit 0", encoding="ascii")
+    anchor.mkdir(parents=True)
+    (anchor / "location.txt").write_text(str(existing), encoding="utf-8")
+    wrapper, calls = short / "inteiro.ps1", short / "chamadas.txt"
+    wrapper.write_text(WHOLE, encoding="ascii")
+    inherited = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+    done = subprocess.run(  # noqa: S603 - Windows PowerShell do sistema e script do próprio teste
+        [str(POWERSHELL), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper)],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=inherited
+        | {
+            "LOCALAPPDATA": str(local),
+            "USERPROFILE": str(short / "p"),
+            "UNIOVER_TEST_INSTALLER": str(INSTALLER),
+            "UNIOVER_TEST_EXISTING": str(existing),
+            "UNIOVER_TEST_PACKAGE": str(short / "pacote.zip"),
+            "UNIOVER_TEST_CALLS": str(calls),
+            "UNIOVER_TEST_MODE": mode,
+        },
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+    )
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert not calls.exists(), calls.read_text(encoding="utf-8") + done.stdout
+    assert OTHER_ACCOUNT in done.stdout
+    assert OTHER_ACCOUNT in (anchor / "logs" / "instalacao.log").read_text(encoding="utf-8")
+    left = {item.relative_to(existing).as_posix() for item in existing.rglob("*") if item.is_file()}
+    page = {"web/conectar.html"} if mode == "automatic" else set()
+    assert left == {"app/tools/run-agent.ps1"} | page
+    if page:  # a janela do instalador le esta pagina, na pasta do ponteiro
+        assert OTHER_ACCOUNT in (existing / "web" / "conectar.html").read_text(encoding="utf-8")
+
+
+def test_any_failure_to_protect_the_existing_folder_stops_the_reinstall(short: Path) -> None:
+    anchor, existing = short / "UniOver", short / "Antiga" / "UniOver"
+    existing.mkdir(parents=True)
+    body = """
+function Protect-InstallFolder { throw (New-Object System.IO.IOException 'disco com defeito') }
+Set-Layout $existingBase
+try { Initialize-InstallFolder; Out-Result 'seguiu' } catch { Out-Result $_.Exception.Message }
+"""
+    done, out = run(short, body, anchor=anchor, existing=existing)
+    assert done.returncode == 0, done.stderr
+    assert result(out) == OTHER_ACCOUNT
+    log = (anchor / "logs" / "instalacao.log").read_text(encoding="utf-8")
+    assert "disco com defeito" in log
+
+
+def test_the_default_folder_is_not_protected_again(short: Path) -> None:
+    anchor = short / "UniOver"
+    anchor.mkdir()
+    body = """
+function Protect-InstallFolder { throw 'chamada' }
+Initialize-InstallFolder; Out-Result $base
+"""
+    done, out = run(short, body, anchor=anchor, existing=anchor)
+    assert done.returncode == 0, done.stderr
+    assert result(out) == str(anchor)
+
+
 def test_choosing_the_same_path_as_the_fixed_folder_writes_no_pointer(short: Path) -> None:
     anchor = short / "UniOver"
     body = "Initialize-InstallFolder; Out-Result $base"

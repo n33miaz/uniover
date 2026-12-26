@@ -147,6 +147,17 @@ function Test-Reparse([string]$Path) {
     catch { return $false }
 }
 
+function Test-InstallMark([string]$Folder) {
+    # O commit da versao instalada, que o instalador e as atualizacoes gravam em `app\.version`. Pastas com os nomes `app`
+    # ou `runtime` nao provam nada: um projeto da pessoa tambem as tem.
+    foreach ($name in @('app', 'app.previous')) {
+        try {
+            if ([System.IO.File]::ReadAllText((Join-Path $Folder ($name + '\.version'))).Trim() -match '^[0-9a-f]{40}$') { return $true }
+        } catch { }
+    }
+    return $false
+}
+
 function Assert-SafeBase([string]$Candidate) {
     # Devolve o caminho resolvido ou levanta erro. Aceita %LOCALAPPDATA%\UniOver (ou abaixo dele) e, para a pasta que a
     # pessoa escolheu, so uma pasta estritamente dentro do perfil e fora de AppData. Nunca raiz de disco, C:\Users, o
@@ -160,10 +171,7 @@ function Assert-SafeBase([string]$Candidate) {
     if (Test-Inside $full $anchorDir) {
         # permitido
     } elseif ((Test-Inside $full $profileDir) -and ($full -ine $profileDir) -and -not (Test-Inside $full (Join-Path $profileDir 'AppData'))) {
-        $marker = (Test-Path -LiteralPath (Join-Path $full 'runtime') -PathType Container) -or
-            (Test-Path -LiteralPath (Join-Path $full 'app') -PathType Container) -or
-            (Test-Path -LiteralPath (Join-Path $full 'location.txt') -PathType Leaf)
-        if (-not $marker) { throw "pasta sem marca de instalacao do UniOver: $full" }
+        if (-not (Test-InstallMark $full)) { throw "pasta sem marca de instalacao do UniOver: $full" }
     } else {
         throw "fora da area permitida: $full"
     }
@@ -190,6 +198,38 @@ function Resolve-RefusedFolder([string]$Pointer, [string]$Anchor) {
     return $Anchor
 }
 
+function Get-HeldFolderId($Held) {
+    # Volume e numero da pasta aberta por Open-OwnedFolder: outra pasta no mesmo caminho tem outro. Erro se virou link.
+    $info = New-Object 'uint32[]' 13
+    if (-not [UniOverUninstall.Folder]::GetFileInformationByHandle($Held, $info)) { throw 'a pasta aberta nao pode ser conferida' }
+    if (($info[0] -band 0x410) -ne 0x10) { throw 'a pasta conferida agora e um link ou nao e uma pasta' }
+    return '{0}:{1}:{2}' -f $info[7], $info[11], $info[12]
+}
+
+function Open-OwnedFolder([string]$Path) {
+    # Abre a propria pasta, sem seguir link. Enquanto fica aberta (sem FILE_SHARE_DELETE), nem ela nem as de cima podem ser
+    # renomeadas ou trocadas. Nada se ela nao existe ou nao pode ser aberta; erro se e um link.
+    if (-not ('UniOverUninstall.Folder' -as [type])) {
+        Add-Type -Namespace UniOverUninstall -Name Folder -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle, [Out] uint[] info);
+'@
+    }
+    # FILE_LIST_DIRECTORY; leitura e escrita compartilhadas; OPEN_EXISTING; BACKUP_SEMANTICS e OPEN_REPARSE_POINT.
+    $held = [UniOverUninstall.Folder]::CreateFileW($Path, 1, 3, [System.IntPtr]::Zero, 3, 0x02200000, [System.IntPtr]::Zero)
+    if ($held.IsInvalid) { return $null }
+    try { [void](Get-HeldFolderId $held) } catch { $held.Dispose(); throw }
+    return $held
+}
+
+function Get-FolderId([string]$Path) {
+    $held = Open-OwnedFolder $Path
+    if ($null -eq $held) { return '' }
+    try { return (Get-HeldFolderId $held) } finally { $held.Dispose() }
+}
+
 function Remove-OwnedTree([string]$Path, [string]$Root) {
     # Um item por vez, sempre conferido contra a raiz. Link ou junction sai como link (o alvo nao e tocado).
     if (-not (Test-InsideRoot $Path $Root)) { throw "fora da raiz: $Path" }
@@ -200,24 +240,44 @@ function Remove-OwnedTree([string]$Path, [string]$Root) {
         return
     }
     if ($item.PSIsContainer) {
-        foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue)) {
-            Remove-OwnedTree $child.FullName $Root
-        }
-        Remove-Item -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue
+        $held = Open-OwnedFolder $item.FullName
+        if ($null -eq $held) { return }
+        try {
+            foreach ($child in @(Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue)) {
+                [void](Get-HeldFolderId $held)
+                Remove-OwnedTree $child.FullName $Root
+            }
+        } finally { $held.Dispose() }
+        # Sem recursao: so sai uma pasta vazia, e um link posto agora sairia como link.
+        try {
+            [System.IO.File]::SetAttributes($item.FullName, 'Normal')
+            [System.IO.Directory]::Delete($item.FullName)
+        } catch { }
     } else {
         Remove-Item -LiteralPath $item.FullName -Force -ErrorAction SilentlyContinue
     }
 }
 
-function Remove-OwnedItems([string]$Folder, [string[]]$Names) {
-    Say "Removendo itens do UniOver em: $Folder"
-    foreach ($name in $Names) {
-        $path = Join-Path $Folder $name
-        if (Test-Path -LiteralPath $path) { Remove-OwnedTree $path $Folder }
+function Remove-OwnedItems([string]$Folder, [string[]]$Names, [string]$Id) {
+    # $Id e a pasta conferida no comeco: a conferencia se repete com a pasta aberta, e outra no lugar dela para tudo.
+    $held = Open-OwnedFolder $Folder
+    if ($null -eq $held) {
+        if (Test-Path -LiteralPath $Folder) { Say "A pasta nao pode ser aberta e foi mantida: $Folder" }
+        return
     }
+    try {
+        [void](Assert-SafeBase $Folder)
+        if ((Get-HeldFolderId $held) -ne $Id) { throw "a pasta nao e a que foi conferida: $Folder" }
+        Say "Removendo itens do UniOver em: $Folder"
+        foreach ($name in $Names) {
+            $path = Join-Path $Folder $name
+            [void](Get-HeldFolderId $held)
+            if (Test-Path -LiteralPath $path) { Remove-OwnedTree $path $Folder }
+        }
+    } finally { $held.Dispose() }
     # A pasta so sai se ficou vazia: o que a pessoa guardou la dentro nunca e apagado.
     if (-not (Get-ChildItem -LiteralPath $Folder -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-        Remove-Item -LiteralPath $Folder -Force -ErrorAction SilentlyContinue
+        try { [System.IO.Directory]::Delete($Folder) } catch { }
     } else {
         Say "A pasta tem outros arquivos e foi mantida: $Folder"
     }
@@ -424,13 +484,20 @@ function Invoke-Uninstall {
             Say "Nada sera apagado na pasta escolhida: $($_.Exception.Message)"
             $base = Resolve-RefusedFolder $base $anchor
         }
+        # So a remocao completa esvazia pastas.
+        if ($ForceRemoveFolder) {
+            $anchorId = Get-FolderId $anchor
+            $baseId = if ($keepFolder) { '' } else { Get-FolderId $base }
+        }
     } catch {
         Say "Desinstalacao recusada, nada foi apagado: $($_.Exception.Message)"
         try { [void](Show-Box ('Nada foi apagado. A pasta de instala\u00e7\u00e3o n\u00e3o foi aceita como segura.\n\nDetalhes em: {caminho}') 0x50010 'AVISO' $LogPath) } catch { }
         return 2
     }
     Say "Pasta de instalacao: $base"
-    $names = Get-StartupNames $base
+    # De uma pasta recusada nada roda e nada e lido: ela so serve para achar os processos e os atalhos que saem.
+    $trusted = if ($keepFolder) { $anchor } else { $base }
+    $names = Get-StartupNames $trusted
     # Os nomes de hoje e os antigos; `uniover` tambem acha `UniOver`: para o Windows as letras nao mudam o nome.
     $taskNames = @($names.scheduled_task_name, 'uniover', 'UniOver agente', 'UniOver Agent') | Select-Object -Unique
     foreach ($task in $taskNames) {
@@ -441,7 +508,7 @@ function Invoke-Uninstall {
     Stop-InstalledProcesses $base
     # O lancador e o uniover.exe ficam na pasta fixa mesmo quando os dados estao em outra.
     if ($anchor -ine $base) { Stop-InstalledProcesses $anchor }
-    Remove-SecureDesktopService $base
+    Remove-SecureDesktopService $trusted
     if ($NoDialogs) { Say 'Regras do UniOver no Firewall, se houver, mantidas: remover pede o UAC.' }
     else {
         $firewall = Remove-FirewallRules
@@ -453,7 +520,7 @@ function Invoke-Uninstall {
         }
     }
     $labels = @($names.startup_app_name, 'uniover', 'UniOver Agente', 'UniOver agente', 'UniOver Agent')
-    try { $labels += [System.IO.File]::ReadAllText((Join-Path $base 'runtime\startup-label.txt'), [System.Text.Encoding]::UTF8).Trim() } catch { }
+    try { $labels += [System.IO.File]::ReadAllText((Join-Path $trusted 'runtime\startup-label.txt'), [System.Text.Encoding]::UTF8).Trim() } catch { }
     Remove-OwnedShortcuts $labels @($base, $anchor)
     # O nome do servico so e lido de uma pasta aceita; nas outras vale o padrao.
     $service = if ($keepFolder) { $CredentialService } else { Get-CredentialService $base $CredentialService }
@@ -461,12 +528,12 @@ function Invoke-Uninstall {
     Remove-UninstallEntry $UninstallKeyName
     if ($ForceRemoveFolder) {
         if ($keepFolder) {
-            Remove-OwnedItems $anchor $AnchorItems
+            Remove-OwnedItems $anchor $AnchorItems $anchorId
         } elseif ($anchor -ieq $base) {
-            Remove-OwnedItems $base ($DataItems + $AnchorItems)
+            Remove-OwnedItems $base ($DataItems + $AnchorItems) $baseId
         } else {
-            Remove-OwnedItems $base $DataItems
-            Remove-OwnedItems $anchor $AnchorItems
+            Remove-OwnedItems $base $DataItems $baseId
+            Remove-OwnedItems $anchor $AnchorItems $anchorId
         }
     } else {
         # So o lancador e o uniover.exe saem; configuracao, pareamento e logs ficam (sem -ForceRemoveFolder nada e perguntado).

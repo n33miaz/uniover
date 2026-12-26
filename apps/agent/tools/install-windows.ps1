@@ -1590,7 +1590,15 @@ function Initialize-InstallFolder {
         # Uma pasta escolhida por uma versao antiga pode ter ficado aberta a outros usuarios: a reinstalacao a fecha.
         if ($existingBase -ne $anchor) {
             try { Protect-InstallFolder $existingBase }
-            catch { Write-InstallLog ('Nao consegui restringir a pasta de instalacao: ' + $_.Exception.Message) }
+            catch {
+                # Para aqui: nada dessa pasta roda, nem o agente que uma falha religa ($source), e o registro fica na pasta
+                # fixa. So a pagina continua la, porque a janela do instalador a le na pasta do ponteiro.
+                $page = $pageFile
+                Set-Layout $anchor
+                $script:pageFile = $page
+                Write-InstallLog ('Nao consegui restringir a pasta de instalacao: ' + $_.Exception.Message)
+                throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.'
+            }
         }
         return
     }
@@ -1876,8 +1884,8 @@ if ($automatic) {
 # --- Modo manual (-TvHost informado), pensado para um terminal visivel ------------------------------
 # Qualquer falha daqui para baixo religa antes o agente que ja estava instalado e so entao encerra com o erro.
 trap { Restore-PreviousVersion; Restore-RunningAgent; break }
-$uv = Find-Uv
 Initialize-InstallFolder
+$uv = Find-Uv
 New-Item -ItemType Directory -Path $base -Force | Out-Null
 Stop-Agent
 Move-LegacyLayout
