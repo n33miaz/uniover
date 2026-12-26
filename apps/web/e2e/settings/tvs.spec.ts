@@ -288,6 +288,7 @@ test.describe('Configurações > Sistema > TVs', () => {
     await dialog.getByRole('switch', { name: 'Bia' }).uncheck();
     await dialog.getByRole('switch', { name: 'Bruno' }).check();
     await dialog.getByRole('button', { name: 'Salvar' }).click();
+    await dialog.getByRole('button', { name: 'Tirar', exact: true }).click();
     await expect(dialog).toBeHidden();
 
     await expect(row(page, 'Casa do Raphael')).toContainText('Notebook');
