@@ -12,6 +12,7 @@ import {
   untracked,
 } from '@angular/core';
 import { ApiProblem, networkProblem } from '../api-problem';
+import { isIos, isStandalone, readInstallEnv } from '../../pwa/install-env';
 import { LoadingSkeleton } from '../../../shared/ui/skeleton/loading-skeleton';
 import { AuthApi, QrLoginStarted } from '../auth-api';
 import { AuthGlyph } from '../auth-glyph';
@@ -72,6 +73,7 @@ export const QR_PANEL_CONFIG = new InjectionToken<QrPanelConfig>('QR_PANEL_CONFI
 
 /** Um QR na tela: o link que ele leva, o segredo de consulta e os instantes (relógio deste navegador) que o regem. */
 interface ShownQr {
+  readonly code: string;
   readonly link: string;
   readonly secret: string;
   readonly shownAt: number;
@@ -91,6 +93,10 @@ interface ShownQr {
  * a API devolve), sem fim, e a barra embaixo dele mostra quanto falta para a troca. Com a aba escondida tudo pausa; ao
  * voltar, se o QR já estiver perto de vencer, outro é pedido na hora. O segredo de consulta fica só na memória deste
  * componente (nunca no QR, na URL nem no armazenamento do navegador); quem o tem e consulta recebe a sessão UMA vez.
+ *
+ * No app da tela de início de um iPhone o mesmo pedido aparece como um código para copiar, que o app antigo do mesmo aparelho
+ * confirma (ADR 0055). Ali ele só começa com um toque, e a volta ao app consulta antes de trocar o código: a aprovação
+ * acontece com esta janela escondida.
  */
 @Component({
   selector: 'app-qr-login',
@@ -118,6 +124,13 @@ export class QrLoginPanel {
   protected readonly approver = signal<QrApprover | null>(null);
   /** "Confirmar Entrada" falhou (rede, 429, 5xx): o aviso fica até o próximo clique. */
   protected readonly confirmFailed = signal(false);
+
+  /** O app da tela de início de um iPhone ou iPad: código para copiar no lugar do QR. */
+  protected readonly byCode: boolean;
+  protected readonly offered = signal(false);
+  protected readonly copied = signal(false);
+  protected readonly code = computed(() => this.qr()?.code ?? '');
+  protected readonly spacedCode = computed(() => this.code().replace(/(.{4})(?=.)/g, '$1 '));
 
   protected readonly link = computed(() => this.qr()?.link ?? '');
   /** Quanto falta para a troca do QR, de 100 (acabou de chegar) a 0 (vai ser trocado). */
@@ -172,8 +185,10 @@ export class QrLoginPanel {
       this.doc.removeEventListener('visibilitychange', onVisibility);
     });
     const win = this.doc.defaultView;
+    const env = readInstallEnv(win);
+    this.byCode = isIos(env) && isStandalone(env);
     // Só em computador; sem `matchMedia` (ambiente sem tela) o bloco nem tenta.
-    if (!win?.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
+    if (!this.byCode && !win?.matchMedia?.('(hover: hover) and (pointer: fine)').matches) return;
     // `pending` (a conferência da sessão não respondeu) não prova que a pessoa saiu: o QR aparece e some se a sessão se abrir.
     let checked = false;
     void this.auth.init().then(() => {
@@ -193,6 +208,7 @@ export class QrLoginPanel {
 
   /** A sessão se abriu por outro caminho (renovação tardia, outra aba): o QR não serve mais e nada novo é pedido. */
   private close(): void {
+    this.offered.set(false);
     if (this.phase() === 'idle' || this.phase() === 'approved') return;
     this.generation++;
     this.clearTimers();
@@ -286,10 +302,27 @@ export class QrLoginPanel {
    */
   private start(): void {
     if (!this.config.autoStart) return;
+    if (this.byCode) this.offered.set(true);
+    else this.open();
+  }
+
+  /** Começa a pedir o QR ou, depois do toque no app da tela de início, o código. */
+  protected open(): void {
+    this.offered.set(false);
     this.failures = 0;
     this.paused = this.doc.visibilityState === 'hidden';
     this.phase.set('starting');
     if (!this.paused) void this.renew();
+  }
+
+  protected async copyCode(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.code());
+      this.copied.set(true);
+    } catch {
+      // Sem a área de transferência o código continua na tela, para selecionar.
+      this.copied.set(false);
+    }
   }
 
   /** "Tentar de novo" (depois de várias falhas seguidas): pede outro QR na hora, sem esperar o recuo. */
@@ -335,7 +368,9 @@ export class QrLoginPanel {
     const expiresAt = now + this.lifetimeMs(started);
     // A margem nunca come mais que um quarto da validade: um QR curto ainda fica um tempo útil na tela.
     const lead = Math.min(this.config.renewLeadMs, (expiresAt - now) / 4);
+    this.copied.set(false);
     this.qr.set({
+      code: started.code,
       link: `${origin}/entrar/qr?codigo=${encodeURIComponent(started.code)}`,
       secret: started.pollSecret,
       shownAt: now,
@@ -448,14 +483,15 @@ export class QrLoginPanel {
     // O primeiro QR (ou a troca) ainda está a caminho: a resposta dele segue o fluxo, sem um segundo pedido.
     if (!this.active() || this.requesting === this.generation) return;
     const qr = this.qr();
-    if (!qr || Date.now() >= qr.renewAt) {
+    if (!qr || (!this.byCode && Date.now() >= qr.renewAt)) {
       this.failures = 0;
       void this.renew(this.refused());
       return;
     }
     this.now.set(Date.now());
     this.startTicker();
-    this.schedule(0);
+    if (this.byCode) void this.poll(qr);
+    else this.schedule(0);
   }
 
   private later(run: () => void, ms: number): void {

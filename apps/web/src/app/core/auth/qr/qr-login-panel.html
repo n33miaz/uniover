@@ -1,37 +1,76 @@
+@if (offered()) {
+  <button type="button" class="offer ui-btn secondary block" (click)="open()">
+    <span i18n="@@auth.code.offer">Entrar pelo App Antigo</span>
+  </button>
+}
 @if (visible()) {
   <div class="qr">
-    <div class="stage" tabindex="-1">
+    <div class="stage" [class.by-code]="byCode" tabindex="-1">
       @switch (phase()) {
         @case ('waiting') {
-          <p class="caption" i18n="@@auth.qr.caption">Entre com o QR</p>
-          @if (refused()) {
+          @if (byCode) {
+            <p class="caption" i18n="@@auth.code.caption">Código do app novo</p>
+            @if (refused()) {
+              <p class="state" role="status">
+                <app-auth-glyph name="alert-circle" />
+                <span i18n="@@auth.code.denied">Recusado no app antigo. Este código é novo.</span>
+              </p>
+            }
+            <p class="code">{{ spacedCode() }}</p>
+            <button
+              type="button"
+              class="ui-btn primary block"
+              (click)="copyCode()"
+              i18n="@@auth.code.copy"
+            >
+              Copiar Código
+            </button>
             <p class="state" role="status">
-              <app-auth-glyph name="alert-circle" />
-              <span i18n="@@auth.qr.denied">Recusado no celular. Geramos um novo QR.</span>
+              @if (copied()) {
+                <span i18n="@@auth.code.copied"
+                  >Código copiado. Cole no app antigo e volte aqui.</span
+                >
+              } @else {
+                <span i18n="@@auth.code.where"
+                  >No app antigo: Ajustes, Aparência, Atualizar Nome e Ícone.</span
+                >
+              }
             </p>
+          } @else {
+            <p class="caption" i18n="@@auth.qr.caption">Entre com o QR</p>
+            @if (refused()) {
+              <p class="state" role="status">
+                <app-auth-glyph name="alert-circle" />
+                <span i18n="@@auth.qr.denied">Recusado no celular. Geramos um novo QR.</span>
+              </p>
+            }
+            <app-qr-code
+              [value]="link()"
+              label="QR para entrar pelo celular"
+              i18n-label="@@auth.qr.image-label"
+            />
+            <!-- Barra que esvazia até a troca do QR. Sem região viva: o leitor de tela não anuncia cada passo. -->
+            <div
+              class="timer"
+              role="progressbar"
+              aria-label="Tempo até o próximo QR"
+              i18n-aria-label="@@auth.qr.timer-label"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              [attr.aria-valuenow]="remaining()"
+              [attr.aria-valuetext]="remainingText()"
+            >
+              <span class="timer-fill" [style.--qr-left]="remaining() / 100"></span>
+            </div>
           }
-          <app-qr-code
-            [value]="link()"
-            label="QR para entrar pelo celular"
-            i18n-label="@@auth.qr.image-label"
-          />
-          <!-- Barra que esvazia até a troca do QR. Sem região viva: o leitor de tela não anuncia cada passo. -->
-          <div
-            class="timer"
-            role="progressbar"
-            aria-label="Tempo até o próximo QR"
-            i18n-aria-label="@@auth.qr.timer-label"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            [attr.aria-valuenow]="remaining()"
-            [attr.aria-valuetext]="remainingText()"
-          >
-            <span class="timer-fill" [style.--qr-left]="remaining() / 100"></span>
-          </div>
         }
         @case ('confirm') {
           <!-- O celular aprovou: a conta aparece aqui e só um clique neste computador abre a sessão. -->
-          <p class="caption" i18n="@@auth.qr.confirm-caption">Aprovado no celular</p>
+          @if (byCode) {
+            <p class="caption" i18n="@@auth.code.confirm-caption">Aprovado no app antigo</p>
+          } @else {
+            <p class="caption" i18n="@@auth.qr.confirm-caption">Aprovado no celular</p>
+          }
           <div class="account" role="status">
             <app-auth-glyph name="check-circle" />
             <p class="who">
@@ -74,7 +113,11 @@
           <!-- Só depois de várias falhas seguidas; as tentativas continuam sozinhas, mais espaçadas. -->
           <p class="state" role="alert">
             <app-auth-glyph name="wifi-off" />
-            <span i18n="@@auth.qr.error">Não foi possível gerar o QR.</span>
+            @if (byCode) {
+              <span i18n="@@auth.code.error">Não foi possível gerar o código.</span>
+            } @else {
+              <span i18n="@@auth.qr.error">Não foi possível gerar o QR.</span>
+            }
           </p>
           <button
             type="button"
@@ -86,16 +129,23 @@
           </button>
         }
         @default {
-          <p class="caption" i18n="@@auth.qr.caption">Entre com o QR</p>
-          <app-loading-skeleton
-            [kind]="'qr'"
-            i18n-label="@@auth.qr.starting"
-            label="Gerando o QR…"
-            [reload]="false"
-            (retried)="retry()"
-          />
-          <!-- Reserva o lugar da barra: o QR chega sem empurrar nada. -->
-          <div class="timer" aria-hidden="true"></div>
+          @if (byCode) {
+            <p class="state" role="status">
+              <span class="ui-spinner" aria-hidden="true"></span>
+              <span i18n="@@auth.code.starting">Gerando o código…</span>
+            </p>
+          } @else {
+            <p class="caption" i18n="@@auth.qr.caption">Entre com o QR</p>
+            <app-loading-skeleton
+              [kind]="'qr'"
+              i18n-label="@@auth.qr.starting"
+              label="Gerando o QR…"
+              [reload]="false"
+              (retried)="retry()"
+            />
+            <!-- Reserva o lugar da barra: o QR chega sem empurrar nada. -->
+            <div class="timer" aria-hidden="true"></div>
+          }
         }
       }
     </div>

@@ -431,4 +431,30 @@ describe('QrApprovePage', () => {
       expect(api.qrInfo).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('speaks of the new app, not of a computer, when the sheet of the old app brought the code', async () => {
+    const harness = await RouterTestingHarness.create();
+    await TestBed.inject(Router).navigate(['/entrar/qr'], {
+      queryParams: { codigo: CODE },
+      state: { newApp: true },
+    });
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const settle = async () => {
+      await harness.fixture.whenStable();
+      harness.fixture.detectChanges();
+    };
+    await settle();
+    expect(el.querySelector('h1')?.textContent).toBe('Entrar no app novo?');
+    expect(text(el)).toContain('Só confirme se o código é do seu app novo.');
+    expect(text(el)).not.toMatch(/\bPC\b|QR|omputador /);
+    button(el, 'Confirmar').click();
+    await settle();
+    expect(el.querySelector('h1')?.textContent).toBe('App Novo Liberado');
+    expect(text(el)).toContain('Depois remova este.');
+  });
+
+  it('keeps speaking of the computer for a link that only looks like it', async () => {
+    const { el } = await render(`/entrar/qr?codigo=${CODE}&newApp=true`);
+    expect(el.querySelector('h1')?.textContent).toBe('Entrar no PC?');
+  });
 });
