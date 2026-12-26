@@ -49,6 +49,7 @@ import { tick } from '../input/haptics';
     }
     .pills {
       display: flex;
+      flex: 1 0 100%;
       gap: var(--space-1);
     }
     .pill {

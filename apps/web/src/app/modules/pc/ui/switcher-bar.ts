@@ -13,10 +13,10 @@ import { tick } from '../input/haptics';
   template: `
     @if (switcher.active()) {
       <div
-        class="bar"
+        class="bar ui-rise"
         role="group"
         aria-label="Trocando de janela"
-        i18n-aria-label="@@pc.switch.label"
+        i18n-aria-label="@@pc.switcher.label"
       >
         <span class="state" role="status">
           <span class="held">{{ altText }}</span>

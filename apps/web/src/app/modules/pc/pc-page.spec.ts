@@ -124,6 +124,24 @@ describe('PcPage', () => {
     expect(root.querySelector('.notice button')?.textContent?.trim()).toBe('Tentar de Novo');
   });
 
+  it('trying again shows that it is reading, and one tap is one reading', async () => {
+    open('offline');
+    let answer!: (value: boolean) => void;
+    store.refresh.mockReturnValueOnce(new Promise<boolean>((resolve) => (answer = resolve)));
+    const again = () => root.querySelector<HTMLButtonElement>('.empty button.ui-btn')!;
+    again().click();
+    again().click();
+    fixture.detectChanges();
+    expect(store.refresh).toHaveBeenCalledTimes(1);
+    expect(again().getAttribute('aria-busy')).toBe('true');
+    expect(again().querySelector('.ui-spinner')).not.toBeNull();
+    answer(true);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(again().getAttribute('aria-busy')).toBe('false');
+    expect(again().querySelector('.ui-spinner')).toBeNull();
+  });
+
   it('explains the PC confirmation and can ask for it again', () => {
     open('ready');
     store.notice.set({

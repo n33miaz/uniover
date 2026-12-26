@@ -173,7 +173,7 @@ export class PcShortcutGrid {
     read: ElementRef,
   });
 
-  /** Um aviso curto (a lista de fixados está cheia; a falha de bloquear). */
+  /** Um aviso curto (a lista de fixados está cheia). */
   protected readonly note = signal<string | null>(null);
   private readonly fullNote = $localize`:@@pc.sc.full:Fixados cheio: solte um para fixar outro.`;
 
@@ -241,9 +241,7 @@ export class PcShortcutGrid {
     if (item.action.kind === 'lock') {
       tick();
       this.input.diverge();
-      void this.store.power('LOCK').then((failure) => {
-        if (failure && failure.kind !== 'cancelled') this.note.set(failure.message);
-      });
+      void this.store.power('LOCK');
       return;
     }
     this.input.shortcut(item.action.key, item.action.modifiers);

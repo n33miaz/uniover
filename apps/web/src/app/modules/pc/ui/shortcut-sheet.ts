@@ -14,6 +14,7 @@ import {
   onDialogBackdropClick,
   restoreDialogFocus,
 } from '../../../shared/ui/dialog-motion';
+import { PcStore } from '../data/pc-store';
 import { PcShortcutPanel } from './shortcut-panel';
 
 /**
@@ -32,6 +33,9 @@ import { PcShortcutPanel } from './shortcut-panel';
       (cancel)="dismiss($event)"
     >
       <app-pc-shortcut-panel [closable]="true" (dismissed)="dismiss()" (media)="toMedia()" />
+      @if (store.notice(); as notice) {
+        <p class="notice ui-notice bad ui-rise" role="alert">{{ notice.message }}</p>
+      }
     </dialog>
   `,
   styles: `
@@ -39,9 +43,19 @@ import { PcShortcutPanel } from './shortcut-panel';
     .sheet {
       padding-top: 0;
     }
+    .notice {
+      position: sticky;
+      bottom: 0;
+      z-index: 1;
+      justify-content: center;
+      margin: 0;
+      text-align: center;
+    }
   `,
 })
 export class PcShortcutSheet {
+  /** A falha de um atalho é contada aqui: a página, atrás da folha, não se lê. */
+  protected readonly store = inject(PcStore);
   readonly closed = output<void>();
   /** Depois de fechar, pela linha de Mídia. */
   readonly media = output<void>();

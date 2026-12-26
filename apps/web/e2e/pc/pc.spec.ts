@@ -40,6 +40,15 @@ async function openKeys(page: Page) {
   await expect(page.locator('app-pc-action-bar')).toBeVisible();
 }
 
+/** Arms a key for the next one, in the row over the phone keyboard. */
+async function arm(page: Page, name: 'Ctrl' | 'Alt' | 'Win') {
+  await page
+    .locator('app-pc-action-bar')
+    .getByRole('group', { name: 'Teclas armadas' })
+    .getByRole('button', { name, exact: true })
+    .click();
+}
+
 /** Leaves the mouse for the page of the remotes, by the menu of the header. */
 async function openRemotes(page: Page) {
   await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
@@ -571,7 +580,7 @@ test.describe('Tela do mouse', () => {
     expect(pc.sent('/key').every((body) => body['key'] === 'BACKSPACE')).toBe(true);
   });
 
-  test('o painel de teclas arma Ctrl, e a próxima tecla leva a combinação e solta', async ({
+  test('o Ctrl armado vale para a próxima tecla, com o painel aberto, e solta', async ({
     page,
   }) => {
     await openPc(page);
@@ -579,7 +588,7 @@ test.describe('Tela do mouse', () => {
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     const panel = page.getByRole('group', { name: 'Mais teclas' }).last();
     await expect(panel).toBeVisible();
-    await panel.getByRole('button', { name: 'Ctrl', exact: true }).click();
+    await arm(page, 'Ctrl');
     await expect(page.locator('.armed')).toContainText('Ctrl');
     await page.getByRole('button', { name: 'Tab', exact: true }).click();
     await expect(page.locator('.armed')).toHaveCount(0);
@@ -1344,13 +1353,13 @@ test.describe('Atalhos', () => {
     await expect(copy.locator('.keys')).toHaveText('Ctrl+C');
   });
 
-  test('as teclas armadas no painel valem para a tecla seguinte e se soltam', async ({ page }) => {
+  test('as teclas armadas valem para uma tecla do painel e se soltam', async ({ page }) => {
     await openPc(page);
     await openKeys(page);
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
     const panel = page.getByRole('group', { name: 'Mais teclas' }).last();
-    await panel.getByRole('button', { name: 'Ctrl', exact: true }).click();
-    await panel.getByRole('button', { name: 'Alt', exact: true }).click();
+    await arm(page, 'Ctrl');
+    await arm(page, 'Alt');
     await panel.getByRole('button', { name: 'Del (Delete)' }).click();
     await expect.poll(keyRequests).toEqual([{ key: 'DELETE', modifiers: ['CTRL', 'ALT'] }]);
     await expect(page.locator('.armed')).toHaveCount(0);
@@ -1361,12 +1370,7 @@ test.describe('Atalhos', () => {
   }) => {
     await openPc(page);
     await openKeys(page);
-    await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
-    await page
-      .getByRole('group', { name: 'Mais teclas' })
-      .last()
-      .getByRole('button', { name: 'Win', exact: true })
-      .click();
+    await arm(page, 'Win');
     // Na folha do raio.
     await closeKeys(page);
     const sheet = await openSheet(page);
@@ -1379,12 +1383,7 @@ test.describe('Atalhos', () => {
 
     // Na folha dos Atalhos, e a pílula solta a tecla.
     await openKeys(page);
-    await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
-    await page
-      .getByRole('group', { name: 'Mais teclas' })
-      .last()
-      .getByRole('button', { name: 'Win', exact: true })
-      .click();
+    await arm(page, 'Win');
     await closeKeys(page);
     await bottomKey(page, 'shortcuts').click();
     const shortcuts = page.getByRole('dialog', { name: 'Atalhos' });
@@ -1397,12 +1396,7 @@ test.describe('Atalhos', () => {
 
     // Sair do módulo solta o que ficou armado.
     await openKeys(page);
-    await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
-    await page
-      .getByRole('group', { name: 'Mais teclas' })
-      .last()
-      .getByRole('button', { name: 'Alt', exact: true })
-      .click();
+    await arm(page, 'Alt');
     await expect(page.locator('.armed')).toContainText('Alt');
     await page.getByRole('link', { name: 'Voltar ao Início' }).click();
     await page
@@ -1553,7 +1547,7 @@ test.describe('Atalhos', () => {
 test.describe('Mídia', () => {
   const mode = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
   const media = () => pc.sent('/media');
-  const MORE = 'Mais controles do vídeo';
+  const MORE = 'Mais Controles do Vídeo';
 
   test('toca, pausa, muda a faixa, ajusta o volume, para e abre um favorito do PC', async ({
     page,
@@ -1643,12 +1637,7 @@ test.describe('Mídia', () => {
   test('uma tecla armada no mouse não vira Ctrl+J na Mídia', async ({ page }) => {
     await openPc(page);
     await openKeys(page);
-    await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
-    await page
-      .getByRole('group', { name: 'Mais teclas' })
-      .last()
-      .getByRole('button', { name: 'Ctrl', exact: true })
-      .click();
+    await arm(page, 'Ctrl');
     await expect(page.locator('.armed')).toContainText('Ctrl');
     await closeKeys(page);
     await bottomKey(page, 'media').click();
@@ -2382,7 +2371,7 @@ test.describe('Teclas do pc.key.v2', () => {
       await holdAlt(page);
       await expect.poll(keyBodies).toEqual([{ key: 'ALT', action: 'DOWN' }, { key: 'TAB' }]);
       await bottomKey(page, 'media').click();
-      await openGroup(page, 'Mais controles do vídeo');
+      await openGroup(page, 'Mais Controles do Vídeo');
       await expect(page.getByRole('button', { name: 'Voltar 10 segundos' })).toBeDisabled();
       await expect(page.locator('[data-shortcut="video-fullscreen"]')).toBeDisabled();
       // O volume e o mudo são comandos de mídia, sem tecla: seguem valendo.
@@ -2715,16 +2704,12 @@ test.describe('Texto e cliques do pc.text.v2 e do pc.click.v2', () => {
       .map((body) => String(body['text'] ?? ''))
       .join('');
 
-  /** Arma o Ctrl pelo painel de teclas e fecha o painel, que cobriria a superfície do toque. */
+  /** Arma o Ctrl pela fileira de teclas, que só existe com o teclado do celular aberto. */
   async function armCtrl(page: Page) {
     const closed = (await page.locator('app-pc-action-bar').count()) === 0;
     await openKeys(page);
-    await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
-    const panel = page.getByRole('group', { name: 'Mais teclas' }).last();
-    await panel.getByRole('button', { name: 'Ctrl', exact: true }).click();
+    await arm(page, 'Ctrl');
     await expect(page.locator('.armed')).toContainText('Ctrl');
-    await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
-    await expect(panel).toBeHidden();
     if (closed) await closeKeys(page);
   }
 

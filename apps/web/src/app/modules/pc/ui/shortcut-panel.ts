@@ -21,7 +21,6 @@ import { PcShortcutGrid } from './shortcut-grid';
           <ng-container i18n="@@pc.sc.title">Atalhos</ng-container>
         }
       </h2>
-      <app-pc-armed-pills [fallback]="title" />
       <button
         type="button"
         class="icon"
@@ -51,6 +50,8 @@ import { PcShortcutGrid } from './shortcut-grid';
           </svg>
         </button>
       }
+      <!-- Numa linha só delas: quatro armadas não cabem ao lado do título. -->
+      <app-pc-armed-pills [fallback]="title" />
     </header>
     <app-pc-shortcut-grid [editing]="editing()" (began)="dismissed.emit()" />
     <button type="button" class="media ui-row" (click)="media.emit()">

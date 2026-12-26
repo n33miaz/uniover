@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { PcArmed } from '../data/pc-armed';
 import { PcStore } from '../data/pc-store';
-import { FakePcStore, createFakePcStore } from '../pc-test-kit';
+import { FAILURE, FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PcShortcutSheet } from './shortcut-sheet';
 
 describe('PcShortcutSheet', () => {
@@ -143,5 +143,14 @@ describe('PcShortcutSheet', () => {
     button('Editar fixados').click();
     fixture.detectChanges();
     expect(button('Editar fixados').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('tells the failure of a shortcut inside the sheet, which covers the notice of the page', () => {
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    store.notice.set(FAILURE);
+    fixture.detectChanges();
+    expect(root.querySelector('dialog [role="alert"]')?.textContent).toBe(
+      'O PC está desconectado.',
+    );
   });
 });

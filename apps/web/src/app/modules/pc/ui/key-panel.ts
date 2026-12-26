@@ -1,5 +1,5 @@
 import { PcAvailability } from '../../../core/modules/pc-availability';
-import { modifierLabel, systemKeyLabel } from '../data/pc-key-label';
+import { systemKeyLabel } from '../data/pc-key-label';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,9 +9,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { PcArmed } from '../data/pc-armed';
-import { PC_MODIFIERS, type PcKey, type PcModifier } from '../data/pc-types';
-import { tick } from '../input/haptics';
+import type { PcKey } from '../data/pc-types';
 import { PressFx } from '../../../shared/ui/press-fx';
 import { PcRepeat } from './pc-repeat';
 
@@ -66,9 +64,9 @@ const FUNCTION_KEYS = [
 ] as const satisfies readonly PcKey[];
 
 /**
- * O painel de teclas (✥), que abre sobre a parte de baixo da superfície: as teclas armadas (Ctrl, Shift, Alt e Win valem
- * para a próxima tecla), as de navegação e uma fileira com F1 a F12. Setas, páginas, Home, End e Del repetem ao segurar. As
- * teclas armadas são as de `PcArmed`, as mesmas da barra de ações e da folha de atalhos.
+ * O painel de teclas (✥), que abre sobre a parte de baixo da superfície: as teclas de navegação, uma fileira com F1 a F12 e
+ * os dígitos. Setas, páginas, Home, End e Del repetem ao segurar. As teclas armadas (Ctrl, Shift, Alt e Win) ficam na barra
+ * de ações, logo abaixo dele e sempre à vista junto com ele.
  */
 @Component({
   selector: 'app-pc-key-panel',
@@ -76,26 +74,7 @@ const FUNCTION_KEYS = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="panel" role="group" aria-label="Mais teclas" i18n-aria-label="@@pc.bar.more-keys">
-      <div
-        class="row mods"
-        role="group"
-        aria-label="Teclas armadas"
-        i18n-aria-label="@@pc.keyboard.modifiers"
-      >
-        @for (mod of modifiers; track mod) {
-          <button
-            type="button"
-            class="key"
-            appPressFx
-            [pressHoldMs]="0"
-            [class.on]="armed.has(mod)"
-            [attr.aria-pressed]="armed.has(mod)"
-            [disabled]="disabled()"
-            (click)="toggle(mod)"
-          >
-            {{ label(mod) }}
-          </button>
-        }
+      <div class="row views">
         <button
           type="button"
           class="key"
@@ -128,7 +107,7 @@ const FUNCTION_KEYS = [
 
       @if (functionRow()) {
         <div
-          class="row fkeys"
+          class="row fkeys ui-rise"
           role="group"
           aria-label="F1 a F12"
           i18n-aria-label="@@pc.keyboard.fkeys"
@@ -214,7 +193,6 @@ const FUNCTION_KEYS = [
   styleUrls: ['./press-light.css', './key-button.css', './key-panel.css'],
 })
 export class PcKeyPanel {
-  protected readonly armed = inject(PcArmed);
   readonly disabled = input(false);
   /** Devolve `true` quando já há teclas demais sem resposta: a repetição pula a rodada. */
   readonly busy = input<() => boolean>(() => false);
@@ -230,7 +208,6 @@ export class PcKeyPanel {
   /** O Alt está segurado pelo "Trocar janela". */
   readonly switching = input(false);
 
-  protected readonly modifiers = PC_MODIFIERS;
   protected readonly view = signal<'nav' | 'more'>('nav');
   protected readonly showMore = computed(() => this.view() === 'more' && this.moreKeys());
   protected readonly moreText = '123';
@@ -300,15 +277,6 @@ export class PcKeyPanel {
     if (system === 'macos') return $localize`:@@pc.key.command:Tecla Comando`;
     if (system === 'linux') return $localize`:@@pc.key.super:Tecla Super`;
     return fallback;
-  }
-
-  protected label(modifier: PcModifier): string {
-    return modifierLabel(modifier, this.pcStatus()?.system);
-  }
-
-  protected toggle(modifier: PcModifier): void {
-    tick();
-    this.armed.toggle(modifier);
   }
 
   protected press(key: PcKey): void {

@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   afterNextRender,
   computed,
   inject,
@@ -144,7 +145,7 @@ type SwitchName =
           </div>
         </div>
       } @else {
-        <button type="button" class="ui-btn" (click)="expanded.set(true)" i18n="@@pc.settings.more">
+        <button type="button" class="ui-btn" (click)="expand()" i18n="@@pc.settings.more">
           Mais Ajustes
         </button>
       }
@@ -188,7 +189,7 @@ type SwitchName =
     }
     .switches {
       display: grid;
-      gap: 10px;
+      gap: var(--space-2);
     }
     /* The way out stays at hand at the end of the sheet, which leaves that space to it. */
     .sheet {
@@ -262,6 +263,7 @@ export class PcPadSettingsSheet {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
   private gone = false;
+  private readonly injector = inject(Injector);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.gone = true));
@@ -273,6 +275,15 @@ export class PcPadSettingsSheet {
       // O foco nasce na sensibilidade, não num interruptor ligado.
       dialog.querySelector<HTMLElement>('#pad-sensitivity')?.focus();
     });
+  }
+
+  /** O botão some com o toque: o foco segue para o primeiro ajuste que ele trouxe. */
+  protected expand(): void {
+    this.expanded.set(true);
+    afterNextRender(
+      () => this.dialog().nativeElement.querySelector<HTMLElement>('.switches input')?.focus(),
+      { injector: this.injector },
+    );
   }
 
   /** O controle deslizante mudou: vale na hora (o próximo toque já usa o nível novo). */

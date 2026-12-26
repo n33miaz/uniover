@@ -167,8 +167,11 @@ describe('PcPadSettingsSheet', () => {
     const more = [...root.querySelectorAll('button')].find(
       (button) => button.textContent?.trim() === 'Mais Ajustes',
     )!;
+    more.focus();
     more.click();
     fixture.detectChanges();
+    // The button is gone: the focus goes on to the first setting it brought.
+    expect(document.activeElement).toBe(switchOf('Mostrar o que digito'));
     expect(switchOf('Inverter rolagem')).toBeTruthy();
     expect(root.querySelectorAll('label.row').length).toBeGreaterThan(5);
   });

@@ -920,21 +920,25 @@ describe('MousePage', () => {
       }
     });
 
-    it('the panel opens over the surface, arms a key, and the next key carries it and lets go', () => {
+    it('the panel opens over the surface, and an armed key goes with the next one and lets go', () => {
       expect(root.querySelector('app-pc-key-panel')).toBeNull();
       bar('Mais teclas').click();
       settle();
       expect(bar('Mais teclas').getAttribute('aria-expanded')).toBe('true');
-      panelKey('Ctrl').click();
+      const ctrl = () =>
+        [...row()!.querySelectorAll<HTMLButtonElement>('.mods button')].find(
+          (key) => key.textContent?.trim() === 'Ctrl',
+        )!;
+      ctrl().click();
       settle();
-      expect(panelKey('Ctrl').getAttribute('aria-pressed')).toBe('true');
+      expect(ctrl().getAttribute('aria-pressed')).toBe('true');
       expect(root.querySelector('.armed')?.textContent).toContain('Ctrl');
 
       bar('Tab').click();
       expect(store.sendKey).toHaveBeenCalledExactlyOnceWith('TAB', ['CTRL']);
       settle();
       expect(root.querySelector('.armed')).toBeNull();
-      expect(panelKey('Ctrl').getAttribute('aria-pressed')).toBe('false');
+      expect(ctrl().getAttribute('aria-pressed')).toBe('false');
     });
 
     it('the panel has navigation keys and the function row opens on Fn', async () => {

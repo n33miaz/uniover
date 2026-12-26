@@ -207,3 +207,59 @@ for (const [name, available, main] of [
     await expectNoA11yViolations(page);
   });
 }
+
+test('a failure is told once in Mídia, and inside the shortcuts sheet, where the person looks', async ({
+  page,
+}) => {
+  // Only the cloud path: the direct one never reaches the mocked API.
+  pc.status = { ...READY };
+  await open(page, '/pc/midia');
+  pc.commandFailure = TIMEOUT;
+  await page.locator('[data-app="notas"]').click();
+  await expect(page.getByRole('alert')).toHaveText(['O PC não respondeu a tempo.']);
+
+  await open(page);
+  await page.locator('app-pc-bottom-keys [data-key="shortcuts"]').click();
+  const sheet = page.getByRole('dialog', { name: 'Atalhos' });
+  await sheet.locator('[data-shortcut="copy"]').click();
+  await expect(sheet.getByRole('alert')).toHaveText(['O PC não respondeu a tempo.']);
+  await expect(page.locator('.notice.float')).toHaveCount(0);
+});
+
+test('at 360 px the four armed keys fit the shortcuts sheet, and the line of the typing is whole', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page);
+  await page.locator('app-pc-bottom-keys [data-key="keyboard"]').click();
+  const hint = page.locator('.echo-hint');
+  await expect(hint).toBeVisible();
+  const lines = await hint.evaluate(
+    (node) => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).fontSize),
+  );
+  expect(lines).toBeLessThan(2);
+  const bar = page.locator('app-pc-action-bar');
+  for (const name of ['Ctrl', 'Shift', 'Alt', 'Win']) {
+    await bar.getByRole('button', { name, exact: true }).click();
+  }
+  await bar.getByRole('button', { name: 'Atalhos' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Atalhos' });
+  await expect(sheet.locator('.pill')).toHaveCount(4);
+  await settle(page);
+  const close = (await sheet.getByRole('button', { name: 'Fechar' }).boundingBox())!;
+  expect(close.x + close.width).toBeLessThanOrEqual(360 - 16);
+  expect(await smallTargets(page)).toEqual([]);
+});
+
+test('the chosen mode of Mídia slides, and stands still with reduced motion', async ({ page }) => {
+  const motion = () =>
+    page.locator('app-pc-media-page').evaluate((node) => ({
+      pill: getComputedStyle(node.querySelector('.modes')!, '::before').transitionDuration,
+      panel: getComputedStyle(node.querySelector('.panel > *')!).animationName,
+    }));
+  await open(page, '/pc/midia');
+  await page.getByRole('tab', { name: 'Slides' }).click();
+  expect(await motion()).toEqual({ pill: '0.2s', panel: 'ui-rise' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await motion()).toEqual({ pill: '0s', panel: 'none' });
+});

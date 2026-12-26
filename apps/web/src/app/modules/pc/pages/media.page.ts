@@ -49,9 +49,16 @@ const MODES: readonly MediaMode[] = ['play', 'slides'];
     PcTransport,
     PcVolume,
   ],
+  host: { '[class.switched]': 'switched()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="modes" role="tablist" aria-label="Modo" i18n-aria-label="@@pc.media.modes">
+    <div
+      class="modes"
+      [class.right]="mode() === 'slides'"
+      role="tablist"
+      aria-label="Modo"
+      i18n-aria-label="@@pc.media.modes"
+    >
       @for (item of modes; track item.id) {
         <button
           type="button"
@@ -62,7 +69,7 @@ const MODES: readonly MediaMode[] = ['play', 'slides'];
           [attr.aria-selected]="mode() === item.id"
           [attr.aria-controls]="mode() === item.id ? 'pc-mode-panel' : null"
           [attr.tabindex]="mode() === item.id ? 0 : -1"
-          (click)="mode.set(item.id)"
+          (click)="show(item.id)"
           (keydown)="onKey($event)"
         >
           {{ item.label }}
@@ -89,7 +96,7 @@ const MODES: readonly MediaMode[] = ['play', 'slides'];
         </div>
         <app-pc-volume />
         <app-pc-fold
-          heading="Mais controles do vídeo"
+          heading="Mais Controles do Vídeo"
           i18n-heading="@@pc.media.more"
           [icon]="moreIcon"
           [level]="2"
@@ -143,6 +150,14 @@ export class MediaPage {
   ];
   protected readonly mode = signal<MediaMode>('play');
   protected readonly more = signal(false);
+  /** A pessoa já trocou de modo: só então o conteúdo entra com movimento (na abertura é a página, ou a folha, que se move). */
+  protected readonly switched = signal(false);
+
+  protected show(mode: MediaMode): void {
+    if (mode === this.mode()) return;
+    this.switched.set(true);
+    this.mode.set(mode);
+  }
 
   /** As setas trocam de modo (e levam o foco junto), como numa lista de abas. */
   protected onKey(event: KeyboardEvent): void {
@@ -150,7 +165,7 @@ export class MediaPage {
     if (step === 0) return;
     event.preventDefault();
     const next = MODES[(MODES.indexOf(this.mode()) + step + MODES.length) % MODES.length];
-    this.mode.set(next);
+    this.show(next);
     queueMicrotask(() =>
       this.host.nativeElement.querySelector<HTMLElement>(`#pc-mode-${next}`)?.focus(),
     );

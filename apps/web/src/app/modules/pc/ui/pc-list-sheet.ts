@@ -111,6 +111,7 @@ import { PcSheet } from './pc-sheet';
     .ui-btn {
       width: 100%;
       margin-top: var(--space-3);
+      padding-block: var(--space-2);
     }
   `,
 })
