@@ -112,7 +112,6 @@ describe('PairSheet', () => {
     expect(root.querySelector('.ui-spinner')).toBeNull();
     expect(label()).toEqual(['Cancelar']);
     expect(input().getAttribute('autocomplete')).toBe('off');
-    expect(input().getAttribute('maxlength')).toBe('6');
   });
 
   it('cleans what is typed to the code format and sends it at the sixth character', async () => {
@@ -122,6 +121,14 @@ describe('PairSheet', () => {
     expect(api.pair).toHaveBeenCalledOnce();
     await type('a1b2c3d4');
     expect(api.pair).toHaveBeenLastCalledWith('A1B2C3');
+  });
+
+  it('has no length limit of its own, so a code pasted with a space and a hyphen is sent whole, once', async () => {
+    await showCode();
+    // O navegador cortaria o texto colado antes da limpeza, e o fim do código se perderia.
+    expect(input().hasAttribute('maxlength')).toBe(false);
+    await type('a1 b2-c3');
+    expect(api.pair.mock.calls).toEqual([[], ['A1B2C3']]);
   });
 
   it('delivers the typed code, never keeps it, and finishes with Pronto once the state moves on', async () => {
