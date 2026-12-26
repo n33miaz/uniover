@@ -74,7 +74,9 @@ def attach_discovery(setup: TvSetup, settings: Settings) -> None:
     """Acrescenta `tv.discover.v1`: ao adicionar uma TV, o app mostra as que estão na rede."""
     search = build_search(settings.tv_host, setup.known, setup.transport, setup.envelopes)
     setup.handlers.update(search.handlers)
-    setup.background_commands.update(search.background_commands)
+    # By name: `scripts/check-registries.mjs` reads these lines.
+    setup.background_commands.add("tv.discover.v1")
+    setup.background_commands.add("tv.select.v1")
     setup.capabilities.extend(search.capabilities)
 
 
