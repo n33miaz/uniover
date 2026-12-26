@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using UniOver.BuildingBlocks.Persistence;
 
 namespace UniOver.Modules.Identity.Domain;
 
@@ -23,7 +24,8 @@ public readonly record struct DisplayNameResult(string? Value, DisplayNameError?
 /// Como o nome de exibição é conferido e normalizado (o nome que a pessoa escolhe, aparece nas telas do dono e no
 /// histórico). Regras, na ordem:
 /// <list type="number">
-/// <item>Normaliza em NFC (letra com acento vira um caractere só; evita dois nomes "iguais" que não comparam iguais).</item>
+/// <item>Junta a letra e o acento que vem separado num caractere só, nas letras que <see cref="PlainLetter"/> cobre (evita
+/// dois nomes "iguais" que não comparam iguais).</item>
 /// <item>Recusa texto com código inválido (substituto solto), caractere de controle (inclusive tab e quebra de linha),
 /// separador de linha ou de parágrafo, uso privado e não atribuído.</item>
 /// <item>Recusa caractere de FORMATO (categoria Cf): espaço de largura zero, junções, marcas de direção (LRM, RLM,
@@ -48,7 +50,7 @@ public static class DisplayNameRules
     public const int MaxCombiningRun = 3;
 
     // Entrada gigante nem chega a ser normalizada: a normalização é linear, mas não há motivo para gastá-la em lixo.
-    // (60 pontos de código em NFC chegam a uns 3 vezes isso em NFD.)
+    // (60 letras com o acento separado têm o dobro de caracteres.)
     private const int MaxRawUnits = 512;
 
     private const int ZeroWidthJoiner = 0x200D;
@@ -67,17 +69,7 @@ public static class DisplayNameRules
             return new DisplayNameResult(null, DisplayNameError.TooLong);
         }
 
-        string composed;
-        try
-        {
-            composed = raw.Normalize(NormalizationForm.FormC);
-        }
-        catch (ArgumentException)
-        {
-            // Substituto solto (meio emoji): não é texto Unicode válido.
-            return new DisplayNameResult(null, DisplayNameError.InvalidCharacters);
-        }
-
+        var composed = PlainLetter.Compose(raw);
         var runes = new List<Rune>(composed.Length);
         foreach (var rune in composed.EnumerateRunes())
         {
@@ -180,7 +172,7 @@ public static class DisplayNameRules
         0x17B4 or 0x17B5 => true,                       // vogais inerentes do khmer (não desenham nada)
         >= 0x180B and <= 0x180D => true,                // seletores de variação mongóis
         0x2800 => true,                                 // braille em branco
-        0xFFFC or 0xFFFD => true,                       // objeto e substituto: não são texto
+        0xFFFC or 0xFFFD => true,                       // objeto e substituto (o meio emoji é lido como U+FFFD): não são texto
         >= 0xFE00 and <= 0xFE0D => true,                // seletores de variação que não são os de emoji
         >= 0xE0100 and <= 0xE01EF => true,              // seletores de variação suplementares
         _ => false,
