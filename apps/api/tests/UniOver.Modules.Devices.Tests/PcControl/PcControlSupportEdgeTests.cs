@@ -295,6 +295,20 @@ public sealed class PcControlSupportEdgeTests
     }
 
     [Fact]
+    public void TargetCache_AReadStartedBeforeTheListWasForgotten_IsNotKept()
+    {
+        var cache = new PcTargetCache(new FakeTimeProvider(T0));
+        var before = cache.Changes;
+        cache.Clear();
+        cache.Set(User, [new PcAgentRow(Guid.NewGuid(), "old", User, T0)], before);
+        cache.TryGet(User, out _).Should().BeFalse("that read may not include the computer paired meanwhile");
+
+        cache.Set(User, [new PcAgentRow(Guid.NewGuid(), "new", User, T0)], cache.Changes);
+        cache.TryGet(User, out var rows).Should().BeTrue();
+        rows.Single().Slug.Should().Be("new");
+    }
+
+    [Fact]
     public async Task RevokedInvalidator_ClearsTheCache_AndRejectsNull()
     {
         var cache = new PcTargetCache(new FakeTimeProvider(T0));

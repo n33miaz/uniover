@@ -5,7 +5,10 @@ using System.Text;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Devices.Contracts.Agents;
+using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.Tokens;
 
 namespace UniOver.IntegrationTests.Devices.Pairing;
@@ -461,6 +464,45 @@ public sealed class PairingFlowTests(PostgresFixture postgres)
         item.GetProperty("createdAt").GetDateTimeOffset().Should().Be(app.Time.GetUtcNow());
         item.GetProperty("revoked").GetBoolean().Should().BeFalse();
         item.TryGetProperty("tokenHash", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Approve_WithTheComputerListCached_RoutesToTheNewComputerAtOnce()
+    {
+        await using var app = await DevicesApp.StartAsync(postgres, NoStepUp);
+        var login = await app.LoginAsync();
+        var first = await app.PairAsync(login, "PC Antigo");
+        await using var db = app.Db();
+        var owner = (await db.Agents.AsNoTracking().SingleAsync(Ct)).PairedBy;
+        var cache = app.Services.GetRequiredService<PcTargetCache>();
+        var presence = new OnlyConnected(first.Slug, app.Time.GetUtcNow());
+        (await new PcAgentResolver(db, presence, cache).ResolveAsync(owner, Ct))!.AgentId.Should().Be(first.AgentId);
+        cache.TryGet(owner, out _).Should().BeTrue("the scenario needs the list from before the pairing");
+
+        // The clock is fixed, so the cached list never expires on its own.
+        var second = await app.PairAsync(login, "PC Novo");
+        presence.Slug = second.Slug;
+
+        var target = await new PcAgentResolver(db, presence, cache).ResolveAsync(owner, Ct);
+        target.Should().NotBeNull("the new computer is the only one connected");
+        target!.AgentId.Should().Be(second.AgentId);
+        cache.TryGet(owner, out var rows).Should().BeTrue();
+        rows.Select(r => r.Id).Should().BeEquivalentTo([first.AgentId, second.AgentId]);
+    }
+
+    /// <summary>In-memory presence: only <see cref="Slug"/> is connected, with PC control on.</summary>
+    private sealed class OnlyConnected(string slug, DateTimeOffset since) : IAgentPresenceReader
+    {
+        public string Slug { get; set; } = slug;
+
+        public TimeSpan ReconnectGrace => TimeSpan.Zero;
+
+        public AgentPresenceInfo? Get(string agentId) =>
+            agentId == Slug ? new(agentId, true, since, "1.0", [PcMessages.Capability], since, HelloAt: since) : null;
+
+        public IReadOnlyList<AgentPresenceInfo> All() => [Get(Slug)!];
+
+        public DateTimeOffset? OfflineSince(string agentId) => agentId == Slug ? null : since;
     }
 }
 

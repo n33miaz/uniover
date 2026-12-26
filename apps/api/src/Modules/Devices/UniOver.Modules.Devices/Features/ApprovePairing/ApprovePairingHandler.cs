@@ -7,6 +7,7 @@ using UniOver.Modules.Devices.Contracts.Pairing;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.Agents;
 using UniOver.Modules.Devices.Features.ConnectSessions;
+using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.Tokens;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Ports;
@@ -74,6 +75,7 @@ internal sealed class ApprovePairingHandler(
     TimeProvider time,
     ISystemSettings settings,
     RevokedAgentCloser connections,
+    PcTargetCache targets,
     IAgentPresenceReader? presence = null,
     IDeviceTokenCache? tokens = null,
     ConnectSessionStore? sessions = null,
@@ -151,6 +153,8 @@ internal sealed class ApprovePairingHandler(
                 }
 
                 await transaction.CommitAsync(cancellationToken);
+                // Antes de avisar qualquer um: o próximo pedido lê do banco a lista já com o PC novo (e sem o substituído).
+                targets.Clear();
                 // Só agora o que o módulo TV gravou na outbox dele está visível: é a hora de acordar a entrega.
                 afterCommit?.Invoke();
                 signals?.Raise(pairing.Id);
