@@ -124,6 +124,24 @@ internal sealed class PcPowerCountdowns(TimeProvider time)
         }
     }
 
+    /// <summary>
+    /// A contagem que a instância sabe estar correndo naquele agente: o agendamento que espera nele ou a mais recente ainda lembrada. A
+    /// contagem em si é nula quando só o agente a contou (API reiniciada).
+    /// </summary>
+    public (Guid Id, PcPowerCountdown? Countdown)? Running(string agentSlug)
+    {
+        lock (_gate)
+        {
+            if ((ScheduleOf(agentSlug)?.CountdownId ?? (_latest.TryGetValue(agentSlug, out var latest) ? latest : null)) is not { } id)
+            {
+                return null;
+            }
+
+            var countdown = Peek(agentSlug, id);
+            return countdown is not null || ScheduleOf(agentSlug) is not null ? (id, countdown) : null;
+        }
+    }
+
     /// <summary>A contagem é a mais recente do agente, ou a instância não conhece nenhuma (reiniciada): o app deve saber do desfecho.</summary>
     public bool IsCurrent(string agentSlug, Guid countdownId)
     {
