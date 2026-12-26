@@ -8,9 +8,9 @@ function Get-FakeDir {
     $env:UNIOVER_FAKE_SCHEDULER_DIR
 }
 
-function Get-FakeFile([string]$Name) {
+function Get-FakeFile([string]$Name, [string]$Path = '\') {
     $sha = [Security.Cryptography.SHA1]::Create()
-    $bytes = [Text.Encoding]::UTF8.GetBytes($Name.ToLowerInvariant())
+    $bytes = [Text.Encoding]::UTF8.GetBytes("$Path$Name".ToLowerInvariant())
     $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '')
     Join-Path (Get-FakeDir) "$hash.xml"
 }
@@ -78,10 +78,11 @@ function New-ScheduledTaskPrincipal {
     [pscustomobject]@{ UserId = $UserId; LogonType = $LogonType; RunLevel = $RunLevel }
 }
 
-function Save-FakeTask([string]$Name, $Action, $Trigger, $Settings, $Principal, [string]$State, [string]$Description) {
+function Save-FakeTask([string]$Name, $Action, $Trigger, $Settings, $Principal, [string]$State, [string]$Description, [string]$Path) {
     foreach ($item in @($Action)) { Assert-FakeText $item.Arguments }
     $task = [pscustomobject]@{
         TaskName = $Name
+        TaskPath = $Path
         Actions = @($Action)
         Triggers = @($Trigger)
         Settings = $Settings
@@ -89,24 +90,26 @@ function Save-FakeTask([string]$Name, $Action, $Trigger, $Settings, $Principal, 
         State = $State
         Description = $Description
     }
-    Export-Clixml -LiteralPath (Get-FakeFile $Name) -InputObject $task -Depth 4
+    Export-Clixml -LiteralPath (Get-FakeFile $Name $Path) -InputObject $task -Depth 4
     $task
 }
 
 function Register-ScheduledTask {
     [CmdletBinding()] param(
-        [string]$TaskName, $Action, $Trigger, $Principal, $Settings, [string]$Description, [switch]$Force
+        [string]$TaskName, $Action, $Trigger, $Principal, $Settings, [string]$Description, [switch]$Force,
+        [string]$TaskPath = '\'
     )
-    if ((Test-Path -LiteralPath (Get-FakeFile $TaskName)) -and -not $Force) {
+    if ((Test-Path -LiteralPath (Get-FakeFile $TaskName $TaskPath)) -and -not $Force) {
         throw "task already exists: $TaskName"
     }
     Assert-FakePriority $Settings
     # Lets a test refuse spellings of a name (split by `;`), with the letters compared exactly.
     if ($env:UNIOVER_FAKE_REFUSE_NAME -and $TaskName -cin ($env:UNIOVER_FAKE_REFUSE_NAME -split ';')) { throw 'refused name' }
     # A name is one task whatever its letters: registering over it keeps the letters already stored.
-    $stored = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    $stored = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue |
+        Where-Object { $_.TaskPath -eq $TaskPath }
     if ($stored) { $TaskName = $stored.TaskName }
-    Save-FakeTask $TaskName $Action $Trigger $Settings $Principal 'Ready' $Description
+    Save-FakeTask $TaskName $Action $Trigger $Settings $Principal 'Ready' $Description $TaskPath
 }
 
 function Get-ScheduledTask {
@@ -127,14 +130,15 @@ function Set-ScheduledTask {
         # The real Set-ScheduledTask has no -Description: the whole task object carries it.
         Assert-FakePriority $InputObject.Settings
         return Save-FakeTask $InputObject.TaskName $InputObject.Actions $InputObject.Triggers `
-            $InputObject.Settings $InputObject.Principal $InputObject.State $InputObject.Description
+            $InputObject.Settings $InputObject.Principal $InputObject.State $InputObject.Description `
+            $InputObject.TaskPath
     }
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
     $new = if ($PSBoundParameters.ContainsKey('Action')) { $Action } else { $task.Actions }
     $trg = if ($PSBoundParameters.ContainsKey('Trigger')) { $Trigger } else { $task.Triggers }
     $set = if ($PSBoundParameters.ContainsKey('Settings')) { $Settings } else { $task.Settings }
     Assert-FakePriority $Settings
-    $saved = Save-FakeTask $task.TaskName $new $trg $set $task.Principal $task.State $task.Description
+    $saved = Save-FakeTask $task.TaskName $new $trg $set $task.Principal $task.State $task.Description $task.TaskPath
     # Lets a test fail an update that is already written, so there is something to roll back.
     $refused = $env:UNIOVER_FAKE_REFUSE_AFTER_WRITE
     if ($refused -and "$($new.Arguments)".Contains($refused)) { throw 'refused after the write' }
@@ -142,18 +146,21 @@ function Set-ScheduledTask {
 }
 
 function Unregister-ScheduledTask {
-    [CmdletBinding()] param([string]$TaskName, [bool]$Confirm = $true)
-    $file = Get-FakeFile $TaskName
-    if (-not (Test-Path -LiteralPath $file)) {
+    [CmdletBinding()] param([string]$TaskName, [string]$TaskPath, [bool]$Confirm = $true)
+    # Like the real one: without a folder, the name is removed from every folder.
+    $found = @(Read-FakeTasks | Where-Object {
+        $_.TaskName -eq $TaskName -and (-not $TaskPath -or $_.TaskPath -eq $TaskPath)
+    })
+    if ($found.Count -eq 0) {
         Write-Error "No MSFT_ScheduledTask objects found with property 'TaskName' equal to '$TaskName'"
         return
     }
-    Remove-Item -LiteralPath $file
+    foreach ($task in $found) { Remove-Item -LiteralPath (Get-FakeFile $task.TaskName $task.TaskPath) }
 }
 
 function Set-FakeState([string]$TaskName, [string]$State) {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
-    Save-FakeTask $task.TaskName $task.Actions $task.Triggers $task.Settings $task.Principal $State $task.Description
+    Save-FakeTask $task.TaskName $task.Actions $task.Triggers $task.Settings $task.Principal $State $task.Description $task.TaskPath
 }
 
 function Disable-ScheduledTask {

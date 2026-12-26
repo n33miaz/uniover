@@ -184,6 +184,46 @@ def test_a_case_rename_never_loses_the_autostart_task(
     assert _tasks_named(f"{new}-spare") == []
 
 
+@windows_only
+@pytest.mark.parametrize("changes_letters", [True, False])
+@pytest.mark.parametrize(
+    ("folder", "description"),
+    [("\\", "someone else's"), ("\\Other\\", installation.STARTUP_APP_NAME)],
+    ids=["other-description", "other-folder"],
+)
+def test_a_foreign_task_with_the_name_of_the_spare_is_never_touched(
+    scheduler_tasks: SchedulerTasks,
+    tmp_path: Path,
+    folder: str,
+    description: str,
+    changes_letters: bool,
+) -> None:
+    old, root = _old_task(scheduler_tasks, tmp_path)
+    new = old.lower() if changes_letters else old
+    spare = f"{new}-spare"
+    scheduler_tasks.names.append(spare)
+    quoted = description.replace("'", "''")
+    made = powershell(
+        "$a=New-ScheduledTaskAction -Execute 'other.exe' -Argument '/x';"
+        "$t=New-ScheduledTaskTrigger -Once -At '2099-01-01';"
+        "Register-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK -Action $a -Trigger $t"
+        f" -TaskPath '{folder}' -Description '{quoted}' | Out-Null",
+        task=spare,
+    )
+    assert made.returncode == 0, made.stderr
+    definition = "Get-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK | ConvertTo-Json -Depth 4"
+    before = powershell(definition, task=spare).stdout
+    assert "other.exe" in before
+
+    done = powershell(installation.launcher_task_script(root, new, old))
+
+    assert done.returncode == 0, done.stderr or done.stdout
+    assert powershell(definition, task=spare).stdout == before
+    # The letters stay as they were, and the startup task is one and complete.
+    opens = f'//B //Nologo "{root / "launcher.vbs"}"'
+    assert _tasks_named(old) == [{"name": old, "opens": opens, "triggers": 2, "restarts": 999}]
+
+
 def test_every_place_that_shows_the_program_uses_the_same_name() -> None:
     runner = RUNNER.read_text(encoding="utf-8")
     assert f"[string]$ProductName = '{NAME}'" in runner
