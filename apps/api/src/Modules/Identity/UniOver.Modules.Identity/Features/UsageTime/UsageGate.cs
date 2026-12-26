@@ -103,7 +103,7 @@ internal sealed partial class UsageGate(
     private async Task<UsageVerdict> EvaluateAsync((Guid UserId, string Module) key, DateTimeOffset now, bool seen, CancellationToken cancellationToken)
     {
         var epoch = Interlocked.Read(ref _epoch);
-        var verdict = Unlimited;
+        UsageVerdict? verdict = null;
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -124,6 +124,12 @@ internal sealed partial class UsageGate(
 #pragma warning restore CA1031
         {
             LogCountFailed(logger, ex.GetType().Name);
+        }
+
+        // Nothing was read: the person gets in, but the next question reads again. A verdict that only failed to be recorded is kept.
+        if (verdict is null)
+        {
+            return Unlimited;
         }
 
         if (Interlocked.Read(ref _epoch) == epoch)
