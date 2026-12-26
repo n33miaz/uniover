@@ -68,12 +68,18 @@ test('o anel conclui o estado e some depois de cerca de três segundos', async (
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   const ring = page.locator('app-page-top-bar .ring');
   await expect(ring).toHaveAttribute('data-state', 'offline');
+  // O relógio para antes de o anel ficar verde: o tempo real de uma máquina lenta não entra na conta. Parado, a tela só se
+  // redesenha quando o teste o faz andar (`runFor`), em passos curtos até o verde.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
   server.offline = false;
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await expect(ring).toHaveAttribute('data-state', 'ok');
-  await page.clock.fastForward(2900);
+  await expect(async () => {
+    await page.clock.runFor(20);
+    expect(await ring.getAttribute('data-state')).toBe('ok');
+  }).toPass();
+  await page.clock.runFor(2900);
   await expect(ring).toBeVisible();
-  await page.clock.fastForward(300);
+  await page.clock.runFor(300);
   await expect(ring).toHaveCount(0);
 });
 

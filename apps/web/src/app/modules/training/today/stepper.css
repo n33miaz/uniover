@@ -5,10 +5,10 @@
 /* Nome e apoio à esquerda, depois − valor +. Os botões têm 56 px: o toque é com a mão suada, em pé. */
 .stepper {
   display: grid;
-  /* O campo encolhe com a tela: em 360 px "Repetições" ainda tem folga até o botão. */
-  grid-template-columns: minmax(0, 1fr) 56px clamp(64px, 21vw, 80px) 56px;
+  /* O campo encolhe com a tela: em 360 px "Repetições" tem folga até o botão e "1.002,5" cabe, mesmo com letra larga. */
+  grid-template-columns: minmax(0, 1fr) 56px min(24vw, 100px) 56px;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
 .text {
@@ -20,6 +20,7 @@
 
 .label {
   font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .hint {
@@ -78,14 +79,15 @@
   width: 100%;
   min-width: 0;
   height: 56px;
-  padding: 0 var(--space-1);
+  padding: 0;
   border: 1px solid var(--a-ink3);
   border-radius: var(--radius);
   background: var(--a-surface-2);
   color: var(--a-ink);
   font: inherit;
-  font-size: clamp(1.25rem, 6vw, 1.5rem);
+  font-size: clamp(1.25rem, 5.6vw, 1.5rem);
   font-weight: 750;
+  letter-spacing: -0.03em;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }

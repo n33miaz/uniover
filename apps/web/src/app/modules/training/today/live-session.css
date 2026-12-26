@@ -189,7 +189,7 @@
 
 /* A série atual: o cartão onde a mão trabalha (só os campos; o título e a meta ficam acima do desenho). */
 .setcard {
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-2);
 }
 
 .warm {
