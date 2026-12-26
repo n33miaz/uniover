@@ -1,7 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { Component, DestroyRef, ElementRef, effect, inject, viewChild } from '@angular/core';
-import { ANDROID_GUIDE } from './install-guides';
 import { OutdatedInstall } from './outdated-install';
+import { REINSTALL_PATH, reinstallLink } from './reinstall-link';
 
 export { OutdatedInstall } from './outdated-install';
 
@@ -28,20 +28,20 @@ export { OutdatedInstall } from './outdated-install';
             @switch (lock.kind) {
               @case ('android') {
                 <ng-container i18n="@@pwa.outdated.android"
-                  >Na mensagem que o celular mostrar, toque em Desinstalar. Depois, instale a versão
-                  nova.</ng-container
+                  >Toque no botão para abrir o navegador. Depois, desinstale o UniOver antigo e
+                  instale o novo por lá.</ng-container
                 >
               }
               @case ('ios') {
                 <ng-container i18n="@@pwa.outdated.ios"
-                  >Se o celular mostrar uma mensagem, toque em Desinstalar. Depois, instale a versão
-                  nova.</ng-container
+                  >Toque no botão para abrir o Safari. Depois, remova o UniOver antigo e adicione o
+                  novo por lá.</ng-container
                 >
               }
               @case ('computer') {
                 <ng-container i18n="@@pwa.outdated.computer"
-                  >Na mensagem que o computador mostrar, clique em Desinstalar. Depois, instale a
-                  versão nova.</ng-container
+                  >Clique no botão para abrir o navegador. Depois, desinstale o UniOver antigo e
+                  instale o novo por lá.</ng-container
                 >
               }
               @case ('app') {
@@ -57,8 +57,8 @@ export { OutdatedInstall } from './outdated-install';
             @case ('android') {
               <a
                 class="ui-btn primary block"
-                [href]="guide.download.url"
-                [attr.download]="guide.download.file"
+                [href]="android"
+                [attr.target]="android === reinstall ? '_blank' : null"
                 i18n="@@pwa.outdated.install"
                 >Instalar a Versão Nova</a
               >
@@ -71,7 +71,7 @@ export { OutdatedInstall } from './outdated-install';
             @case ('computer') {
               <a
                 class="ui-btn primary block"
-                href="/instalar"
+                [href]="reinstall"
                 target="_blank"
                 [attr.rel]="'noopener'"
                 i18n="@@pwa.outdated.install"
@@ -95,20 +95,20 @@ export { OutdatedInstall } from './outdated-install';
             @switch (lock.kind) {
               @case ('android') {
                 <ng-container i18n="@@pwa.outdated.android-help"
-                  >Não apareceu a mensagem? Toque e segure o ícone antigo na tela inicial e escolha
-                  Desinstalar.</ng-container
+                  >Para desinstalar, toque e segure o ícone antigo na tela inicial e escolha
+                  Desinstalar. Se o navegador não abrir, abra nele {{ replacing }}.</ng-container
                 >
               }
               @case ('ios') {
                 <ng-container i18n="@@pwa.outdated.ios-help"
-                  >Não apareceu a mensagem? Toque e segure o ícone antigo e escolha Remover App. Se
-                  o botão não abrir o Safari, abra nele {{ address }}.</ng-container
+                  >Para remover, toque e segure o ícone antigo e escolha Remover App. Se o botão não
+                  abrir o Safari, abra nele {{ address }}.</ng-container
                 >
               }
               @case ('computer') {
                 <ng-container i18n="@@pwa.outdated.computer-help"
-                  >Não apareceu a mensagem? Abra o menu de três pontos desta janela e escolha
-                  Desinstalar. No Safari do Mac, tire o ícone do Dock.</ng-container
+                  >Para desinstalar, abra o menu de três pontos desta janela e escolha Desinstalar.
+                  No Safari do Mac, tire o ícone do Dock.</ng-container
                 >
               }
               @case ('app') {
@@ -169,16 +169,21 @@ export { OutdatedInstall } from './outdated-install';
     .help {
       margin: var(--space-5) 0 0;
       font-size: var(--fs-small);
+      overflow-wrap: anywhere;
       color: var(--a-ink2);
     }
   `,
 })
 export class OutdatedInstallScreen {
   protected readonly outdated = inject(OutdatedInstall);
-  protected readonly guide = ANDROID_GUIDE;
   private readonly doc = inject(DOCUMENT);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   protected readonly address = `${this.doc.location.host}/instalar`;
+  protected readonly reinstall = REINSTALL_PATH;
+  protected readonly replacing = this.doc.location.host + REINSTALL_PATH;
+  protected readonly android = this.doc.defaultView
+    ? reinstallLink(this.doc.defaultView)
+    : REINSTALL_PATH;
   /** Inside an app of the home screen an ordinary link stays in it; only Safari installs another one. */
   protected readonly safari = `x-safari-${this.doc.location.protocol}//${this.address}`;
 

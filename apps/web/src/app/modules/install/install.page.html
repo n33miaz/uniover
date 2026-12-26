@@ -68,7 +68,64 @@
           <p class="note">{{ current.note }}</p>
         }
       }
+      @if (reinstall && !done()) {
+        <ol class="steps ui-plain" role="list">
+          <li>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="removeIcon" />
+            </svg>
+            <div>
+              <ng-container i18n="@@install.page.reinstall.remove"
+                >Desinstale o UniOver antigo</ng-container
+              >
+              @if (current.name === 'Android') {
+                <p class="note" i18n="@@install.page.reinstall.remove-android">
+                  Na tela inicial, toque e segure o ícone antigo e escolha Desinstalar.
+                </p>
+              } @else {
+                <p class="note" i18n="@@install.page.reinstall.remove-computer">
+                  Na janela antiga, abra o menu de três pontos e escolha Desinstalar. No Safari do
+                  Mac, tire o ícone do Dock.
+                </p>
+              }
+            </div>
+          </li>
+          <li>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="installIcon" />
+            </svg>
+            <div>
+              <ng-container i18n="@@install.page.reinstall.install"
+                >Instale o UniOver novo</ng-container
+              >
+              @if (canReinstall()) {
+                <p class="note" i18n="@@install.page.reinstall.ready">Toque no botão abaixo.</p>
+              } @else {
+                @if (hasRequests) {
+                  <p class="note" i18n="@@install.page.reinstall.wait">
+                    Volte a esta página. O botão de instalar aparece aqui.
+                  </p>
+                }
+                <p class="note" i18n="@@install.page.reinstall.menu">
+                  Sem o botão, abra o menu do navegador e escolha instalar ou adicionar à tela
+                  inicial.
+                </p>
+              }
+            </div>
+          </li>
+        </ol>
+      }
     </div>
+    @if (reinstall && !done() && canReinstall()) {
+      <button
+        type="button"
+        class="ui-btn primary"
+        (click)="install()"
+        i18n="@@install.page.reinstall.action"
+      >
+        Instalar
+      </button>
+    }
     @if (guide() && ready() && !current.download) {
       <button type="button" class="ui-btn primary" (click)="install()">{{ current.action }}</button>
       <p class="note">{{ current.note }}</p>
@@ -84,57 +141,61 @@
     }
   </section>
 
-  <div class="more ui-card">
-    @if (guide() && current.shortcut && !shortcutDone()) {
+  @if (!reinstall) {
+    <div class="more ui-card">
+      @if (guide() && current.shortcut && !shortcutDone()) {
+        <details>
+          <summary i18n="@@install.page.android.no-download">Prefere não baixar?</summary>
+          @if (ready()) {
+            <button type="button" class="ui-btn" (click)="install()">{{ current.action }}</button>
+          } @else {
+            <p>{{ current.shortcut }}</p>
+          }
+        </details>
+      }
       <details>
-        <summary i18n="@@install.page.android.no-download">Prefere não baixar?</summary>
-        @if (ready()) {
-          <button type="button" class="ui-btn" (click)="install()">{{ current.action }}</button>
-        } @else {
-          <p>{{ current.shortcut }}</p>
-        }
-      </details>
-    }
-    <details>
-      <summary i18n="@@install.page.others">Outros Aparelhos</summary>
-      <ul class="ui-plain">
-        @for (item of others; track item.name) {
-          <li [attr.data-system]="item.name">
-            <h2>
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path [attr.d]="item.icon" />
-              </svg>
-              {{ item.name }}
-            </h2>
-            <p>{{ item.lead }}</p>
-            @if (item.download; as download) {
-              @if ('route' in download) {
-                <a class="ui-btn" [routerLink]="download.route">{{ download.label }}</a>
-              } @else {
-                <a class="ui-btn" [href]="download.url" [attr.download]="download.file">{{
-                  download.label
-                }}</a>
+        <summary i18n="@@install.page.others">Outros Aparelhos</summary>
+        <ul class="ui-plain">
+          @for (item of others; track item.name) {
+            <li [attr.data-system]="item.name">
+              <h2>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path [attr.d]="item.icon" />
+                </svg>
+                {{ item.name }}
+              </h2>
+              <p>{{ item.lead }}</p>
+              @if (item.download; as download) {
+                @if ('route' in download) {
+                  <a class="ui-btn" [routerLink]="download.route">{{ download.label }}</a>
+                } @else {
+                  <a class="ui-btn" [href]="download.url" [attr.download]="download.file">{{
+                    download.label
+                  }}</a>
+                }
               }
-            }
-            <p class="note">{{ item.how }}</p>
-          </li>
-        }
-      </ul>
-    </details>
-    @if (guide() || current.name !== 'Android') {
-      <details>
-        <summary i18n="@@install.page.check-android">Conferir o Arquivo do Android</summary>
-        <p i18n="@@install.page.check-text">O código SHA-256 do arquivo baixado tem de ser este:</p>
-        <code>{{ sha256 }}</code>
+              <p class="note">{{ item.how }}</p>
+            </li>
+          }
+        </ul>
       </details>
-    }
-    <details>
-      <summary i18n="@@install.page.updates-title">Atualizações</summary>
-      <p i18n="@@install.page.updates-all">
-        As telas se atualizam sozinhas. O programa do Windows também se atualiza sozinho. No app do
-        Android, funções novas pedem baixar de novo e instalar por cima: sua conta e seus ajustes
-        continuam.
-      </p>
-    </details>
-  </div>
+      @if (guide() || current.name !== 'Android') {
+        <details>
+          <summary i18n="@@install.page.check-android">Conferir o Arquivo do Android</summary>
+          <p i18n="@@install.page.check-text">
+            O código SHA-256 do arquivo baixado tem de ser este:
+          </p>
+          <code>{{ sha256 }}</code>
+        </details>
+      }
+      <details>
+        <summary i18n="@@install.page.updates-title">Atualizações</summary>
+        <p i18n="@@install.page.updates-all">
+          As telas se atualizam sozinhas. O programa do Windows também se atualiza sozinho. No app
+          do Android, funções novas pedem baixar de novo e instalar por cima: sua conta e seus
+          ajustes continuam.
+        </p>
+      </details>
+    </div>
+  }
 </main>

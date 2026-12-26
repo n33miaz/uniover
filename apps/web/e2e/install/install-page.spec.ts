@@ -9,6 +9,7 @@ import {
   waitForServiceWorkerControl,
 } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
+import { offerInstall } from './device';
 
 // The service worker would hide the requests of the page from the test.
 test.use({ serviceWorkers: 'block' });
@@ -308,13 +309,7 @@ test.describe('the Android app', () => {
   test('comes before the browser shortcut, which has its own dialog', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await open(page);
-    await page.evaluate(() => {
-      const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
-        prompt: () => Promise.resolve(),
-        userChoice: Promise.resolve({ outcome: 'accepted' }),
-      });
-      window.dispatchEvent(event);
-    });
+    await offerInstall(page);
     await page.getByText('Prefere não baixar?').click();
     await page.getByRole('button', { name: 'Criar um atalho' }).click();
     await expect(page.locator('.here').getByRole('status')).toContainText(
@@ -323,6 +318,62 @@ test.describe('the Android app', () => {
     await expect(page.getByRole('link', { name: 'Baixar o app para Android' })).toBeVisible();
     await settle(page);
     await expectNoA11yViolations(page);
+  });
+});
+
+test.describe('opened to replace the old web app on Android', () => {
+  test.use({ userAgent: SYSTEMS[0].ua });
+  const install = (page: Page) => page.getByRole('button', { name: 'Instalar', exact: true });
+
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => {
+      if (!('onbeforeinstallprompt' in window)) {
+        Object.defineProperty(window, 'onbeforeinstallprompt', { value: null });
+      }
+    });
+    await page.goto('/instalar?trocar');
+    await expect(page.locator('.steps').getByRole('listitem')).toHaveCount(2);
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`removes, then installs, with no app file, ${colorScheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 360, height: 740 });
+      await settle(page);
+      await expect(page.locator('.steps').getByRole('listitem').first()).toContainText(
+        'Desinstale o UniOver antigo',
+      );
+      await expect(install(page)).toHaveCount(0);
+      await expect(page.locator('a[href*=".apk"], a[download], details')).toHaveCount(0);
+      await expectNoA11yViolations(page);
+      if (SHOTS) await screenshot(page, `${SHOTS}/reinstall-wait-${colorScheme}.png`);
+
+      await offerInstall(page);
+      await expect(install(page)).toBeInViewport({ ratio: 1 });
+      await expectNoA11yViolations(page);
+      expect(await smallTargets(page)).toEqual([]);
+      if (SHOTS) await screenshot(page, `${SHOTS}/reinstall-ready-${colorScheme}.png`);
+      await page.setViewportSize({ width: 320, height: 568 });
+      await expectNoHorizontalScroll(page);
+
+      await install(page).click();
+      await expect(page.locator('.here').getByRole('status')).toContainText('Pronto.');
+      await expect(page.locator('a[href*=".apk"]')).toHaveCount(0);
+    });
+  }
+
+  test('loads again by itself when the person comes back, and keeps the steps', async ({
+    page,
+  }) => {
+    await Promise.all([
+      page.waitForEvent('load'),
+      page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+    ]);
+    await expect(page).toHaveURL(/\/instalar\?trocar/);
+    await expect(page.locator('.steps').getByRole('listitem')).toHaveCount(2);
+    await offerInstall(page);
+    await expect(install(page)).toBeVisible();
   });
 });
 

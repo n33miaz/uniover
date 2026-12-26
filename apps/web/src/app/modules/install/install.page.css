@@ -49,6 +49,10 @@ p {
   font-size: var(--fs-small);
 }
 
+.steps .note {
+  font-weight: 400;
+}
+
 .mark {
   width: 104px;
   fill: var(--a-accent);

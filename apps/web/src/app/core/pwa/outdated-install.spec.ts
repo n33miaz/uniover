@@ -121,7 +121,7 @@ describe('OutdatedInstall', () => {
     };
   }
 
-  it('covers an old web installation on Android with the way to the Android app', async () => {
+  it('covers an old web installation on Android with the way to the page that replaces it', async () => {
     const lock = await open(OLD);
     expect(lock.shown()).toEqual({ kind: 'android' });
     expect(TestBed.inject(AppIdentityNotice).locked()).toBe(true);
@@ -129,10 +129,10 @@ describe('OutdatedInstall', () => {
     const { dialog, text, buttons } = await screen();
     expect(dialog?.open).toBe(true);
     expect(text).toContain('nome e ícone novos');
-    expect(text).toContain('toque em Desinstalar');
-    expect(text).toContain('Toque e segure o ícone antigo');
+    expect(text).toContain('desinstale o UniOver antigo');
+    expect(text).toContain('toque e segure o ícone antigo');
     expect(buttons).toHaveLength(1);
-    expect(buttons[0].getAttribute('href')).toBe('/instalar/uniover.apk');
+    expect(buttons[0].getAttribute('href')).toBe('/instalar?trocar');
   });
 
   it('sends an iPhone to the installation page in Safari, and says how to remove the icon', async () => {
@@ -149,7 +149,7 @@ describe('OutdatedInstall', () => {
     expect((await open(OLD)).shown()).toEqual({ kind: 'computer' });
     const { buttons } = await screen();
     expect(buttons).toHaveLength(1);
-    expect(buttons[0].getAttribute('href')).toBe('/instalar');
+    expect(buttons[0].getAttribute('href')).toBe('/instalar?trocar');
     expect(buttons[0].target).toBe('_blank');
   });
 

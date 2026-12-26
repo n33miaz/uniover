@@ -9,7 +9,7 @@ import published from '../../../../public/instalar/app.json';
 import { routes } from '../../app.routes';
 import { BRAND_MARK } from '../../core/brand/brand-mark';
 import { InstallEnvInput } from '../../core/pwa/install-env';
-import { INSTALL_ENV } from '../../core/pwa/install-hint.service';
+import { INSTALL_ENV, INSTALL_NAVIGATE } from '../../core/pwa/install-hint.service';
 import { SessionState } from '../../core/session/session-state';
 import { InstallPage } from './install.page';
 
@@ -28,6 +28,7 @@ const UA = {
 
 interface Setup {
   env?: Partial<InstallEnvInput>;
+  path?: string;
 }
 
 async function open(userAgent: string, setup: Setup = {}): Promise<ComponentFixture<InstallPage>> {
@@ -39,6 +40,7 @@ async function open(userAgent: string, setup: Setup = {}): Promise<ComponentFixt
       { provide: INSTALL_ENV, useValue: { userAgent, ...setup.env } },
     ],
   });
+  if (setup.path) TestBed.inject(Location).go(setup.path);
   const fixture = TestBed.createComponent(InstallPage);
   await fixture.whenStable();
   return fixture;
@@ -75,9 +77,12 @@ async function offerInstall(fixture: ComponentFixture<unknown>, outcome: 'accept
 }
 
 /** The Android app of the phone. `info` is the answer of its plugin; without it, the app is one that has no such plugin. */
-async function openInApp(info?: () => Promise<object>): Promise<ComponentFixture<InstallPage>> {
+async function openInApp(
+  info?: () => Promise<object>,
+  path?: string,
+): Promise<ComponentFixture<InstallPage>> {
   vi.stubGlobal('Capacitor', { Plugins: info ? { UniOverTv: { info } } : {} });
-  const fixture = await open(`${UA.android} UniOverApp/0.89.3`);
+  const fixture = await open(`${UA.android} UniOverApp/0.89.3`, { path });
   await fixture.whenStable();
   return fixture;
 }
@@ -292,6 +297,113 @@ describe('install page on Android', () => {
     const offered = link(card(fixture, 'Android'), 'Baixar o app')!;
     expect(offered.getAttribute('href')).toBe('/instalar/uniover.apk');
     expect(offered.classList).not.toContain('primary');
+  });
+});
+
+describe('install page opened to replace the old web app', () => {
+  const navigate = vi.fn<(url: string) => void>();
+  const path = '/instalar?trocar';
+  let visibility: DocumentVisibilityState;
+
+  beforeEach(() => {
+    navigate.mockClear();
+    visibility = 'visible';
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+    TestBed.overrideProvider(INSTALL_NAVIGATE, { useValue: navigate });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(window, 'onbeforeinstallprompt');
+  });
+
+  /** A browser that has the install request, before it hands one over. */
+  const withPrompt = () =>
+    Object.defineProperty(window, 'onbeforeinstallprompt', { value: null, configurable: true });
+
+  async function comeBack(fixture: ComponentFixture<unknown>) {
+    for (const state of ['hidden', 'visible'] as const) {
+      visibility = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    await fixture.whenStable();
+  }
+
+  it.each([
+    ['Android', UA.android],
+    ['Windows', UA.windows],
+    ['Mac', UA.mac],
+  ])('offers no file on %s: remove the old one, then install', async (_, ua) => {
+    const fixture = await open(ua, { path });
+    expect(steps(here(fixture))[0]).toContain('Desinstale o UniOver antigo');
+    expect(steps(here(fixture))[1]).toContain('Instale o UniOver novo');
+    expect(root(fixture).innerHTML).not.toMatch(/\.apk|download|SHA-256|conectar/);
+    expect(root(fixture).querySelectorAll('a')).toHaveLength(0);
+    expect(button(root(fixture), 'Instalar')).toBeUndefined();
+    expect(text(here(fixture))).toContain('escolha instalar ou adicionar à tela inicial');
+  });
+
+  it('gives the button when the request of the browser arrives, and installs with it', async () => {
+    withPrompt();
+    const fixture = await open(UA.android, { path });
+    expect(text(here(fixture))).toContain('O botão de instalar aparece aqui');
+    const prompt = await offerInstall(fixture, 'accepted');
+    expect(button(here(fixture), 'Instalar')!.classList).toContain('primary');
+    expect(text(here(fixture))).not.toContain('O botão de instalar aparece aqui');
+    button(here(fixture), 'Instalar')!.click();
+    await fixture.whenStable();
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(text(here(fixture).querySelector('[role=status]'))).toBe(
+      'Pronto. O UniOver já está na sua tela inicial.',
+    );
+    expect(steps(here(fixture))).toEqual([]);
+    expect(root(fixture).innerHTML).not.toContain('.apk');
+    await comeBack(fixture);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('does not take the old window for the new installation on a computer', async () => {
+    const matchMedia = (query: string) => ({ matches: query === '(display-mode: standalone)' });
+    const fixture = await open(UA.windows, { path, env: { matchMedia } });
+    expect(steps(here(fixture))[0]).toContain('Desinstale o UniOver antigo');
+    expect(text(root(fixture))).not.toContain('Já está instalado');
+  });
+
+  it('gives the button also when the browser had said that the old one was installed', async () => {
+    const id = `${location.origin}/`;
+    vi.stubGlobal(
+      'navigator',
+      Object.create(navigator, {
+        getInstalledRelatedApps: { value: async () => [{ platform: 'webapp', id }] },
+      }),
+    );
+    const fixture = await open(UA.android, { path });
+    await offerInstall(fixture, 'accepted');
+    expect(button(here(fixture), 'Instalar')).toBeDefined();
+  });
+
+  it('asks the browser again when the person comes back without a request', async () => {
+    withPrompt();
+    const fixture = await open(UA.android, { path });
+    await comeBack(fixture);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(location.href);
+  });
+
+  it('stays as it is on the way back with a request, or in a browser that has none', async () => {
+    const fixture = await open(UA.android, { path });
+    await comeBack(fixture);
+    withPrompt();
+    await offerInstall(fixture, 'accepted');
+    await comeBack(fixture);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing in the Android app nor on an iPhone', async () => {
+    const app = await openInApp(async () => ({ build: published.android.build - 1 }), path);
+    expect(link(here(app), 'Baixar o app para Android')).toBeDefined();
+    TestBed.resetTestingModule();
+    const iphone = await open(UA.safari, { path });
+    expect(steps(here(iphone))[0]).toBe('Toque em Compartilhar');
   });
 });
 
