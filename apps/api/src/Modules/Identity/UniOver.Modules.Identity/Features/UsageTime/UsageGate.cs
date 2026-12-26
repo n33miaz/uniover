@@ -136,7 +136,8 @@ internal sealed partial class UsageGate(
 
     private void Follow((Guid UserId, string Module) key, UsageVerdict verdict, DateTimeOffset now, bool seen)
     {
-        if (ReferenceEquals(verdict, Unlimited) || verdict.ClosesAt is not { } closes)
+        // Nothing closes it today, but the next day has its own rule: what is still open then is asked again when it starts.
+        if ((verdict.ClosesAt ?? verdict.DayEndsAt) is not { } closes)
         {
             _followed.TryRemove(key, out _);
             return;
@@ -234,8 +235,42 @@ internal sealed partial class UsageGate(
         while (_toEnd.TryDequeue(out var key))
         {
             await using var scope = scopes.CreateAsyncScope();
+            if (await ReopenedAsync(scope.ServiceProvider.GetRequiredService<UsageTimeReader>(), key, now, cancellationToken))
+            {
+                continue;
+            }
+
             await scope.ServiceProvider.GetRequiredService<UserAccessNotifier>()
                 .NotifyAsync(new UserAccessChange(key.UserId, UserAccessChangeKind.ModuleRemoved, Module: key.Module));
+        }
+    }
+
+    /// <summary>
+    /// Whether the module opened again after its closing was put in the queue: the notice does not say which channel it is about, so it
+    /// would end one that was opened since. What is open goes on being followed. A failed reading keeps the notice.
+    /// </summary>
+    private async Task<bool> ReopenedAsync(
+        UsageTimeReader reader, (Guid UserId, string Module) key, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var verdict = await reader.VerdictAsync(key.UserId, key.Module, now, cancellationToken) ?? Unlimited;
+            if (!verdict.IsOpen)
+            {
+                return false;
+            }
+
+            _cache.TryRemove(key, out _);
+            _closed.TryRemove(key, out _);
+            Follow(key, verdict, now, seen: false);
+            return true;
+        }
+#pragma warning disable CA1031 // The module did close: without a new answer, that is the one that counts.
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            LogReadAgainFailed(logger, ex.GetType().Name);
+            return false;
         }
     }
 
@@ -275,6 +310,9 @@ internal sealed partial class UsageGate(
     // Only the type: the message of a driver may have details of the connection. No account id in the log.
     [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível contar o tempo de uso ({ErrorType}): acesso mantido.")]
     private static partial void LogCountFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível reler o tempo de uso ({ErrorType}): encerramento mantido.")]
+    private static partial void LogReadAgainFailed(ILogger logger, string errorType);
 }
 
 /// <summary>Runs <see cref="UsageGate.RunDueAsync"/> when someone reaches the end of their time. It sleeps in memory, not in the database.</summary>

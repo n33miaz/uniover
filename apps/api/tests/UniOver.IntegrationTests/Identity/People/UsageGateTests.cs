@@ -158,6 +158,84 @@ public sealed class UsageGateTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task ANoticeStillWaiting_IsDropped_WhenTheModuleOpenedAgain()
+    {
+        await using var world = await StartAsync(20);
+        await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct);
+        world.Time.Advance(TimeSpan.FromMinutes(20));
+        (await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct)).Reason.Should().Be(UsageClosed.Minutes);
+
+        // More minutes and a new channel, before the worker delivers the notice of the closing.
+        await GiveAsync(world, 10);
+        world.Gate.Recheck(world.Person);
+        (await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct)).IsOpen.Should().BeTrue();
+        await world.Gate.RunDueAsync(Ct);
+        world.Heard.Changes.Should().BeEmpty("the closing is from before the minutes that were given");
+
+        world.Time.Advance(TimeSpan.FromMinutes(10));
+        await world.Gate.RunDueAsync(Ct);
+        world.Heard.Changes.Should().ContainSingle("the new end of the minutes ends the channel");
+    }
+
+    [Fact]
+    public async Task ANoticeFromBeforeAReopening_IsDropped_EvenWhenNobodyAskedAgain()
+    {
+        await using var world = await StartAsync(20);
+        world.Time.Advance(TimeSpan.FromMinutes(20));
+        await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct);
+
+        // The minutes are in the database, but this instance was not told yet.
+        await GiveAsync(world, 10);
+        await world.Gate.RunDueAsync(Ct);
+        world.Heard.Changes.Should().BeEmpty();
+
+        world.Time.Advance(TimeSpan.FromMinutes(10));
+        await world.Gate.RunDueAsync(Ct);
+        world.Heard.Changes.Should().ContainSingle("what stayed open is still followed");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    public async Task AChannelOpenSinceTheDayBefore_EndsWithTheNextDay_WithoutAnyRequest(int? minutes)
+    {
+        // Wednesday has no limit and Thursday closes two minutes after midnight, or as soon as its only minute is spent.
+        await using var world = await StartWithAsync(
+            [new DayUsageRule(DayOfWeek.Thursday, minutes, minutes is null ? [new HourRange(0, 2)] : [])]);
+        world.Time.Advance(TimeSpan.FromHours(9) - TimeSpan.FromMinutes(1));
+        (await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct)).ClosesAt.Should().BeNull("Thursday starts open");
+
+        world.Time.Advance(TimeSpan.FromMinutes(1));
+        await world.Gate.RunDueAsync(Ct);
+        world.Heard.Changes.Should().BeEmpty();
+
+        world.Time.Advance(TimeSpan.FromMinutes(2));
+        await world.Gate.RunDueAsync(Ct);
+        world.Heard.Changes.Should().ContainSingle().Which.Module.Should().Be(AccessPermissions.PcModule);
+    }
+
+    [Fact]
+    public async Task WhoStoppedAsking_IsNotFollowedDayAfterDay()
+    {
+        await using var world = await StartWithAsync([new DayUsageRule(DayOfWeek.Friday, 30, [])]);
+        await world.Gate.CheckAsync(world.Person, AccessPermissions.PcModule, Ct);
+
+        world.Time.Advance(TimeSpan.FromHours(9));
+        await world.Gate.RunDueAsync(Ct);
+        await world.Services.DisposeAsync();
+        world.Time.Advance(TimeSpan.FromDays(1));
+        world.Gate.UntilNext().Should().Be(UsageGate.MaxSleep);
+    }
+
+    private static async Task GiveAsync(World world, int minutes)
+    {
+        await using var db = IdentityApp.CreateContext(world.Database.OwnerConnection);
+        db.UsageExtras.Add(UsageExtra.Create(
+            world.Person, AccessPermissions.PcModule, new DateOnly(2026, 12, 16), minutes, world.Person, world.Time.GetUtcNow()));
+        await db.SaveChangesAsync(Ct);
+    }
+
+    [Fact]
     public async Task ManyQuestionsAtTheEndOfTheTime_LeaveOneLineForEachDay_AndEndWhatIsOpenOnce()
     {
         const int Days = 8;

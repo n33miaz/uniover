@@ -50,6 +50,9 @@ internal sealed class CreateGuestInviteHandler(
         var settings = options.Value;
         var now = time.GetUtcNow();
 
+        // The authority is read under a shared lock of the account that invites, kept until the commit: whoever takes the power away
+        // either waits and withdraws this invite too, or finishes first and the invite is refused.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (!await PeopleAuthority.MayGiveAsync(db, command.OwnerId, command.Permissions, cancellationToken))
         {
             return new CreateGuestInviteResult(CreateGuestInviteStatus.PermissionNotHeld);
@@ -76,6 +79,7 @@ internal sealed class CreateGuestInviteHandler(
         // Na auditoria vão o id do convite e a lista de permissões (não é dado sensível); o segredo e o nome do convidado ficam de fora.
         audit.Add(command.OwnerId, AuditEvents.GuestInviteCreated, command.Client, InviteAuditDetail(invite));
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return new CreateGuestInviteResult(
             CreateGuestInviteStatus.Created,

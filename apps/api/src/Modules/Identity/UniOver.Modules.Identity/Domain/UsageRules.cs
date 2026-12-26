@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using UniOver.BuildingBlocks.Web;
@@ -85,12 +88,21 @@ public sealed class UsageExtra
 
     public DateTimeOffset GivenAt { get; private set; }
 
-    public static UsageExtra Create(Guid userId, string module, DateOnly day, int minutes, Guid by, DateTimeOffset now)
+    /// <summary>
+    /// The id of the gift one request makes: the same request sent again finds the line it already left, whatever became of the first
+    /// answer. The minutes are part of it, because another number is another request.
+    /// </summary>
+    public static Guid IdFor(Guid by, Guid requestKey, Guid userId, string module, int minutes) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes(
+            string.Create(CultureInfo.InvariantCulture, $"usage-extra|{by:N}|{requestKey:N}|{userId:N}|{module}|{minutes}"))).AsSpan(0, 16));
+
+    /// <param name="id">From <see cref="IdFor"/>; null for a gift that no request key identifies.</param>
+    public static UsageExtra Create(Guid userId, string module, DateOnly day, int minutes, Guid by, DateTimeOffset now, Guid? id = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minutes);
         return new UsageExtra
         {
-            Id = SharedKernel.IdGenerator.NewId(),
+            Id = id ?? SharedKernel.IdGenerator.NewId(),
             UserId = userId,
             Module = module,
             Day = day,

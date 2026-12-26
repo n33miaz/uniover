@@ -83,17 +83,18 @@ internal sealed class UsageTimeReader(IdentityDbContext db, IEnumerable<IUsageTi
         var rules = UsageRules.Read(stored.DaysJson);
         var zone = Settings.ZoneOf(stored.Zone);
         var today = UsageClock.DayOf(now, zone);
+        var dayEnds = UsageClock.At(today, UsageRules.DayMinutes, zone);
 
         // Without a limit of minutes today, the use does not have to be read.
         if (!rules.Any(r => r.Day == today.DayOfWeek && r.Minutes is not null))
         {
-            return UsageClock.Evaluate(rules, zone, now, TimeSpan.Zero, 0) with { Day = today };
+            return UsageClock.Evaluate(rules, zone, now, TimeSpan.Zero, 0) with { Day = today, DayEndsAt = dayEnds };
         }
 
         var extra = await db.UsageExtras.Where(e => e.UserId == userId && e.Module == module && e.Day == today)
             .SumAsync(e => e.Minutes, cancellationToken);
         var used = UsageClock.ByDay(await ReadAsync(userId, module, UsageClock.At(today, 0, zone), now, cancellationToken), Settings.ActivityWindow, now, zone);
-        return UsageClock.Evaluate(rules, zone, now, used.GetValueOrDefault(today), extra) with { Day = today };
+        return UsageClock.Evaluate(rules, zone, now, used.GetValueOrDefault(today), extra) with { Day = today, DayEndsAt = dayEnds };
     }
 
     public async Task<PersonTime> DescribeAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)

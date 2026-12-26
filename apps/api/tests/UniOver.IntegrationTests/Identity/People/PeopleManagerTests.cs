@@ -6,6 +6,7 @@ using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Audit;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Tv.Domain;
 using static UniOver.IntegrationTests.Identity.People.PeopleKit;
 
 namespace UniOver.IntegrationTests.Identity.People;
@@ -280,6 +281,41 @@ public sealed class PeopleManagerTests(PostgresFixture postgres)
     }
 
     [Theory]
+    [InlineData("people-manager")]
+    [InlineData("revoke")]
+    public async Task AnInviteStillBeingIssued_WhenItsCreatorLosesThePower_IsWithdrawnToo(string change)
+    {
+        await using var app = await StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var manager = await ManagerAsync(app, owner, "Alice", AccessPermissions.TvModule);
+        await ConfirmAsync(app, manager.Login, "identity.guest-invite");
+        var tv = ConfiguredTv.CreateWithoutPc("Sala", "webos", "hash", manager.UserId, app.Time.GetUtcNow());
+        await using var televisions = UniOver.IntegrationTests.Tv.TvApp.CreateContext(app.Database.OwnerConnection);
+        televisions.Tvs.Add(tv);
+        await televisions.SaveChangesAsync(Ct);
+
+        // The issue stops after its authority was checked and before the invite is saved, where it asks whose the televisions are.
+        await using var transaction = await televisions.Database.BeginTransactionAsync(Ct);
+        await televisions.Database.ExecuteSqlRawAsync("LOCK TABLE tv.tvs IN ACCESS EXCLUSIVE MODE", Ct);
+        var issue = app.SendAsync(
+            HttpMethod.Post, Invites, new { displayName = "Caio", permissions = new[] { AccessPermissions.TvModule }, tvIds = new[] { tv.Id } },
+            manager.Login.AccessToken);
+        await WaitForALockAsync(app, issue);
+
+        var removal = app.SendAsync(
+            change == "revoke" ? HttpMethod.Post : HttpMethod.Delete, $"{GuestsRoute}/{manager.UserId}/{change}", bearer: owner.AccessToken);
+        await WaitForALockAsync(app, removal, waiting: 2, orTheEnd: true);
+        await transaction.CommitAsync(Ct);
+
+        using var issued = await issue.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        using var removed = await removal.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        issued.StatusCode.Should().Be(HttpStatusCode.OK, await issued.Content.ReadAsStringAsync(Ct));
+        removed.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await using var db = app.Db();
+        (await db.GuestInvites.CountAsync(i => i.UsedAt == null && i.RevokedAt == null, Ct)).Should().Be(0);
+    }
+
+    [Theory]
     [InlineData("revoke", "revoked", 0)]
     [InlineData("pause", "pending", 1)]
     public async Task ThePendingInvitesOfAnAdministrator_EndWithTheAccount_ButNotWithAPause(string change, string status, int pending)
@@ -309,18 +345,18 @@ public sealed class PeopleManagerTests(PostgresFixture postgres)
     }
 
     /// <summary>Until <paramref name="request"/> waits for a lock of another transaction (or ends, which the caller then sees).</summary>
-    private static async Task WaitForALockAsync(IdentityApp app, Task request)
+    private static async Task WaitForALockAsync(IdentityApp app, Task request, int waiting = 1, bool orTheEnd = false)
     {
         await using var db = app.Db();
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (!request.IsCompleted && DateTime.UtcNow < deadline)
         {
-            var waiting = await db.Database.SqlQuery<int>(
+            var blocked = await db.Database.SqlQuery<int>(
                 $"""
                 SELECT count(*)::int AS "Value" FROM pg_stat_activity
                 WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
                 """).SingleAsync(Ct);
-            if (waiting > 0)
+            if (blocked >= waiting)
             {
                 return;
             }
@@ -328,8 +364,13 @@ public sealed class PeopleManagerTests(PostgresFixture postgres)
             await Task.Delay(20, Ct);
         }
 
-        request.IsCompleted.Should().BeFalse("the acceptance has to wait for the change that is already running");
-        throw new TimeoutException("The acceptance never waited for the lock.");
+        if (orTheEnd && request.IsCompleted)
+        {
+            return;
+        }
+
+        request.IsCompleted.Should().BeFalse("the request has to wait for the change that is already running");
+        throw new TimeoutException("The request never waited for the lock.");
     }
 
     [Fact]

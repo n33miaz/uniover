@@ -15,6 +15,9 @@ public sealed record UsageVerdict(
 
     /// <summary>The local day of the account the answer is about; null when the person has no limits.</summary>
     public DateOnly? Day { get; init; }
+
+    /// <summary>When <see cref="Day"/> ends: an open answer is worth nothing after it, because the next day has its own rule.</summary>
+    public DateTimeOffset? DayEndsAt { get; init; }
 }
 
 /// <summary>Why a module is closed. Stable codes: they go to the client and to the trail.</summary>

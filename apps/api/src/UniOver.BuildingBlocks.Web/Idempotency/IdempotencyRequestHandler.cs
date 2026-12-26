@@ -8,7 +8,6 @@ namespace UniOver.BuildingBlocks.Web;
 
 internal static class IdempotencyRequestHandler<TContext>
 {
-    private const string KeyHeader = "Idempotency-Key";
     private const string ReplayedHeader = "Idempotent-Replayed";
     private const int RetryAfterSeconds = 2;
 
@@ -32,14 +31,14 @@ internal static class IdempotencyRequestHandler<TContext>
             return;
         }
 
-        if (!context.Request.Headers.ContainsKey(KeyHeader))
+        if (!context.Request.Headers.ContainsKey(IdempotencyKey.Header))
         {
             // A chave passa a ser obrigatória só depois que os clientes antigos tiverem atualizado.
             await inner(context);
             return;
         }
 
-        if (!TryReadKey(context.Request, out var key))
+        if (IdempotencyKey.Of(context.Request) is not { } key)
         {
             await WriteProblemAsync(context, StatusCodes.Status400BadRequest, "idempotency-key-required",
                 "Informe o cabeçalho Idempotency-Key com um UUID.");
@@ -93,13 +92,6 @@ internal static class IdempotencyRequestHandler<TContext>
 
     private static bool IsWrite(string method) =>
         HttpMethods.IsPost(method) || HttpMethods.IsPut(method) || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
-
-    private static bool TryReadKey(HttpRequest request, out Guid key)
-    {
-        key = Guid.Empty;
-        var values = request.Headers[KeyHeader];
-        return values.Count == 1 && Guid.TryParseExact(values[0], "D", out key);
-    }
 
     /// <summary>Hash SHA-256 do corpo e da query canônica, ou <c>null</c> se passar do limite. Deixa o corpo legível para o endpoint.</summary>
     private static async Task<byte[]?> TryHashRequestAsync(HttpContext context)
