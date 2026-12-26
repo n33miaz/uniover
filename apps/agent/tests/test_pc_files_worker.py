@@ -218,6 +218,19 @@ async def test_a_file_from_the_phone_is_confirmed_only_with_its_final_name(
         assert lab.ends() == [(FIRST, True)]
 
 
+async def test_a_whole_file_that_replaces_another_is_left_for_the_agent_to_name(
+    store: FolderStore,
+) -> None:
+    (store.root / "a.bin").write_bytes(b"old")
+    async with running(store, replace(put_job(b"new"), conflict="replace")) as lab:
+        await lab.phone.send_block(b"new", 0)
+        frame = await lab.phone.frame()
+        assert (frame.flags, frame.payload) == (ABORT, b"changed")
+        assert lab.ends() == [(FIRST, False)]
+    assert (store.root / "a.bin").read_bytes() == b"old"
+    assert store.part(FIRST).read_bytes() == b"new"
+
+
 async def test_a_corrupted_block_is_not_written_and_comes_again(store: FolderStore) -> None:
     data = os.urandom(BLOCK_BYTES + 9)
     async with running(store, put_job(data)) as lab:

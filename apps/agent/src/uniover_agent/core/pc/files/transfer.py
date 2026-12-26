@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Final, Literal, Protocol, Self
 
 from uniover_agent.core.pc.files.messages import Listed
+from uniover_agent.core.pc.files.paths import FileRefusedError
 
 Kind = Literal["put", "get"]
 Conflict = Literal["rename", "replace", "refuse"]
@@ -79,8 +80,12 @@ class Root[S: FileStore]:
     store: S
 
 
-def finish(store: FileStore, job: Job) -> None:
-    """Gives a whole received file its final name, by the rule the person chose."""
+def finish(store: FileStore, job: Job, *, may_replace: bool = False) -> None:
+    """Gives a whole received file its final name, by the rule the person chose. Only the agent can
+    ask whether the device `may_replace` a file: the worker refuses and leaves the whole part, and
+    the agent gives it its name when the phone begins it again."""
+    if job.conflict == "replace" and not may_replace:
+        raise FileRefusedError("changed")
     store.finish(
         job.transfer,
         job.size,
