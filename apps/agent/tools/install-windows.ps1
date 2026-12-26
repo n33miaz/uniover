@@ -19,6 +19,8 @@ param(
     # Usados pelo instalador baixado: o pacote que ele traz (zip do commit indicado, sem download) e a janela dele no
     # lugar da pagina no navegador.
     [string]$Package,
+    # O SHA-256 desse pacote, que o programa calcula do que traz embutido.
+    [string]$PackageSha256,
     [string]$Commit,
     [switch]$NoBrowser,
     # Passos que dependem da internet: quantas vezes tentar e quantos segundos esperar antes da segunda vez (cada espera
@@ -861,11 +863,44 @@ function Move-Folder([string]$From, [string]$To) {
     }
 }
 
-function Get-ZipComment([string]$Path) {
+function Get-Sha256([byte[]]$Bytes) {
+    return [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($Bytes)).Replace('-', '').ToLowerInvariant()
+}
+
+function Get-PackageBytes {
+    # O pacote que veio com o instalador, lido e conferido uma vez so: dai em diante vale o que esta na memoria, nao o arquivo.
+    if (-not $script:packageBytes) {
+        $read = [System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Package).ProviderPath)
+        if ($PackageSha256 -and (Get-Sha256 $read) -ne $PackageSha256) {
+            throw 'Os arquivos do instalador mudaram durante a instalacao. A instalacao atual ficou como estava; abra o instalador de novo.'
+        }
+        $script:packageBytes = $read
+    }
+    return , $script:packageBytes
+}
+
+function Get-ReleaseInputs($Bundle) {
+    # O que o passo de administrador pode usar, calculado do pacote e nunca da pasta instalada (que e do usuario): o SHA-256
+    # dos scripts dele e o resumo do codigo, os mesmos valores de step_data e inputs_digest (elevated_inputs.py).
+    $scripts = @{}
+    $lines = New-Object System.Collections.Generic.List[string]
+    $sha = [Security.Cryptography.SHA256]::Create()
+    foreach ($entry in $Bundle.Entries) {
+        $name = ($entry.FullName -split '/', 2)[1]
+        if ($name -cnotmatch '^apps/agent/(pyproject\.toml|uv\.lock|src/uniover_agent/.*[^/]|tools/(?:install-desktop|install-presence|unlock-trust)\.ps1)$') { continue }
+        $name = $Matches[1]
+        $stream = $entry.Open()
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() } finally { $stream.Dispose() }
+        if ($name.StartsWith('tools/')) { $scripts[$name.Substring(6)] = $hash } else { $lines.Add($hash + '  ' + $name + "`n") }
+    }
+    $lines.Sort([StringComparer]::Ordinal)
+    return @{ Hashes = $scripts; InputsDigest = (Get-Sha256 ([Text.Encoding]::UTF8.GetBytes($lines -join ''))) }
+}
+
+function Get-ZipComment([byte[]]$Bytes) {
     # O comentario do fim do zip (o GitHub grava ali o codigo do commit). Procura o registro final do zip nos ultimos
-    # 64 KB. Devolve $null se o arquivo nao tem esse registro (nao e um zip inteiro).
+    # 64 KB. Devolve $null se o conteudo nao tem esse registro (nao e um zip inteiro).
     try {
-        $bytes = [System.IO.File]::ReadAllBytes($Path)
         $floor = [Math]::Max(0, $bytes.Length - 65557)
         for ($i = $bytes.Length - 22; $i -ge $floor; $i--) {
             if ($bytes[$i] -eq 0x50 -and $bytes[$i + 1] -eq 0x4B -and $bytes[$i + 2] -eq 0x05 -and $bytes[$i + 3] -eq 0x06) {
@@ -884,11 +919,8 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
     # O pacote e extraido e conferido numa pasta candidata ao lado ($Destination.new); so depois disso ela troca de lugar
     # com a instalacao atual por renomeacao (a atual fica em $Destination.previous), o mesmo desenho da atualizacao
     # automatica. Download, extracao ou conferencia que falhem deixam a instalacao que funciona exatamente como estava.
-    $temporary = Join-Path $env:TEMP ('uniover-agent-' + [guid]::NewGuid())
-    $zip = Join-Path $temporary 'main.zip'
     $candidate = $Destination + '.new'
     $oldFolder = $Destination + '.previous'
-    New-Item -ItemType Directory -Path $temporary -Force | Out-Null
     try {
         if ($Package) {
             $reply = @{ sha = $Commit }
@@ -904,16 +936,19 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
         $sha = $reply.sha
         $address = "https://github.com/n33miaz/uniover/archive/$sha.zip"
         if ($Package) {
-            Copy-Item -LiteralPath $Package -Destination $zip
+            $zip = Get-PackageBytes
         }
         else {
             Write-Host 'Baixando o UniOver...'
             # Um download que nao veio inteiro tambem tenta de novo; na ultima vez a conferencia logo abaixo e quem fala.
-            Invoke-NetworkStep 'baixar o UniOver' 'Nao consegui baixar o UniOver.' {
+            # Fica na memoria: o que se confere e o que se instala sao os mesmos bytes.
+            $received = Invoke-NetworkStep 'baixar o UniOver' 'Nao consegui baixar o UniOver.' {
                 param([bool]$IsLast)
-                Invoke-WebRequest -UseBasicParsing -Uri $address -OutFile $zip
-                if (-not $IsLast -and (Get-ZipComment $zip) -ne $sha) { throw 'request failed: o pacote nao veio inteiro' }
+                $content = (Invoke-WebRequest -UseBasicParsing -Uri $address).RawContentStream
+                if (-not $IsLast -and (Get-ZipComment $content.ToArray()) -ne $sha) { throw 'request failed: o pacote nao veio inteiro' }
+                return $content
             }
+            $zip = $received.ToArray()
         }
         # O pacote tem o codigo da versao gravado nele: um pacote de outra versao, ou que nao veio inteiro, nao passa.
         if ((Get-ZipComment $zip) -ne $sha) {
@@ -925,10 +960,11 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
             Remove-InstallFolder $candidate -Required
         }
         New-Item -ItemType Directory -Path $candidate -Force | Out-Null
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $bundle = [System.IO.Compression.ZipFile]::OpenRead($zip)
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        $bundle = New-Object System.IO.Compression.ZipArchive((New-Object System.IO.MemoryStream(, $zip)))
         $extracted = 0
         try {
+            $script:releaseInputs = Get-ReleaseInputs $bundle
             foreach ($entry in $bundle.Entries) {
                 # <repo>-<sha>/apps/agent/<resto>, mais o icone publico do app para a bandeja.
                 $parts = $entry.FullName -split '/', 4
@@ -1009,9 +1045,6 @@ function Get-AgentSource([string]$Destination, [scriptblock]$Verify = $null) {
     catch {
         Remove-InstallFolder $candidate
         throw
-    }
-    finally {
-        Remove-InstallFolder $temporary $env:TEMP
     }
 }
 
@@ -1501,8 +1534,20 @@ exit $failed
 function Get-DesktopPlan([string]$Uv) {
     # O que o passo de administrador precisa para o servico da tela de bloqueio, em base64. O agente confere antes quem pode
     # alterar o script e as pastas dele; recusado, o pedido sai so com os ajustes do sistema. Vazio: sem o servico.
+    # Do que ele responde so entram os valores desta lista. O script, os hashes e o resumo do codigo saem do pacote
+    # (Get-ReleaseInputs): um arquivo instalado que mudou nao passa, mesmo com um hash que combine com ele.
     $result = Invoke-Native { & $Uv run --no-sync --project $source --no-dev python -m uniover_agent.composition.secure_desktop }
-    if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-DESKTOP=([A-Za-z0-9+/]+={0,2})\r?$') { return $Matches[1] }
+    if ($result.Code -eq 0 -and $result.Output -match '(?m)^UNIOVER-DESKTOP=([A-Za-z0-9+/]+={0,2})\r?$') {
+        try {
+            $plan = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) | ConvertFrom-Json
+            $step = $script:releaseInputs + @{ Action = 'install'; Script = (Join-Path $source 'tools\install-desktop.ps1') }
+            foreach ($name in @('Source', 'Uv', 'RequesterSid', 'UnlockDevice', 'UnlockKeys')) {
+                if ($plan.PSObject.Properties[$name]) { $step[$name] = [string]$plan.$name }
+            }
+            return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $step -Compress)))
+        }
+        catch { Write-InstallLog ('Resposta do agente sobre o servico fora do formato: ' + $_.Exception.Message) }
+    }
     Write-InstallLog ('Servico da tela de bloqueio fora do pedido de administrador (codigo ' + $result.Code + '): ' + ($result.Output -replace 'UNIOVER-DESKTOP=\S*', ''))
     $script:desktopLine = 'O controle na tela de bloqueio nao foi instalado agora e ficou como estava (veja instalacao.log).'
     return ''
@@ -1806,8 +1851,8 @@ function Get-GrantManifest {
             return [System.Text.Encoding]::UTF8.GetString($reply.RawContentStream.ToArray())
         }
     }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $bundle = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Package).ProviderPath)
+    Add-Type -AssemblyName System.IO.Compression
+    $bundle = New-Object System.IO.Compression.ZipArchive((New-Object System.IO.MemoryStream(, (Get-PackageBytes))))
     try {
         $entry = @($bundle.Entries | Where-Object { ($_.FullName -split '/', 2)[1] -ceq $path })[0]
         if (-not $entry) { throw 'o pacote nao traz a lista.' }

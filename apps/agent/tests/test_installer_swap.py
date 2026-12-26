@@ -40,6 +40,10 @@ NATIVE = (
     "Resolve-InsideRoot",
     "Assert-InsideRoot",
     "Remove-InstallFolder",
+    # O pacote lido uma vez e o que o passo de administrador aceita dele.
+    "Get-Sha256",
+    "Get-PackageBytes",
+    "Get-ReleaseInputs",
 )
 
 PRELUDE = r"""
@@ -62,7 +66,7 @@ function Write-InstallLog([string]$Message) {
 }
 # A rede do teste: o commit e o zip vem do ambiente.
 function Invoke-RestMethod { param([switch]$UseBasicParsing, [string]$Uri, $Headers) [pscustomobject]@{ sha = $env:UNIOVER_TEST_SHA } }
-function Invoke-WebRequest { param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile) Copy-Item -LiteralPath $env:UNIOVER_TEST_ZIP -Destination $OutFile }
+function Invoke-WebRequest { param([switch]$UseBasicParsing, [string]$Uri) [pscustomobject]@{ RawContentStream = [System.IO.MemoryStream]::new([System.IO.File]::ReadAllBytes($env:UNIOVER_TEST_ZIP)) } }
 """
 
 

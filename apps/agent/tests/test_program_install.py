@@ -6,6 +6,7 @@ folders; the Task Scheduler is the fake one of `scheduler_tasks`. Nothing is ins
 """
 
 import asyncio
+import hashlib
 import os
 import re
 import subprocess
@@ -51,10 +52,11 @@ def local_package(commit: str) -> str:
 def test_the_script_declares_every_option_the_program_passes() -> None:
     line = SETUP.read_text(encoding="utf-8")
     line = line[line.index("string InstallArguments(") : line.index("void PlaceExecutable(")]
-    passed = set(re.findall(r'" -([A-Z][A-Za-z]+)', line)) - {"NoProfile"}
+    passed = set(re.findall(r'" -([A-Z][A-Za-z0-9]+)', line)) - {"NoProfile"}
     script = INSTALLER.read_text(encoding="utf-8")
     declared = set(re.findall(r"\$(\w+)", script[: script.index("$ErrorActionPreference")]))
     assert passed >= {"Package", "Commit", "NoBrowser", "Ref", "SecureDesktop", "InstallDir"}
+    assert "PackageSha256" in passed
     assert passed <= declared
 
 
@@ -74,6 +76,31 @@ def test_a_local_package_of_another_commit_is_refused(tmp_path: Path, commit: st
     assert done.returncode != 0
     assert "network used" not in done.stderr
     untouched(app)
+
+
+def test_a_package_other_than_the_one_in_the_program_is_refused(tmp_path: Path) -> None:
+    app = installed(tmp_path)
+    good = package(GOOD)
+    other = package({**GOOD, "apps/agent/src/uniover_agent/main.py": b"print('outro')\n"})
+    expected = f"$PackageSha256 = '{hashlib.sha256(good).hexdigest()}'\n"
+    done = run(tmp_path, expected + local_package(SHA), other)
+    assert done.returncode != 0
+    assert "mudaram durante a instalacao" in done.stderr
+    untouched(app)
+
+
+def test_the_package_is_read_once(tmp_path: Path) -> None:
+    app = installed(tmp_path)
+    good = package(GOOD)
+    body = (
+        f"$PackageSha256 = '{hashlib.sha256(good).hexdigest()}'\n{OFFLINE}$Commit = '{SHA}'\n"
+        "Get-PackageBytes | Out-Null\n"
+        "[System.IO.File]::WriteAllText($Package, 'outro')\n"
+        "Get-AgentSource $source"
+    )
+    done = run(tmp_path, body, good)
+    assert done.returncode == 0, done.stderr
+    assert (app / "src/uniover_agent/main.py").read_bytes() == b"print('novo')\n"
 
 
 @pytest.mark.parametrize(("no_browser", "opened"), [("$true", ""), ("$false", "opened")])
