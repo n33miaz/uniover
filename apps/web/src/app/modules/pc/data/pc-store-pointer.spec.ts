@@ -234,7 +234,7 @@ describe('PcStorePointer', () => {
       pointer.move(3, 0, 100);
       expect(api.pointer).toHaveBeenCalledTimes(1); // still on the rate timer
       await vi.advanceTimersByTimeAsync(100);
-      expect(api.pointer).toHaveBeenCalledWith(3, 0, 0, 0, 3); // seq 2 foi consumido pela entrega descartada
+      expect(api.pointer).toHaveBeenCalledWith(3, 0, 0, 0, 3); // the dropped dispatch already used seq 2
       await flush();
       expect(moved).toHaveBeenCalledTimes(1);
     });
@@ -266,7 +266,10 @@ describe('PcStorePointer', () => {
       expect(api.pointer).toHaveBeenCalledWith(0, 0, 0, -32, 1);
       pointer.scroll(0, 10, 100);
       await vi.advanceTimersByTimeAsync(100);
-      expect(api.pointer.mock.calls).toEqual([[0, 0, 0, -32, 1], [0, 0, 0, -33, 2]]);
+      expect(api.pointer.mock.calls).toEqual([
+        [0, 0, 0, -32, 1],
+        [0, 0, 0, -33, 2],
+      ]);
     });
 
     it('sends nothing without a slide', async () => {
@@ -368,22 +371,22 @@ describe('PcStorePointer', () => {
       vi.setSystemTime(new Date(Date.now() + 2 * QUIET_DROP_MS));
       pointer.move(10, 0, 100);
       await pointer.settle();
-      expect(failed).toHaveBeenCalledWith(networkFailure, true);
+      expect(failed).toHaveBeenLastCalledWith(networkFailure, true);
     });
 
     it('after the window, the same drop is not quiet', async () => {
       api.pointer.mockRejectedValue(netError);
       pointer.move(10, 0, 100);
       await pointer.settle();
-      expect(failed).toHaveBeenCalledWith(networkFailure, true);
+      expect(failed).toHaveBeenLastCalledWith(networkFailure, true);
       vi.setSystemTime(new Date(Date.now() + 10_000));
       pointer.move(10, 0, 100);
       await pointer.settle();
-      expect(failed).toHaveBeenCalledWith(networkFailure, true);
+      expect(failed).toHaveBeenLastCalledWith(networkFailure, true);
       vi.setSystemTime(new Date(Date.now() + 15_000));
       pointer.move(10, 0, 100);
       await pointer.settle();
-      expect(failed).toHaveBeenCalledWith(networkFailure, false);
+      expect(failed).toHaveBeenLastCalledWith(networkFailure, false);
     });
 
     it('a session drop is never quiet', async () => {
@@ -409,7 +412,7 @@ describe('PcStorePointer', () => {
       vi.setSystemTime(new Date(Date.now() + QUIET_DROP_MS + 5_000));
       pointer.move(10, 0, 100);
       await pointer.settle();
-      expect(failed).toHaveBeenCalledWith(networkFailure, true);
+      expect(failed).toHaveBeenLastCalledWith(networkFailure, true);
     });
   });
 
