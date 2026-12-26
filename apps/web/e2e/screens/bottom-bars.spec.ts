@@ -376,7 +376,12 @@ test.describe('com o teclado aberto a área segura não é somada duas vezes', (
     // Enquanto se digita no PC a barra de abas sai de cena; quem fica embaixo é a barra de ações (apagar, Enter, fechar).
     await expect(page.locator('app-tab-bar nav')).toBeHidden();
     const height = page.viewportSize()!.height;
-    const barBottom = await bottomOf(page.locator('app-pc-action-bar'));
+    const actionBar = page.locator('app-pc-action-bar');
+    // The page measures its height again on a later frame than the one that sets --kb-inset.
+    await expect
+      .poll(async () => height - KEYBOARD - (await bottomOf(actionBar)))
+      .toBeCloseTo(8, 0);
+    const barBottom = await bottomOf(actionBar);
     expect(barBottom, 'barra de ações acima do teclado').toBeLessThanOrEqual(
       height - KEYBOARD + 0.5,
     );
