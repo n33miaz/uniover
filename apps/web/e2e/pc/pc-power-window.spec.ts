@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
-import { expect, expectNoHorizontalScroll, test } from '../fixtures';
+import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from '../screens/screen-helpers';
 import {
   HOT_STATE,
@@ -124,7 +125,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await page.mouse.move(0, 0);
         await settle(page);
         (seen[name] ??= []).push(await lookOf(sheet, ['Desligar', 'Agendar desligamento']));
-        pictures.push((await page.screenshot()).toString('base64'));
+        const shot = info.outputPath(`${name}-${pictures.length}.png`);
+        await screenshot(page, shot);
+        pictures.push(readFileSync(shot).toString('base64'));
       };
       await take();
       await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
@@ -140,7 +143,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         .join('')}</body>`,
     );
     const path = join(SHOTS, `power-window-tv-pc-${info.project.name}-${colorScheme}.png`);
-    await page.screenshot({ path });
+    await screenshot(page, path);
     await info.attach(`tv-pc-${colorScheme}`, { path, contentType: 'image/png' });
     expect(seen['pc']).toEqual(seen['tv']);
   });
@@ -192,15 +195,15 @@ for (const [width, height] of [
       }
       const shot = (name: string) =>
         join(SHOTS, `pc-power-${name}-${info.project.name}-${width}x${height}-${colorScheme}.png`);
-      await page.screenshot({ path: shot('more') });
+      await screenshot(page, shot('more'));
       await sheet.getByRole('radio').last().scrollIntoViewIfNeeded();
-      await page.screenshot({ path: shot('lid') });
+      await screenshot(page, shot('lid'));
 
       await sheet.evaluate((dialog) => dialog.scrollTo(0, 0));
       await sheet.getByRole('button', { name: 'Desligar', exact: true }).click();
       await expect(sheet.getByRole('button', { name: /^Cancelar desligamento/ })).toBeVisible();
       await expectNoA11yViolations(page);
-      await page.screenshot({ path: shot('counting') });
+      await screenshot(page, shot('counting'));
     });
   }
 }

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { mockIdentityApi } from '../auth/identity-mock';
-import { expect, expectNoHorizontalScroll, test } from '../fixtures';
+import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { mockPcApi, type PcMock } from './pc-mock';
 import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from './rtc-fake';
@@ -69,7 +69,7 @@ for (const [width, height] of [
           .include('app-pc-screen-page')
           .analyze();
         expect(violations.map((one) => one.id)).toEqual([]);
-        await page.screenshot({ path: info.outputPath('unavailable.png') });
+        await screenshot(page, info.outputPath('unavailable.png'));
       });
     }
   }
