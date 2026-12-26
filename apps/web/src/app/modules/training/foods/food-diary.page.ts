@@ -142,35 +142,23 @@ import { MealEntryForm, formatAmount, mealAt } from './meal-entry-form';
 
       <section class="editor ui-card" aria-labelledby="entry-title">
         <h2 id="entry-title">{{ editingId() ? editHeading : addHeading }}</h2>
-        <div class="field-grid">
-          <div class="ui-field">
-            <span class="label" i18n="@@training.food.meal-type">Refeição</span>
-            <div
-              class="meal-type-grid"
-              role="group"
-              aria-label="Refeição"
-              i18n-aria-label="@@training.food.meal-type"
-            >
-              @for (group of groups; track group.type) {
-                <button
-                  type="button"
-                  [attr.aria-pressed]="form.mealType() === group.type"
-                  (click)="form.mealType.set(group.type)"
-                >
-                  {{ group.label }}
-                </button>
-              }
-            </div>
-          </div>
-          <div class="ui-field">
-            <label for="entry-time" i18n="@@training.food.time">Horário (opcional)</label>
-            <input
-              class="ui-input"
-              id="entry-time"
-              type="time"
-              [value]="form.time()"
-              (input)="form.time.set($any($event.target).value)"
-            />
+        <div class="ui-field">
+          <span class="label" i18n="@@training.food.meal-type">Refeição</span>
+          <div
+            class="meal-type-grid"
+            role="group"
+            aria-label="Refeição"
+            i18n-aria-label="@@training.food.meal-type"
+          >
+            @for (group of groups; track group.type) {
+              <button
+                type="button"
+                [attr.aria-pressed]="form.mealType() === group.type"
+                (click)="form.mealType.set(group.type)"
+              >
+                {{ group.label }}
+              </button>
+            }
           </div>
         </div>
         <app-progress-seg
@@ -422,6 +410,16 @@ import { MealEntryForm, formatAmount, mealAt } from './meal-entry-form';
             </div>
           </div>
         }
+        <div class="ui-field">
+          <label for="entry-time" i18n="@@training.food.time">Horário (opcional)</label>
+          <input
+            class="ui-input"
+            id="entry-time"
+            type="time"
+            [value]="form.time()"
+            (input)="form.time.set($any($event.target).value)"
+          />
+        </div>
         <div class="ui-field">
           <label for="entry-note" i18n="@@training.food.note">Observação (opcional)</label
           ><input
