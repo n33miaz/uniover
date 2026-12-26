@@ -2,17 +2,19 @@
 
 import asyncio
 import ctypes
+import hashlib
 import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from uniover_agent.adapters import pc_files_changes, pc_files_store
+from uniover_agent.adapters import pc_files_changes, pc_files_store, pc_files_worker
 from uniover_agent.adapters.pc_files_changes import PcFilesChanges
 from uniover_agent.adapters.pc_files_store import BLOCK_BYTES, Limits, PcFilesStore
 from uniover_agent.core.pc.files.changes import (
@@ -389,6 +391,19 @@ def test_a_name_taken_during_the_change_is_not_replaced(setup: Setup) -> None:
     assert content(other) == {"a": b"other", "a (2)": b"new"}
 
 
+@pytest.mark.parametrize("kind", ["move", "copy"])
+def test_a_file_the_bin_does_not_keep_is_not_replaced(setup: Setup, kind: ChangeKind) -> None:
+    disk, home, other = setup
+    fill(home, {"a": b"new", "b": b"new"})
+    fill(other, {"b": b"old"})
+    disk.unkept.add("b")
+    refuses("denied", disk, carry(kind, "a", "b", conflict="replace"))
+    # Judged before the first item is touched.
+    assert content(home) == {"a": b"new", "b": b"new"}
+    assert content(other) == {"b": b"old"}
+    assert no_parts(disk)
+
+
 def test_cancelling_stops_between_two_blocks_and_keeps_whole_files(setup: Setup) -> None:
     disk, home, other = setup
     whole = os.urandom(BLOCK_BYTES + 1)
@@ -530,13 +545,15 @@ class Desk:
         for path in (self.home, self.other, self.outside):
             path.mkdir(parents=True)
         (self.outside / "file.txt").write_bytes(b"outside")
+        self.places = Places(
+            str(self.user.parent), str(self.user), (str(self.user.parent / "win"),)
+        )
         self.disk = self.open()
         self.links: list[Path] = []
 
     def open(self, limits: Limits | None = None) -> PcFilesChanges:
-        places = Places(str(self.user.parent), str(self.user), (str(self.user.parent / "win"),))
         return PcFilesChanges(
-            Root(name, name, PcFilesStore(path, places, limits or Limits()))
+            Root(name, name, PcFilesStore(path, self.places, limits or Limits()))
             for name, path in (("documents", self.home), ("desktop", self.other))
         )
 
@@ -633,7 +650,7 @@ def test_no_folder_can_be_swapped_while_an_item_moves(
     fill(desk.other, {"b": None})
     real, tried = pc_files_store.rename_handle, []
 
-    def swap_first(descriptor: int, target: str, replace: bool) -> bool:
+    def swap_first(descriptor: int, target: str) -> bool:
         for folder in (desk.home / "a", desk.other / "b", desk.home, desk.other):
             with pytest.raises(PermissionError):
                 folder.rename(folder.with_name("moved"))
@@ -641,7 +658,7 @@ def test_no_folder_can_be_swapped_while_an_item_moves(
         # The judged item cannot be swapped either.
         with pytest.raises(PermissionError):
             (desk.home / "a" / "x").rename(desk.home / "a" / "y")
-        return real(descriptor, target, replace)
+        return real(descriptor, target)
 
     monkeypatch.setattr(pc_files_changes, "rename_handle", swap_first)
     do(desk.disk, carry("move", "x", folder=HOME.below("a"), to=OTHER.below("b")))
@@ -732,7 +749,7 @@ def test_a_new_folder_on_the_real_disk(desk: Desk) -> None:
 
 @windows_only
 @pytest.mark.parametrize("kind", ["move", "copy"])
-def test_each_conflict_on_the_real_disk(desk: Desk, kind: ChangeKind) -> None:
+def test_each_conflict_on_the_real_disk(desk: Desk, kept: Path, kind: ChangeKind) -> None:
     fill(desk.home, {"a.txt": b"new", "f/x": b"new"})
     fill(desk.other, {"a.txt": b"old", "F/y": b"old"})
     before = content(desk.other)
@@ -743,6 +760,7 @@ def test_each_conflict_on_the_real_disk(desk: Desk, kind: ChangeKind) -> None:
     do(desk.disk, carry(kind, "f"))
     do(desk.disk, carry(kind, "a.txt", conflict="replace"))
     assert content(desk.other) == before | {"a.txt": b"new", "f (2)": None, "f (2)/x": b"new"}
+    assert content(kept) == {"a.txt": b"old"}
     fill(desk.home, {"a.txt": b"newer"})
     do(desk.disk, carry(kind, "a.txt"))
     assert (desk.other / "a (2).txt").read_bytes() == b"newer"
@@ -947,6 +965,140 @@ def test_no_handle_stays_open_after_a_change(desk: Desk) -> None:
         folder.rename(folder.with_name(f"{folder.name}-free"))
 
 
+# Replacing a file
+
+
+TRANSFER = "0b6f7c1e-3f0a-4d53-9f0e-5a4b8f7f0c11"
+Send = Callable[[bytes], None]
+
+
+@pytest.fixture
+def kept(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A folder in the place of the bin, which takes anything."""
+    folder = desk.user / "bin"
+    folder.mkdir()
+
+    def send(path: str, allowed: Callable[[], bool]) -> None:
+        assert allowed()
+        os.rename(path, folder / Path(path).name)
+
+    monkeypatch.setattr(pc_files_changes, "_bin_room", lambda _: 10**9)
+    monkeypatch.setattr(pc_files_changes, "_send_to_bin", send)
+    return folder
+
+
+@pytest.fixture(params=["inbox", "root of the worker", "root of the manager"])
+def put(request: pytest.FixtureRequest, desk: Desk, monkeypatch: pytest.MonkeyPatch) -> Send:
+    """Sends `a.txt` to replace the one there, through each way the agent opens a store."""
+    folders = {
+        pc_files_store._DOWNLOADS: desk.user,
+        pc_files_store._MANAGED["documents"][1]: desk.home,
+    }
+    monkeypatch.setattr(pc_files_store, "INBOX_NAME", desk.home.name)
+    monkeypatch.setattr(
+        pc_files_store, "_known_folder", lambda identifier: str(folders.get(identifier, ""))
+    )
+    monkeypatch.setattr(pc_files_store, "system_places", lambda _: desk.places)
+    if request.param == "inbox":
+        store = pc_files_worker.open_own_inbox(Limits())
+    elif request.param == "root of the worker":
+        opened = pc_files_worker.OwnRoots(("documents",), Limits())("documents")
+        assert isinstance(opened, PcFilesStore)
+        store = opened
+    else:
+        # The inbox is elsewhere, so that the documents are a root of their own.
+        monkeypatch.setattr(pc_files_store, "INBOX_NAME", desk.other.name)
+        roots = {root.id: root.store for root in pc_files_changes.open_manager(Limits(), ()).roots}
+        assert isinstance(roots["documents"], PcFilesStore)
+        store = roots["documents"]
+
+    def send(data: bytes) -> None:
+        assert store.begin(TRANSFER, len(data)) == 0
+        if data:
+            store.write(TRANSFER, len(data), 0, data, hashlib.sha256(data).digest())
+        assert store.finish(TRANSFER, len(data), ["a.txt"], replace=True) == "a.txt"
+
+    return send
+
+
+@windows_only
+@pytest.mark.parametrize("data", [b"", b"new"])
+def test_a_received_file_sends_the_replaced_one_to_the_bin(
+    desk: Desk, kept: Path, put: Send, data: bytes
+) -> None:
+    fill(desk.home, {"a.txt": b"old"})
+    put(data)
+    assert content(desk.home) == {"a.txt": data}
+    assert content(kept) == {"a.txt": b"old"}
+    assert desk.parts() == []
+
+
+@windows_only
+@pytest.mark.parametrize("data", [b"", b"new"])
+def test_a_received_file_waits_when_the_bin_refuses_the_replaced_one(
+    desk: Desk, put: Send, monkeypatch: pytest.MonkeyPatch, data: bytes
+) -> None:
+    fill(desk.home, {"a.txt": b"old"})
+    monkeypatch.setattr(pc_files_changes, "_send_to_bin", refused_by_the_bin)
+    with pytest.raises(FileRefusedError) as error:
+        put(data)
+    assert error.value.reason == "denied"
+    assert content(desk.home) == {"a.txt": b"old"}
+    assert (desk.home / ".uniover-partes" / f"{TRANSFER}.part").read_bytes() == data
+
+
+def refused_by_the_bin(*_: object) -> None:
+    raise FileRefusedError("denied")
+
+
+@windows_only
+@pytest.mark.parametrize("kind", ["move", "copy"])
+def test_a_change_sends_the_replaced_file_to_the_bin(
+    desk: Desk, kept: Path, kind: ChangeKind
+) -> None:
+    fill(desk.home, {"a.txt": b"new"})
+    fill(desk.other, {"a.txt": b"old"})
+    do(desk.disk, carry(kind, "a.txt", conflict="replace"))
+    assert content(desk.other) == {"a.txt": b"new"}
+    assert content(kept) == {"a.txt": b"old"}
+    assert content(desk.home) == ({} if kind == "move" else {"a.txt": b"new"})
+
+
+@windows_only
+@pytest.mark.parametrize("kind", ["move", "copy"])
+def test_a_change_keeps_both_files_when_the_bin_refuses_the_replaced_one(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, kind: ChangeKind
+) -> None:
+    fill(desk.home, {"a.txt": b"new"})
+    fill(desk.other, {"a.txt": b"old"})
+    monkeypatch.setattr(pc_files_changes, "_bin_room", lambda _: 10**9)
+    monkeypatch.setattr(pc_files_changes, "_send_to_bin", refused_by_the_bin)
+    refuses("denied", desk.disk, carry(kind, "a.txt", conflict="replace"))
+    assert content(desk.home) == {"a.txt": b"new"}
+    assert content(desk.other) == {"a.txt": b"old"}
+    assert desk.parts() == []
+
+
+@windows_only
+@pytest.mark.parametrize("kind", ["move", "copy"])
+def test_a_file_that_takes_the_name_after_the_recycling_is_not_replaced(
+    desk: Desk, kept: Path, monkeypatch: pytest.MonkeyPatch, kind: ChangeKind
+) -> None:
+    fill(desk.home, {"a.txt": b"new"})
+    fill(desk.other, {"a.txt": b"old"})
+    send = pc_files_changes._send_to_bin
+
+    def then_another(path: str, allowed: Callable[[], bool]) -> None:
+        send(path, allowed)
+        Path(path).write_bytes(b"another")
+
+    monkeypatch.setattr(pc_files_changes, "_send_to_bin", then_another)
+    refuses("exists", desk.disk, carry(kind, "a.txt", conflict="replace"))
+    assert content(desk.home) == {"a.txt": b"new"}
+    assert content(desk.other) == {"a.txt": b"another"}
+    assert content(kept) == {"a.txt": b"old"}
+
+
 # The Recycle Bin of Windows
 
 
@@ -955,6 +1107,18 @@ class Bin:
 
     def __init__(self) -> None:
         self.sent: list[Path] = []
+
+    @staticmethod
+    def _read(note: Path) -> bytes:
+        """Windows may hold a note for a moment right after writing it."""
+        end = time.monotonic() + WAIT
+        while True:
+            try:
+                return note.read_bytes()
+            except PermissionError:
+                if time.monotonic() > end:
+                    raise
+                time.sleep(0.05)
 
     def found(self, path: Path) -> Path | None:
         """The item that was at `path`, by the note that Windows keeps beside it."""
@@ -965,7 +1129,7 @@ class Bin:
                 continue
             for note in notes:
                 # Header, size, date, length of the path and the path.
-                text = note.read_bytes()[28:].decode("utf-16-le", "replace").rstrip("\0")
+                text = self._read(note)[28:].decode("utf-16-le", "replace").rstrip("\0")
                 if text.casefold() == str(path).casefold():
                     self.sent += [note, note.with_name(f"$R{note.name[2:]}")]
                     return self.sent[-1]
@@ -1010,6 +1174,18 @@ def test_a_recycled_item_is_in_the_bin(desk: Desk, recycled: Bin) -> None:
     assert file.read_bytes() == b"a"
     assert folder is not None
     assert (folder / "x").read_bytes() == b"x"
+
+
+@windows_only
+def test_an_empty_file_received_leaves_the_replaced_one_in_the_real_bin(
+    desk: Desk, recycled: Bin, put: Send
+) -> None:
+    fill(desk.home, {"a.txt": b"old"})
+    put(b"")
+    assert content(desk.home) == {"a.txt": b""}
+    old = recycled.found(desk.home / "a.txt")
+    assert old is not None
+    assert old.read_bytes() == b"old"
 
 
 @windows_only

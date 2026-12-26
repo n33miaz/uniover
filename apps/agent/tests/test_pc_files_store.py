@@ -14,7 +14,15 @@ from types import SimpleNamespace
 import pytest
 
 from uniover_agent.adapters import pc_files_store
-from uniover_agent.adapters.pc_files_store import BLOCK_BYTES, Limits, PcFilesStore, system_places
+from uniover_agent.adapters.pc_files_changes import recycle_file
+from uniover_agent.adapters.pc_files_store import (
+    BLOCK_BYTES,
+    Limits,
+    PcFilesStore,
+    Recycle,
+    no_bin,
+    system_places,
+)
 from uniover_agent.adapters.pc_files_worker import FilesSession, WorkerOffer
 from uniover_agent.core.pc.files.frames import Block, BlockReceiver, ack, block_frames, parse
 from uniover_agent.core.pc.files.paths import FileRefusedError, Places, root_refused
@@ -68,8 +76,14 @@ def places(home: Path) -> Places:
     return Places(str(home.parent), str(home), (str(home.parent.parent / "Windows"),))
 
 
-def open_store(root: Path, limits: Limits | None = None) -> PcFilesStore:
-    return PcFilesStore(root, places(root.parent), limits or Limits())
+def open_store(root: Path, limits: Limits | None = None, recycle: Recycle = no_bin) -> PcFilesStore:
+    return PcFilesStore(root, places(root.parent), limits or Limits(), recycle)
+
+
+def bin_in(folder: Path) -> Recycle:
+    """A folder in the place of the Recycle Bin."""
+    folder.mkdir()
+    return lambda path: os.rename(path, folder / Path(path).name)
 
 
 def set_attributes(path: Path, attributes: int) -> None:
@@ -488,11 +502,20 @@ def test_a_name_already_taken_gets_a_number(root: Path) -> None:
     assert receive(store, b"x", "FOLDER") == "FOLDER (2)"
 
 
-def test_a_file_is_replaced_only_when_asked(root: Path) -> None:
+def test_a_store_without_a_bin_replaces_nothing(root: Path) -> None:
     (root / "a.txt").write_bytes(b"old")
     store = open_store(root)
+    refused("denied", lambda: receive(store, b"new", "a.txt", replace=True))
+    assert (root / "a.txt").read_bytes() == b"old"
+    assert part(root).read_bytes() == b"new"
+
+
+def test_a_file_is_replaced_only_when_asked(root: Path, home: Path) -> None:
+    (root / "a.txt").write_bytes(b"old")
+    store = open_store(root, recycle=bin_in(home / "bin"))
     assert receive(store, b"new", "a.txt", replace=True) == "a.txt"
     assert (root / "a.txt").read_bytes() == b"new"
+    assert (home / "bin" / "a.txt").read_bytes() == b"old"
     assert receive(store, b"x", "b.txt", replace=True) == "b.txt"
 
 
@@ -503,7 +526,7 @@ def test_a_hidden_file_a_folder_or_a_second_name_is_never_replaced(
     set_attributes(root / "hidden.txt", HIDDEN)
     (root / "folder").mkdir()
     os.link(outside / "file.txt", root / "linked.txt")
-    store = open_store(root)
+    store = open_store(root, recycle=recycle_file)
     refused("hidden", lambda: receive(store, b"new", "hidden.txt", replace=True))
     refused("missing", lambda: receive(store, b"new", "folder", replace=True))
     refused("link", lambda: receive(store, b"new", "linked.txt", replace=True))
@@ -627,8 +650,10 @@ def test_the_state_of_a_file_changes_with_it_and_a_taken_name_is_seen(root: Path
     refused("name", lambda: store.taken([]))
 
 
-def test_a_name_taken_during_the_sending_can_be_refused_and_answered_later(root: Path) -> None:
-    store = open_store(root)
+def test_a_name_taken_during_the_sending_can_be_refused_and_answered_later(
+    root: Path, home: Path
+) -> None:
+    store = open_store(root, recycle=bin_in(home / "bin"))
     store.begin(TRANSFER, 3)
     send(store, b"new")
     (root / "a.txt").write_bytes(b"old")

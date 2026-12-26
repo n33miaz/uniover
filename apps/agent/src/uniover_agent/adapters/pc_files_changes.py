@@ -27,8 +27,8 @@ from uniover_agent.adapters.pc_files_store import (
     OpenedFile,
     PcFilesStore,
     apart,
-    check_replaceable,
     confined,
+    make_way,
     manager_roots,
     read_mark,
     refusal_of,
@@ -158,8 +158,8 @@ class PcFilesChanges:
         ):
             self._keep_roots(path)
             if replace:
-                check_replaceable(goal)
-            return rename_handle(descriptor, goal, replace)
+                make_way(goal, recycle_file)
+            return rename_handle(descriptor, goal)
 
     # ---- copying ------------------------------------------------------------------------------
 
@@ -236,8 +236,8 @@ class PcFilesChanges:
                 def give(target: Place, replace: bool) -> bool:
                     with self._held(target) as goal:
                         if replace:
-                            check_replaceable(goal)
-                        return rename_handle(written, goal, replace)
+                            make_way(goal, recycle_file)
+                        return rename_handle(written, goal)
 
                 yield give
         finally:
@@ -281,13 +281,23 @@ class PcFilesChanges:
             with confined(path, LEAVING) as descriptor:
                 self._keep_roots(path)
                 folder = stat.S_ISDIR(os.fstat(descriptor).st_mode)
-            judged = _identity(path)
-            # A file cannot grow past what the bin takes while it is on its way there.
-            with nullcontext() if folder else confined(path, NO_WRITER):
-                _send_to_bin(
-                    path.removeprefix(LONG_PREFIX),
-                    lambda: _identity(path) == judged and _bin_keeps(path),
-                )
+            _recycle(path, folder=folder)
+
+
+def _recycle(path: str, *, folder: bool) -> None:
+    judged = _identity(path)
+    # A file cannot grow past what the bin takes while it is on its way there.
+    with nullcontext() if folder else confined(path, NO_WRITER):
+        _send_to_bin(
+            path.removeprefix(LONG_PREFIX),
+            lambda: _identity(path) == judged and _bin_keeps(path),
+        )
+
+
+def recycle_file(path: str) -> None:
+    """Sends to the bin a plain visible file with a single name; its folder is already held."""
+    with _reasons():
+        _recycle(path, folder=False)
 
 
 def _setting(root: int, key: str, name: str) -> int | None:
@@ -471,5 +481,5 @@ def _send_to_bin(path: str, allowed: Callable[[], bool]) -> None:
 
 def open_manager(limits: Limits, own: Iterable[Path]) -> Manager:
     """The roots of the file manager, with the disk of the changes over the same stores."""
-    roots = manager_roots(limits, own)
+    roots = manager_roots(limits, own, recycle_file)
     return Manager(roots, PcFilesChanges(roots))

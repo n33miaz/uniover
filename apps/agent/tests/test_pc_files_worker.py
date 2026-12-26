@@ -547,7 +547,7 @@ def test_the_worker_opens_only_the_roots_of_its_list_by_the_id(
 ) -> None:
     opened: list[str] = []
 
-    def open_root(identifier: str, _limits: Limits, _own: object) -> FolderStore:
+    def open_root(identifier: str, _limits: Limits, *_: object) -> FolderStore:
         opened.append(identifier)
         return store
 
