@@ -41,7 +41,7 @@ describe('install guides', () => {
   });
 
   it('names the system in the one button of the page, after the label of the invite', () => {
-    expect(ANDROID_GUIDE.main).toBe('Baixar o app para Android');
+    expect(ANDROID_GUIDE.main).toBe('Baixar o App para Android');
   });
 
   it('orders the Android steps: open, allow, install', () => {

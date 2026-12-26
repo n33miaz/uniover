@@ -24,7 +24,7 @@ const SYSTEMS = [
   {
     name: 'Android',
     ua: `Mozilla/5.0 (Linux; Android 14; SM-S711B) ${CHROME} Mobile Safari/537.36`,
-    says: 'Baixar o app para Android',
+    says: 'Baixar o App para Android',
   },
   {
     name: 'iPhone',
@@ -170,7 +170,7 @@ test.describe('with a session', () => {
     test(`goes from the settings to the page and back, ${width} wide`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await page.goto('/ajustes');
-      await page.getByRole('link', { name: 'Instalar o uniover' }).click();
+      await page.getByRole('link', { name: 'Instalar o UniOver' }).click();
       await expect(page).toHaveURL(/\/instalar$/);
       await expect(signedInTitle(page)).toBeVisible();
       await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
@@ -242,7 +242,7 @@ test.describe('the Android app', () => {
     await open(page);
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('link', { name: 'Baixar o app para Android' }).click(),
+      page.getByRole('link', { name: 'Baixar o App para Android' }).click(),
     ]);
     expect(new URL(download.url()).pathname).toBe('/instalar/uniover.apk');
     expect(download.suggestedFilename()).toBe('uniover.apk');
@@ -264,7 +264,7 @@ test.describe('the Android app', () => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await page.setViewportSize({ width: 360, height: 740 });
       await open(page);
-      await page.getByRole('link', { name: 'Baixar o app para Android' }).click();
+      await page.getByRole('link', { name: 'Baixar o App para Android' }).click();
       const steps = page.locator('.next');
       await expect(steps.getByRole('listitem')).toHaveCount(3);
       await expect(steps).toBeInViewport({ ratio: 1 });
@@ -315,7 +315,7 @@ test.describe('the Android app', () => {
     await expect(page.locator('.here').getByRole('status')).toContainText(
       'Pronto. O UniOver já está na sua tela inicial.',
     );
-    await expect(page.getByRole('link', { name: 'Baixar o app para Android' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Baixar o App para Android' })).toBeVisible();
     await settle(page);
     await expectNoA11yViolations(page);
   });

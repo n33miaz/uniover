@@ -106,7 +106,7 @@ describe('SettingsPage (a list of screens)', () => {
       TestBed.overrideProvider(INSTALL_ENV, { useValue: { userAgent } });
       const { el } = await render();
       const row = el.querySelector('section[aria-labelledby="devices-title"] a[href="/instalar"]')!;
-      expect(name(row)).toBe('Instalar o uniover');
+      expect(name(row)).toBe('Instalar o UniOver');
       // One entry, not two that look the same.
       expect(el.querySelector('app-install-hint-row')).toBeNull();
     });
@@ -130,7 +130,7 @@ describe('SettingsPage (a list of screens)', () => {
         { title: 'Perfil', href: '/ajustes/perfil' },
         { title: 'Segurança', href: '/ajustes/seguranca' },
         { title: 'Dispositivos', href: '/ajustes/dispositivos' },
-        { title: 'Instalar o uniover', href: '/instalar' },
+        { title: 'Instalar o UniOver', href: '/instalar' },
         { title: 'Pessoas e Permissões', href: '/ajustes/pessoas' },
         { title: 'TVs por Pessoa', href: '/ajustes/tvs-por-pessoa' },
         { title: 'Tours', href: '/ajustes/tours' },
@@ -288,7 +288,7 @@ describe('SettingsPage (a list of screens)', () => {
           title: 'Dispositivos',
           href: '/ajustes/dispositivos',
         },
-        { title: 'Instalar o uniover', href: '/instalar' },
+        { title: 'Instalar o UniOver', href: '/instalar' },
         { title: 'Tours', href: '/ajustes/tours' },
         { title: 'Sobre', href: '/ajustes/sobre' },
       ]);
@@ -301,7 +301,7 @@ describe('SettingsPage (a list of screens)', () => {
         'Perfil',
         'Segurança',
         'Dispositivos',
-        'Instalar o uniover',
+        'Instalar o UniOver',
         'Tours',
         'Sobre',
       ]);
@@ -316,7 +316,7 @@ describe('SettingsPage (a list of screens)', () => {
         'Perfil',
         'Segurança',
         'Dispositivos',
-        'Instalar o uniover',
+        'Instalar o UniOver',
         'Sobre',
       ]);
     });
@@ -350,7 +350,7 @@ describe('SettingsPage (a list of screens)', () => {
     it('shows only what is for everyone: the administrator rows wait for the role', async () => {
       api.refresh.mockRejectedValue(networkProblem());
       const { el } = await render();
-      expect(rows(el).map((r) => r.title)).toEqual(['Perfil', 'Instalar o uniover', 'Sobre']);
+      expect(rows(el).map((r) => r.title)).toEqual(['Perfil', 'Instalar o UniOver', 'Sobre']);
     });
   });
 
