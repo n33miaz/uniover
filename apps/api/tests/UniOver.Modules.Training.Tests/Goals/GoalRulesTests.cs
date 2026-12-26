@@ -31,6 +31,8 @@ public class GoalRulesTests
     [InlineData("weekly_sessions", 14, true)]
     [InlineData("weekly_sessions", 0, false)]
     [InlineData("weekly_sessions", 15, false)]
+    [InlineData("weekly_sessions", 0.99, false)]
+    [InlineData("weekly_sessions", 14.01, false)]
     [InlineData("exercise_e1rm", 1, true)]
     [InlineData("exercise_e1rm", 1000, true)]
     [InlineData("exercise_e1rm", 0.99, false)]
@@ -38,6 +40,7 @@ public class GoalRulesTests
     [InlineData("daily_kcal", 500, true)]
     [InlineData("daily_kcal", 10000, true)]
     [InlineData("daily_kcal", 499.99, false)]
+    [InlineData("daily_kcal", 10000.01, false)]
     [InlineData("daily_kcal", 10001, false)]
     [InlineData("daily_kcal", -2000, false)]
     public void ValueLimits_FollowTheKind(string kind, double value, bool valid) =>
