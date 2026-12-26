@@ -101,23 +101,56 @@ describe('Compras: the item sheet', () => {
     await click('button.price');
   }
 
-  it('centres the chosen category again after the browser scrolls its row back', async () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return this.matches('.chip') ? new DOMRect(500, 0, 80, 44) : new DOMRect(20, 0, 300, 44);
+  describe('the chosen category', () => {
+    const chosen = (): HTMLElement =>
+      dialog().querySelector<HTMLElement>('.chip[aria-pressed="true"]')!;
+
+    /** Every chip starts 480 px into a 300 px row: centring one from zero lands on 370. */
+    function layOut(): void {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return this.matches('.chip') ? new DOMRect(500, 0, 80, 44) : new DOMRect(20, 0, 300, 44);
+      });
+    }
+
+    it('has the focus when the sheet opens, so a late reveal of the focus keeps it in view', async () => {
+      await mount(ShoppingListPage);
+      await click('button.open');
+
+      expect(chosen().textContent).toContain('Laticínios');
+      expect(document.activeElement).toBe(chosen());
     });
-    await mount(ShoppingListPage);
-    await click('button.open');
-    const chips = dialog().querySelector('.chip[aria-pressed="true"]')!.parentElement!;
 
-    chips.scrollLeft = 0;
-    for (const frame of frames.splice(0)) frame(0);
+    it('is centred again when the category arrives after the sheet opened', async () => {
+      layOut();
+      await mount(ShoppingListPage);
+      await click('button.open');
+      const chips = chosen().parentElement!;
+      chips.scrollLeft = 0;
 
-    // The chip starts 480 px into a 300 px row: its centre lands on the centre of the row.
-    expect(chips.scrollLeft).toBe(370);
+      await news('product', 'milk', { name: 'Leite', section: 'higiene' });
+
+      expect(chosen().textContent).toContain('Higiene');
+      expect(chips.scrollLeft).toBe(370);
+    });
+
+    it.each(['pointerdown', 'wheel', 'keydown'])(
+      'does not pull the row back after the person used it (%s)',
+      async (gesture) => {
+        layOut();
+        await mount(ShoppingListPage);
+        await click('button.open');
+        const chips = chosen().parentElement!;
+        chips.dispatchEvent(new Event(gesture, { bubbles: true }));
+        chips.scrollLeft = 12;
+
+        await news('product', 'milk', { name: 'Leite', section: 'higiene' });
+
+        expect(chosen().textContent).toContain('Higiene');
+        expect(chips.scrollLeft).toBe(12);
+      },
+    );
   });
 
   describe('typed values', () => {
