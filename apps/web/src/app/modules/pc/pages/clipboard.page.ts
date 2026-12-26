@@ -100,7 +100,7 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
           </p>
         } @else if (fromPc(); as text) {
           <textarea
-            class="text ui-input"
+            class="text ui-input ui-rise"
             readonly
             rows="4"
             aria-label="Texto da área de transferência do PC"
@@ -162,6 +162,10 @@ const REFUSED: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
     .text {
       padding-block: var(--space-2);
       resize: vertical;
+    }
+    /* A borda e o anel já mostram o foco; o contorno volta com cores forçadas. */
+    .text:focus-visible {
+      outline-color: transparent;
     }
     /* Dois botões iguais lado a lado; um sozinho toma a linha. */
     .row {
@@ -311,6 +315,7 @@ export class ClipboardPage {
   /** Copia para a área de transferência deste aparelho; sem permissão do navegador, avisa para copiar à mão. */
   protected async copyHere(text: string): Promise<void> {
     tick();
+    this.notice.set(null);
     this.error.set(null);
     try {
       await navigator.clipboard.writeText(text);

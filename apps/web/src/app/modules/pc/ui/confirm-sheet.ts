@@ -44,7 +44,14 @@ import {
         >
           Cancelar
         </button>
-        <button type="button" class="ui-btn danger" [disabled]="busy()" (click)="confirmed.emit()">
+        <button
+          type="button"
+          class="ui-btn"
+          [class.danger]="danger()"
+          [class.primary]="!danger()"
+          [disabled]="busy()"
+          (click)="confirmed.emit()"
+        >
           {{ confirmLabel() }}
         </button>
       </div>
@@ -56,6 +63,8 @@ export class PcConfirmSheet {
   readonly heading = input.required<string>();
   readonly text = input.required<string>();
   readonly confirmLabel = input.required<string>();
+  /** Confirmar faz perder algo (trabalho, conexão, arquivo): o botão é vermelho. Sem isso, é a ação principal comum. */
+  readonly danger = input(true);
   /** Enquanto o pedido está a caminho os dois botões ficam travados. */
   readonly busy = input(false);
   /** O motivo de o pedido ter falhado; a folha continua aberta para a pessoa tentar de novo ou cancelar. */

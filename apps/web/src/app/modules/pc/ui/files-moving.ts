@@ -37,6 +37,7 @@ const SHOWN_FAILURES = 3;
           Cancelar
         </button>
       </div>
+      <span class="track" aria-hidden="true" [style.--done]="now.percent / 100"></span>
       @if (now.cut && !door()) {
         <p class="hint" role="status" i18n="@@pc.files.cut">
           A conexão caiu. Continua de onde parou.

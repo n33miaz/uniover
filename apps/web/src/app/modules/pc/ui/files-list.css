@@ -53,6 +53,16 @@
   border-radius: 50%;
   color: var(--a-on-accent);
 }
+.mark {
+  transition:
+    background-color var(--dur-fast),
+    border-color var(--dur-fast);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark {
+    transition: none;
+  }
+}
 .marked .mark {
   border-color: var(--a-accent);
   background: var(--a-accent);

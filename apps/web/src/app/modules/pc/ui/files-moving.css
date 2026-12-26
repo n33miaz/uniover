@@ -27,3 +27,27 @@
 .failures {
   overflow-wrap: anywhere;
 }
+/* How much has gone, under the name and the numbers. */
+.track {
+  display: block;
+  flex: none;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--a-elev);
+}
+.track::before {
+  content: '';
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--a-accent);
+  transform: scaleX(var(--done));
+  transform-origin: left;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .track::before {
+    transition: none;
+  }
+}

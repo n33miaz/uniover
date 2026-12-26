@@ -65,7 +65,7 @@ type Sheet =
     } @else {
       <div class="top">
         <nav aria-label="Caminho da pasta" i18n-aria-label="@@pc.files.trail.label">
-          <ol #way class="ui-plain">
+          <ol #way class="ui-plain" [class.cut]="cut()" (scroll)="cut.set(way.scrollLeft > 0)">
             @for (label of manager.trail(); track $index) {
               <li>
                 @if ($last) {
@@ -81,13 +81,13 @@ type Sheet =
           </ol>
         </nav>
         @if (manager.folder()) {
-          @if (hasRows()) {
+          <!-- While selecting, the way out is in the bar. -->
+          @if (hasRows() && manager.selection() === null) {
             <button
               type="button"
               class="ui-btn"
               [attr.data-action]="'select'"
-              [attr.aria-pressed]="manager.selection() !== null"
-              (click)="toggleSelection()"
+              (click)="startSelection()"
               i18n="@@pc.files.select"
             >
               Selecionar
@@ -110,6 +110,7 @@ type Sheet =
       @if (manager.rows(); as rows) {
         @if (rows.length > 0) {
           <app-pc-files-list
+            class="ui-rise"
             [rows]="rows"
             [label]="here()"
             [selection]="manager.selection()"
@@ -137,7 +138,13 @@ type Sheet =
         }
       } @else if (manager.trouble(); as trouble) {
         <div class="empty">
-          <p [attr.role]="trouble.kind === 'pending' ? 'status' : 'alert'">{{ trouble.text }}</p>
+          <p
+            class="ui-notice"
+            [class.bad]="trouble.kind !== 'pending'"
+            [attr.role]="trouble.kind === 'pending' ? 'status' : 'alert'"
+          >
+            {{ trouble.text }}
+          </p>
           @if (trouble.kind !== 'closed' && !manager.loading()) {
             <button
               type="button"
@@ -154,7 +161,15 @@ type Sheet =
         <app-loading-frame [label]="loadingLabel" [reload]="false" (retried)="manager.retry()">
           <div class="ui-group">
             @for (bone of bones; track bone) {
-              <div class="ui-row bones"><span appSkeleton></span></div>
+              <div class="ui-row bones">
+                <span appSkeleton class="icon"></span>
+                <span class="ui-row-text">
+                  <span appSkeleton class="name"></span>
+                  @if (manager.folder()) {
+                    <span appSkeleton class="about"></span>
+                  }
+                </span>
+              </div>
             }
           </div>
         </app-loading-frame>
@@ -240,7 +255,7 @@ type Sheet =
               }
               <button
                 type="button"
-                class="ui-btn"
+                class="ui-btn primary"
                 [attr.data-answer]="'both'"
                 (click)="answer(conflict, 'both')"
                 i18n="@@pc.files.conflict.both"
@@ -264,6 +279,7 @@ type Sheet =
             [heading]="asking().heading"
             [text]="asking().text"
             [confirmLabel]="asking().yes"
+            [danger]="question.kind === 'recycle'"
             (confirmed)="answer(confirm, 'yes')"
             (closed)="answered()"
           />
@@ -285,6 +301,8 @@ export class FilesPage {
   protected readonly sheet = signal<Sheet | null>(null);
   protected readonly naming = signal(false);
   protected readonly nameError = signal<string | null>(null);
+  /** Part of the way is past the edge, before where the person is. */
+  protected readonly cut = signal(false);
   protected readonly sizeOf = fileSize;
   protected readonly bones = [1, 2, 3, 4, 5];
   protected readonly loadingLabel = $localize`:@@pc.files.loading:Carregando a pasta…`;
@@ -298,7 +316,9 @@ export class FilesPage {
   private readonly nameSheet = viewChild<PcFilesNameSheet>('name');
   /** The file whose actions are on show: its sheet closes before the action begins. */
   private acting: PcPlaceRow | null = null;
-  private reply: PcFilesAnswer | null = null;
+  /** What was answered, and to which question: one that left meanwhile answers nothing. */
+  private reply: { readonly to: PcFilesQuestion | null; readonly answer: PcFilesAnswer } | null =
+    null;
   private focused: PcFilesFocus | null = null;
 
   /** Why there is nothing to show at all, or `null`. */
@@ -417,10 +437,11 @@ export class FilesPage {
     else this.manager.select(row);
   }
 
-  protected toggleSelection(): void {
+  protected startSelection(): void {
     tick();
-    if (this.manager.selection()) this.manager.endSelection();
-    else this.manager.select();
+    this.manager.select();
+    // The button that was tapped leaves: the focus goes on to what there is to mark.
+    this.afterDraw(() => this.list()?.focusOn(null, 0));
   }
 
   // ---- the actions -------------------------------------------------------------------------------
@@ -498,9 +519,9 @@ export class FilesPage {
 
   // ---- the questions -----------------------------------------------------------------------------
 
-  protected answer(sheet: { close(): void }, reply: PcFilesAnswer): void {
+  protected answer(sheet: { close(): void }, answer: PcFilesAnswer): void {
     tick();
-    this.reply = reply;
+    this.reply = { to: this.manager.question(), answer };
     sheet.close();
   }
 
@@ -508,7 +529,7 @@ export class FilesPage {
   protected answered(): void {
     const { reply } = this;
     this.reply = null;
-    if (reply) this.manager.accept(reply);
+    if (reply && reply.to === this.manager.question()) this.manager.accept(reply.answer);
     else this.manager.dismiss();
   }
 

@@ -47,21 +47,25 @@ export class RemotesPage {
 
 /**
  * Um controle aberto: o nome e o painel. A volta à lista é a seta do cabeçalho do app (o `back` da rota), a única da tela.
- * Um endereço que não é de controle fica vazio, com a mesma seta.
+ * Um endereço que não é de controle mostra a lista, com a mesma seta.
  */
 @Component({
   selector: 'app-pc-remote-page',
-  imports: [PcRemotePad],
+  imports: [PcRemotePad, RemotesPage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (remote(); as current) {
       <h2 class="title">{{ name() }}</h2>
       <app-pc-remote-pad [remote]="current" />
+    } @else {
+      <app-pc-remotes-page />
     }
   `,
   styleUrl: './remotes.page.css',
 })
 export class RemotePage {
+  /** O painel diz as próprias falhas: a casca não as repete. */
+  readonly tellsFailures = true;
   private readonly store = inject(PcStore);
   private readonly id = toSignal(
     inject(ActivatedRoute).paramMap.pipe(map((params) => params.get('app'))),

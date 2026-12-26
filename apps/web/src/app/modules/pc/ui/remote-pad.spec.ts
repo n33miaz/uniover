@@ -337,6 +337,28 @@ describe('PcRemotePad', () => {
       expect(notice()).toBe('');
     });
 
+    it('a failure looks like one, and a hint does not', async () => {
+      mount('navegador');
+      store.sendKey.mockResolvedValueOnce({ kind: 'not-in-front', message: 'x' });
+      button('navegador', 'back').click();
+      await flush();
+      fixture.detectChanges();
+      expect(root.querySelector('.notice')!.classList).toContain('bad');
+      button('navegador', 'close-tab').dispatchEvent(new MouseEvent('click', { detail: 0 }));
+      fixture.detectChanges();
+      expect(notice()).toBe('Segure para fechar');
+      expect(root.querySelector('.notice')!.classList).not.toContain('bad');
+    });
+
+    it('leaves to the shell the failure that waits for a yes on the PC', async () => {
+      mount('youtube');
+      store.sendKey.mockResolvedValueOnce({ kind: 'device-pending', message: 'x' });
+      button('youtube', 'play-pause').click();
+      await flush();
+      fixture.detectChanges();
+      expect(notice()).toBe('');
+    });
+
     it.each([
       ['navegador', 'Abra o navegador no PC e deixe-o na frente.'],
       ['netflix', 'Abra a Netflix no PC e deixe-a na frente.'],

@@ -500,6 +500,52 @@ test('a long press starts the selection', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('at 360 px the bar ends with the screen and no action takes three lines', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, 'Documentos');
+  await select(page, 'lista.txt');
+  const box = await bar(page).locator('.bar').boundingBox();
+  expect(Math.round(box!.y + box!.height)).toBe(740);
+  for (const label of await bar(page).locator('.actions span').all()) {
+    expect((await label.boundingBox())!.height).toBeLessThan(20);
+  }
+});
+
+test('the way that does not fit fades at the edge instead of being cut', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page, 'Documentos');
+  const way = page.locator('nav ol');
+  await expect(way).toHaveClass(/cut/);
+  await way.evaluate((node) => node.scrollTo({ left: 0, behavior: 'instant' }));
+  await expect(way).not.toHaveClass(/cut/);
+});
+
+test('the rows take the place of a drawing of the same height', async ({ page }) => {
+  await open(page);
+  const list = pc.files!;
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  pc.files = async (request) => {
+    if (request.path === '/files/list') await held;
+    return list(request);
+  };
+  await row(page, 'Documentos').click();
+  const bone = (await page.locator('app-loading-frame .bones').first().boundingBox())!;
+  go();
+  const real = (await row(page, 'Fotos').boundingBox())!;
+  expect(Math.abs(real.height - bone.height)).toBeLessThanOrEqual(1);
+});
+
+test('the field of the name has one outline', async ({ page }) => {
+  await open(page, 'Documentos');
+  await button(page, 'Ações da pasta').click();
+  await button(page, 'Nova Pasta').click();
+  const field = page.getByRole('dialog').getByRole('textbox');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+});
+
 const SIZES = [
   { width: 390, height: 664 },
   { width: 360, height: 740 },

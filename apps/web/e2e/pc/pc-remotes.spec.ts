@@ -238,6 +238,29 @@ test.describe('Controles', () => {
     });
   }
 
+  test('uma recusa do PC é dita uma vez só', async ({ page }) => {
+    await openPc(page, '/pc/controles/youtube');
+    pc.commandFailure = { status: 502, kind: 'agent-command-failed' };
+    await press(page, 'Legendas');
+    await expect(page.getByText('O PC não executou o comando.')).toHaveCount(1);
+    await expect(page.locator('app-pc-remote-pad .notice')).toHaveClass(/bad/);
+  });
+
+  test('o botão que sobra na última fileira toma a linha, e as fileiras têm a mesma altura', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await openPc(page, '/pc/controles/navegador');
+    const grid = (await page.locator('app-pc-remote-pad .grid').boundingBox())!;
+    const cells = page.locator('app-pc-remote-pad .cell');
+    const last = (await cells.last().boundingBox())!;
+    expect(Math.round(last.width)).toBe(Math.round(grid.width));
+    const heights = await cells.evaluateAll((all) =>
+      all.map((cell) => Math.round(cell.getBoundingClientRect().height)),
+    );
+    expect(new Set(heights).size).toBe(1);
+  });
+
   test('prints da lista e de um controle (tema escuro)', async ({ page }, info) => {
     test.skip(info.project.name !== 'iphone-12', 'um print só, no iPhone 12');
     await page.emulateMedia({ colorScheme: 'dark' });

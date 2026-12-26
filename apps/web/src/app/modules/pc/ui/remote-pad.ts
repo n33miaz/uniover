@@ -7,7 +7,7 @@ import {
   input,
   signal,
 } from '@angular/core';
-import type { PcFailure } from '../data/pc-failure';
+import type { PcFailure, PcFailureKind } from '../data/pc-failure';
 import { PcInput } from '../data/pc-input';
 import type { PcRemote, RemoteButton } from '../data/pc-remotes';
 import { PcStore } from '../data/pc-store';
@@ -18,6 +18,13 @@ import { PcTile } from './pc-tile';
 import { remoteButtonIcon } from './remote-icons';
 import { holdHint, needsUpdateHint, remoteButtonLabel, remoteNotInFront } from './remote-labels';
 import { PcTransport, type TransportAction, type TransportKey } from './transport';
+
+/** Um pedido abandonado, ou a falha que a casca mostra com o botão de pedir de novo no PC. */
+const UNTOLD: ReadonlySet<PcFailureKind> = new Set<PcFailureKind>([
+  'cancelled',
+  'device-pending',
+  'device-unknown',
+]);
 
 /**
  * O painel de um controle por programa: a barra de endereço (só o navegador), os três botões grandes (quando o programa os
@@ -38,7 +45,7 @@ import { PcTransport, type TransportAction, type TransportKey } from './transpor
     @if (remote().address) {
       <form class="address" (submit)="go($event)">
         <input
-          class="field"
+          class="field ui-input"
           type="text"
           [attr.inputmode]="'url'"
           [attr.enterkeyhint]="'go'"
@@ -112,7 +119,9 @@ import { PcTransport, type TransportAction, type TransportKey } from './transpor
       }
     </div>
 
-    <p class="notice" role="status">{{ notice() || updateNotice() }}</p>
+    <p class="notice" [class.ui-notice]="failed()" [class.bad]="failed()" role="status">
+      {{ notice() || updateNotice() }}
+    </p>
   `,
   styleUrls: ['./press-light.css', './remote-pad.css'],
 })
@@ -125,6 +134,8 @@ export class PcRemotePad {
   protected readonly address = signal('');
   /** A linha de aviso embaixo (programa fora da frente, dica de segurar, PC que precisa atualizar). */
   protected readonly notice = signal('');
+  /** O aviso é de um pedido que falhou, e não uma dica. */
+  protected readonly failed = signal(false);
   /** O botão de segurar com o dedo em cima agora. */
   protected readonly holding = signal<string | null>(null);
 
@@ -196,10 +207,10 @@ export class PcRemotePad {
   send(button: RemoteButton): boolean {
     const action = button.action;
     if (!this.canUse(button)) {
-      this.notice.set(this.updateNotice());
+      this.tell(this.updateNotice());
       return false;
     }
-    this.notice.set('');
+    this.tell('');
     switch (action.kind) {
       case 'keys':
         return this.input.plain(action.key, action.modifiers, this.keyOptions());
@@ -227,7 +238,7 @@ export class PcRemotePad {
     if (value === '' || !this.canPressKeys()) return;
     const options = this.keyOptions();
     if (!this.input.plain('L', ['CTRL'], options)) return;
-    this.notice.set('');
+    this.tell('');
     this.input.edit({ erase: 0, insert: value });
     if (options === undefined) this.input.sendKey('ENTER');
     else this.input.plain('ENTER', [], options);
@@ -255,7 +266,7 @@ export class PcRemotePad {
   protected holdEnd(): void {
     const early = this.holdTimer !== null;
     this.holdCancel();
-    if (early && !this.holdSent) this.notice.set(holdHint());
+    if (early && !this.holdSent) this.tell(holdHint());
   }
 
   protected holdCancel(): void {
@@ -266,7 +277,7 @@ export class PcRemotePad {
   /** O clique do botão de segurar nunca manda nada (o teclado e o leitor de tela só veem a dica). */
   protected holdClick(event: MouseEvent): void {
     event.preventDefault();
-    if (event.detail === 0) this.notice.set(holdHint());
+    if (event.detail === 0) this.tell(holdHint());
   }
 
   private clearHoldTimer(): void {
@@ -281,10 +292,16 @@ export class PcRemotePad {
     return target === undefined ? undefined : { target };
   }
 
+  private tell(text: string, failed = false): void {
+    this.notice.set(text);
+    this.failed.set(failed);
+  }
+
   private show(failure: PcFailure | null): void {
-    if (failure === null || failure.kind === 'cancelled') return;
-    this.notice.set(
+    if (failure === null || UNTOLD.has(failure.kind)) return;
+    this.tell(
       failure.kind === 'not-in-front' ? remoteNotInFront(this.remote().id) : failure.message,
+      true,
     );
   }
 }

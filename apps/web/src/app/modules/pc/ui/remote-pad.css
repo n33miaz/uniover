@@ -13,18 +13,10 @@
   flex: 1;
   min-width: 0;
   min-height: var(--key);
-  box-sizing: border-box;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius);
-  background: var(--a-surface);
-  color: var(--a-ink);
-  font: inherit;
-  /* 16 px ou mais: o Safari do iPhone não dá zoom ao focar. */
-  font-size: max(16px, 1rem);
 }
-.field::placeholder {
-  color: var(--a-ink3);
+/* A borda e o anel já mostram o foco; o contorno volta com cores forçadas. */
+.field:focus-visible {
+  outline-color: transparent;
 }
 .go {
   display: grid;
@@ -48,7 +40,12 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: var(--space-2);
+}
+/* O que sobra sozinho na última fileira toma a linha. */
+.cell:last-child:nth-child(3n + 1) {
+  grid-column: 1 / -1;
 }
 .char {
   font-size: 1.6rem;
@@ -71,10 +68,14 @@
 
 /* A linha de aviso: uma frase curta, centrada; vazia não tem altura (e segue lá para o leitor de tela). */
 .notice {
+  justify-content: center;
   margin: 0;
-  color: var(--a-ink2);
   font-size: var(--fs-small);
   text-align: center;
+  text-wrap: balance;
+}
+.notice:not(.ui-notice) {
+  color: var(--a-ink2);
 }
 
 /* Fechar a aba: segurar enche o botão; o menu do toque longo do iPhone não aparece. */

@@ -69,6 +69,20 @@ type JoinState =
       margin-bottom: var(--space-3);
       border-radius: var(--radius);
     }
+    .bone:last-child {
+      margin-bottom: 0;
+    }
+    /* The lines of the question, and the list with its label: the card is born with the height it will have. */
+    .bone.lines {
+      height: calc(3 * 1.4em);
+    }
+    .bone.lines.named {
+      height: calc(2 * 1.4em);
+    }
+    .bone.list {
+      height: calc(var(--rows) * 60px + 2px + 1.2 * var(--fs-label));
+      border-radius: var(--radius-lg);
+    }
   `,
   template: `
     <app-auth-layout [attr.data-screen-ready]="'pc'">
@@ -76,6 +90,10 @@ type JoinState =
       @switch (state()) {
         @case ('opening') {
           <p class="ui-visually-hidden" role="status" i18n="@@pc.join.opening">Abrindo…</p>
+          <span appSkeleton class="ui-wait bone lines" [class.named]="about()"></span>
+          @if (about(); as link) {
+            <span appSkeleton class="ui-wait bone list" [style.--rows]="link.scopes.length"></span>
+          }
           <span appSkeleton class="ui-wait bone"></span>
           <span appSkeleton class="ui-wait bone"></span>
         }
@@ -212,6 +230,8 @@ export class PcJoinPage {
   private async start(forgotten: Promise<unknown>, malformed: boolean): Promise<void> {
     const attempt = ++this.#attempt;
     this.state.set('opening');
+    // Known already: the wait takes the shape of what will be asked.
+    this.about.set(this.inHand.read()?.about ?? null);
     await forgotten;
     await this.auth.init();
     if (attempt !== this.#attempt) return;
