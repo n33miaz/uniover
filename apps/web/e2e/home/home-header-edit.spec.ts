@@ -109,7 +109,14 @@ for (const size of SIZES) {
             .map((name) => name.textContent),
         );
       expect(cut).toEqual([]);
-      await expect(sheet.getByRole('button', { name: 'Concluir' })).toBeInViewport({ ratio: 1 });
+      // Whole on the screen and in the sheet, which cuts what passes its edges; half a pixel is rounding.
+      const done = (await sheet.getByRole('button', { name: 'Concluir' }).boundingBox())!;
+      for (const frame of [{ x: 0, y: 0, ...size }, (await sheet.boundingBox())!]) {
+        expect(done.x).toBeGreaterThanOrEqual(frame.x - 0.5);
+        expect(done.y).toBeGreaterThanOrEqual(frame.y - 0.5);
+        expect(done.x + done.width).toBeLessThanOrEqual(frame.x + frame.width + 0.5);
+        expect(done.y + done.height).toBeLessThanOrEqual(frame.y + frame.height + 0.5);
+      }
       await expectNoHorizontalScroll(page);
       expect(await smallTargets(page)).toEqual([]);
       await expectNoA11yViolations(page);
