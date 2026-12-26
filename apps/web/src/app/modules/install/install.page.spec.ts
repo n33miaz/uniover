@@ -117,7 +117,7 @@ describe('install page', () => {
     expect(text(root(fixture).querySelector('h1'))).toBe('Instale o UniOver');
     expect(here(fixture).dataset['system']).toBe(name);
     expect(here(fixture).innerHTML).toContain(BRAND_MARK.rightWave);
-    const row = closed(fixture, 'Outros aparelhos')!;
+    const row = closed(fixture, 'Outros Aparelhos')!;
     expect([...row.querySelectorAll('h2')].map(text)).toEqual(others);
     expect([...root(fixture).querySelectorAll('details')].some((item) => item.open)).toBe(false);
     const primary = [...root(fixture).querySelectorAll('.primary')];
@@ -140,8 +140,8 @@ describe('install page', () => {
     const rows = [...root(fixture).querySelectorAll('summary')].map(text);
     expect(rows).toEqual([
       'Prefere não baixar?',
-      'Outros aparelhos',
-      'Conferir o arquivo do Android',
+      'Outros Aparelhos',
+      'Conferir o Arquivo do Android',
       'Atualizações',
     ]);
   });
@@ -193,7 +193,7 @@ describe('install page on Android', () => {
     ]);
     expect(text(here(fixture))).toContain('É o aviso de sempre para apps de fora da loja.');
     // The same link: the focus stays, and the file can be asked for again.
-    expect(link(here(fixture), 'Baixar de novo')).toBe(touched);
+    expect(link(here(fixture), 'Baixar de Novo')).toBe(touched);
     expect(touched.classList).not.toContain('primary');
   });
 
@@ -203,7 +203,7 @@ describe('install page on Android', () => {
   });
 
   it('keeps the code of the file closed until someone wants to check it', async () => {
-    const check = closed(await open(UA.android), 'Conferir o arquivo do Android')!;
+    const check = closed(await open(UA.android), 'Conferir o Arquivo do Android')!;
     expect(check.open).toBe(false);
     expect(text(check.querySelector('code'))).toBe(published.android.sha256);
   });
@@ -252,7 +252,7 @@ describe('install page on Android', () => {
     expect(link(here(fixture), 'Abrir')?.classList).toContain('primary');
     expect(download(fixture)).toBeUndefined();
     expect(steps(here(fixture))).toEqual([]);
-    expect(closed(fixture, 'Conferir o arquivo do Android')).toBeUndefined();
+    expect(closed(fixture, 'Conferir o Arquivo do Android')).toBeUndefined();
     expect(second(fixture)).toBeUndefined();
     expect(link(card(fixture, 'Windows'), 'Baixar para Windows')).toBeDefined();
   });
@@ -272,7 +272,7 @@ describe('install page on Android', () => {
     expect(text(here(fixture).querySelector('[role=status]'))).toBe('Já está instalado');
     expect([...here(fixture).querySelectorAll('.primary')].map(text)).toEqual(['Abrir']);
     expect(steps(here(fixture))).toEqual([]);
-    expect(closed(fixture, 'Conferir o arquivo do Android')).toBeUndefined();
+    expect(closed(fixture, 'Conferir o Arquivo do Android')).toBeUndefined();
     expect(second(fixture)).toBeUndefined();
   });
 

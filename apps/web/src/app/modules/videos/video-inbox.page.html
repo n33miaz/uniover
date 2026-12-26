@@ -104,12 +104,14 @@
       <h2 id="list-heading" class="section-title" i18n="@@videos.inbox.list.title">
         Links Capturados
       </h2>
-      <span
-        class="count-badge ui-chip"
-        [attr.aria-label]="getItemsCountLabel(visibleItems().length)"
-      >
-        {{ visibleItems().length }}
-      </span>
+      @if (counted()) {
+        <span
+          class="count-badge ui-chip"
+          [attr.aria-label]="getItemsCountLabel(visibleItems().length)"
+        >
+          {{ visibleItems().length }}
+        </span>
+      }
     </div>
 
     @if (items().length) {
@@ -125,50 +127,78 @@
           [value]="filters().search"
           (input)="setFilter('search', search.value)"
         />
-        @for (menu of filterMenus; track menu.key) {
-          <!-- Filtro da lista: não é trabalho que uma recarga perderia (data-live-work="off"). -->
-          <select
-            #filter
-            class="ui-input"
-            [attr.data-live-work]="'off'"
-            [attr.aria-label]="menu.label"
-            (change)="setFilter(menu.key, $any(filter.value))"
-          >
-            @for (option of menu.options; track option[0]) {
-              <option [value]="option[0]" [selected]="filters()[menu.key] === option[0]">
-                {{ option[1] }}
-              </option>
-            }
-          </select>
-        }
+        <button
+          type="button"
+          class="btn-action ui-btn btn-filters"
+          [attr.aria-expanded]="filtersOpen()"
+          (click)="filtersOpen.set(!filtersOpen())"
+        >
+          <span i18n="@@videos.inbox.filters.toggle">Filtros e Decisões</span>
+          @if (activeFilters(); as count) {
+            <span class="ui-chip accent" [attr.aria-label]="getActiveFiltersLabel(count)">{{
+              count
+            }}</span>
+          }
+        </button>
       </div>
+      @if (filtersOpen()) {
+        <div class="fold ui-collapse" [animate.leave]="'leaving'">
+          <div class="ui-collapse-inner">
+            <div class="fold-body">
+              <div class="triage-controls">
+                @for (menu of filterMenus; track menu.key) {
+                  <!-- Filtro da lista: não é trabalho que uma recarga perderia (data-live-work="off"). -->
+                  <select
+                    #filter
+                    class="ui-input"
+                    [attr.data-live-work]="'off'"
+                    [attr.aria-label]="menu.label"
+                    (change)="setFilter(menu.key, $any(filter.value))"
+                  >
+                    @for (option of menu.options; track option[0]) {
+                      <option [value]="option[0]" [selected]="filters()[menu.key] === option[0]">
+                        {{ option[1] }}
+                      </option>
+                    }
+                  </select>
+                }
+              </div>
+              <details class="backup">
+                <summary class="btn-action ui-btn" i18n>Copiar ou Restaurar Decisões</summary>
+                <div class="triage-controls">
+                  <textarea
+                    #text
+                    class="ui-input"
+                    rows="3"
+                    aria-label="Decisões em texto"
+                    i18n-aria-label
+                  ></textarea>
+                  <button
+                    type="button"
+                    class="btn-action ui-btn"
+                    (click)="copyDecisions(text)"
+                    i18n
+                  >
+                    Copiar Decisões
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-action ui-btn"
+                    (click)="restoreDecisions(text.value)"
+                    i18n
+                  >
+                    Restaurar Decisões
+                  </button>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+      }
       <p class="shortcut-help" i18n>
         T transcrever · M manter · L descartar · 0 deixar pendente · V vídeo · X texto · J próximo ·
         K anterior
       </p>
-      <details class="backup">
-        <summary class="btn-action ui-btn" i18n>Copiar ou Restaurar Decisões</summary>
-        <div class="triage-controls">
-          <textarea
-            #text
-            class="ui-input"
-            rows="3"
-            aria-label="Decisões em texto"
-            i18n-aria-label
-          ></textarea>
-          <button type="button" class="btn-action ui-btn" (click)="copyDecisions(text)" i18n>
-            Copiar Decisões
-          </button>
-          <button
-            type="button"
-            class="btn-action ui-btn"
-            (click)="restoreDecisions(text.value)"
-            i18n
-          >
-            Restaurar Decisões
-          </button>
-        </div>
-      </details>
     }
 
     @if (loading() && !items().length) {
@@ -190,7 +220,7 @@
       </div>
     } @else if (items().length === 0) {
       <div class="empty-state ui-rise">
-        <p class="empty-title" i18n="@@videos.inbox.empty.title">Nenhum link na caixa ainda</p>
+        <p class="empty-title" i18n="@@videos.inbox.empty.title">Nenhum Link na Caixa</p>
         <p class="empty-desc" i18n="@@videos.inbox.empty.description">
           No Android, compartilhe um link com o UniOver e ele aparece aqui.
         </p>
@@ -213,11 +243,13 @@
           <li
             #inboxCard
             class="item-card ui-card ui-rise"
+            [animate.leave]="'leaving'"
             role="listitem"
             tabindex="-1"
             [attr.data-id]="item.id"
             (focusin)="selectedId.set(item.id)"
             [class.item-card--active]="activeItem()?.id === item.id"
+            [class.item-card--open]="openId() === item.id"
           >
             <div class="item-top">
               <span class="platform-chip ui-chip accent">{{
@@ -246,12 +278,21 @@
             }
 
             <div class="item-meta">
-              <span class="ui-chip status-tag">
-                {{ getStatusLabel(item.status) }}
-              </span>
               <span class="ui-chip via-tag">
                 {{ getViaLabel(item.captured_via) }}
               </span>
+              @if (openId() !== item.id) {
+                @for (key of useKeys; track key) {
+                  @if (item.use[key]) {
+                    <span class="ui-chip accent use-tag">{{ useOptions[key] }}</span>
+                  }
+                }
+                @if (item.clips.length; as count) {
+                  <span class="ui-chip accent clips-tag" i18n="@@videos.inbox.clips-count"
+                    >Trechos: {{ count }}</span
+                  >
+                }
+              }
             </div>
 
             <div class="item-actions">
@@ -280,20 +321,14 @@
               }
               <button
                 type="button"
-                class="btn-action ui-btn btn-preview"
-                [attr.aria-expanded]="previewId() === item.id"
-                (click)="togglePreview(item.id)"
+                class="btn-action ui-btn btn-more"
+                [attr.aria-label]="getMoreAriaLabel(item.canonical_url)"
+                [attr.aria-expanded]="openId() === item.id"
+                (click)="toggleMore(item.id)"
               >
-                <span i18n="@@videos.inbox.action.preview">Pré-visualizar</span>
+                <span i18n="@@videos.inbox.action.more">Mais</span>
               </button>
             </div>
-            @if (previewId() === item.id) {
-              <app-video-player
-                class="ui-rise"
-                [sourceUrl]="item.canonical_url"
-                (clipMarked)="addClip(item.id, $event)"
-              />
-            }
             <div class="triage-controls">
               <select
                 #decision
@@ -307,28 +342,58 @@
                   </option>
                 }
               </select>
-              @for (key of useKeys; track key) {
-                <button
-                  type="button"
-                  class="btn-action ui-btn"
-                  [attr.aria-pressed]="item.use[key]"
-                  [attr.aria-label]="getUseAriaLabel(useOptions[key], item.canonical_url)"
-                  (click)="toggleUse(item.id, key)"
-                >
-                  {{ useOptions[key] }}
-                </button>
-              }
-              <input
-                #clips
-                class="clips ui-input"
-                [attr.aria-label]="getClipsAriaLabel(item.canonical_url)"
-                placeholder="Trechos (s), ex. 0-12.5"
-                i18n-placeholder
-                [value]="formatClips(item.clips)"
-                (input)="clips.setCustomValidity('')"
-                (change)="saveClips(item.id, clips)"
-              />
             </div>
+            @if (openId() === item.id) {
+              <div class="fold ui-collapse" [animate.leave]="'leaving'">
+                <div class="ui-collapse-inner">
+                  <div class="fold-body">
+                    <span class="ui-chip status-tag">
+                      {{ getStatusLabel(item.status) }}
+                    </span>
+                    <div class="triage-controls">
+                      <button
+                        type="button"
+                        class="btn-action ui-btn btn-preview"
+                        [attr.aria-expanded]="previewId() === item.id"
+                        (click)="togglePreview(item.id)"
+                      >
+                        <span i18n="@@videos.inbox.action.preview">Pré-visualizar</span>
+                      </button>
+                    </div>
+                    @if (previewId() === item.id) {
+                      <app-video-player
+                        class="ui-rise"
+                        [sourceUrl]="item.canonical_url"
+                        (clipMarked)="addClip(item.id, $event)"
+                      />
+                    }
+                    <div class="triage-controls">
+                      @for (key of useKeys; track key) {
+                        <button
+                          type="button"
+                          class="btn-action ui-btn"
+                          [attr.aria-pressed]="item.use[key]"
+                          [attr.aria-label]="getUseAriaLabel(useOptions[key], item.canonical_url)"
+                          (click)="toggleUse(item.id, key)"
+                        >
+                          {{ useOptions[key] }}
+                        </button>
+                      }
+                      <input
+                        #clips
+                        class="clips ui-input"
+                        [attr.aria-label]="getClipsAriaLabel(item.canonical_url)"
+                        placeholder="Trechos (s), ex. 0-12.5"
+                        i18n-placeholder
+                        [value]="formatClips(item.clips)"
+                        (input)="clips.setCustomValidity('')"
+                        (change)="saveClips(item.id, clips)"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            }
           </li>
         }
       </ul>

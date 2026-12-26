@@ -224,7 +224,9 @@ h3 {
 
 .empty p {
   margin: 0;
-  max-width: 22rem;
+  color: var(--a-ink);
+  font-weight: 650;
+  text-wrap: balance;
 }
 
 .empty-art {

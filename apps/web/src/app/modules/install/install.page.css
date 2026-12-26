@@ -166,6 +166,10 @@ code {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  summary::after {
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+
   .mark,
   .here > .ui-btn,
   .next > *,

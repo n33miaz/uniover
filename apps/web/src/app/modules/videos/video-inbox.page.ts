@@ -88,7 +88,16 @@ export class VideoInboxPage implements OnInit {
 
   protected readonly items = signal<TriagedVideoInboxItem[]>([]);
   protected readonly previewId = signal<string | null>(null);
+  /** The link whose less used controls are open. */
+  protected readonly openId = signal<string | null>(null);
   protected readonly filters = signal(DEFAULT_TRIAGE_FILTERS);
+  protected readonly filtersOpen = signal(false);
+  /** The menus away from their first option: they change the list even while they are out of sight. */
+  protected readonly activeFilters = computed(
+    () =>
+      this.filterMenus.filter(({ key }) => this.filters()[key] !== DEFAULT_TRIAGE_FILTERS[key])
+        .length,
+  );
   protected readonly visibleItems = computed(() =>
     filterInbox(this.items(), this.filters(), this.locale),
   );
@@ -156,6 +165,10 @@ export class VideoInboxPage implements OnInit {
   protected readonly loading = signal(true);
   /** The list could not be read and there is nothing on the screen: an error to retry, never an empty box. */
   protected readonly loadFailed = signal(false);
+  /** The number of links is only told when it is known. */
+  protected readonly counted = computed(
+    () => !this.loadFailed() && (!this.loading() || this.items().length > 0),
+  );
   protected readonly feedback = signal<{ text: string; bad: boolean } | null>(null);
   protected readonly inputUrl = signal('');
   protected readonly adding = signal(false);
@@ -181,7 +194,9 @@ export class VideoInboxPage implements OnInit {
       this.items.set([]);
       this.selectedId.set(null);
       this.previewId.set(null);
+      this.openId.set(null);
       this.filters.set(DEFAULT_TRIAGE_FILTERS);
+      this.filtersOpen.set(false);
       this.feedback.set(null);
       this.loadFailed.set(false);
       this.copiedId.set(null);
@@ -467,6 +482,11 @@ export class VideoInboxPage implements OnInit {
     return this.saveTriage(id, ({ use }) => ({ use: { ...use, [key]: !use[key] } }));
   }
 
+  protected toggleMore(id: string): void {
+    this.previewId.set(null);
+    this.openId.update((current) => (current === id ? null : id));
+  }
+
   protected togglePreview(id: string): void {
     this.previewId.update((current) => (current === id ? null : id));
   }
@@ -654,6 +674,14 @@ export class VideoInboxPage implements OnInit {
 
   protected getItemsCountLabel(count: number): string {
     return $localize`:@@videos.inbox.items-count:${count} itens na caixa`;
+  }
+
+  protected getActiveFiltersLabel(count: number): string {
+    return $localize`:@@videos.inbox.filters.active:Em uso: ${count}:count:`;
+  }
+
+  protected getMoreAriaLabel(url: string): string {
+    return $localize`:@@videos.inbox.action.more-aria:Mais opções de ${url}:url:`;
   }
 
   protected getDecisionAriaLabel(url: string): string {

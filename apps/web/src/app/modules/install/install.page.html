@@ -96,7 +96,7 @@
       </details>
     }
     <details>
-      <summary i18n="@@install.page.others">Outros aparelhos</summary>
+      <summary i18n="@@install.page.others">Outros Aparelhos</summary>
       <ul class="ui-plain">
         @for (item of others; track item.name) {
           <li [attr.data-system]="item.name">
@@ -123,7 +123,7 @@
     </details>
     @if (guide() || current.name !== 'Android') {
       <details>
-        <summary i18n="@@install.page.check-android">Conferir o arquivo do Android</summary>
+        <summary i18n="@@install.page.check-android">Conferir o Arquivo do Android</summary>
         <p i18n="@@install.page.check-text">O código SHA-256 do arquivo baixado tem de ser este:</p>
         <code>{{ sha256 }}</code>
       </details>

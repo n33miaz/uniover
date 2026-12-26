@@ -44,8 +44,8 @@ export class InstallPage {
   protected readonly texts = {
     installed: $localize`:@@install.page.installed:Já está instalado`,
     done: $localize`:@@install.page.done:Pronto. O UniOver já está na sua tela inicial.`,
-    again: $localize`:@@install.page.again:Baixar de novo`,
-    next: $localize`:@@install.page.next:Próximos passos`,
+    again: $localize`:@@install.page.again:Baixar de Novo`,
+    next: $localize`:@@install.page.next:Próximos Passos`,
   };
   protected readonly current = GUIDES.find(({ name }) => name === this.system())!;
   /** The other systems, with the steps in one short text. */
