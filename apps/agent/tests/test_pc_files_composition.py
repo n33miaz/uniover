@@ -63,6 +63,7 @@ def test_the_files_are_on_by_default_with_the_limits_of_the_design() -> None:
     assert settings.pc_files_page_items == 100
     assert settings.pc_files_max_path == 240
     assert settings.pc_files_part_hours == 24
+    assert settings.pc_files_max_parts == 32
     assert settings.pc_files_idle_seconds == 40
     assert settings.pc_files_pick_up_seconds == 30
 
@@ -442,9 +443,10 @@ async def test_the_worker_accepts_only_the_roots_of_the_setting(
     monkeypatch.setattr(f"{worker}.open_root", lambda name, *_: opened.append(name))
     monkeypatch.setattr(f"{worker}.open_own_inbox", lambda _: opened.append("inbox"))
     for on, served in ((True, MANAGER_IDS), (False, ("inbox",))):
-        agent = desk.start(pc_files_manager=on)
+        agent = desk.start(pc_files_manager=on, pc_files_max_parts=5)
         process: Any = agent.files.service._factory(lambda *_: None)
         assert process._roots == served
+        assert process._limits.max_parts == 5
         open_store = OwnRoots(process._roots, Limits())
         opened.clear()
         for name in MANAGER_IDS:

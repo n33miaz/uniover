@@ -5,6 +5,7 @@ import ctypes
 import hashlib
 import os
 import sys
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from functools import partial
@@ -642,6 +643,61 @@ def test_the_size_limit_and_the_disk_reserve_are_kept(
     refused("no_space", lambda: store.begin(TRANSFER, 10))
     refused("no_space", lambda: send(store, b"x" * 10))
     assert part(root).stat().st_size == 0
+
+
+def test_a_refusal_for_space_leaves_no_new_part_and_keeps_the_one_that_resumes(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, free = open_store(root, Limits(keep_free=100)), 109
+    monkeypatch.setattr(pc_files_store, "_free_bytes", lambda _: free)
+    refused("no_space", lambda: store.begin(TRANSFER, 10))
+    assert os.listdir(root) == []
+    free = 110
+    assert store.begin(TRANSFER, 10) == 0
+    free = 109
+    refused("no_space", lambda: store.begin(TRANSFER, 10))
+    refused("no_space", lambda: store.begin(OTHER, 10))
+    assert parts(root) == [f"{TRANSFER}.part"]
+
+
+def numbered(number: int) -> str:
+    return f"0a1b2c3d-0000-4000-8000-{number:012}"
+
+
+def test_the_oldest_parts_leave_when_a_new_one_goes_over_the_limit(root: Path) -> None:
+    store = open_store(root, Limits(max_parts=3))
+    now = time.time()
+    for number in range(5):
+        store.begin(numbered(number), 5)
+        os.utime(part(root, numbered(number)), (now - 100 + number, now - 100 + number))
+    # Without a new part to make, only the age counts; one that resumes makes no new part.
+    assert store.clean_parts() == 0
+    assert store.clean_parts(numbered(0)) == 0
+    # Room for the new one: two of the five stay.
+    assert store.clean_parts(numbered(9)) == 3
+    assert parts(root) == [f"{numbered(number)}.part" for number in (3, 4)]
+    assert store.clean_parts(numbered(9)) == 0
+
+
+def test_an_old_part_counts_for_the_limit_when_it_leaves(root: Path) -> None:
+    store = open_store(root, Limits(max_parts=3, part_hours=24))
+    for number in range(3):
+        store.begin(numbered(number), 5)
+    os.utime(part(root, numbered(1)), (1000, 1000))
+    assert store.clean_parts(numbered(9)) == 1
+    assert parts(root) == [f"{numbered(number)}.part" for number in (0, 2)]
+
+
+def test_the_part_in_use_stays_and_the_next_oldest_leaves(root: Path) -> None:
+    store = open_store(root, Limits(max_parts=3))
+    now = time.time()
+    for number in range(3):
+        store.begin(numbered(number), 5)
+        os.utime(part(root, numbered(number)), (now - 100 + number, now - 100 + number))
+    # As a copy holds its own part while it is being written.
+    with store.part(numbered(0)):
+        assert store.clean_parts(numbered(9)) == 1
+    assert parts(root) == [f"{numbered(number)}.part" for number in (0, 2)]
 
 
 def test_cancelling_removes_only_that_part(root: Path) -> None:

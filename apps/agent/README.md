@@ -152,6 +152,7 @@ Opções que só têm padrão no código (variável `UNIOVER_<NOME EM MAIÚSCULA
 | `pc_files_max_bytes`, `pc_files_keep_free_bytes` | `2147483648`, `1073741824` | o maior arquivo, nos dois sentidos, e quanto do disco fica sempre livre |
 | `pc_files_page_items`, `pc_files_max_path` | `100`, `240` | itens por página da lista (até 100) e o caminho inteiro mais longo (até 240) |
 | `pc_files_part_hours` | `24` | depois de tanto tempo sem mexer, a parte de um envio cortado é apagada |
+| `pc_files_max_parts` | `32` | quantas partes de envios cortados cada pasta guarda; um envio novo apaga antes a mais antiga |
 | `pc_files_idle_seconds`, `pc_files_pick_up_seconds` | `40`, `30` | quanto o processo dos arquivos fica de pé sem nada chegar do celular, e quanto uma troca aceita guarda a vez à espera do canal |
 | `pc_pointer_spread_ms`, `pc_pointer_spread_min_px` | `16`, `12` | espalha saltos grandes do ponteiro em passos curtos; `0` desliga |
 | `pc_working_set_min_mb` | `64` (0 a 512) | conjunto de trabalho mínimo pedido ao Windows; `0` desliga |
