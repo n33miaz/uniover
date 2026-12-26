@@ -72,24 +72,27 @@ for (const width of [360, 412]) {
       await openToday(page);
       await beginWorkout(page);
       const load = page.getByRole('group', { name: /^Carga/ }).getByRole('textbox');
-      await load.fill('102,5');
-      await load.blur();
-      const rows = await page.locator('app-live-session .stepper').evaluateAll((steppers) =>
-        steppers.map((stepper) => {
-          const range = document.createRange();
-          range.selectNodeContents(stepper.querySelector('.label')!);
-          const minus = stepper.querySelector('.step')!.getBoundingClientRect();
-          const field = stepper.querySelector('input')!;
-          return {
-            gap: minus.left - range.getBoundingClientRect().right,
-            cut: field.scrollWidth - field.clientWidth,
-          };
-        }),
-      );
-      expect(rows).toHaveLength(2);
-      for (const row of rows) {
-        expect(row.gap).toBeGreaterThanOrEqual(4);
-        expect(row.cut).toBeLessThanOrEqual(0);
+      // Depois de sair do campo, 1002,5 aparece com o ponto de milhar: é a carga mais larga daqui.
+      for (const value of ['102,5', '1002,5']) {
+        await load.fill(value);
+        await load.blur();
+        const rows = await page.locator('app-live-session .stepper').evaluateAll((steppers) =>
+          steppers.map((stepper) => {
+            const range = document.createRange();
+            range.selectNodeContents(stepper.querySelector('.label')!);
+            const minus = stepper.querySelector('.step')!.getBoundingClientRect();
+            const field = stepper.querySelector('input')!;
+            return {
+              gap: minus.left - range.getBoundingClientRect().right,
+              cut: field.scrollWidth - field.clientWidth,
+            };
+          }),
+        );
+        expect(rows).toHaveLength(2);
+        for (const row of rows) {
+          expect(row.gap).toBeGreaterThanOrEqual(4);
+          expect(row.cut).toBeLessThanOrEqual(0);
+        }
       }
     });
 
