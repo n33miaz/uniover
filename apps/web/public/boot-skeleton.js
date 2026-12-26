@@ -45,8 +45,15 @@
     p === '/pc/mais'
   )
     v = 'pc';
+  else if (p === '/pc/midia') v = 'pc-media';
+  else if (p === '/pc/atalhos') v = 'pc-shortcuts';
   else if (p.indexOf('/pc/') === 0) v = 'pc-page';
   else if (p === '/videos' || p.indexOf('/videos/') === 0) v = 'videos';
+  else if (p === '/compras/lista') v = 'shopping-list';
+  else if (p === '/compras/mercado') v = 'shopping-market';
+  else if (p === '/compras/historico') v = 'shopping-history';
+  else if (p === '/compras/detalhes') v = 'shopping-details';
+  else if (p === '/compras/convite') v = 'invite-shopping';
   else if (p === '/compras' || p.indexOf('/compras/') === 0) v = 'shopping';
   else if (p === '/treino/sessao/exercicio') v = 'training-session-exercise';
   else if (p === '/treino/sessao') v = 'training-session';

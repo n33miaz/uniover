@@ -66,7 +66,6 @@ const COUNTS_AS_WORK: Readonly<Record<string, { fields: readonly string[]; reaso
   },
   'modules/training/foods/food-diary.page.ts': {
     fields: [
-      'input id=entry-time',
       'input id=quantity',
       'input id=own-name',
       'input id=own-brand',
@@ -79,6 +78,7 @@ const COUNTS_AS_WORK: Readonly<Record<string, { fields: readonly string[]; reaso
       'input id=free-protein',
       'input id=free-carbs',
       'input id=free-fat',
+      'input id=entry-time',
       'input id=entry-note',
     ],
     reason: 'diary entry not yet saved',

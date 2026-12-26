@@ -52,6 +52,8 @@ async function open(url: string, providers: Provider[] = [], allowed = false) {
             { path: 'mouse', component: Blank },
             { path: 'tela', component: Blank },
             { path: 'controles', component: Blank },
+            { path: 'midia', component: Blank },
+            { path: 'atalhos', component: Blank },
             { path: '', component: Blank },
           ],
         },
@@ -416,6 +418,15 @@ describe('PcPage remote', () => {
       fixture.detectChanges();
       expect(root.querySelector('app-pc-media-page')).toBeNull();
     });
+  });
+
+  it.each([
+    ['/pc/midia', '.page .card'],
+    ['/pc/atalhos', '.page .pinned'],
+    ['/pc/controles', 'ul .ui-row'],
+  ])('waits for %s in the shape of that page', async (path, part) => {
+    const { root } = await open(path, [withStore(pcStore([], 'loading'))]);
+    expect(root.querySelector(`app-pc-loading ${part}`)).not.toBeNull();
   });
 
   it('fills the height from the first frame, with the shape of the mouse (nothing jumps)', async () => {

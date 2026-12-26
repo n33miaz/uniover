@@ -116,7 +116,7 @@ describe('TvHistoryPage', () => {
     expect(list[1].subs[0]).toContain('Neemias');
     expect(list[1].result).toBe('Sucesso');
     expect(list[2].subs.join(' ')).toContain('Conta removida');
-    expect(list[2].subs[0]).toBe('Tecla volume up');
+    expect(list[2].subs[0]).toBe('Aumentar Volume');
   });
 
   it('shows an empty state when the TV has no history yet', async () => {

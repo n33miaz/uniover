@@ -169,7 +169,7 @@ describe('install page', () => {
 
 describe('install page on Android', () => {
   const download = (fixture: ComponentFixture<unknown>) =>
-    link(here(fixture), 'Baixar o app para Android');
+    link(here(fixture), 'Baixar o App para Android');
   const address =
     'Para baixar a versão nova, abra uniover.onrender.com/instalar no navegador do celular.';
   const shortcut = 'Criar um atalho';
@@ -400,7 +400,7 @@ describe('install page opened to replace the old web app', () => {
 
   it('changes nothing in the Android app nor on an iPhone', async () => {
     const app = await openInApp(async () => ({ build: published.android.build - 1 }), path);
-    expect(link(here(app), 'Baixar o app para Android')).toBeDefined();
+    expect(link(here(app), 'Baixar o App para Android')).toBeDefined();
     TestBed.resetTestingModule();
     const iphone = await open(UA.safari, { path });
     expect(steps(here(iphone))[0]).toBe('Toque em Compartilhar');

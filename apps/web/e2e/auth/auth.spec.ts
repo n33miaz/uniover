@@ -8,7 +8,7 @@ import {
   waitForServiceWorkerControl,
 } from '../fixtures';
 import { settle } from '../screens/screen-helpers';
-import { expectNoA11yViolations } from './entry-helpers';
+import { expectNoA11yViolations, expectSignedIn } from './entry-helpers';
 import { IdentityMock, OWNER, OWNER_ID, mockIdentityApi } from './identity-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
@@ -181,7 +181,7 @@ test.describe('entrada e sessão', () => {
     expect(mock.refreshCalls).toBe(before + 1);
 
     await page.goto('/ajustes/perfil');
-    await expect(page.getByText('Acesso ativo.')).toBeVisible();
+    await expectSignedIn(page);
     await page.getByRole('button', { name: 'Sair' }).click();
     await expect(page).toHaveURL(/\/entrar$/);
     expect(mock.loggedIn).toBe(false);
@@ -310,7 +310,7 @@ test.describe('entrada e sessão', () => {
       /Bom dia|Boa tarde|Boa noite/,
     );
     await page.goto('/ajustes/perfil');
-    await expect(page.getByText('Acesso ativo.')).toBeVisible();
+    await expectSignedIn(page);
 
     const warning = 'Você saiu, mas o servidor ainda não confirmou.';
     mock.offline = true;
@@ -361,7 +361,7 @@ test.describe('entrada e sessão', () => {
     // A rede volta: a sessão é confirmada sozinha, sem digitar nada.
     mock.offline = false;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(page.getByText('Acesso ativo.')).toBeVisible();
+    await expectSignedIn(page);
   });
 });
 
@@ -382,7 +382,7 @@ test.describe('ajustes', () => {
       'Perfil',
       'Segurança',
       'Dispositivos',
-      'Instalar o uniover',
+      'Instalar o UniOver',
       'Pessoas e Permissões',
       'TVs por Pessoa',
       'Tours',
@@ -399,7 +399,7 @@ test.describe('ajustes', () => {
       ['Dispositivos', '/ajustes/dispositivos'],
       ['Atividades', '/ajustes/auditoria'],
       ['Sistema', '/ajustes/sistema'],
-      ['Instalar o uniover', '/instalar'],
+      ['Instalar o UniOver', '/instalar'],
       ['Tours', '/ajustes/tours'],
       ['Sobre', '/ajustes/sobre'],
     ]) {

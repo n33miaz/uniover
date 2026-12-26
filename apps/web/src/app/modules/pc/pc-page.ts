@@ -246,6 +246,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
         @case ('loading') {
           <app-pc-loading
             class="loading"
+            [page]="waitShape()"
             [rows]="remote() ? 0 : SUB_PAGE_ROWS"
             [withSwitch]="remote() && look.expectsSwitch()"
             [keys]="remote() && !onScreen() ? bottomKeys() : []"
@@ -512,6 +513,10 @@ export class PcPage {
   /** Mouse or screen: the remote with its own header, switch and bottom keys. Sub-pages use the app header. */
   protected readonly remote = computed(() =>
     ['/pc', '/pc/mouse', '/pc/tela'].includes(this.path()),
+  );
+  /** Media and Shortcuts wait in their own shape; the other sub-pages, as a list of rows. */
+  protected readonly waitShape = computed(() =>
+    this.path() === '/pc/midia' ? 'media' : this.path() === '/pc/atalhos' ? 'shortcuts' : null,
   );
   protected readonly screenReady = computed(
     () => this.access.allowed() && this.store.phase() === 'ready',
