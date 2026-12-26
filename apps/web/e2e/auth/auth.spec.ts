@@ -382,7 +382,7 @@ test.describe('ajustes', () => {
       'Perfil',
       'Segurança',
       'Dispositivos',
-      'Instalar o uniover',
+      'Instalar o UniOver',
       'Pessoas e Permissões',
       'TVs por Pessoa',
       'Tours',
@@ -399,7 +399,7 @@ test.describe('ajustes', () => {
       ['Dispositivos', '/ajustes/dispositivos'],
       ['Atividades', '/ajustes/auditoria'],
       ['Sistema', '/ajustes/sistema'],
-      ['Instalar o uniover', '/instalar'],
+      ['Instalar o UniOver', '/instalar'],
       ['Tours', '/ajustes/tours'],
       ['Sobre', '/ajustes/sobre'],
     ]) {
