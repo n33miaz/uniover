@@ -78,7 +78,7 @@ export class PcFilesNameSheet {
   readonly confirmLabel = input.required<string>();
   readonly initial = input('');
   /** What is being named: a dot in the name of a folder starts no extension. */
-  readonly kind = input<PcPlaceRow['kind']>('folder');
+  readonly kind = input<PcPlaceRow['kind']>('file');
   readonly busy = input(false);
   readonly error = input<string | null>(null);
 
