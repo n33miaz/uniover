@@ -16,6 +16,7 @@ from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.datastructures import Headers
 from websockets.http11 import Request, Response
 
+from uniover_agent.core import ProcessMessage
 from uniover_agent.ports.pc import VolumeState
 
 AGENT_ID = "pc-casa"
@@ -32,6 +33,8 @@ ANDROID_KEYS = [
 TOKEN = "uo_dev_TOKEN-SECRETO-DE-TESTE"
 # `Invoke-Rollback` e `Invoke-PointerRollback` (tools/run-agent.ps1) registram isto após a gravação.
 SUPERVISOR_ROLLBACK_LOG = "voltei para a versao anterior"
+# Só para um teste travado: a espera acaba junto com o trabalho, nunca por este prazo.
+DRAIN_LIMIT_SECONDS = 60.0
 
 
 def envelope(
@@ -63,6 +66,11 @@ def tv_key(key: str = "VOLUME_UP", correlation_id: str | None = None, **kw: Any)
 
 def dump(data: dict[str, Any]) -> str:
     return json.dumps(data)
+
+
+async def drain_all(process: ProcessMessage) -> None:
+    """Espera terminar tudo o que o processo aceitou, por mais lenta que a máquina esteja."""
+    await process.drain(DRAIN_LIMIT_SECONDS)
 
 
 Script = Callable[[ServerConnection], Awaitable[None]]

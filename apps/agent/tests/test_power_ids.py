@@ -22,7 +22,7 @@ from uniover_agent.core import (
 from uniover_agent.core.power_ids import POWER_ID_CAPACITY, POWER_ID_SECONDS, PowerIds
 from uniover_agent.ports import PowerIdStore
 
-from .support import AGENT_ID, dump, tv_key
+from .support import AGENT_ID, drain_all, dump, tv_key
 
 DAY = 24 * 60 * 60.0
 START = 1_800_000_000.0
@@ -83,7 +83,7 @@ def make_agent(
 
 async def feed(process: ProcessMessage, raw: str) -> None:
     await process(raw)
-    await process.drain(1.0)
+    await drain_all(process)
 
 
 async def test_after_an_agent_restart_the_same_power_id_does_not_run(tmp_path: Path) -> None:
@@ -339,7 +339,7 @@ async def test_a_slow_disk_never_holds_the_reader_and_a_repeat_is_still_recognis
     assert handler.calls == []
 
     store.release.set()
-    await process.drain(2.0)
+    await drain_all(process)
     assert handler.calls == [power["id"]]
     assert power["id"] in store.ids
     assert [m["correlationId"] for m in transport.sent] == [power["id"]]

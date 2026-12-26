@@ -19,7 +19,7 @@ from uniover_agent.core.process_message import (
     RECENT_COMMAND_SECONDS,
 )
 
-from .support import AGENT_ID, dump, envelope, tv_key
+from .support import AGENT_ID, drain_all, dump, envelope, tv_key
 
 
 class Counting:
@@ -78,7 +78,7 @@ def build(
 
 async def feed(process: ProcessMessage, raw: str) -> None:
     await process(raw)
-    await process.drain(1.0)
+    await drain_all(process)
 
 
 def bodies(transport: FakeTransport) -> list[dict[str, Any]]:
@@ -138,7 +138,7 @@ async def test_a_repeat_while_the_first_still_runs_neither_runs_nor_answers() ->
     assert transport.sent == []
 
     handler.release.set()
-    await process.drain(1.0)
+    await drain_all(process)
     # A resposta do primeiro leva o mesmo id: serve aos dois pedidos.
     assert handler.calls == 1
     assert [m["correlationId"] for m in transport.sent] == [command["id"]]
@@ -167,7 +167,7 @@ async def test_only_the_last_512_ids_are_kept() -> None:
     await feed(process, dump(first))
     for _ in range(RECENT_COMMAND_CAPACITY - 1):
         await process(dump(tv_key("HOME")))
-    await process.drain(30.0)
+    await drain_all(process)
 
     await feed(process, dump(first))  # ainda entre os 512
     assert handler.calls.count(first["id"]) == 1
@@ -204,7 +204,7 @@ async def test_a_power_id_survives_more_than_512_other_commands() -> None:
     await feed(process, dump(power))
     for _ in range(RECENT_COMMAND_CAPACITY + 10):
         await process(dump(tv_key("HOME")))
-    await process.drain(1.0)
+    await drain_all(process)
 
     await feed(process, dump(power))  # a API reenviou o mesmo id (reconexão, fila de saída)
 
@@ -244,7 +244,7 @@ async def test_power_ids_do_not_push_the_other_ids_out() -> None:
     await feed(process, dump(home))
     for _ in range(RECENT_COMMAND_CAPACITY + 10):
         await process(dump(tv_key("POWER")))
-    await process.drain(1.0)
+    await drain_all(process)
 
     await feed(process, dump(home))
 
