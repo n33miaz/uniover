@@ -19,39 +19,18 @@ import {
 import { AuditItem, AuditSources } from './audit-model';
 
 /** Todo código de ação que as três fontes da API gravam hoje (a lista do que `/audit/sources` devolve). */
-const IDENTITY_ACTIONS = [
-  'login_succeeded',
-  'login_failed',
-  'login_locked',
-  'refresh_succeeded',
-  'refresh_reuse_detected',
-  'refresh_proof_requested',
-  'refresh_recovered',
-  'logout',
-  'owner_created',
-  'passkey_registered',
-  'passkey_renamed',
-  'passkey_removed',
-  'totp_activated',
-  'totp_disabled',
-  'totp_recovery_codes_renewed',
-  'totp_change_failed',
-  'step_up_succeeded',
-  'step_up_failed',
-  'guest_invite_created',
-  'guest_invite_accepted',
-  'guest_invite_revoked',
-  'guest_revoked',
-  'guest_paused',
-  'guest_resumed',
-  'session_revoked',
-  'permissions_changed',
-  'profile_updated',
-  'qr_login_approved',
-  'qr_login_denied',
-  'qr_login_succeeded',
-  'audit_exported',
-];
+/** Read from the API's own constants: a new code there without a name here fails the test. */
+const IDENTITY_SOURCE = readFileSync(
+  resolve(
+    process.cwd(),
+    '../api/src/Modules/Identity/UniOver.Modules.Identity/Domain/AuditEvents.cs',
+  ),
+  'utf8',
+);
+const IDENTITY_ACTIONS = Array.from(
+  IDENTITY_SOURCE.matchAll(/public const string \w+ = "([^"]+)";/g),
+  (match) => match[1],
+);
 /** Lidos do mapa da própria API: um código novo lá sem nome aqui derruba o teste. */
 const DEVICES_SOURCE = readFileSync(
   resolve(
@@ -137,6 +116,11 @@ describe('action labels', () => {
   it('reads every entry of the devices map of the API', () => {
     expect(DEVICES_ACTIONS.length).toBe(DEVICES_SOURCE.match(/\(PairingEvents\./g)?.length);
     expect(DEVICES_ACTIONS).toContain('pc_unlock_failed');
+  });
+
+  it('reads every identity event of the API', () => {
+    expect(IDENTITY_ACTIONS.length).toBe(IDENTITY_SOURCE.match(/public const string /g)?.length);
+    expect(IDENTITY_ACTIONS).toContain('refresh_proof_requested');
   });
 
   it.each([...IDENTITY_ACTIONS, ...DEVICES_ACTIONS, ...TV_ACTIONS])(
