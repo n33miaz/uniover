@@ -208,6 +208,46 @@ for (const [width, height] of [
   }
 }
 
+for (const size of [130, 200]) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`the choices of the lid stay in their card with text at ${size}% (${colorScheme})`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width: 360, height: 740 });
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      const sheet = await openPcWindow(page);
+      await page.evaluate((to) => (document.documentElement.style.fontSize = `${to}%`), size);
+      await sheet.getByRole('button', { name: 'Mais opções' }).click();
+      await settle(page);
+      const fold = (await sheet.locator('#power-more-body .opt-inner').boundingBox())!;
+      const groups = await sheet.locator('app-pc-lid-line .options').all();
+      expect(groups).toHaveLength(2);
+      for (const options of groups) {
+        const box = (await options.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(fold.x + fold.width - 14);
+        const labels = await options.locator('label').all();
+        expect(labels).toHaveLength(3);
+        for (const label of labels) {
+          const place = (await label.boundingBox())!;
+          const text = (await label.locator('span').boundingBox())!;
+          expect(place.height).toBeGreaterThanOrEqual(44);
+          expect(place.x + place.width).toBeLessThanOrEqual(box.x + box.width);
+          expect(text.x).toBeGreaterThanOrEqual(place.x);
+          expect(text.x + text.width).toBeLessThanOrEqual(place.x + place.width);
+          expect(text.y).toBeGreaterThanOrEqual(place.y);
+          expect(text.y + text.height).toBeLessThanOrEqual(place.y + place.height);
+        }
+      }
+      expect(await smallTargets(page)).toEqual([]);
+      await sheet.getByRole('radio').last().scrollIntoViewIfNeeded();
+      await screenshot(
+        page,
+        join(SHOTS, `pc-power-lid-${info.project.name}-360x740-text${size}-${colorScheme}.png`),
+      );
+    });
+  }
+}
+
 test('the keys of the mouse are open each time the app starts, and the skeleton already has them', async ({
   page,
 }) => {

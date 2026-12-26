@@ -147,8 +147,10 @@ interface LidOption {
       font-size: var(--fs-body);
       font-weight: 650;
     }
+    /* A coluna não cresce com o conteúdo: a caixa das escolhas nunca passa do cartão. */
     .side {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--space-1);
     }
     .side p,
@@ -156,8 +158,10 @@ interface LidOption {
       color: var(--a-ink2);
       font-size: var(--fs-small);
     }
+    /* O que não cabe na linha desce e ocupa a largura toda. */
     .options {
       display: flex;
+      flex-wrap: wrap;
       gap: var(--space-1);
       padding: 4px;
       border: 1px solid var(--a-line);
@@ -176,6 +180,13 @@ interface LidOption {
       font-size: var(--fs-small);
       font-weight: 650;
       text-align: center;
+    }
+    /* Com as três, a linha só quebra quando nem a palavra mais longa de cada uma cabe; a sobra é de "Continuar Ligado". */
+    .options:has(label:nth-child(3)) label {
+      flex-basis: min-content;
+    }
+    .options:has(label:nth-child(3)) label:first-child {
+      flex-grow: 99999;
     }
     input {
       position: absolute;
