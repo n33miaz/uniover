@@ -42,6 +42,21 @@
                 <app-unlock-trust-card [agentId]="pc.id" [name]="pc.name" />
                 <app-unlock-approve [agentId]="pc.id" [name]="pc.name" [available]="pc.canUnlock" />
               }
+              <div class="actions">
+                <app-pc-share [pcId]="pc.id" [name]="pc.name" />
+                @if (revokingId() !== pc.id) {
+                  <button
+                    type="button"
+                    class="revoke secondary ui-btn"
+                    [disabled]="busy() || !online()"
+                    [attr.aria-label]="revokeLabel(pc)"
+                    (click)="askRevoke(pc)"
+                    i18n="@@devices.revoke"
+                  >
+                    Tirar o Acesso
+                  </button>
+                }
+              </div>
               @if (revokingId() === pc.id) {
                 <div
                   class="confirm ui-notice bad ui-rise"
@@ -71,19 +86,6 @@
                       </button>
                     </div>
                   </div>
-                </div>
-              } @else {
-                <div class="actions">
-                  <button
-                    type="button"
-                    class="revoke secondary ui-btn"
-                    [disabled]="busy() || !online()"
-                    [attr.aria-label]="revokeLabel(pc)"
-                    (click)="askRevoke(pc)"
-                    i18n="@@devices.revoke"
-                  >
-                    Tirar o Acesso
-                  </button>
                 </div>
               }
             </li>

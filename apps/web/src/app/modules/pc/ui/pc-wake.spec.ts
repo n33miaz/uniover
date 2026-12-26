@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { PcAvailability, type PcStatus } from '../../../core/modules/pc-availability';
 import { SessionState, type AccountRole } from '../../../core/session/session-state';
 import { PcWakeApi, type WakeOutcome } from '../data/pc-wake';
+import { PcSharing } from '../data/pc-sharing';
 import { status } from '../pc-test-kit';
 import { PcWake } from './pc-wake';
 
@@ -10,7 +11,12 @@ const DESK = { id: 'pc-desk', name: 'Desk', online: false, current: true };
 const NOTEBOOK = { id: 'pc-notebook', name: 'Notebook', online: true, current: false };
 const STUDIO = { id: 'pc-studio', name: 'Studio', online: true, current: false };
 
-function setup(initial: Partial<PcStatus> = {}, role: AccountRole = 'owner') {
+function setup(
+  initial: Partial<PcStatus> = {},
+  role: AccountRole = 'owner',
+  /** The PCs of the list that are somebody else's. */
+  shared: readonly string[] = [],
+) {
   const current = signal<PcStatus | null>(
     status({
       online: false,
@@ -27,6 +33,13 @@ function setup(initial: Partial<PcStatus> = {}, role: AccountRole = 'owner') {
     providers: [
       { provide: PcAvailability, useValue: { status: current.asReadonly(), inUse, refresh } },
       { provide: PcWakeApi, useValue: { wake } },
+      {
+        provide: PcSharing,
+        useValue: {
+          inUse: () => shared.find((id) => id === inUse()) ?? null,
+          find: (id: string) => shared.find((item) => item === id) ?? null,
+        },
+      },
       { provide: SessionState, useValue: { isAuthenticated: () => true, role: () => role } },
     ],
   });
@@ -57,6 +70,12 @@ describe('PcWake', () => {
     );
     expect(root.querySelector('[role="status"] .ui-notice.ok')?.textContent).toContain('Enviado.');
     expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('neither wakes the PC of somebody else nor asks it to wake another one', () => {
+    expect(setup({}, 'owner', [NOTEBOOK.id]).root.hidden).toBe(true);
+    TestBed.resetTestingModule();
+    expect(setup({}, 'owner', [DESK.id]).root.hidden).toBe(true);
   });
 
   it.each<[string, Partial<PcStatus>, AccountRole]>([

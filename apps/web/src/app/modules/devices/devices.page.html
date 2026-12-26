@@ -120,6 +120,7 @@
                       (renamed)="onRenamed(agent, $event)"
                       (gone)="load()"
                     />
+                    <app-pc-share [pcId]="agent.id" [name]="agent.name" />
                   }
                   @if (!agent.revoked) {
                     <dl

@@ -30,6 +30,7 @@ function setup(initial: PcStatus | null = status()) {
     readsStarted: () => reads,
     lastRead: lastRead.asReadonly(),
     status: current.asReadonly(),
+    inUse: () => current()?.agentId ?? null,
     apps: () => current()?.apps ?? [],
     capabilities: () => current()?.capabilities ?? [],
     volume: () => current()?.volume ?? null,

@@ -10,6 +10,7 @@ import { PcApi } from './pc-api';
 import { PcDirect } from './pc-direct';
 import { CANCELLED, PcFailure, pcFailureOf } from './pc-failure';
 import type { PcPowerSchedule } from './pc-power-schedule';
+import { PcSharing } from './pc-sharing';
 import { AccountChanged, PcStoreHeldKeys, UP_RETRY_BACKOFF_MS, pause } from './pc-store-held-keys';
 import { INPUT_TIMEOUT_MS, PcStoreInput, ignore, raceTimeout } from './pc-store-input';
 import { PcStoreNotices } from './pc-store-notices';
@@ -101,6 +102,7 @@ export class PcStore {
   private readonly session = inject(SessionState);
   private readonly choice = inject(PcChoice);
   private readonly resumeGrace = inject(ResumeGrace);
+  private readonly sharing = inject(PcSharing);
   private readonly comeback = inject(PcReturn);
   /** While the page is open and the state has no answer yet, it is asked again with growing pauses, not only at each poll. */
   private readonly rereads = new GrowingRetry(() => void this.reread());
@@ -187,8 +189,11 @@ export class PcStore {
   readonly apps = this.availability.apps;
   /** A última contagem de desligar ou reiniciar que não terminou no pedido (recusada pelo Windows ou perdida), ou `null`. */
   readonly powerOutcome = this.availability.power;
-  /** O que o agente do PC declarou além do básico; vazio com um agente anterior ou antes da primeira leitura. */
-  readonly capabilities = this.availability.capabilities;
+  /**
+   * O que o agente do PC declarou além do básico; vazio com um agente anterior ou antes da primeira leitura. Num PC de outra pessoa,
+   * só o que ela liberou.
+   */
+  readonly capabilities = computed(() => this.sharing.limit(this.availability.capabilities()));
   /** O agente entende `pc.key.v2` (teclas novas, repetição, segurar modificador). */
   readonly supportsKeyV2 = computed(() => this.capabilities().includes(PC_KEY_V2_CAPABILITY));
   /** O agente entende `pc.text.v2` (apagar, digitar e apertar uma tecla num pedido só). */

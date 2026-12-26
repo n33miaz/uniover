@@ -2,9 +2,12 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
+import { PcSharing } from './pc-sharing';
 import { PcScreenAccess } from './screen-access';
 
 function setup(opts: {
+  /** The PC in use is somebody else's, with only these scopes. */
+  sharedWith?: string[];
   capabilities?: string[];
   role?: 'owner' | 'guest';
   permissions?: string[];
@@ -12,6 +15,10 @@ function setup(opts: {
   const user = signal({ role: opts.role ?? 'owner', permissions: opts.permissions });
   TestBed.configureTestingModule({
     providers: [
+      {
+        provide: PcSharing,
+        useValue: { can: (scope: string) => opts.sharedWith?.includes(scope) ?? true },
+      },
       { provide: PcAvailability, useValue: { capabilities: () => opts.capabilities ?? [] } },
       {
         provide: SessionState,
@@ -29,6 +36,14 @@ describe('PcScreenAccess', () => {
 
   it('is allowed for the owner when the PC declares the capability', () => {
     expect(setup({ capabilities: ['pc.screen.v1'] }).allowed()).toBe(true);
+  });
+
+  it('is hidden on the PC of somebody who did not share its screen', () => {
+    const capabilities = ['pc.screen.v1', 'pc.abs.v1'];
+    const access = setup({ capabilities, sharedWith: ['control', 'power'] });
+    expect([access.allowed(), access.touch()]).toEqual([false, false]);
+    TestBed.resetTestingModule();
+    expect(setup({ capabilities, sharedWith: ['control', 'screen'] }).allowed()).toBe(true);
   });
 
   it('is allowed for a guest with the pc:screen permission when the PC declares the capability', () => {

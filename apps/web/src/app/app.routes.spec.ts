@@ -168,10 +168,11 @@ describe('app routes', () => {
       .filter((route) => route.loadComponent && !route.canMatch && !route.canActivate)
       .map((route) => `/${route.path}`);
     expect(open).toContain('/convite');
-    // Joining a shopping group or a shared TV needs a session, so those screens ask for sign-in themselves.
+    // Joining a shopping group or a shared TV or PC needs a session, so those screens ask for sign-in themselves.
     expect(open.filter((path) => !isPublicScreen(path))).toEqual([
       '/compras/convite',
       '/tv/convite',
+      '/pc/convite',
     ]);
     expect(['/', '/tv', '/ajustes', '/boas-vindas', '/conviteiro'].filter(isPublicScreen)).toEqual(
       [],

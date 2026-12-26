@@ -65,6 +65,11 @@ export const routes: Routes = [
     loadComponent: () => import('./modules/tv/pages/share-join.page').then((m) => m.ShareJoinPage),
   },
   {
+    // O link que compartilha um computador: a mesma regra dos outros dois.
+    path: 'pc/convite',
+    loadComponent: () => import('./modules/pc/pages/pc-join.page').then((m) => m.PcJoinPage),
+  },
+  {
     // Ponto de entrada do Web Share Target (Android Chrome). Fica fora da casca para acolher compartilhamento
     // anônimo (guardando no storage antes de pedir login) e autenticado (salvando direto na caixa).
     path: 'videos/compartilhar',

@@ -74,6 +74,7 @@ public sealed class PwaLinkPreviewTests(PwaLinkPreviewTests.Site site) : IClassF
     [InlineData("/tv", "TV no UniOver", "/tv", "tv")]
     [InlineData("/TV/livre", "TV no UniOver", "/tv", "tv")]
     [InlineData("/tv/convite", "Alguém compartilhou uma TV com você", "/tv/convite", "tv")]
+    [InlineData("/pc/convite", "Alguém compartilhou um PC com você", "/pc/convite", "pc")]
     [InlineData("/pc/arquivos", "PC no UniOver", "/pc", "pc")]
     [InlineData("/treino/rotinas/abc", "Treino no UniOver", "/treino", "treino")]
     [InlineData("/compras/lista", "Compras no UniOver", "/compras", "compras")]
@@ -104,6 +105,7 @@ public sealed class PwaLinkPreviewTests(PwaLinkPreviewTests.Site site) : IClassF
     [Theory]
     [InlineData("/convite/SEGREDO123?m=SEGREDO123&nome=SEGREDO123")]
     [InlineData("/tv/convite/SEGREDO123?token=SEGREDO123")]
+    [InlineData("/pc/convite?token=SEGREDO123")]
     [InlineData("/compras/convite?token=SEGREDO123")]
     [InlineData("/SEGREDO123")]
     public async Task NothingOfTheRequest_EntersThePreview(string path)

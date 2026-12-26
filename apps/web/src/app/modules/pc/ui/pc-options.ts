@@ -9,6 +9,7 @@ import {
   viewChildren,
 } from '@angular/core';
 import { PcAvailability, type PcSummary } from '../../../core/modules/pc-availability';
+import { PcSharing } from '../data/pc-sharing';
 import { StatusDot } from '../../../shared/ui/status-dot';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
@@ -46,8 +47,11 @@ export function hasOtherPc(pcs: readonly PcSummary[], inUse: string | null): boo
         >
           <app-status-dot [phase]="pc.online ? 'connected' : 'pc-off'" />
           <span class="who"
-            ><b>{{ pc.name }}</b
-            ><small>{{ pc.online ? onLabel : offLabel }}</small></span
+            ><b>{{ pc.name }}</b>
+            @if (sharing.find(pc.id)?.ownerName; as owner) {
+              <small i18n="@@pc.options.owner">de {{ owner }}</small>
+            }
+            <small>{{ pc.online ? onLabel : offLabel }}</small></span
           >
           @if (pc.id === inUse()) {
             <small i18n="@@pc.options.in-use">Em Uso</small>
@@ -94,6 +98,7 @@ export function hasOtherPc(pcs: readonly PcSummary[], inUse: string | null): boo
 })
 export class PcOptions {
   private readonly availability = inject(PcAvailability);
+  protected readonly sharing = inject(PcSharing);
   private readonly options = viewChildren<ElementRef<HTMLButtonElement>>('option');
   readonly chosen = output<void>();
 

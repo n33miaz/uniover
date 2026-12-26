@@ -1,0 +1,63 @@
+.sheet {
+  padding-bottom: calc(var(--space-5) + var(--safe-bottom));
+}
+
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sheet > * {
+  flex: none;
+}
+
+section,
+form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.grabber,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+.grabber {
+  align-self: center;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+label.ui-row {
+  cursor: pointer;
+}
+
+.always {
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.bone {
+  display: block;
+  height: 60px;
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--a-line);
+}
+
+.ui-row .ui-btn {
+  flex: none;
+}

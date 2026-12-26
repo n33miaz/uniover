@@ -13,6 +13,7 @@ import {
 } from '@angular/core';
 import { PcInput } from '../data/pc-input';
 import { PcPinned } from '../data/pc-pinned';
+import { PcSharing } from '../data/pc-sharing';
 import { parseSlideNumber } from '../data/pc-slides';
 import {
   MAX_PINNED,
@@ -106,6 +107,7 @@ export class PcShortcutGrid {
   private readonly pcStatus = inject(PcAvailability).status;
   protected readonly store = inject(PcStore);
   protected readonly pinned = inject(PcPinned);
+  private readonly sharing = inject(PcSharing);
   private readonly input = inject(PcInput);
   protected readonly prefix = `sc-${nextGrid++}-`;
 
@@ -136,7 +138,10 @@ export class PcShortcutGrid {
   protected readonly sections = computed<readonly Section[]>(() => {
     const sections: Section[] = [];
     // Um atalho que precisa da `pc.key.v2` não aparece para um PC que não a declarou (nem entre os fixados).
-    const supported = (shortcut: PcShortcut) => !shortcut.needs || this.store.supportsKeyV2();
+    // Bloquear usa a rota de energia: num PC recebido sem ela também não aparece.
+    const supported = (shortcut: PcShortcut) =>
+      (!shortcut.needs || this.store.supportsKeyV2()) &&
+      (shortcut.action.kind !== 'lock' || this.sharing.can('power'));
     const fixed = this.pinned.shortcuts().filter(supported);
     // Fora da edição, sem nenhum fixado a seção nem aparece; na edição ela aparece vazia para dizer onde eles ficam.
     if (fixed.length > 0 || this.editing()) {

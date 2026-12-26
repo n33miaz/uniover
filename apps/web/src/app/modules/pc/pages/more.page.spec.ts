@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, provideRouter } from '@angular/router';
+import { PcSharing } from '../data/pc-sharing';
 import { PcStore } from '../data/pc-store';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PC_ROUTES } from '../pc.routes';
@@ -66,6 +67,18 @@ describe('MorePage', () => {
     fixture.detectChanges();
     expect(root.querySelector('app-power-window')).toBeNull();
     expect(navigate).toHaveBeenCalledExactlyOnceWith('/pc/mais', { replaceUrl: true });
+  });
+
+  it('has neither the row nor the window of a shared PC without the power', () => {
+    fixture.destroy();
+    vi.spyOn(TestBed.inject(PcSharing), 'can').mockImplementation((scope) => scope !== 'power');
+    const { data } = PC_ROUTES[0].children!.find((route) => route.path === 'energia')!;
+    TestBed.inject(ActivatedRoute).snapshot.data = data!;
+    fixture = TestBed.createComponent(MorePage);
+    root = fixture.nativeElement;
+    fixture.detectChanges();
+    expect(row('Energia')).toBeUndefined();
+    expect(root.querySelector('app-power-window')).toBeNull();
   });
 
   it('shows the clipboard row only for a PC that declared it', () => {

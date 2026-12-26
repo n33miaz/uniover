@@ -1,6 +1,7 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
+import { PcSharing } from './pc-sharing';
 import { PC_ABS_CAPABILITY } from './screen-touch';
 
 /** O que o PC declara quando a tela está ligada nele (`pc_screen`). */
@@ -10,12 +11,13 @@ export const PC_SCREEN_PERMISSION = 'pc:screen';
 /**
  * Se a conta pode ver a tela do PC: o dono ou o convidado com a permissão `pc:screen` (só a que a API mandou: sem a lista
  * carregada, o convidado não a tem), e com o PC declarando a capacidade (ou seja, com `pc_screen` ligado nele). O PC é
- * sempre o que a própria conta pareou. Sem isso a entrada e a página ficam escondidas.
+ * o da própria conta ou um compartilhado com ela, e nesse só com a tela liberada por quem o compartilhou. Sem isso a entrada e a página ficam escondidas.
  */
 @Injectable({ providedIn: 'root' })
 export class PcScreenAccess {
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
+  private readonly sharing = inject(PcSharing);
 
   readonly accountCanView = computed(
     () =>
@@ -26,7 +28,10 @@ export class PcScreenAccess {
   );
 
   readonly allowed = computed(
-    () => this.accountCanView() && this.availability.capabilities().includes(PC_SCREEN_CAPABILITY),
+    () =>
+      this.accountCanView() &&
+      this.sharing.can('screen') &&
+      this.availability.capabilities().includes(PC_SCREEN_CAPABILITY),
   );
 
   /** O PC também entende o toque na imagem (`pc.abs.v1`): sem isso a tela só se vê. */
