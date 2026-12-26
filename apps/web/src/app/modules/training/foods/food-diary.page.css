@@ -47,7 +47,6 @@ h2 {
   gap: var(--space-1);
   text-align: center;
 }
-.field-grid,
 .nutrient-grid {
   display: grid;
   gap: var(--space-3);
