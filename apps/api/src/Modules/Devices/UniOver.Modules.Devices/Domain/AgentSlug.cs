@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using UniOver.BuildingBlocks.Persistence;
 
 namespace UniOver.Modules.Devices.Domain;
 
@@ -27,19 +28,17 @@ public static partial class AgentSlug
     /// </summary>
     public static string Derive(string? name)
     {
-        var decomposed = (name ?? string.Empty).Normalize(NormalizationForm.FormD);
-        var builder = new StringBuilder(decomposed.Length);
-        foreach (var c in decomposed)
+        var builder = new StringBuilder();
+        foreach (var c in name ?? string.Empty)
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark)
+            if (PlainLetter.Of(c) is not { } letter)
             {
                 continue;
             }
 
-            var lower = char.ToLowerInvariant(c);
-            if (lower is (>= 'a' and <= 'z') or (>= '0' and <= '9'))
+            if (letter is (>= 'a' and <= 'z') or (>= '0' and <= '9'))
             {
-                builder.Append(lower);
+                builder.Append(letter);
             }
             else if (builder.Length > 0 && builder[^1] != '-')
             {

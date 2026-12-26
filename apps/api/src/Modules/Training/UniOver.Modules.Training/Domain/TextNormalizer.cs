@@ -1,34 +1,14 @@
 using System.Text;
+using UniOver.BuildingBlocks.Persistence;
 
 namespace UniOver.Modules.Training.Domain;
 
 /// <summary>
-/// Normalização de texto de exercício: tira acento e caixa para comparar nomes e montar o <c>slug</c>. Feita à mão (e
-/// não com <c>string.Normalize</c>) porque o Host roda com globalização invariante, onde a decomposição Unicode não é
-/// garantida; o conjunto cobre as letras do português e as dos nomes que os dados de origem trazem.
+/// Normalização de texto de exercício: tira acento (<see cref="PlainLetter"/>) e caixa para comparar nomes e montar o
+/// <c>slug</c>.
 /// </summary>
 public static class TextNormalizer
 {
-    // Cada grupo diz de quais letras acentuadas sai a letra simples; fica em grupos para o par nunca desalinhar.
-    private static readonly Dictionary<char, char> Folding = BuildFolding(
-        ('a', "àáâãäåāăą"), ('c', "çćč"), ('d', "ď"), ('e', "èéêëēėęě"), ('i', "ìíîïīį"), ('l', "ł"),
-        ('n', "ñńň"), ('o', "òóôõöøōő"), ('r', "ŕř"), ('s', "śšş"), ('t', "ť"), ('u', "ùúûüūůűų"),
-        ('y', "ýÿ"), ('z', "źżž"));
-
-    private static Dictionary<char, char> BuildFolding(params (char Plain, string Accented)[] groups)
-    {
-        var map = new Dictionary<char, char>();
-        foreach (var (plain, accented) in groups)
-        {
-            foreach (var letter in accented)
-            {
-                map[letter] = plain;
-            }
-        }
-
-        return map;
-    }
-
     /// <summary>Minúsculas, sem acento e com os espaços colapsados; é a chave de comparação de nomes.</summary>
     public static string Fold(string? text)
     {
@@ -41,10 +21,9 @@ public static class TextNormalizer
         var lastWasSpace = true;
         foreach (var raw in text.Trim())
         {
-            var c = char.ToLowerInvariant(raw);
-            if (Folding.TryGetValue(c, out var plain))
+            if (PlainLetter.Of(raw) is not { } c)
             {
-                c = plain;
+                continue;
             }
 
             if (char.IsWhiteSpace(c))
