@@ -1,4 +1,4 @@
 [
-  { "project": "iphone-12", "browser": "webkit", "shards": 10 },
-  { "project": "s23-fe", "browser": "chromium", "shards": 3 }
+  { "project": "iphone-12", "browser": "webkit", "shards": 14 },
+  { "project": "s23-fe", "browser": "chromium", "shards": 5 }
 ]
