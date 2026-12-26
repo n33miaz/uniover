@@ -2,8 +2,9 @@ import type { RawSharePayload } from './video-inbox.model';
 import { clampShareParam } from './share-input-limits';
 
 // Links sem protocolo aparecem principalmente quando o texto é copiado do aplicativo de origem.
+// Aspas e colchetes de citação encerram o link, mesmo com texto colado depois deles.
 const LINK =
-  /(?:https?:\/\/|\bwww\.|\b(?:[\w-]+\.)*(?:instagram\.com|instagr\.am|youtu\.be|youtube\.com|tiktok\.com|x\.com|twitter\.com|t\.co)\/)[^\s<>"'{}|\\^`]+/gi;
+  /(?:https?:\/\/|\bwww\.|\b(?:[\w-]+\.)*(?:instagram\.com|instagr\.am|youtu\.be|youtube\.com|tiktok\.com|x\.com|twitter\.com|t\.co)\/)[^\s<>"'{}|\\^`«»‹›「」『』《》〈〉]+/gi;
 
 // Esquemas que embrulham outra URL sem torná-la um link http/https comum.
 const EMBEDDING_SCHEME =

@@ -346,18 +346,15 @@ describe('extractVideoUrl', () => {
   });
 
   describe('unicode punctuation boundaries', () => {
-    it.fails('strips trailing unicode right corner bracket', () => {
-      // Known gap: unicode right corner bracket (U+300D) not stripped
+    it('strips trailing unicode right corner bracket', () => {
       expect(extractVideoUrl({ text: 'https://youtu.be/abc」' })).toBe('https://youtu.be/abc');
     });
 
-    it.fails('strips trailing guillemet right', () => {
-      // Known gap: guillemet right (U+00BB) not stripped
+    it('strips trailing guillemet right', () => {
       expect(extractVideoUrl({ text: 'https://youtu.be/abc»' })).toBe('https://youtu.be/abc');
     });
 
-    it.fails('strips trailing double angle bracket right', () => {
-      // Known gap: double angle bracket right (U+300B) not stripped
+    it('strips trailing double angle bracket right', () => {
       expect(extractVideoUrl({ text: 'https://youtu.be/abc》' })).toBe('https://youtu.be/abc');
     });
 
@@ -365,15 +362,25 @@ describe('extractVideoUrl', () => {
       expect(extractVideoUrl({ text: '「https://youtu.be/abc' })).toBe('https://youtu.be/abc');
     });
 
-    it.fails('extracts URL from within guillemets', () => {
-      // Known gap: guillemets not stripped from either side
+    it('extracts URL from within guillemets', () => {
       expect(extractVideoUrl({ text: '«https://youtu.be/abc»' })).toBe('https://youtu.be/abc');
     });
 
-    it.fails('extracts URL from within double angle brackets', () => {
-      // Known gap: double angle brackets not stripped from either side
+    it('extracts URL from within double angle brackets', () => {
       expect(extractVideoUrl({ text: '《https://youtu.be/abc》' })).toBe('https://youtu.be/abc');
     });
+    it.each(['«»', '»«', '‹›', '「」', '『』', '《》', '〈〉'])(
+      'ends the link at %s with text right after it',
+      (pair) => {
+        const [open, close] = pair;
+        expect(extractVideoUrl({ text: `${open}https://youtu.be/abc${close}text` })).toBe(
+          'https://youtu.be/abc',
+        );
+        expect(extractVideoUrl({ text: `(https://youtu.be/abc)${close}.` })).toBe(
+          'https://youtu.be/abc',
+        );
+      },
+    );
   });
 
   describe('broken urls across lines', () => {
