@@ -8,6 +8,7 @@ using UniOver.BuildingBlocks.Web;
 using UniOver.IntegrationTests.Audit;
 using UniOver.IntegrationTests.Identity.Guests;
 using UniOver.IntegrationTests.Infrastructure;
+using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Tv.Domain;
 using UniOver.SharedKernel.Usage;
 using static UniOver.IntegrationTests.Identity.People.PeopleKit;
@@ -531,6 +532,26 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
 
         (await grants.HasAsync(person.UserId, AccessPermissions.PcModule, Ct)).Should().BeFalse("the gate reads the limit by itself");
         (await grants.HasAsync(person.UserId, AccessPermissions.TvModule, Ct)).Should().BeTrue("the television has no limit");
+    }
+
+    [Fact]
+    public async Task ALimitThatCouldNotBeRead_IsReadAgain_AtTheNextQuestion()
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia");
+        var grants = app.Services.GetRequiredService<IAccessGrants>();
+        await using (var db = app.Db())
+        {
+            // Written straight to the table: the route would also wake the worker, which asks about the module by itself.
+            db.UsageLimits.Add(UsageLimit.Create(
+                person.UserId, AccessPermissions.PcModule, [new DayUsageRule(DayOfWeek.Wednesday, 0, [])], person.UserId, app.Time.GetUtcNow()));
+            await db.SaveChangesAsync(Ct);
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE identity.usage_limits RENAME TO usage_limits_away", Ct);
+            (await grants.HasAsync(person.UserId, AccessPermissions.PcModule, Ct)).Should().BeTrue("a limit that cannot be read locks nobody out");
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE identity.usage_limits_away RENAME TO usage_limits", Ct);
+        }
+
+        (await grants.HasAsync(person.UserId, AccessPermissions.PcModule, Ct)).Should().BeFalse("the answer of a failure is not kept");
     }
 
     public static TheoryData<string> InvalidLimits => new()
