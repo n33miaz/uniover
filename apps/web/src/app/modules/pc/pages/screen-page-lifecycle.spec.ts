@@ -1,4 +1,4 @@
-import { DestroyRef, signal, type ElementRef, type Signal } from '@angular/core';
+import { signal, type ElementRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { PcChoice } from '../../../core/direct/pc-choice';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
@@ -107,15 +107,8 @@ function setup(conditions: Conditions = {}) {
     close: vi.fn(),
     hideLayer: vi.fn(),
   };
-  const destroyRefs: (() => void)[] = [];
-  const destroyRef = {
-    onDestroy: vi.fn((callback: () => void) => {
-      destroyRefs.push(callback);
-    }),
-  } as unknown as DestroyRef;
   TestBed.configureTestingModule({
     providers: [
-      { provide: DestroyRef, useValue: destroyRef },
       {
         provide: PcChoice,
         useValue: {
@@ -129,7 +122,6 @@ function setup(conditions: Conditions = {}) {
   });
   TestBed.runInInjectionContext(() => watchScreenLifecycle(sources));
   TestBed.tick();
-  const view = sources.doc.defaultView!;
   const wakeLock = (
     doc.defaultView!.navigator as unknown as {
       wakeLock: { request: ReturnType<typeof vi.fn> };
@@ -153,7 +145,8 @@ function setup(conditions: Conditions = {}) {
     leavePc,
     forgetPc,
     wakeRequest: wakeLock.request,
-    destroy: () => destroyRefs.forEach((run) => run()),
+    // Destroying the environment injector is what leaving the page does.
+    destroy: () => TestBed.resetTestingModule(),
     view: doc.defaultView!,
   };
 }
@@ -232,7 +225,7 @@ describe('watchScreenLifecycle', () => {
 
   describe('warm screen opening by itself', () => {
     it('opens when warm, allowed, idle, without a probe and without leaving', () => {
-      const { warm, canOpen, sources } = setup({ warm: true, canOpen: true });
+      const { canOpen, sources } = setup({ warm: true, canOpen: true });
       expect(sources.open).toHaveBeenCalledOnce();
       canOpen.set(false);
       TestBed.tick();
