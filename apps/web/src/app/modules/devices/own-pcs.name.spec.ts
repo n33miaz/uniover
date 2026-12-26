@@ -150,4 +150,64 @@ describe('OwnPcName edge cases', () => {
     expect(renamed).not.toHaveBeenCalled();
     expect(gone).not.toHaveBeenCalled();
   });
+
+  it('opens with the current name selected', async () => {
+    const { field } = await edit();
+    expect(field().value).toBe('PC de casa');
+    expect(field().selectionStart).toBe(0);
+    expect(field().selectionEnd).toBe('PC de casa'.length);
+  });
+
+  it('does not take the focus before any edition', async () => {
+    const fixture = TestBed.createComponent(OwnPcName);
+    fixture.componentRef.setInput('pcId', 'a1');
+    fixture.componentRef.setInput('name', 'PC de casa');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const opener = (fixture.nativeElement as HTMLElement).querySelector('.rename');
+    expect(opener).not.toBeNull();
+    expect(document.activeElement).not.toBe(opener);
+  });
+
+  it('forgets the typed name and the error when opened again', async () => {
+    api.renameOwn.mockRejectedValue(networkProblem());
+    const { find, field, type, submit, escape, settle } = await edit();
+    await type('Sala');
+    await submit();
+    await escape();
+    find<HTMLButtonElement>('.rename')!.click();
+    await settle();
+    expect(field().value).toBe('PC de casa');
+    expect(find('[role="alert"]')).toBeNull();
+  });
+
+  it('clears the old error as soon as the same name is sent again', async () => {
+    api.renameOwn.mockRejectedValueOnce(networkProblem());
+    const { find, field, saveButton, submit } = await edit();
+    await submit();
+    expect(saveButton().disabled).toBe(false);
+    expect(field().readOnly).toBe(false);
+    api.renameOwn.mockReturnValue(new Promise<string>(() => undefined));
+    await submit();
+    expect(api.renameOwn).toHaveBeenCalledTimes(2);
+    expect(find('[role="alert"]')).toBeNull();
+  });
+
+  it('keeps the browser from submitting the form itself', async () => {
+    const { find } = await edit();
+    const event = new Event('submit', { cancelable: true });
+    find('form')!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it.each([
+    ['a save', () => Promise.resolve('Sala')],
+    ['a 404', () => Promise.reject(new ApiProblem(404, 'not-found', 'x'))],
+  ])('closes after %s and gives the focus back to the button', async (_, answer) => {
+    api.renameOwn.mockImplementation(answer);
+    const { find, submit } = await edit();
+    await submit();
+    expect(find('form')).toBeNull();
+    expect(document.activeElement).toBe(find('.rename'));
+  });
 });
