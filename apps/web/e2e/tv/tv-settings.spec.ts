@@ -91,17 +91,16 @@ async function expectSound(page: Page) {
   }
 }
 
-test.describe('Wi-Fi, Configurações e Entradas no menu', () => {
-  test('numa Android TV, cada linha só age no toque, fecha o menu e avisa', async ({
-    page,
-  }, info) => {
+test.describe('Wi-Fi no menu, Configurações e Entradas no controle', () => {
+  test('numa Android TV, cada botão só age no toque e avisa', async ({ page }, info) => {
     await openTv(page, ANDROID);
     expect(tv.settingsScreens(), 'abrir a tela da TV não manda nada sozinho').toEqual([]);
 
     await openMenu(page);
     const menu = menuDialog(page);
-    for (const name of ['Wi-Fi da TV', 'Configurações da TV', 'Entradas']) {
-      await expect(menu.getByRole('button', { name, exact: true })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Wi-Fi da TV', exact: true })).toBeVisible();
+    for (const name of ['Configurações da TV', 'Entradas']) {
+      await expect(menu.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
     // Os guias moram atrás da linha Ajuda.
     await expect(menu.getByRole('button', { name: 'Ajuda', exact: true })).toBeVisible();
@@ -114,26 +113,20 @@ test.describe('Wi-Fi, Configurações e Entradas no menu', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Rede aberta na TV.' })).toBeVisible();
     expect(tv.settingsScreens()).toEqual(['WIFI']);
 
-    await openMenu(page);
-    await menuDialog(page)
-      .getByRole('button', { name: 'Configurações da TV', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Configurações da TV', exact: true }).click();
     await expect(
       page.getByRole('status').filter({ hasText: 'Configurações abertas na TV.' }),
     ).toBeVisible();
     expect(tv.settingsScreens()).toEqual(['WIFI', 'SETTINGS']);
 
     // Entradas é a mesma tecla de fonte do controle: nenhuma rota nova.
-    await openMenu(page);
-    await menuDialog(page).getByRole('button', { name: 'Entradas', exact: true }).click();
+    await page.getByRole('button', { name: 'Entradas: abrir o menu da TV', exact: true }).click();
     await expect.poll(() => tv.keysSent()).toContain('INPUT');
     expect(tv.settingsScreens()).toEqual(['WIFI', 'SETTINGS']);
     expect(tv.denied).toEqual([]);
   });
 
-  test('numa Samsung só há Entradas: Wi-Fi e Configurações da TV nem aparecem', async ({
-    page,
-  }) => {
+  test('numa Samsung o menu não tem Wi-Fi nem o que o controle já traz', async ({ page }) => {
     await openTv(page, SAMSUNG);
     await openMenu(page);
     const menu = menuDialog(page);
@@ -141,7 +134,7 @@ test.describe('Wi-Fi, Configurações e Entradas no menu', () => {
     await expect(
       menu.getByRole('button', { name: 'Configurações da TV', exact: true }),
     ).toHaveCount(0);
-    await expect(menu.getByRole('button', { name: 'Entradas', exact: true })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Entradas', exact: true })).toHaveCount(0);
     expect(tv.settingsScreens()).toEqual([]);
   });
 

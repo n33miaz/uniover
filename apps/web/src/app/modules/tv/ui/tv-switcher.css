@@ -58,7 +58,7 @@
 .hid-toggle {
   display: flex;
   width: 100%;
-  min-height: 52px;
+  min-height: 48px;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4);
@@ -93,10 +93,13 @@
   transform: rotate(180deg);
 }
 
-.hint {
-  margin: var(--space-3) 0 var(--space-2);
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
+.hid-list {
+  margin-top: var(--space-2);
+}
+
+/* O estado vem escrito para o meio de uma frase; aqui ele começa a linha. */
+.state::first-letter {
+  text-transform: uppercase;
 }
 
 /* As linhas ocultas ficam esmaecidas, mas o motivo fica no tom de aviso, legível. */

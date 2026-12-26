@@ -51,6 +51,7 @@ describe('AppsUnavailable', () => {
     expect(root.querySelector('[role="status"]')).not.toBeNull();
     expect(text()).toContain('A TV ainda não informou os apps instalados.');
     expect(fix()!.textContent?.trim()).toBe('Buscar apps da TV');
+    expect(fix()!.classList).toContain('primary');
     fix()!.click();
     await fixture.whenStable();
     expect(store.refreshShortcuts).toHaveBeenCalledTimes(1);

@@ -443,14 +443,17 @@ describe('TvSwitcher', () => {
     expect(new Set(names).size).toBe(2);
   });
 
-  it('labels the hidden toggle by its action', () => {
+  it('says once that there are hidden TVs, and each one says why', () => {
     mount();
     const toggle = () => root.querySelector<HTMLButtonElement>('button.hid-toggle')!;
-    expect(toggle().textContent).toContain('Mostrar TVs indisponíveis');
+    expect(toggle().textContent?.trim()).toBe('Ocultas (1)');
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
     toggle().click();
     fixture.detectChanges();
-    expect(toggle().textContent).toContain('Ocultar TVs indisponíveis');
-    expect(toggle().textContent).not.toContain('Mostrar');
+    expect(toggle().textContent?.trim()).toBe('Ocultas (1)');
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(root.querySelector('#tv-switcher-hidden p')).toBeNull();
+    expect(root.querySelectorAll('.hid-list .reason')).toHaveLength(1);
   });
 
   it('shows nothing while the list has not arrived', () => {

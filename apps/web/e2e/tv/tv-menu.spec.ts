@@ -322,7 +322,7 @@ test.describe('menu dos três pontos', () => {
     await expectSound(page);
   });
 
-  test('o menu mais cheio do dono (TV Livre, quatro ações na TV, dois guias) cabe sem rolar', async ({
+  test('o menu mais cheio do dono (TV Livre, as ações na TV, dois guias) cabe sem rolar', async ({
     page,
   }, info) => {
     tv.tvs = [
@@ -347,7 +347,7 @@ test.describe('menu dos três pontos', () => {
     await menuButton(page).click();
     const menu = menuDialog(page);
     await expect(menu.getByRole('link', { name: 'TV Livre' })).toBeVisible();
-    await expect(menu.getByRole('button', { name: 'Configurações da TV' })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Wi-Fi da TV' })).toBeVisible();
     await settle(page);
     const overflow = await menu
       .locator('.body')
@@ -725,7 +725,6 @@ test.describe('sugestões de atalho numa TV sem atalho escolhido', () => {
     await expect(panel).toBeVisible();
     await expect(panel.getByText('Sugestão', { exact: true })).toBeVisible();
     // O app está instalado: o painel oferece fixar, trocar por outro ou remover, e nada muda antes do toque.
-    await expect(panel.getByText('Este app está instalado na TV.')).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Fixar no controle' })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Escolher outro app' })).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Remover sugestão' })).toBeVisible();

@@ -12,13 +12,17 @@ ul {
   margin: 0;
   color: var(--a-ink2);
 }
-/* A espera tem a altura das linhas que vêm no lugar dela. */
+/* A espera tem o cartão e a altura das linhas que vêm no lugar dela. */
 .bone {
   display: block;
   height: 60px;
+  border-radius: 0;
 }
 .bone + .bone {
-  margin-top: var(--space-1);
+  margin-top: 1px;
+}
+.ui-notice {
+  margin: 0;
 }
 .ui-row-title {
   overflow-wrap: anywhere;

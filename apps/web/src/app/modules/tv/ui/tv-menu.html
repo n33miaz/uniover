@@ -54,10 +54,10 @@
 }
 
 <!--
-  Ações na própria TV, só por este toque. Wi-Fi e Configurações só existem onde o agente da TV declara saber abri-las (a
-  Android TV); Entradas usa a tecla de fonte e só aparece com `tv.key.INPUT` declarada; Limpar, onde há o canal para isso.
+  Ações na própria TV, só por este toque: Limpar, onde há o canal para isso, e o Wi-Fi, onde o agente declara saber abri-lo
+  (a Android TV). Entradas e Configurações da TV não se repetem aqui: são teclas do controle, sempre à vista.
 -->
-@if (access.cleanup() || access.inputs() || access.settings()) {
+@if (access.cleanup() || access.settings()) {
   <section class="on-tv" aria-labelledby="tv-menu-on-tv">
     <h3 id="tv-menu-on-tv" class="ui-section-label" i18n="@@tv.menu.on-tv">Na TV</h3>
     <div class="tiles">
@@ -74,20 +74,10 @@
           <span>{{ cleanLabel() }}</span>
         </button>
       }
-      @if (access.inputs()) {
-        <button type="button" class="tile" (click)="choose.emit('inputs')">
-          <app-tv-icon name="input" />
-          <span i18n="@@tv.menu.inputs">Entradas</span>
-        </button>
-      }
       @if (access.settings()) {
         <button type="button" class="tile" (click)="choose.emit('network')">
           <app-tv-icon name="wifi" />
           <span i18n="@@tv.menu.network">Wi-Fi da TV</span>
-        </button>
-        <button type="button" class="tile" (click)="choose.emit('settings')">
-          <app-tv-icon name="settings" />
-          <span i18n="@@tv.menu.tv-settings">Configurações da TV</span>
         </button>
       }
     </div>

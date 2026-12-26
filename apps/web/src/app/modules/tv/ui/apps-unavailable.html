@@ -10,7 +10,8 @@
       <!-- Apagado, mas focável, enquanto não dá para usar: o foco de quem acabou de tocar não se perde. -->
       <button
         type="button"
-        class="ui-btn secondary fix"
+        class="ui-btn fix"
+        [class.primary]="!compact()"
         [attr.aria-disabled]="blocked() ? 'true' : null"
         (click)="run()"
       >

@@ -1696,19 +1696,19 @@ describe('TvPage', () => {
         expect(root.querySelector('app-tv-menu')).toBeNull();
       });
 
-      it('opens the settings screen, and the inputs list through the same key as the remote', async () => {
+      it('opens the settings screen and the inputs of the TV from the keys of the remote', async () => {
         TestBed.inject(TvSelection).setTvs([
           makeTv('tcl', { isDefault: true, capabilities: withSettings }),
         ]);
         await render();
-        await chooseOnTv('Configurações da TV');
+        root.querySelector<HTMLButtonElement>('.round.settings')!.click();
         expect(store.openSettings).toHaveBeenLastCalledWith('SETTINGS');
-        await chooseOnTv('Entradas');
+        root.querySelector<HTMLButtonElement>('app-tv-input-button button')!.click();
         expect(store.sendKey).toHaveBeenCalledWith('INPUT');
         expect(store.openSettings).toHaveBeenCalledTimes(1);
       });
 
-      it('opens the sheet of the inputs where the agent reads them, from the menu and from the button', async () => {
+      it('opens the sheet of the inputs where the agent reads them', async () => {
         const list = vi.spyOn(TestBed.inject(TvInputs), 'list').mockResolvedValue({
           inputs: [{ id: 'HW1', kind: 'hdmi', number: 1, name: null }],
           current: null,
@@ -1718,7 +1718,12 @@ describe('TvPage', () => {
           makeTv('tcl', { isDefault: true, capabilities: [...withSettings, 'tv.inputs.v1'] }),
         ]);
         await render();
-        await chooseOnTv('Entradas');
+        const button = root.querySelector<HTMLButtonElement>(
+          '.aux-row app-tv-input-button button',
+        )!;
+        expect(button.textContent?.trim()).toBe('Entradas');
+        button.click();
+        await render();
         const sheet = () => root.querySelector('app-tv-input-sheet');
         expect(sheet()?.textContent).toContain('HDMI 1');
         expect(root.querySelector('app-tv-panel h2')?.textContent).toBe('Entradas da TV');
@@ -1728,10 +1733,6 @@ describe('TvPage', () => {
         expect(select).toHaveBeenCalledWith('HW1');
         expect(sheet()).toBeNull();
 
-        const button = root.querySelector<HTMLButtonElement>(
-          '.aux-row app-tv-input-button button',
-        )!;
-        expect(button.textContent?.trim()).toBe('Entradas');
         button.click();
         await render();
         expect(sheet()).not.toBeNull();

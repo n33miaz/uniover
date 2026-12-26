@@ -209,6 +209,7 @@ describe('AppsModal', () => {
   it('says so when nothing matches, and clears the search with its button', async () => {
     await search('zzz');
     expect(root.querySelector('.note')?.textContent).toContain('Nenhum app encontrado');
+    expect(root.querySelector('[data-look]')).toBeNull();
     root.querySelector<HTMLButtonElement>('.clear')!.click();
     await render();
     expect(names('apps-modal-shown')).toEqual(['Spotify', 'Netflix']);

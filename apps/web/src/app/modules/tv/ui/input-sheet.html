@@ -5,9 +5,11 @@
     [reload]="false"
     (retried)="retry()"
   >
-    <span appSkeleton class="bone"></span>
-    <span appSkeleton class="bone"></span>
-    <span appSkeleton class="bone"></span>
+    <div class="ui-group">
+      <span appSkeleton class="bone"></span>
+      <span appSkeleton class="bone"></span>
+      <span appSkeleton class="bone"></span>
+    </div>
   </app-loading-frame>
 }
 
@@ -52,7 +54,7 @@
 }
 
 @if (failure(); as why) {
-  <p class="text" role="alert">{{ why }}</p>
+  <p class="ui-notice bad" role="alert">{{ why }}</p>
   <button type="button" class="ui-btn primary block" (click)="retry()" i18n="@@tv.inputs.retry">
     Tentar de Novo
   </button>

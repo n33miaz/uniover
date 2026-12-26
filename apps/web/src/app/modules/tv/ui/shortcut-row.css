@@ -237,7 +237,7 @@ button {
 app-tv-apps-unavailable {
   box-sizing: border-box;
   min-height: var(--tv-top);
-  padding: 6px 12px;
+  padding: 2px var(--space-3);
   border: 1px dashed var(--a-line);
   border-radius: 16px;
   display: flex;
