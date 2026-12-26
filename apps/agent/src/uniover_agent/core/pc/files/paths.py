@@ -56,7 +56,8 @@ class Places:
     forbidden: tuple[str, ...]
 
 
-def _units(text: str) -> int:
+def utf16_units(text: str) -> int:
+    """The length as Windows counts it: a character outside the basic plane is two."""
     return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
@@ -67,7 +68,7 @@ def _valid_name(name: str) -> bool:
         and _CONTROL_OR_SURROGATE.isdisjoint(map(unicodedata.category, name))
         and _DEVICE.fullmatch(name) is None
         and unicodedata.is_normalized("NFC", name)
-        and _units(name) <= MAX_NAME_UNITS
+        and utf16_units(name) <= MAX_NAME_UNITS
     )
 
 
@@ -77,7 +78,7 @@ def check_path(root: str, path: Sequence[str], *, max_path: int = MAX_PATH_UNITS
         raise FileRefusedError("name")
     if PARTS_FOLDER in map(str.casefold, path):
         raise FileRefusedError("place")
-    if _units("\\".join((root, *path))) > max_path:
+    if utf16_units("\\".join((root, *path))) > max_path:
         raise FileRefusedError("too_long")
 
 

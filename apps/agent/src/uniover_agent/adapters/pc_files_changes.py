@@ -37,7 +37,7 @@ from uniover_agent.adapters.pc_files_store import (
     write_mark,
 )
 from uniover_agent.core.pc.files.changes import Found, Give, Manager, Place, inside
-from uniover_agent.core.pc.files.paths import FileRefusedError
+from uniover_agent.core.pc.files.paths import FileRefusedError, utf16_units
 from uniover_agent.core.pc.files.transfer import Root
 
 _BIN_SETTINGS: Final = r"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume"
@@ -355,8 +355,8 @@ def _bin_keeps(path: str) -> bool:
                 found = entry.stat(follow_symlinks=False)
                 inner = f"{folder}\\{entry.name}"
                 if (
-                    len(inner) - len(LONG_PREFIX) >= _MAX_PATH
-                    or len(inner) - len(path) + _BIN_PATH >= _MAX_PATH
+                    utf16_units(inner) - utf16_units(LONG_PREFIX) >= _MAX_PATH
+                    or utf16_units(inner) - utf16_units(path) + _BIN_PATH >= _MAX_PATH
                 ):
                     return False
                 # At least what it takes on the disk.
