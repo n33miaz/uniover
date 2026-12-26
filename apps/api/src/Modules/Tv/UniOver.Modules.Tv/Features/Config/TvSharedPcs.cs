@@ -26,6 +26,12 @@ internal sealed class TvSharedPcs(
     public async Task<IReadOnlyList<AgentListing>> ListAsync(Guid userId, CancellationToken cancellationToken) =>
         options.Value.OfferSharedPcs ? await directory.ListActiveSharedWithAsync(userId, cancellationToken) : [];
 
+    /// <summary>The PCs the account paired and the ones of <see cref="ListAsync"/>, in one read.</summary>
+    public async Task<AccountAgents> ListWithOwnAsync(Guid userId, CancellationToken cancellationToken) =>
+        options.Value.OfferSharedPcs
+            ? await directory.ListActiveOfAccountAsync(userId, cancellationToken)
+            : new AccountAgents(await directory.ListActivePairedByAsync(userId, cancellationToken), []);
+
     public async Task<SharedPcAccess> AccessAsync(Guid userId, string slug, CancellationToken cancellationToken)
     {
         if (!(await ListAsync(userId, cancellationToken)).Any(a => a.Slug == slug))
