@@ -173,7 +173,8 @@ ul {
 .path .title {
   font-size: clamp(0.9375rem, 4.3vw, var(--fs-title));
   font-weight: 750;
-  white-space: nowrap;
+  /* Com uma fonte mais larga o título passa para a segunda linha em vez de sair do cartão. */
+  text-wrap: balance;
 }
 
 .path .sub {

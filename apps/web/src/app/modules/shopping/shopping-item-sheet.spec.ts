@@ -25,7 +25,10 @@ describe('Compras: the item sheet', () => {
     await store.settled();
   });
 
-  afterEach(() => bench.close());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    bench.close();
+  });
 
   async function mount<T>(component: Type<T>): Promise<void> {
     TestBed.configureTestingModule({
@@ -97,6 +100,25 @@ describe('Compras: the item sheet', () => {
     await click('button.choice', 'Usar a Lista');
     await click('button.price');
   }
+
+  it('centres the chosen category again after the browser scrolls its row back', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.matches('.chip') ? new DOMRect(500, 0, 80, 44) : new DOMRect(20, 0, 300, 44);
+    });
+    await mount(ShoppingListPage);
+    await click('button.open');
+    const chips = dialog().querySelector('.chip[aria-pressed="true"]')!.parentElement!;
+
+    chips.scrollLeft = 0;
+    for (const frame of frames.splice(0)) frame(0);
+
+    // The chip starts 480 px into a 300 px row: its centre lands on the centre of the row.
+    expect(chips.scrollLeft).toBe(370);
+  });
 
   describe('typed values', () => {
     it('keeps the typed price when the category changes or the feed brings news', async () => {

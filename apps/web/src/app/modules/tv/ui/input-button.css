@@ -62,6 +62,7 @@ span {
 @container (max-width: 139px) {
   button {
     gap: var(--space-1);
+    max-width: 100%;
     padding: 0 6px;
     font-size: 0.75rem;
   }

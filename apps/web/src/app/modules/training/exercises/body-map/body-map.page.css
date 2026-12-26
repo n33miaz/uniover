@@ -72,7 +72,8 @@
 
 .faces button {
   min-height: var(--tap);
-  padding: 0 var(--space-4);
+  /* Folga curta: o seletor segue na linha do título num telefone de 360 px com fonte mais larga. */
+  padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: none;
