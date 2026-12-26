@@ -362,10 +362,9 @@ describe('ProfilePage', () => {
   });
 
   describe('session', () => {
-    it('says the session is active and signs out', async () => {
+    it('says nothing about a session that is fine, and signs out', async () => {
       const { fixture, el } = await render();
-      expect(el.querySelector('.session')?.textContent).toContain('Acesso ativo.');
-      expect(el.querySelector('.session')?.classList.contains('ok')).toBe(true);
+      expect(el.querySelector('.session')).toBeNull();
 
       el.querySelector<HTMLButtonElement>('button.secondary')!.click();
       await fixture.whenStable();

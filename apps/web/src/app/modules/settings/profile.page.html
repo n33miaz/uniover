@@ -143,15 +143,15 @@
         Acesso
       </h2>
       <div class="session-card ui-card">
-        <p
-          class="session ui-notice"
-          role="status"
-          [class.ok]="status() === 'authenticated'"
-          [class.warn]="status() === 'pending'"
-        >
-          <app-settings-glyph [name]="status() === 'pending' ? 'clock' : 'checkCircle'" />
-          <span>{{ sessionText() }}</span>
-        </p>
+        <!-- Só fala quando há o que dizer; o lugar fica, para o leitor de tela anunciar a mudança. -->
+        <div class="result" role="status">
+          @if (sessionText(); as text) {
+            <p class="session ui-notice" [class.warn]="status() === 'pending'">
+              <app-settings-glyph name="clock" />
+              <span>{{ text }}</span>
+            </p>
+          }
+        </div>
         <div class="erase">
           <label class="erase-choice" for="erase-device-data">
             <span i18n="@@settings.profile.erase"

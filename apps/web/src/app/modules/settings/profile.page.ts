@@ -114,7 +114,7 @@ export class ProfilePage {
   protected readonly sessionText = computed(() => {
     switch (this.status()) {
       case 'authenticated':
-        return $localize`:@@settings.session.active:Acesso ativo.`;
+        return null;
       case 'pending':
         return $localize`:@@settings.session.pending:Acesso a confirmar: sem conexão. Nada foi apagado e o app confirma sozinho quando a conexão voltar.`;
       case 'anonymous':
