@@ -1,6 +1,6 @@
-import { LABELLED_REMOTE_BUTTONS, remoteName } from '../ui/remote-labels';
+import { LABELLED_REMOTE_BUTTONS, remoteName, remoteNotInFront } from '../ui/remote-labels';
 import { REMOTE_ICON } from '../ui/remote-icons';
-import { REMOTES, remoteById, type RemoteButton } from './pc-remotes';
+import { REMOTES, remoteById, type RemoteButton, type RemoteId } from './pc-remotes';
 import { shortcutById } from './pc-shortcuts';
 import { keyNeedsV2 } from './pc-types';
 
@@ -94,6 +94,24 @@ describe('pc-remotes', () => {
         'teclado-numerico': null,
       },
     );
+  });
+
+  it('each program that must be in front names its own program in the warning', () => {
+    const named: [RemoteId, string][] = [
+      ['navegador', 'Abra o navegador no PC e deixe-o na frente.'],
+      ['youtube', 'Abra o YouTube no PC e deixe-o na frente.'],
+      ['netflix', 'Abra a Netflix no PC e deixe-a na frente.'],
+      ['spotify', 'Abra o Spotify no PC e deixe-o na frente.'],
+      ['vlc', 'Abra o VLC no PC e deixe-o na frente.'],
+    ];
+    for (const [id, message] of named) {
+      expect(remoteNotInFront(id), id).toBe(message);
+      expect(remoteById(id)?.target, id).toBeTruthy();
+    }
+  });
+
+  it('the number pad, with no program to name, falls back to the generic warning', () => {
+    expect(remoteNotInFront('teclado-numerico')).toBe('Abra o programa no PC e deixe-o na frente.');
   });
 
   it('only closing a tab needs a long press', () => {
