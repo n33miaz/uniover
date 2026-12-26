@@ -904,8 +904,14 @@ class PcDirectService:
     def _adopt_screen(self, session: _Session) -> None:
         """O canal seguinte autenticou: a tela que esperava passa a ser filha dele, se é do mesmo
         aparelho e o dono ainda o aprova."""
+        # O vigia só olha os prazos de tempos em tempos: o que venceu desde então não segue.
+        now = self._monotonic()
+        self._end_expired_screen(now)
         kept, lease = self._kept, self._screen_lease
         if kept is None:
+            return
+        if now >= kept.deadline:
+            self._end_kept(REASON_DISCONNECTED)
             return
         if lease is None or SCOPE_PC not in session.scopes or session.device_id != kept.device_id:
             self._end_kept(REASON_REPLACED)

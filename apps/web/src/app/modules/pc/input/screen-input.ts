@@ -214,17 +214,31 @@ export class ScreenInput {
       this.notice.set(this.noChannelText());
       return;
     }
-    const send = () => this.options.direct.command('pc.tap.v1', { ...target, button, action });
+    const { direct } = this.options;
+    const control = direct.pcSessionId();
+    const send = () => direct.command('pc.tap.v1', { ...target, button, action });
     const renewed = this.options.watchRenewal();
     const whole = action === 'CLICK' || action === 'DOUBLE';
     const sent = send().catch(async (error: unknown) => {
-      // Refused before it ran because the session was being replaced: a whole tap goes once more, in the new one.
-      if (whole && notDelivered(error) && (await renewed())) return send();
+      // Refused before it ran because the session was being replaced: a whole tap goes once more, in the new one, while the
+      // control it was made on is still the present one.
+      if (
+        whole &&
+        notDelivered(error) &&
+        (await renewed()) &&
+        control !== null &&
+        direct.pcSessionId() === control
+      )
+        return send();
       throw error;
     });
+    const settle = (notice: string | null) => {
+      const present = direct.pcSessionId();
+      if (present === null || present === control) this.notice.set(notice);
+    };
     sent.then(
-      () => this.notice.set(null),
-      (error: unknown) => this.notice.set(this.refusal(error)),
+      () => settle(null),
+      (error: unknown) => settle(this.refusal(error)),
     );
   }
 

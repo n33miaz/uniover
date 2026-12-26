@@ -415,7 +415,12 @@ internal sealed partial class PcRtcHandler(
         if (!PcRtcOfferScopes.IsAttached(granted))
         {
             // A tela que esperava no PC só pode seguir no canal da mesma sessão de login; o app ainda não tem o token deste.
-            await ReplacePreviousAsync(sessions.ScreensOfAnotherLogin(session), target.Slug, client, cancellationToken);
+            if (await EndScreensOfAnotherLoginAsync(session, client, cancellationToken) is { } unreachable)
+            {
+                sessions.TakeOwned(session.Id, session.UserId);
+                await CloseWithoutRequestAsync(target.Slug, session.Id);
+                return PcProblems.FromGateway(unreachable);
+            }
         }
 
         // A permissão pode ter caído entre a primeira conferência e a aceitação do agente (o ouvinte de revogação não achava a sessão: ela

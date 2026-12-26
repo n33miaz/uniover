@@ -57,7 +57,7 @@ internal sealed partial class PcRtcHandler
         }
 
         // Já no registro antes de o agente receber o prazo novo: uma revogação que chegue no meio a encontra e a fecha.
-        if (sessions.ScreenToExtend(sessionId, userId, target.AgentId, target.Slug, sessionFamily, parentId, out var adopted) is not { } session)
+        if (sessions.ScreenToExtend(sessionId, userId, target.AgentId, target.Slug, sessionFamily, parentId, out _) is not { } session)
         {
             return PcProblems.DirectExpired();
         }
@@ -66,29 +66,23 @@ internal sealed partial class PcRtcHandler
         var maxLifetime = MaxLifetimeSeconds(lifetime, isScreen: true);
         var message = PcMessages.WithOrigin(
             PcMessages.RtcExtend(sessionId, parentId, maxLifetime), target.Capabilities, origin, withOperation: false);
-        var confirmed = false;
-        try
+        var reply = await gateway.RequestAsync(target.Slug, message, ExtendTimeout, cancellationToken);
+        if (reply.IsFailure)
         {
-            var reply = await gateway.RequestAsync(target.Slug, message, ExtendTimeout, cancellationToken);
-            if (reply.IsFailure)
-            {
-                return PcProblems.FromGateway(reply.Error);
-            }
-
-            if (!reply.Value.Ok)
-            {
-                return ExtendRefused(reply.Value.Error?.Code);
-            }
-
-            confirmed = true;
+            // Sem resposta, o agente pode ter aplicado o prazo: a sessão que o app declarou fica no registro, com o login dela, para uma
+            // revogação ou o canal de outro login a fechar.
+            return PcProblems.FromGateway(reply.Error);
         }
-        finally
+
+        if (!reply.Value.Ok)
         {
-            // A sessão que só o app declarou vale quando o agente confirma que é a dele; sem isso ela não fica no registro.
-            if (adopted && !confirmed)
+            // O agente disse que não é a tela dele: a sessão que só o app declarou, e ninguém confirmou, não fica no registro.
+            if (session.NegotiatedUntil is null)
             {
                 sessions.TakeOwned(sessionId, userId);
             }
+
+            return ExtendRefused(reply.Value.Error?.Code);
         }
 
         // A permissão pode ter caído enquanto o agente respondia: a mesma regra de quando ele aceita uma oferta.
