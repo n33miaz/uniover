@@ -317,7 +317,6 @@ def test_a_name_that_cannot_be_encoded_keeps_the_previous_file(tmp_path: Path) -
     assert list(path.parent.iterdir()) == [path]
 
 
-@pytest.mark.xfail(raises=OverflowError, strict=True, reason="load does not handle a huge time")
 @pytest.mark.parametrize("state", ["approved", "denied"])
 def test_an_entry_with_a_time_too_large_for_a_float_is_dropped(tmp_path: Path, state: str) -> None:
     path = _path(tmp_path)
@@ -327,7 +326,6 @@ def test_an_entry_with_a_time_too_large_for_a_float_is_dropped(tmp_path: Path, s
     assert JsonDeviceStore(path).load() == {}
 
 
-@pytest.mark.xfail(raises=RecursionError, strict=True, reason="deep nesting is not handled")
 def test_a_too_deeply_nested_file_loads_empty(tmp_path: Path) -> None:
     path = _path(tmp_path)
     _write(path, "[" * 100_000 + "]" * 100_000)

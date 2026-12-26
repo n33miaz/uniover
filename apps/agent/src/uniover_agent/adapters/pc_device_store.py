@@ -14,6 +14,16 @@ _log = logging.getLogger(__name__)
 VERSION: Final = 1
 
 
+def _as_time(value: object) -> float | None:
+    """O instante como float; None se não for número ou se for um inteiro que não cabe num float."""
+    if not isinstance(value, int | float):
+        return None
+    try:
+        return float(value)
+    except OverflowError:
+        return None
+
+
 class JsonDeviceStore:
     """`runtime\\pc-devices.json`: chave resumida do aparelho, decisão, nome e instante. Um arquivo
     ilegível vale como vazio (o dono é perguntado de novo): nunca derruba o agente."""
@@ -25,7 +35,7 @@ class JsonDeviceStore:
     def _read_seen(self) -> bool:
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
-        except OSError, ValueError:
+        except OSError, ValueError, RecursionError:
             return False
         return isinstance(data, dict) and data.get("apiSeen") is True
 
@@ -46,7 +56,7 @@ class JsonDeviceStore:
             data = json.loads(self._path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
-        except OSError, ValueError:
+        except OSError, ValueError, RecursionError:
             _log.warning("arquivo dos aparelhos aprovados ilegível; recomeçando sem ele")
             return {}
         devices = data.get("devices") if isinstance(data, dict) else None
@@ -57,11 +67,11 @@ class JsonDeviceStore:
                 and isinstance(item, dict)
                 and item.get("state") in {"approved", "denied"}
                 and isinstance(item.get("name"), str)
-                and isinstance(item.get("at"), int | float)
+                and (at := _as_time(item.get("at"))) is not None
                 # Uma recusa com instante infinito nunca venceria.
-                and (item["state"] == "approved" or math.isfinite(item["at"]))
+                and (item["state"] == "approved" or math.isfinite(at))
             ):
-                records[key] = DeviceRecord(item["state"], item["name"], float(item["at"]))
+                records[key] = DeviceRecord(item["state"], item["name"], at)
         return records
 
     def save(self, records: dict[str, DeviceRecord]) -> None:
