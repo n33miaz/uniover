@@ -1,4 +1,5 @@
 import { DestroyRef, Injectable, Injector, inject } from '@angular/core';
+import { canUseModule } from '../auth/guest-home';
 import { isValidAccountId } from './account-id';
 import { THEME_PREFERENCE_KEY } from './appearance.service';
 import { DB_CLOSE_GRACE_MS } from './db-close';
@@ -82,10 +83,11 @@ export class DeviceData {
 
   /**
    * O que se perderia ao apagar: as alterações que o servidor ainda não recebeu e o que nunca vai para ele. `null` se algum
-   * banco não deu para ler: pode haver dados.
+   * banco não deu para ler: pode haver dados. Os vídeos só contam para quem abre o módulo: o convidado não os vê mais.
    */
   async lossCounts(accountId: string): Promise<LossCounts | null> {
     const total = { photos: 0, assessments: 0, videos: 0, unsent: 0 };
+    const seesVideos = canUseModule(this.session.role(), this.session.knownPermissions(), 'videos');
     try {
       const { default: Dexie } = await import('dexie');
       const reads = ACCOUNT_DATABASES.map(async ({ base, unsentTable, onlyHere = {} }) => {
@@ -98,6 +100,7 @@ export class DeviceData {
             total.unsent += unsent;
           }
           for (const [kind, table] of Object.entries(onlyHere) as [OnlyHereKind, string][]) {
+            if (kind === 'videos' && !seesVideos) continue;
             // Banco de uma versão anterior à tabela: não há nada dela para perder.
             if (!db.tables.some(({ name }) => name === table)) continue;
             total[kind] = await db

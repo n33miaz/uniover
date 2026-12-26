@@ -176,6 +176,7 @@ describe('the guest goes to Início, where the account sees its permitted module
             children: [
               { path: 'tv', component: Screen },
               { path: 'treino', component: Screen, canMatch: [moduleGuard('training')] },
+              { path: 'videos', component: Screen, canMatch: [moduleGuard('videos')] },
               { path: 'ajustes', component: Screen, canMatch: [ownerOnlyGuard] },
               { path: '', pathMatch: 'full', component: Screen },
             ],
@@ -271,5 +272,20 @@ describe('the guest goes to Início, where the account sees its permitted module
   it('lets the owner into every module', async () => {
     api.me.mockResolvedValue({ ...guest(), role: 'owner' });
     expect(await go('/treino')).toBe('/treino');
+    expect(await go('/videos')).toBe('/videos');
+  });
+
+  it.each([
+    ['with other modules', guest([...TV, ...TRAINING])],
+    ['whose list is unknown', guest(undefined)],
+    ['who administers people', { ...guest(TV), manages: ['people', 'people-managers'] }],
+  ])('sends a guest %s from Videos to Início', async (_name, account) => {
+    api.me.mockResolvedValue(account);
+    expect(await go('/videos')).toBe('/');
+  });
+
+  it('never locks the owner out of Videos while the role is unknown', async () => {
+    api.refresh.mockRejectedValue(networkProblem());
+    expect(await go('/videos')).toBe('/videos');
   });
 });

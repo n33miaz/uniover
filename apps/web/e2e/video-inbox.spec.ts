@@ -1,3 +1,4 @@
+import type { BrowserContext } from '@playwright/test';
 import { GUEST, mockIdentityApi, OWNER } from './auth/identity-mock';
 import { expect, expectNoHorizontalScroll, test } from './fixtures';
 import { expectNoA11yViolations, settle, smallTargets } from './screens/screen-helpers';
@@ -22,7 +23,7 @@ test('keeps a text-only share through sign-in and lists it once after the confir
   });
   await page.goto(action + '?' + query);
   await expect(page).toHaveURL(
-    /\/entrar\?next=%2Fvideos%3Fshare%3D[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    /\/entrar\?next=%2Fvideos%2Fcompartilhar%3Fshare%3D[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
   );
   await page.reload();
   await page.getByLabel('E-mail').fill(OWNER.email);
@@ -51,22 +52,59 @@ test('keeps a text-only share through sign-in and lists it once after the confir
   await expect(item).toHaveCount(1);
 });
 
-test('opens the inbox for a guest who only has the TV', async ({ context, page }) => {
-  const identity = await mockIdentityApi(context);
-  identity.guests.push({
-    ...GUEST,
-    id: '00000000-0000-4000-8000-000000000051',
-    createdAt: '2026-10-19T15:00:00Z',
-    disabledAt: null,
-    permissions: ['module:tv', 'tv:control'],
+test.describe('a guest', () => {
+  const signIn = async (context: BrowserContext, permissions: string[]) => {
+    const identity = await mockIdentityApi(context);
+    identity.guests.push({
+      ...GUEST,
+      id: '00000000-0000-4000-8000-000000000051',
+      createdAt: '2026-10-19T15:00:00Z',
+      disabledAt: null,
+      permissions,
+    });
+    identity.loggedIn = true;
+    identity.role = 'guest';
+  };
+  const LINK = 'https://youtu.be/video123';
+  const SHARED = `/videos/compartilhar?text=${encodeURIComponent(LINK)}`;
+
+  test('who opens the inbox by its address goes to Início, where it has no card', async ({
+    context,
+    page,
+  }) => {
+    await signIn(context, ['module:tv', 'tv:control']);
+    await page.goto('/videos');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('article[data-module="tv"]')).toBeVisible();
+    await expect(page.locator('article[data-module="videos"]')).toHaveCount(0);
   });
-  identity.loggedIn = true;
-  identity.role = 'guest';
 
-  await page.goto('/videos');
+  test('without a PC is told that a shared link has nowhere to open', async ({ context, page }) => {
+    await signIn(context, ['module:tv', 'tv:control']);
+    await page.goto(SHARED);
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Não há onde abrir isto aqui.' }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/videos\/compartilhar$/);
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      await settle(page);
+      expect(await smallTargets(page)).toEqual([]);
+      await expectNoA11yViolations(page);
+    }
+    await expectNoHorizontalScroll(page);
+    await page.getByRole('link', { name: 'Ir para o Início' }).click();
+    await expect(page).toHaveURL(/\/$/);
+  });
 
-  await expect(page).toHaveURL(/\/videos$/);
-  await expect(page.locator('app-video-inbox-page')).toBeVisible();
+  test('with a PC is asked whether a shared link goes there', async ({ context, page }) => {
+    await signIn(context, ['module:pc']);
+    await page.goto(SHARED);
+    await expect(page.getByRole('textbox', { name: 'Texto compartilhado' })).toHaveValue(LINK);
+    await expect(page.getByRole('button', { name: 'Enviar para o PC' })).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  });
 });
 
 test('imports the Instagram export links file once, even when chosen twice', async ({

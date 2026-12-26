@@ -142,7 +142,7 @@ describe('ShareTargetPage', () => {
 
     const router = TestBed.inject(Router);
     const next = router.parseUrl(router.url).queryParams['next'];
-    expect(next).toBe(`/videos?share=${pending!.id}`);
+    expect(next).toBe(`/videos/compartilhar?share=${pending!.id}`);
     authStatus = 'authenticated';
     await router.navigateByUrl(next);
     await saveShare();
@@ -195,12 +195,9 @@ describe('ShareTargetPage', () => {
   });
 
   it.each([
-    ['text', 'Lista de compras'],
     ['title', 'Receita da semana'],
     ['url', 'javascript:alert(1)'],
   ])('says no valid link was found when the shared %s has none', async (field, value) => {
-    accountRole = 'guest';
-    accountPermissions = ['module:tv'];
     await open(`/videos/compartilhar?${field}=${encodeURIComponent(value)}`);
 
     const notice = harness.fixture.nativeElement.querySelector('.notice');
@@ -248,7 +245,9 @@ describe('ShareTargetPage', () => {
     expect(sessionStorage.length).toBe(0);
     expect(localStorage.length).toBe(0);
     const router = TestBed.inject(Router);
-    expect(router.parseUrl(router.url).queryParams['next']).toBe('/videos?share=no-link');
+    expect(router.parseUrl(router.url).queryParams['next']).toBe(
+      '/videos/compartilhar?share=no-link',
+    );
   });
 
   it('preserves the share until account permissions are known', async () => {
@@ -260,8 +259,7 @@ describe('ShareTargetPage', () => {
     const pending = peekPendingShare();
     expect(pending?.url).toBe('https://youtu.be/abc');
 
-    accountRole = 'guest';
-    accountPermissions = ['module:tv'];
+    accountRole = 'owner';
     await router.navigateByUrl(`/videos?share=${pending!.id}`);
     await saveShare();
     expect(await TestBed.inject(VideoInboxService).list()).toHaveLength(1);
@@ -322,23 +320,7 @@ describe('ShareTargetPage', () => {
     expect(peekPendingShare(other.id)).not.toBeNull();
   });
 
-  it('saves a share of a guest who only has the TV in the database of that account', async () => {
-    accountRole = 'guest';
-    accountPermissions = ['module:tv'];
-
-    await open('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fabc');
-
-    expect(TestBed.inject(Router).url).toBe('/videos');
-    await saveShare();
-    const db = TestBed.inject(VIDEO_INBOX_DB_FACTORY)('test-account');
-    expect(await db.items.count()).toBe(1);
-    db.close();
-    expect(peekPendingShare()).toBeNull();
-  });
-
   it('does not show the links of one account to another on the same device', async () => {
-    accountRole = 'guest';
-    accountPermissions = ['module:tv'];
     await open('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Ffirst');
     await saveShare();
     const service = TestBed.inject(VideoInboxService);
@@ -355,19 +337,8 @@ describe('ShareTargetPage', () => {
     expect((await service.list()).map((item) => item.raw_text)).toEqual(['https://youtu.be/first']);
   });
 
-  it('keeps the share of a guest whose permissions are not known yet', async () => {
-    accountRole = 'guest';
-
-    await open('/videos/compartilhar?url=https%3A%2F%2Fyoutu.be%2Fabc');
-
-    expect(TestBed.inject(Router).url).toBe('/');
-    expect(peekPendingShare()?.url).toBe('https://youtu.be/abc');
-  });
-
   it('truncates parameters exceeding MAX_SHARE_PARAM_LENGTH before stashing', async () => {
-    authStatus = 'authenticated';
-    accountRole = 'guest';
-    accountPermissions = ['module:tv'];
+    authStatus = 'anonymous';
 
     const oversized = 'A'.repeat(MAX_SHARE_PARAM_LENGTH + 500);
     const urlSafe = encodeURIComponent(oversized);
@@ -481,28 +452,118 @@ describe('ShareTargetPage', () => {
       expect(TestBed.inject(Router).url).toBe('/videos');
     });
 
-    it('asks a guest who has the PC module', async () => {
-      accountRole = 'guest';
-      accountPermissions = ['module:pc'];
-      await ask();
-      expect(button('pc')).not.toBeNull();
-    });
-
-    it.each([
-      ['without the PC module', 'guest', ['module:tv']],
-      ['whose permissions are not known yet', 'guest', null],
-    ] as const)('keeps the Videos path for a guest %s', async (_case, role, permissions) => {
-      accountRole = role;
-      accountPermissions = permissions;
-      await open(SHARED);
-      expect(TestBed.inject(Router).url).not.toMatch(/Lista|Mercado|pc/);
-      expect(sessionStorage.length).toBe(0);
-    });
-
     it('never asks when the text has a link', async () => {
       await open('/videos/compartilhar?text=Veja+https%3A%2F%2Fyoutu.be%2Fabc');
       expect(TestBed.inject(Router).url).toBe('/videos');
       expect(sessionStorage.getItem(PENDING_PC_TEXT_KEY)).toBeNull();
+    });
+  });
+
+  describe('of a guest', () => {
+    const LINK = 'https://youtu.be/abc';
+    const SHARED = `/videos/compartilhar?url=${encodeURIComponent(LINK)}`;
+    const root = () => harness.fixture.nativeElement as HTMLElement;
+    const heading = () => root().querySelector('h1')?.textContent?.trim();
+    const preview = () => root().querySelector<HTMLTextAreaElement>('textarea')?.value;
+
+    /** Opens the address and waits for the page to say something. */
+    async function share(url: string): Promise<void> {
+      if (harness) await harness.navigateByUrl(url);
+      else await start(url);
+      await vi.waitFor(() => {
+        harness.detectChanges();
+        expect(heading()).toBeTruthy();
+      });
+    }
+
+    async function expectNothingKept(): Promise<void> {
+      expect(peekPendingShare()).toBeNull();
+      expect(sessionStorage.length).toBe(0);
+      expect(localStorage.length).toBe(0);
+      expect(await TestBed.inject(VideoInboxService).list()).toEqual([]);
+    }
+
+    beforeEach(() => {
+      harness = undefined!;
+      accountRole = 'guest';
+      accountPermissions = ['module:pc'];
+    });
+
+    it.each([
+      ['a link', SHARED, LINK],
+      [
+        'a text with a link',
+        `/videos/compartilhar?text=Veja%20${LINK}&title=Musica`,
+        `Veja ${LINK}`,
+      ],
+      ['a text without the link that came apart', `${SHARED}&text=Veja`, `Veja\n${LINK}`],
+      ['a text that repeats the link', `${SHARED}&text=Veja%20${LINK}`, `Veja ${LINK}`],
+      ['a text without a link', '/videos/compartilhar?text=Lista', 'Lista'],
+      ['only a title', '/videos/compartilhar?title=Receita', 'Receita'],
+    ])('with a PC is asked about %s, with nothing kept', async (_case, url, text) => {
+      await share(url);
+      expect(heading()).toBe('Enviar este texto para o PC?');
+      expect(preview()).toBe(text);
+      expect(root().textContent).not.toContain('não tem link');
+      expect(TestBed.inject(Router).url).toBe('/videos/compartilhar');
+      await expectNothingKept();
+    });
+
+    it('with a PC sends the link to its clipboard page', async () => {
+      await share(SHARED);
+      root().querySelector<HTMLButtonElement>('[data-action="pc"]')!.click();
+      await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/pc/area-de-transferencia'));
+      expect(JSON.parse(sessionStorage.getItem(PENDING_PC_TEXT_KEY)!).text).toBe(LINK);
+      expect(peekPendingShare()).toBeNull();
+    });
+
+    it('is still asked while the list of permissions is not known', async () => {
+      accountPermissions = null;
+      await share(SHARED);
+      expect(preview()).toBe(LINK);
+      await expectNothingKept();
+    });
+
+    it.each([SHARED, '/videos/compartilhar?text=Lista'])(
+      'without a PC is told there is nowhere to open %s, with a way to Início',
+      async (url) => {
+        accountPermissions = ['module:tv'];
+        await share(url);
+        expect(heading()).toBe('Não há onde abrir isto aqui.');
+        expect(root().querySelector('textarea')).toBeNull();
+        expect(TestBed.inject(Router).url).toBe('/videos/compartilhar');
+        await expectNothingKept();
+        root().querySelector<HTMLAnchorElement>('a[href="/"]')!.click();
+        await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/'));
+      },
+    );
+
+    it('goes to Início when nothing was shared', async () => {
+      await open('/videos/compartilhar');
+      expect(TestBed.inject(Router).url).toBe('/');
+    });
+
+    it('with a PC goes to Início when what waited for the sign-in is gone', async () => {
+      await open('/videos/compartilhar?share=no-link');
+      expect(TestBed.inject(Router).url).toBe('/');
+    });
+
+    it.each([
+      ['with a PC', ['module:pc'], 'Enviar este texto para o PC?'],
+      ['without a PC', ['module:tv'], 'Não há onde abrir isto aqui.'],
+    ])('%s loses the link that waited for the sign-in', async (_case, permissions, expected) => {
+      authStatus = 'anonymous';
+      accountRole = null;
+      await open(SHARED);
+      expect(peekPendingShare()?.url).toBe(LINK);
+
+      authStatus = 'authenticated';
+      accountRole = 'guest';
+      accountPermissions = permissions;
+      const router = TestBed.inject(Router);
+      await share(router.parseUrl(router.url).queryParams['next']);
+      expect(heading()).toBe(expected);
+      await expectNothingKept();
     });
   });
 

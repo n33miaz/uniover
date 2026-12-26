@@ -64,6 +64,15 @@ describe('homeModuleTitles', () => {
     expect(homeModuleTitles(home, CATALOG, 'guest', ['module:tv', 'tv:control'])).toEqual(['TV']);
   });
 
+  it('never lists Videos for a guest, even one who had it on', () => {
+    const catalog = [...CATALOG, module('videos', 'Vídeos')];
+    const home = custom(['videos', true], ['tv', true]);
+    expect(homeModuleTitles(home, catalog, 'guest', ['module:tv', 'module:videos'])).toEqual([
+      'TV',
+    ]);
+    expect(homeModuleTitles(home, catalog, 'owner', null)).toEqual(['Vídeos', 'TV', 'Treino']);
+  });
+
   it('shows nothing for a guest without any module permission', () => {
     expect(homeModuleTitles(custom(['tv', true]), CATALOG, 'guest', [])).toEqual([]);
   });

@@ -1,4 +1,3 @@
-import { canUseModule } from '../../core/auth/guest-home';
 import type { AccountRole } from '../../core/session/session-state';
 
 export type VideoPlatform = 'instagram' | 'youtube' | 'tiktok' | 'twitter' | 'other';
@@ -54,13 +53,9 @@ export interface RawSharePayload {
   readonly timestamp?: number;
 }
 
-/** Com papel ou permissões ainda desconhecidos a caixa espera; o dono não precisa da lista. */
-export function canAccessVideoInbox(
-  role: AccountRole | null,
-  permissions: readonly string[] | null,
-): boolean {
-  if (role === 'owner') return true;
-  return role !== null && permissions !== null && canUseModule(role, permissions, 'videos');
+/** A caixa é só do dono; com o papel ainda desconhecido ela espera. */
+export function canAccessVideoInbox(role: AccountRole | null): boolean {
+  return role === 'owner';
 }
 
 export function platformLabel(platform: VideoPlatform): string {
