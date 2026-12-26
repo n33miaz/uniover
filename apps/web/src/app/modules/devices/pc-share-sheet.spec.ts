@@ -45,8 +45,12 @@ const about = (url: string) => {
 };
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => (resolve = done));
-  return { promise, resolve };
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
 };
 
 describe('pcShareUrl', () => {
@@ -589,6 +593,46 @@ describe('PcShareSheet', () => {
       api.createLink.mockRejectedValueOnce(needsPassword());
       await press('Criar Link');
       expect(password()!.value).toBe('');
+    });
+
+    it.each([
+      ['going back', () => press('Voltar')],
+      [
+        'closing the sheet',
+        async () => {
+          find('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true }));
+          await settle();
+        },
+      ],
+    ])('abandons the request on %s while the password is checked', async (_case, leave) => {
+      const checked = deferred<object>();
+      stepUpWithPassword.mockReturnValue(checked.promise);
+      await ask();
+      await type('secret phrase');
+      await press('Confirmar');
+
+      await leave();
+      checked.resolve({});
+      await settle();
+
+      expect(api.createLink).toHaveBeenCalledTimes(1);
+      expect(link()).toBeNull();
+      expect(button('Criar Link')!.disabled).toBe(false);
+    });
+
+    it('shows no password error after going back during the check', async () => {
+      const checked = deferred<object>();
+      stepUpWithPassword.mockReturnValue(checked.promise);
+      await ask();
+      await type('wrong');
+      await press('Confirmar');
+
+      await press('Voltar');
+      checked.reject(new ApiProblem(403, 'invalid-password', 'x'));
+      await settle();
+
+      expect(find('[role="alert"]')).toBeNull();
+      expect(button('Criar Link')!.disabled).toBe(false);
     });
 
     it('asks for the password to remove a person, then removes', async () => {
