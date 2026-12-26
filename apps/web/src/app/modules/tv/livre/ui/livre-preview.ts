@@ -9,8 +9,9 @@ import { LivreConfig } from '../data/livre-types';
  * A Home da TV em miniatura, fiel ao launcher: fundo (degradê ou foto com o escurecimento), relógio grande e centralizado com
  * a data e, embaixo, a fileira centrada de apps em círculos. Todas as medidas são frações da altura da tela, as mesmas do
  * launcher (`Metrics`): o desenho na TV e esta miniatura têm a mesma proporção em qualquer tamanho. A altura é a de uma tela
- * 16:9 e vem da largura do quadro (`cqw`), então a miniatura acompanha a coluna sem medir nada em código. O nome do sistema
- * não aparece, como na TV. É um desenho: o leitor de tela ouve só o rótulo.
+ * 16:9 e vem da largura do quadro (`cqw`), então a miniatura acompanha a coluna sem medir nada em código. Os círculos de Rede
+ * e de Entradas e o nome do sistema no canto seguem as chaves, quando a tela as oferece. É um desenho: o leitor de tela ouve
+ * só o rótulo.
  */
 @Component({
   selector: 'app-livre-preview',
@@ -51,6 +52,16 @@ import { LivreConfig } from '../data/livre-types';
                 <span class="icon gear"><app-tv-icon name="sleep" /></span>
               </li>
             }
+            @if (network()) {
+              <li class="tile network">
+                <span class="icon gear"><app-tv-icon name="wifi" /></span>
+              </li>
+            }
+            @if (inputs()) {
+              <li class="tile inputs">
+                <span class="icon gear"><app-tv-icon name="input" /></span>
+              </li>
+            }
             @if (config().builtin.settings) {
               <li class="tile settings">
                 <span class="icon gear"><app-tv-icon name="settings" /></span>
@@ -58,6 +69,9 @@ import { LivreConfig } from '../data/livre-types';
             }
           </ul>
         </div>
+        @if (brand()) {
+          <span class="brand">{{ systemName }}</span>
+        }
       </div>
     </div>
   `,
@@ -171,7 +185,17 @@ import { LivreConfig } from '../data/livre-types';
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    /* Os círculos de Dormir e de Configurações da TV, no fim da fileira como no launcher. */
+    /* O nome do sistema no canto, com as medidas de BrandMark no launcher. */
+    .brand {
+      position: absolute;
+      right: calc(var(--u) * 0.03);
+      bottom: calc(var(--u) * 0.03);
+      font-size: calc(var(--u) * 0.022);
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      opacity: 0.4;
+    }
+    /* Os círculos do sistema (Dormir, Rede, Entradas, Configurações da TV), no fim da fileira como no launcher. */
     .gear {
       display: grid;
       place-items: center;
@@ -194,7 +218,10 @@ export class LivrePreview {
   readonly apps = input.required<readonly LivreAppRow[]>();
   /** A foto de fundo como `data:`, quando há; o fundo em foto sem ela cai no degradê, como no launcher. */
   readonly photoUrl = input<string | null>(null);
+  /** Se a tela oferece as chaves de Rede, Entradas e nome do sistema (launcher que as conhece). */
+  readonly extras = input(false);
 
+  protected readonly systemName = 'UniOver';
   private readonly now = inject(ClockService).now;
 
   protected readonly gradient = computed(() =>
@@ -207,10 +234,15 @@ export class LivrePreview {
   protected readonly sizes = computed(
     () => `clock-${this.config().clock.size} icon-${this.config().icons.size}`,
   );
-  /** Cabem poucos círculos na miniatura; Dormir e a Configurações da TV, quando ligados, ocupam um lugar cada. */
+  protected readonly network = computed(() => this.extras() && this.config().builtin.network);
+  protected readonly inputs = computed(() => this.extras() && this.config().builtin.inputs);
+  protected readonly brand = computed(() => this.extras() && this.config().builtin.brand);
+  /** Cabem poucos círculos na miniatura; cada círculo do sistema ligado ocupa um lugar. */
   protected readonly shown = computed(() => {
     const builtin = this.config().builtin;
-    const reserved = (builtin.settings ? 1 : 0) + (builtin.sleep ? 1 : 0);
+    const reserved = [builtin.sleep, this.network(), this.inputs(), builtin.settings].filter(
+      Boolean,
+    ).length;
     return this.apps().slice(0, Math.max(0, PREVIEW_MAX_TILES - reserved));
   });
 }

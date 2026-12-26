@@ -1,5 +1,10 @@
 @if (store.draft(); as draft) {
-  <app-livre-preview [config]="draft" [apps]="store.preview()" [photoUrl]="store.photoUrl()" />
+  <app-livre-preview
+    [config]="draft"
+    [apps]="store.preview()"
+    [photoUrl]="store.photoUrl()"
+    [extras]="store.launcherExtras()"
+  />
 
   <div
     class="kinds"

@@ -227,4 +227,48 @@ describe('LivrePreview', () => {
       expect(all('.tile')).toHaveLength(2);
     });
   });
+
+  describe('network, inputs and system name', () => {
+    const extraTiles = () =>
+      all('.row > .tile').map((tile) => tile.className.replace('tile', '').trim());
+
+    async function mountWithExtras(
+      config: LivreConfig = configWith(),
+      apps: readonly LivreAppRow[] = rows(1),
+    ): Promise<void> {
+      await mount(config, apps);
+      fixture.componentRef.setInput('extras', true);
+      await fixture.whenStable();
+    }
+
+    it('draws them as the TV home does when the screen offers the switches', async () => {
+      await mountWithExtras();
+
+      expect(extraTiles().slice(1)).toEqual(['sleep', 'network', 'inputs', 'settings']);
+      expect(find('.brand')?.textContent?.trim()).toBe('UniOver');
+    });
+
+    it('follows each switch', async () => {
+      await mountWithExtras(configWith({ builtin: { network: false, brand: false } }));
+
+      expect(find('.tile.network')).toBeNull();
+      expect(find('.tile.inputs')).not.toBeNull();
+      expect(find('.brand')).toBeNull();
+    });
+
+    it('leaves them out when the screen does not offer the switches', async () => {
+      await mount();
+
+      expect(find('.tile.network')).toBeNull();
+      expect(find('.tile.inputs')).toBeNull();
+      expect(find('.brand')).toBeNull();
+    });
+
+    it('keeps room for the network and inputs circles in the tile limit', async () => {
+      await mountWithExtras(configWith(), rows(PREVIEW_MAX_TILES + 3));
+
+      expect(all('app-tv-app-icon')).toHaveLength(PREVIEW_MAX_TILES - 4);
+      expect(all('.tile')).toHaveLength(PREVIEW_MAX_TILES);
+    });
+  });
 });

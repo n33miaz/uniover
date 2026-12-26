@@ -382,6 +382,19 @@ describe('LivrePage', () => {
       expect(preview.querySelectorAll('app-tv-app-icon')).toHaveLength(3);
     });
 
+    it('draws the network and inputs circles and the system name when the screen offers them', async () => {
+      api.get.mockResolvedValue(view({ installed: true, extended: true, launcherLevel: 2 }));
+      await render();
+
+      for (const tabName of [null, 'Fundo']) {
+        if (tabName) await open(tabName);
+        const preview = q('app-livre-preview');
+        expect(preview.querySelector('.tile.network')).not.toBeNull();
+        expect(preview.querySelector('.tile.inputs')).not.toBeNull();
+        expect(preview.textContent).toContain('UniOver');
+      }
+    });
+
     it('lists every installed app, with the factory ones folded away and off', async () => {
       await render();
       const names = qa('.app .name').map((name) => name.textContent);
