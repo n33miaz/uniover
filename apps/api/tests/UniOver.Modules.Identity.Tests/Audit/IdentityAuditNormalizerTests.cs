@@ -72,6 +72,9 @@ public class IdentityAuditNormalizerTests
     [InlineData(AuditEvents.UsageLimitsChanged, AuditOutcome.Success)]
     [InlineData(AuditEvents.UsageExtraGiven, AuditOutcome.Success)]
     [InlineData(AuditEvents.UsageTimeClosed, AuditOutcome.Denied)]
+    [InlineData(AuditEvents.PasswordRecoveryRequested, AuditOutcome.Success)]
+    [InlineData(AuditEvents.PasswordRecovered, AuditOutcome.Success)]
+    [InlineData(AuditEvents.PasswordRecoveryFailed, AuditOutcome.Failure)]
     public void Outcome_IsDerivedFromTheEventName(string eventName, AuditOutcome expected)
     {
         Normalize(eventName).Outcome.Should().Be(expected);
@@ -160,6 +163,19 @@ public class IdentityAuditNormalizerTests
         record.Outcome.Should().Be(outcome);
         record.Ip.Should().Be("203.0.113.7", "o IP e o aparelho seguem gravados");
         record.UserAgent.Should().Be("navegador/1.0");
+    }
+
+    [Theory]
+    [InlineData(AuditEvents.PasswordRecoveryRequested)]
+    [InlineData(AuditEvents.PasswordRecoveryFailed)]
+    public void RecoveryWithoutASignedInUser_PutsTheAccountAsTarget_AndMatchesThePersonFilter(string eventName)
+    {
+        var record = Normalize(eventName, user: null, detail: AuditAboutAccount.Detail(Guest));
+
+        record.ActorId.Should().BeNull();
+        record.TargetUserId.Should().Be(Guest);
+        record.Detail.Should().BeNull();
+        IdentityAuditNormalizer.TargetAccountEvents.Should().Contain(eventName);
     }
 
     [Fact]
