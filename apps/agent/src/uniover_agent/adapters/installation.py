@@ -388,7 +388,11 @@ def launcher_task_script(
         "$put={ param($as) Register-ScheduledTask -TaskName $as -Action @($read.Actions)"
         " -Trigger @($read.Triggers) -Principal $read.Principal -Settings $read.Settings"
         " -Description $desc -Force -ErrorAction Stop|Out-Null }",
-        "if ($letters -cne $name) {",
+        # The spare is the agent's own only in the folder and with the description it registers. Any
+        # other task with that name is never replaced or removed, and the letters stay as they are.
+        "$spares={ param($own) Get-ScheduledTask -TaskName $spare -ErrorAction SilentlyContinue |"
+        " Where-Object { ($_.TaskPath -eq '\\' -and $_.Description -ceq $desc) -eq $own } }",
+        "if ($letters -cne $name -and -not (& $spares $false)) {",
         "try { & $put $spare } catch { exit 0 }",
         "$gone=$true",
         "try { Unregister-ScheduledTask -TaskName $letters -Confirm:$false -ErrorAction Stop }"
@@ -396,8 +400,9 @@ def launcher_task_script(
         "if ($gone) { foreach ($as in @($name,$letters)) {"
         " try { & $put $as; break } catch { if ($as -ceq $letters) { throw } } } }",
         "}",
-        "if (Get-ScheduledTask -TaskName $spare -ErrorAction SilentlyContinue) {",
-        "Unregister-ScheduledTask -TaskName $spare -Confirm:$false -ErrorAction Stop",
+        "if (& $spares $true) {",
+        "Unregister-ScheduledTask -TaskName $spare -TaskPath '\\' -Confirm:$false"
+        " -ErrorAction Stop",
         "}",
         "exit 0",
         "} catch { exit 4 }",
