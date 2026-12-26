@@ -380,10 +380,10 @@ describe('MousePage', () => {
     expect(store.click).toHaveBeenCalledExactlyOnceWith('LEFT');
   });
 
-  it('leaving the screen while dragging releases the button', () => {
+  it('leaving the tab leaves a locked button to the shell, which knows where the person goes', () => {
     store.dragging.set(true);
     fixture.destroy();
-    expect(store.release).toHaveBeenCalledTimes(1);
+    expect(store.release).not.toHaveBeenCalled();
   });
 
   it('scrolling passes the time of each step, so a faster swipe can scroll farther', () => {

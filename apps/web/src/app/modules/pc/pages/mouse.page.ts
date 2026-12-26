@@ -423,10 +423,8 @@ export class MousePage {
       this.tapRings.destroy();
       this.wakeLock.stop();
       clearTimeout(this.errorTimer);
-      // Cancelar solta o que uma pressão longa segurava; o resto (o "Arrastar") o store solta aqui.
+      // Cancelar solta o que uma pressão longa segurava; o "Arrastar" segue para a Tela, e a casca o solta fora das duas abas.
       this.gesture.cancel();
-      // Largar a tela com o botão apertado deixaria o PC arrastando para sempre.
-      void this.store.release({ persistent: true });
     });
   }
 

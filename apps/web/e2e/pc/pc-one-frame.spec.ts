@@ -7,7 +7,7 @@ import { sampleColors, shoot } from '../tv/pixels';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
 import { coverWindow, installFakeKeyboard } from './fake-keyboard';
 import { mockPcApi } from './pc-mock';
-import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc } from './rtc-fake';
+import { injectRtcScreenFrame, injectRtcScreenMonitors, installFakeRtc, rtcLog } from './rtc-fake';
 
 // The API is mocked by the Playwright routes, which do not see what goes through the service worker.
 test.use({ serviceWorkers: 'block' });
@@ -107,12 +107,14 @@ const NOT_WHILE_TYPING: readonly Common[] = [
   'clipboard',
 ];
 const SIDES = ['x', 'y', 'width', 'height'] as const;
-type Boxes = Partial<Record<Common, Record<(typeof SIDES)[number], number>>>;
+/** What the two tabs have in common in an element: its box and how round its corners are. */
+const SHAPE = [...SIDES, 'radius'] as const;
+type Boxes = Partial<Record<Common, Record<(typeof SHAPE)[number], number>>>;
 
-/** The box of every common element on show. */
+/** The box and the corner of every common element on show. */
 const commonBoxes = (page: Page): Promise<Boxes> =>
   page.evaluate((list) => {
-    const found: Record<string, { x: number; y: number; width: number; height: number }> = {};
+    const found: Record<string, Record<'x' | 'y' | 'width' | 'height' | 'radius', number>> = {};
     for (const [name, selector] of Object.entries(list)) {
       const shown = [...document.querySelectorAll(selector)].filter(
         (element) => element.getClientRects().length > 0,
@@ -120,7 +122,8 @@ const commonBoxes = (page: Page): Promise<Boxes> =>
       if (shown.length > 1) throw new Error(`${name}: ${shown.length} elements on show`);
       if (shown.length === 0) continue;
       const { x, y, width, height } = shown[0].getBoundingClientRect();
-      found[name] = { x, y, width, height };
+      const radius = parseFloat(getComputedStyle(shown[0]).borderTopLeftRadius);
+      found[name] = { x, y, width, height, radius };
     }
     return found;
   }, COMMON);
@@ -132,7 +135,7 @@ function expectSameBoxes(mouse: Boxes, screen: Boxes, names: readonly Common[]):
     const [left, right] = [mouse[name], screen[name]];
     if (!left || !right) apart.push(`${name}: mouse ${!!left}, screen ${!!right}`);
     else
-      for (const side of SIDES)
+      for (const side of SHAPE)
         if (Math.abs(left[side] - right[side]) > 1)
           apart.push(`${name} ${side}: mouse ${left[side]}, screen ${right[side]}`);
   }
@@ -170,7 +173,7 @@ for (const { width, height } of SIZES) {
 }
 
 for (const { width, height } of SIZES) {
-  for (const state of ['open', 'closed', 'typing'] as const) {
+  for (const state of ['open', 'closed', 'moving', 'typing'] as const) {
     test(`every common element has the same box in both tabs at ${width}x${height} (keys ${state})`, async ({
       page,
     }) => {
@@ -186,7 +189,18 @@ for (const { width, height } of SIZES) {
           await expect(page.locator('.echo-line')).toHaveText('Bom dia');
           await afterFrames(page, 3);
         }
+        if (state === 'moving') {
+          // Only with the touchpad on the fingers move the mouse on the Screen.
+          if (tab === 'screen') await page.locator(`${AREA.screen} .corner .mouse`).click();
+          const { x, y } = (await commonBoxes(page)).frame!;
+          await page.mouse.move(x + 60, y + 60);
+          await page.mouse.down();
+          await page.mouse.move(x + 100, y + 80, { steps: 4 });
+          await expect(page.locator('.pc.switch-away')).toHaveCount(1);
+          await afterFrames(page, 3);
+        }
         seen.push(await commonBoxes(page));
+        if (state === 'moving') await page.mouse.up();
       }
       const names = (Object.keys(COMMON) as Common[]).filter((name) =>
         state === 'typing' ? !NOT_WHILE_TYPING.includes(name) : name !== 'live text',
@@ -202,6 +216,7 @@ for (const { width, height } of SIZES) {
   }) => {
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    const spaces: number[][] = [];
     for (const tab of ['mouse', 'screen'] as const) {
       await open(page, tab);
       await setKeys(page, true);
@@ -218,7 +233,10 @@ for (const { width, height } of SIZES) {
       const { frame: tall } = await commonBoxes(page);
       const end = height - (tall!.y + tall!.height);
       expect(Math.abs(end - header!.y), `${tab}: ${end} under the frame`).toBeLessThanOrEqual(1);
+      spaces.push([above, below, end, tall!.y - (switcher!.y + switcher!.height)]);
     }
+    for (const [index, space] of spaces[0].entries())
+      expect(spaces[1][index], `space ${index}`).toBeCloseTo(space, 1);
   });
 }
 
@@ -228,9 +246,10 @@ const STILL: readonly Common[] = ['header', 'switcher', 'frame', 'row of keys', 
 interface Frame {
   /** The boxes of every element of `STILL` on show: two for the frame while one tab fades over the other. */
   readonly boxes: Record<string, Record<(typeof SIDES)[number], number>[]>;
-  /** The opacity of the layer of the screen and of the veil over its frame; null when it is not on show. */
-  readonly layer: number | null;
-  readonly veil: number | null;
+  /** Where the Mouse ends and the Screen starts, in % of the width: 0 is all Screen, 100 is all Mouse. */
+  readonly edge: number;
+  /** What the clip of the leaving Screen takes of the height of its frame, in px. */
+  readonly cutBelow: number;
 }
 
 /** Goes to the other tab and looks at every painted frame until nothing moves any more. */
@@ -248,12 +267,30 @@ const watchChange = (page: Page, to: Tab): Promise<Frame[]> =>
               return { x, y, width, height };
             });
         const layer = document.querySelector('.screen-layer')!;
-        const shown = layer.getClientRects().length > 0;
+        /** What a clip takes of the right and of the left side, in %, and of the bottom, in px. */
+        const cut = ({ clipPath }: CSSStyleDeclaration) => {
+          const [, right = 0, bottom = 0, left = 0] = (/^inset\((.*)\)$/.exec(clipPath)?.[1] ?? '')
+            .split(' ')
+            .map(parseFloat);
+          return { right, bottom, left };
+        };
         const veil = getComputedStyle(layer.querySelector('.frame')!, '::before');
+        const veiled = veil.content !== 'none' && Number(veil.opacity) > 0;
+        const { bottom } = cut(getComputedStyle(layer));
+        const clipEnd = layer.getBoundingClientRect().bottom - bottom;
+        const leaving = getComputedStyle(layer).clipPath !== 'none';
         seen.push({
           boxes,
-          layer: shown ? Number(getComputedStyle(layer).opacity) : null,
-          veil: shown && veil.content !== 'none' ? Number(veil.opacity) : null,
+          cutBelow: leaving
+            ? Math.max(0, layer.querySelector('.frame')!.getBoundingClientRect().bottom - clipEnd)
+            : 0,
+          // The Screen leaves from its left side; on the way in the look of the Mouse over it leaves from its right side.
+          edge:
+            layer.getClientRects().length === 0
+              ? 100
+              : veiled
+                ? 100 - cut(veil).right
+                : cut(getComputedStyle(layer)).left,
         });
       };
       const painted = () => new Promise((done) => requestAnimationFrame(done));
@@ -294,8 +331,11 @@ for (const { width, height } of SIZES) {
       await settle(page);
       const rest = await commonBoxes(page);
       // A headless WebKit on a loaded runner can paint its next frame after the whole switch: a longer one is still seen.
-      if (reducedMotion === 'no-preference')
+      if (reducedMotion === 'no-preference') {
         await page.evaluate(() => document.documentElement.style.setProperty('--dur-base', '1s'));
+        // The longer time also wakes the movement of the way in, already over: it ends before the first change.
+        await settle(page);
+      }
       for (const tab of ['mouse', 'screen', 'mouse'] as const) {
         const seen = await watchChange(page, tab);
         const apart = new Set<string>();
@@ -309,19 +349,68 @@ for (const { width, height } of SIZES) {
           }
         expect([...apart], `to the ${tab}`).toEqual([]);
 
-        // Only with motion something fades, and it is over when the change is.
-        const fading = seen.filter(({ layer, veil }) =>
-          [layer, veil].some((value) => value !== null && value > 0 && value < 1),
+        expect(Math.max(...seen.map(({ cutBelow }) => cutBelow)), 'cut below').toBeLessThanOrEqual(
+          1,
         );
-        if (reducedMotion === 'reduce') expect(fading, `to the ${tab}`).toEqual([]);
-        else expect(fading.length, `to the ${tab}`).toBeGreaterThan(0);
-        const last = seen.at(-1)!;
-        expect(last.layer).toBe(tab === 'screen' ? 1 : null);
-        expect(last.veil ?? 0).toBe(0);
+        // One movement for both ways, from side to side as the chosen side of the switch does; none with reduced motion.
+        const edges = seen.map(({ edge }) => edge);
+        const between = edges.filter((edge) => edge > 0 && edge < 100);
+        if (reducedMotion === 'reduce') expect(between, `to the ${tab}`).toEqual([]);
+        else expect(between.length, `to the ${tab}`).toBeGreaterThan(0);
+        const onTheWay = edges.slice(edges.findIndex((edge) => edge === between[0]));
+        const inOrder = [...onTheWay].sort((one, other) =>
+          tab === 'mouse' ? one - other : other - one,
+        );
+        if (between.length > 0) expect(onTheWay, `to the ${tab}`).toEqual(inOrder);
+        expect(edges.at(-1), `to the ${tab}`).toBe(tab === 'screen' ? 0 : 100);
       }
     });
   }
 }
+
+test('changing tab keeps the picture going and what is held stays held', async ({ page }) => {
+  await open(page, 'screen');
+  const log = async () => (await rtcLog(page))!;
+  const sessions = (await log()).connections;
+  await page.locator(AREA.screen).evaluate((frame) => {
+    (window as never as { __canvas: Element }).__canvas = frame.querySelector('canvas')!;
+  });
+  const buttons = async () =>
+    (await log()).input
+      .filter((one) => one['t'] === 'pc.click.v1')
+      .map((one) => JSON.stringify(one));
+  const sheet = page.getByRole('dialog', { name: 'Atalhos' });
+  const drag = sheet.getByRole('button', { name: 'Arrastar' });
+  const lock = async (held: boolean) => {
+    await setKeys(page, true);
+    await page.locator(COMMON.shortcuts).click();
+    await expect(drag).toHaveAttribute('aria-pressed', String(!held));
+    await drag.click();
+    await expect(drag).toHaveAttribute('aria-pressed', String(held));
+    await sheet.getByRole('button', { name: 'Fechar', exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+  };
+
+  await page.locator(COMMON['switcher mouse']).click();
+  await expect(page.locator(AREA.mouse)).toBeVisible();
+  await lock(true);
+  await expect(page.locator(AREA.mouse)).toHaveClass(/holding/);
+  await watchChange(page, 'screen');
+  await watchChange(page, 'mouse');
+  await expect(page.locator(AREA.mouse)).toHaveClass(/holding/);
+  await watchChange(page, 'screen');
+  expect(await buttons()).toHaveLength(1);
+  // The same picture, in the same session, from the first tab to the last.
+  expect(
+    await page
+      .locator(`${AREA.screen} canvas`)
+      .evaluate((canvas) => canvas === (window as never as { __canvas: Element }).__canvas),
+  ).toBe(true);
+  expect((await log()).connections).toBe(sessions);
+
+  await lock(false);
+  await expect.poll(buttons).toHaveLength(2);
+});
 
 type Spot = [number, number];
 
