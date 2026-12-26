@@ -137,6 +137,7 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
     /// <summary>An account from before the modules were granted one by one: the list of who uses a module always has it.</summary>
     [Theory]
     [InlineData("module", HttpStatusCode.Gone)]
+    [InlineData("module, pause", HttpStatusCode.Gone)]
     [InlineData("pause", HttpStatusCode.OK)]
     [InlineData("nothing", HttpStatusCode.OK)]
     public async Task ALinkOfAnOlderAccount_BringsSomebodyInOnlyWhileItHasTheModule(string lost, HttpStatusCode expected)
@@ -151,12 +152,17 @@ public sealed class PcShareLinkTests(PostgresFixture postgres)
         }
 
         var (_, secret) = await app.CreateLinkAsync(alice);
-        if (lost != "nothing")
+        if (lost.Contains("module", StringComparison.Ordinal))
         {
-            using var ended = lost == "module"
-                ? await PcMemberAccessTests.TakeTheModuleAsync(app, alice.Session)
-                : await app.SendAsync(HttpMethod.Post, $"/api/v1/identity/guests/{alice.Session.UserId}/pause", app.Login.AccessToken);
-            ended.IsSuccessStatusCode.Should().BeTrue();
+            using var taken = await PcMemberAccessTests.TakeTheModuleAsync(app, alice.Session);
+            taken.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        if (lost.Contains("pause", StringComparison.Ordinal))
+        {
+            using var paused = await app.SendAsync(
+                HttpMethod.Post, $"/api/v1/identity/guests/{alice.Session.UserId}/pause", app.Login.AccessToken);
+            paused.IsSuccessStatusCode.Should().BeTrue();
         }
 
         using var actual = await app.AcceptAsync(bruno.Login.AccessToken, secret);

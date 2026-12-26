@@ -17,4 +17,13 @@ internal sealed class AccountRoleDirectory(IdentityDbContext db) : IAccountRoleD
             .Select(u => new ModuleAccount(
                 u.Id, u.Role == AccountRoles.Owner, db.GuestInvites.Any(i => i.UsedBy == u.Id && i.TvIds.Length > 0)))
             .ToListAsync(cancellationToken);
+
+    public async Task<bool> KeepsModuleAsync(Guid userId, string modulePermission, CancellationToken cancellationToken = default) =>
+        AccessPermissions.IsKnown(modulePermission)
+        && await db.Users.AsNoTracking()
+            .Where(u => u.Id == userId && u.DisabledAt == null)
+            .AnyAsync(
+                u => u.Role == AccountRoles.Owner
+                    || (u.Role == AccountRoles.Guest && db.UserGrants.Any(g => g.UserId == u.Id && g.Permission == modulePermission)),
+                cancellationToken);
 }
