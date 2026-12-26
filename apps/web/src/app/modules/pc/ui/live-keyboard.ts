@@ -2,6 +2,7 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
+  ChangeDetectorRef,
   Component,
   DestroyRef,
   ElementRef,
@@ -321,6 +322,21 @@ export class PcLiveKeyboard {
         this.clearEcho();
         this.typing.emit(false);
       }
+    });
+    // The page takes its new height a frame after the keyboard moves (or a notice enters, or the phone turns), so what was
+    // measured in the event is old by then. The line is out of the flow: moving it never resizes the area, so no loop.
+    const view = inject(ChangeDetectorRef);
+    effect((onCleanup) => {
+      if (!this.typingMode() || !this.floating() || typeof ResizeObserver !== 'function') return;
+      const area = this.field().nativeElement.offsetParent;
+      if (!area) return;
+      const observer = new ResizeObserver(() => {
+        this.measureCovered();
+        // Still before the paint: left to the next check, the line would jump up for a frame.
+        view.detectChanges();
+      });
+      observer.observe(area);
+      onCleanup(() => observer.disconnect());
     });
     // A fila é do app, não desta tela: o que ainda não saiu segue saindo ao trocar de aba. Aqui só se ouve falha e silêncio.
     const stopFailure = this.input.onFailure((failure, kind, dropped) =>

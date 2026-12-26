@@ -602,6 +602,56 @@ for (const { width, height, keyboard } of SIZES) {
   }
 }
 
+/** Holds the animation frames the page asks for, so that the keyboard opens before the page takes its new height. */
+const holdFrames = (page: Page) =>
+  page.evaluate(() => {
+    const real = window.requestAnimationFrame;
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    (window as never as { __letFrames(): void }).__letFrames = () => {
+      window.requestAnimationFrame = real;
+      for (const callback of held) window.requestAnimationFrame(callback);
+    };
+  });
+const letFrames = (page: Page) =>
+  page.evaluate(() => (window as never as { __letFrames(): void }).__letFrames());
+
+for (const { width, height, keyboard } of SIZES) {
+  test(`screen at ${width}x${height}: the keys over the phone keyboard are in their place before anything is typed`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, 'screen');
+    await setKeys(page, true);
+    await page.locator('app-pc-bottom-keys [data-key="keyboard"]').click();
+    await expect(page.getByLabel('Digitar no PC').filter({ visible: true })).toBeFocused();
+    await afterFrames(page, 4);
+    await holdFrames(page);
+    if (info.project.name === 's23-fe') {
+      await page.setViewportSize({ width, height: height - keyboard });
+      await coverWindow(page, 0);
+    } else await coverWindow(page, keyboard);
+    await letFrames(page);
+    await afterFrames(page, 4);
+
+    const visibleBottom = height - keyboard;
+    const paste = page.locator('.echo-paste.floating');
+    const keysBack = page.locator('.keys-back .toggle');
+    // The paste button is at the end of the line, so it has the limit of the line, and it is never behind the keyboard.
+    const above = visibleBottom - (await boxOf(paste)).bottom;
+    expect(above).toBeGreaterThanOrEqual(-0.5);
+    expect(above).toBeLessThanOrEqual(124);
+    const idle = { paste: await boxOf(paste), keysBack: await boxOf(keysBack) };
+
+    // A key measures again: nothing was left for it to put right.
+    await page.keyboard.type('a');
+    await expect(page.locator('.echo-line')).toHaveText('a');
+    await afterFrames(page, 4);
+    expect({ paste: await boxOf(paste), keysBack: await boxOf(keysBack) }).toEqual(idle);
+  });
+}
+
 for (const { width, height, keyboard } of [
   { width: 568, height: 320, keyboard: 170 },
   { width: 740, height: 360, keyboard: 200 },
