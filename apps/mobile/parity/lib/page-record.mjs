@@ -1,3 +1,5 @@
+import { readCommit } from './redeploys.mjs';
+
 /** Runs inside the page, so it must not use anything from this module. */
 function readPage() {
   const clean = (text) =>
@@ -132,8 +134,12 @@ export async function readSettledPage(page, { settleMs, timeoutMs }) {
   throw new Error(`${page.url()} did not settle in ${timeoutMs} ms`);
 }
 
-/** Opens a page of a setup in `page` and returns its page record. */
+/**
+ * Opens a page of a setup in `page` and returns its page record. A deploy may arrive meanwhile: `commitBefore` is the
+ * version from before the page opened, and `commit` the one from after it was read.
+ */
 export async function recordPage(page, base, { name, path, shows, open, gone }, options) {
+  const commitBefore = await readCommit(base);
   await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: options.timeoutMs });
   await open?.(page, options);
   if (shows) await page.locator(shows).first().waitFor({ timeout: options.timeoutMs });
@@ -145,7 +151,7 @@ export async function recordPage(page, base, { name, path, shows, open, gone }, 
     const response = await fetch('/health/version', { cache: 'no-store' });
     return response.ok ? (await response.json()).commit : `HTTP ${response.status}`;
   });
-  return { route: name, commit, ...content };
+  return { route: name, commitBefore, commit, ...content };
 }
 
 /**
