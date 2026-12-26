@@ -58,6 +58,10 @@ internal sealed partial class AccessGrantsService(
     /// <param name="Limited">The modules in which the account has, or may have, a limit of use: the ones <see cref="UsageGate"/> is asked about.</param>
     private sealed record Account(IReadOnlyList<string> Permissions, IReadOnlyList<string> Limited, bool ManagesPeople);
 
+    private sealed record Stored(
+        string Role, DateTimeOffset? DisabledAt, DateTimeOffset? PausedAt, DateTimeOffset? PeopleManagerSince,
+        IReadOnlyList<string> Granted, IReadOnlyList<string> Limited);
+
     private static readonly Account Nothing = new(None, None, false);
 
     public async Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default)
@@ -143,17 +147,7 @@ internal sealed partial class AccessGrantsService(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
 
-        var account = await db.Users.AsNoTracking()
-            .Where(u => u.Id == userId)
-            .Select(u => new
-            {
-                u.Role,
-                u.DisabledAt,
-                u.PausedAt,
-                u.PeopleManagerSince,
-                Granted = db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
-            })
-            .SingleOrDefaultAsync(cancellationToken);
+        var account = await ReadStoredAsync(db, userId, cancellationToken);
 
         // Conta que não existe (apagada à mão) ou revogada não tem nada.
         if (account is null || account.DisabledAt is not null || account.PausedAt is not null)
@@ -173,32 +167,38 @@ internal sealed partial class AccessGrantsService(
         }
 
         // A segunda trava: ação sem o módulo dela e permissão que saiu do catálogo não valem, mesmo gravadas.
-        var permissions = PermissionRules.Effective(account.Granted);
-        return new Account(permissions, await ReadLimitedAsync(db, userId, permissions, cancellationToken), account.PeopleManagerSince is not null);
+        return new Account(PermissionRules.Effective(account.Granted), account.Limited, account.PeopleManagerSince is not null);
     }
 
     /// <summary>
-    /// Apart from the permissions, so that a failure here takes none of them away. Without an answer every module that can have a limit
-    /// counts as limited: the gate then looks for itself, and it alone decides what a failure to count means.
+    /// The account, its permissions and its limits in one command. If that fails, the permissions are read without the limits, so that a
+    /// failure of the limits takes no permission away: every module that can have a limit then counts as limited, the gate looks for
+    /// itself, and it alone decides what a failure to count means. A failure of the permissions goes to the caller, who refuses.
     /// </summary>
-    private async Task<IReadOnlyList<string>> ReadLimitedAsync(
-        IdentityDbContext db, Guid userId, IReadOnlyList<string> permissions, CancellationToken cancellationToken)
+    private async Task<Stored?> ReadStoredAsync(IdentityDbContext db, Guid userId, CancellationToken cancellationToken)
     {
-        if (!permissions.Any(UsageRules.CanLimit))
-        {
-            return None;
-        }
-
+        var account = db.Users.AsNoTracking().Where(u => u.Id == userId);
         try
         {
-            return await db.UsageLimits.AsNoTracking().Where(l => l.UserId == userId).Select(l => l.Module).ToListAsync(cancellationToken);
+            return await account
+                .Select(u => new Stored(
+                    u.Role, u.DisabledAt, u.PausedAt, u.PeopleManagerSince,
+                    db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
+                    db.UsageLimits.Where(l => l.UserId == u.Id).Select(l => l.Module).ToList()))
+                .SingleOrDefaultAsync(cancellationToken);
         }
-#pragma warning disable CA1031 // The permissions were already read: the limits must not decide about them.
+#pragma warning disable CA1031 // Tried again without the limits; what fails then is not caught here.
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
+            var stored = await account
+                .Select(u => new Stored(
+                    u.Role, u.DisabledAt, u.PausedAt, u.PeopleManagerSince,
+                    db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
+                    UsageRules.Modules))
+                .SingleOrDefaultAsync(cancellationToken);
             LogLimitsFailed(logger, ex.GetType().Name);
-            return UsageRules.Modules;
+            return stored;
         }
     }
 

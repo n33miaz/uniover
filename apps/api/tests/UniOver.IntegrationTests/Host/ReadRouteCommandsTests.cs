@@ -9,12 +9,14 @@ using UniOver.IntegrationTests.Training.BodyMetrics;
 using UniOver.IntegrationTests.Training.Goals;
 using UniOver.IntegrationTests.Training.Sessions;
 using UniOver.IntegrationTests.Tv;
+using UniOver.Modules.Identity.Security;
 using UniOver.Modules.Shopping.Domain;
 using UniOver.Modules.Training.Domain;
 using UniOver.Modules.Training.Domain.Foods;
 using UniOver.Modules.Training.Domain.Routines;
 using UniOver.Modules.Training.Domain.Sessions;
 using UniOver.Modules.Tv.Domain;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace UniOver.IntegrationTests.Host;
 
@@ -76,6 +78,26 @@ public sealed class ReadRouteCommandsTests(PostgresFixture postgres)
                 .Select(m => $"{m.Route}: {m.Commands.Count} em vez de {m.Ceiling} [{string.Join(" | ", m.Commands)}]").ToList();
             Assert.True(wrong.Count == 0, $"Comandos ao banco fora do teto:\n{string.Join('\n', wrong)}\n\nTodas as rotas:\n{report}");
         }
+    }
+
+    [Fact]
+    public async Task ThePermissionsAndTheLimitsOfAGuest_AreReadInOneCommand()
+    {
+        var counter = new CommandCounter();
+        await using var app = await TrainingApp.StartAsync(
+            postgres, new TrainingAppOptions { FakeClock = true, ConfigureServices = counter.Watch });
+        var guest = await app.NewGuestAsync("Alice", permissions: null, ipSuffix: 41);
+        var grants = app.Services.GetRequiredService<AccessGrantsService>();
+
+        // Never through the cache, and the least of three: a background service that reads at the same instant only adds commands.
+        var least = int.MaxValue;
+        for (var i = 0; i < 3; i++)
+        {
+            grants.Invalidate(guest.UserId);
+            least = Math.Min(least, (await counter.DuringAsync(() => grants.GetAsync(guest.UserId, Ct))).Count);
+        }
+
+        least.Should().Be(1);
     }
 
     [Theory]
