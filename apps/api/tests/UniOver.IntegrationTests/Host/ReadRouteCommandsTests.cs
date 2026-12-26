@@ -1,6 +1,7 @@
 using System.Net;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using UniOver.IntegrationTests.Devices.Pairing;
 using UniOver.IntegrationTests.Identity;
 using UniOver.IntegrationTests.Infrastructure;
 using UniOver.IntegrationTests.Shopping;
@@ -9,6 +10,7 @@ using UniOver.IntegrationTests.Training.BodyMetrics;
 using UniOver.IntegrationTests.Training.Goals;
 using UniOver.IntegrationTests.Training.Sessions;
 using UniOver.IntegrationTests.Tv;
+using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Identity.Security;
 using UniOver.Modules.Shopping.Domain;
 using UniOver.Modules.Training.Domain;
@@ -183,6 +185,30 @@ public sealed class ReadRouteCommandsTests(PostgresFixture postgres)
         measures.Check();
     }
 
+    /// <summary>A conta com um computador dela e <paramref name="rows"/> compartilhados com ela, cada um com uma TV salva.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(20)]
+    public async Task ThePcListOfAnAccountWithSharedPcs_StaysWithinItsCeiling(int rows)
+    {
+        var counter = new CommandCounter();
+        await using var app = await TvApp.StartAsync(postgres, new TvAppOptions { ConfigureServices = counter.Watch });
+        var person = await TvSharedPc.PersonAsync(app, "Alice", 43);
+        await SeedSharedPcsAsync(app, person.UserId, rows);
+        var bearer = person.Login.AccessToken;
+
+        using (var response = await app.GetAsync(TvSharedPc.ListUrl, bearer))
+        {
+            var pcs = (await TvApp.JsonAsync(response)).GetProperty("agents").EnumerateArray().ToList();
+            pcs.Select(pc => pc.GetProperty("shared").GetBoolean()).Should().Equal([false, .. Enumerable.Repeat(true, rows)]);
+        }
+
+        // A permissão do módulo PC sai do cache que a autorização da própria rota acabou de encher: não soma comando.
+        var measures = new Measures(counter);
+        await measures.AddAsync("GET " + TvSharedPc.ListUrl, 3, () => app.GetAsync(TvSharedPc.ListUrl, bearer));
+        measures.Check();
+    }
+
     /// <summary>
     /// A lista responde o dono e a TV que a conta abre pela mesma regra das rotas de uma TV só: a própria, a compartilhada, a
     /// sem computador e a escolhida.
@@ -252,6 +278,26 @@ public sealed class ReadRouteCommandsTests(PostgresFixture postgres)
 
         await db.SaveChangesAsync(Ct);
         return own;
+    }
+
+    /// <summary>Um computador da conta e, mais antigos que ele, <paramref name="rows"/> de outra conta compartilhados com ela.</summary>
+    private static async Task SeedSharedPcsAsync(TvApp app, Guid userId, int rows)
+    {
+        var now = app.Time.GetUtcNow();
+        var owner = Guid.NewGuid();
+        await using var devices = DevicesApp.CreateContext(app.Database.OwnerConnection);
+        await using var db = app.Db();
+        devices.Agents.Add(Agent.Create(Guid.CreateVersion7(), "pc-own", "PC", "windows", userId, now));
+        for (var i = 0; i < rows; i++)
+        {
+            var pc = Agent.Create(Guid.CreateVersion7(), $"pc-shared-{i}", $"PC {i}", "windows", owner, now.AddMinutes(-i - 1));
+            devices.Agents.Add(pc);
+            devices.PcMembers.Add(PcMember.Create(pc.Id, userId, PcMemberScopes.Control, owner, now));
+            db.Tvs.Add(ConfiguredTv.Create($"TV {i}", pc.Slug, isDefault: false, owner, now));
+        }
+
+        await devices.SaveChangesAsync(Ct);
+        await db.SaveChangesAsync(Ct);
     }
 
     /// <summary>Mudanças e pessoas do grupo: <paramref name="rows"/> de cada.</summary>

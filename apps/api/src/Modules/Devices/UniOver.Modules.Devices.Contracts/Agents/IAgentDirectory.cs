@@ -9,6 +9,9 @@ namespace UniOver.Modules.Devices.Contracts.Agents;
 /// <param name="Revoked">Revogado: o token dele não vale mais e a sessão foi encerrada.</param>
 public sealed record AgentListing(string Slug, string Name, string Platform, bool Revoked);
 
+/// <summary>The PCs an account reaches: the ones it paired and the ones another account shared with it, each oldest first.</summary>
+public sealed record AccountAgents(IReadOnlyList<AgentListing> Paired, IReadOnlyList<AgentListing> Shared);
+
 /// <summary>
 /// Consulta, só leitura, aos agentes pareados (a escrita é do Devices). Existe para um módulo validar um slug que
 /// alguém escolheu e oferecer a lista de agentes, sem chave estrangeira entre schemas e sem conhecer o banco do Devices.
@@ -33,6 +36,11 @@ public interface IAgentDirectory
     /// (ADR 0050), oldest first, read now: an access that ended is already out. Nothing says whose they are.
     /// </summary>
     Task<IReadOnlyList<AgentListing>> ListActiveSharedWithAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="ListActivePairedByAsync"/> and <see cref="ListActiveSharedWithAsync"/> in one query, by the same rules.
+    /// </summary>
+    Task<AccountAgents> ListActiveOfAccountAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Whether <paramref name="userId"/> paired this agent, removed ones included. Only yes or no: an agent of another

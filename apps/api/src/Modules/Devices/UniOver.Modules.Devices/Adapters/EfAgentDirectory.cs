@@ -39,16 +39,22 @@ internal sealed class EfAgentDirectory(DevicesDbContext db, IAccessGrants grants
             .Select(a => new AgentListing(a.Slug, a.Name, a.Platform, false))
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<AgentListing>> ListActiveSharedWithAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        (await ListActiveOfAccountAsync(userId, cancellationToken)).Shared;
+
     // The query of the members leaves out the access that ended. Losing the PC module ends the use of every shared PC (ADR 0050, item 7).
-    public async Task<IReadOnlyList<AgentListing>> ListActiveSharedWithAsync(Guid userId, CancellationToken cancellationToken = default)
+    public async Task<AccountAgents> ListActiveOfAccountAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var shared = await db.Agents.AsNoTracking()
-            .Where(a => a.RevokedAt == null && a.PairedBy != userId
-                && db.PcMembers.Any(m => m.AgentId == a.Id && m.UserId == userId && (m.Scopes & PcMemberScopes.Control) != 0))
+        var agents = await db.Agents.AsNoTracking()
+            .Where(a => a.RevokedAt == null && (a.PairedBy == userId
+                || db.PcMembers.Any(m => m.AgentId == a.Id && m.UserId == userId && (m.Scopes & PcMemberScopes.Control) != 0)))
             .OrderBy(a => a.CreatedAt)
-            .Select(a => new AgentListing(a.Slug, a.Name, a.Platform, false))
+            .Select(a => new { Paired = a.PairedBy == userId, Listing = new AgentListing(a.Slug, a.Name, a.Platform, false) })
             .ToListAsync(cancellationToken);
-        return shared.Count > 0 && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken) ? shared : [];
+        var shared = agents.Where(a => !a.Paired).Select(a => a.Listing).ToList();
+        return new AccountAgents(
+            [.. agents.Where(a => a.Paired).Select(a => a.Listing)],
+            shared.Count > 0 && await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken) ? shared : []);
     }
 
     // One row per slug, kept after the removal: whoever that row names is the answer.
