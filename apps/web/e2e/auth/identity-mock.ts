@@ -105,6 +105,13 @@ export interface IdentityMock {
   loseNextRefreshResponses: number;
   /** A chave pública que o navegador mandou na última entrada (senha, convite ou QR). */
   deviceKey: string | null;
+  /**
+   * O refresh passa a depender do cookie de verdade: a entrada e a renovação o põem no navegador, e sem ele a API responde 401.
+   * Desligado por padrão: `loggedIn` basta para os testes que não mexem nos cookies.
+   */
+  usesCookie: boolean;
+  /** Quantas vezes a chave do aparelho manteve a sessão sem depender do cookie. */
+  deviceProofs: number;
   /** O que a recuperação fez: desafios emitidos, recuperações aceitas e a sessão derrubada por reuso. */
   recovery: { challenges: number; recovered: number; revokedByReuse: boolean };
   readonly passkeys: StoredPasskey[];
@@ -204,6 +211,21 @@ function problem(
   });
 }
 
+/** A assinatura do navegador (r||s) confere com a chave pública (SPKI em base64url)? */
+function signedBy(publicKey: string, message: string, proof: string): boolean {
+  try {
+    const key = createPublicKey({
+      key: Buffer.from(publicKey, 'base64url'),
+      format: 'der',
+      type: 'spki',
+    });
+    const signature = Buffer.from(proof, 'base64url');
+    return verify('sha256', Buffer.from(message), { key, dsaEncoding: 'ieee-p1363' }, signature);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Simula a API de identidade (login, refresh, logout, passkeys e confirmação) com rotas do Playwright, no
  * mesmo formato da API real. Use junto de `serviceWorkers: 'block'`: o Playwright não intercepta o que passa
@@ -218,6 +240,8 @@ export async function mockIdentityApi(
   /** O servidor girou o token e a resposta se perdeu: o cookie do navegador é o antigo. */
   let rotationLost = false;
   let issuedChallenge: { id: string; nonce: string; used: boolean } | null = null;
+  /** O desafio da prova que não depende do cookie, e a chave que o pediu. */
+  let deviceChallenge: { value: string; key: string } | null = null;
   const FAMILY = 'f'.repeat(32);
   const mock: IdentityMock = {
     requests: [],
@@ -231,6 +255,8 @@ export async function mockIdentityApi(
     maxRefreshInFlight: 0,
     loseNextRefreshResponses: 0,
     deviceKey: null,
+    usesCookie: false,
+    deviceProofs: 0,
     recovery: { challenges: 0, recovered: 0, revokedByReuse: false },
     passkeys: [],
     role: 'owner',
@@ -287,6 +313,16 @@ export async function mockIdentityApi(
     return token;
   };
   const tokenBody = () => ({ accessToken: issueToken(), expiresIn: 600 });
+  const REFRESH_COOKIE = 'uo_rt';
+  const giveCookie = async (url: string) => {
+    if (!mock.usesCookie) return;
+    const { hostname: domain } = new URL(url);
+    const path = '/api/v1/identity/auth';
+    const value = randomBytes(32).toString('base64url');
+    await context.addCookies([{ name: REFRESH_COOKIE, value, domain, path, httpOnly: true }]);
+  };
+  const hasCookie = async () =>
+    !mock.usesCookie || (await context.cookies()).some((cookie) => cookie.name === REFRESH_COOKIE);
   /** A conta da sessão aberta, como `GET /me` e `PATCH /me` a devolvem. */
   const meBody = () => {
     const guest = mock.role === 'guest' ? mock.guests.at(-1) : undefined;
@@ -307,23 +343,7 @@ export async function mockIdentityApi(
     if (challenge !== `${issuedChallenge.id}.${issuedChallenge.nonce}`) return false;
     issuedChallenge.used = true;
     const message = `uniover-refresh-recovery|v1|${FAMILY}|${issuedChallenge.id}|${issuedChallenge.nonce}`;
-    try {
-      return verify(
-        'sha256',
-        Buffer.from(message),
-        {
-          key: createPublicKey({
-            key: Buffer.from(mock.deviceKey, 'base64url'),
-            format: 'der',
-            type: 'spki',
-          }),
-          dsaEncoding: 'ieee-p1363',
-        },
-        Buffer.from(proof, 'base64url'),
-      );
-    } catch {
-      return false;
-    }
+    return signedBy(mock.deviceKey, message, proof);
   };
 
   await context.route('**/health/version', async (route) => {
@@ -408,6 +428,7 @@ export async function mockIdentityApi(
       mock.role = isOwner ? 'owner' : 'guest';
       mock.loggedIn = true;
       opened();
+      await giveCookie(request.url());
       return json(route, 200, tokenBody());
     }
 
@@ -417,7 +438,8 @@ export async function mockIdentityApi(
       mock.maxRefreshInFlight = Math.max(mock.maxRefreshInFlight, ++refreshInFlight);
       try {
         if (mock.refreshDelayMs > 0) await new Promise((r) => setTimeout(r, mock.refreshDelayMs));
-        if (!mock.loggedIn) return problem(route, 401, 'unauthenticated', 'Sessão inválida.');
+        if (!mock.loggedIn || !(await hasCookie()))
+          return problem(route, 401, 'unauthenticated', 'Sessão inválida.');
 
         if (rotationLost) {
           // O cookie do navegador é o antigo, já girado: só a recuperação comprovada passa.
@@ -440,7 +462,12 @@ export async function mockIdentityApi(
           rotationLost = true;
           return route.abort('failed');
         }
-        return json(route, 200, tokenBody());
+        // Como a API: a sessão sem chave aceita a que o refresh trouxe, e a que já tem uma não troca.
+        const offered = headers['x-uniover-device-key'] ?? null;
+        const deviceKeyAccepted = mock.deviceKey === null && offered !== null;
+        if (deviceKeyAccepted) mock.deviceKey = offered;
+        await giveCookie(request.url());
+        return json(route, 200, { ...tokenBody(), deviceKeyAccepted });
       } finally {
         refreshInFlight--;
       }
@@ -448,7 +475,8 @@ export async function mockIdentityApi(
 
     if (method === 'POST' && path === '/auth/refresh/challenge') {
       if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
-      if (!mock.loggedIn) return problem(route, 401, 'unauthenticated', 'Sessão inválida.');
+      if (!mock.loggedIn || !(await hasCookie()))
+        return problem(route, 401, 'unauthenticated', 'Sessão inválida.');
       if (!rotationLost) return json(route, 200, { challenge: null, familyId: null, expiresIn: 0 });
       issuedChallenge = {
         id: randomBytes(16).toString('hex'),
@@ -461,6 +489,34 @@ export async function mockIdentityApi(
         familyId: FAMILY,
         expiresIn: 120,
       });
+    }
+
+    // A prova que não depende do cookie: o desafio sai para qualquer chave; a sessão, só para a chave dela.
+    if (method === 'POST' && path === '/auth/refresh/device/challenge') {
+      if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
+      const value = `${randomBytes(16).toString('hex')}.${randomBytes(32).toString('base64url')}`;
+      deviceChallenge = { value, key: headers['x-uniover-device-key'] };
+      return json(route, 200, { challenge: value, expiresIn: 120 });
+    }
+    if (method === 'POST' && path === '/auth/refresh/device') {
+      if (!hasClientHeader) return problem(route, 400, 'validation-failed', 'Cabeçalho ausente.');
+      const key = headers['x-uniover-device-key'];
+      const issued = deviceChallenge;
+      deviceChallenge = null;
+      const proven =
+        issued?.key === key &&
+        issued.value === headers['x-uniover-recovery-challenge'] &&
+        signedBy(
+          key,
+          `uniover-device-refresh|v1|${key}|${issued.value.replace('.', '|')}`,
+          headers['x-uniover-recovery-proof'] ?? '',
+        );
+      if (!proven || !mock.loggedIn || key !== mock.deviceKey)
+        return problem(route, 401, 'unauthenticated', 'Sessão inválida.');
+      rotationLost = false;
+      mock.deviceProofs++;
+      await giveCookie(request.url());
+      return json(route, 200, { ...tokenBody(), deviceKeyAccepted: false });
     }
 
     // Rota pública: quem recebeu o link ainda não tem sessão. O segredo vai no corpo, nunca na URL.
@@ -545,6 +601,7 @@ export async function mockIdentityApi(
     if (method === 'POST' && path === '/auth/logout') {
       if (!authorized) return problem(route, 401, 'unauthenticated', 'Sessão inválida.');
       mock.loggedIn = false;
+      if (mock.usesCookie) await context.clearCookies({ name: REFRESH_COOKIE });
       return route.fulfill({ status: 204 });
     }
 

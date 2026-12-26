@@ -28,8 +28,9 @@ public static class AuditEvents
     public const string RefreshProofRequested = "refresh_proof_requested";
 
     /// <summary>
-    /// O mesmo aparelho recuperou, provando a chave da sessão, um refresh cuja resposta se perdeu. O detalhe é o tempo
-    /// desde a rotação (<c>after-412s</c>). Uma por token girado: a segunda tentativa revoga a sessão.
+    /// O aparelho manteve a sessão provando a chave dela. Com o cookie girado cuja resposta se perdeu, o detalhe é o tempo desde a
+    /// rotação (<c>after-412s</c>); sem depender do cookie, é o motivo que encerraria a sessão (<c>no-cookie</c>,
+    /// <c>unknown-token</c>, <c>successor-used</c>, <c>window</c>, <c>chained</c>).
     /// </summary>
     public const string RefreshRecovered = "refresh_recovered";
     public const string Logout = "logout";

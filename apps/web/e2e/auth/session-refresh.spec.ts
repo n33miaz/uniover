@@ -1,7 +1,7 @@
 import { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { installFakeEventSource, mockTvApi } from '../tv/tv-mock';
-import { GUEST, IdentityMock, TV_CONTROL_ONLY, mockIdentityApi } from './identity-mock';
+import { GUEST, IdentityMock, OWNER, TV_CONTROL_ONLY, mockIdentityApi } from './identity-mock';
 
 // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
 test.use({ serviceWorkers: 'block' });
@@ -83,4 +83,41 @@ test('the permissions on screen follow the server when the app returns to the fo
   await comeBack(page);
   await roundTrip(page);
   expect(meReads()).toBe(reads + 1);
+});
+
+test.describe('a chave do aparelho e a saída', () => {
+  test.beforeEach(async ({ page }) => {
+    mock.loggedIn = false;
+    mock.usesCookie = true;
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/entrar');
+    await page.getByLabel('E-mail').fill(OWNER.email);
+    await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await page.goto('/ajustes/perfil');
+    await expect(page.getByText('Acesso ativo.')).toBeVisible();
+  });
+
+  test('quem só perde os cookies continua dentro, na mesma tela', async ({ context, page }) => {
+    await context.clearCookies();
+    await page.reload();
+
+    await expect(page.getByText('Acesso ativo.')).toBeVisible();
+    await expect(page).toHaveURL(/\/ajustes\/perfil$/);
+    expect(mock.deviceProofs).toBe(1);
+  });
+
+  test('quem sai, sem apagar mais nada, continua fora depois de recarregar', async ({ page }) => {
+    await page.getByRole('button', { name: 'Sair', exact: true }).click();
+    await expect(page).toHaveURL(/\/entrar$/);
+    // Mesmo que o servidor ainda aceitasse a chave, o aparelho não a tem mais.
+    mock.loggedIn = true;
+
+    await page.reload();
+
+    await expect(page.getByRole('button', { name: 'Entrar', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/entrar$/);
+    expect(mock.deviceProofs).toBe(0);
+  });
 });

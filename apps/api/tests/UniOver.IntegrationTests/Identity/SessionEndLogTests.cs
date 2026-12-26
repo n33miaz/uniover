@@ -159,15 +159,6 @@ public sealed class SessionEndLogTests(PostgresFixture postgres)
         string? challenge = null, proof = null;
         switch (reason)
         {
-            case "no-proof":
-                // Os primeiros pedidos sem prova só pedem a prova: nenhum deles encerra a sessão nem deixa a linha do fim.
-                for (var i = 0; i < RefreshPolicy.DefaultProofRequestLimit; i++)
-                {
-                    (await FromIphoneAsync(app, "refresh", presented)).StatusCode.Should().Be(HttpStatusCode.Conflict);
-                }
-
-                Ends(app).Should().BeEmpty();
-                break;
             case "bad-signature":
                 (challenge, var family) = await app.ChallengeAsync(presented);
                 proof = thief.Sign(family, challenge);
@@ -193,6 +184,17 @@ public sealed class SessionEndLogTests(PostgresFixture postgres)
             case "window":
                 app.Time.Advance(TimeSpan.FromDays(8));
                 break;
+        }
+
+        if (proof is null)
+        {
+            // Os primeiros pedidos sem prova só pedem a prova: nenhum deles encerra a sessão nem deixa a linha do fim.
+            for (var i = 0; i < RefreshPolicy.DefaultProofRequestLimit; i++)
+            {
+                (await FromIphoneAsync(app, "refresh", presented)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+
+            Ends(app).Should().BeEmpty();
         }
 
         using var refused = await FromIphoneAsync(app, "refresh", presented, challenge: challenge, proof: proof);

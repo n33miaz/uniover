@@ -48,7 +48,10 @@ internal static class RecoveryDenials
         string.IsNullOrEmpty(secret) ? SessionEndReasons.NoCookie : SessionEndReasons.UnknownToken;
 }
 
-/// <summary>Resultado das condições que não dependem da prova: o sucessor e a chave, ou o motivo da recusa.</summary>
+/// <summary>
+/// Resultado das condições que não dependem da prova: o sucessor e a chave, ou o motivo da recusa. A chave vem também com um motivo
+/// que o aparelho ainda pode contornar provando-a (<see cref="RefreshRecoveryService.RequestProofAsync"/>); sem ela, a recusa encerra.
+/// </summary>
 internal sealed record RecoveryCandidate(RefreshToken? Successor, RefreshDeviceKey? Key, string? Denial);
 
 /// <summary>
@@ -92,16 +95,16 @@ internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWri
             RecoveryEligibility.AlreadyRecovered => RecoveryDenials.Chained,
             _ => null,
         };
-        if (denial is not null)
+        if (denial == RecoveryDenials.Revoked || policy.RecoveryWindow <= TimeSpan.Zero)
         {
             return new RecoveryCandidate(null, null, denial);
         }
 
         var familyId = token.FamilyId;
         var key = await db.RefreshDeviceKeys.AsNoTracking().SingleOrDefaultAsync(k => k.FamilyId == familyId, cancellationToken);
-        if (key is null)
+        if (key is null || denial is not null)
         {
-            return new RecoveryCandidate(null, null, RecoveryDenials.NoKey);
+            return new RecoveryCandidate(null, key, denial ?? RecoveryDenials.NoKey);
         }
 
         var successorId = token.ReplacedById;
@@ -135,8 +138,9 @@ internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWri
     }
 
     /// <summary>
-    /// Um token que ainda pode ser recuperado voltou sem desafio nem prova: grava o pedido da prova e devolve <c>true</c>, sem
-    /// encerrar a sessão. Devolve <c>false</c> quando veio alguma das partes (a prova é conferida como sempre) ou quando o token já
+    /// Um token já girado de uma família com chave voltou sem desafio nem prova: grava o pedido da prova e devolve <c>true</c>, sem
+    /// encerrar a sessão. Vale também quando o cookie sozinho não recupera mais (janela, sucessor usado, cadeia): o aparelho ainda
+    /// pode provar a chave sem ele (<see cref="DeviceRefreshHandler"/>). Devolve <c>false</c> quando veio alguma das partes (a prova é conferida como sempre) ou quando o token já
     /// gastou <see cref="RefreshPolicy.ProofRequestLimit"/> pedidos desde a rotação ou a última recuperação dele. A conta é feita na
     /// auditoria, sob a trava da família: quem chama confirma a transação antes de soltá-la, então pedidos simultâneos não passam do
     /// limite.

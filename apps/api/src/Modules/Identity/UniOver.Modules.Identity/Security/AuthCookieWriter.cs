@@ -33,12 +33,14 @@ internal sealed class AuthCookieWriter(IOptions<IdentityModuleOptions> options, 
 
     /// <summary>
     /// Clears the cookie a refresh or challenge refused. A request that carried none has nothing to clear, and its late
-    /// answer would erase the session another tab has just opened: the browser applies answers in arrival order.
+    /// answer would erase the session another tab has just opened: the browser applies answers in arrival order. A device about
+    /// to prove its key keeps the cookie until then: it tells the proof why the session would have ended.
     /// </summary>
-    public void DeleteRejectedRefresh(HttpContext http)
+    public void DeleteRejectedRefresh(HttpContext http, ClientInfo client)
     {
         ArgumentNullException.ThrowIfNull(http);
-        if (http.Request.Cookies.ContainsKey(RefreshCookieName))
+        ArgumentNullException.ThrowIfNull(client);
+        if (!client.WillProveDevice && http.Request.Cookies.ContainsKey(RefreshCookieName))
         {
             DeleteRefresh(http.Response);
         }

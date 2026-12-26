@@ -47,6 +47,19 @@ internal sealed partial class SessionEndLog(ILogger<SessionEndLog> logger)
     }
 
     /// <summary>
+    /// Sem um cookie conhecido, o aparelho que ainda vai provar a chave não perdeu a sessão: quem escreve a linha é a prova, se ela
+    /// também for recusada.
+    /// </summary>
+    public void WriteUnlessProving(string? reason, ClientInfo client)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        if (!client.WillProveDevice || reason is not (SessionEndReasons.NoCookie or SessionEndReasons.UnknownToken))
+        {
+            Write(reason, client);
+        }
+    }
+
+    /// <summary>
     /// A família do navegador, de uma lista fechada. O app instalado no iPhone não se apresenta como Safari, mas é o mesmo
     /// WebKit: conta como <c>safari</c>, e quem o separa é <c>installed</c>.
     /// </summary>

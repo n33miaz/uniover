@@ -31,6 +31,12 @@ internal static class IdentityProblems
             [ClientHeader] = [$"O cabeçalho {ClientHeader}: {ClientHeaderValue} é obrigatório."],
         });
 
+    public static IResult InvalidDeviceKey() =>
+        ProblemDetailsExtensions.ValidationProblem(new Dictionary<string, string[]>
+        {
+            [DeviceProof.KeyHeader] = ["Informe a chave pública do aparelho."],
+        });
+
     public static IResult InvalidCredentials() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "E-mail ou senha inválidos.");
 

@@ -1,6 +1,6 @@
 # 0053. Pedir a prova do aparelho antes de encerrar a sessão
 
-- **Status:** Aceito (altera o [0015](0015-recuperacao-do-refresh.md) para o token que volta sem desafio nem prova)
+- **Status:** Aceito (altera o [0015](0015-recuperacao-do-refresh.md) para o token que volta sem desafio nem prova); o [0054](0054-prova-do-aparelho-sem-o-cookie.md) estende o pedido da prova ao sucessor já usado, à janela vencida e à cadeia
 - **Data:** 25/12/2026
 
 ## Contexto

@@ -4,10 +4,12 @@ import { APP_CONFIG } from '../config/app-config';
 import { ConnectivityService } from '../connectivity/connectivity.service';
 import type { components } from '../api/generated/schema';
 import { CLIENT_ENV_HEADER, currentClientEnvHeader } from '../pwa/client-env';
-import { networkProblem, problemFrom } from './api-problem';
+import { networkProblem, problemFrom, problemOf } from './api-problem';
 import {
   DEVICE_KEYS,
   DEVICE_KEY_HEADER,
+  DEVICE_PROOF_HEADER,
+  DeviceProof,
   PendingDeviceKey,
   RECOVERY_CHALLENGE_HEADER,
   RECOVERY_PROOF_HEADER,
@@ -66,6 +68,8 @@ export type QrLoginPollStatus = Readonly<
 export type QrLoginInfo = Readonly<Schemas['QrLoginInfoResponse']>;
 /** Desafio de uso único da recuperação; `challenge` nulo quando o token ainda não girou (basta um refresh comum). */
 export type RefreshChallenge = Readonly<Schemas['RefreshChallengeResponse']>;
+/** Desafio da prova que não depende do cookie: vale para a chave pública que o pediu. */
+export type DeviceChallenge = Readonly<Schemas['DeviceChallengeResponse']>;
 export type TotpEnrollment = Readonly<Schemas['StartTotpResponse']>;
 export type TotpCodes = Readonly<Schemas['ConfirmTotpResponse']>;
 export type TotpStatus = Readonly<Schemas['TotpStatusResponse']>;
@@ -134,24 +138,55 @@ export class AuthApi {
 
   /**
    * O cookie `HttpOnly` de refresh viaja sozinho (o JavaScript não o lê). Com `recovery`, a API recupera o token que já
-   * girou (resposta perdida) em vez de revogar a sessão.
+   * girou (resposta perdida) em vez de revogar a sessão. Num aparelho sem chave o refresh comum leva uma nova: a API a aceita se
+   * a sessão também não tem, e só então o par é guardado.
    */
-  refresh(recovery?: RefreshRecovery): Promise<TokenResponse> {
-    const headers = recovery
-      ? {
-          [RECOVERY_CHALLENGE_HEADER]: recovery.challenge,
-          [RECOVERY_PROOF_HEADER]: recovery.proof,
-        }
-      : undefined;
-    return this.send('POST', '/auth/refresh', { headers });
+  async refresh(recovery?: RefreshRecovery): Promise<TokenResponse> {
+    // Um armazenamento que falhou não é um aparelho sem chave.
+    const hasKey = recovery !== undefined || (await this.deviceKeys.hasKey().catch(() => true));
+    const fresh = hasKey ? null : await this.deviceKeys.create();
+    const headers = {
+      ...(recovery && {
+        [RECOVERY_CHALLENGE_HEADER]: recovery.challenge,
+        [RECOVERY_PROOF_HEADER]: recovery.proof,
+      }),
+      ...(hasKey && { [DEVICE_PROOF_HEADER]: '1' }),
+      ...(fresh && { [DEVICE_KEY_HEADER]: fresh.publicKey }),
+    };
+    const tokens = await this.send<Readonly<Schemas['RefreshResponse']>>('POST', '/auth/refresh', {
+      headers,
+    });
+    // Sem onde guardar, a sessão vale do mesmo jeito.
+    if (tokens.deviceKeyAccepted) await fresh?.commit().catch(() => undefined);
+    return tokens;
+  }
+
+  /** O desafio que o aparelho assina para manter a sessão sem depender do cookie. */
+  deviceChallenge(publicKey: string): Promise<DeviceChallenge> {
+    return this.send('POST', '/auth/refresh/device/challenge', {
+      headers: { [DEVICE_KEY_HEADER]: publicKey },
+    });
+  }
+
+  /** Renova a sessão pela chave do aparelho: responde como um refresh, com o cookie novo. Uma recusa não encerra nada. */
+  refreshByDevice(challenge: string, proof: DeviceProof): Promise<TokenResponse> {
+    return this.send('POST', '/auth/refresh/device', {
+      headers: {
+        [DEVICE_KEY_HEADER]: proof.publicKey,
+        [RECOVERY_CHALLENGE_HEADER]: challenge,
+        [RECOVERY_PROOF_HEADER]: proof.signature,
+      },
+    });
   }
 
   /**
    * Primeiro passo da recuperação: pede à API o desafio de uso único para o token que o cookie guarda. Nunca gira nem
    * assina nada; se o token já girou sem direito à recuperação, a API revoga a sessão (como o refresh faria).
    */
-  refreshChallenge(): Promise<RefreshChallenge> {
-    return this.send('POST', '/auth/refresh/challenge');
+  async refreshChallenge(): Promise<RefreshChallenge> {
+    const hasKey = await this.deviceKeys.hasKey().catch(() => true);
+    const headers = hasKey ? { [DEVICE_PROOF_HEADER]: '1' } : undefined;
+    return this.send('POST', '/auth/refresh/challenge', { headers });
   }
 
   /** Encerra a sessão do token; sem resposta em `LOGOUT_WAIT_MS`, o pedido é cortado e vale como falta de rede. */
@@ -410,20 +445,26 @@ export class AuthApi {
     const headers = key ? { [DEVICE_KEY_HEADER]: key.publicKey } : undefined;
     // Sob o mesmo bloqueio entre abas da renovação: a resposta desta entrada não se cruza com a de outra aba, e o cookie
     // que fica no navegador é sempre o da última a terminar (as outras abas o seguem pelo aviso de entrada).
-    const [result, opened] = await underSessionLock(globalThis.navigator?.locks, async () => {
-      const answer = await this.send<T>('POST', path, { body, headers });
+    const [result, stored] = await underSessionLock(globalThis.navigator?.locks, async () => {
+      const answer = await this.send<T>('POST', path, { body, headers }).catch((error: unknown) => {
+        // A sessão pode ter nascido com este par sem a resposta chegar: a próxima entrada, talvez de outra conta, leva outro.
+        const status = problemOf(error)?.status ?? 0;
+        if (status === 0 || status >= 500) this.opening = null;
+        throw error;
+      });
       const signedIn =
         typeof (answer as { accessToken?: unknown } | null)?.accessToken === 'string';
       // Ainda sob o bloqueio: outra aba que espera por ele para terminar uma saída antiga já não encontra a marca e não
       // encerra a sessão que acabou de nascer.
-      if (signedIn) this.signOutMark.clear();
-      return [answer, signedIn] as const;
-    });
-    if (opened) {
+      if (!signedIn) return [answer, null] as const;
+      this.signOutMark.clear();
       this.opening = null;
-      // Sem onde guardar, a sessão vale do mesmo jeito: só não terá recuperação.
-      await key?.commit().catch(() => undefined);
-    }
+      // O par da sessão anterior deixa de valer aqui, sob o bloqueio. Sem onde guardar o novo, a sessão vale do mesmo jeito:
+      // só não terá recuperação.
+      const commit = (key ? key.commit() : this.deviceKeys.discard()).catch(() => undefined);
+      return [answer, { commit }] as const;
+    });
+    await stored?.commit;
     return result;
   }
 

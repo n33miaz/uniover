@@ -1,6 +1,6 @@
 # 0037. Cadeia curta de recuperações do refresh
 
-- **Status:** Aceito (substitui a regra "sem cadeia" do [0015](0015-recuperacao-do-refresh.md))
+- **Status:** Aceito (substitui a regra "sem cadeia" do [0015](0015-recuperacao-do-refresh.md)); passar do teto pede antes a prova do aparelho, pelo [0054](0054-prova-do-aparelho-sem-o-cookie.md)
 - **Data:** 14/12/2026
 
 ## Contexto

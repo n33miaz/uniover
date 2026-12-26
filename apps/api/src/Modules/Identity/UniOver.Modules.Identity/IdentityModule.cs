@@ -147,8 +147,10 @@ public static class IdentityModule
         services.AddScoped<RecoverWithCodeHandler>();
         services.AddScoped<TotpEnrollmentHandler>();
         services.AddScoped<RefreshRecoveryService>();
+        services.AddScoped<RefreshRotation>();
         services.AddScoped<RefreshHandler>();
         services.AddScoped<RefreshChallengeHandler>();
+        services.AddScoped<DeviceRefreshHandler>();
         services.AddScoped<LogoutHandler>();
         services.AddScoped<StartQrLoginHandler>();
         services.AddScoped<PollQrLoginHandler>();
@@ -222,6 +224,7 @@ public static class IdentityModule
         group.MapTotpEnrollment();
         group.MapRefresh();
         group.MapRefreshChallenge();
+        group.MapDeviceRefresh();
         group.MapLogout();
         group.MapStartQrLogin();
         group.MapPollQrLogin();

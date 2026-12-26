@@ -296,6 +296,39 @@ internal sealed class IdentityApp : IAsyncDisposable
         return await RefreshWithProofAsync(secret, challenge, device.Sign(family, challenge));
     }
 
+    /// <summary>Pede o desafio que se prova só com a chave do aparelho, sem depender do cookie.</summary>
+    public Task<HttpResponseMessage> DeviceChallengeRawAsync(string? publicKey, bool clientHeader = true) =>
+        SendAsync(
+            HttpMethod.Post, "/api/v1/identity/auth/refresh/device/challenge", clientHeader: clientHeader,
+            extraHeaders: publicKey is null ? null : new Dictionary<string, string> { ["X-UniOver-Device-Key"] = publicKey });
+
+    public async Task<string> DeviceChallengeAsync(TestDevice device)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        using var response = await DeviceChallengeRawAsync(device.PublicKey);
+        response.EnsureSuccessStatusCode();
+        return (await JsonAsync(response)).GetProperty("challenge").GetString()!;
+    }
+
+    /// <summary>Manda a chave pública, o desafio e a assinatura; o cookie que o navegador ainda tiver vai junto.</summary>
+    public Task<HttpResponseMessage> DeviceRefreshRawAsync(
+        string publicKey, string challenge, string proof, string? secret = null, bool clientHeader = true) =>
+        SendAsync(
+            HttpMethod.Post, "/api/v1/identity/auth/refresh/device", cookie: secret is null ? null : "uo_rt=" + secret, clientHeader: clientHeader,
+            extraHeaders: new Dictionary<string, string>
+            {
+                ["X-UniOver-Device-Key"] = publicKey,
+                ["X-UniOver-Recovery-Challenge"] = challenge,
+                ["X-UniOver-Recovery-Proof"] = proof,
+            });
+
+    /// <summary>A prova inteira como o aparelho faz: desafio, assinatura, sessão renovada.</summary>
+    public async Task<HttpResponseMessage> ProveDeviceAsync(TestDevice device, string? secret = null)
+    {
+        var challenge = await DeviceChallengeAsync(device);
+        return await DeviceRefreshRawAsync(device.PublicKey, challenge, device.SignForDevice(challenge), secret);
+    }
+
     public Task<HttpResponseMessage> GetAsync(string url, string? bearer = null, string? cookie = null) =>
         SendAsync(HttpMethod.Get, url, bearer: bearer, cookie: cookie, clientHeader: false);
 
@@ -468,12 +501,20 @@ internal sealed class TestDevice : IDisposable
     public string Sign(string familyId, string challenge)
     {
         var parts = challenge.Split('.');
-        var message = System.Text.Encoding.UTF8.GetBytes($"uniover-refresh-recovery|v1|{familyId}|{parts[0]}|{parts[1]}");
-        return System.Buffers.Text.Base64Url.EncodeToString(_key.SignData(
-            message,
-            System.Security.Cryptography.HashAlgorithmName.SHA256,
-            System.Security.Cryptography.DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        return SignText($"uniover-refresh-recovery|v1|{familyId}|{parts[0]}|{parts[1]}");
     }
+
+    /// <summary>Assina <c>uniover-device-refresh|v1|chave|id-do-desafio|nonce</c>: a prova que não depende do cookie.</summary>
+    public string SignForDevice(string challenge, string? publicKey = null)
+    {
+        var parts = challenge.Split('.');
+        return SignText($"uniover-device-refresh|v1|{publicKey ?? PublicKey}|{parts[0]}|{parts[1]}");
+    }
+
+    private string SignText(string message) => System.Buffers.Text.Base64Url.EncodeToString(_key.SignData(
+        System.Text.Encoding.UTF8.GetBytes(message),
+        System.Security.Cryptography.HashAlgorithmName.SHA256,
+        System.Security.Cryptography.DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
 
     public void Dispose() => _key.Dispose();
 }

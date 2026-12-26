@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using UniOver.Modules.Identity.Domain;
 using UniOver.Modules.Identity.Persistence;
 
@@ -6,18 +7,25 @@ namespace UniOver.Modules.Identity.Security;
 internal static class DeviceKeyRegistration
 {
     /// <summary>
-    /// Grava a chave do aparelho na família que acabou de nascer (login, convite aceito, entrada por QR), se o cliente
-    /// mandou uma chave P-256 válida. Entra no mesmo <c>SaveChanges</c> do primeiro token. Sem chave (ou inválida) a
-    /// família nasce sem recuperação, e qualquer reuso do refresh dela revoga, como sempre.
+    /// Grava a chave do aparelho numa família sem chave: a que acabou de nascer (login, convite aceito, entrada por QR) ou a que
+    /// girou num refresh comum. Só se o cliente mandou uma chave P-256 válida; entra no <c>SaveChanges</c> de quem chama. Uma família
+    /// nunca troca de chave, e a chave de uma conta nunca vale para outra: a pública não é segredo, e quem a copiasse poderia pôr a
+    /// própria sessão no lugar da do aparelho. Devolve se a chave foi aceita.
     /// </summary>
-    public static void Add(IdentityDbContext db, Guid familyId, Guid userId, ClientInfo client, DateTimeOffset now)
+    public static async Task<bool> AddAsync(
+        IdentityDbContext db, Guid familyId, Guid userId, ClientInfo client, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(client);
 
-        if (DeviceProof.NormalizeKey(client.DeviceKey) is { } key)
+        if (DeviceProof.NormalizeKey(client.DeviceKey) is not { } key
+            || await db.RefreshDeviceKeys.AnyAsync(
+                k => k.FamilyId == familyId || (k.PublicKey == key && k.UserId != userId), cancellationToken))
         {
-            db.RefreshDeviceKeys.Add(RefreshDeviceKey.Create(familyId, userId, key, now));
+            return false;
         }
+
+        db.RefreshDeviceKeys.Add(RefreshDeviceKey.Create(familyId, userId, key, now));
+        return true;
     }
 }

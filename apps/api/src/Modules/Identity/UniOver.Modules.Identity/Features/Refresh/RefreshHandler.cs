@@ -10,7 +10,11 @@ namespace UniOver.Modules.Identity.Features.Refresh;
 
 internal sealed record RefreshCommand(string? Secret, ClientInfo Client);
 
-internal sealed record RefreshResponse(string AccessToken, [property: JsonNumberHandling(JsonNumberHandling.Strict)] int ExpiresIn);
+/// <summary>A sessão renovada. <c>DeviceKeyAccepted</c> diz se a chave que veio no pedido passou a ser a da sessão: só então o app a guarda.</summary>
+internal sealed record RefreshResponse(
+    string AccessToken,
+    [property: JsonNumberHandling(JsonNumberHandling.Strict)] int ExpiresIn,
+    bool DeviceKeyAccepted);
 
 internal enum RefreshStatus
 {
@@ -35,18 +39,18 @@ internal sealed record RefreshResult(
     int ExpiresInSeconds = 0,
     string? RefreshSecret = null,
     TimeSpan RefreshMaxAge = default,
-    string? EndReason = null);
+    string? EndReason = null,
+    bool DeviceKeyAccepted = false);
 
 /// <summary>
 /// Refresh rotativo. Cada uso gira o token dentro da família; um token já girado que reaparece fora da
 /// tolerância revoga a família inteira (alguém guardou uma cópia). Única exceção: o mesmo aparelho, com a prova da chave
 /// da família sobre um desafio de uso único, recupera o token girado cuja resposta se perdeu (ADRs 0015 e 0037). Quem volta
-/// sem desafio nem prova, podendo recuperar, recebe antes o pedido da prova, um número limitado de vezes (ADR 0053).
+/// sem desafio nem prova, numa família com chave, recebe antes o pedido da prova, um número limitado de vezes (ADRs 0053 e 0054).
 /// </summary>
 internal sealed class RefreshHandler(
     IdentityDbContext db,
-    AccessTokenIssuer tokens,
-    LoginAuditWriter audit,
+    RefreshRotation rotation,
     RefreshRecoveryService recovery,
     TimeProvider time,
     IOptions<IdentityModuleOptions> options)
@@ -55,8 +59,7 @@ internal sealed class RefreshHandler(
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        var settings = options.Value;
-        var policy = settings.Refresh;
+        var policy = options.Value.Refresh;
 
         var hash = SecretTokens.Hash(command.Secret);
         if (hash is null)
@@ -98,16 +101,13 @@ internal sealed class RefreshHandler(
             case RefreshDecision.Reuse:
                 var candidate = await recovery.CheckAsync(token, now, policy, cancellationToken);
                 var denial = candidate.Denial;
-                if (denial is null && await recovery.RequestProofAsync(token, now, policy, command.Client, cancellationToken))
+                if (candidate.Key is not null && await recovery.RequestProofAsync(token, now, policy, command.Client, cancellationToken))
                 {
                     await transaction.CommitAsync(cancellationToken);
                     return new RefreshResult(RefreshStatus.Conflict);
                 }
 
-                if (denial is null)
-                {
-                    denial = await recovery.ConsumeAndVerifyAsync(token, candidate.Key!, command.Client, now, cancellationToken);
-                }
+                denial ??= await recovery.ConsumeAndVerifyAsync(token, candidate.Key!, command.Client, now, cancellationToken);
 
                 if (denial == RecoveryDenials.ChallengeExpired)
                 {
@@ -133,77 +133,12 @@ internal sealed class RefreshHandler(
                     RefreshStatus.Unauthenticated, EndReason: await recovery.ExpiryReasonAsync(token, policy, cancellationToken));
         }
 
-        // O papel entra no JWT novo e a conta revogada não renova: o dono troca de papel ou revoga sem esperar o refresh vencer.
-        // O teto absoluto sai da data do primeiro token da família (não há coluna própria para ele), lida no mesmo comando.
-        var userId = token.UserId;
-        var account = await db.Users
-            .Where(u => u.Id == userId)
-            .Select(u => new
-            {
-                u.Role,
-                u.DisabledAt,
-                u.PausedAt,
-                FamilyStartedAt = db.RefreshTokens.Where(t => t.FamilyId == familyId).Min(t => t.CreatedAt),
-            })
-            .SingleOrDefaultAsync(cancellationToken);
-        if (account is null || account.DisabledAt is not null || account.PausedAt is not null)
-        {
-            return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: SessionEndReasons.AccountUnavailable);
-        }
-
-        var familyStartedAt = account.FamilyStartedAt;
-        if (policy.FamilyExpired(now, familyStartedAt))
-        {
-            return new RefreshResult(RefreshStatus.Unauthenticated, EndReason: SessionEndReasons.AbsoluteLimit);
-        }
-
-        var (secret, newHash) = SecretTokens.Generate();
-        var expiresAt = policy.ExpiryFor(now, familyStartedAt);
-        var next = RefreshToken.Create(
-            token.UserId, token.FamilyId, newHash, now, expiresAt, command.Client.Ip, command.Client.UserAgent,
-            command.Client.Platform, command.Client.Installed);
-
-        // O UPDATE condicional é o que garante UM vencedor quando duas requisições giram o mesmo token ao
-        // mesmo tempo: só quem encontra used_at e revoked_at vazios consegue marcar.
-        var tokenId = token.Id;
-        var claimed = await db.RefreshTokens
-            .Where(t => t.Id == tokenId && t.UsedAt == null && t.RevokedAt == null)
-            .ExecuteUpdateAsync(
-                s => s.SetProperty(t => t.UsedAt, now)
-                    .SetProperty(t => t.ReplacedById, next.Id)
-                    .SetProperty(t => t.RecoveredAt, recovered ? now : (DateTimeOffset?)null),
-                cancellationToken);
-        if (claimed != 1)
-        {
-            return new RefreshResult(RefreshStatus.Conflict);
-        }
-
-        db.RefreshTokens.Add(next);
-        if (recovered)
-        {
-            // O token apresentado gastou a única recuperação dele; o sucessor consumido acima também (sem cadeia).
-            var presentedId = presented.Id;
-            await db.RefreshTokens
-                .Where(t => t.Id == presentedId)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RecoveredAt, now), cancellationToken);
-            audit.Add(
-                token.UserId, AuditEvents.RefreshRecovered, command.Client,
-                string.Create(System.Globalization.CultureInfo.InvariantCulture, $"after-{(int)(now - presented.UsedAt!.Value).TotalSeconds}s"));
-        }
-        else
-        {
-            audit.Add(token.UserId, AuditEvents.RefreshSucceeded, command.Client);
-        }
-
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-
-        var access = tokens.Issue(token.UserId, token.FamilyId, account.Role, UniOverAuth.ApiAudience, settings.AccessLifetime, now);
-        return new RefreshResult(
-            RefreshStatus.Succeeded,
-            access.Value,
-            (int)settings.AccessLifetime.TotalSeconds,
-            secret,
-            expiresAt - now);
+        return await rotation.RotateAsync(
+            token,
+            presented,
+            recovered
+                ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"after-{(int)(now - presented.UsedAt!.Value).TotalSeconds}s")
+                : null,
+            command.Client, now, transaction, cancellationToken);
     }
 }

@@ -3290,6 +3290,22 @@
         ],
         "type": "object"
       },
+      "DeviceChallengeResponse": {
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "challenge",
+          "expiresIn"
+        ],
+        "type": "object"
+      },
       "DevicesModuleInfo": {
         "properties": {
           "features": {
@@ -8135,6 +8151,9 @@
           "accessToken": {
             "type": "string"
           },
+          "deviceKeyAccepted": {
+            "type": "boolean"
+          },
           "expiresIn": {
             "format": "int32",
             "type": "integer"
@@ -8142,7 +8161,8 @@
         },
         "required": [
           "accessToken",
-          "expiresIn"
+          "expiresIn",
+          "deviceKeyAccepted"
         ],
         "type": "object"
       },
@@ -15164,6 +15184,104 @@
         },
         "tags": [
           "RefreshChallengeEndpoint"
+        ]
+      }
+    },
+    "/api/v1/identity/auth/refresh/device": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "DeviceRefreshEndpoints"
+        ]
+      }
+    },
+    "/api/v1/identity/auth/refresh/device/challenge": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceChallengeResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "429": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "tags": [
+          "DeviceRefreshEndpoints"
         ]
       }
     },
@@ -32217,6 +32335,9 @@
     },
     {
       "name": "RefreshChallengeEndpoint"
+    },
+    {
+      "name": "DeviceRefreshEndpoints"
     },
     {
       "name": "LogoutEndpoint"

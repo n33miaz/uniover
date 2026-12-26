@@ -35,14 +35,14 @@ internal static class RefreshEndpoint
         var result = await handler.HandleAsync(new RefreshCommand(secret, client), cancellationToken);
         if (result.Status is RefreshStatus.Unauthenticated or RefreshStatus.Paused)
         {
-            ends.Write(result.EndReason, client);
+            ends.WriteUnlessProving(result.EndReason, client);
         }
 
         switch (result.Status)
         {
             case RefreshStatus.Succeeded:
                 cookies.AppendRefresh(http.Response, result.RefreshSecret!, result.RefreshMaxAge);
-                return TypedResults.Ok(new RefreshResponse(result.AccessToken!, result.ExpiresInSeconds));
+                return TypedResults.Ok(new RefreshResponse(result.AccessToken!, result.ExpiresInSeconds, result.DeviceKeyAccepted));
             case RefreshStatus.Conflict:
                 return IdentityProblems.Conflict();
             case RefreshStatus.Paused:
@@ -50,7 +50,7 @@ internal static class RefreshEndpoint
                 return IdentityProblems.GuestPausedUnauthenticated();
             default:
                 // O cookie não serve mais a ninguém: limpa para o navegador não reenviá-lo.
-                cookies.DeleteRejectedRefresh(http);
+                cookies.DeleteRejectedRefresh(http, client);
                 return IdentityProblems.Unauthenticated();
         }
     }

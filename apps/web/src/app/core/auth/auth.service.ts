@@ -22,6 +22,7 @@ import {
   problemOf,
 } from './api-problem';
 import { AuthApi, LOGOUT_WAIT_MS, MeResponse, TokenResponse } from './auth-api';
+import { DEVICE_KEYS } from './device-keys';
 import { REFRESH_MARKER } from './refresh-marker';
 import { safeNextUrl } from './next-url';
 import { isPublicScreen } from './public-screens';
@@ -135,7 +136,8 @@ interface LogoutOptions {
  *   das entradas, ver `session-lock.ts`);
  * - o cookie de refresh é do navegador: quando outra aba entra, esta renova e segue a conta dele;
  * - quem pediu para sair não volta sozinho: enquanto o servidor não confirma (`SignOutMark`), nada renova a sessão, e o
- *   único refresh possível é o de `finishSignOut`, que serve só para encerrá-la.
+ *   único refresh possível é o de `finishSignOut`, que serve só para encerrá-la;
+ * - confirmada a saída, o par da chave deste aparelho não vale mais: sem ele e sem o cookie, nada reabre a sessão.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -148,6 +150,7 @@ export class AuthService {
   private readonly marker = inject(REFRESH_MARKER);
   private readonly exchange = inject(RefreshExchange);
   private readonly signOutMark = inject(SignOutMark);
+  private readonly deviceKeys = inject(DEVICE_KEYS);
   private readonly deviceData = inject(DeviceData);
   private readonly win = this.doc.defaultView;
 
@@ -574,7 +577,7 @@ export class AuthService {
     if (token) {
       try {
         await this.api.logout(token);
-        this.signOutMark.clear();
+        void this.signOutConfirmed();
         return true;
       } catch (error) {
         if (problemOf(error)?.status !== 401) return false;
@@ -585,6 +588,8 @@ export class AuthService {
 
   /** Corre sob o bloqueio entre abas. Confere a marca antes de cada pedido: outra aba pode ter terminado, ou entrado de novo. */
   private async endOnServer(): Promise<boolean> {
+    // A leitura do par vem antes da pergunta: o que outra aba acabou de gravar demora um instante a chegar a esta.
+    await this.deviceKeys.hasKey().catch(() => true);
     if (!this.signOutMark.isSet()) return true;
     this.lastFinishAt = Date.now();
     let token: string;
@@ -594,7 +599,7 @@ export class AuthService {
       const status = problemOf(error)?.status;
       // O servidor recusou o cookie: a sessão já não existe.
       const gone = status === 401 || status === 403;
-      if (gone) this.signOutMark.clear();
+      if (gone) await this.signOutConfirmed();
       return gone;
     }
     if (!this.signOutMark.isSet()) return true;
@@ -603,8 +608,17 @@ export class AuthService {
     } catch {
       return false;
     }
-    this.signOutMark.clear();
+    await this.signOutConfirmed();
     return true;
+  }
+
+  /**
+   * O servidor encerrou a sessão: a marca sai e o par deixa de valer, nesta ordem. Uma aba que já não vê o par também já não vê a
+   * marca, e não pede o fim de novo.
+   */
+  private async signOutConfirmed(): Promise<void> {
+    this.signOutMark.clear();
+    await this.deviceKeys.discard().catch(() => undefined);
   }
 
   private async doRenew(): Promise<RenewOutcome> {
@@ -612,6 +626,7 @@ export class AuthService {
     // A renovação demora a voltar; se a sessão foi encerrada nesse meio-tempo (Sair), o resultado é de uma sessão que
     // não existe mais e não pode recriá-la nem apagar o que veio depois.
     const epoch = this.sessionEpoch;
+    const before = this.session.bearer();
     // Só a primeira falha sem resposta ganha a repetição rápida; depois dela, só o intervalo do estado "a confirmar".
     const firstAttempt = !this.marker.isPending();
     try {
@@ -633,6 +648,9 @@ export class AuthService {
     } catch (error) {
       if (epoch !== this.sessionEpoch) return 'unauthenticated';
       if (error instanceof ApiProblem && error.status === 401) {
+        // Uma entrada deu certo enquanto a recusa vinha (navegador sem bloqueio entre abas): a recusa é da sessão anterior.
+        const current = this.session.bearer();
+        if (current && current !== before) return 'renewed';
         this.endLocally();
         if (isGuestPaused(error)) this.session.markPaused();
         if (wasKnown) this.redirectToLogin();
