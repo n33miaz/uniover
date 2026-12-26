@@ -243,6 +243,21 @@ describe('FilesPage', () => {
     expect(pc.changes[1]).toMatchObject({ kind: 'folder', newName: 'Viagem' });
   });
 
+  it.each([
+    [folderItem('Fotos 2024.1'), 'Fotos 2024.1'],
+    [fileItem('notas 2024.1.txt', 3), 'notas 2024.1'],
+  ])('renaming selects what the person is likely to change (%#)', async (item, selected) => {
+    const { pc, tap, hold, press, root } = await setup();
+    pc.items.set('docs', [item]);
+    await tap('Documentos');
+    await hold(item.name);
+    await press('Renomear');
+    const field = root.querySelector<HTMLInputElement>('#pc-files-name')!;
+    await vi.waitFor(() =>
+      expect(field.value.slice(field.selectionStart!, field.selectionEnd!)).toBe(selected),
+    );
+  });
+
   it('several names that are already there: no name is told, and three answers', async () => {
     const { pc, tap, hold, press, dialog, root } = await setup();
     await tap('Documentos');
