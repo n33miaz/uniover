@@ -27,7 +27,7 @@
 
       <div class="block">
         <h3 class="ui-section-label" i18n="@@shopping.sheet.category">Categoria</h3>
-        <div class="chips">
+        <div #categoryRow class="chips">
           @for (key of categories; track key) {
             <button
               type="button"

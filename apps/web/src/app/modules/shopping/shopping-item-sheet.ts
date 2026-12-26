@@ -80,6 +80,7 @@ export class ShoppingItemSheet {
   private readonly injector = inject(Injector);
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   private readonly priceInput = viewChild<ElementRef<HTMLInputElement>>('priceField');
+  private readonly categoryRow = viewChild<ElementRef<HTMLElement>>('categoryRow');
 
   protected readonly categories = CATEGORY_KEYS;
   /** Símbolo da unidade (não se traduz). */
@@ -113,6 +114,8 @@ export class ShoppingItemSheet {
   });
 
   private readonly productId = computed(() => this.item()?.product.id ?? null);
+  /** A pessoa já mexeu na fileira de categorias: daí em diante ela não rola sozinha. */
+  private rowTouched = false;
   /** O texto que a promoção já tinha: salvar sem mexer nela não o troca. */
   private keptNote: string | null = null;
   /** O que os campos diziam ao abrir, para saber o que a pessoa mudou. */
@@ -132,6 +135,18 @@ export class ShoppingItemSheet {
         this.reset(item);
         this.open();
       });
+    });
+    // A categoria pode chegar ou mudar com a folha já aberta: a fileira acompanha, a não ser que a pessoa já a use.
+    effect(() => {
+      this.productId();
+      if (!this.current()) return;
+      afterNextRender(
+        () => {
+          const chosen = this.chosenCategory();
+          if (chosen && !this.rowTouched && this.dialog()?.nativeElement.open) centreInRow(chosen);
+        },
+        { injector: this.injector },
+      );
     });
   }
 
@@ -216,17 +231,28 @@ export class ShoppingItemSheet {
         if (!dialog.dataset['wired']) {
           dialog.dataset['wired'] = '1';
           onDialogBackdropClick(dialog, () => this.close());
+          for (const gesture of ['pointerdown', 'wheel', 'keydown'])
+            dialog.addEventListener(gesture, (event) => this.noteRowUse(event), { passive: true });
         }
-        // A categoria do item pode estar no fim da fileira: a folha abre com ela à vista.
-        const chosen = dialog.querySelector<HTMLElement>('[aria-pressed="true"]');
+        // A categoria do item pode estar no fim da fileira: a folha abre com ela à vista. O foco vai junto porque o
+        // Safari rola até o elemento focado num temporizador próprio, às vezes depois de tudo isto: com o foco no
+        // primeiro chip, que a folha escolhe ao abrir, a fileira voltava ao começo.
+        const chosen = this.chosenCategory();
+        chosen?.focus({ preventScroll: true });
         chosen?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
-        // O Safari volta a fileira ao começo ao revelar o primeiro chip, que a folha focou ao abrir: no quadro seguinte a
-        // fileira (só ela, para não tirar o campo de preço da vista) é centrada de novo.
-        if (chosen) requestAnimationFrame(() => centreInRow(chosen));
         if (this.focusPrice() && this.mode() === 'market') this.priceInput()?.nativeElement.focus();
       },
       { injector: this.injector },
     );
+  }
+
+  private noteRowUse(event: Event): void {
+    if (this.categoryRow()?.nativeElement.contains(event.target as Node)) this.rowTouched = true;
+  }
+
+  private chosenCategory(): HTMLElement | null {
+    const row = this.categoryRow()?.nativeElement;
+    return row?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null;
   }
 
   /** O item sumiu: não sobra um modal vazio. Uma saída já em andamento termina sozinha. */
@@ -236,6 +262,7 @@ export class ShoppingItemSheet {
   }
 
   private reset(item: SheetItem): void {
+    this.rowTouched = false;
     this.error.set(null);
     this.quantity.set(String(item.quantity).replace('.', ','));
     const note = item.promoNote || null;

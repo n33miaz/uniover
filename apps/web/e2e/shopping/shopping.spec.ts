@@ -535,6 +535,23 @@ test.describe('Compras: o padrão das telas', () => {
     await expectStandard(page);
   });
 
+  test('a categoria do item segue à vista quando o navegador revela o foco com atraso', async ({
+    page,
+  }) => {
+    seedShopping(false);
+    await openList(page);
+    await page.locator('button.open', { hasText: 'Sabonete' }).click();
+    const chosen = page.locator('dialog .chip[aria-pressed="true"]');
+    await expect(chosen).toHaveText(/Higiene/);
+    await expect(chosen).toBeFocused();
+    await settle(page);
+    // O WebKit rola até o elemento focado num temporizador próprio, que pode vir depois de a folha centrar a fileira.
+    await page.evaluate(() =>
+      document.activeElement!.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+    );
+    await expect(chosen).toBeInViewport({ ratio: 1 });
+  });
+
   test('o mercado: o teto não cobre o total, e o valor errado avisa ao lado do campo', async ({
     page,
   }) => {
