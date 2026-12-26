@@ -92,4 +92,14 @@ describe('PcShortcutCells', () => {
     expect(store.sendKey).not.toHaveBeenCalled();
     expect(fixture.componentInstance.used).toEqual([]);
   });
+
+  it('emits nothing when a click reaches the handler but the dispatch is refused', async () => {
+    // A conexão cai antes de a tela redesenhar: o botão ainda está ligado e `plain` recusa.
+    store.phase.set('offline');
+    expect(cell('slides-start').disabled).toBe(false);
+    cell('slides-start').click();
+    await flush();
+    expect(store.sendKey).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.used).toEqual([]);
+  });
 });
