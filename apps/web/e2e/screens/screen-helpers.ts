@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { Page } from '@playwright/test';
+import { Locator, Page } from '@playwright/test';
 import { expect } from '../fixtures';
 
 /** Espera as animações de entrada terminarem para o print e o axe verem a tela parada. */
@@ -25,6 +25,18 @@ export async function afterFrames(page: Page, frames = 2) {
     }
   }, frames);
 }
+
+/** Os itens de uma fileira flexível cabem lado a lado? Depende da letra do sistema: mede a fileira sem quebra e a devolve. */
+export const fitsOneRow = (row: Locator) =>
+  row.evaluate((element: HTMLElement) => {
+    const room = element.getBoundingClientRect().width;
+    const before = element.style.cssText;
+    element.style.flexWrap = 'nowrap';
+    element.style.width = 'max-content';
+    const needed = element.getBoundingClientRect().width;
+    element.style.cssText = before;
+    return needed <= room;
+  });
 
 /** Falha com qualquer violação do axe (inclusive leve e moderada), não só as graves. */
 export async function expectNoA11yViolations(page: Page) {

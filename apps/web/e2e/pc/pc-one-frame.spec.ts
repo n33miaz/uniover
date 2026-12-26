@@ -759,9 +759,13 @@ for (const { width, height, keyboard } of [
     await coverWindow(page, keyboard);
     await page.keyboard.type('Bom dia');
     await expect(page.locator('.echo-line')).toHaveText('Bom dia');
+    // Both edges in one reading: for one frame the page has its new height and the rows still have the old rise, which
+    // puts the text over the top of the window.
     await expect
-      .poll(async () => (await boxOf(page.locator('.echo'))).bottom)
-      .toBeLessThanOrEqual(height - keyboard);
-    expect((await boxOf(page.locator('.echo'))).y).toBeGreaterThanOrEqual(0);
+      .poll(async () => {
+        const { y, bottom } = await boxOf(page.locator('.echo'));
+        return { above: Math.max(0, -y), behind: Math.max(0, bottom - (height - keyboard)) };
+      })
+      .toEqual({ above: 0, behind: 0 });
   });
 }
