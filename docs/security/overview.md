@@ -41,12 +41,12 @@ statement by the file and the named symbol or setting rather than by the number.
 
 ## 4. Storage
 
-| Item                                 | Fact                                                                                                                                     | Evidence                                                                                                    |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Secrets at rest in the database      | Refresh, pairing and device secrets are stored only as SHA-256 hashes; passwords as PBKDF2 hashes.                                       | sections 1 and 2                                                                                            |
-| Agent secrets on the PC              | Device token in the Windows Credential Manager (`keyring`); presence token encrypted with machine-scope DPAPI plus fixed entropy.        | `apps/agent/src/uniover_agent/adapters/secret_store_keyring.py:1`; `adapters/presence_files.py:1-8`, `:177` |
-| Database encryption at rest, backups | **Not verified.** The database is a managed service (`SECURITY.md` scope section); its disk encryption is not visible in the repository. |                                                                                                             |
-| Agent updates                        | Release manifest signed with **Ed25519** (classical public-key) listing the SHA-256 of the package.                                      | `adr/0018-manifesto-assinado-do-agente.md:15-24`                                                            |
+| Item                                 | Fact                                                                                                                                                                                                                                                                                     | Evidence                                                                                                                                                                                                         |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Secrets at rest in the database      | Refresh, pairing and device secrets are stored only as SHA-256 hashes; passwords as PBKDF2 hashes.                                                                                                                                                                                       | sections 1 and 2                                                                                                                                                                                                 |
+| Agent secrets on the PC              | Device token in the Windows Credential Manager (`keyring`); presence token encrypted with machine-scope DPAPI plus fixed entropy.                                                                                                                                                        | `apps/agent/src/uniover_agent/adapters/secret_store_keyring.py:1`; `adapters/presence_files.py:1-8`, `:177`                                                                                                      |
+| Database encryption at rest, backups | **Not verified.** The database is a managed service (`SECURITY.md` scope section); its disk encryption is not visible in the repository.                                                                                                                                                 |                                                                                                                                                                                                                  |
+| Agent updates                        | No signature is required today: `MANIFEST_PUBLIC_KEYS` is empty and releases carry no signed manifest. The package must be the requested commit and its files must match that commit's tree on GitHub, so the check trusts GitHub. Ed25519 manifest signing is implemented but inactive. | `apps/agent/src/uniover_agent/adapters/self_update.py` (`MANIFEST_PUBLIC_KEYS`, `signature_required`); `adr/0018-manifesto-assinado-do-agente.md`; `adr/0042-origem-da-trava-e-passkey-das-contas-convidadas.md` |
 
 ## 5. Post-quantum position
 
@@ -64,10 +64,10 @@ Depending on classical public-key crypto (migration needed, not done):
 
 - The TLS handshake at the edge (key exchange and certificate signatures); hybrid support **not verified**.
 - The DTLS handshake of the direct PC channel (X25519/P-256/P-384, hybrid disabled on purpose).
-- Passkey signatures (authenticator-dependent) and the Ed25519 update manifest.
+- Passkey signatures (authenticator-dependent) and the Ed25519 update manifest (signing not active yet).
 - Which symmetric cipher and key length TLS and DTLS-SRTP end up using is negotiated, not pinned in this
   repository, so no AES-256 claim is made.
 
-Plan (not yet scheduled): measure the edge with an external TLS probe; enable hybrid key exchange where the
-edge supports it; re-enable the hybrid DTLS group once the datagram limit is handled; move update signing to a
-post-quantum or hybrid scheme when the tooling is stable. Tokens and stored secrets need no change.
+Plan (not yet scheduled): measure the edge with an external TLS probe; enable hybrid key exchange where the edge
+supports it; re-enable the hybrid DTLS group once the datagram limit is handled; activate update signing (ADR 0018)
+and move it to a post-quantum or hybrid scheme when the tooling is stable. Tokens and stored secrets need no change.
