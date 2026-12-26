@@ -21,6 +21,16 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.login-failed:Tentou entrar`;
     case 'login_locked':
       return $localize`:@@settings.audit.action.login-locked:Entrada bloqueada`;
+    case 'password_changed':
+      return $localize`:@@settings.audit.action.password-changed:Senha trocada`;
+    case 'password_change_failed':
+      return $localize`:@@settings.audit.action.password-change-failed:Troca de senha recusada`;
+    case 'password_recovery_requested':
+      return $localize`:@@settings.audit.action.password-recovery-requested:Recuperação de senha pedida`;
+    case 'password_recovered':
+      return $localize`:@@settings.audit.action.password-recovered:Senha recuperada`;
+    case 'password_recovery_failed':
+      return $localize`:@@settings.audit.action.password-recovery-failed:Recuperação de senha falhou`;
     case 'refresh_succeeded':
       return $localize`:@@settings.audit.action.refresh-succeeded:Acesso renovado`;
     case 'refresh_reuse_detected':
@@ -87,6 +97,26 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.qr-login-succeeded:Computador entrou pelo QR`;
     case 'audit_exported':
       return $localize`:@@settings.audit.action.audit-exported:Atividades exportadas`;
+    case 'system_setting_changed':
+      return $localize`:@@settings.audit.action.system-setting-changed:Configuração do sistema alterada`;
+    case 'household_created':
+      return $localize`:@@settings.audit.action.household-created:Família criada`;
+    case 'household_renamed':
+      return $localize`:@@settings.audit.action.household-renamed:Nome da família alterado`;
+    case 'household_deleted':
+      return $localize`:@@settings.audit.action.household-deleted:Família apagada`;
+    case 'household_invite_created':
+      return $localize`:@@settings.audit.action.household-invite-created:Convite da família criado`;
+    case 'household_invite_revoked':
+      return $localize`:@@settings.audit.action.household-invite-revoked:Convite da família cancelado`;
+    case 'household_invite_accepted':
+      return $localize`:@@settings.audit.action.household-invite-accepted:Convite da família aceito`;
+    case 'household_member_removed':
+      return $localize`:@@settings.audit.action.household-member-removed:Pessoa removida da família`;
+    case 'household_member_left':
+      return $localize`:@@settings.audit.action.household-member-left:Pessoa saiu da família`;
+    case 'household_owner_transferred':
+      return $localize`:@@settings.audit.action.household-owner-transferred:Responsável pela família trocado`;
     // Dispositivos
     case 'pairing_started':
       return $localize`:@@settings.audit.action.pairing-started:Conexão do computador iniciada`;
