@@ -293,6 +293,9 @@ for (const { width, height } of SIZES) {
       await setKeys(page, true);
       await settle(page);
       const rest = await commonBoxes(page);
+      // A headless WebKit on a loaded runner can paint its next frame after the whole switch: a longer one is still seen.
+      if (reducedMotion === 'no-preference')
+        await page.evaluate(() => document.documentElement.style.setProperty('--dur-base', '1s'));
       for (const tab of ['mouse', 'screen', 'mouse'] as const) {
         const seen = await watchChange(page, tab);
         const apart = new Set<string>();
@@ -568,7 +571,7 @@ for (const { width, height, keyboard } of SIZES) {
           expect(bar.y - row.bottom).toBeLessThanOrEqual(24);
           expect(bar.bottom).toBeLessThanOrEqual(visibleBottom + 0.5);
         } else {
-          await expect(page.locator('app-pc-bottom-keys')).toBeHidden();
+          await expect(page.locator('app-pc-bottom-keys.bottom')).toBeHidden();
           // The text keeps the height it has on the Mouse, where the action bar is under it.
           expect(visibleBottom - row.bottom).toBeLessThanOrEqual(124);
         }

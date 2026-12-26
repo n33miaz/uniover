@@ -29,6 +29,7 @@ import {
   isLongPaste,
   lineText,
   type FieldState,
+  type TextDiff,
 } from '../input/live-typing';
 import { canReadPhoneText, readPhoneText } from '../input/phone-clipboard';
 import { ECHO_LINGER_MS, TypedEcho, type EchoSegment } from '../input/typed-echo';
@@ -269,6 +270,8 @@ export class PcLiveKeyboard {
   private shrunk = false;
   /** Quando foi o último Backspace do teclado do celular (a repetição de segurar usa o mesmo freio da barra). */
   private lastPhoneBackspace = 0;
+  /** A long insertion of the keyboard waiting for the browser to finish it (see `holdPaste`). */
+  private pasteDue: ReturnType<typeof setTimeout> | undefined;
   /** O que o campo mostrava na última vez que o PC foi posto em dia: a base da próxima diferença. */
   private mirror: FieldState = fieldState(SENTINEL);
   /** O valor do campo logo depois (para desfazer uma letra que virou atalho). */
@@ -359,6 +362,7 @@ export class PcLiveKeyboard {
       clearTimeout(rotation);
       this.releaseHold();
       this.cancelKeysWait();
+      this.flushPaste();
     });
   }
 
@@ -501,6 +505,7 @@ export class PcLiveKeyboard {
   press(key: PcKey, extra: readonly PcModifier[] = []): void {
     if (!this.store.canSend()) return;
     tick();
+    this.flushPaste();
     const modifiers = this.armed.take(extra);
     if (key === 'BACKSPACE' && modifiers.length === 0) this.dropLast();
     // Enter e Tab, e qualquer tecla com modificador (Ctrl+Z, Ctrl+Backspace...), mexem no texto do PC por fora do campo.
@@ -515,6 +520,7 @@ export class PcLiveKeyboard {
    */
   pressRepeat(key: PcKey, count: number): void {
     if (!this.store.canSend()) return;
+    this.flushPaste();
     const modifiers = this.armed.take();
     if (key === 'BACKSPACE' && modifiers.length === 0) {
       for (let erased = 0; erased < count; erased++) this.dropLast();
@@ -543,6 +549,7 @@ export class PcLiveKeyboard {
   /** O modo teclado acaba (o botão do teclado volta ao normal). */
   private endMode(): void {
     if (!this.wanted) return;
+    this.flushPaste();
     this.wanted = false;
     this.handedOver = false;
     this.clearEcho();
@@ -696,15 +703,35 @@ export class PcLiveKeyboard {
     // espera o valor final para fazer uma única colagem.
     if (isLongPaste(diff.insert) && this.input.canPaste(lineText(diff.insert))) {
       if (this.composing && !compositionEnded) return;
-      this.input.paste(diff);
-      this.recordEcho((echo) => echo.edit(diff));
-      this.reset();
+      if (input?.inputType === 'insertText' || this.pasteDue !== undefined) this.holdPaste();
+      else this.paste(diff);
       return;
     }
     this.mirror = nextMirror;
     this.lastValue = field.value;
     this.input.edit(diff);
     this.recordEcho((echo) => echo.edit(diff));
+  }
+
+  private paste(diff: TextDiff): void {
+    this.input.paste(diff);
+    this.recordEcho((echo) => echo.edit(diff));
+    this.reset();
+  }
+
+  /**
+   * WebKit inserts a text with line breaks in steps, each with its own `input` event, all in one task. Clearing the field on
+   * the first one loses the rest, so the paste waits for the next task and takes all of it.
+   */
+  private holdPaste(): void {
+    this.pasteDue ??= setTimeout(() => this.flushPaste(), 0);
+  }
+
+  private flushPaste(): void {
+    if (this.pasteDue === undefined) return;
+    clearTimeout(this.pasteDue);
+    this.pasteDue = undefined;
+    this.paste(fieldDiff(this.mirror, this.field().nativeElement.value).diff);
   }
 
   protected onKeydown(event: KeyboardEvent): void {
@@ -729,6 +756,8 @@ export class PcLiveKeyboard {
     const { inputType: type, isComposing } = event as InputEvent;
     if (
       (type === 'insertLineBreak' || type === 'insertParagraph') &&
+      // A break inside an insertion still on its way is part of that text, not the Enter key.
+      this.pasteDue === undefined &&
       !isComposing &&
       !this.composing
     ) {

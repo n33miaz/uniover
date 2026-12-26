@@ -480,6 +480,26 @@ describe('PcLiveKeyboard', () => {
     expect(unsaved.hasUnsaved()).toBe(false);
   });
 
+  it('pastes a long insertion only after the browser has inserted all of it', async () => {
+    store.capabilities.set([PC_CLIPBOARD_CAPABILITY]);
+    const line = 'Uma sugestao do teclado com mais de quarenta caracteres.';
+    const insert = (text: string, inputType = 'insertText') => {
+      const before = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType });
+      if (!field.dispatchEvent(before)) return;
+      field.value += text;
+      field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType }));
+    };
+    // WebKit inserts a text with line breaks in steps, each with its own event, in the same task.
+    insert(line);
+    insert('\n', 'insertParagraph');
+    insert('segunda linha');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await flush();
+    expect(store.writeClipboard.mock.calls).toEqual([[`${line}\r\nsegunda linha`]]);
+    expect(store.sendKey.mock.calls).toEqual([['V', ['CTRL']]]);
+    expect(store.sendText).not.toHaveBeenCalled();
+  });
+
   it('sends iPhone insertText events as they arrive without composition', async () => {
     for (const [index, letter] of Array.from('ola').entries()) {
       field.value += letter;
