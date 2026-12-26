@@ -1383,6 +1383,21 @@ async def test_commands_refused_by_the_contract_are_violations_even_when_well_fo
     assert lab.pc.calls == [("release_all",)]
 
 
+async def test_a_command_whose_snapshot_closes_the_session_is_not_dispatched(lab: Lab) -> None:
+    peer = await lab.open_authenticated()
+    for _ in range(29):
+        peer.phone(POINTER_CHANNEL, {"k": "zzz"})
+    command = lab.command("pc.media.v1", {"action": "MUTE"})
+    command["p"] = {"s": "x"}  # o instantâneo inválido é a recusa que fecha o canal
+    peer.phone(INPUT_CHANNEL, command)
+    await settle_close()
+
+    assert peer.closed
+    assert lab.pc.calls == [("release_all",)]
+    assert lab.audio.calls == []
+    assert peer.acks() == []
+
+
 async def test_garbage_between_valid_pings_does_not_reset_the_count(lab: Lab) -> None:
     peer = await lab.open_authenticated()
     for index in range(30):

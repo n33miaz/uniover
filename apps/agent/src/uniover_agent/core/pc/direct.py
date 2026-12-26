@@ -1380,6 +1380,8 @@ class PcDirectService:
         snapshot = data.get("p")
         if isinstance(snapshot, dict):
             self._moves.apply_snapshot(session, snapshot, heartbeat=False)
+            if session.closed:
+                return None  # a recusa do instantâneo estourou o limite: nada mais é despachado
         accepted = self._validate(message_type, body, age)
         if accepted is None:
             refuse("invalid_message", violation=True)
