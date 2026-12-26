@@ -14,6 +14,7 @@ import {
   installClock,
   openSessionMenu,
   openToday,
+  stubDevice,
 } from '../training/support/today-pages';
 import { openTraining } from '../training/support/training-pages';
 import { mockTrainingApi } from '../training/support/training-server';
@@ -644,6 +645,8 @@ test.describe('no default blue highlight', () => {
     {
       name: 'session menu sheet',
       open: async (page) => {
+        // The switch of the lit screen only stays on when the device grants the lock, which a headless browser may refuse.
+        await stubDevice(page, { wakeLock: true });
         await openToday(page);
         await beginWorkout(page);
         await page.getByRole('button', { name: 'Voltar' }).first().click();

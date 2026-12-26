@@ -124,11 +124,15 @@ test('with nobody invited, the empty list opens the invite in one tap', async ({
   );
 });
 
-test('a long name of a person is read whole on the TVs of each one', async ({ page }) => {
-  stack.identity.guests[0]!.displayName = 'Bruno dos Santos Albuquerque Cavalcanti';
+test('a long name of a person stays on one line on the TVs of each one', async ({ page }) => {
+  const longName = 'Bruno dos Santos Albuquerque Cavalcanti';
+  stack.identity.guests[0]!.displayName = longName;
   await open(page, '/ajustes/tvs-por-pessoa');
-  const name = page.locator('.name', { hasText: 'Bruno' });
-  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await lines(page.locator('.name', { hasText: 'Bruno' }))).toBe(1);
+  // The cut is only visual: the action of the line still says the whole name.
+  await expect(page.getByRole('link', { name: `Mudar as TVs de ${longName}` })).toBeInViewport({
+    ratio: 1,
+  });
   await expectNoHorizontalScroll(page);
 });
 

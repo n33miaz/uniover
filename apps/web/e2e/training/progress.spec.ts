@@ -346,6 +346,9 @@ test.describe('exercício, poucos dados e sem dados', () => {
 });
 
 test.describe('sem rede', () => {
+  // Um pedaço ainda a caminho quando o teste acaba não tem mais a quem ser entregue.
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
   test('se o pedaço do gráfico não chega, a tela avisa, mantém os dados na tabela e desenha ao tentar de novo', async ({
     page,
     context,

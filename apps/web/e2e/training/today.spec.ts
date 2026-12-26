@@ -191,8 +191,10 @@ test.describe('Hoje', () => {
     await expect(week.locator('.stats div').nth(1)).toHaveText(/^Sériess*2$/);
     // 25 kg × 12 × 2 séries = 600 kg.
     await expect(week.locator('.stats div').nth(2)).toHaveText(/^Volumes*600 kg$/);
-    // A semana lê sozinha e pode chegar antes do cartão do dia.
-    await expect(routine).toBeVisible();
+    // A semana lê sozinha e pode chegar antes do cartão do dia, que troca de lugar com o de espera.
+    await expect(
+      routine.getByRole('heading', { name: 'Treino A · Peito e tríceps' }),
+    ).toBeVisible();
 
     const weekBox = (await week.boundingBox())!;
     const routineBox = (await routine.boundingBox())!;
@@ -201,9 +203,6 @@ test.describe('Hoje', () => {
     await expect(page.getByRole('searchbox')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Trocar rotina' })).toHaveCount(0);
 
-    await expect(
-      routine.getByRole('heading', { name: 'Treino A · Peito e tríceps' }),
-    ).toBeVisible();
     await expect(routine).toContainText('3 exercícios · 10 séries · cerca de');
     const start = page.getByRole('button', { name: 'Iniciar Treino' });
     const startBox = (await start.boundingBox())!;

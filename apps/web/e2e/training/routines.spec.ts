@@ -261,9 +261,10 @@ test.describe('rotinas: editor', () => {
     await expect(names(page)).toHaveCount(3);
     const grip = page.locator('.items .entry').nth(0).locator('.grip');
     const target = page.locator('.items .entry').nth(2);
+    // O hover espera a alça parar: as linhas ainda crescem enquanto a rotina é lida.
+    await grip.hover();
     const from = (await grip.boundingBox())!;
     const to = (await target.boundingBox())!;
-    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(from.x + from.width / 2, to.y + to.height / 2, { steps: 12 });
     await page.mouse.up();
@@ -281,10 +282,11 @@ test.describe('rotinas: editor', () => {
     await expect(names(page)).toHaveCount(3);
     const grip = page.locator('.items .entry').nth(2).locator('.grip');
     const first = page.locator('.items .entry').nth(0);
+    // O hover espera a alça parar: as linhas ainda crescem enquanto a rotina é lida.
+    await grip.hover();
     const from = (await grip.boundingBox())!;
     const to = (await first.boundingBox())!;
     const x = from.x + from.width / 2;
-    await page.mouse.move(x, from.y + from.height / 2);
     await page.mouse.down();
     // Dois lugares para cima no mesmo gesto, e a soltura longe da alça.
     await page.mouse.move(x, to.y + to.height / 2, { steps: 20 });

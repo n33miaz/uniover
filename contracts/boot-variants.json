@@ -13,7 +13,7 @@
     { "path": "/pc/tela", "variant": "pc" },
     { "path": "/pc/atalhos", "variant": "pc-page" },
     { "path": "/pc/midia", "variant": "pc-page" },
-    { "path": "/pc/mais", "variant": "pc-page" },
+    { "path": "/pc/mais", "variant": "pc" },
     { "path": "/pc/energia", "variant": "pc-page" },
     { "path": "/pc/area-de-transferencia", "variant": "pc-page" },
     { "path": "/pc/arquivos", "variant": "pc-page" },

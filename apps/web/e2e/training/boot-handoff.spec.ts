@@ -272,6 +272,9 @@ test.describe('troca do esqueleto de abertura pelo da tela', () => {
   // A API é simulada pelas rotas do Playwright, que não enxergam o que passa pelo service worker.
   test.use({ serviceWorkers: 'block' });
 
+  // Um arquivo ainda a caminho quando o teste acaba não tem mais a quem ser entregue.
+  test.afterEach(({ context }) => context.unrouteAll({ behavior: 'ignoreErrors' }));
+
   for (const scenario of SCENARIOS) {
     for (const path of ['/treino/rotinas', '/treino/progresso']) {
       test(`${path} (${scenario.name}): nenhum quadro em branco`, async ({
