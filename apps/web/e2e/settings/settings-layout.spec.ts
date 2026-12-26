@@ -2,7 +2,7 @@ import { Locator, Page } from '@playwright/test';
 import { asGuest, bootStack, hold, open, Stack } from '../catalog/catalog-setup';
 import { SALA_ID, seedSettings } from '../catalog/catalog-seed';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
-import { settle, smallTargets } from '../screens/screen-helpers';
+import { fitsOneRow, settle, smallTargets } from '../screens/screen-helpers';
 import { sampleColors, shoot } from '../tv/pixels';
 import { mockPeopleApi } from './people-mock';
 
@@ -151,8 +151,18 @@ test('the computers of a person line up their actions with the name', async ({ p
   const left = async (locator: Locator) => Math.round((await locator.boundingBox())!.x);
   const rename = card.getByRole('button', { name: /^Renomear/ });
   const revoke = card.getByRole('button', { name: /^Tirar o acesso/ });
-  expect(await left(rename)).toBe(await left(card.locator('.name').first()));
-  expect(await top(rename)).toBe(await top(revoke));
+  const name = await left(card.locator('.name').first());
+  expect(await left(rename)).toBe(name);
+  // The width of the letters is of the system font: side by side when both fit, each on a whole line when they do not.
+  const actions = card.locator('.actions');
+  if (await fitsOneRow(actions)) expect(await top(rename)).toBe(await top(revoke));
+  else {
+    expect(await left(revoke)).toBe(name);
+    const row = (await actions.boundingBox())!.width;
+    for (const action of [rename, revoke]) {
+      expect((await action.boundingBox())!.width).toBeCloseTo(row, 0);
+    }
+  }
   expect(await smallTargets(page)).toEqual([]);
 
   await rename.click();
