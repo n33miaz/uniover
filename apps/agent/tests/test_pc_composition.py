@@ -581,6 +581,7 @@ async def test_run_serves_the_pc_commands_without_any_tv(
         "agent.logs.v1",
         "agent.maintenance.v1",
         "agent.diagnostics.v1",
+        "tv.discovery.v1",
         "pc.control.v1",
     ]
     announced = next(m for m in received if m["type"] == "pc.apps.v1")

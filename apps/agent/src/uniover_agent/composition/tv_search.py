@@ -3,6 +3,7 @@
 import asyncio
 import sys
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 
 from uniover_agent.adapters.known_tvs import (
     TvRecord,
@@ -22,31 +23,59 @@ from uniover_agent.adapters.tv_nearby import (
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.composition.tv_setup import TvSetup
 from uniover_agent.config import Settings, config_path
-from uniover_agent.core import DISCOVERY_CAPABILITY, tv_discover_handler
+from uniover_agent.core import (
+    DISCOVERY_CAPABILITY,
+    EnvelopeFactory,
+    Handler,
+    TvKnown,
+    tv_discover_handler,
+)
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY, tv_select_handler
 from uniover_agent.core.tv.locator import normalize_id
+from uniover_agent.ports import Transport
 
 
-def attach_discovery(setup: TvSetup, settings: Settings) -> None:
-    """Acrescenta `tv.discover.v1`: ao adicionar uma TV, o app mostra as que estão na rede."""
+@dataclass(frozen=True, slots=True)
+class TvSearch:
+    """The search for TVs and the choice of one: all a PC with no TV set answers about TVs."""
+
+    handlers: dict[str, Handler]
+    capabilities: tuple[str, ...]
+    background_commands: frozenset[str]
+
+
+def build_search(
+    host: str | None, known: TvKnown, transport: Transport, envelopes: EnvelopeFactory
+) -> TvSearch:
+    """`tv.discover.v1` and `tv.select.v1`; `host` and `known` are the TV driven now, if any.
+
+    The network is searched only when one of the two commands arrives.
+    """
     pending = PendingSwitch()
     search = SharedSearch()
-    finder = build_finder(settings.tv_host, setup.known, pending=pending, search=search)
-    setup.handlers["tv.discover.v1"] = tv_discover_handler(finder, setup.transport, setup.envelopes)
-    setup.background_commands.add("tv.discover.v1")
-    setup.capabilities.append(DISCOVERY_CAPABILITY)
+    finder = build_finder(host, known, pending=pending, search=search)
     # Any found TV can be chosen from the app: the agent points at it and restarts to use it.
     selector = build_selector(
-        settings.tv_host,
-        setup.known,
+        host,
+        known,
         config_path(),
         RuntimeFlagSignals().request_restart,
         pending=pending,
         search=search,
     )
-    setup.handlers["tv.select.v1"] = tv_select_handler(selector)
-    setup.background_commands.add("tv.select.v1")
-    setup.capabilities.append(SELECT_CAPABILITY)
+    handlers = {
+        "tv.discover.v1": tv_discover_handler(finder, transport, envelopes),
+        "tv.select.v1": tv_select_handler(selector),
+    }
+    return TvSearch(handlers, (DISCOVERY_CAPABILITY, SELECT_CAPABILITY), frozenset(handlers))
+
+
+def attach_discovery(setup: TvSetup, settings: Settings) -> None:
+    """Acrescenta `tv.discover.v1`: ao adicionar uma TV, o app mostra as que estão na rede."""
+    search = build_search(settings.tv_host, setup.known, setup.transport, setup.envelopes)
+    setup.handlers.update(search.handlers)
+    setup.background_commands.update(search.background_commands)
+    setup.capabilities.extend(search.capabilities)
 
 
 async def ask_line(prompt: str) -> str:
