@@ -2,8 +2,9 @@
 
 Regra do produto: só "Sair" ou uma revogação encerra uma sessão. Este documento diz como medir as que acabaram por outro
 motivo. A rotação e a recuperação estão nos ADRs [0011](../../../../../adr/0011-autenticacao.md),
-[0015](../../../../../adr/0015-recuperacao-do-refresh.md) e
-[0037](../../../../../adr/0037-cadeia-curta-na-recuperacao-do-refresh.md).
+[0015](../../../../../adr/0015-recuperacao-do-refresh.md),
+[0037](../../../../../adr/0037-cadeia-curta-na-recuperacao-do-refresh.md) e
+[0053](../../../../../adr/0053-prova-antes-de-encerrar-a-sessao.md).
 
 ## O log `Session ended`
 
@@ -24,7 +25,7 @@ revogação.
 | `account-unavailable`                                                                    | A conta foi desativada ou não existe mais.                                                             |
 | `expired`                                                                                | Ninguém usou a sessão durante `RefreshSlidingDays` (60 dias).                                          |
 | `absolute-limit`                                                                         | A sessão chegou a `RefreshAbsoluteDays` (365 dias), mesmo com uso diário.                              |
-| `no-proof`                                                                               | Um token já girado voltou sem a prova do aparelho.                                                     |
+| `no-proof`                                                                               | Um token já girado voltou sem a prova mais que `RefreshProofRequestLimit` vezes, ou só com parte dela. |
 | `no-key`                                                                                 | O mesmo, numa sessão que nunca registrou a chave do aparelho.                                          |
 | `window`                                                                                 | A resposta se perdeu há mais tempo que `RefreshRecoverySeconds` (7 dias).                              |
 | `successor-used`                                                                         | O token seguinte já tinha sido usado.                                                                  |
@@ -45,8 +46,8 @@ jq -r 'select(.Category == "UniOver.Modules.Identity.Security.SessionEndLog" and
   | [.State.Reason, .State.Browser, .State.Installed] | @tsv' api.log | sort | uniq -c | sort -rn
 ```
 
-O log vive o tempo que a hospedagem o guarda. Para um período maior, a trilha tem os encerramentos por reuso e as sessões
-que a recuperação salvou:
+O log vive o tempo que a hospedagem o guarda. Para um período maior, a trilha tem os encerramentos por reuso, as sessões
+que a recuperação salvou e os pedidos de prova:
 
 ```sql
 SELECT date_trunc('week', occurred_at) AS semana,
@@ -54,13 +55,20 @@ SELECT date_trunc('week', occurred_at) AS semana,
        CASE WHEN event = 'refresh_reuse_detected' THEN split_part(detail, '|', 2) END AS motivo,
        count(*)
 FROM identity.login_audit
-WHERE event IN ('refresh_reuse_detected', 'refresh_recovered')
+WHERE event IN ('refresh_reuse_detected', 'refresh_recovered', 'refresh_proof_requested')
 GROUP BY 1, 2, 3
 ORDER BY 1 DESC, 4 DESC;
 ```
 
 ## O que não encerra a sessão
 
+- **Cookie já girado sem desafio nem prova, dentro do limite.** O aparelho pode ter perdido o cookie novo (o app foi
+  fechado antes de o navegador gravá-lo). Se a sessão ainda pode ser recuperada (chave registrada, dentro da janela,
+  sucessor sem uso), a API responde 409 `refresh-conflict`, sem emitir nem revogar nada, e grava
+  `refresh_proof_requested`. O app responde com a recuperação: desafio, assinatura, refresh. São até
+  `RefreshProofRequestLimit` pedidos por token (padrão 3; 0 encerra no primeiro), e a conta recomeça quando a prova
+  confere. No pedido seguinte ao limite a sessão acaba como `no-proof`: um aparelho que perdeu a chave chega à tela de
+  entrada.
 - **Desafio de recuperação vencido.** A página pode ser suspensa entre receber o desafio (`RefreshChallengeSeconds`, 2
   minutos) e mandar a prova. Se a assinatura confere e o desafio nunca foi usado, a API responde 409, sem emitir nem
   revogar nada, e o app pede outro. Assinatura errada ou desafio já usado revogam a família, como sempre.

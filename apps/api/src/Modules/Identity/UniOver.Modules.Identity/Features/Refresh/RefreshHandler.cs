@@ -22,7 +22,10 @@ internal enum RefreshStatus
     /// <summary>O dono pausou a conta: a sessão foi derrubada na pausa e o app mostra só "Acesso pausado".</summary>
     Paused,
 
-    /// <summary>Duas abas giraram o mesmo token juntas; o cliente relê o cookie novo e tenta de novo.</summary>
+    /// <summary>
+    /// Duas abas giraram o mesmo token juntas, ou um token já girado voltou sem a prova do aparelho e ela foi pedida: nada sai
+    /// daqui, e o cliente tenta de novo pela recuperação (desafio, assinatura, refresh).
+    /// </summary>
     Conflict,
 }
 
@@ -37,7 +40,8 @@ internal sealed record RefreshResult(
 /// <summary>
 /// Refresh rotativo. Cada uso gira o token dentro da família; um token já girado que reaparece fora da
 /// tolerância revoga a família inteira (alguém guardou uma cópia). Única exceção: o mesmo aparelho, com a prova da chave
-/// da família sobre um desafio de uso único, recupera UMA vez o token girado cuja resposta se perdeu (ADR 0015).
+/// da família sobre um desafio de uso único, recupera o token girado cuja resposta se perdeu (ADRs 0015 e 0037). Quem volta
+/// sem desafio nem prova, podendo recuperar, recebe antes o pedido da prova, um número limitado de vezes (ADR 0053).
 /// </summary>
 internal sealed class RefreshHandler(
     IdentityDbContext db,
@@ -94,6 +98,12 @@ internal sealed class RefreshHandler(
             case RefreshDecision.Reuse:
                 var candidate = await recovery.CheckAsync(token, now, policy, cancellationToken);
                 var denial = candidate.Denial;
+                if (denial is null && await recovery.RequestProofAsync(token, now, policy, command.Client, cancellationToken))
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                    return new RefreshResult(RefreshStatus.Conflict);
+                }
+
                 if (denial is null)
                 {
                     denial = await recovery.ConsumeAndVerifyAsync(token, candidate.Key!, command.Client, now, cancellationToken);

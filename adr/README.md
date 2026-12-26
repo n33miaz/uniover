@@ -31,7 +31,7 @@ que o código é como é, sem precisar adivinhar.
 | [0012](0012-material-de-terceiros.md) | Material de terceiros com licença própria em `assets-third-party/` | Aceito |
 | [0013](0013-fluxo-de-git.md) | Fluxo de git: `develop` e `main` protegidas, Conventional Commits | Substituído por 0019 |
 | [0014](0014-csp-com-nonce.md) | CSP estrita com nonce por requisição, gerado pela API e injetado no `index.html` | Aceito |
-| [0015](0015-recuperacao-do-refresh.md) | Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho | Aceito (exceção à detecção de reuso de 0011); cadeia substituída por 0037 |
+| [0015](0015-recuperacao-do-refresh.md) | Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho | Aceito (exceção à detecção de reuso de 0011); cadeia substituída por 0037; token sem prova alterado por 0053 |
 | [0016](0016-atualizacao-do-agente.md) | Atualização do agente: canal configurável, pacote conferido, prova antes de confiar | Aceito (pontos esclarecidos em 0026) |
 | [0017](0017-instalacao-por-usuario-no-windows.md) | Instalação por usuário e pastas do agente no Windows | Aceito |
 | [0018](0018-manifesto-assinado-do-agente.md) | Manifesto assinado para atualização do agente | Aceito |
@@ -68,3 +68,4 @@ que o código é como é, sem precisar adivinhar.
 | [0050](0050-compartilhar-o-pc-por-link.md) | Compartilhar o PC por link | Proposto |
 | [0051](0051-administracao-de-pessoas-e-tempo-de-uso.md) | Administração de pessoas e tempo de uso | Proposto |
 | [0052](0052-instalacao-antiga-e-substituida.md) | Uma instalação com o nome antigo é substituída antes do uso: revisão no `start_url` e build do app | Aceito |
+| [0053](0053-prova-antes-de-encerrar-a-sessao.md) | Pedir a prova do aparelho antes de encerrar a sessão | Aceito |

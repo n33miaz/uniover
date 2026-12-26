@@ -19,7 +19,7 @@ internal static class RecoveryDenials
     /// <summary>O sucessor que uma recuperação consumiu foi reapresentado, ou a cadeia de recuperações passou do teto.</summary>
     public const string Chained = "chained";
 
-    /// <summary>Reapresentado sem desafio e prova.</summary>
+    /// <summary>Reapresentado sem a prova: faltou uma das partes, ou faltaram as duas mais vezes que o limite de pedidos.</summary>
     public const string NoProof = "no-proof";
 
     /// <summary>A família não tem chave do aparelho (sessão aberta sem ela ou antes desta regra).</summary>
@@ -132,6 +132,40 @@ internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWri
         }
 
         return new RecoveryCandidate(successor, key, null);
+    }
+
+    /// <summary>
+    /// Um token que ainda pode ser recuperado voltou sem desafio nem prova: grava o pedido da prova e devolve <c>true</c>, sem
+    /// encerrar a sessão. Devolve <c>false</c> quando veio alguma das partes (a prova é conferida como sempre) ou quando o token já
+    /// gastou <see cref="RefreshPolicy.ProofRequestLimit"/> pedidos desde a rotação ou a última recuperação dele. A conta é feita na
+    /// auditoria, sob a trava da família: quem chama confirma a transação antes de soltá-la, então pedidos simultâneos não passam do
+    /// limite.
+    /// </summary>
+    public async Task<bool> RequestProofAsync(
+        RefreshToken token, DateTimeOffset now, RefreshPolicy policy, ClientInfo client, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(client);
+
+        if (client is not { RecoveryChallenge: null, RecoveryProof: null })
+        {
+            return false;
+        }
+
+        var detail = AuditAboutAccount.Detail(token.UserId, token.Id.ToString("N"));
+        var since = token.RecoveredAt ?? token.UsedAt ?? now;
+        var asked = await db.LoginAudit.CountAsync(
+            a => a.OccurredAt >= since && a.Event == AuditEvents.RefreshProofRequested && a.Detail == detail, cancellationToken);
+        if (asked >= policy.ProofRequestLimit)
+        {
+            return false;
+        }
+
+        // Quem apresentou o token não está autenticado: o ator fica nulo, como no reuso.
+        audit.Add(null, AuditEvents.RefreshProofRequested, client, detail);
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
     }
 
     /// <summary>

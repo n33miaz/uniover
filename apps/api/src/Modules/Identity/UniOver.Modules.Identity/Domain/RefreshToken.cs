@@ -39,13 +39,20 @@ public sealed record RefreshPolicy(
     TimeSpan ReuseGrace,
     TimeSpan RecoveryWindow = default,
     TimeSpan ChallengeLifetime = default,
-    int RecoveryChainLimit = RefreshPolicy.DefaultRecoveryChainLimit)
+    int RecoveryChainLimit = RefreshPolicy.DefaultRecoveryChainLimit,
+    int ProofRequestLimit = RefreshPolicy.DefaultProofRequestLimit)
 {
     /// <summary>
     /// Quantas recuperações seguidas, cada uma com desafio e prova novos, um mesmo token apresentado ainda pode encadear quando a
     /// resposta da recuperação anterior também se perdeu (o iPhone suspende a página de novo). Zero volta à regra de uma só.
     /// </summary>
     public const int DefaultRecoveryChainLimit = 5;
+
+    /// <summary>
+    /// Quantas vezes um mesmo token já girado pode voltar sem desafio nem prova e receber só o pedido da prova. Acima disso a
+    /// sessão é encerrada. Zero encerra na primeira.
+    /// </summary>
+    public const int DefaultProofRequestLimit = 3;
 
     /// <summary>
     /// Tempo, depois da rotação, em que o mesmo aparelho ainda pode reapresentar o token antigo, provando a chave da

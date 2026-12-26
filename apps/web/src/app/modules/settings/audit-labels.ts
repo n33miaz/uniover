@@ -25,6 +25,8 @@ export function knownActionLabel(code: string): string | null {
       return $localize`:@@settings.audit.action.refresh-succeeded:Acesso renovado`;
     case 'refresh_reuse_detected':
       return $localize`:@@settings.audit.action.refresh-reuse:Acesso anterior usado de novo`;
+    case 'refresh_proof_requested':
+      return $localize`:@@settings.audit.action.refresh-proof-requested:Confirmação do aparelho pedida`;
     case 'refresh_recovered':
       return $localize`:@@settings.audit.action.refresh-recovered:Acesso recuperado`;
     case 'logout':
