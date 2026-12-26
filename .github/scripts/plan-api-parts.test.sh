@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,identity,identity-b,tv,tv-b,pc-control,devices,shopping,agent-protocol,guards,rest"
+all_parts="training,identity,identity-b,identity-c,tv,tv-b,tv-c,pc-control,pc-control-b,devices,shopping,agent-protocol,guards,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -66,15 +66,15 @@ check "" "mudança em documentação, versão e scripts de release" \
   "README.md" "VERSION" "adr/0024-modulo-shopping.md" ".github/scripts/release-gate.sh"
 
 # Módulo único
-check "tv,tv-b,agent-protocol,guards" "módulo único: código de produção de TV" \
+check "tv,tv-b,tv-c,agent-protocol,guards" "módulo único: código de produção de TV" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/Adapters/TvPresenceListener.cs"
-check "tv,tv-b" "módulo único: teste de integração de TV" \
+check "tv,tv-b,tv-c" "módulo único: teste de integração de TV" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvLinkRebindRaceTests.cs"
-check "tv,tv-b" "módulo único: teste unitário de TV" \
+check "tv,tv-b,tv-c" "módulo único: teste unitário de TV" \
   "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
 check "training,agent-protocol,guards" "módulo único: Training" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
-check "identity,identity-b" "módulo único: teste de Identity" \
+check "identity,identity-b,identity-c" "módulo único: teste de Identity" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/UserTests.cs"
 check "$all_parts" "Identity de produção é compartilhado: roda todas as partes" \
   "apps/api/src/Modules/Identity/UniOver.Modules.Identity/Domain/User.cs"
@@ -82,7 +82,7 @@ check "shopping,agent-protocol,guards" "módulo único: Shopping" \
   "apps/api/src/Modules/Shopping/UniOver.Modules.Shopping/Domain/ShoppingCategories.cs"
 check "shopping" "módulo único: contrato embutido de Shopping" \
   "contracts/shopping/categories.json"
-check "pc-control,agent-protocol,guards" "módulo único: PcControl em Devices não puxa o restante de devices" \
+check "pc-control,pc-control-b,agent-protocol,guards" "módulo único: PcControl em Devices não puxa o restante de devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcRtc.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Devices/PcControl/PcRtcTests.cs"
 check "devices" "módulo único: teste de integração de Beacons em Devices não puxa pc-control" \
@@ -97,31 +97,31 @@ check "guards,rest" "helper novo em Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/NovoHelper.cs"
 check "guards,rest" "teste de Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
-check "training,identity,identity-b,guards" "mapa de permissões de Training roda training, identity e guards" \
+check "training,identity,identity-b,identity-c,guards" "mapa de permissões de Training roda training, identity e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs"
 check "$all_parts" "fixture compartilhada de Identity (IdentityApp) roda todas as partes" \
   "apps/api/tests/UniOver.IntegrationTests/Identity/IdentityApp.cs"
-check "training,identity,identity-b,tv,tv-b,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
+check "training,identity,identity-b,identity-c,tv,tv-b,tv-c,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
 check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Edge/RateLimitTests.cs"
-check "tv,tv-b,agent-protocol,guards" "módulo único: arquivo do módulo TV roda a varredura de rotas" \
+check "tv,tv-b,tv-c,agent-protocol,guards" "módulo único: arquivo do módulo TV roda a varredura de rotas" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs"
 
 # Vários módulos
-check "training,tv,tv-b,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
+check "training,tv,tv-b,tv-c,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs" \
   "apps/web/src/app/app.ts" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvApp.cs"
-check "identity,identity-b,pc-control,shopping,agent-protocol,guards" "vários módulos: teste de Identity, PcControl e Shopping" \
+check "identity,identity-b,identity-c,pc-control,pc-control-b,shopping,agent-protocol,guards" "vários módulos: teste de Identity, PcControl e Shopping" \
   "apps/api/tests/UniOver.IntegrationTests/Shopping/ShoppingEndpointsTests.cs" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/PcControl/PcMessages.cs" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/IdentityModuleTests.cs"
-check "pc-control,devices,agent-protocol,guards" "código comum interno de Devices seleciona pc-control e devices" \
+check "pc-control,pc-control-b,devices,agent-protocol,guards" "código comum interno de Devices seleciona pc-control e devices" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Domain/Agent.cs"
-check "pc-control,devices,agent-protocol,guards" "rota nova em módulo também confere o contrato OpenAPI" \
+check "pc-control,pc-control-b,devices,agent-protocol,guards" "rota nova em módulo também confere o contrato OpenAPI" \
   "apps/api/src/Modules/Devices/UniOver.Modules.Devices/Features/Agents/AgentTokenCheckEndpoint.cs"
 
 check "$all_parts" "fixture compartilhada de Devices (TransportApp) roda todas as partes"   "apps/api/tests/UniOver.IntegrationTests/Devices/Transport/TransportApp.cs"
@@ -163,13 +163,13 @@ check "$all_parts" "padrão seguro: módulo novo em apps/api ainda sem mapeament
   "apps/api/src/Modules/NovoModulo/Endpoint.cs"
 
 # Renomear: os dois caminhos chegam ao planejador (origem e destino)
-check "tv,tv-b,devices" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
+check "tv,tv-b,tv-c,devices" "renomeação entre módulos considera origem e destino"   "apps/api/tests/UniOver.IntegrationTests/Tv/Old.cs"   "apps/api/tests/UniOver.IntegrationTests/Devices/Beacons/New.cs"
 
 # Argumentos posicionais, barra invertida e GITHUB_OUTPUT
 total=$((total + 1))
 : > "$work/output"
 GITHUB_OUTPUT="$work/output" bash "$script" $'./apps\\api\\src\\Modules\\Tv\\UniOver.Modules.Tv\\TvModule.cs\r' > /dev/null
-if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,tv-b,agent-protocol,guards' "$work/output"; then
+if grep -Fxq 'has_parts=true' "$work/output" && grep -Fxq 'parts=tv,tv-b,tv-c,agent-protocol,guards' "$work/output"; then
   echo "ok   - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT"
 else
   echo "FAIL - argumentos posicionais, barra invertida e gravação em GITHUB_OUTPUT: '$(cat "$work/output")'"
