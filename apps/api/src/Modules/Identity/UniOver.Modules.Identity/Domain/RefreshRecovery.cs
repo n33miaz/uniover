@@ -3,8 +3,8 @@ using UniOver.SharedKernel;
 namespace UniOver.Modules.Identity.Domain;
 
 /// <summary>
-/// Chave pública do aparelho que abriu a sessão (uma por família). O navegador gera o par ECDSA P-256 no momento do
-/// login, não exportável, e só a pública chega aqui. Nunca é trocada: uma família sem chave não recupera refresh.
+/// Chave pública do aparelho que abriu a sessão (uma por família). O navegador gera o par ECDSA P-256, não exportável, e só a
+/// pública chega aqui: no login ou, na família que nasceu sem chave, num refresh comum. Nunca é trocada.
 /// </summary>
 public sealed class RefreshDeviceKey
 {
@@ -62,6 +62,41 @@ public sealed class RefreshRecoveryChallenge
             TokenId = tokenId,
             NonceHash = nonceHash,
             CreatedAt = now,
+            ExpiresAt = now + lifetime,
+        };
+    }
+}
+
+/// <summary>
+/// Desafio de uso único da prova que não depende do cookie. Fica ligado só à chave pública que o pediu, conhecida ou não: emiti-lo
+/// não consulta sessão nenhuma, então a resposta não diz se a chave existe, e um pedido não invalida o desafio de outro.
+/// </summary>
+public sealed class DeviceRefreshChallenge
+{
+    private DeviceRefreshChallenge()
+    {
+    }
+
+    public Guid Id { get; private set; }
+
+    /// <summary>SHA-256 da chave pública.</summary>
+    public byte[] KeyHash { get; private set; } = [];
+
+    public byte[] NonceHash { get; private set; } = [];
+
+    public DateTimeOffset ExpiresAt { get; private set; }
+
+    public DateTimeOffset? ConsumedAt { get; private set; }
+
+    public static DeviceRefreshChallenge Create(byte[] keyHash, byte[] nonceHash, DateTimeOffset now, TimeSpan lifetime)
+    {
+        ArgumentNullException.ThrowIfNull(keyHash);
+        ArgumentNullException.ThrowIfNull(nonceHash);
+        return new DeviceRefreshChallenge
+        {
+            Id = IdGenerator.NewId(),
+            KeyHash = keyHash,
+            NonceHash = nonceHash,
             ExpiresAt = now + lifetime,
         };
     }

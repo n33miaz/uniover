@@ -65,7 +65,13 @@ describe('AuthService', () => {
     refreshChallenge: vi.fn(),
   };
   const stepUp = { confirm: vi.fn() };
-  const deviceKeys = { create: vi.fn(), hasKey: vi.fn(), sign: vi.fn() };
+  const deviceKeys = {
+    create: vi.fn(),
+    hasKey: vi.fn(),
+    publicKey: vi.fn(),
+    sign: vi.fn(),
+    discard: vi.fn(),
+  };
   /** The code of a screen that is still downloading; each test that uses it settles it. */
   let slowScreen: Promise<typeof Blank>;
   // A marca vive fora do TestBed: recriar o módulo equivale a recarregar a página, e a marca (no localStorage) sobrevive.
@@ -73,6 +79,9 @@ describe('AuthService', () => {
   const marker = {
     isSet: () => marked,
     isPending: () => marked,
+    isProving: () => false,
+    hasHistory: () => marked,
+    prove: () => void (marked = true),
     set: () => void (marked = true),
     settle: () => void (marked = false),
     clear: () => void (marked = false),
@@ -88,6 +97,8 @@ describe('AuthService', () => {
       fn.mockReset();
     marked = false;
     deviceKeys.hasKey.mockResolvedValue(false);
+    deviceKeys.publicKey.mockResolvedValue(null);
+    deviceKeys.discard.mockResolvedValue(undefined);
     api.me.mockResolvedValue(ME);
     api.logout.mockResolvedValue(undefined);
     openPage();

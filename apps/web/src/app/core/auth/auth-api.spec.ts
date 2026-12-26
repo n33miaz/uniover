@@ -50,11 +50,15 @@ describe('AuthApi', () => {
     fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 600 }));
     await api().login('a@b.c', 'senha', '123456');
     expect(JSON.parse(lastCall().init.body as string)).toEqual({
-      email: 'a@b.c', password: 'senha', totpCode: '123456',
+      email: 'a@b.c',
+      password: 'senha',
+      totpCode: '123456',
     });
     await api().login('a@b.c', 'senha', 'abc_DEF');
     expect(JSON.parse(lastCall().init.body as string)).toEqual({
-      email: 'a@b.c', password: 'senha', recoveryCode: 'abc_DEF',
+      email: 'a@b.c',
+      password: 'senha',
+      recoveryCode: 'abc_DEF',
     });
   });
 
@@ -69,13 +73,16 @@ describe('AuthApi', () => {
     await api().resetPassword('secret-reset', 'senha-nova', '123456');
     expect(lastCall().url).toBe('/api/v1/identity/auth/password/reset');
     expect(JSON.parse(lastCall().init.body as string)).toEqual({
-      token: 'secret-reset', newPassword: 'senha-nova', totpCode: '123456',
+      token: 'secret-reset',
+      newPassword: 'senha-nova',
+      totpCode: '123456',
     });
     await api().recoverPasswordWithCode('jwt', 'code-secret', 'senha-nova');
     expect(lastCall().url).toBe('/api/v1/identity/me/password/recover-with-code');
     expect(lastCall().headers['Authorization']).toBe('Bearer jwt');
     expect(JSON.parse(lastCall().init.body as string)).toEqual({
-      recoveryCode: 'code-secret', newPassword: 'senha-nova',
+      recoveryCode: 'code-secret',
+      newPassword: 'senha-nova',
     });
     for (const [url] of fetchFn.mock.calls) {
       expect(url).not.toContain('secret-reset');
@@ -388,7 +395,9 @@ describe('AuthApi', () => {
       expect(error).toMatchObject({ status: 0 });
 
       // The renewal is never cut: the cookie it rotated would be lost.
+      fetchFn.mockClear();
       void api().refresh();
+      await vi.waitFor(() => expect(fetchFn).toHaveBeenCalled());
       expect(lastCall().init.signal ?? null).toBeNull();
     } finally {
       vi.useRealTimers();
@@ -422,7 +431,7 @@ describe('AuthApi', () => {
       fetchFn.mockResolvedValue(reply(200, []));
       await api().guests('jwt');
       expect(keyOfLastCall()).toBeUndefined();
-      fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 1 }));
+      fetchFn.mockImplementation(async () => reply(200, { accessToken: 't', expiresIn: 1 }));
       await api().refresh();
       expect(keyOfLastCall()).toBeUndefined();
       await api().login('a@b.c', 'senha');
@@ -507,7 +516,10 @@ describe('AuthApi', () => {
         const request = installLock();
         // Another tab holds the lock: its renewal or sign-in has not been answered yet.
         let release!: () => void;
-        void navigator.locks.request('uniover-refresh', () => new Promise<void>((r) => (release = r)));
+        void navigator.locks.request(
+          'uniover-refresh',
+          () => new Promise<void>((r) => (release = r)),
+        );
         fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 600 }));
 
         const signingIn = call();
@@ -556,13 +568,22 @@ describe('AuthApi', () => {
   describe('device key and recovery', () => {
     const commit = vi.fn();
     const create = vi.fn();
-    const keys: DeviceKeys = { create, hasKey: vi.fn(), sign: vi.fn(), prove: vi.fn() };
+    const hasKey = vi.fn();
+    const keys: DeviceKeys = {
+      create,
+      hasKey,
+      publicKey: vi.fn(),
+      sign: vi.fn(),
+      prove: vi.fn(),
+      discard: vi.fn().mockResolvedValue(undefined),
+    };
     const pending = (publicKey: string): PendingDeviceKey => ({ publicKey, commit });
     const tokens = { accessToken: 't', expiresIn: 600 };
 
     beforeEach(() => {
       commit.mockReset().mockResolvedValue(undefined);
       create.mockReset();
+      hasKey.mockReset().mockResolvedValue(true);
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
         providers: [
@@ -647,7 +668,7 @@ describe('AuthApi', () => {
       await expect(api().login('a@b.c', 'senha')).resolves.toEqual(tokens);
     });
 
-    it('the plain refresh carries no key and no proof', async () => {
+    it('the plain refresh of a device that has a key carries no new key and no proof', async () => {
       fetchFn.mockResolvedValue(reply(200, tokens));
 
       await api().refresh();
@@ -729,7 +750,7 @@ describe('AuthApi', () => {
     });
 
     it('says "browser" for a Safari tab', async () => {
-      fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 1 }));
+      fetchFn.mockImplementation(async () => reply(200, { accessToken: 't', expiresIn: 1 }));
       fakeWindow(IPHONE, false);
 
       await api().refresh();
@@ -738,7 +759,7 @@ describe('AuthApi', () => {
     });
 
     it('reads the window at the time of each call (installing between two renewals shows up)', async () => {
-      fetchFn.mockResolvedValue(reply(200, { accessToken: 't', expiresIn: 1 }));
+      fetchFn.mockImplementation(async () => reply(200, { accessToken: 't', expiresIn: 1 }));
       fakeWindow(IPHONE, false);
       await api().refresh();
       fakeWindow(IPHONE, true);

@@ -11,7 +11,13 @@ const NOT_ROTATED = { challenge: null, familyId: null, expiresIn: 0 };
 
 describe('RefreshExchange after an abrupt close', () => {
   const api = { refresh: vi.fn(), refreshChallenge: vi.fn() };
-  const deviceKeys = { create: vi.fn(), hasKey: vi.fn(), sign: vi.fn() };
+  const deviceKeys = {
+    create: vi.fn(),
+    hasKey: vi.fn(),
+    publicKey: vi.fn(),
+    sign: vi.fn(),
+    discard: vi.fn(),
+  };
 
   /** A new page: memory starts over, the device storage stays. */
   function openPage(): RefreshExchange {
@@ -30,6 +36,8 @@ describe('RefreshExchange after an abrupt close', () => {
     localStorage.clear();
     for (const fn of [...Object.values(api), ...Object.values(deviceKeys)]) fn.mockReset();
     deviceKeys.hasKey.mockResolvedValue(true);
+    deviceKeys.publicKey.mockResolvedValue(null);
+    deviceKeys.discard.mockResolvedValue(undefined);
     deviceKeys.sign.mockResolvedValue('signature');
     api.refresh.mockResolvedValue(TOKENS);
     api.refreshChallenge.mockResolvedValue(CHALLENGE);

@@ -12,7 +12,8 @@ internal sealed record ClientInfo(
     string? RecoveryChallenge = null,
     string? RecoveryProof = null,
     string? Platform = null,
-    bool? Installed = null)
+    bool? Installed = null,
+    bool WillProveDevice = false)
 {
     public static ClientInfo From(HttpContext http)
     {
@@ -27,7 +28,8 @@ internal sealed record ClientInfo(
             Header(http, DeviceProof.ChallengeHeader),
             Header(http, DeviceProof.ProofHeader),
             env?.Platform,
-            env?.Installed);
+            env?.Installed,
+            Header(http, DeviceProof.WillProveHeader) == "1");
     }
 
     private static string? Header(HttpContext http, string name) =>

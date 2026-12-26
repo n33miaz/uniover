@@ -69,3 +69,4 @@ que o código é como é, sem precisar adivinhar.
 | [0051](0051-administracao-de-pessoas-e-tempo-de-uso.md) | Administração de pessoas e tempo de uso | Proposto |
 | [0052](0052-instalacao-antiga-e-substituida.md) | Uma instalação com o nome antigo é substituída antes do uso: revisão no `start_url` e build do app | Aceito |
 | [0053](0053-prova-antes-de-encerrar-a-sessao.md) | Pedir a prova do aparelho antes de encerrar a sessão | Aceito |
+| [0054](0054-prova-do-aparelho-sem-o-cookie.md) | O aparelho mantém a sessão pela chave, sem depender do cookie | Aceito |

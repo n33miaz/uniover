@@ -48,7 +48,8 @@ internal sealed record RefreshChallengeResult(
 
 /// <summary>
 /// Primeiro passo da recuperação. Apresentar aqui um token já girado equivale a apresentá-lo ao refresh: sem direito à
-/// recuperação (fora da janela, sem chave, sucessor já usado, já recuperado) a família é revogada do mesmo jeito. O
+/// recuperação (fora da janela, sem chave, sucessor já usado, já recuperado) a família é revogada do mesmo jeito, e uma família
+/// com chave recebe antes o mesmo pedido da prova, dentro da mesma conta. O
 /// desafio só é emitido se tudo o que não depende da assinatura já vale; a assinatura é conferida no refresh.
 /// </summary>
 internal sealed class RefreshChallengeHandler(
@@ -104,6 +105,12 @@ internal sealed class RefreshChallengeHandler(
         var candidate = await recovery.CheckAsync(token, now, policy, cancellationToken);
         if (candidate.Denial is { } denial)
         {
+            if (candidate.Key is not null && await recovery.RequestProofAsync(token, now, policy, command.Client, cancellationToken))
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return new RefreshChallengeResult(RefreshChallengeStatus.Conflict);
+            }
+
             await recovery.RevokeFamilyForReuseAsync(token, now, command.Client, denial, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             await recovery.NotifyFamilyRevokedAsync(token);
@@ -146,7 +153,7 @@ internal static class RefreshChallengeEndpoint
         var result = await handler.HandleAsync(new RefreshCommand(secret, client), cancellationToken);
         if (result.Status is RefreshChallengeStatus.Unauthenticated or RefreshChallengeStatus.Paused)
         {
-            ends.Write(result.EndReason, client);
+            ends.WriteUnlessProving(result.EndReason, client);
         }
 
         switch (result.Status)
@@ -162,7 +169,7 @@ internal static class RefreshChallengeEndpoint
                 cookies.DeleteRefresh(http.Response);
                 return IdentityProblems.GuestPausedUnauthenticated();
             default:
-                cookies.DeleteRejectedRefresh(http);
+                cookies.DeleteRejectedRefresh(http, client);
                 return IdentityProblems.Unauthenticated();
         }
     }

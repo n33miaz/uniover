@@ -209,7 +209,7 @@ internal sealed class PollQrLoginHandler(
         db.RefreshTokens.Add(RefreshToken.Create(
             userId, familyId, secretHash, now, expiresAt, command.Client.Ip, command.Client.UserAgent,
             command.Client.Platform, command.Client.Installed));
-        DeviceKeyRegistration.Add(db, familyId, userId, command.Client, now);
+        await DeviceKeyRegistration.AddAsync(db, familyId, userId, command.Client, now, cancellationToken);
         audit.Add(userId, AuditEvents.QrLoginSucceeded, command.Client, request.Id.ToString("N"));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

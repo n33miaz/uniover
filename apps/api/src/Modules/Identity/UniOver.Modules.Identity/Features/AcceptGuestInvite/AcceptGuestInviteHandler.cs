@@ -120,7 +120,7 @@ internal sealed class AcceptGuestInviteHandler(
         db.RefreshTokens.Add(RefreshToken.Create(
             user.Id, familyId, hash, now, expiresAt, command.Client.Ip, command.Client.UserAgent,
             command.Client.Platform, command.Client.Installed));
-        DeviceKeyRegistration.Add(db, familyId, user.Id, command.Client, now);
+        await DeviceKeyRegistration.AddAsync(db, familyId, user.Id, command.Client, now, cancellationToken);
         audit.Add(user.Id, AuditEvents.GuestInviteAccepted, command.Client, inviteId.ToString("N"));
         audit.Add(user.Id, AuditEvents.LoginSucceeded, command.Client);
 

@@ -136,7 +136,7 @@ internal sealed class LoginHandler(
         db.RefreshTokens.Add(RefreshToken.Create(
             user.Id, familyId, hash, now, expiresAt, command.Client.Ip, command.Client.UserAgent,
             command.Client.Platform, command.Client.Installed));
-        DeviceKeyRegistration.Add(db, familyId, user.Id, command.Client, now);
+        await DeviceKeyRegistration.AddAsync(db, familyId, user.Id, command.Client, now, cancellationToken);
 
         var access = tokens.Issue(account.Id, familyId, account.Role, UniOverAuth.ApiAudience, settings.AccessLifetime, now);
         audit.Add(user.Id, AuditEvents.LoginSucceeded, command.Client);

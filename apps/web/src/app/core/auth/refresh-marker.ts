@@ -15,6 +15,8 @@ export const COOKIE_UNCERTAIN_MS = 2 * COOKIE_WRITE_DELAY_MS;
  * girado, e sim a recuperação (desafio, prova, refresh). Dois casos:
  * - em voo: um pedido saiu e a resposta não chegou. Não vence sozinha;
  * - recente: a resposta chegou, mas o navegador pode não ter gravado o cookie. Vence em `COOKIE_UNCERTAIN_MS`.
+ * - a provar: o cookie não serve (sumiu ou ficou velho) e a prova da chave do aparelho não teve resposta. A próxima
+ *   renovação começa por ela, sem gastar mais um dos pedidos de prova que a API dá antes de encerrar a sessão.
  * Não guarda segredo nenhum.
  */
 export interface RefreshMarker {
@@ -22,6 +24,12 @@ export interface RefreshMarker {
   isSet(): boolean;
   /** Em voo: a resposta de um pedido ficou sem chegar. */
   isPending(): boolean;
+  /** A prova da chave do aparelho ficou sem resposta: a próxima renovação começa por ela. */
+  isProving(): boolean;
+  /** Este navegador já abriu ou renovou uma sessão que ninguém encerrou: não é um visitante. */
+  hasHistory(): boolean;
+  /** A prova da chave do aparelho vai sair. */
+  prove(): void;
   /** Um pedido que troca o cookie vai sair. */
   set(): void;
   /** A resposta chegou com um cookie novo. */
@@ -33,6 +41,7 @@ export interface RefreshMarker {
 const KEY = 'uniover.refresh-in-flight';
 /** Qualquer outro valor (inclusive o `1` das versões anteriores) é "em voo". */
 const IN_FLIGHT = '1';
+const PROVING = 'proving';
 const SETTLED = /^settled:(\d+)$/;
 
 export const REFRESH_MARKER = new InjectionToken<RefreshMarker>('REFRESH_MARKER', {
@@ -54,6 +63,18 @@ export class StorageRefreshMarker implements RefreshMarker {
 
   isPending(): boolean {
     return this.values().some((value) => !SETTLED.test(value));
+  }
+
+  isProving(): boolean {
+    return this.values().includes(PROVING);
+  }
+
+  hasHistory(): boolean {
+    return this.values().length > 0;
+  }
+
+  prove(): void {
+    this.write(PROVING);
   }
 
   set(): void {

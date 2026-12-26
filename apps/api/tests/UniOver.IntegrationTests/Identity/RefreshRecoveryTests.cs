@@ -12,7 +12,7 @@ namespace UniOver.IntegrationTests.Identity;
 /// <summary>
 /// A recuperação do refresh cuja resposta se perdeu (a página do iPhone foi suspensa no meio da renovação) e os ataques
 /// contra ela: o mesmo aparelho, provando a chave da família sobre um desafio de uso único, recupera UMA vez; qualquer
-/// outra coisa que reapresente um token já girado revoga a família.
+/// outra coisa que reapresente um token já girado revoga a família, na hora ou, sem prova nenhuma, depois do limite de pedidos.
 /// </summary>
 [Collection(PostgresGroup.Name)]
 public sealed class RefreshRecoveryTests(PostgresFixture postgres)
@@ -173,6 +173,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         }
 
         scene.App.Time.Advance(TimeSpan.FromSeconds(10));
+        await AskForProofAsync(scene.App, scene.LostSecret, RefreshPolicy.DefaultProofRequestLimit);
         using var response = await scene.App.RefreshRawAsync(scene.LostSecret);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -206,6 +207,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
 
         // O sucessor que a segunda recuperação consumiu nunca chegou ao aparelho: quem o apresenta é cópia.
         app.Time.Advance(TimeSpan.FromSeconds(10));
+        await AskForProofAsync(app, lostAgain, RefreshPolicy.DefaultProofRequestLimit);
         (await app.RefreshRawAsync(lostAgain)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         await AssertFamilyRevokedAsync(app, RecoveryDenials.Chained);
     }
@@ -220,6 +222,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         first.StatusCode.Should().Be(HttpStatusCode.OK);
 
         app.Time.Advance(TimeSpan.FromSeconds(30));
+        await AskForProofAsync(app, scene.OldSecret, RefreshPolicy.DefaultProofRequestLimit);
         using var again = await app.ChallengeRawAsync(scene.OldSecret);
 
         again.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -242,6 +245,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
             app.Time.Advance(TimeSpan.FromSeconds(30));
         }
 
+        await AskForProofAsync(app, scene.OldSecret, RefreshPolicy.DefaultProofRequestLimit);
         using var over = await app.ChallengeRawAsync(scene.OldSecret);
 
         over.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -256,10 +260,11 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         using var first = await app.RecoverAsync(scene.OldSecret, scene.Device);
         var received = IdentityApp.Cookies(first).Single(c => c.Name == "uo_rt").Value;
 
-        // Desta vez a resposta chegou e a sessão girou normalmente: o cookie antigo voltar é cópia, mesmo com prova.
+        // Desta vez a resposta chegou e a sessão girou normalmente: o cookie antigo não recupera mais nada sozinho.
         app.Time.Advance(TimeSpan.FromMinutes(1));
         (await app.RefreshRawAsync(received)).StatusCode.Should().Be(HttpStatusCode.OK);
         app.Time.Advance(TimeSpan.FromMinutes(1));
+        await AskForProofAsync(app, scene.OldSecret, RefreshPolicy.DefaultProofRequestLimit);
         using var stale = await app.ChallengeRawAsync(scene.OldSecret);
 
         stale.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -447,13 +452,14 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task Recovery_OnceTheSuccessorIsUsed_TheOldTokenEndsTheSession_EvenWithRequestsLeft()
+    public async Task Recovery_OnceTheSuccessorIsUsed_TheOldTokenKeepsTheSameCount()
     {
         await using var scene = await LostResponse.StartAsync(postgres);
         await AskForProofAsync(scene.App, scene.OldSecret, 1);
         (await scene.App.RefreshRawAsync(scene.LostSecret)).StatusCode.Should().Be(HttpStatusCode.OK);
         scene.App.Time.Advance(TimeSpan.FromSeconds(10));
 
+        await AskForProofAsync(scene.App, scene.OldSecret, RefreshPolicy.DefaultProofRequestLimit - 1);
         using var response = await scene.App.RefreshRawAsync(scene.OldSecret);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -654,6 +660,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         await using var scene = await LostResponse.StartAsync(postgres, SessionLifetimes.Pinned().Extra);
         scene.App.Time.Advance(TimeSpan.FromMinutes(11));
 
+        await AskForProofAsync(scene.App, scene.OldSecret, RefreshPolicy.DefaultProofRequestLimit);
         using var response = await scene.App.ChallengeRawAsync(scene.OldSecret);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
@@ -705,6 +712,7 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         (await scene.App.RefreshRawAsync(scene.LostSecret)).Dispose();
         scene.App.Time.Advance(TimeSpan.FromSeconds(10));
 
+        await AskForProofAsync(scene.App, scene.OldSecret, RefreshPolicy.DefaultProofRequestLimit);
         using var response = await scene.App.ChallengeRawAsync(scene.OldSecret);
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);

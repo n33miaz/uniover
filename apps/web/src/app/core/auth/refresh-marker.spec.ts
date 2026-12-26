@@ -73,6 +73,19 @@ describe('StorageRefreshMarker', () => {
     vi.useRealTimers();
   });
 
+  it('remembers across pages that the proof is what is missing, until an answer comes', () => {
+    const marker = new StorageRefreshMarker();
+    expect(marker.hasHistory()).toBe(false);
+    marker.prove();
+    const next = new StorageRefreshMarker();
+    expect([next.isProving(), next.isSet(), next.isPending()]).toEqual([true, true, true]);
+    marker.settle();
+    expect(new StorageRefreshMarker().isProving()).toBe(false);
+    expect(new StorageRefreshMarker().hasHistory()).toBe(true);
+    marker.clear();
+    expect(new StorageRefreshMarker().hasHistory()).toBe(false);
+  });
+
   it.each(['1', 'settled:', 'anything'])('reads %s, left in the storage, as in flight', (value) => {
     localStorage.setItem('uniover.refresh-in-flight', value);
     expect(new StorageRefreshMarker().isSet()).toBe(true);

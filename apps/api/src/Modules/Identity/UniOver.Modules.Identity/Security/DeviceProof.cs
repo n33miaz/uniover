@@ -9,13 +9,20 @@ namespace UniOver.Modules.Identity.Security;
 /// Prova de posse do aparelho para recuperar um refresh cuja resposta se perdeu. O navegador gera, a cada login, um par
 /// ECDSA P-256 que não deixa exportar e manda só a chave pública; a recuperação exige uma assinatura dessa chave sobre
 /// um desafio de uso único emitido pelo servidor. O cookie de refresh é <c>HttpOnly</c> (o JavaScript não o lê), então a
-/// assinatura não cobre o token: ela cobre a família e o desafio, que o servidor amarra ao token no banco.
+/// assinatura não cobre o token: ela cobre a família e o desafio, que o servidor amarra ao token no banco. A prova que não
+/// depende do cookie assina outra mensagem (<see cref="DeviceMessage"/>): nenhuma das duas serve no lugar da outra.
 /// </summary>
 internal static class DeviceProof
 {
     public const string KeyHeader = "X-UniOver-Device-Key";
     public const string ChallengeHeader = "X-UniOver-Recovery-Challenge";
     public const string ProofHeader = "X-UniOver-Recovery-Proof";
+
+    /// <summary>
+    /// O aparelho avisa que guarda uma chave e vai prová-la antes de dar a sessão por encerrada. Só decide o log do fim e o apagar
+    /// do cookie recusado, nunca acesso.
+    /// </summary>
+    public const string WillProveHeader = "X-UniOver-Device-Proof";
 
     public const int KeyMaxLength = 200;
 
@@ -80,6 +87,12 @@ internal static class DeviceProof
     /// <summary>O que o aparelho assina: a família e o desafio (id e nonce), com rótulo e versão para não servir a outro fim.</summary>
     public static byte[] Message(Guid familyId, Guid challengeId, string nonce) =>
         Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"uniover-refresh-recovery|v1|{familyId:N}|{challengeId:N}|{nonce}"));
+
+    /// <summary>O que o aparelho assina na prova sem cookie: a própria chave pública e o desafio, com rótulo só dela.</summary>
+    public static byte[] DeviceMessage(string publicKey, Guid challengeId, string nonce) =>
+        Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"uniover-device-refresh|v1|{publicKey}|{challengeId:N}|{nonce}"));
+
+    public static byte[] KeyHash(string publicKey) => SHA256.HashData(Encoding.UTF8.GetBytes(publicKey));
 
     /// <summary>Confere a assinatura (IEEE P1363, o formato que o WebCrypto devolve) contra a chave da família.</summary>
     public static bool Verify(string publicKey, byte[] message, string? signature)

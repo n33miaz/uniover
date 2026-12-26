@@ -11,13 +11,21 @@ const TOKENS = { accessToken: 'jwt', expiresIn: 600 };
 
 describe('AuthService around the cookie write delay', () => {
   const api = { login: vi.fn(), refresh: vi.fn(), refreshChallenge: vi.fn(), me: vi.fn() };
-  const deviceKeys = { create: vi.fn(), hasKey: vi.fn(), sign: vi.fn() };
+  const deviceKeys = {
+    create: vi.fn(),
+    hasKey: vi.fn(),
+    publicKey: vi.fn(),
+    sign: vi.fn(),
+    discard: vi.fn(),
+  };
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     localStorage.clear();
     for (const fn of [...Object.values(api), ...Object.values(deviceKeys)]) fn.mockReset();
     deviceKeys.hasKey.mockResolvedValue(false);
+    deviceKeys.publicKey.mockResolvedValue(null);
+    deviceKeys.discard.mockResolvedValue(undefined);
     api.login.mockResolvedValue(TOKENS);
     api.me.mockRejectedValue(networkProblem());
     TestBed.resetTestingModule();

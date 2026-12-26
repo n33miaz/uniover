@@ -1,6 +1,6 @@
 # 0015. Recuperação do refresh cuja resposta se perdeu, com prova da chave do aparelho
 
-- **Status:** Aceito (exceção à detecção de reuso de 0011); a regra "sem cadeia" foi substituída por [0037](0037-cadeia-curta-na-recuperacao-do-refresh.md), e o token que volta sem prova segue o [0053](0053-prova-antes-de-encerrar-a-sessao.md)
+- **Status:** Aceito (exceção à detecção de reuso de 0011); a regra "sem cadeia" foi substituída por [0037](0037-cadeia-curta-na-recuperacao-do-refresh.md), o token que volta sem prova segue o [0053](0053-prova-antes-de-encerrar-a-sessao.md), e a prova sem o cookie e a chave aceita num refresh comum são do [0054](0054-prova-do-aparelho-sem-o-cookie.md)
 - **Data:** 31/10/2026
 
 ## Contexto

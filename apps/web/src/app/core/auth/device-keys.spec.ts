@@ -2,6 +2,7 @@ import {
   DeviceKeyStore,
   StoredDeviceKey,
   WebCryptoDeviceKeys,
+  deviceMessage,
   recoveryMessage,
 } from './device-keys';
 
@@ -9,8 +10,8 @@ class MemoryStore implements DeviceKeyStore {
   stored: StoredDeviceKey | null = null;
   writes = 0;
   read = () => Promise.resolve(this.stored);
-  write(key: StoredDeviceKey): Promise<void> {
-    this.stored = key;
+  write(key: StoredDeviceKey | null, wanted: () => boolean): Promise<void> {
+    if (wanted()) this.stored = key;
     this.writes++;
     return Promise.resolve();
   }
@@ -34,7 +35,57 @@ describe('recoveryMessage', () => {
   });
 });
 
+describe('deviceMessage', () => {
+  it('has a label of its own and binds the public key, so it never serves as the recovery one', () => {
+    expect(deviceMessage('chave', 'abc123.nonce_-x')).toBe(
+      'uniover-device-refresh|v1|chave|abc123|nonce_-x',
+    );
+    expect(deviceMessage('chave', 'semponto')).toBeNull();
+  });
+});
+
 describe('WebCryptoDeviceKeys', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+
+  it('stops using the pair the moment it is discarded, for every tab, and lets a new one in', async () => {
+    const store = new MemoryStore();
+    const keys = new WebCryptoDeviceKeys(store);
+    await (await keys.create())!.commit();
+    const stored = store.stored;
+
+    const leaving = keys.discard();
+    store.stored = stored;
+    expect(await new WebCryptoDeviceKeys(store).publicKey()).toBeNull();
+    expect(await keys.prove('x')).toBeNull();
+    await leaving;
+
+    const next = (await keys.create())!;
+    await next.commit();
+    expect(await keys.publicKey()).toBe(next.publicKey);
+  });
+
+  it('goes on using a pair stored before the mark of the current one existed', async () => {
+    const store = new MemoryStore();
+    await (await new WebCryptoDeviceKeys(store).create())!.commit();
+    localStorage.clear();
+    expect(await new WebCryptoDeviceKeys(store).hasKey()).toBe(true);
+  });
+
+  it('a late write of an older session does not undo the newer one', async () => {
+    const store = new MemoryStore();
+    const late: (() => boolean)[] = [];
+    store.write = (_key, wanted) => {
+      late.push(wanted);
+      return Promise.resolve();
+    };
+    const keys = new WebCryptoDeviceKeys(store);
+    await (await keys.create())!.commit();
+    await (await keys.create())!.commit();
+    await keys.discard();
+    expect(late.map((wanted) => wanted())).toEqual([false, false, true]);
+  });
+
   it('makes a P-256 key that is not stored until the entry succeeds (commit)', async () => {
     const store = new MemoryStore();
     const keys = new WebCryptoDeviceKeys(store);

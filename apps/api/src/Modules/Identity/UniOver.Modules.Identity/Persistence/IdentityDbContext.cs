@@ -21,6 +21,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<RefreshRecoveryChallenge> RefreshRecoveryChallenges => Set<RefreshRecoveryChallenge>();
 
+    public DbSet<DeviceRefreshChallenge> DeviceRefreshChallenges => Set<DeviceRefreshChallenge>();
+
     public DbSet<LoginAuditEntry> LoginAudit => Set<LoginAuditEntry>();
 
     public DbSet<Passkey> Passkeys => Set<Passkey>();
@@ -127,6 +129,10 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             e.HasKey(x => x.FamilyId);
             e.Property(x => x.FamilyId).ValueGeneratedNever();
             e.Property(x => x.PublicKey).HasMaxLength(Security.DeviceProof.KeyMaxLength).IsRequired();
+
+            // A prova do aparelho acha a sessão pela chave. Sem ser único: uma entrada repetida depois de uma resposta perdida
+            // manda a mesma chave, e vale a sessão mais nova.
+            e.HasIndex(x => x.PublicKey);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -141,6 +147,17 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
             // O desafio some junto com o token a que pertence (limpeza de sessões antigas, conta apagada).
             e.HasOne<RefreshToken>().WithMany().HasForeignKey(x => x.TokenId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DeviceRefreshChallenge>(e =>
+        {
+            // Sem FK de propósito: o desafio existe também para uma chave que não é de sessão nenhuma.
+            e.ToTable("device_refresh_challenges");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.KeyHash).HasColumnType("bytea").IsRequired();
+            e.Property(x => x.NonceHash).HasColumnType("bytea").IsRequired();
+            e.HasIndex(x => x.ExpiresAt);
         });
 
         modelBuilder.Entity<LoginAuditEntry>(e =>

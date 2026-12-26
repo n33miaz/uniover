@@ -321,6 +321,39 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
                     b.ToTable("capacity_samples", "identity");
                 });
 
+            modelBuilder.Entity("UniOver.Modules.Identity.Domain.DeviceRefreshChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<byte[]>("KeyHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("key_hash");
+
+                    b.Property<byte[]>("NonceHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("nonce_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_device_refresh_challenges");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_device_refresh_challenges_expires_at");
+
+                    b.ToTable("device_refresh_challenges", "identity");
+                });
+
             modelBuilder.Entity("UniOver.Modules.Identity.Domain.GuestInvite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -779,6 +812,9 @@ namespace UniOver.Modules.Identity.Persistence.Migrations
 
                     b.HasKey("FamilyId")
                         .HasName("pk_refresh_device_keys");
+
+                    b.HasIndex("PublicKey")
+                        .HasDatabaseName("ix_refresh_device_keys_public_key");
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_refresh_device_keys_user_id");
