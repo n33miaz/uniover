@@ -241,11 +241,9 @@ test.describe('computador: o QR na tela de entrar', () => {
     const phone = await openPhone(browser, qr, true, 'guest');
     await page.goto('/entrar');
     await openQr(page);
-    await phone.page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
-    await phone.page.getByRole('button', { name: 'Confirmar', exact: true }).click();
-    await expect(phone.page.getByRole('heading', { name: 'Computador Liberado' })).toBeVisible();
 
-    // A próxima consulta fica presa no caminho enquanto a pessoa entra com a própria senha.
+    // A próxima consulta fica presa no caminho enquanto a pessoa entra com a própria senha. Ela é presa antes da
+    // aprovação: depois dela, uma consulta poderia passar e levar o computador à confirmação, sem mais consultas.
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
     let held: () => void = () => undefined;
@@ -256,6 +254,9 @@ test.describe('computador: o QR na tela de entrar', () => {
       await route.fallback();
     });
     await caught;
+    await phone.page.goto(`/entrar/qr?codigo=${qr.requests[0].code}`);
+    await phone.page.getByRole('button', { name: 'Confirmar', exact: true }).click();
+    await expect(phone.page.getByRole('heading', { name: 'Computador Liberado' })).toBeVisible();
     await page.getByLabel('E-mail').fill(OWNER.email);
     await page.getByLabel('Senha', { exact: true }).fill(OWNER.password);
     await page.getByRole('button', { name: 'Entrar', exact: true }).click();
