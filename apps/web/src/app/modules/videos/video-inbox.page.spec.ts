@@ -34,8 +34,7 @@ describe('VideoInboxPage', () => {
     id: 'inbox-page-account',
     displayName: 'Teste',
     email: 'teste@example.org',
-    role: 'guest',
-    permissions: ['module:tv'],
+    role: 'owner',
   };
 
   beforeEach(() => {

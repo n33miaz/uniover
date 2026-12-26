@@ -39,7 +39,7 @@ export const ownerOnlyGuard: CanMatchFn = async (route) => {
 
 /**
  * Deixa entrar quem pode usar o módulo (`id` do catálogo: `tv`, `training`): o dono sempre, o convidado se a lista dele
- * traz `module:<id>`. Quem não pode vai ao primeiro módulo que pode usar, e nunca ao próprio módulo barrado (sem laço).
+ * traz `module:<id>` (os Vídeos, nunca). Quem não pode vai à Início, e nunca ao próprio módulo barrado (sem laço).
  * Sem a lista (sem rede, sessão a confirmar, sem dica da última sessão) deixa passar: a rede ruim da academia não pode
  * trancar o Treino, e a API recusa o que não é da conta.
  */

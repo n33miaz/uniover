@@ -498,17 +498,47 @@ describe('HomePage', () => {
       permissions: ['module:training'],
     });
     const { fixture, el } = await render();
-    expect(titles(el)).toEqual(['Treino', 'Vídeos']);
+    expect(titles(el)).toEqual(['Treino']);
     expect(el.querySelector('.shortcuts')).toBeNull();
     expect(el.querySelector('.agent-status')).toBeNull();
     expect(el.querySelector('.grid')?.classList.contains('guest-grid')).toBe(true);
     showSoon(['pc', 'network', 'backup']);
     await fixture.whenStable();
-    expect(titles(el)).toEqual(['Treino', 'Vídeos', 'Rede da Casa', 'Backup de Fotos', 'PC']);
+    expect(titles(el)).toEqual(['Treino', 'Rede da Casa', 'Backup de Fotos', 'PC']);
     el.querySelector<HTMLButtonElement>('button.edit')!.click();
     await fixture.whenStable();
-    expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(5);
+    expect(el.querySelectorAll('app-home-edit-sheet [data-id]')).toHaveLength(4);
   });
+
+  it.each([
+    ['known', ['module:tv', 'module:training', 'module:videos'], ['Treino', 'TV']],
+    ['not known', undefined, []],
+  ])(
+    'leaves no trace of Vídeos in the arrangement a guest saved, with the permissions %s',
+    async (_case, permissions, expected) => {
+      setPc(true);
+      const saved = ['videos', 'training', 'tv'].map((id) => ({
+        id,
+        size: 'small',
+        enabled: true,
+      }));
+      localStorage.setItem(KEY, JSON.stringify(saved));
+      TestBed.inject(SessionState).setUser({
+        id: ACCOUNT,
+        email: 'convidado@exemplo.com',
+        displayName: 'Convidado',
+        role: 'guest',
+        permissions,
+      });
+      const { fixture, el } = await render();
+      expect(titles(el)).toEqual(expected);
+      expect(el.querySelectorAll('.grid > .widget')).toHaveLength(expected.length);
+      const edit = el.querySelector<HTMLButtonElement>('button.edit, .empty-action');
+      edit?.click();
+      await fixture.whenStable();
+      expect(el.querySelector('app-home-edit-sheet [data-id="videos"]')).toBeNull();
+    },
+  );
 
   it('shows the Compras card only to a guest who has its permission', async () => {
     TestBed.inject(SessionState).setUser({
@@ -542,8 +572,7 @@ describe('HomePage', () => {
       role: 'guest',
       permissions: [],
     });
-    // Com os Vídeos, que toda conta tem, dois "em breve" deixam a grade ímpar.
-    showSoon(['pc', 'network']);
+    showSoon(['pc', 'network', 'backup']);
     const guest = await render();
     const guestLast = guest.el.querySelector<HTMLElement>('article[data-module="pc"]')!;
     expect(guestLast.parentElement?.classList.contains('centered-last')).toBe(true);
@@ -932,7 +961,7 @@ describe('HomePage', () => {
       expect(el.querySelector('article[data-module="videos"]')).toBeNull();
     });
 
-    it('appears for a guest who only has the TV', async () => {
+    it('does not appear for a guest who only has the TV', async () => {
       TestBed.inject(SessionState).setUser({
         id: 'guest',
         email: 'g@exemplo.com',
@@ -942,7 +971,7 @@ describe('HomePage', () => {
       });
       const { el } = await render();
       expect(el.querySelector('article[data-module="tv"]')).not.toBeNull();
-      expect(el.querySelector('article[data-module="videos"]')).not.toBeNull();
+      expect(el.querySelector('article[data-module="videos"]')).toBeNull();
     });
   });
 });

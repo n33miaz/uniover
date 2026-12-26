@@ -43,8 +43,7 @@ describe('Videos tour', () => {
       id: 'videos-tour-account',
       email: 'u@example.com',
       displayName: 'U',
-      role: 'guest',
-      permissions: ['module:tv'],
+      role: 'owner',
     });
     const inbox = TestBed.inject(VideoInboxService);
     for (const text of links) await inbox.captureShare({ text }, 'manual');

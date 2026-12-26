@@ -24,9 +24,19 @@ describe('canUseModule', () => {
     expect(canUseModule('guest', [], 'tv')).toBe(false);
   });
 
-  it('opens Videos to every account without a permission', () => {
-    expect(canUseModule('guest', [], 'videos')).toBe(true);
-    expect(canUseModule('guest', ['module:tv'], 'videos')).toBe(true);
+  it.each([
+    ['without permissions', []],
+    ['with other permissions', ['module:tv', 'module:pc']],
+    ['whose list brings the module', ['module:videos']],
+    ['whose list is not known', null],
+  ])('keeps Videos from a guest %s', (_case, permissions) => {
+    expect(canUseModule('guest', permissions, 'videos')).toBe(false);
+  });
+
+  it('opens Videos to the owner, and to a role that is not known yet', () => {
+    expect(canUseModule('owner', [], 'videos')).toBe(true);
+    expect(canUseModule('owner', null, 'videos')).toBe(true);
+    expect(canUseModule(null, null, 'videos')).toBe(true);
   });
 
   it('does not lock the guest out when the list is not known (offline, an answer without a list)', () => {

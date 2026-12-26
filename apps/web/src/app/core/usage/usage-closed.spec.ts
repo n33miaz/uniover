@@ -79,6 +79,7 @@ describe('the screen of a module whose time is over', () => {
     );
     expect(links).toContain('/treino');
     expect(links).toContain('/');
+    expect(links).not.toContain('/videos');
     expect(links).not.toContain('/tv');
 
     await harness.navigateByUrl('/');

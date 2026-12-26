@@ -313,6 +313,20 @@ describe('DeviceData', () => {
       });
     });
 
+    it('says nothing to a guest about the saved videos, which that account cannot open', async () => {
+      TestBed.inject(SessionState).setUser({
+        id: A,
+        email: 'a@example.com',
+        displayName: 'A',
+        role: 'guest',
+        permissions: ['module:training'],
+      });
+      await fill(new TrainingDb(trainingDbName(A)), { photos: ids(1) });
+      await fill(new VideoInboxDb(videoInboxDbName(A)), { items: ids(2) });
+      expect(await data().lossCounts(A)).toEqual({ ...NOTHING, photos: 1 });
+      expect(await namesOf(A)).toContain(videoInboxDbName(A));
+    });
+
     it('leaves out a photo the person has already deleted', async () => {
       await fill(new TrainingDb(trainingDbName(A)), {
         photos: [{ id: 'seen' }, { id: 'deleted', hidden: true }],

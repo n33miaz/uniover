@@ -336,11 +336,11 @@ describe('app routes for a guest', () => {
     ['only the TV', TV],
     ['only the Treino', TRAINING],
     ['no module at all', []],
-  ])('opens the video inbox for a guest with %s', async (_name, permissions) => {
+  ])('sends /videos to Início for a guest with %s', async (_name, permissions) => {
     signInAs(permissions);
     const { url, root } = await go('/videos');
-    expect(url).toBe('/videos');
-    expect(root.querySelector('app-video-inbox-page')).not.toBeNull();
+    expect(url).toBe('/');
+    expect(root.querySelector('app-video-inbox-page')).toBeNull();
   });
 
   describe('who only has the TV', () => {

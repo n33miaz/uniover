@@ -81,9 +81,7 @@ export class VideoInboxPage implements OnInit {
   private readonly session = inject(SessionState);
   private readonly locale = inject(LOCALE_ID, { optional: true }) ?? 'pt-BR';
   protected readonly activeAccountId = computed(() =>
-    canAccessVideoInbox(this.session.role(), this.session.knownPermissions())
-      ? this.session.accountId()
-      : null,
+    canAccessVideoInbox(this.session.role()) ? this.session.accountId() : null,
   );
 
   protected readonly items = signal<TriagedVideoInboxItem[]>([]);

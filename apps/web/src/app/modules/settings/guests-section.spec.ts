@@ -1018,7 +1018,7 @@ describe('GuestsSection', () => {
         ]);
         const { el } = await render();
         // 'Vídeos' é um módulo funcional habilitado por padrão.
-        expect(homeText(el)).toEqual(['Treino, Compras, Vídeos', 'Vídeos']);
+        expect(homeText(el)).toEqual(['Treino, Compras, Vídeos', 'Nenhum módulo']);
       });
 
       it('shows a guest only what the permissions of that guest allow', async () => {
@@ -1029,7 +1029,7 @@ describe('GuestsSection', () => {
           }),
         ]);
         const { el } = await render();
-        expect(homeText(el)).toEqual(['Treino, Vídeos']);
+        expect(homeText(el)).toEqual(['Treino']);
       });
     });
 
