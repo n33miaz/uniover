@@ -55,6 +55,8 @@ internal static class PublicRoutes
 
         // O desafio da recuperação também se autentica pelo cookie de refresh: nunca gira nem revela segredo, só emite um nonce de uso único.
         new("POST", "/api/v1/identity/auth/refresh/challenge", "desafio de uso único para recuperar um refresh cuja resposta se perdeu"),
+        new("POST", "/api/v1/identity/auth/refresh/device/challenge", "desafio de uso único para a chave do aparelho"),
+        new("POST", "/api/v1/identity/auth/refresh/device", "renovação autenticada pela assinatura da chave do aparelho"),
 
         // Quem recebeu o link do dono ainda não tem conta nem sessão. A credencial é o segredo do convite (32 bytes aleatórios,
         // uso único, validade curta, só o hash no banco), no corpo e nunca na URL; o limite por IP é próprio (balde separado do login).

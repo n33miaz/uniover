@@ -135,6 +135,8 @@ export const API_ROUTES: readonly string[] = [
   'identity/auth/qr/start',
   'identity/auth/refresh',
   'identity/auth/refresh/challenge',
+  'identity/auth/refresh/device',
+  'identity/auth/refresh/device/challenge',
   'identity/auth/stream-ticket',
   'identity/capacity',
   'identity/capacity/alerts/seen',
