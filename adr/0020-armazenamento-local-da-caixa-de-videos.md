@@ -65,3 +65,8 @@ por escolha, ou por padrão para o convidado**, quando a pessoa toca em "Sair". 
   ler também avisa. Uma tabela nova sem cópia no servidor entra no mesmo registro.
 - Funciona sem rede. Se outra aba segura um banco, a saída termina assim mesmo e o nome dele fica anotado para a próxima
   abertura do app. Entrar de novo na mesma conta cancela essa anotação.
+
+## Atualização (26/12/2026)
+
+A caixa de vídeos é só do dono; nenhuma permissão a libera para um convidado. O que um convidado já tinha salvo continua
+no aparelho, sem aparecer no app nem no aviso do "Sair", até ele sair apagando os dados.
