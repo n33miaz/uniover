@@ -178,7 +178,8 @@ test.describe('Início sincronizada com a conta', () => {
     };
     await page.getByRole('button', { name: 'Editar' }).click();
     const sheet = page.getByRole('dialog', { name: 'Personalizar' });
-    await sheet.getByRole('switch', { name: 'Mostrar TV na Início' }).setChecked(false);
+    // A recusa volta o interruptor ao que a conta tem, às vezes antes de o `setChecked` conferir o clique.
+    await sheet.getByRole('switch', { name: 'Mostrar TV na Início' }).click();
     await sheet.getByRole('button', { name: 'Concluir' }).click();
 
     await expect.poll(() => mock.preferenceWrites).toBe(1);
