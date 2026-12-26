@@ -43,6 +43,26 @@
   justify-content: center;
 }
 
+/* O código não ocupa o quadrado do QR. */
+.stage.by-code {
+  min-height: 0;
+}
+
+.offer {
+  margin-top: var(--space-3);
+}
+
+.code {
+  margin: 0;
+  color: var(--a-ink);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--fs-title, 1.25rem);
+  font-weight: 700;
+  text-align: center;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
 /* Só recebe o foco por código (depois de "Não Sou Eu"): não é um ponto de parada nem leva contorno. */
 .stage:focus {
   outline: none;

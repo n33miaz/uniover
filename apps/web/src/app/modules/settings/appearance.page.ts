@@ -1,5 +1,6 @@
 import { Component, afterNextRender, computed, inject, signal } from '@angular/core';
 import { InstallHintRow } from '../../core/pwa/install-hint-row';
+import { RenewIconRow } from '../../core/pwa/renew-icon-row';
 import { AppearanceService, ThemePreference } from '../../core/session/appearance.service';
 import { SlideSwitch } from '../../shared/ui/slide-switch';
 import { SettingsPageSkeleton } from './settings-page-skeleton';
@@ -16,7 +17,7 @@ interface ThemeChoice {
  */
 @Component({
   selector: 'app-appearance-page',
-  imports: [InstallHintRow, SettingsPageSkeleton, SlideSwitch],
+  imports: [InstallHintRow, RenewIconRow, SettingsPageSkeleton, SlideSwitch],
   templateUrl: './appearance.page.html',
   styleUrls: ['../../shared/ui/slide-switch.css', './settings-shared.css', './appearance.page.css'],
 })

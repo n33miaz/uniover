@@ -1,12 +1,20 @@
 <app-auth-layout [attr.data-screen-ready]="'auth-qr'">
   @switch (view()) {
     @case ('ready') {
-      <h1 i18n="@@auth.qr-approve.title">Entrar no PC?</h1>
+      @if (newApp()) {
+        <h1 i18n="@@auth.code-approve.title">Entrar no app novo?</h1>
+      } @else {
+        <h1 i18n="@@auth.qr-approve.title">Entrar no PC?</h1>
+      }
 
       <ul class="facts ui-plain">
         <li>
           <app-auth-glyph name="shield" />
-          <span class="device-label" i18n="@@auth.qr-approve.computer">Computador</span>
+          @if (newApp()) {
+            <span class="device-label" i18n="@@auth.code-approve.device">Aparelho</span>
+          } @else {
+            <span class="device-label" i18n="@@auth.qr-approve.computer">Computador</span>
+          }
           <strong class="device">{{ device() }}</strong>
         </li>
         <li [class.warn]="!info()?.sameNetwork">
@@ -20,7 +28,13 @@
         </li>
       </ul>
 
-      <p class="caution" i18n="@@auth.qr-approve.caution">Só confirme se você abriu o QR.</p>
+      @if (newApp()) {
+        <p class="caution" i18n="@@auth.code-approve.caution">
+          Só confirme se o código é do seu app novo.
+        </p>
+      } @else {
+        <p class="caution" i18n="@@auth.qr-approve.caution">Só confirme se você abriu o QR.</p>
+      }
 
       @if (needsPassword()) {
         <app-auth-field
@@ -76,10 +90,21 @@
       </div>
     }
     @case ('approved') {
-      <h1 i18n="@@auth.qr-approve.approved-title">Computador Liberado</h1>
+      @if (newApp()) {
+        <h1 i18n="@@auth.code-approve.approved-title">App Novo Liberado</h1>
+      } @else {
+        <h1 i18n="@@auth.qr-approve.approved-title">Computador Liberado</h1>
+      }
       <p class="done ok" role="status">
         <app-auth-glyph name="check-circle" />
-        <span i18n="@@auth.qr-approve.approved">Falta só confirmar no computador.</span>
+        @if (newApp()) {
+          <span i18n="@@auth.code-approve.approved"
+            >Volte ao app novo em até 1 minuto e toque em Confirmar Entrada. Depois remova
+            este.</span
+          >
+        } @else {
+          <span i18n="@@auth.qr-approve.approved">Falta só confirmar no computador.</span>
+        }
       </p>
       <a class="ui-btn block" routerLink="/" i18n="@@auth.qr-approve.home-approved"
         >Voltar ao início</a
@@ -89,17 +114,29 @@
       <h1 i18n="@@auth.qr-approve.denied-title">Entrada Cancelada</h1>
       <p class="done" role="status">
         <app-auth-glyph name="alert-circle" />
-        <span i18n="@@auth.qr-approve.denied">O computador não entrou.</span>
+        @if (newApp()) {
+          <span i18n="@@auth.code-approve.denied">O app novo não entrou.</span>
+        } @else {
+          <span i18n="@@auth.qr-approve.denied">O computador não entrou.</span>
+        }
       </p>
       <a class="ui-btn block" routerLink="/" i18n="@@auth.qr-approve.home-denied"
         >Voltar ao início</a
       >
     }
     @case ('invalid') {
-      <h1 i18n="@@auth.qr-approve.invalid-title">QR Vencido</h1>
+      @if (newApp()) {
+        <h1 i18n="@@auth.code-approve.invalid-title">Código Vencido</h1>
+      } @else {
+        <h1 i18n="@@auth.qr-approve.invalid-title">QR Vencido</h1>
+      }
       <p class="done" role="status">
         <app-auth-glyph name="clock" />
-        <span i18n="@@auth.qr-approve.invalid">Peça outro na tela do computador.</span>
+        @if (newApp()) {
+          <span i18n="@@auth.code-approve.invalid">Copie outro no app novo.</span>
+        } @else {
+          <span i18n="@@auth.qr-approve.invalid">Peça outro na tela do computador.</span>
+        }
       </p>
       <a class="ui-btn block" routerLink="/" i18n="@@auth.qr-approve.home-invalid"
         >Voltar ao início</a
@@ -109,11 +146,19 @@
       <h1 i18n="@@auth.qr-approve.error-title">Sem Conexão</h1>
       <p class="done" role="alert">
         <app-auth-glyph name="wifi-off" />
-        <span i18n="@@auth.qr-approve.error">Não foi possível abrir este QR.</span>
+        @if (newApp()) {
+          <span i18n="@@auth.code-approve.error">Não foi possível conferir este código.</span>
+        } @else {
+          <span i18n="@@auth.qr-approve.error">Não foi possível abrir este QR.</span>
+        }
       </p>
     }
     @default {
-      <h1 i18n="@@auth.qr-approve.loading-title">Entrar no PC?</h1>
+      @if (newApp()) {
+        <h1 i18n="@@auth.code-approve.title">Entrar no app novo?</h1>
+      } @else {
+        <h1 i18n="@@auth.qr-approve.loading-title">Entrar no PC?</h1>
+      }
       <app-qr-approve-skeleton />
     }
   }

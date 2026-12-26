@@ -1,0 +1,116 @@
+<dialog #dialog class="sheet ui-dialog" aria-labelledby="renew-title" (cancel)="close($event)">
+  <span class="grabber" aria-hidden="true"></span>
+
+  <div class="content">
+    <div class="head">
+      <h2 id="renew-title" class="sheet-title" i18n="@@renew-icon.title">Atualizar Nome e Ícone</h2>
+      <p class="intro sheet-note" i18n="@@renew-icon.intro">
+        O iPhone só mostra o nome e o ícone novos num app novo. Este continua na sua conta até o
+        novo entrar.
+      </p>
+    </div>
+
+    <ol class="steps" role="list">
+      <li class="step">
+        <span class="num" aria-hidden="true">1</span>
+        <div class="text">
+          <p class="step-title" i18n="@@renew-icon.safari">Abra este endereço no Safari</p>
+          <p class="address-text sheet-note">{{ address() }}</p>
+          <button
+            type="button"
+            class="copy secondary ui-btn"
+            (click)="copyAddress()"
+            i18n="@@install.copy.action"
+          >
+            Copiar Endereço
+          </button>
+          <p class="sheet-note" role="status">
+            @switch (copy()) {
+              @case ('copied') {
+                <ng-container i18n="@@renew-icon.copied"
+                  >Endereço copiado. Cole no Safari.</ng-container
+                >
+              }
+              @case ('failed') {
+                <ng-container i18n="@@renew-icon.copy-failed"
+                  >Não deu para copiar. Toque e segure no endereço.</ng-container
+                >
+              }
+            }
+          </p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="num" aria-hidden="true">2</span>
+        <div class="text">
+          <p class="step-title" i18n="@@renew-icon.share">Toque em Compartilhar</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="num" aria-hidden="true">3</span>
+        <div class="text">
+          <p class="step-title" i18n="@@renew-icon.add">Toque em Adicionar à Tela de Início</p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="num" aria-hidden="true">4</span>
+        <div class="text">
+          <p class="step-title" i18n="@@renew-icon.open">Abra o ícone novo</p>
+          <p class="sheet-note" i18n="@@renew-icon.open-sub">
+            Na tela de entrada, toque em Entrar pelo App Antigo e copie o código. Ele vale 2
+            minutos.
+          </p>
+        </div>
+      </li>
+      <li class="step">
+        <span class="num" aria-hidden="true">5</span>
+        <div class="text">
+          <p class="step-title" id="renew-code" i18n="@@renew-icon.paste">Cole o código aqui</p>
+          <form (submit)="submit($event, code.value)" novalidate>
+            <input
+              #code
+              class="address"
+              type="text"
+              autocomplete="off"
+              [attr.autocapitalize]="'off'"
+              [attr.autocorrect]="'off'"
+              spellcheck="false"
+              [attr.enterkeyhint]="'go'"
+              aria-labelledby="renew-code"
+              aria-describedby="renew-code-error"
+              [attr.aria-invalid]="wrongCode()"
+              (input)="wrongCode.set(false)"
+            />
+            <p id="renew-code-error" class="sheet-note" role="alert">
+              @if (wrongCode()) {
+                <ng-container i18n="@@renew-icon.wrong"
+                  >O código tem 16 letras, números ou sinais. Copie de novo no app
+                  novo.</ng-container
+                >
+              }
+            </p>
+            <button type="submit" class="ui-btn primary block" i18n="@@renew-icon.next">
+              Continuar
+            </button>
+          </form>
+        </div>
+      </li>
+      <li class="step">
+        <span class="num" aria-hidden="true">6</span>
+        <div class="text">
+          <p class="step-title" i18n="@@renew-icon.remove">Só então remova o app antigo</p>
+          <p class="sheet-note" i18n="@@renew-icon.remove-sub">
+            Primeiro confirme que o novo entrou na sua conta. O que este app guardou só no aparelho
+            não passa para o novo.
+          </p>
+        </div>
+      </li>
+    </ol>
+  </div>
+
+  <div class="footer sheet-bar sheet-buttons">
+    <button type="button" class="secondary ui-btn" (click)="close()" i18n="@@install.close">
+      Fechar
+    </button>
+  </div>
+</dialog>

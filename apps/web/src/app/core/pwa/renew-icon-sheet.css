@@ -1,0 +1,19 @@
+/* No drawing next to the number: the text takes the rest of the row. */
+.step {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.address-text {
+  color: var(--a-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.text form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}

@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -45,6 +46,7 @@ export class QrApprovePage {
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly injector = inject(Injector);
+  private readonly location = inject(Location);
 
   private readonly passwordField = viewChild(AuthField);
 
@@ -57,10 +59,18 @@ export class QrApprovePage {
   protected readonly password = signal('');
   protected readonly passwordTouched = signal(false);
 
+  /**
+   * O código veio da folha "Atualizar Nome e Ícone" deste app (ADR 0055): a tela fala do app novo, não de um computador. Vem do
+   * estado da navegação, que um link de fora não consegue escrever.
+   */
+  protected readonly newApp = signal(false);
+
   protected readonly device = computed(
     () =>
       deviceLabel(this.info()?.userAgent) ??
-      $localize`:@@auth.qr.device-unknown:Computador desconhecido`,
+      (this.newApp()
+        ? $localize`:@@auth.code.device-unknown:Aparelho desconhecido`
+        : $localize`:@@auth.qr.device-unknown:Computador desconhecido`),
   );
   protected readonly needsPassword = computed(() => this.info()?.verification === 'password');
   protected readonly passwordError = computed(() => {
@@ -86,6 +96,7 @@ export class QrApprovePage {
   /** Deixa a tela como nova para o código e lê o que se sabe dele. */
   private open(visit: Visit): void {
     this.visit = visit;
+    this.newApp.set((this.location.getState() as { newApp?: boolean } | null)?.newApp === true);
     this.view.set(visit.code ? 'loading' : 'invalid');
     this.info.set(null);
     this.busy.set(false);
