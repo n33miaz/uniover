@@ -114,9 +114,14 @@ async function recordDrawings(page: Page) {
         const shown = boxes.filter((box) => box !== 'none');
         if (shown.length > 0) seen[name] = shown;
       }
-      requestAnimationFrame(sample);
     };
-    requestAnimationFrame(sample);
+    const eachFrame = () => {
+      sample();
+      requestAnimationFrame(eachFrame);
+    };
+    requestAnimationFrame(eachFrame);
+    // Headless WebKit can stop giving frames while a still shape is on screen: the layout is read on a timer too.
+    setInterval(sample, 50);
     (window as unknown as { pcDrawings: unknown }).pcDrawings = seen;
   }, DRAWINGS);
 }
@@ -127,6 +132,24 @@ const drawingsOf = (page: Page) =>
       (window as unknown as { pcDrawings: Partial<Record<keyof typeof DRAWINGS, string[]>> })
         .pcDrawings,
   );
+
+/** Opens the remote and returns what was drawn on the way. The status waits for the loading of the page to be read. */
+async function openAndRecord(context: BrowserContext, page: Page) {
+  let answer!: () => void;
+  const sampled = new Promise<void>((resolve) => (answer = resolve));
+  await context.route('**/api/v1/pc/status', async (route) => {
+    await sampled;
+    await route.fallback();
+  });
+  await recordDrawings(page);
+  await page.goto('/pc');
+  await expect.poll(async () => (await drawingsOf(page)).loading).toHaveLength(5);
+  answer();
+  await expect(page.locator('app-pc-mouse-page .pad')).toBeVisible();
+  await expect(page.locator('#boot-skeleton')).toHaveCount(0);
+  await expect.poll(async () => (await drawingsOf(page)).page).toHaveLength(5);
+  return drawingsOf(page);
+}
 
 for (const [width, height] of [
   [320, 568],
@@ -140,13 +163,7 @@ for (const [width, height] of [
     }) => {
       await page.setViewportSize({ width, height });
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-      await slowStatus(context);
-      await recordDrawings(page);
-      await page.goto('/pc');
-      await expect(page.locator('app-pc-mouse-page .pad')).toBeVisible();
-      await expect(page.locator('#boot-skeleton')).toHaveCount(0);
-      const { boot, loading, page: final } = await drawingsOf(page);
-      expect(final).toHaveLength(5);
+      const { boot, loading, page: final } = await openAndRecord(context, page);
       expect(boot, 'the first paint').toEqual(final);
       expect(loading, 'the loading of the page').toEqual(final);
     });
@@ -162,14 +179,8 @@ test('with the keys stored as put away the loading still draws them, as the page
   await page.addInitScript(() =>
     localStorage.setItem('uniover.pc.keys-open.v1', '{"mouse":false,"screen":false}'),
   );
-  await slowStatus(context);
-  await recordDrawings(page);
-  await page.goto('/pc');
-  await expect(page.locator('app-pc-mouse-page .pad')).toBeVisible();
-  await expect(page.locator('#boot-skeleton')).toHaveCount(0);
-  const { loading, page: final } = await drawingsOf(page);
   // The row of the mouse is open each time the app starts: a stored "closed" is ignored.
-  expect(final).toHaveLength(5);
+  const { loading, page: final } = await openAndRecord(context, page);
   expect(loading).toEqual(final);
 });
 

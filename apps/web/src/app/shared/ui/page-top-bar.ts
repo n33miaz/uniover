@@ -146,9 +146,10 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
     :host ::ng-deep .head:has([pageTopBarActions].pair) {
       --side: calc(var(--tap) * 2 + 4px);
     }
-    /* A marca "Admin" é mais larga que um ícone: os dois lados crescem juntos e o título segue no centro. */
+    /* A marca "Admin" é mais larga que um ícone (perto de 57 px com DejaVu): os dois lados crescem juntos e o título
+       segue no centro. */
     :host ::ng-deep .head:has(app-admin-mark) {
-      --side: 52px;
+      --side: 56px;
     }
     /*
      * Título numa linha, com tipografia fluida. Sem unidades de contêiner (cqw), o tamanho cresce só com a largura da tela
