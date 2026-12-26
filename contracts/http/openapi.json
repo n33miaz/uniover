@@ -9591,9 +9591,6 @@
       },
       "TvAgentChoice": {
         "properties": {
-          "inUse": {
-            "type": "boolean"
-          },
           "name": {
             "type": "string"
           },
@@ -9603,9 +9600,6 @@
           "platform": {
             "type": "string"
           },
-          "shared": {
-            "type": "boolean"
-          },
           "slug": {
             "type": "string"
           }
@@ -9614,9 +9608,7 @@
           "slug",
           "name",
           "platform",
-          "online",
-          "shared",
-          "inUse"
+          "online"
         ],
         "type": "object"
       },
