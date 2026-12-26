@@ -291,9 +291,13 @@ internal static class IdentityProblems
                 ["action"] = action,
             });
 
+    /// <summary>
+    /// O refresh não saiu agora, mas a sessão continua: duas abas giraram o token juntas, o desafio venceu ou a API pede a prova
+    /// do aparelho (ADR 0053). O título vale para todos os casos.
+    /// </summary>
     public static IResult Conflict() =>
         Results.Problem(
             statusCode: StatusCodes.Status409Conflict,
-            title: "A sessão acabou de ser renovada em outra aba. Tente de novo.",
+            title: "A sessão não foi renovada agora. Tente de novo.",
             type: ProblemDetailsExtensions.TypeBase + RefreshConflict);
 }
