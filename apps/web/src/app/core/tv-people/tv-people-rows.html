@@ -1,0 +1,37 @@
+<ul class="ui-group" aria-label="Quem Usa Esta TV" i18n-aria-label="@@tv.people.title">
+  @for (person of people(); track person.id; let at = $index) {
+    <li>
+      <label class="ui-row">
+        <span class="ui-row-text">
+          <span class="ui-row-title name">{{ nameOf(person) }}</span>
+        </span>
+        @if (person.paused) {
+          <span class="ui-chip warn" i18n="@@tv.people.paused">Pausado</span>
+        }
+        <input
+          type="checkbox"
+          role="switch"
+          class="ui-switch"
+          [attr.aria-describedby]="person.opensTv ? null : 'tv-people-note-' + at"
+          [checked]="changes().get(person.id) ?? person.uses"
+          [disabled]="disabled()"
+          (change)="toggle(person, $event)"
+        />
+      </label>
+      @if (!person.opensTv) {
+        <div class="note">
+          <span [id]="'tv-people-note-' + at" i18n="@@tv.people.no-module"
+            >Ainda não vê a TV: falta a permissão.</span
+          >
+          <a
+            routerLink="/ajustes/pessoas"
+            [queryParams]="{ pessoa: person.id }"
+            [attr.aria-describedby]="'tv-people-note-' + at"
+            ><ng-container i18n="@@tv.people.permissions">Ver Permissões</ng-container
+            >&ngsp;<app-admin-mark
+          /></a>
+        </div>
+      }
+    </li>
+  }
+</ul>

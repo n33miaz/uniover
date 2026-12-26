@@ -2,7 +2,6 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { components } from '../../core/api/generated/schema';
-import { AuthService } from '../../core/auth/auth.service';
 import { IDEMPOTENCY_HEADER } from '../../core/api/idempotency';
 import { uuidV7 } from '../../core/offline-queue/uuid-v7';
 import { APP_CONFIG } from '../../core/config/app-config';
@@ -80,7 +79,6 @@ const guestUrl = (id: string) => `${BASE}/guests/${encodeURIComponent(id)}`;
 @Injectable({ providedIn: 'root' })
 export class PeopleApi {
   private readonly http = inject(HttpClient);
-  private readonly auth = inject(AuthService);
 
   /** O uso de cada conta (último acesso, sessões, comandos da TV e treinos); só o administrador. */
   usage(): Promise<readonly PersonUsage[]> {
@@ -106,26 +104,6 @@ export class PeopleApi {
       own: isOwner ?? (agentSlug !== null && paired.has(agentSlug)),
       ...(appOnly && { appOnly }),
     }));
-  }
-
-  /**
-   * Dá uma TV da conta a uma pessoa, ou a tira dela; só o administrador, com a passkey. A rota troca a lista inteira de quem
-   * usa a TV: a leitura da lista de agora e o envio são uma chamada só para a sessão, que depois da passkey repete os dois.
-   */
-  setTvMember(tvId: string, personId: string, uses: boolean): Promise<void> {
-    const url = `${APP_CONFIG.apiBase}/v1/tv/tvs/${encodeURIComponent(tvId)}/members`;
-    return this.auth.authorized(async (token) => {
-      // Com o token já no pedido o interceptador não o repete sozinho: quem repete é esta chamada, desde a leitura.
-      const headers = { Authorization: `Bearer ${token}` };
-      const { userIds } = await firstValueFrom(
-        this.http.get<Schemas['TvMembersResponse']>(url, { headers }),
-      );
-      const others = userIds.filter((id) => id !== personId);
-      const body: Schemas['UpdateTvMembersRequest'] = {
-        userIds: uses ? [...others, personId] : others,
-      };
-      await firstValueFrom(this.http.put(url, body, { headers }));
-    });
   }
 
   /** Os computadores que a conta pareou, também os removidos. */

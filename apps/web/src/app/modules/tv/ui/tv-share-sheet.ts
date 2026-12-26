@@ -14,7 +14,8 @@ import { AuthApi } from '../../../core/auth/auth-api';
 import { AuthService } from '../../../core/auth/auth.service';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
-import { TvMember, TvShareApi, TvShareLink } from '../data/tv-share-api';
+import { TvMember, TvPeople, tvPeopleError } from '../../../core/tv-people/tv-people';
+import { TvShareApi, TvShareLink } from '../data/tv-share-api';
 import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
 import { TvPeopleList } from './tv-people-list';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
@@ -37,6 +38,7 @@ const PASSWORD_ACTION = 'devices.pair-self';
 })
 export class TvShareSheet implements OnInit {
   private readonly api = inject(TvShareApi);
+  private readonly tvPeople = inject(TvPeople);
   private readonly auth = inject(AuthService);
   private readonly authApi = inject(AuthApi);
   private readonly session = inject(SessionState);
@@ -57,7 +59,7 @@ export class TvShareSheet implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly password = signal('');
   /** O pedido que espera a senha. */
-  protected readonly waiting = signal<(() => Promise<void>) | null>(null);
+  protected readonly waiting = signal<(() => Promise<unknown>) | null>(null);
   protected readonly canSend = typeof navigator.share === 'function';
   protected readonly dates = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short',
@@ -77,7 +79,7 @@ export class TvShareSheet implements OnInit {
     this.loadFailed.set(false);
     try {
       const [members, links] = await Promise.all([
-        this.admin() ? [] : this.api.members(this.tvId()),
+        this.admin() ? [] : this.tvPeople.members(this.tvId()),
         this.api.links(this.tvId()),
       ]);
       this.members.set(members);
@@ -104,7 +106,7 @@ export class TvShareSheet implements OnInit {
   }
 
   protected remove(member: TvMember): Promise<void> {
-    return this.run(() => this.api.removeMember(this.tvId(), member.userId));
+    return this.run(() => this.tvPeople.change(this.tvId(), new Map([[member.userId, false]])));
   }
 
   protected async confirm(event: Event): Promise<void> {
@@ -155,7 +157,7 @@ export class TvShareSheet implements OnInit {
   }
 
   /** Faz o pedido e relê as listas. Sem a confirmação de quem usa senha, guarda o pedido e a pergunta. */
-  private async run(request: () => Promise<void>): Promise<void> {
+  private async run(request: () => Promise<unknown>): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
     this.dismissPassword();
@@ -183,11 +185,5 @@ function errorText(error: unknown): string {
   if (problem?.kind === 'tv-too-many-share-links') {
     return $localize`:@@tv.share.error.too-many:Há links demais esperando. Cancele um e tente de novo.`;
   }
-  if (problem && isStepUpRequired(problem)) {
-    return $localize`:@@tv.share.error.unconfirmed:Faltou a confirmação. Nada mudou.`;
-  }
-  if (problem?.isNetwork) {
-    return $localize`:@@tv.share.error.offline:Sem sinal. Tente de novo quando voltar.`;
-  }
-  return $localize`:@@tv.share.error.failed:Não deu certo. Tente de novo.`;
+  return tvPeopleError(error, $localize`:@@tv.share.error.failed:Não deu certo. Tente de novo.`);
 }

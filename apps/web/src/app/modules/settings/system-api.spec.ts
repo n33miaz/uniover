@@ -312,27 +312,6 @@ describe('SystemApi', () => {
     await expect(removed).resolves.toBeUndefined();
   });
 
-  it('reads and replaces the accounts that use a TV, sending the complete list', async () => {
-    const read = api.tvMembers('tv-2');
-    const get = http.expectOne('/api/v1/tv/tvs/tv-2/members');
-    expect(get.request.method).toBe('GET');
-    get.flush({ userIds: ['u1', 'u2'] });
-    expect(await read).toEqual(['u1', 'u2']);
-
-    const write = api.setTvMembers('tv-2', ['u1']);
-    const put = http.expectOne('/api/v1/tv/tvs/tv-2/members');
-    expect(put.request.method).toBe('PUT');
-    expect(put.request.body).toEqual({ userIds: ['u1'] });
-    put.flush({ userIds: ['u1'] });
-    expect(await write).toEqual(['u1']);
-  });
-
-  it('refuses members in an unexpected format', async () => {
-    const read = api.tvMembers('tv-2');
-    http.expectOne('/api/v1/tv/tvs/tv-2/members').flush({});
-    await expect(read).rejects.toThrow();
-  });
-
   it('reads what the agents reported about themselves, asking for the newest 50 by default', async () => {
     const read = api.agentDiagnostics();
     const request = http.expectOne('/api/v1/devices/agents/diagnostics?limit=50');

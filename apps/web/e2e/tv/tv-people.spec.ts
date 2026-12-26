@@ -131,6 +131,44 @@ test('the administrator chooses who uses the TV in the share sheet, by the keybo
   expect(writes()).toEqual([{ userIds: [BY_LINK, LONG] }]);
 });
 
+test('the sheet that edits a TV shows the same rows and asks before it takes somebody out', async ({
+  page,
+}) => {
+  await page.goto('/ajustes/sistema');
+  await page.getByRole('button', { name: /^Sala/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Editar TV' });
+  await expect(sheet.getByRole('switch', { name: 'Bruno' })).toBeChecked();
+  await expect(sheet.getByText('Pausado')).toBeVisible();
+  await expect(sheet.getByRole('switch', { name: 'Cris' })).toHaveAccessibleDescription(
+    /Ainda não vê a TV/,
+  );
+  await sheet.getByRole('switch', { name: 'Bruno' }).click();
+  await sheet.getByRole('button', { name: 'Salvar' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(sheet.getByRole('group', { name: 'Tirar Bruno desta TV?' })).toBeFocused();
+  expect(writes()).toEqual([]);
+  await expectSound(page, 'edit-ask');
+  await sheet.getByRole('button', { name: 'Voltar', exact: true }).click();
+  await expect(sheet.getByRole('button', { name: 'Salvar' })).toBeFocused();
+  await sheet.getByRole('button', { name: 'Salvar' }).click();
+  await sheet.getByRole('button', { name: 'Tirar', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  expect(writes()).toEqual([{ userIds: [] }]);
+});
+
+test('joining by a link while the sheet that edits a TV is open is not undone by saving it', async ({
+  page,
+}) => {
+  await page.goto('/ajustes/sistema');
+  await page.getByRole('button', { name: /^Sala/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Editar TV' });
+  await sheet.getByRole('switch', { name: LONG_NAME }).click();
+  tv.members[SALA.id] = [BRUNO, BY_LINK];
+  await sheet.getByRole('button', { name: 'Salvar' }).click();
+  await expect(sheet).toBeHidden();
+  expect(tv.members[SALA.id]).toContain(BY_LINK);
+});
+
 test('the page of a person has a switch for each TV, reached from the line of the person', async ({
   page,
 }) => {

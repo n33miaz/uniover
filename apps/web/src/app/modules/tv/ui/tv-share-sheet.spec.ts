@@ -4,6 +4,7 @@ import { ApiProblem } from '../../../core/auth/api-problem';
 import { AuthApi } from '../../../core/auth/auth-api';
 import { AuthService } from '../../../core/auth/auth.service';
 import { SessionState } from '../../../core/session/session-state';
+import { TvPeople } from '../../../core/tv-people/tv-people';
 import { TvSelection } from '../data/tv-selection';
 import { TvShareApi } from '../data/tv-share-api';
 import { TvStore } from '../data/tv-store';
@@ -18,14 +19,13 @@ const needsPassword = () =>
 
 describe('sharing a TV from its menu', () => {
   const api = {
-    members: vi.fn(),
     links: vi.fn(),
     createLink: vi.fn(),
     revokeLink: vi.fn(),
-    removeMember: vi.fn(),
     people: vi.fn(),
     changeMembers: vi.fn(),
   };
+  const tvPeople = { members: vi.fn(), change: vi.fn() };
   const stepUpWithPassword = vi.fn();
   let fixture: ReturnType<typeof TestBed.createComponent<TvMenu>>;
 
@@ -50,6 +50,7 @@ describe('sharing a TV from its menu', () => {
         provideRouter([]),
         { provide: TvStore, useValue: createFakeTvStore() },
         { provide: TvShareApi, useValue: api },
+        { provide: TvPeople, useValue: tvPeople },
         { provide: AuthApi, useValue: { stepUpWithPassword } },
         {
           provide: AuthService,
@@ -76,14 +77,14 @@ describe('sharing a TV from its menu', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    api.members.mockResolvedValue([
+    tvPeople.members.mockResolvedValue([
       { userId: 'me', displayName: 'Alice' },
       { userId: 'b', displayName: 'Bruno' },
     ]);
     api.links.mockResolvedValue([LINK]);
     api.createLink.mockResolvedValue({ id: 'l2', secret: SECRET, expiresAt: LINK.expiresAt });
     api.revokeLink.mockResolvedValue(undefined);
-    api.removeMember.mockResolvedValue(undefined);
+    tvPeople.change.mockResolvedValue(['me']);
     api.people.mockResolvedValue([
       { id: 'b', name: 'Bruno', uses: true, paused: false, opensTv: true },
     ]);
@@ -108,7 +109,7 @@ describe('sharing a TV from its menu', () => {
     async (role) => {
       mount({ agentSlug: null, appOnly: true, isOwner: true }, role);
       await press('Compartilhar TV');
-      expect(role === 'owner' ? api.people : api.members).toHaveBeenCalledWith('t1');
+      expect(role === 'owner' ? api.people : tvPeople.members).toHaveBeenCalledWith('t1');
     },
   );
 
@@ -119,7 +120,7 @@ describe('sharing a TV from its menu', () => {
 
   it('shows who has the TV and the live links, with no way to remove the account itself', async () => {
     await open();
-    expect(api.members).toHaveBeenCalledWith('t1');
+    expect(tvPeople.members).toHaveBeenCalledWith('t1');
     expect(sheet()?.textContent).toContain('Bruno');
     expect(sheet()?.querySelectorAll('.members button')).toHaveLength(1);
     expect(sheet()?.querySelectorAll('.links li')).toHaveLength(1);
@@ -169,7 +170,7 @@ describe('sharing a TV from its menu', () => {
     expect(api.revokeLink).toHaveBeenCalledWith('t1', 'l1');
     root().querySelector<HTMLButtonElement>('.members button')!.click();
     await settle();
-    expect(api.removeMember).toHaveBeenCalledWith('t1', 'b');
+    expect(tvPeople.change).toHaveBeenCalledExactlyOnceWith('t1', new Map([['b', false]]));
   });
 
   it('asks the password when the API wants it, then repeats what was asked', async () => {
@@ -188,7 +189,7 @@ describe('sharing a TV from its menu', () => {
   });
 
   it('keeps asking after a wrong password and changes nothing', async () => {
-    api.removeMember.mockRejectedValueOnce(needsPassword());
+    tvPeople.change.mockRejectedValueOnce(needsPassword());
     stepUpWithPassword.mockRejectedValueOnce(new ApiProblem(403, 'invalid-password', 'x'));
     await open();
     root().querySelector<HTMLButtonElement>('.members button')!.click();
@@ -200,7 +201,7 @@ describe('sharing a TV from its menu', () => {
     await press('Confirmar');
     expect(sheet()?.textContent).toContain('Senha incorreta');
     expect(root().querySelector('input[type="password"]')).not.toBeNull();
-    expect(api.removeMember).toHaveBeenCalledTimes(1);
+    expect(tvPeople.change).toHaveBeenCalledTimes(1);
   });
 
   it('never asks the administrator for the password: a refused passkey only says nothing changed', async () => {

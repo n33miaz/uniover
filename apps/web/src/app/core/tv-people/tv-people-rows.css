@@ -1,0 +1,42 @@
+/* Quem dá um teto de altura faz a lista rolar por dentro. */
+:host {
+  display: block;
+}
+
+ul {
+  max-height: var(--tv-people-height, none);
+  overflow-y: auto;
+}
+
+label {
+  cursor: pointer;
+}
+
+label:has(input:focus-visible) {
+  background: var(--a-surface-2);
+}
+
+.ui-row-title.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-1);
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+}
+
+.note a {
+  display: inline-flex;
+  min-height: var(--tap);
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--a-accent-ink);
+  font-weight: 600;
+}

@@ -53,8 +53,7 @@ fieldset {
   }
 }
 
-/* Pessoas: cada linha inteira é o alvo do toque (o interruptor em si tem 32 px de altura). */
-.option,
+/* Cada linha inteira é o alvo do toque (o interruptor em si tem 32 px de altura). */
 .toggle {
   display: flex;
   align-items: center;
@@ -65,7 +64,6 @@ fieldset {
   cursor: pointer;
 }
 
-.option:has(input:focus-visible),
 .toggle:has(input:focus-visible) {
   background: var(--a-surface-2);
 }
@@ -99,7 +97,6 @@ fieldset {
   font-size: var(--fs-small);
 }
 
-.option-title,
 .toggle-title {
   min-width: 0;
   font-weight: 650;

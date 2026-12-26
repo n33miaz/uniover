@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiProblem } from '../../../core/auth/api-problem';
-import { TvPerson, TvShareApi } from '../data/tv-share-api';
+import type { TvPerson } from '../../../core/tv-people/tv-people';
+import { TvShareApi } from '../data/tv-share-api';
 import { TvPeopleList } from './tv-people-list';
 
 const person = (id: string, name: string, over: Partial<TvPerson> = {}): TvPerson => ({
