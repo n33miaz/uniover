@@ -108,7 +108,9 @@ public sealed class ReadRouteCommandsTests(PostgresFixture postgres)
         await Read(IdentityUrl + "/me", 1);
         await measures.AddAsync(
             "GET " + IdentityUrl + "/me (convidado, permissões fora do cache)",
-            2,
+            // A conta, as permissões e os módulos com limite de uso. O terceiro é à parte de propósito: uma falha ao ler os limites
+            // não tira nenhuma permissão. Vale por um prazo do cache, que também serve as rotas dos módulos.
+            3,
             () => app.SendAsync(HttpMethod.Get, IdentityUrl + "/me", bearer: guest.Login.AccessToken),
             async () =>
             {
