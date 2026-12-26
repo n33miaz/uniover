@@ -1,6 +1,6 @@
 import { localFood } from '../data/foods/food-data-test-kit';
 import { localMeal } from '../data/meals/meal-data-test-kit';
-import { MealEntryForm } from './meal-entry-form';
+import { MealEntryForm, mealAt } from './meal-entry-form';
 
 const DAY = '2026-10-08';
 
@@ -12,7 +12,7 @@ const food = localFood('food-a', {
   defaultPortionGrams: 170,
 });
 
-const shown = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+const shown = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 
 const scaled = (form: MealEntryForm) => [
   form.scaledKcal(),
@@ -22,6 +22,32 @@ const scaled = (form: MealEntryForm) => [
 ];
 
 describe('MealEntryForm', () => {
+  it.each([
+    [5, 'breakfast'],
+    [10, 'breakfast'],
+    [11, 'lunch'],
+    [14, 'lunch'],
+    [15, 'snack'],
+    [17, 'snack'],
+    [18, 'dinner'],
+    [23, 'dinner'],
+    [2, 'snack'],
+  ])('suggests at %i h the meal %s', (hour, meal) => {
+    expect(mealAt(hour)).toBe(meal);
+  });
+
+  it('starts, and starts again after a save, at the suggested meal without counting as a change', () => {
+    let meal: 'lunch' | 'dinner' = 'lunch';
+    const form = new MealEntryForm(() => meal);
+    expect(form.mealType()).toBe('lunch');
+
+    meal = 'dinner';
+    form.reset();
+
+    expect(form.mealType()).toBe('dinner');
+    expect(form.changed()).toBe(false);
+  });
+
   it('has no meal to save in food mode until a food is chosen', () => {
     const form = new MealEntryForm();
 

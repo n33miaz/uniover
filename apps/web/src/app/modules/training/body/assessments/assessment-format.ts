@@ -41,6 +41,16 @@ export function measureLabel(type: string): string {
   return MEASURE_LABELS[type] ?? type;
 }
 
+const CODES = new Map(
+  Object.entries(MEASURE_LABELS).map(([code, label]) => [label.toLocaleLowerCase('pt-BR'), code]),
+);
+
+/** The code stored for what the measure field shows: a known name becomes its code, anything else stays as typed. */
+export function measureType(text: string): string {
+  const typed = text.trim();
+  return CODES.get(typed.toLocaleLowerCase('pt-BR')) ?? typed;
+}
+
 export function measurementText(measure: PhysicalAssessmentMeasure): string {
   return `${measure.reportedValue} ${measure.unit}`.trim();
 }

@@ -3,13 +3,16 @@ import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { eventually, setupScreen } from '../shell/screen-test-kit';
 import { setupTraining } from '../data/sync/training-test-kit';
+import { BodyRepository } from '../data/body/body-repository';
 import { BodyPage } from './body.page';
 
 describe('BodyPage painel de sinais', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  async function open() {
+  async function open(weights: readonly [day: string, kg: number][] = []) {
     const kit = await setupScreen();
+    for (const [measuredOn, weightKg] of weights)
+      await TestBed.inject(BodyRepository).saveEntry({ measuredOn, weightKg });
     const fixture = TestBed.createComponent(BodyPage);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
@@ -52,6 +55,29 @@ describe('BodyPage painel de sinais', () => {
     expect(panel.querySelector('app-body-map-panel h2')?.textContent).toContain('Mapa do Corpo');
     expect(panel.querySelector('a[href="/treino/exercicios/mapa"]')).toBeNull();
     expect(panel.querySelector('button.ui-btn.block')?.textContent).toContain('Registrar Peso');
+  });
+
+  it('puts the weighing button inside the weight card, before the chart', async () => {
+    const { el } = await open([['2025-10-09', 82.4]]);
+    const card = el.querySelector('.weight-card')!;
+    const button = card.querySelector('.ui-btn.primary');
+    const chart = card.querySelector('app-progress-line-chart')!;
+
+    expect(button?.textContent).toContain('Registrar Peso');
+    expect(button!.compareDocumentPosition(chart)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('counts a single day in the singular and lists the period from the newest weighing', async () => {
+    const { el } = await open([
+      ['2025-10-08', 83],
+      ['2025-10-09', 82.4],
+    ]);
+
+    expect(el.querySelector('.weight-meta strong')?.textContent).toMatch(/· 1 dia$/);
+    const days = Array.from(el.querySelectorAll('.fold .entry strong')).map((node) =>
+      node.textContent?.replace(/\s/g, ' ').trim(),
+    );
+    expect(days).toEqual(['82,4 kg', '83,0 kg']);
   });
 
   it('deixa o texto visível como nome acessível dos cartões de sinal', async () => {

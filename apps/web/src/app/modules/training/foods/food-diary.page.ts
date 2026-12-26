@@ -11,7 +11,7 @@ import { TrainingGlyph } from '../shell/training-glyph';
 import { DiaryDay } from './diary-day';
 import { FoodDiarySkeleton, FoodSearchSkeleton } from './food-diary-skeleton';
 import { FoodSearch } from './food-search';
-import { MealEntryForm } from './meal-entry-form';
+import { MealEntryForm, formatAmount, mealAt } from './meal-entry-form';
 
 @Component({
   selector: 'app-food-diary-page',
@@ -77,7 +77,7 @@ import { MealEntryForm } from './meal-entry-form';
             <div class="group-heading">
               <h2 [id]="'group-' + group.type">{{ group.label }}</h2>
               <span
-                >{{ groupKcal(group.type) }}
+                >{{ amount(groupKcal(group.type)) }}
                 <span i18n="@@training.food.kcal-short">kcal</span></span
               >
             </div>
@@ -87,7 +87,7 @@ import { MealEntryForm } from './meal-entry-form';
                   <div class="entry-main">
                     <strong class="food-name" [attr.title]="entry.name">{{ entry.name }}</strong>
                     <span i18n="@@training.food.entry-quantity"
-                      >{{ entry.quantityGrams }} g · {{ entry.kcal }} kcal</span
+                      >{{ amount(entry.quantityGrams) }} g · {{ amount(entry.kcal) }} kcal</span
                     >
                     @if (entry.note) {
                       <small>{{ entry.note }}</small>
@@ -228,7 +228,7 @@ import { MealEntryForm } from './meal-entry-form';
                         }
                       </span>
                       <span i18n="@@training.food.kcal-per-100g"
-                        >{{ food.kcalPer100g }} kcal/100 g</span
+                        >{{ amount(food.kcalPer100g) }} kcal/100 g</span
                       >
                     </button>
                     @if (food.attribution) {
@@ -467,7 +467,8 @@ export class FoodDiaryPage {
   private readonly foodRepository = inject(FoodRepository);
   private readonly reducedMotion = inject(PrefersReducedMotion);
   protected readonly foodSearch = new FoodSearch(this.foodRepository);
-  protected readonly form = new MealEntryForm();
+  protected readonly form = new MealEntryForm(() => mealAt(new Date().getHours()));
+  protected readonly amount = formatAmount;
   protected readonly today = inject(CurrentDay).today;
   private readonly diaryDay = new DiaryDay(this.meals, this.today, () => this.formInUse());
   protected readonly day = this.diaryDay.day;

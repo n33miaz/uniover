@@ -104,10 +104,17 @@ type BodyView = 'summary' | 'records' | 'photos';
                 <span>{{ weight.isToday ? todayLabel : formatDate(weight.latest.date) }}</span>
                 @if (weight.delta; as delta) {
                   <strong i18n="@@training.body.weight.delta"
-                    >{{ signedWeight(delta.deltaKg) }} · {{ delta.spanDays }} dias</strong
+                    >{{ signedWeight(delta.deltaKg) }} · {{ daysText(delta.spanDays) }}</strong
                   >
                 }
               </div>
+            } @else {
+              <p class="muted" i18n="@@training.body.weight.empty">Registre seu primeiro peso.</p>
+            }
+            <button type="button" class="primary ui-btn block" (click)="editing.set('new')">
+              <span i18n="@@training.body.weight.add">Registrar Peso</span>
+            </button>
+            @if (store.weight()) {
               @if (chart(); as spec) {
                 <app-progress-line-chart
                   [spec]="spec"
@@ -133,7 +140,7 @@ type BodyView = 'summary' | 'records' | 'photos';
                     ><span i18n="@@training.body.chart.table-weight">Pesagem</span
                     ><span i18n="@@training.body.trend">Tendência</span>
                   </p>
-                  @for (row of chartRows(); track row.id) {
+                  @for (row of tableRows(); track row.id) {
                     <button type="button" class="entry" (click)="editing.set(row.id)">
                       <span
                         ><span class="ui-visually-hidden">{{ editPrefix }}</span
@@ -159,8 +166,6 @@ type BodyView = 'summary' | 'records' | 'photos';
                 [label]="periodLabel"
                 (selectedChange)="selectPeriod($event)"
               />
-            } @else {
-              <p class="muted" i18n="@@training.body.weight.empty">Registre seu primeiro peso.</p>
             }
           </section>
 
@@ -211,9 +216,6 @@ type BodyView = 'summary' | 'records' | 'photos';
               ><app-training-glyph name="next"
             /></a>
           </div>
-          <button type="button" class="primary ui-btn block" (click)="editing.set('new')">
-            <span i18n="@@training.body.weight.add">Registrar Peso</span>
-          </button>
         } @else if (view() === 'records') {
           <div class="ui-group">
             <app-body-section
@@ -256,10 +258,6 @@ type BodyView = 'summary' | 'records' | 'photos';
                     Os cálculos de saúde ficam indisponíveis para menores de 18 anos.
                   </p>
                 }
-              } @else {
-                <p class="muted" i18n="@@training.body.profile.missing">
-                  Preencha seu perfil para liberar as estimativas.
-                </p>
               }
               <button
                 type="button"
@@ -444,6 +442,8 @@ export class BodyPage {
   protected readonly chartRows = computed(() =>
     rowsInPeriod(this.store.rows(), this.period(), this.store.today()),
   );
+  /** As linhas da tabela: as do gráfico, da mais nova para a mais antiga. */
+  protected readonly tableRows = computed(() => [...this.chartRows()].reverse());
   protected readonly selectedIndex = computed(() =>
     this.selected() !== null && this.selected()! < this.chartRows().length ? this.selected() : null,
   );
@@ -537,6 +537,11 @@ export class BodyPage {
     this.period.set(period as WeightPeriod);
     // O índice do ponto escolhido é do período anterior.
     this.selected.set(null);
+  }
+  protected daysText(count: number): string {
+    return count === 1
+      ? $localize`:@@training.body.weight.one-day:1 dia`
+      : $localize`:@@training.body.weight.days:${count}:count: dias`;
   }
   protected chartPointText(date: string, kg: number, trend: number): string {
     return $localize`:@@training.body.chart.point:${formatFullDate(date)}:date: · pesagem ${formatWeight(kg)}:weight: · tendência ${formatWeight(trend)}:trend:`;

@@ -17,6 +17,7 @@ async function addMeasure(page: Page, index: number, row: MeasureRow): Promise<v
   await page.locator(`#type-${index}`).fill(row.type);
   await page.locator(`#value-${index}`).fill(row.value);
   await page.getByRole('textbox', { name: 'Unidade' }).nth(index).fill(row.unit);
+  await page.locator('.measure-row summary').nth(index).click();
   await page.locator(`#method-${index}`).fill('fita');
   if (row.side) await page.locator(`#side-${index}`).selectOption(row.side);
 }

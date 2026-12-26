@@ -5,8 +5,8 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 /**
  * O esqueleto do Corpo enquanto os registros são lidos do aparelho, na forma da aba aberta. Sem ele os cartões "Sem
  * Registros" e a frase de "registre seu primeiro peso" apareciam por um instante como se não houvesse dado nenhum.
- * - `summary`: o cartão do peso (valor, linha de variação, gráfico e legenda), os dois cartões de medidas, o cartão do mapa
- *   e o atalho das avaliações, mais o botão de registrar;
+ * - `summary`: o cartão do peso (valor, linha de variação, botão de registrar, gráfico e legenda), os dois cartões de medidas, o cartão do mapa
+ *   e o atalho das avaliações;
  * - `records`: as três seções que se abrem (peso, perfil, medidas) e o cartão de energia.
  * As abas e o título são os reais; só o conteúdo espera.
  */
@@ -30,6 +30,7 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
               <span appSkeleton class="sk-value"></span>
             </div>
             <span appSkeleton class="sk-meta"></span>
+            <span appSkeleton class="sk-action"></span>
             <span appSkeleton class="sk-plot"></span>
             <span appSkeleton class="sk-caption"></span>
           </div>
@@ -39,7 +40,6 @@ import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
           </div>
           <span appSkeleton class="sk-map"></span>
           <span appSkeleton class="sk-link"></span>
-          <span appSkeleton class="sk-action"></span>
         </div>
       } @else {
         <div class="sk-stack">

@@ -2,6 +2,7 @@ import type { LocalBodyEntry } from '../../data/body/body-entry';
 import {
   buildWeightChart,
   daySeconds,
+  formatAxisWeight,
   periodStart,
   rowsInPeriod,
   summarizeWeight,
@@ -63,6 +64,10 @@ describe('body weight view model', () => {
     expect(few?.xRange[0]).toBeLessThan(few?.xs[0] ?? 0);
     expect(few?.xRange[1]).toBeGreaterThan(few?.xs[rows.length - 1] ?? 0);
     expect(few?.xTicks.every((tick) => Number.isInteger(tick / day))).toBe(true);
+  });
+
+  it('names each axis mark by its exact value, even on quarter steps', () => {
+    expect([83.25, 82.5, 82].map(formatAxisWeight)).toEqual(['83,25', '82,5', '82,0']);
   });
 
   it('keeps the minimum data window when the only weight is from today', () => {

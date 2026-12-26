@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { registerUnsavedWork } from '../../../../core/pwa/unsaved-work';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -9,7 +17,8 @@ import {
   ASSESSMENT_DOCUMENTS_MAX_BYTES,
   PhysicalAssessmentRepository,
 } from '../../data/physical-assessments/physical-assessment-repository';
-import { measureLabel } from './assessment-format';
+import { KIND_LABELS, measureLabel, measureType } from './assessment-format';
+import { TrainingGlyph } from '../../shell/training-glyph';
 import { AssessmentFormSkeleton } from './assessment-skeletons';
 
 interface AssessmentFormDraft {
@@ -30,7 +39,7 @@ function todayKey(): string {
 
 @Component({
   selector: 'app-physical-assessment-editor-page',
-  imports: [FormsModule, AssessmentFormSkeleton],
+  imports: [FormsModule, AssessmentFormSkeleton, TrainingGlyph],
   template: `
     <div class="page" aria-labelledby="title">
       <h1 id="title">{{ editing() ? editTitle : newTitle }}</h1>
@@ -144,26 +153,6 @@ function todayKey(): string {
                     (ngModelChange)="updateMeasure($index, 'unit', $event)"
                   />
                 </div>
-                <label [for]="'kind-' + $index" i18n="@@training.assessments.result-kind"
-                  >Tipo do resultado</label
-                >
-                <select
-                  class="ui-input"
-                  [id]="'kind-' + $index"
-                  [name]="'kind-' + $index"
-                  [ngModel]="measure.kind"
-                  (ngModelChange)="updateMeasure($index, 'kind', $event)"
-                >
-                  <option value="measured" i18n="@@training.assessments.kind.measured">
-                    Medido
-                  </option>
-                  <option value="calculated" i18n="@@training.assessments.kind.calculated">
-                    Calculado pela origem
-                  </option>
-                  <option value="reference" i18n="@@training.assessments.kind.reference">
-                    Referência sugerida
-                  </option>
-                </select>
                 <label [for]="'side-' + $index" i18n="@@training.assessments.side">Lado</label>
                 <select
                   class="ui-input"
@@ -176,26 +165,54 @@ function todayKey(): string {
                   <option value="left" i18n="@@training.assessments.left">Esquerdo</option>
                   <option value="right" i18n="@@training.assessments.right">Direito</option>
                 </select>
-                <label [for]="'method-' + $index" i18n="@@training.assessments.method"
-                  >Método</label
-                >
-                <input
-                  class="ui-input"
-                  [id]="'method-' + $index"
-                  [name]="'method-' + $index"
-                  [ngModel]="measure.method ?? ''"
-                  (ngModelChange)="updateMeasure($index, 'method', $event)"
-                />
-                <label [for]="'source-' + $index" i18n="@@training.assessments.provenance"
-                  >Procedência deste campo</label
-                >
-                <input
-                  class="ui-input"
-                  [id]="'source-' + $index"
-                  [name]="'source-' + $index"
-                  [ngModel]="measure.source ?? ''"
-                  (ngModelChange)="updateMeasure($index, 'source', $event)"
-                />
+                <details class="fold">
+                  <summary>
+                    <span>{{ detailsText(measure) || moreDetails }}</span>
+                    <app-training-glyph name="down" />
+                  </summary>
+                  <div class="details">
+                    <label [for]="'kind-' + $index" i18n="@@training.assessments.result-kind"
+                      >Tipo do resultado</label
+                    >
+                    <select
+                      class="ui-input"
+                      [id]="'kind-' + $index"
+                      [name]="'kind-' + $index"
+                      [ngModel]="measure.kind"
+                      (ngModelChange)="updateMeasure($index, 'kind', $event)"
+                    >
+                      <option value="measured" i18n="@@training.assessments.kind.measured">
+                        Medido
+                      </option>
+                      <option value="calculated" i18n="@@training.assessments.kind.calculated">
+                        Calculado pela origem
+                      </option>
+                      <option value="reference" i18n="@@training.assessments.kind.reference">
+                        Referência sugerida
+                      </option>
+                    </select>
+                    <label [for]="'method-' + $index" i18n="@@training.assessments.method"
+                      >Método</label
+                    >
+                    <input
+                      class="ui-input"
+                      [id]="'method-' + $index"
+                      [name]="'method-' + $index"
+                      [ngModel]="measure.method ?? ''"
+                      (ngModelChange)="updateMeasure($index, 'method', $event)"
+                    />
+                    <label [for]="'source-' + $index" i18n="@@training.assessments.provenance"
+                      >Procedência deste campo</label
+                    >
+                    <input
+                      class="ui-input"
+                      [id]="'source-' + $index"
+                      [name]="'source-' + $index"
+                      [ngModel]="measure.source ?? ''"
+                      (ngModelChange)="updateMeasure($index, 'source', $event)"
+                    />
+                  </div>
+                </details>
                 <button
                   type="button"
                   class="remove"
@@ -209,7 +226,7 @@ function todayKey(): string {
             }
             <datalist id="measure-types">
               @for (type of knownTypes; track type) {
-                <option [value]="type">{{ label(type) }}</option>
+                <option [value]="label(type)"></option>
               }
             </datalist>
             <button
@@ -276,7 +293,7 @@ function todayKey(): string {
       }
     </div>
   `,
-  styleUrl: './assessments.css',
+  styleUrls: ['./assessments.css', '../fold.css'],
   styles: `
     .measure-row {
       display: grid;
@@ -284,6 +301,10 @@ function todayKey(): string {
       padding-top: var(--space-3);
       border-top: 1px solid var(--a-line);
       animation: ui-rise var(--dur-base) var(--ease-out);
+    }
+    .details {
+      display: grid;
+      gap: var(--space-2);
     }
     .remove {
       justify-self: start;
@@ -307,6 +328,7 @@ export class PhysicalAssessmentEditorPage {
   private readonly repository = inject(PhysicalAssessmentRepository);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
   private persistedId: string | undefined;
   protected readonly editing = signal(false);
   /** Editar um registro existente espera a leitura dele: o formulário vazio não aparece antes para ser preenchido depois. */
@@ -371,6 +393,12 @@ export class PhysicalAssessmentEditorPage {
     'pollock-3-body-fat',
   ];
   protected readonly label = measureLabel;
+  protected readonly moreDetails = $localize`:@@training.assessments.more-details:Mais Detalhes`;
+  /** What the closed fold holds, so nothing filled in stays out of sight; empty while all of it is the default. */
+  protected readonly detailsText = (measure: PhysicalAssessmentMeasure) =>
+    [measure.kind === 'measured' ? '' : KIND_LABELS[measure.kind], measure.method, measure.source]
+      .filter(Boolean)
+      .join(' · ');
 
   constructor() {
     // Editor sujo: a recarga automática de atualização espera.
@@ -394,6 +422,8 @@ export class PhysicalAssessmentEditorPage {
       ...rows,
       { type: '', reportedValue: '', unit: '', kind: 'measured', side: null },
     ]);
+    const field = `type-${this.measures().length - 1}`;
+    afterNextRender(() => document.getElementById(field)?.focus(), { injector: this.injector });
   }
 
   protected removeMeasure(index: number): void {
@@ -497,7 +527,7 @@ export class PhysicalAssessmentEditorPage {
     const saved = this.snapshot();
     const measurements = this.measures()
       .filter((row) => row.type.trim() && String(row.reportedValue).trim())
-      .map((row) => ({ ...row, type: row.type.trim(), unit: row.unit.trim() }));
+      .map((row) => ({ ...row, type: measureType(row.type), unit: row.unit.trim() }));
     const row = await this.repository.save(
       {
         assessedOn: this.draft.assessedOn,
@@ -545,7 +575,10 @@ export class PhysicalAssessmentEditorPage {
         row.plannedFrequencyPerWeek == null ? '' : String(row.plannedFrequencyPerWeek),
       notes: row.notes ?? '',
     });
-    this.measures.set([...(row.measurements ?? [])]);
+    // The field shows the name of the measure; the code goes back in when it is saved.
+    this.measures.set(
+      (row.measurements ?? []).map((item) => ({ ...item, type: measureLabel(item.type) })),
+    );
     this.baseline.set(this.snapshot());
     this.touch();
     this.documents.set((await this.repository.documents(id)).length);

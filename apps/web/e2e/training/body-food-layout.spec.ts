@@ -81,6 +81,25 @@ test('as três abas do Corpo cumprem os alvos de toque e a acessibilidade, vazia
   }
 });
 
+test('registrar o peso cabe na primeira tela, sem registros e com o gráfico', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+  await openBody(page);
+  const weigh = page.getByRole('button', { name: 'Registrar Peso' });
+  const bar = page.locator('app-tab-bar');
+  const above = async (locator: Locator) => {
+    const box = (await locator.boundingBox())!;
+    return box.y + box.height <= (await bar.boundingBox())!.y;
+  };
+  expect(await above(weigh)).toBe(true);
+  await addWeight(page, '83,2', 40);
+  await addWeight(page, '82,4', 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  expect(await above(weigh)).toBe(true);
+});
+
 test('o período fica junto do gráfico e muda os dados dele; em Registros não há período', async ({
   page,
   context,

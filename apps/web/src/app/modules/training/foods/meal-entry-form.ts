@@ -1,10 +1,22 @@
-import { signal } from '@angular/core';
+import { signal, type WritableSignal } from '@angular/core';
 import type { LocalFood } from '../data/foods/food';
 import type { OwnFoodDraft } from '../data/foods/food-repository';
 import type { LocalMealEntry, MealType } from '../data/meals/meal';
 import type { MealDraft } from '../data/meals/meal-repository';
 
 type EntryMode = 'food' | 'free';
+
+const amountFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+
+/** "33,5": grams and calories as they are read in Brazil, with two decimals at most. */
+export const formatAmount = (value: number): string => amountFormat.format(value);
+
+/** The meal people usually have at this hour (0 to 23): the form starts on it and one tap changes it. */
+export function mealAt(hour: number): MealType {
+  if (hour >= 5 && hour < 11) return 'breakfast';
+  if (hour >= 11 && hour < 15) return 'lunch';
+  return hour >= 18 ? 'dinner' : 'snack';
+}
 
 /**
  * The entry form of the diary: what is typed or chosen for a meal (a food with its grams, or a free entry) and for an own
@@ -14,7 +26,7 @@ type EntryMode = 'food' | 'free';
 export class MealEntryForm {
   readonly selectedFood = signal<LocalFood | null>(null);
   readonly mode = signal<EntryMode>('food');
-  readonly mealType = signal<MealType>('breakfast');
+  readonly mealType: WritableSignal<MealType>;
   readonly grams = signal('100');
   readonly time = signal('');
   readonly note = signal('');
@@ -34,7 +46,13 @@ export class MealEntryForm {
   readonly scaledCarbs = () => this.scaled('carbsPer100g');
   readonly scaledFat = () => this.scaled('fatPer100g');
   /** The form when it was last clean: empty, or as opening an entry filled it. */
-  private baseline = this.snapshot();
+  private baseline: string;
+
+  /** `suggestedMeal` is the meal an empty form starts on. */
+  constructor(private readonly suggestedMeal: () => MealType = () => 'breakfast') {
+    this.mealType = signal(this.suggestedMeal());
+    this.baseline = this.snapshot();
+  }
 
   /** Something typed or chosen differs from the last clean state. */
   changed(): boolean {
@@ -138,7 +156,7 @@ export class MealEntryForm {
   reset(): void {
     this.selectedFood.set(null);
     this.mode.set('food');
-    this.mealType.set('breakfast');
+    this.mealType.set(this.suggestedMeal());
     this.grams.set('100');
     this.time.set('');
     this.note.set('');
@@ -163,9 +181,7 @@ export class MealEntryForm {
           : field === 'carbsPer100g'
             ? food.carbsPer100g
             : food.fatPer100g;
-    return (Math.round(value * grams) / 100).toLocaleString(undefined, {
-      maximumFractionDigits: 2,
-    });
+    return formatAmount(Math.round(value * grams) / 100);
   }
 
   private num(value: string): number {

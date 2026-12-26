@@ -81,7 +81,7 @@ export const weightChartEngine: ChartEngine = {
         {
           stroke: () => colors.ink2,
           font: font(12),
-          size: 44,
+          size: 50,
           gap: 8,
           ticks: { show: false },
           grid: { stroke: () => colors.line, width: 1 },

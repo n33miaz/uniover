@@ -33,6 +33,22 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
+test('o exercício do gráfico fica à vista na fileira e os botões do cartão não quebram linha', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 360, height: 664 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await startProgress(context, page);
+  await openProgress(page, BENCH_URL);
+  const chip = page.locator('app-training-chips [aria-pressed="true"]');
+  await expect(chip).toBeInViewport({ ratio: 1 });
+
+  await page.getByRole('button', { name: 'Ver Dados' }).click();
+  const label = page.getByRole('button', { name: 'Ocultar Dados' }).locator('span');
+  expect((await label.boundingBox())!.height).toBeLessThan(24);
+});
+
 test.describe('movimento e foco', () => {
   test('o foco aparece em quem recebe a tabulação: chips, métrica, setas e seções', async ({
     page,
