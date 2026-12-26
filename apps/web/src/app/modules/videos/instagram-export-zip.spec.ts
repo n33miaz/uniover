@@ -214,6 +214,20 @@ describe('readInstagramExportZip hardening', () => {
     expect(links.map((l) => l.url)).toEqual(['https://youtu.be/ccccccccccc']);
   });
 
+  it.each(['«»', '»«', '‹›', '「」', '『』', '《》', '〈〉'])(
+    'ends a link at the quotation marks %s',
+    async (marks) => {
+      const [open, close] = [...marks];
+      const content = `${open}https://youtu.be/aaaaaaaaaaa.${close}texto https://youtu.be/bbbbbbbbbbb${open}texto`;
+      const zip = await buildZip([part(1, selfDoc([{ timestamp_ms: 1763650000000, content }]))]);
+      const links = await readInstagramExportZip(zip);
+      expect(links.map((l) => l.url)).toEqual([
+        'https://youtu.be/aaaaaaaaaaa',
+        'https://youtu.be/bbbbbbbbbbb',
+      ]);
+    },
+  );
+
   it('caps the links of a message-heavy export at the import limit', async () => {
     const content = Array.from({ length: 12_000 }, (_, i) => `https://youtu.be/v${i}`).join(' ');
     const zip = await buildZip([part(1, selfDoc([{ timestamp_ms: 1763650000000, content }]))]);
