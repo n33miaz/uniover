@@ -1960,6 +1960,7 @@ test.describe('Energia', () => {
         expect(pc.sent('/power')).toEqual([]);
         await sheet.getByRole('button', { name: 'Cancelar', exact: true }).click();
         expect(pc.sent('/power')).toEqual([]);
+        await expect(page.locator('app-pc-confirm-sheet')).toHaveCount(0);
 
         await page.getByRole('button', { name: label, exact: true }).click();
         await page

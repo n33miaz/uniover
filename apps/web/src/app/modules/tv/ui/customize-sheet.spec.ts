@@ -177,9 +177,9 @@ describe('CustomizeSheet', () => {
       expect(
         [...root.querySelectorAll('button')]
           .map((b) => b.textContent?.trim())
-          .filter((text) => ['Concluir', 'Restaurar padrão'].includes(text ?? '')),
-      ).toEqual(['Restaurar padrão', 'Concluir']);
-      expect(button('Restaurar padrão').disabled).toBe(true);
+          .filter((text) => ['Concluir', 'Restaurar Padrão'].includes(text ?? '')),
+      ).toEqual(['Restaurar Padrão', 'Concluir']);
+      expect(button('Restaurar Padrão').disabled).toBe(true);
     });
   });
 
@@ -236,7 +236,7 @@ describe('CustomizeSheet', () => {
       expect(chips()[0]!.classList.contains('auto')).toBe(true);
     });
 
-    it('takes a choice back with a second tap, and with Restaurar padrão brings the automatic one back', () => {
+    it('takes a choice back with a second tap, and with Restaurar Padrão brings the automatic one back', () => {
       chips()[1]!.click();
       fixture.detectChanges();
       chips()[1]!.click();
@@ -244,7 +244,7 @@ describe('CustomizeSheet', () => {
       expect(prefs().extraKeys()).toBeNull();
       chips()[2]!.click();
       fixture.detectChanges();
-      button('Restaurar padrão').click();
+      button('Restaurar Padrão').click();
       fixture.detectChanges();
       expect(prefs().extraKeys()).toBeNull();
       expect(on()).toEqual([]);
@@ -313,7 +313,7 @@ describe('CustomizeSheet', () => {
       expect(prefs().pillLayout()).toBe('row');
       expect(pressed('tv-custom-layout-label')).toEqual(['Em fileira, acima']);
       expect(prefs().pillLayout()).toBe('row');
-      expect(button('Restaurar padrão').disabled).toBe(false);
+      expect(button('Restaurar Padrão').disabled).toBe(false);
 
       choices('tv-custom-layout-label')[0].click();
       fixture.detectChanges();
@@ -409,7 +409,7 @@ describe('CustomizeSheet', () => {
     });
   });
 
-  describe('Restaurar padrão', () => {
+  describe('Restaurar Padrão', () => {
     beforeEach(open);
 
     it('puts every choice back and leaves the focus on Concluir', () => {
@@ -418,9 +418,9 @@ describe('CustomizeSheet', () => {
       choices('tv-custom-layout-label')[1].click();
       toggle('tv-custom-media').click();
       slide(1);
-      expect(button('Restaurar padrão').disabled).toBe(false);
+      expect(button('Restaurar Padrão').disabled).toBe(false);
 
-      button('Restaurar padrão').click();
+      button('Restaurar Padrão').click();
       fixture.detectChanges();
       expect(prefs().buttonSize()).toBe('comfortable');
       expect(prefs().showMedia()).toBe(true);
@@ -432,29 +432,29 @@ describe('CustomizeSheet', () => {
       expect(pressed('tv-custom-size-label')).toEqual(['Confortável']);
       expect(pressed('tv-custom-layout-label')).toEqual(['Nas laterais']);
       expect(toggle('tv-custom-media').checked).toBe(true);
-      expect(button('Restaurar padrão').disabled).toBe(true);
+      expect(button('Restaurar Padrão').disabled).toBe(true);
       expect(document.activeElement).toBe(button('Concluir'));
     });
 
     it('keeps the TV nickname: the sheet no longer has the field, so restoring cannot wipe what it cannot retype', () => {
       prefs().set({ name: 'Sala', buttonSize: 'compact' });
       fixture.detectChanges();
-      expect(button('Restaurar padrão').disabled).toBe(false);
+      expect(button('Restaurar Padrão').disabled).toBe(false);
 
-      button('Restaurar padrão').click();
+      button('Restaurar Padrão').click();
       fixture.detectChanges();
       expect(prefs().name()).toBe('Sala');
       expect(prefs().title()).toBe('Sala');
       expect(prefs().buttonSize()).toBe('comfortable');
       expect(prefs().customized()).toBe(false);
-      expect(button('Restaurar padrão').disabled).toBe(true);
+      expect(button('Restaurar Padrão').disabled).toBe(true);
     });
 
     it('starts off with only a saved nickname: no visible choice differs from the default', () => {
       prefs().set({ name: 'Sala' });
       fixture.detectChanges();
       expect(prefs().customized()).toBe(false);
-      expect(button('Restaurar padrão').disabled).toBe(true);
+      expect(button('Restaurar Padrão').disabled).toBe(true);
     });
   });
 

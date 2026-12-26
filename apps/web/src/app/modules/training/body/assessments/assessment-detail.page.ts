@@ -159,7 +159,7 @@ import { AssessmentDetailSkeleton } from './assessment-skeletons';
               (click)="transfer.open()"
               i18n="@@training.assessments.transfer.open"
             >
-              Levar medidas ao Corpo…
+              Levar Medidas ao Corpo…
             </button>
             <button
               class="secondary ui-btn"

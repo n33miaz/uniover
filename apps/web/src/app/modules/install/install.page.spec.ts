@@ -519,7 +519,7 @@ describe('the way back', () => {
     it('shows the bar of the other screens, with one title', async () => {
       const { el, back } = await visit('/instalar');
       expect(back()).not.toBeNull();
-      expect([...el().querySelectorAll('h1')].map(text)).toEqual(['Instalar o uniover']);
+      expect([...el().querySelectorAll('h1')].map(text)).toEqual(['Instalar o UniOver']);
     });
 
     it('returns to the screen it came from', async () => {

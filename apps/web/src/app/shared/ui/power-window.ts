@@ -40,7 +40,7 @@ import { TvIcon } from './tv-icon';
       (cancel)="dismiss($event)"
     >
       @if (error(); as text) {
-        <p class="error" role="alert">{{ text }}</p>
+        <p class="ui-notice bad" role="alert">{{ text }}</p>
       }
       <ng-content />
     </dialog>

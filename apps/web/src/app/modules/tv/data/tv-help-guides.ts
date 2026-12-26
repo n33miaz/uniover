@@ -36,7 +36,7 @@ export class TvHelpGuides {
     if (this.access.control() || owner) {
       guides.push({
         route: TV_OFFLINE_GUIDE_ROUTE,
-        label: $localize`:@@tv.help.offline-guide:Se a internet cair`,
+        label: $localize`:@@tv.help.offline-guide:Se a Internet Cair`,
       });
     }
     if (owner && this.store.status() !== 'unconfigured') {

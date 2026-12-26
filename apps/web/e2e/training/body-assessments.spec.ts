@@ -85,7 +85,7 @@ test('guarda uma avaliação e as fotos do relatório só neste aparelho, sem re
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
 
-  await page.getByRole('button', { name: /Levar medidas ao Corpo/ }).click();
+  await page.getByRole('button', { name: /Levar Medidas ao Corpo/ }).click();
   const transferChoices = page.locator('.transfer-option input[type="checkbox"]');
   await expect(transferChoices).toHaveCount(1);
   await expect(transferChoices.first()).not.toBeChecked();

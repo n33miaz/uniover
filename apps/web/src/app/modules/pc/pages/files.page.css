@@ -23,11 +23,8 @@ ol {
   display: flex;
   align-items: center;
   overflow-x: auto;
+  --edge-to: to right;
   scrollbar-width: none;
-}
-/* What went past the edge fades, instead of a name cut in the middle of a letter. */
-ol.cut {
-  mask-image: linear-gradient(to right, transparent, #000 var(--space-8));
 }
 ol::-webkit-scrollbar {
   display: none;

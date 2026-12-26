@@ -75,12 +75,12 @@ describe('AppsModal', () => {
     expect(store.reorder).toHaveBeenCalledWith(['s3', 's2', 's1', 's4', 's5', 's6']);
   });
 
-  it('lays out each row as handle, arrows, number, icon, name and switch', async () => {
+  it('lays out each row as handle, number, arrows, icon, name and switch', async () => {
     const parts = (id: string) =>
       [...root.querySelector(`[data-row="${id}"]`)!.children].map((el) =>
         el.matches('app-tv-app-icon') ? 'icon' : el.classList[0],
       );
-    expect(parts('s1')).toEqual(['grip', 'moves', 'pos', 'icon', 'name', 'ui-switch']);
+    expect(parts('s1')).toEqual(['grip', 'pos', 'moves', 'icon', 'name', 'ui-switch']);
     expect(parts('s2')).toEqual(['icon', 'name', 'ui-switch']);
     expect(root.querySelector('[data-row="s1"]')!.textContent).not.toContain('osição');
     expect(move('s1', 'up').dataset['fx']).toBe('up');
@@ -253,7 +253,7 @@ describe('AppsModal', () => {
   it('has a drag handle on the left of the picture, named with the position, only on movable apps', async () => {
     const grip = root.querySelector<HTMLElement>('[data-grip="s1"]')!;
     expect(grip.getAttribute('aria-label')).toBe('Arrastar Spotify, posição 1 de 2');
-    expect(grip.nextElementSibling?.matches('.moves')).toBe(true);
+    expect(grip.nextElementSibling?.matches('.pos')).toBe(true);
     expect(root.querySelector('[data-grip="s2"]')).toBeNull();
     await search('net');
     expect(root.querySelector('[data-grip]')).toBeNull();

@@ -85,7 +85,6 @@ describe('PairSheet for a TV the phone has to pair again', () => {
     await tap('Mostrar Código');
     expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f1' });
     await type('a3f09c');
-    await tap('Parear');
     expect(plugin.pairFinish).toHaveBeenCalledWith({ id: 'f1', code: 'A3F09C' });
     expect(text()).toContain('TV pareada');
     expect(phones.find('casa')?.nativeId).toBe('n1');
@@ -132,7 +131,6 @@ describe('PairSheet for a TV the phone has to pair again', () => {
     await tap('Mostrar Código');
     plugin.pairFinish.mockRejectedValue(nativeError('wrong_code'));
     await type('A3F09C');
-    await tap('Parear');
     expect(text()).toContain('O código não serviu');
     plugin.discover.mockResolvedValue({ tvs: [] });
     await tap('Tentar de Novo');
@@ -212,7 +210,6 @@ describe('PairSheet for a TV of the account this phone never paired', () => {
     expect(root.querySelector('h2')?.textContent?.trim()).toBe('Parear este celular');
     await tap('Procurar a TV');
     await typeCode();
-    await tap('Parear');
     expect(text()).toContain('TV pareada');
     expect(phones.linkedTo('n1')).toBe('sala');
     expect(phones.deviceTvs()).toEqual([]);
@@ -224,7 +221,6 @@ describe('PairSheet for a TV of the account this phone never paired', () => {
     await phones.keep({ id: 'n1', family: 'android', name: 'Quarto' }, 'quarto');
     await tap('Procurar a TV');
     await typeCode();
-    await tap('Parear');
     expect(text()).toContain('outra TV da sua conta');
     expect(phones.linkedTo('n1')).toBe('quarto');
     expect(plugin.forget).not.toHaveBeenCalled();

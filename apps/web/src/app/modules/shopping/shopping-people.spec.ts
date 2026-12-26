@@ -114,6 +114,9 @@ describe('ShoppingPeople', () => {
     expect(el.querySelector('.candidates')).toBeNull();
 
     await click('Tirar: Raphael');
+    expect(names('members')).toEqual(['Neemias', 'Raphael', 'Carla']);
+    expect(el.textContent).toContain('Tirar Raphael do grupo?');
+    await click('Tirar do Grupo');
     expect(names('members')).toEqual(['Neemias', 'Carla']);
     expect(names('candidates')).toEqual(['Raphael']);
     expect(changed).toBe(2);
@@ -192,6 +195,11 @@ describe('ShoppingPeople', () => {
     expect(el.textContent).not.toContain('Sair do Grupo');
 
     await click('Tirar: Raphael');
+    await click('Cancelar');
+    expect(names('members')).toEqual(['Neemias', 'Raphael']);
+    expect(el.textContent).not.toContain('Tirar Raphael do grupo?');
+    await click('Tirar: Raphael');
+    await click('Tirar do Grupo');
     expect(names('members')).toEqual(['Neemias']);
   });
 

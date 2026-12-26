@@ -20,6 +20,7 @@ import { TvShortcut, shortcutLabel } from '../data/tv-types';
 import { AppIcon } from './app-icon';
 import { AppsUnavailable } from './apps-unavailable';
 import { PressFx } from '../../../shared/ui/press-fx';
+import { glideRows } from '../../../shared/ui/glide-rows';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 
 /**
@@ -33,12 +34,6 @@ export const TV_STORE_SEARCH = new InjectionToken<TvStoreSearch | null>('TV_STOR
   providedIn: 'root',
   factory: () => null,
 });
-
-/** Quanto a linha leva até o lugar novo: o `--dur-base` e o `--ease-out` da folha de estilos. */
-const GLIDE: KeyframeAnimationOptions = {
-  duration: 200,
-  easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)',
-};
 
 /**
  * O modal de apps: o único lugar onde se escolhe o que aparece no controle. Abre pelo azulejo "+" no fim da fileira
@@ -90,35 +85,8 @@ export class AppsModal {
       this.hidden();
       const typed = this.query() !== lastQuery;
       lastQuery = this.query();
-      if (!typed) this.glideRows();
+      if (!typed) glideRows(this.host.nativeElement, 'row', this.injector);
     });
-  }
-
-  /** As linhas que mudaram de lugar deslizam até o novo; quem pediu menos movimento vê a troca seca. */
-  private glideRows(): void {
-    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches !== false) return;
-    const before = new Map(this.rowTops().map(([row, top]) => [row.dataset['row'], top]));
-    if (before.size === 0) return;
-    afterNextRender(
-      () => {
-        for (const [row, top] of this.rowTops()) {
-          const from = before.get(row.dataset['row']);
-          if (from === undefined || Math.abs(from - top) < 1) continue;
-          row.animate([{ transform: `translateY(${from - top}px)` }, { transform: 'none' }], GLIDE);
-        }
-      },
-      { injector: this.injector },
-    );
-  }
-
-  /** Cada linha e a altura dela dentro da lista, para a rolagem não contar como mudança de lugar. */
-  private rowTops(): [HTMLElement, number][] {
-    const host = this.host.nativeElement;
-    const origin = host.getBoundingClientRect().top;
-    return [...host.querySelectorAll<HTMLElement>('[data-row]')].map((row) => [
-      row,
-      row.getBoundingClientRect().top - origin,
-    ]);
   }
 
   /** Na ordem da fileira (a da lista da TV), não a das marcas: o modal mostra a ordem que a pessoa está mexendo. */

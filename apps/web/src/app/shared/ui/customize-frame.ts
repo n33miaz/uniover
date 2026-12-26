@@ -59,6 +59,13 @@ import {
     .grabber {
       margin-bottom: calc(-1 * var(--space-1));
     }
+    /* Metade para cada um; o texto que não cabe na metade dele toma do outro, e nenhum quebra em duas linhas. */
+    .restore,
+    .done {
+      min-width: max-content;
+      padding-inline: var(--space-2);
+      white-space: nowrap;
+    }
   `,
 })
 export class CustomizeFrame {

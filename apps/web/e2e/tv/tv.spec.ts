@@ -1239,7 +1239,7 @@ test.describe('ponto de estado clicável', () => {
     await emitSse(page, 'tv.shortcuts', tv.shortcuts);
     // Sem TV configurada não há estado de controle nem desligamento para exibir no cabeçalho (o detalhe está em tv-menu.spec.ts).
     await expect(
-      page.getByRole('heading', { level: 2, name: 'Nenhuma TV configurada' }),
+      page.getByRole('heading', { level: 2, name: 'Nenhuma TV Configurada' }),
     ).toBeVisible();
     await expect(statusDot(page)).toHaveCount(0);
     await expect(button(page, 'Desligar a TV')).toHaveCount(0);
@@ -1381,7 +1381,7 @@ test.describe('desligar', () => {
     const sheet = page.getByRole('dialog', { name: 'Desligar a TV', exact: true });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('button', { name: /fechar|close/i })).toHaveCount(0);
-    await expect(sheet.getByRole('button')).toHaveText(['Desligar', /^Modo dormir/]);
+    await expect(sheet.getByRole('button')).toHaveText(['Desligar', /^Modo Dormir/]);
     await settleMotion(page);
     await screenshot(page, `test-results/tv-power-sheet-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
@@ -2016,8 +2016,8 @@ test.describe('painel Apps', () => {
     await openApps(page);
     const dialog = appsDialog(page);
 
-    // Só quem está no controle tem as setas. Empilhadas, cada uma tem 44 px de largura e 24 de altura (medidas com a entrada
-    // das linhas parada); a alça ao lado faz o mesmo com 44 px de altura.
+    // Só quem está no controle tem as setas. Empilhadas, cada uma tem 44 x 44 px (medidas com a entrada das linhas
+    // parada), como a alça ao lado.
     await expect(dialog.locator('[data-move]')).toHaveCount(6);
     await expect(dialog.getByRole('button', { name: /^(Subir|Descer) Beta/ })).toHaveCount(0);
     await settleMotion(page);
@@ -2025,12 +2025,13 @@ test.describe('painel Apps', () => {
     const down = (await button(dialog, 'Descer Gama').boundingBox())!;
     for (const arrow of [up, down]) {
       expect(arrow.width).toBeGreaterThanOrEqual(43.5);
-      expect(arrow.height).toBeGreaterThanOrEqual(24);
+      expect(arrow.height).toBeGreaterThanOrEqual(43.5);
     }
     expect(down.x).toBe(up.x);
     expect(Math.abs(down.y - (up.y + up.height))).toBeLessThanOrEqual(0.5);
     const firstRow = (await dialog.locator('.row').first().boundingBox())!;
-    expect(Math.abs(firstRow.height - 54)).toBeLessThanOrEqual(0.5);
+    // Duas setas de 44 px e o respiro da linha.
+    expect(Math.abs(firstRow.height - 94)).toBeLessThanOrEqual(0.5);
     await expectNoHorizontalScroll(page);
     await screenshot(page, `test-results/tv-apps-reorder-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
@@ -2290,7 +2291,7 @@ test.describe('painel Apps', () => {
     await check();
   });
 
-  test('sem a lista da TV: estado vazio diz por que e "Buscar apps da TV" mostra o resultado', async ({
+  test('sem a lista da TV: estado vazio diz por que e "Buscar Apps da TV" mostra o resultado', async ({
     page,
   }, info) => {
     tv.shortcuts = [];
@@ -2309,7 +2310,7 @@ test.describe('painel Apps', () => {
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(1);
     await expect(dialog.getByText('Lista de apps atualizada.')).toHaveCount(0);
     // A TV informa os apps: a lista aparece no lugar do estado vazio.
-    await dialog.getByRole('button', { name: 'Buscar apps da TV' }).click();
+    await dialog.getByRole('button', { name: 'Buscar Apps da TV' }).click();
     await expect.poll(() => tv.count('/shortcuts/refresh')).toBe(2);
     await expect(dialog.getByText('Lista de apps atualizada.')).toBeVisible();
     await emitSse(page, 'tv.shortcuts', SHORTCUTS);
@@ -2323,7 +2324,7 @@ test.describe('painel Apps', () => {
     await openApps(page);
     const dialog = appsDialog(page);
     tv.commandFailure = { status: 504, kind: 'agent-timeout' };
-    await dialog.getByRole('button', { name: 'Buscar apps da TV' }).click();
+    await dialog.getByRole('button', { name: 'Buscar Apps da TV' }).click();
     const help = page.getByRole('dialog', { name: 'Sem Resposta' });
     await expect(help.getByRole('alert')).toHaveText('A TV não respondeu a tempo.');
     await help.getByRole('button', { name: 'Fechar' }).click();
@@ -2331,7 +2332,7 @@ test.describe('painel Apps', () => {
     await expect(dialog).toBeVisible();
     // Dá para tentar de novo.
     tv.commandFailure = null;
-    await expect(dialog.getByRole('button', { name: 'Buscar apps da TV' })).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Buscar Apps da TV' })).toBeEnabled();
   });
 
   test('sem o agente o modal avisa o motivo e não deixa buscar', async ({ page }) => {
@@ -2342,7 +2343,7 @@ test.describe('painel Apps', () => {
     const dialog = appsDialog(page);
     // Sabe-se por que não há lista: o motivo no lugar do "Buscar apps", que não adiantaria.
     await expect(dialog.getByText('O computador que controla a TV está desligado')).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Buscar apps da TV' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Buscar Apps da TV' })).toHaveCount(0);
   });
 });
 
@@ -3465,7 +3466,7 @@ test.describe('ícones dos apps', () => {
       await rows.nth(5).scrollIntoViewIfNeeded();
       await expect(rows.nth(5).locator('.fallback')).toBeVisible();
       const side = await expectSameSquares(dialog.locator('.row app-tv-app-icon'));
-      expect(Math.abs(side - 40), 'ícone da linha').toBeLessThanOrEqual(0.5);
+      expect(Math.abs(side - 36), 'ícone da linha').toBeLessThanOrEqual(0.5);
 
       for (let index = 0; index < 7; index++) {
         const row = rows.nth(index);
@@ -3531,7 +3532,7 @@ test.describe('ícones dos apps', () => {
         await row.scrollIntoViewIfNeeded();
         await expect(row.locator('.pos')).toHaveText(String(index + 1));
         expect(await brokenWords(row.locator('.name')), `nome ${index + 1} inteiro`).toEqual([]);
-        // O número pode passar da própria caixa, mas não dos vãos: fica entre as setas e o ícone.
+        // O número pode passar da própria caixa, mas não dos vãos: fica entre a alça e as setas.
         const digits = await row.locator('.pos').evaluate((el) => {
           const range = document.createRange();
           range.selectNodeContents(el);
@@ -3539,11 +3540,11 @@ test.describe('ícones dos apps', () => {
           return { left: rect.left, right: rect.right };
         });
         const moves = (await row.locator('.moves').boundingBox())!;
-        const tile = (await row.locator('app-tv-app-icon').boundingBox())!;
-        expect(digits.left, 'número depois das setas').toBeGreaterThanOrEqual(
-          moves.x + moves.width - 0.5,
+        const dots = (await row.locator('.grip app-tv-icon').boundingBox())!;
+        expect(digits.left, 'número depois da alça').toBeGreaterThanOrEqual(
+          dots.x + dots.width - 0.5,
         );
-        expect(digits.right, 'número antes do ícone').toBeLessThanOrEqual(tile.x + 0.5);
+        expect(digits.right, 'número antes das setas').toBeLessThanOrEqual(moves.x + 0.5);
       }
     });
 
@@ -3561,21 +3562,27 @@ test.describe('ícones dos apps', () => {
         const row = rows.nth(index);
         await row.scrollIntoViewIfNeeded();
         const card = (await row.boundingBox())!;
-        // As duas setas medem 44 x 24 px, uma sobre a outra; o interruptor fica inteiro dentro da linha.
+        // As duas setas medem 44 x 44 px, uma sobre a outra; o interruptor fica inteiro dentro da linha.
         for (const control of [row.locator('.move').first(), row.locator('.move').last()]) {
           const box = (await control.boundingBox())!;
           expect(box.width).toBeGreaterThanOrEqual(43.5);
-          expect(box.height).toBeGreaterThanOrEqual(24);
+          expect(box.height).toBeGreaterThanOrEqual(43.5);
           const controlBox = (await control.boundingBox())!;
           expect(controlBox.x, 'seta dentro da linha').toBeGreaterThanOrEqual(card.x - 0.5);
           expect(controlBox.x + controlBox.width, 'seta dentro da linha').toBeLessThanOrEqual(
             card.x + card.width + 0.5,
           );
         }
-        // A alça cede largura ao nome no telefone, mas segue um alvo de toque de 24 x 44 px.
+        // A alça também: o número do lugar fica por cima da ponta dela, sem tomar o toque.
         const grip = (await row.locator('.grip').boundingBox())!;
-        expect(grip.width, 'largura da alça').toBeGreaterThanOrEqual(23.5);
+        expect(grip.width, 'largura da alça').toBeGreaterThanOrEqual(43.5);
         expect(grip.height, 'altura da alça').toBeGreaterThanOrEqual(43.5);
+        const free = await row.locator('.grip').evaluate((el) => {
+          const { left, right, top, height } = el.getBoundingClientRect();
+          const hit = (x: number) => el.contains(document.elementFromPoint(x, top + height / 2));
+          return hit(left + 1) && hit(right - 1);
+        });
+        expect(free, 'nada cobre a alça, nem o número nem as setas').toBe(true);
         const switchBox = (await row.locator('.ui-switch').boundingBox())!;
         expect(switchBox.x + switchBox.width, 'interruptor dentro da linha').toBeLessThanOrEqual(
           card.x + card.width + 0.5,
@@ -3779,7 +3786,7 @@ test.describe('ícones dos apps', () => {
       await expect(dialog).toHaveCount(0);
       const why = page.locator('app-tv-shortcut-row app-tv-apps-unavailable');
       await expect(why.getByText('A TV ainda não informou os apps instalados.')).toBeVisible();
-      await expect(why.getByRole('button', { name: 'Buscar apps da TV' })).toBeVisible();
+      await expect(why.getByRole('button', { name: 'Buscar Apps da TV' })).toBeVisible();
       await expect(page.locator('.shortcuts .shortcut.suggestion')).toHaveCount(0);
       await print('row-empty');
       await expectNoSeriousViolations(page);

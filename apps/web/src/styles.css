@@ -689,8 +689,10 @@ button.ui-row:active {
   transition: border-color var(--dur-fast) linear;
 }
 
+/* A borda e o anel já mostram o foco: o contorno só volta com as cores forçadas do sistema. */
 .ui-input:focus-visible {
   border-color: var(--a-accent);
+  outline-color: transparent;
   box-shadow: var(--a-ring);
 }
 

@@ -124,13 +124,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const take = async () => {
         await page.mouse.move(0, 0);
         await settle(page);
-        (seen[name] ??= []).push(await lookOf(sheet, ['Desligar', 'Agendar desligamento']));
+        (seen[name] ??= []).push(await lookOf(sheet, ['Desligar', 'Agendar Desligamento']));
         const shot = info.outputPath(`${name}-${pictures.length}.png`);
         await screenshot(page, shot);
         pictures.push(readFileSync(shot).toString('base64'));
       };
       await take();
-      await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+      await sheet.getByRole('button', { name: 'Agendar Desligamento' }).click();
       await sheet.getByRole('button', { name: '1 h', exact: true }).click();
       await take();
     }
@@ -163,12 +163,16 @@ for (const [width, height] of [
       const sheet = await openPcWindow(page);
       const more = sheet.getByRole('button', { name: 'Mais opções' });
       const top = (await more.boundingBox())!.height;
+      const line = await sheet
+        .locator('.opt-title', { hasText: 'Agendar Desligamento' })
+        .evaluate((title) => title.getClientRects().length && title.scrollHeight);
+      expect(line, 'the title in one line').toBeLessThan(30);
       await more.click();
       await settle(page);
       expect((await more.boundingBox())!.height).toBe(top);
       await expect(sheet.locator('.opt-title')).toHaveText([
         'Desligar',
-        'Agendar desligamento',
+        'Agendar Desligamento',
         'Suspender',
         'Mais opções',
         'Reiniciar',
@@ -191,7 +195,7 @@ for (const [width, height] of [
       const fold = (await sheet.locator('#power-more-body .opt-inner').boundingBox())!;
       for (const options of await sheet.locator('app-pc-lid-line .options').all()) {
         const { x, width: wide } = (await options.boundingBox())!;
-        expect(x + wide).toBeLessThanOrEqual(fold.x + fold.width - 14);
+        expect(x + wide).toBeLessThanOrEqual(fold.x + fold.width - 12);
       }
       const shot = (name: string) =>
         join(SHOTS, `pc-power-${name}-${info.project.name}-${width}x${height}-${colorScheme}.png`);
@@ -224,7 +228,7 @@ for (const size of [130, 200]) {
       expect(groups).toHaveLength(2);
       for (const options of groups) {
         const box = (await options.boundingBox())!;
-        expect(box.x + box.width).toBeLessThanOrEqual(fold.x + fold.width - 14);
+        expect(box.x + box.width).toBeLessThanOrEqual(fold.x + fold.width - 12);
         const labels = await options.locator('label').all();
         expect(labels).toHaveLength(3);
         for (const label of labels) {

@@ -99,7 +99,7 @@ describe('TvAdbPermission', () => {
       expect(permission.denied()).toBe(true);
     });
 
-    it('does not nag after "Agora não": only the short error and the quiet sign on the shortcuts', () => {
+    it('does not nag after "Agora Não": only the short error and the quiet sign on the shortcuts', () => {
       permission.denied();
       permission.dismiss();
       expect(permission.sheetOpen()).toBe(false);
@@ -110,7 +110,7 @@ describe('TvAdbPermission', () => {
       expect(permission.sheetOpen()).toBe(false);
     });
 
-    it('remembers "Agora não" on this device for 24 h, and then asks again', () => {
+    it('remembers "Agora Não" on this device for 24 h, and then asks again', () => {
       permission.denied();
       permission.dismiss();
       expect(Object.keys(JSON.parse(localStorage.getItem(ADB_DISMISSED_KEY)!))).toHaveLength(1);
@@ -529,7 +529,7 @@ describe('TvAdbPermission', () => {
     expect(permission.phase()).toBe('intro');
   });
 
-  it('a "Agora não" before the panel closed keeps the sheet away', () => {
+  it('a "Agora Não" before the panel closed keeps the sheet away', () => {
     const dialog = document.createElement('dialog');
     const lookup = vi
       .spyOn(document, 'querySelector')
@@ -541,8 +541,8 @@ describe('TvAdbPermission', () => {
     expect(permission.sheetOpen()).toBe(false);
   });
 
-  describe('another device at the address of the TV ("É a mesma TV")', () => {
-    it('opens the sheet saying the TV was not found, once, and respects "Agora não"', () => {
+  describe('another device at the address of the TV ("É a Mesma TV")', () => {
+    it('opens the sheet saying the TV was not found, once, and respects "Agora Não"', () => {
       expect(permission.deviceChanged()).toBe(true);
       expect(permission.sheetOpen()).toBe(true);
       expect(permission.phase()).toBe('notfound');
@@ -564,7 +564,7 @@ describe('TvAdbPermission', () => {
       expect(permission.deviceChanged()).toBe(false);
     });
 
-    it('asks again before anything happens: nothing is sent until "Sim, é a mesma"', () => {
+    it('asks again before anything happens: nothing is sent until "Sim, É a Mesma"', () => {
       permission.deviceChanged();
       permission.askSameTv();
       expect(permission.phase()).toBe('confirmsame');
@@ -712,7 +712,7 @@ describe('TvAdbPermission', () => {
       expect(release).toHaveBeenCalledOnce();
     });
 
-    it('ends the lease when nobody accepts, on "Agora não" and when the sheet says nothing showed', async () => {
+    it('ends the lease when nobody accepts, on "Agora Não" and when the sheet says nothing showed', async () => {
       permission.denied();
       api.refreshShortcuts.mockRejectedValueOnce(unauthorized());
       agentSays('pending');
@@ -878,7 +878,7 @@ describe('TvAdbPermission', () => {
       });
     }
 
-    it('does not ask the new TV after "É a mesma TV" of the previous one', async () => {
+    it('does not ask the new TV after "É a Mesma TV" of the previous one', async () => {
       let finish: () => void = () => undefined;
       api.rebindAdb.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
       permission.deviceChanged();
@@ -940,7 +940,7 @@ describe('TvAdbPermission', () => {
       expect(release).toHaveBeenCalledOnce();
     });
 
-    it('"É a mesma TV" has the same limit', async () => {
+    it('"É a Mesma TV" has the same limit', async () => {
       permission.deviceChanged();
       permission.askSameTv();
       api.rebindAdb.mockImplementationOnce(never);

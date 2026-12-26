@@ -1,9 +1,10 @@
 import {
   buildImportCandidates,
   hasInvalidCandidate,
-  isDateKey,
   parseOptionalNumber,
+  readDate,
   selectedMeasurements,
+  writtenDate,
   type ImportCandidate,
   type MeasureDraft,
 } from './assessment-import-candidates';
@@ -151,11 +152,18 @@ describe('parseOptionalNumber', () => {
   });
 });
 
-describe('isDateKey', () => {
-  it('accepts only real calendar dates', () => {
-    expect(isDateKey('2024-02-29')).toBe(true);
-    for (const value of ['2026-02-29', '2026-13-01', '04/03/2026', '']) {
-      expect(isDateKey(value)).toBe(false);
+describe('the date of the assessment', () => {
+  it('is shown as people write it, and what is not a day stays as it came', () => {
+    expect(writtenDate('2026-04-05')).toBe('05/04/2026');
+    expect(writtenDate('2026-02-30')).toBe('2026-02-30');
+  });
+
+  it('is read as people write it or as the file brings it, only when the day exists', () => {
+    expect(readDate('05/04/2026')).toBe('2026-04-05');
+    expect(readDate(' 5/4/2026 ')).toBe('2026-04-05');
+    expect(readDate('2024-02-29')).toBe('2024-02-29');
+    for (const value of ['29/02/2026', '2026-02-29', '01/13/2026', '5/4/26', '04/2026', '']) {
+      expect(readDate(value)).toBeNull();
     }
   });
 });

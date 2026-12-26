@@ -145,7 +145,9 @@ test('the owner of a TV shares it with a link that one other account accepts', a
   await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
   await page.getByRole('button', { name: 'Compartilhar TV' }).click();
   const person = sheet.locator('.members li').filter({ hasText: 'Bruno' });
-  await person.getByRole('button', { name: 'Remover' }).click();
+  await person.getByRole('button', { name: 'Remover', exact: true }).click();
+  await expect(person).toContainText('Remover o acesso?');
+  await person.getByRole('button', { name: 'Remover Acesso' }).click();
   await expect(person).toHaveCount(0);
   expect(tv.members[MINE.id]).toEqual([ALICE]);
 });

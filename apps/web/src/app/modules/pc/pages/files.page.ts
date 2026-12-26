@@ -65,7 +65,12 @@ type Sheet =
     } @else {
       <div class="top">
         <nav aria-label="Caminho da pasta" i18n-aria-label="@@pc.files.trail.label">
-          <ol #way class="ui-plain" [class.cut]="cut()" (scroll)="cut.set(way.scrollLeft > 0)">
+          <ol
+            #way
+            class="ui-plain edge-fade"
+            [class.more-before]="cut()"
+            (scroll)="cut.set(way.scrollLeft > 0)"
+          >
             @for (label of manager.trail(); track $index) {
               <li>
                 @if ($last) {
@@ -287,7 +292,7 @@ type Sheet =
       }
     }
   `,
-  styleUrl: './files.page.css',
+  styleUrls: ['../../../shared/ui/edge-fade.css', './files.page.css'],
 })
 export class FilesPage {
   /** This page shows its own failures: the shell does not repeat them. */

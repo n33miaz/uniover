@@ -12,6 +12,14 @@ describe('ScreenTipsSheet', () => {
     expect(new Set(drawings).size).toBe(drawings.length);
   });
 
+  it('has the grabber of the other sheets', () => {
+    const fixture = TestBed.createComponent(ScreenTipsSheet);
+    fixture.componentRef.setInput('tips', screenTips('pad', true));
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('dialog > .grabber')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('keeps Escape inside the sheet, so it does not also leave the full screen behind it', () => {
     const fixture = TestBed.createComponent(ScreenTipsSheet);
     fixture.componentRef.setInput('tips', screenTips('pad', true));

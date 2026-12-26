@@ -155,7 +155,7 @@ function apiCalls(page: Page): string[] {
 
 const back = (page: Page) => page.getByRole('button', { name: 'Voltar', exact: true });
 const signedInTitle = (page: Page) =>
-  page.getByRole('heading', { level: 1, name: 'Instalar o uniover' });
+  page.getByRole('heading', { level: 1, name: 'Instalar o UniOver' });
 
 test.describe('with a session', () => {
   test.beforeEach(async ({ page }) => {

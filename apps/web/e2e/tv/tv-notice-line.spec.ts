@@ -155,7 +155,7 @@ for (const width of [320, 360, 390]) {
   }
 }
 
-/** O aviso mais comprido com a ação e o "Agora não" ao lado: o que deixa menos lugar para o texto. */
+/** O aviso mais comprido com a ação e o "Agora Não" ao lado: o que deixa menos lugar para o texto. */
 async function raiseFailureWithTwoButtons(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 664 });
   await openTv(page);

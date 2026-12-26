@@ -72,7 +72,7 @@ const tab = (page: Page, name: string) => tabs(page).getByRole('tab', { name, ex
 const button = (root: Page | Locator, name: string) =>
   root.getByRole('button', { name, exact: true });
 /** O Modo Dormir da folha de energia: o nome falado é o texto visível inteiro (título e dica), por isso o começo dele. */
-const sleepButton = (sheet: Locator) => sheet.getByRole('button', { name: /^Modo dormir/i });
+const sleepButton = (sheet: Locator) => sheet.getByRole('button', { name: /^Modo Dormir/i });
 const preview = (page: Page) => page.locator('app-livre-preview');
 const previewNames = (page: Page) => preview(page).locator('.name');
 const applyBar = (page: Page) => page.locator('.ui-action-bar');

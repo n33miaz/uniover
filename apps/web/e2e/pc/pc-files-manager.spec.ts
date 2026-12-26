@@ -516,9 +516,9 @@ test('the way that does not fit fades at the edge instead of being cut', async (
   await page.setViewportSize({ width: 360, height: 740 });
   await open(page, 'Documentos');
   const way = page.locator('nav ol');
-  await expect(way).toHaveClass(/cut/);
+  await expect(way).toHaveClass(/more-before/);
   await way.evaluate((node) => node.scrollTo({ left: 0, behavior: 'instant' }));
-  await expect(way).not.toHaveClass(/cut/);
+  await expect(way).not.toHaveClass(/more-before/);
 });
 
 test('the rows take the place of a drawing of the same height', async ({ page }) => {

@@ -174,7 +174,7 @@ describe('TvAdbPermission with a TV the phone carries', () => {
     expect(api.state).not.toHaveBeenCalled();
   });
 
-  it('offers the request without marking the shortcuts, and "Agora não" silences it', () => {
+  it('offers the request without marking the shortcuts, and "Agora Não" silences it', () => {
     permission.offer();
     expect(permission.sheetOpen()).toBe(true);
     expect(permission.phase()).toBe('intro');

@@ -41,13 +41,47 @@
                     <span class="ui-row-sub" i18n="@@shopping.people.owner">Criou o grupo</span>
                   }
                 </span>
-                @if (owner() && !person.isOwner) {
-                  <button type="button" class="ui-btn" [disabled]="busy()" (click)="remove(person)">
+                @if (owner() && !person.isOwner && removing() !== person.userId) {
+                  <button
+                    type="button"
+                    class="ui-btn"
+                    [id]="'shopping-remove-' + person.userId"
+                    [disabled]="busy()"
+                    (click)="removing.set(person.userId)"
+                  >
                     <ng-container i18n="@@shopping.people.remove">Tirar</ng-container>
                     <span class="ui-visually-hidden">: {{ name(person) }}</span>
                   </button>
                 }
               </div>
+              @if (removing() === person.userId) {
+                <div class="question">
+                  <p i18n="@@shopping.people.remove-question">
+                    Tirar {{ name(person) }} do grupo? A lista some para essa pessoa.
+                  </p>
+                  <div class="sheet-buttons">
+                    <button
+                      #keep
+                      type="button"
+                      class="ui-btn"
+                      [disabled]="busy()"
+                      (click)="keepMember(person)"
+                      i18n="@@shopping.people.remove-cancel"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      class="ui-btn danger"
+                      [disabled]="busy()"
+                      (click)="remove(person)"
+                      i18n="@@shopping.people.remove-confirm"
+                    >
+                      Tirar do Grupo
+                    </button>
+                  </div>
+                </div>
+              }
             </div>
           </li>
         }

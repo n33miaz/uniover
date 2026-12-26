@@ -45,7 +45,7 @@ export const TV_ROUTES: Routes = [
     // O passo a passo de quando a internet de casa cai: só texto, sem nenhum comando para a TV.
     path: 'internet',
     data: {
-      title: $localize`:@@tv.offline.route.title:Se a internet cair`,
+      title: $localize`:@@tv.offline.route.title:Se a Internet Cair`,
       back: { link: '/tv', label: $localize`:@@tv.offline.back-label:Voltar ao Controle` },
     },
     loadComponent: () => import('./pages/offline-guide.page').then((m) => m.OfflineGuidePage),

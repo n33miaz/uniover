@@ -380,7 +380,7 @@ describe('PcPowerWindow', () => {
       fixture.detectChanges();
       expect(names()).toEqual([
         'Desligar',
-        'Agendar desligamento',
+        'Agendar Desligamento',
         'Suspender',
         'Mais opções',
         'Reiniciar',

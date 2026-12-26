@@ -1,0 +1,24 @@
+/*
+ * O desenho pequeno de uma TV (a tela e o pé), um só para o app: quem o usa inclui esta folha, põe a classe `tv` num
+ * elemento em bloco e muda só as medidas. A cor da tela é `--tv-screen`, de quem o usa.
+ */
+.tv {
+  position: relative;
+  box-sizing: border-box;
+  width: var(--tv-width, 84px);
+  height: var(--tv-height, 50px);
+  border: var(--tv-line, 2.5px) solid var(--a-ink);
+  border-radius: var(--tv-corner, 7px);
+  background: var(--tv-screen);
+}
+
+.tv::after {
+  position: absolute;
+  top: calc(100% + var(--tv-gap, 5px));
+  left: 28%;
+  width: 44%;
+  height: var(--tv-foot, 3px);
+  border-radius: 3px;
+  background: var(--a-ink);
+  content: '';
+}

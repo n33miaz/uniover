@@ -110,27 +110,23 @@ describe('PairSheet', () => {
     expect(api.pair).toHaveBeenCalledWith();
     expect(text()).toBe('Digite o código que aparece na TV.');
     expect(root.querySelector('.ui-spinner')).toBeNull();
-    expect(label()).toEqual(['Cancelar', 'Parear']);
-    expect(named('Parear').disabled).toBe(true);
+    expect(label()).toEqual(['Cancelar']);
     expect(input().getAttribute('autocomplete')).toBe('off');
     expect(input().getAttribute('maxlength')).toBe('6');
   });
 
-  it('cleans what is typed to the code format and enables Parear only with 6 characters', async () => {
+  it('cleans what is typed to the code format and sends it at the sixth character', async () => {
     await showCode();
     await type('a1 b2-c');
     expect(input().value).toBe('A1B2C');
-    expect(named('Parear').disabled).toBe(true);
+    expect(api.pair).toHaveBeenCalledOnce();
     await type('a1b2c3d4');
-    expect(input().value).toBe('A1B2C3');
-    expect(named('Parear').disabled).toBe(false);
+    expect(api.pair).toHaveBeenLastCalledWith('A1B2C3');
   });
 
-  it('Parear delivers the typed code, never keeps it, and finishes with Pronto once the state moves on', async () => {
+  it('delivers the typed code, never keeps it, and finishes with Pronto once the state moves on', async () => {
     await showCode();
     await type('a1b2c3');
-    named('Parear').click();
-    await settle();
 
     expect(api.pair).toHaveBeenLastCalledWith('A1B2C3');
     // A TV aceitou o código, mas só vale "pareada" quando o estado deixa de ser "não pareada".
@@ -153,7 +149,6 @@ describe('PairSheet', () => {
     try {
       await showCode();
       await type('a1b2c3');
-      named('Parear').click();
       await vi.advanceTimersByTimeAsync(PAIR_CONFIRM_MS + 1000);
       fixture.detectChanges();
       expect(text()).toBe('A TV não aceitou o pareamento. Tente de novo com um código novo.');
@@ -165,9 +160,8 @@ describe('PairSheet', () => {
 
   it('counts a TV that is off after pairing as paired (the state is no longer not paired)', async () => {
     await showCode();
-    await type('a1b2c3');
     store.status.set('agent-off');
-    named('Parear').click();
+    await type('a1b2c3');
     await vi.waitFor(() => {
       fixture.detectChanges();
       expect(text()).toBe('TV pareada. O controle volta em instantes.');
@@ -201,10 +195,8 @@ describe('PairSheet', () => {
 
   it('does not cancel after a refused code (the computer already dropped it)', async () => {
     await showCode();
-    await type('a1b2c3');
     api.pair.mockRejectedValueOnce(problem(502, { agentError: 'invalid_code' }));
-    named('Parear').click();
-    await settle();
+    await type('a1b2c3');
     named('Fechar').click();
     expect(api.cancelPair).not.toHaveBeenCalled();
   });
@@ -220,10 +212,8 @@ describe('PairSheet', () => {
 
   it('a refused code asks for a new one and starts over only by another tap', async () => {
     await showCode();
-    await type('a1b2c3');
     api.pair.mockRejectedValueOnce(problem(502, { agentError: 'invalid_code' }));
-    named('Parear').click();
-    await settle();
+    await type('a1b2c3');
 
     expect(text()).toBe('O código não serviu ou venceu. Peça outro à TV.');
     expect(label()).toEqual(['Fechar', 'Tentar de Novo']);
@@ -297,10 +287,9 @@ describe('PairSheet', () => {
 
   it('keeps the lease while the code is typed and ends it when pairing finishes', async () => {
     await showCode();
-    await type('A1B2C3');
+    await type('A1B2C');
     expect(release).not.toHaveBeenCalled();
-    named('Parear').click();
-    await settle();
+    await type('A1B2C3');
     expect(order).toContain('pair');
     expect(release).toHaveBeenCalledOnce();
     expect(order.indexOf('release')).toBeGreaterThan(order.indexOf('pair'));

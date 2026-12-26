@@ -80,13 +80,12 @@ test.describe('TV não pareada', () => {
     await expect(field).toBeFocused();
     expect(tv.pairBodies()).toEqual([{}]);
 
-    const confirm = sheet(page).getByRole('button', { name: 'Parear', exact: true });
-    await expect(confirm).toBeDisabled();
-    await field.fill('a1b2c3');
-    await expect(field).toHaveValue(CODE);
-    await expect(confirm).toBeEnabled();
+    await field.fill('a1 b2-c');
+    await expect(field).toHaveValue('A1B2C');
     await expectNoHorizontalScroll(page);
-    await confirm.click();
+    expect(tv.pairBodies()).toEqual([{}]);
+    // O sexto caractere já manda o código.
+    await field.press('3');
 
     // O computador aceitou o código e reabre a sessão à parte: a folha espera o estado sair de "não pareada".
     await expect(sheet(page).getByText('Pareando…')).toBeVisible();
@@ -132,7 +131,6 @@ test.describe('TV não pareada', () => {
     await section(page).getByRole('button', { name: 'Parear', exact: true }).click();
     await sheet(page).getByRole('button', { name: 'Mostrar Código' }).click();
     await sheet(page).getByLabel('Digite o código que aparece na TV.').fill(CODE);
-    await sheet(page).getByRole('button', { name: 'Parear', exact: true }).click();
 
     await expect(
       sheet(page).getByText('O código não serviu ou venceu. Peça outro à TV.'),

@@ -616,17 +616,17 @@ test.describe('Personalizar', () => {
     await closeCustomize(page);
     await expect(titleButton(page)).toBeFocused();
 
-    // E fica depois de recarregar; "Restaurar padrão" a devolve, sem mexer em nenhum apelido.
+    // E fica depois de recarregar; "Restaurar Padrão" a devolve, sem mexer em nenhum apelido.
     await page.reload();
     await waitForTvStream(page, tv);
     await emitSse(page, 'tv.state', tv.state);
     await expect(keyButton(page, 'Anterior')).toHaveCount(0);
 
     await titleButton(page).click();
-    await expect(sheet.getByRole('button', { name: 'Restaurar padrão' })).toBeEnabled();
-    await sheet.getByRole('button', { name: 'Restaurar padrão' }).click();
+    await expect(sheet.getByRole('button', { name: 'Restaurar Padrão' })).toBeEnabled();
+    await sheet.getByRole('button', { name: 'Restaurar Padrão' }).click();
     await expect(sheet.getByRole('switch', { name: 'Mídia' })).toBeChecked();
-    await expect(sheet.getByRole('button', { name: 'Restaurar padrão' })).toBeDisabled();
+    await expect(sheet.getByRole('button', { name: 'Restaurar Padrão' })).toBeDisabled();
     await closeCustomize(page);
     await expect(keyButton(page, 'Anterior')).toBeVisible();
   });
@@ -1030,11 +1030,11 @@ test.describe('disposição das pílulas de volume e canal', () => {
       ),
     ).toBe('row');
 
-    // Restaurar padrão traz as pílulas de volta às laterais.
+    // Restaurar Padrão traz as pílulas de volta às laterais.
     await titleButton(page).click();
-    await sheet.getByRole('button', { name: 'Restaurar padrão' }).click();
+    await sheet.getByRole('button', { name: 'Restaurar Padrão' }).click();
     await expect(page.locator('.bottom')).toHaveAttribute('data-pills', 'sides');
-    await expect(sheet.getByRole('button', { name: 'Restaurar padrão' })).toBeDisabled();
+    await expect(sheet.getByRole('button', { name: 'Restaurar Padrão' })).toBeDisabled();
     await expect(
       sheet.getByRole('group', { name: PILLS_LABEL }).getByRole('button', { name: 'Nas laterais' }),
     ).toHaveAttribute('aria-pressed', 'true');
@@ -1207,7 +1207,7 @@ test.describe('folha de desligar', () => {
     await expect(sheet).toBeVisible();
 
     // Opções do mesmo formato, cada uma com título; sem título da janela, sem textos de apoio e sem Cancelar.
-    await expect(sheet.getByRole('button')).toHaveText(['Desligar', /^Modo dormir/]);
+    await expect(sheet.getByRole('button')).toHaveText(['Desligar', /^Modo Dormir/]);
     await expect(sheet.locator('.opt.danger')).toHaveCount(1);
     await expect(sheet.getByRole('heading')).toHaveCount(0);
     await expect(sheet.getByRole('button', { name: /Agendar/ })).toHaveCount(0);
@@ -1251,7 +1251,7 @@ test.describe('folha de desligar', () => {
     await powerButton(page).click();
     const sheet = powerDialog(page);
     await expect(sheet).toBeVisible();
-    await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+    await sheet.getByRole('button', { name: 'Agendar Desligamento' }).click();
     // Os tempos prontos são chips, na ordem do pedido; "Escolher horário" abre o horário do dia.
     await expect(sheet.locator('.chip')).toHaveText([
       '15 min',
@@ -1303,7 +1303,7 @@ test.describe('folha de desligar', () => {
     await powerButton(page).click();
     const sheet = powerDialog(page);
     await expect(sheet).toBeVisible();
-    await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+    await sheet.getByRole('button', { name: 'Agendar Desligamento' }).click();
     await sheet.getByRole('button', { name: '30 min' }).click();
     await sheet.getByRole('button', { name: /^Agendar para / }).click();
     const active = sheet.locator('.schedule-active');
@@ -1332,7 +1332,7 @@ test.describe('folha de desligar', () => {
     await powerButton(page).click();
     const sheet = powerDialog(page);
     await expect(sheet).toBeVisible();
-    await sheet.getByRole('button', { name: 'Agendar desligamento' }).click();
+    await sheet.getByRole('button', { name: 'Agendar Desligamento' }).click();
     // O estado mais alto da janela: atalho escolhido, com a confirmação do horário na tela.
     await sheet.getByRole('button', { name: '30 min' }).click();
     await expect(sheet.getByRole('button', { name: /^Agendar para/ })).toBeAttached();

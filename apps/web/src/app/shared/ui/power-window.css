@@ -10,7 +10,7 @@ app-power-window .modal {
   max-width: 330px;
   max-height: calc(100dvh - 40px);
   margin: auto;
-  padding: 14px;
+  padding: var(--space-3);
   border: 1px solid var(--a-line);
   border-radius: var(--radius-xl);
   background: var(--a-surface-raised);
@@ -25,7 +25,7 @@ app-power-window .modal:focus {
 app-power-window .modal[open] {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
 }
 
 /*
@@ -62,12 +62,6 @@ app-power-window .modal.closing::backdrop {
   background: rgb(0 0 0 / 0);
 }
 
-app-power-window .modal > .error {
-  margin: 0;
-  color: var(--a-bad);
-  font-weight: 600;
-}
-
 /* Toda opção tem o mesmo cartão: ícone num quadrado arredondado, título e, nas que abrem no lugar, a seta. */
 app-power-window .opt {
   display: flex;
@@ -81,15 +75,16 @@ app-power-window .opt {
 app-power-window .opt-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   width: 100%;
   min-height: 64px;
-  padding: 0 16px;
+  padding: 0 var(--space-3);
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 1.05rem;
+  /* "Agendar Desligamento" inteiro numa linha a partir de 360 px. */
+  font-size: var(--fs-body);
   font-weight: 700;
   text-align: start;
   cursor: pointer;
@@ -191,12 +186,12 @@ app-power-window .opt-body > div {
 app-power-window .opt-inner {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 2px 14px 14px;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
   border-top: 1px solid transparent;
 }
 app-power-window .opt.expanded .opt-inner {
-  padding-top: 12px;
+  padding-top: var(--space-3);
   border-top-color: var(--a-line);
 }
 app-power-window .opt-inner .ui-btn,

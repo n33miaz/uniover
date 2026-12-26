@@ -22,9 +22,9 @@ import { TvIcon } from '../../../shared/ui/tv-icon';
 /**
  * A janela de energia da TV (`PowerWindow`), com até três opções do mesmo formato. "Desligar" (destaque, no topo) é a única
  * ação perigosa do controle: sem o emissor infravermelho a TV só volta com o controle original. Por decisão do dono a
- * confirmação é só esta janela (sem passkey). "Agendar desligamento" abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e
+ * confirmação é só esta janela (sem passkey). "Agendar Desligamento" abre os tempos prontos (15 min, 30 min, 1 h, 2 h) e
  * "Escolher horário"; com um agendamento valendo mostra "Desliga às HH:MM", o tempo que falta, e permite cancelá-lo; uma
- * linha diz quem desliga a TV na hora, o computador ou este celular. "Modo dormir" segue as regras de sempre (não na
+ * linha diz quem desliga a TV na hora, o computador ou este celular. "Modo Dormir" segue as regras de sempre (não na
  * Samsung; o convidado precisa do agente atualizado). Se um pedido falhar, o motivo aparece aqui dentro e a janela continua
  * aberta; se der certo, ela fecha e o aviso fica na tela.
  */
@@ -111,7 +111,7 @@ export class PowerSheet {
   readonly closed = output<void>();
 
   protected readonly offLabel = $localize`:@@tv.power.confirm:Desligar`;
-  protected readonly sleepLabel = $localize`:@@tv.power.black-out:Modo dormir`;
+  protected readonly sleepLabel = $localize`:@@tv.power.black-out:Modo Dormir`;
   protected readonly busy = signal(false);
   /** O nome da janela para o leitor de tela: sem título visível, ele diz o que ela faz. */
   protected readonly dialogLabel = computed(() =>
@@ -138,7 +138,7 @@ export class PowerSheet {
   protected readonly sleeping = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly chosen = signal<Date | null>(null);
-  /** O agendamento que vale, para a linha "Agendar desligamento". */
+  /** O agendamento que vale, para a linha "Agendar Desligamento". */
   protected readonly active = computed<PendingPowerOff | null>(() => {
     const active = this.schedules.active();
     if (!active) return null;

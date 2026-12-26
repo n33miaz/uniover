@@ -47,7 +47,7 @@ interface Look {
   readonly tall: 44 | 48;
   readonly below: number;
   readonly gap: number;
-  /** How long the way out lasts (ms); 0 leaves at once. */
+  /** How long the way out lasts (ms). */
   readonly exit: number;
 }
 
@@ -74,7 +74,7 @@ const SHEETS: Record<string, Look> = {
     tall: 48,
     below: 20,
     gap: 12,
-    exit: 0,
+    exit: 200,
   },
   'app-tv-cleanup-sheet': {
     open: (page) => fromTvMenu(page, 'Limpar'),
@@ -177,3 +177,47 @@ for (const [host, look] of Object.entries(SHEETS)) {
     await expect(sheet).toHaveCount(0);
   });
 }
+
+for (const [name, open, restore] of [
+  [
+    'the TV',
+    (page: Page) => fromTvMenu(page, 'Personalizar'),
+    /^(Restaurar Padrão|Voltar ao Padrão da TV)$/,
+  ],
+  [
+    'the home',
+    async (page: Page) => {
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Editar' }).click();
+    },
+    'Voltar ao Padrão',
+  ],
+] as const) {
+  test(`Personalizar of ${name} keeps its buttons in one line at 360 px`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await open(page);
+    const button = page.getByRole('dialog').getByRole('button', { name: restore });
+    await expect(button).toBeVisible();
+    // The longest of the texts the frame gets, so the rule holds for all of them.
+    const look = await button.evaluate((element) => {
+      const lines = () => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+      };
+      const seen = [lines()];
+      element.textContent = 'Voltar ao Padrão da TV';
+      const bar = element.parentElement!;
+      return { lines: [...seen, lines()], over: bar.scrollWidth - bar.clientWidth };
+    });
+    expect(look).toEqual({ lines: [1, 1], over: 0 });
+  });
+}
+
+test('a focused field shows one outline', async ({ page }) => {
+  await page.goto('/compras/lista');
+  const field = page.getByRole('textbox', { name: 'Adicionar à lista' });
+  await field.focus();
+  await expect(field).toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
+  await expect(field).not.toHaveCSS('box-shadow', 'none');
+});

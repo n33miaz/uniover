@@ -103,6 +103,38 @@ describe('RoutineEditorPage', () => {
       ]);
     });
 
+    it.each([
+      ['slides both rows to their new places', false, ['i3', 'i2']],
+      ['moves them dry with reduced motion', true, []],
+    ])('%s when the arrows change the order', async (_, reduced, moved) => {
+      vi.stubGlobal('matchMedia', () => ({ matches: reduced }) as MediaQueryList);
+      const slid: string[] = [];
+      Element.prototype.animate = function (this: HTMLElement) {
+        slid.push(this.dataset['id']!);
+        return {} as Animation;
+      };
+      // jsdom has no layout: each row sits where its order puts it.
+      const box = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          const rows = [...document.querySelectorAll('.items .entry')];
+          return { top: Math.max(0, rows.indexOf(this)) * 50 } as DOMRect;
+        });
+      try {
+        const { fixture, el } = await open('/treino/rotinas/:id');
+        await loaded(fixture, el);
+        document.body.append(el);
+        byLabel(el, 'Subir Agachamento livre').click();
+        fixture.detectChanges();
+        expect(slid).toEqual(moved);
+        el.remove();
+      } finally {
+        box.mockRestore();
+        Reflect.deleteProperty(Element.prototype, 'animate');
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('draws a handle on each row for the drag, hidden from the screen reader', async () => {
       const { fixture, el } = await open('/treino/rotinas/:id');
       await loaded(fixture, el);

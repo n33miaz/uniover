@@ -62,7 +62,7 @@ const BITS = Array.from({ length: 14 }, (_, at) => {
   selector: 'app-tv-add-scene',
   imports: [TvAddDevice, TvIcon],
   templateUrl: './tv-add-scene.html',
-  styleUrl: './tv-add-scene.css',
+  styleUrls: ['../../../shared/ui/tv-drawing.css', './tv-add-scene.css'],
   host: { 'aria-hidden': 'true', '[attr.data-scene]': 'scene()' },
 })
 export class TvAddScene {

@@ -311,7 +311,7 @@ describe('physical assessment screens', () => {
       expect(page.textContent).toContain('Medidas e Resultados');
     });
     const transferButton = Array.from(page.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Levar medidas ao Corpo'),
+      button.textContent?.includes('Levar Medidas ao Corpo'),
     )!;
     transferButton.click();
     await eventually({ detectChanges: () => harness.detectChanges() }, () => {
@@ -365,7 +365,7 @@ describe('physical assessment screens', () => {
       expect(reimportPage.textContent).toContain('Medidas e Resultados');
     });
     Array.from(reimportPage.querySelectorAll('button'))
-      .find((button) => button.textContent?.includes('Levar medidas ao Corpo'))!
+      .find((button) => button.textContent?.includes('Levar Medidas ao Corpo'))!
       .click();
     await eventually({ detectChanges: () => harness.detectChanges() }, () => {
       expect(reimportPage.textContent).toContain('Este campo já foi registrado');

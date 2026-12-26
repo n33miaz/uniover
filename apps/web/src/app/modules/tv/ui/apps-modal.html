@@ -31,6 +31,11 @@
       >
         <app-tv-icon name="grip" />
       </button>
+    }
+    @if (ranks().get(item.id); as rank) {
+      <span class="pos" [attr.data-pos]="item.id" aria-hidden="true">{{ rank.index + 1 }}</span>
+    }
+    @if (access.editShortcuts() && movable) {
       <span class="moves">
         <!--
           Apagado, mas focável, na ponta da fileira (`aria-disabled` em vez de `disabled`): mover o app até o fim
@@ -61,9 +66,6 @@
           <app-tv-icon name="arrow-down" />
         </button>
       </span>
-    }
-    @if (ranks().get(item.id); as rank) {
-      <span class="pos" [attr.data-pos]="item.id" aria-hidden="true">{{ rank.index + 1 }}</span>
     }
     @if (!access.editShortcuts() && access.launch()) {
       <!-- Sem editar os atalhos, a linha abre o app na TV (o que o painel de apps sempre fez para quem só abre). -->
@@ -122,8 +124,16 @@
       <span class="ui-visually-hidden" i18n="@@tv.apps.loading">Carregando os apps…</span>
       @if (store.shortcutsLoading()) {
         <span class="ui-skeleton bar" aria-hidden="true"></span>
-        <span class="ui-skeleton line" aria-hidden="true"></span>
-        <span class="ui-skeleton line" aria-hidden="true"></span>
+        <span
+          class="ui-skeleton line"
+          [class.tall]="access.editShortcuts()"
+          aria-hidden="true"
+        ></span>
+        <span
+          class="ui-skeleton line"
+          [class.tall]="access.editShortcuts()"
+          aria-hidden="true"
+        ></span>
       }
     </div>
   }

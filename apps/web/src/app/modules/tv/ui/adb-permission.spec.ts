@@ -37,7 +37,7 @@ describe('AdbPermissionNotice', () => {
   /** This component is alone here, as in the TV Livre screen: it draws the notice line itself. */
   const line = () => root.querySelector<HTMLElement>('.tv-notice.shown');
   const label = () => line()?.querySelector('.label')?.textContent?.trim() ?? null;
-  const later = () => line()?.querySelector<HTMLButtonElement>('button[aria-label="Agora não"]');
+  const later = () => line()?.querySelector<HTMLButtonElement>('button[aria-label="Agora Não"]');
   const button = (label: string) =>
     [...root.querySelectorAll<HTMLButtonElement>('button')].find((item) =>
       item.textContent?.includes(label),
@@ -89,7 +89,7 @@ describe('AdbPermissionNotice', () => {
     expect(line()).toBeNull();
   });
 
-  it('shows "Aceite na TV" with "Pedir" and "Agora não" when an ADB action is refused', () => {
+  it('shows "Aceite na TV" with "Pedir" and "Agora Não" when an ADB action is refused', () => {
     permission.denied();
     fixture.detectChanges();
     expect(sheet()).toBeNull();
@@ -108,7 +108,7 @@ describe('AdbPermissionNotice', () => {
     expect(root.contains(document.activeElement)).toBe(false);
   });
 
-  it('"Agora não" closes it and a later failure does not reopen it', () => {
+  it('"Agora Não" closes it and a later failure does not reopen it', () => {
     permission.denied();
     fixture.detectChanges();
     later()!.click();
@@ -209,27 +209,27 @@ describe('AdbPermissionNotice', () => {
     expect(button('Pedir')).toBeDefined();
   });
 
-  it('offers "É a mesma TV" for another device at the address, asks to confirm, and only then rebinds', async () => {
+  it('offers "É a Mesma TV" for another device at the address, asks to confirm, and only then rebinds', async () => {
     permission.deviceChanged();
     fixture.detectChanges();
     expect(sheet()?.textContent).toContain('Outro aparelho respondeu no endereço da TV');
     expect(line()).toBeNull(); // não há como "pedir" a um aparelho que não é a TV
-    button('É a mesma TV')!.click();
+    button('É a Mesma TV')!.click();
     fixture.detectChanges();
     expect(sheet()?.textContent).toContain('Esta é a mesma TV? (ex.: trocou de Wi-Fi para cabo)');
     expect(api.rebindAdb).not.toHaveBeenCalled();
     button('Não')!.click();
     fixture.detectChanges();
     expect(sheet()?.textContent).toContain('Outro aparelho respondeu no endereço da TV');
-    button('É a mesma TV')!.click();
+    button('É a Mesma TV')!.click();
     fixture.detectChanges();
-    button('Sim, é a mesma')!.click();
+    button('Sim, É a Mesma')!.click();
     await fixture.whenStable();
     expect(api.rebindAdb).toHaveBeenCalledTimes(1);
     expect(api.refreshShortcuts).toHaveBeenCalledTimes(1); // o pedido de permissão de sempre
   });
 
-  it('shows a guest "Peça ao dono da TV" instead of the "É a mesma TV" button', () => {
+  it('shows a guest "Peça ao dono da TV" instead of the "É a Mesma TV" button', () => {
     TestBed.inject(SessionState).setUser({
       id: 'convidada',
       email: 'c@exemplo.com',
@@ -257,7 +257,7 @@ describe('AdbPermissionNotice', () => {
     expect(sheet()).toBeNull();
     permission.deviceChanged();
     fixture.detectChanges();
-    button('É a mesma TV')!.click();
+    button('É a Mesma TV')!.click();
     fixture.detectChanges();
     expect(sheet()?.textContent).toContain(
       'A TV vai pedir permissão; aceite marcando Sempre permitir.',
@@ -282,12 +282,12 @@ describe('AdbPermissionNotice', () => {
     },
   );
 
-  it('says how to clear an old refusal on the TV, and "Agora não" closes it', () => {
+  it('says how to clear an old refusal on the TV, and "Agora Não" closes it', () => {
     permission.denied();
     permission.phase.set('refused');
     fixture.detectChanges();
     expect(sheet()?.textContent).toContain('Revogar autorizações de depuração USB');
-    button('Agora não')!.click();
+    button('Agora Não')!.click();
     fixture.detectChanges();
     expect(permission.sheetOpen()).toBe(false);
   });

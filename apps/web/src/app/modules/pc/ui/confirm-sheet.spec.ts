@@ -23,4 +23,27 @@ describe('PcConfirmSheet', () => {
     expect(plain.confirm.classList).toContain('primary');
     plain.fixture.destroy();
   });
+
+  it('sai como as outras folhas: só avisa no fim da saída, e um segundo toque não confirma de novo', async () => {
+    const { fixture, confirm } = setup();
+    const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
+    let end = (): void => undefined;
+    const finished = new Promise<void>((resolve) => (end = resolve));
+    dialog.getAnimations = () => [{ finished } as unknown as Animation];
+    const confirmed = vi.fn(() => fixture.componentInstance.close());
+    const closed = vi.fn();
+    fixture.componentInstance.confirmed.subscribe(confirmed);
+    fixture.componentInstance.closed.subscribe(closed);
+
+    confirm.click();
+    confirm.click();
+    expect(dialog.classList).toContain('closing');
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(closed).not.toHaveBeenCalled();
+
+    end();
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+    expect(dialog.open).toBe(false);
+    fixture.destroy();
+  });
 });

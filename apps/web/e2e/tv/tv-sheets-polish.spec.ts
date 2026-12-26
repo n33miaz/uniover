@@ -146,7 +146,7 @@ for (const width of [360, 412]) {
     const full = await height();
     tv.shortcuts = [];
     await emitSse(page, 'tv.shortcuts', []);
-    await expect(page.getByRole('button', { name: 'Buscar apps da TV' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Buscar Apps da TV' })).toBeVisible();
     expect(await height()).toBe(full);
     await expectNoA11yViolations(page);
   });

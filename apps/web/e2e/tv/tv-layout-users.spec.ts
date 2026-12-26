@@ -193,11 +193,11 @@ for (const profile of profiles) {
     await page.keyboard.press('Escape');
 
     await button(page, 'Desligar a TV').click();
-    await button(page, 'Agendar desligamento').click();
+    await button(page, 'Agendar Desligamento').click();
     await button(page, '15 min').click();
     await page.getByRole('button', { name: /^Agendar para / }).click();
     await expect.poll(() => tv.powerSchedule.active?.['status']).toBe('pending');
-    await expect(button(page, 'Modo dormir')).toBeVisible();
+    await expect(button(page, 'Modo Dormir')).toBeVisible();
     await button(page, 'Desligar').click();
     await expect.poll(() => tv.powerOffModes()).toHaveLength(1);
   });
@@ -240,7 +240,7 @@ test('older explicit choices stay editable and both optional pages work after op
   await expect(button(page, 'Teclado')).toBeVisible();
   await page.getByRole('button', { name: /, personalizar/i }).click();
   const customize = page.getByRole('dialog', { name: 'Personalizar' });
-  await customize.getByText('Restaurar padrão', { exact: true }).click();
+  await customize.getByText('Restaurar Padrão', { exact: true }).click();
   const numbers = customize.getByRole('switch', { name: 'Teclado numérico', exact: true });
   const touchpad = customize.getByRole('switch', { name: 'Touchpad', exact: true });
   await expect(numbers).not.toBeChecked();
@@ -299,7 +299,7 @@ test('a guest with older preferences can return to the TV defaults after a stale
   await expect(button(page, 'Pausar')).toBeVisible();
   await expect(button(page, 'Próximo canal')).toHaveCount(0);
   await page.getByRole('button', { name: /, personalizar/i }).click();
-  await button(page, 'Voltar ao padrão da TV').click();
+  await button(page, 'Voltar ao Padrão da TV').click();
   await page.keyboard.press('Escape');
   await expect(page.locator('.tv')).toHaveAttribute('data-pills', 'sides');
   await button(page, 'Próximo canal').click();
