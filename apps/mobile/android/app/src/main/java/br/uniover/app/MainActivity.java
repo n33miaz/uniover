@@ -60,6 +60,20 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    // A swipe that ends the app from the recent apps may skip what comes later, so the cookies are written already here.
+    @Override
+    public void onPause() {
+        super.onPause();
+        CookieSaver.save();
+    }
+
+    // Again, for what arrived while the app was still on the screen without the focus.
+    @Override
+    public void onStop() {
+        super.onStop();
+        CookieSaver.save();
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         return VolumeKeysPlugin.handle(getBridge(), event) || super.dispatchKeyEvent(event);
@@ -181,6 +195,13 @@ public class MainActivity extends BridgeActivity {
                 return true;
             }
             return super.shouldOverrideUrlLoading(view, request);
+        }
+
+        // Also runs when the site changes its address without loading a document, as after a sign-in.
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+            super.doUpdateVisitedHistory(view, url, isReload);
+            CookieSaver.save();
         }
 
         // In both, Capacitor opens the offline page when the request is for the main frame.
