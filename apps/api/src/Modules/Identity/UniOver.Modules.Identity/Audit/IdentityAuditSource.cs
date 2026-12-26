@@ -21,8 +21,8 @@ internal static class IdentityAuditNormalizer
     public static IReadOnlyList<string> FailureEvents { get; } =
         [AuditEvents.LoginFailed, AuditEvents.StepUpFailed, AuditEvents.PasswordChangeFailed, AuditEvents.TotpChangeFailed];
 
-    /// <summary>Eventos em que o sistema recusou por regra (conta bloqueada, refresh reutilizado).</summary>
-    public static IReadOnlyList<string> DeniedEvents { get; } = [AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.UsageTimeClosed];
+    /// <summary>Eventos em que o sistema recusou por regra (conta bloqueada, refresh reutilizado ou sem a prova do aparelho).</summary>
+    public static IReadOnlyList<string> DeniedEvents { get; } = [AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.RefreshProofRequested, AuditEvents.UsageTimeClosed];
 
     /// <summary>
     /// Eventos cujo detalhe começa pelo id da conta sobre a qual alguém agiu (formato <c>N</c>, 32 hexadecimais): o
@@ -30,7 +30,7 @@ internal static class IdentityAuditNormalizer
     /// aí o ator é nulo, e as linhas ANTIGAS, gravadas com a conta como autora, não têm o id no detalhe e seguem como estão).
     /// </summary>
     public static IReadOnlyList<string> TargetAccountEvents { get; } =
-        [AuditEvents.GuestRevoked, AuditEvents.GuestPaused, AuditEvents.GuestResumed, AuditEvents.SessionRevoked, AuditEvents.PermissionsChanged, AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.HouseholdMemberRemoved, AuditEvents.HouseholdOwnerTransferred,
+        [AuditEvents.GuestRevoked, AuditEvents.GuestPaused, AuditEvents.GuestResumed, AuditEvents.SessionRevoked, AuditEvents.PermissionsChanged, AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.RefreshProofRequested, AuditEvents.HouseholdMemberRemoved, AuditEvents.HouseholdOwnerTransferred,
             AuditEvents.PeopleManagerGranted, AuditEvents.PeopleManagerRemoved, AuditEvents.UsageLimitsChanged, AuditEvents.UsageExtraGiven];
 
     public static AuditOutcome OutcomeOf(string eventName) =>
@@ -127,6 +127,16 @@ internal static class IdentityAuditNormalizer
                 {
                     targetUser = attackedAccount;
                     detail = reason;
+                }
+
+                break;
+
+            case AuditEvents.RefreshProofRequested:
+                // id|token: a conta é o alvo; o id do token só serve à contagem dos pedidos e não vai para a tela.
+                if (TryAccount(SplitFirst(entry.Detail).Head, out var askedAccount))
+                {
+                    targetUser = askedAccount;
+                    detail = null;
                 }
 
                 break;

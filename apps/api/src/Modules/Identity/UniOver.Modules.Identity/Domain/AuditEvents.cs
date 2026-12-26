@@ -21,6 +21,13 @@ public static class AuditEvents
     public const string RefreshReuseDetected = "refresh_reuse_detected";
 
     /// <summary>
+    /// Um refresh já girado voltou sem desafio nem prova e a sessão continuou: a API pediu a prova do aparelho em vez de
+    /// encerrar. O detalhe leva a conta e o id do token, que é por onde os pedidos são contados
+    /// (<see cref="RefreshPolicy.ProofRequestLimit"/>).
+    /// </summary>
+    public const string RefreshProofRequested = "refresh_proof_requested";
+
+    /// <summary>
     /// O mesmo aparelho recuperou, provando a chave da sessão, um refresh cuja resposta se perdeu. O detalhe é o tempo
     /// desde a rotação (<c>after-412s</c>). Uma por token girado: a segunda tentativa revoga a sessão.
     /// </summary>
@@ -107,6 +114,7 @@ public static class AuditEvents
         TotpChangeFailed,
         RefreshSucceeded,
         RefreshReuseDetected,
+        RefreshProofRequested,
         RefreshRecovered,
         Logout,
         OwnerCreated,
@@ -148,7 +156,7 @@ public static class AuditEvents
 
 /// <summary>
 /// O <c>detail</c> dos eventos em que alguém SEM LOGIN agiu sobre uma conta (senha errada, conta bloqueada, refresh
-/// reutilizado). Nesses eventos o ator é nulo (quem tentou é desconhecido: o IP e o aparelho continuam gravados) e a
+/// reutilizado ou sem a prova do aparelho). Nesses eventos o ator é nulo (quem tentou é desconhecido: o IP e o aparelho continuam gravados) e a
 /// conta que sofreu a tentativa vai no começo do detalhe, no mesmo formato dos eventos do administrador sobre uma conta
 /// (<c>N</c>, 32 hexadecimais), seguida do motivo quando há: <c>id</c> ou <c>id|motivo</c>. Nunca o e-mail digitado.
 /// </summary>

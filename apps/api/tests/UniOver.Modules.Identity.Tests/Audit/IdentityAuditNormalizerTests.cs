@@ -36,6 +36,7 @@ public class IdentityAuditNormalizerTests
     [InlineData(AuditEvents.LoginLocked, AuditOutcome.Denied)]
     [InlineData(AuditEvents.RefreshSucceeded, AuditOutcome.Success)]
     [InlineData(AuditEvents.RefreshReuseDetected, AuditOutcome.Denied)]
+    [InlineData(AuditEvents.RefreshProofRequested, AuditOutcome.Denied)]
     [InlineData(AuditEvents.RefreshRecovered, AuditOutcome.Success)]
     [InlineData(AuditEvents.Logout, AuditOutcome.Success)]
     [InlineData(AuditEvents.OwnerCreated, AuditOutcome.Success)]
@@ -162,6 +163,19 @@ public class IdentityAuditNormalizerTests
     }
 
     [Fact]
+    public void ARequestForTheProof_PointsAtTheAccount_AndHidesTheTokenId()
+    {
+        var token = Guid.Parse("55555555-5555-7555-8555-555555555555");
+        var record = Normalize(AuditEvents.RefreshProofRequested, user: null, detail: AuditAboutAccount.Detail(Guest, token.ToString("N")));
+
+        record.ActorId.Should().BeNull();
+        record.TargetUserId.Should().Be(Guest);
+        record.Target.Should().BeNull();
+        record.Detail.Should().BeNull("o id do token só serve à conta dos pedidos");
+        record.Outcome.Should().Be(AuditOutcome.Denied);
+    }
+
+    [Fact]
     public void ADisabledAccountsLogin_KeepsTheReason_AndTheAccountIsTheTarget()
     {
         var record = Normalize(AuditEvents.LoginFailed, user: null, detail: AuditAboutAccount.Detail(Guest, "account-disabled"));
@@ -205,7 +219,7 @@ public class IdentityAuditNormalizerTests
         AuditAboutAccount.Detail(Guest).Should().Be(Guest.ToString("N"));
         AuditAboutAccount.Detail(Guest, "account-disabled").Should().Be($"{Guest:N}|account-disabled");
         IdentityAuditNormalizer.TargetAccountEvents.Should().Contain(
-            [AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.GuestRevoked, AuditEvents.PermissionsChanged],
+            [AuditEvents.LoginFailed, AuditEvents.LoginLocked, AuditEvents.RefreshReuseDetected, AuditEvents.RefreshProofRequested, AuditEvents.GuestRevoked, AuditEvents.PermissionsChanged],
             "o filtro por pessoa casa a conta que agiu OU a atingida");
     }
 

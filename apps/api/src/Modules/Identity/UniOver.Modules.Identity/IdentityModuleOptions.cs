@@ -48,6 +48,12 @@ public sealed class IdentityModuleOptions
     /// </summary>
     public int RefreshRecoveryChainLimit { get; set; } = RefreshPolicy.DefaultRecoveryChainLimit;
 
+    /// <summary>
+    /// Quantas vezes (padrão 3, no máximo 20) um token já girado que volta sem desafio nem prova recebe o pedido da prova em vez
+    /// de encerrar a sessão. A conta recomeça quando o aparelho recupera a sessão com a prova. 0 encerra na primeira.
+    /// </summary>
+    public int RefreshProofRequestLimit { get; set; } = RefreshPolicy.DefaultProofRequestLimit;
+
     public int LockoutThreshold { get; set; } = 5;
 
     public int LockoutBaseSeconds { get; set; } = 60;
@@ -113,7 +119,8 @@ public sealed class IdentityModuleOptions
 
     public RefreshPolicy Refresh => new(
         TimeSpan.FromDays(RefreshSlidingDays), TimeSpan.FromDays(RefreshAbsoluteDays), TimeSpan.FromSeconds(ReuseGraceSeconds),
-        TimeSpan.FromSeconds(RefreshRecoverySeconds), TimeSpan.FromSeconds(RefreshChallengeSeconds), RefreshRecoveryChainLimit);
+        TimeSpan.FromSeconds(RefreshRecoverySeconds), TimeSpan.FromSeconds(RefreshChallengeSeconds), RefreshRecoveryChainLimit,
+        RefreshProofRequestLimit);
 
     /// <summary>Valores que quebrariam a regra (zero ou negativo); o módulo prefere cair na partida a se comportar mal.</summary>
     internal static bool IsValid(IdentityModuleOptions o) =>
@@ -125,6 +132,7 @@ public sealed class IdentityModuleOptions
         && o.RefreshRecoverySeconds <= (long)o.RefreshSlidingDays * 86_400
         && o.RefreshChallengeSeconds is >= 10 and <= 600
         && o.RefreshRecoveryChainLimit is >= 0 and <= 20
+        && o.RefreshProofRequestLimit is >= 0 and <= 20
         && o.LockoutThreshold >= 1
         && o.LockoutBaseSeconds >= 1
         && o.LockoutMaxMinutes >= 1

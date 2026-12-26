@@ -194,6 +194,20 @@ public class RefreshPolicyTests
         Policy.FamilyExpired(Start.AddDays(90).AddTicks(-1), Start).Should().BeFalse();
         Policy.FamilyExpired(Start.AddDays(90), Start).Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, true)]
+    [InlineData(20, true)]
+    [InlineData(21, false)]
+    public void TheLimitOfProofRequests_GoesFromZeroToTwenty(int limit, bool valid)
+    {
+        var options = new IdentityModuleOptions { RefreshProofRequestLimit = limit };
+
+        IdentityModuleOptions.IsValid(options).Should().Be(valid);
+        options.Refresh.ProofRequestLimit.Should().Be(limit);
+        new IdentityModuleOptions().Refresh.ProofRequestLimit.Should().Be(3);
+    }
 }
 
 public class LoginAuditEntryTests
