@@ -94,6 +94,7 @@ from uniover_agent.composition.system import (
 )
 from uniover_agent.composition.tv import TvSetup, build_tv
 from uniover_agent.composition.tv_lane import MainLoopTransport, TvLaneHop, build_tv_lane
+from uniover_agent.composition.tv_search import TvSearch, build_search
 from uniover_agent.config import (
     Settings,
     agent_source_dir,
@@ -353,16 +354,17 @@ def declarable_capabilities(
 
 def build_handler(
     clock: Clock,
-    tv: TvSetup | None = None,
+    tv: TvSetup | TvSearch | None = None,
     care: dict[str, Handler] | None = None,
     pc: PcSetup | None = None,
     tv_hop: TvLaneHop | None = None,
 ) -> HandleCommand:
     """Comandos que este agente sabe executar. Sem aparelhos habilitados, só os da manutenção
-    remota (registro e atualização, que valem sem TV): todo outro comando é recusado e registrado
-    (nada finge que apertou uma tecla). Com `tv_hop`, os da TV rodam no laço dela."""
+    remota (registro e atualização, que valem sem TV) e os de procurar e escolher uma TV
+    (`TvSearch`): todo outro comando é recusado e registrado (nada finge que apertou uma tecla).
+    Com `tv_hop`, os da TV rodam no laço dela."""
     tv_handlers = dict(tv.handlers) if tv is not None else {}
-    if tv is not None and tv_hop is not None:
+    if isinstance(tv, TvSetup) and tv_hop is not None:
         tv_handlers = {
             message_type: tv_hop.handler(handler, silent=message_type in tv.silent_commands)
             for message_type, handler in tv_handlers.items()
@@ -1007,6 +1009,8 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     if tv is None:
         tv_hop = build_tv_lane(main_loop, enabled=False)
         arrival_progress = None
+    # Sem TV configurada, este PC ainda procura as da rede e passa a controlar a escolhida no app.
+    tv_commands = tv if tv is not None else build_search(None, TvKnown(), transport, envelopes)
     lanes.append(tv_hop)
     tv_hop.start()
     if not handover or tv is None:
@@ -1104,7 +1108,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         gate,
         build_handler(
             clock,
-            tv,
+            tv_commands,
             build_remote_care(settings, transport, envelopes, secrets, agent_id),
             pc,
             tv_hop if tv_hop.host is not None else None,
@@ -1113,11 +1117,11 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
         transport,
         # Os ids de POWER já aceitos sobrevivem a reinício e hibernação (POWER alterna a TV).
         power_store=PowerIdFile(installation_base() / "runtime"),
-        background_types=tv.background_commands if tv is not None else (),
+        background_types=tv_commands.background_commands,
         silent_types=tv.silent_commands if tv is not None else (),
         # Comandos de fundo (limpeza, TV Livre, busca) são longos por natureza: só teclas têm teto.
         command_timeout_seconds=settings.tv_command_timeout_seconds if tv is not None else None,
-        uncapped_types=tv.background_commands if tv is not None else (),
+        uncapped_types=tv_commands.background_commands,
         observe_timestamp=api_clock.observe,
         timestamp_age=api_clock.age,
         # A faixa do PC (e o canal direto) tem o laço dela: o comando de entrada que chega pela
@@ -1421,11 +1425,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
             MAINTENANCE_CAPABILITY,
             *net_wake_capabilities(enabled=settings.net_wake, api_supports=features.supports),
             *delivery.capabilities(),
-            *(
-                declarable_capabilities(tv.capabilities, features.supports)
-                if tv is not None
-                else ()
-            ),
+            *declarable_capabilities(tv_commands.capabilities, features.supports),
             *(
                 declarable_capabilities(pc.capabilities, features.supports, pc.present)
                 if pc is not None
