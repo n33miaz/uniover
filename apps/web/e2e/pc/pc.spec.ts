@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { Page } from '@playwright/test';
+import { type Locator, Page } from '@playwright/test';
 import { GUEST, IdentityMock, mockIdentityApi } from '../auth/identity-mock';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 import {
@@ -78,6 +78,10 @@ async function openPc(page: Page, path = '/pc') {
   await expect(status(page)).toHaveText('Conectado');
   await settle(page);
 }
+
+/** Abre um grupo de atalhos (um por vez: o que estava aberto fecha). */
+const openGroup = (scope: Page | Locator, name: string) =>
+  scope.locator('app-pc-fold').getByRole('button', { name, exact: true }).click();
 
 /** Um toque curto e parado do mouse (os eventos de ponteiro são os mesmos do dedo). */
 async function tap(page: Page, x: number, y: number) {
@@ -1267,9 +1271,14 @@ test.describe('Atalhos', () => {
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     }
     await page.locator('[data-shortcut="copy"]').first().click();
-    await page.locator('[data-shortcut="switch-window"]').first().click();
+    await openGroup(page, 'Janela');
+    await page.locator('[data-shortcut="switch-window"]').click();
+    await openGroup(page, 'Sistema');
+    await expect(page.locator('[data-shortcut="switch-window"]')).toHaveCount(0);
     await page.locator('[data-shortcut="task-manager"]').click();
+    await openGroup(page, 'Navegador');
     await page.locator('[data-shortcut="reopen-tab"]').click();
+    await openGroup(page, 'Apresentação');
     await page.locator('[data-shortcut="slides-end"]').click();
     await expect
       .poll(keyRequests)
@@ -1289,10 +1298,12 @@ test.describe('Atalhos', () => {
     expect(keyRequests()).toEqual([]);
   });
 
-  test('o texto de cada atalho diz o que faz, e a tecla vem pequena embaixo', async ({ page }) => {
+  test('o texto de cada atalho diz o que faz, e a tecla só aparece na edição', async ({ page }) => {
     await openPc(page, '/pc/atalhos');
     const copy = page.locator('[data-shortcut="copy"]').first();
     await expect(copy.locator('.name')).toHaveText('Copiar');
+    await expect(copy.locator('.keys')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Editar fixados' }).click();
     await expect(copy.locator('.keys')).toHaveText('Ctrl+C');
   });
 
@@ -1323,6 +1334,7 @@ test.describe('Atalhos', () => {
     await closeKeys(page);
     const sheet = await openSheet(page);
     await expect(sheet.getByRole('button', { name: 'Soltar Win' })).toBeVisible();
+    await openGroup(sheet, 'Edição');
     await sheet.locator('[data-shortcut="find"]').first().click();
     await expect.poll(keyRequests).toEqual([{ key: 'F', modifiers: ['CTRL', 'WIN'] }]);
     await expect(sheet.locator('app-pc-armed-pills .pill')).toHaveCount(0);
@@ -1369,6 +1381,7 @@ test.describe('Atalhos', () => {
   }) => {
     await openPc(page);
     const sheet = await openSheet(page);
+    await openGroup(sheet, 'Janela');
     await sheet.locator('[data-shortcut="switch-window"]').first().click();
     await sheet.locator('[data-shortcut="switch-window"]').first().click();
     await sheet.locator('[data-shortcut="show-desktop"]').first().click();
@@ -1395,11 +1408,13 @@ test.describe('Atalhos', () => {
   }) => {
     await openPc(page);
     const sheet = await openSheet(page);
+    await openGroup(sheet, 'Janela');
     const drag = sheet.getByRole('button', { name: 'Arrastar' });
     await drag.click();
     await expect(drag).toHaveAttribute('aria-pressed', 'true');
     await sheet.getByRole('button', { name: 'Fechar', exact: true }).click();
     await expect(page.locator('.pad.holding')).toBeVisible();
+    // Com o botão preso, a folha já abre em Janela.
     const again = await openSheet(page);
     await again.getByRole('button', { name: 'Arrastar' }).click();
     await expect
@@ -1410,6 +1425,7 @@ test.describe('Atalhos', () => {
   test('esconder a página com o botão travado pela folha solta o botão', async ({ page }) => {
     await openPc(page);
     const sheet = await openSheet(page);
+    await openGroup(sheet, 'Janela');
     await sheet.getByRole('button', { name: 'Arrastar' }).click();
     await expect(sheet.getByRole('button', { name: 'Arrastar' })).toHaveAttribute(
       'aria-pressed',
@@ -1426,6 +1442,7 @@ test.describe('Atalhos', () => {
     const pinnedGroup = () => page.locator('section.group').first();
     await expect(pinnedGroup().locator('[data-shortcut="save"]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Editar fixados' }).click();
+    await openGroup(page, 'Edição');
     // Editando, tocar fixa e nada é enviado.
     await page.locator('[data-shortcut="save"]').last().click();
     await expect(pinnedGroup().locator('[data-shortcut="save"]')).toHaveCount(1);
@@ -1445,6 +1462,7 @@ test.describe('Atalhos', () => {
   test('os fixados ficam guardados por conta neste aparelho', async ({ page }) => {
     await openPc(page, '/pc/atalhos');
     await page.getByRole('button', { name: 'Editar fixados' }).click();
+    await openGroup(page, 'Edição');
     await page.locator('[data-shortcut="save"]').last().click();
     const names = await page.evaluate(() =>
       Object.keys(localStorage).filter((name) => name.startsWith('uniover.pc.pinned.v1.')),
@@ -1467,6 +1485,15 @@ test.describe('Atalhos', () => {
     await expectNoHorizontalScroll(page);
     expect(await smallTargets(page)).toEqual([]);
     await expectNoA11yViolations(page);
+    // Com um grupo aberto, e na edição (com a tecla embaixo do nome).
+    await openGroup(page, 'Sistema');
+    await settle(page);
+    await expectNoHorizontalScroll(page);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoA11yViolations(page);
+    await page.getByRole('button', { name: 'Editar fixados' }).click();
+    await settle(page);
+    await expectNoA11yViolations(page);
   });
 
   test('a folha aberta tem alvos de 44 px, cabe na janela e não tem falha de acessibilidade', async ({
@@ -1474,6 +1501,7 @@ test.describe('Atalhos', () => {
   }) => {
     await openPc(page);
     const sheet = await openSheet(page);
+    await openGroup(sheet, 'Sistema');
     await settle(page);
     const box = (await sheet.boundingBox())!;
     const viewport = page.viewportSize()!;
@@ -2086,6 +2114,7 @@ test.describe('Teclas do pc.key.v2', () => {
   /** Trocar janela pela folha de atalhos: o Alt fica segurado e a folha fecha, dando lugar à barra. */
   async function holdAlt(page: Page) {
     const sheet = await openSheet(page);
+    await openGroup(sheet, 'Janela');
     await sheet.locator('[data-shortcut="switch-window"]').first().click();
     await expect(bar(page)).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Atalhos' })).toHaveCount(0);
@@ -2297,6 +2326,7 @@ test.describe('Teclas do pc.key.v2', () => {
       pc.status = { ...READY, apps: [...READY.apps] };
       await openPc(page);
       const sheet = await openSheet(page);
+      await openGroup(sheet, 'Janela');
       await sheet.locator('[data-shortcut="switch-window"]').first().click();
       await expect.poll(keyBodies).toEqual([{ key: 'TAB', modifiers: ['ALT'] }]);
       await expect(bar(page)).toHaveCount(0);
@@ -2372,6 +2402,7 @@ test.describe('Teclas do pc.key.v2', () => {
         pc.commandFailure = { status: 504, kind: 'timeout' };
         pc.failOnly = (request) => request.path === '/key' && request.body?.['action'] === 'DOWN';
         const sheet = await openSheet(page);
+        await openGroup(sheet, 'Janela');
         await sheet.locator('[data-shortcut="switch-window"]').first().click();
         await expect.poll(releases).toEqual([{ key: 'ALT' }]);
         await expect(bar(page)).toHaveCount(0);
@@ -2400,8 +2431,16 @@ test.describe('Teclas do pc.key.v2', () => {
     }) => {
       pc.status = { ...READY, apps: [...READY.apps] };
       await openPc(page, '/pc/atalhos');
-      for (const id of [...newer, 'slides-goto']) {
-        await expect(page.locator(`[data-shortcut="${id}"]`)).toHaveCount(0);
+      for (const [group, shown, hidden] of [
+        ['Sistema', 'search', ['print-screen', 'context-menu']],
+        ['Navegador', 'new-tab', ['zoom-in', 'zoom-out', 'zoom-reset']],
+        ['Apresentação', 'slides-end', ['slides-goto']],
+      ] as const) {
+        await openGroup(page, group);
+        await expect(page.locator(`[data-shortcut="${shown}"]`)).toBeVisible();
+        for (const id of hidden) {
+          await expect(page.locator(`[data-shortcut="${id}"]`)).toHaveCount(0);
+        }
       }
       await expect(page.locator('[data-shortcut="screenshot"]')).toBeVisible();
     });
@@ -2410,7 +2449,10 @@ test.describe('Teclas do pc.key.v2', () => {
       page,
     }) => {
       await openPc(page, '/pc/atalhos');
-      for (const id of newer) await page.locator(`[data-shortcut="${id}"]`).click();
+      await openGroup(page, 'Navegador');
+      for (const id of newer.slice(0, 3)) await page.locator(`[data-shortcut="${id}"]`).click();
+      await openGroup(page, 'Sistema');
+      for (const id of newer.slice(3)) await page.locator(`[data-shortcut="${id}"]`).click();
       await expect
         .poll(keyBodies)
         .toEqual([
@@ -2426,6 +2468,7 @@ test.describe('Teclas do pc.key.v2', () => {
       page,
     }) => {
       await openPc(page, '/pc/atalhos');
+      await openGroup(page, 'Apresentação');
       const cell = page.locator('[data-shortcut="slides-goto"]');
       await expect(cell).toHaveAttribute('aria-expanded', 'false');
       await cell.click();
@@ -2441,6 +2484,7 @@ test.describe('Teclas do pc.key.v2', () => {
       page,
     }) => {
       await openPc(page, '/pc/atalhos');
+      await openGroup(page, 'Apresentação');
       await page.locator('[data-shortcut="slides-goto"]').click();
       for (const bad of ['abc', '0', '']) {
         await page.getByLabel('Número do slide').fill(bad);

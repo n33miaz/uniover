@@ -1,0 +1,118 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: var(--key-tile);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface);
+  color: var(--a-ink);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+:host(.pinned) {
+  justify-content: flex-start;
+  min-height: 92px;
+  padding: var(--space-3) 2px var(--space-2);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+  /* A luz do toque num fundo já pintado, como a das teclas ligadas. */
+  --press-tone: color-mix(in srgb, var(--a-accent) 18%, var(--a-accent-soft));
+}
+:host(.row) {
+  flex-direction: row;
+  gap: var(--space-2);
+  min-height: var(--key);
+  padding: 0 var(--space-3);
+}
+/* Ligado: cor e contorno, não só a cor. */
+:host(.on) {
+  border-color: var(--a-accent);
+  background: var(--a-accent-soft);
+  color: var(--a-accent-ink);
+  box-shadow: inset 0 0 0 1px var(--a-accent);
+}
+:host(:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+:host(:focus-visible) {
+  outline: 3px solid var(--a-accent);
+  outline-offset: 2px;
+}
+
+.icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 2px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:host(.pinned) .icon {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2;
+}
+:host(.row) .icon {
+  margin: 0;
+  stroke-width: 2;
+}
+.name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--tile-name, var(--fs-small));
+  font-weight: 650;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-line-clamp: var(--tile-lines, 2);
+  line-clamp: var(--tile-lines, 2);
+  -webkit-box-orient: vertical;
+}
+/* Só um dígito, sem nome: a linha vazia não o tira do meio. */
+.name:empty {
+  display: none;
+}
+/* Quatro por fileira em 320 px: a letra menor deixa o nome inteiro, e o que não cabe se parte com hífen. */
+:host(.pinned) .name {
+  font-size: var(--fs-label);
+}
+:host(.row) .name {
+  font-size: inherit;
+  line-height: inherit;
+}
+.keys {
+  max-width: 100%;
+  color: var(--a-ink3);
+  font-size: var(--fs-label);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+:host(:is(.pinned, .on)) .keys {
+  color: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :host {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  :host(:active:not(:disabled)) {
+    transform: scale(0.97);
+  }
+  :host(.fx) .icon {
+    animation: fx-pop 320ms var(--ease-out);
+  }
+}

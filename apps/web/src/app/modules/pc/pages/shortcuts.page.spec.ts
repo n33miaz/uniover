@@ -1,5 +1,4 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import { PcArmed } from '../data/pc-armed';
 import { PcStore } from '../data/pc-store';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
@@ -14,11 +13,17 @@ describe('ShortcutsPage', () => {
     for (let round = 0; round < 8; round++) await Promise.resolve();
   };
 
+  const newTab = () => {
+    root.querySelector<HTMLButtonElement>('[data-group="browser"] h3 button')!.click();
+    fixture.detectChanges();
+    return root.querySelector<HTMLButtonElement>('[data-shortcut="new-tab"]')!;
+  };
+
   beforeEach(() => {
     localStorage.clear();
     store = createFakePcStore();
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: PcStore, useValue: store }],
+      providers: [{ provide: PcStore, useValue: store }],
     });
     fixture = TestBed.createComponent(ShortcutsPage);
     fixture.detectChanges();
@@ -31,7 +36,8 @@ describe('ShortcutsPage', () => {
   });
 
   it('shows the whole catalog in the tab itself, with no explanatory text', () => {
-    expect(root.querySelectorAll('app-pc-shortcut-grid .group').length).toBe(7);
+    expect(root.querySelectorAll('.cells.pinned .cell').length).toBe(4);
+    expect(root.querySelectorAll('app-pc-fold').length).toBe(6);
     expect(root.querySelectorAll('p').length).toBe(0);
   });
 
@@ -46,8 +52,13 @@ describe('ShortcutsPage', () => {
     expect(pills).toEqual(['Ctrl', 'Win']);
   });
 
+  it('has no X and no link to another page: only the title, the pencil and the grid', () => {
+    expect(root.querySelector('button[aria-label="Fechar"]')).toBeNull();
+    expect(root.querySelector('a')).toBeNull();
+  });
+
   it('a tap sends the shortcut', async () => {
-    root.querySelector<HTMLButtonElement>('[data-shortcut="new-tab"]')!.click();
+    newTab().click();
     await flush();
     expect(store.sendKey).toHaveBeenCalledExactlyOnceWith('T', ['CTRL']);
   });
@@ -57,7 +68,7 @@ describe('ShortcutsPage', () => {
     pencil.click();
     fixture.detectChanges();
     expect(pencil.getAttribute('aria-pressed')).toBe('true');
-    root.querySelector<HTMLButtonElement>('[data-shortcut="new-tab"]')!.click();
+    newTab().click();
     await flush();
     expect(store.sendKey).not.toHaveBeenCalled();
   });

@@ -1,0 +1,62 @@
+:host {
+  display: block;
+  border-radius: var(--radius);
+  background: var(--a-surface-2);
+  /* O cabeçalho da folha gruda no topo, e a barra de abas da página embaixo: ao vir para a vista o grupo para antes deles. */
+  scroll-margin: 72px 0 calc(var(--pc-tabs, 0px) + var(--space-3));
+}
+.title {
+  margin: 0;
+  font-size: var(--fs-body);
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 56px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--a-ink);
+  font: inherit;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.head:focus-visible {
+  outline: 3px solid var(--a-accent);
+  outline-offset: -3px;
+}
+.icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--a-accent-ink);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.name {
+  flex: 1;
+}
+.count {
+  color: var(--a-ink3);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.chevron {
+  --pc-icon: 20px;
+  color: var(--a-ink3);
+}
+.head[aria-expanded='true'] .chevron {
+  rotate: 180deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chevron {
+    transition: rotate var(--dur-base) var(--ease-out);
+  }
+}

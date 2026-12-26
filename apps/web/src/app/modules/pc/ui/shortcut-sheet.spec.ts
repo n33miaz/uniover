@@ -12,6 +12,10 @@ describe('PcShortcutSheet', () => {
   const flush = async () => {
     for (let round = 0; round < 8; round++) await Promise.resolve();
   };
+  const openGroup = (group: string) => {
+    root.querySelector<HTMLButtonElement>(`[data-group="${group}"] h3 button`)!.click();
+    fixture.detectChanges();
+  };
   const button = (label: string) =>
     root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 
@@ -33,7 +37,7 @@ describe('PcShortcutSheet', () => {
   it('opens as a modal named Shortcuts', () => {
     const dialog = root.querySelector('dialog')!;
     expect(dialog.hasAttribute('open')).toBe(true);
-    expect(root.querySelector('h2')?.textContent).toBe('Atalhos');
+    expect(root.querySelector('h2')?.textContent?.trim()).toBe('Atalhos');
     expect(dialog.getAttribute('aria-labelledby')).toBe('pc-shortcuts-title');
   });
 
@@ -76,6 +80,7 @@ describe('PcShortcutSheet', () => {
   it('the armed key goes with the shortcut that is tapped, and the pill goes away', async () => {
     TestBed.inject(PcArmed).toggle('WIN');
     fixture.detectChanges();
+    openGroup('edit');
     root.querySelector<HTMLButtonElement>('[data-shortcut="find"]')!.click();
     await flush();
     expect(store.sendKey).toHaveBeenCalledExactlyOnceWith('F', ['CTRL', 'WIN']);
@@ -86,6 +91,7 @@ describe('PcShortcutSheet', () => {
   it('stays open after a tap, so the next tap chains', async () => {
     let closed = 0;
     fixture.componentInstance.closed.subscribe(() => closed++);
+    openGroup('window');
     root.querySelector<HTMLButtonElement>('[data-shortcut="switch-window"]')!.click();
     await flush();
     root.querySelector<HTMLButtonElement>('[data-shortcut="switch-window"]')!.click();
@@ -96,6 +102,16 @@ describe('PcShortcutSheet', () => {
     ]);
     expect(closed).toBe(0);
     expect(root.querySelector('dialog')?.hasAttribute('open')).toBe(true);
+  });
+
+  it('closes when "Trocar Janela" holds the Alt, so the switcher bar is in view', async () => {
+    store.capabilities.set(['pc.key.v2']);
+    let closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+    openGroup('window');
+    root.querySelector<HTMLButtonElement>('[data-shortcut="switch-window"]')!.click();
+    await flush();
+    expect(closed).toBe(1);
   });
 
   it('the X closes it', () => {
@@ -110,28 +126,13 @@ describe('PcShortcutSheet', () => {
     button('Editar fixados').click();
     fixture.detectChanges();
     expect(button('Editar fixados').getAttribute('aria-pressed')).toBe('true');
+    expect(root.querySelector('h2')?.textContent?.trim()).toBe('Toque para fixar');
+    openGroup('edit');
     root.querySelector<HTMLButtonElement>('[data-shortcut="save"]')!.click();
     await flush();
     expect(store.sendKey).not.toHaveBeenCalled();
     button('Editar fixados').click();
     fixture.detectChanges();
     expect(button('Editar fixados').getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('Drag holds the left button and shows it as pressed while held', () => {
-    const drag = root.querySelector<HTMLButtonElement>('.drag')!;
-    expect(drag.textContent?.trim()).toBe('Arrastar');
-    drag.click();
-    expect(store.toggleDrag).toHaveBeenCalledTimes(1);
-    store.dragging.set(true);
-    fixture.detectChanges();
-    expect(drag.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('Drag stays reachable to release while held, even with the PC away', () => {
-    store.dragging.set(true);
-    store.phase.set('offline');
-    fixture.detectChanges();
-    expect(root.querySelector<HTMLButtonElement>('.drag')!.disabled).toBe(false);
   });
 });

@@ -13,6 +13,8 @@ import type { PcMediaAction } from '../data/pc-types';
 import { tick } from '../input/haptics';
 import { PcFavorites } from '../ui/favorites';
 import { PcNowPlayingPanel } from '../ui/now-playing';
+import { PcTile } from '../ui/pc-tile';
+import { remoteButtonIcon } from '../ui/remote-icons';
 import { PcSlidesPanel } from '../ui/slides-panel';
 import { PcTransport } from '../ui/transport';
 import { PcVideoPanel } from '../ui/video-panel';
@@ -37,6 +39,7 @@ const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
     PcFavorites,
     PcNowPlayingPanel,
     PcSlidesPanel,
+    PcTile,
     PcTransport,
     PcVideoPanel,
     PcVolume,
@@ -103,27 +106,27 @@ const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
         <div class="extras">
           <button
             type="button"
-            class="extra"
+            app-pc-tile
+            [variant]="'row'"
+            [icon]="muteIcon"
             [attr.data-action]="'mute'"
             [disabled]="!store.canSend()"
             (click)="press('MUTE')"
+            i18n="@@pc.media.mute"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path [attr.d]="'M4 10v4h3.5L12 18V6L7.5 10zM16 9.5l5 5M21 9.5l-5 5'" />
-            </svg>
-            <span i18n="@@pc.media.mute">Mudo</span>
+            Mudo
           </button>
           <button
             type="button"
-            class="extra"
+            app-pc-tile
+            [variant]="'row'"
+            [icon]="'M8 6.5h8a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z'"
             [attr.data-action]="'stop'"
             [disabled]="!store.canSend()"
             (click)="press('STOP')"
+            i18n="@@pc.media.stop"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="6.5" y="6.5" width="11" height="11" rx="1.5" />
-            </svg>
-            <span i18n="@@pc.media.stop">Parar</span>
+            Parar
           </button>
         </div>
       }
@@ -131,7 +134,7 @@ const MODES: readonly MediaMode[] = ['music', 'video', 'slides'];
 
     <app-pc-favorites />
   `,
-  styleUrl: './media.page.css',
+  styleUrls: ['../ui/press-light.css', './media.page.css'],
 })
 export class MediaPage {
   protected readonly store = inject(PcStore);
@@ -143,6 +146,7 @@ export class MediaPage {
     { id: 'video', label: $localize`:@@pc.media.mode.video:Vídeo` },
     { id: 'slides', label: $localize`:@@pc.media.mode.slides:Slides` },
   ];
+  protected readonly muteIcon = remoteButtonIcon('mute');
   protected readonly mode = signal<MediaMode>('music');
 
   protected select(mode: MediaMode): void {

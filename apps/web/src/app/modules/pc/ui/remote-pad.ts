@@ -14,6 +14,7 @@ import { PcStore } from '../data/pc-store';
 import type { PcKeyOptions } from '../data/pc-types';
 import { tick } from '../input/haptics';
 import { LONG_PRESS_MS } from '../input/pad-gesture';
+import { PcTile } from './pc-tile';
 import { remoteButtonIcon } from './remote-icons';
 import { holdHint, needsUpdateHint, remoteButtonLabel, remoteNotInFront } from './remote-labels';
 import { PcTransport } from './transport';
@@ -31,7 +32,7 @@ import { PcTransport } from './transport';
  */
 @Component({
   selector: 'app-pc-remote-pad',
-  imports: [PcTransport],
+  imports: [PcTile, PcTransport],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (remote().address) {
@@ -84,6 +85,8 @@ import { PcTransport } from './transport';
           <button
             type="button"
             class="cell hold"
+            app-pc-tile
+            [icon]="icon(item)"
             [class.holding]="holding() === item.id"
             [attr.data-button]="item.id"
             [attr.aria-label]="label(item)"
@@ -95,23 +98,23 @@ import { PcTransport } from './transport';
             (contextmenu)="$event.preventDefault()"
             (click)="holdClick($event)"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="icon(item)" /></svg>
-            <span class="name" aria-hidden="true">{{ label(item) }}</span>
+            {{ label(item) }}
           </button>
         } @else {
           <button
             type="button"
             class="cell"
+            app-pc-tile
+            [icon]="icon(item)"
             [attr.data-button]="item.id"
             [attr.aria-label]="label(item)"
             [disabled]="!canUse(item)"
             (click)="send(item)"
           >
-            @if (icon(item); as d) {
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="d" /></svg>
-              <span class="name" aria-hidden="true">{{ label(item) }}</span>
+            @if (icon(item)) {
+              {{ label(item) }}
             } @else {
-              <span class="char" aria-hidden="true">{{ label(item) }}</span>
+              <span tileMark class="char" aria-hidden="true">{{ label(item) }}</span>
             }
           </button>
         }
@@ -120,7 +123,7 @@ import { PcTransport } from './transport';
 
     <p class="notice" role="status">{{ notice() || updateNotice() }}</p>
   `,
-  styleUrl: './remote-pad.css',
+  styleUrls: ['./press-light.css', './remote-pad.css'],
 })
 export class PcRemotePad {
   protected readonly store = inject(PcStore);
