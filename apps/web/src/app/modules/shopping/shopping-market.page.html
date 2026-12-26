@@ -37,7 +37,7 @@
             }
           </form>
         } @else {
-          <button type="button" class="ui-btn budget" (click)="editingBudget.set(true)">
+          <button type="button" class="ui-btn budget" (click)="editBudget()">
             @if (budget(); as state) {
               <span class="ui-section-label" i18n="@@shopping.budget">Teto</span>
               <span class="money">{{ money(current.budget) }}</span>
@@ -189,7 +189,7 @@
               maxlength="100"
               [value]="draft()"
               (input)="draft.set($any($event.target).value)"
-              placeholder="leite 5,49 · arroz 2x 12,90"
+              placeholder="arroz 2x 12,90"
               i18n-placeholder="@@shopping.entry.placeholder"
               aria-label="Item e preço"
               i18n-aria-label="@@shopping.entry.label"
@@ -225,6 +225,12 @@
           [disabled]="listCount() === 0"
           (click)="start(true)"
         >
+          <span class="ui-tile lg" aria-hidden="true"
+            ><svg viewBox="0 0 24 24">
+              <path
+                [attr.d]="'M9 6h11 M9 12h11 M9 18h11 M4 6l1 1 2-2 M4 12l1 1 2-2 M4 18l1 1 2-2'"
+              /></svg
+          ></span>
           <span class="text">
             <span class="title" i18n="@@shopping.market.use-list">Usar a Lista</span>
             <span class="sub">
@@ -244,6 +250,9 @@
           [class.primary]="listCount() === 0"
           (click)="start(false)"
         >
+          <span class="ui-tile lg" aria-hidden="true"
+            ><svg viewBox="0 0 24 24"><path [attr.d]="'M12 5v14 M5 12h14'" /></svg
+          ></span>
           <span class="text">
             <span class="title" i18n="@@shopping.market.scratch">Começar do Zero</span>
             <span class="sub" i18n="@@shopping.market.cart-empty">Carrinho vazio</span>

@@ -3,13 +3,21 @@
     <app-shopping-opening [shape]="'list'" />
   } @else {
     @if (count() > 0) {
-      <a class="ui-btn block" routerLink="/compras/mercado">
-        @if (actions.purchase()) {
-          <ng-container i18n="@@shopping.market.continue">Continuar a Compra</ng-container>
-        } @else {
-          <ng-container i18n="@@shopping.list.go">Ir ao Mercado com a Lista</ng-container>
-        }
-      </a>
+      @if (actions.purchase() && !going()) {
+        <a class="ui-btn block" routerLink="/compras/mercado" i18n="@@shopping.market.continue"
+          >Continuar a Compra</a
+        >
+      } @else {
+        <button
+          type="button"
+          class="ui-btn block"
+          [disabled]="going()"
+          (click)="go()"
+          i18n="@@shopping.list.go"
+        >
+          Ir ao Mercado com a Lista
+        </button>
+      }
     }
 
     @for (section of sections(); track section.category) {

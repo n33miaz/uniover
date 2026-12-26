@@ -6,7 +6,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ShoppingActions } from './shopping-actions';
 import { categoryLabel, variantsOf, type CategoryKey } from './shopping-categories';
 import { parseEntry, typedQuantity } from './shopping-entry';
@@ -31,6 +31,9 @@ import { suggestNames } from './shopping-suggest';
 })
 export class ShoppingListPage {
   protected readonly actions = inject(ShoppingActions);
+  private readonly router = inject(Router);
+  /** A compra está sendo aberta com a lista: um segundo toque não abre outra. */
+  protected readonly going = signal(false);
   protected readonly draft = signal('');
   /** O último item posto, enquanto ele tem tipos a sugerir ("leite" → integral, desnatado...). */
   protected readonly lastAdded = signal<string | null>(null);
@@ -72,6 +75,18 @@ export class ShoppingListPage {
     effect(() => {
       if (this.open() && !this.openRow()) this.open.set(null);
     });
+  }
+
+  /** O botão já diz "com a Lista": a compra abre com ela, e o mercado não pergunta de novo. */
+  protected async go(): Promise<void> {
+    if (this.going()) return;
+    this.going.set(true);
+    try {
+      await this.actions.startPurchase(true);
+      await this.router.navigateByUrl('/compras/mercado');
+    } finally {
+      this.going.set(false);
+    }
   }
 
   protected label(key: CategoryKey): string {

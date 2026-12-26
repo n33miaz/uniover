@@ -109,6 +109,7 @@ export function formatBestDay(iso: string): string {
       justify-self: start;
     }
     .free {
+      grid-column: 1;
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;

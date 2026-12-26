@@ -10,11 +10,12 @@ import { closedPurchases, neededCount, pickedTotal } from './shopping-model';
 import { formatDay, formatMoney } from './shopping-format';
 import { SHOPPING_TOUR } from './tour/shopping-tour';
 
-// Desenhos da entrada, em grade de 24: lista com marcas, carrinho, relógio, engrenagem e tocar.
+// Desenhos da entrada, em grade de 24: lista com marcas, carrinho, relógio, seta, tocar e engrenagem.
 const ICONS = {
   list: 'M9 6h11 M9 12h11 M9 18h11 M4 6l1 1 2-2 M4 12l1 1 2-2 M4 18l1 1 2-2',
   cart: 'M3 4h2l2.4 11h10.2L20 8H6.2 M9 19.5a1 1 0 1 0 0 .1 M17 19.5a1 1 0 1 0 0 .1',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
+  next: 'M9 6l6 6-6 6',
   play: 'M8 5.5v13l10.5-6.5z',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 0 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 13.7H3a2 2 0 0 1 0-4h.1A1.7 1.7 0 0 0 4.6 7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10.3 3V3a2 2 0 0 1 4 0v.1A1.7 1.7 0 0 0 17 4.6l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.4 1.9 1.7 1.7 0 0 0 1.6 1h.1a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1z',
 };
@@ -56,7 +57,7 @@ const ICONS = {
               </span>
             </span>
           </a>
-          <a class="path ui-card ui-press primary market" routerLink="mercado">
+          <a class="path ui-card ui-press primary" routerLink="mercado">
             <span class="ui-tile lg" aria-hidden="true"
               ><svg viewBox="0 0 24 24"><path [attr.d]="icons.cart" /></svg
             ></span>
@@ -92,6 +93,9 @@ const ICONS = {
                 }
               </span>
             </span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true">
+              <path [attr.d]="icons.next" />
+            </svg>
           </a>
           <ng-container *ngTemplateOutlet="details" />
           @if (toursOn) {
@@ -119,6 +123,9 @@ const ICONS = {
           <span class="ui-row-title" i18n="@@shopping.details.title">Detalhes</span>
           <span class="ui-row-sub" i18n="@@shopping.hub.details-hint">Quem vê e convites</span>
         </span>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true">
+          <path [attr.d]="icons.next" />
+        </svg>
       </a>
     </ng-template>
   `,

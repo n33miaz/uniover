@@ -63,7 +63,8 @@ export class ShoppingPeople {
   }
 
   protected async load(): Promise<void> {
-    this.state.set('loading');
+    // Relida depois de uma mudança, a lista segue na tela até a nova chegar.
+    if (this.state() !== 'ready') this.state.set('loading');
     try {
       const [group, people] = await Promise.all([this.api.group(), this.api.people()]);
       this.owner.set(group.isOwner);

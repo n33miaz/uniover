@@ -24,7 +24,8 @@ ul {
   list-style: none;
 }
 
-.block {
+/* `.ui-btn.block` é do sistema (a linha toda): o botão não vira coluna aqui. */
+.block:not(.ui-btn) {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -33,6 +34,19 @@ ul {
 .hint {
   color: var(--a-ink2);
   font-size: var(--fs-small);
+  text-wrap: pretty;
+}
+
+/* A seta da linha: leva a outra tela, ou (virada) abre a própria linha. */
+.arrow {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--a-ink3);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* Fileira de chips que rola de lado (sugestões, tipos, categorias): nunca quebra a tela em duas linhas altas. */
@@ -156,6 +170,11 @@ ul {
   border-color: transparent;
   background: var(--a-accent);
   color: var(--a-on-accent);
+}
+
+.path.primary .ui-tile {
+  background: rgb(255 255 255 / 0.18);
+  color: inherit;
 }
 
 .path:disabled {
