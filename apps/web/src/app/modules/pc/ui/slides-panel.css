@@ -34,16 +34,12 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  transition: transform var(--dur-fast) var(--ease-out);
 }
 .half.next {
   border-color: var(--a-accent);
   background: var(--a-accent);
   color: var(--a-on-accent);
   box-shadow: var(--shadow-1);
-}
-.half:active:not(:disabled) {
-  transform: scale(0.98);
 }
 .half:disabled {
   opacity: 0.55;

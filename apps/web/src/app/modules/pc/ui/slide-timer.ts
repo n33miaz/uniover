@@ -31,7 +31,7 @@ let nextTimer = 0;
   selector: 'app-pc-slide-timer',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <span class="sr-only" [id]="labelId" i18n="@@pc.slides.timer">Cronômetro</span>
+    <span class="ui-visually-hidden" [id]="labelId" i18n="@@pc.slides.timer">Cronômetro</span>
     <span class="time" role="timer" [attr.aria-labelledby]="labelId">{{ text() }}</span>
     <button
       type="button"

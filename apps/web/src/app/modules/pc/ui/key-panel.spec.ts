@@ -95,6 +95,12 @@ describe('PcKeyPanel with the keys of pc.key.v2', () => {
     expect(key('HOME')).not.toBeNull();
   });
 
+  it('does not repeat the armed keys, which the action bar under it always shows', () => {
+    openMore();
+    const names = [...root.querySelectorAll('button')].map((item) => item.textContent?.trim());
+    for (const name of ['Ctrl', 'Shift', 'Alt', 'Win']) expect(names).not.toContain(name);
+  });
+
   it('each new key sends its own code, as a single tap', () => {
     openMore();
     for (const code of [
@@ -126,10 +132,9 @@ describe('PcKeyPanel with the keys of pc.key.v2', () => {
     ]);
   });
 
-  it('the Win of the new keys is the key alone, named so, and not the armed Win', () => {
+  it('the Win of the new keys is the key alone, named so', () => {
     openMore();
     expect(key('WIN')!.getAttribute('aria-label')).toBe('Tecla Windows (sozinha)');
-    expect(root.querySelector('.mods')!.textContent).toContain('Win');
   });
 
   it('the "Alt+Tab" button emits switchWindow and shows pressed while the Alt is held', () => {

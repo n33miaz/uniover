@@ -316,14 +316,6 @@ describe('PcShortcutGrid', () => {
     expect(store.sendKey).not.toHaveBeenCalled();
   });
 
-  it('a failure to lock is shown in the grid', async () => {
-    store.power.mockResolvedValueOnce({ kind: 'offline', message: 'O PC está desconectado.' });
-    cell('lock').click();
-    await flush();
-    fixture.detectChanges();
-    expect(root.querySelector('.note')?.textContent).toContain('O PC está desconectado.');
-  });
-
   it('every cell is off, and sends nothing, with the PC away', () => {
     reach('save');
     store.phase.set('offline');

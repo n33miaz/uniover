@@ -18,8 +18,9 @@
   display: grid;
   gap: var(--space-1);
 }
-.mods {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+.views {
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
 }
 .fkeys {
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -32,10 +33,10 @@
 .more {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
-/* Com o botão dos dígitos, a fileira das teclas armadas tem seis espaços. */
-.mods:has(.key:nth-child(6)) {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+/* O nome mais longo da grade: na letra das outras teclas ele passa das bordas em 360 px. */
+.more .key[data-switch-window] {
+  font-size: var(--fs-label);
 }
 .nav .key {
-  font-size: 1.1rem;
+  font-size: var(--fs-body);
 }

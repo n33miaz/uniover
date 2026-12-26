@@ -14,12 +14,11 @@
   min-width: 0;
   min-height: var(--key);
   padding: 0 var(--space-2);
-  border: 1px solid var(--a-line);
+  border: 1px solid var(--a-ink3);
   border-radius: var(--radius);
-  background: var(--a-surface);
+  background: var(--a-surface-2);
   color: var(--a-ink);
   font: inherit;
-  font-size: 1rem;
   text-align: center;
 }
 .goto-go {
@@ -49,7 +48,7 @@
 
 .note {
   margin: 0;
-  color: var(--a-bad);
+  color: var(--a-bad-ink);
   font-size: var(--fs-small);
   font-weight: 650;
   text-align: center;

@@ -146,7 +146,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
 
       @if (panelOpen()) {
         <app-pc-key-panel
-          class="overlay"
+          class="overlay ui-rise"
           (pointerdown)="holdKeyboard()"
           (click)="keepKeyboard()"
           (keydown.escape)="leavePanel()"
@@ -161,7 +161,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
         />
       }
       @if (error(); as message) {
-        <p class="toast ui-notice bad" role="alert">{{ message }}</p>
+        <p class="toast ui-notice bad ui-rise" role="alert">{{ message }}</p>
       }
     </div>
     <p id="pad-help" class="ui-visually-hidden" i18n="@@pc.pad.help">
@@ -299,9 +299,10 @@ export class MousePage {
   protected readonly error = signal<string | null>(null);
   /**
    * Um aviso por vez: o aviso de falha da casca (`store.notice`) flutua no mesmo lugar, logo acima da barra. Enquanto o
-   * desta tela está à vista a casca esconde o dela (este é o mais novo), e uma falha nova da casca apaga o desta tela.
+   * desta tela está à vista a casca esconde o dela (este é o mais novo), e uma falha nova da casca apaga o desta tela. A folha
+   * de atalhos conta as falhas nela mesma.
    */
-  readonly toastShown = computed(() => this.error() !== null);
+  readonly toastShown = computed(() => this.error() !== null || this.shortcutsOpen());
   /** O aviso da casca que já estava lá quando o desta tela entrou (a mesma falha, contada de outro jeito). */
   private noticeAtFail: unknown = null;
   /** Uma pressão longa apertou o botão (vale na hora, antes de a resposta do PC chegar: o iOS não vibra). */

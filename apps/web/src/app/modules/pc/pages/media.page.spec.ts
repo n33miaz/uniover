@@ -190,9 +190,9 @@ describe('MediaPage', () => {
       expect(store.sendMedia).not.toHaveBeenCalled();
     });
 
-    it('keeps every other video command one tap away, under "Mais controles do vídeo"', async () => {
+    it('keeps every other video command one tap away, under "Mais Controles do Vídeo"', async () => {
       const fold = root.querySelector('app-pc-fold')!;
-      expect(fold.querySelector('.name')?.textContent).toBe('Mais controles do vídeo');
+      expect(fold.querySelector('.name')?.textContent).toBe('Mais Controles do Vídeo');
       expect(root.querySelector('[data-shortcut]')).toBeNull();
       openMore();
       const buttons = [...fold.querySelectorAll<HTMLButtonElement>('.ui-collapse button')];
@@ -384,14 +384,15 @@ describe('MediaPage', () => {
       expect(store.launch).toHaveBeenCalledExactlyOnceWith('notas');
     });
 
-    it('says why a favorite did not open', async () => {
+    it('leaves the failure of a favorite to the notice of the module, told once', async () => {
       store.apps.set([{ id: 'notas', label: 'Notas' }]);
       store.launch.mockResolvedValueOnce(FAILURE);
       fixture.detectChanges();
       root.querySelector<HTMLButtonElement>('[data-app="notas"]')!.click();
       await vi.advanceTimersByTimeAsync(0);
       fixture.detectChanges();
-      expect(root.querySelector('.error')?.textContent).toContain('O PC está desconectado.');
+      expect(root.textContent).not.toContain('O PC está desconectado.');
+      expect(root.querySelector<HTMLButtonElement>('[data-app="notas"]')!.disabled).toBe(false);
     });
   });
 

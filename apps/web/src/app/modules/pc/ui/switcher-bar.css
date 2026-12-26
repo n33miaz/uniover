@@ -63,7 +63,3 @@
   opacity: 0.55;
   cursor: default;
 }
-.step:active:not(:disabled),
-.release:active:not(:disabled) {
-  transform: scale(0.97);
-}

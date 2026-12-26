@@ -55,6 +55,13 @@
   min-width: 0;
   margin: 0;
 }
+/* Uma linha só em 360 px: em duas, a fileira cortava o texto. */
+.echo-hint {
+  overflow: hidden;
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .echo-line {
   display: flex;
   flex-direction: row-reverse;

@@ -271,7 +271,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             <svg viewBox="0 0 24 24" aria-hidden="true" class="art asleep">
               <rect x="3" y="4" width="18" height="12" rx="2" />
               <path [attr.d]="'M8 20h8M12 16v4'" />
-              <path [attr.d]="'M7.5 9.5h3l-3 3h3'" />
+              <path [attr.d]="'M9.5 7.25h5l-5 5.5h5'" />
             </svg>
             @if (otherPc()) {
               <h2 i18n="@@pc.offline.title-named">{{ title() }} Está Desconectado</h2>
@@ -283,8 +283,11 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
               <p i18n="@@pc.offline.text">Ligue o PC e espere ele conectar.</p>
             }
             <app-pc-phone-wake />
-            <button type="button" class="ui-btn" (click)="retry()" i18n="@@pc.retry">
-              Tentar de Novo
+            <button type="button" class="ui-btn" [attr.aria-busy]="retrying()" (click)="retry()">
+              @if (retrying()) {
+                <span class="ui-spinner" aria-hidden="true"></span>
+              }
+              <ng-container i18n="@@pc.retry">Tentar de Novo</ng-container>
             </button>
           </div>
         }
@@ -384,7 +387,11 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
         <app-pc-switcher-bar class="switcher" [class.float]="filled() && !overPage()" />
 
         @if (sharing.ended(); as access) {
-          <div class="notice ui-notice bad" role="alert" [class.float]="filled() && !overPage()">
+          <div
+            class="notice ui-notice bad ui-rise"
+            role="alert"
+            [class.float]="filled() && !overPage()"
+          >
             @if (access.what === 'pc') {
               <span i18n="@@pc.access-ended.pc">Seu acesso a {{ access.name }} acabou.</span>
             } @else {
@@ -402,7 +409,11 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             </button>
           </div>
         } @else if (choice.removed(); as gone) {
-          <div class="notice ui-notice bad" role="alert" [class.float]="filled() && !overPage()">
+          <div
+            class="notice ui-notice bad ui-rise"
+            role="alert"
+            [class.float]="filled() && !overPage()"
+          >
             <span i18n="@@pc.removed.text"
               >{{ gone.name }} não está mais na sua conta. O controle voltou para o PC padrão.</span
             >
@@ -416,7 +427,11 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
             </button>
           </div>
         } @else if (shellNotice(); as notice) {
-          <div class="notice ui-notice bad" role="alert" [class.float]="filled() && !overPage()">
+          <div
+            class="notice ui-notice bad ui-rise"
+            role="alert"
+            [class.float]="filled() && !overPage()"
+          >
             <span>{{ notice.message }}</span>
             @if (canRetryDeviceApproval(notice.kind)) {
               <button
@@ -467,7 +482,8 @@ export class PcPage {
   protected readonly shellNotice = computed(() => {
     const notice = this.store.notice();
     if (notice === null || this.pageToast()) return null;
-    const told = this.clipboardOpen() || this.powerOpen() || this.pageTellsFailures();
+    const told =
+      this.clipboardOpen() || this.powerOpen() || this.shortcutsOpen() || this.pageTellsFailures();
     return told && !this.canRetryDeviceApproval(notice.kind) ? null : notice;
   });
   /** A altura que sobra entre o cabeçalho e a barra de abas, em pixels; `null` até a primeira medida. */
@@ -865,8 +881,17 @@ export class PcPage {
     }
   }
 
-  protected retry(): void {
-    void this.store.refresh();
+  /** The state is being read again because the person asked. */
+  protected readonly retrying = signal(false);
+
+  protected async retry(): Promise<void> {
+    if (this.retrying()) return;
+    this.retrying.set(true);
+    try {
+      await this.store.refresh();
+    } finally {
+      this.retrying.set(false);
+    }
   }
 
   protected canRetryDeviceApproval(kind: string): boolean {

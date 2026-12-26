@@ -78,7 +78,7 @@
   color: var(--a-ink3);
 }
 
-/* As teclas armadas, no canto da superfície (não recebem toque: o painel de teclas é quem as liga e desliga). */
+/* As teclas armadas, no canto da superfície (não recebem toque: a barra de ações é quem as liga e desliga). */
 .armed {
   position: absolute;
   top: var(--space-2);
