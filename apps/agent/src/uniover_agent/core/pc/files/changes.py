@@ -85,7 +85,8 @@ class Found:
     apart: Literal["hidden", "link"] | None = None
 
 
-# Gives the whole copy its name, replacing the file there or not; `False` if the name is taken.
+# Gives the whole copy its name; `False` if it is taken. To replace the file there, that one goes to
+# the Recycle Bin first, and a refusal of the bin leaves both as they were.
 Give = Callable[[Place, bool], bool]
 
 
@@ -121,7 +122,10 @@ class ChangeDisk(Protocol):
 
     def make_folder(self, item: Place) -> bool: ...
 
-    def rename(self, item: Place, target: Place, *, replace: bool) -> bool: ...
+    def rename(self, item: Place, target: Place, *, replace: bool) -> bool:
+        """Moves an item in its volume; `False` if the name is taken. To `replace` the file there,
+        that one goes to the Recycle Bin first, or nothing changes."""
+        ...
 
     def copy(
         self, item: Place, found: Found, to: Place, *, verify: bool, go_on: Callable[[], None]
@@ -244,6 +248,8 @@ class _Run:
         disk.check(goal)
         if self._change.conflict == "replace" and disk.taken(goal):
             replace = not (folder or stays or disk.is_folder(goal, leaves=False))
+            if replace:
+                disk.check_bin(goal)
         plan = _Plan(item, folder, replace, () if renames else tuple(self._count(item)))
         if next(self._goals(plan, to), None) is None:
             raise FileRefusedError("exists")

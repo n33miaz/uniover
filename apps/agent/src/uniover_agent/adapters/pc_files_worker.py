@@ -37,6 +37,7 @@ from uniover_agent.adapters.pc_direct_aiortc import (
     prepare_offer,
     remote_is_lan,
 )
+from uniover_agent.adapters.pc_files_changes import recycle_file
 from uniover_agent.adapters.pc_files_store import Limits, PcFilesStore, open_inbox, open_root
 from uniover_agent.adapters.pc_screen_job import ScreenJob
 from uniover_agent.adapters.process import exec_hidden
@@ -98,7 +99,7 @@ def runs_privileged() -> bool:
 
 def open_own_inbox(limits: Limits) -> PcFilesStore:
     """The inbox of this user, with the folders of the agent itself out of reach."""
-    return open_inbox(limits, own_folders())
+    return open_inbox(limits, own_folders(), recycle_file)
 
 
 def own_folders() -> tuple[Path, Path]:
@@ -122,7 +123,7 @@ class OwnRoots:
             self._opened[identifier] = (
                 open_own_inbox(self._limits)
                 if identifier == INBOX
-                else open_root(identifier, self._limits, own_folders())
+                else open_root(identifier, self._limits, own_folders(), recycle_file)
             )
         return self._opened[identifier]
 

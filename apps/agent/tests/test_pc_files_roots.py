@@ -30,7 +30,7 @@ def opened(known: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> dict[str, 
     """Stores that only have a place; the ones here fail to open."""
     failures: dict[str, Exception] = {}
 
-    def open_store(root: Path, _places: object, _limits: object) -> Any:
+    def open_store(root: Path, *_: object) -> Any:
         if str(root) in failures:
             raise failures[str(root)]
         return SimpleNamespace(place=str(root))

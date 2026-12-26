@@ -499,6 +499,8 @@ também usa e organiza as pastas do usuário. A API só leva os pedidos (listar,
 - **As mudanças.** Criar pasta, renomear, copiar, mover e mandar para a Lixeira (`core/pc/files/changes.py` decide,
   `adapters/pc_files_changes.py` mexe no disco), uma por vez. Tudo o que pode ser recusado é conferido antes do primeiro item, e
   nada é apagado de vez: o que a Lixeira não guardaria fica onde está (`denied`).
+- **Substituir** um arquivo, ao receber, mover ou copiar (também só com a pasta de entrada), manda antes o que estava lá para a
+  Lixeira. Se ela não o guardar, o pedido é recusado (`denied`) e os dois arquivos ficam como estavam.
 - **Mover entre volumes** copia, confere a cópia e manda a origem para a Lixeira. Uma pasta com um item oculto ou de sistema, ou
   com um link, em qualquer nível, é recusada antes de copiar (`hidden` ou `link`), porque a cópia não os leva; a origem é
   conferida de novo antes de sair. Só os arquivos de exibição que o próprio Windows refaz (`desktop.ini`, `Thumbs.db`) não

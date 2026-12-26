@@ -126,6 +126,15 @@ _NEW_PART_FILE: Final = Mode(_READ_WRITE_RENAME, _SHARE_READ, _OPEN_ALWAYS)
 _MARK_FILE: Final = Mode(_WRITE, _SHARE_ALL, _OPEN_ALWAYS)
 
 
+# Sends one plain visible file, by its path, to the Recycle Bin, or refuses and leaves it there.
+Recycle = Callable[[str], None]
+
+
+def no_bin(_: str) -> None:
+    """A store opened without a bin replaces nothing."""
+    raise FileRefusedError("denied")
+
+
 @dataclass(frozen=True, slots=True)
 class Limits:
     max_bytes: int = 2 * 1024**3
@@ -210,7 +219,7 @@ def _refuse_place(folder: str, places: Places) -> None:
         raise FileRefusedError("place")
 
 
-def open_inbox(limits: Limits, own: Iterable[Path]) -> PcFilesStore:
+def open_inbox(limits: Limits, own: Iterable[Path], recycle: Recycle = no_bin) -> PcFilesStore:
     """The one root of the simple level, inside the downloads of this user; made if missing."""
     downloads = _known_folder(_DOWNLOADS)
     if not downloads:
@@ -218,34 +227,40 @@ def open_inbox(limits: Limits, own: Iterable[Path]) -> PcFilesStore:
     folder, places = Path(downloads) / INBOX_NAME, system_places(own)
     _refuse_place(str(folder), places)
     folder.mkdir(parents=True, exist_ok=True)
-    return PcFilesStore(folder, places, limits)
+    return PcFilesStore(folder, places, limits, recycle)
 
 
-def _open_managed(identifier: str, places: Places, limits: Limits) -> PcFilesStore:
+def _open_managed(
+    identifier: str, places: Places, limits: Limits, recycle: Recycle
+) -> PcFilesStore:
     folder = _known_folder(_MANAGED[identifier][1])
     if not folder:
         raise FileRefusedError("missing")
-    return PcFilesStore(Path(folder), places, limits)
+    return PcFilesStore(Path(folder), places, limits, recycle)
 
 
-def open_root(identifier: str, limits: Limits, own: Iterable[Path]) -> PcFilesStore:
+def open_root(
+    identifier: str, limits: Limits, own: Iterable[Path], recycle: Recycle = no_bin
+) -> PcFilesStore:
     """The store of one root of the closed list, by its id; any other id is `missing`."""
     if identifier == INBOX:
-        return open_inbox(limits, own)
+        return open_inbox(limits, own, recycle)
     if identifier not in _MANAGED:
         raise FileRefusedError("missing")
-    return _open_managed(identifier, system_places(own), limits)
+    return _open_managed(identifier, system_places(own), limits, recycle)
 
 
-def manager_roots(limits: Limits, own: Iterable[Path]) -> tuple[Root[PcFilesStore], ...]:
+def manager_roots(
+    limits: Limits, own: Iterable[Path], recycle: Recycle = no_bin
+) -> tuple[Root[PcFilesStore], ...]:
     """The inbox and the known folders of this user. One that is missing, refused or the same
     place as another is left out."""
     own = tuple(own)
-    roots = [Root(INBOX, INBOX_LABEL, open_inbox(limits, own))]
+    roots = [Root(INBOX, INBOX_LABEL, open_inbox(limits, own, recycle))]
     places = system_places(own)
     for identifier, (label, _) in _MANAGED.items():
         with suppress(FileRefusedError, OSError):
-            store = _open_managed(identifier, places, limits)
+            store = _open_managed(identifier, places, limits, recycle)
             if store.place.casefold() not in {root.store.place.casefold() for root in roots}:
                 roots.append(Root(identifier, label, store))
     return tuple(roots)
@@ -318,13 +333,14 @@ def confined(path: str, mode: Mode, *, hidden: bool = False) -> Iterator[int]:
         yield descriptor
 
 
-def rename_handle(descriptor: int, target: str, replace: bool) -> bool:
-    """Moves the open file itself, whatever its name is now; `False` if `target` is taken."""
+def rename_handle(descriptor: int, target: str) -> bool:
+    """Moves the open file itself, whatever its name is now; `False` if `target` is taken: a
+    renaming never destroys the file there."""
     import msvcrt  # noqa: PLC0415 - only exists on Windows
 
     name = target.encode("utf-16-le")
     # FILE_RENAME_INFO: replace, no root handle, length in bytes and the name.
-    info = struct.pack("@iPI", replace, 0, len(name)) + name + bytes(4)
+    info = struct.pack("@iPI", False, 0, len(name)) + name + bytes(4)
     handle = msvcrt.get_osfhandle(descriptor)
     if _kernel().SetFileInformationByHandle(handle, _RENAME_INFO, info, len(info)):
         return True
@@ -334,11 +350,10 @@ def rename_handle(descriptor: int, target: str, replace: bool) -> bool:
     raise FileRefusedError(_ERRORS.get(error, "denied"))
 
 
-def check_replaceable(target: str) -> None:
-    """Only a plain visible file with a single name may be replaced."""
+def make_way(target: str, recycle: Recycle) -> None:
+    """Frees a name to be replaced: what is there goes to the bin, or stays and is refused."""
     if os.path.lexists(target):
-        with confined(target, FILE):
-            return
+        recycle(target)
 
 
 def refusal_of(error: OSError) -> FileRefusedError:
@@ -404,13 +419,16 @@ class OpenedFile:
 
 
 class PcFilesStore:
-    def __init__(self, root: Path, places: Places, limits: Limits) -> None:
+    def __init__(
+        self, root: Path, places: Places, limits: Limits, recycle: Recycle = no_bin
+    ) -> None:
         # Before opening, so a network path is never touched, and again where it really is.
         _refuse_place(str(root), places)
         with _open(str(root), FOLDER) as (_, real):
             _refuse_place(real.removeprefix(LONG_PREFIX), places)
         self.place: Final = real
         self._limits: Final = limits
+        self._recycle: Final = recycle
 
     def check(self, path: Sequence[str]) -> None:
         """Refuses a path that is too long or has a name that is not plain."""
@@ -560,7 +578,8 @@ class PcFilesStore:
         refuse: bool = False,
     ) -> str:
         """Gives the whole file its name in one step. A name already taken gets a number, unless it
-        is to `replace` the file there or to `refuse` (`exists`, and the part stays)."""
+        is to `replace` the file there, which goes to the bin first, or to `refuse` (`exists`). The
+        part stays after any refusal."""
         if not path:
             raise FileRefusedError("name")
         self.check(path)
@@ -572,13 +591,14 @@ class PcFilesStore:
                 raise FileRefusedError("changed")
             write_mark(part, MARK)
             if replace:
-                check_replaceable(f"{folder}\\{path[-1]}")
+                make_way(f"{folder}\\{path[-1]}", self._recycle)
             for number in range(1, MAX_NUMBER):
                 name = numbered_name(path[-1], number)
                 self.check((*path[:-1], name))
-                if rename_handle(descriptor, f"{folder}\\{name}", replace):
+                if rename_handle(descriptor, f"{folder}\\{name}"):
                     return name
-                if refuse:
+                # Another program may take the name right after the recycling.
+                if refuse or replace:
                     raise FileRefusedError("exists")
         raise FileRefusedError("denied")
 

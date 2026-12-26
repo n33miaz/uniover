@@ -212,10 +212,15 @@ class FolderDisk:
 
     def rename(self, item: Place, target: Place, *, replace: bool) -> bool:
         self.before("rename")
-        if self.taken(target) and not replace:
+        if not self._free(target, replace):
             return False
         self._item(item).replace(self.path(target))
         return True
+
+    def _free(self, target: Place, replace: bool) -> bool:
+        if replace and self.taken(target):
+            self.recycle(target)
+        return not self.taken(target)
 
     @contextmanager
     def copy(
@@ -231,7 +236,7 @@ class FolderDisk:
                     file.write(data[offset : offset + BLOCK_BYTES])
 
             def give(target: Place, replace: bool) -> bool:
-                if self.taken(target) and not replace:
+                if not self._free(target, replace):
                     return False
                 part.replace(self.path(target))
                 return True
