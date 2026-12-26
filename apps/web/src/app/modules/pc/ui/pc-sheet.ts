@@ -61,6 +61,8 @@ import {
 export class PcSheet {
   readonly heading = input.required<string>();
   readonly showHeading = input(false);
+  /** The dialog is on screen and gave its first focus. */
+  readonly opened = output<void>();
   readonly closed = output<void>();
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
@@ -75,6 +77,7 @@ export class PcSheet {
       this.opener = document.activeElement;
       dialog.showModal();
       this.title()?.nativeElement.focus();
+      this.opened.emit();
       onDialogBackdropClick(dialog, () => this.close());
     });
   }

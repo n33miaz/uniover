@@ -344,6 +344,13 @@ test('renames a file from its own actions, and keeps the focus on it', async ({ 
     .click();
   const sheet = page.getByRole('dialog', { name: 'Renomear' });
   await expect(sheet.getByLabel('Nome')).toBeFocused();
+  const chosen = () =>
+    sheet
+      .getByLabel('Nome')
+      .evaluate((field: HTMLInputElement) =>
+        field.value.slice(field.selectionStart!, field.selectionEnd!),
+      );
+  await expect.poll(chosen).toBe('lista');
   // Typing changes the name and leaves the extension.
   await page.keyboard.type('compras');
   await page.keyboard.press('Enter');
