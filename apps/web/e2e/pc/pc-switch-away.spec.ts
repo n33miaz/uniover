@@ -203,6 +203,42 @@ test('direct touch on the image leaves the switch in its place', async ({ page }
   for (const part of ['switcher', 'frame'] as const) expect(seen[part], part).toHaveLength(1);
 });
 
+for (const { width, height } of SIZES)
+  test(`with the touchpad on, a finger that lands anywhere in the green moves the mouse at ${width}x${height}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const { frame, image, arrow } = await open(page, 'screen');
+    const right = frame!.x + frame!.width;
+    const bottom = frame!.y + frame!.height;
+    const across = frame!.x + frame!.width / 2;
+    /** As near the border as the round corners let. */
+    const spots = {
+      'top left corner': [frame!.x + 10, frame!.y + 10],
+      'top right corner': [right - 10, frame!.y + 10],
+      'on the image': [across, image!.y + image!.height / 2],
+      'under the image': [across, image!.y + image!.height + 6],
+      'left side': [frame!.x + 2, (image!.y + image!.height + bottom) / 2],
+      'right side': [right - 2, (image!.y + image!.height + bottom) / 2],
+      'bottom edge': [across, bottom - 2],
+      'beside the arrow': [arrow!.x + arrow!.width + 6, bottom - 12],
+    } as const;
+    let x = 0;
+    for (const [where, [fromX, fromY]] of Object.entries(spots)) {
+      const step = fromX < across ? 30 : -30;
+      await page.mouse.move(fromX, fromY);
+      await page.mouse.down();
+      await page.mouse.move(fromX + step, fromY, { steps: 3 });
+      await page.mouse.up();
+      x += step;
+      await expect.poll(() => walked(page), where).toEqual({ x, y: 0 });
+      // The next spot is measured with the switch in its place.
+      await expect(away(page)).toHaveCount(0);
+    }
+    expect((await boxes(page)).image, 'the image stays').toEqual(image);
+  });
+
 test('the image zoomed and moved by the person stays where it was', async ({ page }) => {
   const rest = await open(page, 'screen', false);
   const mouse = page.locator('app-pc-screen-page .corner .mouse');

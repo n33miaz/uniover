@@ -680,6 +680,11 @@ export class PcPage {
         } else if (path === FILES_PAGE) void this.router.navigateByUrl('/pc');
       });
     });
+    // Between the two tabs a button held on the PC stays held (the shortcuts of both let go of it); any other page lets go.
+    effect(() => {
+      if (this.remote() && this.store.phase() === 'ready') return;
+      untracked(() => void this.store.release({ persistent: true }));
+    });
     // A refusal on somebody else's PC may be its owner changing the access: the state is read again now, not at the next poll.
     effect(() => {
       const kind = this.store.notice()?.kind;

@@ -51,6 +51,7 @@ async function open(url: string, providers: Provider[] = [], allowed = false) {
           children: [
             { path: 'mouse', component: Blank },
             { path: 'tela', component: Blank },
+            { path: 'controles', component: Blank },
             { path: '', component: Blank },
           ],
         },
@@ -78,6 +79,38 @@ function menuLabels(fixture: Awaited<ReturnType<typeof open>>['fixture']): strin
 }
 
 describe('PcPage remote', () => {
+  describe('a button held on the PC', () => {
+    async function holding(url: string) {
+      const store = pcStore();
+      store.dragging.set(true);
+      return { store, ...(await open(url, [withStore(store)], true)) };
+    }
+
+    it('stays held between the Mouse and the Screen, both ways', async () => {
+      const { store, router, fixture } = await holding('/pc');
+      for (const url of ['/pc/tela', '/pc', '/pc/mouse']) {
+        await router.navigateByUrl(url);
+        await fixture.whenStable();
+      }
+      expect(store.release).not.toHaveBeenCalled();
+    });
+
+    for (const from of ['/pc', '/pc/tela'])
+      it(`is let go when another page takes the place of ${from}`, async () => {
+        const { store, router, fixture } = await holding(from);
+        await router.navigateByUrl('/pc/controles');
+        await fixture.whenStable();
+        expect(store.release).toHaveBeenCalledExactlyOnceWith({ persistent: true });
+      });
+
+    it('is let go when the PC goes away', async () => {
+      const { store, fixture } = await holding('/pc');
+      store.phase.set('offline');
+      await fixture.whenStable();
+      expect(store.release).toHaveBeenCalledExactlyOnceWith({ persistent: true });
+    });
+  });
+
   afterEach(() => TestBed.resetTestingModule());
 
   it.each(['keyboard', 'shortcuts', 'media', 'clipboard'] as const)(

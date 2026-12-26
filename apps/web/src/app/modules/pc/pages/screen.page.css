@@ -246,6 +246,28 @@
   overflow: hidden;
   background: #000;
 }
+/*
+ * The way in from the Mouse: its empty look over the frame (pc-frame.css) leaves to the left, in one piece, as the screen
+ * leaves to the right on the way back (pc-page.css).
+ */
+@media (prefers-reduced-motion: no-preference) {
+  :host(.screen-layer) .pc-frame::before {
+    animation-name: none;
+  }
+  :host(.screen-layer.shown) .pc-frame::before {
+    animation-name: pc-mouse-out;
+  }
+}
+@keyframes pc-mouse-out {
+  from {
+    clip-path: inset(0 0% 0 0);
+    opacity: 1;
+  }
+  to {
+    clip-path: inset(0 100% 0 0);
+    opacity: 1;
+  }
+}
 /* Where the image rests. The image may leave it (the frame cuts it), but the zoom value stays here. */
 .stage {
   position: relative;

@@ -257,15 +257,25 @@ router-outlet {
 }
 .screen-layer:not(.shown) {
   display: none;
-  opacity: 0;
   pointer-events: none;
 }
-/* Back to the Mouse, the screen stays over the pad until it has faded, in the time of the switch. */
+/*
+ * Changing tab: one edge crosses the frame with the pill of the switch, in the same time and curve, and nothing changes
+ * place. Back to the Mouse the screen leaves to the right, over the pad; the way in is the mirror (screen.page.css).
+ */
 @media (prefers-reduced-motion: no-preference) {
-  .pc.fill .screen-layer {
-    transition:
-      opacity var(--dur-base) var(--ease-out),
-      display var(--dur-base) allow-discrete;
+  .pc.fill .screen-layer:not(.shown) {
+    transition: display var(--dur-base) allow-discrete;
+    animation: pc-screen-out var(--dur-base) var(--ease-out) both;
+  }
+}
+/* The frame runs over the gap under the area: the clip lets it. */
+@keyframes pc-screen-out {
+  from {
+    clip-path: inset(0 0 calc(-1 * var(--pc-frame-gap)) 0%);
+  }
+  to {
+    clip-path: inset(0 0 calc(-1 * var(--pc-frame-gap)) 100%);
   }
 }
 /*

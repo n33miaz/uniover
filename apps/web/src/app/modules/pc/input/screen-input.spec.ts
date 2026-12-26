@@ -670,6 +670,23 @@ describe('ScreenInput', () => {
       expect(direct.command).not.toHaveBeenCalled();
     });
 
+    it('takes a finger that lands outside the image, on any side of it', () => {
+      const { store, down, move, up } = touchpad();
+
+      for (const [x, y] of [
+        [-8, -15],
+        [260, 50],
+        [100, 400],
+      ]) {
+        store.movePointer.mockClear();
+        down(x, y);
+        vi.advanceTimersByTime(16);
+        move(x + 30, y);
+        up(x + 30, y);
+        expect(store.movePointer, `${x},${y}`).toHaveBeenCalledExactlyOnceWith(30, 0, 16);
+      }
+    });
+
     it('begins one gesture for all the fingers and ends it with the last', () => {
       const { store, switchAway, down, up } = touchpad();
 
