@@ -25,4 +25,12 @@ public sealed class PcMemberShutdown
     public string? DeviceId { get; private set; }
 
     public string? DeviceName { get; private set; }
+
+    /// <summary>
+    /// When it was decided that this one has to be cancelled. It holds until the PC confirms, even if the account gets the access back.
+    /// </summary>
+    public DateTimeOffset? CancelRequestedAt { get; private set; }
+
+    /// <summary>The PC has not answered the command yet: that it does not know this countdown may only mean that it is still on its way.</summary>
+    public bool AwaitingReply { get; private set; }
 }

@@ -17,7 +17,7 @@ namespace UniOver.Modules.Devices.Features.PcSharing;
 /// that PC off. It is written before the command leaves, because the memory of the API does not survive a restart and the PC only accepts
 /// the cancellation from the device that asked. A request that fails leaves the one before it counting, and one without an answer may have
 /// replaced it or not: each has its own line, and ending the access cancels them all. What the PC does not confirm stays written, and is
-/// asked again when the PC says that the shutdown is still waiting there.
+/// asked again when the PC says that the shutdown is still waiting there, even if the account got the access back meanwhile.
 /// </summary>
 internal sealed partial class PcMemberShutdowns(
     DevicesDbContext db, IAgentGateway gateway, IAgentPresenceReader presence, PcPowerCountdowns countdowns, IAccessGrants grants,
@@ -39,13 +39,19 @@ internal sealed partial class PcMemberShutdowns(
         var due = now + (delay ?? TimeSpan.Zero);
         return await db.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO devices.pc_member_shutdowns (id, agent_id, user_id, asked_at, due, device_id, device_name)
-            SELECT {countdownId}, agent_id, user_id, {now}, {due}, {origin.DeviceId}::text, {origin.DeviceName}::text
+            INSERT INTO devices.pc_member_shutdowns (id, agent_id, user_id, asked_at, due, device_id, device_name, awaiting_reply)
+            SELECT {countdownId}, agent_id, user_id, {now}, {due}, {origin.DeviceId}::text, {origin.DeviceName}::text, TRUE
             FROM devices.pc_members
             WHERE agent_id = {agentId} AND user_id = {userId} AND removed_at IS NULL AND (scopes & {(int)PcMemberScopes.Power}) <> 0
             """,
             cancellationToken) == 1;
     }
+
+    /// <summary>The PC answered the command of this countdown: from now on, not knowing it means that it no longer counts.</summary>
+    public Task AnsweredAsync(Guid countdownId) =>
+        db.PcMemberShutdowns
+            .Where(s => s.Id == countdownId)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.AwaitingReply, false), CancellationToken.None);
 
     /// <summary>The PC took this countdown, which replaces the ones it had before.</summary>
     public Task AcceptedAsync(Guid userId, Guid agentId, Guid countdownId)
@@ -62,15 +68,28 @@ internal sealed partial class PcMemberShutdowns(
         db.PcMemberShutdowns.Where(s => s.Id == countdownId).ExecuteDeleteAsync(CancellationToken.None);
 
     /// <summary>Cancels what these members left counting. Never fails who changed the access.</summary>
-    /// <param name="ended">The account cannot turn the PC off for sure; without it, whoever still can is left alone.</param>
+    /// <param name="ended">
+    /// The account cannot turn the PC off for sure; without it, whoever still can is left alone, except for what was already to be cancelled.
+    /// </param>
     public async Task CancelAsync(Guid? userId, Guid? agentId, bool ended)
     {
         try
         {
-            var asked = new List<(Pending Pending, Task<Result<AgentReply>> Reply)>();
+            var unwanted = new List<Pending>();
             foreach (var pending in await PendingAsync(s => (userId == null || s.UserId == userId) && (agentId == null || s.AgentId == agentId)))
             {
-                if ((ended || !await MayTurnOffAsync(pending)) && MessageFor(pending) is { } message)
+                if (ended || await IsUnwantedAsync(pending))
+                {
+                    unwanted.Add(pending);
+                }
+            }
+
+            // Before anything is sent: the PC may be off, and the access may be back when it returns.
+            await RequestCancelAsync(unwanted);
+            var asked = new List<(Pending Pending, Task<Result<AgentReply>> Reply)>();
+            foreach (var pending in unwanted)
+            {
+                if (MessageFor(pending) is { } message)
                 {
                     // All at once: a PC that does not answer costs one wait, and not one for each countdown.
                     asked.Add((pending, gateway.RequestAsync(pending.Slug, message, PcControlHandler.CommandTimeout, CancellationToken.None)));
@@ -80,9 +99,10 @@ internal sealed partial class PcMemberShutdowns(
             await Task.WhenAll(asked.Select(a => a.Reply));
             foreach (var (pending, answer) in asked)
             {
-                // A countdown that is already gone is as good as cancelled, but nobody cancelled it now.
+                // A countdown that is already gone is as good as cancelled, but nobody cancelled it now. One still on its way is not gone: it
+                // stays written, and who sent it cancels it when the PC answers.
                 var reply = await answer;
-                if (reply.IsSuccess && (reply.Value.Ok || reply.Value.Error?.Code == PcProblems.CountdownGoneCode))
+                if (reply.IsSuccess && (reply.Value.Ok || (reply.Value.Error?.Code == PcProblems.CountdownGoneCode && !pending.OnItsWay)))
                 {
                     await ForgetAsync(pending, cancelled: reply.Value.Ok);
                 }
@@ -104,7 +124,7 @@ internal sealed partial class PcMemberShutdowns(
     {
         foreach (var pending in await PendingAsync(s => s.Id == countdownId))
         {
-            if (pending.Slug != agentSlug || await MayTurnOffAsync(pending))
+            if (pending.Slug != agentSlug || !await IsUnwantedAsync(pending))
             {
                 continue;
             }
@@ -112,16 +132,34 @@ internal sealed partial class PcMemberShutdowns(
             if (!waiting)
             {
                 await ForgetAsync(pending, cancelled: time.GetUtcNow() < pending.Due);
+                continue;
             }
-            else if (MessageFor(pending) is { } message)
+
+            await RequestCancelAsync([pending]);
+            if (MessageFor(pending) is { } message)
             {
                 await gateway.SendAsync(agentSlug, message, cancellationToken);
             }
         }
     }
 
-    private async Task<bool> MayTurnOffAsync(Pending pending) =>
-        pending.MayTurnOff && await grants.HasAsync(pending.UserId, AccessPermissions.PcModule, CancellationToken.None);
+    /// <summary>It was already to be cancelled, or the account can no longer turn the PC off.</summary>
+    private async Task<bool> IsUnwantedAsync(Pending pending) =>
+        pending.CancelRequested
+        || !pending.MayTurnOff
+        || !await grants.HasAsync(pending.UserId, AccessPermissions.PcModule, CancellationToken.None);
+
+    private async Task RequestCancelAsync(IReadOnlyList<Pending> unwanted)
+    {
+        var ids = unwanted.Where(p => !p.CancelRequested).Select(p => p.CountdownId).ToList();
+        if (ids.Count > 0)
+        {
+            var now = time.GetUtcNow();
+            await db.PcMemberShutdowns
+                .Where(s => ids.Contains(s.Id) && s.CancelRequestedAt == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.CancelRequestedAt, now), CancellationToken.None);
+        }
+    }
 
     /// <summary>Null for an agent that cancels blindly, unless this is the countdown known to be running there.</summary>
     private OutboundMessage? MessageFor(Pending pending)
@@ -146,7 +184,11 @@ internal sealed partial class PcMemberShutdowns(
 
     private async Task<List<Pending>> PendingAsync(System.Linq.Expressions.Expression<Func<PcMemberShutdown, bool>> which)
     {
-        var floor = time.GetUtcNow() - PcPowerCountdowns.Lifetime;
+        var now = time.GetUtcNow();
+        var floor = now - PcPowerCountdowns.Lifetime;
+
+        // Without an answer for longer than a command takes, it is no longer on its way.
+        var sent = now - StillOnItsWay;
         return await db.PcMemberShutdowns.AsNoTracking()
             .Where(which)
             .Where(s => s.Due > floor)
@@ -154,12 +196,14 @@ internal sealed partial class PcMemberShutdowns(
             .Join(db.PcMembers.IgnoreQueryFilters(), s => new { s.AgentId, s.UserId }, m => new { m.AgentId, m.UserId }, (s, m) => new { s, m })
             .Join(db.Agents, x => x.s.AgentId, a => a.Id, (x, a) => new Pending(
                 x.s.AgentId, a.Slug, x.s.UserId, x.s.Id, x.s.Due, x.s.DeviceId, x.s.DeviceName,
-                x.m.RemovedAt == null && a.RevokedAt == null && (x.m.Scopes & PcMemberScopes.Power) != 0))
+                x.m.RemovedAt == null && a.RevokedAt == null && (x.m.Scopes & PcMemberScopes.Power) != 0,
+                x.s.CancelRequestedAt != null, x.s.AwaitingReply && x.s.AskedAt >= sent))
             .ToListAsync(CancellationToken.None);
     }
 
     private sealed record Pending(
-        Guid AgentId, string Slug, Guid UserId, Guid CountdownId, DateTimeOffset Due, string? DeviceId, string? DeviceName, bool MayTurnOff);
+        Guid AgentId, string Slug, Guid UserId, Guid CountdownId, DateTimeOffset Due, string? DeviceId, string? DeviceName, bool MayTurnOff,
+        bool CancelRequested, bool OnItsWay);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "O desligamento deixado por quem perdeu o acesso ao PC não foi cancelado agora ({Error}).")]
     private partial void LogNotCancelled(string error);
