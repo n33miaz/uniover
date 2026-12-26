@@ -111,6 +111,34 @@ describe('ShoppingAdviceCard', () => {
     expect(text()).toContain('Livre até o salário');
   });
 
+  it('drops the scheduled retry when the card is destroyed', async () => {
+    render();
+    await flush({ ...READY, available: false, reason: 'waking', free: null });
+    expect(vi.getTimerCount()).toBe(1);
+
+    fixture.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(ADVICE_RETRY_MS[0]);
+    http.expectNone(ADVICE);
+  });
+
+  it('does not resume on a screen shown again after the card is destroyed', async () => {
+    render();
+    await flush({ ...READY, available: false, reason: 'waking', free: null });
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      await vi.advanceTimersByTimeAsync(ADVICE_RETRY_MS[0]);
+      fixture.destroy();
+
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(ADVICE_RETRY_MS[1]);
+      http.expectNone(ADVICE);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it.each([
     ['disabled', ''],
     ['unauthorized', 'Economize indisponível agora'],
