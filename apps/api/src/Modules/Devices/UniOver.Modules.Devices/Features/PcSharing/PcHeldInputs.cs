@@ -14,10 +14,62 @@ namespace UniOver.Modules.Devices.Features.PcSharing;
 internal sealed class PcHeldInputs : IAgentPresenceListener
 {
     private readonly object _gate = new();
-    private readonly Dictionary<(Guid User, Guid Agent, string Input), (string Slug, OutboundMessage Release)> _held = [];
+    private readonly Dictionary<(Guid User, Guid Agent, string Input), Press> _held = [];
 
-    /// <summary>Notes a command about to be sent. True when it holds something down.</summary>
+    /// <summary>Notes a command about to be sent. True when it holds something down. A release forgets nothing here.</summary>
     public bool Observe(Guid userId, Guid agentId, string slug, OutboundMessage message)
+    {
+        if (Read(message) is not var (field, input, pressed) || !pressed)
+        {
+            return false;
+        }
+
+        var release = field == "key"
+            ? PcMessages.KeyFor(new PcKeyRequest(input, null, null, "UP"))
+            : PcMessages.ClickFor(new PcClickRequest(input, "UP"));
+        lock (_gate)
+        {
+            // From the same device that pressed: the PC only listens to a device its owner allowed.
+            _held[(userId, agentId, input)] = new(slug, release with { DeviceId = message.DeviceId, DeviceName = message.DeviceName });
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The press that this release is about to undo, or <c>null</c>. It stays held until the PC confirms the release, so that the end
+    /// of the access sends it again; then call what is returned. A press that came after this call is not forgotten by it.
+    /// </summary>
+    public Action? Releasing(Guid userId, Guid agentId, OutboundMessage message)
+    {
+        if (Read(message) is not (_, var input, false))
+        {
+            return null;
+        }
+
+        var key = (userId, agentId, input);
+        Press? press;
+        lock (_gate)
+        {
+            if (!_held.TryGetValue(key, out press))
+            {
+                return null;
+            }
+        }
+
+        return () =>
+        {
+            lock (_gate)
+            {
+                if (_held.TryGetValue(key, out var current) && ReferenceEquals(current, press))
+                {
+                    _held.Remove(key);
+                }
+            }
+        };
+    }
+
+    private static (string Field, string Input, bool Pressed)? Read(OutboundMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
 
@@ -32,26 +84,10 @@ internal sealed class PcHeldInputs : IAgentPresenceListener
             || action.GetString() is not ("DOWN" or "UP")
             || message.Body.GetProperty(field).GetString() is not { } input)
         {
-            return false;
+            return null;
         }
 
-        var pressed = action.GetString() == "DOWN";
-        lock (_gate)
-        {
-            if (!pressed)
-            {
-                _held.Remove((userId, agentId, input));
-                return false;
-            }
-
-            var release = field == "key"
-                ? PcMessages.KeyFor(new PcKeyRequest(input, null, null, "UP"))
-                : PcMessages.ClickFor(new PcClickRequest(input, "UP"));
-            // From the same device that pressed: the PC only listens to a device its owner allowed.
-            _held[(userId, agentId, input)] = (slug, release with { DeviceId = message.DeviceId, DeviceName = message.DeviceName });
-        }
-
-        return true;
+        return (field, input, action.GetString() == "DOWN");
     }
 
     /// <summary>What to send to release everything this account holds, in one PC or in all of them. It is forgotten here.</summary>
@@ -67,7 +103,7 @@ internal sealed class PcHeldInputs : IAgentPresenceListener
         {
             var found = _held.Where(h => match(h.Key)).ToList();
             found.ForEach(h => _held.Remove(h.Key));
-            return [.. found.Select(h => h.Value)];
+            return [.. found.Select(h => (h.Value.Slug, h.Value.Release))];
         }
     }
 
@@ -86,5 +122,12 @@ internal sealed class PcHeldInputs : IAgentPresenceListener
                 _held.Remove(key);
             }
         }
+    }
+
+    private sealed class Press(string slug, OutboundMessage release)
+    {
+        public string Slug => slug;
+
+        public OutboundMessage Release => release;
     }
 }

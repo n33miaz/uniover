@@ -1613,6 +1613,26 @@ async def test_a_cloud_power_or_launch_never_closes_the_channel(lab: Lab) -> Non
     assert not peer.closed
 
 
+@pytest.mark.parametrize(("sender", "closes"), [("member-phone", False), ("owner-phone", True)])
+async def test_a_cloud_input_closes_only_the_channel_of_the_same_device(
+    lab: Lab, sender: str, closes: bool
+) -> None:
+    peer = await lab.open_authenticated(device_id="owner-phone")
+    peer.phone(INPUT_CHANNEL, lab.command("pc.media.v1", {"action": "MUTE"}))
+    await settle()
+    lab.pc.calls.clear()
+
+    await lab.process(
+        dump(
+            envelope("pc.click.v1", {"button": "LEFT"}, ts=lab.service._stamp(0.0), deviceId=sender)
+        )
+    )
+    await settle_close()
+
+    assert peer.closed is closes
+    assert lab.service.authenticated is not closes
+
+
 async def test_a_stale_direct_down_never_lands_after_a_cloud_up(lab: Lab) -> None:
     peer = await lab.open_authenticated()
     peer.phone(INPUT_CHANNEL, lab.command("pc.click.v1", {"button": "LEFT", "action": "DOWN"}, "d"))

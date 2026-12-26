@@ -1073,7 +1073,11 @@ class PcDirectService:
             await self._finish(session, REASON_DISCONNECTED, notify=False)
 
     def cloud_input(
-        self, message_type: str, seq: int | None = None, epoch: str | None = None
+        self,
+        message_type: str,
+        seq: int | None = None,
+        epoch: str | None = None,
+        device_id: str | None = None,
     ) -> None:
         """Chegou comando de entrada pela nuvem: o canal em uso fecha ANTES de ele ir à faixa.
 
@@ -1084,12 +1088,18 @@ class PcDirectService:
         O movimento do mouse nunca fecha o canal. Um comando com `seq` até o último que o app
         declarou ao trocar de caminho é anterior à troca (a nuvem o entregou tarde): segue para a
         faixa como sempre, mas o canal fica.
+
+        Só o próprio aparelho do canal o fecha ao trocar de caminho: a entrada de outro aparelho não
+        derruba quem está usando.
+        Sem o aparelho de um dos lados, vale o fechamento.
         """
         if message_type not in CLOUD_INPUT_TYPES:
             return
         session = self._current
         # Um canal sem o escopo `pc` não segura nada do PC: o que a nuvem faz com o PC não o afeta.
         if session is None or session.closed or not session.used or SCOPE_PC not in session.scopes:
+            return
+        if device_id and session.device_id and device_id != session.device_id:
             return
         marker = session.cloud_marker
         same_page = epoch is not None and epoch == session.cloud_epoch

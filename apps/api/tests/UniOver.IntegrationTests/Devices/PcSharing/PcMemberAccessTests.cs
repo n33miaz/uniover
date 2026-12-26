@@ -223,6 +223,34 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
         await app.NothingReachedAsync(alice);
     }
 
+    [Theory]
+    [InlineData("key", "pc.key.v2", "ALT")]
+    [InlineData("click", "pc.click.v1", "LEFT")]
+    public async Task AReleaseThePcNeverConfirmed_IsSentAgainWhenTheAccessEnds(string path, string type, string input)
+    {
+        await using var app = await PcSharingApp.StartAsync(postgres);
+        await using var alice = await app.OwnerAsync("Alice");
+        var member = await app.PersonAsync("Bruno");
+        await app.ShareAsync(alice, member.Login.AccessToken, "control");
+        object Body(string action) => path == "key" ? new { key = input, action } : new { button = input, action };
+        await app.RunAsync(alice.Agent, path, Body("DOWN"), member.Login.AccessToken);
+
+        var releasing = app.App.SendAsync(HttpMethod.Post, $"{PcSharingApp.Prefix}/{path}", Body("UP"), member.Login.AccessToken);
+        await alice.Agent.AnswerAsync("failed");
+        using var released = await releasing.WaitAsync(FakeAgent.Patience, Ct);
+        released.IsSuccessStatusCode.Should().BeFalse();
+
+        using (var ended = await EndAsync(app, alice, member, "remove"))
+        {
+            ended.IsSuccessStatusCode.Should().BeTrue();
+        }
+
+        var again = await alice.Agent.NextAsync();
+        TypeOf(again).Should().Be(type);
+        again.GetProperty("body").GetRawText().Should().Contain(input).And.Contain("UP");
+        await app.NothingReachedAsync(alice);
+    }
+
     private static string TypeOf(JsonElement message) => message.GetProperty("type").GetString()!;
 
     private static Task<HttpResponseMessage> EndAsync(
