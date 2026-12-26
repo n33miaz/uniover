@@ -3,6 +3,8 @@
   <PropertyGroup>
     <!-- Nomes de teste com sublinhado descrevem o cenário; CA1707 não se aplica a testes. -->
     <NoWarn>$(NoWarn);CA1707</NoWarn>
+    <!-- Os testes rodam como a produção (o Host não tem ICU): sem isto, a diferença nos acentos não aparece aqui. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)TestProcessErrorMode.cs" Link="TestProcessErrorMode.cs" />
