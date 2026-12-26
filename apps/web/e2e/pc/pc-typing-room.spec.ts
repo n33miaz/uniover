@@ -105,7 +105,18 @@ async function phoneKeyboard(
 ): Promise<void> {
   const taken = up ? size.keyboard : 0;
   if (info.project.name === 's23-fe') {
-    await page.setViewportSize({ width: size.width, height: size.height - taken });
+    const left = { width: size.width, height: size.height - taken };
+    const deviceScaleFactor = await page.evaluate(() =>
+      document.fullscreenElement ? window.devicePixelRatio : null,
+    );
+    if (deviceScaleFactor === null) await page.setViewportSize(left);
+    else {
+      // The browser refuses to resize its own window in full screen: only the page gets the new size.
+      const cdp = await page.context().newCDPSession(page);
+      const metrics = { ...left, deviceScaleFactor, mobile: true };
+      await cdp.send('Emulation.setDeviceMetricsOverride', metrics);
+    }
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(left.height);
     await coverWindow(page, 0);
   } else await coverWindow(page, taken);
   await calm(page);
