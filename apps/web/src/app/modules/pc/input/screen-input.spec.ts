@@ -44,6 +44,7 @@ function setup() {
     ready: true,
     accepts: true,
     renewed: false,
+    control: 'control-1' as string | null,
     stage: element({ clientWidth: 200, clientHeight: 100 }) as HTMLElement | undefined,
     frame: undefined as HTMLElement | undefined,
     painted: {
@@ -66,6 +67,7 @@ function setup() {
       Promise.resolve(),
     ),
     sendAbsolute: vi.fn(),
+    pcSessionId: vi.fn(() => state.control),
   };
   const switchAway = { touched: vi.fn(), released: vi.fn(), moved: vi.fn() };
   const renewal = vi.fn(() => Promise.resolve(state.renewed));
@@ -307,6 +309,55 @@ describe('ScreenInput', () => {
       expect(direct.command).toHaveBeenCalledTimes(2);
       expect(direct.command.mock.calls[1]).toEqual(direct.command.mock.calls[0]);
       expect(input.notice()).toBeNull();
+    });
+
+    it('is not repeated on the control that replaced the one it was made on', async () => {
+      const { state, input, direct, renewal, sendTap } = setup();
+      direct.command.mockRejectedValueOnce(new DirectNotSent());
+      renewal.mockImplementationOnce(async () => {
+        state.control = 'control-2';
+        return true;
+      });
+
+      await sendTap();
+
+      expect(renewal).toHaveBeenCalledOnce();
+      expect(direct.command).toHaveBeenCalledOnce();
+      expect(input.notice()).toBeNull();
+    });
+
+    it.each([
+      ['an arrival', () => Promise.resolve()],
+      ['a failure', () => Promise.reject(new HttpErrorResponse({ status: 504 }))],
+    ])(
+      'leaves the notice of the present control as it is after %s in the last one',
+      async (_case, end) => {
+        const { state, input, direct, sendTap } = setup();
+        let late!: () => void;
+        direct.command.mockImplementationOnce(() =>
+          new Promise<void>((resolve) => (late = resolve)).then(end),
+        );
+        await sendTap();
+        state.control = 'control-2';
+        input.notice.set('present');
+
+        late();
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(input.notice()).toBe('present');
+      },
+    );
+
+    it('still says the tap was lost when no other control took over', async () => {
+      const { state, input, direct, sendTap } = setup();
+      direct.command.mockImplementationOnce(async () => {
+        state.control = null;
+        throw new DirectNotSent();
+      });
+
+      await sendTap();
+
+      expect(input.notice()).toContain(CHANNEL_TEXT);
     });
 
     it('is not sent a third time when the second try fails too', async () => {

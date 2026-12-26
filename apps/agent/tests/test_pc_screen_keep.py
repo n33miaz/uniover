@@ -297,6 +297,27 @@ async def test_a_channel_without_the_token_does_not_get_the_image(room: Room) ->
     assert not room.open
 
 
+@pytest.mark.parametrize("late", ["period", "grace"])
+async def test_a_channel_that_comes_back_at_the_deadline_does_not_get_the_image(
+    late: str,
+) -> None:
+    """O prazo vale no instante em que o canal volta, sem esperar a próxima volta do vigia."""
+    room = Room(DirectSettings(tick_seconds=30))
+    await room.start()
+    try:
+        room.now += 80 if late == "period" else 0
+        await drop(room)
+        await room.lab.open(session=_NEXT, device_id=_DEVICE)
+        room.now += 10 if late == "period" else _KEEP
+        room.lab.peer.phone(INPUT_CHANNEL, {"k": "auth", "tok": TOKEN})
+        await settle()
+        assert room.lab.service.authenticated
+        assert not room.open
+        assert (_SCREEN, "lifetime" if late == "period" else "disconnected") in room.lab.closed
+    finally:
+        await room.lab.aclose()
+
+
 async def test_an_attempt_that_does_not_open_leaves_the_grace_running(room: Room) -> None:
     await drop(room)
     await room.pass_time(5)

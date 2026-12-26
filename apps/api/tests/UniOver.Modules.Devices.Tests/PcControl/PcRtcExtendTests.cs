@@ -79,6 +79,40 @@ public sealed class PcRtcExtendTests
     }
 
     [Fact]
+    public void AScreenIsExtendedOnlyBeforeItsOwnDeadline()
+    {
+        var parent = Parent();
+        var screen = _sessions.TryOpenScreen(_alice, _agent, Slug, _family, parent.Id, out _)!;
+        var period = TimeSpan.FromSeconds(90);
+        _sessions.FinishNegotiation(screen.Id, _alice, _time.GetUtcNow() + period).Should().BeTrue();
+
+        _time.Advance(period - TimeSpan.FromSeconds(1));
+        Extend(screen.Id, parent.Id).Should().NotBeNull();
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Extend(screen.Id, parent.Id).Should().BeNull("o período confirmado acabou");
+    }
+
+    [Fact]
+    public void ALateAnswerOfTheReplacedChannel_DoesNotChangeTheScreenOfThePresentOne()
+    {
+        var replaced = Parent();
+        var screen = _sessions.TryOpenScreen(_alice, _agent, Slug, _family, replaced.Id, out _)!;
+        var present = Parent();
+        var until = _time.GetUtcNow() + TimeSpan.FromSeconds(90);
+        _sessions.FinishExtension(screen.Id, _alice, until, present.Id).Should().Be(PcRtcExtension.Extended);
+
+        // O fechamento do canal trocado ainda não foi gravado: ele segue no registro, marcado.
+        _sessions.MarkRevokePending(replaced.Id);
+        _sessions.FinishExtension(screen.Id, _alice, until.AddSeconds(45), replaced.Id).Should().Be(PcRtcExtension.ChannelGone);
+        _sessions.FindWhere(_alice, s => s.Id == screen.Id).Should().ContainSingle()
+            .Which.Should().Match<PcRtcSession>(s => s.ParentSessionId == present.Id && s.NegotiatedUntil == until);
+
+        // A ordem de fim do canal de agora continua valendo.
+        _sessions.MarkRevokePending(present.Id);
+        _sessions.FinishExtension(screen.Id, _alice, until, replaced.Id).Should().Be(PcRtcExtension.Refused);
+    }
+
+    [Fact]
     public void AfterARestart_TheScreenOfTheRestoredChannelComesBack_AndARevocationFindsIt()
     {
         var parent = RestoredParent();
