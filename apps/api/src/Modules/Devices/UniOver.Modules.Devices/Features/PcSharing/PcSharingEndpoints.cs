@@ -30,9 +30,7 @@ internal static class PcSharingEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        // Not in the published contract yet: the app only compiles when each published route of the PC has a caller, and the screen that
-        // calls these comes later.
-        var group = endpoints.MapGroup("/api/v1/pc").ExcludeFromDescription();
+        var group = endpoints.MapGroup("/api/v1/pc");
         group.MapPost("/pcs/{id:guid}/share-links", CreateLinkAsync).ForOwner()
             .Produces<PcShareLinkCreated>()
             .ProducesProblem(StatusCodes.Status400BadRequest)

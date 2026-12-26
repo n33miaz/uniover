@@ -10,9 +10,18 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { PcApi } from './pc-api';
 import { PC_INBOX, PcFilesApi } from './pc-files-api';
+import { PcShareApi } from './pc-share-api';
 import { ScreenExtension } from './screen-extension';
 
-type PcRoute = Extract<keyof paths, `/api/v1/pc/${string}`>;
+type AnyRoute = Extract<keyof paths, `/api/v1/pc/${string}`>;
+/** These name their PC in the path, or in the link: never the chosen one. */
+type SharingRoute = Extract<AnyRoute, `/api/v1/pc/${'pcs' | 'share-links'}/${string}`>;
+type PcRoute = Exclude<AnyRoute, SharingRoute>;
+/** The ones that somebody who got a PC calls. Those of its owner have their callers in `devices/pc-share.spec.ts`. */
+type MemberRoute = Extract<
+  SharingRoute,
+  '/api/v1/pc/pcs/{id}/membership' | '/api/v1/pc/share-links/accept'
+>;
 
 const api = () => TestBed.inject(PcApi);
 const files = () => TestBed.inject(PcFilesApi);
@@ -57,6 +66,11 @@ const CALLERS: Record<PcRoute, () => unknown> = {
 };
 const ROUTES = Object.keys(CALLERS) as PcRoute[];
 
+const SHARING: Record<MemberRoute, () => unknown> = {
+  '/api/v1/pc/pcs/{id}/membership': () => TestBed.inject(PcShareApi).leave('pc-desk'),
+  '/api/v1/pc/share-links/accept': () => TestBed.inject(PcShareApi).accept('segredo'),
+};
+
 /** A session route belongs to the PC of its offer. */
 function session(action: 'candidates' | 'close' | 'usage'): void {
   http().offer({}, true).subscribe();
@@ -66,8 +80,8 @@ function session(action: 'candidates' | 'close' | 'usage'): void {
   http().session('s1', action, {}).subscribe();
 }
 
-function pcIdOf(route: PcRoute): string | null {
-  void CALLERS[route]();
+function pcIdOf(route: PcRoute | MemberRoute): string | null {
+  void { ...CALLERS, ...SHARING }[route]();
   const pattern = new RegExp(`${route.replace(/\{\w+\}/g, '[^/]+')}$`);
   const { request } = TestBed.inject(HttpTestingController).expectOne((req) =>
     pattern.test(req.url),
@@ -96,6 +110,11 @@ describe('routes of the PC module', () => {
   });
 
   it.each(ROUTES)('%s names no PC while none was chosen', (route) => {
+    expect(pcIdOf(route)).toBeNull();
+  });
+
+  it.each(Object.keys(SHARING) as MemberRoute[])('%s never names the chosen PC', (route) => {
+    TestBed.inject(PcChoice).choose(NOTEBOOK);
     expect(pcIdOf(route)).toBeNull();
   });
 

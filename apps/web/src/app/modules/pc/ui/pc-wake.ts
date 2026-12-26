@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal } fr
 import { PcAvailability } from '../../../core/modules/pc-availability';
 import { AdminMark } from '../../../shared/ui/admin-mark';
 import { SessionState } from '../../../core/session/session-state';
+import { PcSharing } from '../data/pc-sharing';
 import { PcWakeApi, type WakeOutcome, type WakePc } from '../data/pc-wake';
 
 /**
@@ -48,9 +49,13 @@ export class PcWake {
   private readonly api = inject(PcWakeApi);
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
+  private readonly sharing = inject(PcSharing);
 
+  /** A computer of somebody else is neither woken nor asked to wake another one. */
   private readonly targetId = computed(() =>
-    this.session.isAuthenticated() && this.session.role() === 'owner'
+    this.session.isAuthenticated() &&
+    this.session.role() === 'owner' &&
+    this.sharing.inUse() === null
       ? this.availability.inUse()
       : null,
   );
@@ -62,7 +67,9 @@ export class PcWake {
   });
   protected readonly helpers = computed<readonly WakePc[]>(() =>
     (this.availability.status()?.pcs ?? []).flatMap(({ id, name, online }) =>
-      online && id !== undefined && id !== this.targetId() ? [{ id, name }] : [],
+      online && id !== undefined && id !== this.targetId() && this.sharing.find(id) === null
+        ? [{ id, name }]
+        : [],
     ),
   );
   /** Both belong to one PC: another one in use starts clean. */

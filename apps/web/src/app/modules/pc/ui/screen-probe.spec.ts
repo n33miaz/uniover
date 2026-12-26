@@ -10,6 +10,7 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { LiveScreenWork } from '../../../core/pwa/live-screen-work';
 import { UnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
+import { PcSharing } from '../data/pc-sharing';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import { PcScreenProbe } from './screen-probe';
 
@@ -69,7 +70,7 @@ function framePacket(sequence: number, jpegWidth = 1280): ArrayBuffer {
   return packet.buffer;
 }
 
-function setup(role = signal<'owner' | 'guest'>('owner')) {
+function setup(role = signal<'owner' | 'guest'>('owner'), shared = signal(true)) {
   const session = signal<string | null>('sessao-ponteiro');
   const pongs = new Subject<{ sessionId: string; milliseconds: number }>();
   const peer = new FakeScreenConnection();
@@ -93,6 +94,7 @@ function setup(role = signal<'owner' | 'guest'>('owner')) {
       { provide: PC_RTC_FACTORY, useValue: factory },
       { provide: PcAvailability, useValue: { capabilities: () => ['pc.screen.v1'] } },
       { provide: SessionState, useValue: { isAuthenticated: () => true, role } },
+      { provide: PcSharing, useValue: { can: (scope: string) => scope !== 'screen' || shared() } },
     ],
   });
 
@@ -108,6 +110,18 @@ function setup(role = signal<'owner' | 'guest'>('owner')) {
 }
 
 describe('Medição da tela do PC', () => {
+  it('is not offered on a shared PC without the screen, and stops when the screen is taken back', async () => {
+    const shared = signal(true);
+    const { root, fixture, open, peer } = setup(undefined, shared);
+    await open();
+    expect(peer.close).not.toHaveBeenCalled();
+    shared.set(false);
+    fixture.detectChanges();
+    expect(peer.close).toHaveBeenCalled();
+    expect(root.querySelector('.controls')).toBeNull();
+    expect(root.textContent).toContain('A medição de tela não está disponível neste PC.');
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();

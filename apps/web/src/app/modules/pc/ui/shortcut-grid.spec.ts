@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { PcArmed } from '../data/pc-armed';
 import { PcPinned } from '../data/pc-pinned';
+import { PcSharing } from '../data/pc-sharing';
 import { PcStore } from '../data/pc-store';
 import { MAX_PINNED, SHORTCUTS } from '../data/pc-shortcuts';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
@@ -47,6 +48,17 @@ describe('PcShortcutGrid', () => {
     const copy = cell('copy');
     expect(copy.querySelector('.name')?.textContent?.trim()).toBe('Copiar');
     expect(copy.querySelector('.keys')?.textContent?.trim()).toBe('Ctrl+C');
+  });
+
+  it('does not offer to lock a shared PC without the power, pinned or not', () => {
+    expect(cell('lock')).not.toBeNull();
+    fixture.destroy();
+    vi.spyOn(TestBed.inject(PcSharing), 'can').mockImplementation((scope) => scope !== 'power');
+    fixture = TestBed.createComponent(PcShortcutGrid);
+    fixture.detectChanges();
+    root = fixture.nativeElement;
+    expect(cell('lock')).toBeNull();
+    expect(cell('copy')).not.toBeNull();
   });
 
   it('tapping sends the shortcut as keys and modifiers, and the grid stays as it is', async () => {

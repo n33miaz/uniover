@@ -23,6 +23,7 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { AdminMark } from '../../../shared/ui/admin-mark';
 import { SessionState } from '../../../core/session/session-state';
+import { PcSharing } from '../data/pc-sharing';
 import { PcScreenProbeLease } from '../data/screen-probe-lease';
 import {
   LegacyScreenFrameAssembler,
@@ -175,12 +176,16 @@ export class PcScreenProbe {
   private readonly factory = inject(PC_RTC_FACTORY);
   private readonly availability = inject(PcAvailability);
   private readonly session = inject(SessionState);
+  private readonly sharing = inject(PcSharing);
   private readonly lease = inject(PcScreenProbeLease);
   private readonly surface = viewChild<ElementRef<HTMLCanvasElement>>('surface');
   private run: Run | null = null;
 
   protected readonly supported = computed(
-    () => this.factory !== null && this.availability.capabilities().includes(SCREEN_CAPABILITY),
+    () =>
+      this.factory !== null &&
+      this.sharing.can('screen') &&
+      this.availability.capabilities().includes(SCREEN_CAPABILITY),
   );
   protected readonly canStart = computed(
     () =>

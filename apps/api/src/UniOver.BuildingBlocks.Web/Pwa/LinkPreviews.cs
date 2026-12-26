@@ -27,6 +27,7 @@ internal sealed partial class LinkPreviews(IWebHostEnvironment environment, ICon
     [
         new("/tv/convite", "Alguém compartilhou uma TV com você", "Abra para aceitar a TV no UniOver.", "tv"),
         new("/tv", "TV no UniOver", "Ligar, volume, canais e apps.", "tv"),
+        new("/pc/convite", "Alguém compartilhou um PC com você", "Abra para aceitar o PC no UniOver.", "pc"),
         new("/pc", "PC no UniOver", "Controle do computador pelo celular.", "pc"),
         new("/treino", "Treino no UniOver", "Fichas, séries e progresso.", "treino"),
         new("/compras/convite", "Convite para as Compras", "Abra para entrar na lista de compras.", "compras"),

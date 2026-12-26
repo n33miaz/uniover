@@ -1,0 +1,262 @@
+<dialog #dialog class="sheet ui-dialog" aria-labelledby="pc-share-title" (cancel)="close($event)">
+  <span class="grabber" aria-hidden="true"></span>
+  <h2 #title id="pc-share-title" class="sheet-title" tabindex="-1" i18n="@@devices.share.title">
+    Compartilhar {{ name() }}
+  </h2>
+
+  <section aria-labelledby="pc-share-can">
+    <h3 id="pc-share-can" class="ui-section-label" i18n="@@devices.share.can">
+      A outra pessoa pode
+    </h3>
+    <ul class="ui-group">
+      <li class="ui-row">
+        <span class="ui-row-text">
+          <span class="ui-row-title" i18n="@@devices.share.control">Controlar</span>
+          <span class="ui-row-sub" i18n="@@devices.share.control-sub">Mouse, teclado e mídia</span>
+        </span>
+        <span class="always" i18n="@@devices.share.always">Sempre</span>
+      </li>
+      @for (option of options; track option.id) {
+        <li>
+          <label class="ui-row">
+            <span class="ui-row-text ui-row-title">{{ option.label }}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              class="ui-switch"
+              [checked]="chosen().has(option.id)"
+              (change)="pick(option.id, $event)"
+            />
+          </label>
+        </li>
+      }
+    </ul>
+  </section>
+
+  @if (newLink(); as link) {
+    <section aria-labelledby="pc-share-new">
+      <h3 id="pc-share-new" class="ui-section-label" i18n="@@devices.share.new">Link novo</h3>
+      <input
+        class="ui-input"
+        type="text"
+        readonly
+        aria-label="Link para compartilhar o PC"
+        i18n-aria-label="@@devices.share.link-label"
+        [value]="link"
+      />
+      <p class="sheet-note" i18n="@@devices.share.once">
+        Ele aparece só agora e serve para uma pessoa. Envie só a quem vai usar este PC.
+      </p>
+      <div class="sheet-buttons">
+        <button
+          type="button"
+          class="ui-btn"
+          [class.primary]="!canSend"
+          [attr.aria-live]="'polite'"
+          (click)="copy(link)"
+        >
+          @if (copied()) {
+            <span i18n="@@devices.share.copied">Copiado</span>
+          } @else {
+            <span i18n="@@devices.share.copy">Copiar Link</span>
+          }
+        </button>
+        @if (canSend) {
+          <button
+            type="button"
+            class="ui-btn primary"
+            (click)="send(link)"
+            i18n="@@devices.share.send"
+          >
+            Enviar
+          </button>
+        }
+      </div>
+    </section>
+  }
+
+  @if (waiting()) {
+    <form (submit)="confirm($event)">
+      <label for="pc-share-password" i18n="@@devices.share.password"
+        >Confirme com a sua senha</label
+      >
+      <input
+        #passwordField
+        id="pc-share-password"
+        class="ui-input"
+        type="password"
+        autocomplete="current-password"
+        [value]="password()"
+        (input)="password.set(passwordField.value)"
+      />
+      <div class="sheet-buttons">
+        <button
+          type="button"
+          class="ui-btn"
+          (click)="dismissPassword()"
+          i18n="@@devices.share.back"
+        >
+          Voltar
+        </button>
+        <button
+          type="submit"
+          class="ui-btn primary"
+          [disabled]="busy() || !password()"
+          i18n="@@devices.share.confirm"
+        >
+          Confirmar
+        </button>
+      </div>
+    </form>
+  } @else {
+    <button
+      type="button"
+      class="ui-btn block"
+      [class.primary]="!newLink()"
+      [disabled]="busy()"
+      (click)="create()"
+    >
+      @if (newLink()) {
+        <span i18n="@@devices.share.create-another">Criar Outro Link</span>
+      } @else {
+        <span i18n="@@devices.share.create">Criar Link</span>
+      }
+    </button>
+  }
+
+  @if (error(); as text) {
+    <p class="ui-notice bad" role="alert">{{ text }}</p>
+  }
+
+  @if (loadFailed()) {
+    <p class="ui-notice warn" role="alert" i18n="@@devices.share.load-failed">
+      Não deu para ver quem usa o PC.
+    </p>
+    <button type="button" class="ui-btn block" (click)="load()" i18n="@@devices.share.retry">
+      Tentar de Novo
+    </button>
+  } @else if (members() === null) {
+    <app-loading-frame
+      label="Carregando…"
+      i18n-label="@@devices.share.loading"
+      [reload]="false"
+      (retried)="load()"
+    >
+      <span appSkeleton class="bone"></span>
+    </app-loading-frame>
+  }
+
+  @if (members(); as people) {
+    <section class="members" aria-labelledby="pc-share-members">
+      <h3 id="pc-share-members" class="ui-section-label" i18n="@@devices.share.members">
+        Quem usa este PC
+      </h3>
+      @for (person of people; track person.userId) {
+        <div
+          class="ui-group person"
+          role="group"
+          [attr.aria-labelledby]="'pc-share-person-' + person.userId"
+        >
+          <div class="ui-row">
+            <span class="ui-row-text">
+              <span class="ui-row-title" [id]="'pc-share-person-' + person.userId">
+                @if (person.displayName) {
+                  {{ person.displayName }}
+                } @else {
+                  <ng-container i18n="@@devices.share.no-name">Conta sem nome</ng-container>
+                }
+              </span>
+              <span class="ui-row-sub">{{ lastUse(person) }}</span>
+            </span>
+          </div>
+          @for (option of options; track option.id) {
+            <label class="ui-row">
+              <span class="ui-row-text">{{ option.label }}</span>
+              <input
+                type="checkbox"
+                role="switch"
+                class="ui-switch"
+                [checked]="person.scopes.includes(option.id)"
+                (change)="change(person, option.id, $event)"
+              />
+            </label>
+          }
+          @if (removing() === person.userId) {
+            <div class="question">
+              <p i18n="@@devices.share.remove-question">
+                Remover o acesso? O controle deste PC para na hora.
+              </p>
+              <div class="sheet-buttons">
+                <button
+                  #keep
+                  type="button"
+                  class="ui-btn"
+                  [disabled]="busy()"
+                  (click)="keepMember(person)"
+                  i18n="@@devices.cancel"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  class="ui-btn danger"
+                  [disabled]="busy()"
+                  (click)="remove(person)"
+                  i18n="@@devices.share.remove"
+                >
+                  Remover Acesso
+                </button>
+              </div>
+            </div>
+          } @else {
+            <div class="question">
+              <button
+                type="button"
+                class="ui-btn block"
+                [id]="'pc-share-remove-' + person.userId"
+                [disabled]="busy()"
+                [attr.aria-describedby]="'pc-share-person-' + person.userId"
+                (click)="removing.set(person.userId)"
+                i18n="@@devices.share.remove"
+              >
+                Remover Acesso
+              </button>
+            </div>
+          }
+        </div>
+      } @empty {
+        <p class="sheet-note" i18n="@@devices.share.nobody">Só você.</p>
+      }
+    </section>
+  }
+
+  @if (links().length > 0) {
+    <section class="links" aria-labelledby="pc-share-links">
+      <h3 id="pc-share-links" class="ui-section-label" i18n="@@devices.share.links">
+        Links esperando
+      </h3>
+      <ul class="ui-group">
+        @for (link of links(); track link.id) {
+          <li class="ui-row">
+            <span class="ui-row-text" [id]="'pc-share-link-' + link.id">
+              <span class="ui-row-title">{{ expires(link) }}</span>
+              <span class="ui-row-sub">{{ allows(link) }}</span>
+            </span>
+            <button
+              type="button"
+              class="ui-btn"
+              [disabled]="busy()"
+              [attr.aria-describedby]="'pc-share-link-' + link.id"
+              (click)="cancelLink(link)"
+              i18n="@@devices.share.cancel-link"
+            >
+              Cancelar
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
+  <app-pc-share-history [pcId]="pcId()" [version]="members()" />
+</dialog>

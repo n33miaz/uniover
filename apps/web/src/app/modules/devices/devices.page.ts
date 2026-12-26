@@ -25,6 +25,7 @@ import { InstallerOffers } from './installer-offer';
 import { OwnPcs } from './own-pcs';
 import { OwnPcName } from './own-pcs.name';
 import { PairOutcome, PairSheet } from './pair-sheet';
+import { PcShare } from './pc-share';
 import { ScanConnect, type ScanReading } from './scan-connect';
 import { formatCodeInput } from './pairing-code';
 import { UnlockGate, UnlockTrustCard, UnlockTrustGate } from './unlock-trust-card';
@@ -74,6 +75,7 @@ const outdatedText = () =>
     NgTemplateOutlet,
     OwnPcs,
     OwnPcName,
+    PcShare,
     UnlockTrustCard,
   ],
   templateUrl: './devices.page.html',

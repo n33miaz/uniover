@@ -27,7 +27,16 @@ export interface PcStatusBody {
   schedule?: { countdownId: string; at: string } | null;
   agentId?: string;
   name?: string;
-  pcs?: { agentId: string; name: string; online: boolean; current: boolean }[];
+  pcs?: {
+    agentId: string;
+    name: string;
+    online: boolean;
+    current: boolean;
+    /** What the sharing of computers says of each one; an API from before it sends none of these. */
+    shared?: boolean;
+    ownerName?: string;
+    scopes?: string[];
+  }[];
 }
 
 export interface PcFailure {

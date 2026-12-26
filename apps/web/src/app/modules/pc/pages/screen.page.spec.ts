@@ -199,7 +199,11 @@ function setup({
         ? [
             {
               provide: PcAvailability,
-              useValue: { capabilities: () => ['pc.screen.v1', 'pc.abs.v1'] },
+              useValue: {
+                capabilities: () => ['pc.screen.v1', 'pc.abs.v1'],
+                status: () => null,
+                inUse: () => null,
+              },
             },
             {
               provide: SessionState,

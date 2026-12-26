@@ -22,6 +22,7 @@ import { PcAvailability } from '../../core/modules/pc-availability';
 import { PcArmed } from './data/pc-armed';
 import { PcDirect } from './data/pc-direct';
 import { PcLook } from './data/pc-look';
+import { PcSharing } from './data/pc-sharing';
 import { PcStore } from './data/pc-store';
 import { PhoneWake } from './data/phone-wake';
 import { PcSwitcherBar } from './ui/switcher-bar';
@@ -66,6 +67,10 @@ const TITLE_SHORT_MAX = 6;
 const TITLE_MEDIUM_MAX = 12;
 /** How many rows a page of the control draws while the first answer has not arrived. */
 const SUB_PAGE_ROWS = 4;
+/** The page that stays with the owner of a computer, whatever was shared. */
+const FILES_PAGE = '/pc/arquivos';
+/** "Mais opções" with the power window open. */
+const POWER_PAGE = '/pc/energia';
 import { PcSwitchAway } from './input/switch-away';
 import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
 
@@ -170,19 +175,21 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
           </div>
           <div class="actions">
             <ng-container [ngTemplateOutlet]="state" />
-            <button
-              type="button"
-              class="circle power"
-              appPressFx="power"
-              [attr.aria-haspopup]="'dialog'"
-              aria-label="Energia do PC"
-              i18n-aria-label="@@pc.header.power"
-              [attr.data-restart]="store.supportsPowerV2() ? '' : null"
-              [disabled]="store.phase() !== 'ready'"
-              (click)="powerOpen.set(true)"
-            >
-              <app-tv-icon name="power" />
-            </button>
+            @if (sharing.can('power')) {
+              <button
+                type="button"
+                class="circle power"
+                appPressFx="power"
+                [attr.aria-haspopup]="'dialog'"
+                aria-label="Energia do PC"
+                i18n-aria-label="@@pc.header.power"
+                [attr.data-restart]="store.supportsPowerV2() ? '' : null"
+                [disabled]="store.phase() !== 'ready'"
+                (click)="powerOpen.set(true)"
+              >
+                <app-tv-icon name="power" />
+              </button>
+            }
           </div>
         </header>
         @if (screenReady()) {
@@ -338,7 +345,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
       @if (pcsOpen()) {
         <app-pc-list-sheet [title]="title()" (closed)="pcsOpen.set(false)" />
       }
-      @if (powerOpen()) {
+      @if (powerOpen() && sharing.can('power')) {
         <app-pc-power-window (closed)="powerOpen.set(false)" />
       }
       @if (shortcutsOpen()) {
@@ -375,7 +382,25 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
         <!-- Com o Alt segurado a barra do "Trocar janela" acompanha qualquer aba: ninguém fica sem como soltá-lo. -->
         <app-pc-switcher-bar class="switcher" [class.float]="filled() && !overPage()" />
 
-        @if (choice.removed(); as gone) {
+        @if (sharing.ended(); as access) {
+          <div class="notice ui-notice bad" role="alert" [class.float]="filled() && !overPage()">
+            @if (access.what === 'pc') {
+              <span i18n="@@pc.access-ended.pc">Seu acesso a {{ access.name }} acabou.</span>
+            } @else {
+              <span i18n="@@pc.access-ended.screen"
+                >Você não pode mais ver a tela de {{ access.name }}.</span
+              >
+            }
+            <button
+              type="button"
+              class="ui-btn secondary"
+              (click)="sharing.dismissEnded()"
+              i18n="@@pc.removed.dismiss"
+            >
+              Entendi
+            </button>
+          </div>
+        } @else if (choice.removed(); as gone) {
           <div class="notice ui-notice bad" role="alert" [class.float]="filled() && !overPage()">
             <span i18n="@@pc.removed.text"
               >{{ gone.name }} não está mais na sua conta. O controle voltou para o PC padrão.</span
@@ -421,6 +446,7 @@ export class PcPage {
   protected readonly direct = inject(PcDirect);
   protected readonly look = inject(PcLook);
   protected readonly choice = inject(PcChoice);
+  protected readonly sharing = inject(PcSharing);
   private readonly availability = inject(PcAvailability);
   private readonly doc = inject(DOCUMENT);
   private readonly injector = inject(Injector);
@@ -629,8 +655,38 @@ export class PcPage {
     // as when the route is entered without access.
     effect(() => {
       if (this.onScreen() && this.store.phase() === 'ready' && !this.access.allowed()) {
-        untracked(() => void this.router.navigateByUrl('/pc'));
+        untracked(() => {
+          this.sharing.screenEnded();
+          void this.router.navigateByUrl('/pc');
+        });
       }
+    });
+    // The access to somebody else's PC ended: back to the remote, whatever was open.
+    effect(() => {
+      if (this.sharing.ended()?.what !== 'pc') return;
+      untracked(() => {
+        if (this.path() !== '/pc') void this.router.navigateByUrl('/pc');
+      });
+    });
+    // Nor does a page stay open for what was not shared.
+    effect(() => {
+      if (this.sharing.inUse() === null) return;
+      const path = this.path();
+      const power = this.sharing.can('power');
+      untracked(() => {
+        if (!power) this.powerOpen.set(false);
+        if (!power && path === POWER_PAGE) {
+          void this.router.navigateByUrl('/pc/mais', { replaceUrl: true });
+        } else if (path === FILES_PAGE) void this.router.navigateByUrl('/pc');
+      });
+    });
+    // A refusal on somebody else's PC may be its owner changing the access: the state is read again now, not at the next poll.
+    effect(() => {
+      const kind = this.store.notice()?.kind;
+      if (kind !== 'forbidden' && kind !== 'not-found' && kind !== 'unavailable') return;
+      untracked(() => {
+        if (this.sharing.inUse() !== null) void this.store.refresh();
+      });
     });
     effect(() => {
       const needed = this.switchNeeded();
