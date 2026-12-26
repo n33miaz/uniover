@@ -211,6 +211,8 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 
 async function open(page: Page, ...path: string[]) {
   await page.goto('/pc');
+  // Left while still starting, the page rewrites its history entry to the home, and back goes there.
+  await expect(page.locator('.head .status')).toHaveAttribute('data-transport', 'direct');
   await page.evaluate(() => document.fonts.ready);
   await page.goto(PAGE);
   await expect(here(page)).toHaveText('PC');
