@@ -96,6 +96,18 @@ const calm = async (page: Page) => {
   await afterFrames(page, 4);
 };
 
+/** Chromium does not resize a window in full screen: there only the page gets the new height, and stays in full screen. */
+async function resizeInFullScreen(page: Page, width: number, height: number): Promise<void> {
+  const deviceScaleFactor = await page.evaluate(() => window.devicePixelRatio);
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor,
+    mobile: true,
+  });
+}
+
 /** The phone keyboard comes up (or goes): on Android the window shrinks, on the iPhone the keyboard covers its end. */
 async function phoneKeyboard(
   page: Page,
@@ -105,7 +117,11 @@ async function phoneKeyboard(
 ): Promise<void> {
   const taken = up ? size.keyboard : 0;
   if (info.project.name === 's23-fe') {
-    await page.setViewportSize({ width: size.width, height: size.height - taken });
+    const height = size.height - taken;
+    if (await page.evaluate(() => document.fullscreenElement !== null))
+      await resizeInFullScreen(page, size.width, height);
+    else await page.setViewportSize({ width: size.width, height });
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(height);
     await coverWindow(page, 0);
   } else await coverWindow(page, taken);
   await calm(page);
@@ -353,6 +369,7 @@ for (const { name, width, height, keyboard, full } of ROOMS)
     }
     await field(page).focus();
     const look = async (where: string) => {
+      if (full) await expect(page.locator('app-pc-screen-page .shell')).toHaveClass(/full/);
       const room = await textRoom(page);
       for (const side of ['left', 'right', 'bottom'] as const)
         expect(room[side], `${where}: ${side} of the box`).toBeGreaterThanOrEqual(7.5);
