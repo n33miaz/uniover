@@ -5,6 +5,8 @@ import { expect, expectNoHorizontalScroll, test } from './fixtures';
 const BROWSER_UA =
   'Mozilla/5.0 (Linux; Android 14; SM-S711B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36';
 const APK = 'https://uniover.onrender.com/instalar/uniover.apk';
+// Above `LAST_OLD_NAME_BUILD`: up to that build the screen of an outdated installation takes the place of the notice.
+const CURRENT_NAME_BUILD = 17_806_145;
 
 test.use({ serviceWorkers: 'block' });
 
@@ -54,10 +56,10 @@ test.describe('inside the app shell', () => {
   });
 
   test('offers the download to an app too old to work', async ({ page }) => {
-    await page.addInitScript(() => {
-      const info = async () => ({ version: 2, needsPermission: false, families: [], build: 1 });
+    await page.addInitScript((build) => {
+      const info = async () => ({ version: 2, needsPermission: false, families: [], build });
       Object.assign(window, { Capacitor: { Plugins: { UniOverTv: { info } } } });
-    });
+    }, CURRENT_NAME_BUILD);
     minimum = '1.5.0';
     await openHome(page);
     await expect(notice(page)).toBeVisible();
