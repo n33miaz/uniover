@@ -17,6 +17,17 @@ public sealed class ProductNamesTests
     public void Normalize_GivesTheSameKey_ToNamesThatDifferOnlyByAccentCaseOrSpacing() =>
         ProductNames.Normalize("Feijão  Preto").Should().Be(ProductNames.Normalize(" feijao preto"));
 
+    [Fact]
+    public void Normalize_GivesTheSameKey_ToPrecomposedAndDecomposedAccents()
+    {
+        // Escaped so that an editor cannot silently turn one form into the other.
+        const string precomposed = "Caf\u00E9 em Gr\u00E3o";
+        const string decomposed = "Cafe\u0301 em Gra\u0303o";
+
+        ProductNames.Normalize(decomposed).Should().Be("cafe em grao");
+        ProductNames.Normalize(precomposed).Should().Be("cafe em grao");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("  ")]
