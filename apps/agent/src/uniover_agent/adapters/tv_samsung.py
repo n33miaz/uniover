@@ -7,6 +7,7 @@ o token explicitamente.
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -17,6 +18,7 @@ from samsungtvws import exceptions as samsung_exceptions
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
 from uniover_agent.adapters.tv_discovery import (
+    MAX_JSON_BYTES,
     get_json_bounded,
     samsung_identity,
     samsung_power_state,
@@ -28,6 +30,7 @@ from uniover_agent.adapters.tv_samsung_catalog import (
     SAMSUNG_OPTIONAL_KEYS,
 )
 from uniover_agent.adapters.tv_samsung_channel import SamsungAwaitingPermission
+from uniover_agent.adapters.tv_samsung_http import request_bounded
 from uniover_agent.adapters.tv_samsung_pin import SamsungCertificateMismatch, SamsungPin
 from uniover_agent.adapters.tv_samsung_reopen import (
     PERMISSION_MARKED,
@@ -819,15 +822,15 @@ class SamsungTvDriver:
     ) -> SamsungAppStatus | None:
         async with semaphore:
             try:
-                response = await asyncio.wait_for(
-                    client.get(self._application_url(app_id)), timeout=self._app_timeout_seconds
+                response, body = await asyncio.wait_for(
+                    self._read_app(client, app_id), timeout=self._app_timeout_seconds
                 )
             except httpx.HTTPError, TimeoutError:
                 return None
         if response.status_code != httpx.codes.OK:
             return None
         try:
-            data = response.json()
+            data = json.loads(body)
         except ValueError:
             data = None
         if not isinstance(data, dict):
@@ -878,18 +881,25 @@ class SamsungTvDriver:
     ) -> dict[str, str] | None:
         async with semaphore:
             try:
-                response = await asyncio.wait_for(
-                    client.get(self._application_url(app_id)), timeout=self._app_timeout_seconds
+                response, body = await asyncio.wait_for(
+                    self._read_app(client, app_id), timeout=self._app_timeout_seconds
                 )
             except httpx.HTTPError, TimeoutError:
                 return None
         if response.status_code != httpx.codes.OK:
             return None
         try:
-            name = response.json().get("name")
-        except ValueError, TypeError:
+            data = json.loads(body)
+        except ValueError:
             return None
+        name = data.get("name") if isinstance(data, dict) else None
         return {"appId": app_id, "name": name} if isinstance(name, str) and name else None
+
+    async def _read_app(
+        self, client: httpx.AsyncClient, app_id: str
+    ) -> tuple[httpx.Response, bytes]:
+        url = self._application_url(app_id)
+        return await request_bounded(client, "GET", url, max_bytes=MAX_JSON_BYTES)
 
     async def _launch_app_rest(self, app_id: str) -> bool:
         try:

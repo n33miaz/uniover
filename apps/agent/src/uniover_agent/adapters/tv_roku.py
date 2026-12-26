@@ -79,18 +79,23 @@ def _refuse_doctype(*_args: object) -> None:
     raise ET.ParseError("DTD recusado")
 
 
-def parse_xml(body: bytes, root: str) -> ET.Element | None:
-    """O XML do ECP com a raiz esperada; sem DTD em qualquer codificação (UTF-8/16/32)."""
+def parse_untrusted_xml(body: bytes | str) -> ET.Element | None:
+    """O XML vindo da rede; sem DTD em qualquer codificação (UTF-8/16/32)."""
     guard = expat.ParserCreate()
     guard.StartDoctypeDeclHandler = _refuse_doctype
     guard.EntityDeclHandler = _refuse_doctype
     try:
         guard.Parse(body, True)
-        element = ET.fromstring(body)  # noqa: S314 - sem DTD, conferido pelo expat acima
+        return ET.fromstring(body)  # noqa: S314 - sem DTD, conferido pelo expat acima
     except ET.ParseError, expat.ExpatError, ValueError:
         # ValueError: o expat não lê codificações multibyte declaradas (Shift_JIS, UTF-16-LE).
         return None
-    return element if element.tag == root else None
+
+
+def parse_xml(body: bytes, root: str) -> ET.Element | None:
+    """O XML do ECP com a raiz esperada."""
+    element = parse_untrusted_xml(body)
+    return element if element is not None and element.tag == root else None
 
 
 async def roku_call(  # noqa: PLR0913 - cada ajuste é injetável e tem padrão
