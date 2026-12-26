@@ -120,6 +120,23 @@ describe('TvPeopleList', () => {
     expect(document.activeElement).toBe(button('Salvar'));
   });
 
+  it('asks also when Salvar comes right after the switch, before the page is drawn again', async () => {
+    await mount();
+    await press(toggle('Cris'));
+    toggle('Bruno').click();
+    await press(button('Salvar')!);
+    expect(api.changeMembers).not.toHaveBeenCalled();
+    expect(text()).toContain('Tirar Bruno desta TV?');
+  });
+
+  it('two touches on Salvar before the page is drawn again send one request', async () => {
+    await mount();
+    await press(toggle('Cris'));
+    button('Salvar')!.click();
+    await press(button('Salvar')!);
+    expect(api.changeMembers).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps what was marked when it could not save', async () => {
     api.changeMembers.mockRejectedValueOnce(
       new ApiProblem(403, 'step-up-required', 'x', 'step_up_required', 'tv.bind-agent'),

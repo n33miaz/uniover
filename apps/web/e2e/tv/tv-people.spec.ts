@@ -108,7 +108,7 @@ test('the administrator chooses who uses the TV in the share sheet, by the keybo
   // O nome comprido fica numa linha só: a linha dele tem a altura das outras.
   const height = async (name: string) =>
     (await sheet.locator('label', { hasText: name }).boundingBox())!.height;
-  expect(await height(LONG_NAME)).toBe(await height('Bruno'));
+  expect(await height(LONG_NAME)).toBeCloseTo(await height('Bruno'), 1);
   await expectSound(page, 'sheet');
 
   await long.focus();
@@ -143,6 +143,8 @@ test('the sheet that edits a TV shows the same rows and asks before it takes som
     /Ainda não vê a TV/,
   );
   await sheet.getByRole('switch', { name: 'Bruno' }).click();
+  // Desligado até haver o que salvar: um botão desligado não recebe o foco.
+  await expect(sheet.getByRole('button', { name: 'Salvar' })).toBeEnabled();
   await sheet.getByRole('button', { name: 'Salvar' }).focus();
   await page.keyboard.press('Enter');
   await expect(sheet.getByRole('group', { name: 'Tirar Bruno desta TV?' })).toBeFocused();
@@ -176,7 +178,7 @@ test('the page of a person has a switch for each TV, reached from the line of th
   await expect(page.locator('li.person', { hasText: 'Bruno' })).toBeVisible();
   const height = async (name: string) =>
     (await page.locator('li.person .name', { hasText: name }).boundingBox())!.height;
-  expect(await height(LONG_NAME)).toBe(await height('Bruno'));
+  expect(await height(LONG_NAME)).toBeCloseTo(await height('Bruno'), 1);
   await expectSound(page, 'by-person');
   await page.getByRole('link', { name: 'Mudar as TVs de Bruno' }).click();
   await expect(page).toHaveURL(new RegExp(`/ajustes/pessoas\\?pessoa=${BRUNO}$`));

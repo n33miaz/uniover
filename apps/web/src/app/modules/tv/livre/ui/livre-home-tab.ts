@@ -1,5 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import {
+  AfterRenderRef,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
@@ -30,6 +31,8 @@ export class LivreHomeTab {
   protected readonly store = inject(TvLivreStore);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  /** O foco que ainda vai voltar no próximo desenho: só o do último toque vale. */
+  private following: AfterRenderRef | null = null;
   protected readonly factoryOpen = signal(false);
   /** O app que acabou de mudar de lugar: a linha dele entra com o movimento de sempre. */
   protected readonly moved = signal<string | null>(null);
@@ -53,12 +56,18 @@ export class LivreHomeTab {
     this.follow(row, ['.ui-switch']);
   }
 
-  /** A linha mudou de lugar na página, e com isso o navegador solta o foco: ele volta ao controle dela. */
+  /**
+   * A linha mudou de lugar na página, e com isso o navegador solta o foco: ele volta ao controle dela. Quem já foi para
+   * outro controle antes do desenho fica nele.
+   */
   private follow(row: LivreAppRow, controls: readonly string[]): void {
     this.moved.set(row.package);
-    afterNextRender(
+    this.following?.destroy();
+    this.following = afterNextRender(
       () => {
         const line = this.host.nativeElement.querySelector(`[data-package="${row.package}"]`);
+        const { activeElement, body } = this.host.nativeElement.ownerDocument;
+        if (activeElement && activeElement !== body && !line?.contains(activeElement)) return;
         controls
           .map((control) => line?.querySelector<HTMLElement>(`${control}:enabled`))
           .find((control) => control)
