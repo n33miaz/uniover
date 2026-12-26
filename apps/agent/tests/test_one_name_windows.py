@@ -219,9 +219,91 @@ def test_a_foreign_task_with_the_name_of_the_spare_is_never_touched(
 
     assert done.returncode == 0, done.stderr or done.stdout
     assert powershell(definition, task=spare).stdout == before
-    # The letters stay as they were, and the startup task is one and complete.
+    # The startup task is one and complete. Its letters stay only when the place is taken.
+    name = old if folder == "\\" else new
     opens = f'//B //Nologo "{root / "launcher.vbs"}"'
-    assert _tasks_named(old) == [{"name": old, "opens": opens, "triggers": 2, "restarts": 999}]
+    assert _tasks_named(old) == [{"name": name, "opens": opens, "triggers": 2, "restarts": 999}]
+
+
+FOREIGN = {
+    "other-program": ("\\", "someone else's"),
+    "no-description": ("\\", ""),
+    "other-folder": ("\\Other\\", installation.STARTUP_APP_NAME),
+}
+
+
+@windows_only
+@pytest.mark.parametrize("renamed", [False, True])
+@pytest.mark.parametrize("kind", list(FOREIGN))
+def test_a_task_of_another_program_is_never_changed_or_removed(
+    scheduler_tasks: SchedulerTasks, tmp_path: Path, kind: str, renamed: bool
+) -> None:
+    """The name alone, today's or the old one, does not make a task ours."""
+    folder, description = FOREIGN[kind]
+    taken, root = scheduler_tasks.name("Taken"), tmp_path / "UniOver"
+    root.mkdir()
+    quoted = description.replace("'", "''")
+    made = powershell(
+        "$a=New-ScheduledTaskAction -Execute 'other.exe' -Argument '/x';"
+        "$t=New-ScheduledTaskTrigger -Once -At '2099-01-01';"
+        "Register-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK -Action $a -Trigger $t"
+        f" -TaskPath '{folder}' -Description '{quoted}' | Out-Null",
+        task=taken,
+    )
+    assert made.returncode == 0, made.stderr
+    definition = (
+        "Get-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK |"
+        f" Where-Object {{ $_.TaskPath -eq '{folder}' }} | ConvertTo-Json -Depth 4"
+    )
+    before = powershell(definition, task=taken).stdout
+    assert "other.exe" in before
+
+    name = scheduler_tasks.name("New") if renamed else taken
+    done = powershell(installation.launcher_task_script(root, name, taken))
+
+    assert powershell(definition, task=taken).stdout == before
+    # Only a name taken in the root folder keeps ours from being registered, with a code of its own.
+    blocked = not renamed and folder == "\\"
+    assert done.returncode == (5 if blocked else 0), done.stderr or done.stdout
+    assert len(_tasks_named(name)) == (1 if blocked or renamed else 2)
+
+
+@windows_only
+@pytest.mark.parametrize(
+    ("execute", "arguments"),
+    [
+        ("{root}\\uniover.exe", "--run"),
+        ("wscript.exe", '//B //Nologo "{root}\\launcher.vbs"'),
+        (
+            "powershell.exe",
+            '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{root}\\launcher.ps1"',
+        ),
+        (
+            "powershell.exe",
+            '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{root}\\run-agent.ps1"',
+        ),
+    ],
+    ids=["program", "script-host", "launcher", "wrapper"],
+)
+def test_a_task_of_an_older_version_is_known_by_what_it_opens(
+    scheduler_tasks: SchedulerTasks, tmp_path: Path, execute: str, arguments: str
+) -> None:
+    name, root = scheduler_tasks.name("Old"), tmp_path / "UniOver"
+    root.mkdir()
+    made = powershell(
+        f"$a=New-ScheduledTaskAction -Execute '{execute.format(root=root)}'"
+        f" -Argument '{arguments.format(root=root)}';"
+        "$t=New-ScheduledTaskTrigger -Once -At '2099-01-01';"
+        "Register-ScheduledTask -TaskName $env:UNIOVER_TEST_TASK -Action $a -Trigger $t | Out-Null",
+        task=name,
+    )
+    assert made.returncode == 0, made.stderr
+
+    done = powershell(installation.launcher_task_script(root, name))
+
+    assert done.returncode == 0, done.stderr or done.stdout
+    (task,) = _tasks_named(name)
+    assert (task["triggers"], task["restarts"]) == (2, 999)
 
 
 def test_every_place_that_shows_the_program_uses_the_same_name() -> None:

@@ -192,9 +192,20 @@ Escolher outra pasta é a opção avançada `-InstallDir`. A escolha vira uma su
 com uma frase simples se for de rede, de disco removível, protegida pelo Windows, longa demais, sem 1 GB livre ou sem
 escrita. Uma reinstalação mantém a pasta que já existe.
 
+A pasta nasce fechada: só a sua conta, os Administradores e o SYSTEM. Por isso a primeira instalação também recusa uma
+pasta que já tem arquivos ou é de outra conta, e uma que fique abaixo de um link ou de uma pasta que outra conta possa
+renomear, apagar ou reabrir. Nesse caso, escolha uma pasta dentro do seu usuário ou direto na raiz de outro disco (como
+`D:\UniOver`). A reinstalação não recusa por causa das pastas de cima: ela segue e anota isso em `logs\instalacao.log`.
+
 A desinstalação só apaga arquivos em `%LOCALAPPDATA%\UniOver` ou numa pasta dentro do seu usuário. Se a pasta escolhida
 fica em outro lugar (outro disco, por exemplo), o UniOver para, deixa de iniciar com o Windows e sai de Aplicativos
 instalados; a pasta fica no disco e o aviso final diz onde ela está, para você apagar se quiser.
+
+Os serviços `UniOverDesktop` e `UniOverPresence` saem junto com as regras do Firewall, num único pedido de administrador,
+pela cópia dos scripts em `%ProgramFiles%\UniOver`, onde só administradores gravam. Eles são do computador: ficam enquanto
+outra conta do Windows ainda usar o UniOver nele. Se o pedido for recusado ou falhar, o aviso final diz qual serviço ficou
+e o comando que o remove. Das tarefas agendadas, só saem as nossas: as da raiz do Agendador com a descrição do UniOver ou
+que abrem o lançador da pasta fixa; uma tarefa sua com o mesmo nome fica.
 
 `%LOCALAPPDATA%\UniOver` é a pasta **fixa**: guarda só o que o Windows precisa achar sempre no mesmo lugar (`launcher.vbs`
 e `launcher.ps1`, que a tarefa agendada abre) e o ponteiro `location.txt` (UTF-8) para a pasta escolhida. O resto vive
@@ -976,12 +987,12 @@ Parâmetros do `install-windows.ps1`:
 | `-ApiUrl` | `https://uniover.onrender.com` | endereço da API |
 | `-Ref` | `develop` | branch de onde baixa a primeira cópia; se for `main`, `develop` ou `homolog`, é gravada como `update_channel` no `agent.toml` |
 | `-InstallDir` | pasta padrão | pasta de instalação (ver "Pasta de instalação"); numa reinstalação a pasta existente é mantida e o parâmetro é ignorado |
-| `-Uninstall` | desligado | remove a tarefa **UniOver**, o lançador e os atalhos de início e para o agente; configuração e pareamento ficam na pasta de instalação |
+| `-Uninstall` | desligado | remove a tarefa **UniOver**, os serviços, as regras do Firewall, o lançador e os atalhos de início e para o agente; configuração e pareamento ficam na pasta de instalação |
 
 O instalador instala o `uv` pelo `winget` se necessário, baixa somente `apps/agent` da branch `-Ref` em `app` (dentro da
 pasta de instalação), prepara as dependências, mostra o código para aprovar o PC no app, pareia a TV e, no fluxo manual,
 pergunta explicitamente antes de criar a tarefa **UniOver** para iniciar sem janela ao entrar no Windows. Para remover
-só a tarefa: `.\install-windows.ps1 -Uninstall`.
+o início automático e os serviços, sem apagar os dados: `.\install-windows.ps1 -Uninstall`.
 
 O `install-presence.ps1` é chamado por `uniover-agent presence install|uninstall` (não é para rodar à mão) e roda
 elevado. Parâmetros: `-Action` (`install` ou `uninstall`, obrigatório), `-Source`, `-Handoff`, `-ApiUrl`, `-AgentId`,
@@ -1608,7 +1619,7 @@ não recebe entrada, não captura tela e não executa comando: a API nunca manda
     `duplicate_window_seconds` (outro PC com a mesma identidade, como uma imagem clonada) e o serviço para em
     vez de disputar, até o próximo boot;
   - a API recusou o relato (1008): espera `refused_seconds`.
-- **Desinstalação:** `uniover-agent presence uninstall`. Para e apaga o serviço, os arquivos conhecidos de
+- **Desinstalação:** `uniover-agent presence uninstall`, ou junto com o UniOver (ver "Pasta de instalação"). Para e apaga o serviço, os arquivos conhecidos de
   `%ProgramData%\UniOver\presence` e a pasta do programa (sem seguir links), e depois tira o token na API.
   Revogar o PC no app também invalida o token de presença e fecha a conexão dele.
   - Os dados só são apagados se as pastas forem de verdade (sem link) e de administrador; pastas criadas por

@@ -271,6 +271,37 @@ def _log_tail() -> str:
     return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-12:])
 
 
+REMOVAL_HARNESS = r"""
+$ErrorActionPreference = 'Stop'
+$ast = [Management.Automation.Language.Parser]::ParseFile('SCRIPT', [ref]$null, [ref]$null)
+$kind = [Management.Automation.Language.FunctionDefinitionAst]
+foreach ($found in $ast.FindAll({ param($n) $n -is $kind }, $true)) {
+    . ([scriptblock]::Create($found.Extent.Text))
+}
+New-Service -Name 'UniOverPresence' -BinaryPathName 'C:\none.exe' -StartupType Manual | Out-Null
+$result = Remove-SystemParts
+ConvertTo-Json $result -Compress
+"""
+
+
+async def test_the_removal_of_uniover_takes_the_services_through_the_protected_copy(
+    source: Path,
+) -> None:
+    assert await secure_desktop.install(load=_no_candidates) == EXIT_OK, _log_tail()
+    # Nothing of the folder of the account takes part.
+    shutil.rmtree(source / "tools")
+    script = AGENT / "tools" / "uninstall-windows.ps1"
+    done = _powershell(REMOVAL_HARNESS.replace("'SCRIPT'", f"'{script}'"), timeout=300)
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    assert (result["Services"], result["InUse"]) == ([], False), result
+    assert result["Lines"] == ["Servicos do UniOver removidos: UniOverPresence, UniOverDesktop."]
+    from uniover_agent.adapters.windows_service import query_state  # noqa: PLC0415
+
+    assert {query_state(name) for name in SERVICES} == {"not_installed"}, _log_tail()
+    assert not _programs().exists()
+
+
 def test_the_plan_of_the_installer_carries_the_same_step(
     source: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

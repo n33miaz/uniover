@@ -114,6 +114,17 @@ function Set-StartupNames {
     $script:startupAppName = [string]$names.startup_app_name
 }
 
+function Set-InstalledNames {
+    # Os nomes que a instalacao atual usa, lidos da pasta dela: so depois de a pasta ser aceita (Initialize-InstallFolder).
+    Set-StartupNames
+    try {
+        $registeredName = ([System.IO.File]::ReadAllText((Join-Path $base 'runtime\launcher-task'), [System.Text.Encoding]::UTF8).Trim() -split '\|', 2)[1]
+        if ($registeredName -and $registeredName.Length -le 80 -and $registeredName -notmatch '[\\/:*?"<>|\[\]''\x00-\x1F]') {
+            $script:previousTaskName = $registeredName
+        }
+    } catch { }
+}
+
 function Get-ExistingBase {
     # A pasta de uma instalacao que ja existe: a do ponteiro (lido como UTF-8, o caminho pode ter acento) ou a fixa.
     # Sem nenhuma das duas e uma primeira instalacao: devolve $null.
@@ -129,14 +140,7 @@ function Get-ExistingBase {
 Set-Layout $anchor
 $existingBase = Get-ExistingBase
 if ($existingBase) { Set-Layout $existingBase }
-Set-StartupNames
 $previousTaskName = 'UniOver agente'
-try {
-    $registeredName = ([System.IO.File]::ReadAllText((Join-Path $base 'runtime\launcher-task'), [System.Text.Encoding]::UTF8).Trim() -split '\|', 2)[1]
-    if ($registeredName -and $registeredName.Length -le 80 -and $registeredName -notmatch '[\\/:*?"<>|\[\]''\x00-\x1F]') {
-        $previousTaskName = $registeredName
-    }
-} catch { }
 
 # Simbolo do app (o mesmo da tela de entrar e do favicon, sem mudar nada nele), embutido na pagina: o MESMO texto de
 # LOGO_SVG em src/uniover_agent/adapters/pairing_page.py (um teste confere).
@@ -366,10 +370,32 @@ function Remove-InstallFolder([string]$Path, [string]$Root = $base, [switch]$Req
     else { Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+function Get-OwnTask([string[]]$Names, [string]$Anchor) {
+    # As tarefas nossas com estes nomes: na raiz do Agendador e com um sinal do UniOver, a descricao que ele grava ou uma acao
+    # que abre o lancador na pasta fixa (as versoes antigas nao gravavam descricao). O nome sozinho nao prova nada: parar,
+    # mudar e remover passam por aqui. (O mesmo texto no instalador e no desinstalador.)
+    foreach ($name in $Names | Sort-Object -Unique) {
+        Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue | Where-Object {
+            $_.Description -ieq 'uniover' -or @($_.Actions | Where-Object {
+                $program = [Environment]::ExpandEnvironmentVariables([string]$_.Execute).Trim('"')
+                # Uma versao antiga gravou a variavel como o PowerShell a escreve.
+                $words = [Environment]::ExpandEnvironmentVariables(([string]$_.Arguments).Replace('$env:LOCALAPPDATA', '%LOCALAPPDATA%'))
+                Test-OwnProcess ([pscustomobject]@{ ExecutablePath = $program; CommandLine = '"' + $program + '" ' + $words }) $Anchor
+            }).Count -gt 0
+        }
+    }
+}
+
+function Get-InstalledTasks {
+    # Os nomes de hoje e os antigos, e a copia que a troca das letras do nome pode deixar (installation.py).
+    $names = @($taskName, $previousTaskName, 'UniOver agente', 'UniOver Agent', 'UniOver')
+    return Get-OwnTask ($names + @($names | ForEach-Object { $_ + '-spare' })) $anchor
+}
+
 function Stop-Agent {
     # Parar a tarefa e os processos que ela deixou: pasta em uso nao pode ser trocada.
-    foreach ($name in @($taskName, $previousTaskName, 'UniOver agente', 'UniOver Agent', 'UniOver') | Select-Object -Unique) {
-        Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+    foreach ($task in @(Get-InstalledTasks)) {
+        Stop-ScheduledTask -TaskName $task.TaskName -TaskPath '\' -ErrorAction SilentlyContinue
     }
     $mine = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
         if ($_.ProcessId -eq $PID) { return $false }
@@ -378,7 +404,8 @@ function Stop-Agent {
         if ($ran -match '\\uniover\.exe(\.(old|new))?$' -and (Test-OwnedPath $ran $anchor)) {
             return ($Package -or $Uninstall) -and ([string]$_.CommandLine -match '\s--run(\s|$)')
         }
-        (Test-OwnProcess $_ $base) -or (($Package -or $Uninstall) -and (Test-OwnProcess $_ $anchor))
+        (Test-OwnProcess $_ $base) -or (($Package -or $Uninstall) -and (Test-OwnProcess $_ $anchor)) -or
+            ($Uninstall -and $existingBase -and (Test-OwnProcess $_ $existingBase))
     }
     foreach ($process in $mine) {
         Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
@@ -447,15 +474,19 @@ function Restore-RunningAgent {
     # falha nao tocou) volta a rodar. Sem instalacao anterior ou sem tarefa registrada, nao ha o que religar.
     # If Register-AgentTask already replaced the tasks, the ones it saved come back first (and a name that had no task
     # loses the new one): starting the new action again would fail like it just did, now and at every logon.
+    # With the folder refused nothing was stopped, and the task would open that folder.
+    if ($script:folderRefused) { return }
     if ($script:savedTasks) {
         foreach ($name in @($script:savedTasks.Keys)) {
             $task = $script:savedTasks[$name]
             try {
                 if ($task) {
-                    Register-ScheduledTask -TaskName $name -Action $task.Actions -Trigger $task.Triggers -Principal $task.Principal -Settings $task.Settings -Force -ErrorAction Stop | Out-Null
+                    $label = @{}
+                    if ($task.Description) { $label['Description'] = $task.Description }
+                    Register-ScheduledTask @label -TaskName $name -TaskPath '\' -Action $task.Actions -Trigger $task.Triggers -Principal $task.Principal -Settings $task.Settings -Force -ErrorAction Stop | Out-Null
                 }
-                elseif (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
-                    Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction Stop
+                elseif (Get-OwnTask $name $anchor) {
+                    Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false -ErrorAction Stop
                 }
             }
             catch {
@@ -469,8 +500,8 @@ function Restore-RunningAgent {
             return
         }
         foreach ($name in @($taskName, $previousTaskName) | Select-Object -Unique) {
-            if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
-                Start-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+            if (Get-OwnTask $name $anchor) {
+                Start-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
                 return
             }
         }
@@ -1075,8 +1106,8 @@ function Test-AgentProgram {
 
 function Start-AgentTask {
     # The task keeps the result of its last run, even when registered again: the run before this request is the reference.
-    $before = (Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop).LastRunTime
-    Start-ScheduledTask -TaskName $taskName
+    $before = (Get-ScheduledTaskInfo -TaskName $taskName -TaskPath '\' -ErrorAction Stop).LastRunTime
+    Start-ScheduledTask -TaskName $taskName -TaskPath '\'
     Assert-AgentStarted $before
 }
 
@@ -1085,9 +1116,9 @@ function Assert-AgentStarted($PreviousRun) {
     # Terminar com 0 tambem vale (o lancador sai quando outra instancia ja esta de pe).
     # O resultado so conta quando a hora da ultima execucao muda; antes disso ele e de uma execucao anterior ao pedido.
     for ($try = 0; $try -lt 30; $try++) {
-        $state = [string](Get-ScheduledTask -TaskName $taskName -ErrorAction Stop).State
+        $state = [string](Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction Stop).State
         if ($state -eq 'Running') { return }
-        $info = Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction Stop
+        $info = Get-ScheduledTaskInfo -TaskName $taskName -TaskPath '\' -ErrorAction Stop
         $result = [long]$info.LastTaskResult
         if ($state -eq 'Ready' -and $info.LastRunTime -ne $PreviousRun) {
             if ($result -eq 0) { return }
@@ -1107,10 +1138,14 @@ function Register-AgentTask {
     # Instalado pelo instalador baixado, ela abre o programa instalado, tambem sem console, que sobe o mesmo lancador.
     # The tasks as they were before this install replaces them: if the install fails later (the new action does not
     # start, for one), the recovery puts these back, with the action that worked, before starting the agent again.
+    $current = Get-OwnTask $taskName $anchor
+    if (-not $current -and (Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue)) {
+        throw "Outro programa ja usa o nome $taskName no Agendador de Tarefas do Windows. Mude o nome da tarefa dele e tente de novo."
+    }
     if ($null -eq $script:savedTasks) {
         $saved = @{}
         foreach ($name in @($taskName, $previousTaskName) | Select-Object -Unique) {
-            $saved[$name] = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue | Select-Object -First 1
+            $saved[$name] = Get-OwnTask $name $anchor
         }
         $script:savedTasks = $saved
     }
@@ -1144,8 +1179,8 @@ function Register-AgentTask {
         try {
             $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -Priority $priority
             # O rotulo de inicializacao tambem vai na descricao da tarefa.
-            Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Description $startupAppName -Force -ErrorAction Stop | Out-Null
-            $registered = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+            Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Description $startupAppName -Force -ErrorAction Stop | Out-Null
+            $registered = Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction Stop
             if ([int]$registered.Settings.Priority -eq $priority) { break }
         }
         catch { if ($priority -eq 7) { throw } }
@@ -1154,8 +1189,8 @@ function Register-AgentTask {
         @($registered.Triggers).Count -ne 2 -or $registered.Settings.RestartCount -ne 999) {
         throw 'A tarefa de inicializacao nao passou na conferencia.'
     }
-    if ($previousTaskName -ine $taskName -and (Get-ScheduledTask -TaskName $previousTaskName -ErrorAction SilentlyContinue)) {
-        Unregister-ScheduledTask -TaskName $previousTaskName -Confirm:$false -ErrorAction Stop
+    if ($previousTaskName -ine $taskName -and (Get-OwnTask $previousTaskName $anchor)) {
+        Unregister-ScheduledTask -TaskName $previousTaskName -TaskPath '\' -Confirm:$false -ErrorAction Stop
     }
 }
 
@@ -1246,7 +1281,7 @@ function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
                     if ([System.IO.Path]::GetFileName($link.TargetPath) -ine 'wscript.exe') { continue }
                     if ($link.Arguments -notmatch '^"([^"]+)"$') { continue }
                     $script = [System.IO.Path]::GetFullPath($Matches[1])
-                    if (-not (Test-InsideRoot $script $base)) { continue }
+                    if (-not (Test-InsideRoot $script $base) -and -not ($Uninstall -and (Test-InsideRoot $script $existingBase))) { continue }
                     if ([System.IO.Path]::GetFileName($script) -ine 'tray-open.vbs') { continue }
                     Remove-Item -LiteralPath $path -Force
                 }
@@ -1256,47 +1291,138 @@ function Cleanup-OldStartupShortcuts([switch]$IncludeCurrent) {
     } catch { }
 }
 
-function Remove-FirewallRules {
-    # Tira do Firewall do Windows a regra do canal direto desta conta e a da descoberta da TV. Esta ultima e do computador:
-    # fica enquanto outra conta ainda tiver a sua regra do canal direto. Pede administrador uma vez, so se ha o que tirar;
-    # recusado, o resto da remocao segue. Devolve uma frase, ou nada. (O mesmo texto no instalador e no desinstalador.)
+function Get-OwnerSid([string]$Path) {
+    return (Get-Item -LiteralPath $Path -Force).GetAccessControl('Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+}
+
+function Get-FolderAccounts {
+    return @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544', 'S-1-5-18')
+}
+
+function Test-OwnFolder([string]$Path) {
+    # Quem criou a pasta (a raiz do disco deixa qualquer conta criar uma) segue dono e pode trocar a ACL.
+    try { return (Get-FolderAccounts) -contains (Get-OwnerSid $Path) } catch { return $false }
+}
+
+function Test-AdministratorsPath([string]$Path, [string]$Root) {
+    # Nada no caminho e um link e, abaixo de $Root, tudo pertence aos Administradores ou ao SYSTEM. O que falta ou nao pode
+    # ser lido e recusado.
+    try {
+        for ($level = $Path; $level; $level = [System.IO.Path]::GetDirectoryName($level)) {
+            if ([System.IO.File]::GetAttributes($level) -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
+            if ((Test-InsideRoot $level $Root) -and @('S-1-5-32-544', 'S-1-5-18') -notcontains (Get-OwnerSid $level)) { return $false }
+        }
+        return $true
+    } catch { return $false }
+}
+
+function Get-ServiceScript([string]$Service, [string]$Programs = [Environment]::GetFolderPath('ProgramFiles')) {
+    # O script que remove o servico, na copia em que so administradores gravam. A copia da tela de bloqueio tambem traz o da
+    # presenca. Nada se nenhuma copia puder ser usada.
+    $places = @(, @('desktop', @('install-desktop.ps1', 'install-presence.ps1')))
+    if ($Service -eq 'UniOverPresence') { $places = @(@('presence', @('install-presence.ps1')), @('desktop', @('install-presence.ps1'))) }
+    foreach ($place in $places) {
+        $files = @($place[1] | ForEach-Object { $Programs + '\UniOver\' + $place[0] + '\app\tools\' + $_ })
+        if (@($files | Where-Object { -not (Test-AdministratorsPath $_ $Programs) }).Count -eq 0) { return $files[0] }
+    }
+    return ''
+}
+
+function Remove-SystemParts([switch]$NoPrompt) {
+    # O que e do computador sai num unico pedido de administrador: os servicos da presenca e da tela de bloqueio, a regra do
+    # canal direto desta conta e a da descoberta da TV. Os servicos e esta ultima ficam enquanto outra conta ainda tiver a sua
+    # regra do canal direto. Recusado, o resto da remocao segue. Devolve as linhas do registro, os servicos que ficaram, como
+    # tira-los e se e outra conta que os usa. (O mesmo texto no instalador e no desinstalador.)
     $shared = 'UniOver-SSDP-In'
     $prefix = 'UniOver-Direct-UDP-In-'
     $own = $prefix + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $result = @{ Lines = @(); Services = @(); Command = ''; InUse = $false }
+    $bits = [ordered]@{ UniOverPresence = 1; UniOverDesktop = 2 }
+    $installed = { @($bits.Keys | Where-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue }) }
+    $services = @(& $installed)
+    $leaving = @()
+    $gone = @()
+    if ($NoPrompt -and $services.Count -eq 0) { return $result }
     try {
         $present = @(Get-NetFirewallRule -Name @($shared, ($prefix + '*')) -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
         $others = @($present | Where-Object { $_ -ne $shared -and $_ -ne $own })
         $leaving = @($present | Where-Object { $_ -eq $own -or ($_ -eq $shared -and $others.Count -eq 0) })
-        if ($leaving.Count -eq 0) { return }
-        # O bloco elevado comeca pelas pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1).
-        $command = @'
+        $result.InUse = $services.Count -gt 0 -and $others.Count -gt 0
+        # A presenca sai primeiro: ela pode depender da copia da tela de bloqueio.
+        $steps = [ordered]@{}
+        if (-not $result.InUse) {
+            foreach ($service in $services) {
+                $script = Get-ServiceScript $service
+                if ($script) { $steps[$service] = $script }
+            }
+        }
+        if (-not $NoPrompt -and ($leaving.Count -gt 0 -or $steps.Count -gt 0)) {
+            # O bloco elevado comeca pelas pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1). A
+            # saida 8 diz que ele chegou ao fim; somam-se 1 (presenca), 2 (tela de bloqueio) e 4 (Firewall) do que falhou.
+            $command = @'
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
-try { Remove-NetFirewallRule -Name '__RULES__' -ErrorAction Stop; exit 0 } catch { exit 4 }
-'@.Replace('__RULES__', ($leaving -join "','"))
-        $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
-        $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
-        $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
-        if ($process.ExitCode -eq 0) { return 'Regras do UniOver removidas do Firewall do Windows.' }
-        return ('Regras do Firewall mantidas (codigo ' + $process.ExitCode + ').')
+$code = 8
+foreach ($step in @(__STEPS__)) {
+    $bit, $script = $step -split '\|', 2
+    $global:LASTEXITCODE = 1
+    try { & $script -Action uninstall | Out-Null } catch { }
+    if ($LASTEXITCODE -ne 0) { $code += [int]$bit }
+}
+$rules = @(__RULES__)
+try { if ($rules) { Remove-NetFirewallRule -Name $rules -ErrorAction Stop } } catch { $code += 4 }
+exit $code
+'@
+            $quoted = @($steps.Keys | ForEach-Object { "'" + $bits[$_] + '|' + $steps[$_].Replace("'", "''") + "'" })
+            $command = $command.Replace('__STEPS__', ($quoted -join ','))
+            $command = $command.Replace('__RULES__', (@($leaving | ForEach-Object { "'$_'" }) -join ','))
+            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+            $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
+            $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
+            $code = if ($null -eq $process.ExitCode) { -1 } else { [int]$process.ExitCode }
+            # Fora da soma (processo encerrado no meio), nada esta provado: conta como falha de tudo.
+            $failed = if ($code -ge 8 -and $code -le 15) { $code - 8 } else { 7 }
+            foreach ($service in $steps.Keys) {
+                if (-not ($failed -band $bits[$service])) { $gone += $service }
+                else { $result.Lines += "A remocao de $service falhou; o motivo fica no registro dela, em ProgramData\UniOver." }
+            }
+            if ($gone.Count -gt 0) { $result.Lines += 'Servicos do UniOver removidos: ' + ($gone -join ', ') + '.' }
+            if ($leaving.Count -gt 0) {
+                $result.Lines += $(if ($failed -band 4) { "Regras do Firewall mantidas (codigo $code)." } else { 'Regras do UniOver removidas do Firewall do Windows.' })
+            }
+        }
     }
-    catch { return ('Regras do Firewall mantidas: ' + $_.Exception.Message) }
+    catch { $result.Lines += 'Regras do Firewall e servicos do UniOver mantidos: ' + $_.Exception.Message }
+    # Um servico que o passo removeu pode ainda aparecer ate o Windows soltar o registro dele.
+    $result.Services = @(& $installed | Where-Object { $gone -notcontains $_ })
+    $result.Command = @($result.Services | ForEach-Object {
+        $script = Get-ServiceScript $_
+        if ($script) { 'powershell -ExecutionPolicy Bypass -File "' + $script + '" -Action uninstall' } else { "sc.exe delete $_" }
+    }) -join '; '
+    if ($result.Services.Count -gt 0) { $result.Lines += 'Servicos do UniOver mantidos: ' + ($result.Services -join ', ') + '.' }
+    return $result
 }
 
 if ($Uninstall) {
-    Set-StartupNames
+    # Uma pasta de outra conta nao da nomes nem e alterada: ela so serve para achar os processos e os atalhos que saem.
+    if ($existingBase -and -not (Test-OwnFolder $existingBase)) { Set-Layout $anchor }
+    Set-InstalledNames
     Stop-Agent
-    foreach ($name in @($taskName, $previousTaskName, 'UniOver agente', 'UniOver Agent', 'UniOver') | Select-Object -Unique) {
-        Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+    foreach ($task in @(Get-InstalledTasks)) {
+        Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath '\' -Confirm:$false -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $launcher -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $launcherVbs -Force -ErrorAction SilentlyContinue
     foreach ($file in @($program, "$program.old", "$program.new")) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $fallback -Force -ErrorAction SilentlyContinue
     Cleanup-OldStartupShortcuts -IncludeCurrent
-    $firewall = Remove-FirewallRules
-    if ($firewall) { Write-Host $firewall }
-    Write-Host 'O UniOver foi desligado: ele nao inicia mais com o Windows e parou de funcionar neste computador.'
-    Write-Host "Suas configuracoes e o pareamento ficaram em $base; apague essa pasta se quiser tirar tudo."
+    $system = Remove-SystemParts
+    foreach ($line in $system.Lines) { Write-Host $line }
+    Write-Host 'O UniOver foi desligado: ele nao inicia mais com o Windows e parou de funcionar nesta conta.'
+    $kept = if ($existingBase) { $existingBase } else { $anchor }
+    Write-Host "Suas configuracoes e o pareamento ficaram em $kept; apague essa pasta se quiser tirar tudo."
+    $stayed = 'O servico ' + ($system.Services -join ' e ') + ' ficou no Windows'
+    if ($system.InUse) { Write-Host ($stayed + ': outra conta deste computador ainda usa o UniOver.') }
+    elseif ($system.Services) { Write-Host ($stayed + '; para tirar, abra o PowerShell como administrador e rode: ' + $system.Command) }
     exit 0
 }
 
@@ -1587,8 +1713,17 @@ function Test-InstallFolder([string]$Full) {
     if ($drive.AvailableFreeSpace -lt 1GB) {
         throw 'Nao ha espaco livre suficiente nesse disco (o UniOver precisa de cerca de 1 GB).'
     }
+    # A pasta nasce com a ACL final, e as de cima que faltarem tambem. Uma que ja existia (ou que outra conta criou agora) e
+    # fechada e so vale vazia; tudo e conferido de novo depois.
+    Assert-ClosedPath $Full
+    Assert-FreeFolder $Full
+    try { [void][System.IO.Directory]::CreateDirectory($Full, (New-InstallAcl)) }
+    catch { throw 'Nao consigo gravar nessa pasta. Escolha outra.' }
+    Protect-InstallFolder $Full
+    # `x` so da a conferencia uma pasta abaixo: assim a propria pasta entra nela.
+    Assert-ClosedPath (Join-Path $Full 'x')
+    Assert-FreeFolder $Full
     try {
-        New-Item -ItemType Directory -Path $Full -Force | Out-Null
         $probe = Join-Path $Full '.escrita'
         [System.IO.File]::WriteAllText($probe, 'ok')
         Remove-Item -LiteralPath $probe -Force
@@ -1608,22 +1743,89 @@ function Resolve-InstallFolder([string]$Path) {
     return $full
 }
 
-function Protect-InstallFolder([string]$Path) {
-    # A pasta escolhida pertence so a esta conta (ADR 0017): fora do perfil ela herdaria a ACL do disco (em C:\, Usuarios
-    # autenticados podem modificar) e outro usuario comum trocaria o codigo que o passo elevado da presenca roda. Fica so
-    # esta conta, os Administradores e o SYSTEM, sem heranca. So a DACL muda: trocar o dono exigiria administrador.
+# --- install-presence.ps1: start ---
+function Test-BroadAccess([string]$Path, [int]$Rights, [string[]]$Owners) {
+    # Alguma regra que vale no proprio caminho (as so de heranca nao contam) da algum dos direitos a quem esta fora da
+    # lista de permitidos? Lista de permitidos, nao de proibidos: um usuario ou grupo criado neste PC tambem conta.
+    $acl = Get-Acl -LiteralPath $Path
+    # DACL nula = sem lista de acesso, todos podem tudo: conta como aberto, sem depender de regras para iterar.
+    $raw = New-Object System.Security.AccessControl.RawSecurityDescriptor($acl.GetSecurityDescriptorBinaryForm(), 0)
+    if ($null -eq $raw.DiscretionaryAcl) { return $true }
+    $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+    foreach ($rule in $rules) {
+        if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) { continue }
+        if ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        if ($Owners -contains $rule.IdentityReference.Value) { continue }
+        # SIDs de pacote e de capacidade (S-1-15-*) so existem em processos de pacote: nao dao acesso a outra conta.
+        if ($rule.IdentityReference.Value.StartsWith('S-1-15-')) { continue }
+        if (([int]$rule.FileSystemRights) -band $Rights) { return $true }
+    }
+    return $false
+}
+
+function Test-OpenToOthers([string]$Path, [int]$Rights, [string[]]$Owners) {
+    # Dono fora da lista (o dono pode trocar a ACL) ou algum direito dado a quem esta fora dela.
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    return (($Owners -notcontains $owner) -or (Test-BroadAccess $Path $Rights $Owners))
+}
+
+function Get-InputAncestors([string]$Path) {
+    # Cada pasta acima de um caminho, ate a raiz do disco.
+    $parent = Split-Path -Parent $Path
+    while ($parent) {
+        $parent
+        $next = Split-Path -Parent $parent
+        if ($next -eq $parent) { break }
+        $parent = $next
+    }
+}
+# --- install-presence.ps1: end ---
+
+function Assert-ClosedPath([string]$Path) {
+    # Nenhuma pasta acima desta pode ser um link nem ser renomeada, apagada ou reaberta por outra conta: ela poria outra pasta
+    # no lugar. De cima para baixo: conferida a de cima, a de baixo ja nao troca. O que nao pode ser lido e recusado.
+    # A raiz de um disco nao pode ser renomeada: nela o direito de apagar a propria pasta (0x10000) nao conta.
+    $SwapRights = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x40000000 -bor 0x10000000
+    # OWNER RIGHTS (S-1-3-4) so repete o dono, que tambem e conferido; o ultimo e o TrustedInstaller.
+    $owners = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544', 'S-1-5-18', 'S-1-3-4',
+        'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    $folders = @(Get-InputAncestors $Path)
+    [array]::Reverse($folders)
+    foreach ($folder in $folders) {
+        if (-not (Test-Path -LiteralPath $folder)) { return }
+        $rights = if (Split-Path -Parent $folder) { $SwapRights } else { $SwapRights -band (-bnot 0x10000) }
+        $open = $true
+        try {
+            $open = ([System.IO.File]::GetAttributes($folder) -band [System.IO.FileAttributes]::ReparsePoint) -or (Test-OpenToOthers $folder $rights $owners)
+        } catch { }
+        if ($open) { throw 'Outra conta deste computador pode mexer no caminho dessa pasta. Escolha uma pasta dentro do seu usuario ou direto na raiz de outro disco, como D:\UniOver.' }
+    }
+}
+
+function Assert-FreeFolder([string]$Path) {
+    # Uma pasta que ja existe so serve se for desta conta e estiver vazia.
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return }
+    if (-not (Test-OwnFolder $Path)) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
+    if (@(Get-ChildItem -LiteralPath $Path -Force).Count -gt 0) { throw 'Essa pasta ja tem arquivos. Escolha uma pasta nova ou vazia.' }
+}
+
+function New-InstallAcl {
+    # Fica so esta conta, os Administradores e o SYSTEM, sem heranca (ADR 0017): fora do perfil a pasta herdaria a ACL do disco
+    # (em C:\, Usuarios autenticados podem modificar) e outro usuario comum trocaria o codigo que o passo elevado da presenca roda.
     $acl = New-Object System.Security.AccessControl.DirectorySecurity
     $acl.SetAccessRuleProtection($true, $false)
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
-    $owners = @([Security.Principal.WindowsIdentity]::GetCurrent().User) + @('S-1-5-32-544', 'S-1-5-18' | ForEach-Object { New-Object System.Security.Principal.SecurityIdentifier($_) })
-    foreach ($sid in $owners) {
+    foreach ($account in Get-FolderAccounts) {
+        $sid = New-Object System.Security.Principal.SecurityIdentifier($account)
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', $inherit, 'None', 'Allow')))
     }
-    $folder = Get-Item -LiteralPath $Path -Force
-    # Quem criou a pasta antes (a raiz do disco deixa qualquer conta criar uma) seguiria dono e poderia trocar a ACL.
-    $owner = $folder.GetAccessControl('Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    if ($owners.Value -notcontains $owner) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
-    $folder.SetAccessControl($acl)
+    return $acl
+}
+
+function Protect-InstallFolder([string]$Path) {
+    # A pasta escolhida pertence so a esta conta (New-InstallAcl). So a DACL muda: trocar o dono exigiria administrador.
+    if (-not (Test-OwnFolder $Path)) { throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.' }
+    (Get-Item -LiteralPath $Path -Force).SetAccessControl((New-InstallAcl))
 }
 
 function Initialize-InstallFolder {
@@ -1631,20 +1833,23 @@ function Initialize-InstallFolder {
     # pasta exige remover antes; mover um programa em uso e pareamento no meio de uma atualizacao nao vale o risco).
     New-Item -ItemType Directory -Path $anchor -Force | Out-Null
     if ($existingBase) {
-        if ($InstallDir) { Write-InstallLog 'Ja existe uma instalacao: a pasta pedida foi ignorada e a atual foi mantida.' }
         # Uma pasta escolhida por uma versao antiga pode ter ficado aberta a outros usuarios: a reinstalacao a fecha.
         if ($existingBase -ne $anchor) {
             try { Protect-InstallFolder $existingBase }
             catch {
-                # Para aqui: nada dessa pasta roda, nem o agente que uma falha religa ($source), e o registro fica na pasta
-                # fixa. So a pagina continua la, porque a janela do instalador a le na pasta do ponteiro.
-                $page = $pageFile
+                # Para aqui: nada dessa pasta e lido, gravado ou iniciado, nem pela tarefa que uma falha religa. O registro e a
+                # pagina ficam na pasta fixa; sem a pagina na pasta do ponteiro, a janela do instalador manda ler o registro.
+                $script:folderRefused = $true
                 Set-Layout $anchor
-                $script:pageFile = $page
                 Write-InstallLog ('Nao consegui restringir a pasta de instalacao: ' + $_.Exception.Message)
                 throw 'Essa pasta pertence a outra conta deste computador. Escolha outra.'
             }
+            # Recusar aqui deixaria o PC na versao antiga, na mesma pasta: a reinstalacao segue e isto fica no registro.
+            try { Assert-ClosedPath $existingBase }
+            catch { Write-InstallLog 'A pasta atual foi mantida, mas uma pasta acima dela esta aberta a outras contas deste computador.' }
         }
+        if ($InstallDir) { Write-InstallLog 'Ja existe uma instalacao: a pasta pedida foi ignorada e a atual foi mantida.' }
+        Set-InstalledNames
         return
     }
     # Sem -InstallDir fica na pasta padrao, sem perguntar: cada janela a mais e um passo que a pessoa nao precisava dar.
@@ -1653,8 +1858,6 @@ function Initialize-InstallFolder {
     if (-not $wanted) { return }
     $final = Resolve-InstallFolder $wanted
     if ($final -ne $anchor) {
-        New-Item -ItemType Directory -Path $final -Force | Out-Null
-        Protect-InstallFolder $final
         [System.IO.File]::WriteAllText($pointerFile, $final, [System.Text.UTF8Encoding]::new($false))
         Set-Layout $final
     }

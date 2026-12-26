@@ -12,6 +12,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -35,7 +36,16 @@ $ErrorActionPreference = 'Stop'
 $log = $env:UNIOVER_TEST_LOG
 function Get-ScheduledTask {
     param($TaskName)
-    if ($TaskName -eq $env:UNIOVER_TEST_NAME) { [pscustomobject]@{ TaskName = $TaskName } }
+    if ($TaskName -eq $env:UNIOVER_TEST_NAME) {
+        [pscustomobject]@{ TaskName = $TaskName; Description = 'uniover' }
+    }
+}
+function Get-Service {
+    param($Name, $ErrorAction)
+    if ($Name -eq $env:UNIOVER_TEST_SERVICE) { [pscustomobject]@{ Name = $Name } }
+}
+function Get-NetFirewallRule {
+    if ($env:UNIOVER_TEST_RULE) { [pscustomobject]@{ Name = $env:UNIOVER_TEST_RULE } }
 }
 function Stop-ScheduledTask { param($TaskName) Add-Content $log "stop:$TaskName" }
 function Unregister-ScheduledTask {
@@ -227,31 +237,6 @@ def test_the_script_never_prompts_and_never_deletes_blindly() -> None:
     assert not re.search(r"Remove-Item[^\n]*-Recurse", text)
 
 
-def test_the_secure_desktop_service_leaves_through_the_agent_checks() -> None:
-    text = UNINSTALL.read_text(encoding="ascii")
-    start = text.index("function Remove-SecureDesktopService")
-    body = text[start : text.index("\nfunction ", start + 1)]
-    # The agent checks the script ACLs before UAC; a raw RunAs of a user-writable script never.
-    assert "-Verb RunAs" not in body
-    assert "-m uniover_agent.main secure-desktop uninstall" in body
-    assert re.search(r"if \(\$NoDialogs\)\s*\{[^}]*\breturn\b", body, re.DOTALL)
-    assert body.index("if ($NoDialogs)") < body.index("-m uniover_agent.main secure-desktop")
-
-
-SERVICE_HARNESS = r"""
-$ErrorActionPreference = 'Stop'
-$tokens = $null; $errors = $null
-$parser = [System.Management.Automation.Language.Parser]
-$ast = $parser::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$tokens, [ref]$errors)
-$kind = [System.Management.Automation.Language.FunctionDefinitionAst]
-$all = $ast.FindAll({ param($n) $n -is $kind }, $true)
-foreach ($fn in $all) { . ([scriptblock]::Create($fn.Extent.Text)) }
-$NoDialogs = $false
-$LogPath = $env:UNIOVER_TEST_LOG
-function Get-Service { param($Name, $ErrorAction) [pscustomobject]@{ Name = $Name } }
-Remove-SecureDesktopService $env:UNIOVER_TEST_BASE
-"""
-
 FAKE_AGENT = """import os, pathlib, sys
 mark = pathlib.Path(os.environ["UNIOVER_TEST_MARK"])
 mark.write_text(sys.prefix + "|" + " ".join(sys.argv[1:]))
@@ -273,86 +258,30 @@ def _fake_venv(venv: Path) -> None:
     (package / "main.py").write_text(FAKE_AGENT, encoding="ascii")
 
 
-def _remove_service(tmp_path: Path, base: Path) -> tuple[str, str]:
-    mark = tmp_path / "mark.txt"
-    env = {
-        **os.environ,
-        "UNIOVER_TEST_SCRIPT": str(UNINSTALL),
-        "UNIOVER_TEST_BASE": str(base),
-        "UNIOVER_TEST_LOG": str(tmp_path / "uninstall.log"),
-        "UNIOVER_TEST_MARK": str(mark),
-    }
-    result = subprocess.run(  # noqa: S603 - the system PowerShell running the test harness
-        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SERVICE_HARNESS],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=120,
-        stdin=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    return result.stdout, (mark.read_text(encoding="utf-8") if mark.exists() else "")
-
-
-def _pointer(base: Path, current: dict[str, str], previous: dict[str, str] | None = None) -> None:
-    (base / "runtime" / "current.json").write_text(
-        json.dumps({"current": current, "previous": previous}), encoding="utf-8"
-    )
-
-
-def _staged(base: Path, sha: str) -> dict[str, str]:
-    (base / "app.staging" / sha).mkdir(parents=True)
-    (base / "app.staging" / sha / "pyproject.toml").write_text("x", encoding="ascii")
-    return {"sha": sha, "app": f"app.staging\\{sha}", "venv": f"runtime\\venv-{sha}"}
-
-
-def test_the_secure_desktop_service_leaves_through_the_active_venv(tmp_path: Path) -> None:
-    base = tmp_path / "UniOver"
-    sha = "a" * 40
-    _fake_venv(base / "runtime" / f"venv-{sha}")
-    _pointer(base, _staged(base, sha))
-    out, mark = _remove_service(tmp_path, base)
-    assert "Servico da tela de bloqueio removido." in out
-    prefix, _, args = mark.partition("|")
-    assert Path(prefix) == base / "runtime" / f"venv-{sha}"
-    assert args == "secure-desktop uninstall"
-
-
-def test_the_secure_desktop_service_falls_back_to_the_previous_then_legacy_venv(
-    tmp_path: Path,
-) -> None:
-    base = tmp_path / "UniOver"
-    old = "b" * 40
-    _fake_venv(base / "runtime" / f"venv-{old}")
-    # The current slot is broken (its venv is gone) and one slot points outside the install.
-    _pointer(base, _staged(base, "c" * 40), _staged(base, old))
-    _out, mark = _remove_service(tmp_path, base)
-    assert Path(mark.partition("|")[0]) == base / "runtime" / f"venv-{old}"
-    # The child must take the install script from the same slot as its Python.
-    app = (tmp_path / "mark.app").read_text(encoding="utf-8")
-    assert Path(app) == base / "app.staging" / old
-    _fake_venv(base / "runtime" / "venv")
-    (base / "app").mkdir()
-    (base / "app" / "pyproject.toml").write_text("x", encoding="ascii")
-    outside = {"sha": old, "app": "..\\elsewhere", "venv": f"..\\UniOver\\runtime\\venv-{old}"}
-    _pointer(base, outside)
-    _out, mark = _remove_service(tmp_path, base)
-    assert Path(mark.partition("|")[0]) == base / "runtime" / "venv"
-
-
-FIREWALL_HARNESS = r"""
+SYSTEM_HARNESS = r"""
 $ErrorActionPreference = 'Stop'
 $parser = [System.Management.Automation.Language.Parser]
 $ast = $parser::ParseFile($env:UNIOVER_TEST_SCRIPT, [ref]$null, [ref]$null)
 $kind = [System.Management.Automation.Language.FunctionDefinitionAst]
-$fn = $ast.Find({ param($n) $n -is $kind -and $n.Name -eq 'Remove-FirewallRules' }, $true)
-. ([scriptblock]::Create($fn.Extent.Text))
+foreach ($fn in $ast.FindAll({ param($n) $n -is $kind }, $true)) {
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$case = [IO.File]::ReadAllText($env:UNIOVER_TEST_CASE) | ConvertFrom-Json
+$programs = $case.programs
+$realScript = ${function:Get-ServiceScript}
+function Get-ServiceScript([string]$Service) { & $realScript $Service $programs }
+# Giving a folder to Administrators asks for elevation: the owner is a stand-in, the links are real.
+function Get-OwnerSid([string]$Path) {
+    if ($case.foreign -and $Path -like $case.foreign) { return 'S-1-5-21-1-2-3-1001' }
+    return 'S-1-5-32-544'
+}
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$script:rules = @($env:UNIOVER_TEST_RULES -split ',' | Where-Object { $_ } |
-    ForEach-Object { $_.Replace('<sid>', $sid) })
+$script:rules = @($case.rules | Where-Object { $_ } | ForEach-Object { $_.Replace('<sid>', $sid) })
 $script:prompts = 0
+function Get-Service {
+    param($Name, $ErrorAction)
+    if (Test-Path -LiteralPath "$programs\$Name.service") { [pscustomobject]@{ Name = $Name } }
+}
 function Get-NetFirewallRule {
     param([string[]]$Name, $ErrorAction)
     foreach ($rule in $script:rules) {
@@ -369,23 +298,89 @@ function Start-Process {
     param($FilePath, $Verb, $WindowStyle, [switch]$Wait, [switch]$PassThru,
         $ErrorAction, $ArgumentList)
     $script:prompts++
-    if ($env:UNIOVER_TEST_REFUSE) { throw 'recusado' }
+    if ($case.answer -eq 'refused') { throw 'recusado' }
+    if ($case.answer -eq 'killed') { return [pscustomobject]@{ ExitCode = 1 } }
     $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($ArgumentList[-1]))
-    $code = & ([scriptblock]::Create(($text -replace '\bexit (\d)', '$1')))
+    $code = & ([scriptblock]::Create(($text -replace '\bexit (\d|\$code)', '$1')))
     [pscustomobject]@{ ExitCode = $code }
 }
-$first = Remove-FirewallRules
-if ($env:UNIOVER_TEST_TWICE) { [void](Remove-FirewallRules) }
-@{ said = "$first"; prompts = $script:prompts
+$first = Remove-SystemParts -NoPrompt:([bool]$case.quiet)
+if ($case.twice) { [void](Remove-SystemParts) }
+@{ said = ($first.Lines -join ' '); prompts = $script:prompts; services = @($first.Services)
+   command = $first.Command; inUse = [bool]$first.InUse
    left = (@($script:rules | ForEach-Object { $_.Replace($sid, '<sid>') }) -join ',') } |
     ConvertTo-Json -Compress
 """
 SSDP = "UniOver-SSDP-In"
 OWN = "UniOver-Direct-UDP-In-<sid>"
 OTHER = "UniOver-Direct-UDP-In-S-1-5-21-9"
+PRESENCE, DESKTOP = "UniOverPresence", "UniOverDesktop"
+SERVICE_SCRIPTS = {PRESENCE: "install-presence.ps1", DESKTOP: "install-desktop.ps1"}
+REMOVALS = pytest.mark.parametrize(
+    "script", [UNINSTALL, TOOLS / "install-windows.ps1"], ids=lambda path: path.stem
+)
 
 
-@pytest.mark.parametrize("script", [UNINSTALL, TOOLS / "install-windows.ps1"], ids=lambda p: p.stem)
+class Programs:
+    """A stand-in for `%ProgramFiles%`: scripts that only record the call and drop the service."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root / "programs"
+        self.case = root / "case.json"
+
+    def tools(self, folder: str) -> Path:
+        return self.root / "UniOver" / folder / "app" / "tools"
+
+    def add(self, service: str, *, copies: tuple[str, ...] = (), code: int = 0) -> None:
+        self.root.mkdir(exist_ok=True)
+        (self.root / f"{service}.service").write_text("", encoding="ascii")
+        for folder in copies:
+            tools = self.tools(folder)
+            tools.mkdir(parents=True, exist_ok=True)
+            names = SERVICE_SCRIPTS if folder == "desktop" else {service: SERVICE_SCRIPTS[service]}
+            for owner, name in names.items():
+                if (tools / name).exists() and owner != service:
+                    continue
+                gone = "" if code else f"Remove-Item -LiteralPath '{self.root / owner}.service'\n"
+                (tools / name).write_text(
+                    "param($Action)\n"
+                    f"Add-Content -LiteralPath '{self.root / 'ran.txt'}' "
+                    f"-Value ('{folder}/{name} ' + $Action)\n{gone}exit {code}\n",
+                    encoding="ascii",
+                )
+
+    def ran(self) -> list[str]:
+        log = self.root / "ran.txt"
+        return log.read_text(encoding="ascii").splitlines() if log.exists() else []
+
+    def remove(self, script: Path, **case: object) -> dict[str, Any]:
+        self.root.mkdir(exist_ok=True)
+        self.case.write_text(json.dumps({"programs": str(self.root), **case}), encoding="ascii")
+        done = subprocess.run(  # noqa: S603 - system PowerShell with stand-ins for the system
+            [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SYSTEM_HARNESS],
+            capture_output=True,
+            text=True,
+            env={
+                **os.environ,
+                "UNIOVER_TEST_SCRIPT": str(script),
+                "UNIOVER_TEST_CASE": str(self.case),
+            },
+            timeout=60,
+            stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+        answer: dict[str, Any] = json.loads(done.stdout)
+        return answer
+
+
+@pytest.fixture
+def programs(tmp_path: Path) -> Programs:
+    return Programs(tmp_path)
+
+
+@REMOVALS
 @pytest.mark.parametrize(
     ("rules", "refuse", "left", "prompts"),
     [
@@ -396,38 +391,194 @@ OTHER = "UniOver-Direct-UDP-In-S-1-5-21-9"
     ],
     ids=["own", "another-account", "none", "refused"],
 )
-def test_the_firewall_rules_leave_with_one_prompt(
-    script: Path, rules: str, refuse: bool, left: str, prompts: int
+def test_the_firewall_rules_leave_with_one_prompt(  # noqa: PLR0913, PLR0917 - one column each
+    programs: Programs, script: Path, rules: str, refuse: bool, left: str, prompts: int
 ) -> None:
-    done = subprocess.run(  # noqa: S603 - system PowerShell with stand-ins for the firewall
-        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", FIREWALL_HARNESS],
+    answer = "refused" if refuse else ""
+    result = programs.remove(script, rules=rules.split(","), answer=answer, twice=not refuse)
+    assert (result["left"], result["prompts"]) == (left, prompts)
+    assert ("mantidos" in result["said"]) is refuse
+
+
+@REMOVALS
+def test_both_services_and_the_rules_leave_with_one_prompt(
+    programs: Programs, script: Path
+) -> None:
+    programs.add(DESKTOP, copies=("desktop",))
+    programs.add(PRESENCE, copies=("presence",))
+    result = programs.remove(script, rules=[SSDP, OWN], twice=True)
+    assert programs.ran() == [
+        "presence/install-presence.ps1 uninstall",
+        "desktop/install-desktop.ps1 uninstall",
+    ]
+    assert (result["prompts"], result["left"], result["services"]) == (1, "", [])
+
+
+@REMOVALS
+def test_an_older_presence_leaves_through_the_copy_of_the_desktop_service(
+    programs: Programs, script: Path
+) -> None:
+    programs.add(DESKTOP, copies=("desktop",))
+    programs.add(PRESENCE)
+    result = programs.remove(script)
+    assert programs.ran()[0] == "desktop/install-presence.ps1 uninstall"
+    assert (result["prompts"], result["services"]) == (1, [])
+
+
+@REMOVALS
+@pytest.mark.parametrize("answer", ["refused", "killed", "quiet"])
+def test_a_service_that_stays_is_told_with_the_way_to_remove_it(
+    programs: Programs, script: Path, answer: str
+) -> None:
+    programs.add(DESKTOP, copies=("desktop",))
+    result = programs.remove(script, answer=answer, quiet=answer == "quiet")
+    assert programs.ran() == []
+    assert result["prompts"] == (0 if answer == "quiet" else 1)
+    assert result["services"] == [DESKTOP]
+    copy = programs.tools("desktop") / "install-desktop.ps1"
+    expected = f'powershell -ExecutionPolicy Bypass -File "{copy}" -Action uninstall'
+    assert result["command"] == expected
+    assert "removidos" not in result["said"]
+
+
+@REMOVALS
+def test_one_service_that_fails_does_not_hold_the_other(programs: Programs, script: Path) -> None:
+    programs.add(DESKTOP, copies=("desktop",))
+    programs.add(PRESENCE, copies=("presence",), code=1)
+    result = programs.remove(script)
+    assert result["services"] == [PRESENCE]
+    assert f"removidos: {DESKTOP}." in result["said"]
+
+
+@REMOVALS
+def test_the_services_stay_while_another_account_uses_them(
+    programs: Programs, script: Path
+) -> None:
+    programs.add(DESKTOP, copies=("desktop",))
+    result = programs.remove(script, rules=[SSDP, OWN, OTHER])
+    assert programs.ran() == []
+    assert (result["services"], result["inUse"]) == ([DESKTOP], True)
+    assert (result["prompts"], result["left"]) == (1, f"{SSDP},{OTHER}")
+
+
+@REMOVALS
+@pytest.mark.parametrize("problem", ["owner", "script-owner", "link", "no-copy"])
+def test_only_a_copy_of_administrators_without_links_runs_elevated(
+    programs: Programs, script: Path, problem: str
+) -> None:
+    programs.add(DESKTOP, copies=() if problem == "no-copy" else ("desktop",))
+    foreign = {"owner": "*\\desktop", "script-owner": "*\\install-presence.ps1"}.get(problem, "")
+    if problem == "link":
+        folder = programs.root / "UniOver" / "desktop"
+        moved = programs.root / "moved"
+        folder.rename(moved)
+        junction(folder, moved)
+    result = programs.remove(script, foreign=foreign)
+    assert programs.ran() == []
+    assert (result["prompts"], result["services"]) == (0, [DESKTOP])
+    assert result["command"] == f"sc.exe delete {DESKTOP}"
+
+
+TASKS = r"""
+$log = $env:UNIOVER_TEST_LOG
+$given = [IO.File]::ReadAllText($env:UNIOVER_TEST_TASKS) | ConvertFrom-Json
+$tasks = @($given | ForEach-Object { $_ })
+function Find-Task($Name, $Path) {
+    $tasks | Where-Object { $_.TaskName -eq $Name -and (-not $Path -or $_.TaskPath -eq $Path) }
+}
+function Get-ScheduledTask {
+    param($TaskName, $TaskPath, $ErrorAction)
+    Find-Task $TaskName $TaskPath
+}
+function Stop-ScheduledTask {
+    param($TaskName, $TaskPath, $ErrorAction)
+    Find-Task $TaskName $TaskPath | ForEach-Object { Add-Content $log "stop:$($_.Mark)" }
+}
+function Unregister-ScheduledTask {
+    param($TaskName, $TaskPath, $Confirm, $ErrorAction)
+    Find-Task $TaskName $TaskPath | ForEach-Object { Add-Content $log "unregister:$($_.Mark)" }
+}
+function Get-CimInstance { }
+function Get-Service { }
+function Get-NetFirewallRule { }
+function cmdkey { }
+$splat = @{ Uninstall = $true }
+if ($env:UNIOVER_TEST_SCRIPT -like '*uninstall-windows.ps1') {
+    $scratch = 'Software\UniOverUninstallTest-' + $env:UNIOVER_TEST_ID
+    $splat = @{ NoDialogs = $true; UninstallKeyRoot = $scratch; StartupApprovedKey = $scratch }
+}
+& $env:UNIOVER_TEST_SCRIPT @splat
+exit $LASTEXITCODE
+"""
+
+
+def _task(mark: str, name: str, *, path: str = "\\", label: str = "", opens: str = "") -> object:
+    action = {"Execute": "wscript.exe", "Arguments": opens or '//B "C:\\mine\\copy.vbs"'}
+    return {
+        "Mark": mark,
+        "TaskName": name,
+        "TaskPath": path,
+        "Description": label,
+        "Actions": [action],
+    }
+
+
+@REMOVALS
+def test_only_tasks_of_uniover_are_stopped_and_removed(pc: Pc, script: Path) -> None:
+    launcher = f'//B //Nologo "{pc.base / "launcher.vbs"}"'
+    tasks = [
+        _task("described", "uniover", label="UniOver"),
+        _task("other-folder", "uniover", path="\\Mine\\", label="UniOver", opens=launcher),
+        # Versions before the description.
+        _task("opens-launcher", "UniOver agente", opens=launcher),
+        _task("spare", "uniover-spare", label="uniover"),
+        _task("other-program", "UniOver Agent", label="Backup"),
+        _task("only-mentions", "UniOver Agent-spare", opens=f'//B "C:\\mine\\a.vbs" {launcher}'),
+    ]
+    listed, wrapper = pc.root / "tasks.json", pc.root / "tasks.ps1"
+    listed.write_text(json.dumps(tasks), encoding="ascii")
+    wrapper.write_text(TASKS, encoding="ascii")
+    done = subprocess.run(  # noqa: S603 - system PowerShell with a stand-in for the scheduler
+        [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(wrapper)],
         capture_output=True,
         text=True,
         env={
             **os.environ,
+            "USERPROFILE": str(pc.profile),
+            "LOCALAPPDATA": str(pc.local),
+            "APPDATA": str(pc.roaming),
+            "TEMP": str(pc.temp),
+            "UNIOVER_TEST_ID": uuid.uuid4().hex,
+            "UNIOVER_TEST_LOG": str(pc.log),
+            "UNIOVER_TEST_TASKS": str(listed),
             "UNIOVER_TEST_SCRIPT": str(script),
-            "UNIOVER_TEST_RULES": rules,
-            "UNIOVER_TEST_REFUSE": "1" if refuse else "",
-            "UNIOVER_TEST_TWICE": "" if refuse else "1",
         },
-        timeout=60,
+        timeout=90,
         stdin=subprocess.DEVNULL,
         creationflags=subprocess.CREATE_NO_WINDOW,
         check=False,
     )
-    assert done.returncode == 0, done.stderr
-    result = json.loads(done.stdout)
-    assert (result["left"], result["prompts"]) == (left, prompts)
-    assert ("mantidas" in result["said"]) is refuse
+    assert done.returncode == 0, done.stdout + done.stderr
+    ours = ("described", "opens-launcher", "spare")
+    expected = [f"{verb}:{mark}" for verb in ("stop", "unregister") for mark in ours]
+    assert sorted(pc.calls()) == sorted(expected)
 
 
-def test_the_firewall_is_not_touched_without_dialogs_and_both_copies_match(pc: Pc) -> None:
-    def body(script: Path) -> str:
-        text = script.read_text(encoding="ascii")
-        start = text.index("function Remove-FirewallRules")
-        return text[start : text.index("\n}\n", start)]
+@pytest.mark.parametrize("shared", [False, True], ids=["left", "in-use"])
+def test_the_final_notice_never_says_that_all_is_gone_with_a_service_left(
+    pc: Pc, shared: bool
+) -> None:
+    pc.extra = {"UNIOVER_TEST_SERVICE": DESKTOP, "UNIOVER_TEST_RULE": OTHER if shared else ""}
+    done = pc.run()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "AVISO: O UniOver foi removido desta conta do Windows." in done.stdout
+    assert "foi removido deste computador" not in done.stdout
+    assert f"{DESKTOP} ficou no Windows" in done.stdout
+    assert ("outra conta deste computador ainda usa" in done.stdout) is shared
+    assert ("-Action uninstall" in done.stdout or "sc.exe delete" in done.stdout) is not shared
 
-    assert body(UNINSTALL) == body(TOOLS / "install-windows.ps1")
+
+def test_the_firewall_is_not_touched_without_dialogs(pc: Pc) -> None:
     done = pc.run()
     assert done.returncode == 0, done.stdout + done.stderr
     assert "Regras do UniOver no Firewall, se houver, mantidas" in done.stdout
@@ -924,16 +1075,23 @@ $ForceRemoveFolder = $false
 $CredentialService = 'uniover-agent'
 $UninstallKeyName = 'UniOver'
 $LogPath = $env:UNIOVER_TEST_LOG
-function Show-Box { return 6 }
+function Show-Box($Text, $Flags, $Kind, $Path, $Notice) {
+    Write-Host "notice:$Notice"
+    return 6
+}
 function Get-Service { param($Name, $ErrorAction) [pscustomobject]@{ Name = $Name } }
-function Get-ScheduledTask { param($TaskName, $ErrorAction) [pscustomobject]@{ Name = $TaskName } }
+function Get-NetFirewallRule { }
+function Start-Process { Write-Host 'elevated' }
+function Get-ScheduledTask {
+    param($TaskName, $ErrorAction)
+    [pscustomobject]@{ TaskName = $TaskName; Description = 'uniover' }
+}
 function Stop-ScheduledTask { param($TaskName, $ErrorAction) Write-Host "stop:$TaskName" }
 function Unregister-ScheduledTask {
     param($TaskName, $Confirm, $ErrorAction)
     Write-Host "unregister:$TaskName"
 }
 function Stop-InstalledProcesses { }
-function Remove-FirewallRules { }
 function Remove-OwnedShortcuts($Labels) { foreach ($name in $Labels) { Write-Host "label:$name" } }
 function Remove-AgentCredentials { }
 function Remove-UninstallEntry { }
@@ -974,13 +1132,10 @@ def test_nothing_of_a_refused_folder_runs_or_names_what_leaves(pc: Pc, anchored:
         check=False,
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    if anchored:
-        prefix = mark.read_text(encoding="utf-8").partition("|")[0]
-        assert Path(prefix) == pc.base / "runtime" / "venv"
-        assert "Servico da tela de bloqueio removido." in done.stdout
-    else:
-        assert not mark.exists()
-        assert "Servico da tela de bloqueio mantido: agente nao achado." in done.stdout
+    # Neither folder has anything that may run elevated: the services stay and the notice says so.
+    assert not mark.exists()
     said = done.stdout.splitlines()
+    assert "elevated" not in said
+    assert "sc.exe delete UniOverDesktop" in done.stdout
     assert {"stop:uniover", "unregister:uniover", "label:uniover"} <= set(said)
     assert not {"stop:Backup", "unregister:Backup", "label:Editor", "label:Notes"} & set(said)

@@ -104,10 +104,10 @@ $InputsChangedExit = 3
 $HelperLateExit = 4
 $ExitCode = 0
 $ProgramParts = @('app', 'python')
-# Scripts de tools que um passo elevado posterior roda da copia protegida, ...\app\tools (so o desktop seguro tem algum).
+# Scripts de tools que um passo elevado posterior roda da copia protegida, ...\app\tools: daqui sai a remocao do servico.
 # Dentro de app: entram na mesma troca, volta e remocao do codigo.
 $ScriptsFolder = 'tools'
-$ProtectedScripts = @()
+$ProtectedScripts = @('install-presence.ps1')
 $DataParts = @('presence.json', 'token.bin')
 $KnownDataFiles = @(
     'presence.json', 'token.bin', 'presence.json.previous', 'token.bin.previous',
@@ -600,7 +600,6 @@ function Get-InputsDigest([string]$App) {
 function Copy-ProtectedScripts([string]$App) {
     # Usuarios so leem. A ACL entra antes dos arquivos, que a herdam, e o resultado e conferido: um script que outra conta
     # possa mudar nao fica instalado. Eles vem da pasta deste script, ja conferida, e nunca de $Source.
-    if ($ProtectedScripts.Count -eq 0) { return }
     $folder = Join-Path $App $ScriptsFolder
     New-Item -ItemType Directory -Path $folder | Out-Null
     Set-ProtectedAcl $folder @((New-Rule $AdminsSid 'FullControl'), (New-Rule $SystemSid 'FullControl'), (New-Rule $UsersSid 'ReadAndExecute'))

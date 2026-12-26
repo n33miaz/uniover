@@ -305,7 +305,9 @@ def launcher_task_script(
     logon (S4U) não consegue abrir; por isso também não há gatilho de inicialização do sistema, que
     exigiria administrador. Confere pela leitura e, se algo falhar, devolve ação, gatilhos e
     configurações antigos: a tarefa antiga nunca fica pela metade. Sem tarefa: registra uma
-    completa. A saída diz o que houve (0 feito, 3 revertido, 4 erro).
+    completa. Só mexe em tarefa nossa: na raiz do Agendador e com a nossa descrição ou uma ação que
+    abre o lançador em `root`. A saída diz o que houve (0 feito, 3 revertido, 4 erro, 5 o nome é da
+    tarefa de outro programa, que fica como está).
     """
     if previous_name is None:
         previous_name = name
@@ -317,11 +319,12 @@ def launcher_task_script(
     execute, arguments = execute.replace("'", "''"), arguments.replace("'", "''")
     old_name = previous_name.replace("'", "''")
     desc = STARTUP_APP_NAME.replace("'", "''")
+    anchor = str(root).replace("'", "''")
     wanted = (TASK_PRIORITY, *(p for p in TASK_PRIORITY_FALLBACKS if p > TASK_PRIORITY))
     each_priority = f"foreach ($pr in @({','.join(map(str, wanted))})) {{ try {{"
     # Recusada (ou lida de volta diferente), tenta a próxima; só a última recusa é uma falha.
     next_priority = (
-        "if ([int](Get-ScheduledTask -TaskName $name).Settings.Priority -ne $pr)"
+        "if ([int](Get-ScheduledTask -TaskName $name -TaskPath '\\').Settings.Priority -ne $pr)"
         " { throw 'prioridade' }; break"
         f" }} catch {{ if ($pr -eq {wanted[-1]}) {{ throw }} }} }}"
     )
@@ -332,9 +335,22 @@ def launcher_task_script(
         f"$name='{name}'",
         f"$oldName='{old_name}'",
         f"$desc='{desc}'",
+        f"$anchor='{anchor}'",
+        # O único jeito de achar uma tarefa daqui para baixo. As versões antigas não gravavam a
+        # descrição: vale a ação, com o texto que elas usavam.
+        "$opens='^(//B //Nologo|-NoProfile (-ExecutionPolicy Bypass )?'"
+        "+'-WindowStyle Hidden -File) \"'"
+        "+[regex]::Escape($anchor)+'\\\\(launcher\\.(vbs|ps1)|run-agent\\.ps1)\"$'",
+        "$named={ param($n) Get-ScheduledTask -TaskName $n -TaskPath '\\'"
+        " -ErrorAction SilentlyContinue }",
+        "$own={ param($n) & $named $n | Where-Object { $_.Description -ieq $desc -or"
+        " @($_.Actions | Where-Object { $_.Execute -ieq ($anchor+'\\uniover.exe') -or"
+        " ([string]$_.Arguments).Replace('$env:LOCALAPPDATA',$env:LOCALAPPDATA)"
+        " -match $opens }).Count } }",
         "try {",
         "$a=New-ScheduledTaskAction -Execute $exe -Argument $arg",
-        "$task=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue",
+        "$task=& $own $name",
+        "if (-not $task -and (& $named $name)) { exit 5 }",
         "if ($task) {",
         "$old=@($task.Actions)",
         "$oldT=@($task.Triggers)",
@@ -342,9 +358,10 @@ def launcher_task_script(
         "try {",
         each_priority,
         TASK_TRIGGERS_AND_SETTINGS,
-        "Set-ScheduledTask -TaskName $name -Action $a -Trigger $t -Settings $s|Out-Null",
+        "Set-ScheduledTask -TaskName $name -Action $a -Trigger $t -Settings $s -TaskPath '\\'"
+        "|Out-Null",
         next_priority,
-        "$read=Get-ScheduledTask -TaskName $name",
+        "$read=& $named $name",
         "$now=@($read.Actions)",
         "if ($now.Count -ne 1 -or $now[0].Execute -ne $exe -or $now[0].Arguments -ne $arg)"
         " { throw 'conferencia' }",
@@ -352,7 +369,7 @@ def launcher_task_script(
         " { throw 'conferencia' }",
         "} catch {",
         "try { Set-ScheduledTask -TaskName $name -Action $old -Trigger $oldT"
-        " -Settings $oldS|Out-Null } catch { }",
+        " -Settings $oldS -TaskPath '\\'|Out-Null } catch { }",
         "exit 3",
         "}",
         "} else {",
@@ -360,11 +377,11 @@ def launcher_task_script(
         " -RunLevel Limited",
         each_priority,
         TASK_TRIGGERS_AND_SETTINGS,
-        "Register-ScheduledTask -TaskName $name -Action $a -Trigger $t -Principal $p"
+        "Register-ScheduledTask -TaskName $name -TaskPath '\\' -Action $a -Trigger $t -Principal $p"
         " -Settings $s -Description $desc -Force|Out-Null",
         next_priority,
         "}",
-        "$read=Get-ScheduledTask -TaskName $name",
+        "$read=& $named $name",
         "$now=@($read.Actions)",
         "if ($now.Count -ne 1 -or $now[0].Execute -ne $exe -or $now[0].Arguments -ne $arg)"
         " { throw 'conferencia' }",
@@ -375,9 +392,9 @@ def launcher_task_script(
         # tarefa já conferida.
         "try { if ($read.Description -cne $desc) { $read.Description=$desc;"
         " Set-ScheduledTask -InputObject $read|Out-Null } } catch { }",
-        "if ($oldName -ine $name -and",
-        " (Get-ScheduledTask -TaskName $oldName -ErrorAction SilentlyContinue)) {",
-        "Unregister-ScheduledTask -TaskName $oldName -Confirm:$false -ErrorAction Stop",
+        "if ($oldName -ine $name -and (& $own $oldName)) {",
+        "Unregister-ScheduledTask -TaskName $oldName -TaskPath '\\' -Confirm:$false"
+        " -ErrorAction Stop",
         "}",
         # `UniOver` e `uniover` são a mesma tarefa, e registrar por cima mantém as letras antigas:
         # ela sai e volta igual com as novas. São só letras: recusadas, a tarefa volta como era.
@@ -385,22 +402,20 @@ def launcher_task_script(
         # interruption halfway; a spare left behind goes away on the next run.
         "$letters=[string]$read.TaskName",
         "$spare=$name+'-spare'",
-        "$put={ param($as) Register-ScheduledTask -TaskName $as -Action @($read.Actions)"
-        " -Trigger @($read.Triggers) -Principal $read.Principal -Settings $read.Settings"
-        " -Description $desc -Force -ErrorAction Stop|Out-Null }",
-        # The spare is the agent's own only in the folder and with the description it registers. Any
-        # other task with that name is never replaced or removed, and the letters stay as they are.
-        "$spares={ param($own) Get-ScheduledTask -TaskName $spare -ErrorAction SilentlyContinue |"
-        " Where-Object { ($_.TaskPath -eq '\\' -and $_.Description -ceq $desc) -eq $own } }",
-        "if ($letters -cne $name -and -not (& $spares $false)) {",
+        "$put={ param($as) Register-ScheduledTask -TaskName $as -TaskPath '\\'"
+        " -Action @($read.Actions) -Trigger @($read.Triggers) -Principal $read.Principal"
+        " -Settings $read.Settings -Description $desc -Force -ErrorAction Stop|Out-Null }",
+        # Any other task with the name of the spare is never replaced or removed, and the letters
+        # stay as they are.
+        "if ($letters -cne $name -and ((& $own $spare) -or -not (& $named $spare))) {",
         "try { & $put $spare } catch { exit 0 }",
         "$gone=$true",
-        "try { Unregister-ScheduledTask -TaskName $letters -Confirm:$false -ErrorAction Stop }"
-        " catch { $gone=$false }",
+        "try { Unregister-ScheduledTask -TaskName $letters -TaskPath '\\' -Confirm:$false"
+        " -ErrorAction Stop } catch { $gone=$false }",
         "if ($gone) { foreach ($as in @($name,$letters)) {"
         " try { & $put $as; break } catch { if ($as -ceq $letters) { throw } } } }",
         "}",
-        "if (& $spares $true) {",
+        "if (& $own $spare) {",
         "Unregister-ScheduledTask -TaskName $spare -TaskPath '\\' -Confirm:$false"
         " -ErrorAction Stop",
         "}",

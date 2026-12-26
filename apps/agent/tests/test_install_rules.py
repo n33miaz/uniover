@@ -22,6 +22,8 @@ CARRIERS = ("install-windows.ps1", "launcher.ps1", "run-agent.ps1", "uninstall-w
 START = "# --- install-rules.ps1: start ---"
 END = "# --- install-rules.ps1: end ---"
 MAIN = "(script)"
+# The installer runs alone, so it carries the access functions of the elevated step.
+JUDGES = ("install-windows.ps1", "install-presence.ps1")
 
 PROCESS_RULE = re.compile(r"\b(?:Test-OwnProcess|Test-RunsFrom)\b")
 PATH_RULE = re.compile(r"\b(?:Test-InsideRoot|Resolve-InsideRoot|Assert-InsideRoot)\b")
@@ -237,6 +239,61 @@ def shared_text(path: Path) -> str:
 @pytest.mark.parametrize("name", CARRIERS)
 def test_every_script_carries_the_same_rules(name: str) -> None:
     assert shared_text(TOOLS / name) == shared_text(RULES), f"copy the rules of {RULES.name}"
+
+
+def function_text(name: str, function: str) -> str:
+    text = (TOOLS / name).read_text(encoding="ascii")
+    start = text.index(f"\nfunction {function}(") + 1
+    return text[start : text.index("\n}\n", start)]
+
+
+@pytest.mark.parametrize("name", ["Test-BroadAccess", "Test-OpenToOthers", "Get-InputAncestors"])
+def test_the_installer_judges_a_folder_like_the_elevated_step(name: str) -> None:
+    copies = [function_text(script, name) for script in JUDGES]
+    assert copies[0] == copies[1]
+
+
+def test_the_installer_and_the_elevated_step_count_the_same_rights() -> None:
+    line = re.compile(r"(?m)^\s*(\$SwapRights = .+)$")
+    found = [line.findall((TOOLS / name).read_text(encoding="ascii")) for name in JUDGES]
+    assert len(found[0]) == 1
+    assert found[0] == found[1]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Get-OwnTask",
+        "Get-OwnerSid",
+        "Test-AdministratorsPath",
+        "Get-ServiceScript",
+        "Remove-SystemParts",
+    ],
+)
+def test_both_removals_carry_the_same_text(name: str) -> None:
+    copies = [function_text(f"{script}-windows.ps1", name) for script in ("install", "uninstall")]
+    assert copies[0] == copies[1]
+
+
+# Registering and reading a task by name are fine; these change one, so they need the one search.
+CHANGES_A_TASK = re.compile(r"\b(?:Stop|Unregister|Set|Register|Start)-ScheduledTask\b")
+
+
+@pytest.mark.parametrize("script", ["install-windows.ps1", "uninstall-windows.ps1"])
+def test_a_task_is_only_changed_after_the_one_search_and_in_the_root_folder(script: str) -> None:
+    text = (TOOLS / script).read_text(encoding="ascii")
+    places = [
+        (body, line)
+        for body in bodies(script, text)
+        for _number, line in body.lines
+        if CHANGES_A_TASK.search(line)
+    ]
+    assert places
+    for body, line in places:
+        assert "-TaskPath '\\'" in line, line
+        # The task that `Start-AgentTask` starts is the one just registered.
+        searched = re.search(r"\b(?:Get-OwnTask|Get-InstalledTasks)\b", body.text)
+        assert searched or body.name == "Start-AgentTask", body.name
 
 
 def test_no_script_writes_a_rule_of_its_own() -> None:

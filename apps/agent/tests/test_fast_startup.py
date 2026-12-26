@@ -62,6 +62,7 @@ def test_installer_registers_the_highest_priority_accepted(
     monkeypatch.setenv("UNIOVER_FAKE_LOWEST_PRIORITY", lowest)
     name = scheduler_tasks.name()
     text = (TOOLS / "install-windows.ps1").read_text(encoding="utf-8")
+    search = text[text.index("function Get-OwnTask") : text.index("function Get-InstalledTasks")]
     body = text[
         text.index("function Register-AgentTask") : text.index("function Move-LegacyLayout")
     ]
@@ -69,7 +70,7 @@ def test_installer_registers_the_highest_priority_accepted(
         "$ErrorActionPreference='Stop'; function Test-AgentProgram { $false }\n"
         f"$source='{TOOLS.parent}'; $launcherVbs='{TOOLS / 'launcher.vbs'}'\n"
         f"$taskName='{name}'; $previousTaskName=$taskName; $startupAppName=$taskName\n"
-        f"{body}\nRegister-AgentTask"
+        f"{search}\n{body}\nRegister-AgentTask"
     )
     done = powershell(script)
     assert done.returncode == 0, done.stderr

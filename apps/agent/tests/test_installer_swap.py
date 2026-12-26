@@ -40,6 +40,12 @@ NATIVE = (
     "Resolve-InsideRoot",
     "Assert-InsideRoot",
     "Remove-InstallFolder",
+    # O único jeito de achar as tarefas do UniOver, e a regra que ele usa.
+    "Get-OwnedItemPattern",
+    "Test-OwnedPath",
+    "Get-CommandWords",
+    "Test-OwnProcess",
+    "Get-OwnTask",
     # O pacote lido uma vez e o que o passo de administrador aceita dele.
     "Get-Sha256",
     "Get-PackageBytes",
@@ -53,7 +59,7 @@ $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($env:UNIOVER_TEST_INSTALLER, [ref]$tokens, [ref]$errors)
 foreach ($name in $env:UNIOVER_TEST_FUNCTIONS.Split(',')) {
     $found = $ast.Find({ param($node) ($node -is [System.Management.Automation.Language.FunctionDefinitionAst]) -and ($node.Name -eq $name) }, $true)
-    Invoke-Expression $found.Extent.Text
+    if ($found) { Invoke-Expression $found.Extent.Text }
 }
 $taskName = 'UniOver agente teste'
 $source = $env:UNIOVER_TEST_DEST
@@ -297,7 +303,7 @@ def restore(tmp_path: Path, *, run_agent: bool, task: bool) -> list[str]:
         (app / "tools" / "run-agent.ps1").write_text("# supervisor\n", encoding="ascii")
     body = f"""
 $script:calls = @()
-function Get-ScheduledTask {{ param($TaskName, $ErrorAction) if ('{task}' -eq 'True') {{ [pscustomobject]@{{ TaskName = $TaskName }} }} }}
+function Get-ScheduledTask {{ param($TaskName, $ErrorAction) if ('{task}' -eq 'True') {{ [pscustomobject]@{{ TaskName = $TaskName; Description = 'uniover' }} }} }}
 function Start-ScheduledTask {{ param($TaskName, $ErrorAction) $script:calls += $TaskName }}
 Restore-RunningAgent
 $script:calls
