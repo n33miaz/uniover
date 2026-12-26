@@ -757,6 +757,10 @@ namespace UniOver.Modules.Tv.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("added_at");
 
+                    b.Property<string>("ConnectedOn")
+                        .HasColumnType("text")
+                        .HasColumnName("connected_on");
+
                     b.Property<Guid?>("GrantedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("granted_by");

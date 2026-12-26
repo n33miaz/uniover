@@ -35,7 +35,11 @@ internal sealed class ManageTvsHandler(
             IsAccountDefault = listed.IsAccountDefault,
         })]);
 
-    public async Task<(TvSummary? Tv, string? Error)> CreateAsync(CreateTvRequest request, TvCommandOrigin origin, CancellationToken cancellationToken)
+    /// <param name="throughSharedPc">
+    /// The PC is of another account, which owns the TV. Who connected it becomes a member in the same transaction.
+    /// </param>
+    public async Task<(TvSummary? Tv, string? Error)> CreateAsync(
+        CreateTvRequest request, TvCommandOrigin origin, CancellationToken cancellationToken, bool throughSharedPc = false)
     {
         var errors = Validate(request.AgentSlug, request.Name, requireAgent: true, out var name);
         if (errors.Count > 0)
@@ -56,6 +60,16 @@ internal sealed class ManageTvsHandler(
 
         var now = time.GetUtcNow();
         var tv = ConfiguredTv.Create(name, listing.Slug, isDefault: false, origin.UserId, now);
+        await using var transaction = throughSharedPc ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (throughSharedPc)
+        {
+            await TvMembershipLedger.LockAsync(db, cancellationToken);
+            var member = TvMember.CreateConnected(tv.Id, origin.UserId, listing.Slug, now);
+            db.TvMembers.Add(member);
+            TvMembershipLedger.Record(db, TvCommandNames.MemberAdd, [member], origin.UserId, origin.Client, now);
+            await TvMembershipLedger.ReconcileAsync(db, tv.Id, [], [origin.UserId], now, cancellationToken);
+        }
+
         db.Tvs.Add(tv);
         try
         {
@@ -65,6 +79,10 @@ internal sealed class ManageTvsHandler(
                 latencyMs: null, origin.Client, now, tv.Id), cancellationToken);
             // O RecordAsync já grava; o salvamento explícito garante a TV mesmo que o adaptador de trilha mude.
             await db.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
         catch (DbUpdateException ex) when (IsAgentTaken(ex))
         {

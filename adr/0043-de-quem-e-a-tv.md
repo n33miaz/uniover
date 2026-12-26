@@ -39,6 +39,11 @@ Compartilhar é um extra, nunca uma condição. A TV ainda não segue essa regra
    cria esse compartilhamento; sem ele, não daria acesso a nada.
 4. **Cada conta tem a sua TV padrão,** no lugar de uma para a instalação inteira.
 5. **Procurar, escolher e mover usam só os PCs que a conta pareou.** `TvLinkedAgents` perde a parte compartilhada.
+   - **Exceção: conectar uma TV nova por um PC compartilhado e livre.** Quem recebeu um PC com `control`
+     ([ADR 0050](0050-compartilhar-o-pc-por-link.md)) o vê na lista e, se ele não controla TV nenhuma, procura, escolhe,
+     cria e pareia por ele. Trocar a TV de um PC a tira de todos que a usam, então o PC em uso é recusado no servidor (409),
+     sem nada chegar ao agente. Mover, trocar o PC da TV padrão e a escolha automática do PC continuam só nos próprios.
+   - A TV criada assim é da conta que pareou o PC (ponto 1). Quem a conectou vira membro dela na mesma transação e só a usa.
 6. **Confirmação recente.** O ADR 0042 mantém `tv.bind-agent` fechada ao convidado, e ela continua fechada. A lista
    muda assim: para mover ou excluir a **própria** TV, a conta usa a mesma confirmação com que já pareia o próprio PC. O
    administrador confirma com a passkey (`tv.bind-agent`, a de `/pairing/approve`); o convidado, com a senha, como em
@@ -59,6 +64,24 @@ conta que o PC atual da TV.
 - Conferir: a conta não lista, não procura e não escolhe PC que não pareou; o administrador não move a TV de outra conta
   para um PC dele (`PATCH /tvs/{id}` e `PUT /config/agent`); a resposta de acesso não muda.
 - Desfazer: voltar a versão. Não há dado novo.
+- **PC compartilhado e livre: feito na API** (`Tv/Features/Config/TvSharedPcs.cs`). A conferência é separada de `TvLinkedAgents`,
+  que também decide mover, trocar e a escolha automática. O compartilhamento é lido a cada pedido.
+  - `GET /config/agent` e a lista de `GET /config` trazem também os PCs compartilhados, com `shared` e `inUse`. `tvId` só vem
+    para uma TV que a conta vê; para outra, `inUse` é verdadeiro, `tvId` é nulo e nada mais sobre ela sai.
+  - **Em uso** é o PC com uma TV salva, o que o conector diz controlar (`tv.kind.*`, a TV do `hello` ou `controlled` na procura) e
+    o que não tem como dizer (fora do ar, ou ainda sem `hello`). `GET /tvs/nearby` com o PC no pedido, `POST /tvs/nearby/select`,
+    `POST /tvs` e `POST /pair` respondem 409. A escolha confere de novo logo antes de o comando sair.
+  - **Uma pessoa por vez.** Quem escolhe a TV segura o PC por até 15 minutos, em memória, e só ela o encontra livre depois de o
+    conector reiniciar já com a TV. Se a API reiniciar nesse meio tempo, o PC fica em uso até o dono dele conectar a TV.
+  - **O conector de hoje só procura TVs depois de ter uma configurada,** e então declara `tv.kind.*`. Um PC sem TV salva aparece em uso
+    quando ainda aponta para uma, e a procura responde `unsupported` quando não aponta para nenhuma. A procura num PC livre depende
+    de o conector declarar `tv.discovery.v1` e `tv.select.v1` também sem TV.
+  - `POST /pair` vale para quem recebeu o PC só na TV que conectou por ele (`tv.tv_members.connected_on`), enquanto ainda a vê e o
+    PC ainda a controla.
+  - PC sem compartilhamento, com o compartilhamento encerrado ou desconhecido: a mesma resposta de antes.
+  - Conferir: um PC em uso recusa as quatro rotas e o agente não recebe nada; dois membros ao mesmo tempo terminam com uma TV só;
+    quem conectou a TV recebe 404 nas rotas de dono dela.
+  - Desfazer: `Modules__Tv__OfferSharedPcs=false` devolve as respostas de antes. As TVs já conectadas e as filiações ficam.
 
 **b. Transformar o acesso implícito em filiação, uma vez e sem repetir efeito.** As contas que seguem a TV padrão viram
 membros dela. O administrador vira membro das TVs de outras contas, que hoje ele vê pelo papel. A permissão mora no
@@ -144,7 +167,7 @@ TV que não é da conta responde como hoje responde a TV que a conta não vê.
 | --- | --- | --- |
 | `PATCH /tvs/{id}` sem trocar o PC (nome e ajustes) | administrador que vê a TV, passkey | conta dona; passkey para o administrador, sem confirmação para as outras contas |
 | `PATCH /tvs/{id}` trocando o PC | administrador que vê a TV, passkey | conta dona, com confirmação |
-| `POST /tvs` | administrador, em PC próprio, passkey | conta com o módulo, em PC próprio, com confirmação |
+| `POST /tvs` | administrador, em PC próprio, passkey | conta com o módulo, em PC próprio ou compartilhado e livre, com confirmação |
 | `DELETE /tvs/{id}` | administrador que vê a TV, passkey | conta dona, com confirmação |
 | `PUT /tvs/{id}/members` | administrador que vê a TV, passkey | conta dona, com confirmação; só o administrador acrescenta pessoas, as outras contas só retiram |
 | `GET /tvs/{id}/members`, `cleanup-reports`, `apps`, `focus-catalog` | administrador que vê a TV | conta dona |
@@ -156,7 +179,7 @@ TV que não é da conta responde como hoje responde a TV que a conta não vê.
 | `GET /tvs` | TVs que a conta vê; o PC só para o administrador | TVs que a conta vê; o PC só nas próprias |
 | `PUT /config/agent` (TV padrão) | administrador que vê a TV, passkey | administrador dono da TV, passkey |
 | Uso da TV: estado, teclas, texto, atalhos, energia, limpeza, permissão, parear | permissão e TV visível | igual |
-| `GET /tvs/nearby`, `POST /tvs/nearby/select`, `GET /config/agent` | PCs da própria conta | igual |
+| `GET /tvs/nearby`, `POST /tvs/nearby/select`, `GET /config/agent` | PCs da própria conta | igual, mais os compartilhados e livres (etapa a) |
 | `GET /config`, `/tvs/access`, `/commands/recent`; `/siri/tokens` | administrador | igual: são da instalação ou da conta |
 
 **f. TV padrão por conta (ponto 4).** A escolha passa a ser guardada por conta, começando pela padrão global para quem a

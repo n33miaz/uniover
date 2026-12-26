@@ -24,7 +24,7 @@ internal sealed record NearbyTvsResponse(string Status, IReadOnlyList<NearbyTv> 
 /// <summary>
 /// Ao adicionar uma TV, a pessoa vê primeiro as TVs que o computador escolhido achou na rede local dele. É só leitura (o
 /// agente lê a identificação das TVs) e só nos computadores que a própria conta pareou (<see cref="TvLinkedAgents"/>),
-/// qualquer que seja o papel dela.
+/// qualquer que seja o papel dela, ou, quando o pedido o nomeia, num compartilhado com ela e livre (<see cref="TvSharedPcs"/>).
 /// </summary>
 internal sealed class NearbyTvsHandler(
     ITvDiscoveryReports reports, ITvCommandSender sender, IAgentPresenceReader presence, ITvCommandAudit audit, TimeProvider time)
@@ -83,11 +83,12 @@ internal static class NearbyTvsEndpoint
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
     private static async Task<IResult> SearchAsync(
         string? agent, ICurrentUser current, HttpContext http, NearbyTvsHandler handler, TvLinkedAgents linked,
-        NearbyPcResolver resolver, CancellationToken cancellationToken)
+        TvSharedPcs sharedPcs, SharedPcHolds holds, IAgentPresenceReader presence, NearbyPcResolver resolver, CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
         {
@@ -108,12 +109,29 @@ internal static class NearbyTvsEndpoint
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: BindAgentValidator.AgentRefused);
         }
 
-        // A PC this account did not pair is not scanned: the same answer as a PC that does not exist.
-        if (!await linked.IsLinkedAsync(origin.UserId, agent!, cancellationToken))
+        if (await linked.IsLinkedAsync(origin.UserId, agent!, cancellationToken))
         {
-            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "PC não encontrado.");
+            return TypedResults.Ok(await handler.SearchAsync(origin, agent!, cancellationToken));
         }
 
-        return TypedResults.Ok(await handler.SearchAsync(origin, agent!, cancellationToken));
+        // A PC this account neither paired nor was given is not scanned: the same answer as a PC that does not exist.
+        switch (await sharedPcs.AccessAsync(origin.UserId, agent!, cancellationToken))
+        {
+            case SharedPcAccess.None:
+                return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "PC não encontrado.");
+            case SharedPcAccess.InUse:
+                return TvProblems.AgentInUse();
+        }
+
+        var session = presence.Get(agent!)?.SessionId;
+        var found = await handler.SearchAsync(origin, agent!, cancellationToken);
+        if (!found.Items.Any(tv => tv.Controlled) || holds.Of(agent!) is { ChoseTv: true } hold && hold.UserId == origin.UserId)
+        {
+            return TypedResults.Ok(found);
+        }
+
+        // The connector drives one of them, although its hello did not say so.
+        holds.NoteDriving(agent!, session);
+        return TvProblems.AgentInUse();
     }
 }

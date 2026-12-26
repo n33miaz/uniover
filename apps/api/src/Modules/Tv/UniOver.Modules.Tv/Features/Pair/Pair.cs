@@ -166,6 +166,7 @@ internal static class PairEndpoint
         ITvCurrentSelection selection,
         PairHandler handler,
         TvLinkedAgents linked,
+        TvSharedPcs sharedPcs,
         CancellationToken cancellationToken)
     {
         if (TvHttp.OriginOf(current, http) is not { } origin)
@@ -174,11 +175,21 @@ internal static class PairEndpoint
         }
 
         // The administrator pairs any TV it sees (its own or shared). Any other account only pairs a TV driven by a PC it paired itself: one it merely
-        // uses (shared with it) gets the answer of a TV it cannot see, and nothing reaches the agent.
+        // uses (shared with it) gets the answer of a TV it cannot see, and nothing reaches the agent. On a PC shared with it, only the TV it
+        // connected there itself; the PC is in use by any other.
         if (!TvLinkedAgents.IsAdministrator(http.User)
             && !await linked.CanSearchAsync(origin.UserId, selection.Current.AgentSlug, cancellationToken))
         {
-            return Results.NotFound();
+            var tv = selection.Current;
+            if (await sharedPcs.AccessAsync(origin.UserId, tv.AgentSlug, cancellationToken) == SharedPcAccess.None)
+            {
+                return Results.NotFound();
+            }
+
+            if (!await sharedPcs.ConnectedAsync(origin.UserId, tv.Id, tv.AgentSlug, cancellationToken))
+            {
+                return TvProblems.AgentInUse();
+            }
         }
 
         var errors = PairValidator.Validate(request);

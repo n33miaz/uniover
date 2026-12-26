@@ -186,7 +186,7 @@ public sealed class TvConfigTests(PostgresFixture postgres)
         raw.Should().NotContain(app.Agent.Token).And.NotContain(third.Token);
         foreach (var agent in config.GetProperty("agents").EnumerateArray())
         {
-            agent.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("slug", "name", "platform", "online");
+            agent.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("slug", "name", "platform", "online", "shared", "inUse");
         }
     }
 
