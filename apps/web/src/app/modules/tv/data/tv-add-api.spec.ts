@@ -57,6 +57,32 @@ describe('TvAddApi', () => {
     ]);
   });
 
+  it('reads which PCs were shared with the account and which of those are in use', async () => {
+    TestBed.inject(SessionState).setUser({
+      id: 'ana',
+      email: 'ana@example.com',
+      displayName: 'Ana',
+      role: 'guest',
+      permissions: ['module:tv'],
+    });
+    const result = api.pcs();
+    const base = { online: true, tvId: null };
+    http.expectOne('/api/v1/tv/config/agent').flush({
+      agents: [
+        { ...base, slug: 'own', name: 'own', shared: false, inUse: true },
+        { ...base, slug: 'free', name: 'free', shared: true, inUse: false },
+        { ...base, slug: 'used', name: 'used', shared: true, inUse: true },
+        { ...base, slug: 'odd', name: 'odd', shared: 'yes', inUse: 1 },
+      ],
+    });
+    expect(await result).toEqual([
+      { ...base, slug: 'own', name: 'own' },
+      { ...base, slug: 'free', name: 'free', shared: true, inUse: false },
+      { ...base, slug: 'used', name: 'used', shared: true, inUse: true },
+      { ...base, slug: 'odd', name: 'odd' },
+    ]);
+  });
+
   describe('a TV of this phone', () => {
     const TV = { name: 'Sala', family: 'android', deviceHash: 'a'.repeat(64) } as const;
     const problem = (kind: string, more: object = {}) => ({

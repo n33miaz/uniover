@@ -13,8 +13,8 @@
               Conecte pelo celular
             </h2>
             <p i18n="@@tv.setup.phone.body">
-              Deixe a TV ligada e o celular no mesmo Wi-Fi da TV. Toque em Conectar nova TV, depois
-              em Começar, e escolha Este celular. Não precisa de computador.
+              Deixe a TV ligada e o celular no mesmo Wi-Fi da TV. Toque em Conectar nova TV e
+              escolha a sua. Não precisa de computador.
             </p>
             <button
               #addButton
@@ -164,6 +164,6 @@
 
 @if (addOpen()) {
   <app-tv-panel #addPanel [heading]="addTitle" [opener]="addOpener()" (closed)="addClosed()">
-    <app-tv-add-flow (finished)="addFinished(addPanel)" />
+    <app-tv-add-flow (finished)="addFinished(addPanel)" (dismissed)="addPanel.close()" />
   </app-tv-panel>
 }

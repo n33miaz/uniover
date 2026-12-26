@@ -32,7 +32,7 @@ export class TvOwnPcs {
 
   /** One of the account's own PCs drives this TV. */
   drives(tvId: string | undefined): boolean {
-    return tvId !== undefined && (this.list() ?? []).some((pc) => pc.tvId === tvId);
+    return tvId !== undefined && (this.list() ?? []).some((pc) => !pc.shared && pc.tvId === tvId);
   }
 
   /** Reads the list again. The administrator does not need it. A failed read keeps what was known. */

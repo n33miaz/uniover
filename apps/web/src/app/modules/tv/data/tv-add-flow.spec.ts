@@ -111,28 +111,95 @@ describe('TvAddFlowState', () => {
       return false;
     });
 
+  /** Toca na TV achada (a primeira) e, se o PC precisa deixar outra, diz que sim. */
+  const pick = async (tv = flow.found()[0]) => {
+    await flow.choose(tv);
+    if (flow.step() === 'swap') await flow.accept();
+  };
+
   /** Como `toAccept`, mas até o fim da espera (com `pollTimes`). */
   const acceptAll = async () => {
     await flow.scan();
-    await flow.accept();
+    await pick();
   };
 
-  /** Procura com o PC marcado e pede o aceite da TV que o conector controla. */
+  /** Procura com o PC em uso e toca na primeira TV achada. */
   const toAccept = async () => {
     await flow.scan();
-    void flow.accept();
+    void pick();
     await settle();
   };
 
-  it('starts on how it works (step 1 of 6) and "start" goes to the PC step', async () => {
+  it('opens searching by the best way, with no tap, and shows the TVs', async () => {
     await mount();
-    expect(flow.step()).toBe('intro');
-    expect(flow.stepNumber()).toBe(1);
-    flow.start();
-    expect(flow.step()).toBe('pc');
-    expect(flow.stepNumber()).toBe(2);
-    flow.back();
-    expect(flow.step()).toBe('intro');
+    expect(flow.step()).toBe('scan');
+    expect(flow.screen()).toBe(1);
+    await flow.open();
+    expect(api.scan).toHaveBeenCalledExactlyOnceWith('pc-casa');
+    expect(flow.step()).toBe('found');
+    expect(flow.screen()).toBe(1);
+  });
+
+  it('searches nothing when it is closed before the PCs are read', async () => {
+    await mount();
+    let answer!: (list: unknown) => void;
+    api.pcs.mockReturnValue(new Promise((done) => (answer = done)));
+    const opening = flow.open();
+    flow.ngOnDestroy();
+    answer([{ slug: 'pc-casa', name: 'pc-de-casa-2', online: true }]);
+    await opening;
+    expect(api.scan).not.toHaveBeenCalled();
+  });
+
+  describe('a PC that already controls a TV', () => {
+    const askedFor = async (slug: string, found: AddFoundTv[]) => {
+      await mount(found);
+      flow.switchMs = 0;
+      await flow.use({ slug, name: slug, online: true });
+      await flow.choose(OTHER);
+    };
+
+    it.each([
+      ['the account has its TV', 'agente-casa', [OTHER]],
+      ['the search shows it with one', 'pc-casa', [SAMSUNG, OTHER]],
+    ] as const)('asks before it leaves that TV: %s', async (_, slug, found) => {
+      await askedFor(slug, [...found]);
+      expect(flow.step()).toBe('swap');
+      expect(flow.screen()).toBe(2);
+      expect(api.select).not.toHaveBeenCalled();
+      expect(api.create).not.toHaveBeenCalled();
+      flow.back();
+      expect(flow.step()).toBe('found');
+      expect(api.select).not.toHaveBeenCalled();
+    });
+
+    it('is not asked about when it controls none', async () => {
+      await askedFor('pc-casa', [OTHER]);
+      expect(flow.step()).toBe('accept');
+      expect(api.select).toHaveBeenCalledWith('pc-casa', 'n2');
+      flow.ngOnDestroy();
+    });
+
+    it('is not asked about for the TV it controls', async () => {
+      await mount([SAMSUNG]);
+      await flow.scan();
+      await flow.choose(SAMSUNG);
+      expect(flow.step()).toBe('done');
+    });
+
+    it('is asked about only once for the same TV', async () => {
+      await mount([SAMSUNG, OTHER]);
+      flow.switchMs = 0;
+      await acceptAll();
+      flow.back();
+      await flow.choose(OTHER);
+      expect(flow.step()).toBe('swap');
+      await flow.accept();
+      expect(flow.failure()).toBe('switch');
+      flow.back();
+      await flow.choose(OTHER);
+      expect(flow.step()).toBe('accept');
+    });
   });
 
   describe('for an account that is not the administrator', () => {
@@ -152,6 +219,9 @@ describe('TvAddFlowState', () => {
         role: 'guest',
         permissions,
       });
+      await mountMore(pcs);
+    };
+    const mountMore = async (pcs: unknown[]) => {
       api.pcs.mockResolvedValue(pcs);
       await flow.loadPcs();
     };
@@ -165,9 +235,56 @@ describe('TvAddFlowState', () => {
 
     it('has nothing to choose when no own PC has a TV', async () => {
       await mountOwn([SAMSUNG], undefined, [EMPTY]);
-      expect(flow.anyChoosable()).toBe(false);
-      expect(flow.anyWithTv()).toBe(false);
+      expect(flow.noWay()).toBe(true);
       expect(flow.pc()).toBeNull();
+    });
+
+    describe('with a PC shared with it', () => {
+      const SHARED = { ...EMPTY, slug: 'pc-bia', name: 'pc-da-bia', shared: true, inUse: false };
+      const USED = { ...SHARED, slug: 'pc-caio', name: 'pc-do-caio', inUse: true };
+
+      it('searches by a free one only when no own PC can', async () => {
+        await mountOwn([OTHER], undefined, [SHARED, OWN]);
+        expect(flow.pc()?.slug).toBe('pc-ana');
+        expect(flow.otherWay()?.slug).toBe('pc-bia');
+        await mountMore([EMPTY, USED, SHARED]);
+        expect(flow.pc()?.slug).toBe('pc-bia');
+      });
+
+      it('shows one in use and never searches by it', async () => {
+        await mountOwn([OTHER], undefined, [USED]);
+        expect(flow.pcs()).toHaveLength(1);
+        expect(flow.pcState(flow.pcs()![0])).toBe('taken');
+        expect(flow.noWay()).toBe(true);
+        await flow.use(flow.pcs()![0]);
+        await flow.scan();
+        expect(api.scan).not.toHaveBeenCalled();
+      });
+
+      it('creates the TV on a free one, without asking to change TV', async () => {
+        await mountOwn([OTHER], undefined, [SHARED]);
+        api.scan
+          .mockResolvedValueOnce({ status: 'ok', items: [SAMSUNG, OTHER] })
+          .mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
+        await flow.scan();
+        await flow.choose(OTHER);
+        expect(flow.step()).toBe('accept');
+        expect(api.create).toHaveBeenCalledWith('pc-bia', 'TCL S65');
+        expect(api.pair).toHaveBeenCalledWith('nova', undefined);
+        flow.ngOnDestroy();
+      });
+
+      it('says it controls a TV when the API refuses, and does not use it again', async () => {
+        await mountOwn([SAMSUNG], undefined, [SHARED]);
+        // The account may see the TV of that PC already: it does not make the PC usable.
+        store.tvs.set([makeTv('bia', { agentSlug: 'pc-bia' })]);
+        api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
+        await acceptAll();
+        expect(flow.failureText().how).toBe('Este PC já controla uma TV.');
+        flow.back();
+        expect(flow.noWay()).toBe(true);
+        expect(flow.pcState(flow.pcs()![0])).toBe('taken');
+      });
     });
 
     it('switches to a new Android TV and pairs the TV of the PC, creating none', async () => {
@@ -177,8 +294,7 @@ describe('TvAddFlowState', () => {
         .mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
       await toAccept();
       expect(api.select).toHaveBeenCalledWith('pc-ana', 'n2');
-      expect(flow.phase()).toBe('show-code');
-      await flow.pair(false);
+      expect(flow.phase()).toBe('code');
       flow.code.set('A3F09C');
       await flow.pair(true);
       expect(api.pair.mock.calls.map((call) => call[0])).toEqual(['tv-ana', 'tv-ana']);
@@ -205,8 +321,8 @@ describe('TvAddFlowState', () => {
       async (_name, found, permissions) => {
         await mountOwn([found], [...permissions]);
         await flow.scan();
-        expect(flow.blocked()).toBe(true);
-        await flow.accept();
+        await flow.choose(found);
+        expect(flow.step()).toBe('accept');
         expect(flow.failure()).toBe('permission');
         expect(api.select).not.toHaveBeenCalled();
         expect(permission.ask).not.toHaveBeenCalled();
@@ -215,8 +331,12 @@ describe('TvAddFlowState', () => {
 
     it('lets who only opens apps ask an Android TV for the code', async () => {
       await mountOwn([OTHER], ['module:tv', 'tv:launch']);
-      await flow.scan();
-      expect(flow.blocked()).toBe(false);
+      api.scan
+        .mockResolvedValueOnce({ status: 'ok', items: [OTHER] })
+        .mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
+      await acceptAll();
+      expect(flow.phase()).toBe('code');
+      flow.ngOnDestroy();
     });
 
     it('chooses no TV on finish when the account changed while the list was read', async () => {
@@ -242,8 +362,6 @@ describe('TvAddFlowState', () => {
 
   it('picks the first PC that is on and has no TV', async () => {
     await mount();
-    flow.start();
-    expect(flow.step()).toBe('pc');
     expect(flow.pcs()?.map((pc) => flow.pcState(pc))).toEqual(['off', 'ready', 'taken']);
     expect(flow.pc()?.slug).toBe('pc-casa');
   });
@@ -258,7 +376,7 @@ describe('TvAddFlowState', () => {
     expect(flow.pcs()).toHaveLength(3);
   });
 
-  it('scans with the chosen PC and marks only the TV its connector controls', async () => {
+  it('scans with the PC in use and lists every TV, none of them chosen', async () => {
     await mount();
     let resolve!: (value: unknown) => void;
     api.scan.mockReturnValue(new Promise((done) => (resolve = done)));
@@ -270,9 +388,8 @@ describe('TvAddFlowState', () => {
     resolve({ status: 'ok', items: [SAMSUNG, OTHER] });
     await scanning;
     expect(flow.step()).toBe('found');
-    expect(flow.stepNumber()).toBe(4);
     expect(flow.found()).toEqual([SAMSUNG, OTHER]);
-    expect(flow.tv()).toEqual(SAMSUNG);
+    expect(flow.tv()).toBeNull();
   });
 
   it('stays on the scan step with the reason when the scan did not work', async () => {
@@ -291,15 +408,10 @@ describe('TvAddFlowState', () => {
     expect(flow.step()).toBe('found');
   });
 
-  it('marks the only TV found even when the PC does not drive it yet', async () => {
+  it('connects nothing until the person taps a TV, not even the only one', async () => {
     await mount([OTHER]);
     await flow.scan();
-    expect(flow.tv()).toEqual(OTHER);
-  });
-
-  it('marks no TV when several are found and the PC drives none, and accept does nothing', async () => {
-    await mount([OTHER, { ...OTHER, id: 'n9', name: 'LG' }]);
-    await flow.scan();
+    expect(flow.found()).toEqual([OTHER]);
     expect(flow.tv()).toBeNull();
     await flow.accept();
     expect(api.create).not.toHaveBeenCalled();
@@ -318,20 +430,18 @@ describe('TvAddFlowState', () => {
       ['Samsung', SAMSUNG],
       ['Android TV', ANDROID],
       ['Roku', ROKU],
-    ])('leaves the list and the choice: %s', async (_, connected) => {
+    ])('leaves the list: %s', async (_, connected) => {
       await scanWith([connected, OTHER, { ...OTHER, id: 'n9' }]);
       await flow.scan();
       expect(flow.found().map((tv) => tv.id)).toEqual(['n2', 'n9']);
-      expect(flow.tv()).toBeNull();
       expect(flow.allConnected()).toBe(false);
     });
 
-    it('leaves the only other TV chosen, even with the same name', async () => {
+    it('leaves the other TV in the list, even with the same name', async () => {
       const twin = { ...OTHER, name: ANDROID.name };
       await scanWith([ANDROID, twin]);
       await flow.scan();
       expect(flow.found()).toEqual([twin]);
-      expect(flow.tv()).toEqual(twin);
     });
 
     it('tells when every TV that answered is connected, and not when none answered', async () => {
@@ -339,7 +449,6 @@ describe('TvAddFlowState', () => {
       await flow.scan();
       expect(flow.step()).toBe('found');
       expect(flow.found()).toEqual([]);
-      expect(flow.tv()).toBeNull();
       expect(flow.allConnected()).toBe(true);
       api.scan.mockResolvedValue({ status: 'ok', items: [] });
       await flow.scan();
@@ -351,12 +460,11 @@ describe('TvAddFlowState', () => {
       ['the code was never finished', ANDROID, () => api.notPaired.mockResolvedValue(true)],
       ['the API does not list the TV', SAMSUNG, () => api.permissionNeeded.mockResolvedValue(null)],
       ['the API does not say', ANDROID, () => api.notPaired.mockRejectedValue(new Error('500'))],
-    ])('stays, chosen, when %s', async (_, tv, given) => {
+    ])('stays when %s', async (_, tv, given) => {
       await scanWith([tv, OTHER]);
       given();
       await flow.scan();
       expect(flow.found()).toEqual([tv, OTHER]);
-      expect(flow.tv()).toEqual(tv);
     });
 
     it('reads the TVs of the account when nobody did it yet', async () => {
@@ -386,20 +494,22 @@ describe('TvAddFlowState', () => {
       api.permissionNeeded.mockResolvedValue(false);
       flow.back();
       await flow.scan();
-      expect(flow.tv()).toEqual(SAMSUNG);
+      expect(flow.found()).toEqual([SAMSUNG, OTHER]);
       flow.ngOnDestroy();
     });
   });
 
-  it('ignores a scan answer that arrives after the person went back', async () => {
+  it('ignores a scan answer that arrives after the person chose another way', async () => {
     await mount();
     let resolve!: (value: unknown) => void;
     api.scan.mockReturnValue(new Promise((done) => (resolve = done)));
     const scanning = flow.scan();
-    flow.back();
+    api.scan.mockReturnValue(new Promise(() => undefined));
+    void flow.use({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     resolve({ status: 'ok', items: [SAMSUNG] });
     await scanning;
-    expect(flow.step()).toBe('pc');
+    expect(flow.step()).toBe('scan');
+    expect(flow.pc()?.slug).toBe('agente-casa');
     expect(flow.found()).toEqual([]);
   });
 
@@ -423,9 +533,8 @@ describe('TvAddFlowState', () => {
     const ROKU: AddFoundTv = { id: 'r1', kind: 'roku', name: null, controlled: true };
     await mount([ROKU]);
     await flow.scan();
-    expect(flow.tv()).toEqual(ROKU);
     expect(flow.tvName(ROKU)).toBe('Roku');
-    await flow.accept();
+    await flow.choose(ROKU);
     expect(api.create).toHaveBeenCalledWith('pc-casa', 'Roku');
     expect(permission.ask).not.toHaveBeenCalled();
     expect(api.pair).not.toHaveBeenCalled();
@@ -442,8 +551,7 @@ describe('TvAddFlowState', () => {
     ]);
     await flow.loadPcs();
     api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
-    await flow.scan();
-    await flow.accept();
+    await acceptAll();
     expect(flow.failure()).toBe('taken');
     const pcs = flow.pcs()!;
     // `agente-casa` is the PC of the TV already listed; `pc-casa` was refused by the server.
@@ -539,7 +647,8 @@ describe('TvAddFlowState', () => {
     expect(api.notPaired).toHaveBeenCalledWith('casa');
     expect(api.create).not.toHaveBeenCalled();
     expect(flow.step()).toBe('accept');
-    expect(flow.phase()).toBe('show-code');
+    expect(flow.phase()).toBe('code');
+    flow.ngOnDestroy();
   });
 
   it('shows a retryable failure, not done, when a known Android TV state cannot be read', async () => {
@@ -558,17 +667,16 @@ describe('TvAddFlowState', () => {
     flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     flow.switchMs = 0;
     await flow.scan();
-    flow.tv.set(OTHER);
-    await flow.accept();
+    await pick(OTHER);
     expect(flow.failure()).toBe('switch');
 
     // The connector finished the switch after the step gave up: the search now shows the new TV as the PC's own.
     flow.back();
     api.scan.mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
-    await flow.scan();
-    await flow.accept();
+    await acceptAll();
     expect(flow.step()).toBe('accept');
-    expect(flow.phase()).toBe('show-code');
+    expect(flow.phase()).toBe('code');
+    flow.ngOnDestroy();
   });
 
   describe('confirming the switch with a slow PC', () => {
@@ -592,10 +700,10 @@ describe('TvAddFlowState', () => {
       await mount([OTHER]);
       await flow.scan();
       slowPc(8_000);
-      const accepted = flow.accept();
+      const accepted = pick();
       await vi.advanceTimersByTimeAsync(130_000);
       await accepted;
-      expect(flow.phase()).toBe('show-code');
+      expect(flow.phase()).toBe('code');
       expect(limits()).toEqual([6_000, 12_000]);
     });
 
@@ -604,7 +712,7 @@ describe('TvAddFlowState', () => {
       flow.switchMs = 100_000;
       await flow.scan();
       slowPc(Infinity);
-      const accepted = flow.accept();
+      const accepted = pick();
       await vi.advanceTimersByTimeAsync(100_000);
       await accepted;
       expect(flow.failure()).toBe('switch');
@@ -618,7 +726,7 @@ describe('TvAddFlowState', () => {
       api.scan
         .mockRejectedValueOnce(new HttpErrorResponse({ status: 503 }))
         .mockResolvedValue({ status: 'ok', items: [{ ...OTHER, controlled: true }] });
-      const accepted = flow.accept();
+      const accepted = pick();
       await vi.advanceTimersByTimeAsync(10_000);
       await accepted;
       expect(limits()).toEqual([6_000, 6_000]);
@@ -773,7 +881,7 @@ describe('TvAddFlowState', () => {
     await toAccept();
     flow.back();
     expect(flow.step()).toBe('found');
-    await flow.accept();
+    await pick();
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(flow.pcState(flow.pc()!)).toBe('ready');
   });
@@ -781,8 +889,6 @@ describe('TvAddFlowState', () => {
   it('pairs an Android TV with the code shown on it', async () => {
     await mount([ANDROID]);
     await toAccept();
-    expect(flow.phase()).toBe('show-code');
-    await flow.pair(false);
     expect(api.pair).toHaveBeenCalledWith('nova', undefined);
     expect(flow.phase()).toBe('code');
     expect(flow.typeCode('a3-f0 9c')).toBe('A3F09C');
@@ -795,7 +901,6 @@ describe('TvAddFlowState', () => {
   it('does not send an incomplete code', async () => {
     await mount([ANDROID]);
     await toAccept();
-    await flow.pair(false);
     flow.typeCode('a3');
     await flow.pair(true);
     expect(api.pair).toHaveBeenCalledTimes(1);
@@ -804,23 +909,21 @@ describe('TvAddFlowState', () => {
 
   it.each([
     [{ status: 502, error: { agentError: 'invalid_code' } }, 'code', 'O código não serviu'],
-    [{ status: 403 }, 'failed', 'Não deu para conectar agora'],
+    [{ status: 403 }, 'failed', 'Não deu para conectar'],
   ] as const)('maps a pairing error %o to the failure %s', async (init, failure, text) => {
     await mount([ANDROID]);
     await toAccept();
-    await flow.pair(false);
     flow.typeCode('A3F09C');
     api.pair.mockRejectedValue(new HttpErrorResponse(init));
     await flow.pair(true);
     expect(flow.phase()).toBe('failed');
     expect(flow.failure()).toBe(failure);
-    expect(flow.failureText()).toContain(text);
+    expect(flow.failureText().title).toBe(text);
   });
 
   it('drops the pending pairing when the person goes back from the code', async () => {
     await mount([ANDROID]);
     await toAccept();
-    await flow.pair(false);
     flow.back();
     expect(api.cancelPair).toHaveBeenCalledWith('nova');
     expect(flow.step()).toBe('found');
@@ -829,7 +932,6 @@ describe('TvAddFlowState', () => {
   it('drops the pending pairing when the flow is closed on the code', async () => {
     await mount([ANDROID]);
     await toAccept();
-    await flow.pair(false);
     flow.ngOnDestroy();
     expect(api.cancelPair).toHaveBeenCalledWith('nova');
   });
@@ -840,7 +942,7 @@ describe('TvAddFlowState', () => {
     await toAccept();
     expect(flow.phase()).toBe('failed');
     expect(flow.failure()).toBe('taken');
-    expect(flow.failureText()).toContain('Este PC já tem uma TV');
+    expect(flow.failureText().how).toBe('Este PC já controla uma TV.');
   });
 
   it('reports a generic failure when creating the TV fails otherwise', async () => {
@@ -848,20 +950,20 @@ describe('TvAddFlowState', () => {
     api.create.mockRejectedValue(new HttpErrorResponse({ status: 500 }));
     await toAccept();
     expect(flow.failure()).toBe('failed');
-    expect(flow.failureText()).toContain('Não deu para conectar agora');
+    expect(flow.failureText().title).toBe('Não deu para conectar');
   });
 
   it.each([
-    ['unreachable', 'unreachable', 'A TV não respondeu ao PC'],
-    ['unsupported', 'unsupported', 'O conector deste PC é antigo'],
-    ['failed', 'failed', 'Não deu para conectar agora'],
+    ['unreachable', 'unreachable', 'A TV não respondeu'],
+    ['unsupported', 'unsupported', 'O PC precisa de atualização'],
+    ['failed', 'failed', 'Não deu para conectar'],
   ] as const)('maps the prompt outcome %s to the failure %s', async (outcome, failure, text) => {
     await mount();
     permission.ask.mockResolvedValue(outcome);
     await toAccept();
     expect(flow.phase()).toBe('failed');
     expect(flow.failure()).toBe(failure);
-    expect(flow.failureText()).toContain(text);
+    expect(flow.failureText().title).toBe(text);
   });
 
   it('switches the remote to the new TV and keeps the trimmed nickname on finish', async () => {
@@ -920,7 +1022,7 @@ describe('TvAddFlowState', () => {
     api.scan.mockResolvedValue({ status: 'ok', items: [only, taken, a, b] });
     await flow.scan();
     expect(names()).toEqual(['Android TV 3', 'Android TV 2', 'Android TV 1', 'TCL S65']);
-    await flow.accept();
+    await flow.choose(b);
     expect(api.create).toHaveBeenCalledWith('pc-casa', 'Android TV');
   });
 
@@ -929,8 +1031,8 @@ describe('TvAddFlowState', () => {
     await flow.scan();
     let resolve!: (value: unknown) => void;
     api.create.mockReturnValue(new Promise((done) => (resolve = done)));
-    void flow.accept();
-    void flow.accept();
+    void flow.choose(SAMSUNG);
+    void flow.choose(SAMSUNG);
     expect(api.create).toHaveBeenCalledTimes(1);
     resolve({ id: 'nova' });
     await settle();
@@ -942,13 +1044,11 @@ describe('TvAddFlowState', () => {
     await flow.scan();
     let resolve!: (value: unknown) => void;
     api.create.mockReturnValueOnce(new Promise((done) => (resolve = done)));
-    void flow.accept();
+    void flow.choose(SAMSUNG);
     flow.back();
-    flow.back();
-    flow.pc.set({ slug: 'pc-quarto', name: 'pc-do-quarto', online: true });
-    await flow.scan();
+    await flow.use({ slug: 'pc-quarto', name: 'pc-do-quarto', online: true });
     api.create.mockResolvedValue({ id: 'outra' });
-    void flow.accept();
+    void flow.choose(SAMSUNG);
     await settle();
     resolve({ id: 'antiga' });
     await settle();
@@ -959,18 +1059,19 @@ describe('TvAddFlowState', () => {
     expect(store.selectTv).toHaveBeenCalledWith('outra');
   });
 
-  it('clears a refused PC on the way back to the PC step and runs no scan for it', async () => {
+  it('searches by another PC on the way back from a refused one, never by it', async () => {
     await mount();
     api.create.mockRejectedValue(new HttpErrorResponse({ status: 409 }));
     await toAccept();
-    flow.back();
-    expect(flow.step()).toBe('pc');
-    expect(flow.pc()).toBeNull();
     api.scan.mockClear();
-    flow.pc.set({ slug: 'pc-casa', name: 'pc-de-casa-2', online: true });
-    await flow.scan();
-    expect(api.scan).not.toHaveBeenCalled();
-    expect(flow.step()).toBe('pc');
+    flow.back();
+    expect(flow.step()).toBe('scan');
+    await settle();
+    expect(flow.step()).toBe('found');
+    expect(api.scan).toHaveBeenCalledExactlyOnceWith('agente-casa');
+    await flow.use({ slug: 'pc-casa', name: 'pc-de-casa-2', online: true });
+    expect(api.scan).toHaveBeenCalledTimes(1);
+    expect(flow.pc()?.slug).toBe('agente-casa');
   });
 
   /** Accepts on `pc-casa`, leaves before the create answers and returns the late refusal. */
@@ -979,7 +1080,7 @@ describe('TvAddFlowState', () => {
     await flow.scan();
     let reject!: (error: unknown) => void;
     api.create.mockReturnValueOnce(new Promise((_, fail) => (reject = fail)));
-    void flow.accept();
+    void flow.choose(SAMSUNG);
     flow.back();
     return async () => {
       reject(new HttpErrorResponse({ status: 409 }));
@@ -987,31 +1088,29 @@ describe('TvAddFlowState', () => {
     };
   };
 
-  it.each(['found', 'scan', 'pc'] as const)(
-    'drops a PC refused after the person went back to the %s step',
+  it.each(['found', 'scan', 'swap'] as const)(
+    'searches by another PC when this one is refused after the person went back to the %s step',
     async (at) => {
       const refuse = await leaveBeforeRefusal();
-      if (at === 'pc') flow.back();
+      if (at === 'swap') await flow.choose(OTHER);
       if (at === 'scan') {
         api.scan.mockReturnValueOnce(new Promise(() => undefined));
         void flow.scan();
       }
       expect(flow.step()).toBe(at);
-      await refuse();
-      expect(flow.step()).toBe('pc');
-      expect(flow.pc()).toBeNull();
       api.scan.mockClear();
-      flow.pc.set({ slug: 'pc-casa', name: 'pc-de-casa-2', online: true });
-      await flow.scan();
-      expect(api.scan).not.toHaveBeenCalled();
+      await refuse();
+      expect(flow.step()).toBe('found');
+      expect(flow.pc()?.slug).toBe('agente-casa');
+      expect(api.scan).toHaveBeenCalledExactlyOnceWith('agente-casa');
+      await flow.use({ slug: 'pc-casa', name: 'pc-de-casa-2', online: true });
+      expect(api.scan).toHaveBeenCalledTimes(1);
     },
   );
 
   it('keeps the other PC chosen when an abandoned creation is refused', async () => {
     const refuse = await leaveBeforeRefusal();
-    flow.back();
-    flow.pc.set({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
-    await flow.scan();
+    await flow.use({ slug: 'agente-casa', name: 'pc-da-sala', online: true });
     await refuse();
     expect(flow.step()).toBe('found');
     expect(flow.pc()?.slug).toBe('agente-casa');
@@ -1024,7 +1123,7 @@ describe('TvAddFlowState', () => {
     await refuse();
     permission.ask.mockClear();
     api.permissionNeeded.mockResolvedValue(false);
-    await flow.accept();
+    await pick();
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(permission.ask).not.toHaveBeenCalled();
     expect(flow.step()).toBe('done');
@@ -1037,13 +1136,13 @@ describe('TvAddFlowState', () => {
       await flow.scan();
       let resolve!: (value: unknown) => void;
       api.create.mockReturnValueOnce(new Promise((done) => (resolve = done)));
-      void flow.accept();
+      void pick();
       flow.back();
       if (when === 'after') {
         resolve({ id: 'nova' });
         await settle();
       }
-      void flow.accept();
+      void pick();
       resolve({ id: 'nova' });
       await settle();
       expect(api.create).toHaveBeenCalledTimes(1);
@@ -1057,15 +1156,14 @@ describe('TvAddFlowState', () => {
     await flow.scan();
     let resolve!: (value: unknown) => void;
     api.create.mockReturnValueOnce(new Promise((done) => (resolve = done)));
-    void flow.accept();
+    void pick();
     flow.back();
     resolve({ id: 'nova' });
     await settle();
     store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('nova', { agentSlug: 'pc-casa' })]);
-    await flow.accept();
+    await pick();
     expect(api.create).toHaveBeenCalledTimes(1);
-    expect(flow.phase()).toBe('show-code');
-    await flow.pair(false);
+    expect(flow.phase()).toBe('code');
     expect(api.pair).toHaveBeenCalledWith('nova', undefined);
   });
 
@@ -1074,11 +1172,11 @@ describe('TvAddFlowState', () => {
     await flow.scan();
     let reject!: (error: unknown) => void;
     api.create.mockReturnValueOnce(new Promise((_, fail) => (reject = fail)));
-    void flow.accept();
+    void pick();
     flow.back();
     reject(new HttpErrorResponse({ status: 500 }));
     await settle();
-    await flow.accept();
+    await pick();
     expect(api.create).toHaveBeenCalledTimes(2);
     expect(flow.step()).toBe('done');
   });
@@ -1088,22 +1186,22 @@ describe('TvAddFlowState', () => {
     await flow.scan();
     let reject!: (error: unknown) => void;
     api.create.mockReturnValueOnce(new Promise((_, fail) => (reject = fail)));
-    void flow.accept();
+    void pick();
     flow.back();
-    void flow.accept();
+    void pick();
     reject(new HttpErrorResponse({ status: 500 }));
     await settle();
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(flow.failure()).toBe('failed');
-    await flow.accept();
+    await pick();
     expect(api.create).toHaveBeenCalledTimes(2);
   });
 
   it('cancels an Android code request that is still on its way when the person goes back', async () => {
     await mount([ANDROID]);
-    await toAccept();
     api.pair.mockReturnValue(new Promise(() => undefined));
-    void flow.pair(false);
+    await toAccept();
+    expect(flow.phase()).toBe('asking');
     flow.back();
     expect(api.cancelPair).toHaveBeenCalledWith('nova');
   });
@@ -1118,14 +1216,11 @@ describe('TvAddFlowState', () => {
 
   it('keeps the typed code when an abandoned code request answers late', async () => {
     await mount([ANDROID]);
-    await toAccept();
     let resolve!: (value: unknown) => void;
     api.pair.mockReturnValueOnce(new Promise((done) => (resolve = done)));
-    void flow.pair(false);
-    await settle(); // o pedido já saiu (depois do texto e do aval) quando a pessoa volta
+    await toAccept(); // o pedido já saiu (depois do texto e do aval) quando a pessoa volta
     flow.back();
-    await flow.accept();
-    await flow.pair(false);
+    await pick();
     flow.typeCode('A3F09C');
     resolve(undefined);
     await settle();
@@ -1135,12 +1230,13 @@ describe('TvAddFlowState', () => {
 
   it('sends one code request for a double tap', async () => {
     await mount([ANDROID]);
-    await toAccept();
     let resolve!: (value: unknown) => void;
     api.pair.mockReturnValueOnce(new Promise((done) => (resolve = done)));
     api.pair.mockRejectedValue(new HttpErrorResponse({ status: 429 }));
-    void flow.pair(false);
-    void flow.pair(false);
+    await flow.scan();
+    void flow.choose(ANDROID);
+    void flow.choose(ANDROID);
+    await settle();
     resolve(undefined);
     await settle();
     expect(api.pair).toHaveBeenCalledTimes(1);
@@ -1174,12 +1270,11 @@ describe('TvAddFlowState', () => {
     flow.ngOnDestroy();
   });
 
-  it('scans again after going back from a scan that never answered', async () => {
+  it('scans again by the same way when the scan never answered', async () => {
     await mount();
     api.scan.mockReturnValueOnce(new Promise(() => undefined));
     void flow.scan();
-    flow.back();
-    await flow.scan();
+    await flow.use(flow.pc()!);
     expect(api.scan).toHaveBeenCalledTimes(2);
     expect(flow.step()).toBe('found');
   });
@@ -1194,7 +1289,7 @@ describe('TvAddFlowState', () => {
     );
     await toAccept();
     expect(flow.failure()).toBe('stepup');
-    expect(flow.failureText()).toContain('passkey');
+    expect(flow.failureText().how).toContain('passkey');
   });
 
   describe('phone lease', () => {
@@ -1253,9 +1348,9 @@ describe('TvAddFlowState', () => {
 
     it('Android: one lease from the code request through the typing, ended when pairing finishes', async () => {
       await mount([ANDROID]);
-      await toAccept();
-      expect(leases.hold).not.toHaveBeenCalled(); // "Mostrar o código" ainda não foi tocado
-      await flow.pair(false);
+      await flow.scan();
+      expect(leases.hold).not.toHaveBeenCalled(); // nenhuma TV foi tocada ainda
+      await pick();
       expect(order.slice(-2)).toEqual(['lease:asking', 'pair']);
       expect(release).not.toHaveBeenCalled();
       flow.typeCode('A3F09C');
@@ -1268,12 +1363,10 @@ describe('TvAddFlowState', () => {
     it('Android: releases on going back from the code, on failure and when closed', async () => {
       await mount([ANDROID]);
       await toAccept();
-      await flow.pair(false);
       flow.back();
       expect(release).toHaveBeenCalledOnce();
       api.pair.mockRejectedValueOnce(new HttpErrorResponse({ status: 502 }));
       await toAccept();
-      await flow.pair(false);
       expect(flow.phase()).toBe('failed');
       expect(release).toHaveBeenCalledTimes(2);
     });
@@ -1281,7 +1374,6 @@ describe('TvAddFlowState', () => {
     it('Android: a lease lost while the code is typed turns into the expired code with a retry', async () => {
       await mount([ANDROID]);
       await toAccept();
-      await flow.pair(false);
       flow.typeCode('A3F09C');
       lost.set(true);
       onLost?.();
@@ -1328,7 +1420,7 @@ describe('TvAddFlowState', () => {
       await acceptAll();
       expect(flow.phase()).toBe('failed');
       expect(flow.failure()).toBe('timeout');
-      expect(flow.failureText()).toContain('não respondeu a tempo');
+      expect(flow.failureText().title).toBe('A TV demorou para responder');
       expect(release).toHaveBeenCalled();
       await flow.accept();
       expect(flow.step()).toBe('done');
@@ -1339,12 +1431,10 @@ describe('TvAddFlowState', () => {
       await mount([ANDROID]);
       flow.waitMs = 10;
       api.pair.mockImplementationOnce(never);
-      await toAccept();
-      await flow.pair(false);
+      await acceptAll();
       expect(flow.phase()).toBe('failed');
       expect(flow.failure()).toBe('timeout');
       await flow.accept();
-      await flow.pair(false);
       expect(flow.phase()).toBe('code');
     });
 
@@ -1407,9 +1497,8 @@ describe('TvAddFlowState', () => {
     it('gives up on a lease that never opens before asking an Android TV for its code', async () => {
       await mount([ANDROID]);
       flow.waitMs = 10;
-      await toAccept();
       leases.hold.mockImplementationOnce(never);
-      await flow.pair(false);
+      await acceptAll();
       expect(flow.failure()).toBe('timeout');
       expect(api.pair).not.toHaveBeenCalled();
     });
@@ -1441,7 +1530,7 @@ describe('TvAddFlowState', () => {
       let made!: (value: { id: string }) => void;
       api.create.mockImplementationOnce(() => new Promise((done) => (made = done)));
       await flow.scan();
-      void flow.accept();
+      void flow.choose(SAMSUNG);
       await wait(30);
       expect(flow.phase()).toBe('creating');
       made({ id: 'nova' });

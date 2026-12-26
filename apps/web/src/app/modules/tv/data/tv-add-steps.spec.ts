@@ -1,5 +1,5 @@
 import type { AddFoundTv, AddTvKind } from './tv-add-api';
-import { ADD_STEPS, foundTvLabels, ownName } from './tv-add-steps';
+import { ADD_SCREENS, addScreenOf, foundTvLabels, ownName } from './tv-add-steps';
 
 const tv = (id: string, name: string | null, kind: AddTvKind = 'samsung'): AddFoundTv => ({
   id,
@@ -9,8 +9,10 @@ const tv = (id: string, name: string | null, kind: AddTvKind = 'samsung'): AddFo
 });
 
 describe('tv add steps', () => {
-  it('starts with the introduction and ends when the TV is connected', () => {
-    expect(ADD_STEPS).toEqual(['intro', 'pc', 'scan', 'found', 'accept', 'done']);
+  it('has three screens: search, accept and connected', () => {
+    const steps = ['scan', 'found', 'swap', 'accept', 'done'] as const;
+    expect(ADD_SCREENS).toBe(3);
+    expect(steps.map(addScreenOf)).toEqual([1, 1, 2, 2, 3]);
   });
 
   it('falls back to the name of the kind', () => {

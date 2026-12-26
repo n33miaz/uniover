@@ -1,0 +1,668 @@
+/*
+ * Drawings of "Conectar nova TV". The screen of a TV is dark in both themes, and what it shows (the question, the bar) keeps
+ * the colours of the TV: `--tv-*` come from the flow, for the two themes.
+ */
+:host {
+  position: relative;
+  display: block;
+  height: 300px;
+  flex: none;
+  /* The waves and the party go past the column: the drawing takes the whole sheet and cuts what is left on the sides. */
+  margin-inline: -18px;
+  overflow-x: clip;
+}
+
+:host([data-scene='found']) {
+  height: 148px;
+}
+
+:host([data-scene='allow']) {
+  height: 334px;
+}
+
+:host([data-scene='code']),
+:host([data-scene='done']),
+:host([data-scene='off']),
+:host([data-scene='all']),
+:host([data-scene='quiet']) {
+  height: 232px;
+}
+
+/* Who searches. */
+.src,
+.wave {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 92px;
+  height: 92px;
+  margin: -46px;
+}
+
+.src {
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 30px;
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+}
+
+.src app-tv-add-device {
+  width: 44px;
+  height: 44px;
+}
+
+:host([data-scene='found']) .src {
+  transform: scale(0.74);
+}
+
+:host([data-scene='quiet']) .src {
+  background: var(--a-elev);
+  color: var(--a-ink3);
+}
+
+/* With reduced motion the waves are still rings. */
+.wave {
+  border: 2px solid var(--a-accent);
+  border-radius: 50%;
+  opacity: 0.35;
+  transform: scale(1.6);
+}
+
+.wave:nth-of-type(2) {
+  transform: scale(2.3);
+}
+
+.wave:nth-of-type(3) {
+  transform: scale(3);
+}
+
+:host([data-scene='found']) .wave {
+  width: 50px;
+  height: 50px;
+  margin: -25px;
+}
+
+/* The drawn TV, small and big. */
+.tv {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 92px;
+  height: 55px;
+  border: 2.5px solid var(--a-ink);
+  border-radius: 7px;
+  background: var(--tv-screen);
+}
+
+.tv::after {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 28%;
+  width: 44%;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--a-ink);
+  content: '';
+}
+
+.big {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  display: grid;
+  width: 262px;
+  height: 154px;
+  margin-left: -131px;
+  place-items: center;
+  border-width: 4px;
+  border-radius: 14px;
+  color: var(--tv-ink);
+}
+
+.big::after {
+  top: calc(100% + 10px);
+  height: 5px;
+}
+
+:host([data-scene='link']) .big,
+:host([data-scene='refused']) .big,
+:host([data-scene='locked']) .big {
+  top: 60px;
+}
+
+/* A TV that is off keeps only its little red light. */
+:host([data-scene='off']) .big::before {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tv-bad);
+  content: '';
+}
+
+/* The time to accept: the line around the TV gets shorter as the seconds pass (--left goes from 1 to 0). */
+.time {
+  position: absolute;
+  inset: -13px;
+  width: calc(100% + 26px);
+  height: calc(100% + 26px);
+  overflow: visible;
+  fill: none;
+  stroke: var(--a-accent);
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc((1 - var(--left, 1)) * 100);
+  stroke-linecap: round;
+  stroke-width: 4;
+}
+
+.ask {
+  box-sizing: border-box;
+  width: 206px;
+  padding: 11px;
+  border-radius: 11px;
+  background: var(--tv-paper);
+  color: var(--tv-paper-ink);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.ask div {
+  display: flex;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.ask span {
+  position: relative;
+  flex: 1;
+  padding: 7px 0;
+  border-radius: 8px;
+  background: var(--tv-key);
+  font-weight: 600;
+}
+
+.ask .yes {
+  background: var(--tv-yes);
+  color: var(--tv-paper);
+}
+
+.ask .yes::after {
+  position: absolute;
+  inset: -5px;
+  border: 5px solid var(--tv-yes);
+  border-radius: 13px;
+  content: '';
+  opacity: 0;
+}
+
+.remote {
+  position: absolute;
+  top: 202px;
+  left: 50%;
+  display: flex;
+  box-sizing: border-box;
+  width: 74px;
+  height: 124px;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin-left: -37px;
+  padding-top: 15px;
+  border: 2px solid var(--a-ink);
+  border-radius: 26px;
+  background: var(--a-elev);
+}
+
+.remote b {
+  position: relative;
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  margin-bottom: 5px;
+  border-radius: 50%;
+  background: var(--a-accent);
+  color: var(--a-on-accent);
+  font-size: 0.9rem;
+}
+
+.remote b::after {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--a-accent);
+  border-radius: 50%;
+  content: '';
+  opacity: 0;
+}
+
+.remote i {
+  width: 26px;
+  height: 5px;
+  border-radius: 5px;
+  background: var(--a-ink3);
+  opacity: 0.5;
+}
+
+/* The code is only on the real TV: here, six places for it. */
+.show {
+  display: flex;
+  gap: 12px;
+}
+
+.show i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.beam {
+  width: 120px;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--tv-ink) 18%, transparent);
+}
+
+.beam::after {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--tv-ok);
+  content: '';
+}
+
+.no {
+  width: 64px;
+  height: 64px;
+  color: var(--tv-bad);
+}
+
+.lock,
+.yes-mark {
+  width: 56px;
+  height: 56px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+}
+
+:host([data-scene='done']) .big {
+  background: var(--tv-yes);
+  color: var(--tv-paper);
+}
+
+.yes-mark {
+  width: 76px;
+  height: 76px;
+  stroke-dasharray: 1;
+  stroke-width: 2.4;
+}
+
+.bit {
+  position: absolute;
+  top: 91px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--a-accent);
+  opacity: 0;
+}
+
+.bit:nth-of-type(3n) {
+  background: var(--a-ok);
+}
+
+.bit:nth-of-type(3n + 1) {
+  background: var(--a-warn);
+}
+
+/* Every TV already connected. */
+.row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+}
+
+.tick {
+  position: absolute;
+  top: -13px;
+  right: -13px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--a-ok);
+  color: var(--a-on-accent);
+}
+
+.tick app-tv-icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* The PC between the TV it leaves and the new one. */
+.swap {
+  position: relative;
+  display: flex;
+  width: 280px;
+  justify-content: space-between;
+  margin: 30px auto 0;
+}
+
+.side {
+  display: flex;
+  width: 124px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.side b {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side .tv {
+  width: 104px;
+  height: 62px;
+}
+
+.new .tv {
+  border-color: var(--a-accent);
+}
+
+.swap svg {
+  position: absolute;
+  top: 104px;
+  left: 0;
+  width: 280px;
+  height: 90px;
+  fill: none;
+  stroke: var(--a-accent);
+  stroke-dasharray: 3 9;
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+.old .tv,
+path.old {
+  opacity: 0.35;
+}
+
+.pc {
+  position: absolute;
+  top: 198px;
+  left: 100px;
+  width: 80px;
+  height: 50px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :host {
+    transition: height 0.55s var(--ease-out);
+  }
+
+  .src {
+    transition: transform 0.55s var(--ease-out);
+  }
+
+  .big {
+    animation: grow 0.55s var(--ease-out) backwards;
+    transition: top 0.55s var(--ease-out);
+  }
+
+  .wave {
+    animation: wave 2.7s linear infinite backwards;
+  }
+
+  .wave:nth-of-type(2) {
+    animation-delay: 0.9s;
+  }
+
+  .wave:nth-of-type(3) {
+    animation-delay: 1.8s;
+  }
+
+  :host([data-scene='found']) .wave {
+    animation-duration: 4.8s;
+  }
+
+  :host([data-scene='off']) .big::before {
+    animation: blink 1.8s ease-in-out infinite;
+  }
+
+  :host([data-scene='refused']) .hold {
+    animation: shake 0.5s 0.1s;
+  }
+
+  .time {
+    transition: stroke-dashoffset 1s linear;
+  }
+
+  .ask {
+    animation: rise 0.5s 0.35s var(--ease-out) backwards;
+  }
+
+  .ask .yes::after {
+    animation: glow 1.9s 1s ease-in-out infinite;
+  }
+
+  .remote {
+    animation: remote 0.6s 0.25s var(--ease-out) backwards;
+  }
+
+  .remote b {
+    animation: press 1.9s 1s ease-in-out infinite;
+  }
+
+  .remote b::after {
+    animation: ripple 1.9s 1s ease-out infinite;
+  }
+
+  .show i {
+    animation: blink 1.4s ease-in-out infinite;
+  }
+
+  .show i:nth-child(even) {
+    animation-delay: 0.35s;
+  }
+
+  .beam::after {
+    animation: run 1s ease-in-out infinite alternate;
+  }
+
+  .yes-mark path {
+    animation: draw 0.5s 0.3s var(--ease-out) backwards;
+  }
+
+  .bit {
+    animation: bit 1s 0.3s var(--ease-out);
+  }
+
+  .tick {
+    animation: pop 0.45s 0.25s cubic-bezier(0.3, 1.45, 0.5, 1) backwards;
+  }
+
+  .old .tv,
+  path.old {
+    animation: leave 2.6s ease-in-out infinite;
+  }
+
+  .new .tv,
+  path.new {
+    animation: arrive 2.6s ease-in-out infinite;
+  }
+
+  .swap svg {
+    animation: flow 0.7s linear infinite;
+  }
+}
+
+@keyframes wave {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+
+  15% {
+    opacity: 0.6;
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(3.3);
+  }
+}
+
+@keyframes grow {
+  from {
+    opacity: 0.3;
+    transform: var(--from, scale(0.4));
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes glow {
+  50% {
+    opacity: 0.32;
+  }
+}
+
+@keyframes remote {
+  from {
+    opacity: 0;
+    transform: translateY(90px);
+  }
+}
+
+@keyframes press {
+  45% {
+    transform: scale(0.84);
+  }
+
+  30%,
+  60% {
+    transform: none;
+  }
+}
+
+@keyframes ripple {
+  45% {
+    opacity: 0.8;
+    transform: none;
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(2.1);
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-9px);
+  }
+
+  40%,
+  80% {
+    transform: translateX(9px);
+  }
+}
+
+@keyframes run {
+  to {
+    transform: translateX(150%);
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@keyframes bit {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+
+  70% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(var(--x, 0), var(--y, 0)) rotate(200deg);
+  }
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+@keyframes leave {
+  0%,
+  25%,
+  100% {
+    opacity: 1;
+  }
+
+  55%,
+  90% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes arrive {
+  0%,
+  25%,
+  100% {
+    opacity: 0.35;
+  }
+
+  55%,
+  90% {
+    opacity: 1;
+  }
+}

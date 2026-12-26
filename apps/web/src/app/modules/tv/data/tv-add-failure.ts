@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { isStepUpRequired, problemOf } from '../../../core/auth/api-problem';
+import type { AddScanOutcome } from './tv-add-steps';
 
 /** Why connecting a new TV stopped. */
 export type AddFailure =
@@ -23,37 +24,103 @@ export function createFailureOf(error: unknown): AddFailure {
   return error instanceof HttpErrorResponse && error.status === 409 ? 'taken' : 'failed';
 }
 
-/** The account may not ask this TV to accept the control: shown before anything changes and as a failure. */
-export function addPermissionText(): string {
-  return $localize`:@@tv.add.fail.permission:Sua conta não pode controlar a TV, e esta TV precisa disso para aceitar o UniOver. Peça a quem administra o app para liberar o controle.`;
+/** The PC controls a TV already, so it takes no other: in the choice of the way and as a failure. */
+export function addTakenText(): string {
+  return $localize`:@@tv.add.fail.taken:Este PC já controla uma TV.`;
+}
+
+/** A short title and one sentence with what to do. */
+export interface AddTrouble {
+  readonly title: string;
+  readonly how: string;
+}
+
+/** What the screen says about a search that did not end. By the phone itself there is no PC to blame. */
+export function addScanText(status: AddScanOutcome, byPhone: boolean): AddTrouble {
+  if (!byPhone) {
+    if (status === 'offline' || status === 'timeout') return addFailureText('offline');
+    if (status === 'unsupported') return addFailureText('unsupported');
+    if (status === 'busy') {
+      return {
+        title: $localize`:@@tv.add.scan.busy.title:O PC já está procurando`,
+        how: $localize`:@@tv.add.scan.busy.how:Espere um pouco e tente de novo.`,
+      };
+    }
+  }
+  return {
+    title: $localize`:@@tv.add.scan.failed.title:A procura falhou`,
+    how: byPhone
+      ? $localize`:@@tv.add.scan.failed.phone:Veja se a TV está ligada e no mesmo Wi-Fi.`
+      : $localize`:@@tv.add.fail.generic.how:Tente de novo.`,
+  };
+}
+
+/** The list of who may connect a TV did not come. */
+export function addNoListText(): AddTrouble {
+  return {
+    title: $localize`:@@tv.add.list.failed.title:Não deu para procurar`,
+    how: $localize`:@@tv.add.list.failed.how:Veja a internet deste aparelho.`,
+  };
 }
 
 /** What the screen says about each failure. */
-export function addFailureText(failure: AddFailure): string {
+export function addFailureText(failure: AddFailure): AddTrouble {
+  const failed = $localize`:@@tv.add.fail.title:Não deu para conectar`;
+  const lookAtTv = $localize`:@@tv.add.fail.look-tv:Veja se ela está ligada e no mesmo Wi-Fi.`;
   switch (failure) {
     case 'taken':
-      return $localize`:@@tv.add.fail.taken:Este PC já tem uma TV. Escolha outro PC.`;
+      return { title: failed, how: addTakenText() };
     case 'unreachable':
-      return $localize`:@@tv.add.fail.unreachable:A TV não respondeu ao PC. Confira se ela está ligada e na mesma rede.`;
+      return {
+        title: $localize`:@@tv.add.fail.unreachable.title:A TV não respondeu`,
+        how: lookAtTv,
+      };
     case 'unsupported':
-      return $localize`:@@tv.add.fail.unsupported:O conector deste PC é antigo. Atualize-o e tente de novo.`;
+      return {
+        title: $localize`:@@tv.add.fail.unsupported.title:O PC precisa de atualização`,
+        how: $localize`:@@tv.add.fail.unsupported.how:Atualize o UniOver nele e tente de novo.`,
+      };
     case 'offline':
-      return $localize`:@@tv.add.fail.offline:O PC ficou sem conexão. Confira se ele está ligado e tente de novo.`;
+      return {
+        title: $localize`:@@tv.add.fail.offline.title:O PC não respondeu`,
+        how: $localize`:@@tv.add.fail.offline.how:Veja se ele está ligado e com internet.`,
+      };
     case 'gone':
-      return $localize`:@@tv.add.fail.gone:A TV não apareceu mais na rede do PC. Ligue a TV e procure de novo.`;
+      return {
+        title: $localize`:@@tv.add.fail.gone.title:A TV sumiu da rede`,
+        how: $localize`:@@tv.add.fail.gone.how:Ligue a TV e procure de novo.`,
+      };
     case 'switch':
-      return $localize`:@@tv.add.fail.switch:O PC não confirmou a troca de TV. Confira se o PC e a TV estão ligados e tente de novo.`;
+      return {
+        title: $localize`:@@tv.add.fail.switch.title:O PC não trocou de TV`,
+        how: $localize`:@@tv.add.fail.switch.how:Veja se o PC e a TV estão ligados.`,
+      };
     case 'permission':
-      return addPermissionText();
+      return {
+        title: $localize`:@@tv.add.fail.permission.title:Sua conta não conecta TVs`,
+        how: $localize`:@@tv.add.fail.permission.how:Peça a quem cuida da casa.`,
+      };
     case 'code':
-      return $localize`:@@tv.add.fail.code:O código não serviu ou venceu. Peça outro.`;
+      return {
+        title: $localize`:@@tv.add.fail.code.title:O código não serviu`,
+        how: $localize`:@@tv.add.fail.code.how:Ele pode ter vencido. Peça outro.`,
+      };
     case 'stepup':
-      return $localize`:@@tv.add.fail.stepup:A passkey não foi confirmada. Nada foi conectado.`;
+      return {
+        title: $localize`:@@tv.add.fail.stepup.title:Nada foi conectado`,
+        how: $localize`:@@tv.add.fail.stepup.how:A passkey não foi confirmada.`,
+      };
     case 'wait':
-      return $localize`:@@tv.add.fail.wait:Espere alguns segundos e tente de novo.`;
+      return {
+        title: $localize`:@@tv.add.fail.wait.title:Espere um pouco`,
+        how: $localize`:@@tv.add.fail.wait.how:Tente de novo em alguns segundos.`,
+      };
     case 'timeout':
-      return $localize`:@@tv.add.fail.timeout:A TV não respondeu a tempo. Confira se a TV e o PC estão ligados e na mesma rede, e tente de novo.`;
+      return {
+        title: $localize`:@@tv.add.fail.timeout.title:A TV demorou para responder`,
+        how: lookAtTv,
+      };
     default:
-      return $localize`:@@tv.add.fail.generic:Não deu para conectar agora. Tente de novo.`;
+      return { title: failed, how: $localize`:@@tv.add.fail.generic.how:Tente de novo.` };
   }
 }

@@ -1,317 +1,365 @@
+/*
+ * The sheet keeps one height from the search to the end, so nothing jumps: up to what the panel gives (its margins and
+ * header take 7.5rem). The colours of the drawn TV (`tv-add-scene.css`) are its own, in both themes; only its screen gets
+ * darker with the dark one.
+ */
 :host {
-  display: block;
+  --tv-screen: #17231c;
+  --tv-ink: #eaf3ec;
+  --tv-paper: #fff;
+  --tv-paper-ink: #17201a;
+  --tv-key: #e5ebe4;
+  --tv-yes: #3b6b4b;
+  --tv-ok: #98c4a3;
+  --tv-bad: #f0736b;
+
+  display: flex;
+  min-height: min(
+    34rem,
+    calc(100dvh - 7.5rem - env(safe-area-inset-top) - var(--safe-bottom) - var(--kb-inset))
+  );
+  flex-direction: column;
 }
 
-.top {
+@media (prefers-color-scheme: dark) {
+  :host-context(:root:not([data-theme='light'])) {
+    --tv-screen: #0a0f0c;
+  }
+}
+
+:host-context(:root[data-theme='dark']) {
+  --tv-screen: #0a0f0c;
+}
+
+.bar {
+  position: relative;
   display: flex;
-  min-height: 44px;
+  min-height: var(--tap);
+  flex: none;
   align-items: center;
-  gap: var(--space-2);
+  justify-content: center;
 }
 
 .back {
-  display: inline-flex;
-  width: 44px;
-  height: 44px;
-  align-items: center;
-  justify-content: center;
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: var(--tap);
+  height: var(--tap);
+  place-items: center;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 50%;
   background: var(--a-surface-2);
   color: var(--a-ink);
   cursor: pointer;
 }
 
 .back app-tv-icon {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.375rem;
+  height: 1.375rem;
 }
 
-.count {
-  color: var(--a-ink2);
-  font-size: var(--fs-small);
-}
-
-/* A barra de progresso: um traço por passo, os feitos no tom do acento. */
-.prog {
+.dots {
   display: flex;
-  gap: var(--space-1);
-  margin: var(--space-2) 0 var(--space-3);
+  gap: 6px;
 }
 
-.prog i {
-  height: 4px;
-  flex: 1;
+.dots i {
+  width: 8px;
+  height: 8px;
   border-radius: var(--radius-pill);
   background: var(--a-line);
-  transition: background-color var(--dur-base) var(--ease-out);
 }
 
-.prog i.on {
+.dots .on {
+  width: 26px;
   background: var(--a-accent);
 }
 
-.step {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+/* The screen with the most buttons gives room to them. */
+app-tv-add-scene.short {
+  height: 210px;
 }
 
-.step p {
-  margin: 0;
-  text-wrap: pretty;
+.view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding-bottom: var(--space-2);
 }
 
 .step-title {
   margin: 0;
-  font-size: var(--fs-title);
+  font-size: clamp(1.25rem, 6vw, 1.5rem);
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
 }
 
-/* Título e avisos recebem o foco só por código (`tabindex="-1"`), para o leitor de tela: sem moldura de controle. */
+/* O título recebe o foco só por código (`tabindex="-1"`), para o leitor de tela: sem moldura de controle. */
 .step-title:focus,
 p[data-focus]:focus {
   outline: none;
 }
 
-.center {
+.view p {
+  margin: 6px 0 0;
+  color: var(--a-ink2);
   text-align: center;
+  text-wrap: balance;
 }
 
-.note {
-  color: var(--a-ink2);
+.view .note {
+  margin-top: var(--space-3);
   font-size: var(--fs-small);
 }
 
-/* O link para instalar o conector: alvo de toque de 44px, como os botões. */
-.note a {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-}
-
-.help {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding-left: var(--space-5);
-}
-
-.bad {
+.view .bad {
   color: var(--a-bad-ink);
 }
 
-.wait {
+.foot {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-4);
 }
 
-.bone {
-  display: block;
-  height: 60px;
+.foot .ui-btn {
+  min-height: 54px;
+  border-radius: 18px;
 }
 
-.opts [aria-checked='true'] {
-  background: var(--a-accent-soft);
-}
-
-.opts button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.code {
-  font-family: ui-monospace, monospace;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-}
-
-/* Radar da procura: três ondas saem do PC; com "reduzir movimento" ficam paradas, em anéis. */
-.radar {
-  position: relative;
+.alt {
   display: grid;
-  width: 160px;
-  height: 160px;
+  min-height: 46px;
   place-items: center;
-  margin: var(--space-2) auto;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--a-accent-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cards,
+.tips {
+  display: grid;
+  gap: var(--space-3);
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+}
+
+.card {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 10px 14px;
+  border: 1px solid var(--a-line);
+  border-radius: 22px;
+  background: var(--a-surface-2);
+  color: var(--a-ink);
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tv {
+  position: relative;
+  width: 84px;
+  height: 50px;
+  box-sizing: border-box;
+  border: 2.5px solid var(--a-ink);
+  border-radius: 7px;
+  background: var(--tv-screen);
+}
+
+.tv::after {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 28%;
+  width: 44%;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--a-ink);
+  content: '';
+}
+
+.tips {
+  grid-template-columns: 1fr 1fr;
+}
+
+.tips li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--a-surface-2);
+  font-weight: 600;
+}
+
+.tips app-tv-icon {
+  width: 30px;
+  height: 30px;
   color: var(--a-accent);
 }
 
-.radar i {
+/* Six boxes to look at, one real field over them. */
+.boxes {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: clamp(4px, 2vw, 8px);
+  margin-top: var(--space-5);
+}
+
+.boxes b {
+  display: grid;
+  width: 46px;
+  min-width: 0;
+  height: 58px;
+  box-sizing: border-box;
+  place-items: center;
+  border: 2px solid var(--a-line);
+  border-radius: var(--radius);
+  background: var(--a-surface-2);
+  font-size: 1.5rem;
+}
+
+.boxes .now,
+.boxes .in {
+  border-color: var(--a-accent);
+}
+
+.boxes .in {
+  background: var(--a-accent-soft);
+}
+
+.code {
   position: absolute;
   inset: 0;
-  border: 2px solid var(--a-accent);
-  border-radius: 50%;
-  opacity: 0.3;
-}
-
-.radar i:nth-child(2) {
-  inset: 25px;
-}
-
-.radar i:nth-child(3) {
-  inset: 50px;
-}
-
-.radar app-tv-icon {
-  width: 2rem;
-  height: 2rem;
-}
-
-/* A contagem do "Permitir": o anel esvazia conforme os segundos passam (--p vai de 1 a 0). */
-.ring {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  flex: none;
-  place-items: center;
-  border-radius: 50%;
-  background: conic-gradient(var(--a-accent) calc(var(--p, 1) * 360deg), var(--a-line) 0);
-}
-
-.ring b {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--a-surface);
-}
-
-.ok {
-  width: 88px;
-  height: 88px;
-  margin: 0 auto;
-  fill: none;
-  stroke: var(--a-accent);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 6;
-}
-
-.scene {
   width: 100%;
-  max-height: 168px;
-  color: var(--a-ink2);
+  opacity: 0;
+  font-size: 1rem;
+  cursor: text;
 }
 
-.scene .nd {
-  fill: var(--a-surface);
-  stroke: currentColor;
-  stroke-width: 2;
+.name {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 0 var(--space-4);
+  border: 1.5px solid var(--a-ink3);
+  border-radius: 18px;
+  background: var(--a-surface-2);
 }
 
-.scene .nd.acc {
-  stroke: var(--a-accent);
+.name:focus-within {
+  border-color: var(--a-accent);
 }
 
-.scene path {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 2.2;
+.name app-tv-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
 }
 
-.scene .flow {
-  stroke: var(--a-accent);
-  stroke-dasharray: 5 6;
+.name input {
+  min-width: 0;
+  height: 52px;
+  flex: 1;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  outline: none;
 }
 
-.scene .flow.dim {
-  stroke: var(--a-ink3);
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
-.scene .net {
-  stroke: var(--a-accent);
-  stroke-dasharray: 2 6;
+.chip {
+  min-height: var(--tap);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--a-accent-soft);
+  color: var(--a-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.scene .lbl {
-  fill: var(--a-ink2);
-  font-size: 12px;
-  text-anchor: middle;
-}
-
-.scene .net-lbl {
-  fill: var(--a-accent-ink);
-  font-size: 11px;
+@media (hover: hover) {
+  .card:hover {
+    border-color: var(--a-accent);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .scene .pop {
-    animation: pop var(--dur-slow) var(--ease-out) backwards;
-    transform-box: fill-box;
-    transform-origin: center;
+  .dots i {
+    transition:
+      width 0.4s var(--ease-out),
+      background-color 0.4s;
   }
 
-  .scene .pop:nth-of-type(2) {
-    animation-delay: 0.12s;
+  .rise {
+    animation: rise 0.45s var(--ease-out) backwards;
   }
 
-  .scene .pop:nth-of-type(3) {
-    animation-delay: 0.24s;
+  .rise:nth-child(2) {
+    animation-delay: 70ms;
   }
 
-  .scene .flow {
-    animation: flow 1.2s linear infinite;
-  }
-
-  .radar i {
-    animation: radar 1.8s var(--ease-out) infinite;
-  }
-
-  .radar i:nth-child(2) {
-    animation-delay: 0.6s;
-  }
-
-  .radar i:nth-child(3) {
-    animation-delay: 1.2s;
-  }
-
-  .ok circle,
-  .ok path {
-    stroke-dasharray: 300;
-    animation: draw var(--dur-slow) var(--ease-out) backwards;
-  }
-
-  .ok path {
+  .rise:nth-child(n + 3) {
     animation-delay: 0.2s;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .prog i {
-    transition: none;
+  .cards li,
+  .boxes .in {
+    animation: pop 0.5s cubic-bezier(0.3, 1.45, 0.5, 1) backwards;
+  }
+
+  .cards li:nth-child(2) {
+    animation-delay: 0.11s;
+  }
+
+  .cards li:nth-child(n + 3) {
+    animation-delay: 0.22s;
   }
 }
 
-@keyframes radar {
+/* Nothing starts transparent: the words can be read from the first frame. */
+@keyframes rise {
   from {
-    transform: scale(0.3);
-    opacity: 0.8;
-  }
-
-  to {
-    transform: scale(1);
-    opacity: 0;
-  }
-}
-
-@keyframes draw {
-  from {
-    stroke-dashoffset: 300;
+    transform: translateY(14px);
   }
 }
 
 @keyframes pop {
   from {
-    opacity: 0;
-    transform: scale(0.85);
-  }
-}
-
-@keyframes flow {
-  to {
-    stroke-dashoffset: -22;
+    transform: scale(0.6);
   }
 }

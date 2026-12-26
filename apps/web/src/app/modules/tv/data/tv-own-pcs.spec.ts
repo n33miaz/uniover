@@ -61,6 +61,13 @@ describe('TvOwnPcs', () => {
     expect(own.drives(undefined)).toBe(false);
   });
 
+  it('does not take the TV of a PC shared with the account as its own', async () => {
+    signIn('guest');
+    pcs.mockResolvedValue([{ ...PC, shared: true, inUse: true }]);
+    await own.load();
+    expect(own.drives('tv-ana')).toBe(false);
+  });
+
   it('keeps what was known when a read fails', async () => {
     signIn('guest');
     await own.load();

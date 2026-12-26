@@ -68,8 +68,7 @@ describe('TvAddFlowState in the app', () => {
 
   const toCode = async () => {
     await flow.scan();
-    await flow.accept();
-    await flow.pair(false);
+    await flow.choose(flow.found()[0]);
   };
 
   afterEach(() => {
@@ -86,6 +85,17 @@ describe('TvAddFlowState in the app', () => {
     expect(flow.pcChoosable(flow.pc()!)).toBe(true);
   });
 
+  it('keeps this phone first with a PC that is on, and offers the PC as the other way', async () => {
+    await mount();
+    const pc = { slug: 'pc-ana', name: 'pc-da-ana', online: true, tvId: 'casa' };
+    const loading = flow.loadPcs();
+    await settle();
+    http.expectOne('/api/v1/tv/config/agent').flush({ agents: [pc] });
+    await loading;
+    expect(flow.pc()?.slug).toBe(PHONE_PC);
+    expect(flow.otherWay()).toEqual(pc);
+  });
+
   it('offers only the PCs in a browser and in an app without the plugin', async () => {
     await mount(undefined, false);
     expect(flow.pcs()).toEqual([]);
@@ -96,9 +106,7 @@ describe('TvAddFlowState in the app', () => {
     await flow.scan();
     expect(flow.step()).toBe('found');
     expect(flow.found()).toEqual([{ id: 'f1', kind: 'android', name: 'Sala', controlled: false }]);
-    await flow.accept();
-    expect(flow.phase()).toBe('show-code');
-    await flow.pair(false);
+    await flow.choose(flow.found()[0]);
     expect(plugin.pairStart).toHaveBeenCalledWith({ id: 'f1' });
     expect(flow.phase()).toBe('code');
     flow.typeCode('a3f09c');
@@ -126,7 +134,6 @@ describe('TvAddFlowState in the app', () => {
       await paired(tvId);
       await flow.scan();
       expect(flow.found().map((tv) => tv.id)).toEqual(['f1']);
-      expect(flow.tv()?.id).toBe('f1');
     });
 
     it('stays when it forgot the phone', async () => {
@@ -181,7 +188,7 @@ describe('TvAddFlowState in the app', () => {
     plugin.discover.mockResolvedValue({ tvs: [{ id: 'f1', family: 'samsung', name: 'Quarto' }] });
     plugin.pairStart.mockResolvedValue({ method: 'allow' });
     await flow.scan();
-    void flow.accept();
+    void flow.choose(flow.found()[0]);
     await settle();
     expect(flow.phase()).toBe('waiting');
     expect(flow.canConfirm()).toBe(false);
@@ -200,7 +207,7 @@ describe('TvAddFlowState in the app', () => {
     plugin.discover.mockResolvedValue({ tvs: [{ id: 'f1', family: 'samsung', name: 'Quarto' }] });
     plugin.pairStart.mockResolvedValue({ method: 'allow' });
     await flow.scan();
-    void flow.accept();
+    void flow.choose(flow.found()[0]);
     await settle();
     plugin.pairing({ id: 'f1', phase: 'failed', error: 'pair_closed' });
     await settle();
@@ -210,8 +217,7 @@ describe('TvAddFlowState in the app', () => {
   it('does not let who cannot control the TV pair a phone with it', async () => {
     await mount(['module:tv', 'tv:launch']);
     await flow.scan();
-    expect(flow.blocked()).toBe(true);
-    await flow.accept();
+    await flow.choose(flow.found()[0]);
     expect(flow.failure()).toBe('permission');
     expect(plugin.pairStart).not.toHaveBeenCalled();
   });

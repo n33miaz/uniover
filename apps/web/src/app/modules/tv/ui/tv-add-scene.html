@@ -1,0 +1,74 @@
+@if (source()) {
+  <div class="src"><app-tv-add-device [phone]="byPhone()" /></div>
+  @if (scene() !== 'quiet') {
+    <i class="wave"></i><i class="wave"></i><i class="wave"></i>
+  }
+} @else if (scene() === 'all') {
+  <div class="row">
+    @for (at of [0, 1]; track at) {
+      <span class="tv"
+        ><span class="tick"><app-tv-icon name="check" /></span
+      ></span>
+    }
+  </div>
+} @else if (scene() === 'swap') {
+  <div class="swap">
+    <div class="side old"><b i18n="@@tv.add.swap.now">TV de agora</b><span class="tv"></span></div>
+    <div class="side new">
+      <b>{{ name() }}</b><span class="tv"></span>
+    </div>
+    <svg viewBox="0 0 280 90">
+      <path class="old" [attr.d]="'M118 82L62 8'" />
+      <path class="new" [attr.d]="'M162 82L218 8'" />
+    </svg>
+    <span class="tv pc"></span>
+  </div>
+} @else {
+  <div class="hold">
+    <div class="tv big" [style.--from]="from()">
+      @switch (scene()) {
+        @case ('allow') {
+          <svg class="time" viewBox="0 0 280 172" [style.--left]="left()">
+            <rect x="2" y="2" width="276" height="168" rx="22" [attr.pathLength]="100" />
+          </svg>
+          <div class="ask">
+            <ng-container i18n="@@tv.add.allow.drawn">UniOver quer se conectar</ng-container>
+            <div>
+              <span class="yes" i18n="@@tv.add.allow.drawn-yes">Permitir</span
+              ><span i18n="@@tv.add.allow.drawn-no">Negar</span>
+            </div>
+          </div>
+        }
+        @case ('code') {
+          <div class="show"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        }
+        @case ('link') {
+          <div class="beam"></div>
+        }
+        @case ('refused') {
+          <app-tv-icon class="no" name="close" />
+        }
+        @case ('locked') {
+          <svg class="lock" viewBox="0 0 24 24">
+            <path
+              [attr.d]="'M7.5 11h9a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 17.5v-4A2.5 2.5 0 0 1 7.5 11z M8 11V8a4 4 0 0 1 8 0v3'"
+            />
+          </svg>
+        }
+        @case ('done') {
+          <svg class="yes-mark" viewBox="0 0 24 24">
+            <path [attr.pathLength]="1" [attr.d]="'M5 12.5l4.5 4.5L19 7.5'" />
+          </svg>
+        }
+      }
+    </div>
+  </div>
+  @if (scene() === 'allow') {
+    <div class="remote"><b i18n="@@tv.add.allow.drawn-ok">OK</b><i></i><i></i></div>
+  }
+  @if (scene() === 'done') {
+    @for (bit of bits; track $index) {
+      <i class="bit" [style.--x]="bit.x" [style.--y]="bit.y"></i>
+    }
+  }
+}

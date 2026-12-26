@@ -98,29 +98,26 @@ test('an account connects any TV its own PC finds, without creating one', async 
   await expectSound(page);
   await menu(page).getByRole('button', { name: 'Conectar nova TV' }).click();
   const dialog = addDialog(page);
-  await dialog.getByRole('button', { name: 'Começar' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Toque na sua TV' })).toBeFocused();
 
   // Sem TV, ou com uma que a conta não vê: a frase na linha, fora da escolha.
+  await dialog.getByRole('button', { name: 'Procurar por: pc-da-alice' }).click();
   for (const name of [/pc-novo/, /pc-do-sotao/]) {
-    const row = dialog.getByRole('radio', { name });
+    const row = dialog.getByRole('menuitemradio', { name });
     await expect(row).toBeDisabled();
     await expect(row).toContainText('Este PC não tem uma TV no UniOver.');
   }
-  await expect(dialog.getByRole('radio', { name: /pc-da-alice/ })).toBeChecked();
+  await expect(dialog.getByRole('menuitemradio', { name: /pc-da-alice/ })).toBeChecked();
   await expectSound(page);
+  await page.keyboard.press('Escape');
 
-  await dialog.getByRole('button', { name: 'Procurar TVs' }).click();
-  await expect(dialog.getByRole('heading', { name: 'TVs encontradas' })).toBeFocused();
-  await dialog.getByRole('radio', { name: /TCL S65/ }).click();
-  await dialog.getByRole('button', { name: 'Conectar esta TV' }).click();
-
-  await dialog.getByRole('button', { name: 'Mostrar o código na TV' }).click();
+  await dialog.getByRole('button', { name: 'TCL S65' }).click();
+  await dialog.getByRole('button', { name: 'Trocar', exact: true }).click();
   await dialog.getByLabel('Código da TV (0-9 e A-F)').fill('A3F09C');
-  await dialog.getByRole('button', { name: 'Conectar', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'TV conectada' })).toBeFocused();
   await expect(dialog).toContainText('Só você vê.');
-  await dialog.getByLabel('Apelido (opcional)').fill('Sala');
-  await dialog.getByRole('button', { name: 'Concluir' }).click();
+  await dialog.getByLabel('Nome da TV').fill('Sala');
+  await dialog.getByRole('button', { name: 'Abrir o controle' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Sala' })).toBeVisible();
 
@@ -163,13 +160,15 @@ test('an account without a PC gets the step by step, with what works on this dev
   const dialog = addDialog(page);
   await expect(dialog).toBeVisible();
   await expect(menu(page)).toBeHidden();
-  await expectSound(page);
-  await dialog.getByRole('button', { name: 'Começar' }).click();
-  await expect(dialog.getByRole('heading', { name: 'Por onde conectar a TV?' })).toBeFocused();
   const app = dialog.getByRole('link', { name: 'Baixar o app' });
-  if (info.project.name === 's23-fe') await expect(app).toHaveAttribute('href', '/instalar');
-  else await expect(app).toHaveCount(0);
-  await expect(dialog.getByRole('link', { name: 'Usar um computador da casa' })).toHaveAttribute(
+  if (info.project.name === 's23-fe') {
+    await expect(dialog.getByRole('heading', { name: 'Conecte pelo app' })).toBeVisible();
+    await expect(app).toHaveAttribute('href', '/instalar');
+  } else {
+    await expect(dialog.getByRole('heading', { name: 'Ligue um PC da casa' })).toBeVisible();
+    await expect(app).toHaveCount(0);
+  }
+  await expect(dialog.getByRole('link', { name: 'Usar um PC novo' })).toHaveAttribute(
     'href',
     '/conectar',
   );

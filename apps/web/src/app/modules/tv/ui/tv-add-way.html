@@ -1,0 +1,66 @@
+@if (flow.pcs(); as list) {
+  @if (list.length > 0) {
+    <button
+      #opener
+      type="button"
+      class="who"
+      [attr.aria-haspopup]="'menu'"
+      [attr.aria-expanded]="open()"
+      (click)="toggle()"
+    >
+      <app-tv-add-device [phone]="isPhone(flow.pc())" />
+      @if (flow.pc(); as pc) {
+        <span class="ui-visually-hidden" i18n="@@tv.add.way.label">Procurar por:</span>
+        <span class="name">{{ pc.name }}</span>
+      } @else {
+        <span i18n="@@tv.add.pc.list">Aparelhos</span>
+      }
+      <app-tv-icon name="down" />
+    </button>
+    @if (open()) {
+      <div
+        class="menu"
+        role="menu"
+        i18n-aria-label="@@tv.add.pc.title"
+        aria-label="Por onde conectar a TV?"
+        tabindex="-1"
+        (keydown)="onKey($event)"
+      >
+        @for (pc of list; track pc.slug) {
+          <button
+            type="button"
+            role="menuitemradio"
+            tabindex="-1"
+            [attr.aria-checked]="flow.pc()?.slug === pc.slug"
+            [attr.aria-disabled]="!flow.pcChoosable(pc)"
+            (click)="use(pc)"
+          >
+            <app-tv-add-device [phone]="isPhone(pc)" />
+            <span class="text">
+              <span class="name">{{ pc.name }}</span>
+              @if (pc.shared) {
+                <small i18n="@@tv.add.pc.shared">Compartilhado com você</small>
+              }
+              @if (reason(pc); as why) {
+                <small>{{ why }}</small>
+              }
+            </span>
+            @if (!pc.online) {
+              <small i18n="@@tv.add.pc.off">desligado</small>
+            }
+          </button>
+        }
+        @if (flow.step() === 'found') {
+          <button type="button" role="menuitem" tabindex="-1" (click)="use(flow.pc())">
+            <app-tv-icon name="refresh" />
+            <span i18n="@@tv.add.scan.retry">Procurar de novo</span>
+          </button>
+        }
+        <a role="menuitem" tabindex="-1" routerLink="/conectar">
+          <app-tv-icon name="plus" />
+          <span i18n="@@tv.add.pc.new">Usar um PC novo</span>
+        </a>
+      </div>
+    }
+  }
+}

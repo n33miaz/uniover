@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { AddFailure, addFailureText, addPermissionText, createFailureOf } from './tv-add-failure';
+import { AddFailure, addFailureText, addScanText, createFailureOf } from './tv-add-failure';
 
 const refusal = (status: number, body: Record<string, unknown> = {}) =>
   createFailureOf(new HttpErrorResponse({ status, error: body }));
@@ -27,32 +27,39 @@ describe('tv-add-failure', () => {
   });
 
   describe('addFailureText', () => {
-    const texts: Readonly<Record<AddFailure, string>> = {
-      taken: 'Este PC já tem uma TV. Escolha outro PC.',
-      unreachable: 'A TV não respondeu ao PC. Confira se ela está ligada e na mesma rede.',
-      unsupported: 'O conector deste PC é antigo. Atualize-o e tente de novo.',
-      code: 'O código não serviu ou venceu. Peça outro.',
-      wait: 'Espere alguns segundos e tente de novo.',
-      stepup: 'A passkey não foi confirmada. Nada foi conectado.',
-      timeout:
-        'A TV não respondeu a tempo. Confira se a TV e o PC estão ligados e na mesma rede, e tente de novo.',
-      offline: 'O PC ficou sem conexão. Confira se ele está ligado e tente de novo.',
-      gone: 'A TV não apareceu mais na rede do PC. Ligue a TV e procure de novo.',
-      switch:
-        'O PC não confirmou a troca de TV. Confira se o PC e a TV estão ligados e tente de novo.',
-      permission:
-        'Sua conta não pode controlar a TV, e esta TV precisa disso para aceitar o UniOver. Peça a quem administra o app para liberar o controle.',
-      failed: 'Não deu para conectar agora. Tente de novo.',
+    const texts: Readonly<Record<AddFailure, readonly [title: string, how: string]>> = {
+      taken: ['Não deu para conectar', 'Este PC já controla uma TV.'],
+      unreachable: ['A TV não respondeu', 'Veja se ela está ligada e no mesmo Wi-Fi.'],
+      unsupported: ['O PC precisa de atualização', 'Atualize o UniOver nele e tente de novo.'],
+      code: ['O código não serviu', 'Ele pode ter vencido. Peça outro.'],
+      wait: ['Espere um pouco', 'Tente de novo em alguns segundos.'],
+      stepup: ['Nada foi conectado', 'A passkey não foi confirmada.'],
+      timeout: ['A TV demorou para responder', 'Veja se ela está ligada e no mesmo Wi-Fi.'],
+      offline: ['O PC não respondeu', 'Veja se ele está ligado e com internet.'],
+      gone: ['A TV sumiu da rede', 'Ligue a TV e procure de novo.'],
+      switch: ['O PC não trocou de TV', 'Veja se o PC e a TV estão ligados.'],
+      permission: ['Sua conta não conecta TVs', 'Peça a quem cuida da casa.'],
+      failed: ['Não deu para conectar', 'Tente de novo.'],
     };
 
-    const cases = Object.entries(texts) as [AddFailure, string][];
+    it.each(Object.entries(texts) as [AddFailure, (typeof texts)[AddFailure]][])(
+      'says in a title and one sentence what to do on %s',
+      (why, [title, how]) => {
+        expect(addFailureText(why)).toEqual({ title, how });
+      },
+    );
+  });
 
-    it.each(cases)('says what to do on %s', (why, text) => {
-      expect(addFailureText(why)).toBe(text);
-    });
-
-    it('uses the same permission text before and after the attempt', () => {
-      expect(addFailureText('permission')).toBe(addPermissionText());
-    });
+  it.each([
+    ['offline', false, 'O PC não respondeu'],
+    ['timeout', false, 'O PC não respondeu'],
+    ['unsupported', false, 'O PC precisa de atualização'],
+    ['busy', false, 'O PC já está procurando'],
+    ['failed', false, 'A procura falhou'],
+    ['timeout', true, 'A procura falhou'],
+  ] as const)('says why a search ended: %s, by the phone %s', (status, byPhone, title) => {
+    const text = addScanText(status, byPhone);
+    expect(text.title).toBe(title);
+    if (byPhone) expect(text.how).not.toContain('PC');
   });
 });
