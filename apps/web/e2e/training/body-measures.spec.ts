@@ -99,7 +99,7 @@ test('a folha de medidas agrupa direito e esquerdo lado a lado, sem rolagem late
   expect(violations).toEqual([]);
 });
 
-test('registra as medidas novas com D e E, vê o mapa evoluir e abre o histórico tocando na região', async ({
+test('com uma medição só, o mapa diz o que falta e a simetria abre o histórico com D e E', async ({
   page,
   context,
 }) => {
@@ -136,9 +136,19 @@ test('registra as medidas novas com D e E, vê o mapa evoluir e abre o históric
   await expect(history.getByText(/33,5\s+cm/)).toBeVisible();
   await history.getByRole('button', { name: 'Fechar' }).click();
   await expect(history).toBeHidden();
+});
+
+test('a segunda medição liga o mapa de calor e tocar no tórax abre a evolução dele', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+  await openTraining(page, '/treino/corpo');
+  await page.getByRole('button', { name: 'Entendi' }).click();
+  await registerMeasures(page, '2026-09-01', FIRST);
+  await registerMeasures(page, '2026-10-01', SECOND);
 
   // A segunda medição liga o mapa de calor: legenda e a região pintada com texto acessível.
-  await registerMeasures(page, '2026-10-01', SECOND);
   await expect(mapPanel(page).getByRole('list', { name: 'Legenda do mapa' })).toBeVisible();
   await expect(mapPanel(page).getByRole('button', { name: 'Tórax: cresceu' })).toHaveCount(1);
   await expect(mapPanel(page).locator('.zone[data-muscle="chest"]')).toHaveAttribute(
@@ -158,13 +168,37 @@ test('registra as medidas novas com D e E, vê o mapa evoluir e abre o históric
   await expect(chest.getByRole('listitem').first()).toContainText(/98,0\s+cm/);
   await expect(chest.getByRole('listitem').first()).toContainText(/\+2,0\s+cm/);
   await chest.getByRole('button', { name: 'Fechar' }).click();
+  await expect(chest).toBeHidden();
+});
+
+test('o histórico dos braços mostra as duas medidas e a variação de cada lado', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+  await openTraining(page, '/treino/corpo');
+  await page.getByRole('button', { name: 'Entendi' }).click();
+  await registerMeasures(page, '2026-09-01', FIRST);
+  await registerMeasures(page, '2026-10-01', SECOND);
 
   // O histórico dos braços mostra as duas medidas e a variação de cada lado.
-  await arms.click();
+  await sideCard(page, 'Braços').click();
   const armsHistory = page.getByRole('dialog', { name: 'Histórico de Braços' });
   await expect(armsHistory.getByRole('listitem')).toHaveCount(2);
   await expect(armsHistory.getByRole('listitem').first()).toContainText(/\+0,5\s+cm/);
   await armsHistory.getByRole('button', { name: 'Fechar' }).click();
+  await expect(armsHistory).toBeHidden();
+});
+
+test('de costas, o mapa mostra só as regiões medidas daquela face e passa no axe', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+  await openTraining(page, '/treino/corpo');
+  await page.getByRole('button', { name: 'Entendi' }).click();
+  await registerMeasures(page, '2026-09-01', FIRST);
+  await registerMeasures(page, '2026-10-01', SECOND);
 
   // Frente e costas alternam; só as regiões medidas existem em cada face.
   await mapPanel(page).getByRole('button', { name: 'Costas' }).click();
@@ -174,6 +208,21 @@ test('registra as medidas novas com D e E, vê o mapa evoluir e abre o históric
   await expect(mapPanel(page).getByRole('button', { name: 'Panturrilhas: cresceu' })).toHaveCount(
     1,
   );
+  await expectNoHorizontalScroll(page);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
+});
+
+test('tocar na panturrilha abre o histórico e dele se registra uma medida nova', async ({
+  page,
+  context,
+}) => {
+  await startTraining(context, page);
+  await openTraining(page, '/treino/corpo');
+  await page.getByRole('button', { name: 'Entendi' }).click();
+  await registerMeasures(page, '2026-10-01', SECOND);
+
+  await mapPanel(page).getByRole('button', { name: 'Costas' }).click();
   await tapZone(page, 'calves');
   const calves = page.getByRole('dialog', { name: 'Histórico de Panturrilhas' });
   await expect(calves).toContainText(/38,5\s+cm/);
@@ -184,9 +233,6 @@ test('registra as medidas novas com D e E, vê o mapa evoluir e abre o históric
 
   await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expectNoHorizontalScroll(page);
-  const { violations } = await new AxeBuilder({ page }).analyze();
-  expect(violations).toEqual([]);
 });
 
 test('o mapa sem nenhuma medida nova fica neutro e não abre cartões de simetria', async ({

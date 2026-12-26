@@ -4,8 +4,8 @@ import { openTraining, startTraining } from '../training/support/training-pages'
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo', locale: 'pt-BR' });
 
-test('prioriza sinais e mantém calorias e fotos acessíveis', async ({ page, context }) => {
-  const server = await startTraining(context, page);
+test('prioriza os sinais e leva às avaliações físicas', async ({ page, context }) => {
+  await startTraining(context, page);
   await openTraining(page, '/treino/corpo');
   await page.getByRole('button', { name: 'Entendi' }).click();
 
@@ -24,6 +24,21 @@ test('prioriza sinais e mantém calorias e fotos acessíveis', async ({ page, co
   await expect(
     page.getByRole('link', { name: 'Avaliações Físicas Ver Histórico' }),
   ).toHaveAttribute('href', '/treino/corpo/avaliacoes');
+});
+
+test('calcula a meta de calorias e aceita só a que respeita o mínimo', async ({
+  page,
+  context,
+}) => {
+  const server = await startTraining(context, page);
+  await openTraining(page, '/treino/corpo');
+  await page.getByRole('button', { name: 'Entendi' }).click();
+
+  // O peso primeiro, que mora no Resumo: assim basta uma troca de aba.
+  await page.getByRole('button', { name: 'Registrar Peso' }).click();
+  const weight = page.getByRole('dialog', { name: 'Registrar Peso' });
+  await weight.getByLabel('Peso (kg)').fill('82,4');
+  await weight.getByRole('button', { name: 'Salvar' }).click();
 
   await page.getByRole('button', { name: 'Registros', exact: true }).click();
   const profileSection = page.locator('app-body-section').nth(1);
@@ -33,13 +48,6 @@ test('prioriza sinais e mantém calorias e fotos acessíveis', async ({ page, co
   await profile.getByLabel('Data de nascimento').fill('1995-06-15');
   await profile.getByRole('button', { name: 'Salvar Perfil' }).click();
 
-  await page.getByRole('button', { name: 'Resumo' }).click();
-  await page.getByRole('button', { name: 'Registrar Peso' }).click();
-  const weight = page.getByRole('dialog', { name: 'Registrar Peso' });
-  await weight.getByLabel('Peso (kg)').fill('82,4');
-  await weight.getByRole('button', { name: 'Salvar' }).click();
-
-  await page.getByRole('button', { name: 'Registros', exact: true }).click();
   const energy = page.locator('app-body-energy-panel');
   await energy.getByText('Como a Meta Foi Calculada').click();
   await expect(energy.getByText('1.799 kcal')).toBeVisible();
@@ -52,6 +60,12 @@ test('prioriza sinais e mantém calorias e fotos acessíveis', async ({ page, co
   await energy.getByRole('button', { name: 'Salvar Meta' }).click();
   await expect(energy.locator('.target strong')).toHaveText('2.400');
   await expect.poll(() => server.writes('goals'), { timeout: 15_000 }).toBe(1);
+});
+
+test('guarda, compara e apaga fotos de progresso, com e sem rede', async ({ page, context }) => {
+  const server = await startTraining(context, page);
+  await openTraining(page, '/treino/corpo');
+  await page.getByRole('button', { name: 'Entendi' }).click();
 
   await page.getByRole('button', { name: 'Fotos' }).click();
   const photos = page.locator('app-body-photo-panel');
