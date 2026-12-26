@@ -63,6 +63,9 @@ export interface PcSummary {
   readonly name: string;
   readonly online: boolean;
   readonly current: boolean;
+  /** Somebody else's PC, and what its owner allows on it. An API from before the sharing says neither. */
+  readonly shared?: boolean;
+  readonly scopes?: readonly string[];
 }
 
 function parseName(raw: unknown): string | null {
@@ -86,7 +89,14 @@ function parsePcs(raw: unknown): readonly PcSummary[] {
     const name = parseName(pc['name']);
     const id = parseName(pc['agentId']);
     const flags = { online: pc['online'] === true, current: pc['current'] === true };
-    return name ? [{ ...(id ? { id } : {}), name, ...flags }] : [];
+    const { shared, scopes } = pc;
+    const access = {
+      ...(typeof shared === 'boolean' ? { shared } : {}),
+      ...(Array.isArray(scopes)
+        ? { scopes: scopes.filter((scope): scope is string => typeof scope === 'string') }
+        : {}),
+    };
+    return name ? [{ ...(id ? { id } : {}), name, ...flags, ...access }] : [];
   });
 }
 

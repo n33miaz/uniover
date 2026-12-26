@@ -44,10 +44,10 @@ function remembered(accountId: string | null): readonly PcAccess[] {
 }
 
 /**
- * Whose is each computer in the person's list and what they can do with it. It comes in the same answer as the state of the
- * PC, read here on its own: once for a list this page has not seen, and again with every state while the one in use is
- * somebody else's, because its owner may change the access at any time. The API refuses what is not allowed; this only keeps
- * it off the screen.
+ * Whose is each computer in the person's list and what they can do with it. The state of the PC says it for the one in use;
+ * the list, with the owners' names, is read here on its own: once for a list this page has not seen, and again with every
+ * state while the one in use is somebody else's, because its owner may change the access at any time. The API refuses what is
+ * not allowed; this only keeps it off the screen.
  */
 @Injectable({ providedIn: 'root' })
 export class PcSharing {
@@ -79,9 +79,18 @@ export class PcSharing {
 
   readonly shared = computed(() => this.list().filter((pc) => pc.shared));
   /** The computer in use, when it is somebody else's. */
-  readonly inUse = computed(
-    () => this.shared().find((pc) => pc.id === this.availability.inUse()) ?? null,
-  );
+  readonly inUse = computed<PcAccess | null>(() => {
+    const shared = this.shared();
+    const pcs = this.availability.status()?.pcs ?? [];
+    if (shared.length === 0 && !pcs.some((pc) => pc.shared)) return null;
+    const id = this.availability.inUse();
+    const listed = shared.find((pc) => pc.id === id) ?? null;
+    const told = pcs.find((pc) => pc.id === id);
+    if (!id || !told?.scopes) return listed;
+    if (!told.shared) return null;
+    const ownerName = listed?.ownerName ?? '';
+    return { id, name: told.name, shared: true, ownerName, scopes: readScopes(told.scopes) };
+  });
   /** The access that ended with the remote open, until the person dismisses the notice. */
   readonly ended = this.lost.asReadonly();
 

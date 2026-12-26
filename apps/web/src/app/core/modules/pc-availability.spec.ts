@@ -35,6 +35,19 @@ describe('parsePcStatus', () => {
     expect(read?.pcs).toEqual([{ ...pc, id: 'pc-desk' }, pc]);
   });
 
+  it('reads whose each PC is and what its owner allows on it', () => {
+    const pc = { name: 'Desk', online: true, current: true };
+    const read = parsePcStatus({
+      available: true,
+      online: true,
+      pcs: [
+        { ...pc, shared: true, scopes: ['control', 7] },
+        { ...pc, shared: 'yes', scopes: 'power' },
+      ],
+    });
+    expect(read?.pcs).toEqual([{ ...pc, shared: true, scopes: ['control'] }, pc]);
+  });
+
   it('reads the names of the home PCs on the same network, and drops what is not one', () => {
     const base = { available: false, online: false, apps: [] };
     const read = parsePcStatus({
