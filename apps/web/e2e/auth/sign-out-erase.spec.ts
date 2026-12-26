@@ -26,6 +26,11 @@ test.beforeEach(async ({ context, page }) => {
     disabledAt: null,
     permissions: ['module:training'],
   });
+  // A resposta da dica de atalho é por conta, e só a primeira que entra herda a do aparelho (`installHintSilenced`): sem isto
+  // a folha automática abre para a segunda conta e cobre o "Sair".
+  for (const id of [OWNER_ID, GUEST_ID]) {
+    identity.installHints[id] = { root: { never: true }, treino: { never: true } };
+  }
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
 
@@ -168,6 +173,25 @@ test('a guest leaves nothing behind, and the other account of the browser keeps 
   await goInApp(page, '/treino/corpo');
   await expect(page.locator('app-training-page')).toBeVisible();
   expect(await countRows(page, 'bodyEntries', OWNER_ID)).toBe(1);
+});
+
+test('the install sheet never covers the way out of the second account', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/entrar');
+  await signIn(page, OWNER);
+  await openProfile(page);
+  await leaveButton(page).click();
+
+  await expect(page).toHaveURL(/\/entrar$/);
+  const answered = page.waitForResponse((response) => response.url().endsWith('/me/install-hint'));
+  await signIn(page, GUEST);
+  await answered;
+  await openProfile(page);
+  // Mais que o prazo da folha (3 s) e que uma nova tentativa dela: num executor lento este tempo passa de verdade.
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole('dialog', { name: 'Atalho na Tela de Início' })).toHaveCount(0);
+  await leaveButton(page).click();
+  await expect(page).toHaveURL(/\/entrar$/);
 });
 
 test('unsent changes are announced first: cancel, then leave without erasing', async ({ page }) => {
