@@ -384,6 +384,8 @@ test('changing tab keeps the picture going and what is held stays held', async (
   const lock = async (held: boolean) => {
     await setKeys(page, true);
     await page.locator(COMMON.shortcuts).click();
+    // The key lives in the window group, which the sheet opens by itself only while the button is held.
+    if (held) await sheet.getByRole('button', { name: 'Janela', exact: true }).click();
     await expect(drag).toHaveAttribute('aria-pressed', String(!held));
     await drag.click();
     await expect(drag).toHaveAttribute('aria-pressed', String(held));
