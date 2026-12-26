@@ -114,19 +114,20 @@
   overflow-wrap: anywhere;
 }
 
-/* No editor de nome (`own-pcs.name.ts`), o campo ocupa a largura do cartão. */
-:host(.pc-name),
+/* O editor de nome (`own-pcs.name.ts`) é um botão da fileira de ações; aberto, o campo ocupa a largura do cartão. */
+.rename,
+.rename-form .ui-input {
+  width: 100%;
+}
+
 .rename-form {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
   gap: var(--space-2);
 }
 
-:host(.pc-name),
-.rename-form,
-.rename-form .ui-input {
-  width: 100%;
+:host(.pc-name):has(.rename-form) {
+  flex-basis: 100%;
 }
 
 .rename-error {
@@ -147,10 +148,29 @@
   margin-top: var(--space-2);
 }
 
+/* Os botões de uma fileira vão de ponta a ponta. */
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+
+.actions > * {
+  flex: 1 1 auto;
+}
+
+/* Quem não pode compartilhar não ganha um espaço vazio na fileira. */
+.actions > app-pc-share:empty {
+  display: none;
+}
+
+.own {
+  align-self: stretch;
+  margin-top: var(--space-2);
+}
+
+.ui-section-label > app-admin-mark {
+  margin-left: var(--space-1);
 }
 
 /* Confirmação: aviso em tom de perigo com a pergunta e as duas saídas. */

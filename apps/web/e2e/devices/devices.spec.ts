@@ -500,7 +500,7 @@ test.describe('dispositivos', () => {
     expect(seriousViolations(violations)).toEqual([]);
   });
 
-  test('a dobra "Mais ações" abre pela linha toda e entra sem movimento para quem pediu menos', async ({
+  test('a dobra "Mais Ações" abre pela linha toda e entra sem movimento para quem pediu menos', async ({
     page,
     browserName,
   }) => {

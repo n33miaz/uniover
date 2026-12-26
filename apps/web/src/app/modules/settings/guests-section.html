@@ -259,6 +259,12 @@
           <app-settings-glyph name="users" />
           <span i18n="@@settings.guests.empty">Ninguém foi convidado ainda.</span>
         </p>
+        @if (activeTab() === 'people') {
+          <button type="button" class="primary ui-btn block" (click)="openInvite()">
+            <app-settings-glyph name="mail" />
+            <span i18n="@@settings.guests.invite">Convidar Alguém</span>
+          </button>
+        }
       }
     </div>
 

@@ -25,6 +25,11 @@ import { PcShareSheet } from './pc-share-sheet';
       <app-pc-share-sheet [pcId]="pcId()" [name]="name()" (closed)="open.set(false)" />
     }
   `,
+  styles: `
+    button {
+      width: 100%;
+    }
+  `,
 })
 export class PcShare {
   private readonly api = inject(PcShareApi);

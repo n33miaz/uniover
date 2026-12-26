@@ -16,3 +16,8 @@
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
+
+/* O estado pode passar de uma linha: canto de cartão no lugar da pílula. */
+.update-state {
+  border-radius: var(--radius-sm);
+}
