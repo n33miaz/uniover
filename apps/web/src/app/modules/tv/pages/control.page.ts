@@ -42,7 +42,7 @@ const DRAG_SLOP_PX = 6;
  * então a volta é pela margem ou pelo teclado). Com mais de uma página o palco troca deslizando ou pelas setas do
  * teclado, sem pontos de página. O palco é um carrossel de rolagem com encaixe: o gesto é do próprio navegador e a
  * `StagePager` cuida do que ele não garante (página presa no meio, tamanho, abas, recarga). A rolagem horizontal da tela nunca
- * aparece. O Teclado não é tela: esta tela só avisa a página (`openKeyboard`) para abrir o painel flutuante. O que
+ * aparece. O Teclado não é tela: esta tela só avisa a página (`openKeyboard`) para abrir a barra. O que
  * Personalizar escolhe chega daqui: o tamanho dos botões de baixo (`--key-scale`), onde ficam as pílulas de volume e
  * canal (uma de cada lado dos botões redondos ou numa fileira acima deles), se as teclas de mídia e o canal aparecem
  * e com que página o palco abre.
@@ -61,9 +61,9 @@ export class ControlPage {
   protected readonly canLaunch = this.access.launch;
   private readonly pager = viewChild.required<ElementRef<HTMLElement>>('pager');
 
-  /** Leva o botão tocado: o painel devolve o foco a ele ao fechar (o Safari não foca botão ao toque). */
+  /** Leva o botão tocado: a página devolve o foco a ele ao fechar (o Safari não foca botão ao toque). */
   readonly openKeyboard = output<HTMLElement>();
-  /** O painel do Teclado está aberto: a tecla dele fica destacada. */
+  /** A barra do Teclado está aberta: a tecla dele fica destacada. */
   readonly keyboardOpen = input(false);
   /** Tocaram numa sugestão de atalho: a tela abre o painel dela. */
   readonly suggest = output<TvSuggestionRequest>();

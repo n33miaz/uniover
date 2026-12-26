@@ -1,10 +1,11 @@
-import { LiveTextOptions, LiveTextSync } from './live-text';
+import { LiveTextOptions, LiveTextSync, fitText } from './live-text';
 import { TvFailure } from './tv-errors';
 import { isValidTvText } from './tv-store';
 
 const TAIL = 100;
 const MAX_REQUESTS = 40;
 const WINDOW = 10_000;
+const RETRY = [1_000, 2_000, 4_000, 5_000];
 
 interface Deferred {
   readonly text: string;
@@ -15,11 +16,13 @@ interface Deferred {
 describe('LiveTextSync', () => {
   let calls: Deferred[];
   let sync: LiveTextSync;
+  let ready: boolean;
 
   const failure = (
     kind: TvFailure['kind'],
     retryAfterSeconds: number | null = null,
-  ): TvFailure => ({ kind, message: kind, retryAfterSeconds, help: 'unknown' });
+    code?: string,
+  ): TvFailure => ({ kind, message: kind, retryAfterSeconds, help: 'unknown', code });
   const sentTexts = () => calls.map((call) => call.text);
   /** Deixa o envio (por padrão o mais recente) terminar. */
   const finish = async (result: TvFailure | null = null, index = calls.length - 1) => {
@@ -31,6 +34,7 @@ describe('LiveTextSync', () => {
   /** Um sender que fica pendurado até o teste mandar terminar. */
   const pending = (): LiveTextOptions['sender'] => ({
     isValid: isValidTvText,
+    ready: () => ready,
     send: (text) =>
       new Promise<TvFailure | null>((resolve) => {
         calls.push({ text, at: Date.now(), resolve: (result = null) => resolve(result) });
@@ -41,6 +45,7 @@ describe('LiveTextSync', () => {
       tailMs: TAIL,
       maxRequests: MAX_REQUESTS,
       windowMs: WINDOW,
+      retryMs: RETRY,
       sender: pending(),
       ...overrides,
     });
@@ -49,6 +54,7 @@ describe('LiveTextSync', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.setSystemTime(new Date(2026, 9, 19, 14, 30));
     calls = [];
+    ready = true;
     sync = make();
   });
 
@@ -218,9 +224,7 @@ describe('LiveTextSync', () => {
       type('caf');
       await wait(TAIL);
       await finish(failure('command-failed'));
-      // Nenhuma repetição sozinha; a próxima mudança leva o texto inteiro, nunca só o pedaço novo.
-      await wait(60_000);
-      expect(sentTexts()).toEqual(['c', 'caf']);
+      // A próxima mudança leva o texto inteiro, nunca só o pedaço novo.
       type('café');
       await wait(TAIL);
       expect(sentTexts()).toEqual(['c', 'caf', 'café']);
@@ -335,15 +339,12 @@ describe('LiveTextSync', () => {
   });
 
   describe('failure', () => {
-    it('keeps the text and tries again on the next change after a failure, with no loop', async () => {
+    it('keeps the text and tries again on the next change after a failure, before the next try', async () => {
       type('bat');
       await finish(failure('network'));
       expect(sync.status()).toBe('error');
       expect(sync.failure()?.kind).toBe('network');
-      // Nada de novo sozinho.
-      await wait(10_000);
-      expect(sentTexts()).toEqual(['bat']);
-
+      await wait(TAIL);
       type('batm');
       expect(sentTexts()).toEqual(['bat', 'batm']);
       await finish();
@@ -397,15 +398,18 @@ describe('LiveTextSync', () => {
       expect(sentTexts()).toEqual(['bat', 'batx', 'bat']);
     });
 
-    it('retries a queued text once after a failure and stops there', async () => {
+    it('sends a queued text right after a failure, and then waits as after any other', async () => {
       type('a');
       type('ab');
       await finish(failure('network'));
       await wait(TAIL);
       expect(sentTexts()).toEqual(['a', 'ab']);
       await finish(failure('network'));
-      await wait(60_000);
+      // A segunda falha seguida: a espera já é a segunda.
+      await wait(RETRY[1] - 1);
       expect(sentTexts()).toEqual(['a', 'ab']);
+      await wait(1);
+      expect(sentTexts()).toEqual(['a', 'ab', 'ab']);
     });
 
     it('retries a queued text after a failure and succeeds on recovery, preserving the text', async () => {
@@ -449,11 +453,121 @@ describe('LiveTextSync', () => {
 
     it('turns an unexpected throw into an error status instead of an unhandled rejection', async () => {
       const throwing = make({
-        sender: { isValid: isValidTvText, send: () => Promise.reject(new Error('boom')) },
+        sender: { ...pending(), send: () => Promise.reject(new Error('boom')) },
       });
       throwing.change('abc');
       await wait(0);
       expect(throwing.status()).toBe('error');
+    });
+  });
+
+  describe('it arrives by itself', () => {
+    /** Quanto demorou cada nova tentativa, com todas falhando na hora. */
+    const waits = async (count: number, result: TvFailure) => {
+      const seen: number[] = [];
+      for (let i = 0; i < count; i++) {
+        const from = Date.now();
+        const before = calls.length;
+        await finish(result);
+        await wait(10_000);
+        if (calls.length === before) break;
+        seen.push(calls[before].at - from);
+      }
+      return seen;
+    };
+
+    it.each([
+      ['text_field_closed', failure('command-failed', null, 'text_field_closed')],
+      ['a timeout', failure('timeout')],
+      ['no network', failure('network')],
+      ['the PC away', failure('agent-offline')],
+    ])('tries the latest text again after %s, waiting longer each time', async (_name, result) => {
+      type('bat');
+      expect(await waits(6, result)).toEqual([1_000, 2_000, 4_000, 5_000, 5_000, 5_000]);
+      expect(new Set(sentTexts())).toEqual(new Set(['bat']));
+      await finish();
+      expect(sync.status()).toBe('sent');
+      const total = calls.length;
+      await wait(60_000);
+      expect(calls).toHaveLength(total);
+    });
+
+    it('starts the waits over after a text that arrived', async () => {
+      type('bat');
+      await waits(3, failure('timeout'));
+      await finish();
+      type('batm');
+      expect(await waits(1, failure('timeout'))).toEqual([1_000]);
+    });
+
+    it.each([
+      ['no permission', failure('forbidden')],
+      ['no session', failure('session')],
+      ['a TV without the function', failure('command-failed', null, 'unsupported')],
+      ['a letter the TV refuses', failure('command-failed', null, 'text_key_unsupported')],
+    ])('does not insist after %s, not even when the way is back', async (_name, result) => {
+      type('bat');
+      expect(await waits(1, result)).toEqual([]);
+      sync.resume();
+      sync.stop();
+      expect(sentTexts()).toEqual(['bat']);
+      expect(sync.status()).toBe('error');
+    });
+
+    it('while the TV waits for a permission it does not insist, and sends when the way is back', async () => {
+      type('bat');
+      expect(await waits(1, failure('adb-permission'))).toEqual([]);
+      sync.resume();
+      expect(sentTexts()).toEqual(['bat', 'bat']);
+    });
+
+    it('holds the text while there is no way to send, and sends it at once on resume', async () => {
+      ready = false;
+      type('b');
+      type('bat');
+      await wait(60_000);
+      expect(calls).toHaveLength(0);
+      expect(sync.hasPending()).toBe(true);
+      ready = true;
+      sync.resume();
+      expect(sentTexts()).toEqual(['bat']);
+    });
+
+    it('respects the Retry-After in the tries and on resume', async () => {
+      type('bat');
+      await finish(failure('rate-limited', 7));
+      sync.resume();
+      await wait(6_999);
+      expect(sentTexts()).toEqual(['bat']);
+      await wait(1);
+      expect(sentTexts()).toEqual(['bat', 'bat']);
+    });
+
+    it('sends what is missing once when it stops, and never insists after that', async () => {
+      type('a');
+      await finish();
+      type('ab');
+      sync.stop();
+      expect(sentTexts()).toEqual(['a', 'ab']);
+      await finish(failure('timeout'));
+      await wait(60_000);
+      expect(sentTexts()).toEqual(['a', 'ab']);
+    });
+  });
+
+  describe('text_unconfirmed', () => {
+    it('counts as delivered, without the confirmed status, without failure and without a new try', async () => {
+      type('bat');
+      await finish(failure('command-failed', null, 'text_unconfirmed'));
+      expect(sync.status()).toBe('unconfirmed');
+      expect(sync.failure()).toBeNull();
+      expect(sync.hasPending()).toBe(false);
+      sync.flush();
+      await wait(60_000);
+      expect(sentTexts()).toEqual(['bat']);
+      type('batm');
+      expect(sync.status()).toBe('sending');
+      expect(sentTexts()).toEqual(['bat', 'batm']);
     });
   });
 
@@ -523,7 +637,7 @@ describe('LiveTextSync', () => {
       const stamps: number[] = [];
       const fast = make({
         sender: {
-          isValid: isValidTvText,
+          ...pending(),
           send: () => {
             stamps.push(Date.now());
             return Promise.resolve<TvFailure | null>(null);
@@ -571,5 +685,31 @@ describe('LiveTextSync', () => {
       await wait(TAIL);
       expect(sync.status()).toBe('sending');
     });
+  });
+});
+
+describe('fitText', () => {
+  const fit = (value: string, max = 200) => fitText(value, value.length, max);
+
+  it('leaves what fits as it is, accents and emoji included', () => {
+    for (const text of ['', 'café com pão', '👩‍👧 oi', '😀'.repeat(200)]) {
+      expect(fit(text)).toEqual({ text, caret: text.length });
+    }
+  });
+
+  it('turns line breaks and tabs into spaces, one for each, and drops other control characters', () => {
+    expect(fit('um\r\ndois\ntrês\tquatro\u0000\u009f').text).toBe('um dois três quatro');
+  });
+
+  it('counts code points and never cuts an emoji in the middle', () => {
+    expect(fit('ab😀', 3).text).toBe('ab😀');
+    expect(fit('ab😀c', 3).text).toBe('ab😀');
+    // A família tem três caracteres Unicode: ou entra inteira ou não entra.
+    expect(fit('ab👩‍👧', 4).text).toBe('ab');
+  });
+
+  it('cuts what has just come in, before the caret, and keeps what was after it', () => {
+    expect(fitText('aaNOVObb', 6, 6)).toEqual({ text: 'aaNObb', caret: 4 });
+    expect(fitText('abcdef', 0, 4)).toEqual({ text: 'abcd', caret: 0 });
   });
 });

@@ -413,7 +413,7 @@ test.describe('com o teclado aberto a área segura não é somada duas vezes', (
     expect(padding).toBeLessThan(insetOf(info));
   });
 
-  test('o painel de teclado da TV sobe até o teclado sem somar o inset', async ({
+  test('a barra do Teclado da TV fica no alto e não anda quando o teclado abre e fecha', async ({
     context,
     page,
   }, info) => {
@@ -432,18 +432,18 @@ test.describe('com o teclado aberto a área segura não é somada duas vezes', (
     await expect(dialog).toBeVisible();
     await settle(page);
     await simulateInset(page, insetOf(info));
+    const before = (await dialog.boundingBox())!;
     await cover(page);
     await expectSafeBottomCollapsed(page);
-    // O painel tem o teclado do aparelho e a margem da tela embaixo (e mais nada): nada de 34 ou 48 px a mais.
-    const { padding, gutter } = await dialog.evaluate((node) => {
-      const probe = document.createElement('div');
-      probe.style.paddingBottom = 'var(--gutter)';
-      document.body.append(probe);
-      const gutterPx = parseFloat(getComputedStyle(probe).paddingBottom);
-      probe.remove();
-      return { padding: parseFloat(getComputedStyle(node).paddingBottom), gutter: gutterPx };
-    });
-    expect(padding).toBeCloseTo(gutter + KEYBOARD, 0);
+    expect(await dialog.boundingBox()).toEqual(before);
+    // As teclas de baixo saem de trás do teclado do aparelho rolando a página.
+    const back = page.getByRole('button', { name: 'Voltar', exact: true });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const box = (await back.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height - KEYBOARD);
+    expect(await dialog.boundingBox()).toEqual(before);
+    await cover(page, 0);
+    expect(await dialog.boundingBox()).toEqual(before);
   });
 });
 

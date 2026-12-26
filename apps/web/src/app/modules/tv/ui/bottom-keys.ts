@@ -103,7 +103,7 @@ const VOLUME_DASH = '–';
  * Por baixo do controle: as pílulas de volume e de canal e os botões redondos. Onde ficam as pílulas (uma de cada lado dos
  * botões ou numa fileira acima deles), se o canal e as teclas de mídia aparecem e o tamanho dos botões vêm de Personalizar
  * (`TvPrefs`; o tamanho chega pela variável `--key-scale` do controle). O Teclado não é tela: este bloco só avisa
- * (`openKeyboard`, com o botão tocado) para o controle abrir o painel flutuante.
+ * (`openKeyboard`, com o botão tocado) para a página abrir a barra dele.
  */
 @Component({
   selector: 'app-tv-bottom-keys',
@@ -134,8 +134,8 @@ export class BottomKeys {
   });
 
   /**
-   * O painel do Teclado está aberto (quem abre o painel informa): a tecla fica com o fundo destacado até ele fechar,
-   * também quando o painel abriu pelo endereço (`/tv/teclado`) e não pelo toque.
+   * A barra do Teclado está aberta (quem a abre informa): a tecla fica com o fundo destacado até ela fechar,
+   * também quando a barra abriu pelo endereço (`/tv/teclado`) e não pelo toque.
    */
   readonly keyboardOpen = input(false);
   private readonly keyboardKey = viewChild('keyboardKey', { read: PressFx });
@@ -190,7 +190,7 @@ export class BottomKeys {
         lastTv = tvId;
       });
     });
-    // O painel fechou: a luz do toque no Teclado apaga junto, mesmo antes do fim do `holdMs`.
+    // A barra fechou: a luz do toque no Teclado apaga junto, mesmo antes do fim do `holdMs`.
     let wasOpen = false;
     effect(() => {
       const open = this.keyboardOpen();
@@ -255,7 +255,7 @@ export class BottomKeys {
     void this.store.openSettings('SETTINGS');
   }
 
-  /** Leva o botão tocado: o painel devolve o foco a ele ao fechar (o Safari não foca botão ao toque). */
+  /** Leva o botão tocado: a página devolve o foco a ele ao fechar (o Safari não foca botão ao toque). */
   readonly openKeyboard = output<HTMLElement>();
 
   /** As pílulas de volume e canal numa fileira deitada, acima dos botões redondos (Personalizar). */

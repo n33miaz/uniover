@@ -1,5 +1,12 @@
 import { signal } from '@angular/core';
-import { TvFailure, TvFailureKind } from './tv-errors';
+import {
+  PERMISSION_NEEDED_CODE,
+  TEXT_KEY_UNSUPPORTED_CODE,
+  TEXT_UNCONFIRMED_CODE,
+  TV_UNSUPPORTED_CODE,
+  TvFailure,
+  TvFailureKind,
+} from './tv-errors';
 
 /** Falhas depois das quais não se sabe se o texto chegou à TV. As outras são recusa: a TV ficou como estava. */
 const UNCERTAIN: ReadonlySet<TvFailureKind> = new Set([
@@ -9,8 +16,66 @@ const UNCERTAIN: ReadonlySet<TvFailureKind> = new Set([
   'unknown',
 ]);
 
-/** `sent` só vale enquanto o campo é igual ao que a TV recebeu; ao digitar de novo volta a `idle`. */
-export type LiveTextStatus = 'idle' | 'sending' | 'sent' | 'error';
+/** Insistir é inútil: só outro texto (ou outra conta) muda a resposta. */
+const REFUSED: ReadonlySet<string> = new Set([
+  'forbidden',
+  'session',
+  'unsupported',
+  'invalid',
+  TEXT_KEY_UNSUPPORTED_CODE,
+  TV_UNSUPPORTED_CODE,
+]);
+/** Falta alguém agir fora daqui (aceitar na TV, escolher o PC): só tenta de novo quando a conexão volta. */
+const WAITS_FOR_PERSON: ReadonlySet<string> = new Set([
+  'not-configured',
+  'adb-permission',
+  'adb-device-changed',
+  PERMISSION_NEEDED_CODE,
+]);
+
+function isOneOf(failure: TvFailure, set: ReadonlySet<string>): boolean {
+  return set.has(failure.kind) || (failure.code !== undefined && set.has(failure.code));
+}
+
+/** Tira do fim de `text` ao menos `count` caracteres Unicode, sem partir um emoji nem uma letra acentuada. */
+function dropEnd(text: string, count: number): string {
+  const parts = Array.from(new Intl.Segmenter().segment(text), (part) => part.segment);
+  for (let left = count; left > 0 && parts.length > 0;) left -= [...parts.pop()!].length;
+  return parts.join('');
+}
+
+/** Quebras de linha e tabulações viram espaço; os outros caracteres de controle saem. */
+function clean(text: string): string {
+  return (
+    text
+      .replace(/\r\n|[\t\n\v\f\r\u0085\u2028\u2029]/g, ' ')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+  );
+}
+
+/**
+ * O que o campo pode ter, a partir do que ele tem agora e de onde está o cursor. O que acabou de entrar termina no
+ * cursor, então é dali para trás que sai o que passa de `max` caracteres Unicode: o texto que já estava depois fica.
+ */
+export function fitText(
+  value: string,
+  caret: number,
+  max: number,
+): { readonly text: string; readonly caret: number } {
+  let head = clean(value.slice(0, caret));
+  let tail = clean(value.slice(caret));
+  const over = () => [...head].length + [...tail].length - max;
+  if (over() > 0) head = dropEnd(head, over());
+  if (over() > 0) tail = dropEnd(tail, over());
+  return { text: head + tail, caret: head.length };
+}
+
+/**
+ * `sent` e `unconfirmed` só valem enquanto o campo é igual ao que a TV recebeu; ao digitar de novo volta a `idle`.
+ * `unconfirmed`: o texto foi e a TV não confirmou, o que não é falha.
+ */
+export type LiveTextStatus = 'idle' | 'sending' | 'sent' | 'unconfirmed' | 'error';
 
 /**
  * A parte que fala com a TV, isolada atrás desta interface: o que muda quando a forma de enviar o texto muda (texto
@@ -24,6 +89,8 @@ export interface LiveTextSender {
    * que o agente digitou na TV); só o que passa do limite ou tem caractere de controle nunca é enviado.
    */
   isValid(text: string): boolean;
+  /** Há por onde mandar agora; sem isso nada sai, e o texto espera o {@link LiveTextSync.resume}. */
+  ready(): boolean;
 }
 
 export interface LiveTextOptions {
@@ -39,6 +106,8 @@ export interface LiveTextOptions {
    */
   readonly maxRequests: number;
   readonly windowMs: number;
+  /** As esperas entre as tentativas depois de falhas seguidas; a última vale daí em diante. */
+  readonly retryMs: readonly number[];
   readonly sender: LiveTextSender;
 }
 
@@ -50,8 +119,10 @@ export interface LiveTextOptions {
  * - **uma** requisição em voo por vez; o intervalo entre dois envios nunca é menor que a cauda, e nunca passa de
  *   `maxRequests` por `windowMs`;
  * - o que a TV já recebeu não é reenviado (depois de uma falha incerta, não se sabe o que ela recebeu);
- * - falha não apaga nada e não gera laço: a próxima mudança tenta de novo (e, se o servidor pediu espera por excesso
- *   de comandos, qualquer envio, inclusive o imediato, aguarda o prazo);
+ * - falha não apaga nada: o texto mais recente vai de novo sozinho, com espera crescente (`retryMs`) ou assim que a
+ *   conexão volta (`resume`), até o `stop`. Uma recusa que não muda sozinha (sem permissão, TV sem a função) não
+ *   insiste. Se o servidor pediu espera por excesso de comandos, qualquer envio, inclusive o imediato, aguarda o prazo;
+ * - texto que a TV não confirmou conta como entregue: não é falha e não se repete;
  * - **texto vazio é válido**: apagar o campo até esvaziar manda o vazio, e o agente apaga tudo o que digitou. Só o que
  *   passa do limite ou tem caractere de controle nunca é enviado.
  * O campo do celular não é limpo por aqui: ele é o espelho do da TV.
@@ -76,13 +147,18 @@ export class LiveTextSync {
   /** Início dos envios dentro da janela do freio, do mais antigo para o mais novo. */
   private starts: number[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Falhas seguidas, para a espera crescer. */
+  private failures = 0;
+  private stopped = false;
 
   constructor(private readonly options: LiveTextOptions) {}
 
   /** O campo mudou: envia na hora se der (primeira mudança) ou agenda o texto atual para o fim da cauda. */
   change(text: string): void {
+    if (text === this.latest) return;
     this.latest = text;
-    if (this.status() === 'sent') this.status.set('idle');
+    if (this.status() === 'sent' || this.status() === 'unconfirmed') this.status.set('idle');
     if (!this.options.sender.isValid(text)) {
       // Não vai para a TV: o que estava agendado ou na fila perdeu o sentido.
       this.queued = false;
@@ -111,6 +187,22 @@ export class LiveTextSync {
     this.schedule(true);
   }
 
+  /** Voltou a haver caminho até a TV: o que falta vai já, a não ser depois de uma recusa que não muda sozinha. */
+  resume(): void {
+    const failure = this.failure();
+    if (failure && isOneOf(failure, REFUSED)) return;
+    this.failures = 0;
+    this.schedule(true);
+  }
+
+  /** O campo saiu da tela: manda o que falta uma última vez e para de insistir. */
+  stop(): void {
+    this.stopped = true;
+    clearTimeout(this.retryTimer);
+    const failure = this.failure();
+    if (!failure || !isOneOf(failure, REFUSED)) this.flush();
+  }
+
   private schedule(urgent: boolean): void {
     if (!this.options.sender.isValid(this.latest)) return;
     if (this.inFlight) {
@@ -120,7 +212,12 @@ export class LiveTextSync {
       this.queuedUrgent ||= urgent;
       return;
     }
-    if (this.latest === this.lastSent) return;
+    if (this.latest === this.lastSent) {
+      // Voltou ao que a TV já tem: a falha do texto do meio não interessa mais.
+      if (this.failure()) this.succeed('idle');
+      return;
+    }
+    if (!this.options.sender.ready()) return;
     const wait = this.waitMs(urgent);
     if (wait <= 0) {
       this.cancelTimer();
@@ -158,7 +255,22 @@ export class LiveTextSync {
     this.timer = undefined;
   }
 
+  private succeed(status: LiveTextStatus): void {
+    clearTimeout(this.retryTimer);
+    this.failures = 0;
+    this.failure.set(null);
+    this.status.set(status);
+  }
+
+  private armRetry(failure: TvFailure): void {
+    if (this.stopped || isOneOf(failure, REFUSED) || isOneOf(failure, WAITS_FOR_PERSON)) return;
+    const { retryMs } = this.options;
+    const wait = retryMs[Math.min(this.failures, retryMs.length) - 1];
+    this.retryTimer = setTimeout(() => this.schedule(true), wait);
+  }
+
   private async dispatch(): Promise<void> {
+    clearTimeout(this.retryTimer);
     const text = this.latest;
     const now = Date.now();
     this.lastStart = now;
@@ -172,14 +284,15 @@ export class LiveTextSync {
       failure = { kind: 'unknown', message: '', retryAfterSeconds: null, help: 'unknown' };
     }
     this.inFlight = false;
-    if (failure === null) {
+    if (failure === null || failure.code === TEXT_UNCONFIRMED_CODE) {
       this.lastSent = text;
-      this.failure.set(null);
       // Se o campo mudou durante o envio, o que estiver na fila (ou agendado) volta a marcar `sending` sozinho; se ele
       // virou algo que não se envia (passou do limite), nada mais sairá e o estado não pode ficar preso em "enviando".
-      this.status.set(this.latest === text ? 'sent' : 'idle');
+      const delivered = failure === null ? 'sent' : 'unconfirmed';
+      this.succeed(this.latest === text ? delivered : 'idle');
     } else {
       if (UNCERTAIN.has(failure.kind)) this.lastSent = null;
+      this.failures++;
       this.failure.set(failure);
       this.status.set('error');
       if (failure.retryAfterSeconds !== null) {
@@ -191,6 +304,6 @@ export class LiveTextSync {
       this.queued = false;
       this.queuedUrgent = false;
       this.schedule(urgent);
-    }
+    } else if (failure !== null && this.status() === 'error') this.armRetry(failure);
   }
 }

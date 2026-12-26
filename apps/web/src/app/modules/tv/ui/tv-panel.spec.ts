@@ -12,8 +12,6 @@ import { TvPanel } from './tv-panel';
     @if (open()) {
       <app-tv-panel
         [heading]="'Painel de teste'"
-        [placement]="placement()"
-        [closable]="closable()"
         [opener]="useOpener() ? opener : null"
         (closed)="onClosed()"
       >
@@ -24,8 +22,6 @@ import { TvPanel } from './tv-panel';
 })
 class Host {
   readonly open = signal(false);
-  readonly placement = signal<'top' | 'bottom'>('bottom');
-  readonly closable = signal(true);
   readonly useOpener = signal(false);
   closes = 0;
 
@@ -242,22 +238,6 @@ describe('TvPanel', () => {
       expect(card().style.transform).toBe('translateY(110px)');
       expect(dialog().classList.contains('leaving')).toBe(true);
     });
-
-    it('a top panel slides out upwards', async () => {
-      stubMotion(false);
-      host.placement.set('top');
-      await open();
-      vi.useFakeTimers();
-      root.querySelector<HTMLButtonElement>('.x')!.click();
-      fixture.detectChanges();
-      expect(card().style.transform).toBe('translateY(-24px)');
-    });
-  });
-
-  it('has no close button when the content brings its own', async () => {
-    host.closable.set(false);
-    await open();
-    expect(root.querySelector('.x')).toBeNull();
   });
 
   describe('dragging the handle', () => {
@@ -293,23 +273,6 @@ describe('TvPanel', () => {
       expect(card().style.transform).toBe('');
       grab().dispatchEvent(pointer('pointerup'));
       expect(host.closes).toBe(0);
-    });
-
-    it('a panel anchored at the top closes by dragging up, not down', async () => {
-      host.placement.set('top');
-      await open();
-      expect(dialog().getAttribute('data-placement')).toBe('top');
-      drag(80);
-      fixture.detectChanges();
-      expect(card().style.transform).toBe('');
-      grab().dispatchEvent(pointer('pointerup'));
-      expect(host.closes).toBe(0);
-
-      drag(-90);
-      fixture.detectChanges();
-      expect(card().style.transform).toBe('translateY(-90px)');
-      grab().dispatchEvent(pointer('pointerup'));
-      expect(host.closes).toBe(1);
     });
 
     it('pressing the close button does not start a drag', async () => {

@@ -56,6 +56,22 @@
 }
 
 /*
+ * A barra do Teclado ocupa o lugar do cabeçalho. No iOS o teclado do aparelho cobre a janela sem a encolher: o espaço a mais no
+ * fim deixa rolar até as teclas de baixo.
+ */
+.tv.typing {
+  margin-bottom: var(--kb-inset);
+}
+.tv.typing .head {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .head {
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+}
+
+/*
  * Controles apagados: sem pareamento, inertes; com o PC desligado, cinza e tracejados (ver `styles.css`) mas tocáveis;
  * sem rede ou com a TV ligando, só cinza.
  */

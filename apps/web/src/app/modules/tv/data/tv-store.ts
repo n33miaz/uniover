@@ -17,7 +17,13 @@ import { TvPresence } from './tv-presence';
 import type { TvCleanupReport } from './tv-api';
 import { TV_CONFIG } from './tv-config';
 import { TvAdbPermission } from './tv-adb-permission';
-import { TvFailure, describeFailure, forbiddenMessage, isExpiredInput } from './tv-errors';
+import {
+  TEXT_UNCONFIRMED_CODE,
+  TvFailure,
+  describeFailure,
+  forbiddenMessage,
+  isExpiredInput,
+} from './tv-errors';
 import { ReadWatch } from './tv-read-watch';
 import { controllableTv } from './tv-hidden';
 import { powerOffNotice } from './tv-power';
@@ -173,6 +179,8 @@ export class TvStore {
     this.accountEpoch();
     return this.session.accountId() === this.account;
   });
+  /** A sequência de textos que falham já está na telemetria: a `epoch` em que ela começou. */
+  private textFailing: number | null = null;
   /** The short notices of the remote, including those about keys that did not work. */
   private readonly notices = new TvStoreNotices();
   /** As TVs que o app controla pelo próprio celular, sem o PC. */
@@ -805,9 +813,9 @@ export class TvStore {
 
   /**
    * Põe `text` no campo que estiver aberto na TV (o agente trata cada envio como "o campo passa a ser este texto";
-   * vazio apaga tudo o que ele digitou). Sem aviso flutuante, nem de sucesso nem de falha: a aba Teclado manda a
-   * cada mudança do campo e mostra o resultado dentro da própria tela. Devolve `null` se a TV confirmou, ou a falha
-   * (que também atualiza o que se sabe do agente, como `agent-offline`).
+   * vazio apaga tudo o que ele digitou). Sem aviso nenhum, nem o de comando lento: a barra do Teclado manda a cada
+   * mudança do campo e mostra o estado na borda dele. Devolve `null` se a TV confirmou, ou a falha (que também atualiza
+   * o que se sabe do agente, como `agent-offline`); a telemetria conta uma falha por sequência, não uma por tentativa.
    */
   async sendText(text: string): Promise<TvFailure | null> {
     const epoch = this.begin();
@@ -828,18 +836,23 @@ export class TvStore {
         help: 'unknown',
       };
     }
-    const done = this.slow.begin('tv');
     const asked = this.ticket();
     try {
       await this.api.sendText(text);
+      this.textFailing = null;
       return null;
     } catch (error) {
       const failure = describeFailure(error);
-      this.telemetry.record({ kind: 'command-failure', module: 'tv', code: failure.kind });
+      if (failure.code === TEXT_UNCONFIRMED_CODE) {
+        this.textFailing = null;
+        return failure;
+      }
+      if (this.textFailing !== epoch) {
+        this.textFailing = epoch;
+        this.telemetry.record({ kind: 'command-failure', module: 'tv', code: failure.kind });
+      }
       if (this.live(epoch)) this.absorb(failure, asked);
       return failure;
-    } finally {
-      done();
     }
   }
 

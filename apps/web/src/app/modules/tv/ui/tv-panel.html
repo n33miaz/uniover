@@ -2,7 +2,6 @@
   #dialog
   class="panel"
   [class.leaving]="leaving()"
-  [attr.data-placement]="placement()"
   aria-modal="true"
   [attr.aria-labelledby]="titleId"
   (cancel)="onCancel($event)"
@@ -24,17 +23,15 @@
       <span class="handle" aria-hidden="true"></span>
       <div class="head">
         <h2 [id]="titleId">{{ heading() }}</h2>
-        @if (closable()) {
-          <button
-            type="button"
-            class="x"
-            aria-label="Fechar"
-            i18n-aria-label="@@tv.panel.close"
-            (click)="close()"
-          >
-            <app-tv-icon name="close" />
-          </button>
-        }
+        <button
+          type="button"
+          class="x"
+          aria-label="Fechar"
+          i18n-aria-label="@@tv.panel.close"
+          (click)="close()"
+        >
+          <app-tv-icon name="close" />
+        </button>
       </div>
     </div>
     <div class="body">
