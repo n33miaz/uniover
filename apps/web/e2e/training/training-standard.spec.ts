@@ -115,15 +115,27 @@ test('o "x" de limpar a busca não é o azul do navegador', async ({
   await waitForCatalog(page);
   const search = page.getByRole('searchbox', { name: 'Buscar exercício' });
   await search.fill('supino');
-  // O navegador não informa o estilo dessa peça: procura pixels azuis no próprio campo.
-  const { data, info } = await sharp(await search.screenshot())
+  // O navegador não informa o estilo dessa peça: procura pixels azuis no fim do campo, onde ele desenha o "x". O texto
+  // digitado fica fora do recorte: a suavização das letras também pinta bordas azuis em algumas máquinas.
+  const clip = await search.evaluate((field) => {
+    const box = field.getBoundingClientRect();
+    const style = getComputedStyle(field);
+    const side = 1.5 * parseFloat(style.fontSize);
+    const end = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    return { x: end - side, y: box.y + (box.height - side) / 2, width: side, height: side };
+  });
+  const { data, info } = await sharp(await page.screenshot({ clip }))
     .removeAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
   let blue = 0;
+  let drawn = 0;
   for (let at = 0; at < data.length; at += info.channels) {
     if (data[at + 2] > data[at] + 40 && data[at + 2] > data[at + 1] + 40) blue += 1;
+    // O canto do recorte é o fundo do campo: o que difere dele é o "x".
+    if ([0, 1, 2].some((channel) => Math.abs(data[at + channel] - data[channel]) > 40)) drawn += 1;
   }
+  expect(drawn, 'o "x" está dentro do recorte').toBeGreaterThan(0);
   expect(blue).toBe(0);
 });
 
