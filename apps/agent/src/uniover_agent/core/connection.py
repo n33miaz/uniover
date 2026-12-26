@@ -847,6 +847,9 @@ class ConnectionSupervisor:
         if announce:
             # Numa queda, quem avisa a volta é `_note_recovery`, depois do `hello`.
             _log.log(logging.INFO if self._outage is None else logging.DEBUG, "conectado")
+            # Antes do envio: o que mudar enquanto ele não devolve já não cabe neste `hello`, e
+            # `hello_now` precisa mandar outro, atrás dele. Se o envio falha, `_session` a fecha.
+            self._in_session = True
             await self._bounded(
                 self._transport.send(self._hello()), self._policy.send_timeout, "o envio do hello"
             )

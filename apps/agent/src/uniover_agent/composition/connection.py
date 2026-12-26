@@ -1462,8 +1462,8 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     features.on_confirmed(greeting.on_api_answered)
 
     if pc is not None and pc.unlock is not None:
-        # A resposta do ajudante chega na thread da pergunta. Uma que chegue antes de o `hello` de
-        # uma conexão nova terminar não o reenvia: a lista confirmada depois dele pergunta de novo.
+        # A resposta do ajudante chega na thread da pergunta. Uma que chegue sem sessão aberta não
+        # reenvia o `hello`: a lista confirmada depois do da conexão nova pergunta de novo.
         pc.unlock.on_change = partial(
             MainLoopCaller(asyncio.get_running_loop()), greeting.hello_soon
         )
@@ -1577,6 +1577,9 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
                 await tv_hop.call(step)
         except Exception:
             _log.exception("falha no preparo da TV depois da passagem; sigo sem ele")
+        # Antes do `hello`, que é o que diz à API que a TV pode ser comandada: um comando pode vir
+        # antes de o envio dele devolver, e não pode ser recusado.
+        tv_ready.set()
         # As capacidades do preparo não estavam no `hello` da candidata: sem o reenvio, a API só as
         # leria no `hello` periódico, até 5 minutos depois.
         try:
@@ -1656,7 +1659,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
                     "o preparo da TV passou de %.0f s; sigo sem esperar por ele",
                     HANDOVER_TV_PREPARE_SECONDS,
                 )
-        tv_ready.set()
+        tv_ready.set()  # o preparo que passou do prazo ainda não a liberou
         start_background()
 
     if not handover:
