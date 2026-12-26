@@ -25,6 +25,17 @@ A page is read when it is still: no animation that ends is running and two readi
 
 The run fails too when the app opens anything other than the site (its offline page, for example).
 
+## A deploy in the middle
+
+The site is published many times a day, and two versions are not comparable. Each side reads `/health/version` before it
+opens a page and after it has read it. When these four answers are not one commit, the page was not compared: the check
+waits until the site is stable, starts both sides again and reads there only the pages that the deploy caught. The report
+says, for each one, the commits and that it was read again; the files are in `reading-2`, `reading-3`...
+
+- Only a different commit repeats a page. A difference in the same commit is the result of the attempt, at once.
+- The run accepts `--max-redeploys` of these new readings, all attempts together. Above it the run fails, without another
+  attempt, and says that the site kept changing, not that the app is different.
+
 ## Setups
 
 `setups.json` has the setups, and the workflow runs one job for each:
@@ -70,6 +81,7 @@ The first opening of the app comes before all this and is the signed-out start p
 | `--setup` (name in `setups.json`) | the first one, `public` | all of them, one job each |
 | `--base` | `siteOrigin` of `../app.config.json` | `base` |
 | `--retries` (extra attempts, each from a clean app) | `1` | `retries` |
+| `--max-redeploys` (new readings after a deploy, in the whole run) | `3` | |
 | `--box-tolerance` (px) | `2` | `box_tolerance` |
 | `--screenshot-threshold` (0 to 1) | `0.2` | `screenshot_threshold` |
 | `--sabotage` (the browser opens other pages: must fail) | off | `sabotage` |

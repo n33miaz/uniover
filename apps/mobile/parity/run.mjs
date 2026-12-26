@@ -2,8 +2,15 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { compareRecords, digest, formatReport } from './lib/compare.mjs';
+import { digest, formatReport } from './lib/compare.mjs';
 import { readEnvironment, recordPage } from './lib/page-record.mjs';
+import {
+  DEFAULT_MAX_REDEPLOYS,
+  SiteKeptChanging,
+  comparePages,
+  createRedeploys,
+  readCommit,
+} from './lib/redeploys.mjs';
 import { findSetup, readSetups } from './lib/setups.mjs';
 import { openApp, openBrowser, screenshotDifference } from './lib/sides.mjs';
 import { prepareSignedIn } from './lib/signed-in.mjs';
@@ -19,6 +26,7 @@ const { values } = parseArgs({
     profile: { type: 'string', default: 'Pixel 7' },
     setup: { type: 'string' },
     retries: { type: 'string', default: '1' },
+    'max-redeploys': { type: 'string', default: String(DEFAULT_MAX_REDEPLOYS) },
     'box-tolerance': { type: 'string', default: '2' },
     'screenshot-threshold': { type: 'string', default: '0.2' },
     'settle-ms': { type: 'string', default: '1500' },
@@ -40,6 +48,7 @@ if (base.protocol !== 'https:' || base.href !== `${base.origin}/`) {
   throw new Error('--base must be an https origin, without a path');
 }
 const retries = Math.floor(numberOption('retries'));
+const redeploys = createRedeploys(Math.floor(numberOption('max-redeploys')));
 const boxTolerance = numberOption('box-tolerance');
 const screenshotThreshold = numberOption('screenshot-threshold');
 const timing = { settleMs: numberOption('settle-ms'), timeoutMs: numberOption('timeout-ms') };
@@ -55,10 +64,7 @@ async function waitForStableSite(origin) {
   let equal = 0;
   for (;;) {
     try {
-      const response = await fetch(new URL('/health/version', origin), {
-        signal: AbortSignal.timeout(60_000),
-      });
-      const commit = response.ok ? (await response.json()).commit : undefined;
+      const commit = await readCommit(origin);
       equal = commit && commit === previous ? equal + 1 : 1;
       previous = commit;
       if (commit && equal === 5) return;
@@ -97,9 +103,9 @@ async function recordSide(side, page, pages, out) {
   return records;
 }
 
-async function attempt(out) {
+/** Reads `pages` on both sides, each from a clean start, and returns a `{ web, app, notes }` for each one. */
+async function readPairs(pages, out) {
   mkdirSync(out, { recursive: true });
-  await Promise.all([...new Set([siteOrigin, base.origin])].map(waitForStableSite));
   const app = await openApp({ packageName: values.package, siteOrigin, setup, ...timing });
   let browser;
   try {
@@ -111,7 +117,6 @@ async function attempt(out) {
     console.log(details);
 
     // The sabotage run proves that the check can fail: the browser opens the next page of the list instead.
-    const { pages } = setup;
     const webPages = values.sabotage ? [...pages.slice(1), pages[0]] : pages;
     const [web, inApp] = await Promise.all([
       recordSide('web', browser.page, webPages, out),
@@ -120,9 +125,8 @@ async function attempt(out) {
     if (JSON.stringify(await readEnvironment(app.page)) !== JSON.stringify(environment)) {
       throw new Error('the window of the app changed during the comparison');
     }
-    const results = [];
-    for (const [index, { name }] of pages.entries()) {
-      const differences = compareRecords(web[index].record, inApp[index].record, { boxTolerance });
+    const pairs = [];
+    for (const index of pages.keys()) {
       const notes = [];
       if (web[index].screenshot && inApp[index].screenshot) {
         const share = await screenshotDifference(
@@ -135,9 +139,9 @@ async function attempt(out) {
       } else {
         notes.push('no screenshot comparison.');
       }
-      results.push({ route: name, differences, notes });
+      pairs.push({ web: web[index].record, app: inApp[index].record, notes });
     }
-    return results;
+    return pairs;
   } catch (error) {
     // What the device shows is the best clue when the app never reached the site.
     const image = await app.screenshotDevice().catch(() => null);
@@ -149,8 +153,20 @@ async function attempt(out) {
   }
 }
 
+const attempt = (out) =>
+  comparePages(setup.pages, {
+    // The files of a new reading stay beside the ones of the first.
+    readPairs: (pages, reading) =>
+      readPairs(pages, reading ? join(out, `reading-${reading + 1}`) : out),
+    waitForStableSite: () =>
+      Promise.all([...new Set([siteOrigin, base.origin])].map(waitForStableSite)),
+    redeploys,
+    boxTolerance,
+  });
+
 let passed = false;
-for (let number = 1; number <= retries + 1 && !passed; number++) {
+let keptChanging = false;
+for (let number = 1; number <= retries + 1 && !passed && !keptChanging; number++) {
   const out = join(values.out, `attempt-${number}`);
   let report;
   try {
@@ -159,7 +175,9 @@ for (let number = 1; number <= retries + 1 && !passed; number++) {
     report = formatReport(results);
   } catch (error) {
     console.error(error);
-    report = `The check could not run: ${error.message}\n`;
+    // The limit is for the whole run: another attempt would start with none left.
+    keptChanging = error instanceof SiteKeptChanging;
+    report = `${keptChanging ? '' : 'The check could not run: '}${error.message}\n`;
   }
   report = `# ${setup.name}, attempt ${number}: ${passed ? 'equal' : 'FAILED'}\n\n${report}\n`;
   mkdirSync(out, { recursive: true });
