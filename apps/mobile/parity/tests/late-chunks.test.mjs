@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { compareRecords } from '../lib/compare.mjs';
@@ -21,40 +22,29 @@ const MAIN = `
   await idle();
   await import('/chunk-B.js');`;
 
+const HTML = '<main>page</main><script type="module" src="/main.js"></script>';
+const FILES = {
+  '/': ['text/html', HTML],
+  '/main.js': ['text/javascript', MAIN],
+  '/health/version': ['application/json', '{"commit":"a"}'],
+};
+
 let browser;
 let server;
 let base;
 before(async () => {
   browser = await chromium.launch();
   server = createServer((request, response) => {
-    const { pathname, searchParams } = new URL(request.url, base);
-    // Each side says in its cookie which files are late, and by how much.
-    const late = JSON.parse(
-      decodeURIComponent(/late=([^;]+)/.exec(request.headers.cookie)?.[1] ?? '{}'),
-    );
     const [type, body] =
-      pathname === '/health/version'
-        ? ['application/json', '{"commit":"a"}']
-        : pathname === '/'
-          ? [
-              'text/html',
-              `<main>page</main>${searchParams.get('tag') ?? ''}<script type="module" src="/main.js"></script>`,
-            ]
-          : pathname.endsWith('.css')
-            ? ['text/css', '']
-            : ['text/javascript', pathname === '/main.js' ? MAIN : ''];
-    if (late[pathname] === NEVER) return;
-    setTimeout(
-      () => response.writeHead(200, { 'content-type': type }).end(body),
-      late[pathname] ?? 0,
-    );
+      FILES[request.url] ??
+      (request.url.endsWith('.css') ? ['text/css', ''] : ['text/javascript', '']);
+    response.writeHead(200, { 'content-type': type }).end(body);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = new URL(`http://127.0.0.1:${server.address().port}`);
 });
 after(async () => {
   await browser?.close();
-  server?.closeAllConnections();
   server?.close();
 });
 
@@ -62,13 +52,17 @@ after(async () => {
 async function side({ late = {}, tag = '', ...options } = {}) {
   const context = await browser.newContext();
   try {
-    const value = encodeURIComponent(JSON.stringify(late));
-    await context.addCookies([{ name: 'late', value, url: base.href }]);
     const page = await context.newPage();
+    for (const [path, delay] of Object.entries(late)) {
+      await page.route(`**${path}`, async (route) => {
+        if (delay === NEVER) return;
+        await setTimeout(delay);
+        await route.continue();
+      });
+    }
     if (tag) {
-      await page.route(base.href, (route) =>
-        route.continue({ url: `${base.href}?tag=${encodeURIComponent(tag)}` }),
-      );
+      const body = tag + HTML;
+      await page.route(base.href, (route) => route.fulfill({ contentType: 'text/html', body }));
     }
     const timing = { settleMs: SETTLE_MS, timeoutMs: 10_000, ...options };
     return await recordPage(page, base, { name: 'home', path: '/' }, timing);
