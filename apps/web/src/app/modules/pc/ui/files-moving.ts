@@ -101,9 +101,12 @@ export class PcFilesMoving {
     if (all.length === 0) return null;
     const more = all.length - SHOWN_FAILURES;
     const shown = all.slice(0, SHOWN_FAILURES);
-    return more > 0
-      ? [...shown, $localize`:@@pc.files.more-failures:E mais ${more}:count: não foram trocados.`]
-      : shown;
+    if (more <= 0) return shown;
+    const rest =
+      more === 1
+        ? $localize`:@@pc.files.more-failures.one:E mais 1 não foi trocado.`
+        : $localize`:@@pc.files.more-failures.many:E mais ${more}:count: não foram trocados.`;
+    return [...shown, rest];
   });
 
   protected saveLabel(file: File): string {
