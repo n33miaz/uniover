@@ -1,5 +1,6 @@
 import { BrowserContext, Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, test } from '../fixtures';
+import { fitsOneRow } from '../screens/screen-helpers';
 import {
   beginWorkout,
   installClock,
@@ -151,9 +152,12 @@ for (const width of [360, 412]) {
       await page.getByText('Tempo máximo', { exact: true }).click();
       await page.getByLabel('Minutos').fill('45');
       await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+      const form = page.locator('.session-limit form');
       const save = await page.getByRole('button', { name: 'Salvar', exact: true }).boundingBox();
       const remove = await page.getByRole('button', { name: 'Remover' }).boundingBox();
-      expect(remove!.y).toBe(save!.y);
+      // Com a letra larga do sistema os quatro não cabem: o "Remover" desce para o começo da linha de baixo.
+      if (await fitsOneRow(form)) expect(remove!.y).toBe(save!.y);
+      else expect(remove!.x).toBe((await form.boundingBox())!.x);
       await expectNoHorizontalScroll(page);
     });
 

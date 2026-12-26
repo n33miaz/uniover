@@ -1682,10 +1682,11 @@ test.describe('Mídia', () => {
     expect(total()).toBeLessThanOrEqual(22);
     expect(media().every((body) => body['action'] === 'VOLUME_UP')).toBe(true);
     expect(Math.max(...media().map((body) => Number(body['steps'] ?? 1)))).toBeLessThanOrEqual(10);
-    // Para a esquerda desce.
-    await page.mouse.move(box.x + 200, y);
+    // Para a esquerda desce. Parte do lado direito da faixa: em 390 px ela tem menos de 200 px, e depois dela vem o "+".
+    const right = box.x + box.width - 30;
+    await page.mouse.move(right, y);
     await page.mouse.down();
-    await page.mouse.move(box.x + 130, y, { steps: 5 });
+    await page.mouse.move(right - 70, y, { steps: 5 });
     await page.mouse.up();
     await expect
       .poll(() => media().filter((body) => body['action'] === 'VOLUME_DOWN').length)
