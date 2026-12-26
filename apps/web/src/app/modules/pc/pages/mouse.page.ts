@@ -399,6 +399,7 @@ export class MousePage {
     effect(() =>
       this.gesture.configure({
         doubleTapDrag: this.prefs.doubleTapDrag(),
+        doubleTapRight: this.prefs.doubleTapRight(),
         middleClick: this.prefs.middleClick(),
         // A pinça só vale com um PC que entende o zoom: sem ele os dois dedos se comportam como sempre (rolam, ou clicam).
         pinchZoom: this.prefs.pinchZoom() && this.store.supportsZoom(),

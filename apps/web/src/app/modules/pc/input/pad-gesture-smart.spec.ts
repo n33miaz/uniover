@@ -59,8 +59,17 @@ describe('PadGesture: double tap and drag', () => {
     gesture.up(1, at + 60);
   }
 
-  it('is off by default: the second touch moves the pointer like any other', () => {
+  it('is on by default', () => {
     const { gesture, handlers } = setup();
+    tapAt(gesture, 100, 100, 0);
+    gesture.down(1, 102, 100, 200);
+    gesture.move(1, 140, 100, 230);
+    expect(handlers.dragStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('turned off, the second touch moves the pointer like any other', () => {
+    const { gesture, handlers } = setup();
+    gesture.configure({ doubleTapDrag: false });
     tapAt(gesture, 100, 100, 0);
     gesture.down(1, 102, 100, 200);
     gesture.move(1, 140, 100, 230);
@@ -163,6 +172,16 @@ describe('PadGesture: double tap and drag', () => {
       expect(handlers.scroll).toHaveBeenCalled();
     });
 
+    it('a quick tap after the drag is a click of its own, not the second of a double click', () => {
+      const { gesture, handlers } = armed();
+      tapAt(gesture, 100, 100, 0);
+      gesture.down(1, 100, 100, 100);
+      gesture.move(1, 120, 100, 120);
+      gesture.up(1, 140);
+      tapAt(gesture, 100, 100, 200);
+      expect(handlers.tap).toHaveBeenLastCalledWith('LEFT', { x: 100, y: 100 });
+    });
+
     it('a system cancel in the middle of the drag releases the button', () => {
       const { gesture, handlers } = armed();
       tapAt(gesture, 100, 100, 0);
@@ -171,6 +190,97 @@ describe('PadGesture: double tap and drag', () => {
       gesture.cancel();
       expect(handlers.dragEnd).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('PadGesture: double tap for the right button', () => {
+  function tapAt(gesture: PadGesture, x: number, y: number, at: number) {
+    gesture.down(1, x, y, at);
+    gesture.up(1, at + 60);
+  }
+  function turnedOn(doubleTapDrag = true) {
+    const parts = setup();
+    parts.gesture.configure({ doubleTapRight: true, doubleTapDrag });
+    return parts;
+  }
+  const at = { x: 100, y: 100 };
+
+  it('is off by default: two quick taps are the double click', () => {
+    const { gesture, handlers } = setup();
+    tapAt(gesture, 100, 100, 0);
+    tapAt(gesture, 100, 100, 200);
+    expect(handlers.tap.mock.calls).toEqual([
+      ['LEFT', at],
+      ['LEFT', at, 200],
+    ]);
+  });
+
+  it('the first tap clicks at once with the left button, the second with the right one and no gap', () => {
+    const { gesture, handlers } = turnedOn();
+    tapAt(gesture, 100, 100, 0);
+    expect(handlers.tap.mock.calls).toEqual([['LEFT', at]]);
+    tapAt(gesture, 100, 100, 200);
+    expect(handlers.tap.mock.calls).toEqual([
+      ['LEFT', at],
+      ['RIGHT', at],
+    ]);
+  });
+
+  it('a third tap starts again from the left button, with no gap', () => {
+    const { gesture, handlers } = turnedOn();
+    for (const time of [0, 200, 400, 600]) tapAt(gesture, 100, 100, time);
+    expect(handlers.tap.mock.calls).toEqual([
+      ['LEFT', at],
+      ['RIGHT', at],
+      ['LEFT', at],
+      ['RIGHT', at],
+    ]);
+  });
+
+  it('the second tap that moves still drags', () => {
+    const { gesture, handlers } = turnedOn();
+    tapAt(gesture, 100, 100, 0);
+    gesture.down(1, 100, 100, 200);
+    gesture.move(1, 140, 100, 230);
+    gesture.up(1, 260);
+    expect(handlers.dragStart).toHaveBeenCalledTimes(1);
+    expect(handlers.dragEnd).toHaveBeenCalledTimes(1);
+    expect(handlers.tap.mock.calls).toEqual([['LEFT', at]]);
+  });
+
+  it('works without the drag: a second tap that moves only moves the pointer', () => {
+    const { gesture, handlers } = turnedOn(false);
+    tapAt(gesture, 100, 100, 0);
+    tapAt(gesture, 100, 100, 200);
+    expect(handlers.tap).toHaveBeenLastCalledWith('RIGHT', at);
+    tapAt(gesture, 100, 100, 1000);
+    gesture.down(1, 100, 100, 1200);
+    gesture.move(1, 140, 100, 1230);
+    gesture.up(1, 1260);
+    expect(handlers.dragStart).not.toHaveBeenCalled();
+    expect(handlers.tap).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['too slow', 100, 60 + DEFAULT_PAD_GESTURE.doubleTapMs + 1],
+    ['too far apart', 100 + DEFAULT_PAD_GESTURE.doubleTapRadiusPx + 5, 200],
+  ])('two taps %s are two left clicks', (_, x, time) => {
+    const { gesture, handlers } = turnedOn();
+    tapAt(gesture, 100, 100, 0);
+    tapAt(gesture, x, 100, time);
+    expect(handlers.tap.mock.calls).toEqual([
+      ['LEFT', at],
+      ['LEFT', { x, y: 100 }],
+    ]);
+  });
+
+  it('the tap of two fingers stays the right button', () => {
+    const { gesture, handlers } = turnedOn();
+    gesture.down(1, 80, 100, 0);
+    gesture.down(2, 120, 100, 5);
+    gesture.up(1, 60);
+    gesture.up(2, 65);
+    expect(handlers.tap.mock.calls).toEqual([['RIGHT', at]]);
   });
 });
 

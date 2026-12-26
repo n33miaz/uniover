@@ -16,7 +16,8 @@ export interface PadHandlers {
   /** Deslize de dois dedos em pixels do centro entre os dois. `elapsedMs`: tempo desde o passo anterior. */
   scroll(dx: number, dy: number, elapsedMs: number): void;
   /**
-   * Toque curto e parado: um dedo é o clique esquerdo, dois o direito, três o do meio. `at` é onde os dedos pousaram.
+   * Toque curto e parado: um dedo é o clique esquerdo (ou o direito, no segundo toque com `doubleTapRight`), dois o direito,
+   * três o do meio. `at` é onde os dedos pousaram.
    * `gapMs` só vem no segundo toque de um toque duplo: o intervalo desde o clique do primeiro, para o PC reproduzi-lo.
    */
   tap(button: PadButton, at: PadPoint, gapMs?: number): void;
@@ -74,6 +75,8 @@ export interface PadGestureConfig {
   readonly longPressRadiusPx: number;
   /** Arrastar com toque duplo: o segundo toque, depois de um toque curto, começa a arrastar assim que o dedo anda. */
   readonly doubleTapDrag: boolean;
+  /** O segundo toque do toque duplo, parado, é o clique direito, e não o segundo do clique duplo. */
+  readonly doubleTapRight: boolean;
   /** Até quanto tempo (ms) depois de um toque o seguinte conta como o segundo do toque duplo. */
   readonly doubleTapMs: number;
   /** O segundo toque do toque duplo precisa pousar a menos que isto (px) do primeiro. */
@@ -115,7 +118,8 @@ export const DEFAULT_PAD_GESTURE: PadGestureConfig = {
   tapMaxMs: 260,
   longPressMs: LONG_PRESS_MS,
   longPressRadiusPx: LONG_PRESS_RADIUS_PX,
-  doubleTapDrag: false,
+  doubleTapDrag: true,
+  doubleTapRight: false,
   doubleTapMs: 300,
   doubleTapRadiusPx: 32,
   middleClick: true,
@@ -146,7 +150,8 @@ interface ScrollSample {
  *  - dois dedos que andam juntos rolam, presos ao eixo que dominou o começo; um toque curto e parado dos dois clica com o
  *    direito, e de três dedos com o do meio;
  *  - um dedo que fica parado por `longPressMs` aperta o botão esquerdo; mexer o dedo arrasta, e sair solta (sem clique);
- *  - com `doubleTapDrag`, tocar de novo logo depois de um toque e andar arrasta (o primeiro toque já clicou).
+ *  - com `doubleTapDrag`, tocar de novo logo depois de um toque e andar arrasta (o primeiro toque já clicou);
+ *  - com `doubleTapRight`, tocar de novo logo depois de um toque, parado, clica com o direito (sem ele, é o clique duplo).
  * Depois que um segundo dedo pousa, o gesto fica sendo "de dois dedos" até todos saírem (levantar um dedo no meio da
  * rolagem não vira movimento do ponteiro por engano). Enquanto o dedo não passa de `slopPx` a partir de onde pousou, nada
  * se mexe; ao passar, o que ele já andou entra de uma vez, sem um salto perdido.
@@ -196,7 +201,12 @@ export class PadGesture {
     patch: Partial<
       Pick<
         PadGestureConfig,
-        'doubleTapDrag' | 'middleClick' | 'lockScrollAxis' | 'pinchZoom' | 'threeFingerGestures'
+        | 'doubleTapDrag'
+        | 'doubleTapRight'
+        | 'middleClick'
+        | 'lockScrollAxis'
+        | 'pinchZoom'
+        | 'threeFingerGestures'
       >
     >,
   ): void {
@@ -297,6 +307,7 @@ export class PadGesture {
     this.clearPress();
     if (this.holding) {
       this.holding = false;
+      this.chain = null;
       this.handlers.dragEnd();
       return;
     }
@@ -309,7 +320,11 @@ export class PadGesture {
       this.chain = null;
       return;
     }
-    if (this.peak === 1) {
+    if (this.peak === 1 && this.doubleArmed && this.config.doubleTapRight) {
+      // O par acabou: o próximo toque começa de novo, com o esquerdo e sem intervalo (`lastTap` já saiu ao pousar).
+      this.chain = null;
+      this.handlers.tap('RIGHT', this.origin);
+    } else if (this.peak === 1) {
       // Os cliques saem quando o dedo sai: o intervalo é entre as saídas de dois toques seguidos (o primeiro é só o clique).
       const gapMs = this.chained ? clampClickGap(timeMs - this.chainSince) : 0;
       if (gapMs > 0) this.handlers.tap('LEFT', this.origin, gapMs);

@@ -17,8 +17,12 @@
 :host(:not([data-typing])) .shell.near-keys:not(.full) {
   margin-bottom: calc(-1 * var(--pc-frame-gap));
 }
-/* The typed text stands where the Mouse has it, whether the row of keys is under the image or put away. */
+/*
+ * The typed text stands at the height the Mouse has it, whether the row of keys is under the image or put away, one gap
+ * inside the sides of the image.
+ */
 .shell {
+  --pc-live-max: calc(100% - 2 * var(--pc-corner-gap));
   --pc-live-bottom: calc(var(--pc-live-room) - var(--pc-keys-room));
   /* The arrow of the keys while the phone types, from the edges of the shell: the place of the row's arrow, away then. */
   --pc-recall-left: var(--pc-corner-gap);
@@ -30,11 +34,11 @@
 }
 /*
  * Alone on the display there is no other tab to match: the image keeps the smaller corner, and the typed text is only as
- * wide as it needs, near the bottom edge, clear of the keys over the corners of the image.
+ * wide as it needs, one gap above the bottom edge of the image, clear of the keys over its corners.
  */
 :host .shell:is(.full, .fit) {
   --pc-frame-radius: var(--radius);
-  --pc-live-bottom: var(--space-2);
+  --pc-live-bottom: var(--pc-recall-bottom);
   --pc-live-width: fit-content;
   --pc-live-max: min(
     100% - 2 * (var(--pc-recall-left) + var(--pc-corner-size) + var(--pc-corner-gap)),
@@ -52,7 +56,7 @@
 }
 /* The row of the monitors is wider than the room beside the text, which goes above it. */
 :host .shell:is(.full, .fit):has(.monitors) {
-  --pc-live-bottom: var(--pc-corner-room);
+  --pc-live-bottom: calc(var(--pc-recall-bottom) + var(--pc-corner-size) + var(--pc-corner-gap));
 }
 /* What the typed text covers of the end of the image: the page reads it to keep the place of the typing above it. */
 .shell {
@@ -267,28 +271,6 @@
   border-radius: var(--pc-frame-radius);
   overflow: hidden;
   background: #000;
-}
-/*
- * The way in from the Mouse: its empty look over the frame (pc-frame.css) leaves to the left, in one piece, as the screen
- * leaves to the right on the way back (pc-page.css).
- */
-@media (prefers-reduced-motion: no-preference) {
-  :host(.screen-layer) .pc-frame::before {
-    animation-name: none;
-  }
-  :host(.screen-layer.shown) .pc-frame::before {
-    animation-name: pc-mouse-out;
-  }
-}
-@keyframes pc-mouse-out {
-  from {
-    clip-path: inset(0 0% 0 0);
-    opacity: 1;
-  }
-  to {
-    clip-path: inset(0 100% 0 0);
-    opacity: 1;
-  }
 }
 /* Where the image rests. The image may leave it (the frame cuts it), but the zoom value stays here. */
 .stage {

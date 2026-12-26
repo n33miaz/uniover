@@ -32,6 +32,11 @@ export interface PcPrefsValue {
   readonly invertScroll: boolean;
   /** Arrastar com toque duplo: tocar de novo logo depois de um toque e andar segura o botão esquerdo. */
   readonly doubleTapDrag: boolean;
+  /**
+   * O segundo toque rápido no mesmo lugar é o clique direito, e não o segundo do clique duplo. Desligado por padrão: o clique
+   * duplo é o que abre um arquivo.
+   */
+  readonly doubleTapRight: boolean;
   /** Um toque curto de três dedos é o clique do meio. */
   readonly middleClick: boolean;
   /** Vibração curta nos toques (só onde o aparelho vibra). */
@@ -54,6 +59,8 @@ export interface PcPrefsValue {
    * escondido some sem a pessoa perceber, e quem o quiser escondido esconde de novo (e essa escolha fica).
    */
   readonly showTypedChecked: boolean;
+  /** O arrasto com toque duplo já foi ligado uma vez para quem tinha escolhas guardadas; quem o desliga depois fica sem ele. */
+  readonly doubleTapDragChecked: boolean;
   /** A dica de primeiro uso (os três gestos) já foi vista: some ao primeiro toque e não volta. */
   readonly hintSeen: boolean;
   /** O aviso do Vídeo ("o player precisa estar em foco") já foi visto: some ao primeiro toque de vídeo e não volta. */
@@ -66,7 +73,8 @@ export const PC_PREFS_DEFAULTS: PcPrefsValue = {
   accelerationChosen: false,
   scrollSensitivity: DEFAULT_LEVEL,
   invertScroll: false,
-  doubleTapDrag: false,
+  doubleTapDrag: true,
+  doubleTapRight: false,
   middleClick: true,
   pinchZoom: true,
   threeFingerGestures: false,
@@ -75,6 +83,7 @@ export const PC_PREFS_DEFAULTS: PcPrefsValue = {
   keepAwake: true,
   showTyped: true,
   showTypedChecked: true,
+  doubleTapDragChecked: true,
   hintSeen: false,
   videoHintSeen: false,
 };
@@ -109,6 +118,7 @@ function parsePrefs(raw: unknown): PcPrefsValue {
     scrollSensitivity: parseScroll(stored['scrollSensitivity']),
     invertScroll: flag('invertScroll'),
     doubleTapDrag: flag('doubleTapDrag'),
+    doubleTapRight: flag('doubleTapRight'),
     middleClick: flag('middleClick'),
     pinchZoom: flag('pinchZoom'),
     threeFingerGestures: flag('threeFingerGestures'),
@@ -117,6 +127,7 @@ function parsePrefs(raw: unknown): PcPrefsValue {
     keepAwake: flag('keepAwake'),
     showTyped: flag('showTyped'),
     showTypedChecked: true,
+    doubleTapDragChecked: true,
     hintSeen: flag('hintSeen'),
     videoHintSeen: flag('videoHintSeen'),
   };
@@ -156,6 +167,7 @@ const CHOICES = [
   'scrollSensitivity',
   'invertScroll',
   'doubleTapDrag',
+  'doubleTapRight',
   'middleClick',
   'pinchZoom',
   'threeFingerGestures',
@@ -164,6 +176,12 @@ const CHOICES = [
   'keepAwake',
   'showTyped',
 ] as const satisfies readonly (keyof PcPrefsValue)[];
+
+/** Os ajustes que voltam ligados uma vez para quem tem escolhas guardadas, cada um com a marca de que isso já aconteceu. */
+const TURNED_ON_ONCE = [
+  ['showTyped', 'showTypedChecked'],
+  ['doubleTapDrag', 'doubleTapDragChecked'],
+] as const satisfies readonly (readonly [BooleanPref, BooleanPref])[];
 
 /**
  * Preferências do touchpad do PC. Valem só neste aparelho (a mesma pessoa pode querer outro ritmo no iPhone e no
@@ -197,6 +215,7 @@ export class PcPrefs {
   readonly scrollSensitivity = computed(() => this.value().scrollSensitivity);
   readonly invertScroll = computed(() => this.value().invertScroll);
   readonly doubleTapDrag = computed(() => this.value().doubleTapDrag);
+  readonly doubleTapRight = computed(() => this.value().doubleTapRight);
   readonly middleClick = computed(() => this.value().middleClick);
   readonly pinchZoom = computed(() => this.value().pinchZoom);
   readonly threeFingerGestures = computed(() => this.value().threeFingerGestures);
@@ -251,13 +270,13 @@ export class PcPrefs {
       if (!raw) return PC_PREFS_DEFAULTS;
       const stored: unknown = JSON.parse(raw);
       const value = parsePrefs(stored);
-      // Guardado antes da volta ao padrão: o eco volta a aparecer, uma vez, e a marca fica guardada.
-      if (stored && typeof stored === 'object' && !('showTypedChecked' in stored)) {
-        const migrated = { ...value, showTyped: true };
-        this.write(migrated, accountId);
-        return migrated;
-      }
-      return value;
+      if (!stored || typeof stored !== 'object') return value;
+      // Guardado antes da marca: o ajuste volta ligado, uma vez, e a marca fica guardada.
+      const pending = TURNED_ON_ONCE.filter(([, mark]) => !(mark in stored));
+      if (pending.length === 0) return value;
+      const migrated = { ...value, ...Object.fromEntries(pending.map(([name]) => [name, true])) };
+      this.write(migrated, accountId);
+      return migrated;
     } catch {
       return PC_PREFS_DEFAULTS; // JSON corrompido: volta ao padrão sem quebrar o touchpad
     }

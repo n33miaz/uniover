@@ -97,7 +97,12 @@ const calm = async (page: Page) => {
 };
 
 /** The phone keyboard comes up (or goes): on Android the window shrinks, on the iPhone the keyboard covers its end. */
-async function phoneKeyboard(page: Page, info: TestInfo, size: Size, up: boolean): Promise<void> {
+async function phoneKeyboard(
+  page: Page,
+  info: TestInfo,
+  size: { readonly width: number; readonly height: number; readonly keyboard: number },
+  up: boolean,
+): Promise<void> {
   const taken = up ? size.keyboard : 0;
   if (info.project.name === 's23-fe') {
     await page.setViewportSize({ width: size.width, height: size.height - taken });
@@ -292,6 +297,85 @@ for (const { name, width, height, full } of [
     const { text, controls } = await boxes(page);
     const apart = bottomOf(text!) <= controls!.y || text!.x + text!.width <= controls!.x;
     expect(apart, JSON.stringify({ text, controls })).toBe(true);
+  });
+
+const LONG = 'Bom dia, segue o relatório de ontem com a planilha nova e as notas da reunião';
+/** The keyboard of a wide window is a real one: it covers nothing. */
+const ROOMS = [
+  { name: 'phone', width: 360, height: 640, keyboard: 280, full: false },
+  { name: 'tall phone', width: 412, height: 915, keyboard: 340, full: false },
+  { name: 'wide', width: 1280, height: 800, keyboard: 0, full: false },
+  { name: 'phone, full screen', width: 360, height: 640, keyboard: 280, full: true },
+  { name: 'tall phone, full screen', width: 412, height: 915, keyboard: 340, full: true },
+  { name: 'wide, full screen', width: 1280, height: 800, keyboard: 0, full: true },
+  { name: 'sideways', width: 740, height: 360, keyboard: 0, full: false },
+] as const;
+
+/** The space around the box of the text inside the image, and around its letters inside the box. */
+const textRoom = (page: Page) =>
+  page.evaluate((frameOf) => {
+    const box = (selector: string) =>
+      [...document.querySelectorAll(selector)]
+        .find((element) => element.getClientRects().length > 0)!
+        .getBoundingClientRect();
+    const [frame, text, line, paste, caret] = [
+      frameOf,
+      '.echo',
+      '.echo-line',
+      '.echo-paste',
+      '.echo-caret',
+    ].map(box);
+    return {
+      left: text.left - frame.left,
+      right: frame.right - text.right,
+      bottom: Math.min(frame.bottom, window.visualViewport!.height) - text.bottom,
+      lettersLeft: line.left - text.left,
+      lettersRight: paste.left - line.right,
+      endInSight: caret.right <= line.right + 0.5 && caret.left >= line.left,
+      pasteInside: Math.abs(paste.right - text.right),
+    };
+  }, 'app-pc-screen-page .frame');
+
+for (const { name, width, height, keyboard, full } of ROOMS)
+  test(`the typed text keeps room from the image and from its own box (${name})`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(TABS.screen);
+    await expect(arrow(page)).toBeVisible({ timeout: 15_000 });
+    await injectRtcScreenMonitors(page, MONITORS.slice(0, 1));
+    await injectRtcScreenFrame(page, 1280, 720, 1);
+    await expect(page.locator(PARTS.image)).toBeVisible();
+    if (full) {
+      await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+      await page.getByRole('button', { name: 'Tela Cheia', exact: true }).click();
+      await expect(page.locator('app-pc-screen-page .shell')).toHaveClass(/full/);
+    }
+    await field(page).focus();
+    const look = async (where: string) => {
+      const room = await textRoom(page);
+      for (const side of ['left', 'right', 'bottom'] as const)
+        expect(room[side], `${where}: ${side} of the box`).toBeGreaterThanOrEqual(7.5);
+      for (const side of ['lettersLeft', 'lettersRight'] as const)
+        expect(room[side], `${where}: ${side}`).toBeGreaterThanOrEqual(15.5);
+      expect(room.endInSight, `${where}: the end of the text`).toBe(true);
+      expect(room.pasteInside, `${where}: the paste button`).toBeLessThanOrEqual(0.5);
+    };
+    await page.keyboard.type('Bom dia');
+    await expect(page.locator('.echo-line')).toHaveText('Bom dia');
+    await calm(page);
+    await look('short');
+    await page.keyboard.type(LONG);
+    await expect(page.locator('.echo-line')).toHaveText(/reunião$/);
+    await calm(page);
+    await look('long');
+    if (keyboard > 0) {
+      await phoneKeyboard(page, info, { width, height, keyboard }, true);
+      await page.keyboard.type('!');
+      await expect(page.locator('.echo-line')).toHaveText(/!$/);
+      await calm(page);
+      await look('with the phone keyboard');
+    }
   });
 
 for (const size of SIZES)

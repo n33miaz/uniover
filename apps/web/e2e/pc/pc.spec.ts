@@ -814,13 +814,6 @@ test.describe('Gestos', () => {
     page,
   }) => {
     await openPc(page);
-    await page.getByRole('button', { name: 'Ajustes do touchpad' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Ajustes' });
-    await sheet.getByRole('button', { name: 'Mais Ajustes' }).click();
-    await sheet.getByRole('switch', { name: 'Toque duplo arrasta' }).check();
-    await sheet.getByRole('button', { name: 'Fechar', exact: true }).click();
-    await expect(sheet).toHaveCount(0);
-
     const { x, y } = await padCenter(page);
     await fingers(page, [
       { type: 'down', id: 1, x, y },
@@ -842,8 +835,14 @@ test.describe('Gestos', () => {
     expect(moved).toBeGreaterThanOrEqual(80);
   });
 
-  test('sem a opção ligada, o segundo toque andando só move o ponteiro', async ({ page }) => {
+  test('com a opção desligada, o segundo toque andando só move o ponteiro', async ({ page }) => {
     await openPc(page);
+    await page.getByRole('button', { name: 'Ajustes do touchpad' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Ajustes' });
+    await sheet.getByRole('button', { name: 'Mais Ajustes' }).click();
+    await sheet.getByRole('switch', { name: 'Toque duplo arrasta' }).uncheck();
+    await sheet.getByRole('button', { name: 'Fechar', exact: true }).click();
+    await expect(sheet).toHaveCount(0);
     const { x, y } = await padCenter(page);
     await fingers(page, [
       { type: 'down', id: 1, x, y },
@@ -1008,7 +1007,8 @@ test.describe('Gestos', () => {
     const sheet = page.getByRole('dialog', { name: 'Ajustes' });
     await sheet.getByRole('slider', { name: 'Rolagem' }).fill('6');
     await sheet.getByRole('button', { name: 'Mais Ajustes' }).click();
-    await sheet.getByRole('switch', { name: 'Toque duplo arrasta' }).check();
+    await sheet.getByRole('switch', { name: 'Toque duplo arrasta' }).uncheck();
+    await sheet.getByRole('switch', { name: 'Toque duplo é o botão direito' }).check();
     await sheet.getByRole('button', { name: 'Fechar', exact: true }).click();
     await page.reload();
     await expect(status(page)).toHaveText('Conectado');
@@ -1016,7 +1016,10 @@ test.describe('Gestos', () => {
     const again = page.getByRole('dialog', { name: 'Ajustes' });
     await expect(again.getByRole('slider', { name: 'Rolagem' })).toHaveValue('6');
     await again.getByRole('button', { name: 'Mais Ajustes' }).click();
-    await expect(again.getByRole('switch', { name: 'Toque duplo arrasta' })).toBeChecked();
+    await expect(again.getByRole('switch', { name: 'Toque duplo arrasta' })).not.toBeChecked();
+    await expect(
+      again.getByRole('switch', { name: 'Toque duplo é o botão direito' }),
+    ).toBeChecked();
     await expect(
       again.getByRole('switch', { name: 'Clique do meio com três dedos' }),
     ).toBeChecked();
@@ -2850,6 +2853,26 @@ test.describe('Texto e cliques do pc.text.v2 e do pc.click.v2', () => {
       // O intervalo é entre as duas saídas do dedo: uns 130 ms (a espera real do navegador varia).
       expect(Number(second['gapMs'])).toBeGreaterThanOrEqual(100);
       expect(Number(second['gapMs'])).toBeLessThanOrEqual(300);
+    });
+
+    test('com a escolha ligada, o segundo toque rápido é o botão direito, sem intervalo', async ({
+      page,
+    }) => {
+      await openPc(page);
+      await page.getByRole('button', { name: 'Ajustes do touchpad' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Ajustes' });
+      await sheet.getByRole('button', { name: 'Mais Ajustes' }).click();
+      await sheet.getByRole('switch', { name: 'Toque duplo é o botão direito' }).check();
+      await sheet.getByRole('button', { name: 'Fechar', exact: true }).click();
+      await expect(sheet).toHaveCount(0);
+      const { x, y } = await padCenter(page);
+      await fingers(page, [
+        { type: 'down', id: 1, x, y },
+        { type: 'up', id: 1, x, y, wait: 40 },
+        { type: 'down', id: 1, x: x + 2, y, wait: 90 },
+        { type: 'up', id: 1, x: x + 2, y, wait: 40 },
+      ]);
+      await expect.poll(() => pc.sent('/click')).toEqual([{ button: 'LEFT' }, { button: 'RIGHT' }]);
     });
 
     test('um toque comum não leva intervalo nem modificador', async ({ page }) => {

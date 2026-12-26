@@ -140,7 +140,7 @@
 /*
  * Over the PC screen: the image has no row to give, so the same line floats over it for as long as the typing lasts, above
  * the keys over the corners of the image and never behind the phone keyboard (`--covered` is how much of the image is behind
- * it). It takes no touch. The page says where it ends and how wide it is, so it has the box of the Mouse's row.
+ * it). It takes no touch. The page says where it ends and how wide it is.
  */
 .echo.floating {
   position: absolute;
@@ -150,7 +150,7 @@
   width: var(--pc-live-width, auto);
   max-width: var(--pc-live-max, none);
   margin-inline: auto;
-  padding-inline: var(--space-3);
+  padding-inline: var(--space-4);
   border: 1px solid var(--a-line);
   pointer-events: none;
 }
@@ -169,7 +169,7 @@
 /* Room at the end of the line for the paste button, which the line runs under: the box is as wide as it may be. */
 .echo.floating.with-paste {
   width: var(--pc-live-max, auto);
-  padding-inline-end: calc(var(--tap) + var(--space-1));
+  padding-inline-end: calc(var(--tap) + var(--space-4));
 }
 /*
  * The paste button over the PC screen: at the right end of the floating line, and in that same place while the line is

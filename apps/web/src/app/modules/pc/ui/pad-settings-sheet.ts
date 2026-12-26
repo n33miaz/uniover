@@ -44,6 +44,7 @@ type SwitchName =
   | 'showTyped'
   | 'invertScroll'
   | 'doubleTapDrag'
+  | 'doubleTapRight'
   | 'middleClick'
   | 'pinchZoom'
   | 'threeFingerGestures'
@@ -233,6 +234,10 @@ export class PcPadSettingsSheet {
       {
         name: 'doubleTapDrag',
         label: $localize`:@@pc.settings.double-tap-drag:Toque duplo arrasta`,
+      },
+      {
+        name: 'doubleTapRight',
+        label: $localize`:@@pc.settings.double-tap-right:Toque duplo é o botão direito`,
       },
       {
         name: 'middleClick',
