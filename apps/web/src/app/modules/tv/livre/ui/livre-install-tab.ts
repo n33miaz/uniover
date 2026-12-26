@@ -35,6 +35,13 @@ export class LivreInstallTab {
 
   protected readonly idle = computed(() => this.store.canUse() && this.store.busy() === null);
   protected readonly installed = computed(() => this.store.view()?.installed === true);
+  /** Falta instalar, ou há versão nova: o passo 1 é a ação principal. */
+  protected readonly installFirst = computed(
+    () => !this.installed() || this.store.updateAvailable(),
+  );
+  protected readonly installing = computed(() =>
+    ['install', 'update'].includes(this.store.busy() ?? ''),
+  );
   protected readonly isHome = computed(() => this.store.view()?.isHome === true);
   protected readonly factoryDisabled = computed(() => {
     const view = this.store.view();
@@ -46,6 +53,10 @@ export class LivreInstallTab {
 
   /** Só se define como padrão o que está instalado e ainda não é a tela inicial. */
   protected readonly canSetHome = computed(() => this.idle() && this.installed() && !this.isHome());
+
+  protected install(): void {
+    void (this.store.updateAvailable() ? this.store.update() : this.store.install());
+  }
 
   protected setDisableFactory(event: Event): void {
     this.disableFactory.set((event.target as HTMLInputElement).checked);

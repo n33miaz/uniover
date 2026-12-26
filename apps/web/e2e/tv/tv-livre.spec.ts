@@ -292,6 +292,25 @@ test.describe('Home da TV', () => {
     await expect(button(applyBar(page), 'Aplicar na TV')).toHaveCount(0);
   });
 
+  test('o foco segue o app que muda de lugar', async ({ page }) => {
+    await openLivre(page);
+    for (const name of ['Música', 'Filmes', 'Jogos']) {
+      const toggle = page.getByRole('switch', { name: `Mostrar ${name} na Home` });
+      await toggle.focus();
+      await page.keyboard.press('Space');
+      await expect(toggle).toBeChecked();
+      await expect(toggle).toBeFocused();
+    }
+    await button(page, 'Subir Jogos').focus();
+    await page.keyboard.press('Enter');
+    await expect(previewNames(page).first()).toHaveText('Música');
+    await expect(button(page, 'Subir Jogos')).toBeFocused();
+    await page.keyboard.press('Enter');
+    // No alto da lista a seta de subir se desliga: o foco fica na de descer, da mesma linha.
+    await expect(button(page, 'Subir Jogos')).toBeDisabled();
+    await expect(button(page, 'Descer Jogos')).toBeFocused();
+  });
+
   test('a barra Aplicar na TV só aparece com mudança, e Descartar a tira', async ({ page }) => {
     await openLivre(page);
     await expect(applyBar(page)).toHaveCount(0);
@@ -308,15 +327,15 @@ test.describe('Home da TV', () => {
     await expect(applyBar(page)).toHaveCount(0);
   });
 
-  test('"Usar os apps do controle" copia a ordem do controle para a Home, para conferir e aplicar', async ({
+  test('"Usar os Apps do Controle" copia a ordem do controle para a Home, para conferir e aplicar', async ({
     page,
   }) => {
     // O controle tem Filmes, Música e Jogos; a pessoa tira Música dele.
     tv.shortcuts[1].enabled = false;
     await openLivre(page);
-    await button(page, 'Usar os apps do controle').click();
+    await button(page, 'Usar os Apps do Controle').click();
     await expect(previewNames(page)).toHaveText(['Filmes', 'Jogos']);
-    await expect(button(page, 'Usar os apps do controle')).toBeDisabled();
+    await expect(button(page, 'Usar os Apps do Controle')).toBeDisabled();
     expect(livre.to('PUT', '/config')).toHaveLength(0);
     await button(applyBar(page), 'Aplicar na TV').click();
     await expect(applyBar(page).getByRole('status')).toHaveText('Aplicado na TV.');

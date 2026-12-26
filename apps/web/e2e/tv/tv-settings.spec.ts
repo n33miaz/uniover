@@ -191,11 +191,11 @@ test.describe('Se a internet cair', () => {
       .getByRole('link', { name: 'Se a internet cair' })
       .click();
     await expect(page).toHaveURL(/\/tv\/internet$/);
-    await expect(page.getByRole('heading', { level: 2, name: 'Só a internet caiu' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Só a Internet Caiu' })).toBeVisible();
     await expect(
-      page.getByRole('heading', { level: 2, name: 'O roteador desligou' }),
+      page.getByRole('heading', { level: 2, name: 'O Roteador Desligou' }),
     ).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Deixe preparado' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Deixe Preparado' })).toBeVisible();
     await expect(page.getByText('mesmo nome e a mesma senha do Wi-Fi de casa')).toBeVisible();
     await expect(page.getByText('Ligue o celular ao PC por cabo USB.')).toBeVisible();
     await expect(page.getByText('iPhone:')).toBeVisible();

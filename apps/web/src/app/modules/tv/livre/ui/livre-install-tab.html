@@ -10,6 +10,11 @@
         @if (installed() && version(); as v) {
           <span class="ui-row-sub" i18n="@@tv-livre.install.version">Versão {{ v }}</span>
         }
+        @if (store.updateAvailable()) {
+          <span class="ui-row-sub" i18n="@@tv-livre.update.available"
+            >Há versão nova do TV Livre.</span
+          >
+        }
       </span>
       @if (installed()) {
         <span class="ui-chip ok" i18n="@@tv-livre.install.yes">Sim</span>
@@ -54,13 +59,13 @@
         <button
           type="button"
           class="ui-btn block"
-          [class.primary]="!installed()"
-          [class.secondary]="installed()"
+          [class.primary]="installFirst()"
+          [class.secondary]="!installFirst()"
           [disabled]="!idle()"
-          [attr.aria-busy]="store.busy() === 'install'"
-          (click)="store.install()"
+          [attr.aria-busy]="installing()"
+          (click)="install()"
         >
-          @if (store.busy() === 'install') {
+          @if (installing()) {
             <span class="ui-spinner" aria-hidden="true"></span>
           }
           @if (installed()) {
@@ -78,8 +83,8 @@
         <button
           type="button"
           class="ui-btn block"
-          [class.primary]="installed() && !isHome()"
-          [class.secondary]="!installed() || isHome()"
+          [class.primary]="!installFirst() && !isHome()"
+          [class.secondary]="installFirst() || isHome()"
           [disabled]="!canSetHome()"
           [attr.aria-busy]="store.busy() === 'set-home'"
           (click)="setHome()"
@@ -126,10 +131,10 @@
   @if (store.restoreVisible()) {
     <section class="restore">
       @if (confirmingRestore()) {
-        <p class="ask" role="alert" i18n="@@tv-livre.install.restore-ask">
+        <p class="ask ui-rise" role="alert" i18n="@@tv-livre.install.restore-ask">
           Voltar à tela de fábrica e desinstalar o TV Livre?
         </p>
-        <div class="ask-buttons">
+        <div class="ask-buttons ui-rise">
           <button #cancelButton type="button" class="ui-btn secondary" (click)="cancelRestore()">
             <span i18n="@@tv-livre.install.restore-cancel">Cancelar</span>
           </button>

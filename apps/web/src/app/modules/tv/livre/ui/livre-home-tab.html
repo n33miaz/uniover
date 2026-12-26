@@ -14,7 +14,7 @@
       [disabled]="!enabled() || !store.canUseControlApps()"
       (click)="store.useControlApps()"
     >
-      <span i18n="@@tv-livre.home.use-control-apps">Usar os apps do controle</span>
+      <span i18n="@@tv-livre.home.use-control-apps">Usar os Apps do Controle</span>
     </button>
   }
 
@@ -29,7 +29,12 @@
         <h2 class="ui-section-label" i18n="@@tv-livre.home.chosen">Na Home</h2>
         <ul class="ui-group ui-plain">
           @for (row of groups.chosen; track row.package; let first = $first; let last = $last) {
-            <li class="app" [attr.data-package]="row.package">
+            <li
+              class="app"
+              [class.ui-rise]="moved() === row.package"
+              [attr.data-package]="row.package"
+              (animationend)="moved.set(null)"
+            >
               <ng-container *ngTemplateOutlet="rowHead; context: { $implicit: row }" />
               <div class="moves">
                 <button
@@ -37,7 +42,7 @@
                   class="move"
                   [disabled]="first || !enabled()"
                   [attr.aria-label]="upLabel(row)"
-                  (click)="store.moveApp(row.package, -1)"
+                  (click)="move(row, -1)"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path [attr.d]="'M6 15l6-6 6 6'" />
@@ -48,7 +53,7 @@
                   class="move"
                   [disabled]="last || !enabled()"
                   [attr.aria-label]="downLabel(row)"
-                  (click)="store.moveApp(row.package, 1)"
+                  (click)="move(row, 1)"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                     <path [attr.d]="'M6 9l6 6 6-6'" />
@@ -71,7 +76,12 @@
         <h2 class="ui-section-label" i18n="@@tv-livre.home.others">Outros Apps</h2>
         <ul class="ui-group ui-plain">
           @for (row of groups.others; track row.package) {
-            <li class="app" [attr.data-package]="row.package">
+            <li
+              class="app"
+              [class.ui-rise]="moved() === row.package"
+              [attr.data-package]="row.package"
+              (animationend)="moved.set(null)"
+            >
               <ng-container *ngTemplateOutlet="rowHead; context: { $implicit: row }" />
               <ng-container *ngTemplateOutlet="rowSwitch; context: { $implicit: row }" />
             </li>
@@ -101,7 +111,12 @@
           <div class="ui-collapse" [animate.leave]="'leaving'">
             <ul id="livre-factory" class="ui-group ui-plain ui-collapse-inner">
               @for (row of groups.factory; track row.package) {
-                <li class="app" [attr.data-package]="row.package">
+                <li
+                  class="app"
+                  [class.ui-rise]="moved() === row.package"
+                  [attr.data-package]="row.package"
+                  (animationend)="moved.set(null)"
+                >
                   <ng-container *ngTemplateOutlet="rowHead; context: { $implicit: row }" />
                   <ng-container *ngTemplateOutlet="rowSwitch; context: { $implicit: row }" />
                 </li>
@@ -128,7 +143,7 @@
       [attr.aria-label]="showLabel(row)"
       [checked]="row.chosen"
       [disabled]="!enabled() || row.disabled"
-      (change)="store.setAppChosen(row.package, checked($event))"
+      (change)="choose(row, checked($event))"
     />
   </label>
 </ng-template>

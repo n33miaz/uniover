@@ -27,13 +27,15 @@
       }
     }
     @case ('asking') {
-      <p id="pair-text" class="text" role="status" i18n="@@tv.pair.asking">
-        A TV vai mostrar um código na tela. Digite-o aqui.
+      <p id="pair-text" class="text busy" role="status">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span i18n="@@tv.pair.asking">A TV vai mostrar um código na tela. Digite-o aqui.</span>
       </p>
     }
     @case ('searching') {
-      <p id="pair-text" class="text" role="status" i18n="@@tv.pair.searching">
-        Procurando a TV na rede do celular…
+      <p id="pair-text" class="text busy" role="status">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span i18n="@@tv.pair.searching">Procurando a TV na rede do celular…</span>
       </p>
     }
     @case ('choose') {
@@ -47,8 +49,11 @@
       </div>
     }
     @case ('allow') {
-      <p id="pair-text" class="text" role="status" i18n="@@tv.pair.allow">
-        Com o controle da TV, escolha Permitir no aviso que apareceu nela.
+      <p id="pair-text" class="text busy" role="status">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span i18n="@@tv.pair.allow"
+          >Com o controle da TV, escolha Permitir no aviso que apareceu nela.</span
+        >
       </p>
     }
     @case ('entry') {
@@ -58,7 +63,7 @@
         </label>
         <input
           id="pair-code"
-          class="code"
+          class="ui-input code"
           type="text"
           name="uniover-tv-code"
           [attr.inputmode]="'text'"
@@ -73,7 +78,10 @@
       </form>
     }
     @case ('pairing') {
-      <p id="pair-text" class="text" role="status" i18n="@@tv.pair.pairing">Pareando…</p>
+      <p id="pair-text" class="text busy" role="status">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span i18n="@@tv.pair.pairing">Pareando…</span>
+      </p>
     }
     @case ('done') {
       <p id="pair-text" class="text" role="status" i18n="@@tv.pair.done">

@@ -64,11 +64,54 @@
 }
 
 summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   min-height: var(--tap);
   padding-block: var(--space-2);
-  align-content: center;
   font-weight: 650;
+  list-style: none;
   cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A seta fica à direita, como nas outras listas que abrem, e o texto não quebra por baixo dela. */
+summary::after {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: var(--space-1);
+  border: solid var(--a-ink2);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+  translate: 0 -2px;
+  transition:
+    rotate var(--dur-base) var(--ease-out),
+    translate var(--dur-base) var(--ease-out);
+}
+
+details[open] > summary::after {
+  rotate: 225deg;
+  translate: 0 2px;
+}
+
+details[open] > :not(summary) {
+  animation: ui-rise var(--dur-slow) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  summary::after {
+    transition: none;
+  }
+
+  details[open] > :not(summary) {
+    animation: none;
+  }
 }
 
 details p {

@@ -444,15 +444,15 @@ describe('LivrePage', () => {
       ).toEqual(['Gama', 'Alfa']);
     });
 
-    it('offers "Usar os apps do controle" only when there are apps in the control, and copies them in order', async () => {
+    it('offers "Usar os Apps do Controle" only when there are apps in the control, and copies them in order', async () => {
       tvApi.shortcuts.mockResolvedValue([
         makeShortcut(1, { package: 'com.exemplo.gama', tvLabel: 'Gama' }),
         makeShortcut(2, { package: 'com.exemplo.alfa', tvLabel: 'Alfa' }),
         makeShortcut(3, { package: 'com.exemplo.beta', tvLabel: 'Beta', enabled: false }),
       ]);
       await render();
-      expect(button('Usar os apps do controle')!.disabled).toBe(false);
-      button('Usar os apps do controle')!.click();
+      expect(button('Usar os Apps do Controle')!.disabled).toBe(false);
+      button('Usar os Apps do Controle')!.click();
       await change();
       expect(
         qa('.app .name')
@@ -460,7 +460,7 @@ describe('LivrePage', () => {
           .map((name) => name.textContent),
       ).toEqual(['Gama', 'Alfa']);
       // Já são os do controle: nada mais a copiar, e a barra pede para aplicar (ou descartar).
-      expect(button('Usar os apps do controle')!.disabled).toBe(true);
+      expect(button('Usar os Apps do Controle')!.disabled).toBe(true);
       expect(button('Aplicar na TV')).toBeDefined();
     });
 
@@ -469,7 +469,7 @@ describe('LivrePage', () => {
         makeShortcut(1, { package: 'com.exemplo.alfa', tvLabel: 'Alfa', enabled: false }),
       ]);
       await render();
-      expect(button('Usar os apps do controle')).toBeUndefined();
+      expect(button('Usar os Apps do Controle')).toBeUndefined();
     });
 
     it('sends the chosen apps in order when applying', async () => {
@@ -742,6 +742,22 @@ describe('LivrePage', () => {
       expect(api.install).toHaveBeenCalledTimes(1);
       expect(el.textContent).not.toContain('Há versão nova do TV Livre.');
       expect(q('.ui-action-bar .ui-notice').textContent).toContain('TV Livre atualizado.');
+    });
+
+    it('offers it once on Instalação, as the main action of the first step', async () => {
+      api.get.mockResolvedValue(view({ installed: true, extended: true, launcherLevel: 1 }));
+      await render();
+      await open('Instalação');
+      expect(qa('button').filter((b) => b.textContent?.trim() === 'Atualizar')).toHaveLength(1);
+      expect(el.textContent).toContain('Há versão nova do TV Livre.');
+      expect(qa('.ui-btn.primary').map((b) => b.textContent?.trim())).toEqual(['Atualizar']);
+      api.install.mockResolvedValue(view({ installed: true, extended: true, launcherLevel: 1 }));
+      button('Atualizar')!.click();
+      await change();
+      await change();
+      // O caminho é o de atualizar: a oferta some mesmo quando o mais novo que há ainda é o antigo.
+      expect(el.textContent).not.toContain('Há versão nova do TV Livre.');
+      expect(el.textContent).toContain('ainda não foi publicado');
     });
 
     it('stops offering the update when the newest launcher that exists is still the old level', async () => {

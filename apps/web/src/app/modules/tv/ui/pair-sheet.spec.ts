@@ -109,6 +109,7 @@ describe('PairSheet', () => {
     expect(api.pair).toHaveBeenCalledTimes(1);
     expect(api.pair).toHaveBeenCalledWith();
     expect(text()).toBe('Digite o código que aparece na TV.');
+    expect(root.querySelector('.ui-spinner')).toBeNull();
     expect(label()).toEqual(['Cancelar', 'Parear']);
     expect(named('Parear').disabled).toBe(true);
     expect(input().getAttribute('autocomplete')).toBe('off');

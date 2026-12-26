@@ -16,9 +16,10 @@
   color: var(--a-ink2);
   font-size: var(--fs-small);
   text-align: center;
+  text-wrap: balance;
 }
 
-/* Uma linha por app: ícone, nome (uma linha só) e, à direita, subir, descer e o interruptor. */
+/* Uma linha por app: ícone, nome (até duas linhas) e, à direita, subir, descer e o interruptor. */
 .app {
   display: flex;
   align-items: center;
@@ -35,10 +36,13 @@
 .name {
   flex: 1 1 auto;
   min-width: 0;
+  display: -webkit-box;
   overflow: hidden;
   font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .moves {

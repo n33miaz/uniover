@@ -1,5 +1,14 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { AppIcon } from '../../ui/app-icon';
 import { LivreAppRow } from '../data/livre-config';
 import { TvLivreStore } from '../data/livre-store';
@@ -19,13 +28,44 @@ import { LivrePreview } from './livre-preview';
 })
 export class LivreHomeTab {
   protected readonly store = inject(TvLivreStore);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   protected readonly factoryOpen = signal(false);
+  /** O app que acabou de mudar de lugar: a linha dele entra com o movimento de sempre. */
+  protected readonly moved = signal<string | null>(null);
 
   /** Escolher e ordenar mexe na configuração, não na TV, mas só vale com a TV ao alcance. */
   protected readonly enabled = computed(() => this.store.canUse() && this.store.busy() === null);
 
   protected toggleFactory(): void {
     this.factoryOpen.update((open) => !open);
+  }
+
+  protected move(row: LivreAppRow, delta: -1 | 1): void {
+    this.store.moveApp(row.package, delta);
+    // Na ponta da lista a seta tocada se desliga: o foco vai para a outra.
+    const [same, other] = delta < 0 ? ['first', 'last'] : ['last', 'first'];
+    this.follow(row, [`.move:${same}-child`, `.move:${other}-child`]);
+  }
+
+  protected choose(row: LivreAppRow, chosen: boolean): void {
+    this.store.setAppChosen(row.package, chosen);
+    this.follow(row, ['.ui-switch']);
+  }
+
+  /** A linha mudou de lugar na página, e com isso o navegador solta o foco: ele volta ao controle dela. */
+  private follow(row: LivreAppRow, controls: readonly string[]): void {
+    this.moved.set(row.package);
+    afterNextRender(
+      () => {
+        const line = this.host.nativeElement.querySelector(`[data-package="${row.package}"]`);
+        controls
+          .map((control) => line?.querySelector<HTMLElement>(`${control}:enabled`))
+          .find((control) => control)
+          ?.focus({ preventScroll: true });
+      },
+      { injector: this.injector },
+    );
   }
 
   protected showLabel(row: LivreAppRow): string {

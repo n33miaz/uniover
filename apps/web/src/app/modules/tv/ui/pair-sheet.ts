@@ -2,6 +2,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   afterNextRender,
   computed,
   inject,
@@ -84,6 +85,7 @@ function failurePhase(error: unknown): PairPhase {
   styleUrl: './pair-sheet.css',
 })
 export class PairSheet {
+  private readonly injector = inject(Injector);
   private readonly api = inject(TvApi);
   private readonly store = inject(TvStore);
   private readonly selection = inject(TvSelection);
@@ -286,7 +288,10 @@ export class PairSheet {
 
   // O campo recém-aparecido já recebe o foco: a pessoa olha a TV e digita.
   private focusCode(): void {
-    queueMicrotask(() => this.dialog().nativeElement.querySelector<HTMLElement>('input')?.focus());
+    afterNextRender(
+      () => this.dialog().nativeElement.querySelector<HTMLElement>('input')?.focus(),
+      { injector: this.injector },
+    );
   }
 
   protected typed(event: Event): void {

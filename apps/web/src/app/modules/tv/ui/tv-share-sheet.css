@@ -28,7 +28,17 @@ ul {
 
 .bone {
   display: block;
-  height: 60px;
+  height: 62px;
+  border-radius: var(--radius-lg);
+}
+
+/* "Quem usa esta TV", que chega junto com a lista. */
+.bone.label {
+  width: 50%;
+  height: calc(var(--fs-label) * 1.4);
+  min-height: 0;
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-xs);
 }
 
 .actions {

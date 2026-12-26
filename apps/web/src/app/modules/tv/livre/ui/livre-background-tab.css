@@ -7,7 +7,7 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 /* Degradê ou Foto: duas opções iguais numa pílula, o mesmo desenho das abas (são rádios de verdade, com as setas do teclado). */

@@ -52,6 +52,10 @@ type JoinState =
       margin-bottom: var(--space-3);
       border-radius: var(--radius);
     }
+    /* As três linhas da pergunta: o cartão nasce com a altura que vai ter. */
+    .bone.lines {
+      height: calc(3 * 1.4em);
+    }
   `,
   template: `
     <app-auth-layout [attr.data-screen-ready]="'tv'">
@@ -59,6 +63,7 @@ type JoinState =
       @switch (state()) {
         @case ('opening') {
           <p class="ui-visually-hidden" role="status" i18n="@@tv.join.opening">Abrindo…</p>
+          <span appSkeleton class="ui-wait bone lines"></span>
           <span appSkeleton class="ui-wait bone"></span>
           <span appSkeleton class="ui-wait bone"></span>
         }
