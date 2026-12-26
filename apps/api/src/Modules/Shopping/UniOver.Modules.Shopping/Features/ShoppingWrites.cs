@@ -134,8 +134,10 @@ internal static partial class ShoppingWrites
                 return WriteStep.Done(TypedResults.Ok(product.ToResponse()));
             }
 
-            var normalized = ProductNames.Normalize(name!);
-            var twin = await db.Products.SingleOrDefaultAsync(
+            // Sem mudar o nome de um produto vivo, a chave fica como está: a gravada antes pode ter acento e ter um gêmeo sem ele.
+            var renamed = product is not { DeletedAt: null } || product.Name != name;
+            var normalized = renamed ? ProductNames.Normalize(name!) : product!.NormalizedName;
+            var twin = !renamed ? null : await db.Products.SingleOrDefaultAsync(
                 x => x.GroupId == scope.GroupId && x.NormalizedName == normalized && x.DeletedAt == null && x.Id != id, ct);
             if (twin is not null)
             {

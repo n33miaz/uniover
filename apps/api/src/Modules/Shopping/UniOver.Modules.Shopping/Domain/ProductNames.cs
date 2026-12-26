@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text;
+using UniOver.BuildingBlocks.Persistence;
 
 namespace UniOver.Modules.Shopping.Domain;
 
@@ -13,17 +13,16 @@ public static class ProductNames
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
 
-        var decomposed = value.Trim().Normalize(NormalizationForm.FormD);
-        var builder = new StringBuilder(decomposed.Length);
+        var builder = new StringBuilder(value.Length);
         var pendingSpace = false;
-        foreach (var character in decomposed)
+        foreach (var character in value)
         {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark)
+            if (PlainLetter.Of(character) is not { } letter)
             {
                 continue;
             }
 
-            if (char.IsWhiteSpace(character))
+            if (char.IsWhiteSpace(letter))
             {
                 pendingSpace = builder.Length > 0;
                 continue;
@@ -35,9 +34,9 @@ public static class ProductNames
                 pendingSpace = false;
             }
 
-            builder.Append(char.ToLowerInvariant(character));
+            builder.Append(letter);
         }
 
-        return builder.ToString().Normalize(NormalizationForm.FormC);
+        return builder.ToString();
     }
 }
