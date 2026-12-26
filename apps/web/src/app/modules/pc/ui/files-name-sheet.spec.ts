@@ -4,6 +4,7 @@ import { PcFilesNameSheet } from './files-name-sheet';
 describe('PcFilesNameSheet', () => {
   interface Given {
     readonly initial?: string;
+    readonly kind?: 'folder' | 'file';
     readonly busy?: boolean;
     readonly error?: string | null;
   }
@@ -76,12 +77,18 @@ describe('PcFilesNameSheet', () => {
       expect(confirm.disabled).toBe(true);
     });
 
-    it('selects the name up to the extension', async () => {
+    it('selects up to the extension when no kind is given', async () => {
       const { field, confirm } = await setup({ initial: 'relatorio.final.pdf' });
 
       expect(field.value).toBe('relatorio.final.pdf');
       expect([field.selectionStart, field.selectionEnd]).toEqual([0, 'relatorio.final'.length]);
       expect(confirm.disabled).toBe(false);
+    });
+
+    it('selects the whole name of a folder with a dot', async () => {
+      const { field } = await setup({ initial: 'Fotos 2024.1', kind: 'folder' });
+
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, 'Fotos 2024.1'.length]);
     });
 
     it.each(['Fotos', '.gitignore'])('selects the whole of %s', async (initial) => {
