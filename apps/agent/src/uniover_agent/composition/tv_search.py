@@ -16,8 +16,10 @@ from uniover_agent.adapters.tv_discovery import DiscoveredTv, TvKindName
 from uniover_agent.adapters.tv_nearby import (
     PendingSwitch,
     SharedSearch,
+    ambiguous_ids,
     build_finder,
     build_selector,
+    opaque_id,
     point_at,
 )
 from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
@@ -88,12 +90,16 @@ async def ask_line(prompt: str) -> str:
 
 
 def _known_among(tvs: Sequence[DiscoveredTv], known: Sequence[TvRecord]) -> DiscoveredTv | None:
-    """The first found TV this PC drove before, in `known` order (the current TV comes first)."""
+    """The first found TV this PC drove before, in `known` order (the current TV comes first).
+
+    `None` when more than one address answers for it: which one it is, only a person can say.
+    """
     for record in known:
         ids = tv_ids(record)
-        match = next((tv for tv in tvs if ids & {normalize_id(i) for i in tv.ids}), None)
+        found = (tv for tv in tvs if (record.get("tv_kind") or tv.kind) == tv.kind)
+        match = next((tv for tv in found if ids & {normalize_id(i) for i in tv.ids}), None)
         if match is not None:
-            return match
+            return None if opaque_id(match) in ambiguous_ids(tvs) else match
     return None
 
 

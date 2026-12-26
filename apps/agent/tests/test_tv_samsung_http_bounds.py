@@ -125,3 +125,44 @@ async def test_a_volume_answer_that_trickles_hits_the_total_deadline(
     monkeypatch.setattr(volume_module, "UPNP_TOTAL_SECONDS", 0.2, raising=False)
     body = Body(document.encode() + b" " * (CHUNK * 3), pause=0.15)
     assert await read(answering(body)) is None
+
+
+ACTIONS = [
+    pytest.param(SamsungTvDriver.close_app, "DELETE", id="close"),
+    pytest.param(SamsungTvDriver._launch_app_rest, "POST", id="launch"),
+]
+Act = Callable[[SamsungTvDriver, str], Awaitable[bool]]
+
+
+@pytest.mark.parametrize(("act", "method"), ACTIONS)
+async def test_an_app_command_never_reads_a_large_compressed_answer(act: Act, method: str) -> None:
+    seen: list[httpx.Request] = []
+    body = Body(gzip.compress(b" " * HUGE, compresslevel=0))
+    transport = answering(body, {"Content-Encoding": "gzip"}, seen)
+    assert await act(SamsungTvDriver(HOST, None, "teste", rest_transport=transport), "app") is False
+    assert [request.method for request in seen] == [method]
+    assert seen[0].headers["Accept-Encoding"] == "identity"
+    assert body.sent == 0
+
+
+@pytest.mark.parametrize(("act", "method"), ACTIONS)
+async def test_an_app_command_stops_reading_an_oversized_answer(act: Act, method: str) -> None:
+    body = Body(b" " * HUGE)
+    driver = SamsungTvDriver(HOST, None, "teste", rest_transport=answering(body))
+    assert await act(driver, "app") is False
+    assert body.sent < HUGE
+
+
+@pytest.mark.parametrize(("act", "method"), ACTIONS)
+@pytest.mark.parametrize("answer", [b"", b"true", b'{"ok": true}', b" " * CHUNK])
+async def test_an_app_command_accepts_a_normal_answer(act: Act, method: str, answer: bytes) -> None:
+    driver = SamsungTvDriver(HOST, None, "teste", rest_transport=answering(Body(answer)))
+    assert await act(driver, "app") is True
+
+
+@pytest.mark.parametrize(("act", "method"), ACTIONS)
+async def test_the_app_id_is_one_piece_of_the_address(act: Act, method: str) -> None:
+    seen: list[httpx.Request] = []
+    driver = SamsungTvDriver(HOST, None, "teste", rest_transport=answering(Body(b""), seen=seen))
+    assert await act(driver, "org.example/a?b#c") is True
+    assert seen[0].url.raw_path == b"/api/v2/applications/org.example%2Fa%3Fb%23c"

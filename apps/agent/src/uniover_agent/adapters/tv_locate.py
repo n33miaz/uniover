@@ -37,9 +37,11 @@ from uniover_agent.adapters.tv_discovery import (
     discover_android_tvs,
     http_json,
     local_address_for,
+    on_searched_network,
     samsung_identity,
     samsung_power_state,
     subnet_hosts,
+    targets_of,
     tcp_open,
     tcp_probe,
 )
@@ -231,7 +233,11 @@ def build_locator(  # noqa: PLR0913 - tipo, endereço, identidade, relógio e os
         return state is not PortState.SILENT
 
     async def mdns() -> list[str]:
-        return [tv.host for tv in await discover_android_tvs()]
+        # O anúncio pode trazer qualquer endereço: só vale o de uma rede que este PC procura.
+        announced = await discover_android_tvs()
+        cards = await asyncio.to_thread(local_interfaces)
+        targets = await asyncio.to_thread(targets_of, cards)
+        return [tv.host for tv in announced if on_searched_network(tv.host, targets, cards or [])]
 
     async def identify(host: str) -> TvIdentity | None:
         return await identify_tv(kind, host)

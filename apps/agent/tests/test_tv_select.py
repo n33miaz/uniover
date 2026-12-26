@@ -17,6 +17,7 @@ from uniover_agent.adapters.tv_discovery import DiscoveredTv
 from uniover_agent.adapters.tv_nearby import (
     PendingSwitch,
     SharedSearch,
+    ambiguous_ids,
     build_finder,
     build_selector,
     opaque_id,
@@ -458,3 +459,43 @@ async def test_a_second_switch_whose_request_fails_keeps_the_first_one(config: P
     # The first request still stands: the restart comes, and it uses the TV chosen first.
     assert tomllib.loads(_text(config))["tv_host"] == OTHER.host
     assert await select(opaque_id(OTHER)) == "current"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        DiscoveredTv("192.168.0.90", "android", ("AA-BB-CC-00-00-77",)),  # the MAC, as identifier
+        DiscoveredTv("192.168.0.90", "samsung", ("duid-new", "AA:BB:CC:00:00:77")),
+        DiscoveredTv("192.168.0.90", "roku", ("SERIAL-QUARTO",)),
+    ],
+    ids=["same-kind", "other-kind", "identifier"],
+)
+async def test_an_identifier_or_mac_at_two_addresses_makes_every_answer_ambiguous(
+    monkeypatch: pytest.MonkeyPatch, config: Path, answer: DiscoveredTv
+) -> None:
+    before = _text(config)
+    restarts: list[str] = []
+
+    async def scan() -> list[DiscoveredTv]:
+        return [CURRENT, OTHER, answer]
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
+
+    assert ambiguous_ids(await scan()) == {opaque_id(OTHER), opaque_id(answer)}
+    for tv in (OTHER, answer):
+        assert await _selector(config, restarts)(opaque_id(tv)) == "not_found"
+    assert (_text(config), restarts) == (before, [])
+
+
+async def test_one_tv_answering_by_two_protocols_at_one_address_can_be_chosen(
+    monkeypatch: pytest.MonkeyPatch, config: Path
+) -> None:
+    twin = DiscoveredTv(OTHER.host, "samsung", ("duid-quarto", "AA:BB:CC:00:00:77"))
+
+    async def scan() -> list[DiscoveredTv]:
+        return [CURRENT, OTHER, twin]
+
+    monkeypatch.setattr("uniover_agent.adapters.tv_nearby.find_tvs", scan)
+
+    assert ambiguous_ids(await scan()) == frozenset()
+    assert await _selector(config, [])(opaque_id(OTHER)) == "switched"

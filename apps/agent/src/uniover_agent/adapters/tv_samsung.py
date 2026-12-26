@@ -12,6 +12,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, NoReturn, Protocol
+from urllib.parse import quote
 
 import httpx
 from samsungtvws import exceptions as samsung_exceptions
@@ -807,15 +808,7 @@ class SamsungTvDriver:
 
     async def close_app(self, app_id: str) -> bool:
         """Fecha um app pelo REST (`DELETE`); `True` só se a TV respondeu com sucesso."""
-        try:
-            async with await self._rest_client() as client:
-                response = await asyncio.wait_for(
-                    client.delete(self._application_url(app_id)),
-                    timeout=self._app_timeout_seconds,
-                )
-        except httpx.HTTPError, TimeoutError:
-            return False
-        return response.is_success
+        return await self._command_app("DELETE", app_id)
 
     async def _fetch_status(
         self, client: httpx.AsyncClient, semaphore: asyncio.Semaphore, app_id: str
@@ -896,16 +889,20 @@ class SamsungTvDriver:
         return {"appId": app_id, "name": name} if isinstance(name, str) and name else None
 
     async def _read_app(
-        self, client: httpx.AsyncClient, app_id: str
+        self, client: httpx.AsyncClient, app_id: str, method: str = "GET"
     ) -> tuple[httpx.Response, bytes]:
         url = self._application_url(app_id)
-        return await request_bounded(client, "GET", url, max_bytes=MAX_JSON_BYTES)
+        return await request_bounded(client, method, url, max_bytes=MAX_JSON_BYTES)
 
     async def _launch_app_rest(self, app_id: str) -> bool:
+        return await self._command_app("POST", app_id)
+
+    async def _command_app(self, method: str, app_id: str) -> bool:
+        """Só o estado da resposta importa: o corpo é lido até o limite e descartado."""
         try:
             async with await self._rest_client() as client:
-                response = await asyncio.wait_for(
-                    client.post(self._application_url(app_id)), timeout=self._app_timeout_seconds
+                response, _ = await asyncio.wait_for(
+                    self._read_app(client, app_id, method), timeout=self._app_timeout_seconds
                 )
         except httpx.HTTPError, TimeoutError:
             return False
@@ -917,4 +914,5 @@ class SamsungTvDriver:
         return httpx.AsyncClient(verify=await ssl_contexts.verified())
 
     def _application_url(self, app_id: str) -> str:
-        return f"http://{self._host}:{SAMSUNG_REST_PORT}/api/v2/applications/{app_id}"
+        app = quote(app_id, safe="")
+        return f"http://{self._host}:{SAMSUNG_REST_PORT}/api/v2/applications/{app}"
