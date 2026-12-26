@@ -758,7 +758,7 @@ describe('DevicesPage', () => {
     const { el } = await render();
     const maintenance = el.querySelector<HTMLDetailsElement>('.maintenance')!;
     expect(maintenance.open).toBe(false);
-    expect(maintenance.querySelector('summary')?.textContent).toContain('Mais ações');
+    expect(maintenance.querySelector('summary')?.textContent).toContain('Mais Ações');
     expect(el.querySelector('.status-summary')?.textContent).toContain('Conectado agora');
   });
 
@@ -1270,6 +1270,19 @@ describe('DevicesPage', () => {
       expect(rows[0]).toContain('Online');
       expect(rows[1]).toContain('Sem computador');
       expect(rows[1]).toContain('Sem Conexão');
+    });
+
+    it('never says a TV has no computer before the computers are read', async () => {
+      const tv = { id: 't1', name: 'TV da sala', agentSlug: PC.slug, online: true };
+      api.tvs.mockResolvedValue([tv]);
+      api.list.mockReturnValue(new Promise(() => undefined));
+      const waiting = await render();
+      expect(waiting.el.querySelector('.tv-list')).toBeNull();
+
+      api.list.mockRejectedValue(new Error('x'));
+      const failed = await render();
+      expect(failed.el.querySelector('.tv-item')?.textContent).toContain('TV da sala');
+      expect(failed.el.textContent).not.toContain('Sem computador');
     });
 
     it('keeps the main actions apart from the dangerous ones', async () => {

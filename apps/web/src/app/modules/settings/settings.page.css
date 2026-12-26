@@ -26,11 +26,20 @@
   padding-left: calc(var(--space-3) + 20px + var(--space-2));
 }
 
+/* O "limpar" que o navegador desenha vem em azul: fica só o cinza dele. */
+.search .ui-input::-webkit-search-cancel-button {
+  filter: grayscale(1);
+}
+
 .name {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px var(--space-2);
+}
+
+.ui-row-sub {
+  text-wrap: balance;
 }
 
 /* Como está agora: a mesma linha de apoio, com o peso de um fato. */

@@ -8,12 +8,6 @@
 }
 
 /* A frase de privacidade e o prazo de guarda: letra pequena e calma, sem cartão. */
-.intro {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
 .privacy,
 .retention {
   margin: 0;
@@ -33,9 +27,9 @@
   color: var(--a-accent-ink);
 }
 
-/* Em recuo igual ao do texto da frase de cima (ícone de 18 px e o espaço). */
 .retention {
-  padding-left: calc(18px + var(--space-2));
+  text-align: center;
+  text-wrap: balance;
 }
 
 .toolbar {

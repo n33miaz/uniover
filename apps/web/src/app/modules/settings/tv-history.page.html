@@ -5,10 +5,11 @@
   [attr.data-screen-skeleton]="rows() === null ? 'settings-tv-history' : null"
   [attr.data-screen-ready]="rows() !== null || failed() ? 'settings-tv-history' : null"
 >
+  @if (!failed()) {
+    <!-- Com o lugar guardado desde a espera: a lista não desce quando o nome chega. -->
+    <p class="tv-name ui-section-label">{{ tvName() }}&nbsp;</p>
+  }
   @if (rows(); as list) {
-    @if (tvName(); as name) {
-      <p class="tv-name ui-section-label">{{ name }}</p>
-    }
     @if (list.length === 0) {
       <div class="empty ui-rise">
         <app-settings-glyph name="audit" />

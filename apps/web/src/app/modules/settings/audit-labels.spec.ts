@@ -535,6 +535,8 @@ describe('dates', () => {
     expect(sameYear).toContain('21/10');
     expect(sameYear).toContain('14:32');
     expect(sameYear).not.toContain('2026');
+    // Sem espaço comum: a hora não desce sozinha para a linha de baixo.
+    expect(sameYear).not.toContain(' ');
 
     const otherYear = formatWhen(at, new Date(2027, 0, 5));
     expect(otherYear).toContain('21/10/2026');

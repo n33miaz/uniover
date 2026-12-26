@@ -38,7 +38,7 @@ import { RecoveryCodeSection } from './recovery-code-section';
           <a class="ui-row" routerLink="/ajustes/seguranca/siri">
             <span class="ui-tile"><app-settings-glyph name="tv" /></span>
             <span class="ui-row-text">
-              <span class="ui-row-title">{{ siriTitle }}&ngsp;<app-admin-mark /></span>
+              <span class="ui-row-title">{{ siriTitle }}<app-admin-mark /></span>
             </span>
             <app-settings-glyph class="chev" name="chevron" />
           </a>
@@ -54,6 +54,10 @@ import { RecoveryCodeSection } from './recovery-code-section';
       gap: var(--space-6);
       max-width: var(--col-read);
       margin-inline: auto;
+    }
+
+    app-admin-mark {
+      margin-left: var(--space-2);
     }
   `,
 })

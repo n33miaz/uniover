@@ -13,7 +13,9 @@
 }
 
 .periods .ui-btn {
-  flex: 1 1 5rem;
+  flex: 1 1 auto;
+  padding-inline: var(--space-2);
+  white-space: nowrap;
 }
 
 .on {

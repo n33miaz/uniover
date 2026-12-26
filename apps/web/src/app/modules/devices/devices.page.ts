@@ -542,9 +542,11 @@ export class DevicesPage {
     }
   }
 
-  /** O computador que controla a TV, pelo nome (a TV só guarda o identificador dele). */
-  protected tvComputer(tv: DeviceTv): string {
-    const agent = this.agents()?.find((item) => item.slug === tv.agentSlug);
+  /** O computador que controla a TV, pelo nome (a TV só guarda o identificador dele). Sem a lista lida, não se sabe. */
+  protected tvComputer(tv: DeviceTv): string | null {
+    const agents = this.agents();
+    if (!agents) return null;
+    const agent = agents.find((item) => item.slug === tv.agentSlug);
     return agent
       ? $localize`:@@devices.tv.computer:Computador: ${agent.name}:name:`
       : $localize`:@@devices.tv.no-computer:Sem computador`;

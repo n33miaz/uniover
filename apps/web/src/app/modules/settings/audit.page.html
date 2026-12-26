@@ -1,15 +1,10 @@
 <div class="audit">
-  <div class="intro ui-rise">
-    <p class="privacy">
-      <app-settings-glyph name="shield" />
-      <span i18n="@@settings.audit.privacy"
-        >Cada ação guarda data, aparelho e endereço na internet.</span
-      >
-    </p>
-    @if (retention(); as text) {
-      <p class="retention">{{ text }}</p>
-    }
-  </div>
+  <p class="privacy ui-rise">
+    <app-settings-glyph name="shield" />
+    <span i18n="@@settings.audit.privacy"
+      >Cada ação guarda data, aparelho e endereço na internet.</span
+    >
+  </p>
 
   <div class="toolbar ui-rise">
     <button
@@ -228,6 +223,10 @@
             }
           </button>
         }
+      }
+      <!-- No fim: chega junto com a lista e não a empurra. -->
+      @if (retention(); as text) {
+        <p class="retention">{{ text }}</p>
       }
     }
   }

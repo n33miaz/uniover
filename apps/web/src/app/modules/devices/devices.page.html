@@ -114,13 +114,15 @@
                     }
                   </div>
                   @if (agent.own && !agent.revoked) {
-                    <app-own-pc-name
-                      [pcId]="agent.id"
-                      [name]="agent.name"
-                      (renamed)="onRenamed(agent, $event)"
-                      (gone)="load()"
-                    />
-                    <app-pc-share [pcId]="agent.id" [name]="agent.name" />
+                    <div class="own actions">
+                      <app-own-pc-name
+                        [pcId]="agent.id"
+                        [name]="agent.name"
+                        (renamed)="onRenamed(agent, $event)"
+                        (gone)="load()"
+                      />
+                      <app-pc-share [pcId]="agent.id" [name]="agent.name" />
+                    </div>
                   }
                   @if (!agent.revoked) {
                     <dl
@@ -253,7 +255,7 @@
                       [open]="maintenanceOpen().has(agent.id)"
                       (toggle)="toggleMaintenance(agent, $event)"
                     >
-                      <summary i18n="@@devices.maintenance.summary">Mais ações</summary>
+                      <summary i18n="@@devices.maintenance.summary">Mais Ações</summary>
                       <div class="maintenance-body">
                         <div class="actions main">
                           <button
@@ -346,7 +348,7 @@
         />
       }
 
-      @if (tvs().length > 0) {
+      @if ((agents() || loadFailed()) && tvs().length > 0) {
         <h2 id="tvs-title" class="ui-section-label tvs-label">
           <ng-container i18n="@@devices.tvs-title">TVs</ng-container>&ngsp;<app-admin-mark />
         </h2>
@@ -355,7 +357,9 @@
             <li class="tv-item ui-card">
               <div class="title">
                 <strong class="name">{{ tv.name }}</strong>
-                <span class="meta">{{ tvComputer(tv) }}</span>
+                @if (tvComputer(tv); as computer) {
+                  <span class="meta">{{ computer }}</span>
+                }
               </div>
               <span class="chip tv-state ui-chip" [class.accent]="tv.online">{{
                 tvState(tv)

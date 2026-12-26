@@ -457,7 +457,8 @@ export function retentionText(
 
 /**
  * Data e hora de uma linha no formato e no fuso do navegador. O ano só aparece quando não é o ano de `now` (a trilha
- * guarda meses, então uma data de dezembro lida em janeiro precisa dele).
+ * guarda meses, então uma data de dezembro lida em janeiro precisa dele). O espaço é o que não quebra: a hora não desce
+ * sozinha para a linha de baixo.
  */
 export function formatWhen(value: string, now: Date = new Date()): string {
   const date = new Date(value);
@@ -469,7 +470,9 @@ export function formatWhen(value: string, now: Date = new Date()): string {
     ...(sameYear ? {} : { year: 'numeric' }),
     hour: '2-digit',
     minute: '2-digit',
-  }).format(date);
+  })
+    .format(date)
+    .replace(/ /g, '\u00a0');
 }
 
 /** A data e a hora por extenso, com os segundos (a folha de detalhes). */
