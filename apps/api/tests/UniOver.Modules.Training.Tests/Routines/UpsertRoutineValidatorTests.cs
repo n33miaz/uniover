@@ -174,6 +174,30 @@ public class UpsertRoutineValidatorTests
         Run(Valid() with { Items = [Item() with { Note = new string('x', 301) }] }, out _).Should().ContainKey("items[0]");
 
     [Fact]
+    public void TheLongestTexts_AreAccepted_AndOneMoreCharacterIsRefused()
+    {
+        var longest = Valid() with
+        {
+            Note = new string('x', 500),
+            ProgramId = new string('p', 80),
+            Items = [Item() with { Note = new string('x', 300) }],
+        };
+
+        Run(longest, out var command).Should().BeEmpty();
+        command!.Note.Should().HaveLength(500);
+        command.ProgramId.Should().HaveLength(80);
+        command.Items.Single().Note.Should().HaveLength(300);
+
+        var tooLong = longest with
+        {
+            Note = new string('x', 501),
+            ProgramId = new string('p', 81),
+            Items = [Item() with { Note = new string('x', 301) }],
+        };
+        Run(tooLong, out _).Keys.Should().BeEquivalentTo("note", "programId", "items[0]");
+    }
+
+    [Fact]
     public void ADeletedRoutine_IgnoresTheItemsInTheBody()
     {
         var request = Valid() with { Deleted = true, Items = [Item() with { TargetSets = 99 }] };
