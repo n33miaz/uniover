@@ -318,7 +318,7 @@ describe('PcDirect opening', () => {
     const { connection } = await openChannel(direct, connections);
     direct.stop();
 
-    await vi.waitFor(() => expect(connection.closed).toBe(true)); // espera o instante do `bye`
+    await vi.waitFor(() => expect(connection.closed).toBe(true), { timeout: BYE_FLUSH_MS * 10 }); // espera o instante do `bye`
     expect(direct.mode()).toBe('cloud');
     expect(signaling.close).toHaveBeenCalledWith('s1', false);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -348,7 +348,7 @@ describe('PcDirect opening', () => {
     });
     TestBed.tick();
 
-    await vi.waitFor(() => expect(connection.closed).toBe(true));
+    await vi.waitFor(() => expect(connection.closed).toBe(true), { timeout: BYE_FLUSH_MS * 10 });
     expect(direct.mode()).toBe('cloud');
   });
 });

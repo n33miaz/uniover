@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PcAvailability, type PcStatus } from '../modules/pc-availability';
 import {
+  BYE_FLUSH_MS,
   DIRECT_BACKOFF_MS,
   DIRECT_TV_MAX_RTT_MS,
   DirectChannel,
@@ -400,7 +401,9 @@ describe('DirectChannel scopes', () => {
     channel.start('pc');
     await vi.waitFor(() => expect(connections).toHaveLength(2));
 
-    await vi.waitFor(() => expect(connections[0]!.closed).toBe(true));
+    await vi.waitFor(() => expect(connections[0]!.closed).toBe(true), {
+      timeout: BYE_FLUSH_MS * 10,
+    });
     expect(signaling.offer.mock.calls[1]![1]).toEqual({ scopes: ['pc', 'tv'], tvId: 'tv-1' });
   });
 
@@ -456,7 +459,9 @@ describe('DirectChannel scopes', () => {
     channel.stop('pc');
     await flush();
     expect(channel.mode()).toBe('cloud');
-    await vi.waitFor(() => expect(connections[0]!.closed).toBe(true));
+    await vi.waitFor(() => expect(connections[0]!.closed).toBe(true), {
+      timeout: BYE_FLUSH_MS * 10,
+    });
   });
 });
 
