@@ -14,9 +14,9 @@ from typing import Any
 import pytest
 
 from uniover_agent.adapters import tv_nearby
-from uniover_agent.adapters.known_tvs import current_tv, load_known_tvs, remember_tvs
+from uniover_agent.adapters.known_tvs import current_tv, load_known_tvs, name_of, remember_tvs
 from uniover_agent.adapters.tv_discovery import DiscoveredTv
-from uniover_agent.composition.system import EXIT_OK
+from uniover_agent.composition.system import EXIT_FAILURE, EXIT_OK
 from uniover_agent.composition.tv import tv_find
 
 ROKU_TOML = (
@@ -235,3 +235,60 @@ def test_a_refresh_joining_two_records_leaves_one_and_keeps_others(tmp_path: Pat
     remember_tvs(config, joined)
 
     assert load_known_tvs(config) == [other, joined]
+
+
+SHARED_MAC = "02:00:5E:10:00:01"
+
+
+def test_records_of_different_kinds_are_never_the_same_tv(tmp_path: Path) -> None:
+    config = tmp_path / "agent.toml"
+    roku = {"tv_kind": "roku", "tv_host": "h1", "tv_mac": SHARED_MAC, "tv_name": "sala"}
+    samsung = {"tv_kind": "samsung", "tv_host": "h2", "tv_mac": SHARED_MAC}
+    remember_tvs(config, roku)
+
+    assert name_of(config, samsung) is None
+    remember_tvs(config, samsung)
+
+    assert load_known_tvs(config) == [roku, samsung]
+    assert name_of(config, roku) == "sala"
+
+
+def test_a_record_without_a_kind_still_matches_by_its_mac(tmp_path: Path) -> None:
+    config = tmp_path / "agent.toml"
+    remember_tvs(config, {"tv_host": "h1", "tv_mac": SHARED_MAC, "tv_name": "sala"})
+    samsung = {"tv_kind": "samsung", "tv_host": "h2", "tv_mac": SHARED_MAC}
+
+    assert name_of(config, samsung) == "sala"
+    remember_tvs(config, samsung)
+
+    assert load_known_tvs(config) == [{**samsung, "tv_name": "sala"}]
+
+
+async def test_a_found_tv_of_another_kind_is_not_the_known_one(isolated_env: Path) -> None:
+    seed(isolated_env)
+    other = DiscoveredTv("192.168.18.9", "samsung", ("duid-new", "20:EF:BD:F6:8F:1D"))
+    assert await tv_find(find=finder(NEIGHBOUR, other), interactive=False) == EXIT_FAILURE
+    assert saved(isolated_env)["tv_host"] == "192.168.18.3"
+
+
+async def test_a_known_tv_two_addresses_answer_for_is_not_chosen_alone(isolated_env: Path) -> None:
+    seed(isolated_env)
+    first = DiscoveredTv("192.168.18.3", "roku", ("X00400FY4JAY",))
+    second = DiscoveredTv("192.168.18.9", "roku", ("X00400FY4JAY",))
+    assert await tv_find(find=finder(second, first), interactive=False) == EXIT_FAILURE
+    assert saved(isolated_env)["tv_host"] == "192.168.18.3"
+
+
+async def test_a_known_tv_answering_by_two_protocols_at_one_address_is_found(
+    isolated_env: Path,
+) -> None:
+    seed(
+        isolated_env,
+        'tv_kind = "samsung"\ntv_host = "192.168.0.12"\n'
+        f'tv_id_hint = "duid-1"\ntv_mac = "{SHARED_MAC}"\n',
+    )
+    android = DiscoveredTv("192.168.0.55", "android", (SHARED_MAC,))
+    samsung = DiscoveredTv("192.168.0.55", "samsung", ("duid-1", SHARED_MAC))
+    assert await tv_find(find=finder(android, samsung), interactive=False) == EXIT_OK
+    slot = saved(isolated_env)
+    assert (slot["tv_kind"], slot["tv_host"]) == ("samsung", "192.168.0.55")

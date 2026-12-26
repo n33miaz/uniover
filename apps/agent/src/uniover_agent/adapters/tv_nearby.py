@@ -11,7 +11,7 @@ import ipaddress
 import logging
 import socket
 import tomllib
-from collections import Counter
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -32,7 +32,7 @@ from uniover_agent.adapters.tv_discovery import (
 )
 from uniover_agent.core.pc.devices import clean_name
 from uniover_agent.core.tv.discovery import FoundTv, SelectOutcome, TvFinder, TvSelector
-from uniover_agent.core.tv.locator import TvKnown, normalize_mac
+from uniover_agent.core.tv.locator import TvKnown, normalize_id, normalize_mac
 
 _ID_LENGTH = 16
 # How long the last caller to give up waits for the sweep to close its sockets.
@@ -94,9 +94,18 @@ def opaque_id(tv: DiscoveredTv) -> str:
 
 
 def ambiguous_ids(tvs: Iterable[DiscoveredTv]) -> frozenset[str]:
-    """The opaque ids that more than one address answers with."""
-    counts = Counter(tv_id for tv_id, _ in {(opaque_id(tv), tv.host) for tv in tvs})
-    return frozenset(tv_id for tv_id, count in counts.items() if count > 1)
+    """The opaque ids of the TVs with an identifier or MAC that more than one address answers with.
+
+    The kind does not matter; one address answering as two kinds is a single TV.
+    """
+    answers = [(tv, {normalize_id(known) for known in tv.ids}) for tv in tvs]
+    hosts: defaultdict[str, set[str]] = defaultdict(set)
+    for tv, ids in answers:
+        for known in ids:
+            hosts[known].add(tv.host)
+    return frozenset(
+        opaque_id(tv) for tv, ids in answers if any(len(hosts[known]) > 1 for known in ids)
+    )
 
 
 def is_controlled(tv: DiscoveredTv, host: str | None, known: TvKnown) -> bool:

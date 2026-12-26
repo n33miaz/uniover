@@ -29,6 +29,12 @@ def tv_ids(record: TvRecord) -> set[str]:
     return {value for value in found if value}
 
 
+def _same_tv(first: TvRecord, second: TvRecord) -> bool:
+    """Do both share an identifier or MAC? Never when each has a kind and the kinds differ."""
+    kinds = {kind for record in (first, second) if (kind := record.get("tv_kind"))}
+    return len(kinds) < 2 and bool(tv_ids(first) & tv_ids(second))  # noqa: PLR2004 - two kinds
+
+
 def current_tv(config: Path) -> TvRecord:
     """The `tv_*` slot of `agent.toml` (empty when absent or unreadable)."""
     try:
@@ -78,28 +84,26 @@ def load_known_tvs(config: Path) -> list[TvRecord]:
 
 def name_of(config: Path, chosen: TvRecord) -> str | None:
     """The name `chosen` had when this PC drove it; `None` when no record says it."""
-    ids = tv_ids(chosen)
     known = (current_tv(config), *reversed(load_known_tvs(config)))
-    return next((tv["tv_name"] for tv in known if tv.get("tv_name") and tv_ids(tv) & ids), None)
+    return next((tv["tv_name"] for tv in known if tv.get("tv_name") and _same_tv(tv, chosen)), None)
 
 
 def remember_tvs(config: Path, *records: TvRecord) -> None:
-    """Adds or refreshes each record; one sharing an identifier or MAC with it is the same TV.
+    """Adds or refreshes each record; one that is the same TV (`_same_tv`) is replaced.
 
     Records without either are skipped. Two `tv-find` at once may each keep only its own TV.
     """
     known = load_known_tvs(config)
     for record in records:
-        ids = tv_ids(record)
-        if not ids:
+        if not tv_ids(record):
             continue
         merged = {field: record[field] for field in TV_FIELDS if record.get(field)}
         # A partial refresh keeps what it lacks (identifiers, name), the most recent record's first.
-        for item in reversed([item for item in known if tv_ids(item) & ids]):
+        for item in reversed([item for item in known if _same_tv(item, record)]):
             for field in ("tv_id_hint", "tv_mac", "tv_name"):
                 if item.get(field):
                     merged.setdefault(field, item[field])
-        known = [item for item in known if not tv_ids(item) & ids]
+        known = [item for item in known if not _same_tv(item, record)]
         known.append(merged)
     path = known_tvs_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)

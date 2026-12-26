@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 
 from uniover_agent.adapters import tv_discovery, tv_locate
+from uniover_agent.adapters.fakes import FakeClock
+from uniover_agent.adapters.local_networks import LocalInterface
 from uniover_agent.adapters.tv_discovery import (
     DiscoveredTv,
     find_tvs,
@@ -18,12 +20,14 @@ from uniover_agent.adapters.tv_locate import (
     SSDP_TARGETS,
     _Collector,
     build_liveness,
+    build_locator,
     identify_android,
     identify_samsung,
     parse_ssdp_reply,
     ssdp_search,
 )
 from uniover_agent.core import TvIdentity
+from uniover_agent.core.tv.locator import TvKnown
 
 INFO = {"device": {"type": "Samsung SmartTV", "duid": "uuid:abc", "wifiMac": "aa-bb-cc-00-00-01"}}
 
@@ -270,3 +274,19 @@ async def test_a_discovered_samsung_exposes_its_mac() -> None:
     tv = DiscoveredTv("192.168.0.14", "samsung", ("abc", "AA:BB:CC:00:00:01"))
     assert tv.mac == "AA:BB:CC:00:00:01"
     assert DiscoveredTv("x", "android", ()).mac is None
+
+
+async def test_the_locator_keeps_only_announced_addresses_of_the_networks_of_this_pc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def announced() -> list[DiscoveredTv]:
+        hosts = ("192.168.1.30", "10.9.9.20", "203.0.113.7", "127.0.0.1", "192.168.0.5", "10.0.5.8")
+        return [DiscoveredTv(host, "android") for host in hosts]
+
+    cards = [LocalInterface("192.168.0.5", 23), LocalInterface("10.0.5.7", 24)]
+    monkeypatch.setattr(tv_locate, "discover_android_tvs", announced)
+    monkeypatch.setattr(tv_locate, "local_interfaces", lambda: cards)
+    locator = build_locator("android", "192.168.0.50", TvKnown(), FakeClock())
+
+    assert locator._mdns is not None
+    assert await locator._mdns() == ["192.168.1.30", "10.0.5.8"]

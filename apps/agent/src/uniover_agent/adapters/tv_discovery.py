@@ -230,10 +230,10 @@ def scan_targets() -> list[tuple[str, int]]:
     todas (um PC cuja única saída é um comutador virtual do Hyper-V), vale a lista antiga, pelo
     nome da máquina, com /24. Nunca mais de `MAX_SWEEP_NETWORKS` redes.
     """
-    return _targets_of(local_networks.local_interfaces())
+    return targets_of(local_networks.local_interfaces())
 
 
-def _targets_of(read: list[LocalInterface] | None) -> list[tuple[str, int]]:
+def targets_of(read: list[LocalInterface] | None) -> list[tuple[str, int]]:
     """`scan_targets` for cards already read (`None`: the reading failed)."""
     found: list[tuple[str, int]] = []
     seen: set[ipaddress.IPv4Network] = set()
@@ -523,7 +523,7 @@ async def find_tvs(  # noqa: PLR0913 - cada injeção é um ponto de teste indep
     também precisa estar numa dessas redes (`on_searched_network`).
     """
     cards = local_networks.local_interfaces()
-    targets = [(local, 24)] if local else _targets_of(cards)
+    targets = [(local, 24)] if local else targets_of(cards)
     if not targets:
         _log.warning("sem rede local: nada a varrer")
         return []
