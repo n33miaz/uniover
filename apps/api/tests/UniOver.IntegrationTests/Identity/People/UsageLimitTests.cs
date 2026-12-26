@@ -451,6 +451,88 @@ public sealed class UsageLimitTests(PostgresFixture postgres)
         app.Logs.Lines.Should().Contain(l => l.StartsWith("Warning", StringComparison.Ordinal) && l.Contains("tempo de uso", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task ExtraMinutes_SentAgainAfterAFailedAnswer_AreGivenOnce()
+    {
+        await using var app = await StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var person = await GuestAsync(app, "Bia");
+        await SetAsync(app, owner, person.UserId, Limits(AccessPermissions.TvModule, 30));
+        var key = Guid.NewGuid();
+        Task<HttpResponseMessage> GiveAsync(int minutes, Guid sent) => app.SendAsync(
+            HttpMethod.Post, $"{GuestsRoute}/{person.UserId}/extra-minutes", new { module = AccessPermissions.TvModule, minutes },
+            owner.AccessToken, idempotencyKey: sent);
+
+        // The minutes are saved and then the use cannot be read for the answer.
+        await using (var db = app.Db())
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE tv.command_audit RENAME TO command_audit_away", Ct);
+            using var failed = await GiveAsync(20, key);
+            ((int)failed.StatusCode).Should().BeGreaterThanOrEqualTo(500);
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE tv.command_audit_away RENAME TO command_audit", Ct);
+        }
+
+        using var again = await GiveAsync(20, key);
+        again.StatusCode.Should().Be(HttpStatusCode.OK, await again.Content.ReadAsStringAsync(Ct));
+        Module(await IdentityApp.JsonAsync(again), AccessPermissions.TvModule).GetProperty("extraMinutesToday").GetInt32().Should().Be(20);
+        (await AuditAsync(app, "usage_extra_given")).Should().ContainSingle();
+
+        using var another = await GiveAsync(20, Guid.NewGuid());
+        Module(await IdentityApp.JsonAsync(another), AccessPermissions.TvModule).GetProperty("extraMinutesToday").GetInt32().Should().Be(40);
+    }
+
+    [Fact]
+    public async Task AFailureToReadTheLimits_KeepsThePermissions_AndIsLogged()
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia", AccessPermissions.TvModule, AccessPermissions.TrainingModule);
+        await using (var db = app.Db())
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE identity.usage_limits RENAME TO usage_limits_away", Ct);
+        }
+
+        var grants = app.Services.GetRequiredService<IAccessGrants>();
+        (await grants.GetAsync(person.UserId, Ct)).Should().BeEquivalentTo(AccessPermissions.TvModule, AccessPermissions.TrainingModule);
+        (await grants.HasAsync(person.UserId, AccessPermissions.TrainingModule, Ct)).Should().BeTrue();
+        (await grants.HasAsync(person.UserId, AccessPermissions.TvModule, Ct)).Should().BeTrue("a limit that cannot be read locks nobody out");
+        (await grants.HasAsync(person.UserId, AccessPermissions.PcModule, Ct)).Should().BeFalse();
+        app.Logs.Lines.Should().Contain(l => l.StartsWith("Warning", StringComparison.Ordinal) && l.Contains("tempo de uso", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AFailureToReadThePermissions_StillRefusesEverything()
+    {
+        await using var app = await StartAsync(postgres);
+        var person = await GuestAsync(app, "Bia", AccessPermissions.TrainingModule);
+        await using (var db = app.Db())
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE identity.user_grants RENAME TO user_grants_away", Ct);
+        }
+
+        var grants = app.Services.GetRequiredService<IAccessGrants>();
+        (await grants.HasAsync(person.UserId, AccessPermissions.TrainingModule, Ct)).Should().BeFalse();
+        (await grants.GetAsync(person.UserId, Ct)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ALimitThatWasSet_StillCloses_WhenTheListOfLimitsCouldNotBeReadBefore()
+    {
+        await using var app = await StartAsync(postgres);
+        var owner = await app.LoginAsync();
+        var person = await GuestAsync(app, "Bia");
+        await SetAsync(app, owner, person.UserId, Limits(AccessPermissions.PcModule, 0));
+        var grants = app.Services.GetRequiredService<IAccessGrants>();
+        await using (var db = app.Db())
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE identity.usage_limits RENAME TO usage_limits_away", Ct);
+            (await grants.HasAsync(person.UserId, AccessPermissions.TrainingModule, Ct)).Should().BeTrue();
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE identity.usage_limits_away RENAME TO usage_limits", Ct);
+        }
+
+        (await grants.HasAsync(person.UserId, AccessPermissions.PcModule, Ct)).Should().BeFalse("the gate reads the limit by itself");
+        (await grants.HasAsync(person.UserId, AccessPermissions.TvModule, Ct)).Should().BeTrue("the television has no limit");
+    }
+
     public static TheoryData<string> InvalidLimits => new()
     {
         """{"modules":[{"module":"module:training","days":[]}]}""",

@@ -30,15 +30,18 @@ convite oferece e que a tela de Pessoas devolve inteiro a cada edição.
    recusa, então foi o tempo. A resposta leva o mesmo tipo, sem a hora, e a trilha guarda `usage_time`.
 5. **O fim.** Quando o tempo acaba, `IUserAccessListener` recebe o mesmo aviso de uma permissão de módulo retirada, e o
    que está aberto termina. `GET /me/usage` diz quando fecha e avisa alguns minutos antes. Mais minutos valem só hoje e só
-   somam aos minutos: não abrem um horário fechado.
+   somam aos minutos: não abrem um horário fechado. Reenviado com a mesma chave de idempotência, o pedido soma uma vez só. Um
+   aviso de fim que ainda esperava a vez é descartado se o módulo já reabriu, e quem usava na virada do dia é conferido de novo
+   pela regra do dia que começa.
 6. **O tempo sai do que o módulo registra,** pela porta `IUsageTimeSource`, nunca da tela aberta. Cada ação vale até 5
    minutos (opção), o que se sobrepõe conta uma vez, e uma soma de canal direto vale no máximo uma janela por ação e
-   nunca mais do que o canal durou. Só conta o que chegou à TV. O PC mantém um canal de controle por vez, então o fechamento
-   fica com a última abertura antes dele, da mesma TV e do mesmo PC. Só o fechamento de um canal trocado (`replaced`) pode
+   nunca mais do que o canal durou mais uma janela, porque a última ação também vale os minutos dela: um canal de 1 minuto com
+   20 teclas conta 6 minutos, e doze deles, separados, contam 72. Só conta o que chegou à TV.
+   O PC mantém um canal de controle por vez, então o fechamento fica com a última abertura antes dele, da mesma TV e do mesmo PC. Só o fechamento de um canal trocado (`replaced`) pode
    chegar logo depois da abertura do seguinte (`DirectOverlapSeconds`), e aí fica com a anterior a ela. Uma abertura mais
    velha que o token de acesso (`IAccessLifetime`) não é usada, porque um canal nunca vive mais que ele.
 7. **Falha a favor da pessoa.** Sem conseguir contar, ela entra e o servidor registra. Sem conseguir ler a permissão,
-   segue negado, como antes.
+   segue negado, como antes. Uma falha só na leitura dos limites não tira permissão nenhuma.
 8. **A pessoa sempre sabe.** `GET /me/usage` mostra o que é medido, os limites, quanto resta e quem administra a conta,
    com os mesmos números que o administrador vê.
 

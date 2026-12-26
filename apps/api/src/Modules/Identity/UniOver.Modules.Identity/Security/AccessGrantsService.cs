@@ -41,6 +41,10 @@ internal sealed partial class AccessGrantsService(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível ler as permissões ({ErrorType}): acesso negado por precaução.")]
     private static partial void LogReadFailed(ILogger logger, string errorType);
 
+    // The gate reads the limits by itself, so nobody is let in by this failure alone.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Não foi possível ler os limites de tempo de uso ({ErrorType}): permissões mantidas.")]
+    private static partial void LogLimitsFailed(ILogger logger, string errorType);
+
     private static readonly string[] None = [];
 
     private readonly ConcurrentDictionary<Guid, Entry> _cache = new();
@@ -51,7 +55,7 @@ internal sealed partial class AccessGrantsService(
 
     private sealed record Entry(Account Account, IReadOnlySet<string> Lookup, DateTimeOffset Expires);
 
-    /// <param name="Limited">The modules in which the account has a limit of use.</param>
+    /// <param name="Limited">The modules in which the account has, or may have, a limit of use: the ones <see cref="UsageGate"/> is asked about.</param>
     private sealed record Account(IReadOnlyList<string> Permissions, IReadOnlyList<string> Limited, bool ManagesPeople);
 
     private static readonly Account Nothing = new(None, None, false);
@@ -147,7 +151,6 @@ internal sealed partial class AccessGrantsService(
                 u.DisabledAt,
                 u.PausedAt,
                 u.PeopleManagerSince,
-                Limited = db.UsageLimits.Where(l => l.UserId == u.Id).Select(l => l.Module).ToList(),
                 Granted = db.UserGrants.Where(g => g.UserId == u.Id).Select(g => g.Permission).ToList(),
             })
             .SingleOrDefaultAsync(cancellationToken);
@@ -170,7 +173,33 @@ internal sealed partial class AccessGrantsService(
         }
 
         // A segunda trava: ação sem o módulo dela e permissão que saiu do catálogo não valem, mesmo gravadas.
-        return new Account(PermissionRules.Effective(account.Granted), account.Limited, account.PeopleManagerSince is not null);
+        var permissions = PermissionRules.Effective(account.Granted);
+        return new Account(permissions, await ReadLimitedAsync(db, userId, permissions, cancellationToken), account.PeopleManagerSince is not null);
+    }
+
+    /// <summary>
+    /// Apart from the permissions, so that a failure here takes none of them away. Without an answer every module that can have a limit
+    /// counts as limited: the gate then looks for itself, and it alone decides what a failure to count means.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ReadLimitedAsync(
+        IdentityDbContext db, Guid userId, IReadOnlyList<string> permissions, CancellationToken cancellationToken)
+    {
+        if (!permissions.Any(UsageRules.CanLimit))
+        {
+            return None;
+        }
+
+        try
+        {
+            return await db.UsageLimits.AsNoTracking().Where(l => l.UserId == userId).Select(l => l.Module).ToListAsync(cancellationToken);
+        }
+#pragma warning disable CA1031 // The permissions were already read: the limits must not decide about them.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            LogLimitsFailed(logger, ex.GetType().Name);
+            return UsageRules.Modules;
+        }
     }
 
     private void Store(Guid userId, Entry entry, DateTimeOffset now)

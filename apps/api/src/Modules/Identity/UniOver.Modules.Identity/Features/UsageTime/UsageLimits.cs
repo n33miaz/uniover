@@ -175,8 +175,9 @@ internal sealed class UsageLimitsHandler(
         return await DescribeAsync(personId, cancellationToken);
     }
 
+    /// <param name="requestKey">The idempotency key of the request: sent again with it, the minutes are given only once.</param>
     public async Task<UsageChange> GiveAsync(
-        Guid actorId, Guid personId, string module, int minutes, ClientInfo client, CancellationToken cancellationToken)
+        Guid actorId, Guid personId, string module, int minutes, Guid? requestKey, ClientInfo client, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
@@ -187,19 +188,24 @@ internal sealed class UsageLimitsHandler(
                 return new UsageChange(refused);
             }
 
-            var today = UsageClock.DayOf(now, options.Value.Usage.ZoneOf(person!.TimeZone));
-            var stored = await db.UsageLimits.AsNoTracking().SingleOrDefaultAsync(l => l.UserId == personId && l.Module == module, cancellationToken);
-            if (stored is null || !UsageRules.Read(stored.DaysJson).Any(r => r.Day == today.DayOfWeek && r.Minutes is not null))
+            // The stored answer of the request may be missing (it failed after the commit), so the line itself says it was already made.
+            Guid? id = requestKey is { } key ? UsageExtra.IdFor(actorId, key, personId, module, minutes) : null;
+            if (id is null || !await db.UsageExtras.AnyAsync(e => e.Id == id, cancellationToken))
             {
-                return new UsageChange(UsageChangeStatus.NoMinutes);
-            }
+                var today = UsageClock.DayOf(now, options.Value.Usage.ZoneOf(person!.TimeZone));
+                var stored = await db.UsageLimits.AsNoTracking().SingleOrDefaultAsync(l => l.UserId == personId && l.Module == module, cancellationToken);
+                if (stored is null || !UsageRules.Read(stored.DaysJson).Any(r => r.Day == today.DayOfWeek && r.Minutes is not null))
+                {
+                    return new UsageChange(UsageChangeStatus.NoMinutes);
+                }
 
-            db.UsageExtras.Add(UsageExtra.Create(personId, module, today, minutes, actorId, now));
-            audit.Add(
-                actorId, AuditEvents.UsageExtraGiven, client,
-                string.Create(CultureInfo.InvariantCulture, $"{personId:N}|{module},minutes={minutes}"));
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+                db.UsageExtras.Add(UsageExtra.Create(personId, module, today, minutes, actorId, now, id));
+                audit.Add(
+                    actorId, AuditEvents.UsageExtraGiven, client,
+                    string.Create(CultureInfo.InvariantCulture, $"{personId:N}|{module},minutes={minutes}"));
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
 
         Changed(personId);
@@ -306,7 +312,7 @@ internal static class UsageLimitsEndpoints
         var max = options.Value.Usage.MaxExtraMinutes;
         return request!.Minutes is not { } minutes || minutes < 1 || minutes > max
             ? Invalid("minutes", string.Create(CultureInfo.InvariantCulture, $"Informe de 1 a {max} minutos."))
-            : Map(await handler.GiveAsync(userId, id, request.Module!, minutes, ClientInfo.From(http), cancellationToken));
+            : Map(await handler.GiveAsync(userId, id, request.Module!, minutes, IdempotencyKey.Of(http.Request), ClientInfo.From(http), cancellationToken));
     }
 
     private static ProblemHttpResult Invalid(string field, string message) =>
