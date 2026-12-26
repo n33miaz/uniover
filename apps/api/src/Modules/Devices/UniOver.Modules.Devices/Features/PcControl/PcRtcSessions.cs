@@ -38,6 +38,19 @@ internal enum PcRtcRestoreOutcome
     Replaced,
 }
 
+/// <summary>O que o registro fez com a extensão da tela que o agente confirmou.</summary>
+internal enum PcRtcExtension
+{
+    /// <summary>A tela segue pelo período novo, ligada ao canal de controle do pedido.</summary>
+    Extended,
+
+    /// <summary>Só o canal de controle saiu do registro no meio: a tela fica como estava, à espera do seguinte.</summary>
+    ChannelGone,
+
+    /// <summary>A tela, ou o canal dela, já não vale.</summary>
+    Refused,
+}
+
 internal sealed record PcRtcRestore(PcRtcRestoreOutcome Outcome, PcRtcSession? Session);
 
 /// <summary>
@@ -230,6 +243,26 @@ internal sealed class PcRtcSessions(TimeProvider time)
 
             _sessions[sessionId] = session with { NegotiatedUntil = until, ParentSessionId = nextParentId ?? session.ParentSessionId };
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Como <see cref="FinishNegotiation"/>, para a tela que o agente aceitou estender: diz também quando o que falta é só o canal de controle,
+    /// que caiu enquanto o agente respondia. Um canal ou uma tela com a revogação pendente não é uma queda.
+    /// </summary>
+    public PcRtcExtension FinishExtension(Guid sessionId, Guid userId, DateTimeOffset until, Guid parentId)
+    {
+        lock (_gate)
+        {
+            if (FinishNegotiation(sessionId, userId, until, parentId))
+            {
+                return PcRtcExtension.Extended;
+            }
+
+            return TryGetVisible(sessionId, out var session) && session.UserId == userId && !session.RevokePending
+                && !TryGetVisible(parentId, out _)
+                    ? PcRtcExtension.ChannelGone
+                    : PcRtcExtension.Refused;
         }
     }
 

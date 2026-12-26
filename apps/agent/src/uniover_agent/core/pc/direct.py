@@ -678,6 +678,7 @@ class PcDirectService:
         if period <= 0 or now >= lease.deadline:
             raise DirectRefused(REFUSED_CLOSED, "extension_expired")
         lease.deadline = now + period
+        lease.known = True
 
     def _end_expired_screen(self, now: float) -> None:
         """O período da tela acabou sem outra confirmação da API: ela termina, o controle segue."""
@@ -846,10 +847,15 @@ class PcDirectService:
     def _keeps_screens(self) -> bool:
         return self._screen_factory is not None and self._settings.screen_keep_seconds > 0
 
+    @property
+    def _api_knows_screen(self) -> bool:
+        return self._screen_lease is not None and self._screen_lease.known
+
     def _keep_or_stop_screen(self, session: _Session, *, keep: bool) -> None:
         """O canal em uso acabou: a tela dele espera o próximo só numa queda (`keep`) de um canal
-        autenticado, com a API ao alcance (sem ela nenhuma revogação chegaria) e sem uma parada
-        pedida pelo dono. Um canal que não chegou a autenticar não mexe na espera de antes."""
+        autenticado, com a API ao alcance e sabendo dela (senão nenhuma revogação a acharia) e sem
+        uma parada pedida pelo dono. Um canal que não chegou a autenticar não mexe na espera de
+        antes."""
         if keep and self._kept is not None:
             return
         device_id = session.device_id
@@ -857,7 +863,7 @@ class PcDirectService:
             not keep
             or not self._keeps_screens
             or self._screen is None
-            or self._screen_lease is None
+            or not self._api_knows_screen
             or self._screen_parent != session.id
             or device_id is None
             or self._grace is not None
@@ -963,6 +969,8 @@ class PcDirectService:
         self._screen_disconnects += 1
         if self._screen_lease is None or self._kept is not None:
             self._stop_screen()
+        else:
+            self._screen_lease.known = False
         # Uma reconciliação em curso perdeu a conexão que a confirmaria: a próxima conexão a refaz.
         self._cancel_reconcile()
         session = self._current

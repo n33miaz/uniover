@@ -92,9 +92,17 @@ internal sealed partial class PcRtcHandler
         }
 
         // A permissão pode ter caído enquanto o agente respondia: a mesma regra de quando ele aceita uma oferta.
-        if (await PcRtcRights.StillValidAsync(
-                resolver, grants, tv, userId, PcRtcScopes.Screen, null, target.Slug, cancellationToken) != PcRtcScopes.Screen
-            || !sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime), parentId))
+        var extension = await PcRtcRights.StillValidAsync(
+            resolver, grants, tv, userId, PcRtcScopes.Screen, null, target.Slug, cancellationToken) == PcRtcScopes.Screen
+                ? sessions.FinishExtension(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime), parentId)
+                : PcRtcExtension.Refused;
+        if (extension == PcRtcExtension.ChannelGone)
+        {
+            // Só o canal de controle caiu no meio: a tela espera o próximo no PC, e o app pede de novo por ele.
+            return PcProblems.DirectExpired();
+        }
+
+        if (extension == PcRtcExtension.Refused)
         {
             await CloseWithoutRequestAsync(target.Slug, sessionId);
             if (sessions.TakeOwned(sessionId, userId) is { } ended)

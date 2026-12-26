@@ -740,6 +740,60 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         await ExpectStillOpenAsync(app, agent, parentId);
     }
 
+    [Fact]
+    public async Task TheChannelThatDropsWhileTheAgentAnswers_LeavesTheScreenOpen_ForTheNextOne()
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+
+        var posting = ExtendAsync(app, screenId, parentId);
+        var command = (await agent.ReceiveAsync())!.Value;
+        await DropControlAsync(app, agent, parentId);
+        await agent.SendTextAsync(agent.Envelope(
+            "command.result.v1", new JsonObject { ["ok"] = true }, command.GetProperty("id").GetGuid()));
+
+        using (var response = await posting.WaitAsync(FakeAgent.Patience, Ct))
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.Gone, "só o canal caiu: a permissão segue valendo");
+        }
+
+        (await ScreenTrailAsync(app)).Should().Be((1, 0, 1), "a visualização não terminou");
+
+        // O próximo aviso ao agente é a oferta do canal seguinte (nenhum fechamento da tela), e a tela segue nele.
+        var (next, _) = await OpenAsync(app, agent);
+        var again = ExtendAsync(app, screenId, next.GetProperty("sessionId").GetGuid());
+        await AnswerExtendAsync(agent);
+        using var extended = await again.WaitAsync(FakeAgent.Patience, Ct);
+        extended.StatusCode.Should().Be(HttpStatusCode.OK);
+        await ExpectStillOpenAsync(app, agent, screenId);
+    }
+
+    [Fact]
+    public async Task ThePermissionLostWithTheChannel_WhileTheAgentAnswers_StillEndsTheScreen()
+    {
+        var gate = new GrantGate();
+        await using var app = await StartScreenAppAsync(gate);
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+
+        var posting = ExtendAsync(app, screenId, parentId);
+        var command = (await agent.ReceiveAsync())!.Value;
+        await DropControlAsync(app, agent, parentId);
+        gate.Forced["pc:screen"] = false;
+        await agent.SendTextAsync(agent.Envelope(
+            "command.result.v1", new JsonObject { ["ok"] = true }, command.GetProperty("id").GetGuid()));
+
+        using var refused = await posting.WaitAsync(FakeAgent.Patience, Ct);
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await ExpectRevokedCloseAsync(agent, screenId);
+        (await ScreenTrailAsync(app)).Should().Be((1, 1, 1));
+    }
+
     private static readonly string[] PcWithScreen = ["module:pc", "pc:screen"];
 
     [Fact]

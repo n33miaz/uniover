@@ -75,10 +75,13 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 class FakePc {
   readonly connections: Connection[] = [];
   readonly parent = signal<string | null>('control-1');
+  /** Which PC the screens opened under each channel belong to. */
+  readonly screensOf: (string | null)[] = [];
   running: { id: string; parent: string; channel: Channel } | null = null;
   offers = 0;
   readonly extended: string[] = [];
   private channels = 1;
+  private agentId: string | null = 'pc-1';
   private frames = 0;
   private grace: ReturnType<typeof setTimeout> | undefined;
 
@@ -86,6 +89,12 @@ class FakePc {
     readonly keeps: boolean,
     private readonly sign: () => DirectScreenSign,
   ) {}
+
+  /** The channel in `parent` serves, with the PC `agentId`. */
+  serve(agentId = this.agentId): void {
+    this.agentId = agentId;
+    this.sign().serves(this.parent()!, agentId);
+  }
 
   readonly factory = () => {
     const connection = new Connection();
@@ -96,6 +105,7 @@ class FakePc {
   readonly offer = async (_sdp: string, { parentSessionId }: { parentSessionId: string }) => {
     const { channel } = this.connections.at(-1)!;
     this.offers += 1;
+    this.screensOf.push(this.agentId);
     const id = `screen-${this.offers}`;
     this.end();
     await wait(ANSWER_MS);
@@ -124,11 +134,19 @@ class FakePc {
     this.parent.set(null);
   }
 
-  comeBack(): void {
+  comeBack(agentId = this.agentId): void {
     clearTimeout(this.grace);
     const next = `control-${++this.channels}`;
     if (this.running) this.running.parent = next;
+    this.sign().serves(next, agentId);
+    this.agentId = agentId;
     this.parent.set(next);
+  }
+
+  /** The next channel takes the place of the one in use, which was still serving. */
+  renewTo(agentId: string): void {
+    this.sign().outlive(this.parent()!);
+    this.comeBack(agentId);
   }
 
   end(told = false): void {
@@ -153,7 +171,7 @@ class FakePc {
   }
 }
 
-async function setup(keeps: boolean) {
+async function setup(keeps: boolean, firstPc: string | null = 'pc-1') {
   const pc = new FakePc(keeps, () => TestBed.inject(DirectScreenSign));
   const telemetry = { record: vi.fn() };
   const painted: number[] = [];
@@ -190,6 +208,7 @@ async function setup(keeps: boolean) {
       },
     ],
   });
+  pc.serve(firstPc);
   const fixture = TestBed.createComponent(ScreenPage);
   fixture.componentRef.setInput('warm', true);
   const phases = new Set<string>();
@@ -208,7 +227,8 @@ async function setup(keeps: boolean) {
     const times = [...painted, performance.now()];
     return Math.max(...times.slice(1).map((time, index) => time - times[index]));
   };
-  return { pc, run, longestGap, phases, telemetry };
+  const showsImage = () => fixture.componentInstance['hasFrame']();
+  return { pc, run, longestGap, phases, telemetry, showsImage };
 }
 
 describe('the image of the PC when the direct channel drops', () => {
@@ -235,6 +255,36 @@ describe('the image of the PC when the direct channel drops', () => {
     expect(new Set(pc.extended)).toEqual(new Set(['control-2', 'control-3', 'control-4']));
     expect(telemetry.record).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['dropped', 'pc-1', 'pc-2'],
+    ['renewed', 'pc-1', 'pc-2'],
+    ['dropped', null, 'pc-2'],
+    ['dropped', 'pc-1', null],
+    ['dropped', null, null],
+  ] as const)(
+    'ends at once when the next channel is of another PC (%s, from %s to %s)',
+    async (how, from, to) => {
+      const { pc, run, showsImage } = await setup(true, from);
+      const [first] = pc.connections;
+      if (how === 'renewed') pc.renewTo(to!);
+      else {
+        pc.drop();
+        await run(AWAY_MS);
+        expect(showsImage()).toBe(true);
+        pc.comeBack(to);
+      }
+      await run(STEP_MS);
+
+      expect(showsImage()).toBe(false);
+      expect(first!.close).toHaveBeenCalledOnce();
+      await run(3_000);
+      expect(pc.extended).toEqual([]);
+      expect(pc.screensOf).toEqual([from, to]);
+      expect(pc.running?.parent).toBe('control-2');
+      expect(showsImage()).toBe(true);
+    },
+  );
 
   it('with an older agent is missing until another session opens, as before', async () => {
     const { pc, run, longestGap } = await setup(false);
