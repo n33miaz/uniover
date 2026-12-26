@@ -345,8 +345,15 @@ describe('boot skeleton', () => {
     ['home', '/'],
     ['tv', '/tv/'],
     ['pc', '/pc'],
-    ['pc-page', '/pc/midia', 'detail'],
+    ['pc-page', '/pc/energia', 'detail'],
+    ['pc-media', '/pc/midia', 'detail'],
+    ['pc-shortcuts', '/pc/atalhos', 'detail'],
     ['shopping', '/compras', 'detail'],
+    ['shopping-list', '/compras/lista', 'detail'],
+    ['shopping-market', '/compras/mercado', 'detail'],
+    ['shopping-history', '/compras/historico', 'detail'],
+    ['shopping-details', '/compras/detalhes', 'detail'],
+    ['invite-shopping', '/compras/convite', 'plain'],
     ['videos', '/videos', 'detail'],
     ['training-today', '/treino/', 'training'],
     ['training-session', '/treino/sessao', 'training'],
@@ -497,10 +504,11 @@ describe('boot skeleton', () => {
     expect(pages.length).toBeGreaterThan(5);
     for (const route of pages) {
       const path = `/pc/${route.path!.replace(':app', 'vlc')}`;
-      expect(runBootSelector(path), path).toBe('pc-page');
-      expect(bootVariantFor(path), path).toBe('pc-page');
+      const variant = { '/pc/midia': 'pc-media', '/pc/atalhos': 'pc-shortcuts' }[path] ?? 'pc-page';
+      expect(runBootSelector(path), path).toBe(variant);
+      expect(bootVariantFor(path), path).toBe(variant);
     }
-    expect(BOOT_CSS).toContain("html[data-boot='pc-page'] .bs-boot .bs-detail");
+    expect(BOOT_CSS).toContain("html[data-boot^='pc-'] .bs-boot .bs-detail");
   });
 
   it('keeps a distinct visible composition for each training and settings destination', () => {
@@ -521,6 +529,7 @@ describe('boot skeleton', () => {
     expect(training.querySelector('.bs-training-body-content .bs-body-title')).not.toBeNull();
     expect(training.querySelectorAll('.bs-training-body-content .bs-segment')).toHaveLength(3);
     expect(training.querySelector('.bs-training-body-content .bs-weight-card')).not.toBeNull();
+    expect(training.querySelector('.bs-weight-card > .bs-cta')).not.toBeNull();
     expect(training.querySelectorAll('.bs-training-body-content .bs-signal-card')).toHaveLength(2);
     expect(training.querySelector('.bs-training-body-content .bs-map-panel')).not.toBeNull();
     const detail = doc.querySelector('.bs-detail')!;

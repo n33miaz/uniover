@@ -3,6 +3,9 @@ import { resolve } from 'node:path';
 import { Page } from '@playwright/test';
 import { mockIdentityApi } from './auth/identity-mock';
 import { expect, test } from './fixtures';
+import { mockPcApi } from './pc/pc-mock';
+import { settle } from './screens/screen-helpers';
+import { mockShoppingApi } from './shopping/shopping-mock';
 import { emitSse, installFakeEventSource, mockTvApi, waitForTvStream } from './tv/tv-mock';
 
 const html = readFileSync(resolve(process.cwd(), 'src/index.html'), 'utf8').replace(
@@ -22,6 +25,13 @@ const withAccount = (page: Page) =>
 const variants = [
   'home',
   'tv',
+  'pc-media',
+  'pc-shortcuts',
+  'shopping',
+  'shopping-list',
+  'shopping-market',
+  'shopping-history',
+  'shopping-details',
   'training-today',
   'training-session',
   'training-session-exercise',
@@ -59,6 +69,10 @@ const variants = [
 ] as const;
 
 const namedContent: Readonly<Record<string, string>> = {
+  shopping: '.bs-body',
+  'shopping-list': '.bs-body',
+  'shopping-market': '.bs-body',
+  'shopping-history': '.bs-settings-data-content',
   'training-today': '.bs-training-today-content',
   'training-progress': '.bs-training-progress-content',
   'training-body': '.bs-training-body-content',
@@ -230,6 +244,70 @@ test.describe('abertura da página de verdade', () => {
         .boundingBox())!;
       await drawing.close();
       expect(Math.abs(drawn.y - loaded.y)).toBeLessThanOrEqual(2);
+    });
+  }
+
+  // Cada bloco do desenho começa e termina onde o da tela começa e termina: na troca o conteúdo não muda de lugar.
+  for (const [path, variant, pairs] of [
+    [
+      '/compras',
+      'shopping',
+      [
+        ['.bs-route-card', '.path'],
+        ['.bs-settings-data-content', '.ui-group'],
+      ],
+    ],
+    ['/compras/detalhes', 'shopping-details', [['.bs-pane', '.members']]],
+    [
+      '/pc/midia',
+      'pc-media',
+      [
+        ['.bs-route-card:nth-child(1)', '.modes'],
+        ['.bs-route-card:nth-child(2)', '.card'],
+        ['.bs-route-card:nth-child(3)', 'app-pc-volume'],
+        ['.bs-route-card:nth-child(4)', 'app-pc-fold'],
+      ],
+    ],
+    [
+      '/pc/atalhos',
+      'pc-shortcuts',
+      [
+        ['.bs-route-card', '.cells.pinned .cell'],
+        ['.bs-route-row:nth-child(1)', 'app-pc-fold >> nth=0'],
+        ['.bs-route-row:nth-child(4)', 'app-pc-fold >> nth=3'],
+      ],
+    ],
+  ] as const) {
+    test(`o desenho de ${path} tem os blocos da tela, nos lugares dela`, async ({
+      context,
+      page,
+    }) => {
+      const identity = await mockIdentityApi(context);
+      identity.loggedIn = true;
+      await mockTvApi(context, identity);
+      await mockShoppingApi(context, identity);
+      await mockPcApi(context, identity);
+      await installFakeEventSource(page);
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.goto(path);
+      await expect(page.locator(pairs[0][1]).first()).toBeVisible();
+      await settle(page);
+
+      const drawing = await context.newPage();
+      await drawing.setViewportSize({ width: 390, height: 664 });
+      await drawing.setContent(html);
+      await drawing.addStyleTag({ content: styles });
+      await drawing.addStyleTag({ content: skeletonStyles });
+      await drawing.evaluate((name) => {
+        document.documentElement.setAttribute('data-boot', name);
+      }, variant);
+      for (const [bone, block] of pairs) {
+        const drawn = (await drawing.locator(`.bs-detail ${bone}`).first().boundingBox())!;
+        const real = (await page.locator(block).first().boundingBox())!;
+        expect(Math.abs(drawn.y - real.y), `${block}: onde começa`).toBeLessThanOrEqual(6);
+        expect(Math.abs(drawn.height - real.height), `${block}: altura`).toBeLessThanOrEqual(6);
+      }
+      await drawing.close();
     });
   }
 

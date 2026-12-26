@@ -60,7 +60,7 @@ import { ShoppingSession } from './shopping-session';
       gap: var(--space-3);
     }
     .tall {
-      min-height: 140px;
+      min-height: 147px;
       border-radius: var(--radius-lg);
     }
     .totals-shape {

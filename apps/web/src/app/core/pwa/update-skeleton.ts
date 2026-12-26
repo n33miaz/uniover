@@ -264,6 +264,7 @@ export { BOOT_SKELETON_ID, PAGE_READY_TIMEOUT_MS, ROUTE_WAIT_MS, SLOW_BOOT_MS, S
                 </div>
                 <div class="bs-card bs-weight-card">
                   <span class="bone ui-skeleton bs-line bs-w30"></span
+                  ><span class="bone ui-skeleton bs-cta"></span
                   ><span class="bone ui-skeleton bs-weight-copy"></span>
                 </div>
                 <div class="bs-body-signals">
@@ -827,13 +828,18 @@ export class UpdateSkeleton {
     if (variant.startsWith('training-')) return 'training';
     if (
       variant.startsWith('settings-') ||
-      variant === 'pc-page' ||
-      variant === 'shopping' ||
+      variant.startsWith('pc-') ||
+      variant.startsWith('shopping') ||
       variant === 'videos'
     ) {
       return 'detail';
     }
-    if (variant.startsWith('auth-') || variant === 'devices-connect') return 'plain';
+    if (
+      variant.startsWith('auth-') ||
+      variant === 'invite-shopping' ||
+      variant === 'devices-connect'
+    )
+      return 'plain';
     return variant;
   });
   protected readonly modules = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -1045,7 +1051,8 @@ export class UpdateSkeleton {
     const pathname = this.win?.location.pathname ?? '/';
     const variant = bootVariantFor(pathname);
     if (variant === 'tv') return tvScreenMarker(pathname);
-    if (variant === 'pc-page') return 'pc';
+    if (variant.startsWith('pc-')) return 'pc';
+    if (variant.includes('shopping')) return 'shopping';
     if (variant.startsWith('training-')) return 'training';
     if (
       variant === 'settings-system' ||
