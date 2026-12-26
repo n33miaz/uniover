@@ -132,6 +132,22 @@ describe('ClipboardPage', () => {
     );
   });
 
+  it('a copy the browser refuses does not leave the notice of the one before', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    store.readClipboard.mockResolvedValueOnce({ ok: true, value: 'texto do PC' });
+    button('read').click();
+    await settle();
+    button('copy').click();
+    await settle();
+    expect(root.querySelector('.ui-notice[role="status"]')).not.toBeNull();
+    writeText.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
+    button('copy').click();
+    await settle();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('não deixou copiar');
+    expect(root.querySelector('.ui-notice[role="status"]')).toBeNull();
+  });
+
   it('shows the failure of a read', async () => {
     store.readClipboard.mockResolvedValueOnce({ ok: false, failure: FAILURE });
     button('read').click();

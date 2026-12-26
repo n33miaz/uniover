@@ -64,8 +64,15 @@ describe('Controles', () => {
     expect(root.querySelectorAll('a')).toHaveLength(0);
   });
 
-  it('an unknown program, or the number pad on an old agent, shows nothing', async () => {
+  it('tells its own failures, so the shell does not repeat them', async () => {
+    const harness = await RouterTestingHarness.create();
+    const page = await harness.navigateByUrl('/pc/controles/netflix', RemotePage);
+    expect(page).toMatchObject({ tellsFailures: true });
+  });
+
+  it('an unknown program, or the number pad on an old agent, shows the list', async () => {
     const harness = await RouterTestingHarness.create('/pc/controles/winamp');
+    expect(harness.routeNativeElement!.querySelectorAll('a.ui-row')).toHaveLength(5);
     expect(harness.routeNativeElement!.querySelector('app-pc-remote-pad')).toBeNull();
     await harness.navigateByUrl('/pc/controles/teclado-numerico');
     expect(harness.routeNativeElement!.querySelector('app-pc-remote-pad')).toBeNull();

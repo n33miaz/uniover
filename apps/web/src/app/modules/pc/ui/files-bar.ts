@@ -17,7 +17,12 @@ import { PcIcon } from './pc-icon';
   template: `
     <p class="ui-visually-hidden" role="status">{{ said() }}</p>
     @if (shown()) {
-      <section class="bar" aria-label="Ações dos arquivos" i18n-aria-label="@@pc.files.bar.label">
+      <section
+        class="bar"
+        [animate.leave]="'leaving'"
+        aria-label="Ações dos arquivos"
+        i18n-aria-label="@@pc.files.bar.label"
+      >
         @if (manager.problem(); as text) {
           <div class="ui-notice bad line" role="alert">
             <span>{{ text }}</span>
@@ -109,20 +114,28 @@ import { PcIcon } from './pc-icon';
                 </button>
               }
               @if (canBring()) {
-                <button type="button" [attr.data-action]="'bring'" (click)="act(bring)">
-                  <app-pc-icon name="receive" /><span i18n="@@pc.files.bring"
-                    >Trazer para o Celular</span
+                <button
+                  type="button"
+                  [attr.data-action]="'bring'"
+                  aria-label="Trazer para o Celular"
+                  i18n-aria-label="@@pc.files.bring"
+                  (click)="act(bring)"
+                >
+                  <app-pc-icon name="receive" /><span i18n="@@pc.files.confirm.bring-yes"
+                    >Trazer</span
                   >
                 </button>
               }
               <button
                 type="button"
                 [attr.data-action]="'recycle'"
+                aria-label="Mandar para a Lixeira"
+                i18n-aria-label="@@pc.files.action.recycle"
                 [disabled]="manager.busy()"
                 (click)="act(recycle)"
               >
-                <app-pc-icon name="trash" /><span i18n="@@pc.files.action.recycle"
-                  >Mandar para a Lixeira</span
+                <app-pc-icon name="trash" /><span i18n="@@pc.files.action.recycle-short"
+                  >Lixeira</span
                 >
               </button>
             </div>
@@ -130,7 +143,7 @@ import { PcIcon } from './pc-icon';
         }
         @if (manager.clipboard()) {
           <p>
-            <b>{{ carrying() }}</b>
+            <b class="carrying">{{ carrying() }}</b>
             @if (manager.pasteBlock(); as why) {
               <small id="pc-files-paste-why">{{ why }}</small>
             }

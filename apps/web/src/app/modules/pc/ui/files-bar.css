@@ -3,7 +3,9 @@
   position: sticky;
   bottom: var(--kb-inset, 0px);
   z-index: 2;
-  margin: auto calc(-1 * var(--gutter)) calc(-1 * (var(--gutter) + var(--safe-bottom)));
+  /* The gap of the page, before an empty line that follows this one, would show under the bar. */
+  margin: auto calc(-1 * var(--gutter))
+    calc(-1 * (var(--gutter) + var(--safe-bottom) + var(--pc-frame-gap, 0px)));
 }
 .bar {
   display: flex;
@@ -15,6 +17,30 @@
   border-top: 1px solid var(--a-line);
   background: var(--a-surface);
   box-shadow: var(--shadow-bar);
+  animation: bar-in var(--dur-base) var(--ease-out);
+}
+/* It goes down over the page: what comes next already has its place. */
+.bar.leaving {
+  position: absolute;
+  inset: auto 0 0;
+  pointer-events: none;
+  animation: bar-out var(--dur-exit) var(--ease-out) forwards;
+}
+@keyframes bar-in {
+  from {
+    translate: 0 100%;
+  }
+}
+@keyframes bar-out {
+  to {
+    translate: 0 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar,
+  .bar.leaving {
+    animation: none;
+  }
 }
 p {
   margin: 0;
@@ -22,6 +48,14 @@ p {
 b {
   font-weight: 650;
   overflow-wrap: anywhere;
+}
+/* A long name takes two lines: the list above keeps its room. */
+.carrying {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 small {
   display: block;

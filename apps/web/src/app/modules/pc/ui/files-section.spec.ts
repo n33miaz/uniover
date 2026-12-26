@@ -55,7 +55,7 @@ describe('PcFilesSection', () => {
     expect(files.send).not.toHaveBeenCalled();
     expect(text('dialog h2')).toBe('Enviar 2 Arquivos ao PC?');
     expect(text('dialog .text')).toBe('São 4 B no total.');
-    root.querySelector<HTMLButtonElement>('dialog .danger')!.click();
+    root.querySelector<HTMLButtonElement>('dialog .primary')!.click();
     fixture.detectChanges();
     expect(files.send).toHaveBeenCalledOnce();
     expect(root.querySelector('dialog')).toBeNull();

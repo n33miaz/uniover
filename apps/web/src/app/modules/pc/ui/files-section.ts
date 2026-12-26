@@ -14,6 +14,7 @@ import { tick } from '../input/haptics';
 import { PcConfirmSheet } from './confirm-sheet';
 import { PcFilesMoving } from './files-moving';
 import { PcFilesLeave } from './pc-files-leave';
+import { PcIcon } from './pc-icon';
 
 /**
  * The files in the Transfer sheet: send to the PC, and bring back one of the last it received. What is on the way lives in
@@ -22,7 +23,7 @@ import { PcFilesLeave } from './pc-files-leave';
  */
 @Component({
   selector: 'app-pc-files-section',
-  imports: [PcConfirmSheet, PcFilesMoving],
+  imports: [PcConfirmSheet, PcFilesMoving, PcIcon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card ui-card" [attr.data-section]="'files'" aria-labelledby="pc-transfer-files">
@@ -55,9 +56,9 @@ import { PcFilesLeave } from './pc-files-leave';
           [attr.aria-expanded]="files.inbox() !== null"
           [attr.aria-busy]="files.listing()"
           (click)="toggleInbox()"
-          i18n="@@pc.files.inbox"
         >
-          Arquivos Recebidos
+          <span i18n="@@pc.files.inbox">Arquivos Recebidos</span>
+          <app-pc-icon class="chevron" name="down" />
         </button>
         @if (files.inbox(); as inbox) {
           <div class="ui-collapse" [animate.leave]="'leaving'">
@@ -109,6 +110,7 @@ import { PcFilesLeave } from './pc-files-leave';
         [heading]="confirmHeading(chosen)"
         [text]="confirmText(chosen)"
         [confirmLabel]="confirmLabel"
+        [danger]="false"
         (confirmed)="files.send(chosen); confirm.close()"
         (closed)="pending.set(null)"
       />

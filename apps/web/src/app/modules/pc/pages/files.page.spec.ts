@@ -7,7 +7,7 @@ import { PcAvailability } from '../../../core/modules/pc-availability';
 import { SessionState } from '../../../core/session/session-state';
 import { PC_FILES_LIMITS, PcFiles } from '../data/pc-files';
 import { FILES_PAGE, PcFilesApi } from '../data/pc-files-api';
-import { PcFilesManager } from '../data/pc-files-manager';
+import { PcFilesManager, type PcPlaceRow } from '../data/pc-files-manager';
 import {
   FakeFolders,
   createFakePcFiles,
@@ -25,6 +25,14 @@ import { FilesPage } from './files.page';
 @Component({ template: '' })
 class Other {}
 
+const ROW: PcPlaceRow = {
+  id: 'b.txt',
+  name: 'b.txt',
+  kind: 'file',
+  size: 4,
+  modifiedAt: '',
+  onPc: true,
+};
 const fails = (error: unknown) => () => Promise.reject(error);
 const tidy = (element: Element | null | undefined) =>
   element?.textContent?.replace(/\s+/g, ' ').trim();
@@ -325,6 +333,53 @@ describe('FilesPage', () => {
     await tap('b.txt');
     await press('Trazer para o Celular');
     expect(files.bringAll.mock.calls[0][0].map(({ name }) => name)).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('while selecting, the way out is offered once, and the focus goes to the list', async () => {
+    const { tap, press, button, row } = await setup();
+    await tap('Documentos');
+    await press('Selecionar');
+    expect(button('Selecionar')).toBeUndefined();
+    await vi.waitFor(() => expect(document.activeElement).toBe(row('Fotos')));
+    await press('Cancelar');
+    expect(button('Selecionar')).toBeDefined();
+  });
+
+  it('only what loses something is asked in red', async () => {
+    const { files, manager, tap, hold, press, root, settled } = await setup();
+    const yes = () => root.querySelector('dialog .sheet-buttons button:last-child')!.classList;
+    await tap('Documentos');
+    files.needsConfirmation.mockReturnValue(true);
+    manager.send([new File(['a'], 'a')]);
+    await settled();
+    expect(yes()).toContain('primary');
+    await press('Cancelar');
+    await hold('a.txt');
+    await press('Mandar para a Lixeira');
+    expect(yes()).toContain('danger');
+  });
+
+  it('an answer whose question left before it was given never answers the next one', async () => {
+    const { pc, manager, tap, hold, press, root, settled } = await setup();
+    await tap('Documentos');
+    await hold('a.txt');
+    await press('Copiar');
+    await tap('Fotos');
+    pc.changeAnswers.push(fails(refusedBy('exists')));
+    await press('Colar Aqui');
+    const dialog = root.querySelector('dialog')!;
+    Object.defineProperty(dialog, 'getAnimations', {
+      value: () => [{ finished: new Promise(() => undefined) }],
+    });
+    dialog.querySelector<HTMLButtonElement>('[data-answer="both"]')!.click();
+    // The question leaves while its sheet is still on the way out.
+    manager.dismiss();
+    await settled();
+    const asked = pc.changes.length;
+    manager.recycle([ROW]);
+    await settled();
+    await press('Cancelar');
+    expect(pc.changes).toHaveLength(asked);
   });
 
   it('leaving forgets what was told, and never stops a transfer', async () => {

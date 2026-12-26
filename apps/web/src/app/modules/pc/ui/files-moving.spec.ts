@@ -35,6 +35,14 @@ describe('PcFilesMoving', () => {
     expect(bar.getAttribute('aria-label')).toBe('a.txt');
   });
 
+  it('draws how much has gone', () => {
+    files.progress.set({ name: 'a.txt', percent: 40, position: 1, total: 1, cut: false });
+    draw();
+    const track = root.querySelector<HTMLElement>('.track')!;
+    expect(track.style.getPropertyValue('--done')).toBe('0.4');
+    expect(track.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('lets a closed door explain a cut transfer, which can still be cancelled', () => {
     files.progress.set({ name: 'a.txt', percent: 10, position: 1, total: 2, cut: true });
     files.door.set({ kind: 'closed', text: 'Fechado.' });

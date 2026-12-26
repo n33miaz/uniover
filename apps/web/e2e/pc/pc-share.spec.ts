@@ -294,6 +294,31 @@ test('the link goes through the sign-in and comes back; one that is over says ho
   await expectSound(page, 'refused');
 });
 
+test('the card of the link does not grow when the question arrives', async ({ context, page }) => {
+  await account(context, page, BRUNO);
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  await context.route('**/api/v1/identity/me', async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const about = Buffer.from(
+    JSON.stringify({
+      pc: 'Computador da Sala',
+      owner: 'Alice',
+      scopes: ['control', 'screen', 'power'],
+    }),
+  ).toString('base64url');
+  await page.goto(`/pc/convite#${SECRET}.${about}`);
+  const card = page.locator('app-auth-layout .card');
+  await expect(page.locator('app-pc-join-page .bone').first()).toBeVisible();
+  const before = (await card.boundingBox())!.height;
+  go();
+  await expect(page.getByRole('button', { name: 'Aceitar o PC' })).toBeVisible();
+  const after = (await card.boundingBox())!.height;
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+});
+
 test('an older server has no sharing to offer', async ({ context, page }) => {
   hub.exists = false;
   await account(context, page, ALICE);

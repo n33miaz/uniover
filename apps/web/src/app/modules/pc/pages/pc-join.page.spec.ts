@@ -116,6 +116,18 @@ describe('PcJoinPage', () => {
     expect([url(), kept()]).toEqual(['/pc', null]);
   });
 
+  it('waits in the shape of what it will ask', async () => {
+    await open(`${PC_JOIN_PATH}#${SECRET}.${ABOUT}`);
+    const page = harness.routeDebugElement!.componentInstance as {
+      state: { set(value: string): void };
+    };
+    page.state.set('opening');
+    harness.detectChanges();
+    const list = harness.fixture.nativeElement.querySelector('.bone.list') as HTMLElement;
+    // Control and power: one line for each.
+    expect(list.style.getPropertyValue('--rows')).toBe('2');
+  });
+
   it('still accepts a link that does not say whose it is', async () => {
     const root = await open(`/pc/convite#${SECRET}`);
     expect(root.textContent).toContain('Alguém compartilhou um PC com você.');

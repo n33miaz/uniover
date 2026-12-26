@@ -31,3 +31,17 @@
   gap: var(--space-3);
   min-width: 0;
 }
+/* It opens in place: the arrow says so, and turns. */
+.chevron {
+  --pc-icon: 20px;
+  color: var(--a-ink3);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+[aria-expanded='true'] > .chevron {
+  transform: rotate(-180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}

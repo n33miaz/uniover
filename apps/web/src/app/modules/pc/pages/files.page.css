@@ -25,6 +25,10 @@ ol {
   overflow-x: auto;
   scrollbar-width: none;
 }
+/* What went past the edge fades, instead of a name cut in the middle of a letter. */
+ol.cut {
+  mask-image: linear-gradient(to right, transparent, #000 var(--space-8));
+}
 ol::-webkit-scrollbar {
   display: none;
 }
@@ -71,12 +75,23 @@ li button:focus-visible {
 .here:focus {
   outline: none;
 }
-.bones {
-  display: block;
+/* The same boxes of a row of the list: nothing moves when the real ones arrive. */
+.bones .icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
 }
-.bones span {
-  display: block;
+.bones .ui-row-text {
+  flex: 1;
+}
+.bones .name {
   width: 60%;
+  height: 1.4em;
+}
+.bones .about {
+  width: 40%;
+  height: 1.4em;
+  font-size: var(--fs-small);
 }
 .empty {
   display: flex;

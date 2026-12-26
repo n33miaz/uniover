@@ -110,6 +110,17 @@ describe('PcFilesBar', () => {
     expect(root.querySelectorAll('[role="status"]')).toHaveLength(1);
   });
 
+  it('writes the long actions short, and says them whole', () => {
+    select(row('a.txt'));
+    for (const [action, short, whole] of [
+      ['bring', 'Trazer', 'Trazer para o Celular'],
+      ['recycle', 'Lixeira', 'Mandar para a Lixeira'],
+    ]) {
+      expect(tidy(button(action))).toBe(short);
+      expect(button(action)!.getAttribute('aria-label')).toBe(whole);
+    }
+  });
+
   it('tells a problem until it is dismissed', () => {
     manager.problem.set('Não deu.');
     draw();
