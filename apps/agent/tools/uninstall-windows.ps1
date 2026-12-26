@@ -14,11 +14,13 @@ param(
     [string]$CredentialService = 'uniover-agent',
     [string]$UninstallKeyName = 'UniOver',
     [string]$UninstallKeyRoot = 'Software\Microsoft\Windows\CurrentVersion\Uninstall',
-    [string]$StartupApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+    [string]$StartupApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder',
+    [string]$PowerCfg = ([Environment]::SystemDirectory + '\powercfg.exe')
 )
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
+$NetworkClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
 
 # Items UniOver creates, split by the folder that holds them. Only these leave, one by one; anything else stays.
 # Data folder (the chosen one, or the fixed one when nothing was chosen):
@@ -26,7 +28,8 @@ $DataItems = @('app', 'app.previous', 'app.staging', 'runtime', 'config', 'logs'
     'run-agent.ps1', 'run-agent.fallback.ps1', 'README.txt')
 # Fixed folder (%LOCALAPPDATA%\UniOver) only: a chosen folder never receives these, so a file of the same name there
 # belongs to the person.
-$AnchorItems = @('launcher.ps1', 'launcher.vbs', 'location.txt', 'uniover.exe', 'uniover.exe.old', 'uniover.exe.new')
+$AnchorItems = @('launcher.ps1', 'launcher.vbs', 'location.txt', 'uniover.exe', 'uniover.exe.old', 'uniover.exe.new',
+    'power-previous.json')
 
 function Expand-Text([string]$Text) {
     # Textos das janelas ficam em ASCII no arquivo: \uXXXX vira o caractere e \n vira quebra de linha.
@@ -377,15 +380,92 @@ function Get-ServiceScript([string]$Service, [string]$Programs = [Environment]::
     return ''
 }
 
-function Remove-SystemParts([switch]$NoPrompt) {
+function Get-PowerNow([string]$Setting, [string]$Scheme = 'SCHEME_CURRENT') {
+    # O plano e os segundos de agora, na tomada. O powercfg traduz os textos: so os numeros sao lidos. Nada se ele falhar.
+    $name = if ($Setting -eq 'standby-timeout-ac') { 'STANDBYIDLE' } else { 'HIBERNATEIDLE' }
+    try {
+        $text = [string](& $PowerCfg /qh $Scheme SUB_SLEEP $name | Out-String)
+        $plan = [regex]::Match($text, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+        $hex = [regex]::Matches($text, '0x[0-9a-fA-F]{8}')
+        if ($plan.Success -and $hex.Count -ge 2) { return @{ scheme = $plan.Value; seconds = [Convert]::ToInt64($hex[$hex.Count - 2].Value, 16) } }
+    } catch { }
+    return $null
+}
+
+function Get-AdapterValue([string]$Guid) {
+    # A economia de energia da placa: `Value` vazio e o ajuste ausente. Nada se a placa nao existe mais.
+    foreach ($key in @(Get-ChildItem -LiteralPath $NetworkClass -ErrorAction SilentlyContinue)) {
+        $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+        if ($item.NetCfgInstanceId -eq $Guid) { return @{ Value = $item.PnPCapabilities } }
+    }
+    return $null
+}
+
+function Read-PowerRecord([string]$Anchor) {
+    # Os ajustes de energia de antes do UniOver (power-previous.json, na pasta fixa). So numeros e identificadores passam:
+    # parte deles entra no passo de administrador.
+    $record = @{ adapters = @{} }
+    try {
+        $saved = [System.IO.File]::ReadAllText((Join-Path $Anchor 'power-previous.json')) | ConvertFrom-Json
+        foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+            $entry = $saved.$setting
+            if ([string]$entry.scheme -match '\A[0-9a-fA-F-]{36}\z' -and [string]$entry.seconds -match '\A[0-9]{1,10}\z') {
+                $record[$setting] = @{ scheme = [string]$entry.scheme; seconds = [int64]$entry.seconds }
+            }
+        }
+        foreach ($adapter in @($saved.adapters.PSObject.Properties)) {
+            if ($adapter.Name -match '\A\{[0-9a-fA-F-]{36}\}\z' -and [string]$adapter.Value -match '\A[0-9]{0,9}\z') { $record.adapters[$adapter.Name] = $adapter.Value }
+        }
+    } catch { }
+    return $record
+}
+
+function Get-AdapterRestore([string]$Anchor) {
+    # As placas que continuam como o instalador deixou (24), com o valor de antes, no texto que o passo de administrador le.
+    try {
+        $adapters = (Read-PowerRecord $Anchor).adapters
+        return @($adapters.Keys | Where-Object { (Get-AdapterValue $_).Value -eq 24 } | ForEach-Object { "'$_' = '$($adapters[$_])'" }) -join '; '
+    } catch { return '' }
+}
+
+function Restore-PowerSettings([string]$Anchor, [bool]$AdaptersLeft) {
+    # Devolve os tempos da tomada que continuam como o instalador deixou (0); um valor que a pessoa mudou depois, ou que nao
+    # pode ser lido, fica. As placas voltam em Remove-SystemParts, que pede o administrador. Uma falha aqui vira uma frase (sem
+    # acento: ela tambem aparece na janela final) e a remocao segue.
+    $left = @()
+    try {
+        $record = Read-PowerRecord $Anchor
+        if ($record.Count -eq 1 -and $record.adapters.Count -eq 0) {
+            if ((Get-PowerNow 'standby-timeout-ac').seconds -ne 0) { return '' }
+            return 'O PC continua sem suspender na tomada: o ajuste de antes do UniOver nunca foi guardado. Para mudar, abra Sistema > Energia nos ajustes do Windows.'
+        }
+        foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+            $old = $record[$setting]
+            if (-not $old) { continue }
+            $now = Get-PowerNow $setting $old.scheme
+            if ($now -and $now.seconds -ne 0) { continue }
+            $name = if ($setting -eq 'standby-timeout-ac') { 'STANDBYIDLE' } else { 'HIBERNATEIDLE' }
+            $global:LASTEXITCODE = 1
+            if ($now) { try { & $PowerCfg /setacvalueindex $old.scheme SUB_SLEEP $name $old.seconds | Out-Null } catch { } }
+            if ($LASTEXITCODE -ne 0) { $left = @('O tempo para o PC suspender na tomada ficou como o UniOver deixou. Para mudar, abra Sistema > Energia nos ajustes do Windows.') }
+        }
+        try { & $PowerCfg /setactive SCHEME_CURRENT | Out-Null } catch { }
+        if ($AdaptersLeft) { $left += 'A economia de energia da placa de rede continua desligada. Para ligar, abra o Gerenciador de Dispositivos, na aba Gerenciamento de Energia da placa.' }
+        if ($left.Count -eq 0) { Remove-Item -LiteralPath (Join-Path $Anchor 'power-previous.json') -Force -ErrorAction SilentlyContinue }
+    } catch { $left += 'Os ajustes de energia ficaram como o UniOver deixou: ' + $_.Exception.Message }
+    return $left -join ' '
+}
+
+function Remove-SystemParts([switch]$NoPrompt, [string]$Adapters) {
     # O que e do computador sai num unico pedido de administrador: os servicos da presenca e da tela de bloqueio, a regra do
     # canal direto desta conta e a da descoberta da TV. Os servicos e esta ultima ficam enquanto outra conta ainda tiver a sua
-    # regra do canal direto. Recusado, o resto da remocao segue. Devolve as linhas do registro, os servicos que ficaram, como
-    # tira-los e se e outra conta que os usa. (O mesmo texto no instalador e no desinstalador.)
+    # regra do canal direto. As placas de rede de $Adapters (Get-AdapterRestore) voltam ao valor de antes no mesmo pedido.
+    # Recusado, o resto da remocao segue. Devolve as linhas do registro, os servicos que ficaram, como tira-los, se e outra
+    # conta que os usa e se alguma placa ficou como estava. (O mesmo texto no instalador e no desinstalador.)
     $shared = 'UniOver-SSDP-In'
     $prefix = 'UniOver-Direct-UDP-In-'
     $own = $prefix + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $result = @{ Lines = @(); Services = @(); Command = ''; InUse = $false }
+    $result = @{ Lines = @(); Services = @(); Command = ''; InUse = $false; AdaptersLeft = [bool]$Adapters }
     $bits = [ordered]@{ UniOverPresence = 1; UniOverDesktop = 2 }
     $installed = { @($bits.Keys | Where-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue }) }
     $services = @(& $installed)
@@ -405,9 +485,10 @@ function Remove-SystemParts([switch]$NoPrompt) {
                 if ($script) { $steps[$service] = $script }
             }
         }
-        if (-not $NoPrompt -and ($leaving.Count -gt 0 -or $steps.Count -gt 0)) {
+        if (-not $NoPrompt -and ($leaving.Count -gt 0 -or $steps.Count -gt 0 -or $Adapters)) {
             # O bloco elevado comeca pelas pastas de modulos do Windows PowerShell (o motivo esta em install-presence.ps1). A
-            # saida 8 diz que ele chegou ao fim; somam-se 1 (presenca), 2 (tela de bloqueio) e 4 (Firewall) do que falhou.
+            # saida 8 diz que ele chegou ao fim; soma-se o que falhou: 1 (presenca), 2 (tela de
+            # bloqueio), 4 (Firewall) e 16 (placa de rede).
             $command = @'
 $env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
 $code = 8
@@ -419,17 +500,31 @@ foreach ($step in @(__STEPS__)) {
 }
 $rules = @(__RULES__)
 try { if ($rules) { Remove-NetFirewallRule -Name $rules -ErrorAction Stop } } catch { $code += 4 }
+$old = @{ __ADAPTERS__ }
+$missed = 0
+foreach ($key in @(if ($old.Count) { Get-ChildItem -LiteralPath '__CLASS__' -ErrorAction SilentlyContinue })) {
+    $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+    $value = $old[[string]$item.NetCfgInstanceId]
+    if ($null -eq $value -or $item.PnPCapabilities -ne 24) { continue }
+    try {
+        if ($value) { Set-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -Value ([int]$value) -Type DWord -ErrorAction Stop }
+        else { Remove-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -ErrorAction Stop }
+    } catch { $missed = 16 }
+}
+$code += $missed
 exit $code
 '@
             $quoted = @($steps.Keys | ForEach-Object { "'" + $bits[$_] + '|' + $steps[$_].Replace("'", "''") + "'" })
             $command = $command.Replace('__STEPS__', ($quoted -join ','))
             $command = $command.Replace('__RULES__', (@($leaving | ForEach-Object { "'$_'" }) -join ','))
+            $command = $command.Replace('__ADAPTERS__', $Adapters).Replace('__CLASS__', $NetworkClass)
             $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
             $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
             $process = Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)
             $code = if ($null -eq $process.ExitCode) { -1 } else { [int]$process.ExitCode }
             # Fora da soma (processo encerrado no meio), nada esta provado: conta como falha de tudo.
-            $failed = if ($code -ge 8 -and $code -le 15) { $code - 8 } else { 7 }
+            $failed = if (($code -band (-bnot 23)) -eq 8) { $code - 8 } else { 23 }
+            $result.AdaptersLeft = [bool]($Adapters -and ($failed -band 16))
             foreach ($service in $steps.Keys) {
                 if (-not ($failed -band $bits[$service])) { $gone += $service }
                 else { $result.Lines += "A remocao de $service falhou; o motivo fica no registro dela, em ProgramData\UniOver." }
@@ -573,8 +668,10 @@ function Invoke-Uninstall {
     # O lancador e o uniover.exe ficam na pasta fixa mesmo quando os dados estao em outra.
     if ($anchor -ine $base) { Stop-InstalledProcesses $anchor }
     if ($NoDialogs) { Say 'Regras do UniOver no Firewall, se houver, mantidas: remover pede o UAC.' }
-    $system = Remove-SystemParts -NoPrompt:$NoDialogs
+    $system = Remove-SystemParts -NoPrompt:$NoDialogs -Adapters (Get-AdapterRestore $anchor)
     foreach ($line in $system.Lines) { Say $line }
+    $power = Restore-PowerSettings $anchor $system.AdaptersLeft
+    if ($power) { Say $power }
     foreach ($task in @(Get-OwnTask $taskNames $anchor)) {
         Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath '\' -Confirm:$false -ErrorAction SilentlyContinue
     }
@@ -608,13 +705,15 @@ function Invoke-Uninstall {
         if ($system.InUse) { $notice += ': outra conta deste computador ainda usa o UniOver.' }
         else { $notice += '; para tirar, abra o PowerShell como administrador e rode: ' + $system.Command }
     }
+    $serviceLeft = [bool]$notice
+    if ($power) { $notice += "`n`n" + $power }
     if ($keepFolder -and $base -ine $anchor) {
         Say "O UniOver foi desinstalado. Pasta mantida no disco: $base"
         [void](Show-Box 'O UniOver foi desinstalado. A pasta {caminho} ficou no disco: apague-a se n\u00e3o precisar mais dela.' 0x50040 'AVISO' $base $notice)
         return 0
     }
     # Com um servico no lugar, o aviso nao diz que tudo saiu do computador.
-    $gone = if ($notice) { 'O UniOver foi removido desta conta do Windows.' } else { 'O UniOver foi removido deste computador.' }
+    $gone = if ($serviceLeft) { 'O UniOver foi removido desta conta do Windows.' } else { 'O UniOver foi removido deste computador.' }
     Say $gone
     [void](Show-Box ($gone + '\n\nPara tirar este PC da lista do app, remova-o em Ajustes > Dispositivos.') 0x50040 'AVISO' '' $notice)
     return 0
