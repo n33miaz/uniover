@@ -4,8 +4,7 @@
  * The host only gives the row its room, so the area above follows in the same time and curve; closed, it takes none.
  */
 :host(.corner) {
-  --pc-slide-ms: 420ms;
-  --pc-glide: cubic-bezier(0.32, 0.72, 0, 1);
+  --pc-slide-ms: var(--dur-slow);
   /*
    * With the keys away the page takes this and one gap back: nothing in all, because here the host has no height and the
    * area above already runs over the gap in both tabs.
@@ -168,21 +167,21 @@
 @media (prefers-reduced-motion: no-preference) {
   :host(.corner) {
     transition:
-      width var(--pc-slide-ms) var(--pc-glide),
-      height var(--pc-slide-ms) var(--pc-glide);
+      width var(--pc-slide-ms) var(--ease-out),
+      height var(--pc-slide-ms) var(--ease-out);
   }
   :host(.corner) .pill,
   :host(.corner) .toggle {
     transition:
-      inset var(--pc-slide-ms) var(--pc-glide),
-      width var(--pc-slide-ms) var(--pc-glide),
-      height var(--pc-slide-ms) var(--pc-glide),
+      inset var(--pc-slide-ms) var(--ease-out),
+      width var(--pc-slide-ms) var(--ease-out),
+      height var(--pc-slide-ms) var(--ease-out),
       color var(--pc-slide-ms),
       background-color var(--pc-slide-ms),
       border-color var(--pc-slide-ms);
   }
   :host(.corner) .turn {
-    transition: transform var(--pc-slide-ms) var(--pc-glide);
+    transition: transform var(--pc-slide-ms) var(--ease-out);
   }
   /* The row leaves only after its keys have gone; it is there at once when they come. */
   :host(.corner.collapsed) .keys {
@@ -190,10 +189,11 @@
       visibility 0s var(--pc-slide-ms),
       scale 0s var(--pc-slide-ms);
   }
+  /* With the longest wait below, the last key arrives together with the row. */
   :host(.corner) .key {
     transition:
-      transform var(--pc-slide-ms) var(--pc-glide),
-      opacity 260ms ease-out;
+      transform var(--dur-base) var(--ease-out),
+      opacity var(--dur-base) var(--ease-out);
   }
   :host(.corner:not(.collapsed)) .key:nth-child(1) {
     transition-delay: 40ms;

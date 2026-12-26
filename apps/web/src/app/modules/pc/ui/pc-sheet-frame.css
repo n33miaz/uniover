@@ -1,0 +1,6 @@
+/* The frame of the PC sheets: the shared sheet (shared/ui/sheet.css), closer to the top because of the grabber. */
+.sheet {
+  width: min(100%, 34rem);
+  margin-inline: auto;
+  padding-top: var(--space-2);
+}

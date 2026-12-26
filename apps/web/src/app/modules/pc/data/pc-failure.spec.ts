@@ -144,8 +144,8 @@ describe('pcFailureOf', () => {
     );
     expect(pending.kind).toBe('device-pending');
     // O aviso diz o que apareceu no computador, o que clicar e como fazer a pergunta voltar.
-    expect(pending.message).toContain('pergunta na tela do computador');
-    expect(pending.message).toContain('clique em Sim');
+    expect(pending.message).toContain('pergunta aberta no PC');
+    expect(pending.message).toContain('Clique em Sim');
     expect(pending.message).toContain('2 minutos');
     expect(pending.message).toContain('Tentar de Novo');
     const denied = pcFailureOf(

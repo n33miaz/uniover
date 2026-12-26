@@ -24,6 +24,12 @@ describe('screen page helpers', () => {
     expect(refusalText(null)).toBeNull();
   });
 
+  it('says in the same words, in the two refusals that asking again can solve, that the area is the button', () => {
+    for (const cause of ['device-denied', 'device-unknown'] as const) {
+      expect(refusalText(cause)).toMatch(/oque na tela para tentar de novo\.$/);
+    }
+  });
+
   it('maps the view state to the closing phase', () => {
     expect(closingPhase('locked')).toBe('locked');
     expect(closingPhase('stopped')).toBe('stopped');

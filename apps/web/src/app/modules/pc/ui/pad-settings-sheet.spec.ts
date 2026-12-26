@@ -50,6 +50,10 @@ describe('PcPadSettingsSheet', () => {
     expect(invert().checked).toBe(false);
   });
 
+  it('has the grabber of the other sheets', () => {
+    expect(root.querySelector('dialog > .grabber')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('the slider is named by its title and shows the level', () => {
     const name = root.querySelector(`#${pointer().getAttribute('aria-labelledby')}`);
     expect(name?.textContent?.trim()).toBe('Sensibilidade');

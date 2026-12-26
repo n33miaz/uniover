@@ -204,7 +204,7 @@ test.describe('tela do PC (/pc/tela)', () => {
     await askArea(page).click();
     await expect.poll(() => pc.sent('/pointer').length).toBe(1);
     // The answer comes over the page, with its button: the line under the area gives way instead of staying behind it.
-    await expect(page.getByRole('alert')).toContainText('Apareceu uma pergunta na tela');
+    await expect(page.getByRole('alert')).toContainText('Clique em Sim na pergunta aberta no PC');
     await expect(hint).toHaveCount(0);
     expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(false);
 
@@ -219,12 +219,12 @@ test.describe('tela do PC (/pc/tela)', () => {
     {
       name: 'o aparelho ainda é desconhecido',
       kind: 'pc-device-unknown',
-      text: 'O PC ainda não reconheceu este aparelho. Tente novamente.',
+      text: 'O PC ainda não reconheceu este aparelho. Toque na tela para tentar de novo.',
     },
     {
       name: 'o aparelho foi recusado no PC',
       kind: 'pc-device-denied',
-      text: 'O PC não permitiu este aparelho a ver a tela. Aguarde uma hora e tente novamente.',
+      text: 'O PC não permitiu este aparelho a ver a tela. Em uma hora, toque na tela para tentar de novo.',
     },
     {
       name: 'o servidor recusou o acesso',

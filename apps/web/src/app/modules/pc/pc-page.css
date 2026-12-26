@@ -32,11 +32,19 @@
   margin-block: calc(var(--space-2) * -1);
 }
 
-/* O estado nas páginas com o cabeçalho do app: o mesmo ponto, à direita, numa linha baixa acima do conteúdo. */
+/*
+ * O estado nas páginas com o cabeçalho do app: o mesmo ponto, na linha dele, no lado que o cabeçalho deixa vazio à direita
+ * para o título ficar no centro (`page-top-bar.ts`). Entre a página e essa linha só há o respiro de cima do `main`.
+ */
 .status {
-  align-self: flex-end;
-  height: 24px;
-  margin: -7px var(--space-2) -7px 0;
+  position: absolute;
+  top: calc(-1 * (var(--gutter) + var(--tap)));
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  margin: 0;
 }
 
 .empty {
@@ -184,11 +192,7 @@ router-outlet {
 }
 /* The state dot in the 44 px box of the TV's state button, with the same nudge towards power (a status, not a button). */
 .head .status {
-  display: grid;
-  place-items: center;
-  width: var(--tap);
-  height: var(--tap);
-  margin: 0;
+  position: static;
   padding-left: calc(
     max(0px, calc(28px - 2 * var(--head-gap, 11px))) + 2 * var(--head-dot-shift, 0px)
   );

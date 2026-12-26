@@ -523,13 +523,15 @@ describe('PcPowerWindow', () => {
       return text;
     };
 
-    it('keeps the current text for an agent that asks Windows without forcing', async () => {
+    it('says in one sentence what the restart does and when', async () => {
       store.capabilities.set(['pc.power.v2', 'pc.power.cancel.v1']);
       fixture.detectChanges();
 
       const restart = await sheetTextOf('Reiniciar');
-      expect(restart).toContain('O Windows pode pedir para salvar o trabalho aberto.');
-      expect(restart).not.toContain(FORCED);
+      expect(restart).toContain(
+        'Em alguns segundos o PC reinicia, e o controle volta quando o Windows abrir.',
+      );
+      expect(restart).not.toContain('sem salvar');
     });
 
     it('warns that an older agent closes the open apps without asking to save', async () => {
@@ -541,9 +543,9 @@ describe('PcPowerWindow', () => {
       expect(shutdown).toContain('Dá para cancelar aqui antes do fim.');
 
       const restart = await sheetTextOf('Reiniciar');
-      expect(restart).toContain(FORCED);
-      expect(restart).not.toContain('pode pedir para salvar');
-      expect(restart).toContain('O controle volta quando o Windows abrir de novo.');
+      expect(restart).toContain(
+        'Em alguns segundos o PC reinicia e pode fechar os apps sem salvar.',
+      );
     });
 
     it('opens no sheet while the PC is still loading', async () => {

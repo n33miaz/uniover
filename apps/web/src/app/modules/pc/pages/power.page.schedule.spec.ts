@@ -94,6 +94,9 @@ describe('PcPowerWindow, the scheduled shutdown', () => {
     await tap('1 h');
     await tap('Agendar para 22:00');
     expect(question()?.querySelector('h2')?.textContent).toBe('Desligar PC de Teste às 22:00?');
+    expect(question()?.querySelector('.text')?.textContent).toBe(
+      'O PC desliga às 22:00, com um aviso na tela dele antes.',
+    );
     expect(schedulePowerOff).not.toHaveBeenCalled();
     expect(active()).toBeUndefined();
 

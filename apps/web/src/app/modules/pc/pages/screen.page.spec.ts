@@ -587,7 +587,10 @@ describe('Tela do PC (página)', () => {
 
   it.each([
     ['device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
-    ['device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+    [
+      'device-unknown',
+      'O PC ainda não reconheceu este aparelho. Toque na tela para tentar de novo.',
+    ],
     ['device-denied', 'O PC não permitiu este aparelho a ver a tela.'],
     ['forbidden', 'O servidor não liberou a visualização da tela'],
   ] as const)('shows the guidance for a direct offer refused as %s', (kind, text) => {
@@ -1879,7 +1882,10 @@ describe('Tela do PC (página)', () => {
 
     it.each([
       ['device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
-      ['device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+      [
+        'device-unknown',
+        'O PC ainda não reconheceu este aparelho. Toque na tela para tentar de novo.',
+      ],
     ] as const)(
       'says what to do when the reopen after a drop is refused as %s',
       async (kind, text) => {
@@ -2168,7 +2174,10 @@ describe('Tela do PC (página)', () => {
     it.each([
       ['pc-device-denied', 'O PC não permitiu este aparelho'],
       ['pc-device-pending', 'Para ver a tela, aprove este aparelho no PC.'],
-      ['pc-device-unknown', 'O PC ainda não reconheceu este aparelho. Tente novamente.'],
+      [
+        'pc-device-unknown',
+        'O PC ainda não reconheceu este aparelho. Toque na tela para tentar de novo.',
+      ],
       ['forbidden', 'O servidor não liberou a visualização da tela'],
     ])('explains the device approval state on %s', async (kind, text) => {
       const { root } = await openRefused(refusal(403, kind));

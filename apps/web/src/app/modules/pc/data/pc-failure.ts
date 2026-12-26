@@ -122,7 +122,7 @@ export function pcFailureOf(error: unknown): PcFailure {
   if (problem.status === 403 && problem.kind === DEVICE_PENDING_PROBLEM) {
     return {
       kind: 'device-pending',
-      message: $localize`:@@pc.error.device-pending:Apareceu uma pergunta na tela do computador: clique em Sim para liberar este celular. Ela some em 2 minutos; para ela voltar, toque em Tentar de Novo (se não aparecer, espere 30 segundos e toque outra vez).`,
+      message: $localize`:@@pc.error.device-pending:Clique em Sim na pergunta aberta no PC. Se ela sumiu (dura 2 minutos), toque em Tentar de Novo.`,
     };
   }
   if (problem.status === 403 && problem.kind === DEVICE_UNKNOWN_PROBLEM) {

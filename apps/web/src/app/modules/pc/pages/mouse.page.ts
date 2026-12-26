@@ -147,6 +147,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
       @if (panelOpen()) {
         <app-pc-key-panel
           class="overlay ui-rise"
+          [animate.leave]="'leaving'"
           (pointerdown)="holdKeyboard()"
           (click)="keepKeyboard()"
           (keydown.escape)="leavePanel()"

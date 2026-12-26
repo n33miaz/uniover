@@ -38,13 +38,9 @@ import {
       <ng-content />
     </dialog>
   `,
+  styleUrl: './pc-sheet-frame.css',
   styles: `
-    /* The shared sheet (shared/ui/sheet.css), closer to the top because of the grabber; the content brings its own gaps. */
-    .sheet {
-      width: min(100%, 34rem);
-      margin-inline: auto;
-      padding-top: var(--space-2);
-    }
+    /* The content brings its own gaps. */
     .sheet[open] {
       gap: 0;
     }
