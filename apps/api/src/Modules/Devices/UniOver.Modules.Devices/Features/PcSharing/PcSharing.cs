@@ -147,7 +147,7 @@ internal sealed class PcSharingHandler(
         // Taking the account out is newer than this link and wins. The link stays valid for anybody else.
         var member = await db.PcMembers.IgnoreQueryFilters()
             .SingleOrDefaultAsync(m => m.AgentId == link.AgentId && m.UserId == userId, cancellationToken);
-        if (member?.RemovedAt >= link.CreatedAt)
+        if (member?.Admits(link.CreatedAt) == false)
         {
             return null;
         }

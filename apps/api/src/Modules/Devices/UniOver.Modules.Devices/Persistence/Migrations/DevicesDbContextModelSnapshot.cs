@@ -862,6 +862,10 @@ namespace UniOver.Modules.Devices.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("granted_by");
 
+                    b.Property<DateTimeOffset?>("LastRemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_removed_at");
+
                     b.Property<DateTimeOffset?>("LastUsedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_used_at");
