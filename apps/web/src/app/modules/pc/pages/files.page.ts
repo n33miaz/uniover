@@ -208,6 +208,7 @@ type Sheet =
             [heading]="renameLabel"
             [confirmLabel]="renameLabel"
             [initial]="sheetRow()!.name"
+            [kind]="sheetRow()!.kind"
             [busy]="naming()"
             [error]="nameError()"
             (accepted)="rename(sheetRow()!, $event)"

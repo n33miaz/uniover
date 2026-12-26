@@ -7,6 +7,7 @@ import {
   output,
   viewChild,
 } from '@angular/core';
+import type { PcPlaceRow } from '../data/pc-files-manager';
 import { PcSheet } from './pc-sheet';
 
 /** The name of a new folder, or the new name of an item. It stays open with what was typed until the PC takes it. */
@@ -76,6 +77,8 @@ export class PcFilesNameSheet {
   readonly heading = input.required<string>();
   readonly confirmLabel = input.required<string>();
   readonly initial = input('');
+  /** What is being named: a dot in the name of a folder starts no extension. */
+  readonly kind = input<PcPlaceRow['kind']>('folder');
   readonly busy = input(false);
   readonly error = input<string | null>(null);
 
@@ -97,7 +100,7 @@ export class PcFilesNameSheet {
    * drops a selection made while the dialog is still giving the focus.
    */
   protected choose(field: HTMLInputElement): void {
-    const dot = field.value.lastIndexOf('.');
+    const dot = this.kind() === 'file' ? field.value.lastIndexOf('.') : -1;
     field.setSelectionRange(0, dot > 0 ? dot : field.value.length);
   }
 
