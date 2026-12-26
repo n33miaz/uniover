@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { digest, formatReport } from './lib/compare.mjs';
-import { readEnvironment, recordPage } from './lib/page-record.mjs';
+import { DEFAULT_LOADS_MS, readEnvironment, recordPage } from './lib/page-record.mjs';
 import {
   DEFAULT_MAX_REDEPLOYS,
   SiteKeptChanging,
@@ -31,6 +31,7 @@ const { values } = parseArgs({
     'screenshot-threshold': { type: 'string', default: '0.2' },
     'settle-ms': { type: 'string', default: '1500' },
     'timeout-ms': { type: 'string', default: '60000' },
+    'loads-ms': { type: 'string', default: String(DEFAULT_LOADS_MS) },
     sabotage: { type: 'boolean', default: false },
   },
 });
@@ -51,7 +52,11 @@ const retries = Math.floor(numberOption('retries'));
 const redeploys = createRedeploys(Math.floor(numberOption('max-redeploys')));
 const boxTolerance = numberOption('box-tolerance');
 const screenshotThreshold = numberOption('screenshot-threshold');
-const timing = { settleMs: numberOption('settle-ms'), timeoutMs: numberOption('timeout-ms') };
+const timing = {
+  settleMs: numberOption('settle-ms'),
+  timeoutMs: numberOption('timeout-ms'),
+  loadsMs: numberOption('loads-ms'),
+};
 const setup = findSetup(readSetups(), values.setup);
 
 /**
