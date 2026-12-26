@@ -20,7 +20,7 @@ final class SamsungOptions {
     long[] silentRestMs = { 0, 60_000 };
     /** After this many of them in a row, by a TV that is on, only a new pairing opens it again. */
     int silentOpenings = 3;
-    /** How long a text waits for a sign of the keyboard when the TV has not told whether it is open. */
+    /** How long the first text of a connection waits for the TV to tell whether its keyboard is open. */
     long textAnswerMs = 1_000;
     long appListMs = 5_000;
     int appProbes = 8;

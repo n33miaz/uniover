@@ -67,6 +67,7 @@ public class SamsungFamilyTest {
 
     private static final String KEYBOARD_OPEN = "{\"event\":\"ms.remote.imeStart\"}";
     private static final String KEYBOARD_CLOSED = "{\"event\":\"ms.remote.imeEnd\"}";
+    private static final String REFUSAL = "{\"event\":\"ms.error\",\"data\":{\"message\":\"no\"}}";
 
     @ClassRule
     public static final TemporaryFolder keys = new TemporaryFolder();
@@ -531,16 +532,108 @@ public class SamsungFamilyTest {
         assertNull(tv.received.poll(100, TimeUnit.MILLISECONDS));
     }
 
+    /** The TV says these, and the phone read them: the pong proves it. */
+    private void told(String... events) throws Exception {
+        for (String event : events) {
+            tv.say(event);
+        }
+        tv.frame(0x89, "read");
+        next(tv.pongs);
+    }
+
+    /** How many texts reached the TV since the last count. */
+    private int texts() {
+        List<String> all = new ArrayList<>();
+        tv.received.drainTo(all);
+        return (int) all.stream().filter(one -> one.contains("SendInputString")).count();
+    }
+
     @Test
     public void textToAnUnknownKeyboardGoesByTheAnswerOfTheTv() throws Exception {
-        options.textAnswerMs = 200;
-        TvLink link = open();
-        assertEquals(TvError.UNCERTAIN, code(() -> link.text("hello")));
         options.textAnswerMs = 5_000;
-        tv.textAnswer = "{\"event\":\"ms.error\",\"data\":{\"message\":\"no\"}}";
-        assertEquals(TvError.UNSUPPORTED, code(() -> link.text("hello")));
+        PairedTv paired = pair();
+        tv.textAnswer = REFUSAL;
+        TvLink refused = open(paired);
+        assertEquals(TvError.UNSUPPORTED, code(() -> refused.text("hello")));
         tv.textAnswer = KEYBOARD_OPEN;
-        link.text("hello");
+        open(paired).text("hello");
+    }
+
+    @Test
+    public void tenTextsOnASilentTvTakeOneWait() throws Exception {
+        options.textAnswerMs = 500;
+        TvLink link = open();
+        long began = System.nanoTime();
+        for (int size = 1; size <= 10; size++) {
+            String text = "a".repeat(size);
+            assertEquals(TvError.UNCERTAIN, code(() -> link.text(text)));
+        }
+        long tookMs = (System.nanoTime() - began) / 1_000_000;
+        assertTrue("took " + tookMs + " ms", tookMs >= 499 && tookMs < 1_000);
+        told();
+        assertEquals(10, texts());
+    }
+
+    @Test
+    public void aNewConnectionWaitsOnceAgain() throws Exception {
+        options.textAnswerMs = 300;
+        PairedTv paired = pair();
+        List<Boolean> waited = new ArrayList<>();
+        for (int connection = 0; connection < 2; connection++) {
+            TvLink link = open(paired);
+            for (int text = 0; text < 2; text++) {
+                long began = System.nanoTime();
+                assertEquals(TvError.UNCERTAIN, code(() -> link.text("hello")));
+                waited.add(System.nanoTime() - began >= 299_000_000);
+            }
+        }
+        assertEquals(List.of(true, false, true, false), waited);
+    }
+
+    @Test
+    public void aKeyboardToldInTheMiddleChangesTheOutcome() throws Exception {
+        options.textAnswerMs = 100;
+        TvLink link = open();
+        assertEquals(TvError.UNCERTAIN, code(() -> link.text("h")));
+        told(KEYBOARD_OPEN);
+        link.text("he");
+        told(KEYBOARD_CLOSED);
+        assertEquals(TvError.TEXT_CHANGED, code(() -> link.text("hel")));
+        told(KEYBOARD_OPEN);
+        link.text("hel");
+        told();
+        assertEquals(3, texts());
+    }
+
+    @Test
+    public void aLateRefusalIsToldOnceByTheNextText() throws Exception {
+        options.textAnswerMs = 100;
+        TvLink link = open();
+        assertEquals(TvError.UNCERTAIN, code(() -> link.text("h")));
+        told(REFUSAL);
+        assertEquals(TvError.UNSUPPORTED, code(() -> link.text("he")));
+        assertEquals(TvError.UNCERTAIN, code(() -> link.text("hel")));
+    }
+
+    @Test
+    public void aLateRefusalIsNotHiddenByAKeyboardThatClosed() throws Exception {
+        options.textAnswerMs = 100;
+        TvLink link = open();
+        assertEquals(TvError.UNCERTAIN, code(() -> link.text("h")));
+        told(REFUSAL, KEYBOARD_CLOSED);
+        assertEquals(TvError.UNSUPPORTED, code(() -> link.text("he")));
+        assertEquals(TvError.TEXT_CHANGED, code(() -> link.text("he")));
+        told();
+        assertEquals(1, texts());
+    }
+
+    @Test
+    public void anErrorFromBeforeTheFirstTextIsNotItsRefusal() throws Exception {
+        options.textAnswerMs = 100;
+        TvLink link = open();
+        told(REFUSAL);
+        assertEquals(TvError.UNCERTAIN, code(() -> link.text("h")));
+        assertEquals(TvError.UNCERTAIN, code(() -> link.text("he")));
     }
 
     @Test
