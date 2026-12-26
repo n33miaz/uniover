@@ -32,8 +32,10 @@
 .name {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   font-weight: 700;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* O estado e o que a pessoa faz na TV não encolhem nem quebram: o nome da TV é que cede a largura. */

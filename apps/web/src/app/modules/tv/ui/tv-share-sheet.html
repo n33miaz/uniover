@@ -1,3 +1,10 @@
+@if (admin()) {
+  <section aria-labelledby="tv-share-people">
+    <h3 id="tv-share-people" class="ui-section-label" i18n="@@tv.people.title">Quem Usa Esta TV</h3>
+    <app-tv-people-list [tvId]="tvId()" />
+  </section>
+}
+
 @if (newLink(); as link) {
   <section class="new ui-rise" aria-labelledby="tv-share-new">
     <h3 id="tv-share-new" class="ui-section-label" i18n="@@tv.share.new">Link novo</h3>
@@ -59,7 +66,7 @@
   <button
     type="button"
     class="ui-btn block"
-    [class.primary]="!newLink()"
+    [class.primary]="!newLink() && !admin()"
     [disabled]="busy()"
     (click)="create()"
   >
@@ -76,13 +83,17 @@
 }
 
 @if (loadFailed()) {
-  <p class="ui-notice warn" role="alert" i18n="@@tv.share.load-failed">
-    Não deu para ver quem usa a TV.
+  <p class="ui-notice warn" role="alert">
+    @if (admin()) {
+      <ng-container i18n="@@tv.share.links-failed">Não deu para ver os links.</ng-container>
+    } @else {
+      <ng-container i18n="@@tv.share.load-failed">Não deu para ver quem usa a TV.</ng-container>
+    }
   </p>
   <button type="button" class="ui-btn block" (click)="load()" i18n="@@tv.share.retry">
     Tentar de Novo
   </button>
-} @else if (members() === null) {
+} @else if (members() === null && !admin()) {
   <app-loading-frame
     label="Carregando…"
     i18n-label="@@tv.share.loading"
@@ -94,7 +105,7 @@
   </app-loading-frame>
 }
 
-@if (members(); as people) {
+@if (!admin() && members(); as people) {
   <section class="members" aria-labelledby="tv-share-members">
     <h3 id="tv-share-members" class="ui-section-label" i18n="@@tv.share.members">
       Quem usa esta TV

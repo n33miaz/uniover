@@ -23,6 +23,8 @@ describe('sharing a TV from its menu', () => {
     createLink: vi.fn(),
     revokeLink: vi.fn(),
     removeMember: vi.fn(),
+    people: vi.fn(),
+    changeMembers: vi.fn(),
   };
   const stepUpWithPassword = vi.fn();
   let fixture: ReturnType<typeof TestBed.createComponent<TvMenu>>;
@@ -82,6 +84,9 @@ describe('sharing a TV from its menu', () => {
     api.createLink.mockResolvedValue({ id: 'l2', secret: SECRET, expiresAt: LINK.expiresAt });
     api.revokeLink.mockResolvedValue(undefined);
     api.removeMember.mockResolvedValue(undefined);
+    api.people.mockResolvedValue([
+      { id: 'b', name: 'Bruno', uses: true, paused: false, opensTv: true },
+    ]);
     stepUpWithPassword.mockResolvedValue({});
   });
 
@@ -103,7 +108,7 @@ describe('sharing a TV from its menu', () => {
     async (role) => {
       mount({ agentSlug: null, appOnly: true, isOwner: true }, role);
       await press('Compartilhar TV');
-      expect(api.members).toHaveBeenCalledWith('t1');
+      expect(role === 'owner' ? api.people : api.members).toHaveBeenCalledWith('t1');
     },
   );
 
@@ -213,5 +218,23 @@ describe('sharing a TV from its menu', () => {
     await open();
     await press('Criar Link');
     expect(sheet()?.textContent).toContain('links demais');
+  });
+
+  it('gives the administrator the switches above the link, in place of the list of who uses it', async () => {
+    await open('owner');
+    const list = sheet()!.querySelector('app-tv-people-list')!;
+    expect(list.querySelectorAll('[role="switch"]')).toHaveLength(1);
+    expect(sheet()!.querySelector('.members')).toBeNull();
+    expect(
+      list.compareDocumentPosition(button('Criar Link')!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(sheet()!.querySelectorAll('.links li')).toHaveLength(1);
+  });
+
+  it('shows no switch to an owner who is not the administrator, only the removal', async () => {
+    await open('guest');
+    expect(sheet()!.querySelector('[role="switch"]')).toBeNull();
+    expect(api.people).not.toHaveBeenCalled();
+    expect(sheet()!.querySelectorAll('.members button')).toHaveLength(1);
   });
 });

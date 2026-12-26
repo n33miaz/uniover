@@ -16,6 +16,7 @@ import { AppHandover } from '../../../core/native/app-handover/app-handover.serv
 import { isAndroid } from '../../../core/pwa/install-env';
 import { ANDROID_GUIDE } from '../../../core/pwa/install-guides';
 import { INSTALL_ENV } from '../../../core/pwa/install-hint.service';
+import { SessionState } from '../../../core/session/session-state';
 import { AddFoundTv, PHONE_PC } from '../data/tv-add-api';
 import { addNoListText, addScanText } from '../data/tv-add-failure';
 import {
@@ -26,9 +27,12 @@ import {
   AddStep,
   TvAddFlowState,
 } from '../data/tv-add-flow';
+import { TvShareApi } from '../data/tv-share-api';
+import { TvStore } from '../data/tv-store';
 import { TvIcon } from '../../../shared/ui/tv-icon';
 import { AddScene, TvAddScene } from './tv-add-scene';
 import { TvAddWay } from './tv-add-way';
+import { TvPeopleList } from './tv-people-list';
 
 /** What the person sees: a step of the flow, with its phases and the ways it may stop told apart. */
 type AddView =
@@ -43,7 +47,8 @@ type AddView =
   | 'code'
   | 'expired'
   | 'trouble'
-  | 'done';
+  | 'done'
+  | 'people';
 
 /** The big TV of the drawing: its size on the list, and where its middle is from the top of the scene. */
 const CARD_TV_SCALE = 0.32;
@@ -84,11 +89,12 @@ export class TvGetApp {
  * nela e pronto. Só a tela: o passo a passo fica em `TvAddFlowState`, um por painel aberto. A cada passo novo o foco vai ao
  * título dele; dentro do passo, quando o que tinha o foco some (o botão tocado, o aviso que acabou), o foco vai ao que
  * entrou no lugar (`data-focus`) ou ao título. "Abrir o controle" espera a TV nova virar a do controle e avisa a página
- * (`finished`) para fechar o painel; `dismissed` pede para fechar sem ter conectado nada.
+ * (`finished`) para fechar o painel. Antes disso, com a TV já em uso, o administrador que tem outras pessoas pode dizer quem
+ * mais a usa (`people`), ou pular com um toque; `dismissed` pede para fechar sem ter conectado nada.
  */
 @Component({
   selector: 'app-tv-add-flow',
-  imports: [RouterLink, TvAddScene, TvAddWay, TvGetApp, TvIcon],
+  imports: [RouterLink, TvAddScene, TvAddWay, TvGetApp, TvIcon, TvPeopleList],
   providers: [TvAddFlowState],
   templateUrl: './tv-add-flow.html',
   styleUrl: './tv-add-flow.css',
@@ -97,6 +103,9 @@ export class TvAddFlow {
   protected readonly flow = inject(TvAddFlowState);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly session = inject(SessionState);
+  private readonly share = inject(TvShareApi);
+  private readonly store = inject(TvStore);
   private readonly drawing = viewChild.required(TvAddScene, { read: ElementRef });
 
   /** Quantos segundos o "Permitir" da Samsung espera (os testes encurtam). */
@@ -117,11 +126,18 @@ export class TvAddFlow {
   protected readonly finishing = signal(false);
   /** "Abrir o controle" não guardou o apelido digitado: o passo segue aberto, com o texto e o mesmo botão. */
   protected readonly nameFailed = signal(false);
+  /** The new TV, while the last step asks who else uses it. */
+  protected readonly peopleOf = signal<string | null>(null);
+  /** Somebody else has an account. Read while the TV gets its name; until the answer comes the step is skipped. */
+  private readonly hasPeople = signal(false);
+  /** The TV of the control when the flow opened: the last step is only about another one. */
+  private readonly oldTv = this.store.selectedTv()?.id;
   /** Where the big TV grows from: the place of the one that was touched. */
   protected readonly from = signal<string | null>(null);
 
   protected readonly view = computed<AddView>(() => {
     const flow = this.flow;
+    if (this.peopleOf()) return 'people';
     switch (flow.step()) {
       case 'scan':
         if (flow.noWay()) return 'no-way';
@@ -177,6 +193,9 @@ export class TvAddFlow {
         return 'off';
       case 'trouble':
         return this.troubleScene();
+      case 'people':
+        // Sem desenho: o lugar é da lista.
+        return 'done';
       default:
         return view;
     }
@@ -201,6 +220,14 @@ export class TvAddFlow {
     effect(() => (this.flow.allowSeconds = this.allowSeconds()));
     effect(() => (this.flow.waitMs = this.stepWaitMs()));
     void this.flow.open();
+    effect(() => {
+      if (this.flow.step() === 'done' && this.session.role() === 'owner') {
+        this.share.hasPeople().then(
+          (has) => this.hasPeople.set(has),
+          () => undefined,
+        );
+      }
+    });
     // O primeiro passo fica com o foco que o painel deu ao abrir; os seguintes levam o foco ao próprio título.
     let shown: AddStep | null = null;
     effect(() => {
@@ -310,7 +337,11 @@ export class TvAddFlow {
     this.finishing.set(true);
     this.nameFailed.set(false);
     if (await this.flow.finish().catch(() => true)) {
-      this.finished.emit();
+      const tv = this.store.selectedTv();
+      // A API de antes não diz de quem é a TV, só o computador, e só ao dono.
+      const own = tv !== null && tv.id !== this.oldTv && (tv.isOwner ?? tv.agentSlug !== null);
+      if (own && this.hasPeople()) this.peopleOf.set(tv.id);
+      else this.finished.emit();
       return;
     }
     this.nameFailed.set(true);

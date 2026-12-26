@@ -2,6 +2,7 @@ import {
   Component,
   ElementRef,
   OnInit,
+  computed,
   effect,
   inject,
   input,
@@ -15,6 +16,7 @@ import { registerUnsavedWork } from '../../../core/pwa/unsaved-work';
 import { SessionState } from '../../../core/session/session-state';
 import { TvMember, TvShareApi, TvShareLink } from '../data/tv-share-api';
 import { LoadingFrame } from '../../../shared/ui/skeleton/loading-frame';
+import { TvPeopleList } from './tv-people-list';
 import { Skeleton } from '../../../shared/ui/skeleton/skeleton';
 
 /** A confirmação que a API aceita com a senha, de quem não é administrador (as outras pedem a passkey). */
@@ -22,13 +24,14 @@ const PASSWORD_ACTION = 'devices.pair-self';
 
 /**
  * O conteúdo da folha "Compartilhar TV" (vai dentro de um `TvPanel`), para quem é dono da TV: quem a usa, os links que
- * esperam alguém e o botão de criar outro. O link novo aparece uma vez só e vive só nesta folha: o segredo vai no fragmento,
+ * esperam alguém e o botão de criar outro. O administrador escolhe quem a usa em `TvPeopleList`; os outros donos, a quem a
+ * API só deixa tirar, têm a lista com "Remover". O link novo aparece uma vez só e vive só nesta folha: o segredo vai no fragmento,
  * que o navegador nunca envia a ninguém. A confirmação do administrador (passkey) vem do interceptador; a das outras contas
  * é a senha, pedida aqui, e depois dela o que a pessoa pediu é repetido.
  */
 @Component({
   selector: 'app-tv-share-sheet',
-  imports: [LoadingFrame, Skeleton],
+  imports: [LoadingFrame, Skeleton, TvPeopleList],
   templateUrl: './tv-share-sheet.html',
   styleUrl: './tv-share-sheet.css',
 })
@@ -42,6 +45,8 @@ export class TvShareSheet implements OnInit {
   readonly tvId = input.required<string>();
 
   protected readonly me = this.session.accountId;
+  /** O dono da TV que também administra as pessoas. */
+  protected readonly admin = computed(() => this.session.role() === 'owner');
   /** `null` enquanto a lista não chegou. */
   protected readonly members = signal<readonly TvMember[] | null>(null);
   protected readonly links = signal<readonly TvShareLink[] | null>(null);
@@ -72,7 +77,7 @@ export class TvShareSheet implements OnInit {
     this.loadFailed.set(false);
     try {
       const [members, links] = await Promise.all([
-        this.api.members(this.tvId()),
+        this.admin() ? [] : this.api.members(this.tvId()),
         this.api.links(this.tvId()),
       ]);
       this.members.set(members);

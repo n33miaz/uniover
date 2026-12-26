@@ -1,7 +1,9 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { AuthApi, GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
+import { AdminMark } from '../../shared/ui/admin-mark';
 import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 import { SettingsGlyph } from './settings-glyph';
 import { SystemApi, TvComputer, TvItem } from './system-api';
@@ -28,13 +30,14 @@ interface PersonRow {
 /**
  * TVs por Pessoa (só do administrador): quem vê e quem controla cada TV, e de qual computador ela vem. É a visão
  * compartilhada que fica só aqui: quem usa a TV vê o apelido dela e mais nada. O que cada pessoa vê vem do servidor (a
- * mesma regra da tela da TV); a tela só junta isso com os nomes, as permissões e os computadores.
+ * mesma regra da tela da TV); a tela só junta isso com os nomes, as permissões e os computadores. "Mudar" leva à página da
+ * pessoa, onde ficam os interruptores (`PersonTvs`).
  *
  * Só carrega para o administrador (a rota é dele): quem não é nunca gera essa chamada.
  */
 @Component({
   selector: 'app-tv-people-page',
-  imports: [LoadingSkeleton, SettingsGlyph],
+  imports: [AdminMark, LoadingSkeleton, RouterLink, SettingsGlyph],
   templateUrl: './tv-people.page.html',
   styleUrls: ['./settings-shared.css', './tv-people.page.css'],
 })
@@ -144,6 +147,10 @@ export class TvPeoplePage {
       default:
         return null;
     }
+  }
+
+  protected changeLabel(row: PersonRow): string {
+    return $localize`:@@settings.tv-people.change-of:Mudar as TVs de ${row.name}:name:`;
   }
 
   protected accessLabel(tv: PersonTv): string {

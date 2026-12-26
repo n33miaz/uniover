@@ -1,22 +1,58 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { AuthService } from '../../core/auth/auth.service';
 import { AccountTv, PeopleApi } from './people-api';
 import { PeopleTvShare } from './people-tv-share';
 
 describe('PeopleApi', () => {
   let api: PeopleApi;
   let http: HttpTestingController;
+  const authorized = vi.fn();
 
   beforeEach(() => {
+    authorized.mockReset().mockImplementation((call: (token: string) => unknown) => call('token'));
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { authorized } },
+      ],
     });
     api = TestBed.inject(PeopleApi);
     http = TestBed.inject(HttpTestingController);
   });
 
   afterEach(() => http.verify());
+
+  it.each([
+    ['gives', true, ['a', 'joined-by-link', 'g1']],
+    ['takes', false, ['a', 'joined-by-link']],
+  ])(
+    '%s a TV on the list the server has now, read again after the confirmation',
+    async (_, uses, sent) => {
+      // What the session does with a refusal that asks for the passkey: confirm and repeat the whole call.
+      authorized.mockImplementation((call: (token: string) => Promise<unknown>) =>
+        call('before').catch(() => call('after')),
+      );
+      const url = '/api/v1/tv/tvs/t1/members';
+      const settle = () => new Promise((resolve) => setTimeout(resolve));
+      const before = uses ? ['a'] : ['a', 'g1'];
+      const changed = api.setTvMember('t1', 'g1', uses);
+      http.expectOne({ method: 'GET', url }).flush({ userIds: before, members: [] });
+      await settle();
+      http.expectOne({ method: 'PUT', url }).flush({}, { status: 403, statusText: 'Forbidden' });
+      await settle();
+      http
+        .expectOne({ method: 'GET', url })
+        .flush({ userIds: [...before, 'joined-by-link'], members: [] });
+      await settle();
+      const put = http.expectOne({ method: 'PUT', url });
+      expect(put.request.body).toEqual({ userIds: sent });
+      put.flush({ userIds: sent, members: [] });
+      await changed;
+    },
+  );
 
   it('creates the invite with the name and the explicit list of permissions', async () => {
     const created = api.createInvite('Raphael', ['module:training']);

@@ -33,6 +33,10 @@
         }
       </header>
 
+      @if (givesTvs()) {
+        <app-person-tvs [person]="person" (changed)="this.person.set($event)" />
+      }
+
       @if (canAppoint()) {
         <section class="section" aria-labelledby="manager-title">
           <div class="manager ui-card">
