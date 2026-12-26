@@ -18,13 +18,19 @@ export type ModuleUsage = Readonly<Schemas['ModuleUsage']>;
 export type MyUsage = Readonly<Schemas['MyUsageResponse']>;
 export type ModuleLimits = Schemas['ModuleLimits'];
 
-/** Uma TV como o convite a mostra. `own`: a conta pareou o computador dela, e só essas podem ser compartilhadas. */
+/** Uma TV como o convite a mostra. `own`: a TV é da conta, e só essas podem ser compartilhadas. */
 export interface AccountTv {
   readonly id: string;
   readonly name: string;
   readonly isDefault: boolean;
   readonly own: boolean;
+  /** Sem computador: só o app Android a alcança, na mesma rede que ela. */
+  readonly appOnly?: boolean;
 }
+
+/** A TV como a API a lista. A de antes não diz de quem ela é, nem se tem computador. */
+type ListedTv = Pick<Schemas['TvSummary'], 'id' | 'name' | 'isDefault' | 'agentSlug'> &
+  Partial<Pick<Schemas['TvSummary'], 'isOwner' | 'appOnly'>>;
 
 /** Quantas vezes algo aconteceu nos últimos 7 e 30 dias. */
 export interface UsageCounts {
@@ -80,23 +86,32 @@ export class PeopleApi {
   }
 
   /**
-   * As TVs que a conta vê e quais são dela. A posse vem da API (`own` do computador que controla a TV, mesmo já
-   * removido), nunca do papel da conta.
+   * As TVs que a conta vê e quais são dela. A posse vem da API (`isOwner`, com ou sem computador), nunca do papel da
+   * conta. A API de antes não a dizia: aí ela é a do computador que controla a TV (`own`, mesmo já removido), e só então
+   * a lista de computadores é pedida.
    */
   async tvs(): Promise<readonly AccountTv[]> {
-    const [tvs, agents] = await Promise.all([
-      firstValueFrom(this.http.get<Schemas['TvListResponse']>(`${APP_CONFIG.apiBase}/v1/tv/tvs`)),
-      firstValueFrom(
-        this.http.get<Schemas['AgentSummary'][]>(`${APP_CONFIG.apiBase}/v1/devices/agents`),
-      ),
-    ]);
-    const own = new Set(agents.filter((agent) => agent.own).map((agent) => agent.slug));
-    return tvs.items.map(({ id, name, isDefault, agentSlug }) => ({
+    const { items } = await firstValueFrom(
+      this.http.get<{ items: readonly ListedTv[] }>(`${APP_CONFIG.apiBase}/v1/tv/tvs`),
+    );
+    const paired = items.every((tv) => tv.isOwner !== undefined)
+      ? new Set<string>()
+      : await this.pairedSlugs();
+    return items.map(({ id, name, isDefault, agentSlug, isOwner, appOnly }) => ({
       id,
       name,
       isDefault,
-      own: agentSlug !== null && own.has(agentSlug),
+      own: isOwner ?? (agentSlug !== null && paired.has(agentSlug)),
+      ...(appOnly && { appOnly }),
     }));
+  }
+
+  /** Os computadores que a conta pareou, também os removidos. */
+  private async pairedSlugs(): Promise<ReadonlySet<string>> {
+    const agents = await firstValueFrom(
+      this.http.get<Schemas['AgentSummary'][]>(`${APP_CONFIG.apiBase}/v1/devices/agents`),
+    );
+    return new Set(agents.filter((agent) => agent.own).map((agent) => agent.slug));
   }
 
   /** Gerar o convite concede acesso: exige a passkey. A lista vai sempre explícita, para a tela mostrar o que foi enviado. */

@@ -1,7 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { PeopleApi } from './people-api';
+import { AccountTv, PeopleApi } from './people-api';
+import { PeopleTvShare } from './people-tv-share';
 
 describe('PeopleApi', () => {
   let api: PeopleApi;
@@ -47,7 +48,7 @@ describe('PeopleApi', () => {
     await created;
   });
 
-  it('knows whose each TV is from who paired its computer, even a removed one', async () => {
+  it('without the word of the API, knows whose each TV is from who paired its computer, even a removed one', async () => {
     const done = api.tvs();
     http.expectOne('/api/v1/tv/tvs').flush({
       items: [
@@ -57,7 +58,8 @@ describe('PeopleApi', () => {
         { id: 't4', name: 'Solta', isDefault: false, agentSlug: null },
       ],
     });
-    http.expectOne('/api/v1/devices/agents').flush([
+    const agents = await vi.waitFor(() => http.expectOne('/api/v1/devices/agents'));
+    agents.flush([
       { slug: 'mine', own: true, revoked: false },
       { slug: 'mine-removed', own: true, revoked: true },
       { slug: 'other', own: false, revoked: false },
@@ -67,6 +69,38 @@ describe('PeopleApi', () => {
       ['t2', true],
       ['t3', false],
       ['t4', false],
+    ]);
+  });
+
+  it('takes the word of the API on whose each TV is, with or without a computer, and asks nothing else', async () => {
+    const done = api.tvs();
+    http.expectOne('/api/v1/tv/tvs').flush({
+      items: [
+        { id: 't1', name: 'Sala', isDefault: true, agentSlug: 'mine', isOwner: true },
+        {
+          id: 't2',
+          name: 'Quarto',
+          isDefault: false,
+          agentSlug: null,
+          isOwner: true,
+          appOnly: true,
+        },
+        {
+          id: 't3',
+          name: 'Casa da Bia',
+          isDefault: false,
+          agentSlug: null,
+          isOwner: false,
+          appOnly: true,
+        },
+      ],
+    });
+    const tvs = await done;
+    http.expectNone('/api/v1/devices/agents');
+    expect(tvs.map((tv) => [tv.id, tv.own, tv.appOnly === true])).toEqual([
+      ['t1', true, false],
+      ['t2', true, true],
+      ['t3', false, true],
     ]);
   });
 
@@ -138,5 +172,35 @@ describe('PeopleApi', () => {
       request.flush(null);
       await done;
     });
+  });
+});
+
+describe('PeopleTvShare', () => {
+  const APP_ONLY = 'Esta TV funciona só pelo app Android, num celular na mesma rede que ela.';
+  const SALA: AccountTv = { id: 't1', name: 'Sala', isDefault: true, own: true };
+  const QUARTO: AccountTv = {
+    id: 't2',
+    name: 'Quarto',
+    isDefault: false,
+    own: true,
+    appOnly: true,
+  };
+
+  function rows(tvs: readonly AccountTv[]): string[] {
+    const fixture = TestBed.createComponent(PeopleTvShare);
+    fixture.componentRef.setInput('tvs', tvs);
+    fixture.componentRef.setInput('shared', []);
+    fixture.detectChanges();
+    const labels = (fixture.nativeElement as HTMLElement).querySelectorAll('label');
+    return Array.from(labels, (label) => label.textContent.replace(/\s+/g, ' ').trim());
+  }
+
+  it('says what a single TV without a computer needs', () => {
+    expect(rows([QUARTO])).toEqual([expect.stringContaining(APP_ONLY)]);
+    expect(rows([SALA])).toEqual([expect.not.stringContaining(APP_ONLY)]);
+  });
+
+  it('says it in the list only on the TV without a computer', () => {
+    expect(rows([SALA, QUARTO])).toEqual(['Sala', expect.stringContaining(APP_ONLY)]);
   });
 });

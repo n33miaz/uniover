@@ -18,6 +18,9 @@ export class PeopleTvShare {
   readonly failed = input(false);
   readonly retried = output<void>();
 
+  /** O que quem recebe uma TV sem computador precisa ter: a mesma frase da tela da TV. */
+  protected readonly appOnlyText = $localize`:@@tv.reason.app-only:Esta TV funciona só pelo app Android, num celular na mesma rede que ela.`;
+
   protected toggle(id: string, event: Event): void {
     const on = (event.target as HTMLInputElement).checked;
     const others = this.shared().filter((item) => item !== id);
