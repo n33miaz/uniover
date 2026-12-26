@@ -218,7 +218,7 @@
 
     <div class="dock" [class.resting]="timer.active()">
       @if (live.notice(); as note) {
-        <p class="notice ui-notice" role="status" [class.warn]="note.tone === 'warn'">
+        <p class="notice ui-notice ui-rise" role="status" [class.warn]="note.tone === 'warn'">
           <app-training-glyph [name]="note.tone === 'warn' ? 'alert' : 'check'" />
           <span>{{ note.text }}</span>
         </p>

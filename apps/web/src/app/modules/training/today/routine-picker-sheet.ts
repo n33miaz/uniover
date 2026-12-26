@@ -14,6 +14,7 @@ import { RoutineRepository } from '../data/routines/routine-repository';
 import { dateKey, deviceTimeZone } from '../domain/progress/calendar';
 import { programWeeklyGoal } from '../domain/progress/training-rhythm';
 import type { RoutineEntry } from '../routines/routine-stats';
+import { TrainingGlyph } from '../shell/training-glyph';
 import { TrainingSheet } from '../shell/training-sheet';
 import { absenceDays } from './absence-range';
 import { routineSummary } from './today-text';
@@ -26,7 +27,7 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
  */
 @Component({
   selector: 'app-routine-picker-sheet',
-  imports: [TrainingSheet, PickerSettingsSkeleton],
+  imports: [TrainingSheet, TrainingGlyph, PickerSettingsSkeleton],
   template: `
     <app-training-sheet [heading]="heading" [dismissLabel]="closeLabel" (closed)="closed.emit()">
       @if (entries().length > 0) {
@@ -48,9 +49,7 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
                   <span class="ui-row-sub">{{ summary(entry) }}</span>
                 </span>
                 @if (entry.routine.id === selectedId()) {
-                  <span class="ui-chip accent" i18n="@@training.today.picker-selected"
-                    >no cartão</span
-                  >
+                  <app-training-glyph class="picked" name="check" />
                 }
               </button>
             </li>
@@ -174,6 +173,11 @@ import { PickerSettingsSkeleton } from './workout-skeletons';
       font-weight: 700;
       letter-spacing: 0.04em;
       text-transform: uppercase;
+    }
+    /* A rotina que está no cartão do dia: a marca, e não um rótulo, deixa o nome com a largura da linha. */
+    .picked {
+      flex: none;
+      color: var(--a-accent-ink);
     }
     .settings {
       display: grid;

@@ -530,6 +530,16 @@ describe('TodayPage', () => {
 
       await eventually(fixture, () => expect(text(el)).toContain('O Catálogo Ainda Não Chegou'));
     });
+
+    it('does not offer a program that cannot be chosen without the catalog', async () => {
+      const kit = await open();
+      await kit.trainingDb.exercises.clear();
+      TestBed.inject(ConnectivityService).online.set(false);
+      const { el, fixture } = await show(kit);
+
+      await eventually(fixture, () => expect(text(el)).toContain('O Catálogo Ainda Não Chegou'));
+      expect(el.querySelector('app-program-suggestion')).toBeNull();
+    });
   });
 
   describe('a workout already open here', () => {

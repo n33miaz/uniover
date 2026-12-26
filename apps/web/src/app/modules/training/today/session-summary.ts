@@ -108,14 +108,16 @@ export class SessionSummary {
   }
 
   protected recordDetail(record: RecordLine): string {
-    const before = formatKg(round1(record.previousKg));
+    // O número, a unidade e o "antes" não se separam na quebra de linha.
+    const kg = (value: number) => formatKg(value).replace(' ', '\u00a0');
+    const before = kg(round1(record.previousKg));
     if (record.kind === 'maxWeight') {
-      const value = formatKg(record.valueKg);
+      const value = kg(record.valueKg);
       const reps = record.reps;
-      return $localize`:@@training.summary.record-max:carga máxima ${value}:value: × ${reps}:reps: · antes ${before}:before:`;
+      return $localize`:@@training.summary.record-max:carga máxima ${value}:value: × ${reps}:reps: · antes\u00a0${before}:before:`;
     }
-    const value = formatKg(round1(record.valueKg));
-    return $localize`:@@training.summary.record-1rm:1RM estimado ${value}:value: · antes ${before}:before:`;
+    const value = kg(round1(record.valueKg));
+    return $localize`:@@training.summary.record-1rm:1RM estimado ${value}:value: · antes\u00a0${before}:before:`;
   }
 
   protected rowText(set: LocalSet): string {

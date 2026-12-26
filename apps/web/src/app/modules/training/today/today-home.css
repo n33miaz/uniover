@@ -84,6 +84,7 @@ app-program-suggestion {
   letter-spacing: -0.01em;
   line-height: 1.2;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* O nome da rotina cabe numa linha: a fonte acompanha a largura (22 px no iPhone 12) e o que ainda passar vira

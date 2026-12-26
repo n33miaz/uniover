@@ -14,7 +14,7 @@ import { clockText } from './today-text';
 @Component({
   selector: 'app-rest-card',
   template: `
-    <section class="rest" [class.over]="timer.over()" aria-labelledby="rest-title">
+    <section class="rest ui-rise" [class.over]="timer.over()" aria-labelledby="rest-title">
       <div class="readout">
         <div>
           <h3 id="rest-title" class="title">

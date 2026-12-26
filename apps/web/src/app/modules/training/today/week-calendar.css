@@ -150,7 +150,6 @@
   line-height: 1;
 }
 .week-bottom {
-  flex-wrap: wrap;
   align-items: baseline;
 }
 .week-progress {

@@ -31,7 +31,7 @@
 
 .visuals {
   display: grid;
-  grid-template-columns: minmax(0, 20rem);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   justify-content: center;
   gap: var(--space-3);

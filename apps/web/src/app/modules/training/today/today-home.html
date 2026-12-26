@@ -234,7 +234,8 @@
     </section>
   }
 
-  @if (store.suggestProgram()) {
+  <!-- Sem catálogo no aparelho nenhum programa pode ser escolhido: só o aviso do catálogo fala, com o botão dele. -->
+  @if (store.suggestProgram() && !catalogMissing()) {
     <app-program-suggestion
       [dismissible]="store.entries().length > 0"
       (dismissed)="store.dismissSuggestion()"
