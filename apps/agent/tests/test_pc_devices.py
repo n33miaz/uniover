@@ -773,6 +773,29 @@ async def test_control_approval_does_not_authorize_power_commands() -> None:
         await approvals.aclose()
 
 
+async def test_control_approval_does_not_authorize_the_lid_setting() -> None:
+    approvals, prompt, _, _ = make()
+    approvals.check(DEVICE, "Test phone")
+    prompt.gate.set()
+    await settle()
+    prompt.gate.clear()
+    probe, closed = Probe(), list[str]()
+    lane, transport = lane_with(approvals, probe, closed)
+    command = replace(
+        click("11111111-1111-4111-8111-111111111111"),
+        type="pc.power.lid.v1",
+        body={"action": "NOTHING"},
+    )
+    try:
+        lane.accept(command)
+        await settle()
+        assert results(transport)[command.id] == "device_pending"
+        assert closed == []
+    finally:
+        await lane.aclose()
+        await approvals.aclose()
+
+
 async def test_a_command_without_a_device_passes_only_with_an_api_that_has_no_approval() -> None:
     # API anterior à aprovação (ela RESPONDEU e não lista `pc.device.v1`): decisão explícita, nada é
     # perguntado nem recusado.
