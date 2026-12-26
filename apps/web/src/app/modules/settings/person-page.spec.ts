@@ -6,6 +6,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { AuditApi } from './audit-api';
 import { PeopleApi } from './people-api';
 import { PersonPage } from './person-page';
+import { SystemApi } from './system-api';
 import { moduleUsage, personTime } from './usage-test-kit';
 
 const PERSON = {
@@ -35,22 +36,39 @@ const item = (id: string, over: object = {}) => ({
 
 describe('PersonPage', () => {
   const auth = { refresh: vi.fn(), me: vi.fn(), guests: vi.fn() };
-  const api = { time: vi.fn(), setPeopleManager: vi.fn() };
+  const api = {
+    time: vi.fn(),
+    setPeopleManager: vi.fn(),
+    tvs: vi.fn(),
+    setTvMember: vi.fn(),
+    setPermissions: vi.fn(),
+  };
+  const system = { tvAccess: vi.fn() };
   const audit = { list: vi.fn() };
 
   beforeEach(() => {
-    for (const fn of [...Object.values(auth), ...Object.values(api), audit.list]) fn.mockReset();
+    for (const fn of [...Object.values(auth), ...Object.values(api), system.tvAccess, audit.list])
+      fn.mockReset();
     auth.refresh.mockResolvedValue({ accessToken: 't', expiresIn: 600 });
     auth.me.mockResolvedValue({ id: '1', email: 'a@b.c', displayName: 'Dono', role: 'owner' });
     auth.guests.mockResolvedValue([PERSON]);
     api.time.mockResolvedValue(personTime(moduleUsage('tv'), moduleUsage('pc')));
     api.setPeopleManager.mockResolvedValue(undefined);
+    api.tvs.mockResolvedValue([
+      { id: 't1', name: 'Sala', isDefault: true, own: true },
+      { id: 't2', name: 'Quarto', isDefault: false, own: true },
+      { id: 't3', name: 'Praia', isDefault: false, own: true },
+      { id: 't9', name: 'De outra conta', isDefault: false, own: false },
+    ]);
+    api.setTvMember.mockResolvedValue(undefined);
+    system.tvAccess.mockResolvedValue([{ userId: 'g1', tvIds: ['t1', 't9'] }]);
     audit.list.mockResolvedValue({ items: [item('a1')], nextCursor: null });
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: AuthApi, useValue: auth },
         { provide: PeopleApi, useValue: api },
+        { provide: SystemApi, useValue: system },
         { provide: AuditApi, useValue: audit },
       ],
     });
@@ -174,5 +192,77 @@ describe('PersonPage', () => {
     expect(audit.list).toHaveBeenLastCalledWith(expect.anything(), 'c1');
     expect(trail.querySelectorAll('.ui-row')).toHaveLength(2);
     expect(trail.querySelector('button')).toBeNull();
+  });
+
+  describe('the TVs of the person', () => {
+    const tvs = (el: HTMLElement) => el.querySelector<HTMLElement>('app-person-tvs')!;
+    const field = (el: HTMLElement, name: string) =>
+      [...tvs(el).querySelectorAll('label')]
+        .find((label) => label.textContent?.includes(name))!
+        .querySelector('input')!;
+    const button = (el: HTMLElement, label: string) =>
+      [...tvs(el).querySelectorAll('button')].find((item) => item.textContent?.trim() === label)!;
+    const press = async (fixture: ComponentFixture<PersonPage>, target: HTMLElement) => {
+      target.click();
+      await settle(fixture);
+    };
+
+    it('has a switch for each TV of the account, and saves only the ones that changed', async () => {
+      const { fixture, el } = await render();
+      expect(tvs(el).querySelectorAll('[role="switch"]')).toHaveLength(3);
+      expect(field(el, 'Sala').checked).toBe(true);
+      await press(fixture, field(el, 'Quarto'));
+      expect(api.setTvMember).not.toHaveBeenCalled();
+      await press(fixture, button(el, 'Salvar'));
+      expect(api.setTvMember.mock.calls).toEqual([['t2', 'g1', true]]);
+      expect(tvs(el).textContent).toContain('Pronto');
+    });
+
+    it('asks before it takes a TV from the person', async () => {
+      const { fixture, el } = await render();
+      await press(fixture, field(el, 'Sala'));
+      await press(fixture, button(el, 'Salvar'));
+      expect(tvs(el).textContent).toContain('Tirar Sala de Bia?');
+      expect(api.setTvMember).not.toHaveBeenCalled();
+      await press(fixture, button(el, 'Tirar'));
+      expect(api.setTvMember.mock.calls).toEqual([['t1', 'g1', false]]);
+    });
+
+    it('keeps what was marked and could not be saved, and does not send again what was', async () => {
+      api.setTvMember.mockResolvedValueOnce(undefined).mockRejectedValueOnce(problem(500));
+      const { fixture, el } = await render();
+      await press(fixture, field(el, 'Quarto'));
+      await press(fixture, field(el, 'Praia'));
+      await press(fixture, button(el, 'Salvar'));
+      expect(tvs(el).querySelector('[role="alert"]')?.textContent).toContain('Só uma parte');
+      expect(field(el, 'Praia').checked).toBe(true);
+      await press(fixture, button(el, 'Salvar'));
+      expect(api.setTvMember.mock.calls.map(([tv]) => tv)).toEqual(['t2', 't3', 't3']);
+    });
+
+    it('is not there for who administers people without being the administrator', async () => {
+      asManager();
+      const { el } = await render();
+      expect(tvs(el)).toBeNull();
+      expect(api.tvs).not.toHaveBeenCalled();
+      expect(system.tvAccess).not.toHaveBeenCalled();
+    });
+
+    it('says that the person does not see the TV yet, and opens the permissions without changing them', async () => {
+      auth.guests.mockResolvedValue([{ ...PERSON, permissions: ['module:training'] }]);
+      const { fixture, el } = await render();
+      expect(tvs(el).textContent).toContain('ainda não vê a TV');
+      await press(fixture, button(el, 'Ver Permissões'));
+      expect(el.querySelector('app-people-permissions-sheet')).not.toBeNull();
+      expect(api.setPermissions).not.toHaveBeenCalled();
+    });
+
+    it('says when the TVs could not be read, and tries again', async () => {
+      system.tvAccess.mockRejectedValueOnce(problem(500));
+      const { fixture, el } = await render();
+      expect(tvs(el).querySelector('[role="alert"]')).not.toBeNull();
+      await press(fixture, button(el, 'Tentar de Novo'));
+      expect(field(el, 'Sala').checked).toBe(true);
+    });
   });
 });

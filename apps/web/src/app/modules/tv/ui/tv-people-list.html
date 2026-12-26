@@ -1,0 +1,103 @@
+@if (loadFailed()) {
+  <p class="ui-notice warn" role="alert" i18n="@@tv.share.load-failed">
+    Não deu para ver quem usa a TV.
+  </p>
+  <button type="button" class="ui-btn block" (click)="load()" i18n="@@tv.share.retry">
+    Tentar de Novo
+  </button>
+} @else if (people(); as list) {
+  @if (list.length === 0) {
+    <p class="hint" i18n="@@tv.people.empty">Nenhuma outra pessoa ainda.</p>
+    <a class="ui-btn block" routerLink="/ajustes/pessoas">
+      <ng-container i18n="@@tv.people.invite">Convidar Pessoa</ng-container>&ngsp;<app-admin-mark />
+    </a>
+  } @else {
+    <ul class="ui-group" aria-label="Quem Usa Esta TV" i18n-aria-label="@@tv.people.title">
+      @for (person of list; track person.id; let at = $index) {
+        <li>
+          <label class="ui-row">
+            <span class="ui-row-text">
+              <span class="ui-row-title name">{{ nameOf(person) }}</span>
+            </span>
+            @if (person.paused) {
+              <span class="ui-chip warn" i18n="@@tv.people.paused">Pausado</span>
+            }
+            <input
+              type="checkbox"
+              role="switch"
+              class="ui-switch"
+              [attr.aria-describedby]="person.opensTv ? null : 'tv-people-note-' + at"
+              [checked]="changes().get(person.id) ?? person.uses"
+              [disabled]="busy()"
+              (change)="toggle(person, $event)"
+            />
+          </label>
+          @if (!person.opensTv) {
+            <div class="note">
+              <span [id]="'tv-people-note-' + at" i18n="@@tv.people.no-module"
+                >Ainda não vê a TV: falta a permissão.</span
+              >
+              <a
+                routerLink="/ajustes/pessoas"
+                [queryParams]="{ pessoa: person.id }"
+                [attr.aria-describedby]="'tv-people-note-' + at"
+                ><ng-container i18n="@@tv.people.permissions">Ver Permissões</ng-container
+                >&ngsp;<app-admin-mark
+              /></a>
+            </div>
+          }
+        </li>
+      }
+    </ul>
+
+    @if (asking() && removal(); as text) {
+      <div #question class="ask" role="group" tabindex="-1" [attr.aria-label]="text">
+        <p>{{ text }}</p>
+        <div class="actions">
+          <button type="button" class="ui-btn" (click)="goBack()" i18n="@@tv.share.back">
+            Voltar
+          </button>
+          <button type="button" class="ui-btn danger" (click)="send()" i18n="@@tv.people.take-out">
+            Tirar
+          </button>
+        </div>
+      </div>
+    } @else {
+      <!-- Apagado e focável, não `disabled`: quem salvou pelo teclado não perde o lugar. -->
+      <button
+        #saveButton
+        type="button"
+        class="ui-btn primary block"
+        [attr.aria-disabled]="canSave() ? null : 'true'"
+        (click)="save()"
+        i18n="@@tv.people.save"
+      >
+        Salvar
+      </button>
+    }
+  }
+} @else {
+  <app-loading-frame
+    label="Carregando…"
+    i18n-label="@@tv.share.loading"
+    [reload]="false"
+    (retried)="load()"
+  >
+    <div class="ui-group">
+      @for (bone of [1, 2, 3]; track bone) {
+        <span class="ui-row"
+          ><span appSkeleton class="bone name"></span><span appSkeleton class="bone knob"></span
+        ></span>
+      }
+    </div>
+  </app-loading-frame>
+}
+
+<div class="said" [attr.aria-live]="'polite'">
+  @if (done()) {
+    <p class="ui-notice ok" i18n="@@tv.people.saved">Pronto. A lista desta TV foi salva.</p>
+  }
+</div>
+@if (error(); as text) {
+  <p class="ui-notice bad" role="alert">{{ text }}</p>
+}

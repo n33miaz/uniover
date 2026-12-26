@@ -1,0 +1,113 @@
+@if (loadFailed()) {
+  <div class="failed ui-notice bad">
+    <app-settings-glyph name="alert" />
+    <span role="alert" i18n="@@settings.person.tvs.failed">Não deu para ver as suas TVs.</span>
+    <button type="button" class="secondary ui-btn" (click)="load()" i18n="@@settings.retry">
+      Tentar de Novo
+    </button>
+  </div>
+} @else if (tvs(); as own) {
+  @if (own.length > 0) {
+    <section class="section" aria-labelledby="person-tvs-title">
+      <h2 id="person-tvs-title" class="ui-section-label" i18n="@@settings.person.tvs.title">TVs</h2>
+      @if (!opensTv()) {
+        <div class="ui-notice warn no-module">
+          <span i18n="@@settings.person.tvs.no-module"
+            >{{ person().displayName }} ainda não vê a TV: falta a permissão.</span
+          >
+          <button
+            type="button"
+            class="secondary ui-btn"
+            [attr.aria-haspopup]="'dialog'"
+            (click)="editing.set(true)"
+            i18n="@@settings.person.tvs.permissions"
+          >
+            Ver Permissões
+          </button>
+        </div>
+      }
+      <fieldset class="tvs" aria-labelledby="person-tvs-title" [disabled]="busy()">
+        <app-people-tv-share [tvs]="own" [shared]="marked()" (sharedChange)="mark($event)" />
+      </fieldset>
+
+      @if (asking() && removal(); as text) {
+        <div
+          #question
+          class="confirm ui-notice bad"
+          role="group"
+          tabindex="-1"
+          [attr.aria-label]="text"
+        >
+          <app-settings-glyph name="alert" />
+          <div class="confirm-body">
+            <p class="question">{{ text }}</p>
+            <div class="actions">
+              <button
+                type="button"
+                class="secondary ui-btn"
+                (click)="goBack()"
+                i18n="@@settings.cancel"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                class="danger ui-btn"
+                (click)="send()"
+                i18n="@@settings.person.tvs.take-out"
+              >
+                Tirar
+              </button>
+            </div>
+          </div>
+        </div>
+      } @else {
+        <!-- Apagado e focável, não `disabled`: quem salvou pelo teclado não perde o lugar. -->
+        <button
+          #saveButton
+          type="button"
+          class="primary ui-btn save"
+          [attr.aria-disabled]="canSave() ? null : 'true'"
+          (click)="save()"
+          i18n="@@settings.person.tvs.save"
+        >
+          Salvar
+        </button>
+      }
+
+      <div class="messages" [attr.aria-live]="'polite'">
+        @if (done()) {
+          <p class="ui-notice ok">
+            <app-settings-glyph name="checkCircle" />
+            <span i18n="@@settings.person.tvs.saved"
+              >Pronto. As TVs desta pessoa foram salvas.</span
+            >
+          </p>
+        }
+      </div>
+      @if (error(); as text) {
+        <p class="ui-notice bad" role="alert">
+          <app-settings-glyph name="alert" />
+          <span>{{ text }}</span>
+        </p>
+      }
+    </section>
+  }
+} @else {
+  <app-loading-skeleton
+    [kind]="'cards'"
+    [count]="1"
+    label="Carregando as TVs…"
+    i18n-label="@@settings.person.tvs.loading"
+    [reload]="false"
+    (retried)="load()"
+  />
+}
+
+@if (editing()) {
+  <app-people-permissions-sheet
+    [guest]="person()"
+    (saved)="permissionsSaved($event)"
+    (closed)="editing.set(false)"
+  />
+}

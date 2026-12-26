@@ -14,6 +14,7 @@ import { TvPermissionService } from '../../../core/tv-permission/tv-permission.s
 import { type PhoneTv, PhoneTvs } from '../data/transport/phone-tvs';
 import { AddFoundTv, PHONE_PC, TvAddApi } from '../data/tv-add-api';
 import { TvPrefs } from '../data/tv-prefs';
+import { TvShareApi } from '../data/tv-share-api';
 import { TvStore } from '../data/tv-store';
 import { FakeTvStore, createFakeTvStore, makeTv } from '../tv-test-kit';
 import { TvAddFlowState } from '../data/tv-add-flow';
@@ -41,6 +42,7 @@ describe('TvAddFlow', () => {
     waitForGrant: ReturnType<typeof vi.fn>;
   };
   let prefs: { set: ReturnType<typeof vi.fn> };
+  let share: Record<'hasPeople' | 'people' | 'changeMembers', ReturnType<typeof vi.fn>>;
   let store: FakeTvStore;
   let fixture: ReturnType<typeof TestBed.createComponent<TvAddFlow>>;
   let root: HTMLElement;
@@ -92,6 +94,13 @@ describe('TvAddFlow', () => {
       waitForGrant: vi.fn().mockReturnValue(new Promise(() => undefined)),
     };
     prefs = { set: vi.fn() };
+    share = {
+      hasPeople: vi.fn().mockResolvedValue(false),
+      people: vi
+        .fn()
+        .mockResolvedValue([{ id: 'b', name: 'Bruno', uses: false, paused: false, opensTv: true }]),
+      changeMembers: vi.fn().mockResolvedValue(['b']),
+    };
     store = createFakeTvStore();
     store.tvs.set([makeTv('casa', { isDefault: true })]);
   });
@@ -105,6 +114,7 @@ describe('TvAddFlow', () => {
         { provide: TvPermissionService, useValue: permission },
         { provide: TvPrefs, useValue: prefs },
         { provide: TvStore, useValue: store },
+        { provide: TvShareApi, useValue: share },
         {
           provide: TvPromptLease,
           useValue: {
@@ -1152,5 +1162,88 @@ describe('TvAddFlow', () => {
     await toAccept();
     expect(permission.ask).not.toHaveBeenCalled();
     expect(text()).toContain('TV conectada');
+  });
+
+  describe('who else uses the new TV', () => {
+    const asAccount = (role: 'owner' | 'guest') =>
+      TestBed.inject(SessionState).setUser({
+        id: 'me',
+        email: 'me@example.com',
+        displayName: 'Alice',
+        role,
+        permissions: ['module:tv', 'tv:control'],
+      });
+    const toPeople = async (role: 'owner' | 'guest' = 'owner') => {
+      store.refreshTvs.mockImplementation(async () => {
+        store.tvs.set([makeTv('casa', { isDefault: true }), makeTv('nova', { isOwner: true })]);
+      });
+      await mount();
+      asAccount(role);
+      await toDone();
+      button('Abrir o controle')!.click();
+      await settle();
+    };
+
+    afterEach(() => localStorage.clear());
+
+    it('asks as the last step, with the TV already in use, and one touch skips it', async () => {
+      share.hasPeople.mockResolvedValue(true);
+      await toPeople();
+      expect(title()).toBe('Quem Mais Usa Esta TV?');
+      expect(store.selectTv).toHaveBeenCalledWith('nova');
+      expect(share.people).toHaveBeenCalledWith('nova');
+      expect(finished).toBe(0);
+
+      button('Agora Não')!.click();
+      await settle();
+      expect(finished).toBe(1);
+      expect(share.changeMembers).not.toHaveBeenCalled();
+    });
+
+    it('opens the control once the people are saved', async () => {
+      share.hasPeople.mockResolvedValue(true);
+      await toPeople();
+      await settle();
+      root.querySelector<HTMLInputElement>('app-tv-people-list [role="switch"]')!.click();
+      await settle();
+      button('Salvar')!.click();
+      await settle();
+      expect(share.changeMembers).toHaveBeenCalledExactlyOnceWith('nova', new Map([['b', true]]));
+      expect(finished).toBe(1);
+    });
+
+    it.each([
+      ['nobody else has an account', () => share.hasPeople.mockResolvedValue(false)],
+      [
+        'the answer has not come',
+        () => share.hasPeople.mockReturnValue(new Promise(() => undefined)),
+      ],
+      ['the reading failed', () => share.hasPeople.mockRejectedValue(new Error('x'))],
+    ])('goes straight to the control when %s', async (_, prepare) => {
+      prepare();
+      await toPeople();
+      expect(finished).toBe(1);
+      expect(share.people).not.toHaveBeenCalled();
+    });
+
+    it('never asks about another TV when the new one did not come in the list', async () => {
+      share.hasPeople.mockResolvedValue(true);
+      store.tvs.set([makeTv('casa', { isDefault: true, isOwner: true })]);
+      await mount();
+      asAccount('owner');
+      await toDone();
+      store.refreshTvs.mockRejectedValue(new Error('x'));
+      button('Abrir o controle')!.click();
+      await settle();
+      expect(share.people).not.toHaveBeenCalled();
+      expect(finished).toBe(1);
+    });
+
+    it('never asks who is not the administrator', async () => {
+      share.hasPeople.mockResolvedValue(true);
+      await toPeople('guest');
+      expect(share.hasPeople).not.toHaveBeenCalled();
+      expect(finished).toBe(1);
+    });
   });
 });

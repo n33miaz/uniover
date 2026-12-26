@@ -22,6 +22,7 @@
 
 <app-tv-add-scene
   [class.short]="view() === 'no-way'"
+  [style.display]="view() === 'people' ? 'none' : null"
   [scene]="scene()"
   [byPhone]="drawsPhone()"
   [left]="left()"
@@ -328,6 +329,17 @@
           i18n="@@tv.add.done.go"
         >
           Abrir o controle
+        </button>
+      </div>
+    }
+    @case ('people') {
+      <h3 class="step-title rise" tabindex="-1" i18n="@@tv.add.people.title">
+        Quem Mais Usa Esta TV?
+      </h3>
+      <app-tv-people-list class="rise short" [tvId]="peopleOf()!" (saved)="finished.emit()" />
+      <div class="foot rise">
+        <button type="button" class="alt" (click)="finished.emit()" i18n="@@tv.add.people.skip">
+          Agora Não
         </button>
       </div>
     }

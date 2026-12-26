@@ -23,6 +23,16 @@
                   label
                 }}</span>
               }
+              @if (person.state !== 'admin') {
+                <a
+                  class="secondary ui-btn"
+                  routerLink="/ajustes/pessoas"
+                  [queryParams]="{ pessoa: person.id }"
+                  [attr.aria-label]="changeLabel(person)"
+                  i18n="@@settings.tv-people.change"
+                  >Mudar</a
+                >
+              }
             </div>
             @if (person.tvs; as tvs) {
               @if (tvs.length === 0) {
@@ -48,6 +58,11 @@
           </li>
         }
       </ul>
+      <p class="none">
+        <ng-container i18n="@@settings.tv-people.how"
+          >Em Mudar você escolhe as TVs de cada pessoa.</ng-container
+        >&ngsp;<app-admin-mark />
+      </p>
     }
   } @else if (failed()) {
     <div class="failed ui-notice bad ui-rise">

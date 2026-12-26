@@ -6,6 +6,7 @@ import { AuthService } from '../../core/auth/auth.service';
 import { modulePermission } from '../../core/auth/guest-home';
 import { SessionState } from '../../core/session/session-state';
 import { PeopleApi, PersonTime } from './people-api';
+import { PersonTvs } from './person-page.tvs';
 import { PersonTimeCard } from './person-time-card';
 import { PersonTrail } from './person-trail';
 import { SettingsGlyph } from './settings-glyph';
@@ -16,12 +17,21 @@ import { LoadingSkeleton } from '../../shared/ui/skeleton/loading-skeleton';
 type Phase = 'loading' | 'ready' | 'gone' | 'offline' | 'error';
 
 /**
- * Uma pessoa: o tempo de uso da TV e do PC, quanto usou e o que fez. O dono também decide aqui se ela administra pessoas.
+ * Uma pessoa: o tempo de uso da TV e do PC, quanto usou e o que fez. O dono também decide aqui quais
+ * TVs dele ela usa e se ela administra pessoas.
  * Quem administra pessoas (ADR 0051) não abre a página de outro administrador nem a própria: a API recusa, e a tela diz.
  */
 @Component({
   selector: 'app-person-page',
-  imports: [LoadingSkeleton, PersonTimeCard, PersonTrail, RouterLink, SettingsGlyph, UsageView],
+  imports: [
+    LoadingSkeleton,
+    PersonTimeCard,
+    PersonTrail,
+    PersonTvs,
+    RouterLink,
+    SettingsGlyph,
+    UsageView,
+  ],
   templateUrl: './person-page.html',
   styleUrls: ['./settings-shared.css', './person-page.css'],
 })
@@ -39,6 +49,8 @@ export class PersonPage {
   protected readonly busy = signal(false);
   protected readonly note = signal<{ text: string; bad: boolean } | null>(null);
 
+  /** As TVs são do administrador: quem só administra pessoas não as dá. */
+  protected readonly givesTvs = computed(() => this.session.role() === 'owner');
   protected readonly canAppoint = computed(() => this.session.manages('people-managers'));
   /** Só os módulos que a pessoa pode abrir, e os que ainda têm um limite guardado. */
   protected readonly limited = computed(() => {

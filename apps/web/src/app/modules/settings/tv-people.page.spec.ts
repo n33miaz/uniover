@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { AuthApi, GuestSummary } from '../../core/auth/auth-api';
 import { AuthService } from '../../core/auth/auth.service';
 import { SessionState } from '../../core/session/session-state';
@@ -89,6 +90,7 @@ describe('TvPeoplePage', () => {
       ]);
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         { provide: SystemApi, useValue: api },
         { provide: AuthApi, useValue: authApi },
         {
@@ -154,6 +156,16 @@ describe('TvPeoplePage', () => {
       { title: 'Quarto', sub: 'PC do Raphael · Samsung', access: 'Só Vê' },
     ]);
     expect(api.tvAccess).toHaveBeenCalledExactlyOnceWith(['g1', 'g2', 'g3', 'g4']);
+  });
+
+  it('leads from the line of each person to where their TVs change, and not from the own line', async () => {
+    signIn();
+    const { person } = await render();
+    const link = person('Bruno').querySelector('a')!;
+    expect(link.getAttribute('href')).toBe('/ajustes/pessoas?pessoa=g1');
+    expect(link.getAttribute('aria-label')).toBe('Mudar as TVs de Bruno');
+    expect(person('Cris').querySelector('a')).not.toBeNull();
+    expect(person('Neemias').querySelector('a')).toBeNull();
   });
 
   it('says so for who has no access to the TV, marks the paused and leaves out the deactivated', async () => {

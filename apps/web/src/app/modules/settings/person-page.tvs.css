@@ -1,0 +1,34 @@
+.section {
+  gap: var(--space-3);
+}
+
+.tvs {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.no-module {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.no-module > span {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.save {
+  width: 100%;
+}
+
+.save[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.confirm {
+  outline: none;
+}
