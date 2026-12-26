@@ -14,8 +14,3 @@
   --tile: var(--key-tile);
   --tile-radius: 16px;
 }
-
-.note {
-  margin: 0;
-  color: var(--a-ink2);
-}

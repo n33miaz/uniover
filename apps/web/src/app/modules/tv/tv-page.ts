@@ -25,7 +25,6 @@ import { TV_CONFIG } from './data/tv-config';
 import { TvAccess } from './data/tv-access';
 import { TvAutoCleanup } from './data/tv-auto-cleanup';
 import { TvHelpGuides } from './data/tv-help-guides';
-import { TvInputs } from './data/tv-inputs';
 import { TvOwnPcs } from './data/tv-own-pcs';
 import { TvPrefs } from './data/tv-prefs';
 import { TvRoundKeys } from './data/tv-round-keys';
@@ -80,7 +79,7 @@ const HANDOVER_CONTROLS =
  * Tela única do módulo da TV: cabeçalho (à esquerda voltar ao Início e os três pontos do menu, no meio o nome e à direita o
  * ponto de estado e a energia), o controle e, por cima dele, o menu, os painéis flutuantes de Apps, Teclado e da
  * sugestão de atalho e as folhas de Personalizar, de limpar a TV, de ajuda, de desligar e de trocar de TV. O menu reúne os apps
- * da TV, Personalizar, as ações na própria TV (limpar, entradas, Wi-Fi e configurações) e, para o administrador, gerenciar
+ * da TV, Personalizar, as ações na própria TV (limpar e Wi-Fi) e, para o administrador, gerenciar
  * as TVs; escolher uma linha fecha o menu e só então abre o painel dela, um modal por vez. Sem TV configurada o controle dá
  * lugar a um estado vazio com a ação certa para cada conta. O nome é o apelido
  * que a pessoa deu à TV (tocar nele abre Personalizar) e, com mais de uma TV à vista, o nome fica ao lado de uma seta e
@@ -145,7 +144,6 @@ export class TvPage {
   protected readonly customizeOpen = signal(false);
   /** A folha "Limpar a TV?" (a limpeza é um item do menu, e a confirmação mora aqui, como a de desligar). */
   protected readonly cleanupOpen = signal(false);
-  private readonly inputs = inject(TvInputs);
   /** A folha das entradas, só desta TV e desta conta: com outra ela fecha. */
   protected readonly inputsOpen = linkedSignal({
     source: () => `${this.who()} ${this.store.selectedTv()?.id}`,
@@ -553,9 +551,8 @@ export class TvPage {
     this.pendingChoice = null;
     // A conta pode ter perdido a permissão (ou a TV, a capacidade) durante a saída do menu: o que não vale mais não roda.
     if (choice && !this.canChoose(choice)) return;
-    const onTv = choice === 'inputs' && !this.inputs.listable();
-    if (choice === 'network' || choice === 'settings' || onTv) {
-      this.runOnTv(choice);
+    if (choice === 'network') {
+      void this.store.openSettings('WIFI');
       return;
     }
     const opener = this.menuOpener();
@@ -570,8 +567,7 @@ export class TvPage {
         else if (choice === 'add') {
           this.addOpener.set(opener);
           this.addOpen.set(true);
-        } else if (choice === 'inputs') this.openInputs(opener);
-        else if (choice === 'cleanup') this.cleanupOpen.set(true);
+        } else if (choice === 'cleanup') this.cleanupOpen.set(true);
         else if (choice === 'help') this.helpOpen.set(true);
         else this.open(choice, opener);
       },
@@ -593,25 +589,10 @@ export class TvPage {
       case 'help':
         return this.hasMenu() && (this.helpGuides.list().length > 0 || this.helpGuides.hasTour());
       case 'network':
-      case 'settings':
         return this.access.settings();
-      case 'inputs':
-        return this.access.inputs();
       case 'add':
         return this.canAdd() && (this.isGuest() || !this.unconfigured());
     }
-  }
-
-  /**
-   * Uma ação do menu que acontece na própria TV, só por este toque: a tela de rede, as configurações ou, onde o app não lê as
-   * entradas, o menu delas (a mesma tecla de fonte do controle). O aviso de sucesso ou de erro aparece na tela, já sem o menu.
-   */
-  private runOnTv(choice: 'network' | 'settings' | 'inputs'): void {
-    if (choice === 'inputs') {
-      void this.store.sendKey('INPUT');
-      return;
-    }
-    void this.store.openSettings(choice === 'network' ? 'WIFI' : 'SETTINGS');
   }
 
   protected openInputs(opener: HTMLElement): void {

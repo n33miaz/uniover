@@ -14,7 +14,13 @@
 </button>
 
 @if (open()) {
-  <div [id]="panelId" class="panel" role="dialog" [attr.aria-labelledby]="titleId">
+  <div
+    [id]="panelId"
+    class="panel"
+    role="dialog"
+    [attr.aria-labelledby]="titleId"
+    [animate.leave]="'leaving'"
+  >
     <p class="title">
       <app-status-dot [phase]="phase()" />
       <strong [id]="titleId">{{ text().title }}</strong>

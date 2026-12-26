@@ -122,16 +122,16 @@ test.describe('na tela', () => {
       await page.setViewportSize({ width, height: 664 });
       await openTv(page);
       await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
-      const label = page.getByRole('button', { name: 'Configurações da TV' }).locator('span');
+      const label = page.getByRole('button', { name: 'Compartilhar TV' }).locator('span');
       await expect(label).toBeVisible();
       await settle(page);
       // Uma palavra inteira tem uma caixa só; partida em duas linhas, tem duas.
       const boxes = await label.evaluate((span) => {
         const text = span.firstChild!;
-        const start = text.textContent!.indexOf('Configurações');
+        const start = text.textContent!.indexOf('Compartilhar');
         const range = document.createRange();
         range.setStart(text, start);
-        range.setEnd(text, start + 'Configurações'.length);
+        range.setEnd(text, start + 'Compartilhar'.length);
         return range.getClientRects().length;
       });
       expect(boxes).toBe(1);

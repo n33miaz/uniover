@@ -38,6 +38,8 @@
   font: inherit;
 }
 .clear {
+  position: absolute;
+  inset-inline-end: 2px;
   display: grid;
   flex: none;
   place-items: center;
@@ -54,10 +56,6 @@
 .search input::-webkit-search-cancel-button {
   display: none;
   -webkit-appearance: none;
-}
-.clear {
-  position: absolute;
-  inset-inline-end: 2px;
 }
 .clear app-tv-icon {
   width: 22px;
@@ -217,6 +215,9 @@
     gap: 2px;
     padding-inline-end: var(--space-1);
   }
+  .row app-tv-app-icon {
+    margin-inline-end: 2px;
+  }
   .grip {
     width: 24px;
   }
@@ -227,6 +228,16 @@
     width: 13px;
     min-width: 0;
     font-size: 0.75rem;
+  }
+}
+/* No mais estreito, letra e ícone menores: nenhuma palavra se parte ao meio. */
+@media (max-width: 389px) {
+  .row app-tv-app-icon {
+    --tile: 32px;
+    margin-inline-end: var(--space-1);
+  }
+  .name {
+    font-size: var(--fs-small);
   }
 }
 .row.dragging {
@@ -241,7 +252,10 @@
 
 .note {
   margin: 0;
+  padding: var(--space-5) 0;
   color: var(--a-ink2);
+  text-align: center;
+  text-wrap: balance;
 }
 
 .store {
@@ -271,6 +285,7 @@
   gap: var(--space-3);
   padding: var(--space-5) 0;
   text-align: center;
+  text-wrap: balance;
 }
 .empty > app-tv-icon {
   width: 40px;

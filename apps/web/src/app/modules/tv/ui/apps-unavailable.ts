@@ -17,7 +17,7 @@ type Fix = 'ask-permission' | 'accepted' | 'search' | 'wake' | 'recheck';
   selector: 'app-tv-apps-unavailable',
   templateUrl: './apps-unavailable.html',
   styleUrl: './apps-unavailable.css',
-  host: { '[class.compact]': 'compact()' },
+  host: { '[class.compact]': 'compact()', '[class.short]': "reason() === 'empty'" },
 })
 export class AppsUnavailable {
   private readonly store = inject(TvStore);

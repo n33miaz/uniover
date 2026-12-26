@@ -36,9 +36,8 @@ h3 {
 }
 
 /*
- * As ações na TV lado a lado: duas colunas, e o último botão sozinho na fileira ocupa a largura toda (uma Samsung só tem
- * Entradas; com três ações a terceira fecha a fileira). Cada botão é um alvo de pelo menos 48 px, e o nome pode quebrar em
- * duas linhas ("Configurações da TV").
+ * As ações lado a lado: duas colunas, e o último botão sozinho na fileira ocupa a largura toda (uma TV que só tem Limpar).
+ * Cada botão é um alvo de pelo menos 44 px, e o nome pode quebrar em duas linhas ("Conectar nova TV").
  */
 .tiles {
   display: grid;
@@ -50,13 +49,13 @@ h3 {
   align-items: center;
   gap: var(--space-1);
   min-height: 46px;
-  padding: var(--space-1);
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--a-line);
   border-radius: var(--radius);
   background: var(--a-surface);
   color: var(--a-ink);
   font: inherit;
-  /* "Configurações" cabe inteira na coluna de um telefone estreito. */
+  /* "Compartilhar TV" cabe inteiro na coluna de um telefone estreito. */
   font-size: min(var(--fs-small), 3.5vw);
   font-weight: 650;
   line-height: 1.2;

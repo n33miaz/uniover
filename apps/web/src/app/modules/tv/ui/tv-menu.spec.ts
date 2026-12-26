@@ -204,22 +204,23 @@ describe('TvMenu', () => {
     it('are side by side in their own block, named for what they open on the TV', () => {
       mount();
       useTv(ANDROID_WITH_SETTINGS);
-      expect(tiles()).toEqual(['Limpar', 'Entradas', 'Wi-Fi da TV', 'Configurações da TV']);
-      expect(root.querySelectorAll('.on-tv button.tile')).toHaveLength(4);
+      expect(tiles()).toEqual(['Limpar', 'Wi-Fi da TV']);
+      expect(root.querySelectorAll('.on-tv button.tile')).toHaveLength(2);
       expect(root.querySelector('.on-tv')?.getAttribute('aria-labelledby')).toBe('tv-menu-on-tv');
     });
 
-    it('offers Wi-Fi and Configurações only where the agent declares them, and Entradas only with the INPUT key', () => {
+    it('offers Wi-Fi only where the agent declares it', () => {
       mount();
       expect(tiles()).toEqual(['Limpar']);
       useTv(['tv.remote', 'tv.kind.android', 'tv.adb', 'tv.settings.open.v1']);
-      expect(tiles()).toEqual(['Limpar', 'Wi-Fi da TV', 'Configurações da TV']);
+      expect(tiles()).toEqual(['Limpar', 'Wi-Fi da TV']);
     });
 
-    it('hides the cleaning, Wi-Fi and Configurações on a Samsung, which keeps only Entradas', () => {
+    it('does not repeat the inputs and the settings, which are keys of the remote', () => {
       mount();
       useTv(['tv.remote', 'tv.kind.samsung', 'tv.key.INPUT'], { kind: 'samsung' });
-      expect(tiles()).toEqual(['Entradas']);
+      expect(tiles()).toEqual([]);
+      expect(headings()).not.toContain('Na TV');
     });
 
     it('has no block at all when nothing is left to do on the TV', () => {
@@ -233,9 +234,8 @@ describe('TvMenu', () => {
       mount();
       useTv(ANDROID_WITH_SETTINGS);
       control('Wi-Fi da TV')!.click();
-      control('Configurações da TV')!.click();
-      control('Entradas')!.click();
-      expect(chosen).toEqual(['network', 'settings', 'inputs']);
+      control('Limpar')!.click();
+      expect(chosen).toEqual(['network', 'cleanup']);
     });
 
     it('never sends anything just by being shown: nothing runs until the tap', () => {

@@ -20,8 +20,7 @@ import { TvShareSheet } from './tv-share-sheet';
  * ou a de ajuda, ou uma ação na própria TV, que só roda por este toque (a tela de rede, as configurações ou a lista de
  * entradas).
  */
-export type TvMenuChoice =
-  'apps' | 'keys' | 'customize' | 'cleanup' | 'help' | 'network' | 'settings' | 'inputs' | 'add';
+export type TvMenuChoice = 'apps' | 'keys' | 'customize' | 'cleanup' | 'help' | 'network' | 'add';
 
 /** Onde o administrador gerencia as TVs: quais existem, qual computador controla cada uma e quem usa (ajustes do sistema). */
 export const TV_BINDING_ROUTE = '/ajustes/sistema';
