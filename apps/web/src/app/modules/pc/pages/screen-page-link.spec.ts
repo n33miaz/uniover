@@ -1,6 +1,9 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
+  EXTEND_MS,
+  IMAGE_CHECK_MS,
+  PROCESS_LIMIT_MS,
   RENEW_RETRY_MS,
   RENEW_SWAP_LIMIT_MS,
   RENEW_TOUCH_WAITS,
@@ -33,6 +36,7 @@ function setup() {
       dropStandby: vi.fn(() => {
         state.standby = null;
       }),
+      outlivesChannel: vi.fn<(link: ScreenLink) => boolean>(() => false),
     },
     reconnection: {
       schedule: vi.fn<(cause: ScreenFailureCause) => boolean>(() => false),
@@ -147,6 +151,98 @@ describe('ScreenPageLink', () => {
       TestBed.tick();
       expect(state.failure()).toBe('channel-closed');
       expect(finish).toHaveBeenCalledExactlyOnceWith('failed');
+    });
+  });
+
+  describe('the direct channel that dropped with the image still arriving', () => {
+    /** The channel went away, and the PC keeps the session for the next one. */
+    function dropped() {
+      const page = setup();
+      page.link.sessionId = 'screen-1';
+      page.session.outlivesChannel.mockReturnValue(true);
+      page.parentSessionId.set(null);
+      page.canOpen.set(false);
+      TestBed.tick();
+      return page;
+    }
+    type Page = ReturnType<typeof dropped>;
+    async function back({ parentSessionId, canOpen }: Page, parent = 'parent-2') {
+      parentSessionId.set(parent);
+      canOpen.set(true);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it('keeps the session as it is, with no failure and no reconnect', () => {
+      const { state, link, finish, telemetry, reconnection } = dropped();
+      vi.advanceTimersByTime(10 * IMAGE_CHECK_MS);
+      expect(state.link).toBe(link);
+      expect(state.phase()).toBe('live');
+      expect(link.loop.stop).not.toHaveBeenCalled();
+      expect(finish).not.toHaveBeenCalled();
+      expect(telemetry.record).not.toHaveBeenCalled();
+      expect(reconnection.schedule).not.toHaveBeenCalled();
+    });
+
+    it('goes on under the next channel, which only confirms the session', async () => {
+      const page = dropped();
+      await back(page);
+      expect(page.link.parentSessionId).toBe('parent-2');
+      expect(page.requestExtension).toHaveBeenCalledExactlyOnceWith('screen-1', 'parent-2');
+      expect(page.session.open).not.toHaveBeenCalled();
+      expect(page.link.ended).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(10 * IMAGE_CHECK_MS);
+      expect(page.finish).not.toHaveBeenCalled();
+    });
+
+    it('takes the usual path when the image stops too', () => {
+      const { state, session, finish, link } = dropped();
+      session.outlivesChannel.mockReturnValue(false);
+      vi.advanceTimersByTime(IMAGE_CHECK_MS);
+      expect(finish).toHaveBeenCalledExactlyOnceWith('failed');
+      expect(state.failure()).toBe('direct-lost');
+      expect(link.parentSessionId).toBe('parent-1');
+    });
+
+    it('ends at once without the permission', () => {
+      const { state, allowed } = dropped();
+      allowed.set(false);
+      TestBed.tick();
+      expect(state.failure()).toBe('access-lost');
+    });
+
+    it('asks for no more time while the channel is away', async () => {
+      const { life, link, parentSessionId, canOpen, session, requestExtension } = setup();
+      link.sessionId = 'screen-1';
+      session.outlivesChannel.mockReturnValue(true);
+      life.confirmed(link);
+      await vi.advanceTimersByTimeAsync(EXTEND_MS - 1);
+      parentSessionId.set(null);
+      canOpen.set(false);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(2);
+      expect(requestExtension).not.toHaveBeenCalled();
+    });
+
+    it('drops what was opening behind it on the channel that went away', () => {
+      const { state, life, link, session, parentSessionId, canOpen, finish } = setup();
+      life.renew(link);
+      session.outlivesChannel.mockReturnValue(true);
+      parentSessionId.set(null);
+      canOpen.set(false);
+      TestBed.tick();
+      expect(state.standby).toBeNull();
+      expect(finish).not.toHaveBeenCalled();
+    });
+
+    it('opens another session behind before its process ends on the PC', async () => {
+      const page = dropped();
+      await back(page);
+      await vi.advanceTimersByTimeAsync(PROCESS_LIMIT_MS - 2 * EXTEND_MS - 1000);
+      expect(page.session.open).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(EXTEND_MS + 1000);
+      expect(page.session.open).toHaveBeenCalledOnce();
+      expect(page.finish).not.toHaveBeenCalled();
     });
   });
 

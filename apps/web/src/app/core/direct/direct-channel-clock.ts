@@ -130,9 +130,14 @@ export class DirectClock {
     this.stallStrikes = 0;
   }
 
+  /** How long ago the channel itself last brought something (ms). */
+  silentMs(): number {
+    return Date.now() - this.lastPong;
+  }
+
   /** The channel itself has been silent past {@link STALL_MS}. */
   silent(): boolean {
-    return Date.now() - this.lastPong > STALL_MS;
+    return this.silentMs() > STALL_MS;
   }
 
   /** Uma resposta do canal em uso: devolve o RTT (ms), ou `null` se o sinal de vida dela já não é lembrado. */

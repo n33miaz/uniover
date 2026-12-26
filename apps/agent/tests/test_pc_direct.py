@@ -2206,6 +2206,7 @@ async def test_the_ready_message_lists_the_v2_commands_this_agent_accepts(lab: L
     ready = [m for c, m in peer.sent if c == INPUT_CHANNEL and m.get("k") == "ready"]
     assert ready[0]["caps"] == [
         "pc.click.v2",
+        "pc.direct.drop.v1",
         "pc.pointer.zoom.v1",
         "pc.text.v2",
         "pc.text.v3",

@@ -61,6 +61,10 @@ CHANNEL_V2_TYPES: Final = frozenset(
 )
 # O toque na tela do PC: o `ready` os lista só no agente que os sabe (com a tela ao vivo).
 ABSOLUTE_TYPES: Final = frozenset({TAP_TYPE, ABS_POINTER_TYPE})
+# Também no `ready`, sem serem comandos: a tela aberta espera o próximo canal depois de uma queda, e
+# o agente entende o motivo da queda anterior (`drop`).
+SCREEN_KEEP_CAPABILITY: Final = "pc.screen.keep.v1"
+DROP_REPORT_CAPABILITY: Final = "pc.direct.drop.v1"
 # O que, chegando pela nuvem, fecha o canal em uso: os comandos de entrada (clique, tecla, texto,
 # mídia e segurar). O movimento do mouse NÃO está aqui: ele chega sem espera (a API responde antes
 # de o agente o ler), então um movimento atrasado da nuvem é normal logo depois da troca de caminho,

@@ -408,6 +408,11 @@ internal sealed partial class PcRtcHandler(
 
         // O agente aceitou a oferta: agora sim as anteriores do mesmo tipo saem do registro, com o aviso e a trilha.
         await ReplacePreviousAsync(previous, target.Slug, client, cancellationToken);
+        if (!PcRtcOfferScopes.IsAttached(granted))
+        {
+            // A tela que esperava no PC só pode seguir no canal da mesma sessão de login; o app ainda não tem o token deste.
+            await ReplacePreviousAsync(sessions.ScreensOfAnotherLogin(session), target.Slug, client, cancellationToken);
+        }
 
         // A permissão pode ter caído entre a primeira conferência e a aceitação do agente (o ouvinte de revogação não achava a sessão: ela
         // ainda não estava aceita). Reconfere com a MESMA regra da oferta (e do reconcile); se algum escopo caiu, nada do canal chega ao app.

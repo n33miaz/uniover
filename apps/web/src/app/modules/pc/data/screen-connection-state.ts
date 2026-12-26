@@ -17,6 +17,12 @@ export const EXTEND_MS = 45_000;
 export const EXTEND_RETRY_MS = 5_000;
 /** Answers in a row that the session cannot be extended before the page counts on a new offer: one that just restarted learns of it in a moment. */
 export const EXTEND_TRIES = 3;
+/** The PC ends the process of a screen session this long after it opened, however many channels it went through. */
+export const PROCESS_LIMIT_MS = 900_000;
+/** The image of a session whose channel dropped still counts as arriving this long after its last bytes. */
+export const IMAGE_SILENCE_MS = 4_500;
+/** How often the image is looked at while the channel is away. */
+export const IMAGE_CHECK_MS = 500;
 /** Renewal with a new offer, for a server or a PC that cannot extend the session. */
 export const RENEW_MS = 75_000;
 export const LIMIT_MARGIN_MS = SESSION_LIMIT_MS - RENEW_MS;
@@ -65,8 +71,14 @@ export interface ScreenLink {
   readonly channel: RTCDataChannel;
   readonly assembler: ScreenViewerFrameAssembler;
   readonly loop: ScreenFrameLoop;
-  readonly parentSessionId: string;
+  /** The direct channel under it: after a drop the PC hands the session over to the next one. */
+  parentSessionId: string;
   sessionId: string | null;
+  /** When the PC took the offer, and when the session last brought bytes. */
+  openedAt?: number;
+  heardAt?: number;
+  /** It went on under another channel at least once. */
+  moved?: boolean;
   painting: boolean;
   /** The monitor to ask for when nothing is selected any more. */
   readonly preferredMonitorId: number | null;

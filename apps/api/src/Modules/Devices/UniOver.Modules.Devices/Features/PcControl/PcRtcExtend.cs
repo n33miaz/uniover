@@ -5,7 +5,7 @@ using UniOver.Modules.Devices.Security;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
-/// <summary>O pedido para a tela aberta seguir por mais um período: o canal de controle a que ela está ligada.</summary>
+/// <summary>O pedido para a tela aberta seguir por mais um período: o canal de controle de agora, o mesmo ou o seguinte a uma queda.</summary>
 internal sealed record PcRtcExtendRequest(Guid? ParentSessionId = null);
 
 /// <summary>Por quantos segundos, a contar do pedido, a tela vale sem outra confirmação.</summary>
@@ -94,7 +94,7 @@ internal sealed partial class PcRtcHandler
         // A permissão pode ter caído enquanto o agente respondia: a mesma regra de quando ele aceita uma oferta.
         if (await PcRtcRights.StillValidAsync(
                 resolver, grants, tv, userId, PcRtcScopes.Screen, null, target.Slug, cancellationToken) != PcRtcScopes.Screen
-            || !sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime)))
+            || !sessions.FinishNegotiation(session.Id, userId, issuedAt + TimeSpan.FromSeconds(maxLifetime), parentId))
         {
             await CloseWithoutRequestAsync(target.Slug, sessionId);
             if (sessions.TakeOwned(sessionId, userId) is { } ended)

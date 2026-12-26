@@ -8,7 +8,7 @@ import statistics
 from collections.abc import Callable
 
 from uniover_agent.core.pc.direct_messages import SCOPE_TV
-from uniover_agent.core.pc.direct_protocol import bucket
+from uniover_agent.core.pc.direct_protocol import as_int, bucket
 from uniover_agent.core.pc.direct_session import Session
 from uniover_agent.core.pc.direct_types import TvCounts
 
@@ -26,6 +26,53 @@ def drop_detail(session: Session, now: float) -> str:
         with contextlib.suppress(Exception):
             info = session.peer.close_info()
     return f"sem `bye`; último recebido há {silent:.1f} s" + (f"; {info}" if info else "")
+
+
+_DROP_EVENTS = frozenset(
+    {"input-close", "pointer-close", "connection-failed", "connection-closed"}
+    | {"disconnected", "stalled", "bye"}
+)
+_CONNECTION_STATES = frozenset(
+    {"new", "connecting", "connected", "disconnected", "failed", "closed"}
+)
+_ICE_STATES = frozenset(
+    {"new", "checking", "connected", "completed", "disconnected", "failed", "closed"}
+)
+_SCTP_STATES = frozenset({"connecting", "connected", "closed"})
+_MAX_DROP_MILLIS = 3_600_000
+
+
+def log_drop_report(session: Session, data: dict[str, object]) -> None:
+    """O que o app viu quando o canal anterior caiu: uma linha, só de rótulos fixos e números.
+
+    O que não está na lista vira `?`: o registro nunca leva o que o par quiser escrever."""
+
+    def label(key: str, known: frozenset[str]) -> str:
+        value = data.get(key)
+        return value if isinstance(value, str) and value in known else "?"
+
+    def millis(key: str) -> int | None:
+        value = as_int(data.get(key))
+        return value if value is not None and 0 <= value <= _MAX_DROP_MILLIS else None
+
+    def flag(key: str) -> str:
+        value = data.get(key)
+        return ("sim" if value else "não") if isinstance(value, bool) else "?"
+
+    rtt, silent = millis("rtt"), millis("ms")
+    _log.info(
+        "queda anterior do canal direto, vista pelo app (sessão %s): evento %s; conexão %s; "
+        "ICE %s; SCTP %s; RTT %s; último recebido há %s; página à vista %s; aparelho online %s",
+        session.id[:8],
+        label("e", _DROP_EVENTS),
+        label("cs", _CONNECTION_STATES),
+        label("is", _ICE_STATES),
+        label("ss", _SCTP_STATES),
+        "?" if rtt is None else f"{rtt} ms",
+        "?" if silent is None else f"{silent / 1000:.1f} s",
+        flag("vis"),
+        flag("on"),
+    )
 
 
 def has_tv_sum(session: Session) -> bool:

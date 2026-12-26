@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { computed, signal } from '@angular/core';
 import {
+  IMAGE_SILENCE_MS,
   RENEW_MS,
   START_TIMEOUT_MS,
   ScreenConnectionState,
@@ -94,6 +95,30 @@ describe('ScreenPageSession', () => {
     peer.channel.dispatchEvent(new MessageEvent('message', { data: new ArrayBuffer(8) }));
     expect(sign.lastHeard('parent-1')).toBeGreaterThan(0);
     expect(sign.lastHeard('parent-2')).toBe(0);
+  });
+
+  it('outlives the channel only when the PC keeps it and its image still arrives', async () => {
+    const { session, open, link, peer } = setup();
+    await open(3);
+    const sign = TestBed.inject(DirectScreenSign);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      sign.outlive('parent-1');
+      expect(session.outlivesChannel(link())).toBe(false); // nothing came yet
+      peer.channel.dispatchEvent(new MessageEvent('message', { data: new ArrayBuffer(8) }));
+      expect(session.outlivesChannel(link())).toBe(true);
+      sign.outlive('parent-2');
+      expect(session.outlivesChannel(link())).toBe(false);
+      sign.outlive('parent-1');
+      clock.mockReturnValue(now + IMAGE_SILENCE_MS + 1);
+      expect(session.outlivesChannel(link())).toBe(false);
+      clock.mockReturnValue(now);
+      link().ended = true;
+      expect(session.outlivesChannel(link())).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));

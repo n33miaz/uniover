@@ -30,7 +30,12 @@ módulo garante é o resto:
   pelo app (`rescoped`);
 - chegou comando de entrada pela nuvem enquanto o canal em uso existe: o canal fecha PRIMEIRO, de
   modo que um aperto atrasado do canal nunca cai depois de um soltar da nuvem;
-- sem mensagem por `idle_seconds`, sem autenticar a tempo ou além da vida máxima, o canal é fechado.
+- sem mensagem por `idle_seconds`, sem autenticar a tempo ou além da vida máxima, o canal é fechado;
+- a tela vai em conexão própria: se o canal cai sem ordem de fim, ela espera `screen_keep_seconds` e
+  segue como filha do próximo canal que o MESMO aparelho autenticar. O agente não sabe de quem é a
+  conta: quando outra conta (ou outra sessão de login) abre o canal, a API manda fechar a tela da
+  anterior antes de entregar o token, sem o qual o canal não autentica. Uma ordem (fim pedido,
+  revogação, permissão retirada, outro aparelho) a encerra na hora, e sem a API ela não espera.
 
 O toque na imagem da tela do PC (`pc.tap.v1` no canal de entrada, `pc.pointer.abs.v1` como `abs` no
 do ponteiro) só passa com a tela ao vivo aberta e ligada a ESTE canal: a tela só abre com a flag da
@@ -87,7 +92,7 @@ from uniover_agent.core.pc.devices import (
     DeviceDecision,
 )
 from uniover_agent.core.pc.direct_rate import Bucket, Rate
-from uniover_agent.core.pc.direct_session import ScreenLease
+from uniover_agent.core.pc.direct_session import KeptScreen, ScreenLease
 from uniover_agent.core.pc.direct_session import Session as _Session
 from uniover_agent.core.pc.direct_session import keep_nothing as _keep_nothing
 from uniover_agent.core.pc.direct_summary import Record
@@ -190,6 +195,8 @@ REASON_RESCOPED: Final = "rescoped"
 PEER_BYE_REASONS: Final = frozenset(
     {"hidden", "stopped", "stalled", "closed", "account", "rescope", "renew", "failed"}
 )
+# Destes, os que contam uma queda, e não um pedido de fim: a tela aberta espera o próximo canal.
+PEER_DROP_REASONS: Final = frozenset({"stalled", "closed", "renew", "failed"})
 # Os motivos que o contrato aceita em `pc.rtc.close.v1` (a API manda) e em `pc.rtc.closed.v1`.
 KNOWN_REASONS: Final = frozenset(
     {
@@ -213,6 +220,7 @@ REFUSED_FAILED: Final = "rtc_failed"
 # O fechamento daquela sessão chegou antes da oferta (ou durante ela): nenhum canal nasce de uma
 # sessão que a API já mandou fechar.
 REFUSED_CLOSED: Final = "rtc_closed"
+_DEVICE_REFUSALS: Final = frozenset({DEVICE_DENIED, DEVICE_PENDING, DEVICE_UNKNOWN})
 
 # Quantas sessões fechadas o agente lembra, e por quanto tempo além da vida máxima de um canal.
 MAX_TOMBSTONES: Final = 64
@@ -273,6 +281,8 @@ class PcDirectService:
         self._screen_parent: str | None = None
         # Até quando a tela aberta vale sem outra confirmação da API (`extend_screen` o troca).
         self._screen_lease: ScreenLease | None = None
+        # A tela sem canal de controle, à espera do próximo do mesmo aparelho.
+        self._kept: KeptScreen | None = None
         self._screen_lifecycle = asyncio.Lock()
         self._screen_exit: asyncio.Task[None] | None = None
         self._screen_disconnects = 0
@@ -395,7 +405,18 @@ class PcDirectService:
                 device_id,
                 parent_session_id,
             )
-        self._check_offer_scopes(granted, sdp, device_id, device_name)
+        try:
+            self._check_offer_scopes(granted, sdp, device_id, device_name)
+        except DirectRefused as refused:
+            # O dono deixou de aprovar o aparelho: a tela dele não espera mais.
+            kept = self._kept
+            if (
+                kept is not None
+                and kept.device_id == device_id
+                and refused.code in _DEVICE_REFUSALS
+            ):
+                self._end_kept(REASON_REVOKED)
+            raise
         lifetime = self._offer_lifetime(max_lifetime_seconds)
         async with self._lifecycle:
             if self._was_closed(session_id):
@@ -404,8 +425,12 @@ class PcDirectService:
                 return self._repeated_answer(self._current, sdp, token)
             # De novo: a espera pela vez pode ter passado do prazo da oferta.
             self._check_offer_age(sent_at, ttl_seconds)
+            same_device = device_id is not None and SCOPE_PC in granted
+            if self._kept is not None and not (same_device and self._kept.device_id == device_id):
+                self._end_kept(REASON_REPLACED)
             if self._current is not None:
-                await self._replace(self._current)
+                keep = same_device and self._current.device_id == device_id
+                await self._replace(self._current, keep=keep)
             session = self._new_session(
                 session_id,
                 token,
@@ -426,6 +451,7 @@ class PcDirectService:
                             session,
                             REASON_FAILED,
                             detail=direct_summary.drop_detail(session, self._monotonic()),
+                            keep=True,
                         )
                     ),
                 )
@@ -439,13 +465,14 @@ class PcDirectService:
             session.watchdog = asyncio.create_task(self._watch(session))
             return answer
 
-    async def _replace(self, session: _Session) -> None:
+    async def _replace(self, session: _Session, *, keep: bool) -> None:
         """Outra oferta toma o lugar deste canal: ele deixa de valer e solta o que segurava AGORA.
+        `keep`: é do mesmo aparelho, e a tela aberta espera o canal novo autenticar.
 
         Fechar o par (o tempo do `bye` e o aperto de mão do fim) segue em tarefa: a oferta nova não
         depende disso."""
         notify = direct_summary.has_tv_sum(session)
-        if self._halt(session):
+        if self._halt(session, keep=keep):
             self._spawn(self._dispose(session, REASON_REPLACED, notify=notify))
             await asyncio.sleep(0)  # o `bye` sai antes de o par novo nascer
 
@@ -552,12 +579,12 @@ class PcDirectService:
                 peer.accept_offer(sdp), self._settings.accept_timeout_seconds
             )
         except DirectUnavailable:
-            await self._finish(session, REASON_FAILED, notify=False)
+            await self._finish(session, REASON_FAILED, notify=False, keep=True)
             raise DirectRefused(REFUSED_UNAVAILABLE) from None
         except Exception:
             # Nunca o SDP nem o motivo da biblioteca: só que falhou (ou passou do prazo).
             _log.warning("oferta do canal direto recusada (a negociação falhou ou passou do prazo)")
-            await self._finish(session, REASON_FAILED, notify=False)
+            await self._finish(session, REASON_FAILED, notify=False, keep=True)
             raise DirectRefused(REFUSED_FAILED) from None
 
     async def _open_screen(  # noqa: PLR0913, PLR0917 - os campos da oferta de tela
@@ -597,12 +624,11 @@ class PcDirectService:
             lifetime = min(
                 lifetime_seconds or SCREEN_MAX_LIFETIME_SECONDS, SCREEN_MAX_LIFETIME_SECONDS
             )
-            # O processo pode viver o que resta do canal de controle: quem encerra cada período é o
-            # vigia do canal (`_watch`), e a extensão não precisa trocar de processo.
-            remaining = int(parent.lifetime - (started - parent.created))
-            process_lifetime = min(max(lifetime, remaining), SCREEN_PROCESS_MAX_SECONDS)
+            # O processo pode viver mais que este canal de controle (a tela segue no próximo depois
+            # de uma queda): quem encerra cada período é o vigia (`_watch`), e a extensão não
+            # precisa trocar de processo.
             answer = await self._negotiate_screen(
-                screen, sdp, token, ttl_seconds, process_lifetime, disconnects, viewing
+                screen, sdp, token, ttl_seconds, SCREEN_PROCESS_MAX_SECONDS, disconnects, viewing
             )
             self._screen_lease = ScreenLease(started + lifetime, proven_peer(sdp))
             self._screen_parent = parent_session_id
@@ -797,6 +823,7 @@ class PcDirectService:
         screen = self._screen
         if screen is not None and (session_id is None or screen[0] == session_id):
             self._screen = None
+            self._forget_kept()
             self._screen_parent = None
             self._screen_lease = None
             session = self._current
@@ -812,6 +839,82 @@ class PcDirectService:
             self._screen_exit = asyncio.create_task(
                 self._viewings.reap(screen[1], viewing, counted=reported)
             )
+
+    # ---- a tela que espera o próximo canal ----------------------------------------------------
+
+    @property
+    def _keeps_screens(self) -> bool:
+        return self._screen_factory is not None and self._settings.screen_keep_seconds > 0
+
+    def _keep_or_stop_screen(self, session: _Session, *, keep: bool) -> None:
+        """O canal em uso acabou: a tela dele espera o próximo só numa queda (`keep`) de um canal
+        autenticado, com a API ao alcance (sem ela nenhuma revogação chegaria) e sem uma parada
+        pedida pelo dono. Um canal que não chegou a autenticar não mexe na espera de antes."""
+        if keep and self._kept is not None:
+            return
+        device_id = session.device_id
+        if (
+            not keep
+            or not self._keeps_screens
+            or self._screen is None
+            or self._screen_lease is None
+            or self._screen_parent != session.id
+            or device_id is None
+            or self._grace is not None
+            or self._viewings.stop_asked()
+        ):
+            self._stop_screen()
+            return
+        deadline = self._monotonic() + self._settings.screen_keep_seconds
+        kept = KeptScreen(session.id, device_id, session.device_name, deadline)
+        self._kept = kept
+        kept.watch = asyncio.ensure_future(self._watch_kept(kept))
+        _log.info("canal direto caiu; a tela espera o próximo (sessão %s)", session.id[:8])
+
+    async def _watch_kept(self, kept: KeptScreen) -> None:
+        while self._kept is kept:
+            await asyncio.sleep(self._settings.tick_seconds)
+            if self._kept is not kept:
+                return
+            now = self._monotonic()
+            self._end_expired_screen(now)
+            if self._kept is kept and now >= kept.deadline:
+                self._end_kept(REASON_DISCONNECTED)
+
+    def _forget_kept(self) -> None:
+        kept, self._kept = self._kept, None
+        if kept is None or kept.watch is None or kept.watch is asyncio.current_task():
+            return
+        kept.watch.cancel()
+
+    def _end_kept(self, reason: str) -> None:
+        """A espera acabou sem um canal que possa ficar com a tela: ela termina e a API sabe."""
+        screen = self._screen
+        if self._kept is None or screen is None:
+            return
+        self._stop_screen(screen[0])
+        self._spawn(self._notify_screen_closed(screen[0], reason))
+
+    def _adopt_screen(self, session: _Session) -> None:
+        """O canal seguinte autenticou: a tela que esperava passa a ser filha dele, se é do mesmo
+        aparelho e o dono ainda o aprova."""
+        kept, lease = self._kept, self._screen_lease
+        if kept is None:
+            return
+        if lease is None or SCOPE_PC not in session.scopes or session.device_id != kept.device_id:
+            self._end_kept(REASON_REPLACED)
+            return
+        try:
+            self._require_approval(
+                session.device_id, session.device_name, ApprovalScope.SCREEN, lease.peer_key
+            )
+        except DirectRefused:
+            self._end_kept(REASON_REVOKED)
+            return
+        self._forget_kept()
+        self._screen_parent = session.id
+        self._viewings.follow(session.id)
+        _log.info("a tela segue no canal direto novo (sessão %s)", session.id[:8])
 
     async def add_candidate(
         self, session_id: str, candidate: str, mid: str | None, index: int | None
@@ -834,6 +937,9 @@ class PcDirectService:
         # venha (ela espera em tarefa própria e pode chegar depois dele).
         self._remember_closed(session_id)
         self._stop_screen(session_id)
+        # A API fecha como `replaced` o canal que o seguinte substituiu; o resto é ordem de fim.
+        if self._kept is not None and self._kept.parent == session_id and reason != REASON_REPLACED:
+            self._stop_screen()
         session = self._current
         if session is not None and session.id == session_id:
             # A API sabe que fechou e não é avisada de volta, exceto pela soma da TV: as teclas
@@ -852,10 +958,10 @@ class PcDirectService:
         continua valendo; a revogação chega pela API e fecha na hora quando ela está de volta.
 
         A tela aberta segue com ele, até o fim do período que a API já confirmou. A que ainda
-        negocia para: a resposta dela não teria como sair.
+        negocia para (a resposta dela não teria como sair), e a que espera outro canal também.
         """
         self._screen_disconnects += 1
-        if self._screen_lease is None:
+        if self._screen_lease is None or self._kept is not None:
             self._stop_screen()
         # Uma reconciliação em curso perdeu a conexão que a confirmaria: a próxima conexão a refaz.
         self._cancel_reconcile()
@@ -981,7 +1087,7 @@ class PcDirectService:
         same_page = epoch is not None and epoch == session.cloud_epoch
         if same_page and seq is not None and marker is not None and seq <= marker:
             return
-        self._halt(session)
+        self._halt(session, keep=True)
         self._spawn(self._dispose(session, REASON_CLOUD, notify=True))
 
     async def aclose(self) -> None:
@@ -989,6 +1095,7 @@ class PcDirectService:
         session = self._current
         if session is not None:
             await self._finish(session, REASON_SHUTDOWN, notify=False)
+        self._stop_screen()
         if self._screen_exit is not None:
             await asyncio.shield(self._screen_exit)
         self._viewings.release()
@@ -1057,6 +1164,7 @@ class PcDirectService:
                     now - session.created,
                 )
                 self._note_cloud_marker(session, data)
+                self._adopt_screen(session)
                 remaining = max(1, int(session.lifetime - (now - session.created)))
                 # `caps`: as mensagens v2 que este agente aceita no canal (e, com o escopo `tv`, as
                 # da TV). Um agente anterior não manda o campo: o app não manda v2 pelo canal.
@@ -1066,6 +1174,10 @@ class PcDirectService:
                     caps |= ABSOLUTE_TYPES
                 if SCOPE_TV in session.scopes:
                     caps |= TV_TYPES
+                if SCOPE_PC in session.scopes:
+                    caps.add(direct_messages.DROP_REPORT_CAPABILITY)
+                    if self._keeps_screens:
+                        caps.add(direct_messages.SCREEN_KEEP_CAPABILITY)
                 self._send(
                     session,
                     INPUT_CHANNEL,
@@ -1080,6 +1192,10 @@ class PcDirectService:
                 _log.warning("canal direto recusado: a primeira mensagem não trouxe o token válido")
                 self._halt(session)
                 self._spawn(self._dispose(session, REASON_FAILED, notify=True))
+            return
+        if kind == "drop" and not session.drop_told:
+            session.drop_told = True
+            direct_summary.log_drop_report(session, data)
             return
         if kind != "cmd":
             self._violation(session)
@@ -1100,7 +1216,8 @@ class PcDirectService:
             if isinstance(reason, str) and reason in PEER_BYE_REASONS
             else "peer_other"
         )
-        if self._halt(session):
+        # Só os motivos que contam uma queda deixam a tela esperar; os demais pedem o fim.
+        if self._halt(session, keep=label.removeprefix("peer_") in PEER_DROP_REASONS):
             self._spawn(self._dispose(session, REASON_FAILED, notify=True, label=label))
 
     @staticmethod
@@ -1423,17 +1540,18 @@ class PcDirectService:
                 if now - session.created > limit:
                     if not session.opened and self._record is not None:
                         self._record("pc.direct_unreachable", "warn", _UNREACHABLE_HINT)
-                    await self._finish(session, REASON_CONNECT_TIMEOUT)
+                    await self._finish(session, REASON_CONNECT_TIMEOUT, keep=True)
                     return
             elif now - session.last_rx > settings.idle_seconds:
-                await self._finish(session, REASON_IDLE)
+                await self._finish(session, REASON_IDLE, keep=True)
                 return
 
-    def _halt(self, session: _Session) -> bool:
+    def _halt(self, session: _Session, *, keep: bool = False) -> bool:
         """A parte síncrona de fechar: a sessão deixa de valer e o que o PC segurava é solto.
 
         Fechar o canal é como a conexão cair. Um canal que nunca autenticou não comandou nada: não
         há o que soltar (nem por que mexer no que veio pela nuvem). `False` se já estava fechada.
+        `keep`: é uma queda, não uma ordem de fim; a tela aberta espera o próximo canal.
         """
         if session.closed:
             return False
@@ -1442,7 +1560,7 @@ class PcDirectService:
         # veio depois.
         self._remember_closed(session.id)
         if self._current is session:
-            self._stop_screen()
+            self._keep_or_stop_screen(session, keep=keep)
             self._current = None
             self._cancel_grace()
             self._cancel_reconcile()
@@ -1457,9 +1575,15 @@ class PcDirectService:
         return True
 
     async def _finish(
-        self, session: _Session, reason: str, *, notify: bool = True, detail: str = ""
+        self,
+        session: _Session,
+        reason: str,
+        *,
+        notify: bool = True,
+        detail: str = "",
+        keep: bool = False,
     ) -> None:
-        if self._halt(session):
+        if self._halt(session, keep=keep):
             await self._dispose(session, reason, notify=notify, detail=detail)
 
     async def _dispose(

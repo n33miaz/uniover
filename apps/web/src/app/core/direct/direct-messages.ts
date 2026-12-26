@@ -60,6 +60,10 @@ export const CHANNEL_LISTED_TYPES: ReadonlySet<DirectCommandType> = new Set<Dire
   'tv.text.v1',
 ]);
 
+/** Listed in the `ready`, not commands: the agent keeps the screen for the next channel after a drop, and logs why the last one ended. */
+export const SCREEN_KEEP_CAPABILITY = 'pc.screen.keep.v1';
+export const DROP_REPORT_CAPABILITY = 'pc.direct.drop.v1';
+
 /** O ponto tocado na imagem da tela: o monitor, a posição relativa nele e o tamanho dele que o app viu. */
 export interface DirectAbsoluteTarget {
   readonly m: number;
