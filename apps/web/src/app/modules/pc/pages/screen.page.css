@@ -185,16 +185,38 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.cover {
+  display: none;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .loading {
-    animation: pc-loading-in 240ms var(--ease-out) both;
+  .loading,
+  .zoom-badge,
+  .shell.full {
+    animation: pc-fade-in var(--dur-base) var(--ease-out) both;
   }
   .ask svg {
-    animation: pc-loading-in 600ms var(--ease-out) both;
+    animation: pc-fade-in var(--dur-slow) var(--ease-out) both;
+  }
+  .zoom-badge.leaving {
+    animation: pc-fade-out var(--dur-exit) var(--ease-out) both;
+  }
+  .cover.leaving {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: var(--a-frame);
+    pointer-events: none;
+    animation: pc-fade-out var(--dur-slow) var(--ease-out) both;
   }
 }
-@keyframes pc-loading-in {
+@keyframes pc-fade-in {
   from {
+    opacity: 0;
+  }
+}
+@keyframes pc-fade-out {
+  to {
     opacity: 0;
   }
 }
@@ -349,30 +371,9 @@ canvas {
   stroke-width: 2;
   stroke-linecap: round;
 }
-/* The zoom value: top centre of the image, only while the fingers pinch. */
-.zoom-badge {
-  position: absolute;
-  top: calc(var(--space-2) + var(--pc-image-lift, 0px));
-  left: 50%;
-  z-index: 2;
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-pill);
-  background: rgb(0 0 0 / 0.55);
-  color: #fff;
-  font-size: var(--fs-small);
-  font-weight: 700;
-  line-height: 1.4;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-/*
- * A new session is replacing the one that dropped: a small status over the top left corner of the last frame, which stays.
- * It never changes the size of anything around it. A drop solved within the wait shows nothing: the status only appears
- * after it, with no movement, so it is the same with reduced motion.
- */
+/* The two small labels over the image: the zoom value and the reconnect. */
+.zoom-badge,
 .reconnecting {
-  --pc-reconnecting-wait-ms: 1200ms;
-  animation: pc-reconnecting-wait 1ms var(--pc-reconnecting-wait-ms) backwards;
   position: absolute;
   top: calc(var(--space-2) + var(--pc-image-lift, 0px));
   left: var(--space-2);
@@ -386,15 +387,32 @@ canvas {
   line-height: 1.4;
   pointer-events: none;
 }
-@keyframes pc-reconnecting-wait {
-  from,
-  to {
-    visibility: hidden;
+/* The zoom value: top centre of the image, only while the fingers pinch. */
+.zoom-badge {
+  left: 50%;
+  transform: translateX(-50%);
+}
+/*
+ * A new session is replacing the one that dropped: a small status over the top left corner of the last frame, which stays.
+ * It never changes the size of anything around it. A drop solved within the wait shows nothing: the status only appears
+ * after it, in a fade (at once with reduced motion).
+ */
+.reconnecting {
+  --pc-reconnecting-wait-ms: 1200ms;
+  animation: pc-fade-in 1ms var(--pc-reconnecting-wait-ms) backwards;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reconnecting {
+    animation-duration: var(--dur-base);
   }
 }
-.note {
-  margin: 0;
-  color: var(--a-ink2);
+/* No word alone on the last line. */
+.ui-notice {
+  text-wrap: pretty;
+}
+/* On the phone lying sideways the image goes to the edges of the display; the text does not. */
+.shell.fit > .note {
+  margin: 0 var(--space-2) var(--space-2);
 }
 
 /*
@@ -408,7 +426,7 @@ canvas {
   flex: 1 1 auto;
   min-height: 0;
 }
-.shell.under-arrow:has(> .frame ~ .note) {
+.shell.under-arrow:not(.full):has(> .frame ~ .note) {
   padding-bottom: var(--pc-corner-room);
 }
 /* While the phone types the note stays clear of the arrow in the corner and of the button at the end of the typed line. */

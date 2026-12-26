@@ -2,8 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { PcScreenControls } from './screen-controls';
 
 describe('Controles da tela do PC', () => {
-  function render(offerSave: boolean, canSave: boolean) {
+  function render(offerSave: boolean, canSave: boolean, hasFrame = true) {
     const fixture = TestBed.createComponent(PcScreenControls);
+    fixture.componentRef.setInput('hasFrame', hasFrame);
     fixture.componentRef.setInput('offerSave', offerSave);
     fixture.componentRef.setInput('canSave', canSave);
     const saved = vi.fn();
@@ -24,6 +25,10 @@ describe('Controles da tela do PC', () => {
     expect(save!.disabled).toBe(true);
     save!.click();
     expect(saved).not.toHaveBeenCalled();
+  });
+
+  it('does not offer to save an image that is not there', () => {
+    expect(render(true, false, false).save).toBeNull();
   });
 
   it('leaves the save out where the phone cannot save', () => {

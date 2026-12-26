@@ -29,7 +29,7 @@ export type FullscreenMode = 'off' | 'api' | 'css';
           <span i18n="@@pc.screen.keyboard">Teclado</span>
         </button>
       }
-      @if (offerSave()) {
+      @if (hasFrame() && offerSave()) {
         <button
           type="button"
           class="save ui-btn"

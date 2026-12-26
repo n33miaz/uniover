@@ -219,8 +219,12 @@ export class ScreenPage {
     directBlock: this.approval.directBlock,
     canOpen: this.canOpen,
     hasFrame: this.hasFrame,
+    touch: this.touchNotice,
+    toldElsewhere: computed(
+      () => (this.warm() || this.fullscreen() !== 'off') && this.store.notice() !== null,
+    ),
   });
-  protected readonly notice = this.notices.notice;
+  protected readonly notice = this.notices.shown;
   /** Reopens the screen by itself while the PC stays on the Windows secure desktop. */
   private readonly lockedRetry = new ScreenPageLockedRetry({
     autoResume: this.autoResume,
@@ -321,6 +325,7 @@ export class ScreenPage {
   });
 
   constructor() {
+    this.notices.watchTouch();
     watchScreenLifecycle({
       doc: this.doc,
       state: this.connectionState,

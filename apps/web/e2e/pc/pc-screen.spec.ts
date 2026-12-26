@@ -203,7 +203,9 @@ test.describe('tela do PC (/pc/tela)', () => {
     // A tap on the area asks the PC again.
     await askArea(page).click();
     await expect.poll(() => pc.sent('/pointer').length).toBe(1);
-    await expect(hint).toBeVisible();
+    // The answer comes over the page, with its button: the line under the area gives way instead of staying behind it.
+    await expect(page.getByRole('alert')).toContainText('Apareceu uma pergunta na tela');
+    await expect(hint).toHaveCount(0);
     expect(pc.sent('/rtc/offer').some((body) => body['parentSessionId'])).toBe(false);
 
     pc.commandFailure = null;
@@ -282,6 +284,52 @@ test.describe('tela do PC (/pc/tela)', () => {
     await injectRtcScreenFrame(page, 640, 360, 1);
     await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
     await expect(askArea(page)).toHaveCount(0);
+  });
+
+  test('a falha de salvar a imagem é dita uma vez e sai sozinha', async ({ page }) => {
+    await openPcScreen(page);
+    await page.evaluate(() => {
+      HTMLCanvasElement.prototype.toBlob = (done) => done(null);
+    });
+    await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+    await page.getByRole('button', { name: 'Tela Cheia', exact: true }).click();
+    await page.getByRole('button', { name: 'Salvar Imagem' }).click();
+    const note = page.locator('app-pc-screen-page .note');
+    await expect(note).toHaveText(['Não foi possível salvar a imagem.']);
+    // No arrow of the keys in full screen, so no room kept for it under the line.
+    await settle(page);
+    const { y, height } = (await note.boundingBox())!;
+    expect(page.viewportSize()!.height - y - height).toBeLessThanOrEqual(12);
+    await expect(note).toHaveCount(0, { timeout: 8_000 });
+  });
+
+  test('a imagem entra por baixo da espera, que se apaga, e sem movimento entra de uma vez', async ({
+    page,
+  }) => {
+    const covers = () =>
+      page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { __covers: string[] }).__covers = seen;
+        document.addEventListener('animationstart', (event) => {
+          if ((event.target as Element).classList.contains('cover')) seen.push(event.animationName);
+        });
+      });
+    const seen = () =>
+      page.evaluate(() => (window as unknown as { __covers: string[] }).__covers.length);
+    for (const [reducedMotion, times] of [
+      ['no-preference', 1],
+      ['reduce', 0],
+    ] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto('/pc/tela');
+      await expect(page.locator('app-pc-screen-page .loading')).toBeVisible();
+      await covers();
+      await injectRtcScreenMonitors(page, TWO_MONITORS);
+      await injectRtcScreenFrame(page, 640, 360, 1);
+      await expect(page.locator('canvas[aria-label="Tela do PC"]')).toBeVisible();
+      await expect(page.locator('app-pc-screen-page .cover')).toHaveCount(0);
+      expect(await seen(), reducedMotion).toBe(times);
+    }
   });
 
   test('mostra os gestos da tela no modo em uso, pelo menu do controle', async ({ page }) => {
