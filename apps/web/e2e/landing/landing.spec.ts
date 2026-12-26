@@ -137,6 +137,8 @@ test.describe('cenas pelo teclado', () => {
     const pointer = pc(page).locator('.pointer');
     const before = (await pointer.boundingBox())!;
     for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
+    // As teclas mudam o estado na hora, e o desenho vem no quadro seguinte: 12 passos de 3,5 a partir de 50 dão 8.
+    await expect(pointer).toHaveAttribute('style', /--x:\s*8;/);
     expect((await pointer.boundingBox())!.x).toBeLessThan(before.x - 40);
     for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');

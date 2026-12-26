@@ -138,6 +138,9 @@ test('asks before sending more than 20 files', async ({ page }) => {
   await expect(confirm).toBeVisible();
   await confirm.getByRole('button', { name: 'Cancelar' }).click();
   await expect(confirm).toHaveCount(0);
+  // A closed dialog has no role any more, but its element leaves with the next render: a pick set by code before that would
+  // reuse it, closed. A person has to go through the file picker of the phone first.
+  await expect(page.locator('app-pc-confirm-sheet')).toHaveCount(0);
   await expect(sheet).toBeVisible();
   expect(names('/files/put')).toEqual([]);
 
