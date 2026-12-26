@@ -36,7 +36,8 @@ falha revoga a família como antes.
   `uniover-refresh-recovery|v1|<família>|<id do desafio>|<nonce>`. O desafio é consumido por um `UPDATE` condicional
   **antes** de a assinatura ser conferida: vale uma vez, errar o gasta.
 - **Janela de minutos, configurável.** O token precisa ter girado há no máximo `RefreshRecoverySeconds` (padrão 7 dias
-  desde 13/12/2026, no máximo a janela deslizante; 0 desliga). O `appsettings.json` do host não fixa esse valor nem os
+  desde 13/12/2026, no máximo a janela deslizante e os 180 dias da trilha
+  de segurança, onde os pedidos de prova são contados; 0 desliga). O `appsettings.json` do host não fixa esse valor nem os
   tempos da sessão: valem os padrões do módulo. Depois disso, reuso comum: revoga.
 - **No máximo uma recuperação por token girado, sem cadeia.** O token apresentado e o sucessor que a recuperação
   consumiu ficam marcados (`recovered_at`) e não recuperam de novo. O sucessor precisa estar sem uso, sem revogação e

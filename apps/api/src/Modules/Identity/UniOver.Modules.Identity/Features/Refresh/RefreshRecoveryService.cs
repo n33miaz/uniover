@@ -153,7 +153,11 @@ internal sealed class RefreshRecoveryService(IdentityDbContext db, LoginAuditWri
             return false;
         }
 
-        var detail = AuditAboutAccount.Detail(token.UserId, token.Id.ToString("N"));
+        // Cada recuperação abre um ciclo com detalhe próprio: o horário sozinho não separa um pedido gravado no mesmo instante dela.
+        var cycle = token.RecoveredAt is { } recoveredAt
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{token.Id:N}|{recoveredAt.UtcTicks}")
+            : token.Id.ToString("N");
+        var detail = AuditAboutAccount.Detail(token.UserId, cycle);
         var since = token.RecoveredAt ?? token.UsedAt ?? now;
         var asked = await db.LoginAudit.CountAsync(
             a => a.OccurredAt >= since && a.Event == AuditEvents.RefreshProofRequested && a.Detail == detail, cancellationToken);
