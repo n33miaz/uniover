@@ -84,8 +84,8 @@ export const uplotEngine: ChartEngine = {
         {
           stroke: () => colors.ink2,
           font: font(12),
-          size: 28,
-          gap: 4,
+          size: 36,
+          gap: 12,
           ticks: { show: false },
           grid: { show: false },
           border: { show: false },

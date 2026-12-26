@@ -40,11 +40,11 @@ function recordingContext(): CanvasRenderingContext2D {
   }) as unknown as CanvasRenderingContext2D;
 }
 
-// With a width of 360 the plot area is 300 x 122 px, starting at (44, 14).
+// With a width of 360 the plot area is 294 x 122 px, starting at (50, 14).
 const WIDTH = 360;
-const LEFT = 44;
+const LEFT = 50;
 const TOP = 14;
-const PLOT_WIDTH = 300;
+const PLOT_WIDTH = 294;
 const PLOT_HEIGHT = 122;
 
 function spec(overrides: Partial<WeightChartSpec> = {}): WeightChartSpec {

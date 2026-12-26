@@ -139,4 +139,48 @@ describe('PhysicalAssessmentEditorPage', () => {
     harness.detectChanges();
     expect(saveButton(el).disabled).toBe(false);
   });
+
+  it('shows and accepts the measure by its name, and keeps the stored code', async () => {
+    const kit = await setupScreen([
+      { path: 'treino', data: { title: 'Treino' }, children: TRAINING_ROUTES },
+    ]);
+    const repository = TestBed.inject(PhysicalAssessmentRepository);
+    const row = await repository.save({
+      assessedOn: '2026-01-12',
+      measurements: [
+        { type: 'calf', reportedValue: '39', unit: 'cm', kind: 'measured' },
+        { type: 'wrist', reportedValue: '17', unit: 'cm', kind: 'measured' },
+      ],
+    });
+    const harness = await kit.harness();
+    await harness.navigateByUrl(`/treino/corpo/avaliacoes/${row.id}/editar`);
+    const el = harness.routeNativeElement as HTMLElement;
+    const view = { detectChanges: () => harness.detectChanges() };
+    const value = (selector: string) => el.querySelector<HTMLInputElement>(selector)?.value;
+    await eventually(view, () => expect(value('#type-0')).toBe('Panturrilha'));
+    expect(value('#type-1')).toBe('wrist');
+    expect(saveButton(el).disabled).toBe(true);
+    expect(el.querySelector('#measure-types option')?.getAttribute('value')).toBe('Peso');
+
+    type(el, '#type-0', ' antebraço ');
+    harness.detectChanges();
+    saveButton(el).click();
+
+    await vi.waitFor(async () =>
+      expect((await repository.get(row.id))?.measurements?.map((measure) => measure.type)).toEqual([
+        'forearm',
+        'wrist',
+      ]),
+    );
+  });
+
+  it('moves to the new row when a measure is added', async () => {
+    const { harness, el } = await open('/treino/corpo/avaliacoes/nova');
+    document.body.append(harness.fixture.nativeElement);
+    Array.from(el.querySelectorAll<HTMLButtonElement>('button'))
+      .find((node) => node.textContent?.includes('Adicionar Medida'))!
+      .click();
+    await harness.fixture.whenStable();
+    expect(document.activeElement?.id).toBe('type-0');
+  });
 });

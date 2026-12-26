@@ -157,7 +157,8 @@ const monthYearUtc = new Intl.DateTimeFormat('pt-BR', {
 });
 const axisNumber = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
+  // Os passos do eixo podem ser de 0,25: com uma casa só, 83,25 viraria 83,3.
+  maximumFractionDigits: 2,
 });
 
 /** Marca do eixo do tempo: "18/10" (ou "out. de 25" quando a janela passa de dez meses). */

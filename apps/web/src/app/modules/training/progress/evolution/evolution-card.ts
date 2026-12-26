@@ -1,6 +1,8 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  afterRenderEffect,
   computed,
   effect,
   inject,
@@ -19,6 +21,7 @@ import type { SeriesMetric } from '../../domain/progress/series';
 import { formatDayMonth, formatKg } from '../../shell/format';
 import { type ChipOption, TrainingChips } from '../../shell/training-chips';
 import { TrainingGlyph } from '../../shell/training-glyph';
+import { PrefersReducedMotion } from '../../illustrations/prefers-reduced-motion';
 import { buildChartModel, type ChartRow } from '../charts/chart-model';
 import type { ChartSpec } from '../charts/chart-types';
 import { ProgressLineChart } from '../charts/line-chart';
@@ -81,6 +84,8 @@ export class ProgressEvolution {
   private readonly goals = inject(GoalRepository);
   private readonly sessions = inject(SessionRepository);
   private readonly runtime = inject(QUEUE_RUNTIME);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly reducedMotion = inject(PrefersReducedMotion);
 
   /** O exercício do gráfico. */
   readonly exercise = input.required<{ readonly id: string; readonly name: string }>();
@@ -102,6 +107,7 @@ export class ProgressEvolution {
     null,
   );
   private ticket = 0;
+  private readonly exerciseId = computed(() => this.exercise().id);
 
   /** A leitura que vale para o exercício e o período de agora; enquanto a nova não chega, `null`. */
   private readonly loaded = computed(() => {
@@ -310,6 +316,23 @@ export class ProgressEvolution {
       const id = this.exercise().id;
       this.goals.revision();
       untracked(() => void this.loadGoal(id));
+    });
+    afterRenderEffect(() => {
+      this.exerciseId();
+      untracked(() => this.revealChip());
+    });
+  }
+
+  /** Traz o chip ligado para o meio da fileira: quem chega pela ficha ou pela lista vê de quem é o gráfico. */
+  private revealChip(): void {
+    const chip = this.host.nativeElement.querySelector('app-training-chips [aria-pressed="true"]');
+    const row = chip?.parentElement;
+    if (!chip || !row) return;
+    const chipBox = chip.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    row.scrollBy?.({
+      left: chipBox.left + chipBox.width / 2 - (rowBox.left + rowBox.width / 2),
+      behavior: this.reducedMotion.reduced() ? 'auto' : 'smooth',
     });
   }
 

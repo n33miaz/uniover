@@ -472,7 +472,7 @@ describe('FoodDiaryPage', () => {
     const totals = Array.from<HTMLElement>(
       fixture.nativeElement.querySelectorAll('.group-heading > span'),
     ).map((total) => total.textContent?.trim());
-    expect(totals).toContain('235.7 kcal');
+    expect(totals).toContain('235,7 kcal');
   });
 
   describe('unsaved work', () => {

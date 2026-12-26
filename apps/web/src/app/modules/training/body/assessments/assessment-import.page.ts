@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { registerUnsavedWork } from '../../../../core/pwa/unsaved-work';
 import type { LocalPhysicalAssessment } from '../../data/physical-assessments/physical-assessment';
 import { PhysicalAssessmentRepository } from '../../data/physical-assessments/physical-assessment-repository';
-import { assessmentTitle } from './assessment-format';
+import { assessmentTitle, measureLabel, measureType } from './assessment-format';
 import {
   buildImportCandidates,
   hasInvalidCandidate,
@@ -292,7 +292,10 @@ export class PhysicalAssessmentImportPage {
       const value: unknown = JSON.parse(await file.text());
       const row = validateAssessmentExport(value);
       this.assessment.set(row);
-      this.candidates.set(buildImportCandidates(row));
+      const candidates = buildImportCandidates(row);
+      // The field shows the name of the measure; the code goes back in on the way to the repository.
+      for (const { measure } of candidates) if (measure) measure.type = measureLabel(measure.type);
+      this.candidates.set(candidates);
       this.importedDocuments.set(
         (row.documents ?? []).map((document) => ({ ...document, selected: false })),
       );
@@ -337,7 +340,10 @@ export class PhysicalAssessmentImportPage {
       return;
     }
     const picked = new Map(chosen.map((candidate) => [candidate.key, candidate.value]));
-    const measurements = selectedMeasurements(this.candidates());
+    const measurements = selectedMeasurements(this.candidates()).map((measure) => ({
+      ...measure,
+      type: measureType(measure.type),
+    }));
     let prepared: PreparedDocument[];
     try {
       prepared = prepareAssessmentDocuments(

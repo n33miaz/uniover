@@ -13,6 +13,11 @@
   outline-offset: -3px;
 }
 
+/* Um resumo de duas linhas se divide ao meio, sem palavra sozinha na última. */
+.ui-row-sub {
+  text-wrap: balance;
+}
+
 .chevron {
   color: var(--a-ink2);
 }

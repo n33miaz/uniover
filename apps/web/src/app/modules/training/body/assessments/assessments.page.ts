@@ -55,7 +55,7 @@ import { AssessmentsListSkeleton } from './assessment-skeletons';
                 <span class="ui-row-title">{{ title(row) }}</span>
                 <span class="ui-row-sub"
                   >{{ row.origin || row.professional || sourceFallback }} ·
-                  {{ row.measurements?.length ?? 0 }} {{ measureWord }}</span
+                  {{ measureCount(row.measurements?.length ?? 0) }}</span
                 >
               </span>
               <app-training-glyph name="next" />
@@ -109,7 +109,10 @@ export class PhysicalAssessmentsPage {
   protected readonly failed = signal(false);
   protected readonly historyLabel = $localize`:@@training.assessments.history:Histórico de avaliações`;
   protected readonly sourceFallback = $localize`:@@training.assessments.unknown-origin:Origem não informada`;
-  protected readonly measureWord = $localize`:@@training.assessments.measurements-word:medidas`;
+  protected readonly measureCount = (count: number) =>
+    count === 1
+      ? $localize`:@@training.assessments.one-measure:1\u00a0medida`
+      : $localize`:@@training.assessments.measure-count:${count}:count:\u00a0medidas`;
   protected readonly title = assessmentTitle;
 
   constructor() {

@@ -257,6 +257,24 @@ describe('physical assessment screens', () => {
     );
   });
 
+  it('counts one measure in the singular in the list', async () => {
+    const kit = await setupScreen([
+      { path: 'treino', data: { title: 'Treino' }, children: TRAINING_ROUTES },
+    ]);
+    await TestBed.inject(PhysicalAssessmentRepository).save({
+      assessedOn: '2025-03-04',
+      measurements: [{ type: 'waist', reportedValue: 86, unit: 'cm', kind: 'measured' }],
+    });
+    const harness = await kit.harness();
+    await harness.navigateByUrl('/treino/corpo/avaliacoes');
+    await eventually({ detectChanges: () => harness.detectChanges() }, () =>
+      expect(
+        (harness.routeNativeElement as HTMLElement).querySelector('.record .ui-row-sub')
+          ?.textContent,
+      ).toMatch(/· 1\smedida$/),
+    );
+  });
+
   it('transfers only explicitly selected supported fields, preserves provenance and date, and deduplicates re-imports', async () => {
     const kit = await setupScreen([
       { path: 'treino', data: { title: 'Treino' }, children: TRAINING_ROUTES },

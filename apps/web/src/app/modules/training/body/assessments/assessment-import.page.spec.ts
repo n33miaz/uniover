@@ -316,4 +316,17 @@ describe('PhysicalAssessmentImportPage', () => {
 
     await eventually(page.view, () => expect(page.button().disabled).toBe(false));
   });
+
+  it('shows the measure by its name and stores its code', async () => {
+    const page = await open();
+    const save = vi.spyOn(page.stored, 'save');
+    await page.choose({ assessedOn: '2026-03-04', measurements: [MEASURE] });
+    const field = page.el.querySelector<HTMLInputElement>("[id^='type-']")!;
+    expect(field.value).toBe('Cintura');
+
+    field.closest('.candidate')!.querySelector<HTMLInputElement>('.confirm-field input')!.click();
+    await page.confirm('Campos confirmados');
+
+    expect(save.mock.calls[0][0].measurements?.map((measure) => measure.type)).toEqual(['waist']);
+  });
 });
