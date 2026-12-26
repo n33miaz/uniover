@@ -52,6 +52,18 @@ class ScreenLease:
 
 
 @dataclass(slots=True)
+class KeptScreen:
+    """A tela cujo canal de controle caiu sem ordem de fim, à espera do próximo do aparelho."""
+
+    parent: str
+    device_id: str
+    device_name: str | None
+    # No relógio monotônico do serviço.
+    deadline: float
+    watch: asyncio.Task[None] | None = None
+
+
+@dataclass(slots=True)
 class Session:
     id: str
     token: str
@@ -107,6 +119,8 @@ class Session:
     watchdog: asyncio.Task[None] | None = None
     # Quando o app se autenticou (monotônico).
     ready_at: float | None = None
+    # O app já contou por que o canal anterior caiu (uma vez por canal).
+    drop_told: bool = False
     # A oferta que abriu a sessão e a resposta dada a ela: a mesma oferta entregue de novo recebe a
     # mesma resposta, sem mexer no canal. `answered`: a resposta já saiu para a API.
     offer: str = field(default="", repr=False)

@@ -59,6 +59,11 @@ class ScreenViewings:
             self.current = current
         return ScreenViewing(current.id, device_name=device_name)
 
+    def follow(self, parent_id: str) -> None:
+        """A tela aberta passou a outro canal de controle: a visualização é a mesma."""
+        if self.current is not None:
+            self.current.parent = parent_id
+
     def _renewal_deadline(self, viewing: ViewingState) -> float:
         start = viewing.stop_reported_at
         if start is None:

@@ -4,7 +4,9 @@ import {
   EXTEND_MS,
   EXTEND_RETRY_MS,
   EXTEND_TRIES,
+  IMAGE_CHECK_MS,
   LIMIT_MARGIN_MS,
+  PROCESS_LIMIT_MS,
   RENEW_RETRY_MS,
   RENEW_SWAP_LIMIT_MS,
   RENEW_TOUCH_WAITS,
@@ -31,7 +33,7 @@ import type { ScreenPageSession } from './screen-page-session';
 /** What the open link reads from the page and how it moves the page on; each is read at the time of use. */
 export interface ScreenLinkSources {
   readonly state: ScreenConnectionState;
-  readonly session: Pick<ScreenPageSession, 'open' | 'dropStandby'>;
+  readonly session: Pick<ScreenPageSession, 'open' | 'dropStandby' | 'outlivesChannel'>;
   readonly reconnection: Pick<
     ScreenPageReconnect,
     'schedule' | 'cancel' | 'planQuiet' | 'hurryQuiet' | 'stopQuiet' | 'stillTrying'
@@ -63,6 +65,9 @@ export interface ScreenLinkSources {
  * channel with the image held, and what each drop means (a notice, a pause, a reconnect or the state with the button).
  */
 export class ScreenPageLink {
+  /** Looks at the image while the direct channel is away. */
+  private imageCheck: ReturnType<typeof setTimeout> | undefined;
+
   constructor(private readonly sources: ScreenLinkSources) {}
 
   /** Follows the permission and the direct channel under the screen. Call it from an injection context. */
@@ -72,6 +77,7 @@ export class ScreenPageLink {
       // Perdeu a permissão, o dono ou o canal direto do PC: a tela fecha.
       // Os sinais são lidos antes de `link` (que não é sinal) para o efeito sempre registrar a dependência.
       const open = canOpen();
+      const permitted = allowed();
       const parent = parentSessionId();
       const swapping = renewing();
       const { link, standby } = state;
@@ -80,7 +86,8 @@ export class ScreenPageLink {
       untracked(() => {
         if (!open) {
           // Hidden, a channel that went away is not a failure either: the return opens the screen again.
-          if (link && allowed() && background.pauseIfHidden()) return;
+          if (link && permitted && background.pauseIfHidden()) return;
+          if (link && permitted && this.rideOut(link)) return;
           this.fail(link ?? standby, this.unavailableCause());
         }
         // The channel was renewed (a drop leaves it without a session first): the screen follows it, keeping the image.
@@ -89,6 +96,27 @@ export class ScreenPageLink {
         else if (link?.ended && !standby && !swapping) this.fail(link, 'channel-closed');
       });
     });
+  }
+
+  /**
+   * The channel under the screen dropped, but the image has its own connection and still arrives: it stays, and follows the next
+   * channel. `false` when it does not: the drop takes the usual path.
+   */
+  private rideOut(link: ScreenLink): boolean {
+    const { state, session } = this.sources;
+    clearTimeout(this.imageCheck);
+    if (!session.outlivesChannel(link)) return false;
+    // Whatever was opening behind it was opening on the channel that went away.
+    session.dropStandby();
+    this.imageCheck = setTimeout(() => {
+      if (state.link !== link || !this.away()) return;
+      if (!this.rideOut(link)) this.lost(link, 'direct-lost');
+    }, IMAGE_CHECK_MS);
+    return true;
+  }
+
+  private away(): boolean {
+    return this.sources.parentSessionId() === null;
   }
 
   /** Opens a session behind what is on show (see `ScreenPageSession.open`). */
@@ -182,6 +210,7 @@ export class ScreenPageLink {
     clearTimeout(link.limit);
     link.nearLimit = false;
     link.notExtended = 0;
+    link.openedAt ??= Date.now();
     link.renew = setTimeout(() => void this.extend(link), Math.min(EXTEND_MS, goodFor / 2));
     link.limit = setTimeout(() => this.closeToLimit(link), goodFor - LIMIT_MARGIN_MS);
   }
@@ -192,6 +221,15 @@ export class ScreenPageLink {
    */
   private async extend(link: ScreenLink): Promise<void> {
     if (!this.inUse(link) || link.sessionId === null) return;
+    if (this.away()) {
+      // The next channel asks for it at once.
+      this.askAgain(link);
+      return;
+    }
+    if (this.nearProcessEnd(link)) {
+      this.renew(link);
+      return;
+    }
     try {
       const goodFor = await this.sources.requestExtension(link.sessionId, link.parentSessionId);
       if (this.inUse(link)) this.confirmed(link, goodFor);
@@ -217,6 +255,12 @@ export class ScreenPageLink {
           if (link.nearLimit) this.renew(link);
       }
     }
+  }
+
+  /** A session that moved between channels may last longer than its process on the PC: another one opens behind it before that. */
+  private nearProcessEnd(link: ScreenLink): boolean {
+    const age = Date.now() - (link.openedAt ?? Date.now());
+    return link.moved === true && age >= PROCESS_LIMIT_MS - SESSION_LIMIT_MS;
   }
 
   private askAgain(link: ScreenLink): void {
@@ -247,7 +291,8 @@ export class ScreenPageLink {
     // Hidden, there is nothing to renew for: the session closes and the return opens a new one.
     if (background.pauseIfHidden()) return;
     if (!canOpen()) {
-      this.fail(link, this.unavailableCause());
+      // With the image still arriving, the next channel renews it.
+      if (!this.sources.allowed() || !this.rideOut(link)) this.fail(link, this.unavailableCause());
       return;
     }
     // A touch in progress ends first: the PC lets go of a drag when it changes sessions.
@@ -272,7 +317,10 @@ export class ScreenPageLink {
     standby.watchdog = setTimeout(() => this.lost(standby, 'start-timeout'), RENEW_SWAP_LIMIT_MS);
   }
 
-  /** The channel under the screen was renewed, which ends the screen session on the PC: another one opens on the new channel. */
+  /**
+   * There is a new channel under the screen. When the PC keeps the session, it goes on as it is and only asks for time under the
+   * new channel; otherwise the PC ended it, and another one opens on the new channel.
+   */
   private followChannel(link: ScreenLink | null): void {
     const { state, session, reconnection, background } = this.sources;
     session.dropStandby();
@@ -281,6 +329,16 @@ export class ScreenPageLink {
       return;
     }
     if (background.pauseIfHidden()) return;
+    const parentSessionId = this.sources.parentSessionId();
+    if (parentSessionId !== null && session.outlivesChannel(link)) {
+      clearTimeout(this.imageCheck);
+      clearTimeout(link.renew);
+      link.parentSessionId = parentSessionId;
+      link.moved = true;
+      if (link.offerOnly) this.renew(link);
+      else void this.extend(link);
+      return;
+    }
     this.openBehind(state.monitorId());
     this.holdImage(link);
   }

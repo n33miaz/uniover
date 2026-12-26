@@ -3,6 +3,7 @@ import { type DirectSignaling, gatherDirectIce } from '../../../core/direct/dire
 import { DirectScreenSign } from '../../../core/direct/direct-screen-sign';
 import type { TelemetryTransport } from '../../../core/telemetry/client-telemetry';
 import {
+  IMAGE_SILENCE_MS,
   MAX_WIDTH,
   MIN_WIDTH,
   START_TIMEOUT_MS,
@@ -162,6 +163,15 @@ export class ScreenPageSession {
     }
   }
 
+  /** The direct channel under it dropped, the PC keeps the session for the next one, and its image still arrives. */
+  outlivesChannel(link: ScreenLink): boolean {
+    return (
+      !link.ended &&
+      this.sign.outlives(link.parentSessionId) &&
+      Date.now() - (link.heardAt ?? 0) <= IMAGE_SILENCE_MS
+    );
+  }
+
   /** Closes the open session here and on the server; what stays on screen is up to the page. */
   close(link: ScreenLink): void {
     this.sources.state.link = null;
@@ -228,6 +238,7 @@ export class ScreenPageSession {
       if (state.standby === link) this.promote(link);
       if (state.link !== link) return;
       // Every piece counts, not only a whole frame: a large one takes seconds on a slow path.
+      link.heardAt = Date.now();
       this.sign.heard(link.parentSessionId);
       try {
         this.receive(link, data);

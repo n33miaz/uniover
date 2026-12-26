@@ -586,6 +586,120 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         await ExpectStillOpenAsync(app, agent, screenId);
     }
 
+    /// <summary>O agente avisa que o canal de controle caiu; a tela dele segue aberta no PC, à espera do próximo.</summary>
+    private static async Task DropControlAsync(TransportApp app, FakeAgent agent, Guid parentId)
+    {
+        await agent.SendTextAsync(agent.Envelope(
+            "pc.rtc.closed.v1", new JsonObject { ["sessionId"] = parentId, ["reason"] = "failed" }));
+        await TransportApp.WaitUntilAsync(
+            async () => await CountAuditAsync(app, "pc_direct_closed") == 1, "a queda do canal de controle na trilha");
+    }
+
+    [Fact]
+    public async Task AScreenWhoseChannelDropped_IsExtendedOnTheNextChannelOfTheSameLogin()
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+        await DropControlAsync(app, agent, parentId);
+
+        using var orphan = await ExtendAsync(app, screenId, parentId);
+        orphan.StatusCode.Should().Be(HttpStatusCode.Gone, "sem canal de controle ninguém estende a tela");
+        var (next, _) = await OpenAsync(app, agent);
+        var nextId = next.GetProperty("sessionId").GetGuid();
+        for (var period = 0; period < 2; period++)
+        {
+            var posting = ExtendAsync(app, screenId, nextId);
+            var command = await AnswerExtendAsync(agent);
+            command.GetProperty("body").GetProperty("sessionId").GetGuid().Should().Be(screenId);
+            command.GetProperty("body").GetProperty("parentSessionId").GetGuid().Should().Be(nextId);
+            using var response = await posting.WaitAsync(FakeAgent.Patience, Ct);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        (await ScreenTrailAsync(app)).Should().Be((1, 0, 1), "é a mesma visualização");
+        await ExpectStillOpenAsync(app, agent, screenId);
+    }
+
+    [Fact]
+    public async Task AScreenTheAgentDoesNotGiveToTheNextChannel_StaysWithTheOneItHad()
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+        await DropControlAsync(app, agent, parentId);
+        var (next, _) = await OpenAsync(app, agent);
+
+        var posting = ExtendAsync(app, screenId, next.GetProperty("sessionId").GetGuid());
+        await AnswerExtendAsync(agent, "rtc_closed");
+        using var response = await posting.WaitAsync(FakeAgent.Patience, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Gone);
+        app.App.Services.GetRequiredService<PcRtcSessions>()
+            .FindWhere(await OwnerIdAsyncFromToken(app), s => s.Id == screenId).Should().ContainSingle()
+            .Which.ParentSessionId.Should().Be(parentId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheChannelOfAnotherLogin_EndsTheScreenOfTheLastOne_BeforeItsTokenIsGiven(bool dropped)
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+        if (dropped)
+        {
+            await DropControlAsync(app, agent, parentId);
+        }
+
+        var anotherLogin = await app.App.LoginAsync();
+        var posting = PostAsync(app, "offer", new { sdp = FakeSdp }, anotherLogin.AccessToken);
+        await AnswerOfferAsync(agent);
+        var told = new List<Guid>();
+        for (var i = 0; i < (dropped ? 1 : 2); i++)
+        {
+            var close = (await agent.ReceiveAsync())!.Value;
+            close.GetProperty("type").GetString().Should().Be("pc.rtc.close.v1");
+            told.Add(close.GetProperty("body").GetProperty("sessionId").GetGuid());
+        }
+
+        told.Should().BeEquivalentTo(dropped ? [screenId] : new[] { parentId, screenId });
+        using var opened = await posting.WaitAsync(FakeAgent.Patience, Ct);
+        opened.StatusCode.Should().Be(HttpStatusCode.OK);
+        var nextId = (await DevicesApp.JsonAsync(opened)).GetProperty("sessionId").GetGuid();
+        using var taken = await ExtendAsync(app, screenId, nextId, anotherLogin.AccessToken);
+        taken.StatusCode.Should().Be(HttpStatusCode.Gone);
+        (await ScreenTrailAsync(app)).Should().Be((1, 1, 1));
+    }
+
+    [Fact]
+    public async Task LosingThePermission_EndsAScreenThatWaitsForTheNextChannel()
+    {
+        await using var app = await StartScreenAppAsync();
+        await using var agent = await ConnectScreenAsync(app);
+        var (parent, _) = await OpenAsync(app, agent);
+        var parentId = parent.GetProperty("sessionId").GetGuid();
+        var screenId = await OpenScreenAsync(app, agent, parentId);
+        await DropControlAsync(app, agent, parentId);
+
+        await using (var scope = app.App.Services.CreateAsyncScope())
+        {
+            var listener = scope.ServiceProvider.GetServices<IUserAccessListener>().OfType<PcRtcAccessListener>().Single();
+            await listener.ChangedAsync(
+                new UserAccessChange(await OwnerIdAsyncFromToken(app), UserAccessChangeKind.PermissionRemoved, Permission: "pc:screen"), Ct);
+        }
+
+        await ExpectRevokedCloseAsync(agent, screenId);
+        (await ScreenTrailAsync(app)).Should().Be((1, 1, 1));
+    }
+
     [Theory]
     [InlineData("pc:screen")]
     [InlineData("module:pc")]

@@ -134,6 +134,21 @@ internal sealed class PcRtcSessions(TimeProvider time)
     }
 
     /// <summary>
+    /// As telas deste PC que são de outra pessoa ou de outra sessão de login. A tela pode esperar no PC o próximo canal do mesmo aparelho, e o
+    /// agente não sabe de quem é a conta: quem abre o canal de controle as fecha antes de entregar o token com que ele se autentica.
+    /// </summary>
+    public IReadOnlyList<PcRtcSession> ScreensOfAnotherLogin(PcRtcSession control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        lock (_gate)
+        {
+            return Visible.Where(s => s.Scopes == PcRtcScopes.Screen
+                && string.Equals(s.AgentSlug, control.AgentSlug, StringComparison.Ordinal)
+                && (s.UserId != control.UserId || s.SessionFamily != control.SessionFamily)).ToList();
+        }
+    }
+
+    /// <summary>
     /// Abre o canal da tela ou, com <paramref name="scope"/>, o dos arquivos, ligado ao canal de controle do mesmo login. Substitui só o
     /// anterior do mesmo tipo neste PC.
     /// </summary>
@@ -156,8 +171,9 @@ internal sealed class PcRtcSessions(TimeProvider time)
     }
 
     /// <summary>
-    /// A sessão de tela que pode ter o prazo renovado: aberta, desta pessoa, deste PC, da mesma sessão de login e ligada ao canal de
-    /// controle ainda vivo. Se a API reiniciou com a tela aberta, ela não está no registro: o canal de controle reconstruído
+    /// A sessão de tela que pode ter o prazo renovado: aberta, desta pessoa, deste PC e da mesma sessão de login, com um canal de controle vivo.
+    /// O canal pode ser o seguinte ao que a abriu: depois de uma queda a tela espera por ele no PC, e o agente confirma que é do mesmo
+    /// aparelho (<see cref="FinishNegotiation"/> só então a liga a ele). Se a API reiniciou com a tela aberta, ela não está no registro: o canal de controle reconstruído
     /// (<see cref="PcRtcSession.Restored"/>) a deixa voltar com o id que o app declara (<paramref name="adopted"/>), e quem chama a tira se o
     /// agente não confirmar que é a dele. Uma sessão já fechada nunca volta.
     /// </summary>
@@ -176,7 +192,7 @@ internal sealed class PcRtcSessions(TimeProvider time)
             if (_sessions.TryGetValue(sessionId, out var known))
             {
                 return !_closing.Contains(sessionId) && known.Scopes == PcRtcScopes.Screen && known.UserId == userId
-                    && known.AgentId == agentId && known.SessionFamily == family && known.ParentSessionId == parentId && !known.RevokePending
+                    && known.AgentId == agentId && known.SessionFamily == family && !known.RevokePending
                         ? known
                         : null;
             }
@@ -200,18 +216,19 @@ internal sealed class PcRtcSessions(TimeProvider time)
         && parent.UserId == userId && parent.AgentId == agentId && parent.SessionFamily == family
         && parent.Scopes.HasFlag(PcRtcScopes.Pc) && !parent.RevokePending && parent.NegotiatedUntil > now;
 
-    public bool FinishNegotiation(Guid sessionId, Guid userId, DateTimeOffset until)
+    /// <param name="nextParentId">O canal de controle a que a tela passa a estar ligada; nulo, segue no que já tinha.</param>
+    public bool FinishNegotiation(Guid sessionId, Guid userId, DateTimeOffset until, Guid? nextParentId = null)
     {
         lock (_gate)
         {
             if (!TryGetVisible(sessionId, out var session) || session.UserId != userId || session.RevokePending
-                || session.ParentSessionId is { } parentId
+                || (nextParentId ?? session.ParentSessionId) is { } parentId
                     && !HasScreenParentLocked(parentId, userId, session.AgentId, session.SessionFamily, time.GetUtcNow()))
             {
                 return false;
             }
 
-            _sessions[sessionId] = session with { NegotiatedUntil = until };
+            _sessions[sessionId] = session with { NegotiatedUntil = until, ParentSessionId = nextParentId ?? session.ParentSessionId };
             return true;
         }
     }

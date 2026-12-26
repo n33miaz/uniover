@@ -15,11 +15,14 @@ import {
   type DirectOpenCause,
   type DirectOpenStage,
 } from './direct-failure';
-import { DirectClock, pause } from './direct-channel-clock';
+import { DirectClock, STALL_MS, pause } from './direct-channel-clock';
+import { describeDrop, type DirectDrop, type DirectDropEvent } from './direct-drop';
 import { LinkCloser, OPEN_TIMEOUT_MS, createLink, opened, sendBye, type Link } from './direct-link';
 import {
   CHANNEL_LISTED_TYPES,
+  DROP_REPORT_CAPABILITY,
   PC_RTC_CAPABILITY,
+  SCREEN_KEEP_CAPABILITY,
   parse,
   type DirectAbsoluteTarget,
   type DirectCommandType,
@@ -70,6 +73,13 @@ export const DIRECT_BACKOFF_MS: readonly number[] = [5_000, 15_000, 60_000];
  * {@link STABLE_MS} (um canal que para toda hora volta ao recuo de sempre, e cresce).
  */
 export const STALLED_FIRST_RETRY_MS = 1_500;
+/**
+ * With the image of the PC still arriving under the channel that dropped, the first try goes at once: the PC keeps the image for a
+ * short time. Not again within this time (ms), so a channel that opens and drops in a loop follows the usual waits.
+ */
+export const AT_ONCE_RETRY_GAP_MS = 10_000;
+/** The ends that are a drop, not an order: the PC keeps the screen for the next channel. */
+const DROP_REASONS: ReadonlySet<string> = new Set(['closed', 'stalled', 'failed', 'idle', 'cloud']);
 /** O comando que não recebe a resposta do agente no canal: resultado incerto (a mesma regra da nuvem). */
 export const ACK_TIMEOUT_MS = 6_500;
 /** Quanto antes do fim da vida do canal o app abre outro (a vida vem do agente, no `ready`). */
@@ -196,6 +206,11 @@ export class DirectChannel {
   private readonly clock = new DirectClock();
   /** Quando foi a última reabertura rápida depois de um canal parado (para não repeti-la em laço). */
   private lastStalledRetryAt = Number.NEGATIVE_INFINITY;
+  private lastAtOnceRetryAt = Number.NEGATIVE_INFINITY;
+  /** The end of the channel in use while its replacement opened, in case the replacement does not come. */
+  private endedAs: DirectDrop | null = null;
+  /** The last unexpected end of a channel, and the PC it was with: the next channel with it tells the agent. */
+  private lastDrop: { readonly agentId: string | null; readonly drop: DirectDrop } | null = null;
   /** As mensagens v2 que o agente deste canal listou no `ready` (vazio até ele responder, e com um agente anterior). */
   private channelTypes: ReadonlySet<string> = new Set();
   private readyWaiter: (() => void) | null = null;
@@ -305,6 +320,8 @@ export class DirectChannel {
     this.refused = false;
     this.attempts = 0;
     this.lastStalledRetryAt = Number.NEGATIVE_INFINITY;
+    this.lastAtOnceRetryAt = Number.NEGATIVE_INFINITY;
+    this.lastDrop = null;
     this.clearBackoff();
     this.offerRefusal.set(null);
     this.openFailure.set(null);
@@ -772,6 +789,7 @@ export class DirectChannel {
       this.openFailure.set(null);
       this.channelTypes = link.types;
       this.onOpen(link.life);
+      this.tellLastDrop(link);
     } catch (error) {
       if ((link !== null && !mine()) || this.session.accountId() !== account) return;
       const refusal = offerRefusalOf(error);
@@ -856,12 +874,13 @@ export class DirectChannel {
   }
 
   /** The channel in use ended while its replacement opens: not a drop, unless the replacement takes too long. */
-  private endLink(): void {
+  private endLink(event: DirectDropEvent): void {
     if (this.linkEnded) return;
     this.linkEnded = true;
+    this.endedAs = this.link && this.dropOf(this.link, event);
     this.swapping.set(true);
     this.swapTimer = setTimeout(
-      () => this.teardown('closed', { unexpected: true, keepRetry: true }),
+      () => this.teardown('closed', { unexpected: true, keepRetry: true, event: 'bye' }),
       RENEW_SWAP_LIMIT_MS,
     );
   }
@@ -875,6 +894,8 @@ export class DirectChannel {
     this.attempts = 0;
     this.stopServing();
     if (old === null) return;
+    // The image goes on under the new channel: the PC takes the offer of the same phone as no end of it.
+    if (this.imageStays(old)) this.screenSign.outlive(old.sessionId!);
     this.usage.flush({ ended: old.sessionId, keepalive: false });
     this.discard(old, false, sendBye(old, 'renew'));
   }
@@ -892,23 +913,26 @@ export class DirectChannel {
     if (this.swapTimer !== null) clearTimeout(this.swapTimer);
     this.swapTimer = null;
     this.linkEnded = false;
+    this.endedAs = null;
     this.swapping.set(false);
   }
 
   private listen(link: Link): void {
     link.input.addEventListener('message', (event) => this.onInput(link, event.data));
     link.pointer.addEventListener('message', (event) => this.onPointer(link, event.data));
-    const lost = () => {
+    const lost = (event: DirectDropEvent) => {
       if (this.standby === link) link.drop();
-      else if (this.link === link && this.standby !== null) this.endLink();
-      else if (this.link === link) this.teardown('closed', { unexpected: true, keepRetry: true });
+      else if (this.link === link && this.standby !== null) this.endLink(event);
+      else if (this.link === link) {
+        this.teardown('closed', { unexpected: true, keepRetry: true, event });
+      }
     };
-    link.input.addEventListener('close', lost);
-    link.pointer.addEventListener('close', lost);
+    link.input.addEventListener('close', () => lost('input-close'));
+    link.pointer.addEventListener('close', () => lost('pointer-close'));
     link.connection.addEventListener('connectionstatechange', () => {
       const state = link.connection.connectionState;
-      if (state === 'failed' || state === 'closed') lost();
-      else if (state === 'disconnected' && !this.ridesOut(link)) lost();
+      if (state === 'failed' || state === 'closed') lost(`connection-${state}`);
+      else if (state === 'disconnected' && !this.ridesOut(link)) lost(state);
     });
   }
 
@@ -965,7 +989,7 @@ export class DirectChannel {
         this.standby !== null &&
         reason !== 'revoked' &&
         (reason !== 'replaced' || this.swapping());
-      if (expected) this.endLink();
+      if (expected) this.endLink('bye');
       else this.onBye(reason);
     } else if (message?.['k'] === 'ack' && typeof message['i'] === 'string') {
       const waiting = this.pending.get(message['i']);
@@ -1001,7 +1025,7 @@ export class DirectChannel {
       // A vida acabou, ou a pessoa perdeu um dos escopos e não o acesso todo: abre outro já, só com o que ainda vale.
       this.teardown(reason, { unexpected: true, renew: true, peer: true });
     } else {
-      this.teardown(reason, { unexpected: true, peer: true, keepRetry: true });
+      this.teardown(reason, { unexpected: true, peer: true, keepRetry: true, event: 'bye' });
     }
   }
 
@@ -1031,8 +1055,8 @@ export class DirectChannel {
       ? 0
       : this.screenSign.lastHeard(link.sessionId);
     if (this.clock.stalled(imageAt)) {
-      if (this.standby !== null) this.endLink();
-      else this.teardown('stalled', { unexpected: true });
+      if (this.standby !== null) this.endLink('stalled');
+      else this.teardown('stalled', { unexpected: true, event: 'stalled' });
       return;
     }
     // O canal pediu renovação (vida perto do fim) e nada está segurado: troca agora, de modo transparente.
@@ -1067,15 +1091,24 @@ export class DirectChannel {
       readonly peer?: boolean;
       /** Um pedido de nova tentativa feito durante a negociação sobrevive a este fechamento (uma falha recuperável). */
       readonly keepRetry?: boolean;
+      /** What ended a channel nobody asked to end, for the log of the agent. */
+      readonly event?: DirectDropEvent;
     },
   ): void {
     if (options.keepRetry !== true) this.takePendingRetry(this.account, this.link);
+    const endedAs = this.endedAs;
     this.dropStandby(reason);
     const link = this.link;
     if (link === null) return;
     this.link = null;
     link.drop();
     const wasOpen = this.open();
+    const dropping = options.unexpected === true && wasOpen;
+    const drop = endedAs ?? (options.event ? this.dropOf(link, options.event) : null);
+    if (dropping && drop !== null) this.lastDrop = { agentId: link.agentId, drop };
+    // The image has its own connection: a drop of the channel alone does not end it.
+    const imageStays = dropping && DROP_REASONS.has(reason) && this.imageStays(link);
+    if (imageStays) this.screenSign.outlive(link.sessionId!);
     const lived = wasOpen ? Date.now() - this.openedAt : 0;
     this.open.set(false);
     this.grantedScopes.set([]);
@@ -1103,6 +1136,8 @@ export class DirectChannel {
     this.usage.flush({ ended: link.sessionId, keepalive: options.keepalive === true });
     // O agente rotula como "falha" o canal que o par fecha: o motivo daqui (`hidden`, `stopped`, `stalled`...) vai antes.
     const said = link.authSent && options.peer !== true && sendBye(link, reason);
+    // Asking the server to close it would be an order, which ends the image too: the next offer replaces it instead.
+    if (imageStays) link.sessionId = null;
     this.discard(link, options.keepalive === true, said);
     if (options.unexpected === true && wasOpen) {
       for (const listener of [...this.lostListeners]) listener();
@@ -1116,8 +1151,33 @@ export class DirectChannel {
         this.clearBackoff();
         queueMicrotask(() => this.evaluate());
       } else {
-        this.scheduleRetry(reason);
+        this.scheduleRetry(reason, imageStays);
       }
+    }
+  }
+
+  /** The PC keeps the image under this channel for the next one, and it still arrives. */
+  private imageStays(link: Link): boolean {
+    return (
+      link.sessionId !== null &&
+      link.types.has(SCREEN_KEEP_CAPABILITY) &&
+      Date.now() - this.screenSign.lastHeard(link.sessionId) <= STALL_MS
+    );
+  }
+
+  private dropOf(link: Link, event: DirectDropEvent): DirectDrop {
+    return describeDrop(link, event, this.rtt(), this.clock.silentMs());
+  }
+
+  /** Tells the agent, once, why the last channel with it ended; one that does not know the message never gets it. */
+  private tellLastDrop(link: Link): void {
+    const last = this.lastDrop;
+    this.lastDrop = null;
+    if (last?.agentId !== link.agentId || !link.types.has(DROP_REPORT_CAPABILITY)) return;
+    try {
+      link.input.send(JSON.stringify({ k: 'drop', ...last.drop }));
+    } catch {
+      // it is only for the log
     }
   }
 
@@ -1152,14 +1212,17 @@ export class DirectChannel {
     this.revokedAtExpiry = this.session.expiresAt();
   }
 
-  private scheduleRetry(reason?: string): void {
+  private scheduleRetry(reason?: string, imageStays = false): void {
     if (!this.wanted || this.suspended || this.revoked || this.backoffTimer !== null) return;
     const now = Date.now();
     // O canal que PAROU (não o que falhou ao abrir) volta logo, uma vez por vida estável: não conta no recuo.
     const quick =
       reason === 'stalled' && this.attempts === 0 && now - this.lastStalledRetryAt >= STABLE_MS;
     let wait = STALLED_FIRST_RETRY_MS;
-    if (quick) {
+    if (imageStays && now - this.lastAtOnceRetryAt >= AT_ONCE_RETRY_GAP_MS) {
+      this.lastAtOnceRetryAt = now;
+      wait = 0;
+    } else if (quick) {
       this.lastStalledRetryAt = now;
     } else {
       wait = DIRECT_BACKOFF_MS[Math.min(this.attempts, DIRECT_BACKOFF_MS.length - 1)] ?? 60_000;

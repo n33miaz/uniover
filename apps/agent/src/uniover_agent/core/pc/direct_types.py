@@ -57,6 +57,9 @@ class DirectSettings:
     # a troca que o app faz sozinho (a coleta de candidatos e a ida e volta pela API). Depois do
     # primeiro aviso de parada entregue, o prazo conta desse aviso e não se estende mais.
     screen_renewal_seconds: float = 15.0
+    # Quanto a tela aberta espera o próximo canal de controle do mesmo aparelho depois de uma queda
+    # sem ordem de fim; zero a encerra junto com o canal.
+    screen_keep_seconds: float = 20.0
 
 
 class DirectRefused(Exception):  # noqa: N818 - o nome diz o que aconteceu
