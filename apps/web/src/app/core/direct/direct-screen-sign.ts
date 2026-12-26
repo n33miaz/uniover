@@ -2,15 +2,31 @@ import { Injectable } from '@angular/core';
 
 /**
  * What the screen image, which travels on its own connection, and the direct channel under it tell each other: when the image
- * last brought bytes, the round trip the channel last measured, and whether the image outlives a channel that dropped.
+ * last brought bytes, the round trip the channel last measured, whether the image outlives a channel that dropped, and which PC
+ * the last two channels are of.
  */
 @Injectable({ providedIn: 'root' })
 export class DirectScreenSign {
   private parentSessionId: string | null = null;
   private heardAt = 0;
   private droppedSessionId: string | null = null;
+  /** The channel that serves and the one before it, with the PC of each (`null`: the server did not say). */
+  private channels: readonly { readonly sessionId: string; readonly agentId: string | null }[] = [];
   /** The last round trip of the direct channel (ms); `null` without a channel. */
   rttMs: number | null = null;
+
+  /** The channel `sessionId`, with the PC `agentId`, took the place of the last one. */
+  serves(sessionId: string, agentId: string | null): void {
+    this.channels = [{ sessionId, agentId }, ...this.channels.slice(0, 1)];
+  }
+
+  /** Whether the two channels are of the same PC; `null` when the PC of one of them is not known. */
+  samePc(sessionId: string, nextSessionId: string): boolean | null {
+    const [before, next] = [sessionId, nextSessionId].map(
+      (id) => this.channels.find((channel) => channel.sessionId === id)?.agentId ?? null,
+    );
+    return before === null || next === null ? null : before === next;
+  }
 
   /** Bytes of the image arrived in the screen session carried by the channel `parentSessionId`. */
   heard(parentSessionId: string): void {

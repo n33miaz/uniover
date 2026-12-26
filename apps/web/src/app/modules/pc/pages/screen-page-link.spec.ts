@@ -37,6 +37,7 @@ function setup() {
         state.standby = null;
       }),
       outlivesChannel: vi.fn<(link: ScreenLink) => boolean>(() => false),
+      samePc: vi.fn<(link: ScreenLink, next: string) => boolean | null>(() => null),
     },
     reconnection: {
       schedule: vi.fn<(cause: ScreenFailureCause) => boolean>(() => false),
@@ -85,6 +86,30 @@ describe('ScreenPageLink', () => {
       expect(link.loop.stop).toHaveBeenCalledOnce();
       expect(state.link).toBe(link);
       expect(finish).not.toHaveBeenCalled();
+    });
+
+    it('renewed on another PC, does not hold the image of the last one', () => {
+      const { session, factory, parentSessionId, finish } = setup();
+      session.samePc.mockReturnValue(false);
+      parentSessionId.set('parent-2');
+      TestBed.tick();
+      expect(finish).toHaveBeenCalledExactlyOnceWith('connecting');
+      expect(session.open).toHaveBeenCalledExactlyOnceWith(factory, 'parent-2', null);
+    });
+
+    it('renewed on another PC while hidden, takes the image away and waits for the return', () => {
+      const { state, session, background, parentSessionId, finish, clearView } = setup();
+      background.pauseIfHidden.mockImplementation(() => {
+        state.link = null;
+        state.phase.set('paused');
+        return true;
+      });
+      session.samePc.mockReturnValue(false);
+      parentSessionId.set('parent-2');
+      TestBed.tick();
+      expect(clearView).toHaveBeenCalledExactlyOnceWith('paused');
+      expect(finish).not.toHaveBeenCalled();
+      expect(session.open).not.toHaveBeenCalled();
     });
 
     it('renewed, holds the image only for a limited time', () => {
@@ -160,6 +185,7 @@ describe('ScreenPageLink', () => {
       const page = setup();
       page.link.sessionId = 'screen-1';
       page.session.outlivesChannel.mockReturnValue(true);
+      page.session.samePc.mockReturnValue(true);
       page.parentSessionId.set(null);
       page.canOpen.set(false);
       TestBed.tick();
@@ -194,6 +220,20 @@ describe('ScreenPageLink', () => {
       await vi.advanceTimersByTimeAsync(10 * IMAGE_CHECK_MS);
       expect(page.finish).not.toHaveBeenCalled();
     });
+
+    it.each([false, null])(
+      'ends at once under the channel of another PC, or of one it does not know (%s)',
+      async (same) => {
+        const page = dropped();
+        page.session.samePc.mockReturnValue(same);
+        await back(page);
+        expect(page.finish).toHaveBeenCalledExactlyOnceWith('connecting');
+        expect(page.requestExtension).not.toHaveBeenCalled();
+        // The monitors are of the other PC: none of the last one is asked for.
+        expect(page.session.open).toHaveBeenCalledExactlyOnceWith(page.factory, 'parent-2', null);
+        expect(page.telemetry.record).not.toHaveBeenCalled();
+      },
+    );
 
     it('takes the usual path when the image stops too', () => {
       const { state, session, finish, link } = dropped();

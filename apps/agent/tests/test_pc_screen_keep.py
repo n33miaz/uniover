@@ -171,6 +171,45 @@ async def test_a_drop_with_the_api_away_ends_the_image(room: Room) -> None:
     assert not room.open
 
 
+@pytest.mark.parametrize("reconcile", [False, True])
+@pytest.mark.parametrize("ending", ["drop", "bye", "next_offer"])
+async def test_after_the_api_came_back_the_image_is_kept_only_once_extended(
+    reconcile: bool, ending: str
+) -> None:
+    """A API que voltou pode ter reiniciado: até a extensão ela não sabe da tela, e uma ordem de fim
+    não a acharia num canal novo."""
+    for extended in (False, True):
+        room = Room(DirectSettings(tick_seconds=0.001, api_grace_seconds=30, reconcile_seconds=30))
+        await room.start()
+        session = room.lab.service._current
+        assert session is not None
+        session.ticket = "bilhete"
+        try:
+            room.lab.service.api_disconnected()
+            room.lab.service.api_reconnected(reconcile=reconcile)
+            room.lab.service.confirm_reconciled(SESSION)
+            assert room.open  # com o canal de pé, a tela segue
+            if extended:
+                assert await room.extend() is None
+            if ending == "drop":
+                await drop(room)
+            elif ending == "bye":
+                room.lab.peer.phone(INPUT_CHANNEL, {"k": "bye", "r": "stalled"})
+            else:
+                await room.lab.open(session=_NEXT, device_id=_DEVICE)
+            assert room.open is extended
+        finally:
+            await room.lab.aclose()
+
+
+async def test_a_refused_extension_does_not_let_the_image_wait(room: Room) -> None:
+    room.lab.service.api_disconnected()
+    room.lab.service.api_reconnected()
+    assert await room.extend(parent=_NEXT) == "rtc_closed"
+    await drop(room)
+    assert not room.open
+
+
 async def test_the_end_of_the_life_of_the_channel_ends_the_image(room: Room) -> None:
     session = room.lab.service._current
     assert session is not None

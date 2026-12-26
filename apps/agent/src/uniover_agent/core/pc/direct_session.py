@@ -49,6 +49,9 @@ class ScreenLease:
     # A chave que o aparelho provou ter na oferta (ver `peer_proof`): a aprovação é conferida de
     # novo a cada período contra ela.
     peer_key: str | None = None
+    # A API de agora sabe desta tela. A que volta de uma queda pode ter reiniciado, e só a conhece
+    # de novo na próxima extensão.
+    known: bool = True
 
 
 @dataclass(slots=True)

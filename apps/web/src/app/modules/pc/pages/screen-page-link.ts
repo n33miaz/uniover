@@ -33,7 +33,7 @@ import type { ScreenPageSession } from './screen-page-session';
 /** What the open link reads from the page and how it moves the page on; each is read at the time of use. */
 export interface ScreenLinkSources {
   readonly state: ScreenConnectionState;
-  readonly session: Pick<ScreenPageSession, 'open' | 'dropStandby' | 'outlivesChannel'>;
+  readonly session: Pick<ScreenPageSession, 'open' | 'dropStandby' | 'outlivesChannel' | 'samePc'>;
   readonly reconnection: Pick<
     ScreenPageReconnect,
     'schedule' | 'cancel' | 'planQuiet' | 'hurryQuiet' | 'stopQuiet' | 'stillTrying'
@@ -319,7 +319,7 @@ export class ScreenPageLink {
 
   /**
    * There is a new channel under the screen. When the PC keeps the session, it goes on as it is and only asks for time under the
-   * new channel; otherwise the PC ended it, and another one opens on the new channel.
+   * new channel; otherwise the PC ended it, and another one opens on the new channel. On another PC nothing of the last one stays.
    */
   private followChannel(link: ScreenLink | null): void {
     const { state, session, reconnection, background } = this.sources;
@@ -328,9 +328,20 @@ export class ScreenPageLink {
       reconnection.hurryQuiet();
       return;
     }
-    if (background.pauseIfHidden()) return;
     const parentSessionId = this.sources.parentSessionId();
-    if (parentSessionId !== null && session.outlivesChannel(link)) {
+    const kept = parentSessionId !== null && session.outlivesChannel(link);
+    const samePc = parentSessionId === null ? null : session.samePc(link, parentSessionId);
+    // A kept image goes on only on a channel known to be of its PC.
+    const moved = samePc === false || (kept && samePc === null);
+    if (background.pauseIfHidden()) {
+      if (moved) this.sources.clearView('paused');
+      return;
+    }
+    if (moved && parentSessionId !== null) {
+      this.changePc(parentSessionId);
+      return;
+    }
+    if (parentSessionId !== null && kept) {
       clearTimeout(this.imageCheck);
       clearTimeout(link.renew);
       link.parentSessionId = parentSessionId;
@@ -341,6 +352,14 @@ export class ScreenPageLink {
     }
     this.openBehind(state.monitorId());
     this.holdImage(link);
+  }
+
+  /** The next channel is of another PC: the image goes at once, or a touch on it would land there, and its screen opens. */
+  private changePc(parentSessionId: string): void {
+    const { factory, session, finish } = this.sources;
+    clearTimeout(this.imageCheck);
+    finish('connecting');
+    if (factory) void session.open(factory, parentSessionId, null);
   }
 
   /** The session opened behind failed: with the one in use alive nobody notices, and it is tried again. */

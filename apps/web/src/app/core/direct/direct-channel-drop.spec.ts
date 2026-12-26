@@ -251,6 +251,30 @@ describe('DirectChannel that drops under an image still arriving', () => {
     await answer();
     expect(channel.pcSessionId()).toBe('s2');
     expect(sign.outlives('s1')).toBe(true);
+    expect(sign.samePc('s1', 's2')).toBe(true);
+  });
+
+  it.each(['drop', 'renewal'])(
+    'after a %s, tells when the next channel is of another PC',
+    async (how) => {
+      const { channel, sign, answer, movePc } = setup(NEW_AGENT);
+      const first = await answer(how === 'drop' ? 600 : RENEW_MARGIN_MS / 1000 + 10);
+      movePc('pc-2');
+      if (how === 'renewal') await vi.advanceTimersByTimeAsync(11 * PING_MS);
+      sign.heard('s1');
+      if (how === 'drop') first.channel('input').close();
+      await answer();
+      expect(channel.pcSessionId()).toBe('s2');
+      expect(sign.samePc('s1', 's2')).toBe(false);
+    },
+  );
+
+  it('does not know the PC of a channel that never served, nor of one that did not say', () => {
+    const { sign } = setup(NEW_AGENT);
+    sign.serves('a', 'pc-1');
+    expect(sign.samePc('a', 'b')).toBeNull();
+    sign.serves('b', null);
+    expect(sign.samePc('a', 'b')).toBeNull();
   });
 });
 

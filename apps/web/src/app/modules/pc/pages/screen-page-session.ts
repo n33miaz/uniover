@@ -172,6 +172,11 @@ export class ScreenPageSession {
     );
   }
 
+  /** Whether the channel `next` is of the PC this session shows; `null` when one of the two is not known. */
+  samePc(link: ScreenLink, next: string): boolean | null {
+    return this.sign.samePc(link.parentSessionId, next);
+  }
+
   /** Closes the open session here and on the server; what stays on screen is up to the page. */
   close(link: ScreenLink): void {
     this.sources.state.link = null;

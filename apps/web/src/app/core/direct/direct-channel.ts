@@ -783,6 +783,7 @@ export class DirectChannel {
       await this.clock.sync(link);
       if (!mine()) return;
       if (renewal) this.retire(link);
+      this.screenSign.serves(answer.sessionId, link.agentId);
       // Uma resposta sem a lista (uma API de antes do escopo) é só do PC, como sempre foi.
       // Uma lista nova a cada canal: é ela que avisa quem lê `pcSessionId` de que a sessão mudou.
       this.grantedScopes.set([...(answer.scopes ?? ['pc'])]);

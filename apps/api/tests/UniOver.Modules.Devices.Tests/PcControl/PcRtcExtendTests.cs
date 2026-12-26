@@ -94,6 +94,36 @@ public sealed class PcRtcExtendTests
     }
 
     [Fact]
+    public void AnExtensionWhoseOnlyLossIsTheChannel_LeavesTheScreenInTheRegistry_AsItWas()
+    {
+        var parent = RestoredParent();
+        var until = _time.GetUtcNow() + TimeSpan.FromSeconds(90);
+        var screen = Extend(Guid.CreateVersion7(), parent.Id)!;
+        _sessions.FinishExtension(screen.Id, _alice, until, parent.Id).Should().Be(PcRtcExtension.Extended);
+
+        _sessions.TakeForAgent(Slug, parent.Id);
+        _sessions.FinishExtension(screen.Id, _alice, until.AddSeconds(45), parent.Id).Should().Be(PcRtcExtension.ChannelGone);
+        _sessions.FindWhere(_alice, s => s.Id == screen.Id).Should().ContainSingle().Which.NegotiatedUntil.Should().Be(until);
+
+        _sessions.MarkRevokePending(screen.Id);
+        _sessions.FinishExtension(screen.Id, _alice, until, parent.Id).Should().Be(PcRtcExtension.Refused, "a ordem de fim vale mais que a queda");
+        _sessions.TakeOwned(screen.Id, _alice);
+        _sessions.FinishExtension(screen.Id, _alice, until, parent.Id).Should().Be(PcRtcExtension.Refused);
+    }
+
+    [Fact]
+    public void AChannelMarkedForRevocation_OrAScreenOfAnotherPerson_IsNotADrop()
+    {
+        var parent = Parent();
+        var screen = _sessions.TryOpenScreen(_alice, _agent, Slug, _family, parent.Id, out _)!;
+        var until = _time.GetUtcNow() + TimeSpan.FromSeconds(90);
+        _sessions.FinishExtension(screen.Id, _bruno, until, parent.Id).Should().Be(PcRtcExtension.Refused);
+
+        _sessions.MarkRevokePending(parent.Id);
+        _sessions.FinishExtension(screen.Id, _alice, until, parent.Id).Should().Be(PcRtcExtension.Refused);
+    }
+
+    [Fact]
     public void AnUnknownScreen_NeverComesBackOnAChannelThisApiOpened_NorAfterBeingClosed()
     {
         Extend(Guid.CreateVersion7(), Parent().Id).Should().BeNull();
