@@ -38,6 +38,8 @@ import httpx
 
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
 from uniover_agent.adapters.tv_discovery import local_address_for
+from uniover_agent.adapters.tv_roku import ROKU_MAX_BYTES, parse_untrusted_xml
+from uniover_agent.adapters.tv_samsung_http import request_bounded
 
 _log = logging.getLogger(__name__)
 
@@ -45,6 +47,9 @@ SSDP_ADDRESS = ("239.255.255.250", 1900)
 SSDP_LISTEN_SECONDS = 1.5
 CRLF = "\r\n"
 UPNP_TIMEOUT_SECONDS = 3.0
+# Prazo do pedido inteiro: o do cliente vale por passo e não para uma resposta que chega aos poucos.
+UPNP_TOTAL_SECONDS = 4.0
+UPNP_MAX_BYTES = ROKU_MAX_BYTES
 # O que foi descoberto (com ou sem o serviço) vale por este tempo, mesmo com a sessão reabrindo.
 REDISCOVER_SECONDS = 1800.0
 # Porta e caminhos que as TVs Tizen servem para o renderizador UPnP (DLNA).
@@ -156,11 +161,10 @@ def _child_text(element: ElementTree.Element, name: str) -> str | None:
     return None
 
 
-def rendering_control_url(description: str, base_url: str) -> str | None:
-    """O `controlURL` do RenderingControl da descrição; `None` se não o tem ou se não é XML."""
-    try:
-        root = ElementTree.fromstring(description)  # noqa: S314 - XML da TV na rede local
-    except ElementTree.ParseError:
+def rendering_control_url(description: bytes | str, base_url: str) -> str | None:
+    """O `controlURL` do RenderingControl da descrição; `None` se não o tem ou não é XML aceito."""
+    root = parse_untrusted_xml(description)
+    if root is None:
         return None
     # A descrição pode trazer a base própria dos endereços relativos (libupnp costuma trazer).
     base = next(
@@ -192,8 +196,10 @@ def _soap(action: str) -> str:
     )
 
 
-def _value(document: str, name: str) -> str | None:
-    root = ElementTree.fromstring(document)  # noqa: S314 - resposta SOAP da TV na rede local
+def _value(document: bytes, name: str) -> str | None:
+    root = parse_untrusted_xml(document)
+    if root is None:
+        raise ElementTree.ParseError("XML recusado")
     for element in root.iter():
         if _local_name(element.tag) == name and element.text:
             return element.text.strip()
@@ -461,9 +467,12 @@ class SamsungVolume:
 
     async def _get_volume(self, control: str) -> int | None:
         try:
-            async with await self._open_client() as client:
-                response = await client.post(
+            async with asyncio.timeout(UPNP_TOTAL_SECONDS), await self._open_client() as client:
+                response, body = await request_bounded(
+                    client,
+                    "POST",
                     control,
+                    max_bytes=UPNP_MAX_BYTES,
                     content=_soap("GetVolume"),
                     headers={
                         "Content-Type": 'text/xml; charset="utf-8"',
@@ -471,10 +480,10 @@ class SamsungVolume:
                     },
                 )
                 response.raise_for_status()
-            level = _value(response.text, "CurrentVolume")
+            level = _value(body, "CurrentVolume")
             self._answer = "resposta sem o nível"
             return None if level is None else max(0, min(100, int(level)))
-        except (httpx.HTTPError, ElementTree.ParseError, ValueError) as exc:
+        except (httpx.HTTPError, ElementTree.ParseError, ValueError, TimeoutError) as exc:
             self._answer = _answer_of(exc)
             return None
 
@@ -509,13 +518,15 @@ class SamsungVolume:
 
     async def _control_of(self, location: str) -> str | None:
         try:
-            async with await self._open_client() as client:
-                response = await client.get(location)
+            async with asyncio.timeout(UPNP_TOTAL_SECONDS), await self._open_client() as client:
+                response, body = await request_bounded(
+                    client, "GET", location, max_bytes=UPNP_MAX_BYTES
+                )
                 response.raise_for_status()
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, TimeoutError) as exc:
             self._answer = _answer_of(exc)
             return None
-        return rendering_control_url(response.text, str(response.url))
+        return rendering_control_url(body, str(response.url))
 
     async def _open_client(self) -> httpx.AsyncClient:
         client = self._client()
