@@ -166,22 +166,6 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
   test('aceita o convite, define a própria senha e cai na Início sem atalhos de administrador', async ({
     page,
   }, info) => {
-    // Além dos três do controle, um app instalado que o dono não fixou (o convidado o abre) e um que saiu da TV (não aparece).
-    const outOfControl = {
-      ...SHORTCUTS[0],
-      id: '00000000-0000-4000-8000-000000000004',
-      position: 4,
-      package: 'exemplo.pacote.app4',
-      enabled: false,
-    };
-    const gone = {
-      ...outOfControl,
-      id: '00000000-0000-4000-8000-000000000005',
-      position: 5,
-      package: 'exemplo.pacote.app5',
-      installed: false,
-    };
-    tv.shortcuts = [...SHORTCUTS, outOfControl, gone];
     const invite = identity.seedInvite();
     await openInvite(page, invite.token);
 
@@ -250,6 +234,30 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
         'x-uniover-client'
       ],
     ).toBe('web');
+  });
+
+  test('o convidado abre os apps da TV sem editar a lista, e limpa a TV', async ({ page }) => {
+    // Além dos três do controle, um app instalado que o dono não fixou (o convidado o abre) e um que saiu da TV (não aparece).
+    const outOfControl = {
+      ...SHORTCUTS[0],
+      id: '00000000-0000-4000-8000-000000000004',
+      position: 4,
+      package: 'exemplo.pacote.app4',
+      enabled: false,
+    };
+    const gone = {
+      ...outOfControl,
+      id: '00000000-0000-4000-8000-000000000005',
+      position: 5,
+      package: 'exemplo.pacote.app5',
+      installed: false,
+    };
+    tv.shortcuts = [...SHORTCUTS, outOfControl, gone];
+    const invite = identity.seedInvite();
+    await acceptInvite(page, invite.token);
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await showTv(page);
 
     // No modal de apps o convidado abre apps, mas não edita (ocultar, mostrar e mudar a ordem são só do dono).
     await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
@@ -289,8 +297,16 @@ test.describe('convidado: Início só com os módulos permitidos', () => {
     await expect(cleanSheet).toHaveCount(0);
     await expect.poll(() => tv.count('/cleanup')).toBe(1);
     await expect(page.getByText('TV limpa.')).toBeVisible();
+    expect(identity.requests.some((r) => r.path === '/step-up/options')).toBe(false);
+  });
 
-    // E usa a TV inteira: tecla, e desligar sem passkey.
+  test('o convidado usa a TV inteira: tecla, e desligar sem passkey', async ({ page }, info) => {
+    const invite = identity.seedInvite();
+    await acceptInvite(page, invite.token);
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByRole('link', { name: 'TV: Abrir controle' }).click();
+    await showTv(page);
+
     const before = tv.keysSent().length;
     await page.getByRole('button', { name: 'Mudo', exact: true }).click();
     await expect.poll(() => tv.keysSent().slice(before)).toEqual(['MUTE']);
