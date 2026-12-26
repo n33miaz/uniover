@@ -119,6 +119,7 @@ export class PcShareSheet {
 
   protected close(event?: Event): void {
     event?.preventDefault();
+    this.dismissPassword();
     const dialog = this.dialog().nativeElement;
     leaveDialog(dialog, () => {
       closeDialog(dialog);
@@ -220,11 +221,13 @@ export class PcShareSheet {
         { stepUp: false },
       );
     } catch (error) {
-      this.error.set(errorText(error));
+      if (this.waiting() === request) this.error.set(errorText(error));
       return;
     } finally {
       this.busy.set(false);
     }
+    // Voltou ou fechou a folha durante a conferência: o pedido foi abandonado.
+    if (this.waiting() !== request) return;
     this.dismissPassword();
     this.title().nativeElement.focus();
     await this.run(request);
