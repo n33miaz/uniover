@@ -1,6 +1,9 @@
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { ExportService } from '../export/export-service';
-import { setupBody } from './body-data-test-kit';
+import { TRAINING_DB } from '../training-db';
+import { bodyEntryDto, setupBody } from './body-data-test-kit';
+import { toLocalBodyEntry } from './body-entry';
 
 describe('body export sections', () => {
   it('exports the live measurements oldest first and the profile, with the clock as an ISO text', async () => {
@@ -104,6 +107,33 @@ describe('body export sections', () => {
 
     const sections = document.sections as Record<string, unknown[]>;
     expect(sections['bodyEntries'][0]).toMatchObject(measures);
+  });
+
+  it('breaks a same-day tie by the device clock and then by id', async () => {
+    setupBody();
+    const db = TestBed.inject(TRAINING_DB);
+    const at = (id: string, hour: string) =>
+      toLocalBodyEntry(bodyEntryDto(id, { clientUpdatedAt: `2026-10-01T${hour}:00:00Z` }));
+    // Handed over against the expected order: the database alone would already return them by id.
+    const rows = [at('a', '12'), at('c', '11'), at('b', '11')];
+    vi.spyOn(db.bodyEntries, 'toArray').mockImplementation(
+      () => Promise.resolve(rows) as ReturnType<typeof db.bodyEntries.toArray>,
+    );
+
+    const document = await TestBed.inject(ExportService).buildJson();
+
+    const sections = document.sections as Record<string, { id: string }[]>;
+    expect(sections['bodyEntries'].map((row) => row.id)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('exports an empty note as null', async () => {
+    const t = setupBody();
+    await t.repository.saveEntry({ measuredOn: '2025-10-05', weightKg: 82.4, note: '' });
+
+    const document = await TestBed.inject(ExportService).buildJson();
+
+    const sections = document.sections as Record<string, unknown[]>;
+    expect(sections['bodyEntries'][0]).toMatchObject({ note: null });
   });
 
   it('is empty without measurements and has a null profile until it is filled in', async () => {
