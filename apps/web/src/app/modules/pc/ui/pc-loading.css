@@ -77,3 +77,51 @@
 .line {
   width: 45%;
 }
+
+/* Media and Shortcuts, with the sizes of media.page.css and shortcut-panel.css. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.page.wide {
+  gap: var(--space-3);
+}
+.modes {
+  height: 54px;
+  border-radius: var(--radius-pill);
+}
+.card {
+  height: 140px;
+  border-radius: var(--radius-lg);
+}
+.volume {
+  display: grid;
+  grid-template-columns: var(--key) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.fold,
+.volume > *,
+.pinned > * {
+  height: 56px;
+  border-radius: var(--radius);
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.edit {
+  width: var(--tap);
+  height: var(--tap);
+  border-radius: 50%;
+}
+.pinned {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+.pinned > * {
+  height: 92px;
+}

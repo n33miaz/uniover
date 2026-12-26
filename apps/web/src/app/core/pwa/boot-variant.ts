@@ -4,7 +4,14 @@ export type BootVariant =
   | 'tv'
   | 'pc'
   | 'pc-page'
+  | 'pc-media'
+  | 'pc-shortcuts'
   | 'shopping'
+  | 'shopping-list'
+  | 'shopping-market'
+  | 'shopping-history'
+  | 'shopping-details'
+  | 'invite-shopping'
   | 'videos'
   | 'training-today'
   | 'training-session'
@@ -65,8 +72,15 @@ export function bootVariantFor(path: string): BootVariant {
   if (pathname === '/tv' || pathname.startsWith('/tv/')) return 'tv';
   // The remote itself (the mouse, the screen and the old keyboard and menu addresses); the other addresses have the app header.
   if (['/pc', '/pc/mouse', '/pc/teclado', '/pc/tela', '/pc/mais'].includes(pathname)) return 'pc';
+  if (pathname === '/pc/midia') return 'pc-media';
+  if (pathname === '/pc/atalhos') return 'pc-shortcuts';
   if (pathname.startsWith('/pc/')) return 'pc-page';
   if (pathname === '/videos' || pathname.startsWith('/videos/')) return 'videos';
+  if (pathname === '/compras/lista') return 'shopping-list';
+  if (pathname === '/compras/mercado') return 'shopping-market';
+  if (pathname === '/compras/historico') return 'shopping-history';
+  if (pathname === '/compras/detalhes') return 'shopping-details';
+  if (pathname === '/compras/convite') return 'invite-shopping';
   if (pathname === '/compras' || pathname.startsWith('/compras/')) return 'shopping';
   if (pathname === '/treino/sessao/exercicio') return 'training-session-exercise';
   if (pathname === '/treino/sessao') return 'training-session';

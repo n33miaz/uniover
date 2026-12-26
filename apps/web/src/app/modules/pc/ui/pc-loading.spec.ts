@@ -50,6 +50,19 @@ describe('PcLoading', () => {
     expect(count('.switch, .pad, .keys')).toBe(0);
   });
 
+  it.each([
+    ['media', ['modes', 'card', 'volume', 'fold'], 5],
+    ['shortcuts', ['head', 'pinned', 'fold', 'fold', 'fold', 'fold'], 10],
+  ] as const)('draws the page of the %s in its own shape, not as rows', (page, parts, bones) => {
+    const { root, count } = render({ page, rows: 4 });
+    const drawn = [...root.querySelector('.page')!.children].map((part) =>
+      part.className.replace(/\s*ui-skeleton\s*/, ''),
+    );
+    expect(drawn).toEqual(parts);
+    expect(count('.page .ui-skeleton')).toBe(bones);
+    expect(count('ul, .switch, .pad, .keys')).toBe(0);
+  });
+
   it('draws the switch, the pad and the keys when there are no rows', () => {
     const { count } = render({ rows: 0 });
     expect(count('ul')).toBe(0);

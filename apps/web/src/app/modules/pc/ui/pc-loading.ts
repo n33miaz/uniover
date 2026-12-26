@@ -21,7 +21,28 @@ import { PC_KEYS_DESIGN, PcKeysOpen } from './pc-bottom-keys-state';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { 'aria-busy': 'true' },
   template: `
-    @if (rows().length > 0) {
+    @if (page() === 'media') {
+      <div class="page wide" aria-hidden="true">
+        <span appSkeleton class="modes"></span>
+        <span appSkeleton class="card"></span>
+        <span class="volume"><span appSkeleton></span><span appSkeleton></span></span>
+        <span appSkeleton class="fold"></span>
+      </div>
+    } @else if (page() === 'shortcuts') {
+      <div class="page" aria-hidden="true">
+        <span class="head"
+          ><span appSkeleton class="line"></span><span appSkeleton class="edit"></span
+        ></span>
+        <span class="pinned">
+          @for (tile of four; track tile) {
+            <span appSkeleton></span>
+          }
+        </span>
+        @for (fold of four; track fold) {
+          <span appSkeleton class="fold"></span>
+        }
+      </div>
+    } @else if (rows().length > 0) {
       <ul class="ui-group" aria-hidden="true">
         @for (row of rows(); track row) {
           <li>
@@ -57,7 +78,10 @@ import { PC_KEYS_DESIGN, PcKeysOpen } from './pc-bottom-keys-state';
   styleUrl: './pc-loading.css',
 })
 export class PcLoading {
-  /** A page of the control instead of the remote: this many rows of a list, still, in their place. */
+  /** A page with a shape of its own: it is drawn, and the rows are not. */
+  readonly page = input<'media' | 'shortcuts' | null>(null);
+  protected readonly four = [1, 2, 3, 4];
+  /** Another page of the control instead of the remote: this many rows of a list, still, in their place. */
   readonly rows = input([], {
     transform: (count: number) => Array.from({ length: count }, (_, index) => index),
   });

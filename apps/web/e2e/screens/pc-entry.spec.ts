@@ -184,14 +184,19 @@ test('with the keys stored as put away the loading still draws them, as the page
   expect(loading).toEqual(final);
 });
 
-for (const path of ['/pc/midia', '/pc/controles', '/pc/energia']) {
+for (const [path, drawing] of [
+  ['/pc/midia', 'pc-media'],
+  ['/pc/atalhos', 'pc-shortcuts'],
+  ['/pc/controles', 'pc-page'],
+  ['/pc/energia', 'pc-page'],
+]) {
   test(`${path} starts with the app header, never with the drawing of the remote`, async ({
     page,
   }) => {
     await recordFrames(page);
     const response = await page.goto(path);
-    expect(await response!.text()).toContain('<html data-boot="pc-page"');
-    await expect(page.locator('html')).toHaveAttribute('data-boot', 'pc-page');
+    expect(await response!.text()).toContain(`<html data-boot="${drawing}"`);
+    await expect(page.locator('html')).toHaveAttribute('data-boot', drawing);
     await expect(
       page.locator('app-pc-page router-outlet + *').locator('button, a').first(),
     ).toBeVisible();

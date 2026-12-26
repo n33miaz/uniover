@@ -44,6 +44,9 @@ describe('UpdateSkeleton', () => {
           { path: 'tv', component: Blank },
           { path: 'tv/internet', component: Blank },
           { path: 'tv/configurar', component: Blank },
+          { path: 'compras/mercado', component: Blank },
+          { path: 'compras/convite', component: Blank },
+          { path: 'pc/midia', component: Blank },
           { path: 'cancelada', component: Blank, canActivate: [() => false] },
           {
             path: 'sumiu',
@@ -298,6 +301,9 @@ describe('UpdateSkeleton', () => {
   it.each([
     ['/tv/internet', 'tv-offline-guide'],
     ['/tv/configurar', 'tv-setup-guide'],
+    ['/compras/mercado', 'shopping'],
+    ['/compras/convite', 'shopping'],
+    ['/pc/midia', 'pc'],
   ])(
     'leaves the skeleton when %s opens directly and publishes its own marker',
     async (path, marker) => {

@@ -69,13 +69,14 @@ html:not([data-boot]) .bs-boot .bs-home,
 html[data-boot='home'] .bs-boot .bs-home,
 html[data-boot='tv'] .bs-boot .bs-tv,
 html[data-boot='pc'] .bs-boot .bs-pc,
-html[data-boot='pc-page'] .bs-boot .bs-detail,
+html[data-boot^='pc-'] .bs-boot .bs-detail,
 html[data-boot='videos'] .bs-boot .bs-detail,
-html[data-boot='shopping'] .bs-boot .bs-detail,
+html[data-boot^='shopping'] .bs-boot .bs-detail,
 html[data-boot^='training-'] .bs-boot .bs-training,
 html[data-boot='settings'] .bs-boot .bs-settings,
 html[data-boot^='settings-'] .bs-boot .bs-detail,
 html[data-boot^='auth-'] .bs-boot .bs-plain,
+html[data-boot='invite-shopping'] .bs-boot .bs-plain,
 html[data-boot='devices-connect'] .bs-boot .bs-plain {
   display: flex;
 }
@@ -101,20 +102,221 @@ html[data-boot='videos'] .bs-detail-cards,
   margin-inline: auto;
 }
 
-/* Compras abre na lista da casa: as linhas da lista, sem os cartões nem a moldura genérica. */
-html[data-boot='shopping'] .bs-detail-cards,
-.bs-root[data-boot-variant='shopping'] .bs-detail-cards,
-html[data-boot='shopping'] .bs-route-content,
-.bs-root[data-boot-variant='shopping'] .bs-route-content {
+/* Compras, Mídia e Atalhos: os blocos e as linhas da tela que chega, nas medidas dela em 390 px. */
+:is(
+    html[data-boot^='shopping'] .bs-boot,
+    .bs-root[data-boot-variant^='shopping'],
+    html[data-boot='pc-media'] .bs-boot,
+    .bs-root[data-boot-variant='pc-media'],
+    html[data-boot='pc-shortcuts'] .bs-boot,
+    .bs-root[data-boot-variant='pc-shortcuts']
+  )
+  :is(.bs-detail-cards, .bs-route-head, .bs-route-list) {
   display: none;
 }
-html[data-boot='shopping'] .bs-settings-data-content,
-.bs-root[data-boot-variant='shopping'] .bs-settings-data-content {
+:is(
+    html[data-boot^='shopping'] .bs-boot,
+    .bs-root[data-boot-variant^='shopping'],
+    html[data-boot='pc-media'] .bs-boot,
+    .bs-root[data-boot-variant='pc-media'],
+    html[data-boot='pc-shortcuts'] .bs-boot,
+    .bs-root[data-boot-variant='pc-shortcuts']
+  )
+  .bs-body {
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+}
+:is(
+    html[data-boot^='shopping'] .bs-boot,
+    .bs-root[data-boot-variant^='shopping'],
+    html[data-boot='pc-media'] .bs-boot,
+    .bs-root[data-boot-variant='pc-media'],
+    html[data-boot='pc-shortcuts'] .bs-boot,
+    .bs-root[data-boot-variant='pc-shortcuts']
+  )
+  .bs-route-content {
+  display: flex;
+  order: -1;
+}
+:is(
+    html[data-boot^='shopping'] .bs-boot,
+    .bs-root[data-boot-variant^='shopping'],
+    html[data-boot='pc-media'] .bs-boot,
+    .bs-root[data-boot-variant='pc-media'],
+    html[data-boot='pc-shortcuts'] .bs-boot,
+    .bs-root[data-boot-variant='pc-shortcuts']
+  )
+  .bs-route-grid {
+  display: grid;
+  gap: var(--space-3);
+}
+:is(
+    html[data-boot^='shopping'] .bs-boot,
+    .bs-root[data-boot-variant^='shopping'],
+    html[data-boot='pc-media'] .bs-boot,
+    .bs-root[data-boot-variant='pc-media'],
+    html[data-boot='pc-shortcuts'] .bs-boot,
+    .bs-root[data-boot-variant='pc-shortcuts']
+  )
+  .bs-route-card {
+  border-radius: var(--radius-lg);
+}
+:is(html[data-boot^='shopping'] .bs-boot, .bs-root[data-boot-variant^='shopping'])
+  .bs-settings-data-content {
+  display: flex;
+  gap: 0;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-lg);
+  background: var(--a-surface);
+}
+:is(html[data-boot^='shopping'] .bs-boot, .bs-root[data-boot-variant^='shopping'])
+  .bs-settings-data-content
+  .bs-row {
+  box-sizing: border-box;
+  height: 68px;
+  border-width: 0;
+  background: none;
+}
+:is(html[data-boot^='shopping'] .bs-boot, .bs-root[data-boot-variant^='shopping'])
+  .bs-settings-data-content
+  .bs-row
+  + .bs-row {
+  border-top-width: 1px;
+  border-radius: 0;
+}
+:is(html[data-boot^='shopping'] .bs-boot, .bs-root[data-boot-variant^='shopping'])
+  .bs-settings-data-content
+  :is(.bs-chip, .bs-row:nth-child(n + 4)) {
+  display: none;
+}
+:is(html[data-boot^='shopping'] .bs-boot, .bs-root[data-boot-variant^='shopping'])
+  .bs-settings-data-content
+  .bs-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+}
+:is(html[data-boot='shopping'] .bs-boot, .bs-root[data-boot-variant='shopping']) .bs-route-content {
+  --route-art-height: 147px;
+}
+:is(html[data-boot='shopping'] .bs-boot, .bs-root[data-boot-variant='shopping'])
+  .bs-route-card:nth-child(n + 3) {
+  display: none;
+}
+:is(html[data-boot='shopping-list'] .bs-boot, .bs-root[data-boot-variant='shopping-list'])
+  .bs-route-content {
+  --route-art-height: var(--tap);
+  --route-grid-columns: 1fr;
+}
+:is(html[data-boot='shopping-list'] .bs-boot, .bs-root[data-boot-variant='shopping-list'])
+  .bs-route-card {
+  border-radius: var(--radius);
+}
+:is(html[data-boot='shopping-market'] .bs-boot, .bs-root[data-boot-variant='shopping-market'])
+  .bs-route-content {
+  --route-art-height: 96px;
+  --route-grid-columns: 1fr;
+}
+:is(
+    html[data-boot='shopping-list'] .bs-boot,
+    .bs-root[data-boot-variant='shopping-list'],
+    html[data-boot='shopping-market'] .bs-boot,
+    .bs-root[data-boot-variant='shopping-market']
+  )
+  .bs-route-card:nth-child(n + 2) {
+  display: none;
+}
+:is(html[data-boot='shopping-history'] .bs-boot, .bs-root[data-boot-variant='shopping-history'])
+  :is(.bs-route-content, .bs-settings-data-content .bs-icon) {
+  display: none;
+}
+:is(html[data-boot='shopping-details'] .bs-boot, .bs-root[data-boot-variant='shopping-details'])
+  :is(.bs-settings-data-content, .bs-route-grid, .bs-route-about > :nth-child(n + 3)) {
+  display: none;
+}
+:is(html[data-boot='shopping-details'] .bs-boot, .bs-root[data-boot-variant='shopping-details'])
+  .bs-route-about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+:is(html[data-boot='shopping-details'] .bs-boot, .bs-root[data-boot-variant='shopping-details'])
+  .bs-section-label {
+  height: 14px;
+  margin-top: 0;
+}
+:is(html[data-boot='shopping-details'] .bs-boot, .bs-root[data-boot-variant='shopping-details'])
+  .bs-pane {
+  gap: 0;
+  padding-block: 0;
+  border-radius: var(--radius-lg);
+}
+:is(html[data-boot='shopping-details'] .bs-boot, .bs-root[data-boot-variant='shopping-details'])
+  .bs-pane-row {
+  min-height: 68px;
+}
+:is(html[data-boot='pc-media'] .bs-boot, .bs-root[data-boot-variant='pc-media']) .bs-route-content {
+  --route-art-height: 56px;
+  --route-grid-columns: 1fr;
+}
+:is(html[data-boot='pc-media'] .bs-boot, .bs-root[data-boot-variant='pc-media']) .bs-route-card {
+  border-radius: var(--radius);
+}
+:is(html[data-boot='pc-media'] .bs-boot, .bs-root[data-boot-variant='pc-media'])
+  .bs-route-card:first-child {
+  height: 54px;
+  border-radius: var(--radius-pill);
+}
+:is(html[data-boot='pc-media'] .bs-boot, .bs-root[data-boot-variant='pc-media'])
+  .bs-route-card:nth-child(2) {
+  height: 140px;
+  border-radius: var(--radius-lg);
+}
+:is(html[data-boot='pc-shortcuts'] .bs-boot, .bs-root[data-boot-variant='pc-shortcuts'])
+  .bs-route-content {
+  gap: var(--space-2);
+  --route-art-height: 92px;
+  --route-row-height: 56px;
+  --route-grid-columns: repeat(4, minmax(0, 1fr));
+}
+:is(html[data-boot='pc-shortcuts'] .bs-boot, .bs-root[data-boot-variant='pc-shortcuts'])
+  .bs-route-head {
+  display: flex;
+  height: var(--tap);
+}
+:is(html[data-boot='pc-shortcuts'] .bs-boot, .bs-root[data-boot-variant='pc-shortcuts'])
+  .bs-route-head
+  .bs-chip {
+  width: var(--tap);
+  min-width: 0;
+  height: var(--tap);
+}
+:is(html[data-boot='pc-shortcuts'] .bs-boot, .bs-root[data-boot-variant='pc-shortcuts'])
+  .bs-route-grid {
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+:is(html[data-boot='pc-shortcuts'] .bs-boot, .bs-root[data-boot-variant='pc-shortcuts'])
+  .bs-route-card {
+  border-radius: var(--radius);
+}
+:is(html[data-boot='pc-shortcuts'] .bs-boot, .bs-root[data-boot-variant='pc-shortcuts'])
+  .bs-route-list {
   display: flex;
 }
-html[data-boot='shopping'] .bs-settings-data-content .bs-icon,
-.bs-root[data-boot-variant='shopping'] .bs-settings-data-content .bs-icon {
-  display: none;
+:is(html[data-boot='pc-shortcuts'] .bs-boot, .bs-root[data-boot-variant='pc-shortcuts'])
+  .bs-route-row {
+  box-sizing: border-box;
+  border-color: transparent;
+  background: var(--a-surface-2);
+}
+/* O convite para as Compras é um cartão de entrada: título, frase e botão. */
+:is(html[data-boot='invite-shopping'] .bs-boot, .bs-root[data-boot-variant='invite-shopping'])
+  .bs-card {
+  min-height: 211px;
+  box-sizing: border-box;
+  /* Abaixo da marca, no alto, como a página. */
+  margin: 90px 0 auto;
 }
 
 /* As páginas do PC fora do controle (Mídia, Mais opções, Energia...): a barra do app, uma área grande e a faixa. */
@@ -1681,9 +1883,17 @@ html[data-pc-switch='off'] .bs-pc-switch {
 .bs-body-tabs {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+/* As medidas do cartão real: o valor, a linha da variação, "Registrar Peso" e o gráfico com a legenda. */
 .bs-weight-card {
-  min-height: 176px;
+  gap: var(--space-3);
+  min-height: 356px;
   box-sizing: border-box;
+}
+.bs-weight-card .bs-line {
+  height: 40px;
+}
+.bs-weight-card .bs-cta {
+  margin-top: 26px;
 }
 .bs-weight-copy {
   display: block;
@@ -1698,7 +1908,7 @@ html[data-pc-switch='off'] .bs-pc-switch {
   gap: var(--space-3);
 }
 .bs-signal-card {
-  min-height: 128px;
+  min-height: 104px;
   box-sizing: border-box;
 }
 .bs-map-panel {
