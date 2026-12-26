@@ -7,8 +7,10 @@
     Configuração
   </h2>
   @if (settings()) {
-    <section class="config-group ui-group" aria-labelledby="system-contact-title">
-      <h3 id="system-contact-title" i18n="@@settings.system.config.contact-group">Alimentos</h3>
+    <details class="config-group ui-group">
+      <summary>
+        <h3 id="system-contact-title" i18n="@@settings.system.config.contact-group">Alimentos</h3>
+      </summary>
       <p id="contact-hint" class="hint" i18n="@@settings.system.config.contact-hint">
         O e-mail vai junto quando o Treino procura um alimento na base pública de alimentos.
       </p>
@@ -41,9 +43,13 @@
           Salvar Contato
         </button>
       </form>
-    </section>
-    <section class="config-group ui-group" aria-labelledby="system-devices-title">
-      <h3 id="system-devices-title" i18n="@@settings.system.config.devices-group">Dispositivos</h3>
+    </details>
+    <details class="config-group ui-group">
+      <summary>
+        <h3 id="system-devices-title" i18n="@@settings.system.config.devices-group">
+          Dispositivos
+        </h3>
+      </summary>
       <form
         class="config-form"
         [attr.data-live-work]="'off'"
@@ -98,9 +104,11 @@
           Salvar Dispositivos
         </button>
       </form>
-    </section>
-    <section class="config-group ui-group" aria-labelledby="system-home-title">
-      <h3 id="system-home-title" i18n="@@settings.system.config.home-group">Início</h3>
+    </details>
+    <details class="config-group ui-group">
+      <summary>
+        <h3 id="system-home-title" i18n="@@settings.system.config.home-group">Início</h3>
+      </summary>
       <p class="hint" i18n="@@settings.system.config.home-soon-hint">
         Escolha quais módulos em breve aparecem na Início de todos.
       </p>
@@ -120,9 +128,11 @@
           </label>
         </div>
       }
-    </section>
-    <section class="config-group ui-group" aria-labelledby="system-cleanup-title">
-      <h3 id="system-cleanup-title" i18n="@@settings.system.config.cleanup-group">Limpeza</h3>
+    </details>
+    <details class="config-group ui-group">
+      <summary>
+        <h3 id="system-cleanup-title" i18n="@@settings.system.config.cleanup-group">Limpeza</h3>
+      </summary>
       <div class="config-row">
         <label class="switch-line" for="light-cleanup">
           <span i18n="@@settings.system.config.light-cleanup">Limpeza Leve Automática</span>
@@ -200,14 +210,14 @@
       </form>
       <button
         type="button"
-        class="ui-btn secondary"
+        class="ui-btn secondary block"
         [disabled]="busy() !== null"
         (click)="resetCleanupDefaults()"
         i18n="@@settings.system.config.reset-cleanup"
       >
         Voltar ao Padrão da Limpeza
       </button>
-    </section>
+    </details>
   } @else if (configLoading()) {
     <app-loading-skeleton
       [kind]="'groups'"

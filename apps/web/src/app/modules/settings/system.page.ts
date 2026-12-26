@@ -36,7 +36,7 @@ import { SystemHealthSection } from './system-health-section';
     SystemTvSection,
   ],
   templateUrl: './system.page.html',
-  styleUrls: ['./settings-shared.css', './system.page.css'],
+  styleUrls: ['./settings-shared.css', './fold.css', './system.page.css'],
 })
 export class SystemPage {
   private readonly api = inject(SystemApi);

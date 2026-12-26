@@ -155,6 +155,9 @@ function seedDiagnostics(): void {
   system.diagnostics.push(...items);
 }
 
+/** Abre um grupo da Configuração: eles chegam fechados. */
+const openGroup = (page: Page, name: string) =>
+  page.locator('summary').getByRole('heading', { level: 3, name, exact: true }).click();
 const errors = (page: Page) => page.locator('app-system-agent-errors-section');
 
 test.describe('Configurações > Sistema > Erros dos Agentes', () => {
@@ -206,6 +209,7 @@ test.describe('Configurações > Sistema > TVs', () => {
     seedPaired();
     await preparePasskey(page, browserName);
     await open(page);
+    await openGroup(page, 'Dispositivos');
     await expect(page.getByLabel('Computadores por Convidado')).toHaveValue('2');
     await expect(page.getByText('do serviço').first()).toBeVisible();
     await page.getByLabel('Computadores por Convidado').fill('4');
@@ -231,6 +235,7 @@ test.describe('Configurações > Sistema > TVs', () => {
     await preparePasskey(page, browserName);
     await open(page);
     await expect(page.getByRole('button', { name: /^Salvar Limpeza/ })).toHaveCount(0);
+    await openGroup(page, 'Limpeza');
     await page.getByText('Limpeza Leve Automática').click();
     if (browserName === 'chromium') {
       const dialog = page.getByRole('dialog', { name: 'Confirmar com passkey' });
@@ -251,7 +256,7 @@ test.describe('Configurações > Sistema > TVs', () => {
     seedPaired();
     await preparePasskey(page, browserName);
     await open(page);
-    await expect(page.getByRole('heading', { name: 'Início', exact: true })).toBeVisible();
+    await openGroup(page, 'Início');
     await expect(page.getByRole('switch', { name: 'Saúde e Eventos' })).not.toBeChecked();
     await page.locator('label[for="soon-health"]').click();
     if (browserName === 'chromium') {
@@ -270,6 +275,7 @@ test.describe('Configurações > Sistema > TVs', () => {
   test('não oferece mais fotos na nuvem', async ({ page }) => {
     seedPaired();
     await open(page);
+    await openGroup(page, 'Limpeza');
     await expect(page.getByRole('switch', { name: 'Limpeza Leve Automática' })).toBeVisible();
     await expect(page.getByRole('switch', { name: 'Fotos na Nuvem' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Fotos' })).toHaveCount(0);

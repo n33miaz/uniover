@@ -30,8 +30,9 @@ function follow(doc: Document, id: string, followMs: number): () => void {
   const place = () => {
     const target = doc.getElementById(id);
     if (!target) return;
-    const fold = target.closest('details');
-    if (fold) fold.open = true;
+    // A dobra em volta da opção, ou a que vem logo depois do título dela.
+    const fold = target.closest('details') ?? target.nextElementSibling;
+    if (fold instanceof HTMLDetailsElement) fold.open = true;
     target.scrollIntoView?.({ block: 'start' });
     if (focused) return;
     focused = true;

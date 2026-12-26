@@ -178,6 +178,20 @@ describe('system route', () => {
       expect(el.querySelector('#soon-tv')).toBeNull();
     });
 
+    it('starts with every group of settings folded, each title inside its fold', async () => {
+      const { el } = await openSoon((_, value) =>
+        Promise.resolve({ ...SOON, value: value as string[] }),
+      );
+      const folds = [...el.querySelectorAll<HTMLDetailsElement>('details.config-group')];
+      expect(folds.map((fold) => fold.open)).toEqual([false, false, false, false]);
+      expect(folds.map((fold) => fold.querySelector('summary h3')?.id)).toEqual([
+        'system-contact-title',
+        'system-devices-title',
+        'system-home-title',
+        'system-cleanup-title',
+      ]);
+    });
+
     it('saves the whole list when one is switched on, and again when it is switched off', async () => {
       const saved: unknown[] = [];
       let stored = SOON;

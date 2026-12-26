@@ -77,6 +77,8 @@ test.describe('Configurações fáceis de usar', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/ajustes\/seguranca#password-title$/);
     await expect(page.getByRole('heading', { level: 2, name: 'Senha' })).toBeFocused();
+    // A opção está numa dobra, e chega aberta.
+    await expect(page.getByLabel('Senha atual')).toBeVisible();
   });
 
   test('procurar o tema devolve a lista, com o seletor à vista', async ({ page }) => {
@@ -130,7 +132,7 @@ test.describe('Configurações fáceis de usar', () => {
     // A confirmação com a passkey tem os seus próprios testes: aqui ela já foi feita.
     mock.stepUpValid = true;
     await page.goto('/ajustes/sistema#system-home-title');
-    const first = page.locator('section[aria-labelledby="system-home-title"] .switch-line').first();
+    const first = page.locator('details:has(#system-home-title) .switch-line').first();
     await expect(first).toBeVisible();
     await first.click();
     await expect(page.getByText('Configuração salva.')).toBeInViewport();

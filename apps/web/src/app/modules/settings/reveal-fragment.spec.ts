@@ -12,6 +12,10 @@ const late = signal(false);
     <details>
       <summary id="folded" i18n>dobra</summary>
     </details>
+    <h2 id="titled" i18n>título</h2>
+    <details>
+      <summary i18n>dobra do título</summary>
+    </details>
     @if (late()) {
       <h2 id="late" i18n>depois</h2>
     }
@@ -82,6 +86,13 @@ describe('revealFragment', () => {
   it('opens the fold the option is in', async () => {
     const fixture = await open('folded');
     expect((fixture.nativeElement as HTMLElement).querySelector('details')?.open).toBe(true);
+  });
+
+  it('opens the fold right after the title of the option', async () => {
+    const fixture = await open('titled');
+    const folds = (fixture.nativeElement as HTMLElement).querySelectorAll('details');
+    expect([...folds].map((fold) => fold.open)).toEqual([false, true]);
+    expect(document.activeElement?.id).toBe('titled');
   });
 
   it('waits for an option that only appears after the reading, and follows it while the screen grows', async () => {
