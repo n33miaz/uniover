@@ -69,6 +69,13 @@ describe('PcFilesMoving', () => {
     expect(failures()).toEqual(['a: x', 'b: x', 'c: x']);
   });
 
+  it('counts a single other failure in the singular', () => {
+    files.failures.set(['a: x', 'b: x', 'c: x', 'd: x']);
+    draw();
+
+    expect(failures()).toEqual(['a: x', 'b: x', 'c: x', 'E mais 1 não foi trocado.']);
+  });
+
   it('tells the same failure twice, and takes the alert away once cleared', () => {
     files.failures.set(['a: x', 'a: x']);
     draw();
