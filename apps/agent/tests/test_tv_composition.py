@@ -4,9 +4,11 @@ O controle da TV é o dublê (`FakeTvRemote`); a API é o servidor WebSocket fal
 """
 
 import asyncio
+import json
 import logging
 import threading
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +16,13 @@ import pytest
 from websockets.asyncio.server import ServerConnection
 
 from uniover_agent.adapters import tv_locate, wol
+from uniover_agent.adapters.cloud_link_thread import CLOUD_LINK_THREAD_NAME
 from uniover_agent.adapters.fakes import FakeClock, FakeSecretStore, FakeTransport, FakeTvRemote
 from uniover_agent.adapters.tv_pairing import is_paired
 from uniover_agent.composition import connection as connection_module
 from uniover_agent.composition import tv as tv_module
 from uniover_agent.composition.connection import build_handler, run
+from uniover_agent.composition.pc import build_pc
 from uniover_agent.composition.system import EXIT_CREDENTIAL_REJECTED, silence_noisy_loggers
 from uniover_agent.composition.tv import (
     TvSetup,
@@ -37,8 +41,10 @@ from uniover_agent.core import (
 )
 from uniover_agent.ports import TextFieldStatus, TvNotPaired, TvUnreachable
 
-from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, dump, envelope
+from .support import AGENT_ID, ANDROID_KEYS, TOKEN, FakeApi, FakeAudio, dump, envelope
 from .support_tv import write_certificate
+from .test_pc_composition import FakeInput, FakeLauncher, FakePower
+from .test_pc_direct import FakePeer
 
 TV_HOST = "192.168.0.4"
 
@@ -824,3 +830,58 @@ async def test_the_tv_lane_stops_when_the_composition_fails_while_starting(
             await run(settings, lambda: store)
 
     assert not [t for t in threading.enumerate() if t.name == TV_LANE_THREAD_NAME]
+
+
+@pytest.mark.parametrize("cloud_link_thread", [True, False])
+async def test_with_tv_keys_on_the_direct_channel_the_cloud_is_read_on_its_own_thread(
+    monkeypatch: pytest.MonkeyPatch, cloud_link_thread: bool
+) -> None:
+    """A tecla da nuvem executa igual nos dois modos, e a thread não sobra no fim."""
+    remote = FakeTvRemote()
+    pair_fake_tv(monkeypatch, remote)
+    monkeypatch.setattr(
+        connection_module,
+        "build_pc",
+        partial(
+            build_pc,
+            platform="win32",
+            pc_input=FakeInput(),
+            power=FakePower(),
+            launcher=FakeLauncher(),
+            audio=FakeAudio(),
+            prioritize=lambda: True,
+            protect_memory=lambda minimum: True,
+            direct_factory=FakePeer,
+            direct_available=lambda: True,
+        ),
+    )
+    key_id = "0192f1e4-0000-7000-8000-0000000000b2"
+    during: set[str] = set()
+    answers: list[dict[str, Any]] = []
+
+    async def script(connection: ServerConnection) -> None:
+        during.update(thread.name for thread in threading.enumerate())
+        await connection.send(dump(envelope("tv.key.v3", {"key": "HOME"}, id=key_id)))
+        async with asyncio.timeout(10):
+            while not answers:
+                message = json.loads(await connection.recv())
+                if message.get("correlationId") == key_id:
+                    answers.append(message["body"])
+        await connection.close(4403, "revoked")
+
+    store = FakeSecretStore()
+    store.set(AGENT_ID, TOKEN)
+    async with FakeApi(script) as api:
+        settings = Settings(
+            api_url=api.http_url,
+            agent_id=AGENT_ID,
+            allow_insecure=True,
+            tv_host=TV_HOST,
+            pc_control=True,
+            cloud_link_thread=cloud_link_thread,
+        )
+        assert await run(settings, lambda: store) == EXIT_CREDENTIAL_REJECTED
+
+    assert (CLOUD_LINK_THREAD_NAME in during) is cloud_link_thread
+    assert CLOUD_LINK_THREAD_NAME not in {thread.name for thread in threading.enumerate()}
+    assert answers == [{"ok": True}]

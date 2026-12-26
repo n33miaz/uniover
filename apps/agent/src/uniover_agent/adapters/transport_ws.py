@@ -6,6 +6,7 @@ import json
 import logging
 import socket
 from collections.abc import AsyncIterator, Callable
+from functools import partial
 from typing import Any, Final
 from urllib.parse import urlsplit, urlunsplit
 
@@ -19,6 +20,7 @@ from websockets.exceptions import (
 from websockets.frames import Close
 
 from uniover_agent.adapters.api_reach import ApiReach, shared_api_reach
+from uniover_agent.adapters.cloud_link_thread import CloudLinkThread, ThreadedConnection
 from uniover_agent.adapters.network_presence import read_network_presence
 from uniover_agent.adapters.ssl_contexts import ssl_contexts
 from uniover_agent.core.net_status import (
@@ -182,7 +184,9 @@ class WebSocketTransport:
         self._handover_candidate = handover_candidate
         # Onde fica o motivo da última abertura que falhou (a bandeja o lê na queda).
         self._reach = reach or shared_api_reach()
-        self._ws: ClientConnection | None = None
+        self._ws: ClientConnection | ThreadedConnection | None = None
+        # Com ela, a conexão é lida fora do laço de quem usa o transporte (ver `read_on`).
+        self._link_thread: CloudLinkThread | None = None
         # O código com que o servidor fechou a última conexão (`None`: ainda aberta, ou caiu sem
         # quadro de fechamento). Quem monta o agente o lê ao saber da queda.
         self.last_close_code: int | None = None
@@ -190,6 +194,10 @@ class WebSocketTransport:
         # então (a resposta de um comando volta pela conexão que o trouxe).
         self._leaving: WebSocketTransport | None = None
         self._seen: set[str] | None = None
+
+    def read_on(self, thread: CloudLinkThread) -> None:
+        """As próximas conexões (e as candidatas) vivem em `thread`, já iniciada."""
+        self._link_thread = thread
 
     def candidate(self) -> WebSocketTransport:
         """Uma conexão a mais para o mesmo agente, na rota da candidata; não toca na atual."""
@@ -233,7 +241,8 @@ class WebSocketTransport:
             # Sem endereço local nem placa escolhida: a rota é a do sistema na hora da abertura,
             # então, se a rota padrão trocou de placa (cabo sem internet, ponto de acesso do
             # celular), a reconexão já sai pela placa nova.
-            self._ws = await connect(
+            opening = partial(
+                connect,
                 url,
                 ssl=tls,
                 additional_headers=headers,
@@ -244,6 +253,8 @@ class WebSocketTransport:
                 open_timeout=self._open_timeout,
                 happy_eyeballs_delay=HAPPY_EYEBALLS_DELAY_SECONDS,
             )
+            thread = self._link_thread
+            self._ws = await (opening() if thread is None else thread.open(opening))
         except InvalidStatus as exc:
             status = exc.response.status_code
             if status >= _SERVER_ERROR_STATUS:
@@ -296,7 +307,9 @@ class WebSocketTransport:
                 raise outcome from None
             raise TransportError("o canal fechou durante o envio") from None
 
-    def _leaving_link(self, message: dict[str, Any]) -> ClientConnection | None:
+    def _leaving_link(
+        self, message: dict[str, Any]
+    ) -> ClientConnection | ThreadedConnection | None:
         """A conexão anterior, se ainda aberta e se `message` responde a algo que veio por ela."""
         ws = self._leaving._ws if self._leaving is not None else None
         answers = message.get("correlationId")
@@ -366,7 +379,7 @@ class WebSocketTransport:
         if ws is not None:
             await ws.close()
 
-    def _require(self) -> ClientConnection:
+    def _require(self) -> ClientConnection | ThreadedConnection:
         if self._ws is None:
             raise TransportError("o canal não está aberto")
         return self._ws

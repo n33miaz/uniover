@@ -34,6 +34,9 @@ from uniover_agent.ports import (
 
 from .support import AGENT_ID, TOKEN, FakeApi, beat_now, dump, tv_key
 
+# A conexão com a API funciona igual no laço principal e na thread própria.
+pytestmark = pytest.mark.usefixtures("cloud_link")
+
 
 def transport_for(api: FakeApi, token: str | None = TOKEN) -> WebSocketTransport:
     return WebSocketTransport(api.url, lambda: token, open_timeout=5)

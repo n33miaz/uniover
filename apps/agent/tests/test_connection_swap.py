@@ -24,6 +24,9 @@ NOTICE = "api.restart.v1"
 SERVER = "srv-antiga"
 Link = Callable[[ServerConnection], Awaitable[None]]
 
+# A conexão com a API funciona igual no laço principal e na thread própria.
+pytestmark = pytest.mark.usefixtures("cloud_link")
+
 
 def notice(**kw: Any) -> str:
     return dump(envelope(NOTICE, {"serverInstance": SERVER}, **kw))

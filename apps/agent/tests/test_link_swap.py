@@ -20,6 +20,9 @@ from uniover_agent.core.link_swap import (
 
 from .support import TOKEN, FakeApi, dump, envelope
 
+# A conexão com a API funciona igual no laço principal e na thread própria.
+pytestmark = pytest.mark.usefixtures("cloud_link")
+
 
 def hello(instance_id: str, swap_from: str) -> dict[str, Any]:
     return {"type": "hello", "instanceId": instance_id, "swapFrom": swap_from}

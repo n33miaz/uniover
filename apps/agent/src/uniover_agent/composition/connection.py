@@ -16,6 +16,7 @@ from typing import Any
 
 from uniover_agent.adapters.absence_diary import AbsenceDiary, windows_uptime_seconds
 from uniover_agent.adapters.agent_log_file import FileLogSource
+from uniover_agent.adapters.cloud_link_thread import CloudLinkThread
 from uniover_agent.adapters.connection_marker import ConnectionMarker
 from uniover_agent.adapters.crash_trace import loop_exception_handler
 from uniover_agent.adapters.housekeeping import tidy
@@ -193,6 +194,7 @@ from uniover_agent.core.pc.power_outcomes import (
 from uniover_agent.core.pc.unlock_exchange import PC_UNLOCK_CAPABILITY, UNLOCK_TYPES
 from uniover_agent.core.self_care import SelfCare
 from uniover_agent.core.supervision import TaskHealth, keep_running, run_supervised
+from uniover_agent.core.tv.arrival import ArrivalOrder
 from uniover_agent.core.tv.discovery import SELECT_CAPABILITY
 from uniover_agent.core.tv.inputs import INPUTS_CAPABILITY
 from uniover_agent.core.tv.livre import EXTENDED_CAPABILITY as LIVRE_EXTENDED_CAPABILITY
@@ -770,7 +772,7 @@ async def run(
     não faz nada).
 
     `relocate=False`: o endereço da TV não é vigiado nem procurado."""
-    lanes: list[TvLaneHop] = []
+    lanes: list[TvLaneHop | CloudLinkThread] = []
     try:
         return await _serve(
             settings, open_store, kit, handover=handover, lanes=lanes, relocate=relocate
@@ -912,7 +914,7 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     kit: DiagnosticsKit | None,
     *,
     handover: bool,
-    lanes: list[TvLaneHop],
+    lanes: list[TvLaneHop | CloudLinkThread],
     relocate: bool,
 ) -> int:
     """O corpo de `run`; `lanes` recebe a faixa da TV antes de ela subir."""
@@ -1139,19 +1141,30 @@ async def _serve(  # noqa: PLR0912, PLR0913, PLR0915 - composição
     # ligada.
     # A ponte leva o comando ao MESMO caminho das teclas da nuvem (`ProcessMessage`), no laço
     # principal, sem prender o laço da entrada do PC.
+    # Uma tecla direta não passa à frente de uma da nuvem que chegou antes (`ArrivalOrder`).
+    order = ArrivalOrder() if settings.cloud_link_thread else None
     tv_direct_capabilities: list[str] = []
     if (
         tv is not None
         and pc is not None
         and settings.tv_direct
         and (
-            pc.bind_tv_direct(process.submit_direct_tv)
+            pc.bind_tv_direct(process.submit_direct_tv, order=order)
             if tv_hop.host is None
             # Com a faixa da TV, a tecla vai do laço do canal direto direto ao laço da TV.
-            else pc.bind_tv_direct(process.tv_lane.submit_direct, to_tv=tv_hop.to_tv(_call_with))
+            else pc.bind_tv_direct(
+                process.tv_lane.submit_direct, to_tv=tv_hop.to_tv(_call_with), order=order
+            )
         )
     ):
         tv_direct_capabilities.append(TV_RTC_CAPABILITY)
+        if order is not None:
+            link_thread = CloudLinkThread(
+                order, exception_handler=loop_exception_handler(kit.recorder)
+            )
+            lanes.append(link_thread)
+            link_thread.start()
+            transport.read_on(link_thread)
     publisher: TvStatePublisher | None = None
     after_hello: list[Callable[[], Awaitable[None]]] = []
     if tv is not None:
