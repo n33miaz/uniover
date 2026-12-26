@@ -15,8 +15,9 @@ quando avisar.
 - A trava da tela de bloqueio que precisa ser ligada de novo (ADR 0042) é a exceção: um balão por
   mudança, com ou sem `automatic_balloons`. O agente deixa a mudança em `LOCK_CHANGE_FILE`; a
   lembrança do aviso fica em `LOCK_WARNED_FILE` e vale também depois de reabrir o ícone.
-- O ajudante da tela de bloqueio instalado antes do código deste agente é outra: um balão por versão
-  do código (`HELPER_CHANGE_FILE` e `HELPER_WARNED_FILE`), com o comando que o instala de novo.
+- O ajudante da tela de bloqueio com código diferente do deste agente é outra: um balão por versão
+  do código (`HELPER_CHANGE_FILE` e `HELPER_WARNED_FILE`). O comando que o instala de novo só vai
+  no balão quando é provado que ele é anterior.
 - O item da trava liga, atualiza ou desliga, conforme o que o agente deixou em `LOCK_CHANGE_FILE`, e
   só existe com o serviço instalado. O pedido de administrador só nasce do clique, um por vez e fora
   da thread do menu; a recusa e a falha viram um balão curto. O código nunca passa por aqui.
@@ -36,7 +37,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, Literal
 
-from uniover_agent.adapters.installed_helper import HELPER_CHANGE_FILE, HELPER_MESSAGE
+from uniover_agent.adapters.installed_helper import HELPER_CHANGE_FILE, HelperChange
 from uniover_agent.adapters.unlock_candidates import (
     LOCK_CHANGE_FILE,
     LOCK_OFF,
@@ -65,7 +66,6 @@ NOTIFIED_FILE: Final = "tray-notified.json"
 LOCK_WARNED_FILE: Final = "unlock-warned"
 HELPER_WARNED_FILE: Final = "helper-warned"
 HELPER_TITLE: Final = "Controle na Tela de Bloqueio"
-_DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 _LOCK_CHANGE: Final = re.compile(rf"{LOCK_UP_TO_DATE}|[0-9a-f]{{64}}")
 LOCK_TITLE: Final = "Trava da Tela de Bloqueio"
 _LOCK_REASON: Final = (
@@ -267,18 +267,21 @@ class TrayController:
             return None
 
     def _maybe_warn_helper(self) -> None:
-        change = self._note(HELPER_CHANGE_FILE)
-        if change is None or change == self._helper_warned or not _DIGEST.fullmatch(change):
+        note = self._note(HELPER_CHANGE_FILE)
+        if note is None or note == self._helper_warned:
             return
-        if change != self._note(HELPER_WARNED_FILE):
-            if not self._env.notify(HELPER_MESSAGE, HELPER_TITLE):
+        change = HelperChange.from_note(note)
+        if change is None:
+            return
+        if note != self._note(HELPER_WARNED_FILE):
+            if not self._env.notify(change.message, HELPER_TITLE):
                 return
             try:
                 path = self._env.base / "runtime" / HELPER_WARNED_FILE
-                path.write_text(change, encoding="ascii")
+                path.write_text(note, encoding="ascii")
             except OSError:
                 _log.warning("não consegui lembrar do aviso do ajudante")
-        self._helper_warned = change
+        self._helper_warned = note
 
     def _lock_step(self, change: str | None) -> LockStep | None:
         step: LockStep

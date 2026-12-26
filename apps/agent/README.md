@@ -1663,9 +1663,12 @@ Decisão e modelo de ameaça no [ADR 0036](../../adr/0036-controle-e-tela-no-des
   `lock-off` desliga; o item do menu da bandeja faz o mesmo e só aparece com o serviço instalado e o recurso
   oferecido pelo servidor. Para ligar ou atualizar, o código que o app mostra é digitado só na janela aberta no PC.
 - **Atualização:** o serviço roda uma cópia própria em `%ProgramFiles%\UniOver\desktop`, que a atualização do agente
-  não renova. O agente compara as duas (`adapters/installed_helper.py`); quando a instalada é anterior, o ícone da bandeja
-  avisa uma vez por versão desse código, e o registro e `secure-desktop status` dizem o mesmo: rode
-  `uniover-agent secure-desktop install` de novo. Com versões de protocolo diferentes a ponte não é usada.
+  não renova. O agente compara nas duas todos os módulos que o serviço e o ajudante rodam (`adapters/installed_helper.py`).
+  Quando o código difere, o ícone da bandeja avisa uma vez por versão desse código, e o registro e `secure-desktop status`
+  dizem o mesmo. Só quando a versão no `pyproject.toml` da cópia é menor que a do agente o aviso diz que ela é anterior e
+  pede para rodar `uniover-agent secure-desktop install` de novo. Com versão igual, maior ou ausente, diz só que é
+  diferente e não pede a instalação, que poderia pôr código antigo sobre o novo (por exemplo, depois de o agente voltar de
+  versão). Com versões de protocolo diferentes a ponte não é usada.
 - **Verificação pendente:** o lançamento do ajudante pelo serviço ainda não foi conferido numa tela de bloqueio real;
   até o teste manual abaixo passar no PC, trate o controle nessas telas como não confirmado.
 - **Parâmetro:** `secure_desktop_helper = false` no `agent.toml` desliga o uso da ponte sem tirar o serviço.
