@@ -32,6 +32,25 @@
   color: var(--a-on-accent);
   box-shadow: var(--shadow-1);
 }
+/* No cartão do tocador os cinco cabem numa fileira até em 320 px: só o do meio tem fundo, e os outros cedem até 44 px. */
+:host(.five) {
+  justify-content: space-between;
+  gap: 0;
+  padding: 0;
+  --press-tone: color-mix(in srgb, var(--a-accent) 18%, var(--a-accent-soft));
+}
+:host(.five) .round:not(.big) {
+  flex: 0 1 48px;
+  min-width: var(--tap);
+  height: 48px;
+  border-color: transparent;
+  background: transparent;
+}
+:host(.five) .big {
+  flex: none;
+  width: 76px;
+  height: 76px;
+}
 @media (prefers-reduced-motion: no-preference) {
   .round {
     transition: transform var(--dur-fast) var(--ease-out);
@@ -61,10 +80,10 @@ svg {
   width: 40px;
   height: 40px;
 }
-svg .solid {
+.big path {
   fill: currentColor;
 }
-svg .ten {
+text {
   fill: currentColor;
   stroke: none;
   font-family: var(--font-sans);

@@ -5,10 +5,10 @@
   gap: var(--space-3);
 }
 
-/* Os três modos numa linha só, de largura igual (a largura toda), com o escolhido preenchido. */
+/* Os dois modos numa linha só, de largura igual (a largura toda), com o escolhido preenchido. */
 .modes {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-1);
   padding: var(--space-1);
   border: 1px solid var(--a-line);
@@ -48,8 +48,17 @@
   flex: 1;
 }
 
-.extras {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--a-accent-soft);
+}
+.hint {
+  margin: 0;
+  color: var(--a-ink2);
+  font-size: var(--fs-small);
+  text-align: center;
 }

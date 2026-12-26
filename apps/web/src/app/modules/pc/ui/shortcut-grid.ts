@@ -4,8 +4,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  afterRenderEffect,
   computed,
-  effect,
   inject,
   input,
   output,
@@ -15,7 +15,6 @@ import {
 import { PcInput } from '../data/pc-input';
 import { PcPinned } from '../data/pc-pinned';
 import { PcSharing } from '../data/pc-sharing';
-import { parseSlideNumber } from '../data/pc-slides';
 import {
   MAX_PINNED,
   SHORTCUTS,
@@ -32,6 +31,7 @@ import { PC_ICON_PATHS } from './pc-icon';
 import { PcTile } from './pc-tile';
 import { GROUP_ICON, shortcutIcon } from './shortcut-icons';
 import { GROUP_LABEL, shortcutLabel } from './shortcut-labels';
+import { PcSlideGoto } from './slide-goto';
 
 interface Section {
   readonly id: ShortcutGroup;
@@ -48,15 +48,16 @@ let nextGrid = 0;
 
 /**
  * A grade de atalhos: os fixados numa fileira no topo e o resto em grupos que abrem ao toque, um por vez (edição, janela,
- * sistema, navegador, vídeo, apresentação). Cada ladrilho tem o desenho e o que o atalho faz; a tecla só aparece na edição. Um
- * fixado sai do seu grupo (cada atalho aparece uma vez), menos na edição, em que os grupos ficam inteiros para nada mudar de
- * lugar ao tocar. Tocar manda o atalho (as teclas armadas valem para ele) e a grade continua como está: um segundo toque
- * encadeia. No modo de edição, tocar fixa ou solta o atalho, e nada é enviado. Bloquear é a ação de energia do PC (não a tecla
- * Win+L, que a injeção de entrada não faz de forma confiável). "Arrastar", em Janela, trava o botão esquerdo até soltar.
+ * sistema, navegador; os de vídeo e de apresentação moram na Mídia, e aqui só aparecem os que já estavam fixados). Cada
+ * ladrilho tem o desenho e o que o atalho faz; a tecla só aparece na edição. Um fixado sai do seu grupo (cada atalho aparece
+ * uma vez), menos na edição, em que os grupos ficam inteiros para nada mudar de lugar ao tocar. Tocar manda o atalho (as
+ * teclas armadas valem para ele) e a grade continua como está: um segundo toque encadeia. No modo de edição, tocar fixa ou
+ * solta o atalho, e nada é enviado. Bloquear é a ação de energia do PC (não a tecla Win+L, que a injeção de entrada não faz
+ * de forma confiável). "Arrastar", em Janela, trava o botão esquerdo até soltar.
  */
 @Component({
   selector: 'app-pc-shortcut-grid',
-  imports: [NgTemplateOutlet, PcFold, PcTile],
+  imports: [NgTemplateOutlet, PcFold, PcSlideGoto, PcTile],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (fixed().length > 0 || editing()) {
@@ -132,24 +133,7 @@ let nextGrid = 0;
       </button>
     </ng-template>
     @if (gotoOpen()) {
-      <form class="goto" novalidate (submit)="goto($event, slide)">
-        <label class="goto-label" for="{{ prefix }}slide" i18n="@@pc.sc.goto-label">
-          Número do slide
-        </label>
-        <input
-          #slide
-          id="{{ prefix }}slide"
-          class="goto-input"
-          type="text"
-          [attr.inputmode]="'numeric'"
-          pattern="[0-9]*"
-          maxlength="3"
-          autocomplete="off"
-        />
-        <button type="submit" class="goto-go" [disabled]="!store.canSend()" i18n="@@pc.sc.goto-go">
-          Ir
-        </button>
-      </form>
+      <app-pc-slide-goto />
     }
     @if (note(); as message) {
       <p class="note" role="alert">{{ message }}</p>
@@ -170,11 +154,10 @@ export class PcShortcutGrid {
 
   constructor() {
     // O campo do número do slide recebe o foco ao abrir (o teclado numérico sobe) e a linha aparece inteira na folha.
-    effect(() => {
-      const field = this.slideField()?.nativeElement;
-      if (!field) return;
-      field.focus();
-      field.closest('form')?.scrollIntoView?.({ block: 'nearest' });
+    afterRenderEffect(() => {
+      const form = this.slideForm()?.nativeElement;
+      form?.querySelector('input')?.focus();
+      form?.scrollIntoView?.({ block: 'nearest' });
     });
   }
 
@@ -186,7 +169,9 @@ export class PcShortcutGrid {
   readonly began = output<void>();
   /** O campo do número do slide está aberto. */
   protected readonly gotoOpen = signal(false);
-  private readonly slideField = viewChild<ElementRef<HTMLInputElement>>('slide');
+  private readonly slideForm = viewChild<PcSlideGoto, ElementRef<HTMLElement>>(PcSlideGoto, {
+    read: ElementRef,
+  });
 
   /** Um aviso curto (a lista de fixados está cheia; a falha de bloquear). */
   protected readonly note = signal<string | null>(null);
@@ -262,18 +247,5 @@ export class PcShortcutGrid {
       return;
     }
     this.input.shortcut(item.action.key, item.action.modifiers);
-  }
-
-  /** "Ir ao slide N": os dígitos e o Enter, pelo que o PowerPoint e os leitores de PDF entendem. */
-  protected goto(event: Event, field: HTMLInputElement): void {
-    event.preventDefault();
-    if (!this.store.canSend()) return;
-    const slide = parseSlideNumber(field.value);
-    if (slide === null) {
-      this.note.set($localize`:@@pc.sc.goto-invalid:Digite o número do slide, de 1 a 999.`);
-      return;
-    }
-    this.note.set(null);
-    if (this.input.gotoSlide(slide)) field.value = '';
   }
 }

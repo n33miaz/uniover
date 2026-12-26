@@ -155,17 +155,18 @@ describe('PcVolume strip', () => {
     expect(requests()).toEqual([['VOLUME_UP', 2]]);
   });
 
-  it('the thumb follows the finger inside the strip and goes back to the middle when it lets go', () => {
-    const thumb = strip.querySelector<HTMLElement>('.thumb')!;
+  it('the word follows the finger inside the strip and goes back to the middle when it lets go', () => {
+    const word = fixture.nativeElement.querySelector('.value') as HTMLElement;
+    expect(word.textContent).toBe('Volume');
     fire('pointerdown', 100);
     fire('pointermove', 130);
     fixture.detectChanges();
     expect(strip.classList.contains('dragging')).toBe(true);
-    expect(thumb.style.transform).not.toBe('translateX(0px)');
+    expect(word.style.transform).not.toBe('translateX(0px)');
     fire('pointerup', 130);
     fixture.detectChanges();
     expect(strip.classList.contains('dragging')).toBe(false);
-    expect(thumb.style.transform).toBe('translateX(0px)');
+    expect(word.style.transform).toBe('translateX(0px)');
   });
 
   it('a second finger or a cancelled touch cannot leave the drag half open', async () => {
@@ -285,5 +286,127 @@ describe('PcVolume strip', () => {
   it('is hidden from the screen reader (the buttons are the way for the keyboard)', () => {
     expect(strip.getAttribute('aria-hidden')).toBe('true');
     expect(strip.hasAttribute('tabindex')).toBe(false);
+  });
+});
+
+describe('PcVolume with the level of the PC', () => {
+  let store: FakePcStore;
+  let fixture: ReturnType<typeof TestBed.createComponent<PcVolume>>;
+  let root: HTMLElement;
+
+  const bar = () => root.querySelector<HTMLElement>('.bar')!;
+  const value = () => root.querySelector('.value')?.textContent;
+  const range = () => root.querySelector<HTMLInputElement>('input[type="range"]');
+  const mute = () => root.querySelector<HTMLButtonElement>('button[aria-label="Mudo"]')!;
+  const levels = () => store.setVolume.mock.calls.map(([change]) => change);
+  function fire(type: string, x: number) {
+    const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x });
+    Object.assign(event, { pointerId: 1, pointerType: 'touch' });
+    root.querySelector('.strip')!.dispatchEvent(event);
+  }
+
+  beforeEach(() => {
+    store = createFakePcStore();
+    store.capabilities.set(['pc.volume.v1']);
+    store.volume.set({ level: 37, muted: false });
+    TestBed.configureTestingModule({ providers: [{ provide: PcStore, useValue: store }] });
+    fixture = TestBed.createComponent(PcVolume);
+    fixture.detectChanges();
+    root = fixture.nativeElement;
+    // A barra vai de 100 a 300 px.
+    bar().getBoundingClientRect = () => ({ left: 100, width: 200 }) as DOMRect;
+  });
+
+  afterEach(() => fixture.destroy());
+
+  it('fills up to the level and says it, and the keyboard and the screen reader have a slider', () => {
+    expect(bar().style.getPropertyValue('--level')).toBe('0.37');
+    expect(value()).toBe('37%');
+    expect(range()!.value).toBe('37');
+    expect(range()!.getAttribute('aria-label')).toBe('Volume');
+    expect(range()!.getAttribute('aria-valuetext')).toBe('37%');
+    range()!.value = '62';
+    range()!.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(levels()).toEqual([{ level: 62 }]);
+  });
+
+  it.each([
+    ['no reading yet', ['pc.volume.v1']],
+    ['a PC that does not tell the volume', []],
+  ])('shows no level with %s, and the drag is made of steps', (_, capabilities) => {
+    store.capabilities.set(capabilities);
+    store.volume.set(null);
+    fixture.detectChanges();
+    expect(value()).toBe('Volume');
+    expect(range()).toBeNull();
+    expect(bar().style.getPropertyValue('--level')).toBe('');
+    fire('pointerdown', 150);
+    fire('pointermove', 150 + PX_PER_VOLUME_STEP * 2);
+    expect(store.sendMedia).toHaveBeenCalledExactlyOnceWith('VOLUME_UP', 2);
+    expect(store.setVolume).not.toHaveBeenCalled();
+  });
+
+  it('dragging asks for the level under the finger, from 0 to 100, and never for steps', () => {
+    fire('pointerdown', 180);
+    expect(levels()).toEqual([]);
+    fire('pointermove', 200);
+    fire('pointermove', 400);
+    fire('pointermove', 20);
+    fire('pointerup', 20);
+    fire('pointermove', 220);
+    expect(levels()).toEqual([{ level: 50 }, { level: 100 }, { level: 0 }]);
+    expect(store.sendMedia).not.toHaveBeenCalled();
+  });
+
+  it('a tap asks for the level at that point', () => {
+    fire('pointerdown', 250);
+    fire('pointerup', 250);
+    expect(levels()).toEqual([{ level: 75 }]);
+  });
+
+  it('a touch that turns into scrolling the page changes nothing', () => {
+    fire('pointerdown', 250);
+    fire('pointermove', 252);
+    fire('pointercancel', 252);
+    expect(levels()).toEqual([]);
+  });
+
+  it('does not ask again for the level the PC already has', () => {
+    fire('pointerdown', 200);
+    fire('pointermove', 174);
+    expect(levels()).toEqual([]);
+  });
+
+  it('a drag that began in steps stays in steps when the first reading arrives', () => {
+    store.volume.set(null);
+    fixture.detectChanges();
+    fire('pointerdown', 150);
+    store.volume.set({ level: 10, muted: false });
+    fixture.detectChanges();
+    fire('pointermove', 150 + PX_PER_VOLUME_STEP);
+    expect(store.sendMedia).toHaveBeenCalledExactlyOnceWith('VOLUME_UP', 1);
+    expect(store.setVolume).not.toHaveBeenCalled();
+  });
+
+  it('the buttons still send the volume keys, and mute the mute key', () => {
+    root.querySelector<HTMLButtonElement>('button[aria-label="Aumentar o volume"]')!.click();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Diminuir o volume"]')!.click();
+    mute().click();
+    expect(store.sendMedia.mock.calls.map(([action]) => action)).toEqual([
+      'VOLUME_UP',
+      'VOLUME_DOWN',
+      'MUTE',
+    ]);
+  });
+
+  it('shows the mute only as the PC told it', () => {
+    expect(mute().getAttribute('aria-pressed')).toBe('false');
+    store.volume.set({ level: 20, muted: true });
+    fixture.detectChanges();
+    expect(mute().getAttribute('aria-pressed')).toBe('true');
+    expect(value()).toBe('20% · mudo');
+    store.volume.set(null);
+    fixture.detectChanges();
+    expect(mute().hasAttribute('aria-pressed')).toBe(false);
   });
 });

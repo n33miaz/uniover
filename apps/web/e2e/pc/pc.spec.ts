@@ -65,7 +65,6 @@ const status = (page: Page) => page.getByRole('status').filter({ hasText: /Conec
 const PAGE_TITLES: Readonly<Record<string, string>> = {
   '/pc/atalhos': 'Atalhos',
   '/pc/midia': 'Mídia',
-  '/pc/mais': 'Mais opções',
   '/pc/energia': 'Energia do PC',
   '/pc/area-de-transferencia': 'Área de Transferência',
   '/pc/controles': 'Controles de Apps',
@@ -82,6 +81,18 @@ async function openPc(page: Page, path = '/pc') {
 /** Abre um grupo de atalhos (um por vez: o que estava aberto fecha). */
 const openGroup = (scope: Page | Locator, name: string) =>
   scope.locator('app-pc-fold').getByRole('button', { name, exact: true }).click();
+
+/** Os fixados de quem escolheu antes estes atalhos, mesmo os que a folha não lista mais. Deixa a aba Atalhos aberta. */
+async function pinOnly(page: Page, ids: readonly string[]) {
+  await openPc(page, '/pc/atalhos');
+  await page.getByRole('button', { name: 'Editar fixados' }).click();
+  await page.locator('.cells.pinned [data-shortcut="copy"]').click();
+  await page.evaluate((list) => {
+    const name = Object.keys(localStorage).find((key) => key.startsWith('uniover.pc.pinned.v1.'))!;
+    localStorage.setItem(name, JSON.stringify(list));
+  }, ids);
+  await openPc(page, '/pc/atalhos');
+}
 
 /** Um toque curto e parado do mouse (os eventos de ponteiro são os mesmos do dedo). */
 async function tap(page: Page, x: number, y: number) {
@@ -491,7 +502,7 @@ test.describe('Tela do mouse', () => {
   });
 
   test('o ponto de estado não cobre nenhum controle em nenhuma aba', async ({ page }) => {
-    for (const route of ['/pc', '/pc/atalhos', '/pc/midia', '/pc/mais', '/pc/energia']) {
+    for (const route of ['/pc', '/pc/atalhos', '/pc/midia', '/pc/controles', '/pc/energia']) {
       await openPc(page, route);
       const covered = await page.evaluate(() => {
         const dot = document.querySelector('.status app-status-dot')!.getBoundingClientRect();
@@ -591,29 +602,37 @@ test.describe('Tela do mouse', () => {
     expect(await smallTargets(page)).toEqual([]);
   });
 
-  test('Energia abre por cima de Mais opções, e o endereço antigo dela também', async ({
+  test('Energia abre por cima do controle, e o endereço dela também: fechar leva ao controle', async ({
     page,
   }) => {
     const power = page.getByRole('dialog', { name: 'Energia do PC' });
-    await openPc(page, '/pc/mais');
-    await expect(page.getByRole('button', { name: 'Ajustes' })).toBeVisible();
-    await page.getByRole('button', { name: 'Energia', exact: true }).click();
+    await openPc(page);
+    await page.getByRole('button', { name: 'Energia do PC', exact: true }).click();
     await expect(power).toBeVisible();
-    await expect(page).toHaveURL(/\/pc\/mais$/);
+    await expect(page).toHaveURL(/\/pc\/?$/);
     await page.keyboard.press('Escape');
     await expect(power).toHaveCount(0);
-    await expect(page).toHaveURL(/\/pc\/mais$/);
+    await expect(page).toHaveURL(/\/pc\/?$/);
 
     await openPc(page, '/pc/energia');
-    await expect(page.getByRole('heading', { level: 1, name: 'Energia do PC' })).toBeVisible();
     await expect(power).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page).toHaveURL(/\/pc\/mais$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Mais opções' })).toBeVisible();
+    await expect(page).toHaveURL(/\/pc\/?$/);
     await expect(power).toHaveCount(0);
-    await page.getByRole('button', { name: 'Voltar ao controle' }).click();
+    await expect(page.locator('.pad')).toBeVisible();
+  });
+
+  test('o endereço antigo de Mais opções leva ao controle, e Ajustes está no menu', async ({
+    page,
+  }) => {
+    await page.goto('/pc/mais');
+    await expect(status(page)).toHaveText('Conectado');
     await expect(page).toHaveURL(/\/pc\/?$/);
     await expect(page.locator('.pad')).toBeVisible();
+    await page.getByRole('button', { name: 'Mais opções', exact: true }).click();
+    const menu = page.getByRole('dialog', { name: 'Mais opções' });
+    await menu.getByRole('button', { name: 'Ajustes', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Ajustes' })).toBeVisible();
   });
 
   test('o endereço antigo do teclado leva à tela do mouse, com o teclado pedido', async ({
@@ -1259,17 +1278,10 @@ test.describe('Atalhos', () => {
     page,
   }) => {
     await openPc(page, '/pc/atalhos');
-    for (const title of [
-      'Fixados',
-      'Edição',
-      'Janela',
-      'Sistema',
-      'Navegador',
-      'Vídeo',
-      'Apresentação',
-    ]) {
+    for (const title of ['Fixados', 'Edição', 'Janela', 'Sistema', 'Navegador']) {
       await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     }
+    await expect(page.locator('app-pc-fold')).toHaveCount(4);
     await page.locator('[data-shortcut="copy"]').first().click();
     await openGroup(page, 'Janela');
     await page.locator('[data-shortcut="switch-window"]').click();
@@ -1278,17 +1290,42 @@ test.describe('Atalhos', () => {
     await page.locator('[data-shortcut="task-manager"]').click();
     await openGroup(page, 'Navegador');
     await page.locator('[data-shortcut="reopen-tab"]').click();
-    await openGroup(page, 'Apresentação');
-    await page.locator('[data-shortcut="slides-end"]').click();
-    await expect
-      .poll(keyRequests)
-      .toEqual([
-        { key: 'C', modifiers: ['CTRL'] },
-        { key: 'TAB', modifiers: ['ALT'] },
-        { key: 'ESCAPE', modifiers: ['CTRL', 'SHIFT'] },
-        { key: 'T', modifiers: ['CTRL', 'SHIFT'] },
-        { key: 'ESCAPE' },
-      ]);
+    await expect.poll(keyRequests).toEqual([
+      { key: 'C', modifiers: ['CTRL'] },
+      { key: 'TAB', modifiers: ['ALT'] },
+      { key: 'ESCAPE', modifiers: ['CTRL', 'SHIFT'] },
+      { key: 'T', modifiers: ['CTRL', 'SHIFT'] },
+    ]);
+  });
+
+  test('vídeo e slides ficam em Mídia: a linha da aba leva à página, e a da folha abre a Mídia no lugar dela', async ({
+    page,
+  }) => {
+    const row = (scope: Page | Locator) =>
+      scope.getByRole('button', { name: 'Vídeo e slides ficam em Mídia' });
+    await openPc(page, '/pc/atalhos');
+    await row(page).click();
+    await expect(page).toHaveURL(/\/pc\/midia$/);
+
+    await openPc(page);
+    const sheet = await openSheet(page);
+    await row(sheet).click();
+    await expect(sheet).toHaveCount(0);
+    const media = page.getByRole('dialog', { name: 'Mídia' });
+    await media.getByRole('tab', { name: 'Slides' }).click();
+    await media.locator('[data-shortcut="slides-end"]').click();
+    await expect.poll(keyRequests).toEqual([{ key: 'ESCAPE' }]);
+    await expect(page).toHaveURL(/\/pc\/?$/);
+  });
+
+  test('um atalho de vídeo ou de slides já fixado segue fixado e manda a tecla', async ({
+    page,
+  }) => {
+    await pinOnly(page, ['video-back-10', 'slides-next']);
+    await expect(page.locator('.cells.pinned .name')).toHaveText(['Voltar 10 s', 'Próximo Slide']);
+    await page.locator('[data-shortcut="video-back-10"]').click();
+    await page.locator('[data-shortcut="slides-next"]').click();
+    await expect.poll(keyRequests).toEqual([{ key: 'J' }, { key: 'RIGHT' }]);
   });
 
   test('bloquear é a ação de energia do PC, na hora, sem Win+L', async ({ page }) => {
@@ -1516,16 +1553,18 @@ test.describe('Atalhos', () => {
 test.describe('Mídia', () => {
   const mode = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
   const media = () => pc.sent('/media');
+  const MORE = 'Mais controles do vídeo';
 
   test('toca, pausa, muda a faixa, ajusta o volume, para e abre um favorito do PC', async ({
     page,
   }) => {
     await openPc(page, '/pc/midia');
-    await expect(mode(page, 'Música')).toHaveAttribute('aria-selected', 'true');
+    await expect(mode(page, 'Tocar')).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: 'Tocar ou pausar' }).click();
     await page.getByRole('button', { name: 'Próxima faixa' }).click();
     await page.getByRole('button', { name: 'Aumentar o volume' }).click();
     await page.getByRole('button', { name: 'Mudo' }).click();
+    await openGroup(page, MORE);
     await page.getByRole('button', { name: 'Parar' }).click();
     await expect
       .poll(() => media().map((body) => body['action']))
@@ -1568,31 +1607,40 @@ test.describe('Mídia', () => {
     await expect(tiles).toHaveCount(4);
   });
 
-  test('o Vídeo manda os saltos, o espaço e as teclas do player do catálogo, e o aviso some', async ({
+  test('os saltos e os outros controles do vídeo mandam as teclas do player, e o aviso some', async ({
     page,
   }) => {
     await openPc(page, '/pc/midia');
-    await mode(page, 'Vídeo').click();
     await expect(page.getByText('O player precisa estar em foco.')).toBeVisible();
     await page.getByRole('button', { name: 'Voltar 10 segundos' }).click();
-    await page.getByRole('button', { name: 'Tocar ou pausar' }).click();
     await page.getByRole('button', { name: 'Avançar 10 segundos' }).click();
-    await page.locator('[data-shortcut="video-fullscreen"]').click();
-    await page.locator('[data-shortcut="video-subtitles"]').click();
+    await openGroup(page, MORE);
+    for (const name of [
+      'Tocar com Espaço',
+      'Voltar 5 s',
+      'Avançar 5 s',
+      'Tela Cheia do Vídeo',
+      'Legendas',
+      'Volume + do Player',
+      'Volume − do Player',
+      'Mudo do Player',
+    ]) {
+      await page.getByRole('button', { name, exact: true }).click();
+    }
     await expect
-      .poll(() => pc.sent('/key'))
-      .toEqual([{ key: 'J' }, { key: 'SPACE' }, { key: 'L' }, { key: 'F' }, { key: 'C' }]);
+      .poll(() => pc.sent('/key').map((body) => body['key']))
+      .toEqual(['J', 'L', 'SPACE', 'LEFT', 'RIGHT', 'F', 'C', 'UP', 'DOWN', 'M']);
     await expect(page.getByText('O player precisa estar em foco.')).toHaveCount(0);
-    // O volume e o mudo valem no Vídeo e vão pelos comandos de mídia, não pelas teclas do player.
-    await page.getByRole('button', { name: 'Mudo' }).click();
+    // O mudo do PC vai pelos comandos de mídia, não pelas teclas do player.
+    await page.getByRole('button', { name: 'Mudo', exact: true }).click();
     await expect.poll(() => media()).toEqual([{ action: 'MUTE' }]);
     // E o aviso não volta ao reabrir a tela.
     await openPc(page, '/pc/midia');
-    await mode(page, 'Vídeo').click();
+    await expect(page.getByRole('button', { name: 'Voltar 10 segundos' })).toBeVisible();
     await expect(page.getByText('O player precisa estar em foco.')).toHaveCount(0);
   });
 
-  test('uma tecla armada no mouse não vira Ctrl+J no Vídeo', async ({ page }) => {
+  test('uma tecla armada no mouse não vira Ctrl+J na Mídia', async ({ page }) => {
     await openPc(page);
     await openKeys(page);
     await page.getByRole('button', { name: 'Mais teclas', exact: true }).click();
@@ -1604,7 +1652,6 @@ test.describe('Mídia', () => {
     await expect(page.locator('.armed')).toContainText('Ctrl');
     await closeKeys(page);
     await bottomKey(page, 'media').click();
-    await mode(page, 'Vídeo').click();
     await page.getByRole('button', { name: 'Voltar 10 segundos' }).click();
     await expect.poll(() => pc.sent('/key')).toEqual([{ key: 'J' }]);
   });
@@ -1612,7 +1659,6 @@ test.describe('Mídia', () => {
   test('as teclas da Mídia levam o número de ordem, como as outras entradas', async ({ page }) => {
     await openPc(page, '/pc/midia');
     await page.getByRole('button', { name: 'Próxima faixa' }).click();
-    await mode(page, 'Vídeo').click();
     await page.getByRole('button', { name: 'Voltar 10 segundos' }).click();
     await page.getByRole('button', { name: 'Avançar 10 segundos' }).click();
     await expect.poll(() => pc.sent('/key').length).toBe(2);
@@ -1735,7 +1781,7 @@ test.describe('Mídia', () => {
     expect(media()).toEqual([]);
   });
 
-  for (const name of ['Música', 'Vídeo', 'Slides']) {
+  for (const name of ['Tocar', 'Slides']) {
     test(`${name}: cabe na tela, sem controle atrás da barra de abas e sem falha de acessibilidade`, async ({
       page,
     }) => {
@@ -1751,15 +1797,49 @@ test.describe('Mídia', () => {
     });
   }
 
+  test('Tocar com faixa, volume e o grupo aberto: cabe em 320 px, com alvos de 44 px e sem falha de acessibilidade', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 664 });
+    pc.status = {
+      ...READY,
+      capabilities: ['pc.key.v2', 'pc.volume.v1', 'pc.media.state.v1'],
+      volume: { level: 40, muted: false },
+    };
+    await page.route('**/api/v1/pc/now-playing**', (route) =>
+      route.fulfill({
+        json: {
+          status: 'playing',
+          title: 'Uma Faixa de Nome Bem Comprido Para Caber',
+          artist: 'Banda Exemplo',
+          app: 'Player.exe',
+        },
+      }),
+    );
+    await openPc(page, '/pc/midia');
+    await expect(page.locator('app-pc-now-playing .title')).toBeVisible();
+    await openGroup(page, MORE);
+    await settle(page);
+    await expectNoHorizontalScroll(page);
+    expect(await smallTargets(page)).toEqual([]);
+    await expectNoA11yViolations(page);
+    const row = await page
+      .locator('app-pc-transport button')
+      .evaluateAll((keys) => keys.map((key) => key.getBoundingClientRect().toJSON()));
+    expect(row).toHaveLength(5);
+    for (const [at, box] of row.entries()) {
+      if (at > 0) expect(box.left).toBeGreaterThanOrEqual(row[at - 1].right);
+    }
+  });
+
   test('prints dos modos da Mídia', async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: 'light' });
     pc.status = { ...READY, apps: [...READY.apps], capabilities: ['pc.key.v2'] };
     await openPc(page, '/pc/midia');
-    await screenshot(page, join(SHOTS, `pc-midia-musica-${info.project.name}.png`));
-    await mode(page, 'Vídeo').click();
-    await expect(page.getByRole('button', { name: 'Voltar 10 segundos' })).toBeVisible();
+    await screenshot(page, join(SHOTS, `pc-midia-tocar-${info.project.name}.png`));
+    await openGroup(page, MORE);
     await settle(page);
-    await screenshot(page, join(SHOTS, `pc-midia-video-${info.project.name}.png`));
+    await screenshot(page, join(SHOTS, `pc-midia-mais-controles-${info.project.name}.png`));
     await mode(page, 'Slides').click();
     await expect(page.getByRole('button', { name: 'Próximo' })).toBeVisible();
     await settle(page);
@@ -2302,11 +2382,11 @@ test.describe('Teclas do pc.key.v2', () => {
       await holdAlt(page);
       await expect.poll(keyBodies).toEqual([{ key: 'ALT', action: 'DOWN' }, { key: 'TAB' }]);
       await bottomKey(page, 'media').click();
-      await page.getByRole('tab', { name: 'Vídeo', exact: true }).click();
+      await openGroup(page, 'Mais controles do vídeo');
       await expect(page.getByRole('button', { name: 'Voltar 10 segundos' })).toBeDisabled();
       await expect(page.locator('[data-shortcut="video-fullscreen"]')).toBeDisabled();
       // O volume e o mudo são comandos de mídia, sem tecla: seguem valendo.
-      await expect(page.getByRole('button', { name: 'Mudo' })).toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Mudo', exact: true })).toBeEnabled();
       await page.getByRole('tab', { name: 'Slides', exact: true }).click();
       await expect(page.locator('.half[data-action="next"]')).toBeDisabled();
       await expect(page.getByRole('textbox', { name: 'Número do slide' })).toBeDisabled();
@@ -2426,15 +2506,15 @@ test.describe('Teclas do pc.key.v2', () => {
   test.describe('o catálogo de atalhos novos', () => {
     const newer = ['zoom-in', 'zoom-out', 'zoom-reset', 'print-screen', 'context-menu'];
 
-    test('um agente antigo não vê zoom, captura de tela, menu de contexto nem ir ao slide', async ({
+    test('um agente antigo não vê zoom, captura de tela, menu de contexto nem um ir ao slide fixado', async ({
       page,
     }) => {
       pc.status = { ...READY, apps: [...READY.apps] };
-      await openPc(page, '/pc/atalhos');
+      await pinOnly(page, ['screenshot', 'slides-goto']);
+      await expect(page.locator('.cells.pinned [data-shortcut]')).toHaveCount(1);
       for (const [group, shown, hidden] of [
         ['Sistema', 'search', ['print-screen', 'context-menu']],
         ['Navegador', 'new-tab', ['zoom-in', 'zoom-out', 'zoom-reset']],
-        ['Apresentação', 'slides-end', ['slides-goto']],
       ] as const) {
         await openGroup(page, group);
         await expect(page.locator(`[data-shortcut="${shown}"]`)).toBeVisible();
@@ -2464,11 +2544,10 @@ test.describe('Teclas do pc.key.v2', () => {
         ]);
     });
 
-    test('ir ao slide N: o botão anuncia que abriu, o campo recebe o foco e manda os dígitos e o Enter', async ({
+    test('ir ao slide N, fixado: o botão anuncia que abriu, o campo recebe o foco e manda os dígitos e o Enter', async ({
       page,
     }) => {
-      await openPc(page, '/pc/atalhos');
-      await openGroup(page, 'Apresentação');
+      await pinOnly(page, ['slides-goto']);
       const cell = page.locator('[data-shortcut="slides-goto"]');
       await expect(cell).toHaveAttribute('aria-expanded', 'false');
       await cell.click();
@@ -2476,19 +2555,18 @@ test.describe('Teclas do pc.key.v2', () => {
       const field = page.getByLabel('Número do slide');
       await expect(field).toBeFocused();
       await field.fill('12');
-      await page.getByRole('button', { name: 'Ir', exact: true }).click();
+      await page.getByRole('button', { name: 'Ir ao Slide' }).last().click();
       await expect.poll(keyBodies).toEqual([{ key: 'D1' }, { key: 'D2' }, { key: 'ENTER' }]);
     });
 
-    test('ir ao slide N com um valor inválido mostra o nosso aviso (não o do navegador) e não manda nada', async ({
+    test('ir ao slide N, fixado, com um valor inválido mostra o nosso aviso (não o do navegador) e não manda nada', async ({
       page,
     }) => {
-      await openPc(page, '/pc/atalhos');
-      await openGroup(page, 'Apresentação');
+      await pinOnly(page, ['slides-goto']);
       await page.locator('[data-shortcut="slides-goto"]').click();
       for (const bad of ['abc', '0', '']) {
         await page.getByLabel('Número do slide').fill(bad);
-        await page.getByRole('button', { name: 'Ir', exact: true }).click();
+        await page.getByRole('button', { name: 'Ir ao Slide' }).last().click();
         await expect(page.getByRole('alert')).toContainText('de 1 a 999');
       }
       expect(keyBodies()).toEqual([]);
@@ -3089,54 +3167,73 @@ test.describe('Pinça e volume absoluto', () => {
     expect(pc.sent('/zoom')).toEqual([]);
   });
 
-  test('a Mídia mostra o nível do PC ao lado da faixa relativa, e uma faixa define o nível exato', async ({
+  const volume = (page: Page) => page.locator('app-pc-volume .value');
+
+  test('a barra do volume mostra o nível do PC, e tocar, arrastar ou o teclado pedem um nível exato', async ({
     page,
   }) => {
     declared(['pc.volume.v1'], { level: 37, muted: false });
     await openPc(page, '/pc/midia');
-    const level = page.locator('app-pc-volume-level .value');
+    const level = volume(page);
     await expect(level).toHaveText('37%');
-    // O que já existia segue lá: os botões do volume, a faixa de arrastar e o mudo.
     await expect(page.getByRole('button', { name: 'Diminuir o volume' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Aumentar o volume' })).toBeVisible();
-    await expect(page.locator('app-pc-volume .strip')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Mudo' })).toBeVisible();
 
     await page.getByRole('slider', { name: 'Volume' }).fill('62');
     await expect.poll(() => pc.sent('/volume')).toEqual([{ level: 62 }]);
     await expect(level).toHaveText('62%');
     expect(pc.seqs('/volume')).toEqual([expect.any(Number)]);
+
+    const bar = (await page.locator('app-pc-volume .bar').boundingBox())!;
+    const y = bar.y + bar.height / 2;
+    await tap(page, bar.x + bar.width / 2, y);
+    await expect(level).toHaveText('50%');
+    await page.mouse.move(bar.x + bar.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(bar.x - 20, y, { steps: 6 });
+    await page.mouse.up();
+    await expect(level).toHaveText('0%');
+    await expect.poll(() => pc.sent('/volume').at(-1)).toEqual({ level: 0 });
+    expect(pc.sent('/media')).toEqual([]);
   });
 
   test('o nível mostra o mudo, e as teclas relativas atualizam o número', async ({ page }) => {
     declared(['pc.volume.v1'], { level: 20, muted: true });
     await openPc(page, '/pc/midia');
-    await expect(page.locator('app-pc-volume-level .value')).toHaveText('20% · mudo');
+    await expect(volume(page)).toHaveText('20% · mudo');
     // O agente avisa o nível novo; a tela o lê de novo depois da tecla.
     pc.status.volume = { level: 24, muted: false };
     await page.getByRole('button', { name: 'Aumentar o volume' }).click();
     await expect.poll(() => pc.sent('/media')).toEqual([{ action: 'VOLUME_UP' }]);
-    await expect(page.locator('app-pc-volume-level .value')).toHaveText('24%');
+    await expect(volume(page)).toHaveText('24%');
   });
 
-  test('um PC com o volume mas sem leitura ainda mostra um traço, e a faixa fica desligada', async ({
+  test('um PC com o volume mas sem leitura ainda não mostra nível, e arrastar manda passos', async ({
     page,
   }) => {
     declared(['pc.volume.v1'], null);
     await openPc(page, '/pc/midia');
-    await expect(page.locator('app-pc-volume-level .value')).toHaveText('—');
-    await expect(page.getByRole('slider', { name: 'Volume' })).toBeDisabled();
+    await expect(volume(page)).toHaveText('Volume');
+    await expect(page.getByRole('slider')).toHaveCount(0);
+    const strip = (await page.locator('.strip').boundingBox())!;
+    await page.mouse.move(strip.x + 20, strip.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(strip.x + 90, strip.y + 20, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => pc.sent('/media').length).toBeGreaterThan(0);
+    expect(pc.sent('/media').every((body) => body['action'] === 'VOLUME_UP')).toBe(true);
     expect(pc.sent('/volume')).toEqual([]);
   });
 
-  test('num PC sem o volume absoluto a Mídia é a de sempre: nenhum nível, nenhuma faixa nova', async ({
+  test('num PC sem o volume absoluto não há nível nem número: só a palavra e os passos', async ({
     page,
   }) => {
     declared(['pc.key.v2']);
     await openPc(page, '/pc/midia');
     await expect(page.getByRole('button', { name: 'Aumentar o volume' })).toBeVisible();
     await expect(page.locator('app-pc-volume .strip')).toBeVisible();
-    await expect(page.locator('app-pc-volume-level .value')).toHaveCount(0);
+    await expect(volume(page)).toHaveText('Volume');
     await expect(page.getByRole('slider')).toHaveCount(0);
   });
 });

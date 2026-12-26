@@ -31,7 +31,7 @@ import { PcShortcutPanel } from './shortcut-panel';
       aria-labelledby="pc-shortcuts-title"
       (cancel)="dismiss($event)"
     >
-      <app-pc-shortcut-panel [closable]="true" (dismissed)="dismiss()" />
+      <app-pc-shortcut-panel [closable]="true" (dismissed)="dismiss()" (media)="toMedia()" />
     </dialog>
   `,
   styles: `
@@ -43,6 +43,8 @@ import { PcShortcutPanel } from './shortcut-panel';
 })
 export class PcShortcutSheet {
   readonly closed = output<void>();
+  /** Depois de fechar, pela linha de Mídia. */
+  readonly media = output<void>();
 
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private opener: Element | null = null;
@@ -61,7 +63,7 @@ export class PcShortcutSheet {
   }
 
   /** Fecha a folha (o navegador também chega aqui pelo Esc: quem tira a folha do DOM é a página). */
-  protected dismiss(event?: Event): void {
+  protected dismiss(event?: Event, then?: () => void): void {
     event?.preventDefault();
     const dialog = this.dialog().nativeElement;
     leaveDialog(dialog, () => {
@@ -69,6 +71,11 @@ export class PcShortcutSheet {
       closeDialog(dialog);
       restoreDialogFocus(this.opener);
       this.closed.emit();
+      then?.();
     });
+  }
+
+  protected toMedia(): void {
+    this.dismiss(undefined, () => this.media.emit());
   }
 }

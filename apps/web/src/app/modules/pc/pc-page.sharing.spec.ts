@@ -44,10 +44,6 @@ async function open(url: string, ...given: PcScope[]) {
     address: () => TestBed.inject(Router).url,
     window: () => root.querySelector('app-pc-power-window'),
     headerPower: () => root.querySelector<HTMLButtonElement>('header button.power'),
-    row: () =>
-      [...root.querySelectorAll<HTMLButtonElement>('app-pc-more-page button.ui-row')].find(
-        (button) => button.textContent?.trim() === 'Energia',
-      ),
   };
 }
 
@@ -55,12 +51,11 @@ beforeEach(() => localStorage.clear());
 afterEach(() => localStorage.clear());
 
 describe('the power window of a shared PC', () => {
-  it('the address of the window goes to "Mais opções" without the power', async () => {
+  it('the address of the window goes to the remote without the power', async () => {
     const page = await open('/pc/energia');
     expect(page.window()).toBeNull();
-    expect(page.address()).toBe('/pc/mais');
-    expect(page.root.querySelector('app-pc-more-page')).not.toBeNull();
-    expect(page.row()).toBeUndefined();
+    expect(page.address()).toBe('/pc');
+    expect(page.root.querySelector('app-pc-mouse-page')).not.toBeNull();
   });
 
   it('the address of the window opens it with the power, and loses both when the power goes away', async () => {
@@ -70,22 +65,7 @@ describe('the power window of a shared PC', () => {
     page.scopes.set(['control']);
     await page.settle();
     expect(page.window()).toBeNull();
-    expect(page.address()).toBe('/pc/mais');
-  });
-
-  it('the row of "Mais opções" opens it only with the power, and it does not come back by itself', async () => {
-    const page = await open('/pc/mais', 'power');
-    page.row()!.click();
-    await page.settle();
-    expect(page.window()).not.toBeNull();
-    page.scopes.set(['control']);
-    await page.settle();
-    expect(page.window()).toBeNull();
-    expect(page.row()).toBeUndefined();
-    page.scopes.set(['control', 'power']);
-    await page.settle();
-    expect(page.row()).toBeDefined();
-    expect(page.window()).toBeNull();
+    expect(page.address()).toBe('/pc');
   });
 
   it('the button of the header is there only with the power', async () => {

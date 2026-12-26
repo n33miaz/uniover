@@ -8,6 +8,7 @@ import { PcFold } from './pc-fold';
     [heading]="heading"
     [icon]="'M4 4h4'"
     [count]="3"
+    [level]="2"
     [open]="open()"
     (toggled)="open.set(!open())"
   >
@@ -30,6 +31,10 @@ describe('PcFold', () => {
     fixture = TestBed.createComponent(Host);
     fixture.detectChanges();
     root = fixture.nativeElement;
+  });
+
+  it('takes the heading level of its place on the screen', () => {
+    expect(root.querySelector('h3')!.getAttribute('aria-level')).toBe('2');
   });
 
   it('starts closed, with its content out of reach', () => {

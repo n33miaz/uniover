@@ -152,19 +152,21 @@ describe('shortcut catalog', () => {
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z0-9]+)*$/);
   });
 
-  it('has the groups asked for, each with shortcuts, and every shortcut in a known group', () => {
-    expect(SHORTCUT_GROUPS).toEqual(['edit', 'window', 'system', 'browser', 'video', 'slides']);
-    for (const group of SHORTCUT_GROUPS) {
+  const groups = new Set(SHORTCUTS.map((shortcut) => shortcut.group));
+
+  it('has the groups asked for, each with shortcuts, and the ones of the Media page last', () => {
+    expect(SHORTCUT_GROUPS).toEqual(['edit', 'window', 'system', 'browser']);
+    expect([...groups]).toEqual([...SHORTCUT_GROUPS, 'video', 'slides']);
+    for (const group of groups) {
       expect(
         SHORTCUTS.filter((shortcut) => shortcut.group === group).length,
         group,
       ).toBeGreaterThan(3);
     }
-    for (const shortcut of SHORTCUTS) expect(SHORTCUT_GROUPS).toContain(shortcut.group);
   });
 
   it('inside a group no two shortcuts are the same keys', () => {
-    for (const group of SHORTCUT_GROUPS) {
+    for (const group of groups) {
       const combos = SHORTCUTS.filter((shortcut) => shortcut.group === group).map((shortcut) =>
         keysText(shortcut),
       );

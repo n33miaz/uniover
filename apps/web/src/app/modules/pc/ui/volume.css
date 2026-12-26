@@ -1,39 +1,44 @@
 :host {
   display: grid;
-  grid-template-columns: var(--key-lg) minmax(0, 1fr) var(--key-lg);
+  grid-template-columns: var(--key) minmax(0, 1fr);
   gap: var(--space-2);
 }
 
-.vol {
+.key {
+  position: relative;
   display: grid;
   place-items: center;
-  min-height: var(--key-lg);
+  min-height: 56px;
   padding: 0;
-  border: 1px solid var(--a-line);
+  border: 0;
   border-radius: var(--radius);
-  background: var(--a-surface);
+  background: transparent;
   color: var(--a-ink);
   cursor: pointer;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  transition: transform var(--dur-fast) var(--ease-out);
 }
-.vol:active:not(:disabled) {
-  transform: scale(0.95);
-}
-.vol:disabled {
+.key:disabled {
   opacity: 0.55;
   cursor: default;
 }
-.vol:focus-visible {
+.key:focus-visible,
+.range:focus-visible ~ .strip {
   outline: 3px solid var(--a-accent);
-  outline-offset: 3px;
+  outline-offset: -3px;
+}
+.mute {
+  background: var(--a-elev);
+}
+.mute[aria-pressed='true'] {
+  background: var(--a-accent);
+  color: var(--a-on-accent);
 }
 svg {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -41,57 +46,66 @@ svg {
   stroke-linejoin: round;
 }
 
-/* A faixa do arrasto: o botão volta ao meio ao soltar (mola curta); parada, mostra para onde ir com duas setas. */
-.strip {
+/* A barra se enche até o nível; sem leitura (`--level` ausente) fica vazia. O meio dela é a faixa que se arrasta. */
+.bar {
   position: relative;
   display: grid;
-  align-items: center;
-  min-height: var(--key-lg);
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-pill);
+  grid-template-columns: var(--key) minmax(0, 1fr) var(--key);
+  overflow: hidden;
+  border-radius: var(--radius);
   background: var(--a-elev);
-  touch-action: none;
+}
+.bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--a-accent);
+  opacity: 0.32;
+  transform: scaleX(var(--level, 0));
+  transform-origin: left;
+}
+.bar.muted::before {
+  opacity: 0.1;
+}
+.range,
+.value,
+.strip {
+  position: relative;
+  grid-area: 1 / 2;
+  min-width: 0;
+  margin: 0;
+}
+/* Só para o teclado e o leitor de tela: o dedo é da faixa, que está por cima. */
+.range {
+  opacity: 0;
+}
+.value {
+  place-self: center;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.strip {
+  border-radius: var(--radius);
+  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-  cursor: grab;
-}
-.strip.dragging {
-  cursor: grabbing;
-  border-color: var(--a-accent);
+  cursor: ew-resize;
 }
 .strip.off {
-  opacity: 0.55;
   pointer-events: none;
 }
-.hint {
-  position: absolute;
-  top: 50%;
-  width: 22px;
-  height: 22px;
-  margin-top: -11px;
-  color: var(--a-ink3);
-}
-.hint.left {
-  left: var(--space-3);
-}
-.hint.right {
-  right: var(--space-3);
-}
-.thumb {
-  justify-self: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--a-accent);
-  box-shadow: var(--shadow-1);
-  transition: transform var(--dur-base) var(--ease-out);
-}
-.strip.dragging .thumb {
-  transition: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .thumb {
-    transition: none;
+
+@media (prefers-reduced-motion: no-preference) {
+  .key {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .key:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+  .bar:not(.dragging)::before,
+  .bar:not(.dragging) .value {
+    transition: transform var(--dur-base) var(--ease-out);
   }
 }

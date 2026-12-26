@@ -184,7 +184,7 @@ test('with the keys stored as put away the loading still draws them, as the page
   expect(loading).toEqual(final);
 });
 
-for (const path of ['/pc/midia', '/pc/mais', '/pc/energia']) {
+for (const path of ['/pc/midia', '/pc/controles', '/pc/energia']) {
   test(`${path} starts with the app header, never with the drawing of the remote`, async ({
     page,
   }) => {
@@ -192,7 +192,9 @@ for (const path of ['/pc/midia', '/pc/mais', '/pc/energia']) {
     const response = await page.goto(path);
     expect(await response!.text()).toContain('<html data-boot="pc-page"');
     await expect(page.locator('html')).toHaveAttribute('data-boot', 'pc-page');
-    await expect(page.locator('app-pc-page router-outlet + *')).toBeVisible();
+    await expect(
+      page.locator('app-pc-page router-outlet + *').locator('button, a').first(),
+    ).toBeVisible();
     await expect(page.locator('#boot-skeleton')).toHaveCount(0);
     for (const part of ['switch', 'key'] as const) {
       expect(await placesOf(page, part), part).toEqual([]);

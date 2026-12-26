@@ -3,7 +3,7 @@ import { PcArmed } from '../data/pc-armed';
 import { PcPinned } from '../data/pc-pinned';
 import { PcSharing } from '../data/pc-sharing';
 import { PcStore } from '../data/pc-store';
-import { MAX_PINNED, SHORTCUTS, SHORTCUT_GROUPS, shortcutById } from '../data/pc-shortcuts';
+import { MAX_PINNED, SHORTCUTS, shortcutById } from '../data/pc-shortcuts';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
 import { PcShortcutGrid } from './shortcut-grid';
 import { GROUP_ICON, shortcutIcon } from './shortcut-icons';
@@ -65,15 +65,7 @@ describe('PcShortcutGrid', () => {
   });
 
   it('shows Pinned first and then every group, all closed, with what each shortcut does', () => {
-    expect(titles()).toEqual([
-      'Fixados',
-      'Edição',
-      'Janela',
-      'Sistema',
-      'Navegador',
-      'Vídeo',
-      'Apresentação',
-    ]);
+    expect(titles()).toEqual(['Fixados', 'Edição', 'Janela', 'Sistema', 'Navegador']);
     const copy = cell('copy');
     expect(copy.querySelector('.name')?.textContent?.trim()).toBe('Copiar');
     expect(openGroups()).toEqual([]);
@@ -111,7 +103,7 @@ describe('PcShortcutGrid', () => {
         ]),
       );
     // Fora: Copiar e Colar, Captura de Tela e Bloquear (fixados), e os que pedem a pc.key.v2. Em Janela, mais o Arrastar.
-    expect(counts()).toEqual({ edit: 6, window: 10, system: 8, browser: 11, video: 10, slides: 7 });
+    expect(counts()).toEqual({ edit: 6, window: 10, system: 8, browser: 11 });
     fold('window').click();
     fixture.detectChanges();
     expect(root.querySelectorAll('[data-group="window"] .cell')).toHaveLength(10);
@@ -187,14 +179,7 @@ describe('PcShortcutGrid', () => {
   });
 
   describe('what needs pc.key.v2', () => {
-    const NEWER = [
-      'print-screen',
-      'context-menu',
-      'zoom-in',
-      'zoom-out',
-      'zoom-reset',
-      'slides-goto',
-    ];
+    const NEWER = ['print-screen', 'context-menu', 'zoom-in', 'zoom-out', 'zoom-reset'];
 
     it('is not shown on a PC that did not declare the capability (an old agent never gets a dead button)', () => {
       const ids = offered();
@@ -242,37 +227,29 @@ describe('PcShortcutGrid', () => {
         ['APPS', []],
       ]);
     });
+  });
 
-    /** Digita no campo como a pessoa (o valor e o evento de entrada) e toca no botão "Ir". */
-    const typeSlide = async (value: string) => {
-      const field = root.querySelector<HTMLInputElement>('.goto-input')!;
-      field.value = value;
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-      root.querySelector<HTMLButtonElement>('.goto-go')!.click();
-      await flush();
-      fixture.detectChanges();
-      return field;
-    };
+  describe('"Ir ao Slide", pinned before it moved to the Media page', () => {
+    const form = () => root.querySelector('app-pc-slide-goto form');
 
-    const openGoto = () => {
+    beforeEach(() => {
+      TestBed.inject(PcPinned).toggle('slides-goto');
       store.capabilities.set(['pc.key.v2']);
       fixture.detectChanges();
-      reach('slides-goto').click();
-      fixture.detectChanges();
-    };
+    });
 
-    it('go to slide N opens a number field, with focus, and sends the digits and Enter', async () => {
-      store.capabilities.set(['pc.key.v2']);
-      fixture.detectChanges();
+    it('opens the number field, with focus, and sends the digits and Enter', async () => {
       document.body.append(root);
-      expect(root.querySelector('.goto')).toBeNull();
-      expect(reach('slides-goto').getAttribute('aria-expanded')).toBe('false');
+      expect(form()).toBeNull();
+      expect(cell('slides-goto').getAttribute('aria-expanded')).toBe('false');
       cell('slides-goto').click();
       fixture.detectChanges();
       expect(cell('slides-goto').getAttribute('aria-expanded')).toBe('true');
       const field = root.querySelector<HTMLInputElement>('.goto-input')!;
       expect(document.activeElement).toBe(field);
-      await typeSlide('12');
+      field.value = '12';
+      root.querySelector<HTMLButtonElement>('.goto-go')!.click();
+      await flush();
       expect(store.sendKey.mock.calls).toEqual([
         ['D1', []],
         ['D2', []],
@@ -282,38 +259,13 @@ describe('PcShortcutGrid', () => {
       root.remove();
     });
 
-    it('the form turns the browser validation off, so every invalid value gets our own message', () => {
-      openGoto();
-      expect(root.querySelector('.goto')!.hasAttribute('novalidate')).toBe(true);
-    });
-
-    it.each(['', '   ', '0', '00', 'abc', '1a', '1234', '-3', '1.5'])(
-      'go to slide refuses %j with our own message and sends nothing',
-      async (bad) => {
-        openGoto();
-        await typeSlide(bad);
-        expect(store.sendKey).not.toHaveBeenCalled();
-        expect(root.querySelector('.note')?.textContent).toContain('de 1 a 999');
-      },
-    );
-
-    it('a refusal is cleared by the next good number', async () => {
-      openGoto();
-      await typeSlide('x');
-      expect(root.querySelector('.note')).not.toBeNull();
-      await typeSlide('7');
-      expect(root.querySelector('.note')).toBeNull();
-      expect(store.sendKey.mock.calls).toEqual([
-        ['D7', []],
-        ['ENTER', []],
-      ]);
-    });
-
     it('tapping the cell again closes the field', () => {
-      openGoto();
       cell('slides-goto').click();
       fixture.detectChanges();
-      expect(root.querySelector('.goto')).toBeNull();
+      expect(form()).not.toBeNull();
+      cell('slides-goto').click();
+      fixture.detectChanges();
+      expect(form()).toBeNull();
       expect(cell('slides-goto').getAttribute('aria-expanded')).toBe('false');
     });
   });
@@ -402,7 +354,10 @@ describe('PcShortcutGrid', () => {
     it('leave their group, so each shortcut shows once', () => {
       const ids = offered();
       expect(new Set(ids).size).toBe(ids.length);
-      expect(ids).toHaveLength(SHORTCUTS.filter((shortcut) => !shortcut.needs).length);
+      const listed = SHORTCUTS.filter(
+        ({ needs, group }) => !needs && group !== 'video' && group !== 'slides',
+      );
+      expect(ids).toHaveLength(listed.length);
     });
 
     it('stay in their group too while editing, so nothing moves under the finger', () => {
@@ -427,7 +382,7 @@ describe('PcShortcutGrid', () => {
     });
 
     it('no two shortcuts of a group share a drawing, nor take the one of their group', () => {
-      for (const group of SHORTCUT_GROUPS) {
+      for (const group of new Set(SHORTCUTS.map((item) => item.group))) {
         const drawings = SHORTCUTS.filter((item) => item.group === group).map(shortcutIcon);
         expect(new Set(drawings).size, group).toBe(drawings.length);
         if (group !== 'system' && group !== 'slides')
@@ -435,16 +390,18 @@ describe('PcShortcutGrid', () => {
       }
     });
 
-    it('a video or slide shortcut stays pinned and works', async () => {
+    it('a video or slide shortcut stays pinned and works, with the armed keys, though its group is gone', async () => {
       const pinned = TestBed.inject(PcPinned);
       pinned.toggle('video-back-10');
       pinned.toggle('slides-next');
       fixture.detectChanges();
+      expect(root.querySelector('[data-group="video"], [data-group="slides"]')).toBeNull();
+      TestBed.inject(PcArmed).toggle('SHIFT');
       for (const id of ['video-back-10', 'slides-next'])
         root.querySelector<HTMLButtonElement>(`.cells.pinned [data-shortcut="${id}"]`)!.click();
       await flush();
       expect(store.sendKey.mock.calls).toEqual([
-        ['J', []],
+        ['J', ['SHIFT']],
         ['RIGHT', []],
       ]);
     });

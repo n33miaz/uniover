@@ -53,6 +53,7 @@ import { PcShortcutSheet } from './ui/shortcut-sheet';
 import { ScreenTipsSheet } from './ui/screen-tips-sheet';
 import { ClipboardPage } from './pages/clipboard.page';
 import { MediaPage } from './pages/media.page';
+import type { MousePage } from './pages/mouse.page';
 import { PcPowerWindow } from './pages/power.page';
 import { ScreenPage } from './pages/screen.page';
 import { landscapeWatch } from './pc-landscape';
@@ -69,7 +70,7 @@ const TITLE_MEDIUM_MAX = 12;
 const SUB_PAGE_ROWS = 4;
 /** The page that stays with the owner of a computer, whatever was shared. */
 const FILES_PAGE = '/pc/arquivos';
-/** "Mais opções" with the power window open. */
+/** The address that opens the power window. */
 const POWER_PAGE = '/pc/energia';
 import { PcSwitchAway } from './input/switch-away';
 import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
@@ -349,7 +350,7 @@ import { watchAvailableHeight, type ViewportWatch } from './input/viewport-fit';
         <app-pc-power-window (closed)="powerOpen.set(false)" />
       }
       @if (shortcutsOpen()) {
-        <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" />
+        <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" (media)="mediaOpen.set(true)" />
       }
       @if (mediaOpen()) {
         <app-pc-sheet [heading]="mediaHeading" [showHeading]="true" (closed)="mediaOpen.set(false)">
@@ -676,7 +677,7 @@ export class PcPage {
       untracked(() => {
         if (!power) this.powerOpen.set(false);
         if (!power && path === POWER_PAGE) {
-          void this.router.navigateByUrl('/pc/mais', { replaceUrl: true });
+          void this.router.navigateByUrl('/pc', { replaceUrl: true });
         } else if (path === FILES_PAGE) void this.router.navigateByUrl('/pc');
       });
     });
@@ -773,6 +774,9 @@ export class PcPage {
     this.pageNeedsSwitch.set(typeof needs === 'function' ? () => Boolean(needs()) : null);
     const typing = 'typing' in page ? page.typing : null;
     this.pageTyping.set(typeof typing === 'function' ? () => Boolean(typing()) : null);
+    if ('mediaAsked' in page) {
+      (page as MousePage).mediaAsked.subscribe(() => this.mediaOpen.set(true));
+    }
   }
 
   protected onDeactivate(): void {

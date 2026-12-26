@@ -1166,6 +1166,18 @@ describe('MousePage', () => {
       settle();
       expect(root.querySelector('app-pc-shortcut-sheet')).toBeNull();
     });
+
+    it('the row of Media in the shortcuts asks the shell for Media', async () => {
+      let asked = 0;
+      fixture.componentInstance.mediaAsked.subscribe(() => asked++);
+      bar('Atalhos').click();
+      await fixture.whenStable();
+      settle();
+      root.querySelector<HTMLButtonElement>('app-pc-shortcut-sheet .media')!.click();
+      settle();
+      expect(asked).toBe(1);
+      expect(root.querySelector('app-pc-shortcut-sheet')).toBeNull();
+    });
   });
 
   describe('first-use hint and optional buttons', () => {

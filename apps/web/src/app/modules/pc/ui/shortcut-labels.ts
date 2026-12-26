@@ -1,14 +1,14 @@
-import type { ShortcutGroup } from '../data/pc-shortcuts';
+import type { SHORTCUT_GROUPS } from '../data/pc-shortcuts';
 
 /** O título de cada grupo da folha de atalhos. */
-export const GROUP_LABEL: Readonly<Record<ShortcutGroup | 'pinned', () => string>> = {
+export const GROUP_LABEL: Readonly<
+  Record<(typeof SHORTCUT_GROUPS)[number] | 'pinned', () => string>
+> = {
   pinned: () => $localize`:@@pc.sc.group.pinned:Fixados`,
   edit: () => $localize`:@@pc.sc.group.edit:Edição`,
   window: () => $localize`:@@pc.sc.group.window:Janela`,
   system: () => $localize`:@@pc.sc.group.system:Sistema`,
   browser: () => $localize`:@@pc.sc.group.browser:Navegador`,
-  video: () => $localize`:@@pc.sc.group.video:Vídeo`,
-  slides: () => $localize`:@@pc.sc.group.slides:Apresentação`,
 };
 
 /** O que cada atalho faz, em poucas palavras (a tecla aparece pequena embaixo). */
@@ -61,15 +61,15 @@ const LABELS: Readonly<Record<string, () => string>> = {
   'zoom-out': () => $localize`:@@pc.sc.zoom-out:Reduzir`,
   'zoom-reset': () => $localize`:@@pc.sc.zoom-reset:Zoom Normal`,
 
-  'play-pause': () => $localize`:@@pc.sc.play-pause:Tocar ou Pausar`,
+  'play-pause': () => $localize`:@@pc.sc.play-space:Tocar com Espaço`,
   'video-fullscreen': () => $localize`:@@pc.sc.video-fullscreen:Tela Cheia do Vídeo`,
   'video-back-5': () => $localize`:@@pc.sc.video-back-5:Voltar 5 s`,
   'video-forward-5': () => $localize`:@@pc.sc.video-forward-5:Avançar 5 s`,
   'video-back-10': () => $localize`:@@pc.sc.video-back-10:Voltar 10 s`,
   'video-forward-10': () => $localize`:@@pc.sc.video-forward-10:Avançar 10 s`,
-  'video-volume-up': () => $localize`:@@pc.sc.video-volume-up:Volume +`,
-  'video-volume-down': () => $localize`:@@pc.sc.video-volume-down:Volume −`,
-  'video-mute': () => $localize`:@@pc.sc.video-mute:Mudo`,
+  'video-volume-up': () => $localize`:@@pc.sc.player-volume-up:Volume + do Player`,
+  'video-volume-down': () => $localize`:@@pc.sc.player-volume-down:Volume − do Player`,
+  'video-mute': () => $localize`:@@pc.sc.player-mute:Mudo do Player`,
   'video-subtitles': () => $localize`:@@pc.sc.video-subtitles:Legendas`,
 
   'slides-start': () => $localize`:@@pc.sc.slides-start:Iniciar`,

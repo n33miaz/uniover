@@ -3,16 +3,10 @@ import { modifierLabel, systemKeyLabel } from './pc-key-label';
 import type { PcKey, PcKeyV1, PcKeyV2Only, PcModifier } from './pc-types';
 
 /** Os grupos da folha de atalhos, na ordem em que aparecem (depois dos fixados). */
-export type ShortcutGroup = 'edit' | 'window' | 'system' | 'browser' | 'video' | 'slides';
+export const SHORTCUT_GROUPS = ['edit', 'window', 'system', 'browser'] as const;
 
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
-  'edit',
-  'window',
-  'system',
-  'browser',
-  'video',
-  'slides',
-];
+/** `video` e `slides` moram na Mídia: a folha não os lista, e um deles já fixado segue nos fixados. */
+export type ShortcutGroup = (typeof SHORTCUT_GROUPS)[number] | 'video' | 'slides';
 
 /**
  * O que um atalho faz: uma tecla com modificadores (do contrato `pc.key.v1` ou, com `needs`, do `pc.key.v2`), uma ação de

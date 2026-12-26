@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { PcArmed } from '../data/pc-armed';
 import { PcStore } from '../data/pc-store';
 import { FakePcStore, createFakePcStore } from '../pc-test-kit';
@@ -8,6 +9,7 @@ describe('ShortcutsPage', () => {
   let store: FakePcStore;
   let fixture: ReturnType<typeof TestBed.createComponent<ShortcutsPage>>;
   let root: HTMLElement;
+  const media = () => root.querySelector<HTMLAnchorElement>('.media')!;
 
   const flush = async () => {
     for (let round = 0; round < 8; round++) await Promise.resolve();
@@ -37,7 +39,7 @@ describe('ShortcutsPage', () => {
 
   it('shows the whole catalog in the tab itself, with no explanatory text', () => {
     expect(root.querySelectorAll('.cells.pinned .cell').length).toBe(4);
-    expect(root.querySelectorAll('app-pc-fold').length).toBe(6);
+    expect(root.querySelectorAll('app-pc-fold').length).toBe(4);
     expect(root.querySelectorAll('p').length).toBe(0);
   });
 
@@ -52,9 +54,12 @@ describe('ShortcutsPage', () => {
     expect(pills).toEqual(['Ctrl', 'Win']);
   });
 
-  it('has no X and no link to another page: only the title, the pencil and the grid', () => {
+  it('has no X, and one row that leads to the Media page', () => {
     expect(root.querySelector('button[aria-label="Fechar"]')).toBeNull();
-    expect(root.querySelector('a')).toBeNull();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    expect(media().textContent?.trim()).toBe('Vídeo e slides ficam em Mídia');
+    media().click();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/pc/midia');
   });
 
   it('a tap sends the shortcut', async () => {

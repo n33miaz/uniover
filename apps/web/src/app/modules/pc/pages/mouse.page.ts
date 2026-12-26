@@ -11,6 +11,7 @@ import {
   computed,
   effect,
   inject,
+  output,
   signal,
   untracked,
   viewChild,
@@ -236,7 +237,7 @@ const TYPING_PARTS = 'app-pc-live-keyboard, app-pc-action-bar, app-pc-key-panel'
     }
 
     @if (shortcutsOpen()) {
-      <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" />
+      <app-pc-shortcut-sheet (closed)="shortcutsOpen.set(false)" (media)="mediaAsked.emit()" />
     }
     @if (settingsOpen()) {
       <app-pc-pad-settings-sheet [quick]="true" (closed)="settingsOpen.set(false)" />
@@ -275,6 +276,8 @@ export class MousePage {
   protected readonly settingsOpen = signal(false);
   protected readonly panelOpen = signal(false);
   protected readonly shortcutsOpen = signal(false);
+  /** A linha de Mídia da folha de atalhos: quem abre a Mídia por cima é a casca. */
+  readonly mediaAsked = output<void>();
   /** O teclado do celular está aberto (o campo escondido tem o foco). */
   readonly typing = signal(false);
   private readonly switchAway = inject(PcSwitchAway);

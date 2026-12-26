@@ -48,6 +48,15 @@
   font-size: var(--fs-small);
   font-weight: 500;
 }
+/* Os ladrilhos de dentro ficam sem contorno, sobre o fundo do grupo. O respiro também guarda o do foco, que a faixa cortaria. */
+.body {
+  --tile-name: var(--fs-label);
+  --tile-lines: 3;
+  --tile-min: 76px;
+  --tile-pad: 2px;
+  --tile-line: transparent;
+  padding: var(--space-1) var(--space-3) var(--space-3);
+}
 .chevron {
   --pc-icon: 20px;
   color: var(--a-ink3);

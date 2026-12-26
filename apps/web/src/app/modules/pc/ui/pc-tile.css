@@ -5,9 +5,9 @@
   justify-content: center;
   gap: 2px;
   min-width: 0;
-  min-height: var(--key-tile);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--a-line);
+  min-height: var(--tile-min, var(--key-tile));
+  padding: var(--space-1) var(--tile-pad, var(--space-2));
+  border: 1px solid var(--tile-line, var(--a-line));
   border-radius: var(--radius);
   background: var(--a-surface);
   color: var(--a-ink);
