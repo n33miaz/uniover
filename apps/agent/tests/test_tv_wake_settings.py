@@ -212,6 +212,23 @@ async def test_unplug_is_suggested_only_when_waking_failed_on_a_tv_that_restores
     assert not check.hints
 
 
+async def test_listeners_hear_a_failed_wake_and_the_tv_answer_only_once() -> None:
+    adb = FakeTvAdb()
+    adb.wake = WakeSettings(tcl=True, screenless=False, power_restore=True)
+    check = WakeSettingsCheck(adb)
+    await check.check()
+    changes: list[tuple[str, ...]] = []
+    check.on_change(lambda: changes.append(check.hints))
+
+    check.wake_failed()
+    check.wake_failed()
+    assert changes == [(SCREENLESS_OFF, REPLUG)]
+
+    check.tv_answered(3.2)  # só a sugestão passageira some; o ajuste desligado continua
+    check.tv_answered(3.2)
+    assert changes == [(SCREENLESS_OFF, REPLUG), (SCREENLESS_OFF,)]
+
+
 # --- a carona na avaliação diária -----------------------------------------------------------
 
 
