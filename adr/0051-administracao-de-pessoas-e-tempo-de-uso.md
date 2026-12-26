@@ -42,18 +42,27 @@ convite oferece e que a tela de Pessoas devolve inteiro a cada edição.
 8. **A pessoa sempre sabe.** `GET /me/usage` mostra o que é medido, os limites, quanto resta e quem administra a conta,
    com os mesmos números que o administrador vê.
 
-### O que a fonte do PC precisa responder
+### O que a fonte do PC responde
 
-O Devices ainda não registra a porta, então o PC tem horários, mas os minutos ficam em zero e a resposta diz
-`measured: false`. A fonte dele deve implementar `IUsageTimeSource` com `ModulePermission = module:pc` e devolver, para uma
-conta e um período: um trecho por comando enviado pela nuvem; um trecho por canal direto, com início, fim e quantas ações
-levou, também enquanto o canal está aberto (senão os minutos só contam no fechamento); e o nome do PC. Tela aberta sem
-ação não conta, e o que rodou sozinho fica de fora.
+`PcUsageTimeSource`, em Devices, conta para quem usou o PC, nunca para a dona de um PC compartilhado:
+
+- **Pela nuvem:** cada comando que o PC executou, junto dos que vieram perto dele. O que só lê o PC (o estado, o que toca, as pastas) e o
+  movimento zero de um botão apertado ficam de fora, porque a tela aberta os repete sozinha. O que rodou sozinho também.
+- **Pelo canal direto:** um trecho por canal, da abertura à última vez em que se soube que ele levou algo, também enquanto está aberto. O PC não
+  diz à API o que passa por ali: a soma é a dos segundos com tecla ou mouse que o app já mandava a cada minuto, para a paridade.
+
+A trilha não tem linha para o mouse, as teclas e o texto, então o uso tem a tabela dele, `devices.pc_usage`, só com instantes e somas. Ele
+fica na memória, onde o limite já o vê, e é gravado de uma vez a cada `PcUsageTime:SaveSeconds` (60) e quando a API para. Sai depois de
+`PcUsageTime:RetentionDays` (35).
 
 ## Consequências
 
 - O laço que encerra por tempo dorme na memória e só consulta o banco quando alguém com limite está usando o módulo.
-- O tempo da TV é o de controlar a TV, não o de assistir. Um canal direto aberto só conta quando fecha.
+- O tempo da TV é o de controlar a TV, não o de assistir. Um canal direto da TV aberto só conta quando fecha. O do PC é o mesmo: ver a tela
+  sem mexer nela não conta.
+- O limite do PC pode agir até cerca de um minuto depois: é o que o app leva para dizer que o canal começou a ser usado.
+- Num canal que leva o PC e a TV, o app soma os dois, e a TV entra também no tempo do PC. O canal leva os dois quando a pessoa passa de uma
+  tela para a outra, até ser refeito.
 - O que o celular faz sozinho com a TV (ADR 0047) não passa pelo servidor e fica fora da conta e do limite.
 - Um canal que não levou nada não avisa que fechou, e o aviso de fechamento não diz quando o canal abriu. A abertura do que
   ficou calado sai quando um canal seguinte fecha, então não muda o tempo dos outros. Se um canal fecha por outro motivo e

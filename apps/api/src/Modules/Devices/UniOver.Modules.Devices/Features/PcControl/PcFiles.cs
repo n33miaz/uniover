@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Contracts.Agents;
 using UniOver.Modules.Devices.Domain;
+using UniOver.Modules.Devices.Features.PcUsageTime;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
@@ -78,7 +79,8 @@ internal sealed partial class PcFilesHandler(
     PcOriginReader origins,
     IOptions<DevicesModuleOptions> options,
     ILogger<PcFilesHandler> logger,
-    IHostApplicationLifetime lifetime)
+    IHostApplicationLifetime lifetime,
+    PcUsageLedger usage)
 {
     /// <summary>Ler uma pasta grande ou conferir o que já chegou de um arquivo: mais folga que um comando de entrada.</summary>
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
@@ -205,6 +207,12 @@ internal sealed partial class PcFilesHandler(
 
         if (done)
         {
+            // Só o que age conta no tempo de uso: a tela aberta repete a leitura das pastas.
+            if (command.AuditEvent is not null)
+            {
+                usage.Command(caller.UserId, target.AgentId);
+            }
+
             return command.Answer is { } answer ? answer(data!.Value) : TypedResults.NoContent();
         }
 

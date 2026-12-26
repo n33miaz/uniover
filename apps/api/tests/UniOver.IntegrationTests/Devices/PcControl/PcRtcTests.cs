@@ -363,8 +363,9 @@ public sealed class PcRtcTests(PostgresFixture postgres)
         public Task<bool> HasAsync(Guid userId, string permission, CancellationToken cancellationToken = default) =>
             gate.Forced.TryGetValue(permission, out var forced) ? Task.FromResult(forced) : inner.HasAsync(userId, permission, cancellationToken);
 
-        public Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            inner.GetAsync(userId, cancellationToken);
+        // A permissão retirada também sai da lista: só o limite de uso a deixa na lista e recusa a conferência (ADR 0051).
+        public async Task<IReadOnlyList<string>> GetAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            [.. (await inner.GetAsync(userId, cancellationToken)).Where(p => !gate.Forced.TryGetValue(p, out var forced) || forced)];
     }
 
     private Task<TransportApp> StartScreenAppAsync(GrantGate? gate = null) =>

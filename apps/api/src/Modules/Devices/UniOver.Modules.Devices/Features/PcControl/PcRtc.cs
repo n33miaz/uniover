@@ -173,7 +173,9 @@ internal sealed partial class PcRtcHandler(
             && await AttachedBlockAsync(
                 offer.UserId, offer.SessionFamily, offer.Requested, offer.Request.ParentSessionId, cancellationToken) is { } blocked)
         {
-            return RefuseOffer(offer, blocked, PcProblems.DirectForbidden());
+            return RefuseOffer(
+                offer, blocked,
+                await PcProblems.RefusedByTimeAsync(grants, offer.UserId, cancellationToken) ?? PcProblems.DirectForbidden());
         }
 
         return null;
@@ -230,7 +232,9 @@ internal sealed partial class PcRtcHandler(
 
         if (!allowed)
         {
-            return Refused("pc_permission_missing", PcProblems.DirectForbidden());
+            return Refused(
+                "pc_permission_missing",
+                await PcProblems.RefusedByTimeAsync(grants, offer.UserId, cancellationToken) ?? PcProblems.DirectForbidden());
         }
 
         if (target is null || granted == PcRtcScopes.None)

@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using UniOver.BuildingBlocks.Web;
 using UniOver.Modules.Devices.Domain;
 using UniOver.Modules.Devices.Features.Agents;
+using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.RemoteCare;
 using UniOver.Modules.Devices.Persistence;
 
@@ -131,7 +132,8 @@ internal static class UnlockTrustEndpoints
         // Antes de procurar o PC: esta recusa é igual para um PC que existe e para um que não existe.
         if (!await grants.HasAsync(userId, AccessPermissions.PcModule, cancellationToken))
         {
-            return TypedResults.StatusCode(StatusCodes.Status403Forbidden);
+            return await PcProblems.RefusedByTimeAsync(grants, userId, cancellationToken)
+                ?? TypedResults.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         var device = await db.Agents.AsNoTracking()

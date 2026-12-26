@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using UniOver.Modules.Devices.Features.PcUsageTime;
 
 namespace UniOver.Modules.Devices.Features.PcControl;
 
@@ -336,6 +337,15 @@ internal sealed class PcRtcSessions(TimeProvider time)
         lock (_gate)
         {
             return _usage.Record(sessionId, userId, total, _sessions, now);
+        }
+    }
+
+    /// <summary>O que o canal do PC levou até agora, com quem o usou e desde quando (ver <see cref="PcRtcUsageTracker.UseOf"/>).</summary>
+    public PcUse? UseOf(Guid sessionId)
+    {
+        lock (_gate)
+        {
+            return _usage.UseOf(sessionId, _sessions.GetValueOrDefault(sessionId), time.GetUtcNow());
         }
     }
 

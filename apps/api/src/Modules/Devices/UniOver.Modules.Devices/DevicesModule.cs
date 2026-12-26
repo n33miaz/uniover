@@ -25,6 +25,7 @@ using UniOver.Modules.Devices.Features.ListAgents;
 using UniOver.Modules.Devices.Features.Outages;
 using UniOver.Modules.Devices.Features.PcControl;
 using UniOver.Modules.Devices.Features.PcSharing;
+using UniOver.Modules.Devices.Features.PcUsageTime;
 using UniOver.Modules.Devices.Features.PollPairing;
 using UniOver.Modules.Devices.Features.PresenceService;
 using UniOver.Modules.Devices.Features.RemoteCare;
@@ -36,6 +37,7 @@ using UniOver.Modules.Devices.Features.UnlockApproval;
 using UniOver.Modules.Devices.Persistence;
 using UniOver.Modules.Devices.Security;
 using UniOver.SharedKernel.Audit;
+using UniOver.SharedKernel.Usage;
 
 namespace UniOver.Modules.Devices;
 
@@ -158,6 +160,11 @@ public static class DevicesModule
         services.AddSingleton<PcKeyBudget>();
         services.AddScoped<IIntegrationEventHandler<AgentRevoked>, PcAgentRevokedInvalidator>();
         services.AddPcSharing();
+
+        // The time of use of the PC (ADR 0051): kept in memory, written from time to time and read by the limits of each person.
+        services.AddSingleton<PcUsageLedger>();
+        services.AddHostedService<PcUsageWriter>();
+        services.AddScoped<IUsageTimeSource, PcUsageTimeSource>();
         services.AddScoped<PcAgentResolver>();
         services.AddScoped<PcNearbyFinder>();
         services.AddScoped<PcOriginReader>();

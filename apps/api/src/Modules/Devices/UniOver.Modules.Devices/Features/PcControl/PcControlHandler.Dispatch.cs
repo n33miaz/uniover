@@ -14,7 +14,8 @@ internal sealed partial class PcControlHandler
     /// <summary>
     /// <paramref name="requiredCapability"/>: a capacidade que o agente precisa ter declarado para entender a mensagem (a v2 de
     /// uma tecla). Sem ela nada é enviado e o pedido volta como 409 <c>pc-key-unsupported</c>; PC ausente e desconectado
-    /// continuam sendo a resposta de antes.
+    /// continuam sendo a resposta de antes. <paramref name="isReading"/>: só pergunta algo ao PC, e a tela aberta o repete sozinha; não
+    /// conta no tempo de uso.
     /// </summary>
     public async Task<IResult> RunAsync(
         Guid userId,
@@ -30,7 +31,8 @@ internal sealed partial class PcControlHandler
         Func<string, Guid, IResult>? onSuccess = null,
         Func<IReadOnlyList<string>, OutboundMessage, OutboundMessage>? adapt = null,
         Func<string, IReadOnlyList<string>, IResult?>? refuse = null,
-        TimeSpan? delay = null)
+        TimeSpan? delay = null,
+        bool isReading = false)
     {
         var target = await ReadyTargetAsync(userId, cancellationToken);
         if (target.Failure is not null)
@@ -64,8 +66,9 @@ internal sealed partial class PcControlHandler
         using var clipboardRead = message.RequestId is { } requestId
             ? clipboard.Expect(target.Slug, requestId, cancellationToken)
             : null;
-        // Quem recebeu o PC e segura uma tecla ou um botão: fica anotado antes de sair, para o fim do acesso soltar.
-        var holds = target.IsShared && held.Observe(userId, target.AgentId, target.Slug, outbound);
+        // Quem segura uma tecla ou um botão fica anotado antes de sair, para o fim do acesso soltar: a conta que recebeu o PC e também a que
+        // o pareou, que perde o acesso com o módulo ou com o tempo de uso.
+        var holds = held.Observe(userId, target.AgentId, target.Slug, outbound);
         // O desligamento de quem recebeu o PC é gravado antes de sair: se o acesso acabar, a qualquer momento, dá para cancelá-lo.
         var countsDown = target.IsShared && (auditEvent is PairingEvents.PcShutdown or PairingEvents.PcRestart);
         if (countsDown)
@@ -141,6 +144,11 @@ internal sealed partial class PcControlHandler
             return PcProblems.IsDeviceRefusal(reply.Value.Error?.Code)
                 ? PcProblems.DeviceRefused(reply.Value.Error!.Code)
                 : RemoteCareProblems.CommandFailed(reply.Value.Error?.Code);
+        }
+
+        if (!isReading)
+        {
+            usage.Command(userId, target.AgentId);
         }
 
         if (auditEvent is not null)

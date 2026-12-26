@@ -276,7 +276,8 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
     }
 
     /// <summary>The administrator takes the PC module from the account, with the passkey confirmation of a moment ago.</summary>
-    internal static async Task<HttpResponseMessage> TakeTheModuleAsync(TransportApp app, Identity.Guests.GuestSession member)
+    internal static async Task<HttpResponseMessage> TakeTheModuleAsync(
+        TransportApp app, Identity.Guests.GuestSession member, params string[] left)
     {
         var token = new JsonWebTokenHandler().ReadJsonWebToken(app.Login.AccessToken);
         await using (var scope = app.App.Services.CreateAsyncScope())
@@ -289,7 +290,8 @@ public sealed class PcMemberAccessTests(PostgresFixture postgres)
         }
 
         return await app.SendAsync(
-            HttpMethod.Put, $"/api/v1/identity/guests/{member.UserId}/permissions", app.Login.AccessToken, new { permissions = OnlyTheTv });
+            HttpMethod.Put, $"/api/v1/identity/guests/{member.UserId}/permissions", app.Login.AccessToken,
+            new { permissions = left.Length == 0 ? OnlyTheTv : left });
     }
 
     /// <summary>The person runs out of time: the hours of the PC, every day, are far from the hour it is now (ADR 0051).</summary>

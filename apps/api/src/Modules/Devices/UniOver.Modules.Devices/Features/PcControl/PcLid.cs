@@ -135,7 +135,7 @@ internal sealed class PcLidHandler(PcControlHandler control, PcLidInbox inbox)
 {
     /// <summary>Só leitura: sem linha na trilha.</summary>
     public Task<IResult> ReadAsync(Guid userId, ClientInfo client, CancellationToken cancellationToken) =>
-        SendAsync(userId, PcMessages.Lid(), null, client, cancellationToken);
+        SendAsync(userId, PcMessages.Lid(), null, client, cancellationToken, isReading: true);
 
     public Task<IResult> ChangeAsync(Guid userId, PcLidRequest request, ClientInfo client, CancellationToken cancellationToken)
     {
@@ -144,7 +144,7 @@ internal sealed class PcLidHandler(PcControlHandler control, PcLidInbox inbox)
     }
 
     private async Task<IResult> SendAsync(
-        Guid userId, OutboundMessage message, string? auditEvent, ClientInfo client, CancellationToken cancellationToken)
+        Guid userId, OutboundMessage message, string? auditEvent, ClientInfo client, CancellationToken cancellationToken, bool isReading = false)
     {
         using var pending = inbox.Expect(message.RequestId!.Value);
         return await control.RunAsync(
@@ -155,6 +155,7 @@ internal sealed class PcLidHandler(PcControlHandler control, PcLidInbox inbox)
             client,
             cancellationToken,
             PcMessages.LidCapability,
+            isReading: isReading,
             // O agente disse que deu certo sem dizer o que vale: a tela não pode mostrar um valor inventado.
             onSuccess: (slug, requestId) =>
                 inbox.Take(slug, requestId) is { } state ? TypedResults.Ok(state) : RemoteCareProblems.CommandFailed(null));
