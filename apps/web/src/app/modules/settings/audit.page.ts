@@ -24,6 +24,7 @@ import {
   actorLabel,
   auditActionLabel,
   describeChange,
+  describeReason,
   describeTarget,
   formatWhen,
   moduleLabel,
@@ -395,6 +396,10 @@ export class AuditPage {
     const change = describeChange(item);
     if (change) {
       lines.push({ label: $localize`:@@settings.audit.detail.change:O que mudou`, value: change });
+    }
+    const reason = describeReason(item);
+    if (reason) {
+      lines.push({ label: $localize`:@@settings.audit.detail.reason:Motivo`, value: reason });
     }
     lines.push(
       { label: $localize`:@@settings.audit.detail.module:Módulo`, value: moduleLabel(item.module) },

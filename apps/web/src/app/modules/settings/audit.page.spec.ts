@@ -258,6 +258,38 @@ describe('AuditPage', () => {
       expect(el.textContent).not.toContain('AppleWebKit');
     });
 
+    it('says why the system ended a session, and never the code', async () => {
+      signIn();
+      api.list.mockResolvedValue({
+        items: [
+          entry(1, {
+            action: 'refresh_reuse_detected',
+            outcome: 'denied',
+            actor: null,
+            targetAccount: { id: 'g1', displayName: 'Bruno' },
+            detail: 'no-key',
+          }),
+          entry(2, { action: 'refresh_recovered', detail: 'after-12s' }),
+        ],
+        nextCursor: null,
+      });
+      const { fixture, el, rows } = await render();
+      const labels = () => Array.from(el.querySelectorAll('.line dt'), (dt) => dt.textContent);
+      expect(rows()[0].textContent).toContain('Sessão encerrada pelo sistema por segurança');
+      rows()[0].click();
+      fixture.detectChanges();
+      expect(labels()).toEqual(['Alvo', 'Motivo', 'Módulo', 'IP', 'Aparelho']);
+      expect(el.querySelectorAll('.line dd')[1].textContent).toBe(
+        'Este aparelho não tinha como confirmar que era ele',
+      );
+      expect(el.textContent).not.toContain('no-key');
+
+      rows()[1].click();
+      fixture.detectChanges();
+      expect(labels()).toEqual(['Módulo', 'IP', 'Aparelho']);
+      expect(el.textContent).not.toContain('after-12s');
+    });
+
     it('says "Não registrado" when the IP or the device was not recorded', async () => {
       signIn();
       api.list.mockResolvedValue({

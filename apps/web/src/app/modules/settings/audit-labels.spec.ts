@@ -5,6 +5,7 @@ import {
   actorLabel,
   auditActionLabel,
   describeChange,
+  describeReason,
   describeTarget,
   formatWhen,
   formatWhenFull,
@@ -431,6 +432,40 @@ describe('describeChange', () => {
     expect(describeChange(item({ action: 'tv.key', detail: 'agent_offline' }))).toBeNull();
     expect(describeChange(item({ action: 'permissions_changed', detail: 'estranho' }))).toBeNull();
     expect(describeChange(item({ action: 'permissions_changed', detail: null }))).toBeNull();
+  });
+});
+
+describe('describeReason', () => {
+  const reuse = (detail: string | null) =>
+    describeReason(item({ action: 'refresh_reuse_detected', detail }));
+  const REASONS = [
+    'no-proof',
+    'no-key',
+    'window',
+    'successor-used',
+    'chained',
+    'bad-signature',
+    'challenge-invalid',
+    'challenge-replayed',
+    'revoked',
+  ];
+
+  it('has its own sentence for every reason a session ended, and never the code', () => {
+    const sentences = REASONS.map(reuse);
+    expect(new Set([...sentences, reuse('something-new')]).size).toBe(REASONS.length + 1);
+    sentences.forEach((sentence, index) => expect(sentence).not.toContain(REASONS[index]));
+    expect(reuse('no-key')).toBe('Este aparelho não tinha como confirmar que era ele');
+  });
+
+  it('says one generic sentence for a reason it does not know, and nothing without one', () => {
+    expect(reuse('something-new')).toBe('O sistema não reconheceu este acesso');
+    expect(reuse(null)).toBeNull();
+    expect(reuse(' ')).toBeNull();
+  });
+
+  it('leaves the detail of any other action out', () => {
+    expect(describeReason(item({ action: 'refresh_recovered', detail: 'after-12s' }))).toBeNull();
+    expect(describeReason(item({ action: 'login_failed', detail: 'no-key' }))).toBeNull();
   });
 });
 

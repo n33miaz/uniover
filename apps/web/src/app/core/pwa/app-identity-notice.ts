@@ -3,7 +3,7 @@ import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { SCOPED_MODULE_SLUGS } from '../modules/module-slugs';
 import { APP_IDENTITIES, AppKey } from './app-identity';
 import { installedIsOutdated, oldInstallationIsGone, proofLasts } from './app-revision';
-import { InstallEnvInput, isAndroid, isIos, isStandalone, readInstallEnv } from './install-env';
+import { InstallEnvInput, isAndroid, isStandalone, readInstallEnv } from './install-env';
 import { InstallPromptCapture } from './install-prompt-capture';
 import { moduleScopeOf } from './module-head.service';
 
@@ -24,7 +24,7 @@ const WINDOW_APP_KEY = 'uniover.app-identity.window';
 /** O parâmetro que o `start_url` de cada manifest leva (`/pc/?uniover_app=pc`). */
 const LAUNCH_PARAM = 'uniover_app';
 
-export type IdentityNoticePlatform = 'android' | 'ios';
+export type IdentityNoticePlatform = 'android';
 
 interface IdentityNoticeInput {
   readonly standalone: boolean;
@@ -39,12 +39,11 @@ interface IdentityNoticeInput {
 
 /**
  * Qual aviso mostrar, ou `null`. Só no app instalado, só quando o nome ou o ícone mudou desde a última vez que o aparelho o
- * viu (a primeira abertura só registra). No Android só onde o navegador não pergunta sozinho; no iPhone sempre (o nome e o
- * ícone ficam os da instalação).
+ * viu (a primeira abertura só registra). Só no Android, e onde o navegador não pergunta sozinho. No iPhone nunca: ver o nome e o
+ * ícone novos ali custa remover o app, e a entrada na conta vai junto.
  */
 export function identityNoticeFor(input: IdentityNoticeInput): IdentityNoticePlatform | null {
   if (!input.standalone || input.seen === null || input.seen === input.current) return null;
-  if (input.platform === 'ios') return 'ios';
   if (input.platform !== 'android') return null;
   return input.chromeMajor === null || input.chromeMajor >= input.minChrome ? 'android' : null;
 }
@@ -66,11 +65,6 @@ export function launchedAppOf(url: string): AppKey | null {
   }
 }
 
-function platformOf(env: InstallEnvInput): IdentityNoticePlatform | 'other' {
-  if (isIos(env)) return 'ios';
-  return isAndroid(env) ? 'android' : 'other';
-}
-
 function chromeMajorOf(env: InstallEnvInput): number | null {
   const match = /\bChrome\/(\d+)/.exec(env.userAgent);
   return match ? Number(match[1]) : null;
@@ -78,8 +72,8 @@ function chromeMajorOf(env: InstallEnvInput): number | null {
 
 /**
  * Aviso de uma vez quando o app instalado ganhou outro nome ou ícone. A página não instala nem reinstala o app: no
- * Android a troca é um toque no menu do próprio app; no iPhone é preciso remover e adicionar de novo. O navegador relê o
- * manifest ao abrir o app (o service worker o busca na rede) e, onde pergunta sozinho, o aviso fica de fora.
+ * Android a troca é um toque no menu do próprio app; no iPhone não há aviso. O navegador relê o manifest ao abrir o app (o
+ * service worker o busca na rede) e, onde pergunta sozinho, o aviso fica de fora.
  */
 @Injectable({ providedIn: 'root' })
 export class AppIdentityNotice {
@@ -116,7 +110,7 @@ export class AppIdentityNotice {
       const seen = win.localStorage.getItem(APP_IDENTITY_SEEN_PREFIX + app);
       const notice = identityNoticeFor({
         standalone: true,
-        platform: platformOf(env),
+        platform: isAndroid(env) ? 'android' : 'other',
         chromeMajor: chromeMajorOf(env),
         minChrome: this.minChrome,
         current,

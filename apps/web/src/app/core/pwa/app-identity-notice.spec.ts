@@ -31,11 +31,7 @@ describe('identityNoticeFor', () => {
     expect(identityNoticeFor({ ...base, chromeMajor: 144 })).toBe('android');
   });
 
-  it('shows the iPhone card when the installed app changed', () => {
-    expect(identityNoticeFor({ ...base, platform: 'ios', chromeMajor: null })).toBe('ios');
-  });
-
-  it('stays quiet when the browser asks by itself (older Chrome), on a computer, in a tab, unchanged or first seen', () => {
+  it('stays quiet when the browser asks by itself (older Chrome), on an iPhone or a computer, in a tab, unchanged or first seen', () => {
     expect(identityNoticeFor({ ...base, chromeMajor: 143 })).toBeNull();
     expect(identityNoticeFor({ ...base, platform: 'other' })).toBeNull();
     expect(identityNoticeFor({ ...base, standalone: false })).toBeNull();
@@ -121,10 +117,11 @@ describe('AppIdentityNotice', () => {
     expect(open('/treino/sessao').pending()).toBe('android');
   });
 
-  it('explains removing and adding again on iPhone', () => {
+  it('never shows on an iPhone: seeing the new icon there costs the sign-in', () => {
     userAgent = IPHONE;
     localStorage.setItem(seenKey('root'), 'antiga');
-    expect(open('/?uniover_app=root').pending()).toBe('ios');
+    expect(open('/?uniover_app=root').pending()).toBeNull();
+    expect(localStorage.getItem(seenKey('root'))).toBe(APP_IDENTITIES.root.identity);
   });
 
   it('never shows in a browser tab, and the tab records nothing', () => {

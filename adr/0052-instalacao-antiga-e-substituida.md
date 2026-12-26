@@ -76,3 +76,14 @@ Consultadas pelos trechos que a busca devolve, não pela página inteira; nada f
   web.dev/learn/pwa/detection.
 - O Chrome 144 aplica sozinho os campos do manifest, menos o nome e os ícones:
   developer.chrome.com/blog/improvements-to-web-app-updates.
+
+## Atualização (26/12/2026)
+
+No iPhone e no iPad a tela não aparece: a instalação antiga continua em uso, com o nome e o ícone do dia em que foi criada.
+O app da tela de início tem cookies e armazenamento só dele, então removê-lo leva a entrada na conta junto, e só sair ou uma
+revogação pode encerrar uma sessão.
+
+- **Chave:** `outdatedLockIos` em `app-shell.json`. Só `true` liga a tela nesses aparelhos; sem o campo, ou com `false`, fica
+  desligada. `outdatedLock` continua valendo para todos: desligada, nenhuma tela aparece.
+- O cartão do `AppIdentityNotice` também não aparece ali, com a chave ligada ou não: ele pedia a mesma remoção.
+- Android, computador e app Android seguem como antes.
