@@ -1,82 +1,161 @@
+/*
+ * A barra fica fixa no alto, no lugar do cabeçalho do controle: o teclado do aparelho sobe de baixo e nunca a alcança, e
+ * nenhuma tecla do controle fica atrás dela. A entrada e a saída mexem só em `transform` e `opacity`; a saída é a classe que
+ * a página põe com `animate.leave`.
+ */
 :host {
-  display: block;
+  position: fixed;
+  inset: calc(var(--module-top) - var(--space-2)) 0 auto;
+  z-index: 7;
+  padding: 0 var(--module-right) 0 var(--module-left);
+  pointer-events: none;
 }
-
-.keyboard {
+.bar {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: var(--space-1);
+  align-items: center;
+  max-width: 36rem;
+  margin-inline: auto;
+  padding: 4px;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-pill);
+  background: var(--a-surface-raised);
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+}
+:host(.leaving) .bar {
+  pointer-events: none;
 }
 
+.field {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* Abaixo de 16 px o iOS amplia a página ao focar. O lugar da marca e do Limpar é reservado: o texto não anda. */
 input {
   width: 100%;
-  min-height: 54px;
-  padding: 0 14px;
-  border: 1px solid var(--a-ink3);
-  border-radius: var(--radius);
+  min-width: 0;
+  height: var(--tap);
+  padding: 0 calc(var(--tap) + 26px) 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
   background: var(--a-surface);
   color: var(--a-ink);
   font: inherit;
-  font-size: 1.1rem;
+  font-size: max(16px, 1.05rem);
+  text-overflow: ellipsis;
+}
+input::placeholder {
+  color: var(--a-ink2);
+}
+input:focus-visible {
+  outline: none;
 }
 
-/* Estado do envio (discreto) à esquerda e o contador, quando perto do limite, à direita. */
-.meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 1.4em;
+/* A borda é o estado: a cor nunca vem sozinha (a marca de chegou e a de não chega têm ícone). */
+.edge {
+  --edge: var(--a-ink3);
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--edge);
+  border-radius: var(--radius-pill);
+  pointer-events: none;
 }
-.status {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: 0.9rem;
+input:focus-visible + .edge {
+  --edge: var(--a-accent);
+  box-shadow: 0 0 0 1px var(--edge);
 }
-.status[data-status='error'] {
-  color: var(--a-bad);
+.field[data-state='sent'] .edge {
+  --edge: var(--a-ok);
 }
-.count {
-  flex: 0 0 auto;
-  margin: 0;
-  color: var(--a-ink2);
-  font-size: 0.9rem;
-  text-align: right;
+.field[data-state='trouble'] .edge {
+  --edge: var(--a-warn);
 }
-.count.over,
-.over-note {
-  color: var(--a-bad);
-  font-weight: 600;
+.mark {
+  position: absolute;
+  top: calc(50% - 9px);
+  right: var(--tap);
+  width: 18px;
+  height: 18px;
+  color: var(--a-ok);
+  pointer-events: none;
+}
+[data-state='trouble'] .mark {
+  color: var(--a-warn);
 }
 
-.hint,
-.over-note {
-  margin: 0;
-  font-size: 0.9rem;
-}
-.hint {
-  color: var(--a-ink2);
-}
-/* Sem agente ou sem rede: o motivo aparece antes de a pessoa digitar e descobrir pela falha. */
-.blocked {
-  margin: 0;
-  padding: 8px 12px;
-  border-left: 4px solid var(--a-warn);
-  border-radius: var(--radius-xs);
-  background: var(--a-elev);
+.clear,
+.close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
   color: var(--a-ink);
-  font-size: 0.9rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.clear {
+  position: absolute;
+  right: 0;
+}
+.clear span {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--a-ink2);
+  color: var(--a-surface);
+}
+.clear app-tv-icon {
+  width: 14px;
+  height: 14px;
+}
+.clear:focus-visible,
+.close:focus-visible {
+  outline-offset: -3px;
 }
 
-.actions {
-  display: flex;
-  gap: var(--space-3);
-  margin-top: var(--space-1);
+@media (prefers-reduced-motion: no-preference) {
+  :host {
+    animation: bar-in var(--dur-base) var(--ease-out);
+  }
+  :host(.leaving) {
+    animation: bar-out var(--dur-exit) var(--ease-out) forwards;
+  }
+  .mark {
+    animation: mark-in var(--dur-base) var(--ease-out);
+  }
+  [data-state='busy'] .edge {
+    animation: edge-wait 1400ms ease-in-out infinite;
+  }
 }
-.actions button {
-  flex: 1 1 0;
-  min-height: 48px;
+@keyframes bar-in {
+  from {
+    transform: translateY(calc(-1 * var(--shift-2)));
+    opacity: 0;
+  }
+}
+@keyframes bar-out {
+  to {
+    transform: translateY(calc(-1 * var(--shift-2)));
+    opacity: 0;
+  }
+}
+@keyframes mark-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes edge-wait {
+  50% {
+    opacity: 0.35;
+  }
 }

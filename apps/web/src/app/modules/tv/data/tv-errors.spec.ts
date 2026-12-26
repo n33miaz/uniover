@@ -110,6 +110,14 @@ describe('describeFailure', () => {
     expect(failure.message).not.toContain('unsupported');
   });
 
+  it('carries the code of the agent, and none when it gave none', () => {
+    const code = (agentError?: string) =>
+      describeFailure(http(502, 'command-failed', agentError ? { agentError } : {})).code;
+    expect(code('text_field_closed')).toBe('text_field_closed');
+    expect(code('text_unconfirmed')).toBe('text_unconfirmed');
+    expect(code()).toBeUndefined();
+  });
+
   it('a typing key the TV refuses is explained without the agent code', () => {
     const failure = describeFailure(
       http(502, 'command-failed', { agentError: 'text_key_unsupported' }),

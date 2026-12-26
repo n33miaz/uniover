@@ -2341,7 +2341,7 @@ test.describe('painel Apps', () => {
   });
 });
 
-test.describe('painel Teclado', () => {
+test.describe('barra do Teclado', () => {
   const texts = () => tv.requests.filter((r) => r.path === '/text').map((r) => r.body?.['text']);
 
   // O envio do texto junta as letras por tempo: o relógio falso entra antes da navegação e o teste o avança.
@@ -2349,14 +2349,15 @@ test.describe('painel Teclado', () => {
     await page.clock.install();
   });
 
-  test('toques sobre o controle atrás do teclado não enviam comandos à TV', async ({ page }) => {
+  test('com a barra aberta o toque no controle chega à TV e o foco fica no campo', async ({
+    page,
+  }) => {
     await openTv(page);
-    const ok = await button(page, 'OK').boundingBox();
-    expect(ok).not.toBeNull();
     await openKeyboard(page);
-    await expect(page.locator('.tv')).toHaveAttribute('inert', '');
-    await page.mouse.click(ok!.x + ok!.width / 2, ok!.y + ok!.height / 2);
-    expect(tv.keysSent()).toEqual([]);
+    await button(page, 'OK').click();
+    await expect.poll(() => tv.keysSent()).toEqual(['OK']);
+    await expect(keyboardDialog(page)).toBeVisible();
+    await expect(keyboardField(page)).toBeFocused();
   });
 
   test('digitar no campo, com Enter, espaço, setas e apagar, nunca aperta tecla da TV', async ({
@@ -2380,6 +2381,8 @@ test.describe('painel Teclado', () => {
       'Tab',
       'Shift+Tab',
     ]) {
+      // O Enter larga o campo: cada tecla é apertada com o foco nele.
+      await keyboardField(page).focus();
       await page.keyboard.press(key);
     }
     // O teclado virtual do celular chega como texto inserido (sem tecla): nada disso vira comando.
@@ -2398,48 +2401,30 @@ test.describe('painel Teclado', () => {
     expect(texts().length).toBeGreaterThan(0);
   });
 
-  test('sem o agente o painel já diz o motivo, antes de digitar, e nada é enviado', async ({
+  test('sem o agente a barra já mostra que o texto não chega, antes de digitar, e nada é enviado', async ({
     page,
   }, info) => {
     await openTv(page);
     await sendState(page, { agentOnline: false, connection: 'disconnected', volume: null });
     await openKeyboard(page);
-    const note = keyboardDialog(page)
-      .getByRole('status')
-      .filter({ hasText: 'O computador que controla a TV' });
-    await expect(note).toBeVisible();
-    await expect(note).toHaveText(
-      'O computador que controla a TV está desligado, então os botões não funcionam agora.',
+    await expect(keyboardDialog(page).getByRole('status')).toHaveText(
+      'O texto não está chegando à TV.',
     );
+    await expect(keyboardDialog(page).locator('.field')).toHaveAttribute('data-state', 'trouble');
     await settleMotion(page);
     await screenshot(page, `test-results/tv-keyboard-agent-off-${info.project.name}.png`);
     await expectNoSeriousViolations(page);
     expect(texts()).toEqual([]);
   });
 
-  test('o campo fica no topo do painel, já com o foco, sobre o controle', async ({
-    page,
-  }, info) => {
+  test('a barra tem só o campo, já com o foco, no lugar do cabeçalho', async ({ page }, info) => {
     await openTv(page);
     await openKeyboard(page);
     await expect(keyboardField(page)).toBeFocused();
-    await expect(button(keyboardDialog(page), 'Enviar')).toHaveCount(0);
-    await expect(
-      keyboardDialog(page).getByText('O texto aparece no campo aberto na TV enquanto você digita.'),
-    ).toBeVisible();
-    // Só uma dica curta: sem os avisos compridos de antes.
-    await expect(page.getByText('Pode funcionar só em caixas de busca')).toHaveCount(0);
-    await expect(
-      page.getByText('Para apagar tudo, use o botão de apagar da própria TV.'),
-    ).toHaveCount(0);
-    await expect(page.getByText('Texto vazio não é enviado.')).toHaveCount(0);
-    await expect(keyboardDialog(page).getByRole('button')).toHaveText(['Limpar', 'Fechar']);
-
-    // O painel é ancorado no topo: o teclado do aparelho não o cobre.
-    const card = (await keyboardDialog(page).locator('.card').boundingBox())!;
-    const field = (await keyboardField(page).boundingBox())!;
-    expect(card.y).toBeLessThan(80);
-    expect(field.y).toBeLessThan(card.y + card.height / 2);
+    await expect(keyboardDialog(page).getByRole('button')).toHaveCount(1);
+    await expect(keyboardDialog(page).getByRole('heading')).toHaveCount(0);
+    const card = (await keyboardDialog(page).boundingBox())!;
+    expect(card.y + card.height).toBeLessThan(80);
     await expectNoHorizontalScroll(page);
     await settleMotion(page);
     await screenshot(page, `test-results/tv-keyboard-${info.project.name}.png`);
@@ -2455,7 +2440,6 @@ test.describe('painel Teclado', () => {
     // Digitação seguida: a primeira letra vai na hora e o resto se junta; o último envio tem o texto completo.
     await page.keyboard.type('batman', { delay: 40 });
     await expect.poll(() => texts().at(-1)).toBe('batman');
-    await expect(page.getByText('Texto na TV.')).toBeVisible();
     // Cada envio é um prefixo do que se digitou, cada vez maior: nunca um pedaço solto, nem o mesmo texto de novo.
     const sent = texts() as string[];
     expect(sent[0]).toBe('b');
@@ -2499,9 +2483,8 @@ test.describe('painel Teclado', () => {
     await expect.poll(() => texts()).toEqual(['bat']);
     for (let i = 0; i < 3; i++) await page.keyboard.press('Backspace');
     await expect(field).toHaveValue('');
-    // O último pedido é o vazio (os do meio podem ter se juntado), e o app avisa que o campo da TV foi limpo.
+    // O último pedido é o vazio (os do meio podem ter se juntado).
     await expect.poll(() => texts().at(-1)).toBe('');
-    await expect(page.getByText('Campo da TV limpo.')).toBeVisible();
     const sent = texts() as string[];
     sent.forEach((text) => expect('bat'.startsWith(text)).toBe(true));
     await page.clock.runFor(700);
@@ -2554,7 +2537,6 @@ test.describe('painel Teclado', () => {
     await button(keyboardDialog(page), 'Limpar').click();
     await expect(field).toHaveValue('');
     await expect.poll(() => texts()).toEqual(['bat', '']);
-    await expect(page.getByText('Campo da TV limpo.')).toBeVisible();
     await page.clock.runFor(600);
     await flushRequests(page);
     expect(texts()).toEqual(['bat', '']);
@@ -2599,45 +2581,33 @@ test.describe('painel Teclado', () => {
     await expect.poll(() => tv.keysSent()).toEqual(['BACK']);
   });
 
-  test('recusa mais de 200 caracteres: nada é enviado enquanto passar do limite', async ({
-    page,
-  }) => {
+  test('o que passa de 200 caracteres não entra no campo, e o resto vai', async ({ page }) => {
     await openTv(page);
     await openKeyboard(page);
-    const field = keyboardField(page);
-    await field.fill('a'.repeat(201));
-    await expect(page.getByText('201 / 200')).toBeVisible();
-    await expect(
-      page.getByText('A TV recebe no máximo 200 caracteres', { exact: false }),
-    ).toBeVisible();
-    await page.clock.runFor(700);
-    await flushRequests(page);
-    expect(texts()).toEqual([]);
-    await field.fill('a'.repeat(200));
+    await keyboardField(page).fill('a'.repeat(201));
+    await expect(keyboardField(page)).toHaveValue('a'.repeat(200));
     await expect.poll(() => texts()).toEqual(['a'.repeat(200)]);
   });
 
-  test('falha mostra um erro discreto, não perde o texto e tenta de novo na próxima mudança', async ({
+  test('uma falha não mostra palavra nenhuma, não perde o texto e tenta de novo sozinha', async ({
     page,
   }) => {
     await openTv(page);
     await openKeyboard(page);
     const field = keyboardField(page);
+    const state = keyboardDialog(page).locator('.field');
     tv.commandFailure = { status: 504, kind: 'agent-timeout' };
     await field.fill('bat');
-    await expect(page.getByText('A TV não respondeu a tempo.', { exact: false })).toBeVisible();
-    await expect(page.getByText('Continue digitando para tentar de novo.')).toBeVisible();
+    await expect(state).toHaveAttribute('data-state', 'trouble');
+    await expect(page.getByText('A TV não respondeu a tempo.', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await expect(field).toHaveValue('bat');
-    await page.clock.runFor(700);
-    await flushRequests(page);
-    expect(texts()).toEqual(['bat']);
 
     tv.commandFailure = null;
-    await field.pressSequentially('m');
-    await expect.poll(() => texts()).toEqual(['bat', 'batm']);
-    await expect(page.getByText('Texto na TV.')).toBeVisible();
-    await expect(field).toHaveValue('batm');
+    await page.clock.runFor(1_000);
+    await expect.poll(() => texts()).toEqual(['bat', 'bat']);
+    await expect(state).not.toHaveAttribute('data-state', 'trouble');
+    await expect(field).toHaveValue('bat');
   });
 });
 
@@ -2835,12 +2805,12 @@ for (const screen of SCREENS) {
     test('os painéis cabem na tela, sem rolagem horizontal', async ({ page }, info) => {
       await openTv(page);
       for (const [open, dialog, label] of [
-        [openApps, appsDialog, 'apps'],
+        [openApps, (on: Page) => appsDialog(on).locator('.card'), 'apps'],
         [openKeyboard, keyboardDialog, 'keyboard'],
       ] as const) {
         await open(page);
         await settleMotion(page);
-        const card = (await dialog(page).locator('.card').boundingBox())!;
+        const card = (await dialog(page).boundingBox())!;
         expect(card.x, `${label} x`).toBeGreaterThanOrEqual(0);
         expect(card.y, `${label} y`).toBeGreaterThanOrEqual(0);
         expect(card.x + card.width, `${label} direita`).toBeLessThanOrEqual(screen.width);

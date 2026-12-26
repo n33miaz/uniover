@@ -1208,7 +1208,6 @@ describe('TvStore', () => {
       const watch = () => TestBed.inject(SlowCommandWatch);
 
       it.each([
-        ['typing text', () => api.sendText, () => store.sendText('abc')],
         ['refreshing the app list', () => api.refreshShortcuts, () => store.refreshShortcuts()],
         ['renaming a shortcut', () => api.updateShortcut, () => store.renameShortcut('s1', 'Meu')],
         [
@@ -2135,6 +2134,36 @@ describe('TvStore', () => {
       api.sendText.mockRejectedValueOnce(problem(503, 'agent-offline'));
       expect((await store.sendText('batman'))?.kind).toBe('agent-offline');
       expect(store.state()?.agentOnline).toBe(false);
+    });
+
+    it('a text without an answer never raises the slow notice: the bar shows it', async () => {
+      await started();
+      api.sendText.mockReturnValueOnce(new Promise<never>(() => undefined));
+      void store.sendText('batman');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(TestBed.inject(SlowCommandWatch).isSlow('tv')).toBe(false);
+    });
+
+    it('records one failure for each streak, and none for a text the TV only did not confirm', async () => {
+      await started();
+      const record = vi.spyOn(TestBed.inject(ClientTelemetry), 'record');
+      const send = async (agentError: string | null) => {
+        if (agentError) {
+          api.sendText.mockRejectedValueOnce(
+            new HttpErrorResponse({ status: 502, error: { status: 502, agentError } }),
+          );
+        }
+        return (await store.sendText('batman'))?.code;
+      };
+      expect(await send('text_unconfirmed')).toBe('text_unconfirmed');
+      expect(record).not.toHaveBeenCalled();
+      expect(await send('text_field_closed')).toBe('text_field_closed');
+      await send('text_field_closed');
+      await send('text_field_closed');
+      expect(record).toHaveBeenCalledTimes(1);
+      await send(null);
+      await send('text_field_closed');
+      expect(record).toHaveBeenCalledTimes(2);
     });
 
     it('does not call the API while the remote cannot send', async () => {

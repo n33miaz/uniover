@@ -163,7 +163,7 @@ button:is(:disabled, .off) {
   background: var(--a-accent-soft);
   border-color: var(--a-accent);
 }
-/* Teclado: o fundo fica destacado do toque até o painel dele fechar. */
+/* Teclado: o fundo fica destacado do toque até a barra dele fechar. */
 .aux.keyboard:is(.lit, .open) {
   border-color: var(--a-accent);
   color: var(--a-ink);

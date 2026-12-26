@@ -1,64 +1,50 @@
-<form class="keyboard" (submit)="submit($event)" novalidate>
-  <label class="ui-visually-hidden" for="tv-text" i18n="@@tv.keyboard.label">Texto para a TV</label>
-  <input
-    id="tv-text"
-    type="text"
-    [attr.data-live-work]="'off'"
-    #field
-    autocomplete="off"
-    [attr.autocapitalize]="'off'"
-    [attr.autocorrect]="'off'"
-    spellcheck="false"
-    [attr.enterkeyhint]="'done'"
-    placeholder="Digite o texto para a TV"
-    i18n-placeholder="@@tv.keyboard.placeholder"
-    aria-describedby="tv-text-hint tv-text-status"
-    [value]="text()"
-    [attr.aria-invalid]="tooLong() ? 'true' : null"
-    (input)="onInput($event)"
-  />
-
-  <div class="meta">
-    <p id="tv-text-status" class="status" [attr.data-status]="status()" role="status">
-      @switch (status()) {
-        @case ('sending') {
-          <span i18n="@@tv.keyboard.sending">Enviando para a TV…</span>
-        }
-        @case ('sent') {
-          @if (length() === 0) {
-            <span i18n="@@tv.keyboard.cleared">Campo da TV limpo.</span>
-          } @else {
-            <span i18n="@@tv.keyboard.in-sync">Texto na TV.</span>
-          }
-        }
-        @case ('error') {
-          <span>{{ failure()?.message || fallbackFailure }}</span>
-          <span i18n="@@tv.keyboard.retry-hint">Continue digitando para tentar de novo.</span>
-        }
-      }
-    </p>
-    @if (showCount()) {
-      <p class="count" [class.over]="tooLong()">{{ length() }} / {{ max }}</p>
+<div class="bar" role="dialog" aria-label="Teclado" i18n-aria-label="@@tv.keyboard.title">
+  <form class="field" [attr.data-state]="state()" (submit)="submit($event)" novalidate>
+    <input
+      #field
+      type="text"
+      [attr.data-live-work]="'off'"
+      autocomplete="off"
+      [attr.autocapitalize]="'off'"
+      [attr.autocorrect]="'off'"
+      spellcheck="false"
+      [attr.enterkeyhint]="'done'"
+      aria-label="Texto para a TV"
+      i18n-aria-label="@@tv.keyboard.label"
+      placeholder="Digite na TV"
+      i18n-placeholder="@@tv.keyboard.placeholder"
+      (input)="read($event)"
+      (compositionstart)="onComposition(true)"
+      (compositionend)="onComposition(false)"
+    />
+    <span class="edge" aria-hidden="true"></span>
+    @if (state() === 'trouble') {
+      <app-tv-icon class="mark" name="info" />
+    } @else if (state() === 'sent') {
+      <app-tv-icon class="mark" name="check" />
     }
-  </div>
-  @if (tooLong()) {
-    <p class="over-note" i18n="@@tv.keyboard.too-long">
-      A TV recebe no máximo 200 caracteres: enquanto passar disso, nada é enviado.
-    </p>
-  }
-  <p id="tv-text-hint" class="hint" i18n="@@tv.keyboard.hint">
-    O texto aparece no campo aberto na TV enquanto você digita.
-  </p>
-  @if (!store.canSend() && status() !== 'error') {
-    <p class="blocked" role="status">{{ store.disabledReason() }}</p>
-  }
-
-  <div class="actions">
-    <button type="button" class="ui-btn secondary" [disabled]="length() === 0" (click)="clear()">
-      <ng-container i18n="@@tv.keyboard.clear">Limpar</ng-container>
-    </button>
-    <button type="button" class="ui-btn primary" (click)="close()">
-      <ng-container i18n="@@tv.keyboard.close">Fechar</ng-container>
-    </button>
-  </div>
-</form>
+    @if (text() !== '') {
+      <!-- O toque não tira o foco do campo: o teclado do aparelho fica aberto. -->
+      <button
+        type="button"
+        class="clear"
+        aria-label="Limpar"
+        i18n-aria-label="@@tv.keyboard.clear"
+        (mousedown)="$event.preventDefault()"
+        (click)="clear()"
+      >
+        <span><app-tv-icon name="close" /></span>
+      </button>
+    }
+  </form>
+  <button
+    type="button"
+    class="close"
+    aria-label="Fechar"
+    i18n-aria-label="@@tv.keyboard.close"
+    (click)="done.emit()"
+  >
+    <app-tv-icon name="close" />
+  </button>
+  <p class="ui-visually-hidden" role="status">{{ spoken() }}</p>
+</div>

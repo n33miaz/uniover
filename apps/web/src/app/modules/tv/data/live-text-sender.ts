@@ -9,10 +9,14 @@ import { TvStore, isValidTvText } from './tv-store';
  * {@link LiveTextSync}. O texto vazio vai como qualquer outro: é o pedido de apagar tudo.
  */
 export class FullTextSender implements LiveTextSender {
-  constructor(private readonly store: Pick<TvStore, 'sendText'>) {}
+  constructor(private readonly store: Pick<TvStore, 'sendText' | 'canSend'>) {}
 
   send(text: string): Promise<TvFailure | null> {
     return this.store.sendText(text);
+  }
+
+  ready(): boolean {
+    return this.store.canSend();
   }
 
   isValid(text: string): boolean {

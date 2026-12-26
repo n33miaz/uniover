@@ -38,7 +38,7 @@ export interface TvConfig {
   /** Quanto tempo um aviso fica na tela. */
   readonly noticeMs: number;
   /**
-   * Cauda do envio do texto da aba Teclado: a primeira mudança depois de uma pausa vai na hora, e daí em diante dois
+   * Cauda do envio do texto do Teclado: a primeira mudança depois de uma pausa vai na hora, e daí em diante dois
    * envios nunca começam com menos que isto de intervalo (o que se digita nesse meio tempo vai junto, só o mais
    * recente). Menor é mais rápido e manda mais requisições; maior junta mais letras por requisição.
    */
@@ -52,6 +52,12 @@ export interface TvConfig {
    */
   readonly textMaxRequests: number;
   readonly textWindowMs: number;
+  /** As esperas entre as tentativas de um texto que não chegou à TV; a última vale daí em diante. */
+  readonly textRetryMs: readonly number[];
+  /** Quanto um envio pode demorar antes de a borda do campo se mexer: um envio comum não chega lá. */
+  readonly textSlowMs: number;
+  /** Quanto o texto precisa ficar parado na TV antes da marca de que chegou: ela não pisca a cada letra. */
+  readonly textSettledMs: number;
   /** A volta da borda do anel a cada nova tentativa com o PC desligado; os toques durante ela são absorvidos. */
   readonly retrySpinMs: number;
   /** Quantas teclas sem resposta ainda cabem antes de a repetição esperar. */
@@ -77,6 +83,9 @@ export const TV_CONFIG = new InjectionToken<TvConfig>('TV_CONFIG', {
     textTailMs: 100,
     textMaxRequests: 40,
     textWindowMs: 10_000,
+    textRetryMs: [1_000, 2_000, 4_000, 5_000],
+    textSlowMs: 800,
+    textSettledMs: 400,
     retrySpinMs: 1_300,
     maxKeysInFlight: 3,
   }),

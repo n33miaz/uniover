@@ -1,6 +1,8 @@
 import {
+  ChangeDetectorRef,
   Component,
   DestroyRef,
+  ElementRef,
   Injector,
   afterNextRender,
   computed,
@@ -10,6 +12,7 @@ import {
   resource,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -77,8 +80,8 @@ const HANDOVER_CONTROLS =
 
 /**
  * Tela única do módulo da TV: cabeçalho (à esquerda voltar ao Início e os três pontos do menu, no meio o nome e à direita o
- * ponto de estado e a energia), o controle e, por cima dele, o menu, os painéis flutuantes de Apps, Teclado e da
- * sugestão de atalho e as folhas de Personalizar, de limpar a TV, de ajuda, de desligar e de trocar de TV. O menu reúne os apps
+ * ponto de estado e a energia), o controle e, por cima dele, o menu, a barra do Teclado (que deixa o controle vivo), os painéis
+ * flutuantes de Apps e da sugestão de atalho e as folhas de Personalizar, de limpar a TV, de ajuda, de desligar e de trocar de TV. O menu reúne os apps
  * da TV, Personalizar, as ações na própria TV (limpar e Wi-Fi) e, para o administrador, gerenciar
  * as TVs; escolher uma linha fecha o menu e só então abre o painel dela, um modal por vez. Sem TV configurada o controle dá
  * lugar a um estado vazio com a ação certa para cada conta. O nome é o apelido
@@ -181,11 +184,13 @@ export class TvPage {
   protected readonly panel = signal<TvPanelName | null>(null);
   /** O botão que abriu o painel (vazio quando o painel abriu pelo endereço). */
   protected readonly panelOpener = signal<HTMLElement | null>(null);
+  /** A barra do Teclado está aberta; ao contrário dos painéis, o controle segue vivo com ela. */
+  protected readonly typing = computed(() => this.panel() === 'keyboard' && this.access.text());
+  private readonly keyboard = viewChild(KeyboardPanel);
 
   protected readonly appsTitle = $localize`:@@tv.apps.title:Apps da TV`;
   protected readonly inputsTitle = $localize`:@@tv.inputs.title:Entradas da TV`;
   protected readonly helpTitle = $localize`:@@tv.help.title:Ajuda`;
-  protected readonly keyboardTitle = $localize`:@@tv.keyboard.title:Teclado`;
   protected readonly keysTitle = $localize`:@@tv.keys.title:Mais botões`;
   protected readonly menuTitle = $localize`:@@tv.menu.title:Mais opções`;
   protected readonly switchTitle = $localize`:@@tv.switch.title:Escolher a TV`;
@@ -282,10 +287,13 @@ export class TvPage {
     return this.access.control() && !this.noPcEver() ? 'customize' : null;
   });
 
-  /** Com um painel aberto o resultado das ações é dele: é o painel que o fala e que o pede à linha de aviso. */
+  /**
+   * Com um painel aberto o resultado das ações é dele: é o painel que o fala e que o pede à linha de aviso. O Teclado não
+   * cobre o controle, então a tecla que falha com ele aberto segue avisando aqui.
+   */
   private readonly showToast = computed(
     () =>
-      this.panel() === null &&
+      (this.panel() === null || this.typing()) &&
       !this.powerOpen() &&
       !this.customizeOpen() &&
       !this.cleanupOpen() &&
@@ -305,6 +313,8 @@ export class TvPage {
   });
 
   private readonly injector = inject(Injector);
+  private readonly changes = inject(ChangeDetectorRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   // A lista de TVs não confirma se há um PC pareado, e o identificador do agente é oculto para convidados.
   private readonly pairedPcMissing = resource({
     params: () => {
@@ -480,6 +490,27 @@ export class TvPage {
   protected open(panel: TvPanelName, opener: HTMLElement): void {
     this.panelOpener.set(opener);
     this.panel.set(panel);
+  }
+
+  /** Desenha a barra e põe o foco no campo dentro do próprio toque: fora dele o iOS não abre o teclado do aparelho. */
+  protected openKeyboard(opener: HTMLElement): void {
+    this.open('keyboard', opener);
+    this.changes.detectChanges();
+    this.keyboard()?.focus();
+  }
+
+  /** O foco volta à tecla que abriu a barra, também quando ela abriu pelo endereço. */
+  protected closeKeyboard(): void {
+    const key =
+      this.panelOpener() ??
+      this.host.nativeElement.querySelector<HTMLElement>('app-tv-bottom-keys .keyboard');
+    this.closePanel();
+    key?.focus({ preventScroll: true });
+  }
+
+  /** Tocar numa tecla do controle não tira o foco do campo, então o teclado do aparelho não fecha. */
+  protected keepTyping(event: Event): void {
+    if (this.keyboard()?.focused()) event.preventDefault();
   }
 
   protected closePanel(): void {

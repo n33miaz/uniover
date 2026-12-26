@@ -1,16 +1,22 @@
 @let needsSetup = unconfigured() || noPcEver() || withoutPc() !== null;
 
+<!-- Antes do controle no documento: o Tab sai da barra para as teclas, na ordem em que se vê. -->
+@if (typing()) {
+  <app-tv-keyboard [animate.leave]="'leaving'" (done)="closeKeyboard()" />
+}
+
 <div
   class="tv"
   [appHandoverTap]="handoverControls"
   [attr.data-pills]="prefs.pillLayout()"
   [attr.data-screen-skeleton]="store.loading() ? 'tv' : null"
   [attr.data-screen-ready]="store.loading() ? null : 'tv'"
-  [attr.inert]="panel() === 'keyboard' ? '' : null"
+  [class.typing]="typing()"
   [class.pc-off]="store.pcOff()"
   [class.waiting]="strip() !== null && !store.pcOff()"
   [class.no-network]="store.status() === 'offline'"
   [class.not-paired]="notPaired()"
+  (mousedown)="keepTyping($event)"
 >
   <!-- Quem usa leitor de tela ouve uma frase só enquanto o esqueleto está na tela. -->
   <p class="ui-visually-hidden" role="status">
@@ -18,7 +24,8 @@
       <span i18n="@@tv.loading">Carregando o controle…</span>
     }
   </p>
-  <header class="head" [style.--items]="sideCount()">
+  <!-- A barra do Teclado fica por cima do cabeçalho: com ela aberta nada atrás dela recebe foco. -->
+  <header class="head" [style.--items]="sideCount()" [attr.inert]="typing() ? '' : null">
     <!--
       À esquerda a volta e, só se a TV tem opções para esta conta, os três pontos do menu; o nome no CENTRO da tela; à
       direita o ponto de estado (colado ao desligar) e o desligar. As duas colunas dos lados têm sempre a mesma largura (a do
@@ -185,8 +192,8 @@
     @if (access.control()) {
       <app-tv-control
         appPcOffPress
-        [keyboardOpen]="panel() === 'keyboard'"
-        (openKeyboard)="open('keyboard', $event)"
+        [keyboardOpen]="typing()"
+        (openKeyboard)="openKeyboard($event)"
         (suggest)="openSuggestion($event)"
         (pick)="openPicker($event)"
       />
@@ -199,8 +206,7 @@
     }
   }
 </div>
-<!-- Fora do controle, que fica inerte com o Teclado aberto. -->
-<app-tv-notice-line />
+<app-tv-notice-line [class.below-bar]="typing()" />
 
 @if (access.launch()) {
   <!-- Só quem pode pedir a permissão (o pedido é o de Atualizar lista, de quem abre apps) recebe os avisos dela. -->
@@ -303,19 +309,6 @@
 @if (panel() === 'keys' && access.control()) {
   <app-tv-panel #keysPanel [heading]="keysTitle" [opener]="panelOpener()" (closed)="closePanel()">
     <app-tv-more-keys />
-  </app-tv-panel>
-}
-
-@if (panel() === 'keyboard' && access.text()) {
-  <app-tv-panel
-    #keyboardPanel
-    [heading]="keyboardTitle"
-    [placement]="'top'"
-    [closable]="false"
-    [opener]="panelOpener()"
-    (closed)="closePanel()"
-  >
-    <app-tv-keyboard (done)="keyboardPanel.close()" />
   </app-tv-panel>
 }
 

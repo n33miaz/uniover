@@ -1,6 +1,6 @@
 /*
  * O <dialog> ocupa a tela toda e fica transparente: o toque fora do cartão cai nele (fecha) e o cartão é que
- * flutua, ancorado embaixo ou no topo, com margem dos quatro lados.
+ * flutua, ancorado embaixo, com margem dos quatro lados.
  */
 .panel {
   position: fixed;
@@ -25,9 +25,6 @@
   padding-top: calc(var(--gutter) + env(safe-area-inset-top));
   padding-bottom: calc(var(--gutter) + var(--safe-bottom) + var(--kb-inset));
 }
-.panel[open][data-placement='top'] {
-  align-items: flex-start;
-}
 .panel::backdrop {
   background-color: rgb(8 16 10 / 0.52);
   transition: background-color var(--dur-base) var(--ease-out);
@@ -38,7 +35,7 @@
 }
 
 /*
- * Entrada e saída por transição: a folha sobe (ou desce, ancorada no topo) enquanto aparece, e o fundo esmaece junto.
+ * Entrada e saída por transição: a folha sobe enquanto aparece, e o fundo esmaece junto.
  * A entrada parte do `@starting-style`, o estado de antes de o diálogo existir na tela; na saída a página espera o fim
  * desta transição antes de tirar o painel (`TvPanel.close`). O deslocamento da saída vem em linha, do componente,
  * porque parte de onde o dedo largou o puxador. Arrastando não há transição, para a folha não ficar atrás do dedo.
@@ -75,9 +72,6 @@
   .panel[open] .card {
     transform: translateY(var(--shift-3));
     opacity: 0;
-  }
-  .panel[open][data-placement='top'] .card {
-    transform: translateY(calc(-1 * var(--shift-3)));
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -31,9 +31,9 @@ const LEAVE_TIMEOUT_MS = 300;
 let nextPanelId = 0;
 
 /**
- * Painel flutuante (modal) do controle: Apps e Teclado. É um `<dialog>` aberto com `showModal`, então o foco fica
+ * Painel flutuante (modal) do controle: Apps, menu e afins. É um `<dialog>` aberto com `showModal`, então o foco fica
  * preso nele, o resto da tela fica inerte e o Esc é tratado pelo navegador. Fecha com Esc, com toque fora do cartão,
- * arrastando o puxador (para baixo; para cima quando ancorado no topo) e, se `closable`, pelo botão do cabeçalho.
+ * arrastando o puxador para baixo e pelo botão do cabeçalho.
  * Entra com a folha subindo e o fundo esmaecendo; ao fechar faz o caminho inverso e só então avisa (`closed`), para a
  * página não tirar o painel no meio da saída. Sem animação (movimento reduzido, ou sem como medir) avisa na hora.
  * Ao fechar devolve o foco ao que o abriu. O aviso do `TvStore` só é falado aqui dentro (o resto da tela está inerte e
@@ -57,10 +57,6 @@ export class TvPanel {
 
   /** Título do painel (também o nome acessível do diálogo). */
   readonly heading = input.required<string>();
-  /** `top` ancora o cartão no alto (o teclado do aparelho não o cobre); `bottom` o ancora embaixo. */
-  readonly placement = input<'top' | 'bottom'>('bottom');
-  /** Mostra o botão de fechar do cabeçalho; o painel pode ter o seu próprio "Fechar" no conteúdo. */
-  readonly closable = input(true);
   /** Quem abriu o painel, para devolver o foco (o Safari não foca botão ao toque, então `activeElement` não basta). */
   readonly opener = input<HTMLElement | null>(null);
   readonly closed = output<void>();
@@ -77,8 +73,7 @@ export class TvPanel {
   protected readonly transform = computed(() => {
     const dragged = this.dragY();
     if (!this.leaving()) return dragged === 0 ? null : `translateY(${dragged}px)`;
-    const away = Math.max(Math.abs(dragged), SHEET_OFFSET_PX);
-    return `translateY(${this.placement() === 'top' ? -away : away}px)`;
+    return `translateY(${Math.max(dragged, SHEET_OFFSET_PX)}px)`;
   });
 
   private readonly focusedBefore = this.doc.activeElement as HTMLElement | null;
@@ -120,7 +115,7 @@ export class TvPanel {
 
   /**
    * Pede o fechamento: a saída anima e, no fim dela, `closed` sai (uma vez só, venha o pedido de onde vier). É público
-   * para a página fechar o painel por aqui quando o conteúdo termina o que veio fazer (abrir um app, fechar o teclado),
+   * para a página fechar o painel por aqui quando o conteúdo termina o que veio fazer (abrir um app),
    * e não tirá-lo do DOM no meio da saída.
    */
   close(): void {
@@ -185,14 +180,13 @@ export class TvPanel {
 
   protected onGrabMove(event: PointerEvent): void {
     if (this.dragFrom === null) return;
-    const delta = event.clientY - this.dragFrom;
-    // Só acompanha o dedo no sentido de fechar: para baixo na folha de baixo, para cima na do topo.
-    this.dragY.set(this.placement() === 'top' ? Math.min(0, delta) : Math.max(0, delta));
+    // Só acompanha o dedo no sentido de fechar: para baixo.
+    this.dragY.set(Math.max(0, event.clientY - this.dragFrom));
   }
 
   protected onGrabEnd(): void {
     if (this.dragFrom === null) return;
-    const far = Math.abs(this.dragY()) >= DRAG_CLOSE_PX;
+    const far = this.dragY() >= DRAG_CLOSE_PX;
     this.dragFrom = null;
     this.dragging.set(false);
     if (far) this.close();

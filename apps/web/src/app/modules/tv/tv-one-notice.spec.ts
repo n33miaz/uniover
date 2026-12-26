@@ -264,7 +264,7 @@ describe('TV screen: one notice at a time', () => {
     status('unresponsive');
     store.disabledReason.set('No answer.');
     await settle();
-    root.querySelector<HTMLButtonElement>('button[aria-label="Teclado"]')!.click();
+    root.querySelector<HTMLButtonElement>('button[aria-label="Mais opções"]')!.click();
     await settle();
     store.notice.set({ kind: 'error', text: 'Failed.' });
     await settle();

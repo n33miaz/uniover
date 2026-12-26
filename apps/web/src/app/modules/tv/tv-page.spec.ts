@@ -1030,9 +1030,7 @@ describe('TvPage', () => {
       await render();
       expect(key.getAttribute('aria-expanded')).toBe('true');
       await pcOff();
-      [...root.querySelectorAll<HTMLButtonElement>('app-tv-keyboard button')]
-        .find((b) => b.textContent?.trim() === 'Fechar')!
-        .click();
+      root.querySelector<HTMLButtonElement>('app-tv-keyboard button[aria-label="Fechar"]')!.click();
       await render();
       expect(root.querySelector('app-tv-keyboard')).toBeNull();
       expect(key.classList.contains('open')).toBe(false);
@@ -1405,25 +1403,103 @@ describe('TvPage', () => {
       expect(dialogs()).toHaveLength(0);
     });
 
-    it('the keyboard button opens the Keyboard panel at the top, with no header close (it has its own Fechar)', async () => {
-      const button = byLabel('Teclado');
-      button.focus();
-      button.click();
-      await render();
-      expect(root.querySelector('app-tv-panel h2')?.textContent).toBe('Teclado');
-      expect(dialogs()[0].getAttribute('data-placement')).toBe('top');
-      expect(root.querySelector('app-tv-panel .x')).toBeNull();
-      expect(root.querySelector('app-tv-keyboard input')).not.toBeNull();
-      expect(root.querySelector('.tv')?.hasAttribute('inert')).toBe(true);
+    describe('the Teclado bar', () => {
+      const bar = () => root.querySelector<HTMLElement>('app-tv-keyboard');
+      const field = () => bar()!.querySelector('input')!;
+      const press = (target: Element) => {
+        const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        target.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
 
-      const close = [...root.querySelectorAll<HTMLButtonElement>('app-tv-keyboard button')].find(
-        (b) => b.textContent?.trim() === 'Fechar',
-      )!;
-      close.click();
-      await render();
-      expect(dialogs()).toHaveLength(0);
-      expect(root.querySelector('.tv')?.hasAttribute('inert')).toBe(false);
-      expect(document.activeElement).toBe(button);
+      it('has the focus in the field when the handler of the tap returns, with nothing awaited', () => {
+        byLabel('Teclado').click();
+        expect(bar()).not.toBeNull();
+        expect(document.activeElement).toBe(field());
+      });
+
+      it('leaves the remote alive: a key goes to the TV, the bar stays and the field keeps the focus', async () => {
+        byLabel('Teclado').click();
+        await render();
+        expect(root.querySelector('.tv')!.closest('[inert]')).toBeNull();
+        expect(root.querySelector('app-tv-control')!.closest('[inert]')).toBeNull();
+        expect(dialogs()).toHaveLength(0);
+        for (const [name, key] of [
+          ['Para cima', 'UP'],
+          ['Voltar', 'BACK'],
+          ['Aumentar o volume', 'VOLUME_UP'],
+        ]) {
+          expect(press(byLabel(name))).toBe(true);
+          byLabel(name).click();
+          expect(store.sendKey).toHaveBeenLastCalledWith(key);
+        }
+        await render();
+        expect(document.activeElement).toBe(field());
+      });
+
+      it('does not touch the press of a key when the field does not have the focus', async () => {
+        expect(press(byLabel('Mudo'))).toBe(false);
+        byLabel('Teclado').click();
+        await render();
+        field().blur();
+        expect(press(byLabel('Mudo'))).toBe(false);
+      });
+
+      it('comes before the remote in the document, and what it covers takes no focus', async () => {
+        byLabel('Teclado').click();
+        await render();
+        const order = bar()!.compareDocumentPosition(root.querySelector('.tv')!);
+        expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(root.querySelector('header')!.hasAttribute('inert')).toBe(true);
+        bar()!.querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!.click();
+        await render();
+        expect(root.querySelector('header')!.hasAttribute('inert')).toBe(false);
+      });
+
+      it.each(['Fechar', 'Esc'])(
+        '%s closes it and gives the focus back to the key',
+        async (way) => {
+          const key = byLabel('Teclado');
+          key.click();
+          await render();
+          if (way === 'Esc') {
+            field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          } else bar()!.querySelector<HTMLButtonElement>('button[aria-label="Fechar"]')!.click();
+          await render();
+          expect(bar()).toBeNull();
+          expect(document.activeElement).toBe(key);
+        },
+      );
+
+      it('another tap on the key brings the focus back to the field, with the text there', async () => {
+        const key = byLabel('Teclado');
+        key.click();
+        await render();
+        const before = field();
+        before.value = 'bat';
+        before.blur();
+        key.click();
+        expect(document.activeElement).toBe(before);
+        expect(before.value).toBe('bat');
+      });
+
+      it('a text that fails raises no notice, and a key that fails still does', async () => {
+        store.sendText.mockResolvedValue({
+          kind: 'timeout',
+          message: 'O texto falhou.',
+          retryAfterSeconds: null,
+          help: 'timeout',
+        });
+        byLabel('Teclado').click();
+        await render();
+        field().value = 'bat';
+        field().dispatchEvent(new Event('input'));
+        await render();
+        expect(line()).toBeNull();
+        store.notice.set({ kind: 'error', text: 'A tecla falhou.' });
+        await render();
+        expect(line()?.textContent).toContain('A tecla falhou.');
+      });
     });
 
     it('Esc closes the open panel', async () => {
@@ -1578,23 +1654,6 @@ describe('TvPage', () => {
           expect(root.querySelector('app-tv-menu')).toBeNull();
           expect(store.openSettings).not.toHaveBeenCalled();
         });
-      });
-
-      it('Fechar of the keyboard goes through the same exit', async () => {
-        root
-          .querySelector<HTMLButtonElement>('app-tv-control button[aria-label="Teclado"]')!
-          .click();
-        await tick();
-        const close = [...root.querySelectorAll<HTMLButtonElement>('app-tv-keyboard button')].find(
-          (b) => b.textContent?.trim() === 'Fechar',
-        )!;
-        close.click();
-        await tick();
-        expect(dialogs()).toHaveLength(1);
-        expect(dialogs()[0].classList.contains('leaving')).toBe(true);
-
-        await tick(300);
-        expect(dialogs()).toHaveLength(0);
       });
     });
   });
@@ -1781,7 +1840,6 @@ describe('TvPage', () => {
       expect(root.querySelector('app-tv-menu')).toBeNull();
       await openMenu();
       expect(root.querySelector('app-tv-panel h2')?.textContent).toBe('Mais opções');
-      expect(dialogs()[0].getAttribute('data-placement')).toBe('bottom');
       expect(root.querySelector('app-tv-panel .grab')).not.toBeNull();
       expect(
         [...root.querySelectorAll('app-tv-menu .ui-row-title, app-tv-menu .tile span')].map((el) =>
@@ -2276,7 +2334,7 @@ describe('TV_ROUTES', () => {
 
   it('/tv/teclado goes to the control and opens the Keyboard panel', async () => {
     const harness = await open('/tv/teclado');
-    expect(root(harness).querySelector('app-tv-panel app-tv-keyboard')).not.toBeNull();
+    expect(root(harness).querySelector('app-tv-keyboard')).not.toBeNull();
     expect(TestBed.inject(Router).url).toBe('/tv');
   });
 
@@ -2704,12 +2762,12 @@ describe('TV_ROUTES by permission', () => {
 
   it('the old keyboard address opens nothing for who cannot control', async () => {
     const root = await open('/tv/teclado', 'module:tv', 'tv:launch');
-    expect(root.querySelector('app-tv-panel')).toBeNull();
+    expect(root.querySelector('app-tv-panel, app-tv-keyboard')).toBeNull();
     expect(TestBed.inject(Router).url).toBe('/tv');
   });
 
   it('the old keyboard address opens the keyboard for who can control', async () => {
     const root = await open('/tv/teclado', 'module:tv', 'tv:control');
-    expect(root.querySelector('app-tv-panel app-tv-keyboard')).not.toBeNull();
+    expect(root.querySelector('app-tv-keyboard')).not.toBeNull();
   });
 });

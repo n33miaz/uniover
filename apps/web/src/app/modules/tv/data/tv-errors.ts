@@ -29,7 +29,14 @@ export interface TvFailure {
   readonly retryAfterSeconds: number | null;
   /** A causa na lista fechada da folha de ajuda: é ela que escolhe o título e o "como resolver". */
   readonly help: FailureHelpKind;
+  /** O código com que o agente recusou o comando, quando há: é ele que diferencia as recusas, nunca a mensagem. */
+  readonly code?: string;
 }
+
+/** O texto foi enviado e só faltou a TV confirmar: quem não anuncia o teclado aberto responde assim sempre. */
+export const TEXT_UNCONFIRMED_CODE = 'text_unconfirmed';
+/** Não há campo de texto aberto na TV. */
+export const TEXT_FIELD_CLOSED_CODE = 'text_field_closed';
 
 /** O código do agente (ex.: `TV_UNREACHABLE`) vem numa extensão do problema que o leitor comum do app descarta. */
 function agentErrorOf(error: unknown): string | null {
@@ -40,9 +47,11 @@ function agentErrorOf(error: unknown): string | null {
   return null;
 }
 
+export const PERMISSION_NEEDED_CODE = 'tv_permission_needed';
+
 /** O agente recusou o comando porque a TV Samsung esqueceu o UniOver e ninguém escolheu "Permitir" nela ainda. */
 export function isPermissionNeeded(error: unknown): boolean {
-  return agentErrorOf(error) === 'tv_permission_needed';
+  return agentErrorOf(error) === PERMISSION_NEEDED_CODE;
 }
 
 /** Tecla recebida tarde: a pessoa já seguiu adiante, então não vira aviso na tela. */
@@ -111,9 +120,9 @@ export function adbDeviceChangedMessage(): string {
 }
 
 /** A tecla de digitação que a TV recusou, sem ADB para digitar por outro caminho. */
-const TEXT_KEY_UNSUPPORTED_CODE = 'text_key_unsupported';
+export const TEXT_KEY_UNSUPPORTED_CODE = 'text_key_unsupported';
 /** The TV itself lacks the function only on this exact code; other `*_unsupported` codes refuse something else. */
-const TV_UNSUPPORTED_CODE = 'unsupported';
+export const TV_UNSUPPORTED_CODE = 'unsupported';
 
 /** O texto do comando que a TV recusou e a causa dele na folha de ajuda (a TV fora do ar pede outro conselho). */
 function commandFailedMessage(
@@ -160,13 +169,13 @@ function commandFailedMessage(
       help: 'unknown',
     };
   }
-  if (code === 'text_field_closed') {
+  if (code === TEXT_FIELD_CLOSED_CODE) {
     return {
       message: $localize`:@@tv.error.text-field-closed:Abra um campo de texto na TV e digite de novo.`,
       help: 'unknown',
     };
   }
-  if (code === 'text_unconfirmed') {
+  if (code === TEXT_UNCONFIRMED_CODE) {
     return {
       message: $localize`:@@tv.error.text-unconfirmed:A TV não confirmou o texto. Alguns apps, como a Netflix, só aceitam o controle.`,
       help: 'unknown',
@@ -304,7 +313,10 @@ export function describeFailure(error: unknown, context?: TvFailureContext): TvF
         return make('adb-device-changed', adbDeviceChangedMessage(), null, 'unknown');
       }
       const failed = commandFailedMessage(code, context);
-      return make('command-failed', failed.message, null, failed.help);
+      return {
+        ...make('command-failed', failed.message, null, failed.help),
+        ...(code === null ? {} : { code }),
+      };
     }
     case 503:
       return problem.kind === 'agent-not-configured'

@@ -40,6 +40,10 @@
   transform: translateY(calc(-1 * var(--space-2)));
   pointer-events: none;
 }
+/* A barra do Teclado está no lugar do cabeçalho: o aviso passa para baixo dela. */
+:host(.below-bar) .tv-notice {
+  margin-top: calc(var(--tap) + var(--space-4));
+}
 .tv-notice.shown {
   visibility: visible;
   opacity: 1;
