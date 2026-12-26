@@ -19,12 +19,14 @@ export type OutdatedLock =
 
 interface SiteConfig {
   readonly outdatedLock?: unknown;
+  readonly outdatedLockIos?: unknown;
 }
 
 /**
  * Decides whether the installed app is an old one that has to be replaced (ADR 0052). It takes proof: the revision of the
  * `start_url` for the web app, the build for the Android app. Without proof, offline, with the switch off (`outdatedLock` in
- * `app-shell.json`) or while the site does not serve the new versions, nothing shows.
+ * `app-shell.json`) or while the site does not serve the new versions, nothing shows. An iPhone or iPad keeps the app it has
+ * unless `outdatedLockIos` is `true`: removing it there takes the sign-in with it.
  */
 @Injectable({ providedIn: 'root' })
 export class OutdatedInstall {
@@ -78,9 +80,11 @@ export class OutdatedInstall {
       const release = config && parseShellRelease(config);
       return release ? { kind: 'app', url: info.build === undefined ? null : release.url } : null;
     }
-    if (!this.identity.outdatedApp || !(await this.siteIsNew())) return null;
+    const config = this.identity.outdatedApp && (await this.siteIsNew());
+    if (!config) return null;
     const env = readInstallEnv(win);
-    return { kind: isIos(env) ? 'ios' : isAndroid(env) ? 'android' : 'computer' };
+    if (isIos(env)) return config.outdatedLockIos === true ? { kind: 'ios' } : null;
+    return { kind: isAndroid(env) ? 'android' : 'computer' };
   }
 
   /** The configuration of the site, once it says that the switch is on and both new versions are there to install. */

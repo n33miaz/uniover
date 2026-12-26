@@ -34,7 +34,7 @@ export function knownActionLabel(code: string): string | null {
     case 'refresh_succeeded':
       return $localize`:@@settings.audit.action.refresh-succeeded:Acesso renovado`;
     case 'refresh_reuse_detected':
-      return $localize`:@@settings.audit.action.refresh-reuse:Acesso anterior usado de novo`;
+      return $localize`:@@settings.audit.action.refresh-reuse:Sessão encerrada pelo sistema por segurança`;
     case 'refresh_proof_requested':
       return $localize`:@@settings.audit.action.refresh-proof-requested:Confirmação do aparelho pedida`;
     case 'refresh_recovered':
@@ -368,6 +368,38 @@ export function describeChange(item: AuditItem): string | null {
     }
     default:
       return null;
+  }
+}
+
+/**
+ * Por que o sistema encerrou a sessão, em palavras. Um motivo que a tela não conhece vira uma frase genérica, nunca o
+ * código; as outras ações não têm motivo a mostrar.
+ */
+export function describeReason(item: AuditItem): string | null {
+  const reason = item.detail?.trim();
+  if (item.action !== 'refresh_reuse_detected' || !reason) return null;
+
+  switch (reason) {
+    case 'no-proof':
+      return $localize`:@@settings.audit.reason.no-proof:O aparelho não confirmou que era ele`;
+    case 'no-key':
+      return $localize`:@@settings.audit.reason.no-key:Este aparelho não tinha como confirmar que era ele`;
+    case 'window':
+      return $localize`:@@settings.audit.reason.window:O aparelho voltou com um acesso antigo demais`;
+    case 'successor-used':
+      return $localize`:@@settings.audit.reason.successor-used:O aparelho voltou com um acesso antigo, e o novo já estava em uso`;
+    case 'chained':
+      return $localize`:@@settings.audit.reason.chained:O acesso já tinha sido recuperado antes`;
+    case 'bad-signature':
+      return $localize`:@@settings.audit.reason.bad-signature:A confirmação não era deste aparelho`;
+    case 'challenge-invalid':
+      return $localize`:@@settings.audit.reason.challenge-invalid:A confirmação do aparelho não valia para esta sessão`;
+    case 'challenge-replayed':
+      return $localize`:@@settings.audit.reason.challenge-replayed:A confirmação do aparelho já tinha sido usada`;
+    case 'revoked':
+      return $localize`:@@settings.audit.reason.revoked:A sessão já tinha sido encerrada antes`;
+    default:
+      return $localize`:@@settings.audit.reason.other:O sistema não reconheceu este acesso`;
   }
 }
 

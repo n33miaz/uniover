@@ -38,16 +38,6 @@ describe('AppIdentityCard', () => {
     expect(text('button')).toBe('Entendi');
   });
 
-  it('shows the remove and add again steps on iOS', async () => {
-    await show('ios');
-
-    expect(text('h2')).toBe('O app tem nome e ícone novos');
-    expect(text('p')).toContain('escolha "Remover App"');
-    expect(text('p')).toContain('"Adicionar à Tela de Início"');
-    expect(text('p')).not.toContain('Chrome');
-    expect(text('button')).toBe('Entendi');
-  });
-
   it('names the region after its title', async () => {
     await show('android');
 
@@ -57,17 +47,15 @@ describe('AppIdentityCard', () => {
     expect(host().querySelector('h2')?.id).toBe(labelledBy);
   });
 
-  for (const platform of ['android', 'ios'] as const) {
-    it(`dismisses the ${platform} notice and removes the card`, async () => {
-      const dismiss = vi.spyOn(notice, 'dismiss');
-      await show(platform);
+  it('dismisses the notice and removes the card', async () => {
+    const dismiss = vi.spyOn(notice, 'dismiss');
+    await show('android');
 
-      host().querySelector('button')!.click();
-      await fixture.whenStable();
+    host().querySelector('button')!.click();
+    await fixture.whenStable();
 
-      expect(dismiss).toHaveBeenCalledOnce();
-      expect(notice.pending()).toBeNull();
-      expect(card()).toBeNull();
-    });
-  }
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(notice.pending()).toBeNull();
+    expect(card()).toBeNull();
+  });
 });

@@ -14,13 +14,20 @@ const SHELL_UA =
 
 let identity: IdentityMock;
 let outdatedLock: boolean;
+let outdatedLockIos: boolean | undefined;
 
 test.beforeEach(async ({ context }) => {
   identity = await mockIdentityApi(context);
   outdatedLock = true;
+  // One of the two projects is an iPhone, which the screen covers only when the site asks for it.
+  outdatedLockIos = true;
   await context.route('**/app-shell.json*', (route) =>
     route.fulfill({
-      json: { outdatedLock, android: { latest: '9.0.0', minimum: '9.0.0', url: APK } },
+      json: {
+        outdatedLock,
+        outdatedLockIos,
+        android: { latest: '9.0.0', minimum: '9.0.0', url: APK },
+      },
     }),
   );
   await context.route('**/instalar/app.json*', (route) =>
@@ -195,6 +202,35 @@ test.describe('never shows', () => {
     await installed(page);
     await page.goto('/?uniover_app=root');
     await nothing(page);
+  });
+});
+
+test.describe('on an iPhone while the site does not ask for it', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+  });
+
+  test('an old installation opens the app, signed in, without the screen or the card', async ({
+    page,
+  }, testInfo) => {
+    outdatedLockIos = undefined;
+    identity.role = 'owner';
+    identity.loggedIn = true;
+    await installed(page);
+    await page.addInitScript(() =>
+      localStorage.setItem('uniover.app-identity.root', 'identidade-antiga'),
+    );
+    const decided = page.waitForResponse('**/app-shell.json?fresh');
+    await page.goto('/?uniover_app=root');
+    await decided;
+    // The notices come only after the decision about the screen.
+    await expect(page.locator('app-update-banner')).toHaveCount(1);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Bom dia|Boa tarde|Boa noite/);
+    await expect(lock(page)).toHaveCount(0);
+    await expect(page.locator('app-identity-card')).toHaveCount(0);
+    await settled(page);
+    await screenshot(page, testInfo.outputPath('iphone-open.png'));
   });
 });
 

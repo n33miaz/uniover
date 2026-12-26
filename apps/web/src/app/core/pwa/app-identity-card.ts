@@ -8,22 +8,13 @@ import { AppIdentityNotice } from './app-identity-notice';
 @Component({
   selector: 'app-identity-card',
   template: `
-    @if (notice.pending(); as platform) {
+    @if (notice.pending()) {
       <section class="card" role="region" aria-labelledby="app-identity-title">
         <h2 id="app-identity-title" i18n="@@pwa.identity-title">O app tem nome e ícone novos</h2>
-        @if (platform === 'android') {
-          <p i18n="@@pwa.identity-android">
-            Para ver os novos na tela inicial, abra o menu de três pontos (⋮) do Chrome e toque em
-            "Revisar atualização do app". É um toque só.
-          </p>
-        } @else {
-          <p i18n="@@pwa.identity-ios">
-            O iPhone guarda o nome e o ícone de quando o app foi adicionado. Para ver os novos,
-            toque e segure o ícone do app, escolha "Remover App" e adicione de novo pelo Safari:
-            Compartilhar e "Adicionar à Tela de Início". Talvez seja preciso entrar na conta de
-            novo.
-          </p>
-        }
+        <p i18n="@@pwa.identity-android">
+          Para ver os novos na tela inicial, abra o menu de três pontos (⋮) do Chrome e toque em
+          "Revisar atualização do app". É um toque só.
+        </p>
         <div class="choices">
           <button
             type="button"

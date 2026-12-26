@@ -104,6 +104,17 @@ describe('PersonTrail', () => {
     expect(texts('.ui-row-title')).toEqual(['Outra ação', 'Outra ação: Bia', 'Outra ação']);
   });
 
+  it('names a session ended by the system with the words of the trail', async () => {
+    api.list.mockResolvedValue(
+      page([item('1', { action: 'refresh_reuse_detected', actor: null, detail: 'no-key' })]),
+    );
+
+    const { el, texts } = await render();
+
+    expect(texts('.ui-row-title')).toEqual(['Sessão encerrada pelo sistema por segurança']);
+    expect(el.textContent).not.toContain('no-key');
+  });
+
   it('names who acted only when it was not the person', async () => {
     api.list.mockResolvedValue(
       page([

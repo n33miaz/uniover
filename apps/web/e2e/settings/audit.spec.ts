@@ -251,6 +251,26 @@ test.describe('Configurações > Auditoria', () => {
       await expect(page.locator('dl.details')).toHaveCount(0);
     });
 
+    test(`diz por que o sistema encerrou uma sessão, no tema ${scheme}`, async ({ page }, info) => {
+      audit.items = seedTrail(2);
+      Object.assign(audit.items[0], {
+        action: 'refresh_reuse_detected',
+        outcome: 'denied',
+        actor: null,
+        targetAccount: { id: BRUNO_ID, displayName: 'Bruno' },
+        detail: 'no-key',
+      });
+      await openWithRows(page, scheme);
+
+      await page
+        .locator('button.entry', { hasText: 'Sessão encerrada pelo sistema por segurança' })
+        .click();
+      const reason = page.locator('dl.details .line', { hasText: 'Motivo' });
+      await expect(reason).toContainText('Este aparelho não tinha como confirmar que era ele');
+      await expect(page.locator('main')).not.toContainText('no-key');
+      await check(page, info, 'audit-session-ended', scheme);
+    });
+
     test(`a folha de filtros cabe na tela, no tema ${scheme}`, async ({ page }, info) => {
       audit.items = seedTrail();
       seedPeople();

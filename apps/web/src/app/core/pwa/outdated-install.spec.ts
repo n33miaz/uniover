@@ -135,8 +135,27 @@ describe('OutdatedInstall', () => {
     expect(buttons[0].getAttribute('href')).toBe('/instalar?trocar');
   });
 
-  it('sends an iPhone to the installation page in Safari, and says how to remove the icon', async () => {
+  it.each<[string, unknown]>([
+    ['without the switch of the iPhone', undefined],
+    ['with the switch of the iPhone off', false],
+    ['with a switch of the iPhone that is not true', 'true'],
+  ])('leaves an old installation on an iPhone open %s', async (_name, outdatedLockIos) => {
     userAgent = IPHONE;
+    site['/app-shell.json'] = { outdatedLock: true, outdatedLockIos };
+    expect((await open(OLD)).shown()).toBeNull();
+    expect(TestBed.inject(AppIdentityNotice).locked()).toBe(false);
+    expect((await screen()).dialog).toBeNull();
+  });
+
+  it('keeps the switch of everybody above the one of the iPhone', async () => {
+    userAgent = IPHONE;
+    site['/app-shell.json'] = { outdatedLock: false, outdatedLockIos: true };
+    expect((await open(OLD)).shown()).toBeNull();
+  });
+
+  it('sends an iPhone to the installation page in Safari once the site asks for it', async () => {
+    userAgent = IPHONE;
+    site['/app-shell.json'] = { outdatedLockIos: true };
     expect((await open(OLD)).shown()).toEqual({ kind: 'ios' });
     const { text, buttons } = await screen();
     expect(text).toContain('Remover App');

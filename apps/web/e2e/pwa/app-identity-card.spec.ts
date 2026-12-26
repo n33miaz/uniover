@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { Page } from '@playwright/test';
 import { expect, expectNoHorizontalScroll, screenshot, test } from '../fixtures';
 
-// Aviso de uma vez no app instalado cujo nome ou ícone mudou: Android (Chrome com o item "Revisar atualização do app") e
-// iPhone (remover e adicionar de novo). Tela do tamanho de um celular comum (390x844), como as capturas do aviso.
+// Aviso de uma vez no app instalado cujo nome ou ícone mudou: só no Android (Chrome com o item "Revisar atualização do
+// app"). No iPhone não há aviso. Tela do tamanho de um celular comum (390x844), como as capturas do aviso.
 test.use({ viewport: { width: 390, height: 844 } });
 
 const identity = JSON.parse(
@@ -66,9 +66,17 @@ test.describe('aviso de nome e ícone novos do app instalado', () => {
     // O app ganhou outro nome ou ícone desde a última abertura.
     await page.evaluate((key) => localStorage.setItem(key, 'identidade-antiga'), SEEN);
     await page.goto('/?uniover_app=root&uniover_rev=2');
+    if (browserName === 'webkit') {
+      // No iPhone só registra: ver os novos custaria remover o app e entrar na conta de novo.
+      await expect
+        .poll(() => page.evaluate((key) => localStorage.getItem(key), SEEN))
+        .toBe(identity['root'].identity);
+      await expect(page.locator('app-update-banner')).toHaveCount(1);
+      await expect(card(page)).toHaveCount(0);
+      return;
+    }
     await expect(card(page)).toBeVisible();
-    const text = browserName === 'webkit' ? /Remover App/ : /Revisar atualização do app/;
-    await expect(card(page)).toContainText(text);
+    await expect(card(page)).toContainText(/Revisar atualização do app/);
     await expectNoHorizontalScroll(page);
     // O esqueleto de abertura fica por cima de tudo enquanto se dissolve: a foto espera ele sumir de vez.
     await page.waitForFunction(() =>
