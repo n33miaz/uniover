@@ -8,7 +8,7 @@ script="$here/plan-api-parts.sh"
 failures=0
 total=0
 
-all_parts="training,identity,identity-b,identity-c,tv,tv-b,tv-c,pc-control,pc-control-b,devices,devices-b,shopping,agent-protocol,guards,rest"
+all_parts="training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,pc-control,pc-control-b,devices,devices-b,shopping,agent-protocol,guards,rest"
 
 work="$here/.tmp-plan-api-parts-test-$$"
 mkdir "$work"
@@ -72,7 +72,7 @@ check "tv,tv-b,tv-c" "módulo único: teste de integração de TV" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvLinkRebindRaceTests.cs"
 check "tv,tv-b,tv-c" "módulo único: teste unitário de TV" \
   "apps/api/tests/UniOver.Modules.Tv.Tests/Adapters/TvPresenceListenerTests.cs"
-check "training,agent-protocol,guards" "módulo único: Training" \
+check "training,training-b,agent-protocol,guards" "módulo único: Training" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/Features/Sessions/StartSession.cs"
 check "identity,identity-b,identity-c" "módulo único: teste de Identity" \
   "apps/api/tests/UniOver.Modules.Identity.Tests/UserTests.cs"
@@ -97,11 +97,11 @@ check "guards,rest" "helper novo em Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/NovoHelper.cs"
 check "guards,rest" "teste de Guards roda guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs"
-check "training,identity,identity-b,identity-c,guards" "mapa de permissões de Training roda training, identity e guards" \
+check "training,training-b,identity,identity-b,identity-c,guards" "mapa de permissões de Training roda training, identity e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Training/TrainingPermissionMap.cs"
 check "$all_parts" "fixture compartilhada de Identity (IdentityApp) roda todas as partes" \
   "apps/api/tests/UniOver.IntegrationTests/Identity/IdentityApp.cs"
-check "training,identity,identity-b,identity-c,tv,tv-b,tv-c,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
+check "training,training-b,identity,identity-b,identity-c,tv,tv-b,tv-c,guards" "mapa de permissões de TV roda identity, training, tv e guards" \
   "apps/api/tests/UniOver.IntegrationTests/Tv/TvPermissionMap.cs"
 check "guards,rest" "testes de Guards e Edge rodam guards e rest" \
   "apps/api/tests/UniOver.IntegrationTests/Guards/RouteGuardTests.cs" \
@@ -110,7 +110,7 @@ check "tv,tv-b,tv-c,agent-protocol,guards" "módulo único: arquivo do módulo T
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs"
 
 # Vários módulos
-check "training,tv,tv-b,tv-c,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
+check "training,training-b,tv,tv-b,tv-c,agent-protocol,guards" "vários módulos: TV e Training em ordem canônica e sem repetição" \
   "apps/api/src/Modules/Tv/UniOver.Modules.Tv/TvModule.cs" \
   "apps/web/src/app/app.ts" \
   "apps/api/src/Modules/Training/UniOver.Modules.Training/TrainingModule.cs" \
