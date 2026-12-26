@@ -29,6 +29,13 @@ public class SetRulesTests
     public void Time_NeedsTheDuration(int? duration, bool expected) =>
         SetRules.HasValidShape(ExerciseRecordTypes.Time, SetTypes.Work, null, null, duration).Should().Be(expected);
 
+    [Theory]
+    [InlineData(ExerciseRecordTypes.WeightReps, 0.0, 0, null)]
+    [InlineData(ExerciseRecordTypes.RepsOnly, null, 0, null)]
+    [InlineData(ExerciseRecordTypes.Time, null, null, 0)]
+    public void Zero_CountsAsASuppliedValue(string recordType, double? weight, int? reps, int? duration) =>
+        SetRules.HasValidShape(recordType, SetTypes.Work, (decimal?)weight, reps, duration).Should().BeTrue();
+
     [Fact]
     public void TimeWithOnlyReps_IsInvalid() =>
         SetRules.HasValidShape(ExerciseRecordTypes.Time, SetTypes.Work, 10m, 10, null).Should().BeFalse();
