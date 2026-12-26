@@ -1,7 +1,9 @@
 """Layout persistente do agente instalado e migração sem perder o pareamento."""
 
 import contextlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -551,6 +553,7 @@ def _apply_power_settings(root: Path) -> None:
     powercfg = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "powercfg.exe")
     failed: list[str] = []
     for setting in ("standby-timeout-ac", "hibernate-timeout-ac"):
+        previous = _power_now(powercfg, setting)
         try:
             result = run_hidden(
                 [powercfg, "/change", setting, "0"], capture_output=True, timeout=20
@@ -560,6 +563,8 @@ def _apply_power_settings(root: Path) -> None:
             continue
         if result.returncode != 0:
             failed.append(setting)
+        elif previous is not None and previous[1] != 0:
+            _save_power(root, setting, *previous)
     if failed:
         _note(root, "energia: não consegui aplicar " + ", ".join(failed) + " sem administrador")
     else:
@@ -587,6 +592,37 @@ def _apply_power_settings(root: Path) -> None:
         marker.write_text(POWER_SETTINGS_VERSION, encoding="ascii")
     except OSError:
         return
+
+
+def _power_now(powercfg: str, setting: str) -> tuple[str, int] | None:
+    """O plano ativo e os segundos de agora, na tomada; `None` se o `powercfg` não contar."""
+    name = "STANDBYIDLE" if setting.startswith("standby") else "HIBERNATEIDLE"
+    try:
+        result = run_hidden(
+            [powercfg, "/qh", "SCHEME_CURRENT", "SUB_SLEEP", name], capture_output=True, timeout=20
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    text = (result.stdout or b"").decode("ascii", "ignore")
+    plan = re.search(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", text)
+    values = re.findall(r"0x[0-9a-fA-F]{8}", text)
+    if result.returncode != 0 or plan is None or not values[1:]:
+        return None
+    return plan.group(), int(values[-2], 16)
+
+
+def _save_power(root: Path, setting: str, scheme: str, seconds: int) -> None:
+    """Guarda o valor de antes para o desinstalador devolver (o mesmo arquivo do instalador)."""
+    path = root / "runtime" / "power-previous.json"
+    try:
+        record = json.loads(path.read_text(encoding="utf-8-sig"))
+    except OSError, ValueError:
+        record = None
+    if not isinstance(record, dict):
+        record = {"adapters": {}}
+    record[setting] = {"scheme": scheme, "seconds": seconds}
+    with contextlib.suppress(OSError):
+        path.write_text(json.dumps(record), encoding="utf-8")
 
 
 def _power_failures(path: Path) -> int:

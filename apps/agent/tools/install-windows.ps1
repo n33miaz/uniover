@@ -1249,6 +1249,148 @@ try { Remove-NetFirewallRule -Name '__RULES__' -ErrorAction Stop; exit 0 } catch
     catch { return ('Regras do Firewall mantidas: ' + $_.Exception.Message) }
 }
 
+# --- power-record: start ---
+# Energia de antes da instalacao (runtime\power-previous.json). O mesmo texto nos dois scripts; usa $PowerCfg e $NetworkClass.
+function Get-PowerNow([string]$Setting, [string]$Scheme = 'SCHEME_CURRENT') {
+    $name = if ($Setting -eq 'standby-timeout-ac') { 'STANDBYIDLE' } else { 'HIBERNATEIDLE' }
+    try {
+        $text = [string](& $PowerCfg /qh $Scheme SUB_SLEEP $name | Out-String)
+        $plan = [regex]::Match($text, '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+        $hex = [regex]::Matches($text, '0x[0-9a-fA-F]{8}')
+        if (-not $plan.Success -or $hex.Count -lt 2) { return $null }
+        return @{ scheme = $plan.Value; seconds = [Convert]::ToInt64($hex[$hex.Count - 2].Value, 16) }
+    } catch { return $null }
+}
+
+function Get-AdapterKey([string]$Guid) {
+    foreach ($key in @(Get-ChildItem -LiteralPath $NetworkClass -ErrorAction SilentlyContinue)) {
+        $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+        if ($item.NetCfgInstanceId -eq $Guid) { return @{ Path = $key.PSPath; Value = $item.PnPCapabilities } }
+    }
+    return $null
+}
+
+function Read-PowerRecord([string]$Base) {
+    $record = @{ adapters = @{} }
+    try {
+        $saved = [System.IO.File]::ReadAllText((Join-Path $Base 'runtime\power-previous.json')) | ConvertFrom-Json
+        foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+            $entry = $saved.$setting
+            if ([string]$entry.scheme -match '^[0-9a-fA-F-]{36}$' -and [string]$entry.seconds -match '^\d{1,9}$') {
+                $record[$setting] = @{ scheme = [string]$entry.scheme; seconds = [int64]$entry.seconds }
+            }
+        }
+        foreach ($adapter in @($saved.adapters.PSObject.Properties)) {
+            if ($adapter.Name -match '^\{[0-9a-fA-F-]{36}\}$' -and [string]$adapter.Value -match '^\d{0,9}$') { $record.adapters[$adapter.Name] = $adapter.Value }
+        }
+    } catch { }
+    return $record
+}
+
+function Write-PowerRecord([string]$Base, $Record) {
+    $file = Join-Path $Base 'runtime\power-previous.json'
+    try {
+        if ($Record.Count -eq 1 -and $Record.adapters.Count -eq 0) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue; return }
+        [void][System.IO.Directory]::CreateDirectory((Join-Path $Base 'runtime'))
+        [System.IO.File]::WriteAllText($file, ($Record | ConvertTo-Json -Depth 4))
+    } catch { }
+}
+
+function Save-PowerRecord([string]$Base, [string[]]$Grants) {
+    # Antes do pedido de administrador. Um valor que ja e o do instalador nao apaga o guardado numa instalacao anterior.
+    $record = Read-PowerRecord $Base
+    if ($Grants -ccontains 'power-ac') {
+        foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+            $now = Get-PowerNow $setting
+            if ($now -and $now.seconds -ne 0) { $record[$setting] = $now }
+        }
+    }
+    if ($Grants -ccontains 'network-card-power') {
+        foreach ($adapter in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)) {
+            $key = Get-AdapterKey ([string]$adapter.InterfaceGuid)
+            if ($key -and $key.Value -ne 24) { $record.adapters[[string]$adapter.InterfaceGuid] = $key.Value }
+        }
+    }
+    Write-PowerRecord $Base $record
+}
+
+function Limit-PowerRecord([string]$Base) {
+    # Depois do pedido: o que nao ficou com o valor do instalador (recusa ou falha) nao tem o que devolver.
+    $record = Read-PowerRecord $Base
+    foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+        if (-not $record[$setting]) { continue }
+        $now = Get-PowerNow $setting $record[$setting].scheme
+        if ($now -and $now.seconds -ne 0) { $record.Remove($setting) }
+    }
+    foreach ($guid in @($record.adapters.Keys)) {
+        $key = Get-AdapterKey $guid
+        if ($key -and $key.Value -ne 24) { $record.adapters.Remove($guid) }
+    }
+    Write-PowerRecord $Base $record
+}
+
+function Restore-PowerSettings([string]$Base, [bool]$CanElevate = $true, [bool]$Forget = $true) {
+    # Devolve uma frase so quando algo ficou por devolver. Um valor que a pessoa mudou depois fica como esta.
+    $record = Read-PowerRecord $Base
+    if ($record.Count -eq 1 -and $record.adapters.Count -eq 0) {
+        $standby = Get-PowerNow 'standby-timeout-ac'
+        if ($standby -and $standby.seconds -eq 0) { return 'O PC continua sem suspender na tomada: se quiser mudar, abra Configuracoes > Sistema > Energia.' }
+        return
+    }
+    $left = @(); $changed = $false
+    foreach ($setting in @('standby-timeout-ac', 'hibernate-timeout-ac')) {
+        $old = $record[$setting]
+        if (-not $old) { continue }
+        $now = Get-PowerNow $setting $old.scheme
+        if ($now -and $now.seconds -ne 0) { continue }
+        $name = if ($setting -eq 'standby-timeout-ac') { 'STANDBYIDLE' } else { 'HIBERNATEIDLE' }
+        $done = $false
+        if ($now) {
+            try { & $PowerCfg /setacvalueindex $old.scheme SUB_SLEEP $name $old.seconds | Out-Null; $done = ($LASTEXITCODE -eq 0) } catch { }
+        }
+        if ($done) { $changed = $true } else { $left += 'O tempo para suspender na tomada nao foi restaurado: ajuste em Configuracoes > Sistema > Energia.' }
+    }
+    if ($changed) { try { & $PowerCfg /setactive SCHEME_CURRENT | Out-Null } catch { } }
+    $lines = @()
+    foreach ($guid in @($record.adapters.Keys)) {
+        $key = Get-AdapterKey $guid
+        if (-not $key -or $key.Value -ne 24) { continue }
+        $lines += "'$guid' = '$($record.adapters[$guid])'"
+    }
+    if ($lines.Count -gt 0) {
+        $code = -1
+        if ($CanElevate) {
+            $command = @'
+$env:PSModulePath = $PSHOME + '\Modules;' + [Environment]::GetFolderPath('ProgramFiles') + '\WindowsPowerShell\Modules'
+$old = @{ __OLD__ }
+$code = 0
+foreach ($key in @(Get-ChildItem -LiteralPath '__CLASS__' -ErrorAction SilentlyContinue)) {
+    $item = Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue
+    $id = [string]$item.NetCfgInstanceId
+    if (-not $old.ContainsKey($id) -or $item.PnPCapabilities -ne 24) { continue }
+    try {
+        if ($old[$id]) { Set-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -Value ([int]$old[$id]) -Type DWord -ErrorAction Stop }
+        else { Remove-ItemProperty -LiteralPath $key.PSPath -Name PnPCapabilities -ErrorAction Stop }
+    } catch { $code = 4 }
+}
+exit $code
+'@.Replace('__OLD__', ($lines -join '; ')).Replace('__CLASS__', [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($NetworkClass))
+            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+            $systemShell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
+            try {
+                $code = (Start-Process -FilePath $systemShell -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded)).ExitCode
+            } catch { }
+        }
+        if ($code -ne 0) { $left += 'A economia de energia da placa de rede continua desligada: religue no Gerenciador de Dispositivos, na aba Gerenciamento de Energia.' }
+    }
+    if ($left.Count -eq 0 -and $Forget) { Remove-Item -LiteralPath (Join-Path $Base 'runtime\power-previous.json') -Force -ErrorAction SilentlyContinue }
+    if ($left.Count -eq 0) { return }
+    return (@($left | Select-Object -Unique) -join ' ')
+}
+# --- power-record: end ---
+$PowerCfg = [Environment]::SystemDirectory + '\powercfg.exe'
+$NetworkClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+
 if ($Uninstall) {
     Set-StartupNames
     Stop-Agent
@@ -1262,6 +1404,8 @@ if ($Uninstall) {
     Cleanup-OldStartupShortcuts -IncludeCurrent
     $firewall = Remove-FirewallRules
     if ($firewall) { Write-Host $firewall }
+    $power = Restore-PowerSettings $base
+    if ($power) { Write-Host $power }
     Write-Host 'O UniOver foi desligado: ele nao inicia mais com o Windows e parou de funcionar neste computador.'
     Write-Host "Suas configuracoes e o pareamento ficaram em $base; apague essa pasta se quiser tirar tudo."
     exit 0
@@ -1467,6 +1611,7 @@ exit $failed
     $ended = $true
     if ($Desktop) { try { $ended = $process.WaitForExit($AdministratorWaitSeconds * 1000) } catch { $ended = $false } }
     if (-not $ended) {
+        $script:adminPending = $true
         Write-InstallLog "O passo de administrador nao terminou em $AdministratorWaitSeconds s e segue sozinho; o resultado dele nao foi visto."
         $script:desktopLine = 'O controle na tela de bloqueio ainda nao terminou de ser instalado (pode haver uma janela aberta esperando voce).'
         if (-not $Grants) { return $nothing }
@@ -1729,7 +1874,10 @@ function Invoke-AutomaticInstall {
     }
     $consent = Get-ConsentText $grants ([bool]$desktop)
     if ($consent) { Show-Step 'phone' ($consent + 'Aceite o aviso que vai aparecer agora; depois dele, este passo pode levar alguns minutos.') }
+    Save-PowerRecord $base @($grants | ForEach-Object { $_.Id })
+    $script:adminPending = $false
     $system = Set-SystemSettings $agentPython @($grants | ForEach-Object { $_.Id }) $desktop
+    if (-not $script:adminPending) { Limit-PowerRecord $base }
 
     # 2. Acha a TV na rede (o agente grava tipo, endereco e identificador no agent.toml) e, na Samsung, pede o "Permitir"
     # na tela da TV. Na Android TV o codigo que a TV mostra e digitado no app do celular: nenhuma janela no PC.

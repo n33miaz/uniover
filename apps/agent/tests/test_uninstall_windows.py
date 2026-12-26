@@ -80,6 +80,9 @@ $hkcu.CreateSubKey($scratch + '\Uninstall').Dispose()
 if (-not $env:UNIOVER_TEST_NOREG) { $hkcu.CreateSubKey($scratch + '\Uninstall\UniOver').Dispose() }
 $splat['UninstallKeyRoot'] = $scratch + '\Uninstall'
 $splat['StartupApprovedKey'] = $scratch + '\Approved'
+$fake = Join-Path $PSScriptRoot 'powercfg.ps1'
+Set-Content -LiteralPath $fake -Value 'exit 1'
+$splat['PowerCfg'] = $fake
 & $env:UNIOVER_TEST_SCRIPT @splat
 $code = $LASTEXITCODE
 $approved = $hkcu.OpenSubKey($scratch + '\Approved')

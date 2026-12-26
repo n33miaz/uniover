@@ -49,7 +49,8 @@ class FakeSystem:
         return subprocess.CompletedProcess(args, 0, b"", b"")
 
     def names(self) -> list[str]:
-        return [Path(call[0]).name.lower() for call in self.calls]
+        # A leitura do valor de antes (`/qh`) não conta: só o que muda ou abre alguma coisa.
+        return [Path(call[0]).name.lower() for call in self.calls if "/qh" not in call]
 
 
 def installed_pc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -98,7 +99,7 @@ def test_the_installed_pc_is_updated_without_admin_and_keeps_everything(
     everything = " ".join(item for call in system.calls for item in call)
     assert "-Verb" not in everything, "nada pede administrador"
     assert "RunAs" not in everything
-    assert [call[1:] for call in system.calls[2:]] == [
+    assert [call[1:] for call in system.calls[2:] if "/qh" not in call] == [
         ["/change", "standby-timeout-ac", "0"],
         ["/change", "hibernate-timeout-ac", "0"],
     ]
