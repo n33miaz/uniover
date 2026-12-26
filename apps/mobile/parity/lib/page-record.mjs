@@ -169,10 +169,7 @@ export async function readSettledPage(
     try {
       const idleWithinMs = Math.max(settleMs, loadsDeadline - Date.now());
       const { idle, moving, ...content } = await page.evaluate(readPage, idleWithinMs);
-      waiting = [
-        ...loading.values(),
-        ...(idle ? [] : ['the page itself: it had no idle time']),
-      ];
+      waiting = [...loading.values(), ...(idle ? [] : ['the page itself: it had no idle time'])];
       current = moving || waiting.length ? undefined : content;
     } catch (error) {
       // A redirect in the middle of a reading destroys the context: read again.
