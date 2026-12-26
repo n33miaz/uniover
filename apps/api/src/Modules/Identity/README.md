@@ -26,7 +26,7 @@ revogação.
 | `expired`                                                                                | Ninguém usou a sessão durante `RefreshSlidingDays` (60 dias).                                          |
 | `absolute-limit`                                                                         | A sessão chegou a `RefreshAbsoluteDays` (365 dias), mesmo com uso diário.                              |
 | `no-proof`                                                                               | Um token já girado voltou sem a prova mais que `RefreshProofRequestLimit` vezes, ou só com parte dela. |
-| `no-key`                                                                                 | O mesmo, numa sessão que nunca registrou a chave do aparelho.                                          |
+| `no-key`                                                                                 | Um token já girado voltou após `ReuseGraceSeconds` (3 s) e a sessão não tem chave: acaba no 1º pedido. |
 | `window`                                                                                 | A resposta se perdeu há mais tempo que `RefreshRecoverySeconds` (7 dias).                              |
 | `successor-used`                                                                         | O token seguinte já tinha sido usado.                                                                  |
 | `chained`                                                                                | Recuperações seguidas demais (`RefreshRecoveryChainLimit`).                                            |

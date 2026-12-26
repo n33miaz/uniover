@@ -329,6 +329,8 @@ public sealed class RefreshRecoveryTests(PostgresFixture postgres)
         IdentityApp.Cookies(response).Should().BeEmpty("sem prova nenhum cookie sai, nem o que apaga o do aparelho");
         var body = await IdentityApp.JsonAsync(response);
         body.GetProperty("type").GetString().Should().EndWith("/refresh-conflict");
+        body.GetProperty("title").GetString().Should().Be(
+            "A sessão não foi renovada agora. Tente de novo.", "o mesmo 409 serve ao pedido da prova e a duas abas juntas");
         body.TryGetProperty("accessToken", out _).Should().BeFalse();
         await using (var db = scene.App.Db())
         {

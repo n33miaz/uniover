@@ -22,7 +22,8 @@ export class RefreshExchange {
    *   até o navegador ter gravado o cookie novo;
    * - recuperação (marca de pé: nesta página, em outra aba ou antes de a página ser descartada ou o app morrer): em vez de apresentar um
    *   cookie que talvez já tenha girado, pede um desafio à API, assina com a chave do aparelho e só então renova.
-   * Sem chave no aparelho a recuperação cai no refresh comum (a API revoga um token já girado, a regra estrita). Se o
+   * Sem chave no aparelho a recuperação cai no refresh comum: a um token já girado a API responde 409, pedindo a prova, e só
+   * encerra a sessão depois do limite de pedidos (ou no primeiro, se a sessão nunca registrou uma chave). Se o
    * armazenamento da chave falhou, o desafio diz se ela é mesmo precisa: sendo, a sessão fica "a confirmar" até ele voltar.
    * Nada aqui repete em laço: cada 409 tem uma repetição curta, e o resto fica com a repetição agendada de quem chamou.
    */
@@ -58,7 +59,8 @@ export class RefreshExchange {
       return this.rotate();
     }
     const message = recoveryMessage(challenge.familyId, challenge.challenge);
-    // Se a chave não pôde ser lida, `sign` rejeita e nada é enviado: o cookie já girou e sem prova encerraria a sessão.
+    // Se a chave não pôde ser lida, `sign` rejeita e nada é enviado: o cookie já girou, e sem prova cada envio gastaria um
+    // dos 409 que a API dá antes de encerrar a sessão.
     const proof = message ? await this.deviceKeys.sign(message) : null;
     try {
       return await this.rotate(proof ? { challenge: challenge.challenge, proof } : undefined);

@@ -203,8 +203,9 @@ public sealed class RefreshTests(PostgresFixture postgres)
         using var second = await app.RefreshRawAsync(login.RefreshSecret);
 
         second.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await IdentityApp.JsonAsync(second)).GetProperty("type").GetString()
-            .Should().Be("https://uniover.app/problems/refresh-conflict");
+        var problem = await IdentityApp.JsonAsync(second);
+        problem.GetProperty("type").GetString().Should().Be("https://uniover.app/problems/refresh-conflict");
+        problem.GetProperty("title").GetString().Should().Be("A sessão não foi renovada agora. Tente de novo.");
         IdentityApp.Cookies(second).Should().BeEmpty();
 
         await using (var db = app.Db())
