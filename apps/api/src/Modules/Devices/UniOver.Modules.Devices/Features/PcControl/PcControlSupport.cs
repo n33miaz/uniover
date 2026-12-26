@@ -64,8 +64,9 @@ internal sealed record PcAgentRow(
 /// <summary>
 /// Guarda por poucos segundos a lista dos agentes ativos de cada pessoa, a única leitura de banco do caminho do movimento
 /// do mouse (uns 30 pedidos por segundo). Só as linhas do banco ficam aqui: se o PC está conectado e se declarou o controle
-/// continua vindo da presença, ao vivo, a cada pedido. Lista vazia nunca é guardada (um PC recém-pareado aparece na hora)
-/// e a revogação de um agente esquece tudo (<see cref="PcAgentRevokedInvalidator"/>); mesmo sem isso, um agente revogado
+/// continua vindo da presença, ao vivo, a cada pedido. Lista vazia nunca é guardada, e um
+/// pareamento aprovado esquece tudo logo depois do commit (um PC recém-pareado aparece na hora, também para quem já tinha outro).
+/// A revogação de um agente também esquece tudo (<see cref="PcAgentRevokedInvalidator"/>); mesmo sem isso, um agente revogado
 /// perde a sessão e a presença, então o pedido falharia como "desconectado". Em memória e da instância.
 /// </summary>
 internal sealed class PcTargetCache(TimeProvider time)
