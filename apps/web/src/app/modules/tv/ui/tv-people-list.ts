@@ -1,6 +1,8 @@
 import {
   Component,
+  Injector,
   OnInit,
+  afterNextRender,
   computed,
   inject,
   input,
@@ -31,6 +33,7 @@ import { TvShareApi } from '../data/tv-share-api';
 })
 export class TvPeopleList implements OnInit {
   private readonly api = inject(TvShareApi);
+  private readonly injector = inject(Injector);
   private readonly ask = viewChild(TvPeopleAsk);
 
   readonly tvId = input.required<string>();
@@ -69,8 +72,14 @@ export class TvPeopleList implements OnInit {
     this.error.set(null);
   }
 
+  /** A pergunta só conhece o que mudou depois do desenho: um "Salvar" logo após o interruptor espera por ele. */
   protected save(): void {
-    if (this.canSave()) this.ask()?.start();
+    afterNextRender(
+      () => {
+        if (this.canSave()) this.ask()?.start();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected async send(): Promise<void> {

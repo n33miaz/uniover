@@ -1,6 +1,7 @@
 import {
   Component,
   ElementRef,
+  Injector,
   afterNextRender,
   computed,
   inject,
@@ -97,6 +98,7 @@ export class TvEditSheet implements OnInit {
   private readonly api = inject(SystemApi);
   private readonly tvPeople = inject(TvPeople);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private readonly ask = viewChild.required(TvPeopleAsk);
   private opener: Element | null = null;
@@ -496,10 +498,18 @@ export class TvEditSheet implements OnInit {
     }
   }
 
-  /** Tirar alguém pergunta antes de qualquer pedido. */
+  /**
+   * Tirar alguém pergunta antes de qualquer pedido. A pergunta só conhece o que mudou depois do desenho: um "Salvar" logo
+   * após o interruptor espera por ele.
+   */
   protected save(event: Event): void {
     event.preventDefault();
-    if (this.canSave()) this.ask().start();
+    afterNextRender(
+      () => {
+        if (this.canSave()) this.ask().start();
+      },
+      { injector: this.injector },
+    );
   }
 
   /** `asked`: depois da pergunta, cujo foco volta a `Salvar` se não deu. */

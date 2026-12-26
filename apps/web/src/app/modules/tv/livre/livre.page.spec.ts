@@ -444,6 +444,38 @@ describe('LivrePage', () => {
       ).toEqual(['Gama', 'Alfa']);
     });
 
+    it('keeps the focus on the next switch when the person gets there before the list is drawn', async () => {
+      await render();
+      document.body.append(el);
+      const toggle = (app: string) =>
+        el.querySelector<HTMLInputElement>(`[data-package="com.exemplo.${app}"] .ui-switch`)!;
+      toggle('alfa').focus();
+      toggle('alfa').click();
+      toggle('beta').focus();
+      await change();
+      expect(document.activeElement).toBe(toggle('beta'));
+
+      // Quem não saiu do interruptor segue com ele na linha que mudou de lugar.
+      toggle('beta').click();
+      await change();
+      expect(document.activeElement).toBe(toggle('beta'));
+      el.remove();
+    });
+
+    it('leaves the focus on the last of two switches turned before the list is drawn', async () => {
+      await render();
+      document.body.append(el);
+      const toggle = (app: string) =>
+        el.querySelector<HTMLInputElement>(`[data-package="com.exemplo.${app}"] .ui-switch`)!;
+      for (const app of ['alfa', 'beta']) {
+        toggle(app).focus();
+        toggle(app).click();
+      }
+      await change();
+      expect(document.activeElement).toBe(toggle('beta'));
+      el.remove();
+    });
+
     it('offers "Usar os Apps do Controle" only when there are apps in the control, and copies them in order', async () => {
       tvApi.shortcuts.mockResolvedValue([
         makeShortcut(1, { package: 'com.exemplo.gama', tvLabel: 'Gama' }),

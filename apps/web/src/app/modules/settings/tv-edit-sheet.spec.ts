@@ -438,6 +438,15 @@ describe('TvEditSheet', () => {
       expect(closed).toEqual([true]);
     });
 
+    it('asks also when Salvar comes right after the switch, before the sheet is drawn again', async () => {
+      const { el, flip, person: field, save } = await render(TV, [OWN]);
+      await flip('Caio');
+      field('Bia').click();
+      await save();
+      expect(tvPeople.change).not.toHaveBeenCalled();
+      expect(el.textContent).toContain('Tirar Bia desta TV?');
+    });
+
     it('asks before the TV itself changes, and a touch on a switch takes the question away', async () => {
       const { type, flip, save, settle, button } = await render(TV, [OWN]);
       await type('Quarto');
