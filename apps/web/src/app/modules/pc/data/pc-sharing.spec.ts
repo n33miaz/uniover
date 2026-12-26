@@ -124,6 +124,31 @@ describe('PcSharing', () => {
     expect(sharing.limit(CAPABILITIES)).toEqual(['pc.key.v2', 'pc.screen.v1', 'pc.clipboard.v1']);
   });
 
+  it.each([
+    ['is still on its way', () => new Promise<PcAccess[]>(() => undefined)],
+    ['fails', () => Promise.reject(networkProblem())],
+  ])('takes the limits from the state while the list %s', async (_, list) => {
+    api.list.mockImplementation(list);
+    const sharing = start();
+    const state = (shared: boolean, scopes: readonly string[]) =>
+      status({
+        agentId: DESK.id,
+        name: DESK.name,
+        pcs: [{ id: DESK.id, name: DESK.name, online: true, current: true, shared, scopes }],
+      });
+    current.set(state(true, ['control']));
+    await settle();
+    expect([sharing.can('screen'), sharing.can('power')]).toEqual([false, false]);
+    expect(sharing.limit(CAPABILITIES)).toEqual(['pc.key.v2', 'pc.clipboard.v1']);
+
+    current.set(state(true, ['control', 'power']));
+    expect(sharing.can('power')).toBe(true);
+
+    current.set(state(false, ['control']));
+    expect(sharing.inUse()).toBeNull();
+    expect(sharing.can('power')).toBe(true);
+  });
+
   it('knows the limits before the first answer on the next visit, for that account only', async () => {
     const first = start();
     show(DESK, OWN, DESK);
